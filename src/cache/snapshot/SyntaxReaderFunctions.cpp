@@ -15,76 +15,76 @@
 namespace Agni::syntax_codec_internal {
 
 void AstDecoder::ReadReceiverView(ReceiverView& rv) {
-  rv.active = r.ReadBool();
+  rv.m_Active = r.ReadBool();
   const size_t n = r.Count(kAstCodecMaxVecItems, 3);
   if (r.failed_) {
     return;
   }
-  rv.entries.resize(n);
+  rv.m_Entries.resize(n);
   for (size_t i = 0; i < n; ++i) {
-    auto& e = rv.entries[i];
+    auto& e = rv.m_Entries[i];
     const size_t fnn = r.Count(kAstCodecMaxVecItems, 1);
     if (r.failed_) {
       return;
     }
-    e.field_names.resize(fnn);
+    e.m_FieldNames.resize(fnn);
     for (size_t j = 0; j < fnn; ++j) {
-      e.field_names[j] = r.ReadString();
+      e.m_FieldNames[j] = r.ReadString();
     }
     const size_t fin = r.Count(kAstCodecMaxVecItems, 1);
     if (r.failed_) {
       return;
     }
-    e.field_indices.resize(fin);
+    e.m_FieldIndices.resize(fin);
     for (size_t j = 0; j < fin; ++j) {
-      e.field_indices[j] = static_cast<size_t>(r.ReadVarUint());
+      e.m_FieldIndices[j] = static_cast<size_t>(r.ReadVarUint());
     }
-    e.exclusive = r.ReadBool();
-    e.span = r.ReadSpan();
+    e.m_Exclusive = r.ReadBool();
+    e.m_Span = r.ReadSpan();
   }
 }
 
 void AstDecoder::ReadFunction(Function& f) {
-  f.name = r.ReadString();
-  f.link_name = r.ReadString();
-  ReadBuiltinAnns(f.annotations);
-  ReadUserAnns(f.user_annotations);
-  f.inline_hint = r.ReadString();
-  f.destructor_target = r.ReadString();
-  f.borrow_from = r.ReadString();
+  f.m_Name = r.ReadString();
+  f.m_LinkName = r.ReadString();
+  ReadBuiltinAnns(f.m_Annotations);
+  ReadUserAnns(f.m_UserAnnotations);
+  f.m_InlineHint = r.ReadString();
+  f.m_DestructorTarget = r.ReadString();
+  f.m_BorrowFrom = r.ReadString();
   const size_t bffn = r.Count(kAstCodecMaxVecItems, 1);
   if (r.failed_) {
     return;
   }
-  f.borrow_from_fields.resize(bffn);
+  f.m_BorrowFromFields.resize(bffn);
   for (size_t i = 0; i < bffn; ++i) {
-    f.borrow_from_fields[i] = r.ReadString();
+    f.m_BorrowFromFields[i] = r.ReadString();
   }
   const size_t bfn = r.Count(kAstCodecMaxVecItems, 1);
   if (r.failed_) {
     return;
   }
-  f.borrow_field.resize(bfn);
+  f.m_BorrowField.resize(bfn);
   for (size_t i = 0; i < bfn; ++i) {
-    f.borrow_field[i] = static_cast<size_t>(r.ReadVarUint());
+    f.m_BorrowField[i] = static_cast<size_t>(r.ReadVarUint());
   }
   const uint8_t abi_raw = r.ReadU8();
   if (r.failed_ || abi_raw > static_cast<uint8_t>(Agni::Abi::VectorCall)) {
     r.Fail();
     return;
   }
-  f.abi = static_cast<Agni::Abi>(abi_raw);
-  f.dyn_slot = static_cast<int>(r.ReadVarInt());
+  f.m_Abi = static_cast<Agni::Abi>(abi_raw);
+  f.m_DynSlot = static_cast<int>(r.ReadVarInt());
   if (r.ReadBool()) {
-    f.borrow_source = static_cast<size_t>(r.ReadVarUint());
+    f.m_BorrowSource = static_cast<size_t>(r.ReadVarUint());
   }
   const size_t bfmn = r.Count(kAstCodecMaxVecItems, 1);
   if (r.failed_) {
     return;
   }
-  f.borrow_from_more.resize(bfmn);
+  f.m_BorrowFromMore.resize(bfmn);
   for (size_t i = 0; i < bfmn; ++i) {
-    f.borrow_from_more[i] = r.ReadString();
+    f.m_BorrowFromMore[i] = r.ReadString();
   }
   if (r.ReadBool()) {
     const size_t bsmn = r.Count(kAstCodecMaxVecItems, 1);
@@ -95,77 +95,77 @@ void AstDecoder::ReadFunction(Function& f) {
     for (size_t i = 0; i < bsmn; ++i) {
       (*bsm)[i] = static_cast<size_t>(r.ReadVarUint());
     }
-    f.borrow_sources_more = std::move(bsm);
+    f.m_BorrowSourcesMore = std::move(bsm);
   }
-  f.receiver_view_span = r.ReadSpan();
+  f.m_ReceiverViewSpan = r.ReadSpan();
   const size_t rven = r.Count(kAstCodecMaxVecItems, 1);
   if (r.failed_) {
     return;
   }
-  f.receiver_view_entries.resize(rven);
+  f.m_ReceiverViewEntries.resize(rven);
   for (size_t i = 0; i < rven; ++i) {
-    f.receiver_view_entries[i] = r.ReadString();
+    f.m_ReceiverViewEntries[i] = r.ReadString();
   }
-  ReadReceiverView(f.exported_receiver_view);
-  ReadReceiverView(f.inferred_receiver_view);
-  f.span = r.ReadSpan();
+  ReadReceiverView(f.m_ExportedReceiverView);
+  ReadReceiverView(f.m_InferredReceiverView);
+  f.m_Span = r.ReadSpan();
 
   const uint64_t flags = r.ReadVarUint();
   auto get_bit = [&](unsigned bit) noexcept {
     return (flags & (uint64_t{1} << bit)) != 0;
   };
-  f.borrow_carried = get_bit(0);
-  f.c_variadic = get_bit(1);
-  f.public_symbol = get_bit(2);
-  f.receiver = get_bit(3);
-  f.linear_consumer = get_bit(4);
-  f.fresh_loan = get_bit(5);
-  f.carried_view = get_bit(6);
-  f.foreign_symbol = get_bit(7);
-  f.foreign_table = get_bit(8);
-  f.store_result = get_bit(10);
-  f.scoped_spawn = get_bit(11);
-  f.scope_entry = get_bit(12);
-  f.scope_body = get_bit(13);
-  f.unsafe_function = get_bit(14);
-  f.const_fn = get_bit(15);
-  f.const_ready = get_bit(16);
-  f.package_only = get_bit(17);
-  f.never_result = get_bit(18);
-  f.instance = get_bit(19);
-  f.body_portable = get_bit(20);
-  f.summary_skipped = get_bit(21);
-  f.poisoned = get_bit(22);
-  f.sealed_builtin = get_bit(23);
-  f.builtin = get_bit(24);
-  f.default_body_template = get_bit(25);
-  f.default_needs_record = get_bit(26);
-  f.default_needs_enum = get_bit(27);
-  f.has_default_body = get_bit(28);
-  f.placeholder = get_bit(29);
-  f.partial_body = get_bit(30);
-  f.expression_body = get_bit(31);
-  f.closure = get_bit(32);
-  f.closure_scanned = get_bit(33);
-  f.closure_rewritten = get_bit(34);
-  f.receiver_view_written = get_bit(35);
-  f.test = get_bit(36);
-  f.test_serial = get_bit(37);
-  f.bench = get_bit(38);
-  f.panic_hook = get_bit(39);
-  f.async_function = get_bit(40);
-  f.infer_closure_result = get_bit(42);
+  f.m_BorrowCarried = get_bit(0);
+  f.m_CVariadic = get_bit(1);
+  f.m_PublicSymbol = get_bit(2);
+  f.m_Receiver = get_bit(3);
+  f.m_LinearConsumer = get_bit(4);
+  f.m_FreshLoan = get_bit(5);
+  f.m_CarriedView = get_bit(6);
+  f.m_ForeignSymbol = get_bit(7);
+  f.m_ForeignTable = get_bit(8);
+  f.m_StoreResult = get_bit(10);
+  f.m_ScopedSpawn = get_bit(11);
+  f.m_ScopeEntry = get_bit(12);
+  f.m_ScopeBody = get_bit(13);
+  f.m_UnsafeFunction = get_bit(14);
+  f.m_ConstFn = get_bit(15);
+  f.m_ConstReady = get_bit(16);
+  f.m_PackageOnly = get_bit(17);
+  f.m_NeverResult = get_bit(18);
+  f.m_Instance = get_bit(19);
+  f.m_BodyPortable = get_bit(20);
+  f.m_SummarySkipped = get_bit(21);
+  f.m_Poisoned = get_bit(22);
+  f.m_SealedBuiltin = get_bit(23);
+  f.m_Builtin = get_bit(24);
+  f.m_DefaultBodyTemplate = get_bit(25);
+  f.m_DefaultNeedsRecord = get_bit(26);
+  f.m_DefaultNeedsEnum = get_bit(27);
+  f.m_HasDefaultBody = get_bit(28);
+  f.m_Placeholder = get_bit(29);
+  f.m_PartialBody = get_bit(30);
+  f.m_ExpressionBody = get_bit(31);
+  f.m_Closure = get_bit(32);
+  f.m_ClosureScanned = get_bit(33);
+  f.m_ClosureRewritten = get_bit(34);
+  f.m_ReceiverViewWritten = get_bit(35);
+  f.m_Test = get_bit(36);
+  f.m_TestSerial = get_bit(37);
+  f.m_Bench = get_bit(38);
+  f.m_PanicHook = get_bit(39);
+  f.m_AsyncFunction = get_bit(40);
+  f.m_InferClosureResult = get_bit(42);
 
   const uint8_t cabi_raw = r.ReadU8();
   if (r.failed_ || cabi_raw > static_cast<uint8_t>(Function::CAbi::Local)) {
     r.Fail();
     return;
   }
-  f.c_abi = static_cast<Function::CAbi>(cabi_raw);
-  f.reflect_slot = r.ReadU8();
-  f.builtin_slot = r.ReadU8();
-  if (r.failed_ || f.reflect_slot > k_ReflectItems.size() ||
-      f.builtin_slot > k_BuiltinRoles.size()) {
+  f.m_CAbi = static_cast<Function::CAbi>(cabi_raw);
+  f.m_ReflectSlot = r.ReadU8();
+  f.m_BuiltinSlot = r.ReadU8();
+  if (r.failed_ || f.m_ReflectSlot > k_ReflectItems.size() ||
+      f.m_BuiltinSlot > k_BuiltinRoles.size()) {
     r.Fail();
     return;
   }
@@ -174,36 +174,36 @@ void AstDecoder::ReadFunction(Function& f) {
   if (r.failed_) {
     return;
   }
-  f.target_features.resize(tfn);
+  f.m_TargetFeatures.resize(tfn);
   for (size_t i = 0; i < tfn; ++i) {
-    f.target_features[i] = r.ReadString();
+    f.m_TargetFeatures[i] = r.ReadString();
   }
   const size_t itfn = r.Count(kAstCodecMaxVecItems, 1);
   if (r.failed_) {
     return;
   }
-  f.inherited_target_features.resize(itfn);
+  f.m_InheritedTargetFeatures.resize(itfn);
   for (size_t i = 0; i < itfn; ++i) {
-    f.inherited_target_features[i] = r.ReadString();
+    f.m_InheritedTargetFeatures[i] = r.ReadString();
   }
-  ReadGenericParams(f.generics);
-  ReadGenericParams(f.owner_bounds);
-  f.owner_bounds_span = r.ReadSpan();
-  f.owner_generics = static_cast<size_t>(r.ReadVarUint());
-  ReadOptType(f.method_type);
+  ReadGenericParams(f.m_Generics);
+  ReadGenericParams(f.m_OwnerBounds);
+  f.m_OwnerBoundsSpan = r.ReadSpan();
+  f.m_OwnerGenerics = static_cast<size_t>(r.ReadVarUint());
+  ReadOptType(f.m_MethodType);
   if (r.ReadBool()) {
-    f.conformance_statement = static_cast<size_t>(r.ReadVarUint());
+    f.m_ConformanceStatement = static_cast<size_t>(r.ReadVarUint());
   }
   const size_t ain = r.Count(kAstCodecMaxVecItems, 1);
   if (r.failed_) {
     return;
   }
-  f.also_implements.resize(ain);
+  f.m_AlsoImplements.resize(ain);
   for (size_t i = 0; i < ain; ++i) {
-    f.also_implements[i] = static_cast<size_t>(r.ReadVarUint());
+    f.m_AlsoImplements[i] = static_cast<size_t>(r.ReadVarUint());
   }
-  ReadOptType(f.receiver_path);
-  ReadOptType(f.conformance_qualifier);
+  ReadOptType(f.m_ReceiverPath);
+  ReadOptType(f.m_ConformanceQualifier);
   if (r.ReadBool()) {
     const size_t ban = r.Count(kAstCodecMaxVecItems, 3);
     if (r.failed_) {
@@ -216,24 +216,24 @@ void AstDecoder::ReadFunction(Function& f) {
         return;
       }
     }
-    f.bound_arguments = std::move(ba);
+    f.m_BoundArguments = std::move(ba);
   }
-  ReadType(f.result);
+  ReadType(f.m_Result);
   const size_t pn = r.Count(kAstCodecMaxVecItems, 6);
   if (r.failed_) {
     return;
   }
-  f.parameters.resize(pn);
+  f.m_Parameters.resize(pn);
   for (size_t i = 0; i < pn; ++i) {
-    auto& p = f.parameters[i];
-    p.name = r.ReadString();
-    ReadType(p.type);
-    p.span = r.ReadSpan();
-    p.mutable_binding = r.ReadBool();
-    p.symbol = static_cast<int>(r.ReadVarInt());
-    p.raw_address = r.ReadBool();
-    p.params = r.ReadBool();
-    p.pinning = r.ReadBool();
+    auto& p = f.m_Parameters[i];
+    p.m_Name = r.ReadString();
+    ReadType(p.m_Type);
+    p.m_Span = r.ReadSpan();
+    p.m_MutableBinding = r.ReadBool();
+    p.m_Symbol = static_cast<int>(r.ReadVarInt());
+    p.m_RawAddress = r.ReadBool();
+    p.m_Params = r.ReadBool();
+    p.m_Pinning = r.ReadBool();
     if (r.failed_) {
       return;
     }
@@ -242,110 +242,110 @@ void AstDecoder::ReadFunction(Function& f) {
   if (r.failed_) {
     return;
   }
-  f.replaces_parameters.resize(rpn);
+  f.m_ReplacesParameters.resize(rpn);
   for (size_t i = 0; i < rpn; ++i) {
-    f.replaces_parameters[i] = r.ReadBool();
+    f.m_ReplacesParameters[i] = r.ReadBool();
   }
   const size_t rsn = r.Count(kAstCodecMaxVecItems, 2);
   if (r.failed_) {
     return;
   }
-  f.replacement_spans.resize(rsn);
+  f.m_ReplacementSpans.resize(rsn);
   for (size_t i = 0; i < rsn; ++i) {
-    f.replacement_spans[i] = r.ReadSpan();
+    f.m_ReplacementSpans[i] = r.ReadSpan();
   }
   const size_t rcn = r.Count(kAstCodecMaxVecItems, 5);
   if (r.failed_) {
     return;
   }
-  f.replacement_calls.resize(rcn);
+  f.m_ReplacementCalls.resize(rcn);
   for (size_t i = 0; i < rcn; ++i) {
-    f.replacement_calls[i].callee = r.ReadString();
-    f.replacement_calls[i].callee_parameter =
+    f.m_ReplacementCalls[i].m_Callee = r.ReadString();
+    f.m_ReplacementCalls[i].m_CalleeParameter =
         static_cast<size_t>(r.ReadVarUint());
-    f.replacement_calls[i].parameter = static_cast<size_t>(r.ReadVarUint());
-    f.replacement_calls[i].span = r.ReadSpan();
+    f.m_ReplacementCalls[i].m_Parameter = static_cast<size_t>(r.ReadVarUint());
+    f.m_ReplacementCalls[i].m_Span = r.ReadSpan();
   }
-  f.body = ReadOptStmt();
-  f.lazy_body = r.ReadSpan();
-  ReadTargetPreds(f.target_conditions);
+  f.m_Body = ReadOptStmt();
+  f.m_LazyBody = r.ReadSpan();
+  ReadTargetPreds(f.m_TargetConditions);
   const size_t con = r.Count(kAstCodecMaxVecItems, 1);
   if (r.failed_) {
     return;
   }
-  f.closure_outer.resize(con);
+  f.m_ClosureOuter.resize(con);
   for (size_t i = 0; i < con; ++i) {
-    f.closure_outer[i] = r.ReadString();
+    f.m_ClosureOuter[i] = r.ReadString();
   }
   const size_t cmn = r.Count(kAstCodecMaxVecItems, 1);
   if (r.failed_) {
     return;
   }
-  f.closure_moves.resize(cmn);
+  f.m_ClosureMoves.resize(cmn);
   for (size_t i = 0; i < cmn; ++i) {
-    f.closure_moves[i] = r.ReadString();
+    f.m_ClosureMoves[i] = r.ReadString();
   }
   const size_t ccn = r.Count(kAstCodecMaxVecItems, 4);
   if (r.failed_) {
     return;
   }
-  f.closure_captures.resize(ccn);
+  f.m_ClosureCaptures.resize(ccn);
   for (size_t i = 0; i < ccn; ++i) {
-    auto& c = f.closure_captures[i];
-    c.name = r.ReadString();
+    auto& c = f.m_ClosureCaptures[i];
+    c.m_Name = r.ReadString();
     const uint8_t cbits = r.ReadU8();
-    c.assigned = (cbits & (1u << 0)) != 0;
-    c.receiver = (cbits & (1u << 1)) != 0;
-    c.called = (cbits & (1u << 2)) != 0;
-    c.by_copy = (cbits & (1u << 3)) != 0;
-    c.written_through = (cbits & (1u << 4)) != 0;
-    c.moved = (cbits & (1u << 5)) != 0;
-    c.consumed = (cbits & (1u << 6)) != 0;
-    c.reborrow = r.ReadU8();
+    c.m_Assigned = (cbits & (1u << 0)) != 0;
+    c.m_Receiver = (cbits & (1u << 1)) != 0;
+    c.m_Called = (cbits & (1u << 2)) != 0;
+    c.m_ByCopy = (cbits & (1u << 3)) != 0;
+    c.m_WrittenThrough = (cbits & (1u << 4)) != 0;
+    c.m_Moved = (cbits & (1u << 5)) != 0;
+    c.m_Consumed = (cbits & (1u << 6)) != 0;
+    c.m_Reborrow = r.ReadU8();
     const size_t mn = r.Count(kAstCodecMaxVecItems, 1);
     if (r.failed_) {
       return;
     }
-    c.methods.resize(mn);
+    c.m_Methods.resize(mn);
     for (size_t j = 0; j < mn; ++j) {
-      c.methods[j] = r.ReadString();
+      c.m_Methods[j] = r.ReadString();
     }
     const size_t psn = r.Count(kAstCodecMaxVecItems, 2);
     if (r.failed_) {
       return;
     }
-    c.passed.resize(psn);
+    c.m_Passed.resize(psn);
     for (size_t j = 0; j < psn; ++j) {
-      c.passed[j].first = r.ReadString();
-      c.passed[j].second = static_cast<size_t>(r.ReadVarUint());
+      c.m_Passed[j].first = r.ReadString();
+      c.m_Passed[j].second = static_cast<size_t>(r.ReadVarUint());
     }
   }
   const size_t pmn = r.Count(kAstCodecMaxVecItems, 2);
   if (r.failed_) {
     return;
   }
-  f.partial_moves.resize(pmn);
+  f.m_PartialMoves.resize(pmn);
   for (size_t i = 0; i < pmn; ++i) {
-    f.partial_moves[i].first = static_cast<int>(r.ReadVarInt());
+    f.m_PartialMoves[i].first = static_cast<int>(r.ReadVarInt());
     const size_t idxn = r.Count(kAstCodecMaxVecItems, 1);
     if (r.failed_) {
       return;
     }
-    f.partial_moves[i].second.resize(idxn);
+    f.m_PartialMoves[i].second.resize(idxn);
     for (size_t j = 0; j < idxn; ++j) {
-      f.partial_moves[i].second[j] = static_cast<size_t>(r.ReadVarUint());
+      f.m_PartialMoves[i].second[j] = static_cast<size_t>(r.ReadVarUint());
     }
   }
-  f.doc = r.ReadSpan();
-  f.test_name = r.ReadString();
-  f.test_panics = r.ReadString();
+  f.m_Doc = r.ReadSpan();
+  f.m_TestName = r.ReadString();
+  f.m_TestPanics = r.ReadString();
   const size_t ttn = r.Count(kAstCodecMaxVecItems, 1);
   if (r.failed_) {
     return;
   }
-  f.test_tags.resize(ttn);
+  f.m_TestTags.resize(ttn);
   for (size_t i = 0; i < ttn; ++i) {
-    f.test_tags[i] = r.ReadString();
+    f.m_TestTags[i] = r.ReadString();
   }
 }
 

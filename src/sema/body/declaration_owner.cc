@@ -18,12 +18,12 @@ template <typename Declaration>
 const Unit* UnitOwning(const Program& program, const Declaration& declaration,
                        std::vector<Declaration> Module::* members) {
   if constexpr (std::is_same_v<Declaration, Function>) {
-    if (program.check_index && members == &Module::functions) {
-      return program.check_index->Declarations().UnitFor(&declaration);
+    if (program.m_CheckIndex && members == &Module::m_Functions) {
+      return program.m_CheckIndex->Declarations().UnitFor(&declaration);
     }
   }
-  for (const auto& candidate : program.units) {
-    const auto& list = candidate->module.*members;
+  for (const auto& candidate : program.m_Units) {
+    const auto& list = candidate->m_Module.*members;
     if (!list.empty() && &declaration >= list.data() &&
         &declaration < list.data() + list.size()) {
       return candidate.get();
@@ -35,11 +35,11 @@ const Unit* UnitOwning(const Program& program, const Declaration& declaration,
 }  // namespace
 const Unit* FindDeclarationOwner(const Program& program,
                                  const Function& declaration) {
-  return UnitOwning(program, declaration, &Module::functions);
+  return UnitOwning(program, declaration, &Module::m_Functions);
 }
 const Unit* FindDeclarationOwner(const Program& program,
                                  const Constant& declaration) {
-  return UnitOwning(program, declaration, &Module::constants);
+  return UnitOwning(program, declaration, &Module::m_Constants);
 }
 
 }  // namespace Agni

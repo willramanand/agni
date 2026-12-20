@@ -40,34 +40,34 @@ void TestLocalTypes() {
 void TestDestructure() {
   ResolutionIndex index;
   auto program = testing::CheckModule("struct Pair{a:u32;b:u32;}");
-  auto& unit = *program.units.at(0);
-  auto& source = *unit.source;
-  auto& pair = unit.module.structures.at(0);
+  auto& unit = *program.m_Units.at(0);
+  auto& source = *unit.m_Source;
+  auto& pair = unit.m_Module.m_Structures.at(0);
   Require(FindUnitByModule(program, "test") == &unit &&
               !FindUnitByModule(program, "none"),
           "wrong module owner");
   BindingScopes scopes;
   Stmt stmt{};
-  stmt.expr = make_expr();
-  stmt.span = {1, 8};
-  stmt.type = pair.type;
+  stmt.m_Expr = MakeExpr();
+  stmt.m_Span = {1, 8};
+  stmt.m_Type = pair.m_Type;
   auto pattern = std::make_shared<Stmt::Destructure>();
-  pattern->fields = {"a", "b"};
-  pattern->names = {"other", "b"};
-  pattern->spans = {{1, 2}, {5, 6}};
-  stmt.destructure = pattern;
+  pattern->m_Fields = {"a", "b"};
+  pattern->m_Names = {"other", "b"};
+  pattern->m_Spans = {{1, 2}, {5, 6}};
+  stmt.m_Destructure = pattern;
   CheckDestructure(program, unit, source, scopes, stmt);
-  program.resolutions = &index;
+  program.m_Resolutions = &index;
   CheckDestructure(program, unit, source, scopes, stmt);
-  Require(index.references.size() == 1 &&
-              index.references[0].kind == SymbolReference::Field &&
-              index.references[0].span.m_Start == 1 &&
-              index.references[0].target == source.m_Path,
+  Require(index.m_References.size() == 1 &&
+              index.m_References[0].m_Kind == SymbolReference::Field &&
+              index.m_References[0].m_Span.m_Start == 1 &&
+              index.m_References[0].m_Target == source.m_Path,
           "renamed field reference lost");
   Require(
-      !IndexLink(program, source, {3, 3}, {}) && index.references.size() == 1,
+      !IndexLink(program, source, {3, 3}, {}) && index.m_References.size() == 1,
       "empty reference indexed");
-  pattern->fields = {"a", "a"};
+  pattern->m_Fields = {"a", "a"};
   ClearThreadBail();
   CheckDestructure(program, unit, source, scopes, stmt);
   const bool failed = CurrentThreadBail() == ThreadBailKind::Stop;
@@ -78,15 +78,15 @@ void TestDestructure() {
 }
 void TestLinearUse() {
   auto program = testing::CheckModule("linear struct Ticket{n:i32;}");
-  auto& unit = *program.units.at(0);
-  auto& ticket = unit.module.structures.at(0);
-  ticket.linear_consumers = {"finish", "release"};
-  Require(LinearConsumeHint(program, ticket.type)
+  auto& unit = *program.m_Units.at(0);
+  auto& ticket = unit.m_Module.m_Structures.at(0);
+  ticket.m_LinearConsumers = {"finish", "release"};
+  Require(LinearConsumeHint(program, ticket.m_Type)
               .ends_with(" or with finish / release"),
           "consumer list changed");
-  auto& source = *unit.source;
+  auto& source = *unit.m_Source;
   ClearThreadBail();
-  FailUnconsumed(program, source, ticket.type, "missing input", {1, 4});
+  FailUnconsumed(program, source, ticket.m_Type, "missing input", {1, 4});
   const bool failed = CurrentThreadBail() == ThreadBailKind::Stop;
   ClearThreadBail();
   Require(failed && source.m_Diagnostics.back().m_Facts &&

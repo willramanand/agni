@@ -18,202 +18,198 @@
 #include "model/Type.hpp"
 #include "source/SourceFile.hpp"
 
-namespace Agni::borrow_internal {
+namespace Agni::BorrowInternal
+{
 
 // Activates this thread's TypeFlags memo for the body checks of a check_borrows
 // run.
-class TypeFlagsScope {
-  TypeFlagsMemo* outer = active_type_flags;
+class TypeFlagsScope
+{
+    TypeFlagsMemo* m_Outer = g_ActiveTypeFlags;
 
- public:
-  explicit TypeFlagsScope(const Program& program) {
-    if (program.borrow_run == 0 ||
-        (outer && type_flags_run(*outer) != program.borrow_run)) {
-      active_type_flags =
-          nullptr;  // outside a run, or nested in another program's
-      return;
+public:
+    explicit TypeFlagsScope(const Program& program)
+    {
+        if (program.m_BorrowRun == 0 || (m_Outer && TypeFlagsRun(*m_Outer) != program.m_BorrowRun))
+        {
+            g_ActiveTypeFlags = nullptr; // outside a run, or nested in another program's
+            return;
+        }
+        if (m_Outer)
+        {
+            return; // nested in this run's own scope
+        }
+        g_ActiveTypeFlags = TypeFlagsForRun(program.m_BorrowRun);
     }
-    if (outer) {
-      return;  // nested in this run's own scope
+    TypeFlagsScope(const TypeFlagsScope&) = delete;
+    auto operator=(const TypeFlagsScope&) -> TypeFlagsScope& = delete;
+    ~TypeFlagsScope()
+    {
+        g_ActiveTypeFlags = m_Outer;
     }
-    active_type_flags = type_flags_for_run(program.borrow_run);
-  }
-  TypeFlagsScope(const TypeFlagsScope&) = delete;
-  TypeFlagsScope& operator=(const TypeFlagsScope&) = delete;
-  ~TypeFlagsScope() { active_type_flags = outer; }
 };
 
-uint64_t elapsed_micros(std::chrono::steady_clock::time_point start) {
-  return static_cast<uint64_t>(
-      std::chrono::duration_cast<std::chrono::microseconds>(
-          std::chrono::steady_clock::now() - start)
-          .count());
+auto ElapsedMicros(std::chrono::steady_clock::time_point start) -> uint64_t
+{
+    return static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count());
 }
-bool try_check_body(Source& source, Function& function, Program& program,
-                    const Agni::Borrow::BorrowOptions& policy,
-                    uint64_t* run_counter, Replay& replay,
-                    const ReceiverViewLookup* receiver_views,
-                    size_t current_unit, bool cancellation,
-                    borrow_results::Edges* result_calls) {
-  const TypeFlagsScope flags_scope(program);
-  const Agni::Borrow::Engine engine = policy.m_Engine;
-  const size_t first = source.m_Diagnostics.size();
-  // The facts sink's sizes before the body, so a replay can drop the sparse
-  // run's facts.
-  struct FactsMark {
-    BorrowFacts* facts = borrow_facts_sink();
-    size_t moves = facts ? facts->moves.size() : 0,
-           loans = facts ? facts->loans.size() : 0,
-           uses = facts ? facts->uses.size() : 0;
-    void cut() const {
-      if (facts) {
-        facts->moves.erase(
-            facts->moves.begin() + static_cast<std::ptrdiff_t>(moves),
-            facts->moves.end());
-        facts->loans.erase(
-            facts->loans.begin() + static_cast<std::ptrdiff_t>(loans),
-            facts->loans.end());
-        facts->uses.erase(
-            facts->uses.begin() + static_cast<std::ptrdiff_t>(uses),
-            facts->uses.end());
-      }
+auto TryCheckBody(Source& source, Function& function, Program& program, const Agni::Borrow::BorrowOptions& policy,
+                  uint64_t* runCounter, Replay& replay, const ReceiverViewLookup* receiverViews, size_t currentUnit,
+                  bool cancellation, BorrowResults::Edges* resultCalls) -> bool
+{
+    const TypeFlagsScope k_FlagsScope(program);
+    const Agni::Borrow::Engine k_Engine = policy.m_Engine;
+    const size_t k_First = source.m_Diagnostics.size();
+    // The facts sink's sizes before the body, so a replay can drop the sparse
+    // run's facts.
+    struct FactsMark
+    {
+        BorrowFacts* m_Facts = BorrowFactsSink();
+        size_t m_Moves = m_Facts ? m_Facts->m_Moves.size() : 0, m_Loans = m_Facts ? m_Facts->m_Loans.size() : 0,
+               m_Uses = m_Facts ? m_Facts->m_Uses.size() : 0;
+        void Cut() const
+        {
+            if (m_Facts)
+            {
+                m_Facts->m_Moves.erase(m_Facts->m_Moves.begin() + static_cast<std::ptrdiff_t>(m_Moves),
+                                       m_Facts->m_Moves.end());
+                m_Facts->m_Loans.erase(m_Facts->m_Loans.begin() + static_cast<std::ptrdiff_t>(m_Loans),
+                                       m_Facts->m_Loans.end());
+                m_Facts->m_Uses.erase(m_Facts->m_Uses.begin() + static_cast<std::ptrdiff_t>(m_Uses),
+                                      m_Facts->m_Uses.end());
+            }
+        }
+    } const k_Mark;
+    if (policy.UseDenseForSmallBody(function.m_Span.m_End - function.m_Span.m_Start))
+    {
+        BorrowAbort() = BorrowAbort::None;
+        BorrowChecker(source, function, program, policy, Agni::Borrow::Engine::Dense, 0, receiverViews, currentUnit,
+                      resultCalls)
+            .Run(cancellation, runCounter);
+        if (!BorrowAborted())
+        {
+            replay.m_Small = true;
+            return true;
+        }
+        if (source.m_Diagnostics.size() <= k_First || LastFailure().m_Source != &source ||
+            source.m_Diagnostics[k_First].m_Code != "E0002")
+        {
+            replay.m_Small = true;
+            return false; // the dense verdict is the oracle's: the body's result
+        }
+        // Dense out of budget: the sparse run below decides, on a fresh meter (the
+        // log keeps only the sparse units; the refused dense attempt is bounded by
+        // one budget).
+        source.m_Diagnostics.erase(source.m_Diagnostics.begin() + static_cast<std::ptrdiff_t>(k_First),
+                                   source.m_Diagnostics.end());
+        k_Mark.Cut();
     }
-  } const mark;
-  if (policy.UseDenseForSmallBody(function.span.m_End - function.span.m_Start)) {
-    borrow_abort() = BorrowAbort::none;
-    BorrowChecker(source, function, program, policy,
-                  Agni::Borrow::Engine::Dense, 0,
-                  receiver_views, current_unit, result_calls)
-        .run(cancellation, run_counter);
-    if (!borrow_aborted()) {
-      replay.small = true;
-      return true;
+    BorrowAbort() = BorrowAbort::None;
+    BorrowChecker(source, function, program, policy, k_Engine, 0, receiverViews, currentUnit, resultCalls)
+        .Run(cancellation, runCounter);
+    if (!BorrowAborted())
+    {
+        return true;
     }
-    if (source.m_Diagnostics.size() <= first ||
-        LastFailure().m_Source != &source ||
-        source.m_Diagnostics[first].m_Code != "E0002") {
-      replay.small = true;
-      return false;  // the dense verdict is the oracle's: the body's result
+    if (BorrowAbort() != BorrowAbort::AddressedMiss)
+    {
+        if (k_Engine != Agni::Borrow::Engine::Sparse || source.m_Diagnostics.size() <= k_First ||
+            LastFailure().m_Source != &source || source.m_Diagnostics[k_First].m_Code == "E0002" ||
+            (source.m_Diagnostics[k_First].m_Code == "E9000" && policy.m_Fault != Agni::Borrow::Fault::Replay &&
+             policy.m_Fault != Agni::Borrow::Fault::ReplayStop))
+        {
+            return false;
+        }
     }
-    // Dense out of budget: the sparse run below decides, on a fresh meter (the
-    // log keeps only the sparse units; the refused dense attempt is bounded by
-    // one budget).
-    source.m_Diagnostics.erase(
-        source.m_Diagnostics.begin() + static_cast<std::ptrdiff_t>(first),
-        source.m_Diagnostics.end());
-    mark.cut();
-  }
-  borrow_abort() = BorrowAbort::none;
-  BorrowChecker(source, function, program, policy, engine, 0, receiver_views,
-                current_unit, result_calls)
-      .run(cancellation, run_counter);
-  if (!borrow_aborted()) {
-    return true;
-  }
-  if (borrow_abort() != BorrowAbort::addressed_miss) {
-    if (engine != Agni::Borrow::Engine::Sparse ||
-        source.m_Diagnostics.size() <= first ||
-        LastFailure().m_Source != &source ||
-        source.m_Diagnostics[first].m_Code == "E0002" ||
-        (source.m_Diagnostics[first].m_Code == "E9000" &&
-         policy.m_Fault != Agni::Borrow::Fault::Replay &&
-         policy.m_Fault != Agni::Borrow::Fault::ReplayStop)) {
-      return false;
+    if (BorrowAbort() == BorrowAbort::AddressedMiss)
+    {
+        BorrowAbort() = BorrowAbort::None;
+        // D188: the dense rerun's result is the body's whole result (verdict,
+        // diagnostics, facts). D403: it gets the full per-body budget once (a fresh
+        // meter, not D184's shared one), so a body the dense engine alone accepts
+        // is never refused for the sparse run's partial work; total <= 2 budgets,
+        // still bounded. The log keeps both runs' units.
+        source.m_Diagnostics.erase(source.m_Diagnostics.begin() + static_cast<std::ptrdiff_t>(k_First),
+                                   source.m_Diagnostics.end());
+        k_Mark.Cut();
+        replay.m_AddressedMiss = true;
+        // The sparse partial joins the meter on every exit, a rerun that rejects
+        // (Stop, E0002 included) too: the log's units are both runs' either way.
+        struct Carry
+        {
+            uint64_t m_Partial = BorrowWork();
+            Carry() = default;
+            Carry(const Carry&) = delete;
+            auto operator=(const Carry&) -> Carry& = delete;
+            ~Carry()
+            {
+                BorrowWork() = std::min(BorrowWork(), UINT64_MAX - m_Partial) + m_Partial;
+            }
+        } const k_Carry;
+        replay.m_MissPartial = k_Carry.m_Partial;
+        BorrowChecker rerun(source, function, program, policy, Agni::Borrow::Engine::Dense, 0, receiverViews,
+                            currentUnit, resultCalls);
+        rerun.AfterAddressedMiss();
+        rerun.Run(cancellation, runCounter);
+        return !BorrowAborted();
     }
-  }
-  if (borrow_abort() == BorrowAbort::addressed_miss) {
-    borrow_abort() = BorrowAbort::none;
-    // D188: the dense rerun's result is the body's whole result (verdict,
-    // diagnostics, facts). D403: it gets the full per-body budget once (a fresh
-    // meter, not D184's shared one), so a body the dense engine alone accepts
-    // is never refused for the sparse run's partial work; total <= 2 budgets,
-    // still bounded. The log keeps both runs' units.
-    source.m_Diagnostics.erase(
-        source.m_Diagnostics.begin() + static_cast<std::ptrdiff_t>(first),
-        source.m_Diagnostics.end());
-    mark.cut();
-    replay.addressed_miss = true;
-    // The sparse partial joins the meter on every exit, a rerun that rejects
-    // (Stop, E0002 included) too: the log's units are both runs' either way.
-    struct Carry {
-      uint64_t partial = borrow_work();
-      Carry() = default;
-      Carry(const Carry&) = delete;
-      Carry& operator=(const Carry&) = delete;
-      ~Carry() {
-        borrow_work() = std::min(borrow_work(), UINT64_MAX - partial) + partial;
-      }
-    } const carry;
-    replay.miss_partial = carry.partial;
-    BorrowChecker rerun(source, function, program, policy,
-                        Agni::Borrow::Engine::Dense, 0,
-                        receiver_views, current_unit, result_calls);
-    rerun.after_addressed_miss();
-    rerun.run(cancellation, run_counter);
-    return !borrow_aborted();
-  }
-  const auto offset = static_cast<std::ptrdiff_t>(first);
-  std::vector<Diagnostic> sparse(source.m_Diagnostics.begin() + offset,
-                                 source.m_Diagnostics.end());
-  source.m_Diagnostics.erase(source.m_Diagnostics.begin() + offset,
-                           source.m_Diagnostics.end());
-  mark.cut();
-  replay.sparse_first = sparse.front();
-  replay.sparse_units = borrow_work();
-  const auto start = std::chrono::steady_clock::now();
-  // The replay continues the sparse run's meter (one budget per body, not two).
-  // A replay that runs out of it keeps the sparse diagnostics: the body is
-  // rejected either way, and the sparse error is real, where E0002 would only
-  // say the diagnostic got too expensive; the borrow log records the cut
-  // ("out":true). Any other Stop (E9000 from a check hook, a failure in another
-  // source) is the replay's own verdict and propagates unchanged; a Stop that
-  // added nothing here gets the sparse diagnostics back, so the rejected body
-  // keeps one.
-  if (policy.m_Fault == Agni::Borrow::Fault::ReplayStop) {
-    replay.micros = elapsed_micros(start);
-    source.m_Diagnostics.insert(source.m_Diagnostics.end(), sparse.begin(),
-                              sparse.end());
-    record_stop();
+    const auto k_Offset = static_cast<std::ptrdiff_t>(k_First);
+    std::vector<Diagnostic> sparse(source.m_Diagnostics.begin() + k_Offset, source.m_Diagnostics.end());
+    source.m_Diagnostics.erase(source.m_Diagnostics.begin() + k_Offset, source.m_Diagnostics.end());
+    k_Mark.Cut();
+    replay.m_SparseFirst = sparse.front();
+    replay.m_SparseUnits = BorrowWork();
+    const auto k_Start = std::chrono::steady_clock::now();
+    // The replay continues the sparse run's meter (one budget per body, not two).
+    // A replay that runs out of it keeps the sparse diagnostics: the body is
+    // rejected either way, and the sparse error is real, where E0002 would only
+    // say the diagnostic got too expensive; the borrow log records the cut
+    // ("out":true). Any other Stop (E9000 from a check hook, a failure in another
+    // source) is the replay's own verdict and propagates unchanged; a Stop that
+    // added nothing here gets the sparse diagnostics back, so the rejected body
+    // keeps one.
+    if (policy.m_Fault == Agni::Borrow::Fault::ReplayStop)
+    {
+        replay.m_Micros = ElapsedMicros(k_Start);
+        source.m_Diagnostics.insert(source.m_Diagnostics.end(), sparse.begin(), sparse.end());
+        RecordStop();
+        return false;
+    }
+    BorrowAbort() = BorrowAbort::None;
+    BorrowChecker(source, function, program, policy, Agni::Borrow::Engine::Dense, replay.m_SparseUnits, receiverViews,
+                  currentUnit, resultCalls)
+        .Run(cancellation, runCounter);
+    if (BorrowAborted())
+    {
+        if (source.m_Diagnostics.size() <= k_First || LastFailure().m_Source != &source ||
+            source.m_Diagnostics[k_First].m_Code != "E0002")
+        {
+            replay.m_Micros = ElapsedMicros(k_Start);
+            if (source.m_Diagnostics.size() <= k_First)
+            {
+                source.m_Diagnostics.insert(source.m_Diagnostics.end(), sparse.begin(), sparse.end());
+            }
+            return false;
+        }
+        source.m_Diagnostics.erase(source.m_Diagnostics.begin() + k_Offset, source.m_Diagnostics.end());
+        replay.m_OutOfBudget = true;
+    }
+    replay.m_Micros = ElapsedMicros(k_Start);
+    source.m_Diagnostics.insert(source.m_Diagnostics.end(), sparse.begin(), sparse.end());
+    RecordStop();
     return false;
-  }
-  borrow_abort() = BorrowAbort::none;
-  BorrowChecker(source, function, program, policy,
-                Agni::Borrow::Engine::Dense,
-                replay.sparse_units, receiver_views, current_unit,
-                result_calls)
-      .run(cancellation, run_counter);
-  if (borrow_aborted()) {
-    if (source.m_Diagnostics.size() <= first ||
-        LastFailure().m_Source != &source ||
-        source.m_Diagnostics[first].m_Code != "E0002") {
-      replay.micros = elapsed_micros(start);
-      if (source.m_Diagnostics.size() <= first) {
-        source.m_Diagnostics.insert(source.m_Diagnostics.end(), sparse.begin(),
-                                  sparse.end());
-      }
-      return false;
+}
+
+void CheckBody(Source& source, Function& function, Program& program, const Agni::Borrow::BorrowOptions& policy,
+               uint64_t* runCounter, Replay& replay, const ReceiverViewLookup* receiverViews, size_t currentUnit,
+               bool cancellation, BorrowResults::Edges* resultCalls)
+{
+    if (!TryCheckBody(source, function, program, policy, runCounter, replay, receiverViews, currentUnit, cancellation,
+                      resultCalls))
+    {
+        SetThreadBail(ThreadBailKind::Stop);
     }
-    source.m_Diagnostics.erase(source.m_Diagnostics.begin() + offset,
-                             source.m_Diagnostics.end());
-    replay.out_of_budget = true;
-  }
-  replay.micros = elapsed_micros(start);
-  source.m_Diagnostics.insert(source.m_Diagnostics.end(), sparse.begin(),
-                            sparse.end());
-  record_stop();
-  return false;
 }
 
-void check_body(Source& source, Function& function, Program& program,
-                const Agni::Borrow::BorrowOptions& policy, uint64_t* run_counter,
-                Replay& replay, const ReceiverViewLookup* receiver_views,
-                size_t current_unit, bool cancellation,
-                borrow_results::Edges* result_calls) {
-  if (!try_check_body(source, function, program, policy, run_counter, replay,
-                      receiver_views, current_unit, cancellation,
-                      result_calls)) {
-    SetThreadBail(ThreadBailKind::Stop);
-  }
-}
-
-}  // namespace Agni::borrow_internal
+} // namespace Agni::BorrowInternal

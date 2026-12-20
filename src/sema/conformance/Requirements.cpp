@@ -37,9 +37,9 @@ namespace Agni
 
 static auto InterfaceParameter(const Interface& interface, const Type& t) -> bool
 {
-    for (const auto& g : interface.generics)
+    for (const auto& g : interface.m_Generics)
     {
-        if (t.form == Type::Named && t.name == g.name)
+        if (t.m_Form == Type::Form::Named && t.m_Name == g.m_Name)
         {
             return true;
         }
@@ -48,38 +48,38 @@ static auto InterfaceParameter(const Interface& interface, const Type& t) -> boo
 }
 auto MentionsRequirementSelf(const Interface& interface, const Type& t) -> bool
 {
-    if (t.form == Type::Tuple && t.params)
+    if (t.m_Form == Type::Form::Tuple && t.m_Params)
     {
-        return std::ranges::any_of(*t.params,
+        return std::ranges::any_of(*t.m_Params,
                                    [&](const Type& p)
                                    {
                                        return MentionsRequirementSelf(interface, p);
                                    });
     }
-    if (t.form == Type::Named)
+    if (t.m_Form == Type::Form::Named)
     {
-        return t.name == "Self" || t.name.starts_with("Self.") || InterfaceParameter(interface, t) ||
-               (t.args && std::ranges::any_of(*t.args,
+        return t.m_Name == "Self" || t.m_Name.StartsWith("Self.") || InterfaceParameter(interface, t) ||
+               (t.m_Args && std::ranges::any_of(*t.m_Args,
                                               [](const auto& a)
                                               {
                                                   return SpellsSelf(a.type);
                                               }));
     }
-    return (t.element && MentionsRequirementSelf(interface, *t.element)) ||
-           (t.error && MentionsRequirementSelf(interface, *t.error));
+    return (t.m_Element && MentionsRequirementSelf(interface, *t.m_Element)) ||
+           (t.m_Error && MentionsRequirementSelf(interface, *t.m_Error));
 }
 // A bare `Self` anywhere in `t` (not a `Self.Name` projection).
 static auto SpellsBareSelf(const Type& t) -> bool
 {
-    if (t.form == Type::Named && t.name == "Self")
+    if (t.m_Form == Type::Form::Named && t.m_Name == "Self")
     {
         return true;
     }
-    if (t.params && std::ranges::any_of(*t.params, SpellsBareSelf))
+    if (t.m_Params && std::ranges::any_of(*t.m_Params, SpellsBareSelf))
     {
         return true;
     }
-    if (t.args && std::ranges::any_of(*t.args,
+    if (t.m_Args && std::ranges::any_of(*t.m_Args,
                                       [](const auto& a)
                                       {
                                           return SpellsBareSelf(a.type);
@@ -87,7 +87,7 @@ static auto SpellsBareSelf(const Type& t) -> bool
     {
         return true;
     }
-    return (t.element && SpellsBareSelf(*t.element)) || (t.error && SpellsBareSelf(*t.error));
+    return (t.m_Element && SpellsBareSelf(*t.m_Element)) || (t.m_Error && SpellsBareSelf(*t.m_Error));
 }
 // A requirement's written type: every non-Self part resolves, `Self.Name` names
 // one of the interface's associated types.
@@ -104,23 +104,23 @@ auto RequirementMatcher::ResolveNonThrowing(Unit& unit, const Interface& interfa
         m_Parts.insert_or_assign({&interface, &t}, std::move(resolved));
         return SemaBailKind::None;
     }
-    if (t.form == Type::Named)
+    if (t.m_Form == Type::Form::Named)
     {
-        if (t.name == "Self" || InterfaceParameter(interface, t))
+        if (t.m_Name == "Self" || InterfaceParameter(interface, t))
         {
             return SemaBailKind::None;
         }
-        if (t.args)
+        if (t.m_Args)
         { // R9 step 1: `Poll<Self.Output>` (args name associated
           // types)
             static_cast<void>(
-                ResolveSelfArgs(m_Program, unit, &interface, t, ScopedParameter(unit, interface.span, "Self"), span));
+                ResolveSelfArgs(m_Program, unit, &interface, t, ScopedParameter(unit, interface.m_Span, "Self"), span));
             return SemaBailKind::None;
         }
-        const auto name = std::string(t.name).substr(5);
-        for (const auto& a : interface.types)
+        const auto name = std::string(t.m_Name).substr(5);
+        for (const auto& a : interface.m_Types)
         {
-            if (a.name == name)
+            if (a.m_Name == name)
             {
                 return SemaBailKind::None;
             }
@@ -128,19 +128,19 @@ auto RequirementMatcher::ResolveNonThrowing(Unit& unit, const Interface& interfa
         if (name.ends_with(".Op"))
         {
             const auto method = std::string_view(name).substr(0, name.size() - 3);
-            for (const auto& req : interface.requirements)
+            for (const auto& req : interface.m_Requirements)
             {
-                if (req.name == method && req.async_function)
+                if (req.m_Name == method && req.m_AsyncFunction)
                 {
                     return SemaBailKind::None;
                 }
             }
         }
-        return FailNonThrowing(*unit.source, "E0102", "interface has no associated type '" + name + "'", span);
+        return FailNonThrowing(*unit.m_Source, "E0102", "interface has no associated type '" + name + "'", span);
     }
-    if (t.form == Type::Tuple && t.params)
+    if (t.m_Form == Type::Form::Tuple && t.m_Params)
     {
-        for (const auto& elem : *t.params)
+        for (const auto& elem : *t.m_Params)
         {
             if (const auto bail = ResolveNonThrowing(unit, interface, elem, span); bail != SemaBailKind::None)
             {
@@ -149,31 +149,31 @@ auto RequirementMatcher::ResolveNonThrowing(Unit& unit, const Interface& interfa
         }
         return SemaBailKind::None;
     }
-    if (t.form == Type::Array)
+    if (t.m_Form == Type::Form::Array)
     {
         // RF2.d.7 (F-047): arrays / slices of associated types or interface
         // parameters
         // (`Slice<Self.Item>`) check like their element; a bare `Self` element
         // stays E0901.
-        if (SpellsBareSelf(*t.element))
+        if (SpellsBareSelf(*t.m_Element))
         {
-            return FailNonThrowing(*unit.source, "E0901", "arrays of Self in interfaces are not implemented", span);
+            return FailNonThrowing(*unit.m_Source, "E0901", "arrays of Self in interfaces are not implemented", span);
         }
-        if (t.length != Type::unsized && t.length_expr)
+        if (t.m_Length != Type::k_Unsized && t.m_LengthExpr)
         {
-            m_Lengths.insert_or_assign({&interface, &t}, FoldLength(m_Program, unit, *t.length_expr, nullptr));
+            m_Lengths.insert_or_assign({&interface, &t}, FoldLength(m_Program, unit, *t.m_LengthExpr, nullptr));
         }
     }
-    if (t.error)
+    if (t.m_Error)
     {
-        if (const auto bail = ResolveNonThrowing(unit, interface, *t.error, span); bail != SemaBailKind::None)
+        if (const auto bail = ResolveNonThrowing(unit, interface, *t.m_Error, span); bail != SemaBailKind::None)
         {
             return bail;
         }
     }
-    if (t.element)
+    if (t.m_Element)
     {
-        return ResolveNonThrowing(unit, interface, *t.element, span);
+        return ResolveNonThrowing(unit, interface, *t.m_Element, span);
     }
     return SemaBailKind::None;
 }
@@ -203,24 +203,24 @@ auto RequirementMatcher::MatchesType(const Type& want, const Type& got, const Re
         }
         return resolved == got;
     }
-    if (want.form == Type::Named && want.args)
+    if (want.m_Form == Type::Form::Named && want.m_Args)
     {
         // R9 step 1: `Poll<Self.Output>`: resolve over an opaque Self, then map
         // Self and its projections to the impl's type and associated types.
         const Type parametric = ResolveSelfArgs(m_Program, *c.m_Owner, c.m_Interface, want,
-                                                ScopedParameter(*c.m_Owner, c.m_Interface->span, "Self"), span);
+                                                ScopedParameter(*c.m_Owner, c.m_Interface->m_Span, "Self"), span);
         std::function<Type(const Type&)> map = [&](const Type& t) -> Type
         {
-            if (t.form == Type::Parameter)
+            if (t.m_Form == Type::Form::Parameter)
             {
                 if (const auto parts = projection_parts(t); parts && parts->first == "Self")
                 {
                     const auto found = c.m_Types.find(parts->second);
                     return found != c.m_Types.end() ? found->second : t;
                 }
-                return t.name == "Self" ? *c.m_Self : t;
+                return t.m_Name == "Self" ? *c.m_Self : t;
             }
-            if (t.form == Type::Named && NeedsSubstitution(t))
+            if (t.m_Form == Type::Form::Named && NeedsSubstitution(t))
             {
                 Type mapped = substitute_instance_type(m_Program, t, map);
                 if (HasThreadBail())
@@ -229,27 +229,27 @@ auto RequirementMatcher::MatchesType(const Type& want, const Type& got, const Re
                 }
                 return mapped;
             }
-            if (t.element && t.form != Type::Named && !t.signature_leaf())
+            if (t.m_Element && t.m_Form != Type::Form::Named && !t.SignatureLeaf())
             {
-                auto element = map(*t.element);
+                auto element = map(*t.m_Element);
                 if (bail != SemaBailKind::None)
                 {
                     return Type{};
                 }
-                if (t.form == Type::Result)
+                if (t.m_Form == Type::Form::Result)
                 {
-                    auto error = map(*t.error);
+                    auto error = map(*t.m_Error);
                     if (bail != SemaBailKind::None)
                     {
                         return Type{};
                     }
-                    return Type::result(std::move(element), std::move(error));
+                    return Type::Result(std::move(element), std::move(error));
                 }
-                if (t.form == Type::Array)
+                if (t.m_Form == Type::Form::Array)
                 {
                     return rebuild_array_type(std::move(element), t);
                 }
-                return Type::compose(t.form, std::move(element));
+                return Type::Compose(t.m_Form, std::move(element));
             }
             return t;
         };
@@ -264,61 +264,61 @@ auto RequirementMatcher::MatchesType(const Type& want, const Type& got, const Re
         }
         return mapped == got;
     }
-    if (want.form == Type::Named)
+    if (want.m_Form == Type::Form::Named)
     {
-        if (want.name == "Self")
+        if (want.m_Name == "Self")
         {
             return got == *c.m_Self;
         }
-        if (auto argument = c.m_Arguments.find(want.name.str()); argument != c.m_Arguments.end())
+        if (auto argument = c.m_Arguments.find(want.m_Name.Str()); argument != c.m_Arguments.end())
         {
             return got == argument->second;
         }
-        auto found = c.m_Types.find(std::string(want.name).substr(5));
+        auto found = c.m_Types.find(std::string(want.m_Name).substr(5));
         if (found == c.m_Types.end())
         {
-            bail = FailNonThrowing(*c.m_Owner->source, "E0102",
-                                   "interface has no associated type '" + std::string(want.name).substr(5) + "'", span);
+            bail = FailNonThrowing(*c.m_Owner->m_Source, "E0102",
+                                   "interface has no associated type '" + std::string(want.m_Name).substr(5) + "'", span);
             return false;
         }
         return got == found->second;
     }
-    if (want.form == Type::Tuple && want.params)
+    if (want.m_Form == Type::Form::Tuple && want.m_Params)
     {
-        if (!got.is_tuple_type() || !got.params || want.params->size() != got.params->size())
+        if (!got.IsTupleType() || !got.m_Params || want.m_Params->size() != got.m_Params->size())
         {
             return false;
         }
-        for (size_t i = 0; i < want.params->size(); ++i)
+        for (size_t i = 0; i < want.m_Params->size(); ++i)
         {
-            if (!MatchesType((*want.params)[i], (*got.params)[i], c, span, bail))
+            if (!MatchesType((*want.m_Params)[i], (*got.m_Params)[i], c, span, bail))
             {
                 return false;
             }
         }
         return true;
     }
-    if (want.form == Type::Array)
+    if (want.m_Form == Type::Form::Array)
     { // RF2.d.7 (F-047): same length, matching element
-        uint64_t length = want.length;
-        if (want.length != Type::unsized && want.length_expr)
+        uint64_t length = want.m_Length;
+        if (want.m_Length != Type::k_Unsized && want.m_LengthExpr)
         {
             const auto found = m_Lengths.find({c.m_Interface, &want});
             length = found != m_Lengths.end() ? found->second
-                                              : FoldLength(m_Program, *c.m_Owner, *want.length_expr, nullptr);
+                                              : FoldLength(m_Program, *c.m_Owner, *want.m_LengthExpr, nullptr);
         }
-        return got.form == Type::Array && !got.length_expr && got.element && got.length == length &&
-               MatchesType(*want.element, *got.element, c, span, bail);
+        return got.m_Form == Type::Form::Array && !got.m_LengthExpr && got.m_Element && got.m_Length == length &&
+               MatchesType(*want.m_Element, *got.m_Element, c, span, bail);
     }
-    if (want.form != got.form || !got.element)
+    if (want.m_Form != got.m_Form || !got.m_Element)
     {
         return false;
     }
-    if (want.form == Type::Result && !MatchesType(*want.error, *got.error, c, span, bail))
+    if (want.m_Form == Type::Form::Result && !MatchesType(*want.m_Error, *got.m_Error, c, span, bail))
     {
         return false;
     }
-    return MatchesType(*want.element, *got.element, c, span, bail);
+    return MatchesType(*want.m_Element, *got.m_Element, c, span, bail);
 }
 auto RequirementMatcher::Matches(const Function& r, const Function& f, const RequirementBindings& c) const -> bool
 {
@@ -338,12 +338,12 @@ auto RequirementMatcher::MatchesNonThrowing(const Function& r, const Function& f
     // Match them in the method's scope, just as we would instantiate a generic
     // call. The declaration and method parameters already agree in spelling and
     // order.
-    if (f.owner_generics && (!f.owner_bounds.empty() || f.conformance_statement))
+    if (f.m_OwnerGenerics && (!f.m_OwnerBounds.empty() || f.m_ConformanceStatement))
     {
-        Bindings owner(f.generics.size());
-        for (size_t i = 0; i < f.owner_generics; ++i)
+        Bindings owner(f.m_Generics.size());
+        for (size_t i = 0; i < f.m_OwnerGenerics; ++i)
         {
-            owner[i] = f.generics[i].type;
+            owner[i] = f.m_Generics[i].m_Type;
         }
         auto local = c;
         const auto self = SubstituteGeneric(m_Program, f, *c.m_Self, owner);
@@ -366,17 +366,17 @@ auto RequirementMatcher::MatchesInScope(const Function& r, const Function& f, co
     // A method's own type parameters (past the owner's, D476) must match the
     // requirement's: a generic `fn S.get<T>` cannot meet a non-generic
     // requirement (is1-a4 review; a bound call would have no instance to link).
-    bool same = r.parameters.size() == f.parameters.size() &&
-                f.generics.size() - std::min(f.owner_generics, f.generics.size()) == r.generics.size() &&
-                r.unsafe_function == f.unsafe_function && r.async_function == f.async_function &&
-                MatchesType(r.result, f.result, c, r.span, bail);
+    bool same = r.m_Parameters.size() == f.m_Parameters.size() &&
+                f.m_Generics.size() - std::min(f.m_OwnerGenerics, f.m_Generics.size()) == r.m_Generics.size() &&
+                r.m_UnsafeFunction == f.m_UnsafeFunction && r.m_AsyncFunction == f.m_AsyncFunction &&
+                MatchesType(r.m_Result, f.m_Result, c, r.m_Span, bail);
     if (bail != SemaBailKind::None)
     {
         return false;
     }
-    for (size_t i = 0; same && i < f.parameters.size(); ++i)
+    for (size_t i = 0; same && i < f.m_Parameters.size(); ++i)
     {
-        same = MatchesType(r.parameters[i].type, f.parameters[i].type, c, r.parameters[i].span, bail);
+        same = MatchesType(r.m_Parameters[i].m_Type, f.m_Parameters[i].m_Type, c, r.m_Parameters[i].m_Span, bail);
         if (bail != SemaBailKind::None)
         {
             return false;
@@ -389,52 +389,52 @@ auto RequirementMatcher::MatchesInScope(const Function& r, const Function& f, co
     // one).
     const auto borrows = [&](const Function& g, const Type& t)
     {
-        if (&g != &r || t.contains_borrow() || MentionsRequirementSelf(*c.m_Interface, t))
+        if (&g != &r || t.ContainsBorrow() || MentionsRequirementSelf(*c.m_Interface, t))
         {
-            return t.contains_borrow();
+            return t.ContainsBorrow();
         }
         const auto found = m_Parts.find({c.m_Interface, &t});
-        return (found != m_Parts.end() ? found->second : ResolveType(m_Program, *c.m_Owner, t, r.span))
-            .contains_borrow();
+        return (found != m_Parts.end() ? found->second : ResolveType(m_Program, *c.m_Owner, t, r.m_Span))
+            .ContainsBorrow();
     };
     auto from = [&](const Function& g) -> std::optional<size_t>
     {
         std::optional<size_t> found;
-        for (size_t i = 0; i < g.parameters.size(); ++i)
+        for (size_t i = 0; i < g.m_Parameters.size(); ++i)
         {
-            const auto& p = g.parameters[i];
-            if (!g.borrow_from.empty() ? p.name == g.borrow_from : borrows(g, p.type) && !found)
+            const auto& p = g.m_Parameters[i];
+            if (!g.m_BorrowFrom.empty() ? p.m_Name == g.m_BorrowFrom : borrows(g, p.m_Type) && !found)
             {
                 found = i;
             }
-            if (g.borrow_from.empty() && i == 0 && found && p.name == "self")
+            if (g.m_BorrowFrom.empty() && i == 0 && found && p.m_Name == "self")
             {
                 break;
             }
         }
-        return borrows(g, g.result) ? found : std::nullopt;
+        return borrows(g, g.m_Result) ? found : std::nullopt;
     };
     // R4-14 (D949): `from a, b` sets match in any order.
     auto more = [](const Function& g)
     {
         std::vector<size_t> listed;
-        for (size_t i = 0; i < g.parameters.size(); ++i)
+        for (size_t i = 0; i < g.m_Parameters.size(); ++i)
         {
-            const auto& name = g.parameters[i].name;
-            if (name == g.borrow_from ||
-                std::find(g.borrow_from_more.begin(), g.borrow_from_more.end(), name) != g.borrow_from_more.end())
+            const auto& name = g.m_Parameters[i].m_Name;
+            if (name == g.m_BorrowFrom ||
+                std::find(g.m_BorrowFromMore.begin(), g.m_BorrowFromMore.end(), name) != g.m_BorrowFromMore.end())
             {
                 listed.push_back(i);
             }
         }
         return listed;
     };
-    if (MentionsRefAssociated(*c.m_Interface, r.result))
+    if (MentionsRefAssociated(*c.m_Interface, r.m_Result))
     {
         return same; // CheckLendingImplementation checked the impl's contract
                      // (D124)
     }
-    if (!r.borrow_from_more.empty() || !f.borrow_from_more.empty())
+    if (!r.m_BorrowFromMore.empty() || !f.m_BorrowFromMore.empty())
     {
         same = same && more(r) == more(f);
     }
@@ -442,7 +442,7 @@ auto RequirementMatcher::MatchesInScope(const Function& r, const Function& f, co
     {
         same = same && from(r) == from(f);
     }
-    same = same && r.borrow_from_fields == f.borrow_from_fields;
+    same = same && r.m_BorrowFromFields == f.m_BorrowFromFields;
     return same;
 }
 

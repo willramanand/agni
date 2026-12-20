@@ -126,17 +126,17 @@ Recheck Recheck(Analysis& result, Analysis& base, Module& module,
     result.fallback = std::move(reason);
     return Recheck::kRefused;
   };
-  if (!base.reusable || !base.program || base.program->units.empty()) {
+  if (!base.reusable || !base.program || base.program->m_Units.empty()) {
     return refuse("not reusable");
   }
   auto& program = *base.program;
-  if (base.target != target.name || program.target != &target ||
-      program.build.test_build != build.test_build) {
+  if (base.target != target.name || program.m_Target != &target ||
+      program.m_Build.test_build != build.test_build) {
     return refuse("target");
   }
   // L4: only the loader reads `@build::embed` files (package-root check, input
   // record).
-  if (!module.embeds.empty()) {
+  if (!module.m_Embeds.empty()) {
     return refuse("embed");
   }
   if (base.project != result.project) {
@@ -168,20 +168,20 @@ Recheck Recheck(Analysis& result, Analysis& base, Module& module,
       }
     }
     void Restore() {
-      base.program->units[0]->source = base.source.get();
-      base.program->resolutions = &base.index;
+      base.program->m_Units[0]->m_Source = base.source.get();
+      base.program->m_Resolutions = &base.index;
       if (moved) {
         // The other units' links move back with the root's own: the base stays
         // reusable, so its list must be complete again (index.references
         // invariant).
         const std::string root = result.source->m_Path;
-        base.index.references = std::move(result.index.references);
-        std::erase_if(base.index.references,
+        base.index.m_References = std::move(result.index.m_References);
+        std::erase_if(base.index.m_References,
                       [&](const SymbolReference& reference) {
-                        return reference.file == root;
+                        return reference.m_File == root;
                       });
-        base.index.references.insert(
-            base.index.references.end(),
+        base.index.m_References.insert(
+            base.index.m_References.end(),
             std::make_move_iterator(root_references.begin()),
             std::make_move_iterator(root_references.end()));
       }
@@ -207,7 +207,7 @@ Recheck Recheck(Analysis& result, Analysis& base, Module& module,
     ClearThreadBail();
     return again("stopped");
   };
-    forget_root_checking(program);
+    ForgetRootChecking(program);
     if (auto bailed = bail_after_step()) {
       return *bailed;
     }
@@ -220,46 +220,46 @@ Recheck Recheck(Analysis& result, Analysis& base, Module& module,
     if (auto bailed = bail_after_step()) {
       return *bailed;
     }
-    if (!RefuseStdOnly(*program.units[0])) {
+    if (!RefuseStdOnly(*program.m_Units[0])) {
       return again("stopped");
     }
-    program.resolutions = &result.index;
+    program.m_Resolutions = &result.index;
     // The other units' links. A probe's base is the probe's alone (job_for), so
     // its references are moved, not copied (D272).
-    if (result.index.probing) {
+    if (result.index.m_Probing) {
       hold.moved = true;
-      result.index.references = std::move(base.index.references);
+      result.index.m_References = std::move(base.index.m_References);
       const auto split = std::stable_partition(
-          result.index.references.begin(), result.index.references.end(),
+          result.index.m_References.begin(), result.index.m_References.end(),
           [&](const SymbolReference& reference) {
-            return reference.file != source.m_Path;
+            return reference.m_File != source.m_Path;
           });
       hold.root_references.assign(
           std::make_move_iterator(split),
-          std::make_move_iterator(result.index.references.end()));
-      result.index.references.erase(split, result.index.references.end());
+          std::make_move_iterator(result.index.m_References.end()));
+      result.index.m_References.erase(split, result.index.m_References.end());
     } else {
-      for (const auto& reference : base.index.references) {
-        if (reference.file != source.m_Path) {
-          result.index.references.push_back(reference);
+      for (const auto& reference : base.index.m_References) {
+        if (reference.m_File != source.m_Path) {
+          result.index.m_References.push_back(reference);
         }
       }
     }
     std::optional<PollObserver> hold_observer;  // test hold inside the recheck
-    if (auto observer = RecheckHold(source.m_Path, result.index.probing)) {
+    if (auto observer = RecheckHold(source.m_Path, result.index.m_Probing)) {
       hold_observer.emplace(std::move(observer));
     }
-      recheck_root(program, false, needs_full);
+      RecheckRoot(program, false, needs_full);
       if (CurrentThreadBail() == ThreadBailKind::Cancelled) {
         return cancel_recheck();
       }
-      if (HasThreadBail() || !program.phases_complete ||
+      if (HasThreadBail() || !program.m_PhasesComplete ||
           !source.m_Diagnostics.empty()) {
         ClearThreadBail();
         stopped = true;
       } else if (syntax_failed) {
         stopped = true;  // an incomplete file is never borrow-checked (D227)
-      } else if (!result.index.probing) {  // probes skip the borrow check (D259)
+      } else if (!result.index.m_Probing) {  // probes skip the borrow check (D259)
         uint64_t borrow_work = 0;
         if (!TryCheckBorrows(program, borrow_work, true, &result.facts)) {
           if (CurrentThreadBail() == ThreadBailKind::Cancelled) {
@@ -281,8 +281,8 @@ Recheck Recheck(Analysis& result, Analysis& base, Module& module,
   if (needs_full) {
     return again("shape");  // D242
   }
-  for (size_t i = 1; i < program.units.size(); ++i) {
-    if (!program.units[i]->source->m_Diagnostics.empty()) {
+  for (size_t i = 1; i < program.m_Units.size(); ++i) {
+    if (!program.m_Units[i]->m_Source->m_Diagnostics.empty()) {
       return again("import diagnostics");
     }
   }
@@ -314,7 +314,7 @@ std::shared_ptr<Analysis> AnalyzeOnce(
   auto result = std::make_shared<Analysis>();
   result->version = version;
   result->target = target.name;
-  result->index.probing =
+  result->index.m_Probing =
       probing;  // a probe recheck records into this index too (D256)
   auto path_text = TryPathString(path);
   if (!path_text) {
@@ -339,13 +339,13 @@ std::shared_ptr<Analysis> AnalyzeOnce(
     std::vector<Token> tokens;
     Module module;
     if (!TryLex(source, tokens) ||
-        !TryParse(source, tokens, module, {.layout = &result->layout})) {
+        !TryParse(source, tokens, module, {.m_Layout = &result->layout})) {
       result->complete = false;
       return result;
     }
-    for (const auto& import : module.imports) {
-      result->imports.emplace_back(import.path, import.span);
-      result->import_aliases[import.alias] = import.path;
+    for (const auto& import : module.m_Imports) {
+      result->imports.emplace_back(import.m_Path, import.m_Span);
+      result->import_aliases[import.m_Alias] = import.m_Path;
     }
     // Recovered syntax errors: what parsed still loads and type-checks, so
     // hover and definition keep working while one function is mid-edit (D227).
@@ -373,7 +373,7 @@ std::shared_ptr<Analysis> AnalyzeOnce(
         TryEnvironmentValue("AGNI_INTERNAL_PROBE_ALL_BODIES")
             .value_or(std::nullopt) == "1";
     if (base && probing && !kAllBodies) {
-      result->index.probe_focus = focus;
+      result->index.m_ProbeFocus = focus;
     }
     const auto outcome =
         base ? Recheck(*result, *base, module, context, build, overlays,
@@ -390,8 +390,8 @@ std::shared_ptr<Analysis> AnalyzeOnce(
     if (outcome != Recheck::kRefused) {
       result->complete = outcome == Recheck::kComplete;
     } else {
-      result->index.probe_focus.reset();
-      result->index.probe_bodies_skipped = 0;
+      result->index.m_ProbeFocus.reset();
+      result->index.m_ProbeBodiesSkipped = 0;
       result->program.emplace(LoadProgram(source, std::move(module),
                                           context.root, context.plan.get(),
                                           build, overlays));
@@ -406,18 +406,18 @@ std::shared_ptr<Analysis> AnalyzeOnce(
       } else {
         auto& program = *result->program;
         result->depends_on_everything = false;
-        for (const auto& unit : program.units) {
-          result->inputs.insert(PathKey(unit->source->m_Path));
+        for (const auto& unit : program.m_Units) {
+          result->inputs.insert(PathKey(unit->m_Source->m_Path));
         }
-        result->units_checked = program.units.size();
+        result->units_checked = program.m_Units.size();
         result->origins =
             unit_origins(program, overlays);  // right after the reads
-        program.resolutions = &result->index;
+        program.m_Resolutions = &result->index;
         check(program, false);
         if (CurrentThreadBail() == ThreadBailKind::Cancelled) {
           return nullptr;
         }
-        if (HasThreadBail() || !program.phases_complete ||
+        if (HasThreadBail() || !program.m_PhasesComplete ||
             !source.m_Diagnostics.empty()) {
           ClearThreadBail();
           result->complete = false;
@@ -481,17 +481,17 @@ std::shared_ptr<Analysis> AnalyzeOnce(
         }
       }
     }
-  if (!probing && result->program && !result->program->units.empty() &&
-      result->program->structures) {
-    index_declarations(*result->program, 0, result->index);
+  if (!probing && result->program && !result->program->m_Units.empty() &&
+      result->program->m_Structures) {
+    IndexDeclarations(*result->program, 0, result->index);
   }
   // D241: a base needs every phase run over every unit (root errors allowed:
   // checking went on past them) and its imports' origins. A probe's serves only
   // the next probe (D256).
   result->reusable =
-      result->program && !result->program->units.empty() &&
-      result->program->phases_complete &&
-      result->origins.size() + 1 == result->program->units.size();
+      result->program && !result->program->m_Units.empty() &&
+      result->program->m_PhasesComplete &&
+      result->origins.size() + 1 == result->program->m_Units.size();
   return result;
 }
 }  // namespace
@@ -596,7 +596,7 @@ std::shared_ptr<Analysis> Analyze(const fs::path& path, const std::string& text,
     }
   }
   if (result) {
-    result->interned_type_name_bytes = interned_type_name_bytes();
+    result->interned_type_name_bytes = InternedTypeNameBytes();
   }
   return result;
 }

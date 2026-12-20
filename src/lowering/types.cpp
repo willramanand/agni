@@ -21,23 +21,23 @@
 namespace Agni::lowering {
 IrType ir_type(IrTypes& types, const Program& program, const Type& t) {
     auto shape = IrShape(types, t, [&](const Type& named) -> std::optional<IrType> {
-        if (named.name == "void") {
+        if (named.m_Name == "void") {
             return types.void_type();
         }
-        if (program.structures) {
+        if (program.m_Structures) {
             // H3.1c: `distinct D: T` is T in every position (never a one-field wrapper).
-            const auto found = program.structures->find(named.name.str());
-            if (found != program.structures->end() && found->second->distinct) {
-                return ir_type(types, program, found->second->fields[0].type);
+            const auto found = program.m_Structures->find(named.m_Name.Str());
+            if (found != program.m_Structures->end() && found->second->m_Distinct) {
+                return ir_type(types, program, found->second->m_Fields[0].m_Type);
             }
         }
-        if (program.enumerations) {
-            const auto found = program.enumerations->find(named.name.str());
-            if (found != program.enumerations->end() && found->second->repr_type) {
-                return ir_type(types, program, *found->second->repr_type);
+        if (program.m_Enumerations) {
+            const auto found = program.m_Enumerations->find(named.m_Name.Str());
+            if (found != program.m_Enumerations->end() && found->second->m_ReprType) {
+                return ir_type(types, program, *found->second->m_ReprType);
             }
         }
-        return types.named("crux_user_" + named.name);
+        return types.named("crux_user_" + named.m_Name);
     });
     if (!shape) {
         types.fail("internal error: unsupported type reached LLVM lowering");
@@ -46,8 +46,8 @@ IrType ir_type(IrTypes& types, const Program& program, const Type& t) {
     return *shape;
 }
 IrType Backend::ir(const Type& t) {
-    if (t.form == Type::Named && !t.element) {
-        const std::string_view key = t.name.str();
+    if (t.m_Form == Type::Form::Named && !t.m_Element) {
+        const std::string_view key = t.m_Name.Str();
         if (const auto it = ir_named_cache.find(key); it != ir_named_cache.end()) {
             return it->second;
         }
@@ -57,14 +57,14 @@ IrType Backend::ir(const Type& t) {
         }
         return resolved;
     }
-    if (t.slice()) {
+    if (t.Slice()) {
         return types.slice_type();
     }
-    if (t.interface_reference() ||
-        (t.form == Type::Owner && t.element && t.element->form == Type::Interface)) {
+    if (t.InterfaceReference() ||
+        (t.m_Form == Type::Form::Owner && t.m_Element && t.m_Element->m_Form == Type::Form::Interface)) {
         return types.fat_ptr_type();
     }
-    if (t.reference() || t.form == Type::Owner || t.pointer() || t.fn_pointer() || t.null_niche()) {
+    if (t.Reference() || t.m_Form == Type::Form::Owner || t.Pointer() || t.FnPointer() || t.NullNiche()) {
         return types.ptr();
     }
     return ir_type(types, program, t);
@@ -123,7 +123,7 @@ Value Backend::wide_text_view(const std::string& bytes) {
     return fn.insert(view, fn.integer(types.i64(), std::to_string(found->second.second)), 1);
 }
 Value Backend::embed_dir_view(const Expr& e) {
-    const size_t count = e.args.size() / 2;
+    const size_t count = e.m_Args.size() / 2;
     if (count == 0) {
         if (!embed_dir_empty) {
             embed_dir_empty = module.global("@.embed_dir.empty", "private unnamed_addr constant",
@@ -133,7 +133,7 @@ Value Backend::embed_dir_view(const Expr& e) {
                               embed_dir_empty->value(types), 0);
         return fn.insert(view, fn.integer(types.i64(), "0"), 1);
     }
-    const Type& elem_type = *e.type.element->element;
+    const Type& elem_type = *e.m_Type.m_Element->m_Element;
     const auto elem_ir = ir(elem_type);
     const auto* elem_fields = types.fields(elem_ir);
     const auto sv_ir = elem_fields->at(0);
@@ -142,8 +142,8 @@ Value Backend::embed_dir_view(const Expr& e) {
     std::vector<Init> entries;
     entries.reserve(count);
     for (size_t i = 0; i < count; ++i) {
-        const std::string& path = e.args[2 * i]->text;
-        const std::string& bytes = e.args[2 * i + 1]->text;
+        const std::string& path = e.m_Args[2 * i]->m_Text;
+        const std::string& bytes = e.m_Args[2 * i + 1]->m_Text;
         const auto path_sym = text_global_name(path);
         const auto bytes_sym = text_global_name(bytes);
         auto sv_init = Init::record(
@@ -161,26 +161,26 @@ Value Backend::embed_dir_view(const Expr& e) {
     return fn.insert(view, fn.integer(types.i64(), std::to_string(count)), 1);
 }
 Addr Backend::type_label(const Type& type) {
-    auto found = type_labels.find(type.name);
+    auto found = type_labels.find(type.m_Name);
     if (found != type_labels.end()) {
         return found->second;
     }
     auto name = "@.resource_type." + std::to_string(type_labels.size());
     auto label =
         module.global(name, "private unnamed_addr constant",
-                      types.array(type.name.size() + 1, types.i8()), Init::bytes(type.name));
-    type_labels[type.name] = label;
+                      types.array(type.m_Name.Size() + 1, types.i8()), Init::bytes(type.m_Name));
+    type_labels[type.m_Name] = label;
     return label;
 }
 std::string Backend::drop_name(const Type& type) {
-    auto found = drop_names.find(type.name);
+    auto found = drop_names.find(type.m_Name);
     if (found != drop_names.end()) {
         return found->second;
     }
     // Named after the type, not a counter: every CGU that drops the type defines the same
     // helper, which the linker folds (D34).
-    auto name = "crux_drop$" + type.name;
-    drop_names[type.name] = name;
+    auto name = "crux_drop$" + type.m_Name;
+    drop_names[type.m_Name] = name;
     drop_types.push_back(type);
     module.declare({name, types.void_type(), {types.ptr()}, {ir(type)}, {}});
     return name;
@@ -212,7 +212,7 @@ void Backend::define_named(IrType named) {
         types, program, name,
         [&](const Type& field) -> std::optional<IrType> {
             // R9 step 4: a void payload field (`task::Poll<void>.ready`) is an empty record.
-            if (field.form == Type::Named && field.name == "void") {
+            if (field.m_Form == Type::Form::Named && field.m_Name == "void") {
                 return types.literal({}, false);
             }
             return ir(field);
@@ -230,44 +230,44 @@ void Backend::define_named(IrType named) {
         types.set_union(named, std::move(union_members));
     }
     // H3.2a: a packed record's fields keep their own shapes + capped place alignment.
-    if (program.structures) {
-        const auto found = program.structures->find(name);
-        const auto cap = found != program.structures->end() && !found->second->c_union
-                             ? layout::PackedCap(found->second->annotations)
+    if (program.m_Structures) {
+        const auto found = program.m_Structures->find(name);
+        const auto cap = found != program.m_Structures->end() && !found->second->m_CUnion
+                             ? layout::PackedCap(found->second->m_Annotations)
                              : 0;
         if (cap != 0) {
             std::vector<IrTypeNode::PackedMember> members;
-            for (const auto& member : found->second->fields) {
-                const auto shape = ir(member.type);
+            for (const auto& member : found->second->m_Fields) {
+                const auto shape = ir(member.m_Type);
                 const auto natural = types.alignment(shape);
                 const auto align =
-                    layout::FieldAlignment(natural, *found->second, member, *program.target);
+                    layout::FieldAlignment(natural, *found->second, member, *program.m_Target);
                 members.push_back({shape, align < natural ? align : 0});
             }
             types.set_packed(named, std::move(members));
         }
         // H3.3a slice 2: a bitfield record's fields at the engine's byte / bit places.
-        if (found != program.structures->end() && !found->second->c_union &&
+        if (found != program.m_Structures->end() && !found->second->m_CUnion &&
             layout::HasBitfields(*found->second)) {
             const auto& record = *found->second;
             std::vector<StorageLayout> own;
             std::vector<IrType> shapes;
-            own.reserve(record.fields.size());
-            shapes.reserve(record.fields.size());
-            for (const auto& member : record.fields) {
-                shapes.push_back(ir(member.type));
+            own.reserve(record.m_Fields.size());
+            shapes.reserve(record.m_Fields.size());
+            for (const auto& member : record.m_Fields) {
+                shapes.push_back(ir(member.m_Type));
                 own.push_back(layout::FieldLayout(
                     {types.alloc_size(shapes.back()), types.alignment(shapes.back())}, record,
-                    member, *program.target));
+                    member, *program.m_Target));
             }
-            const auto places = layout::CStructPlaces(record, own, *program.target);
+            const auto places = layout::CStructPlaces(record, own, *program.m_Target);
             std::vector<IrTypeNode::BitMember> members;
-            members.reserve(record.fields.size());
-            for (size_t i = 0; i < record.fields.size(); ++i) {
+            members.reserve(record.m_Fields.size());
+            for (size_t i = 0; i < record.m_Fields.size(); ++i) {
                 const auto& at = places.fields[i];
                 members.push_back({shapes[i], at.byte_offset, static_cast<unsigned>(at.bit_offset),
                                    static_cast<unsigned>(at.bit_width),
-                                   record.fields[i].type.signed_int()});
+                                   record.m_Fields[i].m_Type.SignedInt()});
             }
             types.set_bits(named, std::move(members));
         }
@@ -275,47 +275,47 @@ void Backend::define_named(IrType named) {
 }
 namespace {
 Init constant_value(const Constant& c) {
-    return c.expr->floating_constant ? Init::floating(floating_bits(*c.expr->floating_constant))
-                                     : Init::integer(WideDecimal(*c.expr->constant));
+    return c.m_Expr->m_FloatingConstant ? Init::floating(FloatingBits(*c.m_Expr->m_FloatingConstant))
+                                     : Init::integer(WideDecimal(*c.m_Expr->m_Constant));
 }
 } // namespace
 void Backend::declare_constants(const Unit& unit) {
-    for (const auto& c : unit.module.constants) {
-        if (static_view_literal(c) || composite_constant(c)) {
+    for (const auto& c : unit.m_Module.m_Constants) {
+        if (StaticViewLiteral(c) || CompositeConstant(c)) {
             continue; // RF1.c (D1029), PF1.c: uses lower as the literal
         }
-        constants[c.link_name] =
-            module.global('@' + c.link_name, "internal constant", ir(c.type), constant_value(c));
+        constants[c.m_LinkName] =
+            module.global('@' + c.m_LinkName, "internal constant", ir(c.m_Type), constant_value(c));
     }
 }
 Addr Backend::static_storage(const GlobalDeclaration& g, bool define) {
     ThreadLocal tls = ThreadLocal::none;
-    if (g.per_thread) {
+    if (g.m_PerThread) {
         // R8.5: an ELF / Mach-O executable (entry `main`, `agni test`, a fuzz target) takes
         // local-exec. Windows keeps the default: its access reads `_tls_index`, the reference
         // that links the CRT's TLS directory (`_tls_used`, libcmt tlssup); local-exec skips it
         // and the image gets no TLS directory at all (garbage per-thread data).
-        const auto& root = program.units[0]->module.functions;
+        const auto& root = program.m_Units[0]->m_Module.m_Functions;
         const bool executable =
             options.test || options.bench || !options.fuzz_target.empty() ||
             std::ranges::any_of(root, [](const auto& f) { return f.name == "main"; });
-        const bool windows = std::string_view{program.target->os} == "windows";
+        const bool windows = std::string_view{program.m_Target->os} == "windows";
         tls = executable && !windows ? ThreadLocal::local_exec : ThreadLocal::general_dynamic;
     }
-    return module.static_storage('@' + g.link_name, ir(g.type), g.size, &g.image, define,
-                                 g.writable, g.align, tls);
+    return module.static_storage('@' + g.m_LinkName, ir(g.m_Type), g.m_Size, &g.m_Image, define,
+                                 g.m_Writable, g.m_Align, tls);
 }
 void Backend::define_statics() {
     if (!cgu.statics) {
         return;
     }
-    for (size_t index = 0; index < program.units.size(); ++index) {
+    for (size_t index = 0; index < program.m_Units.size(); ++index) {
         if (!cgu.whole_program && index != cgu.unit) {
             continue;
         }
-        for (const auto& g : program.units[index]->module.globals) {
-            if (g.is_static) {
-                constants[g.link_name] = static_storage(g, true);
+        for (const auto& g : program.m_Units[index]->m_Module.m_Globals) {
+            if (g.m_IsStatic) {
+                constants[g.m_LinkName] = static_storage(g, true);
             }
         }
     }
@@ -332,9 +332,9 @@ const Addr& Backend::constant(const std::string& link_name) {
         if (const auto foreign = partition.foreign_globals.find(link_name);
             foreign != partition.foreign_globals.end()) {
             const auto& g = *foreign->second;
-            const bool dllimport = g.dllimport && std::string_view{program.target->os} == "windows";
+            const bool dllimport = g.m_Dllimport && std::string_view{program.m_Target->os} == "windows";
             return constants[link_name] =
-                       module.external_global('@' + link_name, ir(g.type), dllimport);
+                       module.external_global('@' + link_name, ir(g.m_Type), dllimport);
         }
         // H4.3: a static another CGU defines.
         if (const auto other = partition.statics.find(link_name);
@@ -347,6 +347,6 @@ const Addr& Backend::constant(const std::string& link_name) {
     }
     const auto& c = *imported->second;
     return constants[link_name] =
-               module.global('@' + link_name, "private constant", ir(c.type), constant_value(c));
+               module.global('@' + link_name, "private constant", ir(c.m_Type), constant_value(c));
 }
 } // namespace Agni::lowering

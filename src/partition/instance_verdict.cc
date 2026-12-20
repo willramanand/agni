@@ -51,8 +51,8 @@ InstanceVerdicts EvaluateInstanceVerdicts(
     entry.const_digest = ki.const_digest;
     entry.receiver_result_digest = ki.receiver_result_digest;
     entry.passed = true;
-    entry.is_async = result.instances[i]->async_function ||
-                     result.instances[i]->async_body != nullptr;
+    entry.is_async = result.instances[i]->m_AsyncFunction ||
+                     result.instances[i]->m_AsyncBody != nullptr;
     entry.dep_keys = ki.dep_keys;
 
     if (const auto pit = prev_by_id.find(entry.instance_id);

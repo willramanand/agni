@@ -128,19 +128,19 @@ struct Utf16Cursor {
 
 std::optional<CalleeTarget> FunctionAt(const Program& program,
                                        const SymbolReference& reference) {
-  if (reference.kind != SymbolReference::Function &&
-      reference.kind != SymbolReference::Method) {
+  if (reference.m_Kind != SymbolReference::Function &&
+      reference.m_Kind != SymbolReference::Method) {
     return {};
   }
-  for (const auto& unit : program.units) {
-    if (unit->source->m_Path != reference.target) {
+  for (const auto& unit : program.m_Units) {
+    if (unit->m_Source->m_Path != reference.m_Target) {
       continue;
     }
-    for (const auto& item : unit->module.functions) {
-      if (item.span.m_Start <= reference.declaration.m_Start &&
-          reference.declaration.m_End <= item.span.m_End &&
-          item.destructor_target.empty() && !item.placeholder) {
-        return CalleeTarget{unit.get(), &item, reference.declaration};
+    for (const auto& item : unit->m_Module.m_Functions) {
+      if (item.m_Span.m_Start <= reference.m_Declaration.m_Start &&
+          reference.m_Declaration.m_End <= item.m_Span.m_End &&
+          item.m_DestructorTarget.empty() && !item.m_Placeholder) {
+        return CalleeTarget{unit.get(), &item, reference.m_Declaration};
       }
     }
   }
@@ -184,7 +184,7 @@ Json Server::SignatureHelp(Document& document, const Json& params) {
   // Callee: this document's analysis first (a complete call resolves there),
   // then one probe analysis of the closed call.
   const auto locate = [&](Analysis& analysis) -> std::optional<CalleeTarget> {
-    if (!analysis.program || analysis.program->units.empty()) {
+    if (!analysis.program || analysis.program->m_Units.empty()) {
       return {};
     }
     const auto found = ResolveAt(analysis, callee.m_Start);
@@ -215,16 +215,16 @@ Json Server::SignatureHelp(Document& document, const Json& params) {
   const auto& function = *resolved->function;
   // Label and the byte range of each parameter in it (display_function's
   // layout).
-  auto label = display_function(function);
+  auto label = DisplayFunction(function);
   std::vector<std::pair<size_t, size_t>> ranges;
   size_t cursor = label.find('(');
   if (cursor != std::string::npos) {
     ++cursor;
-    for (size_t i = 0; i < function.parameters.size(); ++i) {
-      const auto& parameter = function.parameters[i];
-      const auto shown = std::string(parameter.params ? "params " : "") +
-                         std::string(parameter.mutable_binding ? "var " : "") +
-                         parameter.name + ": " + display_type(parameter.type);
+    for (size_t i = 0; i < function.m_Parameters.size(); ++i) {
+      const auto& parameter = function.m_Parameters[i];
+      const auto shown = std::string(parameter.m_Params ? "params " : "") +
+                         std::string(parameter.m_MutableBinding ? "var " : "") +
+                         parameter.m_Name + ": " + DisplayType(parameter.m_Type);
       cursor += i ? 2 : 0;
       if (label.compare(cursor, shown.size(), shown) != 0) {
         ranges.clear();  // the layout drifted; no parameter highlighting
@@ -246,19 +246,19 @@ Json Server::SignatureHelp(Document& document, const Json& params) {
   }
   // A method's receiver is not an argument of the call.
   size_t first_argument = 0;
-  if (function.receiver && !ranges.empty()) {
+  if (function.m_Receiver && !ranges.empty()) {
     ranges.erase(ranges.begin());
     first_argument = 1;
   }
   // R5.8b (D615): a `params` parameter takes every argument from its position
   // on.
   if (!ranges.empty() &&
-      ranges.size() + first_argument == function.parameters.size() &&
-      function.parameters.back().params) {
+      ranges.size() + first_argument == function.m_Parameters.size() &&
+      function.m_Parameters.back().m_Params) {
     active = std::min(active, ranges.size() - 1);
   }
   Docs docs;
-  const auto& text_of_owner = resolved->owner->source->m_Text;
+  const auto& text_of_owner = resolved->owner->m_Source->m_Text;
   const auto& comment = docs.Comment(text_of_owner, resolved->declaration);
   auto parameters = Json::Array();
   Utf16Cursor units{label};
@@ -272,7 +272,7 @@ Json Server::SignatureHelp(Document& document, const Json& params) {
                      .Push(Json::Number(static_cast<int64_t>(end))));
     // The parameter's `@param` text (D310): the client shows it for the active
     // parameter.
-    const auto& name = function.parameters[i + first_argument].name;
+    const auto& name = function.m_Parameters[i + first_argument].m_Name;
     const auto tag = std::find_if(
         comment.tags.begin(), comment.tags.end(),
         [&](const auto& t) { return t.name == "param" && t.argument == name; });

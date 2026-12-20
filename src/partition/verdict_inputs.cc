@@ -46,16 +46,16 @@ Digest SubstitutionDigest(
   h.Update("iver-sub-1\n");
   VerdictU64(h, args.size());
   for (const auto& arg : args) {
-    VerdictField(h, encode_memo_type(program, arg));
+    VerdictField(h, EncodeMemoType(program, arg));
     HashTypeStructural(h, arg);
-    if (arg.form == Type::Named && program.structures) {
-      if (const auto sit = program.structures->find(arg.name);
-          sit != program.structures->end() && sit->second->closure) {
-        const Function& cf = *sit->second->closure;
-        VerdictU64(h, sit->second->closure_mutable ? 1u : 0u);
-        VerdictU64(h, sit->second->closure_once ? 1u : 0u);
+    if (arg.m_Form == Type::Form::Named && program.m_Structures) {
+      if (const auto sit = program.m_Structures->find(arg.m_Name);
+          sit != program.m_Structures->end() && sit->second->m_Closure) {
+        const Function& cf = *sit->second->m_Closure;
+        VerdictU64(h, sit->second->m_ClosureMutable ? 1u : 0u);
+        VerdictU64(h, sit->second->m_ClosureOnce ? 1u : 0u);
         HashFnContract(h, cf);
-        const auto cu_it = fn_unit_map.find(cf.link_name);
+        const auto cu_it = fn_unit_map.find(cf.m_LinkName);
         HashFnSourceOrAst(
             program, cu_it != fn_unit_map.end() ? cu_it->second : tmpl_unit, cf,
             h);
@@ -73,29 +73,29 @@ Digest LayoutDigest(const Program& program, const std::vector<Type>& args,
   for (const auto& arg : args) {
     HashLayoutAndCaps(program, h, arg, seen_nominals);
   }
-  HashLayoutAndCaps(program, h, f.result, seen_nominals);
-  for (const auto& p : f.parameters) {
-    HashLayoutAndCaps(program, h, p.type, seen_nominals);
+  HashLayoutAndCaps(program, h, f.m_Result, seen_nominals);
+  for (const auto& p : f.m_Parameters) {
+    HashLayoutAndCaps(program, h, p.m_Type, seen_nominals);
   }
-  if (f.async_op) {
-    HashLayoutAndCaps(program, h, f.async_op->type, seen_nominals);
+  if (f.m_AsyncOp) {
+    HashLayoutAndCaps(program, h, f.m_AsyncOp->m_Type, seen_nominals);
   }
-  if (f.body) {
+  if (f.m_Body) {
     struct NomVisit {
       const Program& program;
       Hasher& h;
       std::unordered_set<std::string>& seen;
       void operator()(const Expr& e) {
-        HashLayoutAndCaps(program, h, e.type, seen);
-        if (e.kind == Expr::Cast) {
-          HashLayoutAndCaps(program, h, e.cast_type, seen);
+        HashLayoutAndCaps(program, h, e.m_Type, seen);
+        if (e.m_Kind == Expr::Cast) {
+          HashLayoutAndCaps(program, h, e.m_CastType, seen);
         }
       }
       void operator()(const Stmt& st) {
-        HashLayoutAndCaps(program, h, st.type, seen);
+        HashLayoutAndCaps(program, h, st.m_Type, seen);
       }
     } nv{program, h, seen_nominals};
-    WalkStmt(*f.body, nv);
+    WalkStmt(*f.m_Body, nv);
   }
   return h.GetDigest();
 }
@@ -110,15 +110,15 @@ Digest ImplementationDigest(
     const std::unordered_set<const Function*>& instance_fn_set) {
   Hasher h;
   h.Update("iver-impl-1\n");
-  for (size_t gi = 0; gi < tmpl.generics.size() && gi < args.size(); ++gi) {
-    for (const auto& [iu, iface] : tmpl.generics[gi].interfaces) {
+  for (size_t gi = 0; gi < tmpl.m_Generics.size() && gi < args.size(); ++gi) {
+    for (const auto& [iu, iface] : tmpl.m_Generics[gi].m_Interfaces) {
       (void)iu;
       if (iface) {
         HashConformanceFor(program, *iface, args[gi], fn_unit_map, h);
       }
     }
   }
-  if (f.body) {
+  if (f.m_Body) {
     struct ImplVisit {
       const Program& program;
       const std::unordered_map<std::string_view, size_t>& fn_unit_map;
@@ -128,14 +128,14 @@ Digest ImplementationDigest(
       Hasher& h;
       std::set<std::string> seen_links;
       void operator()(const Expr& e) {
-        if (!e.link_name.Empty() && e.kind != Expr::Cast &&
-            seen_links.insert(e.link_name.Str()).second) {
-          VerdictField(h, e.link_name.Str());
+        if (!e.m_LinkName.Empty() && e.m_Kind != Expr::Cast &&
+            seen_links.insert(e.m_LinkName.Str()).second) {
+          VerdictField(h, e.m_LinkName.Str());
           const Function* callee = nullptr;
-          if (const auto rfit = result_fns.find(e.link_name);
+          if (const auto rfit = result_fns.find(e.m_LinkName);
               rfit != result_fns.end() && rfit->second) {
             callee = rfit->second;
-          } else if (const auto nfit = non_inst_fns.find(e.link_name);
+          } else if (const auto nfit = non_inst_fns.find(e.m_LinkName);
                      nfit != non_inst_fns.end() && nfit->second) {
             callee = nfit->second;
           }
@@ -143,14 +143,14 @@ Digest ImplementationDigest(
             HashFnContract(h, *callee);
           }
         }
-        if (e.kind == Expr::Cast && e.dyn_interface) {
-          VerdictField(h, e.dyn_interface->name);
-          for (const auto& slot : e.field_names) {
+        if (e.m_Kind == Expr::Cast && e.m_DynInterface) {
+          VerdictField(h, e.m_DynInterface->m_Name);
+          for (const auto& slot : e.m_FieldNames) {
             VerdictField(h, slot);
           }
-          if (!e.args.empty() && e.args[0] && e.args[0]->type.element) {
-            HashConformanceFor(program, *e.dyn_interface,
-                               *e.args[0]->type.element, fn_unit_map, h);
+          if (!e.m_Args.empty() && e.m_Args[0] && e.m_Args[0]->m_Type.m_Element) {
+            HashConformanceFor(program, *e.m_DynInterface,
+                               *e.m_Args[0]->m_Type.m_Element, fn_unit_map, h);
           }
         }
       }
@@ -162,7 +162,7 @@ Digest ImplementationDigest(
          instance_fn_set,
          h,
          {}};
-    WalkStmt(*f.body, iv);
+    WalkStmt(*f.m_Body, iv);
   }
   return h.GetDigest();
 }
@@ -173,30 +173,30 @@ Digest ConstantDigest(const std::vector<Type>& args, const Function& f) {
   for (size_t ai = 0; ai < args.size(); ++ai) {
     if (IsConstArgument(args[ai])) {
       VerdictU64(h, ai);
-      VerdictField(h, args[ai].name.str());
+      VerdictField(h, args[ai].m_Name.Str());
       HashWide(h, const_argument_value(args[ai]));
     }
   }
-  if (f.body) {
+  if (f.m_Body) {
     struct ConstVisit {
       Hasher& h;
       void operator()(const Expr& e) {
-        if (e.kind == Expr::Integer || e.kind == Expr::Boolean ||
-            (e.kind == Expr::PointerMethod && e.text == "static_assert")) {
-          VerdictField(h, e.text);
-          HashWideConst(h, e.constant);
+        if (e.m_Kind == Expr::Integer || e.m_Kind == Expr::Boolean ||
+            (e.m_Kind == Expr::PointerMethod && e.m_Text == "static_assert")) {
+          VerdictField(h, e.m_Text);
+          HashWideConst(h, e.m_Constant);
         }
-        if (e.type.form == Type::Array) {
-          VerdictU64(h, e.type.length);
+        if (e.m_Type.m_Form == Type::Form::Array) {
+          VerdictU64(h, e.m_Type.m_Length);
         }
       }
       void operator()(const Stmt& st) {
-        if (st.type.form == Type::Array) {
-          VerdictU64(h, st.type.length);
+        if (st.m_Type.m_Form == Type::Form::Array) {
+          VerdictU64(h, st.m_Type.m_Length);
         }
       }
     } cv{h};
-    WalkStmt(*f.body, cv);
+    WalkStmt(*f.m_Body, cv);
   }
   return h.GetDigest();
 }
@@ -204,24 +204,24 @@ Digest ConstantDigest(const std::vector<Type>& args, const Function& f) {
 Digest ReceiverDigest(const Function& f) {
   Hasher h;
   h.Update("iver-recv-1\n");
-  HashTypeStructural(h, f.result);
-  VerdictU64(h, f.parameters.size());
-  for (const auto& p : f.parameters) {
-    VerdictU64(h, p.mutable_binding ? 1u : 0u);
-    HashTypeStructural(h, p.type);
+  HashTypeStructural(h, f.m_Result);
+  VerdictU64(h, f.m_Parameters.size());
+  for (const auto& p : f.m_Parameters) {
+    VerdictU64(h, p.m_MutableBinding ? 1u : 0u);
+    HashTypeStructural(h, p.m_Type);
   }
-  VerdictField(h, f.borrow_from);
-  VerdictU64(h, f.borrow_source ? *f.borrow_source + 1 : 0);
-  HashStorePlan(h, f.store_into);
-  VerdictU64(h, f.store_result ? 1u : 0u);
-  VerdictU64(h, f.linear_consumer ? 1u : 0u);
-  VerdictU64(h, f.fresh_loan ? 1u : 0u);
-  VerdictU64(h, f.carried_view ? 1u : 0u);
-  HashReceiverView(h, f.exported_receiver_view);
-  VerdictU64(h, f.async_function ? 1u : 0u);
+  VerdictField(h, f.m_BorrowFrom);
+  VerdictU64(h, f.m_BorrowSource ? *f.m_BorrowSource + 1 : 0);
+  HashStorePlan(h, f.m_StoreInto);
+  VerdictU64(h, f.m_StoreResult ? 1u : 0u);
+  VerdictU64(h, f.m_LinearConsumer ? 1u : 0u);
+  VerdictU64(h, f.m_FreshLoan ? 1u : 0u);
+  VerdictU64(h, f.m_CarriedView ? 1u : 0u);
+  HashReceiverView(h, f.m_ExportedReceiverView);
+  VerdictU64(h, f.m_AsyncFunction ? 1u : 0u);
   VerdictField(h,
-               f.async_op ? f.async_op->type.name.str() : std::string_view{});
-  VerdictField(h, f.async_body ? f.async_body->link_name : std::string_view{});
+               f.m_AsyncOp ? f.m_AsyncOp->m_Type.m_Name.Str() : std::string_view{});
+  VerdictField(h, f.m_AsyncBody ? f.m_AsyncBody->m_LinkName : std::string_view{});
   return h.GetDigest();
 }
 }  // namespace
@@ -232,14 +232,14 @@ std::vector<InstanceVerdictKeyInputs> BuildVerdictInputs(
   const size_t n = result.instances.size();
   std::unordered_map<std::string_view, size_t> fn_unit_map;
   std::unordered_map<std::string_view, const Function*> non_inst_fn_map;
-  for (size_t u = 0; u < program.units.size(); ++u) {
-    for (const auto& fn : program.units[u]->module.functions) {
-      fn_unit_map.emplace(fn.link_name, u);
-      non_inst_fn_map.emplace(fn.link_name, &fn);
+  for (size_t u = 0; u < program.m_Units.size(); ++u) {
+    for (const auto& fn : program.m_Units[u]->m_Module.m_Functions) {
+      fn_unit_map.emplace(fn.m_LinkName, u);
+      non_inst_fn_map.emplace(fn.m_LinkName, &fn);
     }
-    for (const auto& sfn : program.units[u]->module.synthesized_methods) {
-      fn_unit_map.emplace(sfn->link_name, u);
-      non_inst_fn_map.emplace(sfn->link_name, sfn.get());
+    for (const auto& sfn : program.m_Units[u]->m_Module.m_SynthesizedMethods) {
+      fn_unit_map.emplace(sfn->m_LinkName, u);
+      non_inst_fn_map.emplace(sfn->m_LinkName, sfn.get());
     }
   }
   std::unordered_set<const Function*> instance_fn_set;
@@ -282,17 +282,17 @@ std::vector<InstanceVerdictKeyInputs> BuildVerdictInputs(
         i < inst.owners_.size() ? inst.owners_[i] : result.instance_units[i];
     static const std::vector<Type> kEmptyArgs;
     const auto& args = i < inst.args_of_.size() ? inst.args_of_[i] : kEmptyArgs;
-    const bool is_poll = f.async_body != nullptr;
+    const bool is_poll = f.m_AsyncBody != nullptr;
 
     auto& ki = key_inputs[i];
     ki.slot_digest = slot_key;
-    ki.instance_id = tmpl->link_name + (is_poll ? "$poll(" : "(");
+    ki.instance_id = tmpl->m_LinkName + (is_poll ? "$poll(" : "(");
     for (size_t ai = 0; ai < args.size(); ++ai) {
       if (ai > 0) {
         ki.instance_id.push_back(',');
       }
-      const std::string enc = encode_memo_type(program, args[ai]);
-      ki.instance_id += enc.empty() ? args[ai].name.str() : enc;
+      const std::string enc = EncodeMemoType(program, args[ai]);
+      ki.instance_id += enc.empty() ? args[ai].m_Name.Str() : enc;
     }
     ki.instance_id.push_back(')');
 

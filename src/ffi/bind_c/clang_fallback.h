@@ -119,7 +119,7 @@ inline bool FbAsciiCId(std::string_view name) {
 }
 
 inline std::string FbCruxName(const std::string& name) {
-  const bool reserved_ty = Type{name}.bits() || name == "void" ||
+  const bool reserved_ty = Type{name}.Bits() || name == "void" ||
                            name == "Result" || name == "Slice" ||
                            name == "SliceMut";
   return (ReservedWord(name) || reserved_ty) ? (name + "_") : name;

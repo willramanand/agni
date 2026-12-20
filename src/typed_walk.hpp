@@ -19,20 +19,20 @@ template <class OnType> void visit_type(OnType& on_type, const Type& type, Span 
 
 template <class OnExpr, class OnType>
 void walk_pattern_impl(const MatchPattern& pat, OnExpr&& on_expr, OnType&& on_type) {
-    if (pat.struct_type) {
-        visit_type(on_type, *pat.struct_type, pat.span);
+    if (pat.m_StructType) {
+        visit_type(on_type, *pat.m_StructType, pat.m_Span);
     }
-    for (const auto& entry : pat.entries) {
-        if (entry.sub) {
-            walk_pattern_impl(*entry.sub, on_expr, on_type);
+    for (const auto& entry : pat.m_Entries) {
+        if (entry.m_Sub) {
+            walk_pattern_impl(*entry.m_Sub, on_expr, on_type);
         }
     }
-    for (const auto& v : pat.values) {
-        if (v.low) {
-            on_expr(*v.low);
+    for (const auto& v : pat.m_Values) {
+        if (v.m_Low) {
+            on_expr(*v.m_Low);
         }
-        if (v.high) {
-            on_expr(*v.high);
+        if (v.m_High) {
+            on_expr(*v.m_High);
         }
     }
 }
@@ -40,43 +40,43 @@ void walk_pattern_impl(const MatchPattern& pat, OnExpr&& on_expr, OnType&& on_ty
 template <class OnExpr, class OnStmt, class OnType>
 void walk_reach_expr_impl(const Expr& e, OnExpr&& on_expr, OnStmt&& on_stmt, OnType&& on_type) {
     on_expr(e);
-    visit_type(on_type, e.type, e.span);
-    if (e.cast_type.present()) {
-        visit_type(on_type, e.cast_type.get(), e.span);
+    visit_type(on_type, e.m_Type, e.m_Span);
+    if (e.m_CastType.Present()) {
+        visit_type(on_type, e.m_CastType.Get(), e.m_Span);
     }
-    if (e.bound_arguments) {
-        for (const auto& arg : *e.bound_arguments) {
-            visit_type(on_type, arg, e.span);
+    if (e.m_BoundArguments) {
+        for (const auto& arg : *e.m_BoundArguments) {
+            visit_type(on_type, arg, e.m_Span);
         }
     }
-    if (e.count) {
-        walk_reach_expr_impl(*e.count, on_expr, on_stmt, on_type);
+    if (e.m_Count) {
+        walk_reach_expr_impl(*e.m_Count, on_expr, on_stmt, on_type);
     }
-    for (const auto& a : e.args) {
+    for (const auto& a : e.m_Args) {
         if (a) {
             walk_reach_expr_impl(*a, on_expr, on_stmt, on_type);
         }
     }
-    for (const auto& arm : e.arms) {
+    for (const auto& arm : e.m_Arms) {
         if (!arm) {
             continue;
         }
-        for (const auto& t : arm->types) {
-            visit_type(on_type, t, arm->span);
+        for (const auto& t : arm->m_Types) {
+            visit_type(on_type, t, arm->m_Span);
         }
-        for (const auto& ft : arm->field_tests) {
-            visit_type(on_type, ft.type, arm->span);
+        for (const auto& ft : arm->m_FieldTests) {
+            visit_type(on_type, ft.m_Type, arm->m_Span);
         }
-        for (const auto& dp : arm->drop_paths) {
-            visit_type(on_type, dp.second, arm->span);
+        for (const auto& dp : arm->m_DropPaths) {
+            visit_type(on_type, dp.second, arm->m_Span);
         }
-        if (arm->pattern) {
+        if (arm->m_Pattern) {
             walk_pattern_impl(
-                *arm->pattern,
+                *arm->m_Pattern,
                 [&](const Expr& ex) { walk_reach_expr_impl(ex, on_expr, on_stmt, on_type); },
                 on_type);
         }
-        for (const auto& pp : arm->payload_patterns) {
+        for (const auto& pp : arm->m_PayloadPatterns) {
             if (pp) {
                 walk_pattern_impl(
                     *pp,
@@ -84,43 +84,43 @@ void walk_reach_expr_impl(const Expr& e, OnExpr&& on_expr, OnStmt&& on_stmt, OnT
                     on_type);
             }
         }
-        for (const auto& v : arm->values) {
-            if (v.low) {
-                walk_reach_expr_impl(*v.low, on_expr, on_stmt, on_type);
+        for (const auto& v : arm->m_Values) {
+            if (v.m_Low) {
+                walk_reach_expr_impl(*v.m_Low, on_expr, on_stmt, on_type);
             }
-            if (v.high) {
-                walk_reach_expr_impl(*v.high, on_expr, on_stmt, on_type);
+            if (v.m_High) {
+                walk_reach_expr_impl(*v.m_High, on_expr, on_stmt, on_type);
             }
         }
-        if (arm->guard) {
-            walk_reach_expr_impl(*arm->guard, on_expr, on_stmt, on_type);
+        if (arm->m_Guard) {
+            walk_reach_expr_impl(*arm->m_Guard, on_expr, on_stmt, on_type);
         }
-        if (arm->expr) {
-            walk_reach_expr_impl(*arm->expr, on_expr, on_stmt, on_type);
+        if (arm->m_Expr) {
+            walk_reach_expr_impl(*arm->m_Expr, on_expr, on_stmt, on_type);
         }
-        if (arm->body) {
-            on_stmt(*arm->body);
+        if (arm->m_Body) {
+            on_stmt(*arm->m_Body);
         }
     }
 }
 
 template <class OnExpr, class OnType>
 void walk_reach_stmt_impl(const Stmt& s, OnExpr&& on_expr, OnType&& on_type) {
-    visit_type(on_type, s.type, s.span);
-    if (s.annotation) {
-        visit_type(on_type, *s.annotation, s.span);
+    visit_type(on_type, s.m_Type, s.m_Span);
+    if (s.m_Annotation) {
+        visit_type(on_type, *s.m_Annotation, s.m_Span);
     }
-    if (s.destructure) {
-        visit_type(on_type, s.destructure->type, s.span);
+    if (s.m_Destructure) {
+        visit_type(on_type, s.m_Destructure->m_Type, s.m_Span);
     }
-    if (s.const_for) {
-        visit_type(on_type, s.const_for->target_type, s.span);
-        visit_type(on_type, s.const_for->field_type, s.span);
-        for (const auto& pt : s.const_for->prefix_types) {
-            visit_type(on_type, pt, s.span);
+    if (s.m_ConstFor) {
+        visit_type(on_type, s.m_ConstFor->m_TargetType, s.m_Span);
+        visit_type(on_type, s.m_ConstFor->m_FieldType, s.m_Span);
+        for (const auto& pt : s.m_ConstFor->m_PrefixTypes) {
+            visit_type(on_type, pt, s.m_Span);
         }
     }
-    for (const E* e : {&s.expr, &s.condition, &s.place}) {
+    for (const E* e : {&s.m_Expr, &s.m_Condition, &s.m_Place}) {
         if (*e) {
             walk_reach_expr_impl(
                 **e, on_expr,
@@ -128,12 +128,12 @@ void walk_reach_stmt_impl(const Stmt& s, OnExpr&& on_expr, OnType&& on_type) {
                 on_type);
         }
     }
-    for (const auto& child : s.statements) {
+    for (const auto& child : s.m_Statements) {
         if (child) {
             walk_reach_stmt_impl(*child, on_expr, on_type);
         }
     }
-    for (const S* child : {&s.body, &s.otherwise, &s.init, &s.increment}) {
+    for (const S* child : {&s.m_Body, &s.m_Otherwise, &s.m_Init, &s.m_Increment}) {
         if (*child) {
             walk_reach_stmt_impl(**child, on_expr, on_type);
         }

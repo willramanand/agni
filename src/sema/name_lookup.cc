@@ -36,23 +36,23 @@ std::optional<size_t> HiddenUnitIndex(const std::string& prefix) {
 
 const Unit* exact_unit(const Program& program, const Unit& unit,
                        const std::string& prefix) {
-  auto logical = unit.module.name;
-  if (!unit.package_id.empty()) {
-    logical.erase(0, unit.package_id.size() + 1);
+  auto logical = unit.m_Module.m_Name;
+  if (!unit.m_PackageId.empty()) {
+    logical.erase(0, unit.m_PackageId.size() + 1);
   }
   if (prefix == logical) {
     return &unit;
   }
   if (const auto index = HiddenUnitIndex(prefix)) {
-    return *index < program.units.size() ? program.units[*index].get()
+    return *index < program.m_Units.size() ? program.m_Units[*index].get()
                                          : nullptr;
   }
-  if (auto found = unit.imports.find(prefix); found != unit.imports.end()) {
-    return program.units[found->second].get();
+  if (auto found = unit.m_Imports.find(prefix); found != unit.m_Imports.end()) {
+    return program.m_Units[found->second].get();
   }
-  if (auto found = unit.import_paths.find(prefix);
-      found != unit.import_paths.end()) {
-    return program.units[found->second].get();
+  if (auto found = unit.m_ImportPaths.find(prefix);
+      found != unit.m_ImportPaths.end()) {
+    return program.m_Units[found->second].get();
   }
   return nullptr;
 }

@@ -173,8 +173,8 @@ std::optional<std::string> AssembleSnapshotBytes(
   }
   std::map<std::pair<std::string, std::string>, ModuleExportRoute>
       merged_routes;
-  if (program.snapshot_hydration) {
-    for (const auto& route : program.snapshot_hydration->export_routes) {
+  if (program.m_SnapshotHydration) {
+    for (const auto& route : program.m_SnapshotHydration->export_routes) {
       if (merged_units.contains(route.m_TargetModule) && !route.m_Hops.empty() &&
           route.m_Hops.size() <= kStdSnapshotMaxExportHops) {
         merged_routes.insert_or_assign({route.m_FromModule, route.m_SymbolName},

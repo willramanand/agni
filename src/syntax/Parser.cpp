@@ -21,104 +21,117 @@
 #include "syntax/Token.hpp"
 #include "syntax/Trivia.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
-using syntax_internal::Parser;
-using syntax_internal::TryLexRange;
+using SyntaxInternal::Parser;
+using SyntaxInternal::TryLexRange;
 
-namespace {
-bool TryParseImpl(Source& source, const std::vector<Token>& tokens,
-                  ParseOptions options, bool decl_only_bodies, Module& out) {
-  if (tokens.empty() || tokens.back().kind != Token::kEnd) {
-    return false;
-  }
-  auto arena = std::make_shared<AstArena>();
-  Module result;
-  {
-    AstArenaScope scope(arena.get());
-    Parser parser(source, tokens, options.layout, decl_only_bodies);
-    result = parser.ParseModule();
-    if (parser.Stopped()) {
-      return false;
+namespace
+{
+auto TryParseImpl(Source& source, const std::vector<Token>& tokens, ParseOptions options, bool declOnlyBodies,
+                  Module& out) -> bool
+{
+    if (tokens.empty() || tokens.back().m_Kind != Token::End)
+    {
+        return false;
     }
-    result.embeds = parser.TakeEmbeds();
-    result.condition_blocks = parser.TakeConditionBlocks();
-    syntax_internal::FinishModule(result, tokens, parser.ParsedTextLiterals(),
-                                  parser.ParsedCTextLiterals(),
-                                  options.layout != nullptr);
-    if (options.scan_report) {
-      *options.scan_report << "type-scan " << parser.TypeScanTokens() << '\n';
-      *options.scan_report << "statement-scan " << parser.StatementScanTokens()
-                           << '\n';
+    auto arena = std::make_shared<AstArena>();
+    Module result;
+    {
+        AstArenaScope scope(arena.get());
+        Parser parser(source, tokens, options.m_Layout, declOnlyBodies);
+        result = parser.ParseModule();
+        if (parser.Stopped())
+        {
+            return false;
+        }
+        result.m_Embeds = parser.TakeEmbeds();
+        result.m_ConditionBlocks = parser.TakeConditionBlocks();
+        SyntaxInternal::FinishModule(result, tokens, parser.ParsedTextLiterals(), parser.ParsedCTextLiterals(),
+                                     options.m_Layout != nullptr);
+        if (options.m_ScanReport)
+        {
+            *options.m_ScanReport << "type-scan " << parser.TypeScanTokens() << '\n';
+            *options.m_ScanReport << "statement-scan " << parser.StatementScanTokens() << '\n';
+        }
     }
-  }
-  result.arena = std::move(arena);
-  out = std::move(result);
-  return true;
+    result.m_Arena = std::move(arena);
+    out = std::move(result);
+    return true;
 }
-}  // namespace
-bool TryParse(Source& source, const std::vector<Token>& tokens, Module& out,
-              ParseOptions options) {
-  return TryParseImpl(source, tokens, options, false, out);
+} // namespace
+auto TryParse(Source& source, const std::vector<Token>& tokens, Module& out, ParseOptions options) -> bool
+{
+    return TryParseImpl(source, tokens, options, false, out);
 }
-Module Parse(Source& source, const std::vector<Token>& tokens,
-             ParseOptions options) {
-  Module out;
-  if (!TryParse(source, tokens, out, options)) {
-    SetThreadBail(ThreadBailKind::Stop);
-  }
-  return out;
-}
-bool TryValidateLexParse(Source& source, std::vector<Trivia>* trivia,
-                         ParseOptions options, Module& out) noexcept {
-  if (!source.TryValidate()) {
-    return false;
-  }
-  std::vector<Token> tokens;
-  if (!TryLex(source, tokens, trivia)) {
-    return false;
-  }
-  return TryParse(source, tokens, out, options);
-}
-bool TryParseDeclOnly(Source& source, const std::vector<Token>& tokens,
-                      Module& out, ParseOptions options) {
-  return TryParseImpl(source, tokens, options, true, out);
-}
-Module ParseDeclOnly(Source& source, const std::vector<Token>& tokens,
-                     ParseOptions options) {
-  Module out;
-  if (!TryParseDeclOnly(source, tokens, out, options)) {
-    SetThreadBail(ThreadBailKind::Stop);
-  }
-  return out;
-}
-bool ParseLazyBody(Source& source, Function& f) {
-  const Span span = f.lazy_body;
-  if (span.m_End <= span.m_Start || span.m_End > source.m_Text.size()) {
-    return false;
-  }
-  const size_t diagnostics = source.m_Diagnostics.size(),
-               warnings = source.m_Warnings.size();
-  S body;
-  std::vector<Token> tokens;
-  if (TryLexRange(source, span.m_Start, span.m_End, nullptr, tokens) &&
-      tokens.back().span.m_Start == span.m_End) {
-    Parser parser(source, tokens, nullptr);
-    body = parser.ParseLazyBody(f);
-    if (parser.Stopped()) {
-      body = nullptr;
+auto Parse(Source& source, const std::vector<Token>& tokens, ParseOptions options) -> Module
+{
+    Module out;
+    if (!TryParse(source, tokens, out, options))
+    {
+        SetThreadBail(ThreadBailKind::Stop);
     }
-  }
-  if (!body || source.m_Diagnostics.size() != diagnostics ||
-      source.m_Warnings.size() != warnings || body->span.m_Start != span.m_Start ||
-      body->span.m_End != span.m_End) {
-    source.m_Diagnostics.resize(diagnostics);
-    source.m_Warnings.resize(warnings);
-    return false;
-  }
-  f.body = std::move(body);
-  f.lazy_body = {};
-  return true;
+    return out;
+}
+auto TryValidateLexParse(Source& source, std::vector<Trivia>* trivia, ParseOptions options, Module& out) noexcept
+    -> bool
+{
+    if (!source.TryValidate())
+    {
+        return false;
+    }
+    std::vector<Token> tokens;
+    if (!TryLex(source, tokens, trivia))
+    {
+        return false;
+    }
+    return TryParse(source, tokens, out, options);
+}
+auto TryParseDeclOnly(Source& source, const std::vector<Token>& tokens, Module& out, ParseOptions options) -> bool
+{
+    return TryParseImpl(source, tokens, options, true, out);
+}
+auto ParseDeclOnly(Source& source, const std::vector<Token>& tokens, ParseOptions options) -> Module
+{
+    Module out;
+    if (!TryParseDeclOnly(source, tokens, out, options))
+    {
+        SetThreadBail(ThreadBailKind::Stop);
+    }
+    return out;
+}
+auto ParseLazyBody(Source& source, Function& f) -> bool
+{
+    const Span k_Span = f.m_LazyBody;
+    if (k_Span.m_End <= k_Span.m_Start || k_Span.m_End > source.m_Text.size())
+    {
+        return false;
+    }
+    const size_t k_Diagnostics = source.m_Diagnostics.size();
+    const size_t k_Warnings = source.m_Warnings.size();
+    S body;
+    std::vector<Token> tokens;
+    if (TryLexRange(source, k_Span.m_Start, k_Span.m_End, nullptr, tokens) &&
+        tokens.back().m_Span.m_Start == k_Span.m_End)
+    {
+        Parser parser(source, tokens, nullptr);
+        body = parser.ParseLazyBody(f);
+        if (parser.Stopped())
+        {
+            body = nullptr;
+        }
+    }
+    if (!body || source.m_Diagnostics.size() != k_Diagnostics || source.m_Warnings.size() != k_Warnings ||
+        body->m_Span.m_Start != k_Span.m_Start || body->m_Span.m_End != k_Span.m_End)
+    {
+        source.m_Diagnostics.resize(k_Diagnostics);
+        source.m_Warnings.resize(k_Warnings);
+        return false;
+    }
+    f.m_Body = std::move(body);
+    f.m_LazyBody = {};
+    return true;
 }
 
-}  // namespace Agni
+} // namespace Agni

@@ -19,109 +19,109 @@ namespace Agni {
 
 std::optional<FnConformance> ClosureFnConformance(Program& program,
                                                   const Type& argument) {
-  if (argument.fn_pointer()) {
-    if (argument.c_fn_pointer()) {
+  if (argument.FnPointer()) {
+    if (argument.CFnPointer()) {
       return std::nullopt;
     }
     return FnConformance{argument};
   }
-  if (const auto found = program.structures->find(argument.name.str());
-      argument.form == Type::Named && found != program.structures->end() &&
-      found->second->closure) {
-    const Function& closure = *found->second->closure;
+  if (const auto found = program.m_Structures->find(argument.m_Name.Str());
+      argument.m_Form == Type::Form::Named && found != program.m_Structures->end() &&
+      found->second->m_Closure) {
+    const Function& closure = *found->second->m_Closure;
     std::vector<Type> params;
-    for (size_t i = 1; i < closure.parameters.size(); ++i) {
-      params.push_back(closure.parameters[i].type);
+    for (size_t i = 1; i < closure.m_Parameters.size(); ++i) {
+      params.push_back(closure.m_Parameters[i].m_Type);
     }
-    Type returned = closure.result;
-    if (closure.async_function) {
-      if (closure.generics.empty() && closure.async_op) {
-        returned = closure.async_op->type;
-      } else if (!closure.generics.empty() && closure.async_op &&
-                 found->second->instance_of) {
-        returned = InstantiateType(program, closure.async_op, nullptr,
-                                   found->second->instance_args);
+    Type returned = closure.m_Result;
+    if (closure.m_AsyncFunction) {
+      if (closure.m_Generics.empty() && closure.m_AsyncOp) {
+        returned = closure.m_AsyncOp->m_Type;
+      } else if (!closure.m_Generics.empty() && closure.m_AsyncOp &&
+                 found->second->m_InstanceOf) {
+        returned = InstantiateType(program, closure.m_AsyncOp, nullptr,
+                                   found->second->m_InstanceArgs);
         if (HasThreadBail()) {
           return std::nullopt;
         }
       }
     }
     return FnConformance{
-        Type::function_pointer(std::move(params), std::move(returned), false),
-        found->second->closure_mutable, found->second->closure_once, &closure};
+        Type::FunctionPointer(std::move(params), std::move(returned), false),
+        found->second->m_ClosureMutable, found->second->m_ClosureOnce, &closure};
   }
   return std::nullopt;
 }
 bool SatisfiesFnBound(Program& program, const GenericParam& p, const Type& sig,
                       const Type& argument, const GenericParam* own) {
   const auto same = [&](const std::vector<Type>& params, const Type& result) {
-    if (params.size() != sig.params->size() || result != *sig.element) {
+    if (params.size() != sig.m_Params->size() || result != *sig.m_Element) {
       return false;
     }
     for (size_t i = 0; i < params.size(); ++i) {
-      if (params[i] != (*sig.params)[i]) {
+      if (params[i] != (*sig.m_Params)[i]) {
         return false;
       }
     }
     return true;
   };
   const auto kind_meets = [&](bool mutable_closure, bool once_closure) {
-    return p.fn_bound_once ||
-           (!once_closure && (p.fn_bound_mutable || !mutable_closure));
+    return p.m_FnBoundOnce ||
+           (!once_closure && (p.m_FnBoundMutable || !mutable_closure));
   };
   const auto closure_lends_env = [&](const Function& lit) {
-    if (lit.parameters.empty() || lit.parameters[0].name != "$env" ||
-        !lit.parameters[0].type.contains_borrow()) {
+    if (lit.m_Parameters.empty() || lit.m_Parameters[0].m_Name != "$env" ||
+        !lit.m_Parameters[0].m_Type.ContainsBorrow()) {
       return false;
     }
-    if (lit.async_function && !lit.closure_captures.empty()) {
+    if (lit.m_AsyncFunction && !lit.m_ClosureCaptures.empty()) {
       return true;
     }
-    if (lit.borrow_source == 0) {
+    if (lit.m_BorrowSource == 0) {
       return true;
     }
-    return lit.borrow_sources_more &&
-           std::ranges::find(*lit.borrow_sources_more, size_t{0}) !=
-               lit.borrow_sources_more->end();
+    return lit.m_BorrowSourcesMore &&
+           std::ranges::find(*lit.m_BorrowSourcesMore, size_t{0}) !=
+               lit.m_BorrowSourcesMore->end();
   };
   const auto conforms = ClosureFnConformance(program, argument);
   if (HasThreadBail()) {
     return false;
   }
   if (conforms) {
-    if (!p.fn_bound_lending && conforms->literal &&
+    if (!p.m_FnBoundLending && conforms->literal &&
         closure_lends_env(*conforms->literal)) {
       return false;
     }
     return kind_meets(conforms->mutable_body, conforms->once_body) &&
-           same(*conforms->signature.params, *conforms->signature.element);
+           same(*conforms->signature.m_Params, *conforms->signature.m_Element);
   }
-  if (argument.interface_reference() && argument.element->fn_interface()) {
-    if (p.fn_bound_lending) {
+  if (argument.InterfaceReference() && argument.m_Element->FnInterface()) {
+    if (p.m_FnBoundLending) {
       return false;
     }
-    const auto& fn = *argument.element;
+    const auto& fn = *argument.m_Element;
     // A shared FnMut view cannot be called directly. Moving the view into an
     // FnMut or FnOnce parameter cannot grant exclusive access to its captures.
-    const bool exclusive = argument.form == Type::MutableReference;
-    if (fn.fn_interface_mutable() && !exclusive) {
+    const bool exclusive = argument.m_Form == Type::Form::MutableReference;
+    if (fn.FnInterfaceMutable() && !exclusive) {
       return false;
     }
-    return kind_meets(exclusive, false) && same(*fn.params, *fn.element);
+    return kind_meets(exclusive, false) && same(*fn.m_Params, *fn.m_Element);
   }
-  if (argument.form == Type::Parameter) {
+  if (argument.m_Form == Type::Form::Parameter) {
     const GenericParam* resolved =
         own ? own : ScopeTypeParameter(program, argument);
-    if (resolved && !resolved->fn_signature) {
+    if (resolved && !resolved->m_FnSignature) {
       resolved = nullptr;
     }
-    if (resolved && resolved->fn_bound_lending && !p.fn_bound_lending) {
+    if (resolved && resolved->m_FnBoundLending && !p.m_FnBoundLending) {
       return false;
     }
     return resolved &&
-           kind_meets(resolved->fn_bound_mutable, resolved->fn_bound_once) &&
-           same(*resolved->fn_signature->params,
-                *resolved->fn_signature->element);
+           kind_meets(resolved->m_FnBoundMutable, resolved->m_FnBoundOnce) &&
+           same(*resolved->m_FnSignature->m_Params,
+                *resolved->m_FnSignature->m_Element);
   }
   return false;
 }

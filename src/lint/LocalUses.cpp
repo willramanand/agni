@@ -12,19 +12,19 @@ void collect_used_symbols_stmt(const Stmt* st, LocalUses& used) {
   if (!st) {
     return;
   }
-  if (used.track_mutations && st->kind == Stmt::Assign && st->place &&
-      st->place->kind == Expr::Name && st->place->symbol >= 0) {
-    used.symbols[st->place->symbol].needs_mutability = true;
+  if (used.track_mutations && st->m_Kind == Stmt::Assign && st->m_Place &&
+      st->m_Place->m_Kind == Expr::Name && st->m_Place->m_Symbol >= 0) {
+    used.symbols[st->m_Place->m_Symbol].needs_mutability = true;
   }
-  collect_used_symbols_expr(st->expr.get(), used);
-  collect_used_symbols_expr(st->condition.get(), used);
-  collect_used_symbols_expr(st->place.get(), used);
-  collect_used_symbols_stmt(st->init.get(), used);
-  collect_used_symbols_stmt(st->increment.get(), used);
-  collect_used_symbols_stmt(st->body.get(), used);
-  collect_used_symbols_stmt(st->otherwise.get(), used);
-  for (const auto& s : st->statements) {
-    collect_used_symbols_stmt(s.get(), used);
+  collect_used_symbols_expr(st->m_Expr.Get(), used);
+  collect_used_symbols_expr(st->m_Condition.Get(), used);
+  collect_used_symbols_expr(st->m_Place.Get(), used);
+  collect_used_symbols_stmt(st->m_Init.Get(), used);
+  collect_used_symbols_stmt(st->m_Increment.Get(), used);
+  collect_used_symbols_stmt(st->m_Body.Get(), used);
+  collect_used_symbols_stmt(st->m_Otherwise.Get(), used);
+  for (const auto& s : st->m_Statements) {
+    collect_used_symbols_stmt(s.Get(), used);
   }
 }
 
@@ -32,59 +32,59 @@ void collect_used_symbols_expr(const Expr* e, LocalUses& used) {
   if (!e) {
     return;
   }
-  if (e->kind == Expr::Name && e->symbol >= 0) {
-    auto& last = used.symbols[e->symbol].last;
-    last = std::max(last, e->span.m_End);
+  if (e->m_Kind == Expr::Name && e->m_Symbol >= 0) {
+    auto& last = used.symbols[e->m_Symbol].last;
+    last = std::max(last, e->m_Span.m_End);
   }
   if (used.track_mutations &&
-      (e->kind == Expr::Borrow || e->kind == Expr::RawAddress ||
-       e->kind == Expr::MethodCall) &&
-      !e->args.empty()) {
-    const auto& place = *e->args.front();
-    if (place.kind == Expr::Name && place.symbol >= 0) {
-      used.symbols[place.symbol].needs_mutability = true;
+      (e->m_Kind == Expr::Borrow || e->m_Kind == Expr::RawAddress ||
+       e->m_Kind == Expr::MethodCall) &&
+      !e->m_Args.empty()) {
+    const auto& place = *e->m_Args.front();
+    if (place.m_Kind == Expr::Name && place.m_Symbol >= 0) {
+      used.symbols[place.m_Symbol].needs_mutability = true;
     }
   }
-  if (e->count) {
-    collect_used_symbols_expr(e->count.get(), used);
+  if (e->m_Count) {
+    collect_used_symbols_expr(e->m_Count.get(), used);
   }
-  for (const auto& a : e->args) {
-    collect_used_symbols_expr(a.get(), used);
+  for (const auto& a : e->m_Args) {
+    collect_used_symbols_expr(a.Get(), used);
   }
-  for (const auto& arm : e->arms) {
-    collect_used_symbols_expr(arm->guard.get(), used);
-    collect_used_symbols_expr(arm->expr.get(), used);
-    collect_used_symbols_stmt(arm->body.get(), used);
+  for (const auto& arm : e->m_Arms) {
+    collect_used_symbols_expr(arm->m_Guard.Get(), used);
+    collect_used_symbols_expr(arm->m_Expr.Get(), used);
+    collect_used_symbols_stmt(arm->m_Body.Get(), used);
   }
 }
 
 bool condition_gated_block(const Source& source, const Stmt& st) {
-  return st.kind == Stmt::Block && st.span.m_Start < source.m_Text.size() &&
-         source.m_Text[st.span.m_Start] == '@';
+  return st.m_Kind == Stmt::Block && st.m_Span.m_Start < source.m_Text.size() &&
+         source.m_Text[st.m_Span.m_Start] == '@';
 }
 
 bool stmt_terminates(const Source& source, const Stmt& st) {
-  switch (st.kind) {
+  switch (st.m_Kind) {
     case Stmt::Return:
     case Stmt::Break:
     case Stmt::Continue:
       return true;
     case Stmt::Block:
-      if (st.range_for || st.for_in || condition_gated_block(source, st)) {
+      if (st.m_RangeFor || st.m_ForIn || condition_gated_block(source, st)) {
         return false;
       }
-      return std::ranges::any_of(st.statements, [&](const S& inner) {
+      return std::ranges::any_of(st.m_Statements, [&](const S& inner) {
         return inner && stmt_terminates(source, *inner);
       });
     case Stmt::If:
-      return st.body && st.otherwise && stmt_terminates(source, *st.body) &&
-             stmt_terminates(source, *st.otherwise);
+      return st.m_Body && st.m_Otherwise && stmt_terminates(source, *st.m_Body) &&
+             stmt_terminates(source, *st.m_Otherwise);
     case Stmt::Expression:
     case Stmt::Discard:
     case Stmt::Binding:
     case Stmt::Assign:
     case Stmt::Match:
-      return st.expr && st.expr->terminates;
+      return st.m_Expr && st.m_Expr->m_Terminates;
     default:
       return false;
   }
@@ -93,7 +93,7 @@ bool stmt_terminates(const Source& source, const Stmt& st) {
 void add_pattern_binding_spans(const Source& source, const MatchArm& arm,
                                std::string_view name, Span& out_span) {
   // Pattern bindings lie between `arm.span.start` and `=>` inside `arm.span`.
-  Span search = arm.span;
+  Span search = arm.m_Span;
   if (search.m_End <= source.m_Text.size() && search.m_Start < search.m_End) {
     const std::string_view text = source.m_Text;
     const size_t arrow = text.find("=>", search.m_Start);
@@ -105,24 +105,24 @@ void add_pattern_binding_spans(const Source& source, const MatchArm& arm,
 }
 
 bool literal_bound(const Expr& e) {
-  if (e.kind == Expr::Unary && e.text == "-" && e.args.size() == 1) {
-    return literal_bound(*e.args[0]);
+  if (e.m_Kind == Expr::Unary && e.m_Text == "-" && e.m_Args.size() == 1) {
+    return literal_bound(*e.m_Args[0]);
   }
-  return e.kind == Expr::Integer && e.literal == Expr::Literal::Number;
+  return e.m_Kind == Expr::Integer && e.m_Literal == Expr::Literal::Number;
 }
 
 // The local a place expression is rooted at (`xs`, `s.items`, `*p`), else
 // nullptr.
 const Expr* root_name(const Expr* e) {
   while (e) {
-    if (e->kind == Expr::Name) {
+    if (e->m_Kind == Expr::Name) {
       return e;
     }
-    if ((e->kind == Expr::Member || e->kind == Expr::Dereference ||
-         e->kind == Expr::Borrow || e->kind == Expr::Index ||
-         e->kind == Expr::Length || e->kind == Expr::PlaceValue) &&
-        !e->args.empty()) {
-      e = e->args[0].get();
+    if ((e->m_Kind == Expr::Member || e->m_Kind == Expr::Dereference ||
+         e->m_Kind == Expr::Borrow || e->m_Kind == Expr::Index ||
+         e->m_Kind == Expr::Length || e->m_Kind == Expr::PlaceValue) &&
+        !e->m_Args.empty()) {
+      e = e->m_Args[0].Get();
       continue;
     }
     return nullptr;
@@ -134,14 +134,14 @@ const Expr* root_name(const Expr* e) {
 // `b.len()`), else nullptr. A len call is rooted at its first argument, not at
 // the call itself.
 const Expr* bound_root(const Expr& e) {
-  if (e.kind == Expr::Name || e.kind == Expr::Member) {
+  if (e.m_Kind == Expr::Name || e.m_Kind == Expr::Member) {
     return root_name(&e);
   }
   const bool len =
-      e.kind == Expr::Length ||
-      ((e.kind == Expr::Call || e.kind == Expr::MethodCall) &&
-       (e.text == "len" || e.text.ends_with(".len")) && e.args.size() == 1);
-  return len && !e.args.empty() ? root_name(e.args[0].get()) : nullptr;
+      e.m_Kind == Expr::Length ||
+      ((e.m_Kind == Expr::Call || e.m_Kind == Expr::MethodCall) &&
+       (e.m_Text == "len" || e.m_Text.ends_with(".len")) && e.m_Args.size() == 1);
+  return len && !e.m_Args.empty() ? root_name(e.m_Args[0].Get()) : nullptr;
 }
 
 // A bound the range form may evaluate once instead of per test: a literal, a
@@ -152,12 +152,12 @@ std::optional<std::string> simple_bound(const Expr& e) {
     return std::string{};
   }
   const auto* root = bound_root(e);
-  return root ? std::optional<std::string>{root->text} : std::nullopt;
+  return root ? std::optional<std::string>{root->m_Text} : std::nullopt;
 }
 
 void Touched::add(const Expr* place) {
   if (const auto* root = root_name(place)) {
-    names.push_back(root->text);
+    names.push_back(root->m_Text);
   }
 }
 
@@ -174,21 +174,21 @@ void Touched::expr(const Expr* e) {
   if (!e) {
     return;
   }
-  if (e->kind == Expr::Call || e->kind == Expr::MethodCall) {
+  if (e->m_Kind == Expr::Call || e->m_Kind == Expr::MethodCall) {
     calls = true;
   }
-  if ((e->kind == Expr::Borrow && e->text.starts_with("&mut")) ||
-      (e->kind == Expr::RawAddress && e->text == "&raw mut") ||
-      (e->kind == Expr::MethodCall && !e->args.empty())) {
-    add(e->args[0].get());
+  if ((e->m_Kind == Expr::Borrow && e->m_Text.starts_with("&mut")) ||
+      (e->m_Kind == Expr::RawAddress && e->m_Text == "&raw mut") ||
+      (e->m_Kind == Expr::MethodCall && !e->m_Args.empty())) {
+    add(e->m_Args[0].Get());
   }
-  for (const auto& a : e->args) {
-    expr(a.get());
+  for (const auto& a : e->m_Args) {
+    expr(a.Get());
   }
-  for (const auto& arm : e->arms) {
-    expr(arm->guard.get());
-    expr(arm->expr.get());
-    stmt(arm->body.get());
+  for (const auto& arm : e->m_Arms) {
+    expr(arm->m_Guard.Get());
+    expr(arm->m_Expr.Get());
+    stmt(arm->m_Body.Get());
   }
 }
 
@@ -196,19 +196,19 @@ void Touched::stmt(const Stmt* st) {
   if (!st) {
     return;
   }
-  if (st->kind == Stmt::Assign) {
-    add(st->place.get());
+  if (st->m_Kind == Stmt::Assign) {
+    add(st->m_Place.Get());
   }
-  expr(st->expr.get());
-  expr(st->condition.get());
-  expr(st->place.get());
-  for (const auto& s : st->statements) {
-    stmt(s.get());
+  expr(st->m_Expr.Get());
+  expr(st->m_Condition.Get());
+  expr(st->m_Place.Get());
+  for (const auto& s : st->m_Statements) {
+    stmt(s.Get());
   }
-  stmt(st->body.get());
-  stmt(st->otherwise.get());
-  stmt(st->init.get());
-  stmt(st->increment.get());
+  stmt(st->m_Body.Get());
+  stmt(st->m_Otherwise.Get());
+  stmt(st->m_Init.Get());
+  stmt(st->m_Increment.Get());
 }
 
 std::vector<Span> merge_inactive_spans(const std::vector<Span>& spans) {

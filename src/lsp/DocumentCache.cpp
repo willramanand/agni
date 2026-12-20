@@ -485,7 +485,7 @@ std::shared_ptr<Analysis> Server::Probe(const Document& document,
   }
   if (result && result->incremental) {
     ++stats_.probe_rechecks;
-    if (result->index.probe_bodies_skipped > 0) {
+    if (result->index.m_ProbeBodiesSkipped > 0) {
       ++stats_.probe_body_rechecks;
     }
   }

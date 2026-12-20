@@ -41,49 +41,49 @@ bool RecheckDisabled() {
 namespace {
 int MaxSymbolInStmt(const Stmt& s);
 int MaxSymbolInExpr(const Expr& e) {
-  int m = e.kind == Expr::Variant ? -1 : e.symbol;
-  for (const auto& a : e.args) {
+  int m = e.m_Kind == Expr::Variant ? -1 : e.m_Symbol;
+  for (const auto& a : e.m_Args) {
     if (a) {
       m = std::max(m, MaxSymbolInExpr(*a));
     }
   }
-  for (const auto& arm : e.arms) {
-    for (int sym : arm->symbols) {
+  for (const auto& arm : e.m_Arms) {
+    for (int sym : arm->m_Symbols) {
       m = std::max(m, sym);
     }
-    if (arm->guard) {
-      m = std::max(m, MaxSymbolInExpr(*arm->guard));
+    if (arm->m_Guard) {
+      m = std::max(m, MaxSymbolInExpr(*arm->m_Guard));
     }
-    if (arm->expr) {
-      m = std::max(m, MaxSymbolInExpr(*arm->expr));
+    if (arm->m_Expr) {
+      m = std::max(m, MaxSymbolInExpr(*arm->m_Expr));
     }
-    if (arm->body) {
-      m = std::max(m, MaxSymbolInStmt(*arm->body));
+    if (arm->m_Body) {
+      m = std::max(m, MaxSymbolInStmt(*arm->m_Body));
     }
   }
   return m;
 }
 int MaxSymbolInStmt(const Stmt& s) {
-  int m = s.symbol;
-  for (const E* e : {&s.expr, &s.condition, &s.place}) {
+  int m = s.m_Symbol;
+  for (const E* e : {&s.m_Expr, &s.m_Condition, &s.m_Place}) {
     if (*e) {
       m = std::max(m, MaxSymbolInExpr(**e));
     }
   }
-  for (const auto& child : s.statements) {
+  for (const auto& child : s.m_Statements) {
     if (child) {
       m = std::max(m, MaxSymbolInStmt(*child));
     }
   }
-  for (const S* child : {&s.body, &s.otherwise, &s.init, &s.increment}) {
+  for (const S* child : {&s.m_Body, &s.m_Otherwise, &s.m_Init, &s.m_Increment}) {
     if (*child) {
       m = std::max(m, MaxSymbolInStmt(**child));
     }
   }
-  if (s.expr) {
-    for (const auto& arm : s.expr->arms) {
-      if (arm->body) {
-        m = std::max(m, MaxSymbolInStmt(*arm->body));
+  if (s.m_Expr) {
+    for (const auto& arm : s.m_Expr->m_Arms) {
+      if (arm->m_Body) {
+        m = std::max(m, MaxSymbolInStmt(*arm->m_Body));
       }
     }
   }
@@ -92,11 +92,11 @@ int MaxSymbolInStmt(const Stmt& s) {
 }  // namespace
 int MaxSymbolInFn(const Function& f) {
   int m = -1;
-  for (const auto& p : f.parameters) {
-    m = std::max(m, p.symbol);
+  for (const auto& p : f.m_Parameters) {
+    m = std::max(m, p.m_Symbol);
   }
-  if (f.body) {
-    m = std::max(m, MaxSymbolInStmt(*f.body));
+  if (f.m_Body) {
+    m = std::max(m, MaxSymbolInStmt(*f.m_Body));
   }
   return m;
 }
@@ -104,30 +104,30 @@ bool CanQueryStorageLayout(const Program& program, const Type& t, int depth) {
   if (depth > 32 || IsConstArgument(t) || TypeMentionsAnyParameter(t)) {
     return false;
   }
-  if (t.slice() || t.interface_reference() || t.owned_closure() ||
-      t.reference() || t.form == Type::Owner || t.pointer() || t.fn_pointer() ||
-      t.null_niche() || t.form == Type::Interface) {
+  if (t.Slice() || t.InterfaceReference() || t.OwnedClosure() ||
+      t.Reference() || t.m_Form == Type::Form::Owner || t.Pointer() || t.FnPointer() ||
+      t.NullNiche() || t.m_Form == Type::Form::Interface) {
     return true;
   }
-  if (t.form == Type::Array) {
-    return t.length == Type::unsized || !t.element ||
-           CanQueryStorageLayout(program, *t.element, depth + 1);
+  if (t.m_Form == Type::Form::Array) {
+    return t.m_Length == Type::k_Unsized || !t.m_Element ||
+           CanQueryStorageLayout(program, *t.m_Element, depth + 1);
   }
-  if (t.form == Type::Optional) {
-    return t.element && CanQueryStorageLayout(program, *t.element, depth + 1);
+  if (t.m_Form == Type::Form::Optional) {
+    return t.m_Element && CanQueryStorageLayout(program, *t.m_Element, depth + 1);
   }
-  if (t.form == Type::Result) {
-    return t.element && t.error &&
-           CanQueryStorageLayout(program, *t.element, depth + 1) &&
-           CanQueryStorageLayout(program, *t.error, depth + 1);
+  if (t.m_Form == Type::Form::Result) {
+    return t.m_Element && t.m_Error &&
+           CanQueryStorageLayout(program, *t.m_Element, depth + 1) &&
+           CanQueryStorageLayout(program, *t.m_Error, depth + 1);
   }
-  if (t.form == Type::Parameter) {
+  if (t.m_Form == Type::Form::Parameter) {
     return false;
   }
-  if (t.name == "void" || t.bits() > 0 || t.simd()) {
+  if (t.m_Name == "void" || t.Bits() > 0 || t.Simd()) {
     return true;
   }
-  return program.nominal_layouts && program.nominal_layouts->contains(t.name);
+  return program.m_NominalLayouts && program.m_NominalLayouts->contains(t.m_Name);
 }
 
 }  // namespace Agni

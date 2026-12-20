@@ -22,53 +22,53 @@ namespace {
 // everywhere (Type::null_niche), so it is a c struct field too.
 bool IsCCompatible(const Program& program, const Type& t,
                    std::set<std::string>& open_distinct) {
-  switch (t.form) {
-    case Type::Pointer:
-    case Type::ConstPointer:
+  switch (t.m_Form) {
+    case Type::Form::Pointer:
+    case Type::Form::ConstPointer:
       return true;
-    case Type::Optional:
-      return t.null_niche();
-    case Type::FnPointer:
+    case Type::Form::Optional:
+      return t.NullNiche();
+    case Type::Form::FnPointer:
       // R6a.7: `extern C fn(..)` is a code pointer with the C convention
       // (WNDCLASS-style callback fields); a native `fn(..)` has the Agni
       // convention.
-      return t.c_fn_pointer();
-    case Type::Array:
-      return t.length != Type::unsized &&
-             IsCCompatible(program, *t.element, open_distinct);
-    case Type::Named: {
-      if (t.numeric() || t.simd()) {
+      return t.CFnPointer();
+    case Type::Form::Array:
+      return t.m_Length != Type::k_Unsized &&
+             IsCCompatible(program, *t.m_Element, open_distinct);
+    case Type::Form::Named: {
+      if (t.Numeric() || t.Simd()) {
         return true;  // H7.3: Simd = clang `vector_size` / `__m128` field
                       // layout
       }
-      if (!program.structures) {
+      if (!program.m_Structures) {
         return false;
       }
-      const auto found = program.structures->find(t.name.str());
-      if (found != program.structures->end() && found->second->c_enum) {
+      const auto found = program.m_Structures->find(t.m_Name.Str());
+      if (found != program.m_Structures->end() && found->second->m_CEnum) {
         // RF1.f (F-009): a `c enum` always has an integer repr (a non-integer
         // one is its own E0609), so it is C layout even while another module's
         // repr is still unresolved (modules resolve in order; `c_int` of a
         // later module is not yet numeric here).
         return true;
       }
-      if (found != program.structures->end() && found->second->distinct) {
+      if (found != program.m_Structures->end() && found->second->m_Distinct) {
         // H3.1c (spec section 15 C ABI rule 5): a distinct has its
         // representation's ABI. A distinct cycle (`distinct A: A`) is the
         // recursive by-value E0102's to report, so a link already open here is
         // accepted rather than followed again.
-        if (!open_distinct.insert(t.name.str()).second) {
+        if (!open_distinct.insert(t.m_Name.Str()).second) {
           return true;
         }
-        const bool ok = IsCCompatible(program, found->second->fields[0].type,
+        const bool ok = IsCCompatible(program, found->second->m_Fields[0].m_Type,
                                       open_distinct);
-        open_distinct.erase(t.name.str());
+        open_distinct.erase(t.m_Name.Str());
         return ok;
       }
       // H9.3d (D-C398): a generic c struct instance (`com::Object<V, T>`) may
       // hold any `T`; it is reached through pointers only, never by value in C.
-      return found != program.structures->end() && found->second->c_layout &&
-             !t.args;
+      return found != program.m_Structures->end() && found->second->m_CLayout &&
+             !t.m_Args;
     }
     default:
       return false;
@@ -82,12 +82,12 @@ bool IsCCompatible(const Program& program, const Type& t) {
 // R6a.6: the `c struct` / `c union` declaration `t` names (a C ABI record by
 // value), else null.
 const Structure* CRecord(const Program& program, const Type& t) {
-  if (t.form != Type::Named || t.args || !program.structures) {
+  if (t.m_Form != Type::Form::Named || t.m_Args || !program.m_Structures) {
     return nullptr;
   }
-  const auto found = program.structures->find(t.name.str());
-  return found != program.structures->end() && found->second->c_layout &&
-                 !found->second->distinct
+  const auto found = program.m_Structures->find(t.m_Name.Str());
+  return found != program.m_Structures->end() && found->second->m_CLayout &&
+                 !found->second->m_Distinct
              ? found->second
              : nullptr;
 }
@@ -101,18 +101,18 @@ const char* CRecordHolds(const Program& program, const Type& root, bool simd) {
   while (!pending.empty()) {
     const Type& t = *pending.back();
     pending.pop_back();
-    if (t.form == Type::Named && t.half()) {
+    if (t.m_Form == Type::Form::Named && t.Half()) {
       return "an f16 / bf16";
     }
-    if (simd && t.simd()) {
+    if (simd && t.Simd()) {
       return "a Simd";
     }
-    if (t.form == Type::Array && t.element) {
-      pending.push_back(t.element.get());
+    if (t.m_Form == Type::Form::Array && t.m_Element) {
+      pending.push_back(t.m_Element.get());
     } else if (const auto* record = CRecord(program, t);
-               record && seen.insert(t.name.str()).second) {
-      for (const auto& field : record->fields) {
-        pending.push_back(&field.type);
+               record && seen.insert(t.m_Name.Str()).second) {
+      for (const auto& field : record->m_Fields) {
+        pending.push_back(&field.m_Type);
       }
     }
   }
@@ -120,12 +120,12 @@ const char* CRecordHolds(const Program& program, const Type& root, bool simd) {
 }
 // H3.1c: the `distinct D: T` declaration `t` names, else null.
 const Structure* DistinctStructure(const Program& program, const Type& t) {
-  if (t.form != Type::Named || !program.structures || t.bits()) {
+  if (t.m_Form != Type::Form::Named || !program.m_Structures || t.Bits()) {
     return nullptr;  // a scalar name is reserved (E0101): no program-wide
                      // lookup (P2 a2)
   }
-  const auto found = program.structures->find(t.name.str());
-  return found != program.structures->end() && found->second->distinct
+  const auto found = program.m_Structures->find(t.m_Name.Str());
+  return found != program.m_Structures->end() && found->second->m_Distinct
              ? found->second
              : nullptr;
 }
@@ -137,19 +137,19 @@ bool IsCDistinctValue(const Program& program, const Type& t) {
   if (!d) {
     return false;
   }
-  const auto& repr = d->fields[0].type;
-  if (repr.form != Type::Named) {
+  const auto& repr = d->m_Fields[0].m_Type;
+  if (repr.m_Form != Type::Form::Named) {
     return false;
   }
   // R6a.9d: a `pub type F = extern C fn(E)` alias resolves before E's repr
   // field does, so the repr may still be spelled `c_int` (any C scalar name but
   // c_bool is an integer).
-  if (!repr.args && program.target) {
-    if (const char* fixed = c_scalar_type(*program.target, repr.name.str())) {
+  if (!repr.m_Args && program.m_Target) {
+    if (const char* fixed = c_scalar_type(*program.m_Target, repr.m_Name.Str())) {
       return std::string_view(fixed) != "bool";
     }
   }
-  return repr.integer() && repr.bits() <= 64;
+  return repr.Integer() && repr.Bits() <= 64;
 }
 
 }  // namespace Agni

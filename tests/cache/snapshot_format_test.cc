@@ -38,27 +38,27 @@ bool CheckSnapshot(bool package) {
   const std::filesystem::path root = "fixture";
   const auto file = root / "std" / "sample.agni";
   Agni::Program program;
-  program.phases_complete = true;
-  program.borrows_checked = true;
-  program.units.push_back(std::make_unique<Agni::Unit>());
+  program.m_PhasesComplete = true;
+  program.m_BorrowsChecked = true;
+  program.m_Units.push_back(std::make_unique<Agni::Unit>());
   auto unit = std::make_unique<Agni::Unit>();
-  unit->storage = std::make_unique<Agni::Source>();
-  unit->source = unit->storage.get();
-  unit->source->m_Text = "module std::sample;\npub fn answer(): i32;\n";
-  unit->source->m_Path = file.string();
-  unit->origin.m_ReadStat = Agni::FileStatMeta{};
-  unit->origin.m_ReadStat->m_Size = unit->source->m_Text.size();
-  unit->module.name = "std.sample";
-  unit->shipped_std = !package;
-  if (package) unit->package_id = "demo";
-  auto& fn = unit->module.functions.emplace_back();
-  fn.name = "answer";
-  fn.link_name = "sample.answer";
-  fn.public_symbol = true;
-  fn.result = Agni::Type{"i32"};
-  fn.span = {20, 41};
-  unit->inactive_spans.push_back({1, 4});
-  program.units.push_back(std::move(unit));
+  unit->m_Storage = std::make_unique<Agni::Source>();
+  unit->m_Source = unit->m_Storage.get();
+  unit->m_Source->m_Text = "module std::sample;\npub fn answer(): i32;\n";
+  unit->m_Source->m_Path = file.string();
+  unit->m_Origin.m_ReadStat = Agni::FileStatMeta{};
+  unit->m_Origin.m_ReadStat->m_Size = unit->m_Source->m_Text.size();
+  unit->m_Module.m_Name = "std.sample";
+  unit->m_ShippedStd = !package;
+  if (package) unit->m_PackageId = "demo";
+  auto& fn = unit->m_Module.m_Functions.emplace_back();
+  fn.m_Name = "answer";
+  fn.m_LinkName = "sample.answer";
+  fn.m_PublicSymbol = true;
+  fn.m_Result = Agni::Type{"i32"};
+  fn.m_Span = {20, 41};
+  unit->m_InactiveSpans.push_back({1, 4});
+  program.m_Units.push_back(std::move(unit));
 
   const auto secret = Agni::HashBytes("snapshot fixture");
   const auto context = Agni::HashBytes("snapshot context");
@@ -127,10 +127,10 @@ bool CheckSnapshot(bool package) {
     if (!Require(!decode(), "truncated unit payload")) return false;
   }
   if (!Require(decode(), "decoding unit")) return false;
-  return Require(module.name == "std.sample" && module.functions.size() == 1 &&
-                     module.functions.front().name == "answer" &&
-                     module.functions.front().span.m_Start == 20 &&
-                     module.functions.front().result.name == "i32" &&
+  return Require(module.m_Name == "std.sample" && module.m_Functions.size() == 1 &&
+                     module.m_Functions.front().m_Name == "answer" &&
+                     module.m_Functions.front().m_Span.m_Start == 20 &&
+                     module.m_Functions.front().m_Result.m_Name == "i32" &&
                      inactive.size() == 1 && inactive.front().m_Start == 1 &&
                      inactive.front().m_End == 4,
                  "decoded unit fields");

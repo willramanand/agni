@@ -2,9 +2,10 @@
 
 #include "model/Ast.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 // Is there a const for loop requiring expansion in this statement tree?
-bool ContainsConstFor(const Stmt& st);
+auto ContainsConstFor(const Stmt& st) -> bool;
 
-}  // namespace Agni
+} // namespace Agni

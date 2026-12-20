@@ -28,14 +28,14 @@ namespace Agni {
 // null otherwise.
 CompletionProbe* OpenProbe(const Program& program, const Unit& unit,
                            std::string_view name) {
-  if (!program.resolutions || !program.resolutions->probing ||
-      program.resolutions->probe.kind != CompletionProbe::None ||
-      program.units.empty() || program.units.front().get() != &unit) {
+  if (!program.m_Resolutions || !program.m_Resolutions->m_Probing ||
+      program.m_Resolutions->m_Probe.m_Kind != CompletionProbe::None ||
+      program.m_Units.empty() || program.m_Units.front().get() != &unit) {
     return nullptr;
   }
   const auto dot = name.find_last_of('.');
   const auto last = dot == std::string_view::npos ? name : name.substr(dot + 1);
-  return last == probe_identifier ? &program.resolutions->probe : nullptr;
+  return last == k_ProbeIdentifier ? &program.m_Resolutions->m_Probe : nullptr;
 }
 
 namespace {
@@ -45,10 +45,10 @@ namespace {
 std::string ProbeNominal(Program& program, Unit& unit,
                          const std::string& name) {
   if (const auto alias = FindVisibleAlias(program, unit, name);
-      alias && alias->alias.resolved) {
-    return alias->alias.resolved->name;
+      alias && alias->alias.m_Resolved) {
+    return alias->alias.m_Resolved->m_Name;
   }
-  Module* target = &unit.module;
+  Module* target = &unit.m_Module;
   auto member = name;
   if (auto selected = FindModuleMember(program, unit, name)) {
     target = selected->first;
@@ -56,7 +56,7 @@ std::string ProbeNominal(Program& program, Unit& unit,
   } else if (name.find('.') != std::string::npos) {
     return {};
   }
-  return target->name + '.' + member;
+  return target->m_Name + '.' + member;
 }
 
 }  // namespace
@@ -69,7 +69,7 @@ void ProbeName(Program& program, Unit& unit, const BindingScopes& scopes,
   }
   const auto dot = name.find_last_of('.');
   if (dot == std::string::npos) {
-    probe->kind = CompletionProbe::Scope;
+    probe->m_Kind = CompletionProbe::Scope;
     std::set<std::string> seen;
     // scopes[0] holds module constants; the editor lists module items itself.
     for (size_t i = scopes.Size(); i-- > 1;) {
@@ -81,33 +81,33 @@ void ProbeName(Program& program, Unit& unit, const BindingScopes& scopes,
         const auto* declared = symbols.DeclarationFor(binding.id);
         level.emplace_back(
             local, declared
-                       ? declared->detail
+                       ? declared->m_Detail
                        : std::string(binding.mut ? "var " : "let ") + local +
                              ": " +
-                             display_diagnostic_type(program, binding.type));
+                             DisplayDiagnosticType(program, binding.type));
       }
       std::ranges::sort(level, [](const auto& a, const auto& b) {
         return a.first < b.first;
       });
       for (auto& [local, detail] : level) {
-        probe->locals.push_back({std::move(local), std::move(detail)});
+        probe->m_Locals.push_back({std::move(local), std::move(detail)});
       }
     }
     return;
   }
   const auto prefix = name.substr(0, dot);
   if (const auto* target = ExactModule(program, unit, prefix)) {
-    probe->kind = CompletionProbe::Module;
-    probe->module = target->name;
+    probe->m_Kind = CompletionProbe::Module;
+    probe->m_Module = target->m_Name;
     return;
   }
   const auto key = ProbeNominal(program, unit, prefix);
-  if (program.enumerations->contains(key)) {
-    probe->kind = CompletionProbe::Variant;
-    probe->type = key;
-  } else if (program.structures->contains(key)) {
-    probe->kind = CompletionProbe::TypeMember;
-    probe->type = key;
+  if (program.m_Enumerations->contains(key)) {
+    probe->m_Kind = CompletionProbe::Variant;
+    probe->m_Type = key;
+  } else if (program.m_Structures->contains(key)) {
+    probe->m_Kind = CompletionProbe::TypeMember;
+    probe->m_Type = key;
   }
 }
 // `value.probe` / `value.probe()`: members of the value's (dereferenced) type.
@@ -117,30 +117,30 @@ void ProbeMember(const Program& program, const Unit& unit, Type type,
   if (!probe) {
     return;
   }
-  while (type.reference() || type.form == Type::Owner) {
-    type = *type.element;
+  while (type.Reference() || type.m_Form == Type::Form::Owner) {
+    type = *type.m_Element;
   }
-  probe->kind = CompletionProbe::Member;
-  probe->array = type.form == Type::Array;
-  probe->type = program.structures->contains(type.name)
-                    ? std::string(type.name)
-                    : display_diagnostic_type(program, type);
+  probe->m_Kind = CompletionProbe::Member;
+  probe->m_Array = type.m_Form == Type::Form::Array;
+  probe->m_Type = program.m_Structures->contains(type.m_Name)
+                    ? std::string(type.m_Name)
+                    : DisplayDiagnosticType(program, type);
 }
 void ProbeVariant(const Program& program, const Unit& unit,
                   const Enumeration& enumeration, const std::string& name) {
   if (auto* probe = OpenProbe(program, unit, name)) {
-    probe->kind = CompletionProbe::Variant;
-    probe->type = enumeration.type.name;
+    probe->m_Kind = CompletionProbe::Variant;
+    probe->m_Type = enumeration.m_Type.m_Name;
   }
 }
 void ProbeInitializer(const Program& program, const Unit& unit, const Expr& e,
                       size_t field) {
-  if (auto* probe = OpenProbe(program, unit, e.field_names[field])) {
-    probe->kind = CompletionProbe::InitializerField;
-    probe->type = e.type.name;
-    for (size_t i = 0; i < e.field_names.size(); ++i) {
+  if (auto* probe = OpenProbe(program, unit, e.m_FieldNames[field])) {
+    probe->m_Kind = CompletionProbe::InitializerField;
+    probe->m_Type = e.m_Type.m_Name;
+    for (size_t i = 0; i < e.m_FieldNames.size(); ++i) {
       if (i != field) {
-        probe->given.push_back(e.field_names[i]);
+        probe->m_Given.push_back(e.m_FieldNames[i]);
       }
     }
   }

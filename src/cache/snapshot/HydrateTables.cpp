@@ -73,7 +73,7 @@ bool HydrateConformanceAndChecks(HydrateContext& ctx,
         for (auto& [bound, arguments] : bounds) {
           bound = resolve_iface(ar.ReadIfaceRef()).second;
           const size_t n = br.Count(kMaxVecItems, 4);
-          if (br.failed_ || !bound || n > bound->generics.size()) {
+          if (br.failed_ || !bound || n > bound->m_Generics.size()) {
             return false;
           }
           arguments.resize(n);
@@ -89,26 +89,26 @@ bool HydrateConformanceAndChecks(HydrateContext& ctx,
     if (br.Remaining() != 0) {
       return false;
     }
-    if (program.conformances.emplace(iface, target).second) {
+    if (program.m_Conformances.emplace(iface, target).second) {
       undo_steps.emplace_back([&program, iface, t = target]() {
-        program.conformances.erase({iface, t});
+        program.m_Conformances.erase({iface, t});
       });
     }
     if (!heads.empty()) {
       auto ckey = std::pair{iface, target};
-      const auto cit = program.conformance_conditions.find(ckey);
-      if (cit == program.conformance_conditions.end()) {
+      const auto cit = program.m_ConformanceConditions.find(ckey);
+      if (cit == program.m_ConformanceConditions.end()) {
         undo_steps.emplace_back(
-            [&program, ckey]() { program.conformance_conditions.erase(ckey); });
+            [&program, ckey]() { program.m_ConformanceConditions.erase(ckey); });
       } else {
         auto prev_heads =
             std::make_shared<Program::ConformanceHeads>(cit->second);
         undo_steps.emplace_back(
             [&program, ckey, prev_heads = std::move(prev_heads)]() mutable {
-              program.conformance_conditions[ckey] = std::move(*prev_heads);
+              program.m_ConformanceConditions[ckey] = std::move(*prev_heads);
             });
       }
-      program.conformance_conditions[ckey].merge(heads);
+      program.m_ConformanceConditions[ckey].merge(heads);
       if (!heads.empty()) {
         return false;
       }
@@ -130,19 +130,19 @@ bool HydrateConformanceAndChecks(HydrateContext& ctx,
       return false;
     }
     auto akey = std::pair{iface, target};
-    const auto ait = program.associated_types.find(akey);
-    if (ait == program.associated_types.end()) {
+    const auto ait = program.m_AssociatedTypes.find(akey);
+    if (ait == program.m_AssociatedTypes.end()) {
       undo_steps.emplace_back(
-          [&program, akey]() { program.associated_types.erase(akey); });
+          [&program, akey]() { program.m_AssociatedTypes.erase(akey); });
     } else {
       auto prev_mp =
           std::make_shared<std::decay_t<decltype(ait->second)>>(ait->second);
       undo_steps.emplace_back(
           [&program, akey, prev_mp = std::move(prev_mp)]() mutable {
-            program.associated_types[akey] = std::move(*prev_mp);
+            program.m_AssociatedTypes[akey] = std::move(*prev_mp);
           });
     }
-    auto& mp = program.associated_types[akey];
+    auto& mp = program.m_AssociatedTypes[akey];
     for (size_t i = 0; i < n; ++i) {
       std::string aname = br.ReadString();
       Type t;
@@ -169,19 +169,19 @@ bool HydrateConformanceAndChecks(HydrateContext& ctx,
       return false;
     }
     auto ackey = std::pair{iface, target};
-    const auto acit = program.associated_consts.find(ackey);
-    if (acit == program.associated_consts.end()) {
+    const auto acit = program.m_AssociatedConsts.find(ackey);
+    if (acit == program.m_AssociatedConsts.end()) {
       undo_steps.emplace_back(
-          [&program, ackey]() { program.associated_consts.erase(ackey); });
+          [&program, ackey]() { program.m_AssociatedConsts.erase(ackey); });
     } else {
       auto prev_mp =
           std::make_shared<std::decay_t<decltype(acit->second)>>(acit->second);
       undo_steps.emplace_back(
           [&program, ackey, prev_mp = std::move(prev_mp)]() mutable {
-            program.associated_consts[ackey] = std::move(*prev_mp);
+            program.m_AssociatedConsts[ackey] = std::move(*prev_mp);
           });
     }
-    auto& mp = program.associated_consts[ackey];
+    auto& mp = program.m_AssociatedConsts[ackey];
     for (size_t i = 0; i < n; ++i) {
       std::string cname = br.ReadString();
       const Constant* c = resolve_const(ar.ReadConstRef());
@@ -210,10 +210,10 @@ bool HydrateConformanceAndChecks(HydrateContext& ctx,
       return false;
     }
     auto mkey = std::tuple{iface, target, args_text, req};
-    if (program.conformance_methods.emplace(mkey, std::pair{fn, &home->module})
+    if (program.m_ConformanceMethods.emplace(mkey, std::pair{fn, &home->m_Module})
             .second) {
       undo_steps.emplace_back([&program, mkey = std::move(mkey)]() {
-        program.conformance_methods.erase(mkey);
+        program.m_ConformanceMethods.erase(mkey);
       });
     }
   }
@@ -234,9 +234,9 @@ bool HydrateConformanceAndChecks(HydrateContext& ctx,
       return false;
     }
     auto hkey = std::tuple{iface, target, args_text};
-    if (program.conformance_homes.emplace(hkey, &home->module).second) {
+    if (program.m_ConformanceHomes.emplace(hkey, &home->m_Module).second) {
       undo_steps.emplace_back([&program, hkey = std::move(hkey)]() {
-        program.conformance_homes.erase(hkey);
+        program.m_ConformanceHomes.erase(hkey);
       });
     }
   }
@@ -260,42 +260,42 @@ bool HydrateConformanceAndChecks(HydrateContext& ctx,
     if (br.failed_ || !fn || !home) {
       return false;
     }
-    const auto sit = program.structures->find(struct_name);
-    if (sit == program.structures->end() || !sit->second) {
+    const auto sit = program.m_Structures->find(struct_name);
+    if (sit == program.m_Structures->end() || !sit->second) {
       return false;
     }
     auto& st = *sit->second;
-    const bool had_map = (st.interface_methods != nullptr);
+    const bool had_map = (st.m_InterfaceMethods != nullptr);
     if (!had_map) {
-      st.interface_methods = std::make_unique<
+      st.m_InterfaceMethods = std::make_unique<
           std::map<std::string, std::pair<Function*, const Module*>>>();
     }
-    auto mit = st.interface_methods->find(method_name);
-    if (mit == st.interface_methods->end()) {
+    auto mit = st.m_InterfaceMethods->find(method_name);
+    if (mit == st.m_InterfaceMethods->end()) {
       undo_steps.emplace_back([st_ptr = &st, had_map, method_name]() {
         if (!had_map) {
-          st_ptr->interface_methods.reset();
-        } else if (st_ptr->interface_methods) {
-          st_ptr->interface_methods->erase(method_name);
+          st_ptr->m_InterfaceMethods.reset();
+        } else if (st_ptr->m_InterfaceMethods) {
+          st_ptr->m_InterfaceMethods->erase(method_name);
         }
       });
-      st.interface_methods->emplace(std::move(method_name),
-                                    std::pair{fn, &home->module});
+      st.m_InterfaceMethods->emplace(std::move(method_name),
+                                    std::pair{fn, &home->m_Module});
     } else {
       auto prev_pair = mit->second;
       undo_steps.emplace_back([st_ptr = &st, method_name, prev_pair]() {
-        if (st_ptr->interface_methods) {
-          (*st_ptr->interface_methods)[method_name] = prev_pair;
+        if (st_ptr->m_InterfaceMethods) {
+          (*st_ptr->m_InterfaceMethods)[method_name] = prev_pair;
         }
       });
-      mit->second = {fn, &home->module};
+      mit->second = {fn, &home->m_Module};
     }
   }
 
   // Non-root body checks (`const for`, generic call edges, deferred
   // `static_assert`).
-  auto checks = program.non_root_body_checks
-                    ? program.non_root_body_checks
+  auto checks = program.m_NonRootBodyChecks
+                    ? program.m_NonRootBodyChecks
                     : std::make_shared<ProgramBodyChecks>();
   for (const auto& entry : pt.const_for_reqs) {
     if (!AllReqsLive(entry.req_modules, live_by_mod)) {
@@ -307,16 +307,16 @@ bool HydrateConformanceAndChecks(HydrateContext& ctx,
     }
     AstReader ar{br, nullptr, &live_by_mod, &program};
     ProgramConstForReq req;
-    req.fn = resolve_fn(ar.ReadFnRef());
-    ar.ReadType(req.target, false);
-    ar.ReadGenericParam(req.bound);
-    req.loop_span = br.ReadSpan();
-    req.site_module = br.ReadString();
-    req.is_enum = br.ReadBool();
-    if (br.failed_ || !req.fn) {
+    req.m_Fn = resolve_fn(ar.ReadFnRef());
+    ar.ReadType(req.m_Target, false);
+    ar.ReadGenericParam(req.m_Bound);
+    req.m_LoopSpan = br.ReadSpan();
+    req.m_SiteModule = br.ReadString();
+    req.m_IsEnum = br.ReadBool();
+    if (br.failed_ || !req.m_Fn) {
       return false;
     }
-    checks->const_for_reqs.push_back(std::move(req));
+    checks->m_ConstForReqs.push_back(std::move(req));
   }
   for (const auto& entry : pt.generic_edges) {
     if (!AllReqsLive(entry.req_modules, live_by_mod)) {
@@ -328,20 +328,20 @@ bool HydrateConformanceAndChecks(HydrateContext& ctx,
     }
     AstReader ar{br, nullptr, &live_by_mod, &program};
     ProgramGenericCallEdge edge;
-    edge.caller = resolve_fn(ar.ReadFnRef());
-    edge.callee = resolve_fn(ar.ReadFnRef());
+    edge.m_Caller = resolve_fn(ar.ReadFnRef());
+    edge.m_Callee = resolve_fn(ar.ReadFnRef());
     const size_t n = br.Count(kMaxVecItems, 3);
-    if (br.failed_ || !edge.caller || !edge.callee) {
+    if (br.failed_ || !edge.m_Caller || !edge.m_Callee) {
       return false;
     }
-    edge.args.resize(n);
+    edge.m_Args.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      ar.ReadType(edge.args[i], false);
+      ar.ReadType(edge.m_Args[i], false);
     }
     if (br.failed_) {
       return false;
     }
-    checks->generic_edges.push_back(std::move(edge));
+    checks->m_GenericEdges.push_back(std::move(edge));
   }
   for (const auto& entry : pt.static_assert_reqs) {
     if (!AllReqsLive(entry.req_modules, live_by_mod)) {
@@ -353,18 +353,18 @@ bool HydrateConformanceAndChecks(HydrateContext& ctx,
     }
     AstReader ar{br, nullptr, &live_by_mod, &program};
     ProgramStaticAssertReq req;
-    req.fn = resolve_fn(ar.ReadFnRef());
+    req.m_Fn = resolve_fn(ar.ReadFnRef());
     auto cond = ar.ReadOptExpr();
-    req.message = br.ReadString();
-    req.site_module = br.ReadString();
-    if (br.failed_ || !req.fn || !cond) {
+    req.m_Message = br.ReadString();
+    req.m_SiteModule = br.ReadString();
+    if (br.failed_ || !req.m_Fn || !cond) {
       return false;
     }
-    req.owned_condition = to_shared_expr(std::move(cond));
-    req.condition = req.owned_condition.get();
-    checks->static_assert_reqs.push_back(std::move(req));
+    req.m_OwnedCondition = ToSharedExpr(std::move(cond));
+    req.m_Condition = req.m_OwnedCondition.get();
+    checks->m_StaticAssertReqs.push_back(std::move(req));
   }
-  program.non_root_body_checks = std::move(checks);
+  program.m_NonRootBodyChecks = std::move(checks);
   return true;
 }
 
@@ -375,62 +375,62 @@ bool CheckHydrationCompleteness(HydrateContext& ctx) {
   };
     auto has_conf = [&](const Interface* iface,
                         const std::string& tgt) -> bool {
-      if (program.conformances.contains({iface, tgt})) {
+      if (program.m_Conformances.contains({iface, tgt})) {
         return true;
       }
       if (const auto pipe = tgt.find('|'); pipe != std::string::npos) {
-        return program.conformances.contains({iface, tgt.substr(0, pipe)});
+        return program.m_Conformances.contains({iface, tgt.substr(0, pipe)});
       }
       return false;
     };
-    for (size_t i = 0; i < program.units.size(); ++i) {
-      const auto& u = *program.units[i];
-      if (!u.snapshot_hydrated || !is_target_unit(i, u)) {
+    for (size_t i = 0; i < program.m_Units.size(); ++i) {
+      const auto& u = *program.m_Units[i];
+      if (!u.m_SnapshotHydrated || !is_target_unit(i, u)) {
         continue;
       }
-      for (const auto& st : u.module.structures) {
-        if (!st.poisoned && st.generics.empty() && !st.type.name.empty()) {
-          const std::string& nm = st.type.name.str();
-          if (!program.nominal_layouts->contains(nm) ||
-              !program.nominal_depths->contains(nm)) {
+      for (const auto& st : u.m_Module.m_Structures) {
+        if (!st.m_Poisoned && st.m_Generics.empty() && !st.m_Type.m_Name.Empty()) {
+          const std::string& nm = st.m_Type.m_Name.Str();
+          if (!program.m_NominalLayouts->contains(nm) ||
+              !program.m_NominalDepths->contains(nm)) {
             { ctx.abort_why = ("missing_struct_layout_or_depth:" + nm); return false; }
           }
         }
       }
-      for (const auto& en : u.module.enumerations) {
-        if (!en.poisoned && en.generics.empty() && !en.type.name.empty()) {
-          const std::string& nm = en.type.name.str();
-          if (!program.nominal_layouts->contains(nm) ||
-              !program.nominal_depths->contains(nm)) {
+      for (const auto& en : u.m_Module.m_Enumerations) {
+        if (!en.m_Poisoned && en.m_Generics.empty() && !en.m_Type.m_Name.Empty()) {
+          const std::string& nm = en.m_Type.m_Name.Str();
+          if (!program.m_NominalLayouts->contains(nm) ||
+              !program.m_NominalDepths->contains(nm)) {
             { ctx.abort_why = ("missing_enum_layout_or_depth:" + nm); return false; }
           }
         }
       }
-      for (const auto& fn : u.module.functions) {
-        if (fn.async_function && !fn.poisoned) {
-          if (!fn.async_op || !fn.async_poll) {
+      for (const auto& fn : u.m_Module.m_Functions) {
+        if (fn.m_AsyncFunction && !fn.m_Poisoned) {
+          if (!fn.m_AsyncOp || !fn.m_AsyncPoll) {
             { ctx.abort_why = "missing_async_wiring"; return false; }
           }
         }
       }
     }
-    for (const auto& [key, _] : program.associated_types) {
+    for (const auto& [key, _] : program.m_AssociatedTypes) {
       if (!has_conf(key.first, key.second)) {
         { ctx.abort_why = ("missing_conf_for_assoc_type:" + key.second); return false; }
       }
     }
-    for (const auto& [key, _] : program.associated_consts) {
+    for (const auto& [key, _] : program.m_AssociatedConsts) {
       if (!has_conf(key.first, key.second)) {
         { ctx.abort_why = 
             ("missing_conf_for_assoc_const:" + key.second); return false; }
       }
     }
-    for (const auto& [key, _] : program.conformance_conditions) {
+    for (const auto& [key, _] : program.m_ConformanceConditions) {
       if (!has_conf(key.first, key.second)) {
         { ctx.abort_why = ("missing_conf_for_cond:" + key.second); return false; }
       }
     }
-    for (const auto& [key, _] : program.conformance_homes) {
+    for (const auto& [key, _] : program.m_ConformanceHomes) {
       const auto& [iface, tgt, args_text] = key;
       bool found = has_conf(iface, tgt);
       if (!found && !args_text.empty()) {

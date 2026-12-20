@@ -34,7 +34,7 @@ struct Lanes {
 
     Value c(double value) const {
         const auto k = fn.floating_constant(
-            types.f32(), floating_bits(static_cast<double>(static_cast<float>(value))));
+            types.f32(), FloatingBits(static_cast<double>(static_cast<float>(value))));
         return lanes ? fn.splat(k, lanes) : k;
     }
     Value ci(long long value) const {
@@ -305,13 +305,13 @@ struct Lanes {
 } // namespace
 
 Value Backend::fast_math(const Expr& e, Value* cosine) {
-    const std::string_view op = std::string_view(e.text).substr(std::string_view("fast.").size());
-    const Type& t = e.cast_type;
-    const uint64_t n = t.simd() ? t.length : 0;
+    const std::string_view op = std::string_view(e.m_Text).substr(std::string_view("fast.").size());
+    const Type& t = e.m_CastType;
+    const uint64_t n = t.Simd() ? t.m_Length : 0;
     const Lanes l{fn,    types,
                   ir(t), n ? types.vector(n, types.i32()) : types.i32(),
                   n,     [this](const Value& v) { return float_rounding("trunc", v); }};
-    const auto x = expression(*e.args[0]);
+    const auto x = expression(*e.m_Args[0]);
     if (op == "sin_cos") {
         const auto r = l.reduce_half_pi(x);
         const auto s = l.sin_poly(r);
@@ -349,7 +349,7 @@ Value Backend::fast_math(const Expr& e, Value* cosine) {
     if (op == "recip") {
         return l.div(l.c(1.0), x); // one rounding: correctly rounded
     }
-    const auto y = expression(*e.args[1]);
+    const auto y = expression(*e.m_Args[1]);
     if (op == "atan2") {
         return l.atan2(x, y);
     }
@@ -390,13 +390,13 @@ Value Backend::simd_lane_math(const Expr& e, std::string_view op, const Value& v
         fail_internal("internal error: unknown Simd lane math " + std::string(op));
         return {};
     }
-    const Type& t = e.cast_type;
-    const bool f32 = *t.element == Type{"f32"};
+    const Type& t = e.m_CastType;
+    const bool f32 = *t.m_Element == Type{"f32"};
     const auto& callee = module.callee("crux_math_" + found->second + (f32 ? "f" : ""));
     const std::optional<Value> other =
-        e.args.size() == 2 ? std::optional<Value>(expression(*e.args[1])) : std::nullopt;
+        e.m_Args.size() == 2 ? std::optional<Value>(expression(*e.m_Args[1])) : std::nullopt;
     auto out = fn.poison(ir(t));
-    for (uint64_t i = 0; i < t.length; ++i) {
+    for (uint64_t i = 0; i < t.m_Length; ++i) {
         const auto index = fn.integer(types.i64(), std::to_string(i));
         std::vector<Arg> args{fn.extract_element(v, index)};
         if (other) {

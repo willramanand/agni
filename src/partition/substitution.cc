@@ -48,21 +48,21 @@ void Instantiator::RememberStorage(const Type& type) const {
     return;
   }
   const auto* child = &type;
-  while (child->form == Type::Array || child->form == Type::Optional) {
-    child = child->element.get();
+  while (child->m_Form == Type::Form::Array || child->m_Form == Type::Form::Optional) {
+    child = child->m_Element.get();
   }
-  if (child->traits && !child->traits->parametric) {
-    structural_storage_.try_emplace(type.name.str(), type, request_unit_,
+  if (child->m_Traits && !child->m_Traits->m_Parametric) {
+    structural_storage_.try_emplace(type.m_Name.Str(), type, request_unit_,
                                     request_span_);
   }
 }
 
 void Instantiator::CheckStorage(const Type& type, size_t unit,
                                 Span span) const {
-  if (storage_layout(program_, type).size > storage_limit) {
+  if (storage_layout(program_, type).m_Size > k_StorageLimit) {
     Fail(unit, "E0002",
          "implementation limit: a value may occupy at most 1 MiB (" +
-             std::to_string(storage_limit) + " bytes)",
+             std::to_string(k_StorageLimit) + " bytes)",
          span);
   }
 }
@@ -76,15 +76,15 @@ Type Instantiator::SubstituteProjection(const GenericParam& owner,
   }
   const auto step = [&](const GenericParam& bound, const Type& receiver,
                         const std::string& member) {
-    if (receiver.form == Type::Parameter) {
-      return projection_type(receiver, member, t.borrow_parameter(),
-                             t.copyable());
+    if (receiver.m_Form == Type::Form::Parameter) {
+      return projection_type(receiver, member, t.BorrowParameter(),
+                             t.Copyable());
     }
     Type projected =
         member == path
             ? project_associated(*writable_program_, bound, receiver, t)
             : project_associated(*writable_program_, bound, receiver,
-                                 projection_type(owner.type, member));
+                                 projection_type(owner.m_Type, member));
     // D1014: check template-dependent definitions at each concrete step.
     if (const auto why = associated_bound_miss(*writable_program_, bound,
                                                receiver, member, projected);
@@ -94,33 +94,33 @@ Type Instantiator::SubstituteProjection(const GenericParam& owner,
     }
     return projected;
   };
-  if (argument.form != Type::Parameter) {
-    for (const auto& [_, interface] : owner.interfaces) {
+  if (argument.m_Form != Type::Form::Parameter) {
+    for (const auto& [_, interface] : owner.m_Interfaces) {
       if (!interface) {
         continue;
       }
-      for (const auto& r : interface->requirements) {
-        if (!r.async_function) {
+      for (const auto& r : interface->m_Requirements) {
+        if (!r.m_AsyncFunction) {
           continue;
         }
-        const std::string op_member = r.name + ".Op";
+        const std::string op_member = r.m_Name + ".Op";
         if (path == op_member) {
           return project_associated(*writable_program_, owner, argument, t);
         }
         if (path.starts_with(op_member + ".")) {
           const Type op_type = project_associated(
               *writable_program_, owner, argument,
-              projection_type(owner.type, op_member, t.borrow_parameter(),
-                              t.copyable()));
-          if (op_type.form == Type::Parameter) {
+              projection_type(owner.m_Type, op_member, t.BorrowParameter(),
+                              t.Copyable()));
+          if (op_type.m_Form == Type::Form::Parameter) {
             return projection_type(op_type, path.substr(op_member.size() + 1),
-                                   t.borrow_parameter(), t.copyable());
+                                   t.BorrowParameter(), t.Copyable());
           }
           if (const auto* operation =
-                  program_.lang_interface(LangItem::Operation)) {
+                  program_.LangInterface(LangItem::Operation)) {
             GenericParam op_bound;
-            op_bound.name = "O";
-            op_bound.interfaces.push_back({nullptr, operation});
+            op_bound.m_Name = "O";
+            op_bound.m_Interfaces.push_back({nullptr, operation});
             return project_members(op_bound, op_type,
                                    path.substr(op_member.size() + 1), step)
                 .value_or(t);
@@ -135,7 +135,7 @@ Type Instantiator::SubstituteProjection(const GenericParam& owner,
 Type Instantiator::SubstituteIn(const Type& t, const Function* g,
                                 const std::vector<Type>* args,
                                 bool use_meta_scopes) const {
-  if (t.form == Type::Parameter) {
+  if (t.m_Form == Type::Form::Parameter) {
     // D475: a projection `T.Name` maps through T's argument's impl.
     const auto parts = projection_parts(t);
     if (use_meta_scopes) {
@@ -151,7 +151,7 @@ Type Instantiator::SubstituteIn(const Type& t, const Function* g,
                                           it->type_bindings[k].second, t,
                                           parts->second);
             }
-            if (it->type_bindings[k].first == t.name) {
+            if (it->type_bindings[k].first == t.m_Name) {
               return it->type_bindings[k].second;
             }
           }
@@ -161,18 +161,18 @@ Type Instantiator::SubstituteIn(const Type& t, const Function* g,
           return SubstituteProjection(it->bound_param, it->field_type, t,
                                       parts->second);
         }
-        if (it->param_name == t.name) {
+        if (it->param_name == t.m_Name) {
           return it->field_type;
         }
       }
     }
     if (g && args) {
-      for (size_t i = 0; i < g->generics.size() && i < args->size(); ++i) {
-        if (parts && g->generics[i].name == parts->first) {
-          return SubstituteProjection(g->generics[i], (*args)[i], t,
+      for (size_t i = 0; i < g->m_Generics.size() && i < args->size(); ++i) {
+        if (parts && g->m_Generics[i].m_Name == parts->first) {
+          return SubstituteProjection(g->m_Generics[i], (*args)[i], t,
                                       parts->second);
         }
-        if (g->generics[i].name == t.name) {
+        if (g->m_Generics[i].m_Name == t.m_Name) {
           return (*args)[i];
         }
       }
@@ -182,7 +182,7 @@ Type Instantiator::SubstituteIn(const Type& t, const Function* g,
   if (!TypeMentionsAnyParameter(t)) {
     return t;
   }
-  if (t.traits && t.traits->parametric) {
+  if (t.m_Traits && t.m_Traits->m_Parametric) {
     if (!writable_program_) {
       auto try_read_only = [&]() -> std::optional<Type> {
         const auto try_existing_args = [&](const std::vector<Type>& inst_args,
@@ -205,41 +205,41 @@ Type Instantiator::SubstituteIn(const Type& t, const Function* g,
             if (i > 0) {
               name += ", ";
             }
-            name += c.name.str();
+            name += c.m_Name.Str();
           }
           name += tuple ? ")" : ">";
           if (tuple) {
             if (const Structure* found = FindStructureSv(name);
-                found && found->tuple) {
-              return found->type;
+                found && found->m_Tuple) {
+              return found->m_Type;
             }
             return std::nullopt;
           }
           return Type{name};
         };
-        if (const Structure* st = FindStructure(t.name);
-            st && (st->tuple || st->instance_of)) {
+        if (const Structure* st = FindStructure(t.m_Name);
+            st && (st->m_Tuple || st->m_InstanceOf)) {
           const std::string_view base =
-              st->instance_of
-                  ? std::string_view(st->instance_of->type.name.str())
+              st->m_InstanceOf
+                  ? std::string_view(st->m_InstanceOf->m_Type.m_Name.Str())
                   : std::string_view{};
           if (const auto probe =
-                  try_existing_args(st->instance_args, base, st->tuple)) {
-            if (st->tuple) {
+                  try_existing_args(st->m_InstanceArgs, base, st->m_Tuple)) {
+            if (st->m_Tuple) {
               return *probe;
             }
-            if (const Structure* found = FindStructure(probe->name);
+            if (const Structure* found = FindStructure(probe->m_Name);
                 found &&
-                atomic_instance_lock_free(program_, found->type).empty()) {
-              return found->type;
+                atomic_instance_lock_free(program_, found->m_Type).empty()) {
+              return found->m_Type;
             }
           }
-        } else if (const Enumeration* en = FindEnumeration(t.name);
-                   en && en->instance_of) {
+        } else if (const Enumeration* en = FindEnumeration(t.m_Name);
+                   en && en->m_InstanceOf) {
           if (const auto probe = try_existing_args(
-                  en->instance_args, en->instance_of->type.name.str(), false)) {
-            if (const Enumeration* found = FindEnumeration(probe->name)) {
-              return found->type;
+                  en->m_InstanceArgs, en->m_InstanceOf->m_Type.m_Name.Str(), false)) {
+            if (const Enumeration* found = FindEnumeration(probe->m_Name)) {
+              return found->m_Type;
             }
           }
         }
@@ -267,20 +267,20 @@ Type Instantiator::SubstituteIn(const Type& t, const Function* g,
     }
     return made;
   }
-  if (t.signature_leaf()) {  // RF2.d.2 (F-035): `fn(&mut Boxed<T>)` / `Fn(T):
+  if (t.SignatureLeaf()) {  // RF2.d.2 (F-035): `fn(&mut Boxed<T>)` / `Fn(T):
                              // R`
-    return t.map_signature([&](const Type& p) {
+    return t.MapSignature([&](const Type& p) {
       return SubstituteIn(p, g, args, use_meta_scopes);
     });
   }
-  auto element = SubstituteIn(*t.element, g, args, use_meta_scopes);
-  if (t.form == Type::Result) {
-    Type made = Type::result(std::move(element),
-                             SubstituteIn(*t.error, g, args, use_meta_scopes));
+  auto element = SubstituteIn(*t.m_Element, g, args, use_meta_scopes);
+  if (t.m_Form == Type::Form::Result) {
+    Type made = Type::Result(std::move(element),
+                             SubstituteIn(*t.m_Error, g, args, use_meta_scopes));
     if (!writable_program_) {
       if (!TypeMentionsAnyParameter(made)) {
-        if (const Enumeration* found = FindEnumeration(made.name)) {
-          return found->type;
+        if (const Enumeration* found = FindEnumeration(made.m_Name)) {
+          return found->m_Type;
         }
         RequestSerialBail("res_miss");
         return made;
@@ -292,39 +292,39 @@ Type Instantiator::SubstituteIn(const Type& t, const Function* g,
     }
     return made;
   }
-  if (t.form == Type::Array) {
+  if (t.m_Form == Type::Form::Array) {
     Type made =
-        !t.length_expr
-            ? Type::array(std::move(element), t.length, t.length_text)
+        !t.m_LengthExpr
+            ? Type::Array(std::move(element), t.m_Length, t.m_LengthText)
             : [&] {
                 if (!writable_program_) {
                   RequestSerialBail("arr");
-                  return Type::array(std::move(element), t.length,
-                                     t.length_text);
+                  return Type::Array(std::move(element), t.m_Length,
+                                     t.m_LengthText);
                 }
                 return substitute_array_length(
                     program_, std::move(element), t,
                     [&](std::string_view param_name) -> const Type* {
                       if (g && args) {
                         for (size_t i = 0;
-                             i < g->generics.size() && i < args->size(); ++i) {
-                          if (g->generics[i].name == param_name) {
+                             i < g->m_Generics.size() && i < args->size(); ++i) {
+                          if (g->m_Generics[i].m_Name == param_name) {
                             return &(*args)[i];
                           }
                         }
                       }
                       return nullptr;
                     },
-                    program_.units[request_unit_]->source, request_span_);
+                    program_.m_Units[request_unit_]->m_Source, request_span_);
               }();
-    if (!made.length_expr && made.length != Type::unsized) {
+    if (!made.m_LengthExpr && made.m_Length != Type::k_Unsized) {
       CheckStorage(made, request_unit_, request_span_);
       RememberStorage(made);
     }
     return made;
   }
-  auto made = Type::compose(t.form, std::move(element));
-  if (made.form == Type::Optional) {
+  auto made = Type::Compose(t.m_Form, std::move(element));
+  if (made.m_Form == Type::Form::Optional) {
     CheckStorage(made, request_unit_, request_span_);
     RememberStorage(made);
   }
@@ -337,7 +337,7 @@ void Instantiator::Fail(size_t unit, const std::string& code,
     RequestSerialBail();
     return;
   }
-  Source& source = *program_.units[unit]->source;
+  Source& source = *program_.m_Units[unit]->m_Source;
   RecordFailure(source, Diagnostic{code, message, span, source.Locate(span)});
   RequestSerialBail("fail");
 }

@@ -9,68 +9,68 @@
 namespace Agni::syntax_codec_internal {
 
 inline uint32_t PackTraits(const TypeTraits& t) noexcept {
-  uint32_t bits = (static_cast<uint32_t>(t.literal) & 0xFu) << 20u;
-  if (t.copyable) {
+  uint32_t bits = (static_cast<uint32_t>(t.m_Literal) & 0xFu) << 20u;
+  if (t.m_Copyable) {
     bits |= (1u << 0);
   }
-  if (t.cleanup) {
+  if (t.m_Cleanup) {
     bits |= (1u << 1);
   }
-  if (t.destructor) {
+  if (t.m_Destructor) {
     bits |= (1u << 2);
   }
-  if (t.enumeration) {
+  if (t.m_Enumeration) {
     bits |= (1u << 3);
   }
-  if (t.results) {
+  if (t.m_Results) {
     bits |= (1u << 4);
   }
-  if (t.parametric) {
+  if (t.m_Parametric) {
     bits |= (1u << 5);
   }
-  if (t.never_drops) {
+  if (t.m_NeverDrops) {
     bits |= (1u << 6);
   }
-  if (t.interior_root) {
+  if (t.m_InteriorRoot) {
     bits |= (1u << 7);
   }
-  if (t.interior) {
+  if (t.m_Interior) {
     bits |= (1u << 8);
   }
-  if (t.borrows) {
+  if (t.m_Borrows) {
     bits |= (1u << 9);
   }
-  if (t.mutable_borrows) {
+  if (t.m_MutableBorrows) {
     bits |= (1u << 10);
   }
-  if (t.loan_drop) {
+  if (t.m_LoanDrop) {
     bits |= (1u << 11);
   }
-  if (t.linear_root) {
+  if (t.m_LinearRoot) {
     bits |= (1u << 12);
   }
-  if (t.linear) {
+  if (t.m_Linear) {
     bits |= (1u << 13);
   }
-  if (t.released_linear) {
+  if (t.m_ReleasedLinear) {
     bits |= (1u << 14);
   }
-  if (t.share) {
+  if (t.m_Share) {
     bits |= (1u << 15);
   }
-  if (t.transfer) {
+  if (t.m_Transfer) {
     bits |= (1u << 16);
   }
-  if (t.reload_safe) {
+  if (t.m_ReloadSafe) {
     bits |= (1u << 17);
   }
-  if (t.plain) {
+  if (t.m_Plain) {
     bits |= (1u << 18);
   }
-  if (t.zero_valid) {
+  if (t.m_ZeroValid) {
     bits |= (1u << 19);
   }
-  if (t.fixed) {
+  if (t.m_Fixed) {
     bits |= (1u << 24);
   }
   return bits;
@@ -78,28 +78,28 @@ inline uint32_t PackTraits(const TypeTraits& t) noexcept {
 
 inline TypeTraits UnpackTraits(uint32_t bits) noexcept {
   TypeTraits t;
-  t.literal = static_cast<LiteralRole>((bits >> 20u) & 0xFu);
-  t.copyable = (bits & (1u << 0)) != 0;
-  t.cleanup = (bits & (1u << 1)) != 0;
-  t.destructor = (bits & (1u << 2)) != 0;
-  t.enumeration = (bits & (1u << 3)) != 0;
-  t.results = (bits & (1u << 4)) != 0;
-  t.parametric = (bits & (1u << 5)) != 0;
-  t.never_drops = (bits & (1u << 6)) != 0;
-  t.interior_root = (bits & (1u << 7)) != 0;
-  t.interior = (bits & (1u << 8)) != 0;
-  t.borrows = (bits & (1u << 9)) != 0;
-  t.mutable_borrows = (bits & (1u << 10)) != 0;
-  t.loan_drop = (bits & (1u << 11)) != 0;
-  t.linear_root = (bits & (1u << 12)) != 0;
-  t.linear = (bits & (1u << 13)) != 0;
-  t.released_linear = (bits & (1u << 14)) != 0;
-  t.share = (bits & (1u << 15)) != 0;
-  t.transfer = (bits & (1u << 16)) != 0;
-  t.reload_safe = (bits & (1u << 17)) != 0;
-  t.plain = (bits & (1u << 18)) != 0;
-  t.zero_valid = (bits & (1u << 19)) != 0;
-  t.fixed = (bits & (1u << 24)) != 0;
+  t.m_Literal = static_cast<LiteralRole>((bits >> 20u) & 0xFu);
+  t.m_Copyable = (bits & (1u << 0)) != 0;
+  t.m_Cleanup = (bits & (1u << 1)) != 0;
+  t.m_Destructor = (bits & (1u << 2)) != 0;
+  t.m_Enumeration = (bits & (1u << 3)) != 0;
+  t.m_Results = (bits & (1u << 4)) != 0;
+  t.m_Parametric = (bits & (1u << 5)) != 0;
+  t.m_NeverDrops = (bits & (1u << 6)) != 0;
+  t.m_InteriorRoot = (bits & (1u << 7)) != 0;
+  t.m_Interior = (bits & (1u << 8)) != 0;
+  t.m_Borrows = (bits & (1u << 9)) != 0;
+  t.m_MutableBorrows = (bits & (1u << 10)) != 0;
+  t.m_LoanDrop = (bits & (1u << 11)) != 0;
+  t.m_LinearRoot = (bits & (1u << 12)) != 0;
+  t.m_Linear = (bits & (1u << 13)) != 0;
+  t.m_ReleasedLinear = (bits & (1u << 14)) != 0;
+  t.m_Share = (bits & (1u << 15)) != 0;
+  t.m_Transfer = (bits & (1u << 16)) != 0;
+  t.m_ReloadSafe = (bits & (1u << 17)) != 0;
+  t.m_Plain = (bits & (1u << 18)) != 0;
+  t.m_ZeroValid = (bits & (1u << 19)) != 0;
+  t.m_Fixed = (bits & (1u << 24)) != 0;
   return t;
 }
 

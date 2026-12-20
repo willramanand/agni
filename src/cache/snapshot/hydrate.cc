@@ -60,13 +60,13 @@ using snapshot_internal::ValidExportRelPath;
 
 bool AttachStdAsyncPoll(Program& program,
                         StdSnapshotUnitFixups::AsyncFnFixup& fixup) {
-  if (!fixup.fn || !fixup.poll || !fixup.fn->async_function ||
-      fixup.fn->async_poll) {
+  if (!fixup.fn || !fixup.poll || !fixup.fn->m_AsyncFunction ||
+      fixup.fn->m_AsyncPoll) {
     return false;
   }
-  fixup.poll->async_body = fixup.fn;
-  fixup.fn->async_poll = fixup.poll.get();
-  program.async_polls.push_back(std::move(fixup.poll));
+  fixup.poll->m_AsyncBody = fixup.fn;
+  fixup.fn->m_AsyncPoll = fixup.poll.get();
+  program.m_AsyncPolls.push_back(std::move(fixup.poll));
   return true;
 }
 
@@ -75,42 +75,42 @@ namespace {
 size_t HydrateSnapshotImpl(Program& program, const StdSnapshot& snapshot,
                            std::string_view pkg_id_filter,
                            bool strict_completeness) {
-  auto hydration = std::move(program.snapshot_hydration);
-  program.snapshot_hydration.reset();
+  auto hydration = std::move(program.m_SnapshotHydration);
+  program.m_SnapshotHydration.reset();
 
   const bool pkg_mode = !pkg_id_filter.empty();
   auto is_target_unit = [&](size_t idx, const Unit& u) {
-    return pkg_mode ? (!u.shipped_std && u.package_id == pkg_id_filter)
-                    : (u.shipped_std && idx > 0);
+    return pkg_mode ? (!u.m_ShippedStd && u.m_PackageId == pkg_id_filter)
+                    : (u.m_ShippedStd && idx > 0);
   };
 
-  const bool saved_has_const_for = program.has_const_for;
-  const size_t saved_std_res_pos = program.std_result_positions;
-  const size_t saved_alias_res_pos = program.alias_result_positions;
-  const size_t saved_type_name_bytes = program.type_name_bytes_full;
-  const size_t saved_inst_name_bytes = program.instance_name_bytes;
-  const bool saved_had_structures = (program.structures != nullptr);
-  const bool saved_had_enums = (program.enumerations != nullptr);
-  const bool saved_had_layouts = (program.nominal_layouts != nullptr);
-  const bool saved_had_depths = (program.nominal_depths != nullptr);
-  const bool saved_had_body_checks = (program.non_root_body_checks != nullptr);
-  const size_t saved_async_polls_size = program.async_polls.size();
-  const size_t saved_closure_envs_size = program.closure_environments.size();
-  const size_t saved_struct_insts_size = program.structure_instances.size();
-  const size_t saved_enum_insts_size = program.enumeration_instances.size();
-  const size_t saved_tuples_size = program.tuple_structures.size();
-  const size_t saved_results_size = program.result_shapes.size();
+  const bool saved_has_const_for = program.m_HasConstFor;
+  const size_t saved_std_res_pos = program.m_StdResultPositions;
+  const size_t saved_alias_res_pos = program.m_AliasResultPositions;
+  const size_t saved_type_name_bytes = program.m_TypeNameBytesFull;
+  const size_t saved_inst_name_bytes = program.m_InstanceNameBytes;
+  const bool saved_had_structures = (program.m_Structures != nullptr);
+  const bool saved_had_enums = (program.m_Enumerations != nullptr);
+  const bool saved_had_layouts = (program.m_NominalLayouts != nullptr);
+  const bool saved_had_depths = (program.m_NominalDepths != nullptr);
+  const bool saved_had_body_checks = (program.m_NonRootBodyChecks != nullptr);
+  const size_t saved_async_polls_size = program.m_AsyncPolls.size();
+  const size_t saved_closure_envs_size = program.m_ClosureEnvironments.size();
+  const size_t saved_struct_insts_size = program.m_StructureInstances.size();
+  const size_t saved_enum_insts_size = program.m_EnumerationInstances.size();
+  const size_t saved_tuples_size = program.m_TupleStructures.size();
+  const size_t saved_results_size = program.m_ResultShapes.size();
   const size_t saved_cfor_size =
-      program.non_root_body_checks
-          ? program.non_root_body_checks->const_for_reqs.size()
+      program.m_NonRootBodyChecks
+          ? program.m_NonRootBodyChecks->m_ConstForReqs.size()
           : 0;
   const size_t saved_gedge_size =
-      program.non_root_body_checks
-          ? program.non_root_body_checks->generic_edges.size()
+      program.m_NonRootBodyChecks
+          ? program.m_NonRootBodyChecks->m_GenericEdges.size()
           : 0;
   const size_t saved_sassert_size =
-      program.non_root_body_checks
-          ? program.non_root_body_checks->static_assert_reqs.size()
+      program.m_NonRootBodyChecks
+          ? program.m_NonRootBodyChecks->m_StaticAssertReqs.size()
           : 0;
   std::vector<std::function<void()>> undo_steps;
 
@@ -124,55 +124,55 @@ size_t HydrateSnapshotImpl(Program& program, const StdSnapshot& snapshot,
     for (auto it = undo_steps.rbegin(); it != undo_steps.rend(); ++it) {
       (*it)();
     }
-    program.async_polls.resize(saved_async_polls_size);
-    program.closure_environments.resize(saved_closure_envs_size);
-    program.structure_instances.resize(saved_struct_insts_size);
-    program.enumeration_instances.resize(saved_enum_insts_size);
-    program.tuple_structures.resize(saved_tuples_size);
-    program.result_shapes.resize(saved_results_size);
+    program.m_AsyncPolls.resize(saved_async_polls_size);
+    program.m_ClosureEnvironments.resize(saved_closure_envs_size);
+    program.m_StructureInstances.resize(saved_struct_insts_size);
+    program.m_EnumerationInstances.resize(saved_enum_insts_size);
+    program.m_TupleStructures.resize(saved_tuples_size);
+    program.m_ResultShapes.resize(saved_results_size);
     if (!saved_had_body_checks) {
-      program.non_root_body_checks.reset();
-    } else if (program.non_root_body_checks) {
-      program.non_root_body_checks->const_for_reqs.resize(saved_cfor_size);
-      program.non_root_body_checks->generic_edges.resize(saved_gedge_size);
-      program.non_root_body_checks->static_assert_reqs.resize(
+      program.m_NonRootBodyChecks.reset();
+    } else if (program.m_NonRootBodyChecks) {
+      program.m_NonRootBodyChecks->m_ConstForReqs.resize(saved_cfor_size);
+      program.m_NonRootBodyChecks->m_GenericEdges.resize(saved_gedge_size);
+      program.m_NonRootBodyChecks->m_StaticAssertReqs.resize(
           saved_sassert_size);
     }
     if (!saved_had_structures) {
-      program.structures.reset();
+      program.m_Structures.reset();
     }
     if (!saved_had_enums) {
-      program.enumerations.reset();
+      program.m_Enumerations.reset();
     }
     if (!saved_had_layouts) {
-      program.nominal_layouts.reset();
+      program.m_NominalLayouts.reset();
     }
     if (!saved_had_depths) {
-      program.nominal_depths.reset();
+      program.m_NominalDepths.reset();
     }
-    program.has_const_for = saved_has_const_for;
-    program.std_result_positions = saved_std_res_pos;
-    program.alias_result_positions = saved_alias_res_pos;
-    program.type_name_bytes_full = saved_type_name_bytes;
-    program.instance_name_bytes = saved_inst_name_bytes;
+    program.m_HasConstFor = saved_has_const_for;
+    program.m_StdResultPositions = saved_std_res_pos;
+    program.m_AliasResultPositions = saved_alias_res_pos;
+    program.m_TypeNameBytesFull = saved_type_name_bytes;
+    program.m_InstanceNameBytes = saved_inst_name_bytes;
 
-    for (size_t i = 0; i < program.units.size(); ++i) {
-      auto& u = program.units[i];
+    for (size_t i = 0; i < program.m_Units.size(); ++i) {
+      auto& u = program.m_Units[i];
       if (!pkg_mode || is_target_unit(i, *u)) {
-        u->snapshot_hydrated = false;
+        u->m_SnapshotHydrated = false;
       }
     }
-    program.has_snapshot_hydrated =
-        std::any_of(program.units.begin(), program.units.end(),
+    program.m_HasSnapshotHydrated =
+        std::any_of(program.m_Units.begin(), program.m_Units.end(),
                     [](const auto& u) { return u && u->snapshot_hydrated; });
-    if (pkg_mode && program.has_snapshot_hydrated && hydration) {
-      program.snapshot_hydration = std::move(hydration);
+    if (pkg_mode && program.m_HasSnapshotHydrated && hydration) {
+      program.m_SnapshotHydration = std::move(hydration);
     }
     return 0;
   };
 
   if (!hydration || hydration->any_stale_on_disk ||
-      hydration->unit_fixups.size() != program.units.size()) {
+      hydration->unit_fixups.size() != program.m_Units.size()) {
     return abort_all();
   }
 
@@ -181,32 +181,32 @@ size_t HydrateSnapshotImpl(Program& program, const StdSnapshot& snapshot,
   //    All-or-nothing atomicity: if ANY unit that was decoded from the snapshot
   //    cannot be hydrated (missing fixup or unhydrated dependency), cancel
   //    hydration cleanly.
-  for (const size_t idx : program.order) {
-    auto& u = *program.units[idx];
+  for (const size_t idx : program.m_Order) {
+    auto& u = *program.m_Units[idx];
     // Package and std snapshots share the loader's fixup table. Leave
     // other packages pending for their own pass in dependency order.
-    if (!u.snapshot_hydrated || (pkg_mode && !is_target_unit(idx, u)) ||
-        (!pkg_mode && idx > 0 && !u.shipped_std && !u.package_id.empty())) {
+    if (!u.m_SnapshotHydrated || (pkg_mode && !is_target_unit(idx, u)) ||
+        (!pkg_mode && idx > 0 && !u.m_ShippedStd && !u.m_PackageId.empty())) {
       continue;
     }
     if (!is_target_unit(idx, u) || !hydration->unit_fixups[idx]) {
       return abort_all();
     }
-    for (const auto& [_, dep_idx] : u.imports) {
-      if (dep_idx >= program.units.size()) {
+    for (const auto& [_, dep_idx] : u.m_Imports) {
+      if (dep_idx >= program.m_Units.size()) {
         return abort_all();
       }
-      const auto& dep = *program.units[dep_idx];
-      if (is_target_unit(dep_idx, dep) ? !dep.snapshot_hydrated : !pkg_mode) {
+      const auto& dep = *program.m_Units[dep_idx];
+      if (is_target_unit(dep_idx, dep) ? !dep.m_SnapshotHydrated : !pkg_mode) {
         return abort_all();
       }
     }
-    for (const auto& [_, sym] : u.imported_symbols) {
-      if (sym.unit >= program.units.size()) {
+    for (const auto& [_, sym] : u.m_ImportedSymbols) {
+      if (sym.m_Unit >= program.m_Units.size()) {
         return abort_all();
       }
-      const auto& dep = *program.units[sym.unit];
-      if (is_target_unit(sym.unit, dep) ? !dep.snapshot_hydrated : !pkg_mode) {
+      const auto& dep = *program.m_Units[sym.m_Unit];
+      if (is_target_unit(sym.m_Unit, dep) ? !dep.m_SnapshotHydrated : !pkg_mode) {
         return abort_all();
       }
     }
@@ -216,25 +216,25 @@ size_t HydrateSnapshotImpl(Program& program, const StdSnapshot& snapshot,
   // package mode).
   StringUnorderedMap<size_t> live_by_mod;
   size_t hydrated_count = 0;
-  for (size_t i = 0; i < program.units.size(); ++i) {
-    const auto& u = *program.units[i];
-    if (u.snapshot_hydrated && is_target_unit(i, u)) {
-      if (u.module.name.empty() || !snapshot.FindModule(u.module.name)) {
+  for (size_t i = 0; i < program.m_Units.size(); ++i) {
+    const auto& u = *program.m_Units[i];
+    if (u.m_SnapshotHydrated && is_target_unit(i, u)) {
+      if (u.m_Module.m_Name.empty() || !snapshot.FindModule(u.m_Module.m_Name)) {
         return abort_all();
       }
-      live_by_mod.emplace(u.module.name, i);
+      live_by_mod.emplace(u.m_Module.m_Name, i);
       ++hydrated_count;
     }
   }
   if (hydrated_count == 0) {
-    program.snapshot_hydration = std::move(hydration);
+    program.m_SnapshotHydration = std::move(hydration);
     return 0;
   }
   if (pkg_mode) {
-    for (size_t i = 0; i < program.units.size(); ++i) {
-      const auto& u = *program.units[i];
-      if (!is_target_unit(i, u) && !u.module.name.empty()) {
-        live_by_mod.try_emplace(u.module.name, i);
+    for (size_t i = 0; i < program.m_Units.size(); ++i) {
+      const auto& u = *program.m_Units[i];
+      if (!is_target_unit(i, u) && !u.m_Module.m_Name.empty()) {
+        live_by_mod.try_emplace(u.m_Module.m_Name, i);
       }
     }
   }
@@ -268,19 +268,19 @@ size_t HydrateSnapshotImpl(Program& program, const StdSnapshot& snapshot,
   }
   const ProgramTablesBlob& pt = *pt_ptr;
 
-  program.has_const_for = program.has_const_for || pt.has_const_for;
+  program.m_HasConstFor = program.m_HasConstFor || pt.has_const_for;
   // Each dependency is hydrated separately. Never publish package costs back
   // into the shared std snapshot when this graph imports more std modules.
-  if (pt.alias_result_positions > SIZE_MAX - program.alias_result_positions) {
+  if (pt.alias_result_positions > SIZE_MAX - program.m_AliasResultPositions) {
     return abort_all();
   }
   if (!pkg_mode) {
-    program.std_result_positions +=
+    program.m_StdResultPositions +=
         static_cast<size_t>(pt.alias_result_positions);
   }
-  program.alias_result_positions +=
+  program.m_AliasResultPositions +=
       static_cast<size_t>(pt.alias_result_positions);
-  program.type_name_bytes_full += static_cast<size_t>(pt.type_name_bytes_spent);
+  program.m_TypeNameBytesFull += static_cast<size_t>(pt.type_name_bytes_spent);
 
 
   if (!snapshot_internal::HydrateNominalTables(ctx, *hydration, pt) ||
@@ -292,19 +292,19 @@ size_t HydrateSnapshotImpl(Program& program, const StdSnapshot& snapshot,
     return abort_all(ctx.abort_why.empty() ? nullptr : ctx.abort_why.c_str());
   }
 
-  program.has_snapshot_hydrated =
-      program.has_snapshot_hydrated || (hydrated_count > 0);
+  program.m_HasSnapshotHydrated =
+      program.m_HasSnapshotHydrated || (hydrated_count > 0);
   if (hydrated_count > 0 && hydration) {
     for (size_t i = 0;
-         i < program.units.size() && i < hydration->unit_fixups.size(); ++i) {
-      if (program.units[i] && is_target_unit(i, *program.units[i])) {
+         i < program.m_Units.size() && i < hydration->unit_fixups.size(); ++i) {
+      if (program.m_Units[i] && is_target_unit(i, *program.m_Units[i])) {
         hydration->unit_fixups[i].reset();
       }
     }
     const bool has_pending_fixups = [&]() {
       for (size_t i = 0;
-           i < program.units.size() && i < hydration->unit_fixups.size(); ++i) {
-        if (program.units[i] && program.units[i]->snapshot_hydrated &&
+           i < program.m_Units.size() && i < hydration->unit_fixups.size(); ++i) {
+        if (program.m_Units[i] && program.m_Units[i]->m_SnapshotHydrated &&
             hydration->unit_fixups[i]) {
           return true;
         }
@@ -312,11 +312,11 @@ size_t HydrateSnapshotImpl(Program& program, const StdSnapshot& snapshot,
       return false;
     }();
     if (has_pending_fixups) {
-      program.snapshot_hydration = std::move(hydration);
+      program.m_SnapshotHydration = std::move(hydration);
     } else if (!hydration->export_routes.empty()) {
       auto keep_routes = std::make_shared<StdSnapshotHydration>();
       keep_routes->export_routes = std::move(hydration->export_routes);
-      program.snapshot_hydration = std::move(keep_routes);
+      program.m_SnapshotHydration = std::move(keep_routes);
     }
   }
 
@@ -341,9 +341,9 @@ size_t HydratePackageSnapshotProgram(
   if (!upstream_states.empty() ||
       (require_surface_match && !snapshot.upstream_deps.empty())) {
     if (!PackageSnapshotDepsMatch(snapshot.upstream_deps, upstream_states)) {
-      for (auto& u : program.units) {
-        if (u && !u->shipped_std && u->package_id == snapshot.package_id) {
-          u->snapshot_hydrated = false;
+      for (auto& u : program.m_Units) {
+        if (u && !u->m_ShippedStd && u->m_PackageId == snapshot.package_id) {
+          u->m_SnapshotHydrated = false;
         }
       }
       return 0;
@@ -367,15 +367,15 @@ bool HydratePackageSnapshotUnits(
                           verified_std)) {
     return false;
   }
-  const size_t base_units = program.units.size();
-  const size_t base_order = program.order.size();
-  auto prev_hydration = program.snapshot_hydration;
+  const size_t base_units = program.m_Units.size();
+  const size_t base_order = program.m_Order.size();
+  auto prev_hydration = program.m_SnapshotHydration;
   auto rollback = [&]() -> bool {
-    program.units.resize(base_units);
-    program.order.resize(base_order);
-    program.snapshot_hydration = std::move(prev_hydration);
-    program.has_snapshot_hydrated =
-        std::any_of(program.units.begin(), program.units.end(),
+    program.m_Units.resize(base_units);
+    program.m_Order.resize(base_order);
+    program.m_SnapshotHydration = std::move(prev_hydration);
+    program.m_HasSnapshotHydrated =
+        std::any_of(program.m_Units.begin(), program.m_Units.end(),
                     [](const auto& u) { return u && u->snapshot_hydrated; });
     return false;
   };
@@ -402,8 +402,8 @@ bool HydratePackageSnapshotUnits(
 
   StringUnorderedMap<size_t> by_mod;
   for (size_t i = 0; i < base_units; ++i) {
-    if (program.units[i] && !program.units[i]->module.name.empty()) {
-      by_mod.try_emplace(program.units[i]->module.name, i);
+    if (program.m_Units[i] && !program.m_Units[i]->m_Module.m_Name.empty()) {
+      by_mod.try_emplace(program.m_Units[i]->m_Module.m_Name, i);
     }
   }
 
@@ -422,35 +422,35 @@ bool HydratePackageSnapshotUnits(
       }
     }
     auto unit = std::make_unique<Unit>();
-    unit->storage = std::make_unique<Source>();
-    unit->source = unit->storage.get();
-    unit->package_id = snapshot.package_id;
-    unit->runtime_path = u_idx.runtime_path;
-    unit->shipped_std = false;
-    unit->snapshot_hydrated = true;
+    unit->m_Storage = std::make_unique<Source>();
+    unit->m_Source = unit->m_Storage.get();
+    unit->m_PackageId = snapshot.package_id;
+    unit->m_RuntimePath = u_idx.runtime_path;
+    unit->m_ShippedStd = false;
+    unit->m_SnapshotHydrated = true;
 
     StdSnapshotUnitFixups fixups;
-    if (!snapshot.bundle.DecodeUnit(si, full_path, *unit->source, unit->module,
-                                    unit->inactive_spans, fixups)) {
+    if (!snapshot.bundle.DecodeUnit(si, full_path, *unit->m_Source, unit->m_Module,
+                                    unit->m_InactiveSpans, fixups)) {
       return rollback();
     }
-    const size_t new_idx = program.units.size();
-    by_mod[unit->module.name] = new_idx;
+    const size_t new_idx = program.m_Units.size();
+    by_mod[unit->m_Module.m_Name] = new_idx;
     hydration->unit_fixups[new_idx] = std::move(fixups);
-    program.units.push_back(std::move(unit));
+    program.m_Units.push_back(std::move(unit));
   }
 
   for (size_t si = 0; si < snapshot.bundle.units.size(); ++si) {
     const size_t idx = base_units + si;
-    auto& u = *program.units[idx];
-    for (const auto& imp : u.module.imports) {
-      if (const auto it = by_mod.find(imp.path); it != by_mod.end()) {
-        u.imports.emplace(imp.path, it->second);
+    auto& u = *program.m_Units[idx];
+    for (const auto& imp : u.m_Module.m_Imports) {
+      if (const auto it = by_mod.find(imp.m_Path); it != by_mod.end()) {
+        u.m_Imports.emplace(imp.m_Path, it->second);
       }
     }
     for (const auto& dep_mod : snapshot.bundle.units[si].dep_modules) {
       if (const auto it = by_mod.find(dep_mod); it != by_mod.end()) {
-        u.imports.try_emplace(dep_mod, it->second);
+        u.m_Imports.try_emplace(dep_mod, it->second);
       }
     }
   }
@@ -473,7 +473,7 @@ bool HydratePackageSnapshotUnits(
       }
     }
     vis[si] = 2;
-    program.order.push_back(base_units + si);
+    program.m_Order.push_back(base_units + si);
     return true;
   };
   for (size_t si = 0; si < snapshot.bundle.units.size(); ++si) {
@@ -482,7 +482,7 @@ bool HydratePackageSnapshotUnits(
     }
   }
 
-  program.snapshot_hydration = std::move(hydration);
+  program.m_SnapshotHydration = std::move(hydration);
   const size_t hydrated = HydratePackageSnapshotProgram(
       program, snapshot, upstream_states, require_surface_match);
   if (hydrated != snapshot.bundle.units.size()) {

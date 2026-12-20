@@ -25,40 +25,40 @@ namespace Agni {
 
 std::expected<SplitInterfaceText, std::string> DescribeInterface(
     const Program& program, size_t unit_idx) {
-  const Module& module = program.units[unit_idx]->module;
+  const Module& module = program.m_Units[unit_idx]->m_Module;
   SplitInterfaceText parts;
-  parts.decl.reserve(256 + module.functions.size() * 64 +
-                     module.structures.size() * 64);
-  parts.layout.reserve(128 + module.structures.size() * 64);
-  parts.borrow_export.reserve(128 + module.functions.size() * 32);
-  parts.inline_body.reserve(128 + module.functions.size() * 32);
+  parts.decl.reserve(256 + module.m_Functions.size() * 64 +
+                     module.m_Structures.size() * 64);
+  parts.layout.reserve(128 + module.m_Structures.size() * 64);
+  parts.borrow_export.reserve(128 + module.m_Functions.size() * 32);
+  parts.inline_body.reserve(128 + module.m_Functions.size() * 32);
 
-  parts.decl += module.name;
+  parts.decl += module.m_Name;
   parts.decl.push_back('\n');
 
   auto append_directives = [](std::string& dst,
                               const std::vector<BuiltinAnnotation>& list,
                               bool layout_only, bool skip_layout) {
     for (const auto& a : list) {
-      const bool is_layout = a.space == "layout";
+      const bool is_layout = a.m_Space == "layout";
       if ((layout_only && !is_layout) || (skip_layout && is_layout)) {
         continue;
       }
       dst += " @";
-      dst += a.space;
+      dst += a.m_Space;
       dst += "::";
-      dst += a.name;
-      if (a.number) {
+      dst += a.m_Name;
+      if (a.m_Number) {
         dst.push_back('(');
-        AppendSurfaceInt(dst, *a.number);
+        AppendSurfaceInt(dst, *a.m_Number);
         dst.push_back(')');
-      } else if (a.text) {
+      } else if (a.m_Text) {
         dst += "(\"";
-        AppendSurfaceInt(dst, a.text->size());
+        AppendSurfaceInt(dst, a.m_Text->size());
         dst.push_back(':');
-        dst += *a.text;
+        dst += *a.m_Text;
         dst.push_back('"');
-        for (const auto& more : a.more_texts) {
+        for (const auto& more : a.m_MoreTexts) {
           dst += ",\"";
           AppendSurfaceInt(dst, more.size());
           dst.push_back(':');
@@ -72,11 +72,11 @@ std::expected<SplitInterfaceText, std::string> DescribeInterface(
   auto append_user_anns = [](std::string& dst,
                              const std::vector<UserAnnotation>& list) {
     for (const auto& ua : list) {
-      if (!ua.resolved_struct.empty()) {
+      if (!ua.m_ResolvedStruct.empty()) {
         dst += " @@";
-        dst += ua.resolved_struct;
+        dst += ua.m_ResolvedStruct;
         dst.push_back('=');
-        dst += ua.canonical_value;
+        dst += ua.m_CanonicalValue;
       }
     }
   };
@@ -96,7 +96,7 @@ std::expected<SplitInterfaceText, std::string> DescribeInterface(
     parts.layout.push_back('\n');
 
     parts.decl += " results=";
-    AppendSurfaceBool(parts.decl, t.contains_result());
+    AppendSurfaceBool(parts.decl, t.ContainsResult());
 
     parts.borrow_export += kind_tag;
     parts.borrow_export += nm;
@@ -161,117 +161,117 @@ std::expected<SplitInterfaceText, std::string> DescribeInterface(
     parts.borrow_export.push_back('\n');
   };
 
-  for (const auto& enumeration : module.enumerations) {
+  for (const auto& enumeration : module.m_Enumerations) {
     parts.decl += "enum ";
-    parts.decl += enumeration.name;
-    AppendGenericNames(parts.decl, enumeration.generics);
+    parts.decl += enumeration.m_Name;
+    AppendGenericNames(parts.decl, enumeration.m_Generics);
     parts.decl += " public=";
-    AppendSurfaceBool(parts.decl, enumeration.public_symbol);
-    append_caps(enumeration.type.caps(), enumeration.type,
-                enumeration.cap_formulas, !enumeration.generics.empty(),
-                "enum ", enumeration.name);
+    AppendSurfaceBool(parts.decl, enumeration.m_PublicSymbol);
+    append_caps(enumeration.m_Type.Caps(), enumeration.m_Type,
+                enumeration.m_CapFormulas, !enumeration.m_Generics.empty(),
+                "enum ", enumeration.m_Name);
     append_cap_contracts(enumeration);
     parts.layout += "enum ";
-    parts.layout += enumeration.name;
+    parts.layout += enumeration.m_Name;
     parts.layout += " drop=";
-    AppendSurfaceBool(parts.layout, enumeration.destructor != nullptr);
-    append_directives(parts.layout, enumeration.annotations, true, false);
+    AppendSurfaceBool(parts.layout, enumeration.m_Destructor != nullptr);
+    append_directives(parts.layout, enumeration.m_Annotations, true, false);
     parts.layout.push_back('\n');
-    if (enumeration.linear) {
+    if (enumeration.m_Linear) {
       parts.decl += " linear";
     }
-    if (enumeration.ref_enum) {
+    if (enumeration.m_RefEnum) {
       parts.decl += " ref";
     }
-    append_directives(parts.decl, enumeration.annotations, false, true);
-    append_user_anns(parts.decl, enumeration.user_annotations);
+    append_directives(parts.decl, enumeration.m_Annotations, false, true);
+    append_user_anns(parts.decl, enumeration.m_UserAnnotations);
     parts.decl += " {";
-    for (const auto& variant : enumeration.variants) {
-      parts.decl += variant.name;
-      if (variant.inactive) {
+    for (const auto& variant : enumeration.m_Variants) {
+      parts.decl += variant.m_Name;
+      if (variant.m_Inactive) {
         parts.decl += " off";
       }
-      append_user_anns(parts.decl, variant.user_annotations);
-      parts.decl += variant.wraps ? " wraps{" : "{";
-      for (const auto& field : variant.fields) {
-        parts.decl += field.name;
+      append_user_anns(parts.decl, variant.m_UserAnnotations);
+      parts.decl += variant.m_Wraps ? " wraps{" : "{";
+      for (const auto& field : variant.m_Fields) {
+        parts.decl += field.m_Name;
         parts.decl.push_back(':');
-        parts.decl += field.type.name.str();
+        parts.decl += field.m_Type.m_Name.Str();
         parts.decl += " public=";
-        AppendSurfaceBool(parts.decl, field.public_symbol);
-        append_user_anns(parts.decl, field.user_annotations);
+        AppendSurfaceBool(parts.decl, field.m_PublicSymbol);
+        append_user_anns(parts.decl, field.m_UserAnnotations);
         parts.decl.push_back(';');
       }
       parts.decl.push_back('}');
     }
     parts.decl += "}\n";
   }
-  for (const auto& structure : module.structures) {
+  for (const auto& structure : module.m_Structures) {
     parts.decl += "struct ";
-    parts.decl += structure.name;
-    AppendGenericNames(parts.decl, structure.generics);
+    parts.decl += structure.m_Name;
+    AppendGenericNames(parts.decl, structure.m_Generics);
     parts.decl += " public=";
-    AppendSurfaceBool(parts.decl, structure.public_symbol);
-    append_caps(structure.type.caps(), structure.type, structure.cap_formulas,
-                !structure.generics.empty(), "struct ", structure.name);
+    AppendSurfaceBool(parts.decl, structure.m_PublicSymbol);
+    append_caps(structure.m_Type.Caps(), structure.m_Type, structure.m_CapFormulas,
+                !structure.m_Generics.empty(), "struct ", structure.m_Name);
     append_cap_contracts(structure);
     parts.layout += "struct ";
-    parts.layout += structure.name;
+    parts.layout += structure.m_Name;
     parts.layout += " destructor=";
-    AppendSurfaceBool(parts.layout, structure.destructor != nullptr);
+    AppendSurfaceBool(parts.layout, structure.m_Destructor != nullptr);
     parts.layout += " c=";
-    AppendSurfaceBool(parts.layout, structure.c_layout);
+    AppendSurfaceBool(parts.layout, structure.m_CLayout);
     parts.layout += " u=";
-    AppendSurfaceBool(parts.layout, structure.c_union);
-    append_directives(parts.layout, structure.annotations, true, false);
-    if (structure.linear) {
+    AppendSurfaceBool(parts.layout, structure.m_CUnion);
+    append_directives(parts.layout, structure.m_Annotations, true, false);
+    if (structure.m_Linear) {
       parts.decl += " linear";
     }
-    if (structure.distinct) {
+    if (structure.m_Distinct) {
       parts.decl += " distinct";
     }
-    if (structure.ref_struct) {
+    if (structure.m_RefStruct) {
       parts.decl += " ref";
     }
-    if (structure.reflect) {
+    if (structure.m_Reflect) {
       parts.decl += " reflect";
     }
-    if (structure.c_opaque) {
+    if (structure.m_COpaque) {
       parts.decl += " opaque";
     }
-    if (structure.c_enum) {
+    if (structure.m_CEnum) {
       parts.decl += " cenum";
-      for (const auto& member : structure.c_enum_members) {
+      for (const auto& member : structure.m_CEnumMembers) {
         parts.decl.push_back(' ');
-        parts.decl += member.name;
+        parts.decl += member.m_Name;
         parts.decl.push_back('=');
-        parts.decl += member.value;
+        parts.decl += member.m_Value;
       }
     }
-    append_directives(parts.decl, structure.annotations, false, true);
-    append_user_anns(parts.decl, structure.user_annotations);
+    append_directives(parts.decl, structure.m_Annotations, false, true);
+    append_user_anns(parts.decl, structure.m_UserAnnotations);
     parts.decl += " {";
-    for (const auto& field : structure.fields) {
-      parts.decl += field.name;
+    for (const auto& field : structure.m_Fields) {
+      parts.decl += field.m_Name;
       parts.decl.push_back(':');
-      parts.decl += field.type.name.str();
+      parts.decl += field.m_Type.m_Name.Str();
       parts.decl += " public=";
-      AppendSurfaceBool(parts.decl, field.public_symbol);
-      if (field.package_only) {
+      AppendSurfaceBool(parts.decl, field.m_PublicSymbol);
+      if (field.m_PackageOnly) {
         parts.decl += " pkg";
       }
-      if (field.has_default) {
-        const auto hidden = default_constant_name(structure.name, field.name);
-        if (module.constant_index) {
-          if (const auto ci = module.constant_index->find(hidden);
-              ci != module.constant_index->end() &&
-              ci->second < module.constants.size()) {
+      if (field.m_HasDefault) {
+        const auto hidden = DefaultConstantName(structure.m_Name, field.m_Name);
+        if (module.m_ConstantIndex) {
+          if (const auto ci = module.m_ConstantIndex->find(hidden);
+              ci != module.m_ConstantIndex->end() &&
+              ci->second < module.m_Constants.size()) {
             parts.decl += " default ";
-            AppendConstantValueText(parts.decl, module.constants[ci->second]);
+            AppendConstantValueText(parts.decl, module.m_Constants[ci->second]);
           }
         } else {
-          for (const auto& c : module.constants) {
-            if (c.name == hidden) {
+          for (const auto& c : module.m_Constants) {
+            if (c.m_Name == hidden) {
               parts.decl += " default ";
               AppendConstantValueText(parts.decl, c);
               break;
@@ -279,139 +279,139 @@ std::expected<SplitInterfaceText, std::string> DescribeInterface(
           }
         }
       }
-      append_directives(parts.layout, field.annotations, true, false);
-      append_directives(parts.decl, field.annotations, false, true);
-      append_user_anns(parts.decl, field.user_annotations);
+      append_directives(parts.layout, field.m_Annotations, true, false);
+      append_directives(parts.decl, field.m_Annotations, false, true);
+      append_user_anns(parts.decl, field.m_UserAnnotations);
       parts.decl.push_back(';');
     }
     parts.decl += "}\n";
     parts.layout.push_back('\n');
   }
-  for (const auto& c : module.constants) {
-    if (c.public_symbol || c.name.find('.') != std::string::npos) {
+  for (const auto& c : module.m_Constants) {
+    if (c.m_PublicSymbol || c.m_Name.find('.') != std::string::npos) {
       parts.decl += "const ";
-      parts.decl += c.name;
+      parts.decl += c.m_Name;
       parts.decl.push_back(':');
       AppendConstantValueText(parts.decl, c);
-      if (!c.public_symbol) {
+      if (!c.m_PublicSymbol) {
         parts.decl += " private";
       }
       parts.decl.push_back('\n');
     }
   }
-  for (const auto& alias : module.aliases) {
-    if (alias.public_symbol && alias.resolved) {
+  for (const auto& alias : module.m_Aliases) {
+    if (alias.m_PublicSymbol && alias.m_Resolved) {
       parts.decl += "type ";
-      parts.decl += alias.name;
-      AppendGenericNames(parts.decl, alias.generics);
+      parts.decl += alias.m_Name;
+      AppendGenericNames(parts.decl, alias.m_Generics);
       parts.decl.push_back('=');
-      parts.decl += alias.resolved->name.str();
+      parts.decl += alias.m_Resolved->m_Name.Str();
       parts.decl.push_back('\n');
     }
   }
-  for (const auto& g : module.globals) {
-    if (!g.public_symbol || (!g.is_static && !g.c_extern)) {
+  for (const auto& g : module.m_Globals) {
+    if (!g.m_PublicSymbol || (!g.m_IsStatic && !g.m_CExtern)) {
       continue;
     }
-    parts.decl += g.c_extern ? "extern " : "static ";
-    parts.decl += g.name;
+    parts.decl += g.m_CExtern ? "extern " : "static ";
+    parts.decl += g.m_Name;
     parts.decl.push_back(':');
-    parts.decl += g.type.name.str();
+    parts.decl += g.m_Type.m_Name.Str();
     parts.decl += " link=";
-    parts.decl += g.link_name;
+    parts.decl += g.m_LinkName;
     parts.decl += " var=";
-    AppendSurfaceBool(parts.decl, g.mutable_binding);
+    AppendSurfaceBool(parts.decl, g.m_MutableBinding);
     parts.decl += " tls=";
-    AppendSurfaceBool(parts.decl, g.per_thread);
-    append_directives(parts.decl, g.annotations, false, true);
-    append_directives(parts.layout, g.annotations, true, false);
+    AppendSurfaceBool(parts.decl, g.m_PerThread);
+    append_directives(parts.decl, g.m_Annotations, false, true);
+    append_directives(parts.layout, g.m_Annotations, true, false);
     parts.decl.push_back('\n');
   }
-  for (const auto& [name, written] : module.std_only) {
+  for (const auto& [name, written] : module.m_StdOnly) {
     (void)written;
     parts.decl += "std_only ";
     parts.decl += name;
     parts.decl.push_back('\n');
   }
-  for (const auto& [name, written] : module.pkg_only) {
+  for (const auto& [name, written] : module.m_PkgOnly) {
     (void)written;
     parts.decl += "pkg_only ";
     parts.decl += name;
     parts.decl.push_back('\n');
   }
-  for (const auto& interface : module.interfaces) {
-    if (!interface.public_symbol) {
+  for (const auto& interface : module.m_Interfaces) {
+    if (!interface.m_PublicSymbol) {
       continue;
     }
-    if (interface.unsafe_interface) {
+    if (interface.m_UnsafeInterface) {
       parts.decl += "unsafe ";
     }
     parts.decl += "interface ";
-    parts.decl += interface.name;
-    AppendGenericNames(parts.decl, interface.generics);
-    append_directives(parts.decl, interface.annotations, false, false);
+    parts.decl += interface.m_Name;
+    AppendGenericNames(parts.decl, interface.m_Generics);
+    append_directives(parts.decl, interface.m_Annotations, false, false);
     parts.decl += " {";
-    for (const auto& a : interface.types) {
-      parts.decl += a.ref ? "ref type " : "type ";
-      parts.decl += a.name;
-      AppendGenericNames(parts.decl, a.bound);
+    for (const auto& a : interface.m_Types) {
+      parts.decl += a.m_Ref ? "ref type " : "type ";
+      parts.decl += a.m_Name;
+      AppendGenericNames(parts.decl, a.m_Bound);
       parts.decl.push_back(';');
     }
-    for (const auto& c : interface.constants) {
+    for (const auto& c : interface.m_Constants) {
       parts.decl += "const ";
-      parts.decl += c.name;
+      parts.decl += c.m_Name;
       parts.decl.push_back(':');
-      parts.decl += c.type.name.str();
+      parts.decl += c.m_Type.m_Name.Str();
       parts.decl.push_back(';');
     }
-    for (const auto& r : interface.requirements) {
+    for (const auto& r : interface.m_Requirements) {
       parts.decl += "fn ";
-      parts.decl += r.name;
-      AppendGenericNames(parts.decl, r.generics);
+      parts.decl += r.m_Name;
+      AppendGenericNames(parts.decl, r.m_Generics);
       parts.decl.push_back('(');
-      for (const auto& p : r.parameters) {
-        if (p.params) {
+      for (const auto& p : r.m_Parameters) {
+        if (p.m_Params) {
           parts.decl += "params ";
         }
-        parts.decl += p.type.name.str();
+        parts.decl += p.m_Type.m_Name.Str();
         parts.decl.push_back(',');
       }
       parts.decl += "):";
-      parts.decl += r.result.name.str();
+      parts.decl += r.m_Result.m_Name.Str();
       parts.decl += " from=";
-      parts.decl += r.borrow_from;
-      for (const auto& more : r.borrow_from_more) {
+      parts.decl += r.m_BorrowFrom;
+      for (const auto& more : r.m_BorrowFromMore) {
         parts.decl.push_back(',');
         parts.decl += more;
       }
-      for (const auto& field : r.borrow_from_fields) {
+      for (const auto& field : r.m_BorrowFromFields) {
         parts.decl.push_back('.');
         parts.decl += field;
       }
       parts.decl += " unsafe=";
-      AppendSurfaceBool(parts.decl, r.unsafe_function);
+      AppendSurfaceBool(parts.decl, r.m_UnsafeFunction);
       parts.decl += " never=";
-      AppendSurfaceBool(parts.decl, r.never_result);
+      AppendSurfaceBool(parts.decl, r.m_NeverResult);
       parts.decl += " async=";
-      AppendSurfaceBool(parts.decl, r.async_function);
-      parts.decl += r.has_default_body ? "=default;" : ";";
+      AppendSurfaceBool(parts.decl, r.m_AsyncFunction);
+      parts.decl += r.m_HasDefaultBody ? "=default;" : ";";
     }
     parts.decl += "}\n";
   }
   const auto spell = [](const auto& self, std::string& to,
                         const Type& t) -> void {
-    to += t.name.str();
+    to += t.m_Name.Str();
     to.push_back('/');
-    AppendSurfaceInt(to, static_cast<int>(t.form));
-    if (t.element) {
+    AppendSurfaceInt(to, static_cast<int>(t.m_Form));
+    if (t.m_Element) {
       to.push_back('[');
-      self(self, to, *t.element);
+      self(self, to, *t.m_Element);
       to.push_back(']');
     }
-    if (t.args) {
+    if (t.m_Args) {
       to.push_back('<');
-      for (const auto& a : *t.args) {
-        self(self, to, a.type);
+      for (const auto& a : *t.m_Args) {
+        self(self, to, a.m_Type);
         to.push_back(',');
       }
       to.push_back('>');
@@ -420,144 +420,144 @@ std::expected<SplitInterfaceText, std::string> DescribeInterface(
   const auto written = [&](std::string& to, const Type& t) {
     spell(spell, to, t);
   };
-  for (const auto& c : module.conformances) {
+  for (const auto& c : module.m_Conformances) {
     parts.decl += "conform ";
-    if (c.unsafe_marker) {
+    if (c.m_UnsafeMarker) {
       parts.decl += "unsafe ";
     }
-    written(parts.decl, c.interface_type);
+    written(parts.decl, c.m_InterfaceType);
     parts.decl += " for ";
-    written(parts.decl, c.target);
+    written(parts.decl, c.m_Target);
     const auto& head =
-        c.statement_record &&
-                *c.statement_record < module.statement_records.size()
-            ? module.statement_records[*c.statement_record].statement_generics
-            : c.statement_generics;
+        c.m_StatementRecord &&
+                *c.m_StatementRecord < module.m_StatementRecords.size()
+            ? module.m_StatementRecords[*c.m_StatementRecord].m_StatementGenerics
+            : c.m_StatementGenerics;
     for (const auto& p : head) {
       parts.decl.push_back(' ');
-      parts.decl += p.name;
+      parts.decl += p.m_Name;
       parts.decl.push_back(':');
-      for (size_t i = 0; i < p.bounds.size(); ++i) {
-        parts.decl += p.bounds[i];
-        if (i < p.bound_args.size() && p.bound_args[i]) {
+      for (size_t i = 0; i < p.m_Bounds.size(); ++i) {
+        parts.decl += p.m_Bounds[i];
+        if (i < p.m_BoundArgs.size() && p.m_BoundArgs[i]) {
           parts.decl.push_back('<');
-          for (const auto& argument : *p.bound_args[i]) {
-            written(parts.decl, argument.type);
+          for (const auto& argument : *p.m_BoundArgs[i]) {
+            written(parts.decl, argument.m_Type);
             parts.decl.push_back(',');
           }
           parts.decl.push_back('>');
         }
         parts.decl.push_back('+');
       }
-      for (const auto& arguments : p.interface_args) {
+      for (const auto& arguments : p.m_InterfaceArgs) {
         for (const auto& argument : arguments) {
           parts.decl.push_back('=');
           written(parts.decl, argument);
         }
       }
     }
-    if (c.statement) {
+    if (c.m_Statement) {
       parts.decl += " stmt";
-      if (c.statement_record &&
-          *c.statement_record < module.statement_records.size()) {
+      if (c.m_StatementRecord &&
+          *c.m_StatementRecord < module.m_StatementRecords.size()) {
         for (const auto& a :
-             module.statement_records[*c.statement_record].types) {
+             module.m_StatementRecords[*c.m_StatementRecord].m_Types) {
           parts.decl += " type ";
-          parts.decl += a.name;
+          parts.decl += a.m_Name;
           parts.decl.push_back('=');
           parts.decl +=
-              a.resolved ? a.resolved->name.str() : std::string_view("?");
+              a.m_Resolved ? a.m_Resolved->m_Name.Str() : std::string_view("?");
           parts.decl.push_back(';');
         }
       }
     }
     parts.decl.push_back('\n');
   }
-  for (const auto& d : module.associated_definitions) {
+  for (const auto& d : module.m_AssociatedDefinitions) {
     parts.decl += "assoc ";
-    parts.decl += d.owner.name.str();
+    parts.decl += d.m_Owner.m_Name.Str();
     parts.decl.push_back('.');
-    if (d.interface) {
-      written(parts.decl, *d.interface);
+    if (d.m_Interface) {
+      written(parts.decl, *d.m_Interface);
       parts.decl.push_back('.');
     }
-    parts.decl += d.name;
+    parts.decl += d.m_Name;
     parts.decl.push_back('=');
-    parts.decl += d.resolved ? d.resolved->name.str() : std::string_view("?");
+    parts.decl += d.m_Resolved ? d.m_Resolved->m_Name.Str() : std::string_view("?");
     parts.decl.push_back('\n');
   }
-  for (const auto& f : module.functions) {
-    if (f.const_fn && f.body) {
+  for (const auto& f : module.m_Functions) {
+    if (f.m_ConstFn && f.m_Body) {
       ConstFnSpeller speller{parts.inline_body, {}};
       parts.inline_body += "const fn ";
-      parts.inline_body += f.link_name;
+      parts.inline_body += f.m_LinkName;
       parts.inline_body.push_back(' ');
-      for (const auto& p : f.parameters) {
-        speller.Symbol(p.symbol);
+      for (const auto& p : f.m_Parameters) {
+        speller.Symbol(p.m_Symbol);
       }
-      speller.SpellStmt(*f.body);
+      speller.SpellStmt(*f.m_Body);
       parts.inline_body.push_back('\n');
-    } else if (f.public_symbol && f.body &&
-               (f.inline_hint == "inline" || !f.generics.empty() ||
-                f.owner_generics != 0)) {
+    } else if (f.m_PublicSymbol && f.m_Body &&
+               (f.m_InlineHint == "inline" || !f.m_Generics.empty() ||
+                f.m_OwnerGenerics != 0)) {
       ConstFnSpeller speller{parts.inline_body, {}};
       parts.inline_body += "inline_body ";
-      parts.inline_body += f.link_name;
+      parts.inline_body += f.m_LinkName;
       parts.inline_body.push_back(' ');
-      parts.inline_body += f.inline_hint;
-      for (const auto& p : f.parameters) {
-        speller.Symbol(p.symbol);
+      parts.inline_body += f.m_InlineHint;
+      for (const auto& p : f.m_Parameters) {
+        speller.Symbol(p.m_Symbol);
       }
-      speller.SpellStmt(*f.body);
+      speller.SpellStmt(*f.m_Body);
       parts.inline_body.push_back('\n');
     }
-    if (f.public_symbol) {
+    if (f.m_PublicSymbol) {
       parts.decl += "fn ";
-      if (f.conformance_qualifier) {
-        parts.decl += qualified_member_name(f);
+      if (f.m_ConformanceQualifier) {
+        parts.decl += QualifiedMemberName(f);
       } else {
-        parts.decl += f.name;
+        parts.decl += f.m_Name;
       }
-      AppendGenericNames(parts.decl, f.generics);
-      for (const auto& g : f.generics) {
-        if (g.requires_value) {
-          parts.decl += " requires-value(" + g.name + ")";
+      AppendGenericNames(parts.decl, f.m_Generics);
+      for (const auto& g : f.m_Generics) {
+        if (g.m_RequiresValue) {
+          parts.decl += " requires-value(" + g.m_Name + ")";
         }
-        for (const auto& b : g.bounds) {
+        for (const auto& b : g.m_Bounds) {
           parts.decl.push_back(' ');
-          parts.decl += g.name;
+          parts.decl += g.m_Name;
           parts.decl.push_back(':');
           parts.decl += b;
         }
       }
       parts.decl.push_back('(');
-      for (const auto& p : f.parameters) {
-        if (p.params) {
+      for (const auto& p : f.m_Parameters) {
+        if (p.m_Params) {
           parts.decl += "params ";
         }
-        parts.decl += p.type.name.str();
+        parts.decl += p.m_Type.m_Name.Str();
         parts.decl.push_back(',');
       }
-      if (f.c_variadic) {
+      if (f.m_CVariadic) {
         parts.decl += "...,";
       }
       parts.decl += "):";
-      parts.decl += f.result.name.str();
+      parts.decl += f.m_Result.m_Name.Str();
       parts.decl += " receiver=";
-      AppendSurfaceBool(parts.decl, f.receiver);
+      AppendSurfaceBool(parts.decl, f.m_Receiver);
       parts.decl += " abi=";
-      AppendSurfaceInt(parts.decl, static_cast<int>(f.c_abi));
-      parts.decl += Agni::AbiName(f.abi);
+      AppendSurfaceInt(parts.decl, static_cast<int>(f.m_CAbi));
+      parts.decl += Agni::AbiName(f.m_Abi);
       parts.decl += " references=";
-      if (f.borrow_source) {
+      if (f.m_BorrowSource) {
         parts.decl += "from:";
-        AppendSurfaceInt(parts.decl, *f.borrow_source);
-        for (const size_t field : f.borrow_field) {
+        AppendSurfaceInt(parts.decl, *f.m_BorrowSource);
+        for (const size_t field : f.m_BorrowField) {
           parts.decl.push_back('.');
           AppendSurfaceInt(parts.decl, field);
         }
-        if (f.borrow_sources_more) {
-          for (const size_t more : *f.borrow_sources_more) {
+        if (f.m_BorrowSourcesMore) {
+          for (const size_t more : *f.m_BorrowSourcesMore) {
             parts.decl.push_back(',');
             AppendSurfaceInt(parts.decl, more);
           }
@@ -566,62 +566,62 @@ std::expected<SplitInterfaceText, std::string> DescribeInterface(
         parts.decl += "non_escaping";
       }
       parts.decl += " unsafe=";
-      AppendSurfaceBool(parts.decl, f.unsafe_function);
+      AppendSurfaceBool(parts.decl, f.m_UnsafeFunction);
       parts.decl += " never=";
-      AppendSurfaceBool(parts.decl, f.never_result);
+      AppendSurfaceBool(parts.decl, f.m_NeverResult);
       parts.decl += " async=";
-      AppendSurfaceBool(parts.decl, f.async_function);
-      if (f.async_function && !TaskPolicy(f).empty()) {
+      AppendSurfaceBool(parts.decl, f.m_AsyncFunction);
+      if (f.m_AsyncFunction && !TaskPolicy(f).empty()) {
         parts.decl += " task=";
         parts.decl += TaskPolicy(f);
       }
       parts.decl += " const=";
-      AppendSurfaceBool(parts.decl, f.const_fn);
+      AppendSurfaceBool(parts.decl, f.m_ConstFn);
       parts.decl += " features=";
-      for (const auto& feature : f.target_features) {
+      for (const auto& feature : f.m_TargetFeatures) {
         parts.decl += feature;
         parts.decl.push_back(',');
       }
-      if (f.c_abi != Function::CAbi::None) {
+      if (f.m_CAbi != Function::CAbi::None) {
         parts.decl += " link=";
-        parts.decl += f.link_name;
-        append_directives(parts.decl, f.annotations, false, true);
+        parts.decl += f.m_LinkName;
+        append_directives(parts.decl, f.m_Annotations, false, true);
       }
-      append_user_anns(parts.decl, f.user_annotations);
+      append_user_anns(parts.decl, f.m_UserAnnotations);
       parts.decl.push_back('\n');
 
       parts.borrow_export += "fn ";
-      parts.borrow_export += f.link_name;
-      if (f.borrow_carried) {
+      parts.borrow_export += f.m_LinkName;
+      if (f.m_BorrowCarried) {
         parts.borrow_export += " carried";
       }
-      if (f.receiver_view_written) {
+      if (f.m_ReceiverViewWritten) {
         parts.borrow_export += " rview=";
-        for (size_t i = 0; i < f.receiver_view_entries.size(); ++i) {
+        for (size_t i = 0; i < f.m_ReceiverViewEntries.size(); ++i) {
           if (i != 0) {
             parts.borrow_export.push_back(',');
           }
-          parts.borrow_export += f.receiver_view_entries[i];
+          parts.borrow_export += f.m_ReceiverViewEntries[i];
         }
       }
       parts.borrow_export += " replace=";
-      for (size_t pi = 0; pi < f.parameters.size(); ++pi) {
-        AppendSurfaceBool(parts.borrow_export, pi < f.replaces_parameters.size() &&
-                                                   f.replaces_parameters[pi]);
+      for (size_t pi = 0; pi < f.m_Parameters.size(); ++pi) {
+        AppendSurfaceBool(parts.borrow_export, pi < f.m_ReplacesParameters.size() &&
+                                                   f.m_ReplacesParameters[pi]);
       }
       parts.borrow_export.push_back('\n');
 
-      if (const auto* proj = inline_projection(f)) {
+      if (const auto* proj = InlineProjection(f)) {
         parts.inline_body += "inline ";
-        parts.inline_body += f.link_name;
+        parts.inline_body += f.m_LinkName;
         parts.inline_body.push_back(' ');
-        parts.inline_body += projection_text(f, *proj);
+        parts.inline_body += ProjectionText(f, *proj);
         parts.inline_body.push_back('\n');
       }
     }
   }
   parts.decl += "reexports\n";
-  const auto reexports = imported_symbol_identities(program, unit_idx, true);
+  const auto reexports = ImportedSymbolIdentities(program, unit_idx, true);
   if (!reexports) {
     return std::unexpected(reexports.error());
   }

@@ -40,10 +40,10 @@ using testing::Require;
 auto MakePackedAnnotation() -> BuiltinAnnotation
 {
     BuiltinAnnotation ann;
-    ann.space = "layout";
-    ann.name = "packed";
-    ann.number = 1;
-    ann.span = {1, 2};
+    ann.m_Space = "layout";
+    ann.m_Name = "packed";
+    ann.m_Number = 1;
+    ann.m_Span = {1, 2};
     return ann;
 }
 
@@ -52,9 +52,9 @@ auto MakeCleanupType(const char* name) -> Type
 {
     Type type{TypeName{name}};
     auto traits = std::make_shared<TypeTraits>();
-    traits->cleanup = true;
-    traits->copyable = false;
-    type.traits = std::move(traits);
+    traits->m_Cleanup = true;
+    traits->m_Copyable = false;
+    type.m_Traits = std::move(traits);
     return type;
 }
 
@@ -64,42 +64,42 @@ void CheckPackedFieldRejection()
     Function dummyDrop;
 
     Structure clean;
-    clean.name = "Clean";
-    clean.annotations.push_back(MakePackedAnnotation());
-    clean.fields.push_back({"value", Type{"u32"}, {1, 2}});
+    clean.m_Name = "Clean";
+    clean.m_Annotations.push_back(MakePackedAnnotation());
+    clean.m_Fields.push_back({"value", Type{"u32"}, {1, 2}});
 
     Structure packedUnion;
-    packedUnion.name = "PackedUnion";
-    packedUnion.c_union = true;
-    packedUnion.annotations.push_back(MakePackedAnnotation());
-    packedUnion.fields.push_back({"owned", MakeCleanupType("Owned"), {1, 2}});
+    packedUnion.m_Name = "PackedUnion";
+    packedUnion.m_CUnion = true;
+    packedUnion.m_Annotations.push_back(MakePackedAnnotation());
+    packedUnion.m_Fields.push_back({"owned", MakeCleanupType("Owned"), {1, 2}});
 
     Structure withDrop;
-    withDrop.name = "WithDrop";
-    withDrop.destructor = &dummyDrop;
-    withDrop.span = {10, 18};
-    withDrop.annotations.push_back(MakePackedAnnotation());
+    withDrop.m_Name = "WithDrop";
+    withDrop.m_Destructor = &dummyDrop;
+    withDrop.m_Span = {10, 18};
+    withDrop.m_Annotations.push_back(MakePackedAnnotation());
 
     Structure withCleanupField;
-    withCleanupField.name = "WithCleanupField";
-    withCleanupField.annotations.push_back(MakePackedAnnotation());
-    withCleanupField.fields.push_back({"owned", MakeCleanupType("Owned"), {20, 25}});
+    withCleanupField.m_Name = "WithCleanupField";
+    withCleanupField.m_Annotations.push_back(MakePackedAnnotation());
+    withCleanupField.m_Fields.push_back({"owned", MakeCleanupType("Owned"), {20, 25}});
 
-    unit->module.structures.push_back(std::move(clean));
-    unit->module.structures.push_back(std::move(packedUnion));
-    unit->module.structures.push_back(std::move(withDrop));
-    unit->module.structures.push_back(std::move(withCleanupField));
+    unit->m_Module.m_Structures.push_back(std::move(clean));
+    unit->m_Module.m_Structures.push_back(std::move(packedUnion));
+    unit->m_Module.m_Structures.push_back(std::move(withDrop));
+    unit->m_Module.m_Structures.push_back(std::move(withCleanupField));
 
     DeclarationRecovery recovery;
     CheckPackedFields(*unit, recovery);
 
-    const auto& diags = unit->source->m_Diagnostics;
+    const auto& diags = unit->m_Source->m_Diagnostics;
     Require(diags.size() == 2, "expected 2 E0833 diagnostics for packed structs");
     Require(diags[0].m_Code == "E0833" && diags[0].m_Span.m_Start == 10, "packed struct destructor was not rejected");
     Require(diags[1].m_Code == "E0833" && diags[1].m_Span.m_Start == 20, "packed cleanup field was not rejected");
-    Require(!unit->module.structures[0].poisoned && !unit->module.structures[1].poisoned,
+    Require(!unit->m_Module.m_Structures[0].m_Poisoned && !unit->m_Module.m_Structures[1].m_Poisoned,
             "clean packed struct or c union should not be poisoned");
-    Require(unit->module.structures[2].poisoned && unit->module.structures[3].poisoned,
+    Require(unit->m_Module.m_Structures[2].m_Poisoned && unit->m_Module.m_Structures[3].m_Poisoned,
             "invalid packed structs should be poisoned");
 }
 
@@ -108,86 +108,86 @@ void CheckMarkerOverrideRejection()
     auto nonStdUnit = testing::ParseModule("", "user_mod", false);
     {
         Structure plain;
-        plain.name = "Plain";
-        plain.type = Type{"Plain"};
-        plain.unsafe_share = true;
-        plain.fields.push_back({"x", Type{"i32"}, {1, 2}});
-        nonStdUnit->module.structures.push_back(std::move(plain));
+        plain.m_Name = "Plain";
+        plain.m_Type = Type{"Plain"};
+        plain.m_UnsafeShare = true;
+        plain.m_Fields.push_back({"x", Type{"i32"}, {1, 2}});
+        nonStdUnit->m_Module.m_Structures.push_back(std::move(plain));
 
         ConformanceDecl decl;
-        decl.interface_type = Type{"Share"};
-        decl.target = Type{"Plain"};
-        decl.unsafe_marker = true;
-        decl.owner = 0;
-        decl.span = {5, 10};
-        nonStdUnit->module.conformances.push_back(std::move(decl));
+        decl.m_InterfaceType = Type{"Share"};
+        decl.m_Target = Type{"Plain"};
+        decl.m_UnsafeMarker = true;
+        decl.m_Owner = 0;
+        decl.m_Span = {5, 10};
+        nonStdUnit->m_Module.m_Conformances.push_back(std::move(decl));
 
         DeclarationRecovery recovery;
         CheckRedundantMarkerOverrides(*nonStdUnit, recovery);
-        Require(nonStdUnit->source->m_Diagnostics.empty(), "non-std unit should skip redundant override check");
+        Require(nonStdUnit->m_Source->m_Diagnostics.empty(), "non-std unit should skip redundant override check");
     }
 
     auto stdUnit = testing::ParseModule("", "std_mod", false);
-    stdUnit->shipped_std = true;
+    stdUnit->m_ShippedStd = true;
     {
         Structure shareStruct;
-        shareStruct.name = "ShareBox";
-        shareStruct.type = Type{"ShareBox"};
-        shareStruct.unsafe_share = true;
-        shareStruct.fields.push_back({"x", Type{"i32"}, {1, 2}});
+        shareStruct.m_Name = "ShareBox";
+        shareStruct.m_Type = Type{"ShareBox"};
+        shareStruct.m_UnsafeShare = true;
+        shareStruct.m_Fields.push_back({"x", Type{"i32"}, {1, 2}});
 
         Structure hydratedStruct;
-        hydratedStruct.name = "HydratedBox";
-        hydratedStruct.type = Type{"HydratedBox"};
-        hydratedStruct.unsafe_share = true;
-        hydratedStruct.snapshot_hydrated = true;
-        hydratedStruct.fields.push_back({"x", Type{"i32"}, {1, 2}});
+        hydratedStruct.m_Name = "HydratedBox";
+        hydratedStruct.m_Type = Type{"HydratedBox"};
+        hydratedStruct.m_UnsafeShare = true;
+        hydratedStruct.m_SnapshotHydrated = true;
+        hydratedStruct.m_Fields.push_back({"x", Type{"i32"}, {1, 2}});
 
         Enumeration reloadEnum;
-        reloadEnum.name = "ReloadTag";
-        reloadEnum.type = Type{"ReloadTag"};
-        reloadEnum.unsafe_reload_safe = true;
+        reloadEnum.m_Name = "ReloadTag";
+        reloadEnum.m_Type = Type{"ReloadTag"};
+        reloadEnum.m_UnsafeReloadSafe = true;
 
-        stdUnit->module.structures.push_back(std::move(shareStruct));
-        stdUnit->module.structures.push_back(std::move(hydratedStruct));
-        stdUnit->module.enumerations.push_back(std::move(reloadEnum));
+        stdUnit->m_Module.m_Structures.push_back(std::move(shareStruct));
+        stdUnit->m_Module.m_Structures.push_back(std::move(hydratedStruct));
+        stdUnit->m_Module.m_Enumerations.push_back(std::move(reloadEnum));
 
         ConformanceDecl shareDecl;
-        shareDecl.interface_type = Type{"Share"};
-        shareDecl.target = Type{"ShareBox"};
-        shareDecl.unsafe_marker = true;
-        shareDecl.owner = 0;
-        shareDecl.span = {11, 15};
+        shareDecl.m_InterfaceType = Type{"Share"};
+        shareDecl.m_Target = Type{"ShareBox"};
+        shareDecl.m_UnsafeMarker = true;
+        shareDecl.m_Owner = 0;
+        shareDecl.m_Span = {11, 15};
 
         ConformanceDecl hydratedDecl;
-        hydratedDecl.interface_type = Type{"Share"};
-        hydratedDecl.target = Type{"HydratedBox"};
-        hydratedDecl.unsafe_marker = true;
-        hydratedDecl.owner = 1;
-        hydratedDecl.span = {21, 25};
+        hydratedDecl.m_InterfaceType = Type{"Share"};
+        hydratedDecl.m_Target = Type{"HydratedBox"};
+        hydratedDecl.m_UnsafeMarker = true;
+        hydratedDecl.m_Owner = 1;
+        hydratedDecl.m_Span = {21, 25};
 
         ConformanceDecl reloadDecl;
-        reloadDecl.interface_type = Type{"ReloadSafe"};
-        reloadDecl.target = Type{"ReloadTag"};
-        reloadDecl.unsafe_marker = true;
-        reloadDecl.owner = 0;
-        reloadDecl.owner_enumeration = true;
-        reloadDecl.span = {31, 35};
+        reloadDecl.m_InterfaceType = Type{"ReloadSafe"};
+        reloadDecl.m_Target = Type{"ReloadTag"};
+        reloadDecl.m_UnsafeMarker = true;
+        reloadDecl.m_Owner = 0;
+        reloadDecl.m_OwnerEnumeration = true;
+        reloadDecl.m_Span = {31, 35};
 
-        stdUnit->module.conformances.push_back(std::move(shareDecl));
-        stdUnit->module.conformances.push_back(std::move(hydratedDecl));
-        stdUnit->module.conformances.push_back(std::move(reloadDecl));
+        stdUnit->m_Module.m_Conformances.push_back(std::move(shareDecl));
+        stdUnit->m_Module.m_Conformances.push_back(std::move(hydratedDecl));
+        stdUnit->m_Module.m_Conformances.push_back(std::move(reloadDecl));
 
         DeclarationRecovery recovery;
         CheckRedundantMarkerOverrides(*stdUnit, recovery);
 
-        const auto& diags = stdUnit->source->m_Diagnostics;
+        const auto& diags = stdUnit->m_Source->m_Diagnostics;
         Require(diags.size() == 2, "expected E0863 and E0864 for redundant std marker overrides");
         Require(diags[0].m_Code == "E0863" && diags[0].m_Span.m_Start == 11, "redundant Share override did not emit E0863");
         Require(diags[1].m_Code == "E0864" && diags[1].m_Span.m_Start == 31,
                 "redundant ReloadSafe override did not emit E0864");
-        Require(stdUnit->module.conformances[0].poisoned && !stdUnit->module.conformances[1].poisoned &&
-                    stdUnit->module.conformances[2].poisoned,
+        Require(stdUnit->m_Module.m_Conformances[0].m_Poisoned && !stdUnit->m_Module.m_Conformances[1].m_Poisoned &&
+                    stdUnit->m_Module.m_Conformances[2].m_Poisoned,
                 "poisoning state mismatch on marker override conformances");
     }
 }
@@ -198,95 +198,95 @@ void CheckDistinctAndEnumValidation()
     Function dummyDrop;
 
     Structure badReprCEnum;
-    badReprCEnum.name = "BadRepr";
-    badReprCEnum.distinct = true;
-    badReprCEnum.c_enum = true;
-    badReprCEnum.fields.push_back({"repr", Type{"i128"}, {1, 5}});
+    badReprCEnum.m_Name = "BadRepr";
+    badReprCEnum.m_Distinct = true;
+    badReprCEnum.m_CEnum = true;
+    badReprCEnum.m_Fields.push_back({"repr", Type{"i128"}, {1, 5}});
 
     Structure dupConstCEnum;
-    dupConstCEnum.name = "DupConst";
-    dupConstCEnum.distinct = true;
-    dupConstCEnum.c_enum = true;
-    dupConstCEnum.fields.push_back({"repr", Type{"i32"}, {6, 9}});
-    dupConstCEnum.c_enum_members.push_back({"A", "1", {10, 11}});
-    dupConstCEnum.c_enum_members.push_back({"A", "2", {12, 13}});
+    dupConstCEnum.m_Name = "DupConst";
+    dupConstCEnum.m_Distinct = true;
+    dupConstCEnum.m_CEnum = true;
+    dupConstCEnum.m_Fields.push_back({"repr", Type{"i32"}, {6, 9}});
+    dupConstCEnum.m_CEnumMembers.push_back({"A", "1", {10, 11}});
+    dupConstCEnum.m_CEnumMembers.push_back({"A", "2", {12, 13}});
 
     Structure methodCollisionDistinct;
-    methodCollisionDistinct.name = "Id";
-    methodCollisionDistinct.distinct = true;
-    methodCollisionDistinct.fields.push_back({"repr", Type{"u32"}, {14, 17}});
+    methodCollisionDistinct.m_Name = "Id";
+    methodCollisionDistinct.m_Distinct = true;
+    methodCollisionDistinct.m_Fields.push_back({"repr", Type{"u32"}, {14, 17}});
 
     Structure dropDistinct;
-    dropDistinct.name = "DropDistinct";
-    dropDistinct.distinct = true;
-    dropDistinct.destructor = &dummyDrop;
-    dropDistinct.span = {20, 32};
-    dropDistinct.fields.push_back({"repr", Type{"u32"}, {25, 28}});
+    dropDistinct.m_Name = "DropDistinct";
+    dropDistinct.m_Distinct = true;
+    dropDistinct.m_Destructor = &dummyDrop;
+    dropDistinct.m_Span = {20, 32};
+    dropDistinct.m_Fields.push_back({"repr", Type{"u32"}, {25, 28}});
 
     Structure nonCopyDistinct;
-    nonCopyDistinct.name = "NonCopyDistinct";
-    nonCopyDistinct.distinct = true;
-    nonCopyDistinct.fields.push_back({"repr", MakeCleanupType("Owned"), {35, 40}});
+    nonCopyDistinct.m_Name = "NonCopyDistinct";
+    nonCopyDistinct.m_Distinct = true;
+    nonCopyDistinct.m_Fields.push_back({"repr", MakeCleanupType("Owned"), {35, 40}});
 
     Structure validCEnum;
-    validCEnum.name = "ValidC";
-    validCEnum.distinct = true;
-    validCEnum.c_enum = true;
-    validCEnum.fields.push_back({"repr", Type{"u8"}, {41, 43}});
-    validCEnum.c_enum_members.push_back({"Zero", "0", {44, 48}});
+    validCEnum.m_Name = "ValidC";
+    validCEnum.m_Distinct = true;
+    validCEnum.m_CEnum = true;
+    validCEnum.m_Fields.push_back({"repr", Type{"u8"}, {41, 43}});
+    validCEnum.m_CEnumMembers.push_back({"Zero", "0", {44, 48}});
 
-    unit->module.structures.push_back(std::move(badReprCEnum));
-    unit->module.structures.push_back(std::move(dupConstCEnum));
-    unit->module.structures.push_back(std::move(methodCollisionDistinct));
-    unit->module.structures.push_back(std::move(dropDistinct));
-    unit->module.structures.push_back(std::move(nonCopyDistinct));
-    unit->module.structures.push_back(std::move(validCEnum));
+    unit->m_Module.m_Structures.push_back(std::move(badReprCEnum));
+    unit->m_Module.m_Structures.push_back(std::move(dupConstCEnum));
+    unit->m_Module.m_Structures.push_back(std::move(methodCollisionDistinct));
+    unit->m_Module.m_Structures.push_back(std::move(dropDistinct));
+    unit->m_Module.m_Structures.push_back(std::move(nonCopyDistinct));
+    unit->m_Module.m_Structures.push_back(std::move(validCEnum));
 
     Function collideFromRepr;
-    collideFromRepr.name = "Id.from_repr";
-    collideFromRepr.span = {18, 19};
-    unit->module.functions.push_back(std::move(collideFromRepr));
+    collideFromRepr.m_Name = "Id.from_repr";
+    collideFromRepr.m_Span = {18, 19};
+    unit->m_Module.m_Functions.push_back(std::move(collideFromRepr));
 
     Function collideRaw;
-    collideRaw.name = "Backed.raw";
-    collideRaw.span = {50, 53};
-    unit->module.functions.push_back(std::move(collideRaw));
+    collideRaw.m_Name = "Backed.raw";
+    collideRaw.m_Span = {50, 53};
+    unit->m_Module.m_Functions.push_back(std::move(collideRaw));
 
     Enumeration unbacked;
-    unbacked.name = "Simple";
-    unbacked.variants.push_back({"First", {60, 65}, {}});
-    unbacked.variants.push_back({"Second", {66, 72}, {}});
+    unbacked.m_Name = "Simple";
+    unbacked.m_Variants.push_back({"First", {60, 65}, {}});
+    unbacked.m_Variants.push_back({"Second", {66, 72}, {}});
 
     Enumeration collidingBacked;
-    collidingBacked.name = "Backed";
-    collidingBacked.repr_type = Type{"u8"};
+    collidingBacked.m_Name = "Backed";
+    collidingBacked.m_ReprType = Type{"u8"};
 
     Enumeration validBacked;
-    validBacked.name = "OkBacked";
-    validBacked.repr_type = Type{"u16"};
+    validBacked.m_Name = "OkBacked";
+    validBacked.m_ReprType = Type{"u16"};
 
-    unit->module.enumerations.push_back(std::move(unbacked));
-    unit->module.enumerations.push_back(std::move(collidingBacked));
-    unit->module.enumerations.push_back(std::move(validBacked));
+    unit->m_Module.m_Enumerations.push_back(std::move(unbacked));
+    unit->m_Module.m_Enumerations.push_back(std::move(collidingBacked));
+    unit->m_Module.m_Enumerations.push_back(std::move(validBacked));
 
     std::size_t cEnumRangeCalls = 0;
     std::size_t backedEnumRangeCalls = 0;
     DistinctTypeRangeChecks callbacks;
     callbacks.cEnumRanges = [&](const Structure& s)
     {
-        Require(s.name == "ValidC", "unexpected c_enum_ranges callback target");
+        Require(s.m_Name == "ValidC", "unexpected c_enum_ranges callback target");
         ++cEnumRangeCalls;
     };
     callbacks.backedEnumRanges = [&](Enumeration& e)
     {
-        Require(e.name == "OkBacked", "unexpected backed_enum_ranges callback target");
+        Require(e.m_Name == "OkBacked", "unexpected backed_enum_ranges callback target");
         ++backedEnumRangeCalls;
     };
 
     DeclarationRecovery recovery;
     CheckDistinctTypesAndEnums(*unit, recovery, callbacks);
 
-    const auto& diags = unit->source->m_Diagnostics;
+    const auto& diags = unit->m_Source->m_Diagnostics;
     Require(diags.size() == 6, "expected 6 diagnostics for distinct/enum validation");
     Require(diags[0].m_Code == "E0609" && diags[0].m_Span.m_Start == 1, "i128 c enum repr was not rejected");
     Require(diags[1].m_Code == "E0101" && diags[1].m_Span.m_Start == 12, "duplicate c enum constant was not rejected");
@@ -295,9 +295,9 @@ void CheckDistinctAndEnumValidation()
     Require(diags[4].m_Code == "E0901" && diags[4].m_Span.m_Start == 35, "non-Copy distinct repr was not rejected");
     Require(diags[5].m_Code == "E0101" && diags[5].m_Span.m_Start == 50, "backed enum raw collision was not rejected");
 
-    const auto& simpleVariants = unit->module.enumerations[0].variants;
-    Require(simpleVariants[0].has_discriminant && simpleVariants[0].discriminant_value == 0 &&
-                simpleVariants[1].has_discriminant && simpleVariants[1].discriminant_value == 1,
+    const auto& simpleVariants = unit->m_Module.m_Enumerations[0].m_Variants;
+    Require(simpleVariants[0].m_HasDiscriminant && simpleVariants[0].m_DiscriminantValue == 0 &&
+                simpleVariants[1].m_HasDiscriminant && simpleVariants[1].m_DiscriminantValue == 1,
             "unbacked enum discriminants were not populated sequentially");
     Require(cEnumRangeCalls == 1 && backedEnumRangeCalls == 1, "expected range callbacks only for valid declarations");
 }
@@ -306,39 +306,39 @@ void CheckTraitValidationOrchestration()
 {
     auto unit = testing::ParseModule("", "trait_validation_test", false);
     Structure validStruct;
-    validStruct.name = "Point";
-    validStruct.type = Type{"Point"};
-    validStruct.type.traits = std::make_shared<TypeTraits>();
-    validStruct.fields.push_back({"x", Type{"i32"}, {1, 2}});
+    validStruct.m_Name = "Point";
+    validStruct.m_Type = Type{"Point"};
+    validStruct.m_Type.m_Traits = std::make_shared<TypeTraits>();
+    validStruct.m_Fields.push_back({"x", Type{"i32"}, {1, 2}});
 
     Structure badPacked;
-    badPacked.name = "BadPacked";
-    badPacked.type = Type{"BadPacked"};
-    badPacked.type.traits = std::make_shared<TypeTraits>();
-    badPacked.annotations.push_back(MakePackedAnnotation());
-    badPacked.fields.push_back({"owned", MakeCleanupType("Owned"), {15, 20}});
+    badPacked.m_Name = "BadPacked";
+    badPacked.m_Type = Type{"BadPacked"};
+    badPacked.m_Type.m_Traits = std::make_shared<TypeTraits>();
+    badPacked.m_Annotations.push_back(MakePackedAnnotation());
+    badPacked.m_Fields.push_back({"owned", MakeCleanupType("Owned"), {15, 20}});
 
     Enumeration unbacked;
-    unbacked.name = "Tag";
-    unbacked.type = Type{"Tag"};
-    unbacked.type.traits = std::make_shared<TypeTraits>();
-    unbacked.variants.push_back({"A", {21, 22}, {}});
-    unbacked.variants.push_back({"B", {23, 24}, {}});
+    unbacked.m_Name = "Tag";
+    unbacked.m_Type = Type{"Tag"};
+    unbacked.m_Type.m_Traits = std::make_shared<TypeTraits>();
+    unbacked.m_Variants.push_back({"A", {21, 22}, {}});
+    unbacked.m_Variants.push_back({"B", {23, 24}, {}});
 
     Enumeration backed;
-    backed.name = "Code";
-    backed.type = Type{"Code"};
-    backed.type.traits = std::make_shared<TypeTraits>();
-    backed.repr_type = Type{"u8"};
+    backed.m_Name = "Code";
+    backed.m_Type = Type{"Code"};
+    backed.m_Type.m_Traits = std::make_shared<TypeTraits>();
+    backed.m_ReprType = Type{"u8"};
 
-    unit->module.structures.push_back(std::move(validStruct));
-    unit->module.structures.push_back(std::move(badPacked));
-    unit->module.enumerations.push_back(std::move(unbacked));
-    unit->module.enumerations.push_back(std::move(backed));
+    unit->m_Module.m_Structures.push_back(std::move(validStruct));
+    unit->m_Module.m_Structures.push_back(std::move(badPacked));
+    unit->m_Module.m_Enumerations.push_back(std::move(unbacked));
+    unit->m_Module.m_Enumerations.push_back(std::move(backed));
 
     Program program;
-    program.units.push_back(std::move(unit));
-    program.nominal_layouts = std::make_unique<StringUnorderedMap<StorageLayout>>();
+    program.m_Units.push_back(std::move(unit));
+    program.m_NominalLayouts = std::make_unique<StringUnorderedMap<StorageLayout>>();
     const PhaseUnits units(program, CheckScope::kFull);
     DeclarationRecovery recovery;
 
@@ -350,35 +350,35 @@ void CheckTraitValidationOrchestration()
                     DistinctTypeRangeChecks checks;
                     checks.backedEnumRanges = [&](Enumeration& e)
                     {
-                        Require(e.name == "Code", "unexpected backed enum passed to range callback");
+                        Require(e.m_Name == "Code", "unexpected backed enum passed to range callback");
                         ++backedCalls;
                     };
                     return checks;
                 });
 
-    Require(program.traits_final, "CheckTraits did not mark traits_final");
-    Require(program.strict_capability_promises == k_StrictCapabilityPromises,
+    Require(program.m_TraitsFinal, "CheckTraits did not mark traits_final");
+    Require(program.m_StrictCapabilityPromises == k_StrictCapabilityPromises,
             "CheckTraits did not propagate strict_capability_promises");
     Require(backedCalls == 1, "CheckTraits did not invoke backed enum range callback");
-    const auto& diags = program.units[0]->source->m_Diagnostics;
+    const auto& diags = program.m_Units[0]->m_Source->m_Diagnostics;
     Require(diags.size() == 1 && diags[0].m_Code == "E0833" && diags[0].m_Span.m_Start == 15,
             "CheckTraits did not report packed cleanup field diagnostic");
-    const auto& variants = program.units[0]->module.enumerations[0].variants;
-    Require(variants[0].has_discriminant && variants[0].discriminant_value == 0 && variants[1].has_discriminant &&
-                variants[1].discriminant_value == 1,
+    const auto& variants = program.m_Units[0]->m_Module.m_Enumerations[0].m_Variants;
+    Require(variants[0].m_HasDiscriminant && variants[0].m_DiscriminantValue == 0 && variants[1].m_HasDiscriminant &&
+                variants[1].m_DiscriminantValue == 1,
             "CheckTraits did not populate sequential discriminants for unbacked enum");
 }
 
 void CheckDeferredStaticAssertParity()
 {
     auto program = testing::CheckModule("fn entry(){} fn inner<T>(){}");
-    auto& unit = *program.units.front();
-    auto& entry = unit.module.functions.at(0);
-    auto& inner = unit.module.functions.at(1);
+    auto& unit = *program.m_Units.front();
+    auto& entry = unit.m_Module.m_Functions.at(0);
+    auto& inner = unit.m_Module.m_Functions.at(1);
 
     auto falseCond = std::make_shared<Expr>();
-    falseCond->kind = Expr::Boolean;
-    falseCond->text = "false";
+    falseCond->m_Kind = Expr::Boolean;
+    falseCond->m_Text = "false";
 
     const ProgramStaticAssertReq assertReq{&inner, falseCond.get(), "boom", "test", falseCond};
     const ProgramGenericCallEdge edge{&entry, &inner, {Type{"u32"}}};
@@ -390,21 +390,21 @@ void CheckDeferredStaticAssertParity()
     const PhaseUnits snapshotUnits(program, CheckScope::kDependencySnapshot);
     CheckDeferredBodyObligations(program, snapshotUnits, {}, unitChecks);
 
-    Require(program.non_root_body_checks != nullptr, "snapshot check did not retain non-root body checks");
-    Require(program.non_root_body_checks->static_assert_reqs.size() == 1,
+    Require(program.m_NonRootBodyChecks != nullptr, "snapshot check did not retain non-root body checks");
+    Require(program.m_NonRootBodyChecks->m_StaticAssertReqs.size() == 1,
             "snapshot check did not save static_assert requirement");
-    const auto& fullDiags = unit.source->m_Diagnostics;
+    const auto& fullDiags = unit.m_Source->m_Diagnostics;
     Require(fullDiags.size() == 1 && fullDiags[0].m_Code == "E0835" && fullDiags[0].m_Span.m_Start == 7 &&
                 fullDiags[0].m_Message == "in call to 'entry' (through 'inner'): static_assert failed: boom",
             "full deferred static_assert diagnostic mismatch");
 
     const auto fullMsg = fullDiags[0].m_Message;
-    unit.source->m_Diagnostics.clear();
+    unit.m_Source->m_Diagnostics.clear();
     const std::vector<std::span<const ConcreteGenericCall>> dirtyCallLists{calls};
     Require(CheckDirtyDeferredObligations(program, dirtyCallLists) == SemaBailKind::None,
             "dirty deferred static_assert check stopped unexpectedly");
 
-    const auto& dirtyDiags = unit.source->m_Diagnostics;
+    const auto& dirtyDiags = unit.m_Source->m_Diagnostics;
     Require(dirtyDiags.size() == 1 && dirtyDiags[0].m_Code == "E0835" && dirtyDiags[0].m_Span.m_Start == 7 &&
                 dirtyDiags[0].m_Message == fullMsg,
             "dirty deferred static_assert diagnostic did not match full check");

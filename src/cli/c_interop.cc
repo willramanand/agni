@@ -78,9 +78,9 @@ void ScanCImports(const fs::path& cx_file, std::string_view text,
     return;
   }
   const fs::path caller_dir = cx_file.parent_path();
-  for (const auto& imp : mod.imports) {
-    if (!imp.c_header.empty()) {
-      out_sites.push_back({imp.c_header, imp.alias, caller_dir});
+  for (const auto& imp : mod.m_Imports) {
+    if (!imp.m_CHeader.empty()) {
+      out_sites.push_back({imp.m_CHeader, imp.m_Alias, caller_dir});
     }
   }
 }

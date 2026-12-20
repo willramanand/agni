@@ -20,10 +20,10 @@ namespace {
 using testing::Require;
 void TestReads() {
   Type nominal{"test.Value"};
-  nominal.traits = std::make_shared<TypeTraits>();
-  const auto array = Type::array(nominal, 2);
-  const auto result = Type::result(Type{"i32"}, nominal);
-  const auto reference = Type::compose(Type::SharedReference, nominal);
+  nominal.m_Traits = std::make_shared<TypeTraits>();
+  const auto array = Type::Array(nominal, 2);
+  const auto result = Type::Result(Type{"i32"}, nominal);
+  const auto reference = Type::Compose(Type::Form::SharedReference, nominal);
   Require(ReadsNominalCopy(array) && ReadsNominalPlain(array) &&
               ReadsNominalMarker(array) && ReadsNominalReloadSafe(array),
           "array missed nominal traits");
@@ -37,12 +37,12 @@ void TestReads() {
   Require(SatisfiesOwned(array, nullptr) && !SatisfiesOwned(reference, nullptr),
           "lost reference ownership boundary");
   GenericParam declared{};
-  declared.name = "T";
-  declared.ref = true;
+  declared.m_Name = "T";
+  declared.m_Ref = true;
   Require(!SatisfiesOwned(nominal, &declared) &&
               !SatisfiesNoDrop(nominal, &declared),
           "ignored parameter restrictions");
-  declared.plain_bound = true;
+  declared.m_PlainBound = true;
   Require(
       SatisfiesOwned(nominal, &declared) && SatisfiesNoDrop(nominal, &declared),
       "plain parameter lost implications");
@@ -50,12 +50,12 @@ void TestReads() {
 void TestDeclaration() {
   Source source;
   GenericParam bound{};
-  bound.name = "T";
+  bound.m_Name = "T";
   Require(
-      !TryStructuralBound(source, bound, "Owned", true) && !bound.owned_bound,
+      !TryStructuralBound(source, bound, "Owned", true) && !bound.m_OwnedBound,
       "shadowed lookup changed bound");
   Require(
-      TryStructuralBound(source, bound, "NoDrop", false) && bound.no_drop_bound,
+      TryStructuralBound(source, bound, "NoDrop", false) && bound.m_NoDropBound,
       "missing structural bound");
   ClearThreadBail();
   TryStructuralBound(source, bound, "NoDrop", false);
@@ -64,7 +64,7 @@ void TestDeclaration() {
   Require(duplicate && source.m_Diagnostics.size() == 1 &&
               source.m_Diagnostics.front().m_Code == "E0101",
           "duplicate bound accepted");
-  bound.ref = true;
+  bound.m_Ref = true;
   ClearThreadBail();
   TryStructuralBound(source, bound, "Owned", false);
   const bool invalid = CurrentThreadBail() == ThreadBailKind::Stop;
@@ -75,46 +75,46 @@ void TestDeclaration() {
 }
 void TestBorrowedInstance() {
   Program program;
-  program.structures = std::make_unique<StringUnorderedMap<Structure*>>();
+  program.m_Structures = std::make_unique<StringUnorderedMap<Structure*>>();
   Structure generic{};
-  auto& p = generic.generics.emplace_back();
-  p.name = "T";
-  p.ref = true;
-  generic.written_fields = {Type{"T"}};
+  auto& p = generic.m_Generics.emplace_back();
+  p.m_Name = "T";
+  p.m_Ref = true;
+  generic.m_WrittenFields = {Type{"T"}};
   Require(TemplateStoresRefParam(generic), "missed stored reference parameter");
-  generic.written_fields.push_back(Type::compose(Type::Pointer, Type{"u8"}));
+  generic.m_WrittenFields.push_back(Type::Compose(Type::Form::Pointer, Type{"u8"}));
   Require(!TemplateStoresRefParam(generic),
           "raw pointer did not suppress inference");
-  generic.written_fields.pop_back();
+  generic.m_WrittenFields.pop_back();
   Structure instance{};
-  instance.instance_of = &generic;
-  instance.type = Type{"test.Wrap<&mut u8>"};
-  instance.type.traits = std::make_shared<TypeTraits>();
-  auto& field = instance.fields.emplace_back();
-  field.name = "value";
-  field.type = Type::compose(Type::MutableReference, Type{"u8"});
-  instance.instance_args = {field.type};
-  program.structures->emplace(instance.type.name, &instance);
+  instance.m_InstanceOf = &generic;
+  instance.m_Type = Type{"test.Wrap<&mut u8>"};
+  instance.m_Type.m_Traits = std::make_shared<TypeTraits>();
+  auto& field = instance.m_Fields.emplace_back();
+  field.m_Name = "value";
+  field.m_Type = Type::Compose(Type::Form::MutableReference, Type{"u8"});
+  instance.m_InstanceArgs = {field.m_Type};
+  program.m_Structures->emplace(instance.m_Type.m_Name, &instance);
   ComputeInstanceBorrows(instance);
-  Require(instance.ref_struct && instance.type.traits->borrows &&
-              instance.type.traits->mutable_borrows,
+  Require(instance.m_RefStruct && instance.m_Type.m_Traits->m_Borrows &&
+              instance.m_Type.m_Traits->m_MutableBorrows,
           "reference field did not propagate");
-  Require(FieldLiterallyBorrows(program, instance.type) &&
+  Require(FieldLiterallyBorrows(program, instance.m_Type) &&
               !FieldLiterallyBorrows(
-                  program, Type::compose(Type::Pointer, instance.type)),
+                  program, Type::Compose(Type::Form::Pointer, instance.m_Type)),
           "reference walked through raw pointer");
-  const auto note = BorrowedInstanceNote(program, instance.type);
+  const auto note = BorrowedInstanceNote(program, instance.m_Type);
   Require(note.find("borrows via field 'value'") != std::string::npos &&
               note.find("generic type argument 'T'") != std::string::npos,
           "missing borrowed instance provenance");
   Enumeration enumeration{};
-  enumeration.generics = generic.generics;
-  enumeration.written_fields = {{Type{"T"}}};
+  enumeration.m_Generics = generic.m_Generics;
+  enumeration.m_WrittenFields = {{Type{"T"}}};
   Require(TemplateStoresRefParam(enumeration), "missed enum parameter");
-  enumeration.type.traits = std::make_shared<TypeTraits>();
-  enumeration.variants.emplace_back().fields.push_back(field);
+  enumeration.m_Type.m_Traits = std::make_shared<TypeTraits>();
+  enumeration.m_Variants.emplace_back().m_Fields.push_back(field);
   ComputeInstanceBorrows(enumeration);
-  Require(enumeration.ref_enum && enumeration.type.traits->mutable_borrows,
+  Require(enumeration.m_RefEnum && enumeration.m_Type.m_Traits->m_MutableBorrows,
           "lost enum borrow");
 }
 }  // namespace

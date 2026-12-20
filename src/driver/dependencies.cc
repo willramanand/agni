@@ -26,7 +26,7 @@ std::vector<InputProbe> UniqueInputProbes(const Program& program) {
   std::set<
       std::tuple<char, std::string_view, std::string_view, std::string_view>>
       seen;
-  for (const auto& probe : program.inputs_log) {
+  for (const auto& probe : program.m_InputsLog) {
     if (seen.emplace(static_cast<char>(probe.m_Kind), probe.m_Path, probe.m_Other,
                      probe.m_Result)
             .second) {
@@ -42,12 +42,12 @@ std::vector<std::string> CollectDependencies(
     const FileRequest& file_request, const Program& program, bool exporting,
     const std::vector<InputFile>& extra_files, const fs::path& extra_runtime) {
   std::vector<std::string> deps;
-  deps.reserve(program.units.size() + extra_files.size() +
+  deps.reserve(program.m_Units.size() + extra_files.size() +
                file_request.link_archives.size() + 3);
-  for (const auto& unit : program.units) {
-    deps.push_back(unit->source->m_Path);
-    for (const auto& file : unit->embedded) {
-      deps.push_back(file.path);
+  for (const auto& unit : program.m_Units) {
+    deps.push_back(unit->m_Source->m_Path);
+    for (const auto& file : unit->m_Embedded) {
+      deps.push_back(file.m_Path);
     }
   }
   const auto notices_path = ThirdPartyNoticesPath(file_request.output);

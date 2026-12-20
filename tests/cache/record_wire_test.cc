@@ -118,7 +118,7 @@ void CheckFormats() {
         return Agni::ParseSurfaceDeps(key, data, data.size());
       });
   Agni::SummaryFile summaries;
-  summaries.units.emplace_back();
+  summaries.m_Units.emplace_back();
   CheckRecord(
       "summaries", Agni::FormatSummaries(key, summaries),
       "65cb970c6d07c6a956ce6c82767a51402019408be30dbb6e53387372fa3995da",
@@ -148,7 +148,7 @@ int main() try {
   Agni::Program program;
   const auto decoded = Agni::DecodeMemoType(program, "N3:i32");
   if (!decoded || *decoded != Agni::Type{"i32"} ||
-      Agni::encode_memo_type(program, *decoded) != "N3:i32") {
+      Agni::EncodeMemoType(program, *decoded) != "N3:i32") {
     throw std::runtime_error("type identity");
   }
   for (const char* invalid :

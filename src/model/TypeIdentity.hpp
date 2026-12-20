@@ -3,14 +3,14 @@
 #include <cstdint>
 #include <utility>
 
-namespace Agni {
+namespace Agni
+{
 
 struct Program;
 struct Type;
 
 // Stable 128-bit identities returned by std::reflect, high word first.
-std::pair<uint64_t, uint64_t> ReflectTypeId(const Type& type);
-std::pair<uint64_t, uint64_t> ReflectLayoutId(const Program& program,
-                                              const Type& type);
+auto ReflectTypeId(const Type& type) -> std::pair<uint64_t, uint64_t>;
+auto ReflectLayoutId(const Program& program, const Type& type) -> std::pair<uint64_t, uint64_t>;
 
-}  // namespace Agni
+} // namespace Agni

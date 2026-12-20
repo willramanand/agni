@@ -16,40 +16,40 @@ namespace Agni {
 // storage (`&R`, R a ref struct) anywhere. Two-level loans are supported only
 // at the top level.
 bool ReferencesBorrowing(const Type& t) {
-  if (t.pointer() || t.fn_pointer()) {
+  if (t.Pointer() || t.FnPointer()) {
     return false;
   }
-  if (t.reference() && t.element && t.element->contains_borrow()) {
+  if (t.Reference() && t.m_Element && t.m_Element->ContainsBorrow()) {
     return true;
   }
-  return (t.element && ReferencesBorrowing(*t.element)) ||
-         (t.error && ReferencesBorrowing(*t.error));
+  return (t.m_Element && ReferencesBorrowing(*t.m_Element)) ||
+         (t.m_Error && ReferencesBorrowing(*t.m_Error));
 }
 bool IsDeferredParamRefResult(const Function& f) {
-  return !f.generics.empty() && !f.poisoned && !f.builtin &&
-         f.result.reference() && f.result.element &&
-         f.result.element->form == Type::Parameter &&
-         f.result.element->borrow_parameter() &&
-         !ReferencesBorrowing(*f.result.element);
+  return !f.m_Generics.empty() && !f.m_Poisoned && !f.m_Builtin &&
+         f.m_Result.Reference() && f.m_Result.m_Element &&
+         f.m_Result.m_Element->m_Form == Type::Form::Parameter &&
+         f.m_Result.m_Element->BorrowParameter() &&
+         !ReferencesBorrowing(*f.m_Result.m_Element);
 }
 void ValidateInstantiatedBorrowResult(const Program& program, Source& s,
                                       Span span, const Function& f,
                                       const Type& made) {
-  const auto role = program.contract_role(f);
+  const auto role = program.ContractRole(f);
   const bool sealed_empty_slice = role == ContractRole::StaticEmptySlice &&
-                                  made.form == Type::SharedReference &&
-                                  made.slice() && made.element &&
-                                  !made.element->contains_mutable_borrow();
+                                  made.m_Form == Type::Form::SharedReference &&
+                                  made.Slice() && made.m_Element &&
+                                  !made.m_Element->ContainsMutableBorrow();
   const bool sealed = role == ContractRole::FreshLoan ||
                       role == ContractRole::CarriedView || sealed_empty_slice ||
-                      (program.builtin_family(f) == BuiltinFamily::Meta &&
-                       f.name.starts_with("Field."));
+                      (program.BuiltinFamily(f) == BuiltinFamily::Meta &&
+                       f.m_Name.starts_with("Field."));
   if (sealed) {
     return;
   }
   const bool allowed_shared_carrier =
-      made.form == Type::SharedReference && made.element->form == Type::Named &&
-      made.element->ref_struct() && !TupleStructure(program, *made.element);
+      made.m_Form == Type::Form::SharedReference && made.m_Element->m_Form == Type::Form::Named &&
+      made.m_Element->RefStruct() && !TupleStructure(program, *made.m_Element);
   if (ReferencesBorrowing(made) && !allowed_shared_carrier) {
     RecordThreadStop(
         s, diagnostic_rules::make_diagnostic(
@@ -65,7 +65,7 @@ void ValidateInstantiatedBorrowResult(const Program& program, Source& s,
                  "this call returns a reference carrying other loans"}}));
     return;
   }
-  if (allowed_shared_carrier && made.element->contains_mutable_borrow()) {
+  if (allowed_shared_carrier && made.m_Element->ContainsMutableBorrow()) {
     RecordThreadStop(
         s, diagnostic_rules::make_diagnostic(
                s, diagnostic_rules::mutable_carrier, span,

@@ -54,29 +54,29 @@ BuiltFixture MakeProgram() {
       std::abort();
     }
     auto unit = std::make_unique<Unit>();
-    unit->storage = std::move(src);
-    unit->source = unit->storage.get();
-    unit->module.name = "u" + std::to_string(ui);
+    unit->m_Storage = std::move(src);
+    unit->m_Source = unit->m_Storage.get();
+    unit->m_Module.m_Name = "u" + std::to_string(ui);
     if (ui == 1) {
-      unit->snapshot_hydrated = true;  // must be skipped by PlanBodyTasks
+      unit->m_SnapshotHydrated = true;  // must be skipped by PlanBodyTasks
     }
     for (size_t fi = 0; fi < 5; ++fi) {
       Function fn;
-      fn.name = "fn_" + std::to_string(ui) + "_" + std::to_string(fi);
-      fn.link_name = unit->module.name + "::" + fn.name;
+      fn.m_Name = "fn_" + std::to_string(ui) + "_" + std::to_string(fi);
+      fn.m_LinkName = unit->m_Module.m_Name + "::" + fn.m_Name;
       if (ui == 0 && fi == 1) {
-        fn.summary_skipped = true;
+        fn.m_SummarySkipped = true;
       }
       if (ui == 2 && fi == 3) {
-        fn.poisoned = true;
+        fn.m_Poisoned = true;
       }
-      unit->module.functions.push_back(std::move(fn));
+      unit->m_Module.m_Functions.push_back(std::move(fn));
     }
     auto sm = std::make_unique<Function>();
-    sm->name = "synth_" + std::to_string(ui);
-    sm->link_name = unit->module.name + "::" + sm->name;
-    unit->module.synthesized_methods.push_back(std::move(sm));
-    fix.program.units.push_back(std::move(unit));
+    sm->m_Name = "synth_" + std::to_string(ui);
+    sm->m_LinkName = unit->m_Module.m_Name + "::" + sm->m_Name;
+    unit->m_Module.m_SynthesizedMethods.push_back(std::move(sm));
+    fix.program.m_Units.push_back(std::move(unit));
   }
   return fix;
 }
@@ -99,21 +99,21 @@ std::string SnapshotState(
          std::to_string(stats.telemetry.borrow_runs) + "," +
          std::to_string(stats.telemetry.borrow_work) + "\n";
 
-  for (size_t ui = 0; ui < p.units.size(); ++ui) {
-    const auto& u = *p.units[ui];
-    for (const auto& d : u.source->m_Diagnostics) {
+  for (size_t ui = 0; ui < p.m_Units.size(); ++ui) {
+    const auto& u = *p.m_Units[ui];
+    for (const auto& d : u.m_Source->m_Diagnostics) {
       out += "D|" + std::to_string(ui) + "|" + std::to_string(d.m_Sequence) +
              "|" + d.m_Code + "|" + d.m_Message + "\n";
     }
-    for (const auto& w : u.source->m_Warnings) {
+    for (const auto& w : u.m_Source->m_Warnings) {
       out += "W|" + std::to_string(ui) + "|" + std::to_string(w.m_Sequence) +
              "|" + w.m_Code + "|" + w.m_Message + "\n";
     }
-    for (size_t fi = 0; fi < u.module.functions.size(); ++fi) {
-      const auto& f = u.module.functions[fi];
-      if (!f.replaces_parameters.empty()) {
+    for (size_t fi = 0; fi < u.m_Module.m_Functions.size(); ++fi) {
+      const auto& f = u.m_Module.m_Functions[fi];
+      if (!f.m_ReplacesParameters.empty()) {
         out += "L|" + std::to_string(ui) + "|" + std::to_string(fi) + "|";
-        for (bool b : f.replaces_parameters) {
+        for (bool b : f.m_ReplacesParameters) {
           out.push_back(b ? '1' : '0');
         }
         out += '\n';
@@ -126,14 +126,14 @@ std::string SnapshotState(
   for (const auto& e : effects) {
     out += "E|" + e + "\n";
   }
-  out += "C=" + std::to_string(p.closure_environments.size()) +
-         ",P=" + std::to_string(p.async_polls.size()) + "\n";
-  if (p.non_root_body_checks) {
+  out += "C=" + std::to_string(p.m_ClosureEnvironments.size()) +
+         ",P=" + std::to_string(p.m_AsyncPolls.size()) + "\n";
+  if (p.m_NonRootBodyChecks) {
     out +=
-        "NB=" + std::to_string(p.non_root_body_checks->const_for_reqs.size()) +
-        "," + std::to_string(p.non_root_body_checks->generic_edges.size()) +
+        "NB=" + std::to_string(p.m_NonRootBodyChecks->m_ConstForReqs.size()) +
+        "," + std::to_string(p.m_NonRootBodyChecks->m_GenericEdges.size()) +
         "," +
-        std::to_string(p.non_root_body_checks->static_assert_reqs.size()) +
+        std::to_string(p.m_NonRootBodyChecks->m_StaticAssertReqs.size()) +
         "\n";
   }
   return out;
@@ -143,7 +143,7 @@ void RunParityCheck(size_t jobs, std::string& out_serialized) {
   BuiltFixture fix = MakeProgram();
   // Pre-existing diagnostic at sequence 10 to check monotonic continuation
   // across merge.
-  fix.program.units[0]->source->m_Diagnostics.push_back(
+  fix.program.m_Units[0]->m_Source->m_Diagnostics.push_back(
       Diagnostic{"E0001", "preexisting", Span{0, 1}, std::nullopt, {}, 10});
 
   // A diagnostic can stop the serial prefix before any unit is ready for
@@ -218,7 +218,7 @@ void RunParityCheck(size_t jobs, std::string& out_serialized) {
         br.RecordInstance(std::move(req));
 
         auto env = std::make_unique<Structure>();
-        env->name = "Closure_" + std::to_string(br.key.unit_index) + "_" +
+        env->m_Name = "Closure_" + std::to_string(br.key.unit_index) + "_" +
                     std::to_string(br.key.decl_index);
         br.closure_environments.push_back(std::move(env));
 
@@ -228,7 +228,7 @@ void RunParityCheck(size_t jobs, std::string& out_serialized) {
         br.loans = std::move(loans);
 
         br.RecordEffect(RecordedEffect{
-            SummaryEffect::kTuple,
+            SummaryEffect::Tuple,
             "u" + std::to_string(br.key.unit_index),
             "m" + std::to_string(br.key.decl_index),
             {"a"},
@@ -246,7 +246,7 @@ void RunParityCheck(size_t jobs, std::string& out_serialized) {
       },
       [&](const BodyResult& br) {
         for (const auto& fx : br.effects) {
-          merged_effects.push_back(fx.primary + ":" + fx.member);
+          merged_effects.push_back(fx.m_Primary + ":" + fx.m_Member);
         }
       });
 

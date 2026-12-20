@@ -89,21 +89,21 @@ Instantiator::Instantiator(Program& program, Partition& result,
   if (memo_replay_) {
     return;
   }
-  for (size_t u = 0; u < program.units.size(); ++u) {
+  for (size_t u = 0; u < program.m_Units.size(); ++u) {
     const auto register_fn = [&](const Function& f) {
       unit_of_.emplace(&f, u);
-      unit_of_link_.emplace(f.link_name, u);
-      if (f.async_poll) {
+      unit_of_link_.emplace(f.m_LinkName, u);
+      if (f.m_AsyncPoll) {
         // R9 step 4: an async fn's poll belongs to the fn's unit.
-        has_generic_frames_ = has_generic_frames_ || !f.generics.empty();
-        unit_of_.emplace(f.async_poll, u);
-        unit_of_link_.emplace(f.async_poll->link_name, u);
+        has_generic_frames_ = has_generic_frames_ || !f.m_Generics.empty();
+        unit_of_.emplace(f.m_AsyncPoll, u);
+        unit_of_link_.emplace(f.m_AsyncPoll->m_LinkName, u);
       }
     };
-    for (const auto& f : program.units[u]->module.functions) {
+    for (const auto& f : program.m_Units[u]->m_Module.m_Functions) {
       register_fn(f);
     }
-    for (const auto& fp : program.units[u]->module.synthesized_methods) {
+    for (const auto& fp : program.m_Units[u]->m_Module.m_SynthesizedMethods) {
       register_fn(*fp);
     }
   }

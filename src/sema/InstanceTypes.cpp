@@ -29,13 +29,13 @@ namespace Agni
 // so make the enum on demand.
 Type instance_result_shape(Program& program, size_t unit, const Type& result)
 {
-    const bool existed = program.enumerations && program.enumerations->contains(result.name);
-    Type out = ResolveResultShape(program, *program.units[unit], result, Span{});
-    if (!existed && program.enumerations)
+    const bool existed = program.m_Enumerations && program.m_Enumerations->contains(result.m_Name);
+    Type out = ResolveResultShape(program, *program.m_Units[unit], result, Span{});
+    if (!existed && program.m_Enumerations)
     {
-        if (auto found = program.enumerations->find(out.name); found != program.enumerations->end())
+        if (auto found = program.m_Enumerations->find(out.m_Name); found != program.m_Enumerations->end())
         {
-            found->second->post_check_only = true;
+            found->second->m_PostCheckOnly = true;
         }
     }
     return out;
@@ -57,19 +57,19 @@ Type substitute_instance_type(Program& program, const Type& parametric,
     {
         Type mapped = substitute(arg);
         const Type* inner = &mapped;
-        while (inner->form == Type::Optional || inner->form == Type::Array)
+        while (inner->m_Form == Type::Form::Optional || inner->m_Form == Type::Form::Array)
         {
-            inner = inner->element.get();
+            inner = inner->m_Element.get();
         }
-        if (inner->form == Type::Result && !program.enumerations->contains(inner->name))
+        if (inner->m_Form == Type::Form::Result && !program.m_Enumerations->contains(inner->m_Name))
         {
-            if (program.navigating)
+            if (program.m_Navigating)
             {
                 RecordThreadPoisoned();
                 return mapped;
             }
             const auto* unit = ActiveCheckingUnit(program);
-            ResolveResultShape(program, unit ? *unit : *program.units.front(), *inner, {});
+            ResolveResultShape(program, unit ? *unit : *program.m_Units.front(), *inner, {});
             if (HasThreadBail())
             {
                 return mapped;
@@ -80,13 +80,13 @@ Type substitute_instance_type(Program& program, const Type& parametric,
     const Structure* structure = nullptr;
     const Enumeration* enumeration = nullptr;
     const std::vector<Type>* args = nullptr;
-    if (auto s = program.structures->find(parametric.name); s != program.structures->end())
+    if (auto s = program.m_Structures->find(parametric.m_Name); s != program.m_Structures->end())
     {
-        if (s->second->tuple)
+        if (s->second->m_Tuple)
         {
             std::vector<Type> concrete;
-            concrete.reserve(s->second->instance_args.size());
-            for (const auto& arg : s->second->instance_args)
+            concrete.reserve(s->second->m_InstanceArgs.size());
+            for (const auto& arg : s->second->m_InstanceArgs)
             {
                 concrete.push_back(argument(arg));
                 if (HasThreadBail())
@@ -94,15 +94,15 @@ Type substitute_instance_type(Program& program, const Type& parametric,
                     return Type{};
                 }
             }
-            return MakeTuple(program, s->second->generic_unit, std::move(concrete), s->second->span);
+            return MakeTuple(program, s->second->m_GenericUnit, std::move(concrete), s->second->m_Span);
         }
-        structure = s->second->instance_of;
-        args = &s->second->instance_args;
+        structure = s->second->m_InstanceOf;
+        args = &s->second->m_InstanceArgs;
     }
-    else if (auto e = program.enumerations->find(parametric.name); e != program.enumerations->end())
+    else if (auto e = program.m_Enumerations->find(parametric.m_Name); e != program.m_Enumerations->end())
     {
-        enumeration = e->second->instance_of;
-        args = &e->second->instance_args;
+        enumeration = e->second->m_InstanceOf;
+        args = &e->second->m_InstanceArgs;
     }
     if (!args || (!structure && !enumeration))
     {
@@ -133,7 +133,7 @@ std::string byte_cast_instance_error(const Program& program, const std::string& 
             if (!PlainType(program, *t))
             {
                 return spelled + " needs a Plain type; this generic instance makes it `" +
-                       display_diagnostic_type(program, *t) + "`";
+                       DisplayDiagnosticType(program, *t) + "`";
             }
         }
     }
@@ -148,8 +148,8 @@ std::string byte_cast_instance_error(const Program& program, const std::string& 
     };
     if (!a || !b || types.alloc_size(*a) != types.alloc_size(*b))
     {
-        return spelled + " needs equal sizes; this generic instance makes `" + display_diagnostic_type(program, from) +
-               "` " + size(a) + " and `" + display_diagnostic_type(program, to) + "` " + size(b);
+        return spelled + " needs equal sizes; this generic instance makes `" + DisplayDiagnosticType(program, from) +
+               "` " + size(a) + " and `" + DisplayDiagnosticType(program, to) + "` " + size(b);
     }
     return {};
 }
@@ -158,21 +158,21 @@ std::string byte_cast_instance_error(const Program& program, const std::string& 
 // no use site, so the clone pass checks it.
 std::string atomic_instance_lock_free(const Program& program, const Type& type)
 {
-    if (type.form != Type::Named)
+    if (type.m_Form != Type::Form::Named)
     {
         return {};
     }
-    const auto found = program.structures->find(type.name.str());
-    if (found == program.structures->end())
+    const auto found = program.m_Structures->find(type.m_Name.Str());
+    if (found == program.m_Structures->end())
     {
         return {};
     }
     const Structure* atomic = found->second;
-    if (!program.is_lang_item(LangItem::Atomic, atomic) || atomic->instance_args.size() != 1)
+    if (!program.IsLangItem(LangItem::Atomic, atomic) || atomic->m_InstanceArgs.size() != 1)
     {
         return {};
     }
-    return AtomicLockFree(program, atomic->instance_args[0]);
+    return AtomicLockFree(program, atomic->m_InstanceArgs[0]);
 }
 
 } // namespace Agni

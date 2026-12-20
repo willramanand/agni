@@ -19,16 +19,16 @@
 
 namespace Agni::lowering {
 bool Backend::memory(const Type& type) const {
-    if (type.form == Type::Array) {
-        return type.length != Type::unsized;
+    if (type.m_Form == Type::Form::Array) {
+        return type.m_Length != Type::k_Unsized;
     }
-    if (type.null_niche()) {
+    if (type.NullNiche()) {
         return false; // H4.2c (D889): one pointer word, an SSA value like `T*`
     }
-    if (type.form == Type::Optional || type.form == Type::Result) {
+    if (type.m_Form == Type::Form::Optional || type.m_Form == Type::Form::Result) {
         return true;
     }
-    return type.form == Type::Named && memory_names.contains(type.name.str());
+    return type.m_Form == Type::Form::Named && memory_names.contains(type.m_Name.Str());
 }
 // Writes `e`'s value into `dest`, which nothing else can reach until the consumer marks it live.
 void Backend::into(const Expr& e, const Addr& dest) {
@@ -36,12 +36,12 @@ void Backend::into(const Expr& e, const Addr& dest) {
         return;
     }
     const ValueScope value_scope(raw_place); // H2.4a nit: a value is never a `&raw` operand
-    const DebugRestore at(*this, e.span.m_Start);
-    if (!memory(e.type)) {
+    const DebugRestore at(*this, e.m_Span.m_Start);
+    if (!memory(e.m_Type)) {
         auto value = expression(e);
-        bit_range(value, dest, e.span);
+        bit_range(value, dest, e.m_Span);
         fn.store(value, dest);
-    } else if (e.is_place || e.type.needs_cleanup()) {
+    } else if (e.m_IsPlace || e.m_Type.NeedsCleanup()) {
         copy(dest, view(e));
     } else {
         construct(e, dest);
@@ -49,7 +49,7 @@ void Backend::into(const Expr& e, const Addr& dest) {
 }
 // Whether `init` is all-zero bits. +0.0 is; -0.0 (0x8000...) is not and keeps its global.
 static bool zero_bits(const Init& init) {
-    static const auto positive_zero = floating_bits(0.0);
+    static const auto positive_zero = FloatingBits(0.0);
     switch (init.kind) {
     case Init::Kind::Zero:
         return true;
@@ -67,31 +67,31 @@ static bool zero_bits(const Init& init) {
 }
 // The global initializer of a literal built only from compile-time scalars.
 std::optional<Init> Backend::constant_init(const Expr& e) {
-    if (e.constant) {
-        return Init::integer(WideDecimal(*e.constant));
+    if (e.m_Constant) {
+        return Init::integer(WideDecimal(*e.m_Constant));
     }
-    if (e.floating_constant) {
-        return Init::floating(floating_bits(*e.floating_constant));
+    if (e.m_FloatingConstant) {
+        return Init::floating(FloatingBits(*e.m_FloatingConstant));
     }
-    if (e.kind == Expr::ArrayRepeat) {
+    if (e.m_Kind == Expr::ArrayRepeat) {
         // Only an all-zero repeat is constant: spelling out N elements would make the IR
         // grow with N.
-        auto element = constant_init(*e.args[0]);
+        auto element = constant_init(*e.m_Args[0]);
         if (element && zero_bits(*element)) {
             return Init::zero();
         }
         return std::nullopt;
     }
-    if (e.kind != Expr::ArrayLiteral) {
+    if (e.m_Kind != Expr::ArrayLiteral) {
         return std::nullopt;
     }
-    if (e.args.empty()) {
+    if (e.m_Args.empty()) {
         return Init::zero();
     }
     std::vector<Init> elements;
-    elements.reserve(e.args.size());
+    elements.reserve(e.m_Args.size());
     bool all_zero = true;
-    for (const auto& arg : e.args) {
+    for (const auto& arg : e.m_Args) {
         auto element = constant_init(*arg);
         if (!element) {
             return std::nullopt;
@@ -100,61 +100,61 @@ std::optional<Init> Backend::constant_init(const Expr& e) {
         elements.push_back(std::move(*element));
     }
     // An all-zero literal is a memset, not a global as large as the value.
-    return all_zero ? Init::zero() : Init::array(ir(*e.type.element), std::move(elements));
+    return all_zero ? Init::zero() : Init::array(ir(*e.m_Type.m_Element), std::move(elements));
 }
 // UA-11: constant initializer for evaluated annotation values placed in static .rodata tables.
 std::optional<Init> Backend::const_annotation_init(const Expr& e) {
-    if (e.type.string_view() && e.kind == Expr::Integer) {
-        const auto sv_ir = ir(e.type);
+    if (e.m_Type.StringView() && e.m_Kind == Expr::Integer) {
+        const auto sv_ir = ir(e.m_Type);
         const auto slice_ir = types.fields(sv_ir)->at(0);
-        const auto sym = text_global_name(e.text);
+        const auto sym = text_global_name(e.m_Text);
         return Init::record(
             sv_ir, {Init::record(slice_ir, {Init::address(sym),
-                                            Init::integer(std::to_string(e.text.size()))})});
+                                            Init::integer(std::to_string(e.m_Text.size()))})});
     }
-    if (e.constant) {
-        return Init::integer(WideDecimal(*e.constant));
+    if (e.m_Constant) {
+        return Init::integer(WideDecimal(*e.m_Constant));
     }
-    if (e.floating_constant) {
-        return Init::floating(floating_bits(*e.floating_constant));
+    if (e.m_FloatingConstant) {
+        return Init::floating(FloatingBits(*e.m_FloatingConstant));
     }
-    if (e.kind == Expr::Variant) {
-        if (e.symbol < 0) {
+    if (e.m_Kind == Expr::Variant) {
+        if (e.m_Symbol < 0) {
             return std::nullopt;
         }
-        if (e.type.form == Type::Named && program.enumerations) {
-            if (const auto en = program.enumerations->find(e.type.name);
-                en != program.enumerations->end() && en->second->has_backing_int()) {
-                const auto& var = en->second->variants.at(static_cast<size_t>(e.symbol));
-                return Init::integer(WideDecimal(var.discriminant_value));
+        if (e.m_Type.m_Form == Type::Form::Named && program.m_Enumerations) {
+            if (const auto en = program.m_Enumerations->find(e.m_Type.m_Name);
+                en != program.m_Enumerations->end() && en->second->HasBackingInt()) {
+                const auto& var = en->second->m_Variants.at(static_cast<size_t>(e.m_Symbol));
+                return Init::integer(WideDecimal(var.m_DiscriminantValue));
             }
         }
-        const auto enum_ir = ir(e.type);
+        const auto enum_ir = ir(e.m_Type);
         const auto* ir_fields = types.fields(enum_ir);
         if (!ir_fields || ir_fields->empty()) {
             return std::nullopt;
         }
         std::vector<Init> parts(ir_fields->size(), Init::zero());
-        parts[0] = Init::integer(std::to_string(e.symbol));
+        parts[0] = Init::integer(std::to_string(e.m_Symbol));
         return Init::record(enum_ir, std::move(parts));
     }
-    if (e.kind == Expr::ArrayLiteral) {
-        if (e.args.empty()) {
+    if (e.m_Kind == Expr::ArrayLiteral) {
+        if (e.m_Args.empty()) {
             return Init::zero();
         }
         std::vector<Init> elements;
-        elements.reserve(e.args.size());
-        for (const auto& arg : e.args) {
+        elements.reserve(e.m_Args.size());
+        for (const auto& arg : e.m_Args) {
             auto el = const_annotation_init(*arg);
             if (!el) {
                 return std::nullopt;
             }
             elements.push_back(std::move(*el));
         }
-        return Init::array(ir(*e.type.element), std::move(elements));
+        return Init::array(ir(*e.m_Type.m_Element), std::move(elements));
     }
-    if (e.kind == Expr::Initializer) {
-        const auto st_ir = ir(e.type);
+    if (e.m_Kind == Expr::Initializer) {
+        const auto st_ir = ir(e.m_Type);
         const auto* ir_fields = types.fields(st_ir);
         if (!ir_fields) {
             return std::nullopt;
@@ -163,12 +163,12 @@ std::optional<Init> Backend::const_annotation_init(const Expr& e) {
             return Init::zero();
         }
         std::vector<Init> parts(ir_fields->size(), Init::zero());
-        for (size_t i = 0; i < e.args.size(); ++i) {
-            auto val = const_annotation_init(*e.args[i]);
+        for (size_t i = 0; i < e.m_Args.size(); ++i) {
+            auto val = const_annotation_init(*e.m_Args[i]);
             if (!val) {
                 return std::nullopt;
             }
-            const size_t logical = i < e.field_indices.size() ? e.field_indices[i] : i;
+            const size_t logical = i < e.m_FieldIndices.size() ? e.m_FieldIndices[i] : i;
             parts[types.physical(st_ir, logical)] = std::move(*val);
         }
         return Init::record(st_ir, std::move(parts));
@@ -176,47 +176,47 @@ std::optional<Init> Backend::const_annotation_init(const Expr& e) {
     return std::nullopt;
 }
 std::optional<Addr> Backend::array_constant(const Expr& e) {
-    if (e.kind != Expr::ArrayLiteral || e.args.empty()) {
+    if (e.m_Kind != Expr::ArrayLiteral || e.m_Args.empty()) {
         return std::nullopt;
     }
     auto constant = constant_init(e);
     if (!constant || constant->kind == Init::Kind::Zero) {
         return std::nullopt;
     }
-    auto text = ty(e.type) + ' ' + init_text(types, ir(e.type), *constant);
+    auto text = ty(e.m_Type) + ' ' + init_text(types, ir(e.m_Type), *constant);
     auto found = array_constants.find(text);
     if (found == array_constants.end()) {
         auto name = "@.array." + std::to_string(array_constants.size());
-        auto global = module.global(name, "private unnamed_addr constant", ir(e.type), *constant);
+        auto global = module.global(name, "private unnamed_addr constant", ir(e.m_Type), *constant);
         found = array_constants.emplace(text, global).first;
     }
     return found->second;
 }
 // Builds the memory-typed rvalue `e` in the fresh slot `dest`.
 void Backend::construct(const Expr& e, const Addr& dest) {
-    if (e.type.string_view() && e.kind == Expr::Integer) {
+    if (e.m_Type.StringView() && e.m_Kind == Expr::Integer) {
         // D780: a text literal's StringView holds the static text's {ptr, len} as field 0.
-        fn.store(text_view(e.text), fn.field(dest, 0));
+        fn.store(text_view(e.m_Text), fn.field(dest, 0));
         return;
     }
-    if (e.type.c_string() && e.kind == Expr::Integer) {
+    if (e.m_Type.CString() && e.m_Kind == Expr::Integer) {
         // SA.5: a `c"..."` / `w"..."` literal's CStr / WStr holds the NUL-terminated global's
         // {ptr, len without the NUL} as field 0.
-        fn.store(e.literal == Expr::Literal::WText ? wide_text_view(e.text) : text_view(e.text),
+        fn.store(e.m_Literal == Expr::Literal::WText ? wide_text_view(e.m_Text) : text_view(e.m_Text),
                  fn.field(dest, 0));
         return;
     }
-    if (e.type.string_view() && e.kind == Expr::Cast && e.args[0]->type.slice()) {
+    if (e.m_Type.StringView() && e.m_Kind == Expr::Cast && e.m_Args[0]->m_Type.Slice()) {
         // D556 `StringView.from_utf8_unchecked` / a text slice: the bytes become field 0.
-        fn.store(expression(*e.args[0]), fn.field(dest, 0));
+        fn.store(expression(*e.m_Args[0]), fn.field(dest, 0));
         return;
     }
-    switch (e.kind) {
+    switch (e.m_Kind) {
     case Expr::PlaceValue: // c7: `a op= b`'s old value (a copyable type)
         copy(dest, address(e));
         return;
     case Expr::Initializer:
-        if (e.args.empty()) {
+        if (e.m_Args.empty()) {
             zero(dest);
             return;
         }
@@ -225,15 +225,15 @@ void Backend::construct(const Expr& e, const Addr& dest) {
             // (padding bits too).
             zero(dest);
         }
-        for (size_t i = 0; i < e.args.size(); ++i) {
-            into(*e.args[i], fn.field(dest, e.field_indices[i]));
+        for (size_t i = 0; i < e.m_Args.size(); ++i) {
+            into(*e.m_Args[i], fn.field(dest, e.m_FieldIndices[i]));
         }
-        for (const auto& arg : e.args) {
+        for (const auto& arg : e.m_Args) {
             consume(*arg);
         }
         return;
     case Expr::ArrayLiteral: {
-        if (e.args.empty()) {
+        if (e.m_Args.empty()) {
             zero(dest);
             return;
         }
@@ -246,13 +246,13 @@ void Backend::construct(const Expr& e, const Addr& dest) {
             zero(dest);
             return;
         }
-        for (size_t i = 0; i < e.args.size(); ++i) {
+        for (size_t i = 0; i < e.m_Args.size(); ++i) {
             auto index = fn.integer(types.i64(), std::to_string(i));
-            into(*e.args[i], fn.element(dest, index, true));
+            into(*e.m_Args[i], fn.element(dest, index, true));
         }
         // DF.1a: built elements stay droppable owned temporaries until the whole literal is
         // built, so a `try` exit midway drops them in reverse (as a struct initializer does).
-        for (const auto& arg : e.args) {
+        for (const auto& arg : e.m_Args) {
             consume(*arg);
         }
         return;
@@ -261,48 +261,48 @@ void Backend::construct(const Expr& e, const Addr& dest) {
         repeat(e, dest);
         return;
     case Expr::Move:
-        into(*e.args[0], dest);
-        moved_out(*e.args[0]);
+        into(*e.m_Args[0], dest);
+        moved_out(*e.m_Args[0]);
         return;
     case Expr::Member:
-        copy(dest, e.is_place ? address(e) : field(e));
+        copy(dest, e.m_IsPlace ? address(e) : field(e));
         return;
     case Expr::Variant:
         // Inactive payload bytes stay uninitialised: drops and matches switch on the tag first.
-        if (e.symbol < 0) { // RF2.d.1 (F-034): never store an unresolved tag as -1
-            fail_internal("internal error: variant '" + e.text + "' has no resolved tag");
+        if (e.m_Symbol < 0) { // RF2.d.1 (F-034): never store an unresolved tag as -1
+            fail_internal("internal error: variant '" + e.m_Text + "' has no resolved tag");
             return;
         }
-        fn.store(fn.integer(types.i32(), std::to_string(e.symbol)), fn.field(dest, 0));
-        for (size_t i = 0; i < e.args.size(); ++i) {
-            into(*e.args[i], fn.field(dest, static_cast<size_t>(e.symbol) + 1, e.field_indices[i]));
+        fn.store(fn.integer(types.i32(), std::to_string(e.m_Symbol)), fn.field(dest, 0));
+        for (size_t i = 0; i < e.m_Args.size(); ++i) {
+            into(*e.m_Args[i], fn.field(dest, static_cast<size_t>(e.m_Symbol) + 1, e.m_FieldIndices[i]));
         }
-        for (const auto& arg : e.args) {
+        for (const auto& arg : e.m_Args) {
             consume(*arg);
         }
-        if (e.type.form == Type::Result && e.symbol == 1) {
-            record_error_trace(0, e.span.m_Start);
+        if (e.m_Type.m_Form == Type::Form::Result && e.m_Symbol == 1) {
+            record_error_trace(0, e.m_Span.m_Start);
         }
         return;
     case Expr::Present:
-        if (const auto& inner = *e.args[0];
-            inner.kind == Expr::PointerMethod &&
-            (inner.text == "with_exposed_provenance" || inner.text == "without_provenance")) {
+        if (const auto& inner = *e.m_Args[0];
+            inner.m_Kind == Expr::PointerMethod &&
+            (inner.m_Text == "with_exposed_provenance" || inner.m_Text == "without_provenance")) {
             // A14 / D588: a pointer maker into `T*?` is None at address 0 (no P0008 check).
             Value present;
             auto pointer = pointer_method(inner, &present);
-            optional_pointer(dest, e.type, present, pointer);
+            optional_pointer(dest, e.m_Type, present, pointer);
             return;
         }
-        if (!e.type.null_niche()) {
+        if (!e.m_Type.NullNiche()) {
             fn.store(fn.boolean(true), fn.field(dest, 0));
         }
-        into(*e.args[0], optional_payload(dest, e.type));
-        consume(*e.args[0]);
+        into(*e.m_Args[0], optional_payload(dest, e.m_Type));
+        consume(*e.m_Args[0]);
         return;
     case Expr::Cast: {
         // `char.from_u32(x)`: present iff x < 0xD800 or 0xE000 <= x <= 0x10FFFF (D535).
-        auto value = expression(*e.args[0]);
+        auto value = expression(*e.m_Args[0]);
         auto low = fn.icmp(Pred::Ult, value, fn.integer(value.type, "55296"));
         auto high =
             fn.binary(BinOp::And, fn.icmp(Pred::Uge, value, fn.integer(value.type, "57344")),
@@ -312,20 +312,20 @@ void Backend::construct(const Expr& e, const Addr& dest) {
         return;
     }
     case Expr::Null:
-        optional_none(dest, e.type);
+        optional_none(dest, e.m_Type);
         return;
     case Expr::PointerMethod: {
-        if (e.text == "distinct_repr") {
-            into(*e.args[0], dest); // H3.1c: D and T share one IR type
+        if (e.m_Text == "distinct_repr") {
+            into(*e.m_Args[0], dest); // H3.1c: D and T share one IR type
             return;
         }
-        if (e.text == "enum_from_raw") {
-            auto raw = expression(*e.args[0]);
-            const auto& en = *program.enumerations->at(e.cast_type->name);
+        if (e.m_Text == "enum_from_raw") {
+            auto raw = expression(*e.m_Args[0]);
+            const auto& en = *program.m_Enumerations->at(e.m_CastType->m_Name);
             std::vector<Wide> vals;
-            for (const auto& v : en.variants) {
-                if (!v.inactive && v.has_discriminant) {
-                    vals.push_back(v.discriminant_value);
+            for (const auto& v : en.m_Variants) {
+                if (!v.m_Inactive && v.m_HasDiscriminant) {
+                    vals.push_back(v.m_DiscriminantValue);
                 }
             }
             std::sort(vals.begin(), vals.end());
@@ -333,7 +333,7 @@ void Backend::construct(const Expr& e, const Addr& dest) {
                                                          static_cast<Wide>(vals.size());
             if (contiguous) {
                 const Wide lo = vals.front(), span = vals.back() - lo;
-                const Wide full_span = (Wide{1} << en.repr_type->bits()) - Wide{1};
+                const Wide full_span = (Wide{1} << en.m_ReprType->Bits()) - Wide{1};
                 Value valid;
                 if (span == full_span) {
                     valid = fn.boolean(true);
@@ -359,49 +359,49 @@ void Backend::construct(const Expr& e, const Addr& dest) {
             fn.store(raw, fn.field(dest, 1));
             jump(done);
             begin(miss);
-            optional_none(dest, e.type);
+            optional_none(dest, e.m_Type);
             jump(done);
             begin(done);
             return;
         }
-        if (e.text == "uninit_value") {
+        if (e.m_Text == "uninit_value") {
             return; // H2.3c: Uninit.new leaves the slot unwritten (no store at all)
         }
-        if (e.text == "black_box") {
-            into(*e.args[0], dest);
-            consume(*e.args[0]);
+        if (e.m_Text == "black_box") {
+            into(*e.m_Args[0], dest);
+            consume(*e.m_Args[0]);
             fn.black_box_barrier(dest.value(types));
             return;
         }
-        if (e.text == "reflect_descriptor" || e.text == "type_name") {
+        if (e.m_Text == "reflect_descriptor" || e.m_Text == "type_name") {
             // H9.2b / VG G11: the StringView holds the static text's {ptr, len} as field 0 (D780).
             fn.store(pointer_method(e, nullptr), fn.field(dest, 0));
             return;
         }
-        if (e.text == "type_id" || e.text == "layout_id") {
-            const auto [hi, lo] = e.text == "layout_id" ? ReflectLayoutId(program, e.cast_type)
-                                                        : ReflectTypeId(e.cast_type);
+        if (e.m_Text == "type_id" || e.m_Text == "layout_id") {
+            const auto [hi, lo] = e.m_Text == "layout_id" ? ReflectLayoutId(program, e.m_CastType)
+                                                        : ReflectTypeId(e.m_CastType);
             fn.store(fn.integer(types.i64(), std::to_string(hi)), fn.field(dest, 0));
             fn.store(fn.integer(types.i64(), std::to_string(lo)), fn.field(dest, 1));
             return;
         }
-        if (e.text == "caller_location") {
+        if (e.m_Text == "caller_location") {
             fn.store(caller_location(e).value(types), fn.field(dest, 0));
             return;
         }
-        if (e.text.starts_with("int.")) {
+        if (e.m_Text.starts_with("int.")) {
             fn.store(int_method(e), dest); // H7.1 `to_*_bytes(): u8[N]`
             return;
         }
-        if (e.text == "float.sin_cos") {
+        if (e.m_Text == "float.sin_cos") {
             float_sin_cos(e, dest); // H7.7 `[sin, cos]`
             return;
         }
-        if (e.text == "fast.sin_cos") {
+        if (e.m_Text == "fast.sin_cos") {
             fast_sin_cos(e, dest); // H7.8 `[sin, cos]`, one reduction
             return;
         }
-        if (e.text == "simd.to_array") {
+        if (e.m_Text == "simd.to_array") {
             simd_to_array(e, dest);
             return;
         }
@@ -409,20 +409,20 @@ void Backend::construct(const Expr& e, const Addr& dest) {
             fn.store(*bytes, dest); // an aggregate target (Plain array / struct)
             return;
         }
-        if (e.text.starts_with("atomic.")) {
+        if (e.m_Text.starts_with("atomic.")) {
             // H4.2 compare_exchange*: `T fails T` is the only memory-valued atomic (a niche
             // `T*?` load / swap is an SSA word, H4.2c), written straight into `dest`.
             atomic_operation(e, &dest);
             return;
         }
-        if (e.text == "meta_fn_annotation") {
-            const Type& ann = *e.type.element;
+        if (e.m_Text == "meta_fn_annotation") {
+            const Type& ann = *e.m_Type.m_Element;
             const UserAnnotation* hit = nullptr;
-            for (const auto& u : program.units) {
-                for (const auto& fn_item : u->module.functions) {
-                    if (fn_item.link_name == e.link_name) {
-                        for (const auto& ua : fn_item.user_annotations) {
-                            if (ua.resolved_struct == ann.name.str()) {
+            for (const auto& u : program.m_Units) {
+                for (const auto& fn_item : u->m_Module.m_Functions) {
+                    if (fn_item.m_LinkName == e.m_LinkName) {
+                        for (const auto& ua : fn_item.m_UserAnnotations) {
+                            if (ua.m_ResolvedStruct == ann.m_Name.Str()) {
                                 hit = &ua;
                                 break;
                             }
@@ -434,53 +434,53 @@ void Backend::construct(const Expr& e, const Addr& dest) {
                     break;
                 }
             }
-            if (hit && hit->evaluated) {
+            if (hit && hit->m_Evaluated) {
                 fn.store(fn.boolean(true), fn.field(dest, 0));
-                into(*hit->evaluated, optional_payload(dest, e.type));
+                into(*hit->m_Evaluated, optional_payload(dest, e.m_Type));
             } else {
-                optional_none(dest, e.type);
+                optional_none(dest, e.m_Type);
             }
             return;
         }
-        if (e.text == "reflect_type_annotation") {
-            const Type& ann = *e.type.element;
+        if (e.m_Text == "reflect_type_annotation") {
+            const Type& ann = *e.m_Type.m_Element;
             const std::vector<UserAnnotation>* list = nullptr;
-            if (e.cast_type->form == Type::Named) {
-                if (const auto st = program.structures->find(e.cast_type->name);
-                    st != program.structures->end()) {
-                    list = &st->second->user_annotations;
-                } else if (const auto en = program.enumerations->find(e.cast_type->name);
-                           en != program.enumerations->end()) {
-                    list = &en->second->user_annotations;
+            if (e.m_CastType->m_Form == Type::Form::Named) {
+                if (const auto st = program.m_Structures->find(e.m_CastType->m_Name);
+                    st != program.m_Structures->end()) {
+                    list = &st->second->m_UserAnnotations;
+                } else if (const auto en = program.m_Enumerations->find(e.m_CastType->m_Name);
+                           en != program.m_Enumerations->end()) {
+                    list = &en->second->m_UserAnnotations;
                 }
             }
             const UserAnnotation* hit = nullptr;
             if (list) {
                 for (const auto& ua : *list) {
-                    if (ua.resolved_struct == ann.name.str()) {
+                    if (ua.m_ResolvedStruct == ann.m_Name.Str()) {
                         hit = &ua;
                         break;
                     }
                 }
             }
-            if (hit && hit->evaluated) {
+            if (hit && hit->m_Evaluated) {
                 fn.store(fn.boolean(true), fn.field(dest, 0));
-                into(*hit->evaluated, optional_payload(dest, e.type));
+                into(*hit->m_Evaluated, optional_payload(dest, e.m_Type));
             } else {
-                optional_none(dest, e.type);
+                optional_none(dest, e.m_Type);
             }
             return;
         }
-        if (e.text == "reflect_field_annotation" || e.text == "reflect_variant_annotation") {
-            const Type& ann = *e.type.element;
-            const auto opt_ir = ir(e.type);
-            const auto idx = expression(*e.args[0]);
+        if (e.m_Text == "reflect_field_annotation" || e.m_Text == "reflect_variant_annotation") {
+            const Type& ann = *e.m_Type.m_Element;
+            const auto opt_ir = ir(e.m_Type);
+            const auto idx = expression(*e.m_Args[0]);
             std::vector<Init> entries;
             bool any_present = false;
             const auto append_ua = [&](const std::vector<UserAnnotation>& list) {
                 for (const auto& ua : list) {
-                    if (ua.resolved_struct == ann.name.str() && ua.evaluated) {
-                        if (auto val = const_annotation_init(*ua.evaluated)) {
+                    if (ua.m_ResolvedStruct == ann.m_Name.Str() && ua.m_Evaluated) {
+                        if (auto val = const_annotation_init(*ua.m_Evaluated)) {
                             entries.push_back(
                                 Init::record(opt_ir, {Init::integer("1"), std::move(*val)}));
                             any_present = true;
@@ -490,31 +490,31 @@ void Backend::construct(const Expr& e, const Addr& dest) {
                 }
                 entries.push_back(Init::zero());
             };
-            if (e.text == "reflect_field_annotation") {
+            if (e.m_Text == "reflect_field_annotation") {
                 std::string why;
-                if (!ReflectDescriptor(program, e.cast_type, why)) {
-                    fail_diagnostic("E0102", std::move(why), e.span);
+                if (!ReflectDescriptor(program, e.m_CastType, why)) {
+                    fail_diagnostic("E0102", std::move(why), e.m_Span);
                     return;
                 }
-                const auto& st = *program.structures->at(e.cast_type->name);
-                for (const auto& f : st.fields) {
-                    if (f.public_symbol) {
-                        append_ua(f.user_annotations);
+                const auto& st = *program.m_Structures->at(e.m_CastType->m_Name);
+                for (const auto& f : st.m_Fields) {
+                    if (f.m_PublicSymbol) {
+                        append_ua(f.m_UserAnnotations);
                     }
                 }
             } else {
-                if (!program.IsConcreteEnum(e.cast_type)) {
-                    fail_diagnostic("E0102", "type " + display_type(e.cast_type) + " is not an enum",
-                                    e.span);
+                if (!program.IsConcreteEnum(e.m_CastType)) {
+                    fail_diagnostic("E0102", "type " + DisplayType(e.m_CastType) + " is not an enum",
+                                    e.m_Span);
                     return;
                 }
-                const auto& en = *program.enumerations->at(e.cast_type->name);
-                for (const auto& v : en.variants) {
-                    append_ua(v.user_annotations);
+                const auto& en = *program.m_Enumerations->at(e.m_CastType->m_Name);
+                for (const auto& v : en.m_Variants) {
+                    append_ua(v.m_UserAnnotations);
                 }
             }
             if (!any_present || entries.empty()) {
-                optional_none(dest, e.type);
+                optional_none(dest, e.m_Type);
                 return;
             }
             const size_t entry_count = entries.size();
@@ -530,35 +530,35 @@ void Backend::construct(const Expr& e, const Addr& dest) {
             copy(dest, fn.element(table, idx, true));
             jump(done);
             begin(miss);
-            optional_none(dest, e.type);
+            optional_none(dest, e.m_Type);
             jump(done);
             begin(done);
             return;
         }
-        if (e.text == "meta_variant_field" || e.text == "meta_variant_field_mut") {
-            const auto target = referent(*e.args[0], e.cast_type);
+        if (e.m_Text == "meta_variant_field" || e.m_Text == "meta_variant_field_mut") {
+            const auto target = referent(*e.m_Args[0], e.m_CastType);
             const auto tag = fn.load(fn.field(target, 0));
             const auto present =
-                fn.icmp(Pred::Eq, tag, fn.integer(types.i32(), std::to_string(e.symbol)));
+                fn.icmp(Pred::Eq, tag, fn.integer(types.i32(), std::to_string(e.m_Symbol)));
             const auto payload =
-                fn.field(target, static_cast<size_t>(e.symbol) + 1, e.field_indices[0]);
-            optional_pointer(dest, e.type, present, payload.value(types));
+                fn.field(target, static_cast<size_t>(e.m_Symbol) + 1, e.m_FieldIndices[0]);
+            optional_pointer(dest, e.m_Type, present, payload.value(types));
             return;
         }
-        if (e.text.starts_with("read")) {
+        if (e.m_Text.starts_with("read")) {
             // H2.2b slice 2 (D663, A15): a bitwise copy out of `*p`; the pointee keeps its
             // bytes, so the caller owns the only live copy by contract.
             // The pointer erases its pointee like a reference: the same referent Addr.
-            const auto pointee = referent(*e.args[0], e.type);
-            if (e.text != "read_unaligned") {
-                aligned(pointee.value(types), e.type, e.span);
+            const auto pointee = referent(*e.m_Args[0], e.m_Type);
+            if (e.m_Text != "read_unaligned") {
+                aligned(pointee.value(types), e.m_Type, e.m_Span);
             }
-            if (e.text == "read") {
+            if (e.m_Text == "read") {
                 copy(dest, pointee);
             } else {
-                const unsigned align = e.text == "read_unaligned" ? 1 : 0;
+                const unsigned align = e.m_Text == "read_unaligned" ? 1 : 0;
                 fn.store(
-                    fn.raw_load(ir(e.type), pointee.value(types), align, e.text == "read_volatile"),
+                    fn.raw_load(ir(e.m_Type), pointee.value(types), align, e.m_Text == "read_volatile"),
                     dest);
             }
             return;
@@ -566,7 +566,7 @@ void Backend::construct(const Expr& e, const Addr& dest) {
         // `T*?` from wrapping_* / with_addr (D588): None when the address is 0.
         Value present;
         auto pointer = pointer_method(e, &present);
-        optional_pointer(dest, e.type, present, pointer);
+        optional_pointer(dest, e.m_Type, present, pointer);
         return;
     }
     case Expr::Match:
@@ -588,7 +588,7 @@ void Backend::construct(const Expr& e, const Addr& dest) {
             if (c->c_result.kind == CPass::Kind::Coerce) {
                 c_store_result(c->c_result, value, dest);
             }
-        } else if (returning(e.type) == Passing::Direct) {
+        } else if (returning(e.m_Type) == Passing::Direct) {
             fn.store_leaves(value, dest);
         }
         return;
@@ -601,9 +601,9 @@ void Backend::construct(const Expr& e, const Addr& dest) {
 // `[v; N]`: `v` is evaluated once, also when N is 0, then copied N times by a counted loop, so
 // the IR does not grow with N. An all-zero repeat is one memset.
 void Backend::repeat(const Expr& e, const Addr& dest) {
-    const auto& value = *e.args[0];
-    const auto& element = *e.type.element;
-    const uint64_t count = e.type.length;
+    const auto& value = *e.m_Args[0];
+    const auto& element = *e.m_Type.m_Element;
+    const uint64_t count = e.m_Type.m_Length;
     if (constant_init(e)) {
         zero(dest);
         return;

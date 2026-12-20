@@ -17,9 +17,11 @@
 #include "model/TypeName.hpp"
 #include "abi/CallingConvention.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
-namespace {
+namespace
+{
 // Composite types interned by the identity of their parts' names: building
 // `Result<A, B>`, `A[4]`, `A?` or `&A` again from the same parts returns the
 // first Type (sharing its name and children) instead of spelling the name once
@@ -29,461 +31,531 @@ namespace {
 // alias spellings are part of the key: the stored Type keeps its parts, and a
 // diagnostic about `B?` must name `B`, not the alias of whichever use built it
 // first.
-struct TypePartKey {
-  uint64_t name = 0;
-  SymbolId spelling = k_EmptySymbolId;
-  Type::Form form = Type::Named;
-  bool self_spelled = false;
-  SymbolId parameter_scope = k_EmptySymbolId;
-  const TypeTraits* traits = nullptr;
-  const Type* element = nullptr;
-  const Type* error = nullptr;
-  const std::vector<TypeArgument>* args = nullptr;
-  const std::vector<Type>* params = nullptr;
-  const Expr* length_expr = nullptr;
-  uint64_t length = 0;
-  SymbolId length_text = k_EmptySymbolId;
-  bool operator==(const TypePartKey&) const = default;
+struct TypePartKey
+{
+    uint64_t m_Name = 0;
+    SymbolId m_Spelling = k_EmptySymbolId;
+    Type::Form m_Form = Type::Form::Named;
+    bool m_SelfSpelled = false;
+    SymbolId m_ParameterScope = k_EmptySymbolId;
+    const TypeTraits* m_Traits = nullptr;
+    const Type* m_Element = nullptr;
+    const Type* m_Error = nullptr;
+    const std::vector<TypeArgument>* m_Args = nullptr;
+    const std::vector<Type>* m_Params = nullptr;
+    const Expr* m_LengthExpr = nullptr;
+    uint64_t m_Length = 0;
+    SymbolId m_LengthText = k_EmptySymbolId;
+    auto operator==(const TypePartKey&) const -> bool = default;
 };
-inline TypePartKey make_part_key(const Type& t) noexcept {
-  return {t.name.memo_key(), t.spelling.Id(),        t.form,
-          t.self_spelled,    t.parameter_scope.Id(), t.traits.get(),
-          t.element.get(),   t.error.get(),          t.args.get(),
-          t.params.get(),    t.length_expr.get(),    t.length,
-          t.length_text.Id()};
+inline auto MakePartKey(const Type& t) noexcept -> TypePartKey
+{
+    return {t.m_Name.MemoKey(),   t.m_Spelling.Id(), t.m_Form,           t.m_SelfSpelled, t.m_ParameterScope.Id(),
+            t.m_Traits.get(),     t.m_Element.get(), t.m_Error.get(),    t.m_Args.get(),  t.m_Params.get(),
+            t.m_LengthExpr.get(), t.m_Length,        t.m_LengthText.Id()};
 }
-inline size_t hash_part_key(const TypePartKey& p) noexcept {
-  size_t h = std::hash<uint64_t>{}(p.name);
-  h = h * 1000003u ^ std::hash<SymbolId>{}(p.spelling);
-  h = h * 1000003u ^ std::hash<SymbolId>{}(p.parameter_scope);
-  h = h * 1000003u ^
-      (static_cast<size_t>(p.form) + (p.self_spelled ? 256u : 0u));
-  h = h * 1000003u ^ std::hash<const void*>{}(p.traits);
-  h = h * 1000003u ^ std::hash<const void*>{}(p.element);
-  h = h * 1000003u ^ std::hash<const void*>{}(p.error);
-  h = h * 1000003u ^ std::hash<const void*>{}(p.args);
-  h = h * 1000003u ^ std::hash<const void*>{}(p.params);
-  h = h * 1000003u ^ std::hash<const void*>{}(p.length_expr);
-  h = h * 1000003u ^ std::hash<uint64_t>{}(p.length);
-  return h * 1000003u ^ std::hash<SymbolId>{}(p.length_text);
+inline auto HashPartKey(const TypePartKey& p) noexcept -> size_t
+{
+    size_t h = std::hash<uint64_t>{}(p.m_Name);
+    h = h * 1000003u ^ std::hash<SymbolId>{}(p.m_Spelling);
+    h = h * 1000003u ^ std::hash<SymbolId>{}(p.m_ParameterScope);
+    h = h * 1000003u ^ (static_cast<size_t>(p.m_Form) + (p.m_SelfSpelled ? 256u : 0u));
+    h = h * 1000003u ^ std::hash<const void*>{}(p.m_Traits);
+    h = h * 1000003u ^ std::hash<const void*>{}(p.m_Element);
+    h = h * 1000003u ^ std::hash<const void*>{}(p.m_Error);
+    h = h * 1000003u ^ std::hash<const void*>{}(p.m_Args);
+    h = h * 1000003u ^ std::hash<const void*>{}(p.m_Params);
+    h = h * 1000003u ^ std::hash<const void*>{}(p.m_LengthExpr);
+    h = h * 1000003u ^ std::hash<uint64_t>{}(p.m_Length);
+    return h * 1000003u ^ std::hash<SymbolId>{}(p.m_LengthText);
 }
-struct TypeKey {
-  Type::Form form;
-  TypePartKey element;
-  TypePartKey error;
-  uint64_t length;
-  bool operator==(const TypeKey&) const = default;
+struct TypeKey
+{
+    Type::Form m_Form;
+    TypePartKey m_Element;
+    TypePartKey m_Error;
+    uint64_t m_Length;
+    auto operator==(const TypeKey&) const -> bool = default;
 };
-struct TypeKeyHash {
-  size_t operator()(const TypeKey& key) const noexcept {
-    size_t h = hash_part_key(key.element);
-    h = h * 1000003u ^ hash_part_key(key.error);
-    h = h * 1000003u ^ std::hash<uint64_t>{}(key.length);
-    return h * 1000003u ^ static_cast<size_t>(key.form);
-  }
+struct TypeKeyHash
+{
+    auto operator()(const TypeKey& key) const noexcept -> size_t
+    {
+        size_t h = HashPartKey(key.m_Element);
+        h = h * 1000003u ^ HashPartKey(key.m_Error);
+        h = h * 1000003u ^ std::hash<uint64_t>{}(key.m_Length);
+        return h * 1000003u ^ static_cast<size_t>(key.m_Form);
+    }
 };
-struct TypeTable {
-  std::unordered_map<TypeKey, Type, TypeKeyHash> composites;
-  std::unordered_map<uint64_t, Type> primitives;
-  size_t name_bytes = 0;
+struct TypeTable
+{
+    std::unordered_map<TypeKey, Type, TypeKeyHash> m_Composites;
+    std::unordered_map<uint64_t, Type> m_Primitives;
+    size_t m_NameBytes = 0;
 };
 // Per thread: parsing may run on worker threads; the checker runs on one.
 // Function-local so a throwing first construction reaches the caller (not
 // thread start-up).
-TypeTable& type_table() {
-  thread_local TypeTable table;
-  return table;
+auto TypeTable() -> TypeTable&
+{
+    thread_local struct TypeTable table;
+    return table;
 }
 template <class Build>
-Type interned(const TypeKey& key, Build build) {
-  auto found = type_table().composites.find(key);
-  if (found != type_table().composites.end()) {
-    return found->second;
-  }
-  Type made = build();
-  type_table().name_bytes += made.name.size();
-  return type_table().composites.emplace(key, std::move(made)).first->second;
+auto Interned(const TypeKey& key, Build build) -> Type
+{
+    auto found = TypeTable().m_Composites.find(key);
+    if (found != TypeTable().m_Composites.end())
+    {
+        return found->second;
+    }
+    Type made = build();
+    TypeTable().m_NameBytes += made.m_Name.Size();
+    return TypeTable().m_Composites.emplace(key, std::move(made)).first->second;
 }
-}  // namespace
-size_t interned_type_name_bytes() { return type_table().name_bytes; }
-void reset_type_interning() {
-  // Swapped with empty maps, not cleared: clear() keeps the bucket arrays.
-  auto& table = type_table();
-  decltype(table.composites){}.swap(table.composites);
-  decltype(table.primitives){}.swap(table.primitives);
-  table.name_bytes = 0;
+} // namespace
+auto InternedTypeNameBytes() -> size_t
+{
+    return TypeTable().m_NameBytes;
 }
-bool IsConstArgument(const Type& t) {
-  if (t.form != Type::Named) {
-    return false;
-  }
-  const auto& n = t.name;
-  return !n.empty() && (n[0] == '-' || (n[0] >= '0' && n[0] <= '9'));
+void ResetTypeInterning()
+{
+    // Swapped with empty maps, not cleared: clear() keeps the bucket arrays.
+    auto& table = TypeTable();
+    decltype(table.m_Composites){}.swap(table.m_Composites);
+    decltype(table.m_Primitives){}.swap(table.m_Primitives);
+    table.m_NameBytes = 0;
+}
+auto IsConstArgument(const Type& t) -> bool
+{
+    if (t.m_Form != Type::Form::Named)
+    {
+        return false;
+    }
+    const auto& n = t.m_Name;
+    return !n.Empty() && (n[0] == '-' || (n[0] >= '0' && n[0] <= '9'));
 }
 
-Type canonical_type(const TypeName& name) {
-  auto found = type_table().primitives.find(name.memo_key());
-  if (found == type_table().primitives.end()) {
-    found = type_table().primitives.emplace(name.memo_key(), Type{name}).first;
-  }
-  return found->second;
+auto CanonicalType(const TypeName& name) -> Type
+{
+    auto found = TypeTable().m_Primitives.find(name.MemoKey());
+    if (found == TypeTable().m_Primitives.end())
+    {
+        found = TypeTable().m_Primitives.emplace(name.MemoKey(), Type{name}).first;
+    }
+    return found->second;
 }
-Type Type::simd_of(const Type& lane, uint64_t lanes) {
-  const std::string spelled =
-      "Simd<" + lane.name.str() + ", " + std::to_string(lanes) + ">";
-  const TypeName key_name(spelled);
-  auto found = type_table().primitives.find(key_name.memo_key());
-  if (found == type_table().primitives.end()) {
-    Type made{key_name};
-    made.element = std::make_shared<const Type>(canonical_type(lane.name));
-    made.length = lanes;
-    found = type_table()
-                .primitives.emplace(key_name.memo_key(), std::move(made))
-                .first;
-  }
-  return found->second;
+auto Type::SimdOf(const Type& lane, uint64_t lanes) -> Type
+{
+    const std::string k_Spelled = "Simd<" + lane.m_Name.Str() + ", " + std::to_string(lanes) + ">";
+    const TypeName k_KeyName(k_Spelled);
+    auto found = TypeTable().m_Primitives.find(k_KeyName.MemoKey());
+    if (found == TypeTable().m_Primitives.end())
+    {
+        Type made{k_KeyName};
+        made.m_Element = std::make_shared<const Type>(CanonicalType(lane.m_Name));
+        made.m_Length = lanes;
+        found = TypeTable().m_Primitives.emplace(k_KeyName.MemoKey(), std::move(made)).first;
+    }
+    return found->second;
 }
-StorageLayout simd_layout(const Type& simd) {
-  const uint64_t lane = static_cast<uint64_t>((simd.element->bits() + 7) / 8);
-  return {std::bit_ceil(lane * simd.length), std::bit_ceil(lane * simd.length)};
+auto SimdLayout(const Type& simd) -> StorageLayout
+{
+    const uint64_t k_Lane = static_cast<uint64_t>((simd.m_Element->Bits() + 7) / 8);
+    return {std::bit_ceil(k_Lane * simd.m_Length), std::bit_ceil(k_Lane * simd.m_Length)};
 }
-bool simd_no_padding(const Type& simd) {
-  return simd.element &&
-         simd_layout(simd).size * 8 ==
-             simd.length * static_cast<uint64_t>(simd.element->bits());
+auto SimdNoPadding(const Type& simd) -> bool
+{
+    return simd.m_Element &&
+           SimdLayout(simd).m_Size * 8 == simd.m_Length * static_cast<uint64_t>(simd.m_Element->Bits());
 }
-Type Type::result(Type value, Type error) {
-  return interned({Result, make_part_key(value), make_part_key(error), 0}, [&] {
-    return make_result(std::move(value), std::move(error));
-  });
+auto Type::Result(Type value, Type error) -> Type
+{
+    return Interned({Result, MakePartKey(value), MakePartKey(error), 0},
+                    [&]
+                    {
+                        return MakeResult(std::move(value), std::move(error));
+                    });
 }
-Type Type::array(Type element, uint64_t length, std::string_view length_text) {
-  if (!length_text.empty()) {
-    // Unresolved parser spelling: carries its own length expression, never
-    // shared.
-    return make_array(std::move(element), length, length_text);
-  }
-  return interned({Array, make_part_key(element), {}, length},
-                  [&] { return make_array(std::move(element), length, {}); });
+auto Type::Array(Type element, uint64_t length, std::string_view lengthText) -> Type
+{
+    if (!lengthText.empty())
+    {
+        // Unresolved parser spelling: carries its own length expression, never
+        // shared.
+        return MakeArray(std::move(element), length, lengthText);
+    }
+    return Interned({Array, MakePartKey(element), {}, length},
+                    [&]
+                    {
+                        return MakeArray(std::move(element), length, {});
+                    });
 }
 // Per thread, for one check_borrows run (model/type.h TypeFlags): each distinct
 // composite type's facts once, built from its parts' entries, so a deep alias
 // costs its depth once per thread instead of once per question. A new run (or
 // another program) starts the memo afresh.
-struct TypeFlagsMemo {
-  struct Entry {
-    TypeName name;  // keeps LongTypeName* alive while in the memo (zero ABA)
-    TypeFlags flags;
-    bool cached =
-        false;  // false: the type holds a parameter (never answered from here)
-  };
-  std::unordered_map<uint64_t, Entry> entries;
-  uint64_t run = 0;
+struct TypeFlagsMemo
+{
+    struct Entry
+    {
+        TypeName m_Name; // keeps LongTypeName* alive while in the memo (zero ABA)
+        TypeFlags m_Flags;
+        bool m_Cached = false; // false: the type holds a parameter (never answered from here)
+    };
+    std::unordered_map<uint64_t, Entry> m_Entries;
+    uint64_t m_Run = 0;
 };
-thread_local TypeFlagsMemo* active_type_flags = nullptr;
-namespace {
+thread_local TypeFlagsMemo* g_ActiveTypeFlags = nullptr;
+namespace
+{
 // Whether `type`'s own node is the same in every body (not a parameter or a
 // parametric instance, whose spelling names different parameters in different
 // bodies).
-bool body_independent(const Type& type) {
-  return type.form != Type::Parameter &&
-         !(type.form == Type::Named && type.traits && type.traits->parametric);
+auto BodyIndependent(const Type& type) -> bool
+{
+    return type.m_Form != Type::Form::Parameter &&
+           !(type.m_Form == Type::Form::Named && type.m_Traits && type.m_Traits->m_Parametric);
 }
-}  // namespace
-const TypeFlags* memoized_type_flags(const Type& type) {
-  auto& entries = active_type_flags->entries;
-  if (auto found = entries.find(type.name.memo_key()); found != entries.end()) {
-    return found->second.cached ? &found->second.flags : nullptr;
-  }
-  // Parts first (a leaf part answers in O(1)); then this node's combine reads
-  // their entries.
-  bool cached = body_independent(type);
-  const TypeFlags* elem_flags = nullptr;
-  const TypeFlags* err_flags = nullptr;
-  if (type.element) {
-    if (type.element->element) {
-      elem_flags = memoized_type_flags(*type.element);
-      cached = cached && elem_flags != nullptr;
-    } else {
-      cached = cached && body_independent(*type.element);
+} // namespace
+auto MemoizedTypeFlags(const Type& type) -> const TypeFlags*
+{
+    auto& entries = g_ActiveTypeFlags->m_Entries;
+    if (auto found = entries.find(type.m_Name.MemoKey()); found != entries.end())
+    {
+        return found->second.m_Cached ? &found->second.m_Flags : nullptr;
     }
-  }
-  if (type.error) {
-    if (type.error->element) {
-      err_flags = memoized_type_flags(*type.error);
-      cached = cached && err_flags != nullptr;
-    } else {
-      cached = cached && body_independent(*type.error);
+    // Parts first (a leaf part answers in O(1)); then this node's combine reads
+    // their entries.
+    bool cached = BodyIndependent(type);
+    const TypeFlags* elemFlags = nullptr;
+    const TypeFlags* errFlags = nullptr;
+    if (type.m_Element)
+    {
+        if (type.m_Element->m_Element)
+        {
+            elemFlags = MemoizedTypeFlags(*type.m_Element);
+            cached = cached && elemFlags != nullptr;
+        }
+        else
+        {
+            cached = cached && BodyIndependent(*type.m_Element);
+        }
     }
-  }
-  TypeFlagsMemo::Entry entry{type.name, {}, cached};
-  if (cached) {
-    Caps elem_caps;
-    Caps err_caps;
-    const Caps* elem_ptr = nullptr;
-    const Caps* err_ptr = nullptr;
-    if (type.element) {
-      elem_caps = elem_flags ? elem_flags->caps : Caps::Of(*type.element);
-      elem_ptr = &elem_caps;
+    if (type.m_Error)
+    {
+        if (type.m_Error->m_Element)
+        {
+            errFlags = MemoizedTypeFlags(*type.m_Error);
+            cached = cached && errFlags != nullptr;
+        }
+        else
+        {
+            cached = cached && BodyIndependent(*type.m_Error);
+        }
     }
-    if (type.error) {
-      err_caps = err_flags ? err_flags->caps : Caps::Of(*type.error);
-      err_ptr = &err_caps;
+    TypeFlagsMemo::Entry entry{type.m_Name, {}, cached};
+    if (cached)
+    {
+        Caps elemCaps;
+        Caps errCaps;
+        const Caps* elemPtr = nullptr;
+        const Caps* errPtr = nullptr;
+        if (type.m_Element)
+        {
+            elemCaps = elemFlags ? elemFlags->m_Caps : Caps::Of(*type.m_Element);
+            elemPtr = &elemCaps;
+        }
+        if (type.m_Error)
+        {
+            errCaps = errFlags ? errFlags->m_Caps : Caps::Of(*type.m_Error);
+            errPtr = &errCaps;
+        }
+        entry.m_Flags.m_Caps = Caps::Combine(type, elemPtr, errPtr);
     }
-    entry.flags.caps = Caps::Combine(type, elem_ptr, err_ptr);
-  }
-  const auto& stored =
-      entries.emplace(type.name.memo_key(), std::move(entry)).first->second;
-  return stored.cached ? &stored.flags : nullptr;
+    const auto& stored = entries.emplace(type.m_Name.MemoKey(), std::move(entry)).first->second;
+    return stored.m_Cached ? &stored.m_Flags : nullptr;
 }
-TypeFlagsMemo* type_flags_for_run(uint64_t run) {
-  thread_local TypeFlagsMemo memo;
-  if (memo.run != run) {
-    memo.entries.clear();
-    memo.run = run;
-  }
-  return &memo;
+auto TypeFlagsForRun(uint64_t run) -> TypeFlagsMemo*
+{
+    thread_local TypeFlagsMemo memo;
+    if (memo.m_Run != run)
+    {
+        memo.m_Entries.clear();
+        memo.m_Run = run;
+    }
+    return &memo;
 }
-uint64_t type_flags_run(const TypeFlagsMemo& memo) { return memo.run; }
-Type Type::compose(Form form, Type element) {
-  return interned({form, make_part_key(element), {}, 0},
-                  [&] { return make_composite(form, std::move(element)); });
+auto TypeFlagsRun(const TypeFlagsMemo& memo) -> uint64_t
+{
+    return memo.m_Run;
+}
+auto Type::Compose(Form form, Type element) -> Type
+{
+    return Interned({form, MakePartKey(element), {}, 0},
+                    [&]
+                    {
+                        return MakeComposite(form, std::move(element));
+                    });
 }
 // The normal spelling retains the shape. Append the opaque leaves in traversal
 // order, with their capabilities at this point in checking. Named instances and
 // Results carry their keys.
-void append_parameter_key(std::string& name, const Type& t,
-                          std::string_view owner) {
-  if (t.form == Type::Named || t.form == Type::Result) {
-    return;
-  }
-  if (t.form == Type::Parameter) {
-    const auto* traits = t.traits.get();
-    const unsigned bits = traits ? 1u | (traits->copyable ? 2u : 0u) |
-                                       (traits->borrows ? 4u : 0u) |
-                                       (traits->mutable_borrows ? 8u : 0u) |
-                                       (traits->linear ? 16u : 0u) |
-                                       (traits->linear_root ? 32u : 0u) |
-                                       (traits->share ? 64u : 0u) |
-                                       (traits->transfer ? 128u : 0u) |
-                                       (traits->reload_safe ? 256u : 0u) |
-                                       (traits->plain ? 512u : 0u)
-                                 : 0u;
-    // Same-module instances already start with the fully qualified owner. Keep
-    // just the site in that case. Cross-module parameters retain the full
-    // module name.
-    std::string_view scope = t.parameter_scope;
-    if (!owner.empty() && scope.size() > owner.size() &&
-        scope[owner.size()] == ':' && scope.starts_with(owner)) {
-      scope.remove_prefix(owner.size() + 1);
+void AppendParameterKey(std::string& name, const Type& t, std::string_view owner)
+{
+    if (t.m_Form == Type::Form::Named || t.m_Form == Type::Form::Result)
+    {
+        return;
     }
-    name.append("@{")
-        .append(scope)
-        .append(":")
-        .append(std::to_string(bits))
-        .append("}");
-    return;
-  }
-  if (t.element) {
-    append_parameter_key(name, *t.element, owner);
-  }
-  if (t.error) {
-    append_parameter_key(name, *t.error, owner);
-  }
-  if (t.params) {
-    for (const auto& p : *t.params) {
-      append_parameter_key(name, p, owner);
+    if (t.m_Form == Type::Form::Parameter)
+    {
+        const auto* traits = t.m_Traits.get();
+        const unsigned k_Bits = traits ? 1u | (traits->m_Copyable ? 2u : 0u) | (traits->m_Borrows ? 4u : 0u) |
+                                             (traits->m_MutableBorrows ? 8u : 0u) | (traits->m_Linear ? 16u : 0u) |
+                                             (traits->m_LinearRoot ? 32u : 0u) | (traits->m_Share ? 64u : 0u) |
+                                             (traits->m_Transfer ? 128u : 0u) | (traits->m_ReloadSafe ? 256u : 0u) |
+                                             (traits->m_Plain ? 512u : 0u)
+                                       : 0u;
+        // Same-module instances already start with the fully qualified owner. Keep
+        // just the site in that case. Cross-module parameters retain the full
+        // module name.
+        std::string_view scope = t.m_ParameterScope;
+        if (!owner.empty() && scope.size() > owner.size() && scope[owner.size()] == ':' && scope.starts_with(owner))
+        {
+            scope.remove_prefix(owner.size() + 1);
+        }
+        name.append("@{").append(scope).append(":").append(std::to_string(k_Bits)).append("}");
+        return;
     }
-  }
+    if (t.m_Element)
+    {
+        AppendParameterKey(name, *t.m_Element, owner);
+    }
+    if (t.m_Error)
+    {
+        AppendParameterKey(name, *t.m_Error, owner);
+    }
+    if (t.m_Params)
+    {
+        for (const auto& p : *t.m_Params)
+        {
+            AppendParameterKey(name, p, owner);
+        }
+    }
 }
-Type Type::make_result(Type value, Type error) {
-  Type result;
-  result.form = Result;
-  // result_shape registers the payloads by this name before any enclosing
-  // instance is formed. Both the explicit Result<T, E> and the T fails E
-  // spelling come here.
-  std::string name = "Result<" + value.name;
-  append_parameter_key(name, value);
-  name += ',';
-  name += error.name.str();
-  append_parameter_key(name, error);
-  name += '>';
-  result.name = name;
-  result.element = std::make_shared<const Type>(std::move(value));
-  result.error = std::make_shared<const Type>(std::move(error));
-  result.traits = std::make_shared<TypeTraits>();
-  result.traits->enumeration = true;
-  return result;
+auto Type::MakeResult(Type value, Type error) -> Type
+{
+    Type result;
+    result.m_Form = Form::Result;
+    // result_shape registers the payloads by this name before any enclosing
+    // instance is formed. Both the explicit Result<T, E> and the T fails E
+    // spelling come here.
+    std::string name = "Result<" + value.m_Name;
+    AppendParameterKey(name, value);
+    name += ',';
+    name += error.m_Name.Str();
+    AppendParameterKey(name, error);
+    name += '>';
+    result.m_Name = name;
+    result.m_Element = std::make_shared<const Type>(std::move(value));
+    result.m_Error = std::make_shared<const Type>(std::move(error));
+    result.m_Traits = std::make_shared<TypeTraits>();
+    result.m_Traits->m_Enumeration = true;
+    return result;
 }
-Type Type::make_array(Type element, uint64_t length,
-                      std::string_view length_text) {
-  Type result;
-  result.form = Array;
-  result.length = length;
-  result.length_text = length_text;
-  const std::string count = result.length_text.Empty() && length != unsized
-                                ? std::to_string(length)
-                                : result.length_text.Str();
-  result.name = (element.form == Optional || element.reference() ||
-                         element.form == Owner || element.form == FnPointer
-                     ? '(' + element.name + ')'
-                     : element.name.str()) +
-                '[' + (length == unsized ? std::string{} : count) + ']';
-  result.element = std::make_shared<const Type>(std::move(element));
-  return result;
+auto Type::MakeArray(Type element, uint64_t length, std::string_view lengthText) -> Type
+{
+    Type result;
+    result.m_Form = Form::Array;
+    result.m_Length = length;
+    result.m_LengthText = lengthText;
+    const std::string k_Count =
+        result.m_LengthText.Empty() && length != k_Unsized ? std::to_string(length) : result.m_LengthText.Str();
+    result.m_Name =
+        (element.m_Form == Form::Optional || element.Reference() || element.m_Form == Form::Owner || element.m_Form == Form::FnPointer
+             ? '(' + element.m_Name + ')'
+             : element.m_Name.Str()) +
+        '[' + (length == k_Unsized ? std::string{} : k_Count) + ']';
+    result.m_Element = std::make_shared<const Type>(std::move(element));
+    return result;
 }
-Type Type::make_composite(Form form, Type element) {
-  Type result;
-  result.form = form;
-  if ((form == SharedReference || form == MutableReference) &&
-      element.form == Array && element.length == unsized) {
-    result.name = (form == SharedReference ? "Slice<" : "SliceMut<") +
-                  element.element->name + '>';
-  } else if (form == Optional) {
-    result.name = element.form == Optional || element.form == ConstPointer ||
-                          element.form == FnPointer
-                      ? '(' + element.name + ")?"
-                      : element.name + '?';
-  } else if (form == Pointer || form == ConstPointer) {
-    // `T*`, `const T*`; `const` qualifies the innermost pointee (spec grammar
-    // notes).
-    const bool group = element.form == Optional || element.reference() ||
-                       element.form == Owner ||
-                       (form == ConstPointer && element.pointer());
-    result.name = std::string(form == ConstPointer ? "const " : "") +
-                  (group ? '(' + element.name + ')' : element.name.str()) + '*';
-  } else {
-    result.name = std::string(form == SharedReference    ? "&("
-                              : form == MutableReference ? "&mut ("
-                                                         : "own (") +
-                  element.name + ')';
-  }
-  result.element = std::make_shared<const Type>(std::move(element));
-  return result;
+auto Type::MakeComposite(Form form, Type element) -> Type
+{
+    Type result;
+    result.m_Form = form;
+    if ((form == Form::SharedReference || form == Form::MutableReference) && element.m_Form == Form::Array &&
+        element.m_Length == k_Unsized)
+    {
+        result.m_Name = (form == Form::SharedReference ? "Slice<" : "SliceMut<") + element.m_Element->m_Name + '>';
+    }
+    else if (form == Form::Optional)
+    {
+        result.m_Name = element.m_Form == Form::Optional || element.m_Form == Form::ConstPointer || element.m_Form == Form::FnPointer
+                            ? '(' + element.m_Name + ")?"
+                            : element.m_Name + '?';
+    }
+    else if (form == Form::Pointer || form == Form::ConstPointer)
+    {
+        // `T*`, `const T*`; `const` qualifies the innermost pointee (spec grammar
+        // notes).
+        const bool k_Group = element.m_Form == Form::Optional || element.Reference() || element.m_Form == Form::Owner ||
+                             (form == Form::ConstPointer && element.Pointer());
+        result.m_Name = std::string(form == Form::ConstPointer ? "const " : "") +
+                        (k_Group ? '(' + element.m_Name + ')' : element.m_Name.Str()) + '*';
+    }
+    else
+    {
+        result.m_Name = std::string(form == Form::SharedReference    ? "&("
+                                    : form == Form::MutableReference ? "&mut ("
+                                                               : "own (") +
+                        element.m_Name + ')';
+    }
+    result.m_Element = std::make_shared<const Type>(std::move(element));
+    return result;
 }
-Agni::Abi Type::fn_abi() const {
-  if (!c_fn_pointer()) {
-    return Agni::Abi::C;
-  }
-  const std::string& spelled = name.str();
-  const size_t start = std::string_view("extern ").size();
-  return Agni::ParseAbi(std::string_view(spelled).substr(
-                       start, spelled.find(' ', start) - start))
-      .value_or(Agni::Abi::C);
+auto Type::FnAbi() const -> Agni::Abi
+{
+    if (!CFnPointer())
+    {
+        return Agni::Abi::C;
+    }
+    const std::string& spelled = m_Name.Str();
+    const size_t k_Start = std::string_view("extern ").size();
+    return Agni::ParseAbi(std::string_view(spelled).substr(k_Start, spelled.find(' ', k_Start) - k_Start))
+        .value_or(Agni::Abi::C);
 }
-Type Type::function_pointer(std::vector<Type> params, Type result, bool c_abi,
-                            bool variadic, Agni::Abi abi) {
-  Type made;
-  made.form = FnPointer;
-  std::string name =
-      c_abi ? std::string("extern ") + Agni::AbiName(abi) + " fn(" : "fn(";
-  for (size_t i = 0; i < params.size(); ++i) {
-    name += (i ? "," : "") + params[i].name;
-  }
-  if (variadic) {
-    name += params.empty() ? "..." : ",...";
-  }
-  name += ')';
-  if (result.name != "void") {
-    name += ':' + result.name;
-  }
-  made.name = name;
-  made.params = std::make_shared<const std::vector<Type>>(std::move(params));
-  made.element = std::make_shared<const Type>(std::move(result));
-  return made;
+auto Type::FunctionPointer(std::vector<Type> params, Type result, bool cAbi, bool variadic, Agni::Abi abi) -> Type
+{
+    Type made;
+    made.m_Form = Form::FnPointer;
+    std::string name = cAbi ? std::string("extern ") + Agni::AbiName(abi) + " fn(" : "fn(";
+    for (size_t i = 0; i < params.size(); ++i)
+    {
+        name += (i ? "," : "") + params[i].m_Name;
+    }
+    if (variadic)
+    {
+        name += params.empty() ? "..." : ",...";
+    }
+    name += ')';
+    if (result.m_Name != "void")
+    {
+        name += ':' + result.m_Name;
+    }
+    made.m_Name = name;
+    made.m_Params = std::make_shared<const std::vector<Type>>(std::move(params));
+    made.m_Element = std::make_shared<const Type>(std::move(result));
+    return made;
 }
-bool Type::c_variadic() const {
-  if (!c_fn_pointer()) {
+auto Type::CVariadic() const -> bool
+{
+    if (!CFnPointer())
+    {
+        return false;
+    }
+    // The parameter list's own closing parenthesis (a parameter may be a fn type
+    // itself).
+    const std::string_view k_Spelled = m_Name.Str();
+    size_t depth = 0;
+    for (size_t i = k_Spelled.find(" fn(") + 3; i < k_Spelled.size(); ++i)
+    {
+        if (k_Spelled[i] == '(')
+        {
+            ++depth;
+        }
+        else if (k_Spelled[i] == ')' && --depth == 0)
+        {
+            return k_Spelled.substr(0, i).ends_with("...");
+        }
+    }
     return false;
-  }
-  // The parameter list's own closing parenthesis (a parameter may be a fn type
-  // itself).
-  const std::string_view spelled = name.str();
-  size_t depth = 0;
-  for (size_t i = spelled.find(" fn(") + 3; i < spelled.size(); ++i) {
-    if (spelled[i] == '(') {
-      ++depth;
-    } else if (spelled[i] == ')' && --depth == 0) {
-      return spelled.substr(0, i).ends_with("...");
+}
+auto Type::MapSignature(const std::function<Type(const Type&)>& map) const -> Type
+{
+    if (!SignatureLeaf())
+    {
+        return *this;
     }
-  }
-  return false;
-}
-Type Type::map_signature(const std::function<Type(const Type&)>& map) const {
-  if (!signature_leaf()) {
-    return *this;
-  }
-  std::vector<Type> mapped;
-  mapped.reserve(params->size());
-  for (const auto& p : *params) {
-    mapped.push_back(map(p));
-  }
-  Type result = element ? map(*element) : Type{"void"};
-  if (form == Interface) {
-    const std::string spelled = name.str();
-    return fn_interface_type(spelled.substr(0, spelled.find('(')),
-                             std::move(mapped), std::move(result),
-                             fn_interface_transfer());
-  }
-  return function_pointer(std::move(mapped), std::move(result), c_fn_pointer(),
-                          c_variadic(), fn_abi());
-}
-Type Type::fn_interface_type(const std::string& kind, std::vector<Type> params,
-                             Type result, bool transfer) {
-  Type made = function_pointer(std::move(params), std::move(result));
-  made.form = Interface;
-  made.name = kind + made.name.str().substr(2) +
-              (transfer ? "+Transfer" : "");  // `fn(..)` -> `Fn(..)`
-  return made;
-}
-Type Type::tuple(std::vector<Type> elements) {
-  Type made;
-  made.form = Tuple;
-  std::string name = "(";
-  for (size_t i = 0; i < elements.size(); ++i) {
-    if (i) {
-      name += ", ";
+    std::vector<Type> mapped;
+    mapped.reserve(m_Params->size());
+    for (const auto& p : *m_Params)
+    {
+        mapped.push_back(map(p));
     }
-    name += elements[i].name.str();
-  }
-  name += ')';
-  made.name = name;
-  made.params = std::make_shared<const std::vector<Type>>(std::move(elements));
-  return made;
+    Type result = m_Element ? map(*m_Element) : Type{"void"};
+    if (m_Form == Form::Interface)
+    {
+        const std::string k_Spelled = m_Name.Str();
+        return FnInterfaceType(k_Spelled.substr(0, k_Spelled.find('(')), std::move(mapped), std::move(result),
+                               FnInterfaceTransfer());
+    }
+    return FunctionPointer(std::move(mapped), std::move(result), CFnPointer(), CVariadic(), FnAbi());
+}
+auto Type::FnInterfaceType(const std::string& kind, std::vector<Type> params, Type result, bool transfer) -> Type
+{
+    Type made = FunctionPointer(std::move(params), std::move(result));
+    made.m_Form = Form::Interface;
+    made.m_Name = kind + made.m_Name.Str().substr(2) + (transfer ? "+Transfer" : ""); // `fn(..)` -> `Fn(..)`
+    return made;
+}
+auto Type::Tuple(std::vector<Type> elements) -> Type
+{
+    Type made;
+    made.m_Form = Form::Tuple;
+    std::string name = "(";
+    for (size_t i = 0; i < elements.size(); ++i)
+    {
+        if (i)
+        {
+            name += ", ";
+        }
+        name += elements[i].m_Name.Str();
+    }
+    name += ')';
+    made.m_Name = name;
+    made.m_Params = std::make_shared<const std::vector<Type>>(std::move(elements));
+    return made;
 }
 // Hot in lowering (every IR type query): dispatch on the length first, then
 // compare against fixed-length views, instead of a chain of strlen + compare
 // calls.
-int Type::bits() const {
-  using namespace std::string_view_literals;
-  const std::string_view n = name.str();
-  switch (n.size()) {
+auto Type::Bits() const -> int
+{
+    using namespace std::string_view_literals;
+    const std::string_view k_N = m_Name.Str();
+    switch (k_N.size())
+    {
     case 2:
-      return n == "i8"sv || n == "u8"sv ? 8 : 0;
+        return k_N == "i8"sv || k_N == "u8"sv ? 8 : 0;
     case 3:
-      if (n == "i16"sv || n == "u16"sv || n == "f16"sv) {
-        return 16;
-      }
-      if (n == "i32"sv || n == "u32"sv || n == "f32"sv) {
-        return 32;
-      }
-      return n == "i64"sv || n == "u64"sv || n == "f64"sv ? 64 : 0;
+        if (k_N == "i16"sv || k_N == "u16"sv || k_N == "f16"sv)
+        {
+            return 16;
+        }
+        if (k_N == "i32"sv || k_N == "u32"sv || k_N == "f32"sv)
+        {
+            return 32;
+        }
+        return k_N == "i64"sv || k_N == "u64"sv || k_N == "f64"sv ? 64 : 0;
     case 4:
-      if (n == "i128"sv || n == "u128"sv) {
-        return 128;
-      }
-      if (n == "char"sv) {
-        return 32;
-      }
-      if (n == "bf16"sv) {
-        return 16;
-      }
-      return n == "bool"sv ? 1 : 0;
+        if (k_N == "i128"sv || k_N == "u128"sv)
+        {
+            return 128;
+        }
+        if (k_N == "char"sv)
+        {
+            return 32;
+        }
+        if (k_N == "bf16"sv)
+        {
+            return 16;
+        }
+        return k_N == "bool"sv ? 1 : 0;
     case 5:
-      return n == "isize"sv || n == "usize"sv ? 64 : 0;
+        return k_N == "isize"sv || k_N == "usize"sv ? 64 : 0;
     default:
-      return 0;
-  }
+        return 0;
+    }
 }
 
-}  // namespace Agni
+} // namespace Agni

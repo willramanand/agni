@@ -26,18 +26,18 @@ namespace Agni::lowering {
 namespace {
 Attributes layout_attributes(std::vector<Attribute> kinds, const StorageLayout& layout) {
     Attributes attributes{std::move(kinds)};
-    if (layout.align > 1) {
-        attributes.align = layout.align;
+    if (layout.m_Align > 1) {
+        attributes.align = layout.m_Align;
     }
-    if (layout.size > 0) {
-        attributes.dereferenceable = layout.size;
+    if (layout.m_Size > 0) {
+        attributes.dereferenceable = layout.m_Size;
     }
     return attributes;
 }
 StorageLayout referent_layout(const Program& program, const Type& element) {
-    if (element.form == Type::Named && !element.args && program.structures) {
-        if (const auto found = program.structures->find(element.name.str());
-            found != program.structures->end() && found->second->c_opaque) {
+    if (element.m_Form == Type::Form::Named && !element.m_Args && program.m_Structures) {
+        if (const auto found = program.m_Structures->find(element.m_Name.Str());
+            found != program.m_Structures->end() && found->second->m_COpaque) {
             return {};
         }
     }
@@ -49,19 +49,19 @@ Backend::Passing Backend::passing(const Type& type) const {
     if (!memory(type)) {
         return Passing::Scalar;
     }
-    if (type.form == Type::Named && !type.element) {
-        const std::string_view key = type.name.str();
+    if (type.m_Form == Type::Form::Named && !type.m_Element) {
+        const std::string_view key = type.m_Name.Str();
         if (const auto it = passing_named_cache.find(key); it != passing_named_cache.end()) {
             return static_cast<Passing>(it->second);
         }
         const Passing res =
-            !ContainsArray(program, type) && storage_layout(program, type).size <= direct_limit
+            !ContainsArray(program, type) && storage_layout(program, type).m_Size <= direct_limit
                 ? Passing::Direct
                 : Passing::Indirect;
         passing_named_cache.emplace(std::string(key), static_cast<uint8_t>(res));
         return res;
     }
-    return !ContainsArray(program, type) && storage_layout(program, type).size <= direct_limit
+    return !ContainsArray(program, type) && storage_layout(program, type).m_Size <= direct_limit
                ? Passing::Direct
                : Passing::Indirect;
 }
@@ -80,12 +80,12 @@ Backend::Passing Backend::returning(const Type& type) {
 // The IR signature of `f`: an Indirect result becomes a leading sret pointer, an Indirect
 // parameter a pointer to the caller's copy. Computes types only; prints nothing.
 Callee Backend::signature(const Function& f) {
-    if (f.c_abi != Function::CAbi::None) {
+    if (f.m_CAbi != Function::CAbi::None) {
         return c_signature(f); // R6a.1: the C convention lives apart (c_abi.cpp)
     }
     const auto& returned = lowered_result(f);
     const auto result = returning(returned);
-    Callee callee{f.link_name,
+    Callee callee{f.m_LinkName,
                   result == Passing::Indirect ? types.void_type()
                   : result == Passing::Direct ? types.flat(ir(returned))
                                               : ir(returned),
@@ -108,54 +108,54 @@ Callee Backend::signature(const Function& f) {
         }
         callee.param_attributes.push_back(std::move(attributes));
     };
-    for (const auto& p : f.parameters) {
-        const auto how = passing(p.type);
+    for (const auto& p : f.m_Parameters) {
+        const auto how = passing(p.m_Type);
         if (how == Passing::Direct) {
-            for (const auto& leaf : types.leaves(ir(p.type))) {
+            for (const auto& leaf : types.leaves(ir(p.m_Type))) {
                 add(leaf.type, IrType(), {});
             }
             continue;
         }
         if (how == Passing::Indirect) {
-            add(types.ptr(), ir(p.type),
+            add(types.ptr(), ir(p.m_Type),
                 layout_attributes({Attribute::NonNull, Attribute::NoUndef},
-                                  storage_layout(program, p.type)));
+                                  storage_layout(program, p.m_Type)));
             continue;
         }
-        if (p.type.slice()) {
-            const auto& elem = *p.type.element->element;
+        if (p.m_Type.Slice()) {
+            const auto& elem = *p.m_Type.m_Element->m_Element;
             const auto elem_layout = referent_layout(program, elem);
             std::vector<Attribute> ptr_kinds;
-            if (p.type.form == Type::MutableReference) {
+            if (p.m_Type.m_Form == Type::Form::MutableReference) {
                 ptr_kinds = {Attribute::NoAlias, Attribute::NoUndef};
-            } else if (!elem.contains_interior_mut()) {
+            } else if (!elem.ContainsInteriorMut()) {
                 ptr_kinds = {Attribute::NoAlias, Attribute::ReadOnly, Attribute::NoUndef};
             } else {
                 ptr_kinds = {Attribute::NoUndef};
             }
             Attributes ptr_attrs{std::move(ptr_kinds)};
-            if (elem_layout.align > 1) {
-                ptr_attrs.align = elem_layout.align;
+            if (elem_layout.m_Align > 1) {
+                ptr_attrs.align = elem_layout.m_Align;
             }
             add(types.ptr(), IrType(), std::move(ptr_attrs));
             add(types.i64(), IrType(), Attributes{{Attribute::NoUndef}});
             continue;
         }
         Attributes attributes;
-        if (p.type.reference() && !p.type.interface_reference() && !p.type.slice()) {
+        if (p.m_Type.Reference() && !p.m_Type.InterfaceReference() && !p.m_Type.Slice()) {
             std::vector<Attribute> kinds;
-            if (p.type.form == Type::MutableReference) {
+            if (p.m_Type.m_Form == Type::Form::MutableReference) {
                 kinds = {Attribute::NoAlias, Attribute::NonNull, Attribute::NoUndef};
-            } else if (!p.type.element->contains_interior_mut()) {
+            } else if (!p.m_Type.m_Element->ContainsInteriorMut()) {
                 kinds = {Attribute::NoAlias, Attribute::ReadOnly, Attribute::NonNull,
                          Attribute::NoUndef};
             } else {
                 kinds = {Attribute::NonNull, Attribute::NoUndef};
             }
             attributes =
-                layout_attributes(std::move(kinds), referent_layout(program, *p.type.element));
+                layout_attributes(std::move(kinds), referent_layout(program, *p.m_Type.m_Element));
         }
-        add(ir(p.type), IrType(), std::move(attributes));
+        add(ir(p.m_Type), IrType(), std::move(attributes));
     }
     return callee;
 }
@@ -168,15 +168,15 @@ Value Backend::widen_bool(const Value& value) {
 void Backend::begin_function(const Function& f) {
     const auto& returned = lowered_result(f);
     const auto result = returning(returned);
-    partial_moves = &f.partial_moves;
+    partial_moves = &f.m_PartialMoves;
     // R6a.6: a C fn's records / Win64 i128 follow its CPass rows, not the native rule.
-    const auto& own = module.callee(f.link_name);
+    const auto& own = module.callee(f.m_LinkName);
     const auto c_how = [&](size_t i) {
         return own.c_abi ? own.c_params[i].kind : CPass::Kind::Scalar;
     };
     std::vector<Parameter> parameters;
-    for (size_t i = 0; i < f.parameters.size(); ++i) {
-        const auto& p = f.parameters[i];
+    for (size_t i = 0; i < f.m_Parameters.size(); ++i) {
+        const auto& p = f.m_Parameters[i];
         if (c_how(i) == CPass::Kind::Coerce) {
             parameters.push_back({{}, "%arg" + std::to_string(i)});
             if (own.c_params[i].coerce_hi) {
@@ -185,7 +185,7 @@ void Backend::begin_function(const Function& f) {
             continue;
         }
         if (c_how(i) == CPass::Kind::Indirect) {
-            parameters.push_back({{}, SlotName(p.symbol)});
+            parameters.push_back({{}, SlotName(p.m_Symbol)});
             continue;
         }
         // An Indirect parameter is the caller's fresh copy: the callee uses it as its slot. Only
@@ -195,23 +195,23 @@ void Backend::begin_function(const Function& f) {
         // stays readonly (a write through `cast_mut` is UB, D586) but is not `captures(none)`.
         // GE.1b (spec 12 Atomics rule 6): a type holding an InteriorMut is written through `&`
         // (`Cell.set` on the parameter), so its slot gets no `noalias` / `readonly` promise.
-        const auto how = passing(p.type);
-        if (how == Passing::Indirect && p.type.contains_interior_mut()) {
-            parameters.push_back({{}, SlotName(p.symbol)});
+        const auto how = passing(p.m_Type);
+        if (how == Passing::Indirect && p.m_Type.ContainsInteriorMut()) {
+            parameters.push_back({{}, SlotName(p.m_Symbol)});
         } else if (how == Passing::Indirect) {
-            const bool written = p.mutable_binding || p.type.needs_cleanup();
+            const bool written = p.m_MutableBinding || p.m_Type.NeedsCleanup();
             Attributes kept = written ? Attributes{{Attribute::NoAlias}}
-                              : p.raw_address
+                              : p.m_RawAddress
                                   ? Attributes{{Attribute::NoAlias, Attribute::ReadOnly}}
                                   : Attributes{{Attribute::NoAlias, Attribute::ReadOnly,
                                                 Attribute::CapturesNone}};
-            parameters.push_back({std::move(kept), SlotName(p.symbol)});
+            parameters.push_back({std::move(kept), SlotName(p.m_Symbol)});
         } else if (how == Passing::Direct) {
-            const auto count = types.leaves(ir(p.type)).size();
+            const auto count = types.leaves(ir(p.m_Type)).size();
             for (size_t j = 0; j < count; ++j) {
                 parameters.push_back({{}, "%arg" + std::to_string(i) + "." + std::to_string(j)});
             }
-        } else if (!own.c_abi && p.type.slice()) {
+        } else if (!own.c_abi && p.m_Type.Slice()) {
             parameters.push_back({{}, "%arg" + std::to_string(i) + ".0"});
             parameters.push_back({{}, "%arg" + std::to_string(i) + ".1"});
         } else {
@@ -219,39 +219,39 @@ void Backend::begin_function(const Function& f) {
         }
     }
     Attributes attributes;
-    if (f.inline_hint == "inline") {
+    if (f.m_InlineHint == "inline") {
         attributes.kinds.push_back(Attribute::InlineHint);
-    } else if (f.inline_hint == "noinline") {
+    } else if (f.m_InlineHint == "noinline") {
         attributes.kinds.push_back(Attribute::NoInline);
     }
-    if (f.never_result) {
+    if (f.m_NeverResult) {
         attributes.kinds.push_back(Attribute::NoReturn);
     }
-    if (!f.target_features.empty()) {
+    if (!f.m_TargetFeatures.empty()) {
         attributes.strings.emplace_back("target-features",
-                                        llvm_function_features(program.build, f.target_features));
+                                        llvm_function_features(program.m_Build, f.m_TargetFeatures));
     }
     // Large frames (arrays) must touch each guard page: Windows uses __chkstk; other
     // targets need explicit probes so a frame cannot skip past the stack guard.
-    if (std::string_view{program.target->os} != "windows") {
+    if (std::string_view{program.m_Target->os} != "windows") {
         attributes.strings.emplace_back("probe-stack", "inline-asm");
     }
-    const auto& callee = module.callee(f.link_name);
+    const auto& callee = module.callee(f.m_LinkName);
     fn.define(Linkage(f), callee, parameters, attributes);
     if (debug()) {
         // Before the parameter stores, so they carry the declaration's position (H1.1).
         // H1.2c (D293): the real signature at full; `lines` keeps the empty subroutine type.
         DebugSignature signature;
         if (options.debug == LoweringOptions::Debug::Full) {
-            signature.push_back(returned.name == "void" && returned.form == Type::Named
+            signature.push_back(returned.m_Name == "void" && returned.m_Form == Type::Form::Named
                                     ? nullptr
                                     : debug_type(returned));
-            for (const auto& p : f.parameters) {
-                signature.push_back(debug_type(p.type));
+            for (const auto& p : f.m_Parameters) {
+                signature.push_back(debug_type(p.m_Type));
             }
         }
-        sink.debug_function(f.name, f.link_name, source->Position(f.span.m_Start).first, signature);
-        locate_at(f.span.m_Start);
+        sink.debug_function(f.m_Name, f.m_LinkName, source->Position(f.m_Span.m_Start).first, signature);
+        locate_at(f.m_Span.m_Start);
     }
     result_slot = {};
     c_result = callee.c_abi ? callee.c_result : CPass{};
@@ -262,13 +262,13 @@ void Backend::begin_function(const Function& f) {
     } else if (callee.c_abi ? c_result.kind == CPass::Kind::Coerce : result == Passing::Direct) {
         result_slot = fn.stack_slot("%retslot", ir(returned));
     }
-    for (size_t i = 0; i < f.parameters.size(); ++i) {
-        const auto& p = f.parameters[i];
-        auto& local = locals[p.symbol];
-        const auto how = passing(p.type);
+    for (size_t i = 0; i < f.m_Parameters.size(); ++i) {
+        const auto& p = f.m_Parameters[i];
+        auto& local = locals[p.m_Symbol];
+        const auto how = passing(p.m_Type);
         if (c_how(i) == CPass::Kind::Coerce) {
             // The record's bytes arrive as one integer: spilled into its own slot.
-            local.slot = fn.stack_slot(SlotName(p.symbol), ir(p.type));
+            local.slot = fn.stack_slot(SlotName(p.m_Symbol), ir(p.m_Type));
             const auto& how_c = callee.c_params[i];
             const auto lo = fn.argument("%arg" + std::to_string(i));
             if (how_c.coerce_hi) {
@@ -279,11 +279,11 @@ void Backend::begin_function(const Function& f) {
             }
         } else if (c_how(i) == CPass::Kind::Indirect || how == Passing::Indirect) {
             // The caller's copy is the slot (a C fn's scalars are never native Indirect).
-            local.slot = fn.parameter(SlotName(p.symbol), ir(p.type));
+            local.slot = fn.parameter(SlotName(p.m_Symbol), ir(p.m_Type));
         } else if (how == Passing::Direct) {
             // One scalar parameter per leaf, stored straight into the slot.
-            local.slot = fn.stack_slot(SlotName(p.symbol), ir(p.type));
-            const auto& leaves = types.leaves(ir(p.type));
+            local.slot = fn.stack_slot(SlotName(p.m_Symbol), ir(p.m_Type));
+            const auto& leaves = types.leaves(ir(p.m_Type));
             for (size_t j = 0; j < leaves.size(); ++j) {
                 // A bool leaf arrives as `i8` (signature()).
                 auto arg = fn.argument("%arg" + std::to_string(i) + "." + std::to_string(j));
@@ -292,38 +292,38 @@ void Backend::begin_function(const Function& f) {
                 }
                 fn.store(arg, fn.at(local.slot, leaves[j].path));
             }
-        } else if (!callee.c_abi && p.type.slice()) {
-            local.slot = fn.stack_slot(SlotName(p.symbol), ir(p.type));
+        } else if (!callee.c_abi && p.m_Type.Slice()) {
+            local.slot = fn.stack_slot(SlotName(p.m_Symbol), ir(p.m_Type));
             fn.store(fn.argument("%arg" + std::to_string(i) + ".0"), fn.field(local.slot, 0));
             fn.store(fn.argument("%arg" + std::to_string(i) + ".1"), fn.field(local.slot, 1));
-        } else if (ir(p.type) == types.i1()) {
+        } else if (ir(p.m_Type) == types.i1()) {
             // A widened bool: back to `i1` in the body, before the slot store.
-            local.slot = fn.stack_slot(SlotName(p.symbol), types.i1());
+            local.slot = fn.stack_slot(SlotName(p.m_Symbol), types.i1());
             fn.store(fn.cast(CastOp::Trunc, fn.argument("%arg" + std::to_string(i)), types.i1()),
                      local.slot);
         } else {
-            local.slot = fn.stack_slot(SlotName(p.symbol), ir(p.type));
+            local.slot = fn.stack_slot(SlotName(p.m_Symbol), ir(p.m_Type));
             fn.frame_store(fn.argument("%arg" + std::to_string(i)), local.slot);
         }
         if (debug()) {
-            debug_variable(p.name, p.span.m_Start, p.type, local.slot.ptr,
+            debug_variable(p.m_Name, p.m_Span.m_Start, p.m_Type, local.slot.ptr,
                            static_cast<unsigned>(i + 1));
         }
-        if (p.type.needs_cleanup()) {
-            local.live = fn.stack_slot(live(p.symbol), types.i1());
+        if (p.m_Type.NeedsCleanup()) {
+            local.live = fn.stack_slot(live(p.m_Symbol), types.i1());
             fn.frame_store(fn.boolean(true), local.live);
-            moved_slots(p.symbol);
-            scopes.back().push_back(local_resource(p.symbol, p.type));
+            moved_slots(p.m_Symbol);
+            scopes.back().push_back(local_resource(p.m_Symbol, p.m_Type));
         }
     }
 }
 std::vector<Arg> Backend::operands(const Expr& call) {
     std::vector<Arg> out;
-    out.reserve(call.args.size());
+    out.reserve(call.m_Args.size());
     const auto* c = c_callee(call);
     const auto append = [&](size_t i, std::vector<Arg>& into_out) {
-        const auto& arg = *call.args[i];
-        const auto& type = arg.type;
+        const auto& arg = *call.m_Args[i];
+        const auto& type = arg.m_Type;
         if (c && c->c_params[i].kind != CPass::Kind::Scalar) {
             // R6a.6: a C record (or Win64 i128) goes through a fresh caller copy.
             auto copy = scratch(type);
@@ -338,7 +338,7 @@ std::vector<Arg> Backend::operands(const Expr& call) {
         switch (passing(type)) {
         case Passing::Scalar: {
             auto value = expression(arg);
-            if (!c && type.slice()) {
+            if (!c && type.Slice()) {
                 into_out.emplace_back(fn.extract(value, 0));
                 into_out.emplace_back(fn.extract(value, 1));
                 break;
@@ -365,29 +365,29 @@ std::vector<Arg> Backend::operands(const Expr& call) {
         }
         }
     };
-    if (call.operands_first && call.args.size() > 1) {
+    if (call.m_OperandsFirst && call.m_Args.size() > 1) {
         // c7 slice 4: the arguments after the first run first (the borrow engine's order); the
         // IR operands stay in parameter order.
-        std::vector<std::vector<Arg>> parts(call.args.size());
-        for (size_t step = 1; step <= call.args.size(); ++step) {
-            const size_t i = step % call.args.size();
+        std::vector<std::vector<Arg>> parts(call.m_Args.size());
+        for (size_t step = 1; step <= call.m_Args.size(); ++step) {
+            const size_t i = step % call.m_Args.size();
             append(i, parts[i]);
         }
         for (auto& part : parts) {
             out.insert(out.end(), part.begin(), part.end());
         }
     } else {
-        for (size_t i = 0; i < call.args.size(); ++i) {
+        for (size_t i = 0; i < call.m_Args.size(); ++i) {
             append(i, out);
         }
     }
-    for (const auto& arg : call.args) {
+    for (const auto& arg : call.m_Args) {
         consume(*arg);
     }
     return out;
 }
 const Function* Backend::projection_callee(const std::string& link_name) {
-    if (current_unit >= program.units.size()) {
+    if (current_unit >= program.m_Units.size()) {
         return nullptr;
     }
     if (const auto known = projections.find(link_name); known != projections.end()) {
@@ -395,24 +395,24 @@ const Function* Backend::projection_callee(const std::string& link_name) {
     }
     const Function* found = nullptr;
     if (const auto callee = partition.functions.find(link_name);
-        callee != partition.functions.end() && inline_projection(*callee->second)) {
+        callee != partition.functions.end() && InlineProjection(*callee->second)) {
         // The callee's unit by address: the caller's own (its source is in the CGU key, as a
         // provider's is for an instance) or a direct import whose interface_text printed the
         // body: only a public_symbol gets an `inline` line, so a private callee reached through
         // an import (a generic instance's helper) stays a call rather than risk a stale key.
         const auto* target = callee->second;
         const auto within = [&](size_t unit) {
-            const auto& fns = program.units[unit]->module.functions;
+            const auto& fns = program.m_Units[unit]->m_Module.m_Functions;
             return !fns.empty() && target >= fns.data() && target < fns.data() + fns.size();
         };
-        const auto import_order = deep_import_order(program, current_unit);
+        const auto import_order = DeepImportOrder(program, current_unit);
         if (!import_order) {
             std::fputs("internal error: invalid import graph in ABI lookup\n", stderr);
             std::fflush(stderr);
             std::abort();
         }
         if (within(current_unit) ||
-            (target->public_symbol &&
+            (target->m_PublicSymbol &&
              std::ranges::any_of(*import_order, within))) {
             found = target;
         }
@@ -421,11 +421,11 @@ const Function* Backend::projection_callee(const std::string& link_name) {
     return found;
 }
 std::optional<Value> Backend::inline_call(const Expr& call) {
-    if (call.dyn_slot != -1 || call.link_name.Empty() || call.operands_first || memory(call.type)) {
+    if (call.m_DynSlot != -1 || call.m_LinkName.Empty() || call.m_OperandsFirst || memory(call.m_Type)) {
         return std::nullopt;
     }
-    const auto* f = projection_callee(call.link_name);
-    if (!f || f->parameters.size() != call.args.size()) {
+    const auto* f = projection_callee(call.m_LinkName);
+    if (!f || f->m_Parameters.size() != call.m_Args.size()) {
         return std::nullopt;
     }
     // Each argument once, in order, into a slot the body's parameter names read: a lone memory
@@ -433,38 +433,38 @@ std::optional<Value> Backend::inline_call(const Expr& call) {
     // (a later argument may write the place). A body name may share a symbol number with a
     // caller local: the caller's entry is restored after.
     std::vector<std::pair<int, std::optional<Local>>> saved;
-    saved.reserve(call.args.size());
+    saved.reserve(call.m_Args.size());
     std::vector<Addr> slots;
-    slots.reserve(call.args.size());
+    slots.reserve(call.m_Args.size());
     // The argument copies are dead once the scalar body value is computed (a projection never
     // yields an address into them): hand them back here, like call_value's Indirect copies,
     // so a statement of many inlined calls reuses one slot per type.
     const auto mark = taken_scratch.size();
-    for (const auto& arg : call.args) {
-        if (memory(arg->type) && call.args.size() == 1) {
+    for (const auto& arg : call.m_Args) {
+        if (memory(arg->m_Type) && call.m_Args.size() == 1) {
             slots.push_back(view(*arg));
-        } else if (memory(arg->type)) {
-            auto slot = scratch(arg->type);
+        } else if (memory(arg->m_Type)) {
+            auto slot = scratch(arg->m_Type);
             into(*arg, slot);
             slots.push_back(slot);
         } else {
-            auto slot = scratch(arg->type);
+            auto slot = scratch(arg->m_Type);
             fn.store(expression(*arg), slot);
             slots.push_back(slot);
         }
     }
-    for (const auto& arg : call.args) {
+    for (const auto& arg : call.m_Args) {
         consume(*arg);
     }
     for (size_t i = 0; i < slots.size(); ++i) {
-        const int symbol = f->parameters[i].symbol;
+        const int symbol = f->m_Parameters[i].m_Symbol;
         const auto old = locals.find(symbol);
         saved.emplace_back(symbol,
                            old == locals.end() ? std::nullopt : std::optional<Local>(old->second));
         locals[symbol] = Local{slots[i], {}};
     }
     ++inlining;
-    auto value = expression(*inline_projection(*f));
+    auto value = expression(*InlineProjection(*f));
     --inlining;
     for (auto& [symbol, old] : saved) {
         if (old) {
@@ -491,8 +491,8 @@ Value Backend::call_value(const Expr& call, const Addr& dest) {
     if (const auto* c = c_callee(call)) {
         // R6a.6: C argument copies are freed with the statement's scratch. A Coerce scalar
         // result (Win64 `i128` as `<2 x i64>`) is reread through a scratch slot.
-        if (c->c_result.kind == CPass::Kind::Coerce && !memory(call.type)) {
-            auto spill = scratch(call.type);
+        if (c->c_result.kind == CPass::Kind::Coerce && !memory(call.m_Type)) {
+            auto spill = scratch(call.m_Type);
             c_store_result(c->c_result, value, spill);
             return fn.load(spill);
         }
@@ -500,13 +500,13 @@ Value Backend::call_value(const Expr& call, const Addr& dest) {
     }
     // args holds one entry per IR parameter: a Direct argument spans its leaves.
     size_t index = 0;
-    for (size_t i = 0; i < call.args.size(); ++i) {
-        const auto how = passing(call.args[i]->type);
+    for (size_t i = 0; i < call.m_Args.size(); ++i) {
+        const auto how = passing(call.m_Args[i]->m_Type);
         if (how == Passing::Direct) {
-            index += types.leaves(ir(call.args[i]->type)).size();
+            index += types.leaves(ir(call.m_Args[i]->m_Type)).size();
             continue;
         }
-        if (call.args[i]->type.slice()) {
+        if (call.m_Args[i]->m_Type.Slice()) {
             index += 2;
             continue;
         }
@@ -521,7 +521,7 @@ Value Backend::call_value(const Expr& call, const Addr& dest) {
             }
             const auto freed = *taken;
             taken_scratch.erase(std::next(taken).base());
-            spare_scratch[ir(call.args[i]->type)].push_back(freed);
+            spare_scratch[ir(call.m_Args[i]->m_Type)].push_back(freed);
         }
     }
     return value;
@@ -534,25 +534,25 @@ Value Backend::dynamic_call(const Expr& call, const std::vector<Arg>& operands, 
     // The signature from the call's own argument and result types; the `&I` receiver (Scalar
     // {ptr, ptr}) becomes the thin data pointer the implementing method takes.
     Function shape;
-    shape.result = call.type;
-    for (const auto& arg : call.args) {
+    shape.m_Result = call.m_Type;
+    for (const auto& arg : call.m_Args) {
         Agni::Parameter p{};
-        p.type = arg->type;
-        shape.parameters.push_back(std::move(p));
+        p.m_Type = arg->m_Type;
+        shape.m_Parameters.push_back(std::move(p));
     }
-    shape.link_name = "dyn";
+    shape.m_LinkName = "dyn";
     auto signature = this->signature(shape);
     signature.params[0] = types.ptr();
     const auto fat = operands[0].value;
     const auto data = fn.extract(fat, 0);
     const auto table = fn.extract(fat, 1);
     // d3 slice 3: a `&Fn(..)` call (no Interface) uses slot 0 of a one-call-slot vtable.
-    const auto count = call.dyn_interface ? call.dyn_interface->requirements.size() : 1;
-    const auto target = vtable_slot(table, count, static_cast<std::size_t>(call.dyn_slot));
+    const auto count = call.m_DynInterface ? call.m_DynInterface->m_Requirements.size() : 1;
+    const auto target = vtable_slot(table, count, static_cast<std::size_t>(call.m_DynSlot));
     std::vector<Arg> arguments = operands;
     arguments[0] = Arg(data);
     auto result = fn.call_indirect(signature, target, arguments, signature.sret ? &dest : nullptr);
-    if (call.args[0]->type.owned_closure()) {
+    if (call.m_Args[0]->m_Type.OwnedClosure()) {
         // d4 slice 3 (D753): an `own FnOnce(..)` call consumed `f`: free its box now. d4
         // slice 4 (D756): slot 0 (once_thunk) consumed the env itself, so no drop here.
         release_owned_closure(fat, false);
@@ -571,13 +571,13 @@ Value Backend::pointer_call(const Expr& call, const std::vector<Arg>& operands, 
         return result ? *result : Value{};
     }
     Function shape;
-    shape.result = call.type;
-    for (size_t i = 1; i < call.args.size(); ++i) {
+    shape.m_Result = call.m_Type;
+    for (size_t i = 1; i < call.m_Args.size(); ++i) {
         Agni::Parameter p{};
-        p.type = call.args[i]->type;
-        shape.parameters.push_back(std::move(p));
+        p.m_Type = call.m_Args[i]->m_Type;
+        shape.m_Parameters.push_back(std::move(p));
     }
-    shape.link_name = "fnptr";
+    shape.m_LinkName = "fnptr";
     const auto signature = this->signature(shape);
     const auto target = operands[0].value;
     const std::vector<Arg> arguments(operands.begin() + 1, operands.end());
@@ -585,14 +585,14 @@ Value Backend::pointer_call(const Expr& call, const std::vector<Arg>& operands, 
     return result ? *result : Value{};
 }
 Value Backend::invoke(const Expr& f, const std::vector<Arg>& operands, const Addr& dest) {
-    if (f.dyn_slot >= 0) {
+    if (f.m_DynSlot >= 0) {
         return dynamic_call(f, operands, dest);
     }
-    if (f.dyn_slot == Expr::fn_pointer_slot) {
+    if (f.m_DynSlot == Expr::k_FnPointerSlot) {
         return pointer_call(f, operands, dest);
     }
-    const auto* variadic = module.callee(f.link_name).variadic ? c_callee(f) : nullptr;
-    const auto& callee = variadic ? *variadic : module.callee(f.link_name);
+    const auto* variadic = module.callee(f.m_LinkName).variadic ? c_callee(f) : nullptr;
+    const auto& callee = variadic ? *variadic : module.callee(f.m_LinkName);
     auto result = fn.call(callee, operands, callee.sret ? &dest : nullptr);
     return result ? *result : Value{};
 }
@@ -639,33 +639,33 @@ void Backend::emit_entry_point() {
         std::vector<Callee> entries;
         std::string list;
         size_t smoke_index = 0;
-        const auto& root = *program.units[0];
-        for (const auto& unit : program.units) {
-            if (unit->shipped_std || unit->package_id != root.package_id) {
+        const auto& root = *program.m_Units[0];
+        for (const auto& unit : program.m_Units) {
+            if (unit->m_ShippedStd || unit->m_PackageId != root.m_PackageId) {
                 continue;
             }
-            std::string declared = unit->module.name;
-            const std::string prefix = unit->package_id + '.';
-            if (!unit->package_id.empty() && declared.starts_with(prefix)) {
+            std::string declared = unit->m_Module.m_Name;
+            const std::string prefix = unit->m_PackageId + '.';
+            if (!unit->m_PackageId.empty() && declared.starts_with(prefix)) {
                 declared.erase(0, prefix.size());
             }
             std::string spelled;
             for (char c : declared) {
                 spelled += c == '.' ? std::string("::") : std::string(1, c);
             }
-            for (const auto& f : unit->module.functions) {
-                if (options.test && f.test) {
-                    entries.push_back(module.callee(f.link_name));
-                    list += spelled + '\t' + (f.test_panics.empty() ? "-" : f.test_panics) + '\t' +
-                            f.test_name;
-                    if (f.test_serial || !f.test_tags.empty()) {
+            for (const auto& f : unit->m_Module.m_Functions) {
+                if (options.test && f.m_Test) {
+                    entries.push_back(module.callee(f.m_LinkName));
+                    list += spelled + '\t' + (f.m_TestPanics.empty() ? "-" : f.m_TestPanics) + '\t' +
+                            f.m_TestName;
+                    if (f.m_TestSerial || !f.m_TestTags.empty()) {
                         list += '\t';
                         bool first_meta = true;
-                        if (f.test_serial) {
+                        if (f.m_TestSerial) {
                             list += "@serial";
                             first_meta = false;
                         }
-                        for (const auto& tag : f.test_tags) {
+                        for (const auto& tag : f.m_TestTags) {
                             if (!first_meta) {
                                 list += ',';
                             }
@@ -674,7 +674,7 @@ void Backend::emit_entry_point() {
                         }
                     }
                     list += '\n';
-                } else if (options.test && f.bench) {
+                } else if (options.test && f.m_Bench) {
                     Callee smoke{"$bench.smoke." + std::to_string(smoke_index++),
                                  types.void_type(),
                                  {},
@@ -691,14 +691,14 @@ void Backend::emit_entry_point() {
                     const auto one = fn.integer(types.i64(), "1");
                     fn.store(one, fn.element(slot, fn.integer(types.i64(), "0"), true));
                     fn.store(one, fn.element(slot, fn.integer(types.i64(), "1"), true));
-                    fn.call(module.callee(f.link_name), {Arg{slot.value(types)}});
+                    fn.call(module.callee(f.m_LinkName), {Arg{slot.value(types)}});
                     fn.ret();
                     fn.close();
                     entries.push_back(smoke);
-                    list += spelled + "\t-\tbench " + f.test_name + '\n';
-                } else if (options.bench && f.bench) {
-                    entries.push_back(module.callee(f.link_name));
-                    list += spelled + '\t' + f.test_name + '\n';
+                    list += spelled + "\t-\tbench " + f.m_TestName + '\n';
+                } else if (options.bench && f.m_Bench) {
+                    entries.push_back(module.callee(f.m_LinkName));
+                    list += spelled + '\t' + f.m_TestName + '\n';
                 }
             }
         }
@@ -712,35 +712,35 @@ void Backend::emit_entry_point() {
     // LC7: runtime startup hooks come strictly from `@runtime::hook(...)` on shipped-std
     // declarations.
     StartupHooks hooks;
-    const bool posix = std::string_view{program.target->os} != "windows";
+    const bool posix = std::string_view{program.m_Target->os} != "windows";
     const Function* async_main_runner = nullptr;
-    for (const auto& unit : program.units) {
-        if (!unit->shipped_std) {
+    for (const auto& unit : program.m_Units) {
+        if (!unit->m_ShippedStd) {
             continue;
         }
-        for (const auto& f : unit->module.functions) {
-            for (const auto& a : f.annotations) {
-                if (a.space != "runtime" || a.name != "hook" || !a.text) {
+        for (const auto& f : unit->m_Module.m_Functions) {
+            for (const auto& a : f.m_Annotations) {
+                if (a.m_Space != "runtime" || a.m_Name != "hook" || !a.m_Text) {
                     continue;
                 }
-                if (*a.text == "args") {
+                if (*a.m_Text == "args") {
                     hooks.args = hooks.args || posix;
-                } else if (*a.text == "ignore_sigpipe") {
+                } else if (*a.m_Text == "ignore_sigpipe") {
                     hooks.ignore_sigpipe = hooks.ignore_sigpipe || posix;
-                } else if (*a.text == "main_thread") {
+                } else if (*a.m_Text == "main_thread") {
                     hooks.main_thread = true;
-                } else if (*a.text == "executable") {
+                } else if (*a.m_Text == "executable") {
                     hooks.executable = true;
-                } else if (*a.text == "async_main" && f.generics.empty() && !f.async_function) {
+                } else if (*a.m_Text == "async_main" && f.m_Generics.empty() && !f.m_AsyncFunction) {
                     async_main_runner = &f;
                 }
             }
         }
     }
-    for (const auto& unit : program.units) {
-        for (const auto& f : unit->module.functions) {
-            if (f.panic_hook) {
-                hooks.panic_hook = f.link_name;
+    for (const auto& unit : program.m_Units) {
+        for (const auto& f : unit->m_Module.m_Functions) {
+            if (f.m_PanicHook) {
+                hooks.panic_hook = f.m_LinkName;
                 hooks.panic_hook_external = std::ranges::none_of(
                     cgu.fns, [&](const auto& entry) { return entry.function == &f; });
                 break;
@@ -751,25 +751,25 @@ void Backend::emit_entry_point() {
         }
     }
     const Function* async_main_entry = nullptr;
-    for (const auto& f : program.units[0]->module.functions) {
-        if (f.name == "$async_main" && f.parameters.empty() && !f.async_function) {
+    for (const auto& f : program.m_Units[0]->m_Module.m_Functions) {
+        if (f.m_Name == "$async_main" && f.m_Parameters.empty() && !f.m_AsyncFunction) {
             async_main_entry = &f;
             break;
         }
     }
-    for (const auto& f : program.units[0]->module.functions) {
-        if (f.name == "main") {
-            hooks.signed_status = !f.result.integer() || f.result.signed_int();
-            if (f.async_function) {
+    for (const auto& f : program.m_Units[0]->m_Module.m_Functions) {
+        if (f.m_Name == "main") {
+            hooks.signed_status = !f.m_Result.Integer() || f.m_Result.SignedInt();
+            if (f.m_AsyncFunction) {
                 if (async_main_entry) {
-                    module.entry_point(module.callee(async_main_entry->link_name), hooks);
+                    module.entry_point(module.callee(async_main_entry->m_LinkName), hooks);
                     continue;
                 }
-                if (f.async_op && f.async_poll && async_main_runner) {
-                    const auto ctor = module.callee(f.link_name);
-                    const auto runner = module.callee(async_main_runner->link_name);
-                    const auto status_ty = (f.result.form == Type::Named && f.result.integer())
-                                               ? ir(f.result)
+                if (f.m_AsyncOp && f.m_AsyncPoll && async_main_runner) {
+                    const auto ctor = module.callee(f.m_LinkName);
+                    const auto runner = module.callee(async_main_runner->m_LinkName);
+                    const auto status_ty = (f.m_Result.m_Form == Type::Form::Named && f.m_Result.Integer())
+                                               ? ir(f.m_Result)
                                                : types.void_type();
                     Callee wrapper{"$async.main", status_ty, {}, {}, {}};
                     module.declare(wrapper);
@@ -777,10 +777,10 @@ void Backend::emit_entry_point() {
                     if (debug()) {
                         sink.debug_artificial(wrapper.name);
                     }
-                    auto op_slot = fn.stack_slot("%main.op", ir(f.async_op->type));
+                    auto op_slot = fn.stack_slot("%main.op", ir(f.m_AsyncOp->m_Type));
                     auto ctor_val = fn.call(ctor, {}, ctor.sret ? &op_slot : nullptr);
                     if (!ctor.sret && ctor_val) {
-                        if (returning(f.async_op->type) == Passing::Direct) {
+                        if (returning(f.m_AsyncOp->m_Type) == Passing::Direct) {
                             fn.store_leaves(*ctor_val, op_slot);
                         } else {
                             fn.store(*ctor_val, op_slot);
@@ -790,7 +790,7 @@ void Backend::emit_entry_point() {
                     run_args.push_back(Arg{op_slot.value(types)});
                     if (runner.params.size() >= 2) {
                         run_args.push_back(
-                            Arg{module.function_address(module.callee(f.async_poll->link_name))});
+                            Arg{module.function_address(module.callee(f.m_AsyncPoll->m_LinkName))});
                     }
                     auto exit_val = fn.call(runner, run_args);
                     if (status_ty == types.void_type()) {
@@ -805,7 +805,7 @@ void Backend::emit_entry_point() {
                     continue;
                 }
             }
-            module.entry_point(module.callee(f.link_name), hooks);
+            module.entry_point(module.callee(f.m_LinkName), hooks);
         }
     }
 }

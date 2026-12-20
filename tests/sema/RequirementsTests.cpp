@@ -29,7 +29,7 @@ using testing::Require;
 void TestInterfaceArguments()
 {
     auto program = testing::CheckModule("interface Pair<Rhs=Self> {} struct Item {x:u32;}");
-    auto& unit = *program.units.front();
+    auto& unit = *program.m_Units.front();
     const auto k_Target = ResolveConformanceTarget(program, unit, Type{"Item"}, {1, 2});
     size_t calls = 0;
     const auto k_Self = [&]
@@ -38,19 +38,19 @@ void TestInterfaceArguments()
         return k_Target;
     };
     const auto k_Omitted = ResolveInterface(program, unit, Type{"Pair"}, {1, 2}, k_Self);
-    Require(calls == 1 && k_Omitted.m_Owner == &unit && k_Omitted.m_Home == &unit.module &&
-                k_Omitted.m_Interface == &unit.module.interfaces.front() &&
+    Require(calls == 1 && k_Omitted.m_Owner == &unit && k_Omitted.m_Home == &unit.m_Module &&
+                k_Omitted.m_Interface == &unit.m_Module.m_Interfaces.front() &&
                 k_Omitted.m_Arguments.at("Rhs") == k_Target && k_Omitted.m_InstanceArguments.at(0) == k_Target,
             "omitted interface parameter was not resolved as Self");
     Type written{"Pair"};
     auto arguments = std::make_shared<TypeArguments>(1);
-    arguments->at(0).type = Type{"u32"};
-    written.args = arguments;
+    arguments->at(0).m_Type = Type{"u32"};
+    written.m_Args = arguments;
     const auto k_Explicit = ResolveInterface(program, unit, written, {1, 2}, k_Self);
     Require(calls == 1 && k_Explicit.m_Arguments.at("Rhs") == Type{"u32"} && !k_Explicit.m_LocalArgument,
             "explicit interface argument evaluated the default");
-    CheckConformanceSafety(*unit.source, true, *k_Explicit.m_Interface, {2, 3});
-    Require(unit.source->m_Diagnostics.size() == 1 && unit.source->m_Diagnostics.front().m_Code == "E0102",
+    CheckConformanceSafety(*unit.m_Source, true, *k_Explicit.m_Interface, {2, 3});
+    Require(unit.m_Source->m_Diagnostics.size() == 1 && unit.m_Source->m_Diagnostics.front().m_Code == "E0102",
             "unsafe marker lost its recoverable diagnostic");
     Require(IsStatementMethodTarget(program, Type{"u32"}) && !IsStatementMethodTarget(program, k_Target),
             "record and scalar methods followed the same lookup path");
@@ -58,10 +58,10 @@ void TestInterfaceArguments()
 void TestSafetyDiagnostics()
 {
     Interface raw;
-    raw.name = "Raw";
-    raw.unsafe_interface = true;
+    raw.m_Name = "Raw";
+    raw.m_UnsafeInterface = true;
     Interface safe;
-    safe.name = "Safe";
+    safe.m_Name = "Safe";
     Source source{"item.agni", "item\nimpl Raw", {}};
     Source other{"other.agni", "impl unsafe Safe", {}};
     const auto k_Before = LastFailure();
@@ -117,8 +117,8 @@ void TestSafetyDiagnostics()
 void TestSafetyCutoff()
 {
     Interface raw;
-    raw.name = "Raw";
-    raw.unsafe_interface = true;
+    raw.m_Name = "Raw";
+    raw.m_UnsafeInterface = true;
     Source source{"item.agni", "impl Raw", {}};
     const auto k_Limit = ErrorLimit();
     Require(k_Limit > 0, "cutoff test requires the default error limit");
@@ -158,9 +158,9 @@ void TestSafetyRegistration()
 {
     const auto k_List = testing::CheckModule("unsafe interface Raw {} struct Item impl Raw {}", true);
     const auto k_Statement = testing::CheckModule("interface Safe {} u32 impl unsafe Safe;", true);
-    Require(k_List.units.front()->source->m_Diagnostics.front().m_Code == "E0422" &&
-                k_Statement.units.front()->source->m_Diagnostics.front().m_Code == "E0102" &&
-                k_List.root_conformances.size() == 1 && k_Statement.root_conformances.size() == 1,
+    Require(k_List.m_Units.front()->m_Source->m_Diagnostics.front().m_Code == "E0422" &&
+                k_Statement.m_Units.front()->m_Source->m_Diagnostics.front().m_Code == "E0102" &&
+                k_List.m_RootConformances.size() == 1 && k_Statement.m_RootConformances.size() == 1,
             "a marker diagnostic suppressed conformance registration");
 }
 
@@ -168,18 +168,18 @@ void TestRequirementParts()
 {
     auto program = testing::CheckModule("interface Read {type Item; fn read(self:&Self,n:u32):Self.Item;} struct "
                                         "Box {v:u32;} fn readBox(self:&Box,n:u32):u32{return self.v;}");
-    auto& unit = *program.units.front();
-    const auto& interface = unit.module.interfaces.front();
-    const auto& requirement = interface.requirements.front();
-    const auto& method = unit.module.functions.front();
-    const auto& target = program.structures->at("test.Box")->type;
+    auto& unit = *program.m_Units.front();
+    const auto& interface = unit.m_Module.m_Interfaces.front();
+    const auto& requirement = interface.m_Requirements.front();
+    const auto& method = unit.m_Module.m_Functions.front();
+    const auto& target = program.m_Structures->at("test.Box")->m_Type;
     RequirementMatcher matcher(program);
-    for (const auto& parameter : requirement.parameters)
-        matcher.Resolve(unit, interface, parameter.type, parameter.span);
-    matcher.Resolve(unit, interface, requirement.result, requirement.span);
-    const auto& concrete = requirement.parameters.at(1).type;
+    for (const auto& parameter : requirement.m_Parameters)
+        matcher.Resolve(unit, interface, parameter.m_Type, parameter.m_Span);
+    matcher.Resolve(unit, interface, requirement.m_Result, requirement.m_Span);
+    const auto& concrete = requirement.m_Parameters.at(1).m_Type;
     Require(matcher.Parts().at({&interface, &concrete}) == Type{"u32"} &&
-                !matcher.Parts().contains({&interface, &requirement.result}),
+                !matcher.Parts().contains({&interface, &requirement.m_Result}),
             "resolver cached unresolved Self parts");
     RequirementBindings bindings{&unit, &target, {{"Item", Type{"u32"}}}, &interface, {}};
     Require(matcher.Matches(requirement, method, bindings), "substituted method was rejected");

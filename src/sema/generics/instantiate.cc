@@ -59,24 +59,24 @@ constexpr size_t kGenericInstanceDepthLimit = 256;
 // stored depth, composites their element's, everything else 0.
 size_t InstanceDepth(const Program& program, const Type& type) {
   size_t depth = 0;
-  if (type.element) {
-    depth = InstanceDepth(program, *type.element);
+  if (type.m_Element) {
+    depth = InstanceDepth(program, *type.m_Element);
   }
-  if (type.error) {
-    depth = std::max(depth, InstanceDepth(program, *type.error));
+  if (type.m_Error) {
+    depth = std::max(depth, InstanceDepth(program, *type.m_Error));
   }
-  if (type.params) {
-    for (const auto& p : *type.params) {
+  if (type.m_Params) {
+    for (const auto& p : *type.m_Params) {
       depth = std::max(depth, InstanceDepth(program, p));
     }
   }
-  if (type.form == Type::Named) {
-    if (auto s = program.structures->find(type.name);
-        s != program.structures->end()) {
-      depth = std::max(depth, s->second->instance_depth);
-    } else if (auto e = program.enumerations->find(type.name);
-               e != program.enumerations->end()) {
-      depth = std::max(depth, e->second->instance_depth);
+  if (type.m_Form == Type::Form::Named) {
+    if (auto s = program.m_Structures->find(type.m_Name);
+        s != program.m_Structures->end()) {
+      depth = std::max(depth, s->second->m_InstanceDepth);
+    } else if (auto e = program.m_Enumerations->find(type.m_Name);
+               e != program.m_Enumerations->end()) {
+      depth = std::max(depth, e->second->m_InstanceDepth);
     }
   }
   return depth;
@@ -90,24 +90,24 @@ size_t InstanceDepth(const Program& program, const Type& type) {
 // `Pair<i32>`. The field / variant lists match the template's one to one (made
 // from them in order).
 void CopyInstanceAnnotations(Structure& instance, const Structure& generic) {
-  instance.user_annotations = generic.user_annotations;
-  for (size_t i = 0; i < instance.fields.size() && i < generic.fields.size();
+  instance.m_UserAnnotations = generic.m_UserAnnotations;
+  for (size_t i = 0; i < instance.m_Fields.size() && i < generic.m_Fields.size();
        ++i) {
-    instance.fields[i].user_annotations = generic.fields[i].user_annotations;
+    instance.m_Fields[i].m_UserAnnotations = generic.m_Fields[i].m_UserAnnotations;
   }
 }
 void CopyInstanceAnnotations(Enumeration& instance,
                              const Enumeration& generic) {
-  instance.annotations = generic.annotations;
-  instance.user_annotations = generic.user_annotations;
+  instance.m_Annotations = generic.m_Annotations;
+  instance.m_UserAnnotations = generic.m_UserAnnotations;
   for (size_t v = 0;
-       v < instance.variants.size() && v < generic.variants.size(); ++v) {
-    auto& variant = instance.variants[v];
-    const auto& from = generic.variants[v];
-    variant.user_annotations = from.user_annotations;
-    for (size_t i = 0; i < variant.fields.size() && i < from.fields.size();
+       v < instance.m_Variants.size() && v < generic.m_Variants.size(); ++v) {
+    auto& variant = instance.m_Variants[v];
+    const auto& from = generic.m_Variants[v];
+    variant.m_UserAnnotations = from.m_UserAnnotations;
+    for (size_t i = 0; i < variant.m_Fields.size() && i < from.m_Fields.size();
          ++i) {
-      variant.fields[i].user_annotations = from.fields[i].user_annotations;
+      variant.m_Fields[i].m_UserAnnotations = from.m_Fields[i].m_UserAnnotations;
     }
   }
 }
@@ -117,16 +117,16 @@ void CopyInstanceAnnotations(Enumeration& instance,
 // cannot be formed (the unconditional Share / Transfer markers on Atomic<T> are
 // sound because only scalars and raw pointers pass).
 std::string AtomicLockFree(const Program& program, const Type& value) {
-  if (value.form == Type::Parameter) {
+  if (value.m_Form == Type::Form::Parameter) {
     return {};  // a generic body: each instance is checked where it is made
   }
-  const std::string name(value.name.str());
-  const bool flag = value.form == Type::Named && name == "bool";
+  const std::string name(value.m_Name.Str());
+  const bool flag = value.m_Form == Type::Form::Named && name == "bool";
   const bool wide =
-      value.form == Type::Named && (name == "u128" || name == "i128");
-  const std::string target = program.target->name;
+      value.m_Form == Type::Form::Named && (name == "u128" || name == "i128");
+  const std::string target = program.m_Target->name;
   if (wide) {
-    if (std::string_view(program.target->arch) == "x86_64") {
+    if (std::string_view(program.m_Target->arch) == "x86_64") {
       return std::string(name)
           .append(" atomics on ")
           .append(target)
@@ -134,12 +134,12 @@ std::string AtomicLockFree(const Program& program, const Type& value) {
               " need cx16 (cpu = \"x86-64-v2\"); use a Mutex or two 64-bit "
               "atomics");
     }
-  } else if (!value.pointer() && !value.null_niche() && !flag &&
-             !value.integer()) {
+  } else if (!value.Pointer() && !value.NullNiche() && !flag &&
+             !value.Integer()) {
     // H4.2c (D889): `T*?` is one pointer word (null niche), so `Atomic<T*?>` is
     // lock-free.
     return std::string("no lock-free atomic for `")
-        .append(display_diagnostic_type(program, value))
+        .append(DisplayDiagnosticType(program, value))
         .append("` on ")
         .append(target)
         .append(
@@ -159,34 +159,34 @@ Type InstantiateType(Program& program, const Structure* structure,
     effect->TypeInstance(structure, enumeration, args);
   }
   const auto& generics =
-      structure ? structure->generics : enumeration->generics;
+      structure ? structure->m_Generics : enumeration->m_Generics;
   bool bounded = false;
   for (const auto& p : generics) {
-    bounded = bounded || p.copy_bound || p.plain_bound || p.share_bound ||
-              p.transfer_bound || p.reload_safe_bound || p.record_bound ||
-              p.enum_bound || p.no_drop_bound || p.owned_bound ||
-              p.fn_signature.has_value() || !p.interfaces.empty();
+    bounded = bounded || p.m_CopyBound || p.m_PlainBound || p.m_ShareBound ||
+              p.m_TransferBound || p.m_ReloadSafeBound || p.m_RecordBound ||
+              p.m_EnumBound || p.m_NoDropBound || p.m_OwnedBound ||
+              p.m_FnSignature.HasValue() || !p.m_Interfaces.empty();
   }
   bool defer_bounds = false;
-  if (use && !program.navigating) {
+  if (use && !program.m_Navigating) {
     bool concrete = true;
     for (const auto& a : args) {
       concrete = concrete && !TypeMentionsParameter(a);
     }
-    if (bounded && (!concrete || program.instance_bounds_ready)) {
+    if (bounded && (!concrete || program.m_InstanceBoundsReady)) {
       CheckInstanceBounds(program, generics, args,
-                          (structure ? structure->name : enumeration->name),
+                          (structure ? structure->m_Name : enumeration->m_Name),
                           *use, use_span);
       if (HasThreadBail()) {
         return Type{};
       }
     }
-    defer_bounds = bounded && concrete && !program.instance_bounds_ready;
+    defer_bounds = bounded && concrete && !program.m_InstanceBoundsReady;
   }
   // H4.2: `Atomic<T>` with a T that has no lock-free atomic is E0860 where it
   // is formed.
-  if (use && !program.navigating &&
-      program.is_lang_item(LangItem::Atomic, structure) && args.size() == 1) {
+  if (use && !program.m_Navigating &&
+      program.IsLangItem(LangItem::Atomic, structure) && args.size() == 1) {
     if (const auto why = AtomicLockFree(program, args[0]); !why.empty()) {
       if (Source* err_src = ActiveUnitSource(*use)) {
         RecordThreadStop(*err_src, "E0860", why, use_span);
@@ -195,18 +195,18 @@ Type InstantiateType(Program& program, const Structure* structure,
     }
   }
   std::string name =
-      (structure ? structure->type.name : enumeration->type.name).str() + "<";
+      (structure ? structure->m_Type.m_Name : enumeration->m_Type.m_Name).Str() + "<";
   bool parametric = false;
   for (size_t i = 0; i < args.size(); ++i) {
     parametric = parametric || TypeMentionsParameter(args[i]);
     if (i) {
       name += ", ";
     }
-    name += args[i].name.str();
-    if (parametric && args[i].form != Type::Named) {
-      append_parameter_key(
+    name += args[i].m_Name.Str();
+    if (parametric && args[i].m_Form != Type::Form::Named) {
+      AppendParameterKey(
           name, args[i],
-          structure ? structure->module_name : enumeration->module_name);
+          structure ? structure->m_ModuleName : enumeration->m_ModuleName);
     }
   }
   name += '>';
@@ -215,62 +215,62 @@ Type InstantiateType(Program& program, const Structure* structure,
       DeferNonInstanceTask();
       return Type{};
     }
-    program.instance_bound_checks.emplace_back(name, use, use_span);
+    program.m_InstanceBoundChecks.emplace_back(name, use, use_span);
   }
   // A root recheck reusing a parametric instance another unit made reads that
   // unit's parameter leaves where a full check may have made it anew from the
   // root's: check in full instead.
   const Unit* root_for_use =
-      program.units.empty() ? nullptr : program.units[0].get();
+      program.m_Units.empty() ? nullptr : program.m_Units[0].get();
   const Unit* cur_checking_unit = ActiveCheckingUnit(program);
   const bool non_root_context =
       cur_checking_unit != nullptr && cur_checking_unit != root_for_use;
   const auto same_param_traits = [](auto&& self, const Type& a,
                                     const Type& b) -> bool {
-    if (a.form != b.form) {
+    if (a.m_Form != b.m_Form) {
       return false;
     }
-    const bool check_traits = a.form == Type::Parameter ||
-                              (a.traits && a.traits->parametric) ||
-                              (b.traits && b.traits->parametric);
+    const bool check_traits = a.m_Form == Type::Form::Parameter ||
+                              (a.m_Traits && a.m_Traits->m_Parametric) ||
+                              (b.m_Traits && b.m_Traits->m_Parametric);
     if (check_traits) {
-      const bool ta = a.traits != nullptr;
-      const bool tb = b.traits != nullptr;
+      const bool ta = a.m_Traits != nullptr;
+      const bool tb = b.m_Traits != nullptr;
       if (ta != tb) {
         return false;
       }
-      if (ta && (a.traits->copyable != b.traits->copyable ||
-                 a.traits->borrows != b.traits->borrows ||
-                 a.traits->linear != b.traits->linear ||
-                 a.traits->linear_root != b.traits->linear_root ||
-                 a.traits->share != b.traits->share ||
-                 a.traits->transfer != b.traits->transfer ||
-                 a.traits->reload_safe != b.traits->reload_safe ||
-                 a.traits->plain != b.traits->plain)) {
+      if (ta && (a.m_Traits->m_Copyable != b.m_Traits->m_Copyable ||
+                 a.m_Traits->m_Borrows != b.m_Traits->m_Borrows ||
+                 a.m_Traits->m_Linear != b.m_Traits->m_Linear ||
+                 a.m_Traits->m_LinearRoot != b.m_Traits->m_LinearRoot ||
+                 a.m_Traits->m_Share != b.m_Traits->m_Share ||
+                 a.m_Traits->m_Transfer != b.m_Traits->m_Transfer ||
+                 a.m_Traits->m_ReloadSafe != b.m_Traits->m_ReloadSafe ||
+                 a.m_Traits->m_Plain != b.m_Traits->m_Plain)) {
         return false;
       }
     }
-    if (static_cast<bool>(a.element) != static_cast<bool>(b.element)) {
+    if (static_cast<bool>(a.m_Element) != static_cast<bool>(b.m_Element)) {
       return false;
     }
-    if (a.element && !self(self, *a.element, *b.element)) {
+    if (a.m_Element && !self(self, *a.m_Element, *b.m_Element)) {
       return false;
     }
-    if (static_cast<bool>(a.error) != static_cast<bool>(b.error)) {
+    if (static_cast<bool>(a.m_Error) != static_cast<bool>(b.m_Error)) {
       return false;
     }
-    if (a.error && !self(self, *a.error, *b.error)) {
+    if (a.m_Error && !self(self, *a.m_Error, *b.m_Error)) {
       return false;
     }
-    if (static_cast<bool>(a.params) != static_cast<bool>(b.params)) {
+    if (static_cast<bool>(a.m_Params) != static_cast<bool>(b.m_Params)) {
       return false;
     }
-    if (a.params) {
-      if (a.params->size() != b.params->size()) {
+    if (a.m_Params) {
+      if (a.m_Params->size() != b.m_Params->size()) {
         return false;
       }
-      for (size_t j = 0; j < a.params->size(); ++j) {
-        if (!self(self, (*a.params)[j], (*b.params)[j])) {
+      for (size_t j = 0; j < a.m_Params->size(); ++j) {
+        if (!self(self, (*a.m_Params)[j], (*b.m_Params)[j])) {
           return false;
         }
       }
@@ -282,17 +282,17 @@ Type InstantiateType(Program& program, const Structure* structure,
       if (non_root_context) {
         ctx->touched_non_root_structs.push_back(&instance);
       }
-      if (program.root_rechecking && !instance.root_made &&
-          instance.type.traits && instance.type.traits->parametric) {
+      if (program.m_RootRechecking && !instance.m_RootMade &&
+          instance.m_Type.m_Traits && instance.m_Type.m_Traits->m_Parametric) {
         ctx->reclaim_failed = true;
       }
-      if (program.has_snapshot_hydrated && !program.root_rechecking &&
-          !instance.root_made && instance.type.traits &&
-          instance.type.traits->parametric && cur_checking_unit &&
-          !cur_checking_unit->snapshot_hydrated &&
-          instance.instance_args.size() == args.size()) {
+      if (program.m_HasSnapshotHydrated && !program.m_RootRechecking &&
+          !instance.m_RootMade && instance.m_Type.m_Traits &&
+          instance.m_Type.m_Traits->m_Parametric && cur_checking_unit &&
+          !cur_checking_unit->m_SnapshotHydrated &&
+          instance.m_InstanceArgs.size() == args.size()) {
         for (size_t i = 0; i < args.size(); ++i) {
-          if (!same_param_traits(same_param_traits, instance.instance_args[i],
+          if (!same_param_traits(same_param_traits, instance.m_InstanceArgs[i],
                                  args[i])) {
             ctx->snapshot_reclaim_failed = true;
             break;
@@ -302,21 +302,21 @@ Type InstantiateType(Program& program, const Structure* structure,
       return;
     }
     if (non_root_context) {
-      instance.non_root_used = true;
+      instance.m_NonRootUsed = true;
     }
-    if (program.root_rechecking && !instance.root_made &&
-        instance.type.traits && instance.type.traits->parametric) {
-      program.reclaim_failed = true;
+    if (program.m_RootRechecking && !instance.m_RootMade &&
+        instance.m_Type.m_Traits && instance.m_Type.m_Traits->m_Parametric) {
+      program.m_ReclaimFailed = true;
     }
-    if (program.has_snapshot_hydrated && !program.root_rechecking &&
-        !instance.root_made && instance.type.traits &&
-        instance.type.traits->parametric && cur_checking_unit &&
-        !cur_checking_unit->snapshot_hydrated &&
-        instance.instance_args.size() == args.size()) {
+    if (program.m_HasSnapshotHydrated && !program.m_RootRechecking &&
+        !instance.m_RootMade && instance.m_Type.m_Traits &&
+        instance.m_Type.m_Traits->m_Parametric && cur_checking_unit &&
+        !cur_checking_unit->m_SnapshotHydrated &&
+        instance.m_InstanceArgs.size() == args.size()) {
       for (size_t i = 0; i < args.size(); ++i) {
-        if (!same_param_traits(same_param_traits, instance.instance_args[i],
+        if (!same_param_traits(same_param_traits, instance.m_InstanceArgs[i],
                                args[i])) {
-          program.snapshot_reclaim_failed = true;
+          program.m_SnapshotReclaimFailed = true;
           break;
         }
       }
@@ -327,17 +327,17 @@ Type InstantiateType(Program& program, const Structure* structure,
       if (non_root_context) {
         ctx->touched_non_root_enums.push_back(&instance);
       }
-      if (program.root_rechecking && !instance.root_made &&
-          instance.type.traits && instance.type.traits->parametric) {
+      if (program.m_RootRechecking && !instance.m_RootMade &&
+          instance.m_Type.m_Traits && instance.m_Type.m_Traits->m_Parametric) {
         ctx->reclaim_failed = true;
       }
-      if (program.has_snapshot_hydrated && !program.root_rechecking &&
-          !instance.root_made && instance.type.traits &&
-          instance.type.traits->parametric && cur_checking_unit &&
-          !cur_checking_unit->snapshot_hydrated &&
-          instance.instance_args.size() == args.size()) {
+      if (program.m_HasSnapshotHydrated && !program.m_RootRechecking &&
+          !instance.m_RootMade && instance.m_Type.m_Traits &&
+          instance.m_Type.m_Traits->m_Parametric && cur_checking_unit &&
+          !cur_checking_unit->m_SnapshotHydrated &&
+          instance.m_InstanceArgs.size() == args.size()) {
         for (size_t i = 0; i < args.size(); ++i) {
-          if (!same_param_traits(same_param_traits, instance.instance_args[i],
+          if (!same_param_traits(same_param_traits, instance.m_InstanceArgs[i],
                                  args[i])) {
             ctx->snapshot_reclaim_failed = true;
             break;
@@ -347,61 +347,61 @@ Type InstantiateType(Program& program, const Structure* structure,
       return;
     }
     if (non_root_context) {
-      instance.non_root_used = true;
+      instance.m_NonRootUsed = true;
     }
-    if (program.root_rechecking && !instance.root_made &&
-        instance.type.traits && instance.type.traits->parametric) {
-      program.reclaim_failed = true;
+    if (program.m_RootRechecking && !instance.m_RootMade &&
+        instance.m_Type.m_Traits && instance.m_Type.m_Traits->m_Parametric) {
+      program.m_ReclaimFailed = true;
     }
-    if (program.has_snapshot_hydrated && !program.root_rechecking &&
-        !instance.root_made && instance.type.traits &&
-        instance.type.traits->parametric && cur_checking_unit &&
-        !cur_checking_unit->snapshot_hydrated &&
-        instance.instance_args.size() == args.size()) {
+    if (program.m_HasSnapshotHydrated && !program.m_RootRechecking &&
+        !instance.m_RootMade && instance.m_Type.m_Traits &&
+        instance.m_Type.m_Traits->m_Parametric && cur_checking_unit &&
+        !cur_checking_unit->m_SnapshotHydrated &&
+        instance.m_InstanceArgs.size() == args.size()) {
       for (size_t i = 0; i < args.size(); ++i) {
-        if (!same_param_traits(same_param_traits, instance.instance_args[i],
+        if (!same_param_traits(same_param_traits, instance.m_InstanceArgs[i],
                                args[i])) {
-          program.snapshot_reclaim_failed = true;
+          program.m_SnapshotReclaimFailed = true;
           break;
         }
       }
     }
   };
-  if (auto s = program.structures->find(name); s != program.structures->end()) {
-    if (s->second->poisoned && !program.navigating) {
+  if (auto s = program.m_Structures->find(name); s != program.m_Structures->end()) {
+    if (s->second->m_Poisoned && !program.m_Navigating) {
       RecordThreadPoisoned();
       return Type{};
     }
     reused_struct(*s->second);
-    return s->second->type;
+    return s->second->m_Type;
   }
-  if (auto e = program.enumerations->find(name);
-      e != program.enumerations->end()) {
-    if (e->second->poisoned && !program.navigating) {
+  if (auto e = program.m_Enumerations->find(name);
+      e != program.m_Enumerations->end()) {
+    if (e->second->m_Poisoned && !program.m_Navigating) {
       RecordThreadPoisoned();
       return Type{};
     }
     reused_enum(*e->second);
-    return e->second->type;
+    return e->second->m_Type;
   }
   // Navigation reads checker state only (like an unresolved alias): making an
   // instance here would pay layout work and add program state outside checking.
   // Every instance a source spells was made by checking, so a lookup that
   // misses has nothing to describe.
-  if (program.navigating) {
+  if (program.m_Navigating) {
     RecordThreadPoisoned();
     return Type{};
   }
   if (active_body_ctx && active_body_ctx->speculative) {
     if (!parametric &&
-        (!structure || (!structure->closure && !structure->async_fn))) {
+        (!structure || (!structure->m_Closure && !structure->m_AsyncFn))) {
       DeferredInstanceRequest req;
       req.kind = structure
                      ? DeferredInstanceRequest::Kind::kStructureInstance
                      : DeferredInstanceRequest::Kind::kEnumerationInstance;
       req.canonical_key = std::move(name);
       req.template_name =
-          (structure ? structure->type.name : enumeration->type.name).str();
+          (structure ? structure->m_Type.m_Name : enumeration->m_Type.m_Name).Str();
       req.args = std::move(args);
       req.use_span = use_span;
       DeferInstanceTask(std::move(req));
@@ -415,18 +415,18 @@ Type InstantiateType(Program& program, const Structure* structure,
   // do not count it: the instance names spend the same per-source-byte budget,
   // so the growth ends in E0002 (a linear growth ends at the type nesting
   // limit).
-  program.instance_name_bytes += name.size();
-  if (program.instance_name_bytes > program.type_name_budget) {
+  program.m_InstanceNameBytes += name.size();
+  if (program.m_InstanceNameBytes > program.m_TypeNameBudget) {
     auto& unit = use ? *use
-                     : *(structure ? structure->generic_unit
-                                   : enumeration->generic_unit);
+                     : *(structure ? structure->m_GenericUnit
+                                   : enumeration->m_GenericUnit);
     RecordThreadStop(
-        *unit.source, "E0002",
+        *unit.m_Source, "E0002",
         "generic instance names exceed " +
-            std::to_string(Program::type_name_bytes_per_source_byte) +
+            std::to_string(Program::k_TypeNameBytesPerSourceByte) +
             " bytes per source byte (at least 64 MiB); a generic type that "
             "instantiates itself with ever larger arguments never ends",
-        use ? use_span : (structure ? structure->span : enumeration->span));
+        use ? use_span : (structure ? structure->m_Span : enumeration->m_Span));
     return Type{};
   }
   // D481: instance args nest through other instances
@@ -442,31 +442,31 @@ Type InstantiateType(Program& program, const Structure* structure,
   ++depth;
   if (depth > kGenericInstanceDepthLimit) {
     auto& unit = use ? *use
-                     : *(structure ? structure->generic_unit
-                                   : enumeration->generic_unit);
+                     : *(structure ? structure->m_GenericUnit
+                                   : enumeration->m_GenericUnit);
     RecordThreadStop(
-        *unit.source, "E0002",
+        *unit.m_Source, "E0002",
         "generic instance of '" +
-            (structure ? structure->name : enumeration->name) +
+            (structure ? structure->m_Name : enumeration->m_Name) +
             "' nests more than " + std::to_string(kGenericInstanceDepthLimit) +
             " levels of generic type arguments; a generic type or fn that "
             "instantiates "
             "itself with ever larger arguments never ends",
-        use ? use_span : (structure ? structure->span : enumeration->span));
+        use ? use_span : (structure ? structure->m_Span : enumeration->m_Span));
     return Type{};
   }
   // A root recheck keeps only instances made for other units
   // (forget_root_checking): the unit a phase visits decides (a root use through
   // a lib alias resolves in lib's unit).
-  const Unit* root = program.units.empty() ? nullptr : program.units[0].get();
+  const Unit* root = program.m_Units.empty() ? nullptr : program.m_Units[0].get();
   // D1101: a request with no use site (a generic body's own spelling,
   // `Uninit<Self<T>>`) is the visited unit's; only with neither known is it the
   // root's.
   const bool root_made =
-      use == root || !program.checking_unit || program.checking_unit == root;
+      use == root || !program.m_CheckingUnit || program.m_CheckingUnit == root;
   std::vector<GenericParam> bound = generics;
   for (size_t i = 0; i < bound.size(); ++i) {
-    bound[i].type = args[i];
+    bound[i].m_Type = args[i];
   }
   // Fields resolve with the parameters bound. After traits_final (an instance
   // made in a body) the initial field fold is provisional until the outermost
@@ -497,7 +497,7 @@ Type InstantiateType(Program& program, const Structure* structure,
     if (HasThreadBail()) {
       return;
     }
-    if (program.traits_final) {
+    if (program.m_TraitsFinal) {
       settle();
       ActiveUnsettledInstances(program).push_back(name);
       if (ActiveInstanceNesting(program) == 0) {
@@ -512,51 +512,51 @@ Type InstantiateType(Program& program, const Structure* structure,
   if (structure) {
     auto made = std::make_unique<Structure>();
     auto& instance = *made;
-    instance.name = structure->name;
-    instance.module_name = structure->module_name;
-    instance.span = structure->span;
-    instance.public_symbol = structure->public_symbol;
-    instance.annotations =
-        structure->annotations;  // H3.1b: an instance keeps its layout
-    instance.type = Type{name};
-    instance.type.traits = std::make_shared<TypeTraits>();
-    instance.type.traits->parametric = parametric;
-    instance.type.traits->never_drops =
-        program.is_lang_item(LangItem::Uninit, structure);
-    instance.type.traits->interior_root =
-        program.is_lang_item(LangItem::InteriorMut, structure);
-    instance.type.traits->destructor = structure->destructor != nullptr;
+    instance.m_Name = structure->m_Name;
+    instance.m_ModuleName = structure->m_ModuleName;
+    instance.m_Span = structure->m_Span;
+    instance.m_PublicSymbol = structure->m_PublicSymbol;
+    instance.m_Annotations =
+        structure->m_Annotations;  // H3.1b: an instance keeps its layout
+    instance.m_Type = Type{name};
+    instance.m_Type.m_Traits = std::make_shared<TypeTraits>();
+    instance.m_Type.m_Traits->m_Parametric = parametric;
+    instance.m_Type.m_Traits->m_NeverDrops =
+        program.IsLangItem(LangItem::Uninit, structure);
+    instance.m_Type.m_Traits->m_InteriorRoot =
+        program.IsLangItem(LangItem::InteriorMut, structure);
+    instance.m_Type.m_Traits->m_Destructor = structure->m_Destructor != nullptr;
     const bool keep_template_ref =
-        structure->closure || structure->async_fn || parametric ||
-        (structure->ref_struct && !TemplateStoresRefParam(*structure));
-    instance.type.traits->borrows = keep_template_ref && structure->ref_struct;
-    instance.ref_struct = keep_template_ref && structure->ref_struct;
-    instance.closure = structure->closure;
-    instance.closure_mutable = structure->closure_mutable;
-    instance.closure_once = structure->closure_once;
-    instance.instance_of = structure;
-    instance.instance_args = std::move(args);
-    instance.instance_depth = depth;
-    instance.root_made = root_made;
-    instance.non_root_used = !root_made;
-    (*program.structures)[name] = &instance;
-    program.structure_instances.push_back(std::move(made));
+        structure->m_Closure || structure->m_AsyncFn || parametric ||
+        (structure->m_RefStruct && !TemplateStoresRefParam(*structure));
+    instance.m_Type.m_Traits->m_Borrows = keep_template_ref && structure->m_RefStruct;
+    instance.m_RefStruct = keep_template_ref && structure->m_RefStruct;
+    instance.m_Closure = structure->m_Closure;
+    instance.m_ClosureMutable = structure->m_ClosureMutable;
+    instance.m_ClosureOnce = structure->m_ClosureOnce;
+    instance.m_InstanceOf = structure;
+    instance.m_InstanceArgs = std::move(args);
+    instance.m_InstanceDepth = depth;
+    instance.m_RootMade = root_made;
+    instance.m_NonRootUsed = !root_made;
+    (*program.m_Structures)[name] = &instance;
+    program.m_StructureInstances.push_back(std::move(made));
     build(
-        instance.poisoned,
+        instance.m_Poisoned,
         [&] {
           const DeprecatedSuppressGuard dep_guard(true);
-          if (structure->closure || structure->async_fn) {
+          if (structure->m_Closure || structure->m_AsyncFn) {
             // d3 slice 7 (D755): a generic closure env has resolved field types
             // (no written syntax): substitute the template's parameters. R9 s5:
             // so has a generic async fn's operation (all its parameter types).
-            const auto& bound_args = instance.instance_args;
+            const auto& bound_args = instance.m_InstanceArgs;
             std::function<Type(const Type&)> map = [&](const Type& t) -> Type {
               if (HasThreadBail()) {
                 return t;
               }
-              if (t.form == Type::Parameter) {
+              if (t.m_Form == Type::Form::Parameter) {
                 for (size_t i = 0; i < generics.size(); ++i) {
-                  if (generics[i].name == t.name.str()) {
+                  if (generics[i].m_Name == t.m_Name.Str()) {
                     return bound_args[i];
                   }
                 }
@@ -565,57 +565,57 @@ Type InstantiateType(Program& program, const Structure* structure,
               if (!TypeMentionsParameter(t)) {
                 return t;
               }
-              if (t.form == Type::Named) {
+              if (t.m_Form == Type::Form::Named) {
                 auto mapped = substitute_instance_type(program, t, map);
                 if (HasThreadBail()) {
                   return t;
                 }
                 return mapped;
               }
-              if (t.signature_leaf()) {  // H9.3d: a fn-type field keeps its
+              if (t.SignatureLeaf()) {  // H9.3d: a fn-type field keeps its
                                          // params
-                auto mapped = t.map_signature(map);
+                auto mapped = t.MapSignature(map);
                 if (HasThreadBail()) {
                   return t;
                 }
                 return mapped;
               }
-              auto element = map(*t.element);
+              auto element = map(*t.m_Element);
               if (HasThreadBail()) {
                 return t;
               }
-              if (t.form == Type::Result) {
-                auto err = map(*t.error);
+              if (t.m_Form == Type::Form::Result) {
+                auto err = map(*t.m_Error);
                 if (HasThreadBail()) {
                   return t;
                 }
-                return Type::result(std::move(element), std::move(err));
+                return Type::Result(std::move(element), std::move(err));
               }
-              if (t.form == Type::Array) {
+              if (t.m_Form == Type::Form::Array) {
                 return rebuild_array_type(std::move(element), t);
               }
-              return Type::compose(t.form, std::move(element));
+              return Type::Compose(t.m_Form, std::move(element));
             };
-            for (const auto& field : structure->fields) {
-              auto mapped = map(field.type);
+            for (const auto& field : structure->m_Fields) {
+              auto mapped = map(field.m_Type);
               if (HasThreadBail()) {
                 return;
               }
-              instance.fields.push_back(
-                  {field.name, std::move(mapped), field.span,
-                   field.public_symbol, field.package_only, field.doc,
-                   field.annotations});
-              instance.fields.back().has_default = field.has_default;
+              instance.m_Fields.push_back(
+                  {field.m_Name, std::move(mapped), field.m_Span,
+                   field.m_PublicSymbol, field.m_PackageOnly, field.m_Doc,
+                   field.m_Annotations});
+              instance.m_Fields.back().m_HasDefault = field.m_HasDefault;
             }
             return;
           }
           const UninitLinearArrayScope uninit_scope(
-              instance.type.traits->never_drops);
-          for (size_t i = 0; i < structure->fields.size(); ++i) {
-            const auto& field = structure->fields[i];
+              instance.m_Type.m_Traits->m_NeverDrops);
+          for (size_t i = 0; i < structure->m_Fields.size(); ++i) {
+            const auto& field = structure->m_Fields[i];
             auto resolved =
-                ResolveType(program, *structure->generic_unit,
-                            structure->written_fields.at(i), field.span);
+                ResolveType(program, *structure->m_GenericUnit,
+                            structure->m_WrittenFields.at(i), field.m_Span);
             if (HasThreadBail()) {
               return;
             }
@@ -623,88 +623,88 @@ Type InstantiateType(Program& program, const Structure* structure,
             // may be void, but storing it in an ordinary struct field would
             // emit a store with no operand. Enum payloads such as Poll<void>
             // are separate.
-            if (resolved.name == "void") {
-              VoidResultUse::Fail(program, *structure->generic_unit->source,
-                                  field.span, ValueRequirement::Field);
+            if (resolved.m_Name == "void") {
+              VoidResultUse::Fail(program, *structure->m_GenericUnit->m_Source,
+                                  field.m_Span, ValueRequirement::Field);
               return;
             }
-            instance.fields.push_back({field.name, std::move(resolved),
-                                       field.span, field.public_symbol,
-                                       field.package_only, field.doc,
-                                       field.annotations});
-            instance.fields.back().has_default = field.has_default;
+            instance.m_Fields.push_back({field.m_Name, std::move(resolved),
+                                       field.m_Span, field.m_PublicSymbol,
+                                       field.m_PackageOnly, field.m_Doc,
+                                       field.m_Annotations});
+            instance.m_Fields.back().m_HasDefault = field.m_HasDefault;
           }
           ComputeInstanceBorrows(instance);
         },
         [&] {
-          instance.linear = structure->linear;
+          instance.m_Linear = structure->m_Linear;
           settle_instance_traits(instance, false,
-                                 program.strict_capability_promises);
+                                 program.m_StrictCapabilityPromises);
         });
     if (HasThreadBail()) {
       return Type{};
     }
     CopyInstanceAnnotations(instance, *structure);
-    return instance.type;
+    return instance.m_Type;
   }
   auto made = std::make_unique<Enumeration>();
   auto& instance = *made;
-  instance.name = enumeration->name;
-  instance.module_name = enumeration->module_name;
-  instance.span = enumeration->span;
-  instance.public_symbol = enumeration->public_symbol;
-  instance.type = Type{name};
-  instance.type.traits = std::make_shared<TypeTraits>();
-  instance.type.traits->enumeration = true;
-  instance.type.traits->parametric = parametric;
-  instance.type.traits->destructor = enumeration->destructor != nullptr;
+  instance.m_Name = enumeration->m_Name;
+  instance.m_ModuleName = enumeration->m_ModuleName;
+  instance.m_Span = enumeration->m_Span;
+  instance.m_PublicSymbol = enumeration->m_PublicSymbol;
+  instance.m_Type = Type{name};
+  instance.m_Type.m_Traits = std::make_shared<TypeTraits>();
+  instance.m_Type.m_Traits->m_Enumeration = true;
+  instance.m_Type.m_Traits->m_Parametric = parametric;
+  instance.m_Type.m_Traits->m_Destructor = enumeration->m_Destructor != nullptr;
   const bool keep_template_ref =
-      enumeration->ref_enum &&
+      enumeration->m_RefEnum &&
       (parametric || !TemplateStoresRefParam(*enumeration));
-  instance.type.traits->borrows = keep_template_ref;
-  instance.ref_enum = keep_template_ref;
-  instance.linear = enumeration->linear;
-  instance.instance_of = enumeration;
-  instance.instance_args = std::move(args);
-  instance.instance_depth = depth;
-  instance.root_made = root_made;
-  instance.non_root_used = !root_made;
-  (*program.enumerations)[name] = &instance;
-  program.enumeration_instances.push_back(std::move(made));
+  instance.m_Type.m_Traits->m_Borrows = keep_template_ref;
+  instance.m_RefEnum = keep_template_ref;
+  instance.m_Linear = enumeration->m_Linear;
+  instance.m_InstanceOf = enumeration;
+  instance.m_InstanceArgs = std::move(args);
+  instance.m_InstanceDepth = depth;
+  instance.m_RootMade = root_made;
+  instance.m_NonRootUsed = !root_made;
+  (*program.m_Enumerations)[name] = &instance;
+  program.m_EnumerationInstances.push_back(std::move(made));
   build(
-      instance.poisoned,
+      instance.m_Poisoned,
       [&] {
         const DeprecatedSuppressGuard dep_guard(true);
-        for (size_t v = 0; v < enumeration->variants.size(); ++v) {
-          const auto& variant = enumeration->variants[v];
+        for (size_t v = 0; v < enumeration->m_Variants.size(); ++v) {
+          const auto& variant = enumeration->m_Variants[v];
           Variant copy{
-              variant.name,    variant.span,  {},
-              variant.doc,     variant.wraps, variant.target_conditions,
-              variant.inactive};
-          for (size_t i = 0; i < variant.fields.size(); ++i) {
-            const auto& field = variant.fields[i];
-            auto resolved = ResolveType(program, *enumeration->generic_unit,
-                                        enumeration->written_fields.at(v).at(i),
-                                        field.span);
+              variant.m_Name,    variant.m_Span,  {},
+              variant.m_Doc,     variant.m_Wraps, variant.m_TargetConditions,
+              variant.m_Inactive};
+          for (size_t i = 0; i < variant.m_Fields.size(); ++i) {
+            const auto& field = variant.m_Fields[i];
+            auto resolved = ResolveType(program, *enumeration->m_GenericUnit,
+                                        enumeration->m_WrittenFields.at(v).at(i),
+                                        field.m_Span);
             if (HasThreadBail()) {
               return;
             }
-            copy.fields.push_back({field.name, std::move(resolved), field.span,
-                                   field.public_symbol, field.package_only,
-                                   field.doc});
+            copy.m_Fields.push_back({field.m_Name, std::move(resolved), field.m_Span,
+                                   field.m_PublicSymbol, field.m_PackageOnly,
+                                   field.m_Doc});
           }
-          instance.variants.push_back(std::move(copy));
+          instance.m_Variants.push_back(std::move(copy));
         }
         ComputeInstanceBorrows(instance);
       },
       [&] {
-        settle_instance_traits(instance, program.strict_capability_promises);
+        settle_instance_traits(instance, program.m_StrictCapabilityPromises);
       });
   if (HasThreadBail()) {
     return Type{};
   }
   CopyInstanceAnnotations(instance, *enumeration);
-  return instance.type;
+  return instance.m_Type;
 }
 
 // L2.1 (D633): canonical structural anonymous tuple `(A, B, ...)`. Made on
@@ -721,41 +721,41 @@ Type MakeTuple(Program& program, Unit* use, std::vector<Type> elements,
     if (i != 0) {
       name += ", ";
     }
-    name += elements[i].name.str();
-    append_parameter_key(name, elements[i]);
+    name += elements[i].m_Name.Str();
+    AppendParameterKey(name, elements[i]);
   }
   name += ')';
-  if (auto existing = program.structures->find(name);
-      existing != program.structures->end()) {
-    if (existing->second->poisoned && !program.navigating) {
+  if (auto existing = program.m_Structures->find(name);
+      existing != program.m_Structures->end()) {
+    if (existing->second->m_Poisoned && !program.m_Navigating) {
       RecordThreadPoisoned();
       return Type{};
     }
     const Unit* root_for_use =
-        program.units.empty() ? nullptr : program.units[0].get();
+        program.m_Units.empty() ? nullptr : program.m_Units[0].get();
     const Unit* cur_checking_unit = ActiveCheckingUnit(program);
     if (auto* ctx = active_body_ctx) {
       if (cur_checking_unit != nullptr && cur_checking_unit != root_for_use) {
         ctx->touched_non_root_structs.push_back(existing->second);
       }
-      if (program.root_rechecking && !existing->second->root_made &&
-          existing->second->type.traits &&
-          existing->second->type.traits->parametric) {
+      if (program.m_RootRechecking && !existing->second->m_RootMade &&
+          existing->second->m_Type.m_Traits &&
+          existing->second->m_Type.m_Traits->m_Parametric) {
         ctx->reclaim_failed = true;
       }
-      return existing->second->type;
+      return existing->second->m_Type;
     }
     if (cur_checking_unit != nullptr && cur_checking_unit != root_for_use) {
-      existing->second->non_root_used = true;
+      existing->second->m_NonRootUsed = true;
     }
-    if (program.root_rechecking && !existing->second->root_made &&
-        existing->second->type.traits &&
-        existing->second->type.traits->parametric) {
-      program.reclaim_failed = true;
+    if (program.m_RootRechecking && !existing->second->m_RootMade &&
+        existing->second->m_Type.m_Traits &&
+        existing->second->m_Type.m_Traits->m_Parametric) {
+      program.m_ReclaimFailed = true;
     }
-    return existing->second->type;
+    return existing->second->m_Type;
   }
-  if (program.navigating) {
+  if (program.m_Navigating) {
     RecordThreadPoisoned();
     return Type{};
   }
@@ -774,13 +774,13 @@ Type MakeTuple(Program& program, Unit* use, std::vector<Type> elements,
     return Type{};
   }
   Unit* owner =
-      use ? use : (program.units.empty() ? nullptr : program.units[0].get());
-  program.instance_name_bytes += name.size();
-  if (program.instance_name_bytes > program.type_name_budget && owner) {
+      use ? use : (program.m_Units.empty() ? nullptr : program.m_Units[0].get());
+  program.m_InstanceNameBytes += name.size();
+  if (program.m_InstanceNameBytes > program.m_TypeNameBudget && owner) {
     RecordThreadStop(
-        *owner->source, "E0002",
+        *owner->m_Source, "E0002",
         "tuple type names exceed " +
-            std::to_string(Program::type_name_bytes_per_source_byte) +
+            std::to_string(Program::k_TypeNameBytesPerSourceByte) +
             " bytes per source byte (at least 64 MiB)",
         span);
     return Type{};
@@ -791,54 +791,54 @@ Type MakeTuple(Program& program, Unit* use, std::vector<Type> elements,
   }
   ++depth;
   if (depth > kGenericInstanceDepthLimit && owner) {
-    RecordThreadStop(*owner->source, "E0002",
+    RecordThreadStop(*owner->m_Source, "E0002",
                      "tuple type nests more than " +
                          std::to_string(kGenericInstanceDepthLimit) +
                          " levels of generic type arguments",
                      span);
     return Type{};
   }
-  const Unit* root = program.units.empty() ? nullptr : program.units[0].get();
-  const bool root_made = !use || use == root || !program.checking_unit ||
-                         program.checking_unit == root;
+  const Unit* root = program.m_Units.empty() ? nullptr : program.m_Units[0].get();
+  const bool root_made = !use || use == root || !program.m_CheckingUnit ||
+                         program.m_CheckingUnit == root;
   const bool borrows = std::ranges::any_of(
-      elements, [](const Type& e) { return e.contains_borrow(); });
+      elements, [](const Type& e) { return e.ContainsBorrow(); });
   auto made = std::make_unique<Structure>();
   auto& instance = *made;
-  instance.tuple = true;
-  instance.name = name;
-  instance.span = span;
-  instance.public_symbol = true;
-  instance.generic_unit = owner;
-  instance.ref_struct = borrows;
-  instance.instance_args = elements;
-  instance.instance_depth = depth;
-  instance.root_made = root_made;
-  instance.non_root_used = !root_made;
-  instance.fields.reserve(elements.size());
+  instance.m_Tuple = true;
+  instance.m_Name = name;
+  instance.m_Span = span;
+  instance.m_PublicSymbol = true;
+  instance.m_GenericUnit = owner;
+  instance.m_RefStruct = borrows;
+  instance.m_InstanceArgs = elements;
+  instance.m_InstanceDepth = depth;
+  instance.m_RootMade = root_made;
+  instance.m_NonRootUsed = !root_made;
+  instance.m_Fields.reserve(elements.size());
   for (size_t i = 0; i < elements.size(); ++i) {
-    instance.fields.push_back(
+    instance.m_Fields.push_back(
         Field{std::to_string(i), elements[i], span, true});
   }
-  instance.type = Type{name};
-  instance.type.params =
+  instance.m_Type = Type{name};
+  instance.m_Type.m_Params =
       std::make_shared<const std::vector<Type>>(std::move(elements));
-  instance.type.traits = std::make_shared<TypeTraits>();
-  instance.type.traits->parametric = parametric;
-  instance.type.traits->borrows = borrows;
+  instance.m_Type.m_Traits = std::make_shared<TypeTraits>();
+  instance.m_Type.m_Traits->m_Parametric = parametric;
+  instance.m_Type.m_Traits->m_Borrows = borrows;
   settle_fields(instance);
-  (*program.structures)[name] = &instance;
-  program.tuple_structures.push_back(std::move(made));
-  if (program.traits_final) {
-    program.unsettled_instances.push_back(name);
-    if (program.instance_nesting == 0) {
+  (*program.m_Structures)[name] = &instance;
+  program.m_TupleStructures.push_back(std::move(made));
+  if (program.m_TraitsFinal) {
+    program.m_UnsettledInstances.push_back(name);
+    if (program.m_InstanceNesting == 0) {
       SettlePendingInstances(program);
       if (HasThreadBail()) {
         return Type{};
       }
     }
   }
-  return instance.type;
+  return instance.m_Type;
 }
 
 }  // namespace Agni

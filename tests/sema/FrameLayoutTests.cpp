@@ -22,36 +22,36 @@ bool CheckDependentFrames()
 {
     Agni::Source source;
     Structure frame;
-    frame.type = Type("ZFrame");
-    frame.type.traits = std::make_shared<Agni::TypeTraits>();
-    frame.fields.push_back({"state", Type("u8"), {}});
+    frame.m_Type = Type("ZFrame");
+    frame.m_Type.m_Traits = std::make_shared<Agni::TypeTraits>();
+    frame.m_Fields.push_back({"state", Type("u8"), {}});
     Structure parent;
-    parent.type = Type("AParent");
-    parent.type.traits = std::make_shared<Agni::TypeTraits>();
-    parent.fields.push_back({"tag", Type("u8"), {}});
-    parent.fields.push_back({"frames", Type::array(frame.type, 2), {}});
+    parent.m_Type = Type("AParent");
+    parent.m_Type.m_Traits = std::make_shared<Agni::TypeTraits>();
+    parent.m_Fields.push_back({"tag", Type("u8"), {}});
+    parent.m_Fields.push_back({"frames", Type::Array(frame.m_Type, 2), {}});
     Agni::Program program;
-    program.units.emplace_back(std::make_unique<Agni::Unit>())->source = &source;
-    program.structures = std::make_unique<StringUnorderedMap<Structure*>>();
-    program.structures->emplace("ZFrame", &frame);
-    program.structures->emplace("AParent", &parent);
-    program.enumerations = std::make_unique<StringUnorderedMap<Agni::Enumeration*>>();
-    program.nominal_layouts = std::make_unique<StringUnorderedMap<Agni::StorageLayout>>();
-    program.nominal_depths = std::make_unique<StringUnorderedMap<std::size_t>>();
+    program.m_Units.emplace_back(std::make_unique<Agni::Unit>())->m_Source = &source;
+    program.m_Structures = std::make_unique<StringUnorderedMap<Structure*>>();
+    program.m_Structures->emplace("ZFrame", &frame);
+    program.m_Structures->emplace("AParent", &parent);
+    program.m_Enumerations = std::make_unique<StringUnorderedMap<Agni::Enumeration*>>();
+    program.m_NominalLayouts = std::make_unique<StringUnorderedMap<Agni::StorageLayout>>();
+    program.m_NominalDepths = std::make_unique<StringUnorderedMap<std::size_t>>();
     Agni::MeasureAsyncFrame(program, parent, source);
-    if (Agni::storage_layout(program, parent.type).size != 3)
+    if (Agni::storage_layout(program, parent.m_Type).m_Size != 3)
     {
         return false;
     }
 
     // Finalizing a frame changes the outer record even through an array.
     // The parent sorts first. Its first read must already see the new child.
-    frame.fields.push_back({"live", Type("u64"), {}});
+    frame.m_Fields.push_back({"live", Type("u64"), {}});
     Agni::RemeasureAsyncFrames(program, {&frame, &frame});
     const auto k_Final = Agni::record_layout(program, parent);
-    return k_Final.whole.size == 40 && k_Final.whole.align == 8 && k_Final.fields.size() == 2 &&
-           k_Final.fields[1].offset == 8 && k_Final.fields[1].storage.size == 32 &&
-           program.nominal_depths->at("AParent") == 3 && Agni::storage_layout(program, frame.type).size == 16;
+    return k_Final.whole.m_Size == 40 && k_Final.whole.m_Align == 8 && k_Final.fields.size() == 2 &&
+           k_Final.fields[1].offset == 8 && k_Final.fields[1].storage.m_Size == 32 &&
+           program.m_NominalDepths->at("AParent") == 3 && Agni::storage_layout(program, frame.m_Type).m_Size == 16;
 }
 } // namespace
 

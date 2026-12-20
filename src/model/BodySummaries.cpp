@@ -13,123 +13,151 @@
 #include "model/Unit.hpp"
 #include "source/Span.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
-std::string_view SummaryExclusion(const Function& f) {
-  if (!f.generics.empty() || f.owner_generics != 0) {
-    return "generic";
-  }
-  if (f.const_fn) {
-    return "const";
-  }
-  if (f.async_function) {
-    return "async";
-  }
-  if (f.closure) {
-    return "closure";
-  }
-  if (f.instance) {
-    return "instance";
-  }
-  if (!f.body) {
-    return "no_body";
-  }
-  if (ContainsConstFor(*f.body)) {
-    return "const_for";
-  }
-  // inline_projection needs one `return` statement; anything that shape stays
-  // checked.
-  if (f.body->kind == Stmt::Block && f.body->statements.size() == 1 &&
-      f.body->statements[0] && f.body->statements[0]->kind == Stmt::Return) {
-    return "single_return";
-  }
-  return {};
+auto SummaryExclusion(const Function& f) -> std::string_view
+{
+    if (!f.m_Generics.empty() || f.m_OwnerGenerics != 0)
+    {
+        return "generic";
+    }
+    if (f.m_ConstFn)
+    {
+        return "const";
+    }
+    if (f.m_AsyncFunction)
+    {
+        return "async";
+    }
+    if (f.m_Closure)
+    {
+        return "closure";
+    }
+    if (f.m_Instance)
+    {
+        return "instance";
+    }
+    if (!f.m_Body)
+    {
+        return "no_body";
+    }
+    if (ContainsConstFor(*f.m_Body))
+    {
+        return "const_for";
+    }
+    // inline_projection needs one `return` statement; anything that shape stays
+    // checked.
+    if (f.m_Body->m_Kind == Stmt::Block && f.m_Body->m_Statements.size() == 1 && f.m_Body->m_Statements[0] &&
+        f.m_Body->m_Statements[0]->m_Kind == Stmt::Return)
+    {
+        return "single_return";
+    }
+    return {};
 }
 
-bool SummaryPlainFunction(const Function& f) {
-  return SummaryExclusion(f).empty();
+auto SummaryPlainFunction(const Function& f) -> bool
+{
+    return SummaryExclusion(f).empty();
 }
 
-void SummaryObservation::Record(const Function& function, BodyEffects effects) {
-  if (first == SummaryEffect::kCount) {
-    first = effects.first;
-    first_function = function.name;
-  }
-  auto& stored = functions[function.link_name];
-  if (stored.kinds.none()) {
-    stored.first = effects.first;
-  }
-  stored.kinds |= effects.kinds;
+void SummaryObservation::Record(const Function& function, BodyEffects effects)
+{
+    if (m_First == SummaryEffect::Count)
+    {
+        m_First = effects.m_First;
+        m_FirstFunction = function.m_Name;
+    }
+    auto& stored = m_Functions[function.m_LinkName];
+    if (stored.m_Kinds.none())
+    {
+        stored.m_First = effects.m_First;
+    }
+    stored.m_Kinds |= effects.m_Kinds;
 }
 
-bool BodySummaries::CommitPendingEffects(std::size_t index) {
-  if (index >= recorded.size() || index >= recorded_keys.size()) {
-    pending_effects.clear();
-    return false;
-  }
-  auto& out = recorded[index];
-  auto& keys = recorded_keys[index];
-  for (auto& fx : pending_effects) {
-    if (!ValidateRecordedEffect(fx)) {
-      pending_effects.clear();
-      return false;
+auto BodySummaries::CommitPendingEffects(std::size_t index) -> bool
+{
+    if (index >= m_Recorded.size() || index >= m_RecordedKeys.size())
+    {
+        m_PendingEffects.clear();
+        return false;
     }
-    std::string key;
-    key.reserve(fx.primary.size() + fx.member.size() + 32);
-    key.push_back(static_cast<char>(fx.kind));
-    key += ':';
-    key += std::to_string(fx.primary.size()) + ':' + fx.primary;
-    key += std::to_string(fx.member.size()) + ':' + fx.member;
-    key += std::to_string(fx.args.size()) + ':';
-    for (const auto& arg : fx.args) {
-      key += std::to_string(arg.size()) + ':' + arg;
+    auto& out = m_Recorded[index];
+    auto& keys = m_RecordedKeys[index];
+    for (auto& fx : m_PendingEffects)
+    {
+        if (!ValidateRecordedEffect(fx))
+        {
+            m_PendingEffects.clear();
+            return false;
+        }
+        std::string key;
+        key.reserve(fx.m_Primary.size() + fx.m_Member.size() + 32);
+        key.push_back(static_cast<char>(fx.m_Kind));
+        key += ':';
+        key += std::to_string(fx.m_Primary.size()) + ':' + fx.m_Primary;
+        key += std::to_string(fx.m_Member.size()) + ':' + fx.m_Member;
+        key += std::to_string(fx.m_Args.size()) + ':';
+        for (const auto& arg : fx.m_Args)
+        {
+            key += std::to_string(arg.size()) + ':' + arg;
+        }
+        if (!keys.insert(std::move(key)).second)
+        {
+            continue;
+        }
+        if (out.size() >= k_SummaryEffectLimit)
+        {
+            m_PendingEffects.clear();
+            return false;
+        }
+        out.push_back(std::move(fx));
     }
-    if (!keys.insert(std::move(key)).second) {
-      continue;
-    }
-    if (out.size() >= kSummaryEffectLimit) {
-      pending_effects.clear();
-      return false;
-    }
-    out.push_back(std::move(fx));
-  }
-  pending_effects.clear();
-  return true;
+    m_PendingEffects.clear();
+    return true;
 }
 
-void ApplySummaryBits(Program& program) {
-  auto* summaries = program.body_summaries;
-  if (!summaries) {
-    return;
-  }
-  for (size_t index = 0; index < program.units.size(); ++index) {
-    if (!summaries->Skips(index)) {
-      continue;
+void ApplySummaryBits(Program& program)
+{
+    auto* summaries = program.m_BodySummaries;
+    if (!summaries)
+    {
+        return;
     }
-    auto& functions = program.units[index]->module.functions;
-    for (const auto& recorded : summaries->used[index]->functions) {
-      auto& f = functions[recorded.index];
-      f.replaces_parameters = recorded.replaces;
-      if (f.replaces_parameters.empty()) {
-        f.replaces_parameters.assign(f.parameters.size(), false);
-      }
-      f.replacement_spans.assign(f.parameters.size(), Span{});
-      f.replacement_calls.clear();
+    for (size_t index = 0; index < program.m_Units.size(); ++index)
+    {
+        if (!summaries->Skips(index))
+        {
+            continue;
+        }
+        auto& functions = program.m_Units[index]->m_Module.m_Functions;
+        for (const auto& recorded : summaries->m_Used[index]->m_Functions)
+        {
+            auto& f = functions[recorded.m_Index];
+            f.m_ReplacesParameters = recorded.m_Replaces;
+            if (f.m_ReplacesParameters.empty())
+            {
+                f.m_ReplacesParameters.assign(f.m_Parameters.size(), false);
+            }
+            f.m_ReplacementSpans.assign(f.m_Parameters.size(), Span{});
+            f.m_ReplacementCalls.clear();
+        }
+        auto& synth = program.m_Units[index]->m_Module.m_SynthesizedMethods;
+        for (const auto& iv : summaries->m_Used[index]->m_InferredViews)
+        {
+            if (!iv.m_IsSynthesized && iv.m_FnIndex < functions.size() &&
+                (iv.m_LinkName.empty() || functions[iv.m_FnIndex].m_LinkName == iv.m_LinkName))
+            {
+                functions[iv.m_FnIndex].m_InferredReceiverView = iv.m_View;
+            }
+            else if (iv.m_IsSynthesized && iv.m_FnIndex < synth.size() && synth[iv.m_FnIndex] &&
+                     (iv.m_LinkName.empty() || synth[iv.m_FnIndex]->m_LinkName == iv.m_LinkName))
+            {
+                synth[iv.m_FnIndex]->m_InferredReceiverView = iv.m_View;
+            }
+        }
     }
-    auto& synth = program.units[index]->module.synthesized_methods;
-    for (const auto& iv : summaries->used[index]->inferred_views) {
-      if (!iv.is_synthesized && iv.fn_index < functions.size() &&
-          (iv.link_name.empty() ||
-           functions[iv.fn_index].link_name == iv.link_name)) {
-        functions[iv.fn_index].inferred_receiver_view = iv.view;
-      } else if (iv.is_synthesized && iv.fn_index < synth.size() &&
-                 synth[iv.fn_index] &&
-                 (iv.link_name.empty() ||
-                  synth[iv.fn_index]->link_name == iv.link_name)) {
-        synth[iv.fn_index]->inferred_receiver_view = iv.view;
-      }
-    }
-  }
 }
 
-}  // namespace Agni
+} // namespace Agni

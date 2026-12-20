@@ -129,7 +129,7 @@ void Analyze(Source& entry, Program& program, const fs::path& src_path,
       ClearThreadBail();
       return;
     }
-    (void)pinning::check_pinning(program, entry);
+    (void)Pinning::CheckPinning(program, entry);
     ClearThreadBail();
 }
 
@@ -166,7 +166,7 @@ static int RunProbe(int argc, char** argv) {
 
   std::vector<std::string> audit;
   if (run_audit) {
-    audit = pinning::audit_fixed_mut_methods(program);
+    audit = Pinning::AuditFixedMutMethods(program);
   }
 
   bool first_diag = true;
@@ -181,12 +181,12 @@ static int RunProbe(int argc, char** argv) {
       emit_diag(d, first_diag);
     }
   };
-  if (program.units.empty()) {
+  if (program.m_Units.empty()) {
     dump_source(&entry);
   } else {
-    for (const auto& u : program.units) {
+    for (const auto& u : program.m_Units) {
       if (u) {
-        dump_source(u->source);
+        dump_source(u->m_Source);
       }
     }
   }

@@ -37,8 +37,8 @@ const Interface* InterfaceFrom(const Program& program, const Unit& unit,
   if (!home) {
     return nullptr;
   }
-  for (const auto& interface : home->module.interfaces) {
-    if (interface.name == name) {
+  for (const auto& interface : home->m_Module.m_Interfaces) {
+    if (interface.m_Name == name) {
       return &interface;
     }
   }
@@ -307,13 +307,13 @@ std::vector<Candidate> ConformanceCandidates(const Analysis& analysis,
                                              const std::string& owner) {
   std::vector<Candidate> out;
   const auto& program = *analysis.program;
-  const auto& root = *program.units.front();
+  const auto& root = *program.m_Units.front();
   if (slot == ConformanceSlot::kInterface) {
-    for (const auto& interface : root.module.interfaces) {
-      out.push_back({interface.name,
+    for (const auto& interface : root.m_Module.m_Interfaces) {
+      out.push_back({interface.m_Name,
                      kInterfaceItem,
                      kItems,
-                     "interface " + interface.name,
+                     "interface " + interface.m_Name,
                      {},
                      {}});
     }
@@ -337,12 +337,12 @@ std::vector<Candidate> ConformanceCandidates(const Analysis& analysis,
       if (!home || home == &root) {
         continue;
       }
-      for (const auto& interface : home->module.interfaces) {
-        if (interface.public_symbol) {
-          out.push_back({binding + "::" + interface.name,
+      for (const auto& interface : home->m_Module.m_Interfaces) {
+        if (interface.m_PublicSymbol) {
+          out.push_back({binding + "::" + interface.m_Name,
                          kInterfaceItem,
                          kItems,
-                         "interface " + interface.name,
+                         "interface " + interface.m_Name,
                          {},
                          {}});
         }
@@ -359,29 +359,29 @@ std::vector<Candidate> ConformanceCandidates(const Analysis& analysis,
   // Method slot: requirements of the owner's conformances with no `fn owner.m`
   // yet (group Locals sorts them first), then the owner's existing methods.
   std::set<std::string> have;
-  for (const auto& function : root.module.functions) {
-    if (function.name.size() > owner.size() + 1 &&
-        function.name.starts_with(owner) &&
-        function.name[owner.size()] == '.') {
-      have.insert(function.name.substr(owner.size() + 1));
+  for (const auto& function : root.m_Module.m_Functions) {
+    if (function.m_Name.size() > owner.size() + 1 &&
+        function.m_Name.starts_with(owner) &&
+        function.m_Name[owner.size()] == '.') {
+      have.insert(function.m_Name.substr(owner.size() + 1));
     }
   }
   std::set<std::string> offered;
-  for (const auto& c : root.module.conformances) {
-    if (std::string(c.target.name) != owner) {
+  for (const auto& c : root.m_Module.m_Conformances) {
+    if (std::string(c.m_Target.m_Name) != owner) {
       continue;
     }
-    const auto* interface = InterfaceFrom(program, root, c.interface_type.name);
+    const auto* interface = InterfaceFrom(program, root, c.m_InterfaceType.m_Name);
     if (!interface) {
       continue;
     }
-    for (const auto& requirement : interface->requirements) {
-      if (!have.contains(requirement.name) &&
-          offered.insert(requirement.name).second) {
-        out.push_back({requirement.name,
+    for (const auto& requirement : interface->m_Requirements) {
+      if (!have.contains(requirement.m_Name) &&
+          offered.insert(requirement.m_Name).second) {
+        out.push_back({requirement.m_Name,
                        kMethodItem,
                        kLocals,
-                       "unmet requirement of " + interface->name,
+                       "unmet requirement of " + interface->m_Name,
                        {},
                        {}});
       }
@@ -438,36 +438,36 @@ std::vector<Candidate> AnnotationCandidates(const Program& program,
   std::vector<Candidate> out;
   std::set<std::string> seen;
   Docs docs;
-  const bool reserved = annotations::ReservedNamespace(qualifier);
+  const bool reserved = Annotations::ReservedNamespace(qualifier);
   if (reserved || (qualifier == "task" && (mask & kAnnAsync))) {
     unsigned builtin_mask = 0;
     if (mask & kAnnStruct) {
-      builtin_mask |= annotations::kStruct | annotations::kCStruct |
-                      annotations::kCUnion | annotations::kDeclaration;
+      builtin_mask |= Annotations::Struct | Annotations::CStruct |
+                      Annotations::CUnion | Annotations::Declaration;
     }
     if (mask & kAnnEnum) {
-      builtin_mask |= annotations::kEnum | annotations::kDeclaration;
+      builtin_mask |= Annotations::Enum | Annotations::Declaration;
     }
     if (mask & kAnnField) {
       builtin_mask |=
-          annotations::kField | annotations::kGpuField | annotations::kCField;
+          Annotations::Field | Annotations::GpuField | Annotations::CField;
     }
     if (mask & kAnnVariant) {
-      builtin_mask |= annotations::kVariant;
+      builtin_mask |= Annotations::Variant;
     }
     if (mask & kAnnFn) {
-      builtin_mask |= annotations::kFunction | annotations::kCFunction |
-                      annotations::kDeclaration;
+      builtin_mask |= Annotations::Function | Annotations::CFunction |
+                      Annotations::Declaration;
     }
-    for (const auto& entry : annotations::Entries()) {
-      if (entry.space == qualifier && (entry.targets & builtin_mask) != 0 &&
-          seen.insert(std::string(entry.name)).second) {
+    for (const auto& entry : Annotations::Entries()) {
+      if (entry.m_Space == qualifier && (entry.m_Targets & builtin_mask) != 0 &&
+          seen.insert(std::string(entry.m_Name)).second) {
         out.push_back(
-            {std::string(entry.name),
+            {std::string(entry.m_Name),
              kStructItem,
              kItems,
-             "@" + std::string(entry.space) + "::" + std::string(entry.name),
-             std::string(entry.attaches),
+             "@" + std::string(entry.m_Space) + "::" + std::string(entry.m_Name),
+             std::string(entry.m_Attaches),
              {}});
       }
     }
@@ -482,41 +482,41 @@ std::vector<Candidate> AnnotationCandidates(const Program& program,
   const auto consider_struct = [&](const std::string& label, const Unit& owner,
                                    const Structure& st, bool is_public) {
     // The parser reserves these exact paths even on non-async declarations.
-    if (qualifier == "task" && annotations::Find(qualifier, label)) {
+    if (qualifier == "task" && Annotations::Find(qualifier, label)) {
       return;
     }
-    const bool is_visible = is_public || owner.module.name == root.module.name;
-    if (!is_visible || st.meta_annotation_targets == 0 ||
-        (st.meta_annotation_targets & mask) == 0 ||
+    const bool is_visible = is_public || owner.m_Module.m_Name == root.m_Module.m_Name;
+    if (!is_visible || st.m_MetaAnnotationTargets == 0 ||
+        (st.m_MetaAnnotationTargets & mask) == 0 ||
         !seen.insert(label).second) {
       return;
     }
-    auto described = describe(owner, st);
+    auto described = Describe(owner, st);
     std::string doc =
-        described.declaration.m_End > described.declaration.m_Start && owner.source
-            ? docs(owner.source->m_Text, described.declaration)
+        described.m_Declaration.m_End > described.m_Declaration.m_Start && owner.m_Source
+            ? docs(owner.m_Source->m_Text, described.m_Declaration)
             : std::string{};
     out.push_back({label,
                    kStructItem,
                    kItems,
-                   ShortDetail(std::move(described.detail)),
+                   ShortDetail(std::move(described.m_Detail)),
                    std::move(doc),
                    {}});
   };
-  for (const auto& st : target_unit->module.structures) {
-    consider_struct(st.name, *target_unit, st, st.public_symbol);
+  for (const auto& st : target_unit->m_Module.m_Structures) {
+    consider_struct(st.m_Name, *target_unit, st, st.m_PublicSymbol);
   }
-  if (target_unit != &root && program.structures) {
-    for (const auto& [name, imported] : target_unit->imported_symbols) {
-      if (!imported.reexported ||
-          imported.kind != Unit::ImportedSymbol::Kind::Structure ||
-          imported.unit >= program.units.size()) {
+  if (target_unit != &root && program.m_Structures) {
+    for (const auto& [name, imported] : target_unit->m_ImportedSymbols) {
+      if (!imported.m_Reexported ||
+          imported.m_Kind != Unit::ImportedSymbol::Kind::Structure ||
+          imported.m_Unit >= program.m_Units.size()) {
         continue;
       }
-      const auto& owner = *program.units[imported.unit];
-      const auto key = owner.module.name + '.' + imported.name;
-      if (const auto found = program.structures->find(key);
-          found != program.structures->end()) {
+      const auto& owner = *program.m_Units[imported.m_Unit];
+      const auto key = owner.m_Module.m_Name + '.' + imported.m_Name;
+      if (const auto found = program.m_Structures->find(key);
+          found != program.m_Structures->end()) {
         consider_struct(name, owner, *found->second, true);
       }
     }

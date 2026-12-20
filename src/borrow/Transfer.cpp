@@ -26,689 +26,781 @@
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"
 
-namespace Agni::borrow_internal {
+namespace Agni::BorrowInternal
+{
 
-void BorrowChecker::simple(const Stmt& st, State& state,
-                           State::HeldResults outer) {
-  FullExprScope full_expr(*this);
-  if (borrow_aborted()) {
-    return;
-  }
-  switch (st.kind) {
-    case Stmt::Binding: {
-      generic_results.storage(st.type);
-      if (st.name.StartsWith("$s")) {
-        for_heads.push_back(
-            st.span);  // L1 slice 2: a `for` loop's view / iterator
-      }
-      if (st.destructure) {
-        destructured.insert(
-            st.symbol);  // R4-4: its fields move out past a destructor
-      }
-      if (!st.expr) {
-        // D1121: `let x = if ..;` in statement form: x starts unset (as moved
-        // out), and each arm of the `if` statement after it assigns x.
-        store(state, st.symbol, st.type, Value{}, scope, st.span);
-        if (state.reachable()) {
-          auto& local = state.local_mut(st.symbol);
-          local.status = Local::Moved;
-          local.move_site = {st.span};
+void BorrowChecker::Simple(const Stmt& st, State& state, State::HeldResults outer)
+{
+    FullExprScope fullExpr(*this);
+    if (BorrowAborted())
+    {
+        return;
+    }
+    switch (st.m_Kind)
+    {
+    case Stmt::Binding:
+    {
+        m_GenericResults.Storage(st.m_Type);
+        if (st.m_Name.StartsWith("$s"))
+        {
+            m_ForHeads.push_back(st.m_Span); // L1 slice 2: a `for` loop's view / iterator
+        }
+        if (st.m_Destructure)
+        {
+            m_Destructured.insert(st.m_Symbol); // R4-4: its fields move out past a destructor
+        }
+        if (!st.m_Expr)
+        {
+            // D1121: `let x = if ..;` in statement form: x starts unset (as moved
+            // out), and each arm of the `if` statement after it assigns x.
+            Store(state, st.m_Symbol, st.m_Type, Value{}, m_Scope, st.m_Span);
+            if (state.Reachable())
+            {
+                auto& local = state.LocalMut(st.m_Symbol);
+                local.m_Status = Local::Moved;
+                local.m_MoveSite = {st.m_Span};
+            }
+            break;
+        }
+        auto value = Expression(*st.m_Expr, state);
+        if (BorrowAborted() || !state.Reachable())
+        {
+            return;
+        }
+        StoreLocal(state, st.m_Symbol, st.m_Type, std::move(value), m_Scope, st.m_Span, *st.m_Expr);
+        break;
+    }
+    case Stmt::Assign:
+    {
+        // c7 slice 4 (D736): `a[i] = v` through `a.index_mut(i)` evaluates `v`
+        // first, so the
+        // `&mut a` loan of the place starts after the operands (`b[0] = b[1]`).
+        const Expr& right = st.m_Op == "=" ? *st.m_Expr : *st.m_Expr->m_Args[1];
+        // DF.2b (D759): the value may move the place out once (see move_restore).
+        struct RestoreScope
+        {
+            BorrowChecker& m_Owner;
+            const Expr *m_Place, *m_Value;
+            const std::vector<Access>* m_Targets;
+            bool m_Moved;
+            ~RestoreScope()
+            {
+                m_Owner.m_RestorePlace = m_Place;
+                m_Owner.m_RestoreValue = m_Value;
+                m_Owner.m_RestoreTargets = m_Targets;
+                m_Owner.m_RestoreMoved = m_Moved;
+            }
+        } restoreScope{*this, m_RestorePlace, m_RestoreValue, m_RestoreTargets, m_RestoreMoved};
+        m_RestorePlace = nullptr;
+        // HX1.2 (D1000): overwriting a whole local drops its old value after the
+        // right side is evaluated, which already released the loans the old value
+        // held; keep them for the drop's exclusive use (below), unless the right
+        // side moved the old value out.
+        LoanSet overwritten;
+        bool targetReady = false;
+        if (st.m_Op == "=" && st.m_Place->m_Kind == Expr::Name && st.m_Place->m_LinkName.Empty())
+        {
+            const auto* old = state.Local(st.m_Place->m_Symbol);
+            targetReady = old && old->m_Status == Local::Ready;
+            if (old && old->m_Status != Local::Moved && old->m_Type.DropReadsLoans())
+            {
+                overwritten = old->m_Value.m_References.Def();
+            }
+        }
+        else if (st.m_Op == "=" && st.m_Place->m_Type.DropReadsLoans())
+        {
+            // HX1.3: a field / referent overwrite (`h.g = G{..}`, `*pg = ..`) drops
+            // the old value too. Its carried loans are among those of the place's
+            // root local (the holder, or the reference reaching it: a reference
+            // carries its referent's loans, D765), so the drop uses all of them (a
+            // superset, sound; imprecise: a sibling field's reborrow live across
+            // the overwrite is E0202, debt row, seed FO1).
+            const Expr* root = st.m_Place.Get();
+            while ((root->m_Kind == Expr::Member || root->m_Kind == Expr::Dereference) && !root->m_Args.empty())
+            {
+                root = root->m_Args[0].Get();
+            }
+            if (root->m_Kind == Expr::Name && root->m_LinkName.Empty())
+            {
+                const auto* holder = state.Local(root->m_Symbol);
+                if (holder && holder->m_Status != Local::Moved)
+                {
+                    overwritten = holder->m_Value.m_References.Def();
+                }
+            }
+        }
+        std::optional<Value> early;
+        if (st.m_ValueFirst)
+        {
+            early = Expression(right, state);
+            if (BorrowAborted() || !state.Reachable())
+            {
+                return;
+            }
+        }
+        auto targets = Places(*st.m_Place, state, st.m_Op == "=");
+        if (BorrowAborted())
+        {
+            return;
+        }
+        // A destination address into a heap allocation must survive evaluation of
+        // the RHS. Reserve each owning handle crossed to reach it; payload reads
+        // remain permitted.
+        for (auto& target : targets)
+        {
+            for (size_t i = 0; i < target.m_Path.m_Fields.size(); ++i)
+            {
+                if (target.m_Path.m_Fields[i] != k_OwnerDeref)
+                {
+                    continue;
+                }
+                auto handle = target;
+                handle.m_Path.m_Fields.resize(i);
+                handle.m_HandleRead = true;
+                Access(handle, false, state, st.m_Span);
+                if (BorrowAborted())
+                {
+                    return;
+                }
+                auto reservation = Borrow(*st.m_Place, handle, false, state);
+                if (BorrowAborted())
+                {
+                    return;
+                }
+                target.m_Permits.Insert(reservation.m_Loan);
+                AddParent(target, reservation.m_Loan);
+                state.Hold({reservation, target.m_Certain});
+            }
+        }
+        if (st.m_Op != "=")
+        {
+            for (const auto& place : targets)
+            {
+                Access(place, false, state, st.m_Span, nullptr, st.m_Place.Get());
+                if (BorrowAborted())
+                {
+                    return;
+                }
+            }
+        }
+        else if (!st.m_ValueFirst)
+        {
+            m_RestorePlace = st.m_Place.Get();
+            m_RestoreValue = &right;
+            m_RestoreTargets = &targets;
+            m_RestoreMoved = false;
+        }
+        auto value = early ? std::move(*early) : Expression(right, state);
+        if (BorrowAborted() || !state.Reachable())
+        {
+            return;
+        }
+        SameLoanStore(*st.m_Place, targets, value, state, st.m_Span);
+        if (BorrowAborted())
+        {
+            return;
+        }
+        if (st.m_Place->m_Kind != Expr::Name && !overwritten.Empty() &&
+            !std::ranges::all_of(targets,
+                                 [&](const Access& target)
+                                 {
+                                     return MovedOut(state, target.m_Path);
+                                 }))
+        {
+            // HX1.3: the old field / referent value is dropped here (D1000's
+            // exclusive use), unless the right side or an earlier move took it out
+            // (a hole refill).
+            DropCarried(overwritten, state, st.m_Span);
+            if (BorrowAborted())
+            {
+                return;
+            }
+        }
+        for (const auto& place : targets)
+        {
+            for (int id : value.m_Moves)
+            {
+                if (place.m_Path.m_Root == LocalRoot(id))
+                {
+                    FailBorrow(m_Source, "E0205", "overlapping move/reassignment is forbidden", st.m_Span);
+                    return;
+                }
+            }
+            // D110: the right side moved a field the target lies in (`x.a.b =
+            // f(move x.a)`): the destination is no longer the local's storage.
+            if (const auto* local = LocalFind(state, place.m_Path); local && !local->m_MovedFields.empty())
+            {
+                // One probe per strict prefix of the target, not a scan (R4a.8
+                // review).
+                const auto& fields = place.m_Path.m_Fields;
+                for (size_t length = 0; length < fields.size(); ++length)
+                {
+                    const Projection k_Prefix(fields.begin(), fields.begin() + static_cast<ptrdiff_t>(length));
+                    const auto k_Moved = MovedAt(local->m_MovedFields, k_Prefix);
+                    if (k_Moved != local->m_MovedFields.end() && k_Moved->m_Path == k_Prefix)
+                    {
+                        FailBorrow(m_Source, "E0205", "overlapping move/reassignment is forbidden", st.m_Span);
+                        return;
+                    }
+                }
+            }
+            Access(place, true, state, st.m_Span, nullptr, st.m_Place.Get());
+            if (BorrowAborted())
+            {
+                return;
+            }
+            if (!state.Pending().Empty() && place.m_Path.m_Root.IsLocal() &&
+                m_Program.IsLangItem(LangItem::LocalExecutor, st.m_Place->m_Type))
+            {
+                UpdateRegistrations(state, place.m_Path.m_Root.Symbol(), Local::k_UnknownExecutor);
+            }
+            if (auto parameter = WholeParameter(place.m_Path, st.m_Place->m_Type); !m_Cancellation && parameter)
+            {
+                m_Function.m_ReplacesParameters[*parameter] = true;
+                m_Function.m_ReplacementSpans[*parameter] = st.m_Span;
+            }
+        }
+        if (st.m_Place->m_Kind == Expr::Name && !st.m_Place->m_LinkName.Empty())
+        {
+            // R6a.7 slice 4: an `extern C var` is C storage (C-compatible, no
+            // borrows, results or cleanup), not a local the checker tracks.
+        }
+        else if (st.m_Place->m_Kind == Expr::Name)
+        {
+            int id = st.m_Place->m_Symbol;
+            if (const auto& old = state.LocalAt(id); !old.m_PendingResults.Empty())
+            {
+                if (AnyResult(old.m_Type, old.m_PendingResults))
+                {
+                    FailBorrow(m_Source, "E0301",
+                               "a result cannot be overwritten before it is handled "
+                               "or discarded",
+                               st.m_Span);
+                    return;
+                }
+                if (AbandonPaths(old.m_Type, old.m_PendingResults))
+                {
+                    FailLinear(old, "a linear value cannot be overwritten before it is consumed", st.m_Span, id,
+                               "overwrite");
+                    return;
+                }
+            }
+            // A field of a statement temporary is a place. Reading it need not
+            // propagate moves from the initializer of its base into the result.
+            // Check the target's transition too, preserving refills of existing
+            // holes.
+            if (value.m_Moves.Contains(id) ||
+                (targetReady && state.LocalAt(id).m_Status != Local::Ready && !NarrowsLocal(right, id)))
+            {
+                FailBorrow(m_Source, "E0205", "self-move and overlapping move/reassignment are forbidden", st.m_Span);
+                return;
+            }
+            // HX1.2 (D1000): the old value is dropped here, before the new one is
+            // stored.
+            if (state.LocalAt(id).m_Status != Local::Moved)
+            {
+                DropCarried(overwritten, state, st.m_Span);
+                if (BorrowAborted())
+                {
+                    return;
+                }
+            }
+            const int k_Level = state.LocalAt(id).m_Scope;
+            StoreLocal(state, id, st.m_Type, std::move(value), k_Level, st.m_Span, right);
+        }
+        else if (st.m_Place->m_Kind == Expr::Index)
+        {
+            // PF1.b (D1036): an element write is a weak update of the array's loans
+            // (the index is unknown, so every other element may still hold the old
+            // ones). Stores through a reference were refused by same_loan_store
+            // (E0204).
+            if (st.m_Place->m_Type.ContainsBorrow())
+            {
+                for (const auto& target : targets)
+                {
+                    auto* local = LocalAt(state, target.m_Path);
+                    if (!local)
+                    {
+                        continue;
+                    }
+                    for (auto reference : value.m_References.Def())
+                    {
+                        reference.m_At.insert(reference.m_At.begin(), target.m_Path.m_Fields.begin(),
+                                              target.m_Path.m_Fields.end());
+                        local->m_Value.m_References.Add(reference);
+                    }
+                    // Variant facts below the element are unknown now (any element).
+                    std::erase_if(local->m_Value.m_Tags,
+                                  [&](const auto& fact)
+                                  {
+                                      return within(fact.first, target.m_Path.m_Fields);
+                                  });
+                    if (!local->m_Value.m_References.Empty())
+                    {
+                        state.AddBorrower(target.m_Path.m_Root.Symbol());
+                        state.Touch(target.m_Path.m_Root.Symbol());
+                        NoteHolder(local->m_Value.m_References, target.m_Path.m_Root.Symbol(),
+                                   Agni::Borrow::NoteSite::Field);
+                    }
+                }
+            }
+        }
+        else
+        {
+            // Array elements are copyable values without references or result
+            // obligations.
+            for (const auto& target : targets)
+            {
+                auto* local = LocalAt(state, target.m_Path);
+                if (!local)
+                {
+                    // DF.4a: a store through a reference would drop the linear value
+                    // there unless it refills a field this body moved out (K16a hole).
+                    if (st.m_Place->m_Type.ContainsLinear() && !RefillsHole(state, target.m_Path))
+                    {
+                        std::string what = "a linear value behind a reference cannot be "
+                                           "overwritten (the old value would be dropped)";
+                        what += LinearConsumeHint(m_Program, st.m_Place->m_Type);
+                        FailBorrowRule(m_Source, diagnostic_rules::linear_indirect, st.m_Span, std::move(what),
+                                       "overwrite-through-reference",
+                                       "Keep ownership of the old value so it can be consumed.", {},
+                                       {{"expression", st.m_Place->m_Span, "the old value is behind this reference"}});
+                        return;
+                    }
+                    RestoreHole(state, target.m_Path);
+                    continue;
+                }
+                // A returned borrow designates some subplace of `prefix`: a result
+                // written there may replace any of its results (D149).
+                const auto k_Prefix = ObligationPrefix(target.m_Path.m_Fields);
+                const bool k_Widened =
+                    k_Prefix.size() != target.m_Path.m_Fields.size() && m_GenericResults.Tracks(st.m_Place->m_Type);
+                if (const auto k_Old =
+                        ProjectResults(local->m_PendingResults, k_Widened ? k_Prefix : target.m_Path.m_Fields);
+                    !k_Old.Empty())
+                {
+                    const Type* at = k_Widened ? TypeAt(local->m_Type, k_Prefix, 0) : &st.m_Place->m_Type;
+                    if (!at || AnyResult(*at, k_Old))
+                    {
+                        FailBorrow(m_Source, "E0301",
+                                   "a result field cannot be overwritten before it is "
+                                   "handled or discarded",
+                                   st.m_Span);
+                        return;
+                    }
+                    if (AbandonPaths(*at, k_Old))
+                    {
+                        FailLinear(*local, "a linear field cannot be overwritten before it is consumed", st.m_Span,
+                                   target.m_Path.m_Root.Symbol(), "overwrite-field");
+                        return;
+                    }
+                }
+                if (k_Widened)
+                {
+                    Reinstate(target.m_Path, st.m_Place->m_Type, state);
+                    continue;
+                }
+                local->m_TaskExecutor = Local::k_UnknownExecutor;
+                Embed(local->m_Value, target.m_Path.m_Fields, value);
+                // D110: the field (and every field moved below it) is initialised
+                // again. They are contiguous from the target's lower bound; the erase
+                // shifts the later entries, charged like the insert in move_field.
+                auto& moved = local->m_MovedFields;
+                const auto k_First = MovedAt(moved, target.m_Path.m_Fields);
+                auto last = k_First;
+                while (last != moved.end() && PrefixOf(target.m_Path.m_Fields, last->m_Path))
+                {
+                    ++last;
+                }
+                if (k_First != last)
+                {
+                    Charge(static_cast<uint64_t>(moved.end() - k_First));
+                    if (BorrowAborted())
+                    {
+                        return;
+                    }
+                    moved.erase(k_First, last);
+                }
+                if (!local->m_Value.m_References.Empty())
+                {
+                    state.AddBorrower(target.m_Path.m_Root.Symbol());
+                    state.Touch(target.m_Path.m_Root.Symbol());
+                    NoteHolder(local->m_Value.m_References, target.m_Path.m_Root.Symbol(),
+                               Agni::Borrow::NoteSite::Field);
+                }
+                ReplaceResults(local->m_PendingResults, target.m_Path.m_Fields, value.m_Results);
+                if (!local->m_PendingResults.Empty())
+                {
+                    state.AddPending(target.m_Path.m_Root.Symbol());
+                }
+            }
         }
         break;
-      }
-      auto value = expression(*st.expr, state);
-      if (borrow_aborted() || !state.reachable()) {
-        return;
-      }
-      store_local(state, st.symbol, st.type, std::move(value), scope, st.span,
-                  *st.expr);
-      break;
-    }
-    case Stmt::Assign: {
-      // c7 slice 4 (D736): `a[i] = v` through `a.index_mut(i)` evaluates `v`
-      // first, so the
-      // `&mut a` loan of the place starts after the operands (`b[0] = b[1]`).
-      const Expr& right = st.op == "=" ? *st.expr : *st.expr->args[1];
-      // DF.2b (D759): the value may move the place out once (see move_restore).
-      struct RestoreScope {
-        BorrowChecker& owner;
-        const Expr *place, *value;
-        const std::vector<Access>* targets;
-        bool moved;
-        ~RestoreScope() {
-          owner.restore_place = place;
-          owner.restore_value = value;
-          owner.restore_targets = targets;
-          owner.restore_moved = moved;
-        }
-      } restore_scope{*this, restore_place, restore_value, restore_targets,
-                      restore_moved};
-      restore_place = nullptr;
-      // HX1.2 (D1000): overwriting a whole local drops its old value after the
-      // right side is evaluated, which already released the loans the old value
-      // held; keep them for the drop's exclusive use (below), unless the right
-      // side moved the old value out.
-      LoanSet overwritten;
-      bool target_ready = false;
-      if (st.op == "=" && st.place->kind == Expr::Name &&
-          st.place->link_name.Empty()) {
-        const auto* old = state.local(st.place->symbol);
-        target_ready = old && old->status == Local::Ready;
-        if (old && old->status != Local::Moved &&
-            old->type.drop_reads_loans()) {
-          overwritten = old->value.references.def();
-        }
-      } else if (st.op == "=" && st.place->type.drop_reads_loans()) {
-        // HX1.3: a field / referent overwrite (`h.g = G{..}`, `*pg = ..`) drops
-        // the old value too. Its carried loans are among those of the place's
-        // root local (the holder, or the reference reaching it: a reference
-        // carries its referent's loans, D765), so the drop uses all of them (a
-        // superset, sound; imprecise: a sibling field's reborrow live across
-        // the overwrite is E0202, debt row, seed FO1).
-        const Expr* root = st.place.get();
-        while (
-            (root->kind == Expr::Member || root->kind == Expr::Dereference) &&
-            !root->args.empty()) {
-          root = root->args[0].get();
-        }
-        if (root->kind == Expr::Name && root->link_name.Empty()) {
-          const auto* holder = state.local(root->symbol);
-          if (holder && holder->status != Local::Moved) {
-            overwritten = holder->value.references.def();
-          }
-        }
-      }
-      std::optional<Value> early;
-      if (st.value_first) {
-        early = expression(right, state);
-        if (borrow_aborted() || !state.reachable()) {
-          return;
-        }
-      }
-      auto targets = places(*st.place, state, st.op == "=");
-      if (borrow_aborted()) {
-        return;
-      }
-      // A destination address into a heap allocation must survive evaluation of
-      // the RHS. Reserve each owning handle crossed to reach it; payload reads
-      // remain permitted.
-      for (auto& target : targets) {
-        for (size_t i = 0; i < target.path.fields.size(); ++i) {
-          if (target.path.fields[i] != owner_deref) {
-            continue;
-          }
-          auto handle = target;
-          handle.path.fields.resize(i);
-          handle.handle_read = true;
-          access(handle, false, state, st.span);
-          if (borrow_aborted()) {
-            return;
-          }
-          auto reservation = borrow(*st.place, handle, false, state);
-          if (borrow_aborted()) {
-            return;
-          }
-          target.permits.insert(reservation.loan);
-          add_parent(target, reservation.loan);
-          state.hold({reservation, target.certain});
-        }
-      }
-      if (st.op != "=") {
-        for (const auto& place : targets) {
-          access(place, false, state, st.span, nullptr, st.place.get());
-          if (borrow_aborted()) {
-            return;
-          }
-        }
-      } else if (!st.value_first) {
-        restore_place = st.place.get();
-        restore_value = &right;
-        restore_targets = &targets;
-        restore_moved = false;
-      }
-      auto value = early ? std::move(*early) : expression(right, state);
-      if (borrow_aborted() || !state.reachable()) {
-        return;
-      }
-      same_loan_store(*st.place, targets, value, state, st.span);
-      if (borrow_aborted()) {
-        return;
-      }
-      if (st.place->kind != Expr::Name && !overwritten.empty() &&
-          !std::ranges::all_of(targets, [&](const Access& target) {
-            return moved_out(state, target.path);
-          })) {
-        // HX1.3: the old field / referent value is dropped here (D1000's
-        // exclusive use), unless the right side or an earlier move took it out
-        // (a hole refill).
-        drop_carried(overwritten, state, st.span);
-        if (borrow_aborted()) {
-          return;
-        }
-      }
-      for (const auto& place : targets) {
-        for (int id : value.moves) {
-          if (place.path.root == local_root(id)) {
-            fail_borrow(source, "E0205",
-                        "overlapping move/reassignment is forbidden", st.span);
-            return;
-          }
-        }
-        // D110: the right side moved a field the target lies in (`x.a.b =
-        // f(move x.a)`): the destination is no longer the local's storage.
-        if (const auto* local = local_find(state, place.path);
-            local && !local->moved_fields.empty()) {
-          // One probe per strict prefix of the target, not a scan (R4a.8
-          // review).
-          const auto& fields = place.path.fields;
-          for (size_t length = 0; length < fields.size(); ++length) {
-            const Projection prefix(
-                fields.begin(),
-                fields.begin() + static_cast<ptrdiff_t>(length));
-            const auto moved = moved_at(local->moved_fields, prefix);
-            if (moved != local->moved_fields.end() && moved->path == prefix) {
-              fail_borrow(source, "E0205",
-                          "overlapping move/reassignment is forbidden", st.span);
-              return;
-            }
-          }
-        }
-        access(place, true, state, st.span, nullptr, st.place.get());
-        if (borrow_aborted()) {
-          return;
-        }
-        if (!state.pending().empty() && place.path.root.is_local() &&
-            program.is_lang_item(LangItem::LocalExecutor, st.place->type)) {
-          update_registrations(state, place.path.root.symbol(),
-                               Local::unknown_executor);
-        }
-        if (auto parameter = whole_parameter(place.path, st.place->type);
-            !cancellation && parameter) {
-          function.replaces_parameters[*parameter] = true;
-          function.replacement_spans[*parameter] = st.span;
-        }
-      }
-      if (st.place->kind == Expr::Name && !st.place->link_name.Empty()) {
-        // R6a.7 slice 4: an `extern C var` is C storage (C-compatible, no
-        // borrows, results or cleanup), not a local the checker tracks.
-      } else if (st.place->kind == Expr::Name) {
-        int id = st.place->symbol;
-        if (const auto& old = state.local_at(id);
-            !old.pending_results.empty()) {
-          if (any_result(old.type, old.pending_results)) {
-            fail_borrow(source, "E0301",
-                        "a result cannot be overwritten before it is handled "
-                        "or discarded",
-                        st.span);
-            return;
-          }
-          if (abandon_paths(old.type, old.pending_results)) {
-            fail_linear(
-                old,
-                "a linear value cannot be overwritten before it is consumed",
-                st.span, id, "overwrite");
-            return;
-          }
-        }
-        // A field of a statement temporary is a place. Reading it need not
-        // propagate moves from the initializer of its base into the result.
-        // Check the target's transition too, preserving refills of existing
-        // holes.
-        if (value.moves.contains(id) ||
-            (target_ready && state.local_at(id).status != Local::Ready &&
-             !narrows_local(right, id))) {
-          fail_borrow(
-              source, "E0205",
-              "self-move and overlapping move/reassignment are forbidden",
-              st.span);
-          return;
-        }
-        // HX1.2 (D1000): the old value is dropped here, before the new one is
-        // stored.
-        if (state.local_at(id).status != Local::Moved) {
-          drop_carried(overwritten, state, st.span);
-          if (borrow_aborted()) {
-            return;
-          }
-        }
-        const int level = state.local_at(id).scope;
-        store_local(state, id, st.type, std::move(value), level, st.span,
-                    right);
-      } else if (st.place->kind == Expr::Index) {
-        // PF1.b (D1036): an element write is a weak update of the array's loans
-        // (the index is unknown, so every other element may still hold the old
-        // ones). Stores through a reference were refused by same_loan_store
-        // (E0204).
-        if (st.place->type.contains_borrow()) {
-          for (const auto& target : targets) {
-            auto* local = local_at(state, target.path);
-            if (!local) {
-              continue;
-            }
-            for (auto reference : value.references.def()) {
-              reference.at.insert(reference.at.begin(),
-                                  target.path.fields.begin(),
-                                  target.path.fields.end());
-              local->value.references.add(reference);
-            }
-            // Variant facts below the element are unknown now (any element).
-            std::erase_if(local->value.tags, [&](const auto& fact) {
-              return within(fact.first, target.path.fields);
-            });
-            if (!local->value.references.empty()) {
-              state.add_borrower(target.path.root.symbol());
-              state.touch(target.path.root.symbol());
-              note_holder(local->value.references, target.path.root.symbol(),
-                          Agni::Borrow::NoteSite::Field);
-            }
-          }
-        }
-      } else {
-        // Array elements are copyable values without references or result
-        // obligations.
-        for (const auto& target : targets) {
-          auto* local = local_at(state, target.path);
-          if (!local) {
-            // DF.4a: a store through a reference would drop the linear value
-            // there unless it refills a field this body moved out (K16a hole).
-            if (st.place->type.contains_linear() &&
-                !refills_hole(state, target.path)) {
-              std::string what =
-                  "a linear value behind a reference cannot be "
-                  "overwritten (the old value would be dropped)";
-              what += LinearConsumeHint(program, st.place->type);
-              fail_borrow_rule(
-                  source, diagnostic_rules::linear_indirect, st.span,
-                  std::move(what), "overwrite-through-reference",
-                  "Keep ownership of the old value so it can be consumed.", {},
-                  {{"expression", st.place->span,
-                    "the old value is behind this reference"}});
-              return;
-            }
-            restore_hole(state, target.path);
-            continue;
-          }
-          // A returned borrow designates some subplace of `prefix`: a result
-          // written there may replace any of its results (D149).
-          const auto prefix = obligation_prefix(target.path.fields);
-          const bool widened = prefix.size() != target.path.fields.size() &&
-                               generic_results.tracks(st.place->type);
-          if (const auto old =
-                  project_results(local->pending_results,
-                                  widened ? prefix : target.path.fields);
-              !old.empty()) {
-            const Type* at =
-                widened ? type_at(local->type, prefix, 0) : &st.place->type;
-            if (!at || any_result(*at, old)) {
-              fail_borrow(source, "E0301",
-                          "a result field cannot be overwritten before it is "
-                          "handled or discarded",
-                          st.span);
-              return;
-            }
-            if (abandon_paths(*at, old)) {
-              fail_linear(
-                  *local,
-                  "a linear field cannot be overwritten before it is consumed",
-                  st.span, target.path.root.symbol(), "overwrite-field");
-              return;
-            }
-          }
-          if (widened) {
-            reinstate(target.path, st.place->type, state);
-            continue;
-          }
-          local->task_executor = Local::unknown_executor;
-          embed(local->value, target.path.fields, value);
-          // D110: the field (and every field moved below it) is initialised
-          // again. They are contiguous from the target's lower bound; the erase
-          // shifts the later entries, charged like the insert in move_field.
-          auto& moved = local->moved_fields;
-          const auto first = moved_at(moved, target.path.fields);
-          auto last = first;
-          while (last != moved.end() &&
-                 prefix_of(target.path.fields, last->path)) {
-            ++last;
-          }
-          if (first != last) {
-            charge(static_cast<uint64_t>(moved.end() - first));
-            if (borrow_aborted()) {
-              return;
-            }
-            moved.erase(first, last);
-          }
-          if (!local->value.references.empty()) {
-            state.add_borrower(target.path.root.symbol());
-            state.touch(target.path.root.symbol());
-            note_holder(local->value.references, target.path.root.symbol(),
-                        Agni::Borrow::NoteSite::Field);
-          }
-          replace_results(local->pending_results, target.path.fields,
-                          value.results);
-          if (!local->pending_results.empty()) {
-            state.add_pending(target.path.root.symbol());
-          }
-        }
-      }
-      break;
     }
     case Stmt::Expression:
     case Stmt::Discard:
-      if (st.destructure_end) {
-        auto& local = state.local_mut(st.expr->symbol);
-        if (st.consume_self) {
-          if (local.status != Local::Ready) {
-            fail_local_moved(local, "'self' was already moved or consumed",
-                             st.span);
-            return;
-          }
-          for (const auto& place : place_paths(*st.expr, state)) {
-            if (borrow_aborted()) {
-              return;
+        if (st.m_DestructureEnd)
+        {
+            auto& local = state.LocalMut(st.m_Expr->m_Symbol);
+            if (st.m_ConsumeSelf)
+            {
+                if (local.m_Status != Local::Ready)
+                {
+                    FailLocalMoved(local, "'self' was already moved or consumed", st.m_Span);
+                    return;
+                }
+                for (const auto& place : PlacePaths(*st.m_Expr, state))
+                {
+                    if (BorrowAborted())
+                    {
+                        return;
+                    }
+                    Access(place, true, state, st.m_Span);
+                    if (BorrowAborted())
+                    {
+                        return;
+                    }
+                }
+                if (BorrowAborted())
+                {
+                    return;
+                }
+                if (const auto k_SIt = m_Program.m_Structures->find(local.m_Type.m_Name.Str());
+                    k_SIt != m_Program.m_Structures->end())
+                {
+                    for (size_t fi = 0; fi < k_SIt->second->m_Fields.size(); ++fi)
+                    {
+                        const auto& field = k_SIt->second->m_Fields[fi];
+                        const Projection k_FieldPath{fi};
+                        const auto k_Mv = MovedAt(local.m_MovedFields, k_FieldPath);
+                        const bool k_MovedOut =
+                            k_Mv != local.m_MovedFields.end() && k_Mv->m_Path == k_FieldPath && k_Mv->m_Certain;
+                        if (!k_MovedOut && field.m_Type.ContainsLinear())
+                        {
+                            FailBorrow(m_Source, "E0208",
+                                       "'consume self;' cannot drop unconsumed linear field '" + field.m_Name + "'",
+                                       st.m_Span);
+                            return;
+                        }
+                        if (!k_MovedOut && field.m_Type.ContainsResult())
+                        {
+                            FailBorrow(m_Source, "E0301",
+                                       "'consume self;' cannot drop unhandled result field '" + field.m_Name + "'",
+                                       st.m_Span);
+                            return;
+                        }
+                    }
+                }
+                RecordMove(m_Source, st.m_Span, st.m_Expr->m_Span);
             }
-            access(place, true, state, st.span);
-            if (borrow_aborted()) {
-              return;
-            }
-          }
-          if (borrow_aborted()) {
-            return;
-          }
-          if (const auto s_it = program.structures->find(local.type.name.str());
-              s_it != program.structures->end()) {
-            for (size_t fi = 0; fi < s_it->second->fields.size(); ++fi) {
-              const auto& field = s_it->second->fields[fi];
-              const Projection field_path{fi};
-              const auto mv = moved_at(local.moved_fields, field_path);
-              const bool moved_out = mv != local.moved_fields.end() &&
-                                     mv->path == field_path && mv->certain;
-              if (!moved_out && field.type.contains_linear()) {
-                fail_borrow(
-                    source, "E0208",
-                    "'consume self;' cannot drop unconsumed linear field '" +
-                        field.name + "'",
-                    st.span);
-                return;
-              }
-              if (!moved_out && field.type.contains_result()) {
-                fail_borrow(
-                    source, "E0301",
-                    "'consume self;' cannot drop unhandled result field '" +
-                        field.name + "'",
-                    st.span);
-                return;
-              }
-            }
-          }
-          record_move(source, st.span, st.expr->span);
+            // R4-4: every obligation-bearing field moved out (checker: `..` hides
+            // none), so the destructured value ends here, root obligation included.
+            AbandonPaths(local.m_Type, local.m_PendingResults);
+            local.m_PendingResults = {};
+            local.m_Status = Local::Moved;
+            local.m_MoveSite = {st.m_Span};
+            local.m_Value.m_References.Clear();
+            break;
         }
-        // R4-4: every obligation-bearing field moved out (checker: `..` hides
-        // none), so the destructured value ends here, root obligation included.
-        abandon_paths(local.type, local.pending_results);
-        local.pending_results = {};
-        local.status = Local::Moved;
-        local.move_site = {st.span};
-        local.value.references.clear();
+        if (auto value = Expression(*st.m_Expr, state); st.m_Kind == Stmt::Expression && !BorrowAborted())
+        {
+            AbandonPaths(st.m_Expr->m_Type, value.m_Results);
+        }
+        if (BorrowAborted())
+        {
+            return;
+        }
         break;
-      }
-      if (auto value = expression(*st.expr, state);
-          st.kind == Stmt::Expression && !borrow_aborted()) {
-        abandon_paths(st.expr->type, value.results);
-      }
-      if (borrow_aborted()) {
-        return;
-      }
-      break;
     case Stmt::Defer:
-      // L7.7: registration executes nothing eagerly; body runs at exit edges in
-      // ForwardBuilder.
-      break;
+        // L7.7: registration executes nothing eagerly; body runs at exit edges in
+        // ForwardBuilder.
+        break;
     default:
-      fail_borrow(
-          source, "E9000",
-          "internal error: control flow reached a simple statement",
-          st.span);
-      return;
-  }
-  if (borrow_aborted() || !state.reachable()) {
-    return;
-  }
-  state.clear_held();
-  state.set_held_results(outer);
-  prune(state, liveness->after(&st));
+        FailBorrow(m_Source, "E9000", "internal error: control flow reached a simple statement", st.m_Span);
+        return;
+    }
+    if (BorrowAborted() || !state.Reachable())
+    {
+        return;
+    }
+    state.ClearHeld();
+    state.SetHeldResults(outer);
+    Prune(state, m_Liveness->After(&st));
 }
 
-void BorrowChecker::static_defs_check(uint32_t block, size_t index,
-                                      size_t mark) {
-  if (!step_defs) {
-    return;
-  }
-  MeterPause pause;
-  const auto& log = *borrow_sparse::writes();
-  std::unordered_set<int> died;
-  for (size_t i = mark; i < log.size(); ++i) {
-    if (log[i].second == -3) {
-      died.insert(log[i].first);
+void BorrowChecker::StaticDefsCheck(uint32_t block, size_t index, size_t mark)
+{
+    if (!m_StepDefs)
+    {
+        return;
     }
-  }
-  for (size_t i = mark; i < log.size(); ++i) {
-    const auto [id, origin] = log[i];
-    if (origin == -3 || died.contains(id) ||
-        step_defs->contains(block, index, id)) {
-      continue;
+    MeterPause pause;
+    const auto& log = *BorrowSparse::Writes();
+    std::unordered_set<int> died;
+    for (size_t i = mark; i < log.size(); ++i)
+    {
+        if (log[i].second == -3)
+        {
+            died.insert(log[i].first);
+        }
     }
-    fail_borrow(source, "E9000",
-                "internal error: static defs miss symbol " +
-                    std::to_string(id) + " (block " +
-                    std::to_string(block) + ", step " +
-                    std::to_string(index) + ")",
-                function.span);
-    return;
-  }
+    for (size_t i = mark; i < log.size(); ++i)
+    {
+        const auto [k_Id, k_Origin] = log[i];
+        if (k_Origin == -3 || died.contains(k_Id) || m_StepDefs->Contains(block, index, k_Id))
+        {
+            continue;
+        }
+        FailBorrow(m_Source, "E9000",
+                   "internal error: static defs miss symbol " + std::to_string(k_Id) + " (block " +
+                       std::to_string(block) + ", step " + std::to_string(index) + ")",
+                   m_Function.m_Span);
+        return;
+    }
 }
 
-void BorrowChecker::transfer(const borrow_cfg::Forward& graph,
-                             const borrow_cfg::ForwardBlock& block, State state,
-                             std::vector<std::optional<State>>& outs) {
-  using borrow_cfg::Step;
-  outs.assign(block.succ_count, std::nullopt);
-  // sp6h static-defs hook: each step's writes (and the branch's) checked
-  // against its row.
-  struct StaticLog {
-    bool own;
-    explicit StaticLog(BorrowChecker& self)
-        : own(self.step_defs != nullptr && borrow_sparse::writes() == nullptr) {
-      if (own) {
-        self.static_log.clear();
-        borrow_sparse::writes() = &self.static_log;
-      }
-    }
-    StaticLog(const StaticLog&) = delete;
-    StaticLog& operator=(const StaticLog&) = delete;
-    ~StaticLog() {
-      if (own) {
-        borrow_sparse::writes() = nullptr;
-      }
-    }
-  } static_scope(*this);
-  const auto block_at = static_cast<uint32_t>(&block - graph.blocks.data());
-  const auto steps = graph.block_steps(block_at);
-  size_t step_index = 0, mark = 0;
-  auto start_step = [&](size_t index) {
-    step_index = index;
-    mark = borrow_sparse::writes() ? borrow_sparse::writes()->size() : 0;
-  };
-  auto defs_check = [&] { static_defs_check(block_at, step_index, mark); };
-  for (size_t index = 0; index < steps.size(); ++index) {
-    if (borrow_aborted()) {
-      return;
-    }
-    const auto& step = steps[index];
-    if (!state.reachable()) {
-      return;
-    }
-    start_step(index);
-    scope = step.level;
-    switch (step.kind) {
-      case Step::Enter:
-        charge(1);
-        prune(state, liveness->before(step.stmt));
-        break;
-      case Step::Simple:
-        simple(*step.stmt, state);
-        break;
-      case Step::Close: {
-        const auto scope_syms = graph.scope_symbols(step.scope);
-        close(state, step.level, scope_syms.data(), step.count);
-        break;
-      }
-      case Step::Prune:
-        prune(state, liveness->after(step.stmt));
-        break;
-      case Step::ClearHeld:
-        state.clear_held();
-        break;
-      case Step::ArmExpr: {
-        FullExprScope full_expr(*this);
-        expression(*step.arm->expr, state);
-        break;
-      }
-      case Step::ArmGuard:
-        guard_expression(*step.arm, state);
-        break;
-      case Step::Return: {
-        const auto& st = *step.stmt;
-        if (st.expr) {
-          FullExprScope full_expr(*this);
-          auto value = expression(*st.expr, state);
-          if (borrow_aborted()) {
-            return;
-          }
-          if (!state.reachable()) {
-            defs_check();  // the expression's writes before it diverged
-            return;
-          }
-          check_holes(state,
-                      st.span);  // K16a: before the result's loans are read
-          if (borrow_aborted()) {
-            return;
-          }
-          verify_return(value, st.span);
-          if (borrow_aborted()) {
-            return;
-          }
+void BorrowChecker::Transfer(const BorrowCfg::Forward& graph, const BorrowCfg::ForwardBlock& block, State state,
+                             std::vector<std::optional<State>>& outs)
+{
+    using BorrowCfg::Step;
+    outs.assign(block.m_SuccCount, std::nullopt);
+    // sp6h static-defs hook: each step's writes (and the branch's) checked
+    // against its row.
+    struct StaticLog
+    {
+        bool m_Own;
+        explicit StaticLog(BorrowChecker& self) : m_Own(self.m_StepDefs != nullptr && BorrowSparse::Writes() == nullptr)
+        {
+            if (m_Own)
+            {
+                self.m_StaticLog.clear();
+                BorrowSparse::Writes() = &self.m_StaticLog;
+            }
         }
-        state.set_held_results({});
-        // DF.4a: `return err(..)` is an error exit (linear values clean up).
-        check_results(
-            state, st.span,
-            st.expr && st.expr->result_constructor && st.expr->text == ".err");
-        if (borrow_aborted()) {
-          return;
+        StaticLog(const StaticLog&) = delete;
+        auto operator=(const StaticLog&) -> StaticLog& = delete;
+        ~StaticLog()
+        {
+            if (m_Own)
+            {
+                BorrowSparse::Writes() = nullptr;
+            }
         }
-        defs_check();
+    } staticScope(*this);
+    const auto k_BlockAt = static_cast<uint32_t>(&block - graph.m_Blocks.data());
+    const auto k_Steps = graph.BlockSteps(k_BlockAt);
+    size_t stepIndex = 0;
+    size_t mark = 0;
+    auto startStep = [&](size_t index)
+    {
+        stepIndex = index;
+        mark = BorrowSparse::Writes() ? BorrowSparse::Writes()->size() : 0;
+    };
+    auto defsCheck = [&]
+    {
+        StaticDefsCheck(k_BlockAt, stepIndex, mark);
+    };
+    for (size_t index = 0; index < k_Steps.size(); ++index)
+    {
+        if (BorrowAborted())
+        {
+            return;
+        }
+        const auto& step = k_Steps[index];
+        if (!state.Reachable())
+        {
+            return;
+        }
+        startStep(index);
+        m_Scope = step.m_Level;
+        switch (step.m_Kind)
+        {
+        case Step::Enter:
+            Charge(1);
+            Prune(state, m_Liveness->Before(step.m_Stmt));
+            break;
+        case Step::Simple:
+            Simple(*step.m_Stmt, state);
+            break;
+        case Step::Close:
+        {
+            const auto k_ScopeSyms = graph.ScopeSymbols(step.m_Scope);
+            Close(state, step.m_Level, k_ScopeSyms.data(), step.m_Count);
+            break;
+        }
+        case Step::Prune:
+            Prune(state, m_Liveness->After(step.m_Stmt));
+            break;
+        case Step::ClearHeld:
+            state.ClearHeld();
+            break;
+        case Step::ArmExpr:
+        {
+            FullExprScope fullExpr(*this);
+            Expression(*step.m_Arm->m_Expr, state);
+            break;
+        }
+        case Step::ArmGuard:
+            GuardExpression(*step.m_Arm, state);
+            break;
+        case Step::Return:
+        {
+            const auto& st = *step.m_Stmt;
+            if (st.m_Expr)
+            {
+                FullExprScope fullExpr(*this);
+                auto value = Expression(*st.m_Expr, state);
+                if (BorrowAborted())
+                {
+                    return;
+                }
+                if (!state.Reachable())
+                {
+                    defsCheck(); // the expression's writes before it diverged
+                    return;
+                }
+                CheckHoles(state,
+                           st.m_Span); // K16a: before the result's loans are read
+                if (BorrowAborted())
+                {
+                    return;
+                }
+                VerifyReturn(value, st.m_Span);
+                if (BorrowAborted())
+                {
+                    return;
+                }
+            }
+            state.SetHeldResults({});
+            // DF.4a: `return err(..)` is an error exit (linear values clean up).
+            CheckResults(state, st.m_Span, st.m_Expr && st.m_Expr->m_ResultConstructor && st.m_Expr->m_Text == ".err");
+            if (BorrowAborted())
+            {
+                return;
+            }
+            defsCheck();
+            return;
+        }
+        case Step::ReturnEval:
+        {
+            const auto& st = *step.m_Stmt;
+            if (st.m_Expr)
+            {
+                FullExprScope fullExpr(*this);
+                auto value = Expression(*st.m_Expr, state);
+                if (BorrowAborted())
+                {
+                    return;
+                }
+                if (!state.Reachable())
+                {
+                    defsCheck();
+                    return;
+                }
+                CheckHoles(state, st.m_Span);
+                if (BorrowAborted())
+                {
+                    return;
+                }
+                VerifyReturn(value, st.m_Span);
+                if (BorrowAborted())
+                {
+                    return;
+                }
+                state.Defer({&st, -1, {std::move(value)}});
+            }
+            state.SetHeldResults({});
+            break;
+        }
+        case Step::ReturnFinish:
+        {
+            state.DropDeferredIf(
+                [](const Deferred& action)
+                {
+                    return action.m_Scope == -1;
+                });
+            const bool k_ErrorExit = !step.m_Stmt || (step.m_Stmt->m_Expr && step.m_Stmt->m_Expr->m_ResultConstructor &&
+                                                      step.m_Stmt->m_Expr->m_Text == ".err");
+            CheckResults(state, step.m_Stmt ? step.m_Stmt->m_Span : m_Function.m_Span, k_ErrorExit);
+            if (BorrowAborted())
+            {
+                return;
+            }
+            defsCheck();
+            return;
+        }
+        case Step::End:
+            CheckResults(state, m_Function.m_Span, false);
+            if (BorrowAborted())
+            {
+                return;
+            }
+            defsCheck();
+            return;
+        }
+        if (BorrowAborted())
+        {
+            return;
+        }
+        defsCheck();
+        if (BorrowAborted())
+        {
+            return;
+        }
+    }
+    if (BorrowAborted() || !state.Reachable())
+    {
         return;
-      }
-      case Step::ReturnEval: {
-        const auto& st = *step.stmt;
-        if (st.expr) {
-          FullExprScope full_expr(*this);
-          auto value = expression(*st.expr, state);
-          if (borrow_aborted()) {
-            return;
-          }
-          if (!state.reachable()) {
-            defs_check();
-            return;
-          }
-          check_holes(state, st.span);
-          if (borrow_aborted()) {
-            return;
-          }
-          verify_return(value, st.span);
-          if (borrow_aborted()) {
-            return;
-          }
-          state.defer({&st, -1, {std::move(value)}});
+    }
+    startStep(k_Steps.size());
+    m_Scope = block.m_Level;
+    switch (block.m_Branch)
+    {
+    case BorrowCfg::ForwardBlock::Goto:
+        for (auto& out : outs)
+        {
+            out = state;
         }
-        state.set_held_results({});
         break;
-      }
-      case Step::ReturnFinish: {
-        state.drop_deferred_if(
-            [](const Deferred& action) { return action.scope == -1; });
-        const bool error_exit =
-            !step.stmt ||
-            (step.stmt->expr && step.stmt->expr->result_constructor &&
-             step.stmt->expr->text == ".err");
-        check_results(state, step.stmt ? step.stmt->span : function.span,
-                      error_exit);
-        if (borrow_aborted()) {
-          return;
-        }
-        defs_check();
-        return;
-      }
-      case Step::End:
-        check_results(state, function.span, false);
-        if (borrow_aborted()) {
-          return;
-        }
-        defs_check();
-        return;
-    }
-    if (borrow_aborted()) {
-      return;
-    }
-    defs_check();
-    if (borrow_aborted()) {
-      return;
-    }
-  }
-  if (borrow_aborted() || !state.reachable()) {
-    return;
-  }
-  start_step(steps.size());
-  scope = block.level;
-  switch (block.branch) {
-    case borrow_cfg::ForwardBlock::Goto:
-      for (auto& out : outs) {
-        out = state;
-      }
-      break;
-    case borrow_cfg::ForwardBlock::If:
-      branch_if(*block.stmt, std::move(state), outs);
-      break;
-    case borrow_cfg::ForwardBlock::Loop: {
-      const auto& st = *block.stmt;
-      if (st.condition) {
-        FullExprScope full_expr(*this);
-        expression(*st.condition, state);
-      }
-      if (borrow_aborted() || !state.reachable()) {
-        return;
-      }
-      state.clear_held();
-      if (st.kind == Stmt::ConstFor && st.symbol >= 0) {
-        auto branch = state;
-        store(branch, st.symbol, st.type, Value{}, scope + 1, st.span);
-        if (borrow_aborted()) {
-          return;
-        }
-        outs[0] = std::move(branch);
-        outs[1] = std::move(state);
+    case BorrowCfg::ForwardBlock::If:
+        BranchIf(*block.m_Stmt, std::move(state), outs);
         break;
-      }
-      for (auto& out : outs) {
-        out = state;
-      }
-      break;
+    case BorrowCfg::ForwardBlock::Loop:
+    {
+        const auto& st = *block.m_Stmt;
+        if (st.m_Condition)
+        {
+            FullExprScope fullExpr(*this);
+            Expression(*st.m_Condition, state);
+        }
+        if (BorrowAborted() || !state.Reachable())
+        {
+            return;
+        }
+        state.ClearHeld();
+        if (st.m_Kind == Stmt::ConstFor && st.m_Symbol >= 0)
+        {
+            auto branch = state;
+            Store(branch, st.m_Symbol, st.m_Type, Value{}, m_Scope + 1, st.m_Span);
+            if (BorrowAborted())
+            {
+                return;
+            }
+            outs[0] = std::move(branch);
+            outs[1] = std::move(state);
+            break;
+        }
+        for (auto& out : outs)
+        {
+            out = state;
+        }
+        break;
     }
-    case borrow_cfg::ForwardBlock::Match:
-      branch_match(*block.stmt, std::move(state), outs);
-      break;
-  }
-  defs_check();
+    case BorrowCfg::ForwardBlock::Match:
+        BranchMatch(*block.m_Stmt, std::move(state), outs);
+        break;
+    }
+    defsCheck();
 }
 
-}  // namespace Agni::borrow_internal
+} // namespace Agni::BorrowInternal

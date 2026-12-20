@@ -40,51 +40,51 @@ namespace Agni {
 
 E Instantiator::Clone(const Expr& e) {
   if (Bailed()) {
-    return make_expr();
+    return MakeExpr();
   }
   const bool keep_place = preserve_place_;
   preserve_place_ = false;
-  if (e.kind == Expr::PointerMethod && e.text == "meta_has_hidden") {
-    const Type sub_t = Substitute(e.cast_type);
+  if (e.m_Kind == Expr::PointerMethod && e.m_Text == "meta_has_hidden") {
+    const Type sub_t = Substitute(e.m_CastType);
     const bool hidden = meta_has_hidden(
-        program_, sub_t, program_.units[current_unit_]->module.name);
-    auto b = make_expr();
-    b->kind = Expr::Boolean;
-    b->span = e.span;
-    b->text = hidden ? "true" : "false";
-    b->constant = Wide{hidden ? 1 : 0};
-    b->type = Type{"bool"};
+        program_, sub_t, program_.m_Units[current_unit_]->m_Module.m_Name);
+    auto b = MakeExpr();
+    b->m_Kind = Expr::Boolean;
+    b->m_Span = e.m_Span;
+    b->m_Text = hidden ? "true" : "false";
+    b->m_Constant = Wide{hidden ? 1 : 0};
+    b->m_Type = Type{"bool"};
     return b;
   }
-  if (e.kind == Expr::Boolean && e.link_name == deferred_static_assert_mark &&
-      e.args.size() == 2 && e.args[0]) {
+  if (e.m_Kind == Expr::Boolean && e.m_LinkName == deferred_static_assert_mark &&
+      e.m_Args.size() == 2 && e.m_Args[0]) {
     CheckDeferredAssert(e);
-    auto b = make_expr();
-    b->kind = Expr::Boolean;
-    b->span = e.span;
-    b->text = "true";
-    b->constant = Wide{1};
-    b->type = Type{"bool"};
+    auto b = MakeExpr();
+    b->m_Kind = Expr::Boolean;
+    b->m_Span = e.m_Span;
+    b->m_Text = "true";
+    b->m_Constant = Wide{1};
+    b->m_Type = Type{"bool"};
     return b;
   }
-  if (e.kind == Expr::PointerMethod &&
-      (e.text == "meta_fn_annotation" || e.text == "meta_fn_has_annotation")) {
-    const Type ann = Substitute(e.cast_type);
+  if (e.m_Kind == Expr::PointerMethod &&
+      (e.m_Text == "meta_fn_annotation" || e.m_Text == "meta_fn_has_annotation")) {
+    const Type ann = Substitute(e.m_CastType);
     const Structure* found_st =
-        ann.form == Type::Named ? FindStructure(ann.name) : nullptr;
-    if (!found_st || found_st->meta_annotation_targets == 0) {
+        ann.m_Form == Type::Form::Named ? FindStructure(ann.m_Name) : nullptr;
+    if (!found_st || found_st->m_MetaAnnotationTargets == 0) {
       Fail(current_unit_, "E0801",
-           "type " + display_diagnostic_type(program_, ann) +
+           "type " + DisplayDiagnosticType(program_, ann) +
                " is not a `@meta::annotation` struct",
-           e.span);
-      return make_expr();
+           e.m_Span);
+      return MakeExpr();
     }
     const UserAnnotation* hit = nullptr;
-    for (const auto& u : program_.units) {
-      for (const auto& fn_item : u->module.functions) {
-        if (fn_item.link_name == e.link_name) {
-          for (const auto& ua : fn_item.user_annotations) {
-            if (ua.resolved_struct == ann.name.str()) {
+    for (const auto& u : program_.m_Units) {
+      for (const auto& fn_item : u->m_Module.m_Functions) {
+        if (fn_item.m_LinkName == e.m_LinkName) {
+          for (const auto& ua : fn_item.m_UserAnnotations) {
+            if (ua.m_ResolvedStruct == ann.m_Name.Str()) {
               hit = &ua;
               break;
             }
@@ -96,157 +96,157 @@ E Instantiator::Clone(const Expr& e) {
         break;
       }
     }
-    if (e.text == "meta_fn_has_annotation") {
+    if (e.m_Text == "meta_fn_has_annotation") {
       const bool found_ann = hit != nullptr;
-      auto b = make_expr();
-      b->kind = Expr::Boolean;
-      b->span = e.span;
-      b->text = found_ann ? "true" : "false";
-      b->constant = Wide{found_ann ? 1 : 0};
-      b->type = Type{"bool"};
+      auto b = MakeExpr();
+      b->m_Kind = Expr::Boolean;
+      b->m_Span = e.m_Span;
+      b->m_Text = found_ann ? "true" : "false";
+      b->m_Constant = Wide{found_ann ? 1 : 0};
+      b->m_Type = Type{"bool"};
       return b;
     }
-    const Type opt_type = Type::compose(Type::Optional, ann);
-    if (hit && hit->evaluated) {
-      auto p = make_expr();
-      p->kind = Expr::Present;
-      p->span = e.span;
-      p->type = opt_type;
-      p->args.push_back(clone_constant_expr(*hit->evaluated, e.span));
+    const Type opt_type = Type::Compose(Type::Form::Optional, ann);
+    if (hit && hit->m_Evaluated) {
+      auto p = MakeExpr();
+      p->m_Kind = Expr::Present;
+      p->m_Span = e.m_Span;
+      p->m_Type = opt_type;
+      p->m_Args.push_back(clone_constant_expr(*hit->m_Evaluated, e.m_Span));
       return p;
     }
-    auto n = make_expr();
-    n->kind = Expr::Null;
-    n->span = e.span;
-    n->type = opt_type;
+    auto n = MakeExpr();
+    n->m_Kind = Expr::Null;
+    n->m_Span = e.m_Span;
+    n->m_Type = opt_type;
     return n;
   }
-  if (e.kind == Expr::PointerMethod &&
-      (e.text == "reflect_type_annotation" ||
-       e.text == "reflect_field_annotation" ||
-       e.text == "reflect_variant_annotation")) {
-    const Type target = Substitute(e.cast_type);
-    const Type opt_type = Substitute(e.type);
-    const Type& ann = *opt_type.element;
+  if (e.m_Kind == Expr::PointerMethod &&
+      (e.m_Text == "reflect_type_annotation" ||
+       e.m_Text == "reflect_field_annotation" ||
+       e.m_Text == "reflect_variant_annotation")) {
+    const Type target = Substitute(e.m_CastType);
+    const Type opt_type = Substitute(e.m_Type);
+    const Type& ann = *opt_type.m_Element;
     const Structure* found_st =
-        ann.form == Type::Named ? FindStructure(ann.name) : nullptr;
-    if (!found_st || found_st->meta_annotation_targets == 0) {
+        ann.m_Form == Type::Form::Named ? FindStructure(ann.m_Name) : nullptr;
+    if (!found_st || found_st->m_MetaAnnotationTargets == 0) {
       Fail(current_unit_, "E0801",
-           "type " + display_diagnostic_type(program_, ann) +
+           "type " + DisplayDiagnosticType(program_, ann) +
                " is not a `@meta::annotation` struct",
-           e.span);
-      return make_expr();
+           e.m_Span);
+      return MakeExpr();
     }
-    if (e.text == "reflect_field_annotation") {
+    if (e.m_Text == "reflect_field_annotation") {
       std::string why;
       if (!ReflectDescriptor(program_, target, why)) {
-        Fail(current_unit_, "E0102", why, e.span);
-        return make_expr();
+        Fail(current_unit_, "E0102", why, e.m_Span);
+        return MakeExpr();
       }
-    } else if (e.text == "reflect_variant_annotation" &&
+    } else if (e.m_Text == "reflect_variant_annotation" &&
                !is_meta_enum(program_, target)) {
       Fail(current_unit_, "E0102",
-           "type " + display_diagnostic_type(program_, target) +
+           "type " + DisplayDiagnosticType(program_, target) +
                " is not an enum (expected an `enum`)",
-           e.span);
-      return make_expr();
+           e.m_Span);
+      return MakeExpr();
     }
   }
-  if (e.kind == Expr::Call && e.instance_call && e.instance_call->generic &&
-      e.instance_call->generic->builtin) {
-    if (program_.builtin_family(*e.instance_call->generic) ==
+  if (e.m_Kind == Expr::Call && e.m_InstanceCall && e.m_InstanceCall->m_Generic &&
+      e.m_InstanceCall->m_Generic->m_Builtin) {
+    if (program_.BuiltinFamily(*e.m_InstanceCall->m_Generic) ==
         BuiltinFamily::Meta) {
-      if (e.instance_call->generic->name.starts_with("Field.")) {
+      if (e.m_InstanceCall->m_Generic->m_Name.starts_with("Field.")) {
         const MetaScope* scope =
-            e.args.empty() ? nullptr : FindMetaScope(e.args[0]->symbol);
+            e.m_Args.empty() ? nullptr : FindMetaScope(e.m_Args[0]->m_Symbol);
         if (!scope || scope->kind == MetaScope::Kind::kVariant) {
           Fail(current_unit_, "E0805",
                "`meta::Field` method has no enclosing `const for` iteration",
-               e.span);
-          return make_expr();
+               e.m_Span);
+          return MakeExpr();
         }
         const MetaScope scope_copy = *scope;
-        return RewriteMetaFieldCall(e, e.instance_call->generic->name,
+        return RewriteMetaFieldCall(e, e.m_InstanceCall->m_Generic->m_Name,
                                     scope_copy);
       }
-      if (e.instance_call->generic->name.starts_with("Variant.")) {
+      if (e.m_InstanceCall->m_Generic->m_Name.starts_with("Variant.")) {
         const MetaScope* scope =
-            e.args.empty() ? nullptr : FindMetaScope(e.args[0]->symbol);
+            e.m_Args.empty() ? nullptr : FindMetaScope(e.m_Args[0]->m_Symbol);
         if (!scope || scope->kind != MetaScope::Kind::kVariant) {
           Fail(current_unit_, "E0805",
                "`meta::Variant` method has no enclosing `const for` iteration",
-               e.span);
-          return make_expr();
+               e.m_Span);
+          return MakeExpr();
         }
         const MetaScope scope_copy = *scope;
-        return RewriteMetaVariantCall(e, e.instance_call->generic->name,
+        return RewriteMetaVariantCall(e, e.m_InstanceCall->m_Generic->m_Name,
                                       scope_copy);
       }
-      if (e.instance_call->generic->name.starts_with("Method.")) {
+      if (e.m_InstanceCall->m_Generic->m_Name.starts_with("Method.")) {
         const MetaScope* scope =
-            e.args.empty() ? nullptr : FindMetaScope(e.args[0]->symbol);
+            e.m_Args.empty() ? nullptr : FindMetaScope(e.m_Args[0]->m_Symbol);
         if (!scope || scope->kind != MetaScope::Kind::kMethod ||
             !scope->method) {
           Fail(current_unit_, "E0805",
                "`meta::Method` method has no enclosing `const for` iteration",
-               e.span);
-          return make_expr();
+               e.m_Span);
+          return MakeExpr();
         }
         const MetaScope scope_copy = *scope;
-        return RewriteMetaMethodCall(e, e.instance_call->generic->name,
+        return RewriteMetaMethodCall(e, e.m_InstanceCall->m_Generic->m_Name,
                                      scope_copy);
       }
-      if (e.instance_call->generic->name.starts_with("Type.") &&
-          !e.args.empty()) {
-        const std::string& method = e.instance_call->generic->name;
-        const Type recv_type = Substitute(e.args[0]->type);
+      if (e.m_InstanceCall->m_Generic->m_Name.starts_with("Type.") &&
+          !e.m_Args.empty()) {
+        const std::string& method = e.m_InstanceCall->m_Generic->m_Name;
+        const Type recv_type = Substitute(e.m_Args[0]->m_Type);
         Type target = recv_type;
-        if (recv_type.form == Type::Named) {
-          if (const Structure* st = FindStructure(recv_type.name);
-              st && !st->instance_args.empty()) {
-            target = st->instance_args[0];
+        if (recv_type.m_Form == Type::Form::Named) {
+          if (const Structure* st = FindStructure(recv_type.m_Name);
+              st && !st->m_InstanceArgs.empty()) {
+            target = st->m_InstanceArgs[0];
           }
         }
         if (method == "Type.name") {
-          auto s = make_expr();
-          s->kind = Expr::Integer;
-          s->literal = Expr::Literal::Text;
-          s->span = e.span;
-          if (target.form == Type::Named) {
-            if (const Structure* st = FindStructure(target.name)) {
-              s->text = st->name;
-            } else if (const Enumeration* en = FindEnumeration(target.name)) {
-              s->text = en->name;
+          auto s = MakeExpr();
+          s->m_Kind = Expr::Integer;
+          s->m_Literal = Expr::Literal::Text;
+          s->m_Span = e.m_Span;
+          if (target.m_Form == Type::Form::Named) {
+            if (const Structure* st = FindStructure(target.m_Name)) {
+              s->m_Text = st->m_Name;
+            } else if (const Enumeration* en = FindEnumeration(target.m_Name)) {
+              s->m_Text = en->m_Name;
             }
           }
-          if (s->text.empty()) {
-            s->text = display_type(target);
+          if (s->m_Text.empty()) {
+            s->m_Text = DisplayType(target);
           }
-          s->type = Substitute(e.type);
+          s->m_Type = Substitute(e.m_Type);
           return s;
         }
-        const Type ann = Substitute(e.instance_call->args[1]);
+        const Type ann = Substitute(e.m_InstanceCall->m_Args[1]);
         const Structure* found_st =
-            ann.form == Type::Named ? FindStructure(ann.name) : nullptr;
-        if (!found_st || found_st->meta_annotation_targets == 0) {
+            ann.m_Form == Type::Form::Named ? FindStructure(ann.m_Name) : nullptr;
+        if (!found_st || found_st->m_MetaAnnotationTargets == 0) {
           Fail(current_unit_, "E0801",
-               "type " + display_diagnostic_type(program_, ann) +
+               "type " + DisplayDiagnosticType(program_, ann) +
                    " is not a `@meta::annotation` struct",
-               e.span);
-          return make_expr();
+               e.m_Span);
+          return MakeExpr();
         }
         const std::vector<UserAnnotation>* list = nullptr;
-        if (target.form == Type::Named) {
-          if (const Structure* st = FindStructure(target.name)) {
-            list = &st->user_annotations;
-          } else if (const Enumeration* en = FindEnumeration(target.name)) {
-            list = &en->user_annotations;
+        if (target.m_Form == Type::Form::Named) {
+          if (const Structure* st = FindStructure(target.m_Name)) {
+            list = &st->m_UserAnnotations;
+          } else if (const Enumeration* en = FindEnumeration(target.m_Name)) {
+            list = &en->m_UserAnnotations;
           }
         }
         const UserAnnotation* hit = nullptr;
         if (list) {
           for (const auto& ua : *list) {
-            if (ua.resolved_struct == ann.name.str()) {
+            if (ua.m_ResolvedStruct == ann.m_Name.Str()) {
               hit = &ua;
               break;
             }
@@ -254,104 +254,104 @@ E Instantiator::Clone(const Expr& e) {
         }
         if (method == "Type.has") {
           const bool found_ann = hit != nullptr;
-          auto b = make_expr();
-          b->kind = Expr::Boolean;
-          b->span = e.span;
-          b->text = found_ann ? "true" : "false";
-          b->constant = Wide{found_ann ? 1 : 0};
-          b->type = Type{"bool"};
+          auto b = MakeExpr();
+          b->m_Kind = Expr::Boolean;
+          b->m_Span = e.m_Span;
+          b->m_Text = found_ann ? "true" : "false";
+          b->m_Constant = Wide{found_ann ? 1 : 0};
+          b->m_Type = Type{"bool"};
           return b;
         }
-        const Type opt_type = Substitute(e.type);
-        if (hit && hit->evaluated) {
-          auto p = make_expr();
-          p->kind = Expr::Present;
-          p->span = e.span;
-          p->type = opt_type;
-          p->args.push_back(clone_constant_expr(*hit->evaluated, e.span));
+        const Type opt_type = Substitute(e.m_Type);
+        if (hit && hit->m_Evaluated) {
+          auto p = MakeExpr();
+          p->m_Kind = Expr::Present;
+          p->m_Span = e.m_Span;
+          p->m_Type = opt_type;
+          p->m_Args.push_back(clone_constant_expr(*hit->m_Evaluated, e.m_Span));
           return p;
         }
-        auto n = make_expr();
-        n->kind = Expr::Null;
-        n->span = e.span;
-        n->type = opt_type;
+        auto n = MakeExpr();
+        n->m_Kind = Expr::Null;
+        n->m_Span = e.m_Span;
+        n->m_Type = opt_type;
         return n;
       }
     }
   }
-  if (e.kind == Expr::Member && !keep_place && e.args.size() == 1 &&
-      e.args[0]->kind == Expr::Name) {
-    const int bound_sym = RemapSymbol(e.args[0]->symbol);
+  if (e.m_Kind == Expr::Member && !keep_place && e.m_Args.size() == 1 &&
+      e.m_Args[0]->m_Kind == Expr::Name) {
+    const int bound_sym = RemapSymbol(e.m_Args[0]->m_Symbol);
     if (const auto found = const_struct_bindings_.find(bound_sym);
         found != const_struct_bindings_.end()) {
       const Expr* init = found->second;
       std::optional<size_t> idx;
-      if (!e.field_indices.empty() && e.field_indices[0] < init->args.size()) {
-        idx = e.field_indices[0];
+      if (!e.m_FieldIndices.empty() && e.m_FieldIndices[0] < init->m_Args.size()) {
+        idx = e.m_FieldIndices[0];
       } else {
         for (size_t i = 0;
-             i < init->field_names.size() && i < init->args.size(); ++i) {
-          if (init->field_names[i] == e.text) {
+             i < init->m_FieldNames.size() && i < init->m_Args.size(); ++i) {
+          if (init->m_FieldNames[i] == e.m_Text) {
             idx = i;
             break;
           }
         }
       }
       if (idx) {
-        return clone_constant_expr(*init->args[*idx], e.span);
+        return clone_constant_expr(*init->m_Args[*idx], e.m_Span);
       }
     }
   }
   static const std::map<std::string, std::string, std::less<>> kOrderingTests =
       {{"is_lt", "<"}, {"is_le", "<="}, {"is_gt", ">"}, {"is_ge", ">="}};
-  const auto test = (e.kind == Expr::Call || e.kind == Expr::MethodCall) &&
-                            e.args.size() == 1 && StdOpsCall(*e.args[0]) &&
-                            e.args[0]->text == "compare"
-                        ? kOrderingTests.find(e.text)
+  const auto test = (e.m_Kind == Expr::Call || e.m_Kind == Expr::MethodCall) &&
+                            e.m_Args.size() == 1 && StdOpsCall(*e.m_Args[0]) &&
+                            e.m_Args[0]->m_Text == "compare"
+                        ? kOrderingTests.find(e.m_Text)
                         : kOrderingTests.end();
   if (test != kOrderingTests.end()) {
-    ordering_compare_ = e.args[0].get();
-    auto inner = Clone(*e.args[0]);
+    ordering_compare_ = e.m_Args[0].Get();
+    auto inner = Clone(*e.m_Args[0]);
     ordering_compare_ = nullptr;
-    if (inner->link_name.StartsWith(
+    if (inner->m_LinkName.StartsWith(
             "crux_bound$")) {  // a scalar T: kept for here
       return BuiltinOperator(inner, test->second, true);
     }
     // A user type: the ordering test call on its compare result, as written.
     auto c = CloneNode(e);
-    c->args.push_back(std::move(inner));
+    c->m_Args.push_back(std::move(inner));
     return FinishClone(e, std::move(c));
   }
   const bool wrapped_compare = &e == ordering_compare_;
   auto c = CloneNode(e);
-  for (size_t i = 0; i < e.args.size(); ++i) {
+  for (size_t i = 0; i < e.m_Args.size(); ++i) {
     if (i == 0 &&
-        (e.kind == Expr::Borrow ||
-         (keep_place && (e.kind == Expr::Member || e.kind == Expr::Index)))) {
+        (e.m_Kind == Expr::Borrow ||
+         (keep_place && (e.m_Kind == Expr::Member || e.m_Kind == Expr::Index)))) {
       preserve_place_ = true;
     }
-    c->args.push_back(Clone(*e.args[i]));
+    c->m_Args.push_back(Clone(*e.m_Args[i]));
     preserve_place_ = false;
     if (Bailed()) {
-      return make_expr();
+      return MakeExpr();
     }
   }
   if (StdOpsCall(e) && !StatementConformance(e, *c)) {
-    const bool is_eq = program_.is_lang_item(LangItem::Eq, e.bound_interface) &&
-                       e.text == "eq";
+    const bool is_eq = program_.IsLangItem(LangItem::Eq, e.m_BoundInterface) &&
+                       e.m_Text == "eq";
     const bool backed_eq = [&] {
-      if (!is_eq || c->args.empty() || !program_.enumerations) {
+      if (!is_eq || c->m_Args.empty() || !program_.m_Enumerations) {
         return false;
       }
-      Type t = c->args[0]->type;
-      while (t.reference()) {
-        t = *t.element;
+      Type t = c->m_Args[0]->m_Type;
+      while (t.Reference()) {
+        t = *t.m_Element;
       }
-      if (t.form != Type::Named) {
+      if (t.m_Form != Type::Form::Named) {
         return false;
       }
-      const Enumeration* en = FindEnumeration(t.name);
-      return en != nullptr && en->has_backing_int();
+      const Enumeration* en = FindEnumeration(t.m_Name);
+      return en != nullptr && en->HasBackingInt();
     }();
     if (ScalarReceiver(*c) || backed_eq) {
       static const std::map<std::string, std::string, std::less<>> kOperators =
@@ -359,44 +359,44 @@ E Instantiator::Clone(const Expr& e) {
            {"rem", "%"},   {"bitand", "&"}, {"bitor", "|"}, {"bitxor", "^"},
            {"shl", "<<"},  {"shr", ">>"},   {"eq", "=="},   {"neg", "-"},
            {"bitnot", "~"}};
-      if (const auto op = kOperators.find(e.text); op != kOperators.end()) {
-        return BuiltinOperator(c, op->second, e.text == "eq");
+      if (const auto op = kOperators.find(e.m_Text); op != kOperators.end()) {
+        return BuiltinOperator(c, op->second, e.m_Text == "eq");
       }
       if (ScalarReceiver(*c)) {
-        if (e.text == "compare" && wrapped_compare) {
-          c->link_name = e.link_name;  // the enclosing ordering test lowers it
+        if (e.m_Text == "compare" && wrapped_compare) {
+          c->m_LinkName = e.m_LinkName;  // the enclosing ordering test lowers it
           return c;
         }
-        if (e.text == "compare") {
-          Type self = c->args[0]->type;
-          while (self.reference()) {
-            self = *self.element;
+        if (e.m_Text == "compare") {
+          Type self = c->m_Args[0]->m_Type;
+          while (self.Reference()) {
+            self = *self.m_Element;
           }
-          const std::string target_name = self.name.str() + ".compare";
-          for (const auto& u : program_.units) {
-            if (std::ranges::none_of(u->module.interfaces,
+          const std::string target_name = self.m_Name.Str() + ".compare";
+          for (const auto& u : program_.m_Units) {
+            if (std::ranges::none_of(u->m_Module.m_Interfaces,
                                      [&](const Interface& i) {
-                                       return &i == e.bound_interface;
+                                       return &i == e.m_BoundInterface;
                                      })) {
               continue;
             }
-            for (const auto& fn : u->module.functions) {
-              if (fn.name == target_name) {
-                c->kind = Expr::Call;
-                c->link_name = fn.link_name;
-                c->bound_interface = nullptr;
-                c->bound_arguments.reset();
+            for (const auto& fn : u->m_Module.m_Functions) {
+              if (fn.m_Name == target_name) {
+                c->m_Kind = Expr::Call;
+                c->m_LinkName = fn.m_LinkName;
+                c->m_BoundInterface = nullptr;
+                c->m_BoundArguments.reset();
                 return FinishClone(e, std::move(c));
               }
             }
           }
         }
         Fail(current_unit_, "E0901",
-             "'" + e.text + "' on builtin " +
-                 display_diagnostic_type(program_, c->args[0]->type) +
+             "'" + e.m_Text + "' on builtin " +
+                 DisplayDiagnosticType(program_, c->m_Args[0]->m_Type) +
                  " in a generic instance is not implemented; use the operator",
-             e.span);
-        return make_expr();
+             e.m_Span);
+        return MakeExpr();
       }
     }
   }

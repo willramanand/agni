@@ -41,7 +41,7 @@ SessionSnapshots::SessionSnapshots(
       roots_(roots) {}
 
 void SessionSnapshots::Start() {
-  if (enabled) {
+  if (k_Enabled) {
     read_time_ns_ = StdSnapshotNowNs();
     hydration_ = std::make_shared<StdSnapshotHydration>();
   }
@@ -96,8 +96,8 @@ bool SessionSnapshots::Read(bool is_std, const std::string& package,
     *direct_path = (root / fs::path(unit.rel_path)).make_preferred();
   const auto& canonical = direct_path ? *direct_path : path;
   if (!VerifyStdSnapshotUnitFresh(unit, canonical, read_time_ns_,
-                                  destination.stat)) {
-    destination.stale = true;
+                                  destination.m_Stat)) {
+    destination.m_Stale = true;
     return false;
   }
   auto source = std::make_unique<Source>();
@@ -105,13 +105,13 @@ bool SessionSnapshots::Read(bool is_std, const std::string& package,
       new DeferredModuleLinks{},
       DeleteModuleLinks{
           [](DeferredModuleLinks* payload) noexcept { delete payload; }});
-  if (!bundle->DecodeUnit(*index, canonical, *source, destination.module,
-                          destination.inactive, links->fixups)) {
-    destination.stale = true;
+  if (!bundle->DecodeUnit(*index, canonical, *source, destination.m_Module,
+                          destination.m_Inactive, links->fixups)) {
+    destination.m_Stale = true;
     return false;
   }
-  destination.source = std::move(source);
-  destination.links = std::move(links);
+  destination.m_Source = std::move(source);
+  destination.m_Links = std::move(links);
   return true;
 }
 
@@ -186,8 +186,8 @@ void SessionSnapshots::Finish(Program& program,
     }
   }
   if (hydration_) {
-    hydration_->unit_fixups.resize(program.units.size());
-    program.snapshot_hydration = std::move(hydration_);
+    hydration_->unit_fixups.resize(program.m_Units.size());
+    program.m_SnapshotHydration = std::move(hydration_);
   }
 }
 

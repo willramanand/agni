@@ -37,66 +37,66 @@ namespace Agni {
 std::shared_ptr<InstanceCall> Instantiator::TemplateMethod(
     const Expr& e, const Type& receiver) const {
   Type type = receiver;
-  while (type.reference() || type.form == Type::Owner) {
-    type = *type.element;
+  while (type.Reference() || type.m_Form == Type::Form::Owner) {
+    type = *type.m_Element;
   }
   std::string module_name, qualified, key;
   const std::vector<Type>* args = nullptr;
   std::vector<Type> opt_args;
-  if (type.form == Type::Optional && type.element) {
+  if (type.m_Form == Type::Form::Optional && type.m_Element) {
     key = "Option";
-    opt_args.push_back(*type.element);
+    opt_args.push_back(*type.m_Element);
     args = &opt_args;
-  } else if (type.form == Type::Result && type.element && type.error) {
+  } else if (type.m_Form == Type::Form::Result && type.m_Element && type.m_Error) {
     key = "Result";
-    opt_args.push_back(*type.element);
-    opt_args.push_back(*type.error);
+    opt_args.push_back(*type.m_Element);
+    opt_args.push_back(*type.m_Error);
     args = &opt_args;
-  } else if (const Structure* s = FindStructure(type.name);
-             s && s->instance_of) {
+  } else if (const Structure* s = FindStructure(type.m_Name);
+             s && s->m_InstanceOf) {
     // R9 s5: a generic async fn's operation instance polls through its
     // template's poll (no declared `fn run$op.poll` to find), instantiated with
     // the instance's args.
-    if (const Function* body = s->instance_of->async_fn;
-        body && body->async_poll && e.text == "poll") {
+    if (const Function* body = s->m_InstanceOf->m_AsyncFn;
+        body && body->m_AsyncPoll && e.m_Text == "poll") {
       auto call = std::make_shared<InstanceCall>();
-      call->generic = body->async_poll;
-      call->args = s->instance_args;
+      call->m_Generic = body->m_AsyncPoll;
+      call->m_Args = s->m_InstanceArgs;
       return call;
     }
-    module_name = s->instance_of->module_name;
-    qualified = s->instance_of->name + '.' + e.text;
-    key = s->instance_of->type.name.str();
-    args = &s->instance_args;
-  } else if (const Enumeration* en = FindEnumeration(type.name);
-             en && en->instance_of) {
-    module_name = en->instance_of->module_name;
-    qualified = en->instance_of->name + '.' + e.text;
-    key = en->instance_of->type.name.str();
-    args = &en->instance_args;
+    module_name = s->m_InstanceOf->m_ModuleName;
+    qualified = s->m_InstanceOf->m_Name + '.' + e.m_Text;
+    key = s->m_InstanceOf->m_Type.m_Name.Str();
+    args = &s->m_InstanceArgs;
+  } else if (const Enumeration* en = FindEnumeration(type.m_Name);
+             en && en->m_InstanceOf) {
+    module_name = en->m_InstanceOf->m_ModuleName;
+    qualified = en->m_InstanceOf->m_Name + '.' + e.m_Text;
+    key = en->m_InstanceOf->m_Type.m_Name.Str();
+    args = &en->m_InstanceArgs;
   } else {
     return nullptr;
   }
-  if (e.bound_interface && !key.empty()) {
+  if (e.m_BoundInterface && !key.empty()) {
     auto met =
-        program_.conformance_methods.find({e.bound_interface, key, "", e.text});
-    if (met == program_.conformance_methods.end() &&
-        !e.bound_interface->generics.empty()) {
+        program_.m_ConformanceMethods.find({e.m_BoundInterface, key, "", e.m_Text});
+    if (met == program_.m_ConformanceMethods.end() &&
+        !e.m_BoundInterface->m_Generics.empty()) {
       static const std::vector<Type> kNone;
-      met = program_.conformance_methods.find(
-          {e.bound_interface, key,
-           bound_arguments_text(*e.bound_interface,
-                                e.bound_arguments ? *e.bound_arguments : kNone,
+      met = program_.m_ConformanceMethods.find(
+          {e.m_BoundInterface, key,
+           BoundArgumentsText(*e.m_BoundInterface,
+                                e.m_BoundArguments ? *e.m_BoundArguments : kNone,
                                 type),
-           e.text});
+           e.m_Text});
     }
-    if (met != program_.conformance_methods.end() && met->second.first) {
+    if (met != program_.m_ConformanceMethods.end() && met->second.first) {
       const Function* f = met->second.first;
-      if (f->owner_generics == f->generics.size() &&
-          f->owner_generics == args->size()) {
+      if (f->m_OwnerGenerics == f->m_Generics.size() &&
+          f->m_OwnerGenerics == args->size()) {
         auto call = std::make_shared<InstanceCall>();
-        call->generic = f;
-        call->args = *args;
+        call->m_Generic = f;
+        call->m_Args = *args;
         return call;
       }
     }
@@ -104,26 +104,26 @@ std::shared_ptr<InstanceCall> Instantiator::TemplateMethod(
   if (module_name.empty()) {
     return nullptr;
   }
-  for (const auto& unit : program_.units) {
-    if (unit->module.name != module_name) {
+  for (const auto& unit : program_.m_Units) {
+    if (unit->m_Module.m_Name != module_name) {
       continue;
     }
-    for (const auto& f : unit->module.functions) {
-      if (f.name == qualified && f.owner_generics == f.generics.size() &&
-          f.owner_generics == args->size()) {
+    for (const auto& f : unit->m_Module.m_Functions) {
+      if (f.m_Name == qualified && f.m_OwnerGenerics == f.m_Generics.size() &&
+          f.m_OwnerGenerics == args->size()) {
         auto call = std::make_shared<InstanceCall>();
-        call->generic = &f;
-        call->args = *args;
+        call->m_Generic = &f;
+        call->m_Args = *args;
         return call;
       }
     }
-    for (const auto& fp : unit->module.synthesized_methods) {
+    for (const auto& fp : unit->m_Module.m_SynthesizedMethods) {
       const auto& f = *fp;
-      if (f.name == qualified && f.owner_generics == f.generics.size() &&
-          f.owner_generics == args->size()) {
+      if (f.m_Name == qualified && f.m_OwnerGenerics == f.m_Generics.size() &&
+          f.m_OwnerGenerics == args->size()) {
         auto call = std::make_shared<InstanceCall>();
-        call->generic = &f;
-        call->args = *args;
+        call->m_Generic = &f;
+        call->m_Args = *args;
         return call;
       }
     }
@@ -132,79 +132,79 @@ std::shared_ptr<InstanceCall> Instantiator::TemplateMethod(
 }
 
 void Instantiator::AssociatedConstant(Expr& c) const {
-  const auto dot = c.text.find('.');
-  Type parameter{c.text.substr(0, dot)};
-  parameter.form = Type::Parameter;
+  const auto dot = c.m_Text.find('.');
+  Type parameter{c.m_Text.substr(0, dot)};
+  parameter.m_Form = Type::Form::Parameter;
   const Type self = Substitute(parameter);
-  std::string key = self.name.str();
-  if (const Structure* s = FindStructure(self.name); s && s->instance_of) {
-    key = s->instance_of->type.name.str();
-  } else if (const Enumeration* en = FindEnumeration(self.name);
-             en && en->instance_of) {
-    key = en->instance_of->type.name.str();
+  std::string key = self.m_Name.Str();
+  if (const Structure* s = FindStructure(self.m_Name); s && s->m_InstanceOf) {
+    key = s->m_InstanceOf->m_Type.m_Name.Str();
+  } else if (const Enumeration* en = FindEnumeration(self.m_Name);
+             en && en->m_InstanceOf) {
+    key = en->m_InstanceOf->m_Type.m_Name.Str();
   }
-  const auto table = program_.associated_consts.find({c.bound_interface, key});
-  const auto name = c.text.substr(dot + 1);
-  const auto given = table == program_.associated_consts.end() ? nullptr
+  const auto table = program_.m_AssociatedConsts.find({c.m_BoundInterface, key});
+  const auto name = c.m_Text.substr(dot + 1);
+  const auto given = table == program_.m_AssociatedConsts.end() ? nullptr
                      : table->second.contains(name) ? table->second.at(name)
                                                     : nullptr;
   if (!given) {
     Fail(current_unit_, "E0412",
          "no associated constant '" + name + "' of " +
-             display_diagnostic_type(program_, self) +
+             DisplayDiagnosticType(program_, self) +
              " found for this generic instance",
-         c.span);
+         c.m_Span);
     return;
   }
-  c.link_name = given->link_name;
-  c.symbol = -1;
-  c.constant = given->expr->constant;
-  c.floating_constant = given->expr->floating_constant;
-  c.bound_interface = nullptr;
+  c.m_LinkName = given->m_LinkName;
+  c.m_Symbol = -1;
+  c.m_Constant = given->m_Expr->m_Constant;
+  c.m_FloatingConstant = given->m_Expr->m_FloatingConstant;
+  c.m_BoundInterface = nullptr;
 }
 
 std::string Instantiator::ConcreteMethod(const Expr& e,
                                          const Type& receiver) const {
   Type type = receiver;
-  while (type.reference() || type.form == Type::Owner) {
-    type = *type.element;
+  while (type.Reference() || type.m_Form == Type::Form::Owner) {
+    type = *type.m_Element;
   }
   // IS1 A6 slice 2: the method meeting the bound's requirement for this
   // conformance (bounds never name a generic interface, so the args text is
   // empty); this reaches a qualified member `fn T.I.m`, which no `T.m` link
   // name would. A generic instance's conformance is keyed by its template
   // (D479, checker conformance_key).
-  if (e.bound_interface) {
-    std::string key = type.name.str();
-    if (type.form == Type::Optional) {
+  if (e.m_BoundInterface) {
+    std::string key = type.m_Name.Str();
+    if (type.m_Form == Type::Form::Optional) {
       key = "Option";
-    } else if (type.form == Type::Result) {
+    } else if (type.m_Form == Type::Form::Result) {
       key = "Result";
-    } else if (const Structure* s = FindStructure(type.name);
-               s && s->instance_of) {
-      key = s->instance_of->type.name.str();
-    } else if (const Enumeration* en = FindEnumeration(type.name);
-               en && en->instance_of) {
-      key = en->instance_of->type.name.str();
+    } else if (const Structure* s = FindStructure(type.m_Name);
+               s && s->m_InstanceOf) {
+      key = s->m_InstanceOf->m_Type.m_Name.Str();
+    } else if (const Enumeration* en = FindEnumeration(type.m_Name);
+               en && en->m_InstanceOf) {
+      key = en->m_InstanceOf->m_Type.m_Name.Str();
     }
     auto met =
-        program_.conformance_methods.find({e.bound_interface, key, "", e.text});
-    if (met == program_.conformance_methods.end() &&
-        !e.bound_interface->generics.empty()) {
+        program_.m_ConformanceMethods.find({e.m_BoundInterface, key, "", e.m_Text});
+    if (met == program_.m_ConformanceMethods.end() &&
+        !e.m_BoundInterface->m_Generics.empty()) {
       static const std::vector<Type> kNone;
-      met = program_.conformance_methods.find(
-          {e.bound_interface, key,
-           bound_arguments_text(*e.bound_interface,
-                                e.bound_arguments ? *e.bound_arguments : kNone,
+      met = program_.m_ConformanceMethods.find(
+          {e.m_BoundInterface, key,
+           BoundArgumentsText(*e.m_BoundInterface,
+                                e.m_BoundArguments ? *e.m_BoundArguments : kNone,
                                 type),
-           e.text});
+           e.m_Text});
     }
-    if (met != program_.conformance_methods.end() && met->second.first &&
-        result_.functions.contains(met->second.first->link_name)) {
-      return met->second.first->link_name;
+    if (met != program_.m_ConformanceMethods.end() && met->second.first &&
+        result_.functions.contains(met->second.first->m_LinkName)) {
+      return met->second.first->m_LinkName;
     }
   }
-  const Structure* structure = FindStructure(type.name);
+  const Structure* structure = FindStructure(type.m_Name);
   if (!structure) {
     return ImplMethod(e, type);
   }
@@ -212,60 +212,60 @@ std::string Instantiator::ConcreteMethod(const Expr& e,
   // under that module; otherwise the method lives in the type's own module
   // (inherent or impl).
   std::string link;
-  const auto* methods = structure->interface_methods.get();
-  if (methods && methods->contains(e.text)) {
-    link = methods->at(e.text).first->link_name;
+  const auto* methods = structure->m_InterfaceMethods.get();
+  if (methods && methods->contains(e.m_Text)) {
+    link = methods->at(e.m_Text).first->m_LinkName;
   } else {
-    link = "crux_fn_" + structure->module_name + '$' + structure->name + '.' +
-           e.text;
+    link = "crux_fn_" + structure->m_ModuleName + '$' + structure->m_Name + '.' +
+           e.m_Text;
   }
   if (!result_.functions.contains(link)) {
     Fail(current_unit_, "E0901",
-         "no method '" + e.text + "' of " +
-             display_diagnostic_type(program_, type) +
+         "no method '" + e.m_Text + "' of " +
+             DisplayDiagnosticType(program_, type) +
              " found for a bound call in a generic instance",
-         e.span);
+         e.m_Span);
     return {};
   }
   return link;
 }
 
 void Instantiator::DynVtable(Expr& c) {
-  if (c.link_name.Empty()) {
-    const Interface& interface = *c.dyn_interface;
-    const Type type = *c.args[0]->type.element;
+  if (c.m_LinkName.Empty()) {
+    const Interface& interface = *c.m_DynInterface;
+    const Type type = *c.m_Args[0]->m_Type.m_Element;
     auto calls =
         std::make_shared<std::vector<std::shared_ptr<const InstanceCall>>>();
     bool any = false;
-    for (size_t i = 0; i < c.field_names.size(); ++i) {
+    for (size_t i = 0; i < c.m_FieldNames.size(); ++i) {
       calls->emplace_back();
-      if (c.field_names[i].empty()) {
+      if (c.m_FieldNames[i].empty()) {
         continue;
       }
       Expr probe;
-      probe.span = c.span;
-      probe.text = interface.requirements[i].name;
-      probe.bound_interface = &interface;
+      probe.m_Span = c.m_Span;
+      probe.m_Text = interface.m_Requirements[i].m_Name;
+      probe.m_BoundInterface = &interface;
       if (auto call = TemplateMethod(probe, type)) {
-        c.field_names[i] =
-            instance_link_name(call->generic->link_name, call->args);
+        c.m_FieldNames[i] =
+            InstanceLinkName(call->m_Generic->m_LinkName, call->m_Args);
         calls->back() = std::move(call);
         any = true;
       } else {
-        c.field_names[i] = ConcreteMethod(probe, type);
-        NoteCallee(c.field_names[i]);
+        c.m_FieldNames[i] = ConcreteMethod(probe, type);
+        NoteCallee(c.m_FieldNames[i]);
       }
     }
-    c.link_name = "crux_vt$" + type.name.str() + '$' + interface.module_name +
-                  '.' + interface.name;
+    c.m_LinkName = "crux_vt$" + type.m_Name.Str() + '$' + interface.m_ModuleName +
+                  '.' + interface.m_Name;
     if (any) {
-      c.dyn_slot_calls = std::move(calls);
+      c.m_DynSlotCalls = std::move(calls);
     }
   }
-  if (c.dyn_slot_calls) {
-    for (const auto& call : *c.dyn_slot_calls) {
+  if (c.m_DynSlotCalls) {
+    for (const auto& call : *c.m_DynSlotCalls) {
       if (call) {
-        QueueCallee(call, c.span);
+        QueueCallee(call, c.m_Span);
       }
     }
   }
@@ -274,34 +274,34 @@ void Instantiator::DynVtable(Expr& c) {
 std::string Instantiator::ImplMethod(const Expr& e, const Type& type) const {
   // Only a named leaf (enum / primitive) has impl methods: arrays, references
   // and pointers fail at once instead of scanning every unit.
-  if (type.form != Type::Named) {
+  if (type.m_Form != Type::Form::Named) {
     Fail(current_unit_, "E0901",
-         "no method '" + e.text + "' of " +
-             display_diagnostic_type(program_, type) +
+         "no method '" + e.m_Text + "' of " +
+             DisplayDiagnosticType(program_, type) +
              " found for a bound call in a generic instance",
-         e.span);
+         e.m_Span);
     return {};
   }
-  const std::string& name = type.name;
+  const std::string& name = type.m_Name;
   const auto dot = name.rfind('.');
   // The impl's link keeps the target as written: bare in the type's own module,
   // qualified
   // (`col.Color`) in the interface's module.
-  std::vector<std::string> suffixes{'$' + name + '.' + e.text};
+  std::vector<std::string> suffixes{'$' + name + '.' + e.m_Text};
   if (dot != std::string::npos) {
-    suffixes.push_back('$' + name.substr(dot + 1) + '.' + e.text);
+    suffixes.push_back('$' + name.substr(dot + 1) + '.' + e.m_Text);
   }
   std::string found;
-  for (const auto& unit : program_.units) {
+  for (const auto& unit : program_.m_Units) {
     for (const auto& suffix : suffixes) {
-      const auto link = "crux_fn_" + unit->module.name + suffix;
+      const auto link = "crux_fn_" + unit->m_Module.m_Name + suffix;
       const auto f = result_.functions.find(link);
-      if (f == result_.functions.end() || f->second->parameters.empty()) {
+      if (f == result_.functions.end() || f->second->m_Parameters.empty()) {
         continue;
       }
-      Type receiver = f->second->parameters[0].type;
-      while (receiver.reference()) {
-        receiver = *receiver.element;
+      Type receiver = f->second->m_Parameters[0].m_Type;
+      while (receiver.Reference()) {
+        receiver = *receiver.m_Element;
       }
       if (receiver == type) {
         found = link;
@@ -314,10 +314,10 @@ std::string Instantiator::ImplMethod(const Expr& e, const Type& type) const {
   }
   if (found.empty()) {
     Fail(current_unit_, "E0901",
-         "no method '" + e.text + "' of " +
-             display_diagnostic_type(program_, type) +
+         "no method '" + e.m_Text + "' of " +
+             DisplayDiagnosticType(program_, type) +
              " found for a bound call in a generic instance",
-         e.span);
+         e.m_Span);
     return {};
   }
   return found;

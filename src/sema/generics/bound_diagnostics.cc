@@ -40,13 +40,13 @@ std::string BorrowedArgumentMessage(const Program& program,
                                     std::string_view owner) {
   std::string message =
       "generic type arguments cannot be borrowed references: type ";
-  message += display_diagnostic_type(program, argument);
+  message += DisplayDiagnosticType(program, argument);
   message += " borrows, but '";
-  message += p.name;
+  message += p.m_Name;
   message += "' in '";
   message += owner;
   message += "' does not admit borrowed types (declare `<ref ";
-  message += p.name;
+  message += p.m_Name;
   message += ">`)";
   return message;
 }
@@ -59,11 +59,11 @@ const Unit* BoundOwner(const Program& program,
   const auto owns = [&](const auto& decl) {
     return &decl.generics == &parameters;
   };
-  for (const auto& unit : program.units) {
-    const auto& module = unit->module;
-    if (std::ranges::any_of(module.structures, owns) ||
-        std::ranges::any_of(module.enumerations, owns) ||
-        std::ranges::any_of(module.aliases, owns)) {
+  for (const auto& unit : program.m_Units) {
+    const auto& module = unit->m_Module;
+    if (std::ranges::any_of(module.m_Structures, owns) ||
+        std::ranges::any_of(module.m_Enumerations, owns) ||
+        std::ranges::any_of(module.m_Aliases, owns)) {
       return unit.get();
     }
   }
@@ -82,17 +82,17 @@ void RejectBorrowedArgument(
       "stores borrowed "
       "fields must be a ref struct, and a returned borrow needs a source.");
   auto& origins = diagnostic.m_Facts->m_Origin;
-  if (owner && parameter.span.m_Start < parameter.span.m_End &&
-      parameter.span.m_End <= owner->source->m_Text.size()) {
-    origins.push_back({"contract", owner->source->Locate(parameter.span),
-                       "'" + parameter.name +
+  if (owner && parameter.m_Span.m_Start < parameter.m_Span.m_End &&
+      parameter.m_Span.m_End <= owner->m_Source->m_Text.size()) {
+    origins.push_back({"contract", owner->m_Source->Locate(parameter.m_Span),
+                       "'" + parameter.m_Name +
                            "' excludes borrowed types here. Check result "
                            "storage before admitting borrows."});
   }
   if (input && input->m_Start < input->m_End && input->m_End <= source.m_Text.size()) {
     origins.push_back(
         {"argument", source.Locate(*input),
-         "this argument corresponds to '" + parameter.name + "'"});
+         "this argument corresponds to '" + parameter.m_Name + "'"});
   }
   RecordThreadStop(source, std::move(diagnostic));
 }
@@ -102,93 +102,93 @@ void RejectBorrowedArgument(
 // in order. Depth-capped (a by-value cycle is a layout error reported
 // elsewhere).
 std::string CopyReason(const Program& program, const Type& t, int depth) {
-  if (depth > 32 || t.copyable()) {
+  if (depth > 32 || t.Copyable()) {
     return {};
   }
-  const auto shown = "`" + display_diagnostic_type(program, t) + "`";
+  const auto shown = "`" + DisplayDiagnosticType(program, t) + "`";
   const auto part = [&](const Type& inner) {
     auto why = CopyReason(program, inner, depth + 1);
-    return why.empty() ? "`" + display_diagnostic_type(program, inner) +
+    return why.empty() ? "`" + DisplayDiagnosticType(program, inner) +
                              "` does not copy"
                        : why;
   };
-  switch (t.form) {
-    case Type::Owner:
+  switch (t.m_Form) {
+    case Type::Form::Owner:
       return shown + " is an owner (it moves)";
-    case Type::MutableReference:
+    case Type::Form::MutableReference:
       return shown + " is an exclusive reference";
-    case Type::Parameter:
-      return shown + " has no `" + display_diagnostic_type(program, t) +
+    case Type::Form::Parameter:
+      return shown + " has no `" + DisplayDiagnosticType(program, t) +
              ": Copy` bound";
-    case Type::Array:
-    case Type::Optional:
-      return t.element ? "its element " + part(*t.element) : std::string();
-    case Type::Result:
-      return t.element && !t.element->copyable()
-                 ? "its value " + part(*t.element)
-             : t.error ? "its error " + part(*t.error)
+    case Type::Form::Array:
+    case Type::Form::Optional:
+      return t.m_Element ? "its element " + part(*t.m_Element) : std::string();
+    case Type::Form::Result:
+      return t.m_Element && !t.m_Element->Copyable()
+                 ? "its value " + part(*t.m_Element)
+             : t.m_Error ? "its error " + part(*t.m_Error)
                        : std::string();
     default:
       break;
   }
-  if (t.form != Type::Named) {
+  if (t.m_Form != Type::Form::Named) {
     return {};
   }
-  if (t.traits && t.traits->linear) {
+  if (t.m_Traits && t.m_Traits->m_Linear) {
     return shown + " is linear";
   }
   const std::vector<Field>* fields = nullptr;
-  if (auto s = program.structures->find(t.name);
-      s != program.structures->end()) {
+  if (auto s = program.m_Structures->find(t.m_Name);
+      s != program.m_Structures->end()) {
     const auto* root =
-        s->second->instance_of ? s->second->instance_of : s->second;
-    if (root->not_copy) {
+        s->second->m_InstanceOf ? s->second->m_InstanceOf : s->second;
+    if (root->m_NotCopy) {
       const std::string at =
-          LocateDeclSpan(program, root->module_name, root->not_copy_span);
+          LocateDeclSpan(program, root->m_ModuleName, root->m_NotCopySpan);
       return shown + " opted out of Copy" +
              (at.empty() ? std::string() : " at " + at);
     }
-    if (program.strict_capability_promises && root->public_symbol &&
-        !root->tuple && !root->promised_copy && !root->promised_plain) {
+    if (program.m_StrictCapabilityPromises && root->m_PublicSymbol &&
+        !root->m_Tuple && !root->m_PromisedCopy && !root->m_PromisedPlain) {
       return shown + " is a public type without `impl Copy`";
     }
-    if (s->second->has_destructor()) {
+    if (s->second->HasDestructor()) {
       return shown + " has a destructor";
     }
-    fields = &s->second->fields;
+    fields = &s->second->m_Fields;
   }
   if (fields) {
     for (const auto& field : *fields) {
-      if (!field.type.copyable()) {
-        return "field `" + field.name + ": " +
-               display_diagnostic_type(program, field.type) +
-               "`: " + part(field.type);
+      if (!field.m_Type.Copyable()) {
+        return "field `" + field.m_Name + ": " +
+               DisplayDiagnosticType(program, field.m_Type) +
+               "`: " + part(field.m_Type);
       }
     }
   }
-  if (auto e = program.enumerations->find(t.name);
-      e != program.enumerations->end()) {
+  if (auto e = program.m_Enumerations->find(t.m_Name);
+      e != program.m_Enumerations->end()) {
     const auto* root =
-        e->second->instance_of ? e->second->instance_of : e->second;
-    if (root->not_copy) {
+        e->second->m_InstanceOf ? e->second->m_InstanceOf : e->second;
+    if (root->m_NotCopy) {
       const std::string at =
-          LocateDeclSpan(program, root->module_name, root->not_copy_span);
+          LocateDeclSpan(program, root->m_ModuleName, root->m_NotCopySpan);
       return shown + " opted out of Copy" +
              (at.empty() ? std::string() : " at " + at);
     }
-    if (program.strict_capability_promises && root->public_symbol &&
-        !root->promised_copy && !root->promised_plain) {
+    if (program.m_StrictCapabilityPromises && root->m_PublicSymbol &&
+        !root->m_PromisedCopy && !root->m_PromisedPlain) {
       return shown + " is a public type without `impl Copy`";
     }
-    if (e->second->has_destructor()) {
+    if (e->second->HasDestructor()) {
       return shown + " has a destructor";
     }
-    for (const auto& variant : e->second->variants) {
-      for (const auto& field : variant.fields) {
-        if (!field.type.copyable()) {
-          return "variant `" + variant.name + "` payload `" +
-                 display_diagnostic_type(program, field.type) +
-                 "`: " + part(field.type);
+    for (const auto& variant : e->second->m_Variants) {
+      for (const auto& field : variant.m_Fields) {
+        if (!field.m_Type.Copyable()) {
+          return "variant `" + variant.m_Name + "` payload `" +
+                 DisplayDiagnosticType(program, field.m_Type) +
+                 "`: " + part(field.m_Type);
         }
       }
     }
@@ -223,14 +223,14 @@ std::string BoundFailureTail(const Program& program,
 // `///` block is read from the source lines directly above the declaration.
 std::string DeclaredBoundHelp(const Program& program, const Function& f) {
   constexpr std::string_view kTag = "/// help: ";
-  for (const auto& unit : program.units) {
-    const std::string_view text = unit->source->m_Text;
-    for (const auto& declared : unit->module.functions) {
-      if (declared.name != f.name || declared.span.m_Start != f.span.m_Start ||
-          f.span.m_Start > text.size()) {
+  for (const auto& unit : program.m_Units) {
+    const std::string_view text = unit->m_Source->m_Text;
+    for (const auto& declared : unit->m_Module.m_Functions) {
+      if (declared.m_Name != f.m_Name || declared.m_Span.m_Start != f.m_Span.m_Start ||
+          f.m_Span.m_Start > text.size()) {
         continue;
       }
-      size_t end = text.rfind('\n', f.span.m_Start == 0 ? 0 : f.span.m_Start - 1);
+      size_t end = text.rfind('\n', f.m_Span.m_Start == 0 ? 0 : f.m_Span.m_Start - 1);
       while (end != std::string_view::npos && end > 0) {
         const size_t begin = text.rfind('\n', end - 1);
         const size_t from = begin == std::string_view::npos ? 0 : begin + 1;
@@ -261,27 +261,27 @@ std::string DeclaredBoundHelp(const Program& program, const Function& f) {
 // types and interfaces without requirements.
 std::string MissingBoundHint(const Program& program, const Type& argument,
                              const Interface* interface) {
-  if (!interface || interface->requirements.empty() ||
-      argument.form != Type::Named || argument.args) {
+  if (!interface || interface->m_Requirements.empty() ||
+      argument.m_Form != Type::Form::Named || argument.m_Args) {
     return {};
   }
   const char* keyword = nullptr;
-  if (const auto found = program.structures->find(argument.name);
-      found != program.structures->end() && !found->second->instance_of) {
+  if (const auto found = program.m_Structures->find(argument.m_Name);
+      found != program.m_Structures->end() && !found->second->m_InstanceOf) {
     keyword = "struct ";
-  } else if (program.enumerations->contains(argument.name)) {
+  } else if (program.m_Enumerations->contains(argument.m_Name)) {
     keyword = "enum ";
   }
   if (!keyword) {
     return {};
   }
-  std::string type = argument.name;
+  std::string type = argument.m_Name;
   type = type.substr(type.rfind('.') + 1);
-  std::string path = interface->module_name;
+  std::string path = interface->m_ModuleName;
   path = path.substr(path.rfind('.') + 1);
   path += "::";
-  path += interface->name;
-  std::string method = interface->requirements[0].name;
+  path += interface->m_Name;
+  std::string method = interface->m_Requirements[0].m_Name;
   method = method.substr(method.rfind('.') + 1);
   std::string hint = "; add `";
   hint += keyword;

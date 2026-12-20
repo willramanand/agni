@@ -401,7 +401,7 @@ void Backend::emit_vendor_thunk(const ArchIntrinsic& row, long long immediate) {
         features.emplace_back(feature);
     }
     attributes.strings.emplace_back("target-features",
-                                    llvm_function_features(program.build, features));
+                                    llvm_function_features(program.m_Build, features));
     fn.define("internal", callee, parameters, attributes);
     if (debug()) {
         sink.debug_artificial(callee.name);
@@ -446,28 +446,28 @@ void Backend::emit_vendor_thunk(const ArchIntrinsic& row, long long immediate) {
 Value Backend::vendor_call(const Expr& e) {
     // The checker refused (E0802) a row of another arch's module, so the target's table has it.
     const auto* row =
-        find_arch_intrinsic(program.target->arch, std::string_view(e.text).substr(12));
+        find_arch_intrinsic(program.m_Target->arch, std::string_view(e.m_Text).substr(12));
     if (!row) {
-        recipe_error(types, e.text, "no table row");
+        recipe_error(types, e.m_Text, "no table row");
         return {};
     }
     long long immediate = 0;
     if (row->imm >= 0) { // checked constant (E0852); the thunk bakes it in, no argument
-        immediate = static_cast<long long>(*e.args.at(static_cast<size_t>(row->imm))->constant);
+        immediate = static_cast<long long>(*e.m_Args.at(static_cast<size_t>(row->imm))->m_Constant);
     }
     const auto& callee = vendor_thunk(*row, immediate);
     if (has_failure()) {
         return {};
     }
     std::vector<Arg> arguments;
-    for (size_t i = 0, slot_index = 0; i < e.args.size(); ++i) {
+    for (size_t i = 0, slot_index = 0; i < e.m_Args.size(); ++i) {
         if (static_cast<int>(i) == row->imm) {
             continue;
         }
-        const auto value = expression(*e.args[i]);
+        const auto value = expression(*e.m_Args[i]);
         const size_t param = slot_index++;
         if (callee.pointees[param]) {
-            auto slot = scratch(e.args[i]->type);
+            auto slot = scratch(e.m_Args[i]->m_Type);
             fn.store(value, slot);
             arguments.emplace_back(slot, types);
         } else {
@@ -475,7 +475,7 @@ Value Backend::vendor_call(const Expr& e) {
         }
     }
     if (callee.sret) {
-        auto dest = scratch(e.type);
+        auto dest = scratch(e.m_Type);
         fn.call(callee, arguments, &dest);
         return fn.load(dest);
     }

@@ -169,7 +169,7 @@ bool PlainBoundSlot(const std::vector<Token>& tokens, size_t index) {
   size_t colon = 0;
   bool found = false;
   for (size_t i = index; i-- > 0;) {
-    const auto& text = tokens[i].text;
+    const auto& text = tokens[i].m_Text;
     if (text == ">" || text == ">>") {
       depth += text == ">" ? 1 : 2;
     } else if (text == "<") {
@@ -187,12 +187,12 @@ bool PlainBoundSlot(const std::vector<Token>& tokens, size_t index) {
       return false;
     }
   }
-  if (!found || colon < 2 || tokens[colon - 1].kind != Token::kWord) {
+  if (!found || colon < 2 || tokens[colon - 1].m_Kind != Token::Word) {
     return false;
   }
   depth = 0;
   for (size_t i = colon - 1; i-- > 0;) {
-    const auto& text = tokens[i].text;
+    const auto& text = tokens[i].m_Text;
     if (text == ">" || text == ")" || text == "]" || text == "}") {
       ++depth;
     } else if (text == ">>") {
@@ -219,11 +219,11 @@ const BuiltinDoc* BuiltinDoc(std::string_view name) {
 }  // namespace
 std::optional<std::pair<Span, std::string>> Server::BuiltinSite(
     Analysis& analysis, size_t offset) {
-  const auto& tokens = analysis.layout.tokens;
+  const auto& tokens = analysis.layout.m_Tokens;
   const auto at = std::partition_point(
       tokens.begin(), tokens.end(),
-      [&](const Token& token) { return token.span.m_End <= offset; });
-  if (at == tokens.end() || at->span.m_Start > offset) {
+      [&](const Token& token) { return token.m_Span.m_End <= offset; });
+  if (at == tokens.end() || at->m_Span.m_Start > offset) {
     return std::nullopt;
   }
   const auto previous = [&](const auto& from) -> const Token* {
@@ -239,18 +239,18 @@ std::optional<std::pair<Span, std::string>> Server::BuiltinSite(
   };
   const auto answer = [&](const std::string& code, std::string_view doc,
                           std::string_view chapter) {
-    return std::make_pair(at->span, "```agni\n" + code + "\n```\n\n" +
+    return std::make_pair(at->m_Span, "```agni\n" + code + "\n```\n\n" +
                                         std::string(doc) + manual(chapter));
   };
-  if (at->kind == Token::kSymbol && at->text == "*") {
+  if (at->m_Kind == Token::Symbol && at->m_Text == "*") {
     // `T*` / `const T*` in a type slot: the star right after a type the checker
     // resolved (or after another such star, `T**`). A dereference `*p` follows
     // no type path.
     size_t stars = 1;
     auto before = at;
-    while (before != tokens.begin() && (before - 1)->kind == Token::kSymbol &&
-           (before - 1)->text == "*" &&
-           (before - 1)->span.m_End == before->span.m_Start) {
+    while (before != tokens.begin() && (before - 1)->m_Kind == Token::Symbol &&
+           (before - 1)->m_Text == "*" &&
+           (before - 1)->m_Span.m_End == before->m_Span.m_Start) {
       --before, ++stars;
     }
     const auto* type = previous(before);
@@ -258,17 +258,17 @@ std::optional<std::pair<Span, std::string>> Server::BuiltinSite(
       return std::nullopt;
     }
     const auto path = std::find_if(
-        analysis.layout.type_paths.begin(), analysis.layout.type_paths.end(),
-        [&](const Span& span) { return span.m_End == type->span.m_End; });
-    if (path == analysis.layout.type_paths.end() ||
+        analysis.layout.m_TypePaths.begin(), analysis.layout.m_TypePaths.end(),
+        [&](const Span& span) { return span.m_End == type->m_Span.m_End; });
+    if (path == analysis.layout.m_TypePaths.end() ||
         path->m_End > analysis.source->m_Text.size()) {
       return std::nullopt;
     }
     const auto* qualifier = previous(std::partition_point(
         tokens.begin(), tokens.end(),
-        [&](const Token& token) { return token.span.m_Start < path->m_Start; }));
-    const bool read_only = qualifier && qualifier->kind == Token::kWord &&
-                           qualifier->text == "const";
+        [&](const Token& token) { return token.m_Span.m_Start < path->m_Start; }));
+    const bool read_only = qualifier && qualifier->m_Kind == Token::Word &&
+                           qualifier->m_Text == "const";
     const auto pointee =
         analysis.source->m_Text.substr(path->m_Start, path->m_End - path->m_Start) +
         std::string(stars - 1, '*');
@@ -276,8 +276,8 @@ std::optional<std::pair<Span, std::string>> Server::BuiltinSite(
     // `none`).
     const auto after = at + 1;
     const bool optional = after != tokens.end() &&
-                          after->kind == Token::kSymbol && after->text == "?" &&
-                          after->span.m_Start == at->span.m_End;
+                          after->m_Kind == Token::Symbol && after->m_Text == "?" &&
+                          after->m_Span.m_Start == at->m_Span.m_End;
     const auto code =
         (read_only ? "const " : "") + pointee + "*" + (optional ? "?" : "");
     return answer(
@@ -293,13 +293,13 @@ std::optional<std::pair<Span, std::string>> Server::BuiltinSite(
             (read_only ? "; the pointee is read-only." : "."),
         kUnsafeChapter);
   }
-  if (at->kind == Token::kText && at->text.starts_with('$')) {
+  if (at->m_Kind == Token::Text && at->m_Text.starts_with('$')) {
     // A builtin type inside a `$"` hole (`{x as i32}`): the layout token is the
     // whole literal, so descend through the holes (nested `$"` too) to the hole
     // word.
     Source scan;
     scan.m_Text = analysis.source->m_Text;
-    size_t start = at->span.m_Start;
+    size_t start = at->m_Span.m_Start;
     for (;;) {
       std::vector<InterpolationHole> holes;
       if (!TryInterpolationHoles(scan, start, holes)) {
@@ -312,44 +312,44 @@ std::optional<std::pair<Span, std::string>> Server::BuiltinSite(
         return std::nullopt;
       }
       std::vector<Token> inner;
-      if (!TryLexInterpolationHole(scan, hole->open + 1, hole->split, inner)) {
+      if (!TryLexInterpolationHole(scan, hole->m_Open + 1, hole->m_Split, inner)) {
         return std::nullopt;
       }
       const auto part =
           std::find_if(inner.begin(), inner.end(), [&](const Token& t) {
-            return t.kind != Token::kEnd && t.span.m_Start <= offset &&
-                   offset < t.span.m_End;
+            return t.m_Kind != Token::End && t.m_Span.m_Start <= offset &&
+                   offset < t.m_Span.m_End;
           });
       if (part == inner.end()) {
         return std::nullopt;
       }
-      if (part->kind == Token::kText &&
-          scan.m_Text.compare(part->span.m_Start, 1, "$") == 0) {
-        start = part->span.m_Start;
+      if (part->m_Kind == Token::Text &&
+          scan.m_Text.compare(part->m_Span.m_Start, 1, "$") == 0) {
+        start = part->m_Span.m_Start;
         continue;
       }
       const auto* doc =
-          part->kind == Token::kWord ? BuiltinDoc(part->text) : nullptr;
+          part->m_Kind == Token::Word ? BuiltinDoc(part->m_Text) : nullptr;
       if (!doc || doc->name == "raw" || doc->name == "Plain") {
         return std::nullopt;
       }
       return std::make_pair(
-          part->span, "```agni\n" + std::string(doc->code) + "\n```\n\n" +
+          part->m_Span, "```agni\n" + std::string(doc->code) + "\n```\n\n" +
                           std::string(doc->doc) + manual(doc->chapter));
     }
   }
-  if (at->kind != Token::kWord) {
+  if (at->m_Kind != Token::Word) {
     return std::nullopt;
   }
   // Resolve the user's alias or full path and follow any facade re-export.
   // The byte-operation help belongs to the same declaration as dispatch.
   if (const auto* colons = previous(at);
-      colons && colons->text == "::" && colons != &tokens.front() &&
-      analysis.program && !analysis.program->units.empty()) {
+      colons && colons->m_Text == "::" && colons != &tokens.front() &&
+      analysis.program && !analysis.program->m_Units.empty()) {
     const auto* module = colons - 1;
-    if (module->kind == Token::kWord) {
-      while (module - &tokens.front() >= 2 && (module - 1)->text == "::" &&
-             (module - 2)->kind == Token::kWord) {
+    if (module->m_Kind == Token::Word) {
+      while (module - &tokens.front() >= 2 && (module - 1)->m_Text == "::" &&
+             (module - 2)->m_Kind == Token::Word) {
         module -= 2;
       }
       std::string prefix;
@@ -357,20 +357,20 @@ std::optional<std::pair<Span, std::string>> Server::BuiltinSite(
         if (!prefix.empty()) {
           prefix.push_back('.');
         }
-        prefix += segment->text;
+        prefix += segment->m_Text;
       }
       const auto& program = *analysis.program;
-      const auto& root = *program.units.front();
+      const auto& root = *program.m_Units.front();
       if (const auto* owner = exact_unit(program, root, prefix)) {
-        std::string name = at->text;
-        if (const auto found = owner->imported_symbols.find(name);
-            found != owner->imported_symbols.end() &&
-            found->second.reexported) {
-          name = found->second.name;
-          owner = program.units.at(found->second.unit).get();
+        std::string name = at->m_Text;
+        if (const auto found = owner->m_ImportedSymbols.find(name);
+            found != owner->m_ImportedSymbols.end() &&
+            found->second.m_Reexported) {
+          name = found->second.m_Name;
+          owner = program.m_Units.at(found->second.m_Unit).get();
         }
         if (const auto* op = ByteOperationDoc(name);
-            op && program.builtin_family(owner->module, name) ==
+            op && program.BuiltinFamily(owner->m_Module, name) ==
                       BuiltinFamily::Memory) {
           return answer(std::string(op->code), op->doc, op->chapter);
         }
@@ -389,33 +389,33 @@ std::optional<std::pair<Span, std::string>> Server::BuiltinSite(
   // (`x.StringView.from_utf8_unchecked(..)`, c-debt-batch2). In a type slot the
   // full path is legal (full_path below).
   const auto names_string_view = [&](const Token* receiver) {
-    if (receiver->kind != Token::kWord ||
+    if (receiver->m_Kind != Token::Word ||
         (receiver != &tokens.front() &&
-         ((receiver - 1)->text == "::" || (receiver - 1)->text == "."))) {
+         ((receiver - 1)->m_Text == "::" || (receiver - 1)->m_Text == "."))) {
       return false;
     }
-    const Unit* root = analysis.program && !analysis.program->units.empty()
-                           ? analysis.program->units.front().get()
+    const Unit* root = analysis.program && !analysis.program->m_Units.empty()
+                           ? analysis.program->m_Units.front().get()
                            : nullptr;
     if (root) {
-      if (const auto found = root->builtin_types.find(receiver->text);
-          found != root->builtin_types.end()) {
+      if (const auto found = root->m_BuiltinTypes.find(receiver->m_Text);
+          found != root->m_BuiltinTypes.end()) {
         return found->second == Agni::LangItem::StringView &&
-               analysis.program->lang_struct(found->second);
+               analysis.program->LangStruct(found->second);
       }
       const auto* view =
-          analysis.program->lang_struct(Agni::LangItem::StringView);
-      return root->shipped_std && view && receiver->text == view->name;
+          analysis.program->LangStruct(Agni::LangItem::StringView);
+      return root->m_ShippedStd && view && receiver->m_Text == view->m_Name;
     }
-    const auto bound = analysis.import_aliases.find(receiver->text);
+    const auto bound = analysis.import_aliases.find(receiver->m_Text);
     return bound != analysis.import_aliases.end() &&
-           bound->second == Type::string_view_path;
+           bound->second == Type::k_StringViewPath;
   };
   // StringView slice 3 (sv-std3): the type name itself hovers from the std
   // leaf's source (resolution: the lang item struct), so no builtin text
   // answers it here.
   if (const auto* dot = previous(at);
-      at->text == "from_utf8_unchecked" && dot && dot->text == "." &&
+      at->m_Text == "from_utf8_unchecked" && dot && dot->m_Text == "." &&
       dot != &tokens.front() && names_string_view(dot - 1)) {
     return answer(
         "unsafe fn StringView.from_utf8_unchecked(bytes: Slice<u8>): "
@@ -426,13 +426,13 @@ std::optional<std::pair<Span, std::string>> Server::BuiltinSite(
         "result is E0902 until views carry loans. `utf8::view` checks instead.",
         "14-unsafe-raw-memory.md#views-from-raw-parts");
   }
-  if (at->text == "unsafe") {
+  if (at->m_Text == "unsafe") {
     // c-unsafe-ed: the block vs the fn form; a block says whether its `//
     // SAFETY:` comment (manual ch. 14 convention) sits on the comment lines
     // right above it.
     const auto next = at + 1;
-    if (next != tokens.end() && next->kind == Token::kWord &&
-        next->text == "fn") {
+    if (next != tokens.end() && next->m_Kind == Token::Word &&
+        next->m_Text == "fn") {
       return answer("unsafe fn",
                     "Declares a contract the compiler cannot check: every call "
                     "sits inside "
@@ -441,10 +441,10 @@ std::optional<std::pair<Span, std::string>> Server::BuiltinSite(
                     "State the contract in the doc comment.",
                     kUnsafeChapter);
     }
-    if (next != tokens.end() && next->text == "{") {
+    if (next != tokens.end() && next->m_Text == "{") {
       const auto& text = analysis.source->m_Text;
       size_t line =
-          text.rfind('\n', at->span.m_Start == 0 ? 0 : at->span.m_Start - 1);
+          text.rfind('\n', at->m_Span.m_Start == 0 ? 0 : at->m_Span.m_Start - 1);
       line = line == std::string::npos ? 0 : line + 1;
       // D-C109: the comments above the line holding the block, also when the
       // block is an expression (`let v = unsafe {`); a `/* .. */` comment
@@ -457,13 +457,13 @@ std::optional<std::pair<Span, std::string>> Server::BuiltinSite(
       // block comment closing on the block's own line (`/* SAFETY: ..\n */
       // unsafe {`) is seen closed and judged like a comment on the line above
       // (it must start its first line).
-      const auto scan = ScanText(text.substr(0, at->span.m_Start));
+      const auto scan = ScanText(text.substr(0, at->m_Span.m_Start));
       bool safety = false;
       if (!scan.truncated && !scan.tokens.empty()) {
         const auto& comment = scan.tokens.back();
         if (comment.kind == ScanToken::kBlockComment && comment.closed &&
             comment.span.m_End > line &&
-            text.find_first_not_of(" \t", comment.span.m_End) == at->span.m_Start) {
+            text.find_first_not_of(" \t", comment.span.m_End) == at->m_Span.m_Start) {
           size_t from = comment.span.m_Start == 0
                             ? 0
                             : text.rfind('\n', comment.span.m_Start - 1);
@@ -535,7 +535,7 @@ std::optional<std::pair<Span, std::string>> Server::BuiltinSite(
           kUnsafeChapter);
     }
   }
-  const auto* doc = BuiltinDoc(at->text);
+  const auto* doc = BuiltinDoc(at->m_Text);
   if (!doc) {
     return std::nullopt;
   }
@@ -555,11 +555,11 @@ std::optional<std::pair<Span, std::string>> Server::BuiltinSite(
     // `raw`.
     const auto* amp = previous(at);
     const auto next = at + 1;
-    if (!amp || amp->text != "&" || next == tokens.end() ||
-        next->kind == Token::kEnd ||
-        (next->kind == Token::kSymbol && next->text != "*") ||
-        (next->kind == Token::kWord &&
-         (next->text == "as" || next->text == "else"))) {
+    if (!amp || amp->m_Text != "&" || next == tokens.end() ||
+        next->m_Kind == Token::End ||
+        (next->m_Kind == Token::Symbol && next->m_Text != "*") ||
+        (next->m_Kind == Token::Word &&
+         (next->m_Text == "as" || next->m_Text == "else"))) {
       return std::nullopt;
     }
   }

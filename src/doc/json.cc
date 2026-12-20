@@ -99,9 +99,9 @@ struct Writer {
     std::vector<DocLink> links;
     std::vector<DocExample> examples;
     if (doc.m_End != 0) {
-      comment = ParseDocComment(unit.source->m_Text, doc);
-      links = DocLinks(unit.source->m_Text, doc);
-      examples = DocExamples(unit.source->m_Text, doc);
+      comment = ParseDocComment(unit.m_Source->m_Text, doc);
+      links = DocLinks(unit.m_Source->m_Text, doc);
+      examples = DocExamples(unit.m_Source->m_Text, doc);
     }
     summary = comment.summary;
     std::ostringstream out;
@@ -124,7 +124,7 @@ struct Writer {
     for (size_t i = 0; i < examples.size(); ++i) {
       const auto& example = examples[i];
       const auto line =
-          unit.source->Locate({example.fence, example.fence}).m_Start.first;
+          unit.m_Source->Locate({example.fence, example.fence}).m_Start.first;
       out << (i ? "," : "") << "{\"file\":" << Agni::Support::JsonString(file)
           << ",\"line\":" << line << ",\"attrs\":" << Agni::Support::JsonString(example.attrs)
           << ",\"code\":" << Agni::Support::JsonString(example.code) << ",\"output\":"
@@ -147,13 +147,13 @@ struct Writer {
             const std::string& target_json = "[]",
             std::optional<ContractCard> contract = std::nullopt) {
     Entry entry{span.m_Start, module_id + "::" + name, kind, "", ""};
-    const auto location = unit.source->Locate(span);
+    const auto location = unit.m_Source->Locate(span);
     std::ostringstream out;
     out << "{\"id\":" << Agni::Support::JsonString(entry.id)
         << ",\"kind\":" << Agni::Support::JsonString(kind) << ",\"name\":" << Agni::Support::JsonString(name)
         << ",\"visibility\":" << (is_public ? "\"pub\"" : "\"private\"")
         << ",\"signature\":"
-        << Agni::Support::JsonString(Signature(unit.source->m_Text, span.m_Start, stops))
+        << Agni::Support::JsonString(Signature(unit.m_Source->m_Text, span.m_Start, stops))
         << ",\"targets\":" << target_json << ",\"file\":" << Agni::Support::JsonString(file)
         << ",\"line\":" << location.m_Start.first;
     if (contract) {
@@ -165,93 +165,93 @@ struct Writer {
   }
 
   void Run() {
-    const Module& module = unit.module;
+    const Module& module = unit.m_Module;
     // Keep established links when a method has only one spelling. In a
     // collision the inherent method owns the short name regardless of order.
     std::unordered_set<std::string> values;
-    for (const auto& s : module.structures) {
-      for (const auto& field : s.fields) {
-        values.insert(s.name + "." + field.name);
+    for (const auto& s : module.m_Structures) {
+      for (const auto& field : s.m_Fields) {
+        values.insert(s.m_Name + "." + field.m_Name);
       }
     }
-    for (const auto& e : module.enumerations) {
-      for (const auto& variant : e.variants) {
-        values.insert(e.name + "." + variant.name);
+    for (const auto& e : module.m_Enumerations) {
+      for (const auto& variant : e.m_Variants) {
+        values.insert(e.m_Name + "." + variant.m_Name);
       }
     }
     std::unordered_map<std::string_view, size_t> methods;
-    for (const auto& f : module.functions) {
-      if (f.destructor_target.empty() && !f.test &&
-          f.name.find('.') != std::string::npos) {
-        ++methods[f.name];
+    for (const auto& f : module.m_Functions) {
+      if (f.m_DestructorTarget.empty() && !f.m_Test &&
+          f.m_Name.find('.') != std::string::npos) {
+        ++methods[f.m_Name];
       }
     }
-    for (const auto& f : module.functions) {
-      if (f.destructor_target.empty() && !f.test) {
+    for (const auto& f : module.m_Functions) {
+      if (f.m_DestructorTarget.empty() && !f.m_Test) {
         const auto card = DeriveContract(program, unit, f, &contracts);
-        const bool qualify = f.conformance_qualifier && methods[f.name] > 1;
-        auto name = qualify ? qualified_member_name(f) : f.name;
+        const bool qualify = f.m_ConformanceQualifier && methods[f.m_Name] > 1;
+        auto name = qualify ? QualifiedMemberName(f) : f.m_Name;
         if (values.contains(name)) {
           name += "()";
         }
-        Item(f.name.find('.') == std::string::npos ? "fn" : "method", name,
-             f.public_symbol, f.span, f.doc, "{;", Targets(f.target_conditions),
+        Item(f.m_Name.find('.') == std::string::npos ? "fn" : "method", name,
+             f.m_PublicSymbol, f.m_Span, f.m_Doc, "{;", Targets(f.m_TargetConditions),
              card);
       }
     }
-    for (const auto& c : module.constants) {
-      Item("const", c.name, c.public_symbol, c.span, c.doc, "=;",
-           Targets(c.target_conditions));
+    for (const auto& c : module.m_Constants) {
+      Item("const", c.m_Name, c.m_PublicSymbol, c.m_Span, c.m_Doc, "=;",
+           Targets(c.m_TargetConditions));
     }
-    for (const auto& a : module.aliases) {
-      Item("type", a.name, a.public_symbol, a.span, a.doc, ";",
-           Targets(a.target_conditions));
+    for (const auto& a : module.m_Aliases) {
+      Item("type", a.m_Name, a.m_PublicSymbol, a.m_Span, a.m_Doc, ";",
+           Targets(a.m_TargetConditions));
     }
-    for (const auto& g : module.globals) {
-      Item("global", g.name, g.public_symbol, g.span, g.doc, "=;",
-           Targets(g.target_conditions));
+    for (const auto& g : module.m_Globals) {
+      Item("global", g.m_Name, g.m_PublicSymbol, g.m_Span, g.m_Doc, "=;",
+           Targets(g.m_TargetConditions));
     }
-    for (const auto& s : module.structures) {
-      Item("struct", s.name, s.public_symbol, s.span, s.doc, "{;",
-           Targets(s.target_conditions));
-      for (const auto& field : s.fields) {
-        Item("field", s.name + "." + field.name,
-             s.public_symbol && field.public_symbol, field.span, field.doc,
+    for (const auto& s : module.m_Structures) {
+      Item("struct", s.m_Name, s.m_PublicSymbol, s.m_Span, s.m_Doc, "{;",
+           Targets(s.m_TargetConditions));
+      for (const auto& field : s.m_Fields) {
+        Item("field", s.m_Name + "." + field.m_Name,
+             s.m_PublicSymbol && field.m_PublicSymbol, field.m_Span, field.m_Doc,
              ",;}");
       }
     }
-    for (const auto& e : module.enumerations) {
-      Item("enum", e.name, e.public_symbol, e.span, e.doc, "{;",
-           Targets(e.target_conditions));
-      for (const auto& variant : e.variants) {
-        Item("variant", e.name + "." + variant.name, e.public_symbol,
-             variant.span, variant.doc, ",;}");
+    for (const auto& e : module.m_Enumerations) {
+      Item("enum", e.m_Name, e.m_PublicSymbol, e.m_Span, e.m_Doc, "{;",
+           Targets(e.m_TargetConditions));
+      for (const auto& variant : e.m_Variants) {
+        Item("variant", e.m_Name + "." + variant.m_Name, e.m_PublicSymbol,
+             variant.m_Span, variant.m_Doc, ",;}");
       }
     }
-    for (const auto& i : module.interfaces) {
-      Item("interface", i.name, i.public_symbol, i.span, i.doc, "{;",
-           Targets(i.target_conditions));
-      for (const auto& requirement : i.requirements) {
+    for (const auto& i : module.m_Interfaces) {
+      Item("interface", i.m_Name, i.m_PublicSymbol, i.m_Span, i.m_Doc, "{;",
+           Targets(i.m_TargetConditions));
+      for (const auto& requirement : i.m_Requirements) {
         auto card = DeriveSignatureContract(program, requirement);
-        if (i.name == "Allocator") {
+        if (i.m_Name == "Allocator") {
           card.alloc = ContractLevel::kMay;
-        } else if (i.name == "Read" || i.name == "Write" || i.name == "Flush" ||
-                   i.name == "Seek") {
+        } else if (i.m_Name == "Read" || i.m_Name == "Write" || i.m_Name == "Flush" ||
+                   i.m_Name == "Seek") {
           card.blocks = ContractLevel::kMay;
           card.panics = ContractLevel::kMay;
-        } else if (i.name != "Eq" && i.name != "Order" && i.name != "Hash" &&
-                   i.name != "Describe" && i.name != "Copy" &&
-                   i.name != "Operation") {
+        } else if (i.m_Name != "Eq" && i.m_Name != "Order" && i.m_Name != "Hash" &&
+                   i.m_Name != "Describe" && i.m_Name != "Copy" &&
+                   i.m_Name != "Operation") {
           card.panics = ContractLevel::kMay;
         }
-        Item("method", i.name + "." + requirement.name, i.public_symbol,
-             requirement.span, requirement.doc, "{;", "[]", card);
+        Item("method", i.m_Name + "." + requirement.m_Name, i.m_PublicSymbol,
+             requirement.m_Span, requirement.m_Doc, "{;", "[]", card);
       }
-      for (const auto& type : i.types) {
+      for (const auto& type : i.m_Types) {
         // The signature starts at `[ref] type`, not the name.
-        Span head = type.span;
-        head.m_Start = type.head == std::string::npos ? head.m_Start : type.head;
-        Item("type", i.name + "." + type.name, i.public_symbol, head, type.doc,
+        Span head = type.m_Span;
+        head.m_Start = type.m_Head == std::string::npos ? head.m_Start : type.m_Head;
+        Item("type", i.m_Name + "." + type.m_Name, i.m_PublicSymbol, head, type.m_Doc,
              ";");
       }
     }
@@ -265,12 +265,12 @@ struct Writer {
 std::string DocJson(const Program& program, const SourcePlan* plan,
                     SourceTexts* sources) {
   std::ostringstream out;
-  if (program.units.empty()) {
+  if (program.m_Units.empty()) {
     return "{}";
   }
-  const auto& package = program.units[0]->package_id;
+  const auto& package = program.m_Units[0]->m_PackageId;
   std::string name =
-      package.empty() ? SpellModule(program.units[0]->module.name) : package;
+      package.empty() ? SpellModule(program.m_Units[0]->m_Module.m_Name) : package;
   std::optional<std::string> version;
   if (plan) {
     if (auto entry = plan->m_Packages.find(plan->m_EntryPackage);
@@ -290,34 +290,34 @@ std::string DocJson(const Program& program, const SourcePlan* plan,
   ContractIndex contracts = BuildContractIndex(program);
   std::vector<std::tuple<std::string, std::string, std::string>> index;
   bool first = true;
-  const bool entry_is_std = program.units[0]->shipped_std;
-  for (size_t i = 0; i < program.units.size(); ++i) {
-    const Unit& unit = *program.units[i];
+  const bool entry_is_std = program.m_Units[0]->m_ShippedStd;
+  for (size_t i = 0; i < program.m_Units.size(); ++i) {
+    const Unit& unit = *program.m_Units[i];
     // Package sites document the package's own units; single-file `--std-root`
     // doc builds (such as `doc-examples-std`, where `plan == nullptr`) still
     // emit imported `std` units.
-    if (unit.package_id != package ||
-        (plan != nullptr && unit.shipped_std && !entry_is_std)) {
+    if (unit.m_PackageId != package ||
+        (plan != nullptr && unit.m_ShippedStd && !entry_is_std)) {
       continue;
     }
     auto file =
-        unit.runtime_path.empty() ? unit.source->m_Path : unit.runtime_path;
-    if (unit.shipped_std && !entry_is_std) {
+        unit.m_RuntimePath.empty() ? unit.m_Source->m_Path : unit.m_RuntimePath;
+    if (unit.m_ShippedStd && !entry_is_std) {
       // Runtime paths outside a standalone file's root collapse to a basename.
       // Keep, for example, error.agni distinct from std/io/error.agni.
-      file = unit.module.name;
+      file = unit.m_Module.m_Name;
       std::replace(file.begin(), file.end(), '.', '/');
       file += ".agni";
     }
     if (sources) {
-      sources->emplace(file, unit.source->m_Text);
+      sources->emplace(file, unit.m_Source->m_Text);
     }
-    Writer writer{program,   i,  unit,           SpellModule(unit.module.name),
+    Writer writer{program,   i,  unit,           SpellModule(unit.m_Module.m_Name),
                   contracts, {}, std::move(file)};
     writer.Run();
     std::string summary;
     out << (first ? "" : ",") << "{\"path\":" << Agni::Support::JsonString(writer.module_id)
-        << ',' << writer.Block(unit.module.doc, summary) << ",\"items\":[";
+        << ',' << writer.Block(unit.m_Module.m_Doc, summary) << ",\"items\":[";
     first = false;
     index.emplace_back(writer.module_id, "module", summary);
     for (size_t j = 0; j < writer.entries.size(); ++j) {

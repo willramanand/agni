@@ -37,7 +37,7 @@ void OutputGuard::IndexRequiredInputs() {
       add_always(package.m_Entry);
     }
   }
-  add_always(program_.units.front()->source->m_Path);
+  add_always(program_.m_Units.front()->m_Source->m_Path);
 }
 void OutputGuard::Probe(GuardEntry& entry) {
   if (!entry.probed) {
@@ -109,13 +109,13 @@ bool OutputGuard::MatchesLoadedInput(const fs::path& destination,
                                      std::uintmax_t size) {
   if (!sizes_ready_) {
     sizes_ready_ = true;
-    for (std::size_t i = 0; i < program_.units.size(); ++i) {
-      const auto& unit = *program_.units[i];
+    for (std::size_t i = 0; i < program_.m_Units.size(); ++i) {
+      const auto& unit = *program_.m_Units[i];
       if (i != 0) {
-        inputs_by_size_[unit.source->m_Text.size()].push_back({i, std::nullopt});
+        inputs_by_size_[unit.m_Source->m_Text.size()].push_back({i, std::nullopt});
       }
-      for (std::size_t j = 0; j < unit.embedded.size(); ++j) {
-        inputs_by_size_[unit.embedded[j].bytes.size()].push_back({i, j});
+      for (std::size_t j = 0; j < unit.m_Embedded.size(); ++j) {
+        inputs_by_size_[unit.m_Embedded[j].m_Bytes.size()].push_back({i, j});
       }
     }
   }
@@ -124,9 +124,9 @@ bool OutputGuard::MatchesLoadedInput(const fs::path& destination,
     return false;
   }
   for (auto& input : bucket->second) {
-    const auto& unit = *program_.units[input.unit];
-    const auto& path = input.embedded ? unit.embedded[*input.embedded].path
-                                      : unit.source->m_Path;
+    const auto& unit = *program_.m_Units[input.unit];
+    const auto& path = input.embedded ? unit.m_Embedded[*input.embedded].m_Path
+                                      : unit.m_Source->m_Path;
     if (!input.probed) {
       input.probed = true;
       input.id = GetFileIdentity(path);

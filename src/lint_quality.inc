@@ -1,88 +1,88 @@
 // First-party checks use the same checked tree and symbol identities as the idiom lints.
 // Never infer whether a rewrite is safe from a name alone.
 void boolean_parameters(const Function& f) {
-    if (!f.public_symbol || !f.body || f.c_abi != Function::CAbi::None || f.test || f.bench ||
-        f.builtin || f.placeholder || f.name.starts_with('$') || conformance_fns.contains(&f) ||
-        f.conformance_statement || f.bound_interface || f.dyn_interface) {
+    if (!f.m_PublicSymbol || !f.m_Body || f.m_CAbi != Function::CAbi::None || f.m_Test || f.m_Bench ||
+        f.m_Builtin || f.m_Placeholder || f.m_Name.starts_with('$') || conformance_fns.contains(&f) ||
+        f.m_ConformanceStatement || f.m_BoundInterface || f.m_DynInterface) {
         return;
     }
-    for (size_t i = 0; i < f.parameters.size();) {
+    for (size_t i = 0; i < f.m_Parameters.size();) {
         const auto first = i;
-        while (i < f.parameters.size() && f.parameters[i].type == Type{"bool"}) {
+        while (i < f.m_Parameters.size() && f.m_Parameters[i].m_Type == Type{"bool"}) {
             ++i;
         }
         if (i - first > 1) {
-            const auto& a = f.parameters[first];
-            const auto& b = f.parameters[i - 1];
-            suggest(Idiom::ambiguous_boolean_parameters, {a.span.m_Start, b.span.m_End}, f.span,
-                    "adjacent public boolean parameters from " + a.name + " to " + b.name +
+            const auto& a = f.m_Parameters[first];
+            const auto& b = f.m_Parameters[i - 1];
+            suggest(Idiom::ambiguous_boolean_parameters, {a.m_Span.m_Start, b.m_Span.m_End}, f.m_Span,
+                    "adjacent public boolean parameters from " + a.m_Name + " to " + b.m_Name +
                         " hide intent at call sites. Consider named modes or options");
         }
         ++i;
     }
 }
 void quality_statement(const Stmt& st, const Stmt* next) {
-    if (st.kind == Stmt::If && st.condition) {
-        const auto& test = *st.condition;
-        if (enabled(Idiom::constant_boolean_condition) && test.kind == Expr::Boolean &&
-            (text_of(source, test.span) == "true" || text_of(source, test.span) == "false")) {
-            suggest(Idiom::constant_boolean_condition, test.span, st.span,
+    if (st.m_Kind == Stmt::If && st.m_Condition) {
+        const auto& test = *st.m_Condition;
+        if (enabled(Idiom::constant_boolean_condition) && test.m_Kind == Expr::Boolean &&
+            (text_of(source, test.m_Span) == "true" || text_of(source, test.m_Span) == "false")) {
+            suggest(Idiom::constant_boolean_condition, test.m_Span, st.m_Span,
                     "literal condition always selects the same path");
         } else if (enabled(Idiom::identical_branch_bodies) && plain_condition(test) &&
-                   !comment_in(st.span) &&
-                   same_exit(sole(st.body.get()), sole(st.otherwise.get()))) {
-            suggest(Idiom::identical_branch_bodies, st.span, st.span,
+                   !comment_in(st.m_Span) &&
+                   same_exit(sole(st.m_Body.Get()), sole(st.m_Otherwise.Get()))) {
+            suggest(Idiom::identical_branch_bodies, st.m_Span, st.m_Span,
                     "both branches return the same value. Check whether a case is missing");
         }
         return;
     }
-    if (st.kind != Stmt::Binding || st.symbol < 0 || !st.expr || st.async_let ||
-        st.destructure_part || st.destructure_end || !scalar_value(st.type) || st.name.Empty() ||
-        st.name[0] == '$' || st.name[0] == '_' || st.span.m_Start >= st.expr->span.m_Start) {
+    if (st.m_Kind != Stmt::Binding || st.m_Symbol < 0 || !st.m_Expr || st.m_AsyncLet ||
+        st.m_DestructurePart || st.m_DestructureEnd || !scalar_value(st.m_Type) || st.m_Name.Empty() ||
+        st.m_Name[0] == '$' || st.m_Name[0] == '_' || st.m_Span.m_Start >= st.m_Expr->m_Span.m_Start) {
         return;
     }
-    const Span header{st.span.m_Start, st.expr->span.m_Start};
+    const Span header{st.m_Span.m_Start, st.m_Expr->m_Span.m_Start};
     const auto binding = text_of(source, header);
-    if (!binding.starts_with(st.mutable_binding ? "var " : "let ")) {
+    if (!binding.starts_with(st.m_MutableBinding ? "var " : "let ")) {
         return;
     }
-    if (st.mutable_binding && enabled(Idiom::unnecessary_mutability)) {
-        const auto use = used_symbols.lookup(st.symbol);
-        if (use && !use->needs_mutability && !used_in_inactive_block(st.name.Str())) {
-            suggest(Idiom::unnecessary_mutability, {header.m_Start, header.m_Start + 3}, st.span,
-                    "scalar local " + st.name.Str() + " is never mutated. Consider let");
+    if (st.m_MutableBinding && enabled(Idiom::unnecessary_mutability)) {
+        const auto use = used_symbols.lookup(st.m_Symbol);
+        if (use && !use->needs_mutability && !used_in_inactive_block(st.m_Name.Str())) {
+            suggest(Idiom::unnecessary_mutability, {header.m_Start, header.m_Start + 3}, st.m_Span,
+                    "scalar local " + st.m_Name.Str() + " is never mutated. Consider let");
         }
     }
     if (enabled(Idiom::shadowed_local)) {
-        for (const auto& p : enclosing->parameters) {
-            if (p.symbol >= 0 && p.symbol != st.symbol && p.name == st.name.Str()) {
-                suggest(Idiom::shadowed_local, find_ident_span(source, header, st.name), st.span,
-                        "local " + p.name + " hides a parameter", {}, p.span);
+        for (const auto& p : enclosing->m_Parameters) {
+            if (p.m_Symbol >= 0 && p.m_Symbol != st.m_Symbol && p.m_Name == st.m_Name.Str()) {
+                suggest(Idiom::shadowed_local, find_ident_span(source, header, st.m_Name), st.m_Span,
+                        "local " + p.m_Name + " hides a parameter", {}, p.m_Span);
                 break;
             }
         }
     }
-    if (enabled(Idiom::redundant_binding) && !st.mutable_binding &&
-        bound_value(returned(next), st.symbol) && simple_value(*st.expr) &&
-        st.type == st.expr->type && st.type == enclosing->result &&
+    if (enabled(Idiom::redundant_binding) && !st.m_MutableBinding &&
+        bound_value(returned(next), st.m_Symbol) && simple_value(*st.m_Expr) &&
+        st.m_Type == st.m_Expr->m_Type && st.m_Type == enclosing->m_Result &&
         binding.find(':') == std::string_view::npos &&
-        !comment_in({st.span.m_Start, next->span.m_End}) && !used_in_inactive_block(st.name.Str())) {
-        suggest(Idiom::redundant_binding, st.span, st.span,
-                "consider returning the scalar value directly", {}, next->span);
+        !comment_in({st.m_Span.m_Start, next->m_Span.m_End}) && !used_in_inactive_block(st.m_Name.Str())) {
+        suggest(Idiom::redundant_binding, st.m_Span, st.m_Span,
+                "consider returning the scalar value directly", {}, next->m_Span);
     }
 }
 void quality_expression(const Expr& e, Span statement) {
-    if (e.kind == Expr::Dereference && enabled(Idiom::redundant_borrow) && e.args.size() == 1 &&
-        scalar_value(e.type)) {
-        const auto& operand = *e.args.front();
-        if (operand.kind == Expr::Borrow && operand.text == "&" && operand.args.size() == 1 &&
-            operand.args.front()->kind == Expr::Name && operand.args.front()->symbol >= 0 &&
-            operand.args.front()->type == e.type && text_of(source, e.span).starts_with("*&")) {
-            suggest(Idiom::redundant_borrow, e.span, statement,
+    if (e.m_Kind == Expr::Dereference && enabled(Idiom::redundant_borrow) && e.m_Args.size() == 1 &&
+        scalar_value(e.m_Type)) {
+        const auto& operand = *e.m_Args.front();
+        if (operand.m_Kind == Expr::Borrow && operand.m_Text == "&" && operand.m_Args.size() == 1 &&
+            operand.m_Args.front()->m_Kind == Expr::Name && operand.m_Args.front()->m_Symbol >= 0 &&
+            operand.m_Args.front()->m_Type == e.m_Type && text_of(source, e.m_Span).starts_with("*&")) {
+            suggest(Idiom::redundant_borrow, e.m_Span, statement,
                     "read the local directly instead of dereferencing its shared borrow");
         }
     }
-    if (e.kind != Expr::Call || e.args.empty()) {
+    if (e.m_Kind != Expr::Call || e.m_Args.empty()) {
         return;
     }
     if (loop_depth && enabled(Idiom::allocation_in_loop) &&
@@ -90,22 +90,22 @@ void quality_expression(const Expr& e, Span statement) {
          standard_call(e, "ArrayList.with_capacity_in") ||
          standard_call(e, "ArrayList.try_with_capacity") ||
          standard_call(e, "ArrayList.try_with_capacity_in")) &&
-        !literal_number(e.args.front().get(), 0)) {
-        suggest(Idiom::allocation_in_loop, e.span, statement,
+        !literal_number(e.m_Args.front().Get(), 0)) {
+        suggest(Idiom::allocation_in_loop, e.m_Span, statement,
                 "review repeated list allocation in this loop. Retain separate owners when needed");
     }
-    if (enabled(Idiom::unnecessary_clone) && e.args.size() == 1) {
-        const auto& arg = *e.args.front();
-        if (arg.kind != Expr::Borrow || arg.args.size() != 1) {
+    if (enabled(Idiom::unnecessary_clone) && e.m_Args.size() == 1) {
+        const auto& arg = *e.m_Args.front();
+        if (arg.m_Kind != Expr::Borrow || arg.m_Args.size() != 1) {
             return;
         }
-        const auto* value = arg.args.front().get();
-        if (value->kind == Expr::Temporary && value->args.size() == 1) {
-            value = value->args.front().get();
+        const auto* value = arg.m_Args.front().Get();
+        if (value->m_Kind == Expr::Temporary && value->m_Args.size() == 1) {
+            value = value->m_Args.front().Get();
         }
-        if (value->kind == Expr::Call && standard_call(*value, "String.clone") &&
+        if (value->m_Kind == Expr::Call && standard_call(*value, "String.clone") &&
             (standard_call(e, "String.len") || standard_call(e, "String.is_empty"))) {
-            suggest(Idiom::unnecessary_clone, value->span, statement,
+            suggest(Idiom::unnecessary_clone, value->m_Span, statement,
                     "read the original string length without cloning the string");
         }
     }

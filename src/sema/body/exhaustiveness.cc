@@ -23,18 +23,18 @@ namespace Agni {
 namespace exhaustive {
 Pat Space::Lower(const MatchPattern& pat, const Type& type) const {
   Pat out;
-  switch (pat.kind) {
+  switch (pat.m_Kind) {
     case MatchPattern::Kind::Wildcard:
     case MatchPattern::Kind::Binding:
       return out;
     case MatchPattern::Kind::Bool:
       out.kind = Pat::Kind::kCtor;
-      out.ctor = pat.bool_val ? 1 : 0;
+      out.ctor = pat.m_BoolVal ? 1 : 0;
       return out;
     case MatchPattern::Kind::Value:
       out.kind = Pat::Kind::kRange;
-      for (const auto& value : pat.values) {
-        out.ranges.emplace_back(Wide(*value.low->constant), value.last());
+      for (const auto& value : pat.m_Values) {
+        out.ranges.emplace_back(Wide(*value.m_Low->m_Constant), value.Last());
       }
       return out;
     case MatchPattern::Kind::Tuple:
@@ -44,30 +44,30 @@ Pat Space::Lower(const MatchPattern& pat, const Type& type) const {
         return out;
       }
       out.kind = Pat::Kind::kCtor;
-      out.subs.resize(product->fields.size());
-      for (const auto& entry : pat.entries) {
+      out.subs.resize(product->m_Fields.size());
+      for (const auto& entry : pat.m_Entries) {
         size_t index = 0;
-        if (pat.kind == MatchPattern::Kind::Tuple) {
-          index = std::stoul(entry.key);
+        if (pat.m_Kind == MatchPattern::Kind::Tuple) {
+          index = std::stoul(entry.m_Key);
         } else {
-          index = static_cast<size_t>(std::ranges::find_if(product->fields,
+          index = static_cast<size_t>(std::ranges::find_if(product->m_Fields,
                                                            [&](const Field& f) {
-                                                             return f.name ==
-                                                                    entry.key;
+                                                             return f.m_Name ==
+                                                                    entry.m_Key;
                                                            }) -
-                                      product->fields.begin());
+                                      product->m_Fields.begin());
         }
         if (index < out.subs.size()) {
-          out.subs[index] = Lower(*entry.sub, product->fields[index].type);
+          out.subs[index] = Lower(*entry.m_Sub, product->m_Fields[index].m_Type);
         }
       }
       return out;
     }
     case MatchPattern::Kind::Variant: {
-      if (!pat.values.empty()) {  // a c enum constant: its raw value (an opaque
+      if (!pat.m_Values.empty()) {  // a c enum constant: its raw value (an opaque
                                   // column)
         out.kind = Pat::Kind::kRange;
-        const Wide value = Wide(*pat.values.front().low->constant);
+        const Wide value = Wide(*pat.m_Values.front().m_Low->m_Constant);
         out.ranges.emplace_back(value, value);
         return out;
       }
@@ -76,22 +76,22 @@ Pat Space::Lower(const MatchPattern& pat, const Type& type) const {
         return out;
       }
       const std::string_view name =
-          std::string_view(pat.name).substr(pat.name.starts_with('.') ? 1 : 0);
+          std::string_view(pat.m_Name).substr(pat.m_Name.starts_with('.') ? 1 : 0);
       const auto variant = std::ranges::find_if(
-          sum->variants, [&](const Variant& v) { return v.name == name; });
-      if (variant == sum->variants.end()) {
+          sum->m_Variants, [&](const Variant& v) { return v.m_Name == name; });
+      if (variant == sum->m_Variants.end()) {
         return out;
       }
       out.kind = Pat::Kind::kCtor;
-      out.ctor = static_cast<size_t>(variant - sum->variants.begin());
-      out.subs.resize(variant->fields.size());
-      for (const auto& entry : pat.entries) {
+      out.ctor = static_cast<size_t>(variant - sum->m_Variants.begin());
+      out.subs.resize(variant->m_Fields.size());
+      for (const auto& entry : pat.m_Entries) {
         const auto field = std::ranges::find_if(
-            variant->fields,
-            [&](const Field& f) { return f.name == entry.key; });
-        if (field != variant->fields.end()) {
-          out.subs[static_cast<size_t>(field - variant->fields.begin())] =
-              Lower(*entry.sub, field->type);
+            variant->m_Fields,
+            [&](const Field& f) { return f.m_Name == entry.m_Key; });
+        if (field != variant->m_Fields.end()) {
+          out.subs[static_cast<size_t>(field - variant->m_Fields.begin())] =
+              Lower(*entry.m_Sub, field->m_Type);
         }
       }
       return out;
@@ -165,19 +165,19 @@ const Structure* Space::LookupStructure(const Type& type) const {
   if (const Structure* tuple = TupleStructure(program_, type)) {
     return tuple;
   }
-  if (type.form != Type::Named || !type.traits || type.traits->enumeration ||
-      !program_.structures) {
+  if (type.m_Form != Type::Form::Named || !type.m_Traits || type.m_Traits->m_Enumeration ||
+      !program_.m_Structures) {
     return nullptr;
   }
-  const auto found = program_.structures->find(type.name.str());
-  return found != program_.structures->end() ? found->second : nullptr;
+  const auto found = program_.m_Structures->find(type.m_Name.Str());
+  return found != program_.m_Structures->end() ? found->second : nullptr;
 }
 const Enumeration* Space::LookupEnumeration(const Type& type) const {
-  if (!type.traits || !type.traits->enumeration || !program_.enumerations) {
+  if (!type.m_Traits || !type.m_Traits->m_Enumeration || !program_.m_Enumerations) {
     return nullptr;
   }
-  const auto found = program_.enumerations->find(type.name.str());
-  return found != program_.enumerations->end() ? found->second : nullptr;
+  const auto found = program_.m_Enumerations->find(type.m_Name.Str());
+  return found != program_.m_Enumerations->end() ? found->second : nullptr;
 }
 bool Space::Covers(const Pat& pat, const Ctor& ctor) {
   if (pat.kind == Pat::Kind::kRange) {
@@ -207,10 +207,10 @@ bool Space::Constructors(const Type& type, const std::vector<Row>& rows,
   }
   if (type == Type{"bool"}) {
     all = {{0, 0}, {1, 0}};
-  } else if (type.integer() || type.character()) {
-    const bool character = type.character();
-    const Wide low = character ? Wide{0} : minimum(type);
-    const Wide high = character ? Wide{0x10FFFF} : maximum(type);
+  } else if (type.Integer() || type.Character()) {
+    const bool character = type.Character();
+    const Wide low = character ? Wide{0} : Minimum(type);
+    const Wide high = character ? Wide{0x10FFFF} : Maximum(type);
     std::vector<Wide> cuts{low};
     if (character) {
       cuts.insert(cuts.end(), {Wide{0xD800}, Wide{0xE000}});
@@ -232,8 +232,8 @@ bool Space::Constructors(const Type& type, const std::vector<Row>& rows,
   } else if (LookupStructure(type)) {
     all = {{0, 0}};
   } else if (const Enumeration* sum = LookupEnumeration(type)) {
-    for (size_t v = 0; v < sum->variants.size(); ++v) {
-      if (!sum->variants[v].inactive) {
+    for (size_t v = 0; v < sum->m_Variants.size(); ++v) {
+      if (!sum->m_Variants[v].m_Inactive) {
         all.push_back({v, 0});
       }
     }
@@ -253,14 +253,14 @@ std::vector<Type> Space::Fields(const Type& type, const Ctor& ctor) const {
   std::vector<Type> out;
   const std::vector<Field>* list = nullptr;
   if (const Structure* product = LookupStructure(type)) {
-    list = &product->fields;
+    list = &product->m_Fields;
   } else if (const Enumeration* sum = LookupEnumeration(type);
-             sum && ctor.index < sum->variants.size()) {
-    list = &sum->variants[ctor.index].fields;
+             sum && ctor.index < sum->m_Variants.size()) {
+    list = &sum->m_Variants[ctor.index].m_Fields;
   }
   if (list) {
     for (const auto& field : *list) {
-      out.push_back(field.type);
+      out.push_back(field.m_Type);
     }
   }
   return out;
@@ -286,7 +286,7 @@ std::string Space::FieldList(const std::vector<Field>& list,
       omitted = true;
       continue;
     }
-    text += (text.empty() ? "" : ", ") + list[i].name + ": " + parts[i];
+    text += (text.empty() ? "" : ", ") + list[i].m_Name + ": " + parts[i];
   }
   if (omitted && rest) {
     text += text.empty() ? ".." : ", ..";
@@ -298,33 +298,33 @@ std::string Space::Render(const Type& type, const Ctor& ctor,
   if (type == Type{"bool"}) {
     return ctor.index ? "true" : "false";
   }
-  if (type.character()) {
+  if (type.Character()) {
     return CharacterText(ctor.value);
   }
-  if (type.integer()) {
+  if (type.Integer()) {
     return WideDecimal(ctor.value);
   }
   if (const Structure* product = LookupStructure(type)) {
-    if (product->tuple) {
+    if (product->m_Tuple) {
       std::string text = "(";
       for (size_t i = 0; i < parts.size(); ++i) {
         text += (i ? ", " : "") + parts[i];
       }
       return text + ")";
     }
-    return product->name + ' ' + FieldList(product->fields, parts, true);
+    return product->m_Name + ' ' + FieldList(product->m_Fields, parts, true);
   }
   if (const Enumeration* sum = LookupEnumeration(type);
-      sum && ctor.index < sum->variants.size()) {
-    const Variant& variant = sum->variants[ctor.index];
-    if (type.form == Type::Result) {
-      return variant.name + '(' + (parts.empty() ? "" : parts.front()) + ')';
+      sum && ctor.index < sum->m_Variants.size()) {
+    const Variant& variant = sum->m_Variants[ctor.index];
+    if (type.m_Form == Type::Form::Result) {
+      return variant.m_Name + '(' + (parts.empty() ? "" : parts.front()) + ')';
     }
     if (std::ranges::all_of(parts,
                             [](const std::string& p) { return p == "_"; })) {
-      return '.' + variant.name;
+      return '.' + variant.m_Name;
     }
-    return '.' + variant.name + ' ' + FieldList(variant.fields, parts, false);
+    return '.' + variant.m_Name + ' ' + FieldList(variant.m_Fields, parts, false);
   }
   return "_";
 }

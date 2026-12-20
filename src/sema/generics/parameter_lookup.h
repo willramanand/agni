@@ -22,11 +22,11 @@ void EachNamedParameter(const std::vector<GenericParam>* scope,
                         const std::string& name, Visit&& visit) {
   for (size_t i = 0; scope && i < scope->size(); ++i) {
     const auto& p = (*scope)[i];
-    if (p.name == name) {
+    if (p.m_Name == name) {
       visit(p);
     }
-    for (const auto& q : p.projections) {
-      if (q.name == name) {
+    for (const auto& q : p.m_Projections) {
+      if (q.m_Name == name) {
         visit(q);
       }
     }
@@ -39,7 +39,7 @@ inline const GenericParam* FindTemplateParam(
     const std::vector<GenericParam>& generics, std::string_view name,
     size_t* index_out = nullptr) {
   for (size_t i = 0; i < generics.size(); ++i) {
-    if (generics[i].name == name) {
+    if (generics[i].m_Name == name) {
       if (index_out) {
         *index_out = i;
       }

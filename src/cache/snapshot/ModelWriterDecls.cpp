@@ -14,33 +14,33 @@
 namespace Agni::snapshot_internal {
 
 void AstWriter::WriteField(const Field& f) {
-  w.WriteString(f.name);
-  WriteType(f.type);
-  w.WriteSpan(f.span);
-  w.WriteBool(f.public_symbol);
-  w.WriteBool(f.package_only);
-  w.WriteSpan(f.doc);
-  WriteBuiltinAnns(f.annotations);
-  WriteUserAnns(f.user_annotations);
-  w.WriteBool(f.has_default);
+  w.WriteString(f.m_Name);
+  WriteType(f.m_Type);
+  w.WriteSpan(f.m_Span);
+  w.WriteBool(f.m_PublicSymbol);
+  w.WriteBool(f.m_PackageOnly);
+  w.WriteSpan(f.m_Doc);
+  WriteBuiltinAnns(f.m_Annotations);
+  WriteUserAnns(f.m_UserAnnotations);
+  w.WriteBool(f.m_HasDefault);
 }
 
 void AstWriter::WriteStructure(const Structure& s, bool is_program_owned) {
-  if (!s.async_fn && (!s.async_slots.empty() || s.async_states != 0)) {
+  if (!s.m_AsyncFn && (!s.m_AsyncSlots.empty() || s.m_AsyncStates != 0)) {
     ok = false;  // a frame layout without its async fn: not an operation type
     return;
   }
-  WriteFnRef(s.destructor);
+  WriteFnRef(s.m_Destructor);
   // `Structure::interface_methods` is persisted in
   // `ProgramTablesBlob::struct_interface_methods` so cross-module stdlib impls
   // (`std.path` -> `StringView impl PathLike`, etc.) survive subset-filtered
   // union-merges.
-  if (s.tuple) {
+  if (s.m_Tuple) {
     auto* saved_touched = touched_modules;
     touched_modules =
         nullptr;  // tuple's `generic_unit` is an arbitrary first-creator unit
-    if (s.generic_unit && ptrs.unit_to_mod.contains(s.generic_unit)) {
-      WriteUnitRef(s.generic_unit);
+    if (s.m_GenericUnit && ptrs.unit_to_mod.contains(s.m_GenericUnit)) {
+      WriteUnitRef(s.m_GenericUnit);
     } else {
       // Pure-stdlib tuple first created by `units[0]`: serialize empty and let
       // `read_structure` assign `fallback_std_unit`.
@@ -48,125 +48,125 @@ void AstWriter::WriteStructure(const Structure& s, bool is_program_owned) {
     }
     touched_modules = saved_touched;
   } else {
-    WriteUnitRef(s.generic_unit);
+    WriteUnitRef(s.m_GenericUnit);
   }
   if (is_program_owned) {
-    WriteStructRef(s.instance_of);
+    WriteStructRef(s.m_InstanceOf);
   }
-  w.WriteVarUint(s.instance_depth);
-  WriteFnRef(s.closure);
+  w.WriteVarUint(s.m_InstanceDepth);
+  WriteFnRef(s.m_Closure);
   // G5.0: an async fn's operation type: its fn and the frame the async
   // transform laid out (slot value / flag = field indices; flag 0 = none, else
   // index + 1).
-  WriteFnRef(s.async_fn);
-  w.WriteVarUint(s.async_states);
-  w.WriteVarUint(s.async_slots.size());
-  for (const auto& slot : s.async_slots) {
-    w.LocalSym(slot.symbol);
-    w.WriteVarUint(slot.value);
-    w.WriteVarUint(slot.flag == SIZE_MAX ? 0 : uint64_t{slot.flag} + 1);
+  WriteFnRef(s.m_AsyncFn);
+  w.WriteVarUint(s.m_AsyncStates);
+  w.WriteVarUint(s.m_AsyncSlots.size());
+  for (const auto& slot : s.m_AsyncSlots) {
+    w.LocalSym(slot.m_Symbol);
+    w.WriteVarUint(slot.m_Value);
+    w.WriteVarUint(slot.m_Flag == SIZE_MAX ? 0 : uint64_t{slot.m_Flag} + 1);
   }
-  w.WriteSpan(s.span);
-  w.WriteSpan(s.doc);
-  w.WriteVarUint(s.fields.size());
-  for (const auto& fld : s.fields) {
+  w.WriteSpan(s.m_Span);
+  w.WriteSpan(s.m_Doc);
+  w.WriteVarUint(s.m_Fields.size());
+  for (const auto& fld : s.m_Fields) {
     WriteField(fld);
   }
-  WriteGenericParams(s.generics);
-  w.WriteVarUint(s.written_fields.size());
-  for (const auto& wf : s.written_fields) {
+  WriteGenericParams(s.m_Generics);
+  w.WriteVarUint(s.m_WrittenFields.size());
+  for (const auto& wf : s.m_WrittenFields) {
     WriteType(wf);
   }
-  w.WriteVarUint(s.instance_args.size());
-  for (const auto& ia : s.instance_args) {
+  w.WriteVarUint(s.m_InstanceArgs.size());
+  for (const auto& ia : s.m_InstanceArgs) {
     WriteType(ia);
   }
-  WriteTargetPreds(s.target_conditions);
-  WriteBuiltinAnns(s.annotations);
-  WriteUserAnns(s.user_annotations);
-  w.WriteU8(s.meta_annotation_targets);
-  w.WriteVarUint(s.c_enum_members.size());
-  for (const auto& m : s.c_enum_members) {
-    w.WriteString(m.name);
-    w.WriteString(m.value);
-    w.WriteSpan(m.span);
+  WriteTargetPreds(s.m_TargetConditions);
+  WriteBuiltinAnns(s.m_Annotations);
+  WriteUserAnns(s.m_UserAnnotations);
+  w.WriteU8(s.m_MetaAnnotationTargets);
+  w.WriteVarUint(s.m_CEnumMembers.size());
+  for (const auto& m : s.m_CEnumMembers) {
+    w.WriteString(m.m_Name);
+    w.WriteString(m.m_Value);
+    w.WriteSpan(m.m_Span);
   }
-  w.WriteVarUint(s.linear_consumers.size());
-  for (const auto& lc : s.linear_consumers) {
+  w.WriteVarUint(s.m_LinearConsumers.size());
+  for (const auto& lc : s.m_LinearConsumers) {
     w.WriteString(lc);
   }
-  w.WriteString(s.name);
-  w.WriteString(s.module_name);
-  WriteType(s.type);
+  w.WriteString(s.m_Name);
+  w.WriteString(s.m_ModuleName);
+  WriteType(s.m_Type);
   uint32_t flags = 0;
   auto set_bit = [&](unsigned bit, bool v) {
     if (v) {
       flags |= (uint32_t{1} << bit);
     }
   };
-  set_bit(0, s.public_symbol);
-  set_bit(1, s.poisoned);
-  set_bit(2, s.placeholder);
-  set_bit(3, s.c_layout);
-  set_bit(4, s.reflect);
-  set_bit(5, s.c_union);
-  set_bit(6, s.ref_struct);
-  set_bit(7, s.tuple);
-  set_bit(8, s.linear);
-  set_bit(9, s.closure_mutable);
-  set_bit(10, s.closure_once);
-  set_bit(11, s.distinct);
-  set_bit(12, s.c_enum);
-  set_bit(13, s.c_opaque);
-  set_bit(14, s.unsafe_share);
-  set_bit(15, s.unsafe_transfer);
-  set_bit(16, s.unsafe_reload_safe);
-  set_bit(17, s.not_share);
-  set_bit(18, s.not_transfer);
-  set_bit(19, s.not_reload_safe);
-  set_bit(20, s.not_copy);
-  set_bit(21, s.promised_copy);
-  set_bit(22, s.promised_plain);
+  set_bit(0, s.m_PublicSymbol);
+  set_bit(1, s.m_Poisoned);
+  set_bit(2, s.m_Placeholder);
+  set_bit(3, s.m_CLayout);
+  set_bit(4, s.m_Reflect);
+  set_bit(5, s.m_CUnion);
+  set_bit(6, s.m_RefStruct);
+  set_bit(7, s.m_Tuple);
+  set_bit(8, s.m_Linear);
+  set_bit(9, s.m_ClosureMutable);
+  set_bit(10, s.m_ClosureOnce);
+  set_bit(11, s.m_Distinct);
+  set_bit(12, s.m_CEnum);
+  set_bit(13, s.m_COpaque);
+  set_bit(14, s.m_UnsafeShare);
+  set_bit(15, s.m_UnsafeTransfer);
+  set_bit(16, s.m_UnsafeReloadSafe);
+  set_bit(17, s.m_NotShare);
+  set_bit(18, s.m_NotTransfer);
+  set_bit(19, s.m_NotReloadSafe);
+  set_bit(20, s.m_NotCopy);
+  set_bit(21, s.m_PromisedCopy);
+  set_bit(22, s.m_PromisedPlain);
   w.WriteVarUint(flags);
-  w.WriteVarUint(s.share_needs.size());
-  for (const uint8_t x : s.share_needs) {
+  w.WriteVarUint(s.m_ShareNeeds.size());
+  for (const uint8_t x : s.m_ShareNeeds) {
     w.WriteU8(x);
   }
-  w.WriteVarUint(s.transfer_needs.size());
-  for (const uint8_t x : s.transfer_needs) {
+  w.WriteVarUint(s.m_TransferNeeds.size());
+  for (const uint8_t x : s.m_TransferNeeds) {
     w.WriteU8(x);
   }
-  w.WriteVarUint(s.reload_safe_needs.size());
-  for (const uint8_t x : s.reload_safe_needs) {
+  w.WriteVarUint(s.m_ReloadSafeNeeds.size());
+  for (const uint8_t x : s.m_ReloadSafeNeeds) {
     w.WriteU8(x);
   }
-  if (s.not_share) {
-    w.WriteSpan(s.not_share_span);
+  if (s.m_NotShare) {
+    w.WriteSpan(s.m_NotShareSpan);
   }
-  if (s.not_transfer) {
-    w.WriteSpan(s.not_transfer_span);
+  if (s.m_NotTransfer) {
+    w.WriteSpan(s.m_NotTransferSpan);
   }
-  if (s.not_reload_safe) {
-    w.WriteSpan(s.not_reload_safe_span);
+  if (s.m_NotReloadSafe) {
+    w.WriteSpan(s.m_NotReloadSafeSpan);
   }
-  if (s.not_copy) {
-    w.WriteSpan(s.not_copy_span);
+  if (s.m_NotCopy) {
+    w.WriteSpan(s.m_NotCopySpan);
   }
-  if (s.promised_copy) {
-    w.WriteSpan(s.promised_copy_span);
-    w.WriteVarUint(s.copy_needs.size());
-    for (const uint8_t x : s.copy_needs) {
+  if (s.m_PromisedCopy) {
+    w.WriteSpan(s.m_PromisedCopySpan);
+    w.WriteVarUint(s.m_CopyNeeds.size());
+    for (const uint8_t x : s.m_CopyNeeds) {
       w.WriteU8(x);
     }
   }
-  if (s.promised_plain) {
-    w.WriteSpan(s.promised_plain_span);
-    w.WriteVarUint(s.plain_needs.size());
-    for (const uint8_t x : s.plain_needs) {
+  if (s.m_PromisedPlain) {
+    w.WriteSpan(s.m_PromisedPlainSpan);
+    w.WriteVarUint(s.m_PlainNeeds.size());
+    for (const uint8_t x : s.m_PlainNeeds) {
       w.WriteU8(x);
     }
   }
-  WriteCapFormulas(s.cap_formulas);
+  WriteCapFormulas(s.m_CapFormulas);
 }
 
 void AstWriter::WriteCapFormulas(const CapFormulas& f) {
@@ -236,154 +236,154 @@ void AstWriter::WriteCapFormulas(const CapFormulas& f) {
 
 void AstWriter::WriteEnumeration(const Enumeration& e, bool is_program_owned,
                                  const std::string* override_module_name) {
-  w.WriteString(e.name);
-  w.WriteString(override_module_name ? *override_module_name : e.module_name);
-  WriteType(e.type);
-  w.WriteSpan(e.span);
-  w.WriteBool(e.public_symbol);
-  WriteOptType(e.repr_type);
-  w.WriteSpan(e.repr_span);
-  w.WriteVarUint(e.variants.size());
-  for (const auto& v : e.variants) {
-    w.WriteString(v.name);
-    w.WriteSpan(v.span);
-    w.WriteVarUint(v.fields.size());
-    for (const auto& f : v.fields) {
+  w.WriteString(e.m_Name);
+  w.WriteString(override_module_name ? *override_module_name : e.m_ModuleName);
+  WriteType(e.m_Type);
+  w.WriteSpan(e.m_Span);
+  w.WriteBool(e.m_PublicSymbol);
+  WriteOptType(e.m_ReprType);
+  w.WriteSpan(e.m_ReprSpan);
+  w.WriteVarUint(e.m_Variants.size());
+  for (const auto& v : e.m_Variants) {
+    w.WriteString(v.m_Name);
+    w.WriteSpan(v.m_Span);
+    w.WriteVarUint(v.m_Fields.size());
+    for (const auto& f : v.m_Fields) {
       WriteField(f);
     }
-    w.WriteSpan(v.doc);
-    w.WriteBool(v.wraps);
-    WriteTargetPreds(v.target_conditions);
-    w.WriteBool(v.inactive);
-    WriteUserAnns(v.user_annotations);
-    WriteOptExpr(v.discriminant.get());
-    w.WriteBool(v.has_discriminant);
-    w.WriteWide(v.discriminant_value);
+    w.WriteSpan(v.m_Doc);
+    w.WriteBool(v.m_Wraps);
+    WriteTargetPreds(v.m_TargetConditions);
+    w.WriteBool(v.m_Inactive);
+    WriteUserAnns(v.m_UserAnnotations);
+    WriteOptExpr(v.m_Discriminant.get());
+    w.WriteBool(v.m_HasDiscriminant);
+    w.WriteWide(v.m_DiscriminantValue);
   }
-  WriteBuiltinAnns(e.annotations);
-  WriteUserAnns(e.user_annotations);
-  WriteGenericParams(e.generics);
-  WriteUnitRef(e.generic_unit);
-  w.WriteVarUint(e.written_fields.size());
-  for (const auto& wf : e.written_fields) {
+  WriteBuiltinAnns(e.m_Annotations);
+  WriteUserAnns(e.m_UserAnnotations);
+  WriteGenericParams(e.m_Generics);
+  WriteUnitRef(e.m_GenericUnit);
+  w.WriteVarUint(e.m_WrittenFields.size());
+  for (const auto& wf : e.m_WrittenFields) {
     w.WriteVarUint(wf.size());
     for (const auto& t : wf) {
       WriteType(t);
     }
   }
   if (is_program_owned) {
-    WriteEnumRef(e.instance_of);
+    WriteEnumRef(e.m_InstanceOf);
   }
-  w.WriteVarUint(e.instance_args.size());
-  for (const auto& ia : e.instance_args) {
+  w.WriteVarUint(e.m_InstanceArgs.size());
+  for (const auto& ia : e.m_InstanceArgs) {
     WriteType(ia);
   }
-  w.WriteVarUint(e.instance_depth);
-  WriteFnRef(e.destructor);
-  WriteTargetPreds(e.target_conditions);
+  w.WriteVarUint(e.m_InstanceDepth);
+  WriteFnRef(e.m_Destructor);
+  WriteTargetPreds(e.m_TargetConditions);
   uint16_t flags = 0;
-  if (e.ref_enum) {
+  if (e.m_RefEnum) {
     flags |= (1u << 0);
   }
-  if (e.linear) {
+  if (e.m_Linear) {
     flags |= (1u << 1);
   }
-  if (e.poisoned) {
+  if (e.m_Poisoned) {
     flags |= (1u << 2);
   }
-  if (e.placeholder) {
+  if (e.m_Placeholder) {
     flags |= (1u << 3);
   }
-  if (e.unsafe_share) {
+  if (e.m_UnsafeShare) {
     flags |= (1u << 4);
   }
-  if (e.unsafe_transfer) {
+  if (e.m_UnsafeTransfer) {
     flags |= (1u << 5);
   }
-  if (e.unsafe_reload_safe) {
+  if (e.m_UnsafeReloadSafe) {
     flags |= (1u << 6);
   }
-  if (e.not_share) {
+  if (e.m_NotShare) {
     flags |= (1u << 7);
   }
-  if (e.not_transfer) {
+  if (e.m_NotTransfer) {
     flags |= (1u << 8);
   }
-  if (e.not_reload_safe) {
+  if (e.m_NotReloadSafe) {
     flags |= (1u << 9);
   }
-  if (e.not_copy) {
+  if (e.m_NotCopy) {
     flags |= (1u << 10);
   }
-  if (e.promised_copy) {
+  if (e.m_PromisedCopy) {
     flags |= (1u << 11);
   }
-  if (e.promised_plain) {
+  if (e.m_PromisedPlain) {
     flags |= (1u << 12);
   }
   w.WriteU16(flags);
-  w.WriteVarInt(e.import_phase);
-  w.WriteSpan(e.doc);
-  w.WriteVarUint(e.share_needs.size());
-  for (const uint8_t x : e.share_needs) {
+  w.WriteVarInt(e.m_ImportPhase);
+  w.WriteSpan(e.m_Doc);
+  w.WriteVarUint(e.m_ShareNeeds.size());
+  for (const uint8_t x : e.m_ShareNeeds) {
     w.WriteU8(x);
   }
-  w.WriteVarUint(e.transfer_needs.size());
-  for (const uint8_t x : e.transfer_needs) {
+  w.WriteVarUint(e.m_TransferNeeds.size());
+  for (const uint8_t x : e.m_TransferNeeds) {
     w.WriteU8(x);
   }
-  w.WriteVarUint(e.reload_safe_needs.size());
-  for (const uint8_t x : e.reload_safe_needs) {
+  w.WriteVarUint(e.m_ReloadSafeNeeds.size());
+  for (const uint8_t x : e.m_ReloadSafeNeeds) {
     w.WriteU8(x);
   }
-  if (e.not_share) {
-    w.WriteSpan(e.not_share_span);
+  if (e.m_NotShare) {
+    w.WriteSpan(e.m_NotShareSpan);
   }
-  if (e.not_transfer) {
-    w.WriteSpan(e.not_transfer_span);
+  if (e.m_NotTransfer) {
+    w.WriteSpan(e.m_NotTransferSpan);
   }
-  if (e.not_reload_safe) {
-    w.WriteSpan(e.not_reload_safe_span);
+  if (e.m_NotReloadSafe) {
+    w.WriteSpan(e.m_NotReloadSafeSpan);
   }
-  if (e.not_copy) {
-    w.WriteSpan(e.not_copy_span);
+  if (e.m_NotCopy) {
+    w.WriteSpan(e.m_NotCopySpan);
   }
-  if (e.promised_copy) {
-    w.WriteSpan(e.promised_copy_span);
-    w.WriteVarUint(e.copy_needs.size());
-    for (const uint8_t x : e.copy_needs) {
+  if (e.m_PromisedCopy) {
+    w.WriteSpan(e.m_PromisedCopySpan);
+    w.WriteVarUint(e.m_CopyNeeds.size());
+    for (const uint8_t x : e.m_CopyNeeds) {
       w.WriteU8(x);
     }
   }
-  if (e.promised_plain) {
-    w.WriteSpan(e.promised_plain_span);
-    w.WriteVarUint(e.plain_needs.size());
-    for (const uint8_t x : e.plain_needs) {
+  if (e.m_PromisedPlain) {
+    w.WriteSpan(e.m_PromisedPlainSpan);
+    w.WriteVarUint(e.m_PlainNeeds.size());
+    for (const uint8_t x : e.m_PlainNeeds) {
       w.WriteU8(x);
     }
   }
-  WriteCapFormulas(e.cap_formulas);
+  WriteCapFormulas(e.m_CapFormulas);
 }
 
 void AstWriter::WriteAssocType(const AssociatedType& a) {
-  w.WriteString(a.name);
-  WriteOptType(a.type);
-  w.WriteSpan(a.span);
-  WriteOptType(a.resolved);
-  w.WriteBool(a.ref);
-  w.WriteSpan(a.doc);
-  w.WriteVarUint(a.head);
-  WriteGenericParams(a.bound);
-  w.WriteBool(a.bound_resolved);
+  w.WriteString(a.m_Name);
+  WriteOptType(a.m_Type);
+  w.WriteSpan(a.m_Span);
+  WriteOptType(a.m_Resolved);
+  w.WriteBool(a.m_Ref);
+  w.WriteSpan(a.m_Doc);
+  w.WriteVarUint(a.m_Head);
+  WriteGenericParams(a.m_Bound);
+  w.WriteBool(a.m_BoundResolved);
 }
 
 void AstWriter::WriteAssocConst(const AssociatedConst& c) {
-  w.WriteString(c.name);
-  WriteType(c.type);
-  w.WriteSpan(c.span);
-  w.WriteSpan(c.doc);
-  w.WriteVarUint(c.head);
-  WriteOptType(c.resolved);
+  w.WriteString(c.m_Name);
+  WriteType(c.m_Type);
+  w.WriteSpan(c.m_Span);
+  w.WriteSpan(c.m_Doc);
+  w.WriteVarUint(c.m_Head);
+  WriteOptType(c.m_Resolved);
 }
 
 }  // namespace Agni::snapshot_internal

@@ -22,22 +22,22 @@ namespace Agni::capability_detail {
 // RF2.d.6 F-044 (D1092): a struct with a `drop fn` does not inherit linearity from an optional
 // field (`cmd: Cmd?`).
 bool drop_fn_releases(const TypeTraits& traits, const Type& field) {
-    return traits.destructor && !traits.enumeration && field.form == Type::Optional;
+    return traits.m_Destructor && !traits.m_Enumeration && field.m_Form == Type::Form::Optional;
 }
 
 bool override_satisfied(const std::vector<uint8_t>& needs, const std::vector<Type>& args) {
     static constexpr std::pair<CapProp, uint8_t> table[] = {
-        {CapProp::Share, marker_need_share},
-        {CapProp::Transfer, marker_need_transfer},
-        {CapProp::ReloadSafe, marker_need_reload_safe},
-        {CapProp::Copyable, marker_need_copy},
-        {CapProp::Plain, marker_need_plain},
+        {CapProp::Share, MarkerNeedShare},
+        {CapProp::Transfer, MarkerNeedTransfer},
+        {CapProp::ReloadSafe, MarkerNeedReloadSafe},
+        {CapProp::Copyable, MarkerNeedCopy},
+        {CapProp::Plain, MarkerNeedPlain},
     };
     for (size_t i = 0; i < needs.size() && i < args.size(); ++i) {
         if (needs[i] == 0) {
             continue;
         }
-        const Caps arg_caps = args[i].caps();
+        const Caps arg_caps = args[i].Caps();
         for (const auto& [req_prop, bit] : table) {
             if ((needs[i] & bit) && !arg_caps.Get(req_prop)) {
                 return false;
@@ -48,57 +48,57 @@ bool override_satisfied(const std::vector<uint8_t>& needs, const std::vector<Typ
 }
 
 void apply_instance_overrides(TypeTraits& traits, const Structure& template_struct) {
-    if (template_struct.closure_once) {
-        traits.copyable = false;
+    if (template_struct.m_ClosureOnce) {
+        traits.m_Copyable = false;
     }
-    if (template_struct.closure) {
-        traits.reload_safe = false;
-        traits.plain = false;
-        traits.zero_valid = false;
+    if (template_struct.m_Closure) {
+        traits.m_ReloadSafe = false;
+        traits.m_Plain = false;
+        traits.m_ZeroValid = false;
     }
-    if (template_struct.async_fn) {
-        traits.copyable = false;
-        traits.cleanup = true;
-        traits.released_linear = true;
-        traits.linear_root = false;
-        traits.linear = false;
-        traits.plain = false;
-        traits.zero_valid = false;
+    if (template_struct.m_AsyncFn) {
+        traits.m_Copyable = false;
+        traits.m_Cleanup = true;
+        traits.m_ReleasedLinear = true;
+        traits.m_LinearRoot = false;
+        traits.m_Linear = false;
+        traits.m_Plain = false;
+        traits.m_ZeroValid = false;
     }
 }
 
 bool get_trait_prop(const TypeTraits& t, CapProp prop) noexcept {
     switch (prop) {
     case CapProp::Copyable:
-        return t.copyable;
+        return t.m_Copyable;
     case CapProp::Cleanup:
-        return t.cleanup;
+        return t.m_Cleanup;
     case CapProp::Results:
-        return t.results;
+        return t.m_Results;
     case CapProp::Linear:
-        return t.linear;
+        return t.m_Linear;
     case CapProp::ReleasedLinear:
-        return t.released_linear;
+        return t.m_ReleasedLinear;
     case CapProp::Interior:
-        return t.interior;
+        return t.m_Interior;
     case CapProp::Borrows:
-        return t.borrows;
+        return t.m_Borrows;
     case CapProp::MutableBorrows:
-        return t.mutable_borrows;
+        return t.m_MutableBorrows;
     case CapProp::LoanDrop:
-        return t.loan_drop;
+        return t.m_LoanDrop;
     case CapProp::Share:
-        return t.share;
+        return t.m_Share;
     case CapProp::Transfer:
-        return t.transfer;
+        return t.m_Transfer;
     case CapProp::ReloadSafe:
-        return t.reload_safe;
+        return t.m_ReloadSafe;
     case CapProp::Plain:
-        return t.plain;
+        return t.m_Plain;
     case CapProp::ZeroValid:
-        return t.zero_valid;
+        return t.m_ZeroValid;
     case CapProp::LinearRoot:
-        return t.linear_root;
+        return t.m_LinearRoot;
     case CapProp::NullableZeroValid:
     case CapProp::Count:
         return false;
@@ -109,49 +109,49 @@ bool get_trait_prop(const TypeTraits& t, CapProp prop) noexcept {
 void set_trait_prop(TypeTraits& t, CapProp prop, bool value) noexcept {
     switch (prop) {
     case CapProp::Copyable:
-        t.copyable = value;
+        t.m_Copyable = value;
         return;
     case CapProp::Cleanup:
-        t.cleanup = value;
+        t.m_Cleanup = value;
         return;
     case CapProp::Results:
-        t.results = value;
+        t.m_Results = value;
         return;
     case CapProp::Linear:
-        t.linear = value;
+        t.m_Linear = value;
         return;
     case CapProp::ReleasedLinear:
-        t.released_linear = value;
+        t.m_ReleasedLinear = value;
         return;
     case CapProp::Interior:
-        t.interior = value;
+        t.m_Interior = value;
         return;
     case CapProp::Borrows:
-        t.borrows = value;
+        t.m_Borrows = value;
         return;
     case CapProp::MutableBorrows:
-        t.mutable_borrows = value;
+        t.m_MutableBorrows = value;
         return;
     case CapProp::LoanDrop:
-        t.loan_drop = value;
+        t.m_LoanDrop = value;
         return;
     case CapProp::Share:
-        t.share = value;
+        t.m_Share = value;
         return;
     case CapProp::Transfer:
-        t.transfer = value;
+        t.m_Transfer = value;
         return;
     case CapProp::ReloadSafe:
-        t.reload_safe = value;
+        t.m_ReloadSafe = value;
         return;
     case CapProp::Plain:
-        t.plain = value;
+        t.m_Plain = value;
         return;
     case CapProp::ZeroValid:
-        t.zero_valid = value;
+        t.m_ZeroValid = value;
         return;
     case CapProp::LinearRoot:
-        t.linear_root = value;
+        t.m_LinearRoot = value;
         return;
     case CapProp::NullableZeroValid:
     case CapProp::Count:
@@ -168,9 +168,9 @@ bool type_holds_structural_marker(const Type& root_type, CapProp prop,
     };
     std::vector<Entry> stack{{&root_type, prop}};
     std::unordered_set<const Type*> seen_share, seen_transfer, seen_reload;
-    const auto bit = prop == CapProp::Share      ? marker_need_share
-                     : prop == CapProp::Transfer ? marker_need_transfer
-                                                 : marker_need_reload_safe;
+    const auto bit = prop == CapProp::Share      ? MarkerNeedShare
+                     : prop == CapProp::Transfer ? MarkerNeedTransfer
+                                                 : MarkerNeedReloadSafe;
     while (!stack.empty()) {
         const auto [t, cur_prop] = stack.back();
         stack.pop_back();
@@ -183,14 +183,14 @@ bool type_holds_structural_marker(const Type& root_type, CapProp prop,
         if (!seen.insert(t).second) {
             continue;
         }
-        switch (cap_leaf_rule(t->form)) {
+        switch (CapLeafRule(t->m_Form)) {
         case CapLeafRule::Parameter: {
             bool ok = false;
-            const auto b = cur_prop == CapProp::Share      ? marker_need_share
-                           : cur_prop == CapProp::Transfer ? marker_need_transfer
-                                                           : marker_need_reload_safe;
+            const auto b = cur_prop == CapProp::Share      ? MarkerNeedShare
+                           : cur_prop == CapProp::Transfer ? MarkerNeedTransfer
+                                                           : MarkerNeedReloadSafe;
             for (size_t i = 0; i < generics.size() && i < needs.size(); ++i) {
-                if (generics[i].name == t->name.str()) {
+                if (generics[i].m_Name == t->m_Name.Str()) {
                     ok = (needs[i] & b) != 0;
                     break;
                 }
@@ -209,55 +209,55 @@ bool type_holds_structural_marker(const Type& root_type, CapProp prop,
             }
             break;
         case CapLeafRule::SharedRef:
-            if (cur_prop == CapProp::ReloadSafe || !t->element ||
-                t->element->form == Type::Interface) {
+            if (cur_prop == CapProp::ReloadSafe || !t->m_Element ||
+                t->m_Element->m_Form == Type::Form::Interface) {
                 return false;
             }
-            stack.push_back({t->element.get(), CapProp::Share});
+            stack.push_back({t->m_Element.get(), CapProp::Share});
             break;
         case CapLeafRule::MutRef:
-            if (cur_prop == CapProp::ReloadSafe || !t->element) {
+            if (cur_prop == CapProp::ReloadSafe || !t->m_Element) {
                 return false;
             }
-            if (t->element->form == Type::Interface) {
-                if (cur_prop == CapProp::Transfer && t->element->fn_interface_transfer()) {
+            if (t->m_Element->m_Form == Type::Form::Interface) {
+                if (cur_prop == CapProp::Transfer && t->m_Element->FnInterfaceTransfer()) {
                     return true;
                 }
                 return false;
             }
-            stack.push_back({t->element.get(), cur_prop});
+            stack.push_back({t->m_Element.get(), cur_prop});
             break;
         case CapLeafRule::Owner:
-            if (!t->element || (t->element->form == Type::Interface &&
+            if (!t->m_Element || (t->m_Element->m_Form == Type::Form::Interface &&
                                 (cur_prop == CapProp::Share || cur_prop == CapProp::Transfer ||
                                  cur_prop == CapProp::ReloadSafe))) {
-                return t->element && cur_prop == CapProp::Transfer &&
-                       t->element->fn_interface_transfer();
+                return t->m_Element && cur_prop == CapProp::Transfer &&
+                       t->m_Element->FnInterfaceTransfer();
             }
-            stack.push_back({t->element.get(), cur_prop});
+            stack.push_back({t->m_Element.get(), cur_prop});
             break;
         case CapLeafRule::Optional:
         case CapLeafRule::Array:
-            stack.push_back({t->element.get(), cur_prop});
+            stack.push_back({t->m_Element.get(), cur_prop});
             break;
         case CapLeafRule::Result:
-            stack.push_back({t->element.get(), cur_prop});
-            stack.push_back({t->error.get(), cur_prop});
+            stack.push_back({t->m_Element.get(), cur_prop});
+            stack.push_back({t->m_Error.get(), cur_prop});
             break;
         case CapLeafRule::Tuple:
-            if (!t->params) {
+            if (!t->m_Params) {
                 return false;
             }
-            for (const auto& p : *t->params) {
+            for (const auto& p : *t->m_Params) {
                 stack.push_back({&p, cur_prop});
             }
             break;
         case CapLeafRule::Nominal:
-            if (t->name == self_name) {
+            if (t->m_Name == self_name) {
                 break;
             }
-            if (t->traits && t->traits->parametric) {
-                const std::string& nm = t->name.str();
+            if (t->m_Traits && t->m_Traits->m_Parametric) {
+                const std::string& nm = t->m_Name.Str();
                 const auto is_identity_self_inst = [&]() {
                     if (generics.empty() || nm.size() <= self_name.size() + 2 ||
                         !nm.starts_with(self_name) || nm[self_name.size()] != '<' ||
@@ -284,7 +284,7 @@ bool type_holds_structural_marker(const Type& root_type, CapProp prop,
                         if (i) {
                             expected += ", ";
                         }
-                        expected += generics[i].name;
+                        expected += generics[i].m_Name;
                     }
                     return cleaned == expected;
                 };
@@ -293,7 +293,7 @@ bool type_holds_structural_marker(const Type& root_type, CapProp prop,
                 }
                 return false;
             }
-            if (!t->caps().Get(cur_prop)) {
+            if (!t->Caps().Get(cur_prop)) {
                 return false;
             }
             break;
@@ -307,22 +307,22 @@ namespace {
 
 template <typename Instance>
 bool derive_linear_root_t(const Instance& instance, bool declared_linear) {
-    if constexpr (requires { instance.instance_of->ref_struct; }) {
-        if (instance.instance_of->closure || instance.instance_of->async_fn) {
+    if constexpr (requires { instance.m_InstanceOf->m_RefStruct; }) {
+        if (instance.m_InstanceOf->m_Closure || instance.m_InstanceOf->m_AsyncFn) {
             return declared_linear;
         }
-        if (instance.instance_of->ref_struct || instance.type.traits->never_drops ||
-            is_meta_descriptor(*instance.instance_of)) {
+        if (instance.m_InstanceOf->m_RefStruct || instance.m_Type.m_Traits->m_NeverDrops ||
+            is_meta_descriptor(*instance.m_InstanceOf)) {
             return declared_linear;
         }
     } else {
-        if (instance.instance_of->ref_enum) {
+        if (instance.instance_of->m_RefEnum) {
             return declared_linear;
         }
     }
-    const auto& declared = instance.instance_of->generics;
-    for (size_t i = 0; i < declared.size() && i < instance.instance_args.size(); ++i) {
-        if (declared[i].linear && instance.instance_args[i].contains_linear()) {
+    const auto& declared = instance.m_InstanceOf->generics;
+    for (size_t i = 0; i < declared.size() && i < instance.m_InstanceArgs.size(); ++i) {
+        if (declared[i].m_Linear && instance.m_InstanceArgs[i].ContainsLinear()) {
             return true;
         }
     }
@@ -330,30 +330,30 @@ bool derive_linear_root_t(const Instance& instance, bool declared_linear) {
 }
 
 template <typename Decl> bool copy_promise_holds(const Decl& decl, const std::vector<Type>& args) {
-    if (is_tuple_decl(decl) || !decl.public_symbol) {
+    if (is_tuple_decl(decl) || !decl.m_PublicSymbol) {
         return true;
     }
     if (decl.promised_copy) {
         return decl.copy_needs.empty() || override_satisfied(decl.copy_needs, args);
     }
-    if (decl.promised_plain) {
+    if (decl.m_PromisedPlain) {
         return decl.plain_needs.empty() || override_satisfied(decl.plain_needs, args);
     }
     return false;
 }
 
 template <typename Decl> bool plain_promise_holds(const Decl& decl, const std::vector<Type>& args) {
-    if (is_tuple_decl(decl) || !decl.public_symbol) {
+    if (is_tuple_decl(decl) || !decl.m_PublicSymbol) {
         return true;
     }
-    return decl.promised_plain &&
+    return decl.m_PromisedPlain &&
            (decl.plain_needs.empty() || override_satisfied(decl.plain_needs, args));
 }
 
 template <typename Item> bool async_marker_satisfied(const Item& item, CapProp prop) {
-    if constexpr (requires { item.async_fn; }) {
+    if constexpr (requires { item.m_AsyncFn; }) {
         const auto* root = root_decl(item);
-        const auto* fn = root->async_fn;
+        const auto* fn = root->m_AsyncFn;
         if (!fn) {
             return true;
         }
@@ -361,19 +361,19 @@ template <typename Item> bool async_marker_satisfied(const Item& item, CapProp p
         if (policy == "local" || (prop == CapProp::Share && policy == "no_share")) {
             return false;
         }
-        for (size_t i = 0; i < fn->parameters.size(); ++i) {
-            const Type* param_type = &fn->parameters[i].type;
-            if (item.instance_of) {
-                if (!item.async_slots.empty() && i >= item.async_slots.size()) {
+        for (size_t i = 0; i < fn->m_Parameters.size(); ++i) {
+            const Type* param_type = &fn->m_Parameters[i].m_Type;
+            if (item.m_InstanceOf) {
+                if (!item.m_AsyncSlots.empty() && i >= item.m_AsyncSlots.size()) {
                     return false;
                 }
-                const size_t idx = item.async_slots.empty() ? i : item.async_slots[i].value;
-                if (idx >= item.fields.size()) {
+                const size_t idx = item.m_AsyncSlots.empty() ? i : item.m_AsyncSlots[i].m_Value;
+                if (idx >= item.m_Fields.size()) {
                     return false;
                 }
-                param_type = &item.fields[idx].type;
+                param_type = &item.m_Fields[idx].m_Type;
             }
-            if (!param_type->caps().Get(prop)) {
+            if (!param_type->Caps().Get(prop)) {
                 return false;
             }
         }
@@ -395,52 +395,52 @@ void settle_traits_direct_t(TypeTraits& traits, const Item& item, bool interior,
     bool is_c_opaque = false;
     bool is_c_enum = false;
     bool is_enum = false;
-    if constexpr (requires { item.fields; }) {
-        is_closure = root->closure != nullptr;
-        is_async = root->async_fn != nullptr;
-        is_c_union = root->c_union;
-        is_c_opaque = root->c_opaque;
-        is_c_enum = root->c_enum;
+    if constexpr (requires { item.m_Fields; }) {
+        is_closure = root->m_Closure != nullptr;
+        is_async = root->m_AsyncFn != nullptr;
+        is_c_union = root->m_CUnion;
+        is_c_opaque = root->m_COpaque;
+        is_c_enum = root->m_CEnum;
     } else {
         is_enum = true;
-        traits.enumeration = true;
+        traits.m_Enumeration = true;
     }
-    traits.interior_root = traits.interior_root || interior;
+    traits.m_InteriorRoot = traits.m_InteriorRoot || interior;
 
-    auto storage = Caps::Aggregate(traits.destructor, traits.linear_root);
-    traits.results = false;
-    traits.linear = traits.linear_root;
-    traits.released_linear = false;
-    traits.interior = traits.interior_root;
-    traits.mutable_borrows = false;
-    traits.loan_drop = false;
-    bool share = !traits.interior_root;
+    auto storage = Caps::Aggregate(traits.m_Destructor, traits.m_LinearRoot);
+    traits.m_Results = false;
+    traits.m_Linear = traits.m_LinearRoot;
+    traits.m_ReleasedLinear = false;
+    traits.m_Interior = traits.m_InteriorRoot;
+    traits.m_MutableBorrows = false;
+    traits.m_LoanDrop = false;
+    bool share = !traits.m_InteriorRoot;
     bool transfer = true;
-    bool reload_safe = !traits.borrows && !is_closure;
-    bool plain = !is_enum && !traits.parametric && !traits.never_drops && !traits.destructor &&
+    bool reload_safe = !traits.m_Borrows && !is_closure;
+    bool plain = !is_enum && !traits.m_Parametric && !traits.m_NeverDrops && !traits.m_Destructor &&
                  !is_c_union && !is_c_opaque && !is_closure && !is_async && no_padding;
     bool zero_valid =
-        !is_enum && (is_c_enum || (!traits.parametric && !traits.never_drops &&
-                                   !traits.destructor && !is_c_opaque && !is_closure && !is_async));
+        !is_enum && (is_c_enum || (!traits.m_Parametric && !traits.m_NeverDrops &&
+                                   !traits.m_Destructor && !is_c_opaque && !is_closure && !is_async));
 
     each_field(item, [&](const Type& t) {
-        const Caps fc = t.caps();
-        traits.mutable_borrows = traits.mutable_borrows || fc.m_MutableBorrows;
-        traits.loan_drop = traits.loan_drop || (!traits.never_drops && fc.m_LoanDrop);
-        if (traits.never_drops) {
+        const Caps fc = t.Caps();
+        traits.m_MutableBorrows = traits.m_MutableBorrows || fc.m_MutableBorrows;
+        traits.m_LoanDrop = traits.m_LoanDrop || (!traits.m_NeverDrops && fc.m_LoanDrop);
+        if (traits.m_NeverDrops) {
             storage.m_Copyable = storage.m_Copyable && fc.m_Copyable;
         } else {
             storage.m_Copyable = storage.m_Copyable && fc.m_Copyable;
             storage.m_Cleanup = storage.m_Cleanup || fc.m_Cleanup;
         }
-        traits.results = traits.results || fc.m_Results;
-        traits.linear =
-            traits.linear || (!traits.never_drops && fc.m_Linear && !drop_fn_releases(traits, t));
-        traits.released_linear =
-            traits.released_linear ||
-            (!traits.never_drops &&
+        traits.m_Results = traits.m_Results || fc.m_Results;
+        traits.m_Linear =
+            traits.m_Linear || (!traits.m_NeverDrops && fc.m_Linear && !drop_fn_releases(traits, t));
+        traits.m_ReleasedLinear =
+            traits.m_ReleasedLinear ||
+            (!traits.m_NeverDrops &&
              ((fc.m_Linear && drop_fn_releases(traits, t)) || fc.m_ReleasedLinear));
-        traits.interior = traits.interior || fc.m_Interior;
+        traits.m_Interior = traits.m_Interior || fc.m_Interior;
         share = share && fc.m_Share;
         transfer = transfer && fc.m_Transfer;
         reload_safe = reload_safe && fc.m_ReloadSafe;
@@ -448,13 +448,13 @@ void settle_traits_direct_t(TypeTraits& traits, const Item& item, bool interior,
         zero_valid = zero_valid && (is_c_enum || fc.m_ZeroValid);
     });
 
-    if (root->not_share || traits.interior_root) {
+    if (root->not_share || traits.m_InteriorRoot) {
         share = false;
-    } else if constexpr (requires { item.async_fn; }) {
-        if (root->async_fn) {
+    } else if constexpr (requires { item.m_AsyncFn; }) {
+        if (root->m_AsyncFn) {
             share = async_marker_satisfied(item, CapProp::Share);
         } else if (root->unsafe_share) {
-            share = override_satisfied(root->share_needs, item.instance_args);
+            share = override_satisfied(root->share_needs, item.m_InstanceArgs);
         }
     } else if (root->unsafe_share) {
         share = override_satisfied(root->share_needs, item.instance_args);
@@ -462,80 +462,80 @@ void settle_traits_direct_t(TypeTraits& traits, const Item& item, bool interior,
 
     if (root->not_transfer) {
         transfer = false;
-    } else if constexpr (requires { item.async_fn; }) {
-        if (root->async_fn) {
+    } else if constexpr (requires { item.m_AsyncFn; }) {
+        if (root->m_AsyncFn) {
             transfer = async_marker_satisfied(item, CapProp::Transfer);
         } else if (root->unsafe_transfer) {
-            transfer = override_satisfied(root->transfer_needs, item.instance_args);
+            transfer = override_satisfied(root->transfer_needs, item.m_InstanceArgs);
         }
     } else if (root->unsafe_transfer) {
         transfer = override_satisfied(root->transfer_needs, item.instance_args);
     }
 
-    if (root->not_reload_safe || traits.borrows || is_closure) {
+    if (root->not_reload_safe || traits.m_Borrows || is_closure) {
         reload_safe = false;
     } else if (root->unsafe_reload_safe) {
-        reload_safe = override_satisfied(root->reload_safe_needs, item.instance_args);
+        reload_safe = override_satisfied(root->reload_safe_needs, item.m_InstanceArgs);
     }
 
-    if (root->not_copy) {
+    if (root->m_NotCopy) {
         storage.m_Copyable = false;
         plain = false;
     } else if (strict_promises) {
-        if (!copy_promise_holds(*root, item.instance_args)) {
+        if (!copy_promise_holds(*root, item.m_InstanceArgs)) {
             storage.m_Copyable = false;
         }
-        if (!plain_promise_holds(*root, item.instance_args)) {
+        if (!plain_promise_holds(*root, item.m_InstanceArgs)) {
             plain = false;
         }
     }
 
-    traits.copyable = storage.m_Copyable;
-    traits.cleanup = storage.m_Cleanup;
-    traits.share = share;
-    traits.transfer = transfer;
-    traits.reload_safe = reload_safe;
-    traits.plain = plain;
-    traits.zero_valid = zero_valid;
+    traits.m_Copyable = storage.m_Copyable;
+    traits.m_Cleanup = storage.m_Cleanup;
+    traits.m_Share = share;
+    traits.m_Transfer = transfer;
+    traits.m_ReloadSafe = reload_safe;
+    traits.m_Plain = plain;
+    traits.m_ZeroValid = zero_valid;
 }
 
 template <typename Instance>
 void apply_formula_eval(const Instance& instance, TypeTraits& traits, bool no_padding,
                         bool strict_promises) {
-    const auto& decl = *instance.instance_of;
-    const auto vals = decl.cap_formulas.EvalAll(instance.instance_args);
-    traits.destructor = decl.destructor != nullptr;
-    if constexpr (!requires { instance.fields; }) {
-        traits.enumeration = true;
+    const auto& decl = *instance.m_InstanceOf;
+    const auto vals = decl.cap_formulas.EvalAll(instance.m_InstanceArgs);
+    traits.m_Destructor = decl.destructor != nullptr;
+    if constexpr (!requires { instance.m_Fields; }) {
+        traits.m_Enumeration = true;
     }
-    traits.copyable = !decl.not_copy && vals[static_cast<size_t>(CapProp::Copyable)];
-    traits.cleanup = vals[static_cast<size_t>(CapProp::Cleanup)];
-    traits.results = vals[static_cast<size_t>(CapProp::Results)];
-    traits.linear_root = vals[static_cast<size_t>(CapProp::LinearRoot)];
-    traits.linear = vals[static_cast<size_t>(CapProp::Linear)];
-    traits.released_linear = vals[static_cast<size_t>(CapProp::ReleasedLinear)];
-    traits.interior = vals[static_cast<size_t>(CapProp::Interior)];
-    traits.mutable_borrows = vals[static_cast<size_t>(CapProp::MutableBorrows)];
-    traits.loan_drop = vals[static_cast<size_t>(CapProp::LoanDrop)];
-    traits.share = !decl.not_share && vals[static_cast<size_t>(CapProp::Share)];
-    traits.transfer = !decl.not_transfer && vals[static_cast<size_t>(CapProp::Transfer)];
-    traits.reload_safe = !decl.not_reload_safe && vals[static_cast<size_t>(CapProp::ReloadSafe)];
-    bool plain = !decl.not_copy && !traits.parametric && no_padding &&
+    traits.m_Copyable = !decl.m_NotCopy && vals[static_cast<size_t>(CapProp::Copyable)];
+    traits.m_Cleanup = vals[static_cast<size_t>(CapProp::Cleanup)];
+    traits.m_Results = vals[static_cast<size_t>(CapProp::Results)];
+    traits.m_LinearRoot = vals[static_cast<size_t>(CapProp::LinearRoot)];
+    traits.m_Linear = vals[static_cast<size_t>(CapProp::Linear)];
+    traits.m_ReleasedLinear = vals[static_cast<size_t>(CapProp::ReleasedLinear)];
+    traits.m_Interior = vals[static_cast<size_t>(CapProp::Interior)];
+    traits.m_MutableBorrows = vals[static_cast<size_t>(CapProp::MutableBorrows)];
+    traits.m_LoanDrop = vals[static_cast<size_t>(CapProp::LoanDrop)];
+    traits.m_Share = !decl.not_share && vals[static_cast<size_t>(CapProp::Share)];
+    traits.m_Transfer = !decl.not_transfer && vals[static_cast<size_t>(CapProp::Transfer)];
+    traits.m_ReloadSafe = !decl.not_reload_safe && vals[static_cast<size_t>(CapProp::ReloadSafe)];
+    bool plain = !decl.m_NotCopy && !traits.m_Parametric && no_padding &&
                  vals[static_cast<size_t>(CapProp::Plain)];
     if (plain) {
-        each_field(instance, [&](const Type& t) { plain = plain && t.caps().m_Plain; });
+        each_field(instance, [&](const Type& t) { plain = plain && t.Caps().m_Plain; });
     }
     if (strict_promises) {
-        if (!copy_promise_holds(decl, instance.instance_args)) {
-            traits.copyable = false;
+        if (!copy_promise_holds(decl, instance.m_InstanceArgs)) {
+            traits.m_Copyable = false;
         }
-        if (!plain_promise_holds(decl, instance.instance_args)) {
+        if (!plain_promise_holds(decl, instance.m_InstanceArgs)) {
             plain = false;
         }
     }
-    traits.plain = plain;
-    traits.zero_valid = !traits.parametric && vals[static_cast<size_t>(CapProp::ZeroValid)];
-    if constexpr (requires { instance.fields; }) {
+    traits.m_Plain = plain;
+    traits.m_ZeroValid = !traits.m_Parametric && vals[static_cast<size_t>(CapProp::ZeroValid)];
+    if constexpr (requires { instance.m_Fields; }) {
         apply_instance_overrides(traits, decl);
     }
 }
@@ -543,249 +543,249 @@ void apply_formula_eval(const Instance& instance, TypeTraits& traits, bool no_pa
 template <typename Instance>
 void settle_instance_traits_impl_t(const Instance& instance, TypeTraits& traits, bool no_padding,
                                    bool strict_promises) {
-    const auto& declaration = *instance.instance_of;
+    const auto& declaration = *instance.m_InstanceOf;
     if (declaration.cap_formulas.m_Valid) {
         apply_formula_eval(instance, traits, no_padding, strict_promises);
         return;
     }
-    traits.destructor = declaration.destructor != nullptr;
-    traits.linear_root = derive_linear_root_t(instance, declaration.linear);
+    traits.m_Destructor = declaration.destructor != nullptr;
+    traits.m_LinearRoot = derive_linear_root_t(instance, declaration.linear);
     bool view;
-    if constexpr (requires { instance.fields; }) {
-        view = declaration.ref_struct;
+    if constexpr (requires { instance.m_Fields; }) {
+        view = declaration.m_RefStruct;
         settle_traits_direct_t(traits, instance, false, no_padding, strict_promises);
         apply_instance_overrides(traits, declaration);
     } else {
-        view = declaration.ref_enum;
-        traits.enumeration = true;
+        view = declaration.m_RefEnum;
+        traits.m_Enumeration = true;
         settle_traits_direct_t(traits, instance, false, false, strict_promises);
     }
-    if (traits.destructor && !view && !traits.never_drops) {
-        traits.released_linear =
-            traits.released_linear ||
-            std::ranges::any_of(instance.instance_args, &Type::contains_released_linear);
+    if (traits.m_Destructor && !view && !traits.m_NeverDrops) {
+        traits.m_ReleasedLinear =
+            traits.m_ReleasedLinear ||
+            std::ranges::any_of(instance.m_InstanceArgs, &Type::ContainsReleasedLinear);
     }
 }
 
 template <typename Item> void seed_item_t(Item& item, bool interior, bool no_padding) {
-    auto& traits = *item.type.traits;
-    if (item.instance_of) {
-        traits.destructor = item.instance_of->destructor != nullptr;
+    auto& traits = *item.m_Type.m_Traits;
+    if (item.m_InstanceOf) {
+        traits.m_Destructor = item.m_InstanceOf->destructor != nullptr;
     }
-    if constexpr (requires { item.tuple; }) {
-        if (item.tuple) {
-            traits.borrows = false;
-            item.ref_struct = false;
+    if constexpr (requires { item.m_Tuple; }) {
+        if (item.m_Tuple) {
+            traits.m_Borrows = false;
+            item.m_RefStruct = false;
         }
     } else {
-        traits.enumeration = true;
+        traits.m_Enumeration = true;
     }
-    traits.interior_root = traits.interior_root || interior;
-    traits.copyable = true;
-    traits.cleanup = false;
-    traits.linear_root = false;
-    traits.linear = false;
-    traits.released_linear = false;
-    traits.loan_drop = false;
-    traits.results = false;
-    traits.interior = false;
-    traits.mutable_borrows = false;
-    traits.share = true;
-    traits.transfer = true;
-    traits.reload_safe = true;
-    if constexpr (requires { item.fields; }) {
+    traits.m_InteriorRoot = traits.m_InteriorRoot || interior;
+    traits.m_Copyable = true;
+    traits.m_Cleanup = false;
+    traits.m_LinearRoot = false;
+    traits.m_Linear = false;
+    traits.m_ReleasedLinear = false;
+    traits.m_LoanDrop = false;
+    traits.m_Results = false;
+    traits.m_Interior = false;
+    traits.m_MutableBorrows = false;
+    traits.m_Share = true;
+    traits.m_Transfer = true;
+    traits.m_ReloadSafe = true;
+    if constexpr (requires { item.m_Fields; }) {
         const auto* root = root_decl(item);
-        traits.plain = !traits.parametric && !traits.never_drops && !traits.destructor &&
-                       !root->c_union && !root->c_opaque && !root->closure && !root->async_fn &&
+        traits.m_Plain = !traits.m_Parametric && !traits.m_NeverDrops && !traits.m_Destructor &&
+                       !root->m_CUnion && !root->m_COpaque && !root->m_Closure && !root->m_AsyncFn &&
                        no_padding;
-        traits.zero_valid =
-            root->c_enum || (!traits.parametric && !traits.never_drops && !traits.destructor &&
-                             !root->c_opaque && !root->closure && !root->async_fn);
+        traits.m_ZeroValid =
+            root->m_CEnum || (!traits.m_Parametric && !traits.m_NeverDrops && !traits.m_Destructor &&
+                             !root->m_COpaque && !root->m_Closure && !root->m_AsyncFn);
     } else {
-        traits.plain = false;
-        traits.zero_valid = false;
+        traits.m_Plain = false;
+        traits.m_ZeroValid = false;
     }
 }
 
 template <typename Item>
 bool evaluate_prop_t(Item& item, CapProp prop, bool interior, bool no_padding,
                      bool strict_promises) {
-    auto& traits = *item.type.traits;
+    auto& traits = *item.m_Type.m_Traits;
     const auto* root = root_decl(item);
     bool next = false;
     switch (prop) {
     case CapProp::LinearRoot:
-        if (item.instance_of) {
-            next = derive_linear_root_t(item, item.instance_of->linear);
+        if (item.m_InstanceOf) {
+            next = derive_linear_root_t(item, item.m_InstanceOf->linear);
         } else {
             next = item.linear;
         }
         break;
     case CapProp::Borrows:
-        if constexpr (requires { item.tuple; }) {
-            if (item.tuple) {
-                next = std::ranges::any_of(item.fields,
-                                           [](const Field& f) { return f.type.contains_borrow(); });
-                item.ref_struct = next;
+        if constexpr (requires { item.m_Tuple; }) {
+            if (item.m_Tuple) {
+                next = std::ranges::any_of(item.m_Fields,
+                                           [](const Field& f) { return f.m_Type.ContainsBorrow(); });
+                item.m_RefStruct = next;
             } else {
-                next = traits.borrows;
+                next = traits.m_Borrows;
             }
         } else {
-            next = traits.borrows;
+            next = traits.m_Borrows;
         }
         break;
     case CapProp::Copyable:
-        if constexpr (requires { item.fields; }) {
-            if (root->closure_once || root->async_fn) {
+        if constexpr (requires { item.m_Fields; }) {
+            if (root->m_ClosureOnce || root->m_AsyncFn) {
                 next = false;
                 break;
             }
         }
-        if (root->not_copy || traits.destructor || traits.linear_root ||
-            (strict_promises && root->public_symbol && !is_tuple_decl(*root) &&
-             !root->promised_copy && !root->promised_plain)) {
+        if (root->m_NotCopy || traits.m_Destructor || traits.m_LinearRoot ||
+            (strict_promises && root->m_PublicSymbol && !is_tuple_decl(*root) &&
+             !root->promised_copy && !root->m_PromisedPlain)) {
             next = false;
         } else {
             next = true;
-            each_field(item, [&](const Type& t) { next = next && t.copyable(); });
-            if (strict_promises && !copy_promise_holds(*root, item.instance_args)) {
+            each_field(item, [&](const Type& t) { next = next && t.Copyable(); });
+            if (strict_promises && !copy_promise_holds(*root, item.m_InstanceArgs)) {
                 next = false;
             }
         }
         break;
     case CapProp::Cleanup:
-        if constexpr (requires { item.fields; }) {
-            if (root->async_fn) {
+        if constexpr (requires { item.m_Fields; }) {
+            if (root->m_AsyncFn) {
                 next = true;
                 break;
             }
         }
-        if (traits.destructor) {
+        if (traits.m_Destructor) {
             next = true;
-        } else if (traits.never_drops) {
+        } else if (traits.m_NeverDrops) {
             next = false;
         } else {
             next = false;
-            each_field(item, [&](const Type& t) { next = next || t.needs_cleanup(); });
+            each_field(item, [&](const Type& t) { next = next || t.NeedsCleanup(); });
         }
         break;
     case CapProp::Results:
-        each_field(item, [&](const Type& t) { next = next || t.contains_result(); });
+        each_field(item, [&](const Type& t) { next = next || t.ContainsResult(); });
         break;
     case CapProp::Linear:
-        if constexpr (requires { item.fields; }) {
-            if (root->async_fn) {
+        if constexpr (requires { item.m_Fields; }) {
+            if (root->m_AsyncFn) {
                 next = false;
                 break;
             }
         }
-        if (traits.linear_root) {
+        if (traits.m_LinearRoot) {
             next = true;
-        } else if (traits.never_drops) {
+        } else if (traits.m_NeverDrops) {
             next = false;
         } else {
             each_field(item, [&](const Type& t) {
-                next = next || (t.contains_linear() && !drop_fn_releases(traits, t));
+                next = next || (t.ContainsLinear() && !drop_fn_releases(traits, t));
             });
         }
         break;
     case CapProp::ReleasedLinear:
-        if constexpr (requires { item.fields; }) {
-            if (root->async_fn) {
+        if constexpr (requires { item.m_Fields; }) {
+            if (root->m_AsyncFn) {
                 next = true;
                 break;
             }
         }
-        if (traits.never_drops) {
+        if (traits.m_NeverDrops) {
             next = false;
         } else {
             each_field(item, [&](const Type& t) {
-                next = next || (t.contains_linear() && drop_fn_releases(traits, t)) ||
-                       t.contains_released_linear();
+                next = next || (t.ContainsLinear() && drop_fn_releases(traits, t)) ||
+                       t.ContainsReleasedLinear();
             });
-            if (traits.destructor && !is_view_type(item) && item.instance_of) {
+            if (traits.m_Destructor && !is_view_type(item) && item.m_InstanceOf) {
                 next = next ||
-                       std::ranges::any_of(item.instance_args, &Type::contains_released_linear);
+                       std::ranges::any_of(item.m_InstanceArgs, &Type::ContainsReleasedLinear);
             }
         }
         break;
     case CapProp::Interior:
-        next = traits.interior_root || interior;
-        each_field(item, [&](const Type& t) { next = next || t.contains_interior_mut(); });
+        next = traits.m_InteriorRoot || interior;
+        each_field(item, [&](const Type& t) { next = next || t.ContainsInteriorMut(); });
         break;
     case CapProp::MutableBorrows:
-        each_field(item, [&](const Type& t) { next = next || t.contains_mutable_borrow(); });
+        each_field(item, [&](const Type& t) { next = next || t.ContainsMutableBorrow(); });
         break;
     case CapProp::LoanDrop:
-        if (!traits.never_drops) {
-            each_field(item, [&](const Type& t) { next = next || t.drop_reads_loans(); });
+        if (!traits.m_NeverDrops) {
+            each_field(item, [&](const Type& t) { next = next || t.DropReadsLoans(); });
         }
         break;
     case CapProp::Share:
-        if (root->not_share || traits.interior_root || interior) {
+        if (root->not_share || traits.m_InteriorRoot || interior) {
             next = false;
-        } else if constexpr (requires { item.async_fn; }) {
-            if (root->async_fn) {
+        } else if constexpr (requires { item.m_AsyncFn; }) {
+            if (root->m_AsyncFn) {
                 next = async_marker_satisfied(item, CapProp::Share);
             } else if (root->unsafe_share) {
-                next = override_satisfied(root->share_needs, item.instance_args);
+                next = override_satisfied(root->share_needs, item.m_InstanceArgs);
             } else {
                 next = true;
-                each_field(item, [&](const Type& t) { next = next && t.caps().m_Share; });
+                each_field(item, [&](const Type& t) { next = next && t.Caps().m_Share; });
             }
         } else if (root->unsafe_share) {
             next = override_satisfied(root->share_needs, item.instance_args);
         } else {
             next = true;
-            each_field(item, [&](const Type& t) { next = next && t.caps().m_Share; });
+            each_field(item, [&](const Type& t) { next = next && t.Caps().m_Share; });
         }
         break;
     case CapProp::Transfer:
         if (root->not_transfer) {
             next = false;
-        } else if constexpr (requires { item.async_fn; }) {
-            if (root->async_fn) {
+        } else if constexpr (requires { item.m_AsyncFn; }) {
+            if (root->m_AsyncFn) {
                 next = async_marker_satisfied(item, CapProp::Transfer);
             } else if (root->unsafe_transfer) {
-                next = override_satisfied(root->transfer_needs, item.instance_args);
+                next = override_satisfied(root->transfer_needs, item.m_InstanceArgs);
             } else {
                 next = true;
-                each_field(item, [&](const Type& t) { next = next && t.caps().m_Transfer; });
+                each_field(item, [&](const Type& t) { next = next && t.Caps().m_Transfer; });
             }
         } else if (root->unsafe_transfer) {
             next = override_satisfied(root->transfer_needs, item.instance_args);
         } else {
             next = true;
-            each_field(item, [&](const Type& t) { next = next && t.caps().m_Transfer; });
+            each_field(item, [&](const Type& t) { next = next && t.Caps().m_Transfer; });
         }
         break;
     case CapProp::ReloadSafe: {
         bool is_closure = false;
-        if constexpr (requires { item.fields; }) {
-            is_closure = root->closure != nullptr;
+        if constexpr (requires { item.m_Fields; }) {
+            is_closure = root->m_Closure != nullptr;
         }
-        if (root->not_reload_safe || traits.borrows || is_closure) {
+        if (root->not_reload_safe || traits.m_Borrows || is_closure) {
             next = false;
         } else if (root->unsafe_reload_safe) {
-            next = override_satisfied(root->reload_safe_needs, item.instance_args);
+            next = override_satisfied(root->reload_safe_needs, item.m_InstanceArgs);
         } else {
             next = true;
-            each_field(item, [&](const Type& t) { next = next && t.caps().m_ReloadSafe; });
+            each_field(item, [&](const Type& t) { next = next && t.Caps().m_ReloadSafe; });
         }
         break;
     }
     case CapProp::Plain:
-        if constexpr (requires { item.fields; }) {
-            if (root->not_copy || !no_padding || traits.parametric || traits.never_drops ||
-                traits.destructor || root->c_union || root->c_opaque || root->closure ||
-                root->async_fn ||
-                (strict_promises && root->public_symbol && !is_tuple_decl(*root) &&
-                 !root->promised_plain)) {
+        if constexpr (requires { item.m_Fields; }) {
+            if (root->m_NotCopy || !no_padding || traits.m_Parametric || traits.m_NeverDrops ||
+                traits.m_Destructor || root->m_CUnion || root->m_COpaque || root->m_Closure ||
+                root->m_AsyncFn ||
+                (strict_promises && root->m_PublicSymbol && !is_tuple_decl(*root) &&
+                 !root->m_PromisedPlain)) {
                 next = false;
             } else {
                 next = true;
-                each_field(item, [&](const Type& t) { next = next && t.caps().m_Plain; });
-                if (strict_promises && !plain_promise_holds(*root, item.instance_args)) {
+                each_field(item, [&](const Type& t) { next = next && t.Caps().m_Plain; });
+                if (strict_promises && !plain_promise_holds(*root, item.m_InstanceArgs)) {
                     next = false;
                 }
             }
@@ -794,15 +794,15 @@ bool evaluate_prop_t(Item& item, CapProp prop, bool interior, bool no_padding,
         }
         break;
     case CapProp::ZeroValid:
-        if constexpr (requires { item.fields; }) {
-            if (root->c_enum) {
+        if constexpr (requires { item.m_Fields; }) {
+            if (root->m_CEnum) {
                 next = true;
-            } else if (traits.parametric || traits.never_drops || traits.destructor ||
-                       root->c_opaque || root->closure || root->async_fn) {
+            } else if (traits.m_Parametric || traits.m_NeverDrops || traits.m_Destructor ||
+                       root->m_COpaque || root->m_Closure || root->m_AsyncFn) {
                 next = false;
             } else {
                 next = true;
-                each_field(item, [&](const Type& t) { next = next && t.caps().m_ZeroValid; });
+                each_field(item, [&](const Type& t) { next = next && t.Caps().m_ZeroValid; });
             }
         } else {
             next = false;
@@ -841,27 +841,27 @@ template <typename Item> bool marker_override_is_redundant_impl_t(const Item& it
     } else {
         return false;
     }
-    if (item.type.traits && item.type.traits->interior_root && prop == CapProp::Share) {
+    if (item.m_Type.m_Traits && item.m_Type.m_Traits->m_InteriorRoot && prop == CapProp::Share) {
         return false;
     }
-    if constexpr (requires { item.async_fn; }) {
-        if (item.async_fn) {
+    if constexpr (requires { item.m_AsyncFn; }) {
+        if (item.m_AsyncFn) {
             return false;
         }
         if (prop == CapProp::ReloadSafe &&
-            ((item.type.traits && item.type.traits->borrows) || item.ref_struct || item.closure)) {
+            ((item.m_Type.m_Traits && item.m_Type.m_Traits->m_Borrows) || item.m_RefStruct || item.m_Closure)) {
             return false;
         }
     } else {
         if (prop == CapProp::ReloadSafe &&
-            ((item.type.traits && item.type.traits->borrows) || item.ref_enum)) {
+            ((item.type.m_Traits && item.type.m_Traits->m_Borrows) || item.m_RefEnum)) {
             return false;
         }
     }
     bool ok = true;
     each_field(item, [&](const Type& f) {
         if (ok &&
-            !type_holds_structural_marker(f, prop, item.generics, *needs, item.type.name.str())) {
+            !type_holds_structural_marker(f, prop, item.generics, *needs, item.m_Type.m_Name.Str())) {
             ok = false;
         }
     });

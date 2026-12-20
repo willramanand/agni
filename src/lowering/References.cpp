@@ -14,34 +14,34 @@ namespace Agni::lowering {
 // Base pointer and element count of an array place or of a slice's referent: the array itself
 // when sized, else its first element.
 std::pair<Addr, Value> Backend::array_storage(const Expr& base) {
-    if (base.type.length == Type::unsized) {
-        if (base.kind != Expr::Dereference) {
+    if (base.m_Type.m_Length == Type::k_Unsized) {
+        if (base.m_Kind != Expr::Dereference) {
             fail_internal("internal error: unsized array without a slice view");
             return {};
         }
-        const auto view = expression(*base.args[0]);
+        const auto view = expression(*base.m_Args[0]);
         // Slice data erases its element type in the IR.
-        auto data = Addr::assume(types, fn.extract(view, 0), ir(*base.type.element));
+        auto data = Addr::assume(types, fn.extract(view, 0), ir(*base.m_Type.m_Element));
         return {data, fn.extract(view, 1)};
     }
     auto pointer = address(base);
-    return {pointer, fn.integer(types.i64(), std::to_string(base.type.length))};
+    return {pointer, fn.integer(types.i64(), std::to_string(base.m_Type.m_Length))};
 }
 Value Backend::interface_reference(const Expr& coercion) {
-    std::string table_name = coercion.link_name;
-    std::vector<std::string> slot_names = coercion.field_names;
-    const bool static_fn = table_name == static_fn_vtable;
-    const bool owned_fnptr = table_name == owned_fn_pointer_vtable;
-    const bool ref_once = table_name == ref_once_vtable;
-    Value data = static_fn ? fn.null_pointer() : expression(*coercion.args[0]);
+    std::string table_name = coercion.m_LinkName;
+    std::vector<std::string> slot_names = coercion.m_FieldNames;
+    const bool static_fn = table_name == k_StaticFnVtable;
+    const bool owned_fnptr = table_name == k_OwnedFnPointerVtable;
+    const bool ref_once = table_name == k_RefOnceVtable;
+    Value data = static_fn ? fn.null_pointer() : expression(*coercion.m_Args[0]);
     if (ref_once) {
         // L7.4: `&mut FnOnce(..)` pairs { data_ptr, flag_ptr } on caller frame; `call_once` clears
         // the caller's live flag if called, else the caller drops on scope exit.
-        const Expr* target_expr = coercion.args[0]->args[0].get();
-        const int target_sym = target_expr->symbol;
-        const bool owns_cleanup = target_sym >= 0 && target_expr->type.needs_cleanup();
+        const Expr* target_expr = coercion.m_Args[0]->m_Args[0].Get();
+        const int target_sym = target_expr->m_Symbol;
+        const bool owns_cleanup = target_sym >= 0 && target_expr->m_Type.NeedsCleanup();
         const Value flag_ptr = owns_cleanup
-                                   ? local_resource(target_sym, target_expr->type).flag.value(types)
+                                   ? local_resource(target_sym, target_expr->m_Type).flag.value(types)
                                    : fn.null_pointer();
         const IrType wrapper_type = types.literal({types.ptr(), types.ptr()}, false);
         const Addr wrapper = fn.stack_slot(
@@ -49,35 +49,35 @@ Value Backend::interface_reference(const Expr& coercion) {
         fn.store(data, fn.field(wrapper, 0));
         fn.store(flag_ptr, fn.field(wrapper, 1));
         data = wrapper.value(types);
-        if (coercion.args[0]->type.element->owned_closure()) {
-            slot_names = {GetOnceThunk(*coercion.type.element,
+        if (coercion.m_Args[0]->m_Type.m_Element->OwnedClosure()) {
+            slot_names = {GetOnceThunk(*coercion.m_Type.m_Element,
                                      slot_names[0] == "1" ? "$refonce_own1" : "$refonce_own0")};
         } else {
-            slot_names = {GetOnceThunk(*coercion.args[0]->type.element, "$refonce$" + slot_names[0])};
+            slot_names = {GetOnceThunk(*coercion.m_Args[0]->m_Type.m_Element, "$refonce$" + slot_names[0])};
         }
         table_name = "crux_vt$" + slot_names[0];
-    } else if (table_name == fn_pointer_vtable) {
+    } else if (table_name == k_FnPointerVtable) {
         // d3 slice 6 (D754): `&p` of a `fn(A): R` -> one thunk slot per IR signature.
-        slot_names = {GetPointerThunk(*coercion.args[0]->type.element)};
+        slot_names = {GetPointerThunk(*coercion.m_Args[0]->m_Type.m_Element)};
         table_name = "crux_vt$" + slot_names[0];
     } else if (static_fn) {
         // L-DX.4: fn item or capture-free closure -> `own Fn` with null env pointer, 0 alloc.
         const std::string& target_fn =
-            (!coercion.args.empty() && !coercion.args[0]->link_name.Empty())
-                ? coercion.args[0]->link_name.Str()
+            (!coercion.m_Args.empty() && !coercion.m_Args[0]->m_LinkName.Empty())
+                ? coercion.m_Args[0]->m_LinkName.Str()
                 : slot_names[0];
-        slot_names = {GetOnceThunk(coercion.args[0]->type, target_fn)};
+        slot_names = {GetOnceThunk(coercion.m_Args[0]->m_Type, target_fn)};
         table_name = "crux_vt$" + slot_names[0];
     } else if (owned_fnptr) {
         // L-DX.4: runtime `fn(A): R` pointer -> `own Fn` with code pointer as data, 0 alloc.
-        slot_names = {GetOnceThunk(coercion.args[0]->type, "")};
+        slot_names = {GetOnceThunk(coercion.m_Args[0]->m_Type, "")};
         table_name = "crux_vt$" + slot_names[0];
     }
-    if (!static_fn && !owned_fnptr && coercion.type.owned_closure() &&
-        coercion.type.element->fn_interface_once() && slot_names.size() == 1 &&
+    if (!static_fn && !owned_fnptr && coercion.m_Type.OwnedClosure() &&
+        coercion.m_Type.m_Element->FnInterfaceOnce() && slot_names.size() == 1 &&
         !slot_names[0].empty()) {
         // d4 slice 4 (D756): an `own FnOnce` call consumes the env through slot 0.
-        slot_names = {GetOnceThunk(*coercion.args[0]->type.element, slot_names[0])};
+        slot_names = {GetOnceThunk(*coercion.m_Args[0]->m_Type.m_Element, slot_names[0])};
     }
     auto found = vtables.find(table_name);
     if (found == vtables.end()) {
@@ -93,8 +93,8 @@ Value Backend::interface_reference(const Expr& coercion) {
             slots.push_back(Callee{});
             words = {0, 1};
         } else {
-            const Type& concrete = *coercion.args[0]->type.element;
-            slots.push_back(concrete.needs_cleanup() ? module.callee(drop_name(concrete))
+            const Type& concrete = *coercion.m_Args[0]->m_Type.m_Element;
+            slots.push_back(concrete.NeedsCleanup() ? module.callee(drop_name(concrete))
                                                      : Callee{});
             const auto held = ir(concrete);
             words = {types.alloc_size(held), types.alignment(held)};
@@ -105,9 +105,9 @@ Value Backend::interface_reference(const Expr& coercion) {
     }
     const auto table = found->second.value(types);
     if (!static_fn && !owned_fnptr && !ref_once) {
-        consume(*coercion.args[0]); // d4 slice 3: an `own Env` moves into the `own Fn(..)`
+        consume(*coercion.m_Args[0]); // d4 slice 3: an `own Env` moves into the `own Fn(..)`
     }
-    auto fat = fn.insert(fn.poison(ir(coercion.type)), data, 0);
+    auto fat = fn.insert(fn.poison(ir(coercion.m_Type)), data, 0);
     return fn.insert(fat, table, 1);
 }
 void Backend::release_owned_closure(const Value& fat, bool drop, std::size_t method_slots,
@@ -139,16 +139,16 @@ void Backend::release_owned_closure(const Value& fat, bool drop, std::size_t met
     begin(released);
 }
 Value Backend::optional_present(const Addr& optional, const Type& type) {
-    if (type.null_niche()) {
+    if (type.NullNiche()) {
         return fn.icmp(Pred::Ne, fn.load(optional), fn.null_pointer());
     }
     return fn.load(fn.field(optional, 0));
 }
 Addr Backend::optional_payload(const Addr& optional, const Type& type) {
-    return type.null_niche() ? optional : fn.field(optional, 1);
+    return type.NullNiche() ? optional : fn.field(optional, 1);
 }
 void Backend::optional_none(const Addr& dest, const Type& type) {
-    if (type.null_niche()) {
+    if (type.NullNiche()) {
         fn.store(fn.null_pointer(), dest);
         return;
     }
@@ -156,7 +156,7 @@ void Backend::optional_none(const Addr& dest, const Type& type) {
 }
 void Backend::optional_pointer(const Addr& dest, const Type& type, const Value& present,
                                const Value& pointer) {
-    if (type.null_niche()) {
+    if (type.NullNiche()) {
         // The address-0 result of a maker / wrapping_* may keep provenance: None is plain null.
         fn.store(fn.select(present, pointer, fn.null_pointer()), dest);
         return;
@@ -168,18 +168,18 @@ void Backend::optional_pointer(const Addr& dest, const Type& type, const Value& 
 // (unsigned, compared before subtracting) panics P0006. The view is `{ data + start, end -
 // start }`, the representation shared by Slice and SliceMut.
 Value Backend::subslice(const Expr& e) {
-    const auto& base = *e.args[0];
+    const auto& base = *e.m_Args[0];
     auto [pointer, length] = array_storage(base);
-    const auto start = expression(*e.args[1]);
-    const auto end = e.args.size() > 2 ? expression(*e.args[2]) : length; // `xs[a..]`
-    const bool whole = e.args.size() == 2 && e.args[1]->constant && *e.args[1]->constant == 0;
+    const auto start = expression(*e.m_Args[1]);
+    const auto end = e.m_Args.size() > 2 ? expression(*e.m_Args[2]) : length; // `xs[a..]`
+    const bool whole = e.m_Args.size() == 2 && e.m_Args[1]->m_Constant && *e.m_Args[1]->m_Constant == 0;
     if (!whole) { // `xs[..]` (range `for`) is always in bounds: no guard
         const auto reversed = fn.icmp(Pred::Ugt, start, end);
         const auto beyond = fn.icmp(Pred::Ugt, end, length);
         const auto outside = fn.binary(BinOp::Or, reversed, beyond);
-        guard(outside, "P0006", e.span);
+        guard(outside, "P0006", e.m_Span);
     }
-    if (e.text == "utf8" && !whole) {
+    if (e.m_Text == "utf8" && !whole) {
         // L1 slice 4 (D-C267): `s[a..b]` on text; each end below the length must not land on
         // a UTF-8 continuation byte (0b10xxxxxx), else P0006 like an out-of-range bound.
         const auto mid_scalar = [&](const Value& at) {
@@ -197,21 +197,21 @@ Value Backend::subslice(const Expr& e) {
         };
         const auto first = mid_scalar(start);
         const auto last = mid_scalar(end);
-        guard(fn.binary(BinOp::Or, first, last), "P0006", e.span);
+        guard(fn.binary(BinOp::Or, first, last), "P0006", e.m_Span);
     }
     const auto count = fn.binary(BinOp::Sub, end, start);
-    const auto data = base.type.length == Type::unsized ? fn.offset(pointer, start)
+    const auto data = base.m_Type.m_Length == Type::k_Unsized ? fn.offset(pointer, start)
                                                         : fn.element(pointer, start, true);
-    const auto empty = fn.poison(ir(e.type));
+    const auto empty = fn.poison(ir(e.m_Type));
     const auto view = fn.insert(empty, data.value(types), 0);
     return fn.insert(view, count, 1);
 }
 // `a ?? b`: the payload is copied on the present edge, the fallback built on the other.
 Value Backend::coalesce(const Expr& e, const Addr& dest) {
-    auto optional = view(*e.args[0]);
-    const auto& optional_type = e.args[0]->type;
+    auto optional = view(*e.m_Args[0]);
+    const auto& optional_type = e.m_Args[0]->m_Type;
     auto present = optional_present(optional, optional_type);
-    consume(*e.args[0]);
+    consume(*e.m_Args[0]);
     auto yes = label(), no = label(), end = label();
     fn.br(present, yes, no);
     begin(yes);
@@ -227,34 +227,34 @@ Value Backend::coalesce(const Expr& e, const Addr& dest) {
     begin(no);
     Value fallback;
     if (!dest) {
-        fallback = expression(*e.args[1]);
+        fallback = expression(*e.m_Args[1]);
     } else {
-        into(*e.args[1], dest);
+        into(*e.m_Args[1], dest);
     }
-    consume(*e.args[1]);
+    consume(*e.m_Args[1]);
     auto no_origin = fn.current();
     jump(end);
     begin(end);
     if (dest) {
         return {};
     }
-    return fn.phi(ir(e.type), {{value, yes_origin}, {fallback, no_origin}});
+    return fn.phi(ir(e.m_Type), {{value, yes_origin}, {fallback, no_origin}});
 }
 // `try r`: the error edge builds the function's error result before any cleanup runs.
 Value Backend::attempt_new(const Expr& e, const Addr& dest) {
-    const auto& made = *e.args[0];
-    const auto& payload = *made.type.element->element;
+    const auto& made = *e.m_Args[0];
+    const auto& payload = *made.m_Type.m_Element->m_Element;
     // As `new`: the payload is fully built before allocation (nested `new` allocates first).
     // A register payload that needs cleanup is spilled, so the failure path can drop it.
     Addr built;
     if (memory(payload)) {
-        built = view(*made.args[0]);
+        built = view(*made.m_Args[0]);
     } else {
-        auto value = expression(*made.args[0]);
+        auto value = expression(*made.m_Args[0]);
         built = scratch(payload);
         fn.store(value, built);
     }
-    consume(*made.args[0]);
+    consume(*made.m_Args[0]);
     const auto held = ir(payload);
     const auto allocated_opt =
         fn.call(module.callee("crux_try_allocate"),
@@ -269,19 +269,19 @@ Value Backend::attempt_new(const Expr& e, const Addr& dest) {
     auto error = label(), success = label();
     fn.br(failed, error, success);
     begin(error);
-    if (payload.needs_cleanup()) {
+    if (payload.NeedsCleanup()) {
         drop_at(payload, built);
     }
     fn.store(fn.integer(types.i32(), "1"), fn.field(result_slot, 0));
     auto error_slot = fn.field(result_slot, 2, 0);
-    if (e.wrap >= 0) {
+    if (e.m_Wrap >= 0) {
         // The AllocError becomes `cause` of the wrapping variant (as attempt()).
-        fn.store(fn.integer(types.i32(), std::to_string(e.wrap)), fn.field(error_slot, 0));
-        into(*made.args[1], fn.field(error_slot, static_cast<size_t>(e.wrap) + 1, 0));
+        fn.store(fn.integer(types.i32(), std::to_string(e.m_Wrap)), fn.field(error_slot, 0));
+        into(*made.m_Args[1], fn.field(error_slot, static_cast<size_t>(e.m_Wrap) + 1, 0));
     } else {
-        into(*made.args[1], error_slot);
+        into(*made.m_Args[1], error_slot);
     }
-    record_error_trace(1, e.span.m_Start);
+    record_error_trace(1, e.m_Span.m_Start);
     auto temporaries = pending_temporaries;
     finish_return();
     begin(success);
@@ -296,12 +296,12 @@ Value Backend::attempt_new(const Expr& e, const Addr& dest) {
     return owner;
 }
 Value Backend::attempt(const Expr& e, const Addr& dest) {
-    if (e.args[0]->kind == Expr::New && e.args[0]->text == "try") {
+    if (e.m_Args[0]->m_Kind == Expr::New && e.m_Args[0]->m_Text == "try") {
         return attempt_new(e, dest);
     }
-    const auto& from = e.args[0]->type;
-    auto result = view(*e.args[0]);
-    consume(*e.args[0]);
+    const auto& from = e.m_Args[0]->m_Type;
+    auto result = view(*e.m_Args[0]);
+    consume(*e.m_Args[0]);
     auto tag = fn.load(fn.field(result, 0));
     auto failed = fn.icmp(Pred::Eq, tag, fn.integer(types.i32(), "1"));
     auto error = label(), success = label();
@@ -312,20 +312,20 @@ Value Backend::attempt(const Expr& e, const Addr& dest) {
     // Microsoft C++ ABI evaluates right to left). This is the order Windows builds emitted.
     auto error_value = fn.field(result, 2, 0);
     auto error_slot = fn.field(result_slot, 2, 0);
-    if (e.wrap >= 0) {
+    if (e.m_Wrap >= 0) {
         // R4b b3: the error becomes `cause` of the wrapping variant (tag, then payload field 0).
-        fn.store(fn.integer(types.i32(), std::to_string(e.wrap)), fn.field(error_slot, 0));
-        auto cause = fn.field(error_slot, static_cast<size_t>(e.wrap) + 1, 0);
-        transfer(cause, error_value, *from.error);
+        fn.store(fn.integer(types.i32(), std::to_string(e.m_Wrap)), fn.field(error_slot, 0));
+        auto cause = fn.field(error_slot, static_cast<size_t>(e.m_Wrap) + 1, 0);
+        transfer(cause, error_value, *from.m_Error);
     } else {
-        transfer(error_slot, error_value, *from.error);
+        transfer(error_slot, error_value, *from.m_Error);
     }
-    record_error_trace(1, e.span.m_Start);
+    record_error_trace(1, e.m_Span.m_Start);
     auto temporaries = pending_temporaries;
     finish_return();
     begin(success);
     pending_temporaries = std::move(temporaries);
-    if (e.type.name == "void") {
+    if (e.m_Type.m_Name == "void") {
         return {};
     }
     auto payload = fn.field(result, 1, 0);

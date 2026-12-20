@@ -18,7 +18,7 @@ namespace Agni {
 // parameter type may need cleanup in some instance: record it (instances
 // substitute the type and lowering skips paths whose concrete type needs none).
 bool MayNeedDrop(const Type& t) {
-  return t.needs_cleanup() || TypeMentionsParameter(t);
+  return t.NeedsCleanup() || TypeMentionsParameter(t);
 }
 // DF.4a (spec 9 Linear): E0208 for a linear value that would end without a
 // move.
@@ -42,7 +42,7 @@ void FailUnconsumed(const Program& program, Source& s, const Type& type,
                s, diagnostic_rules::linear_unused, span, std::move(message),
                operation,
                "Pass the value to a consumer or return it to the caller.", {},
-               {{"expression", value->span,
+               {{"expression", value->m_Span,
                  "this expression produces a linear value"}}));
     return;
   }

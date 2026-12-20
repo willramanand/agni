@@ -20,13 +20,13 @@ namespace Agni {
 // type names. Interning is per thread; a lookup on another thread (editor
 // navigation) sees no spend.
 size_t TypeNamesSpent(const Program& program) {
-  const size_t now = interned_type_name_bytes();
-  const size_t own = now >= program.type_name_bytes_start
-                         ? now - program.type_name_bytes_start
+  const size_t now = InternedTypeNameBytes();
+  const size_t own = now >= program.m_TypeNameBytesStart
+                         ? now - program.m_TypeNameBytesStart
                          : 0;
-  return own > SIZE_MAX - program.type_name_bytes_prior
+  return own > SIZE_MAX - program.m_TypeNameBytesPrior
              ? SIZE_MAX
-             : program.type_name_bytes_prior + own;
+             : program.m_TypeNameBytesPrior + own;
 }
 std::string TypeNestingMessage() {
   return "type nesting exceeds the compiler's stack-derived limit of " +

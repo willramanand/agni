@@ -25,17 +25,17 @@ namespace Agni {
 // transitive layout (a private struct in `ArrayList<S>` changes the clone's
 // code).
 void CollectNamedTypes(const Type& t, std::set<std::string>& out) {
-  if (t.form == Type::Named) {
-    out.insert(t.name.str());
+  if (t.m_Form == Type::Form::Named) {
+    out.insert(t.m_Name.Str());
   }
-  if (t.element) {
-    CollectNamedTypes(*t.element, out);
+  if (t.m_Element) {
+    CollectNamedTypes(*t.m_Element, out);
   }
-  if (t.error) {
-    CollectNamedTypes(*t.error, out);
+  if (t.m_Error) {
+    CollectNamedTypes(*t.m_Error, out);
   }
-  if (t.params) {
-    for (const auto& p : *t.params) {
+  if (t.m_Params) {
+    for (const auto& p : *t.m_Params) {
       CollectNamedTypes(p, out);
     }
   }
@@ -71,7 +71,7 @@ void EmitInstanceShard(const Instantiator& instantiator, Partition& result,
                        std::vector<size_t>& members, size_t bucket,
                        size_t buckets, bool std_shard) {
   std::sort(members.begin(), members.end(), [&](size_t a, size_t b) {
-    return result.instances[a]->link_name < result.instances[b]->link_name;
+    return result.instances[a]->m_LinkName < result.instances[b]->m_LinkName;
   });
   Cgu cgu;
   cgu.bucket = bucket;
@@ -137,12 +137,12 @@ void AssignInstanceShards(const Program& program,
       return {};
     }
     std::string_view raw;
-    if (!t->destructor_target.empty()) {
-      raw = t->destructor_target;
-    } else if (t->method_type && !t->method_type->name.empty()) {
-      raw = t->method_type->name.str();
+    if (!t->m_DestructorTarget.empty()) {
+      raw = t->m_DestructorTarget;
+    } else if (t->m_MethodType && !t->m_MethodType->m_Name.Empty()) {
+      raw = t->m_MethodType->m_Name.Str();
     } else {
-      raw = t->name;
+      raw = t->m_Name;
       if (const auto dot = raw.find('.'); dot != std::string_view::npos) {
         raw = raw.substr(0, dot);
       }
@@ -159,11 +159,11 @@ void AssignInstanceShards(const Program& program,
   for (size_t i = 0; i < count; ++i) {
     if (pure_std[i]) {
       const auto& mod_name =
-          program.units[result.instance_units[i]]->module.name;
+          program.m_Units[result.instance_units[i]]->m_Module.m_Name;
       const Function* tmpl = i < instantiator.templates_.size()
                                  ? instantiator.templates_[i]
                                  : nullptr;
-      const size_t owner_arity = tmpl ? tmpl->owner_generics : 0;
+      const size_t owner_arity = tmpl ? tmpl->m_OwnerGenerics : 0;
       std::string group_key;
       if (owner_arity > 0 && i < instantiator.args_of_.size() &&
           instantiator.args_of_[i].size() >= owner_arity) {
@@ -177,7 +177,7 @@ void AssignInstanceShards(const Program& program,
           stem.push_back('.');
           stem += owner_name;
         }
-        group_key = instance_link_name(stem, owner_args);
+        group_key = InstanceLinkName(stem, owner_args);
       } else {
         group_key = mod_name + "$free";
       }
@@ -203,7 +203,7 @@ void AssignInstanceShards(const Program& program,
   }
   std::vector<std::vector<size_t>> split(buckets);
   for (const size_t i : user_indices) {
-    split[static_cast<size_t>(FnvPair(result.instances[i]->link_name).first %
+    split[static_cast<size_t>(FnvPair(result.instances[i]->m_LinkName).first %
                               buckets)]
         .push_back(i);
   }

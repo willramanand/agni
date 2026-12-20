@@ -26,27 +26,27 @@ using testing::Require;
 void TestConstruction() {
   auto program = testing::CheckModule(
       "struct Box<T: Copy>{field:T;} enum Maybe<T: Copy>{some{field:T},none}");
-  auto& unit = *program.units.at(0);
-  auto& box = unit.module.structures.at(0);
-  auto& maybe = unit.module.enumerations.at(0);
+  auto& unit = *program.m_Units.at(0);
+  auto& box = unit.m_Module.m_Structures.at(0);
+  auto& maybe = unit.m_Module.m_Enumerations.at(0);
   const Type arg{"u32"};
   const Type record = InstantiateType(program, &box, nullptr, {arg}, &unit, {});
   const Type variant =
       InstantiateType(program, nullptr, &maybe, {arg}, &unit, {});
-  const size_t bytes = program.instance_name_bytes;
+  const size_t bytes = program.m_InstanceNameBytes;
   Require(InstantiateType(program, &box, nullptr, {arg}, &unit, {}) == record &&
               InstantiateType(program, nullptr, &maybe, {arg}, &unit, {}) ==
                   variant &&
-              program.instance_name_bytes == bytes,
+              program.m_InstanceNameBytes == bytes,
           "repeated instantiation changed identity");
-  auto* structure = program.structures->at(record.name.str());
-  auto* enumeration = program.enumerations->at(variant.name.str());
-  Require(structure->fields.at(0).type == arg &&
-              enumeration->variants.at(0).fields.at(0).type == arg &&
+  auto* structure = program.m_Structures->at(record.m_Name.Str());
+  auto* enumeration = program.m_Enumerations->at(variant.m_Name.Str());
+  Require(structure->m_Fields.at(0).m_Type == arg &&
+              enumeration->m_Variants.at(0).m_Fields.at(0).m_Type == arg &&
               StructureHasNoPadding(program, *structure),
           "failed to settle substituted fields");
-  Require(!program.type_parameters && !program.instance_nesting &&
-              program.unsettled_instances.empty(),
+  Require(!program.m_TypeParameters && !program.m_InstanceNesting &&
+              program.m_UnsettledInstances.empty(),
           "unfinished instance escaped");
   BodyCheckContext context;
   context.speculative = true;
@@ -58,13 +58,13 @@ void TestConstruction() {
   const bool deferred = CurrentThreadBail() == ThreadBailKind::Deferred;
   ClearThreadBail();
   Require(deferred && context.miss_request &&
-              context.miss_request->args.at(0).name == "u64" &&
-              program.instance_name_bytes == bytes,
+              context.miss_request->args.at(0).m_Name == "u64" &&
+              program.m_InstanceNameBytes == bytes,
           "worker did not defer new instance");
-  program.unsettled_instances = {record.name.str(), variant.name.str()};
+  program.m_UnsettledInstances = {record.m_Name.Str(), variant.m_Name.Str()};
   DiscardPendingInstances(program);
-  Require(structure->poisoned && enumeration->poisoned &&
-              program.unsettled_instances.empty(),
+  Require(structure->m_Poisoned && enumeration->m_Poisoned &&
+              program.m_UnsettledInstances.empty(),
           "discard did not poison entire group");
   ClearThreadBail();
   InstantiateType(program, &box, nullptr, {arg}, &unit, {});
@@ -76,20 +76,20 @@ void TestDeferredBounds() {
   Program program;
   auto unit = testing::ParseModule("", "test", false);
   std::vector<GenericParam> generics(2);
-  generics[1].name = "T";
-  generics[1].copy_bound = true;
+  generics[1].m_Name = "T";
+  generics[1].m_CopyBound = true;
   Type value{"test.Later"};
-  value.traits = std::make_shared<TypeTraits>();
+  value.m_Traits = std::make_shared<TypeTraits>();
   CheckInstanceBounds(program, generics, {Type{"u32"}, value}, "Holder", *unit,
                       {2, 3});
-  Require(program.deferred_bounds.size() == 1 &&
-              program.deferred_bounds[0].param_indices.size() == 1 &&
-              program.deferred_bounds[0].param_indices[0] == 1,
+  Require(program.m_DeferredBounds.size() == 1 &&
+              program.m_DeferredBounds[0].m_ParamIndices.size() == 1 &&
+              program.m_DeferredBounds[0].m_ParamIndices[0] == 1,
           "wrong deferred arguments");
-  program.traits_final = true;
-  RecheckBounds(program, program.deferred_bounds[0]);
+  program.m_TraitsFinal = true;
+  RecheckBounds(program, program.m_DeferredBounds[0]);
   Require(
-      program.deferred_bounds.size() == 1 && unit->source->m_Diagnostics.empty(),
+      program.m_DeferredBounds.size() == 1 && unit->m_Source->m_Diagnostics.empty(),
       "successful retry deferred again");
 }
 void TestFailureContext() {

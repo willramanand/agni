@@ -5,30 +5,36 @@
 #include <utility>
 #include <vector>
 
-namespace Agni::borrow_internal {
+namespace Agni::BorrowInternal
+{
 
-void RefSet::join(const RefSet& other) {
-  if (RefRegions* table = ref_regions()) {
-    const JoinKey* key = join_key();
-    if (key && key->slot) {  // a block entry join (sp6e3): the slot's keyed phi
-      std::vector<RefRegions::Handle> operands;
-      for (RefRegions::Handle side : {region_, other.region_}) {
-        if (side && std::find(operands.begin(), operands.end(), side) ==
-                        operands.end()) {
-          operands.push_back(side);
+void RefSet::Join(const RefSet& other)
+{
+    if (RefRegions* table = RefRegions())
+    {
+        const JoinKey* key = JoinKey();
+        if (key && key->m_Slot)
+        { // a block entry join (sp6e3): the slot's keyed phi
+            std::vector<RefRegions::Handle> operands;
+            for (RefRegions::Handle side : {m_Region, other.m_Region})
+            {
+                if (side && std::find(operands.begin(), operands.end(), side) == operands.end())
+                {
+                    operands.push_back(side);
+                }
+            }
+            const uint32_t k_Block = key->m_Head && *key->m_Slot >= 0 && key->m_Owner
+                                         ? key->m_Owner(key->m_OwnerContext, *key, *key->m_Slot)
+                                         : key->m_Block;
+            m_Region = table->Phi({k_Block, *key->m_Slot}, std::move(operands), key->m_Head);
+            return;
         }
-      }
-      const uint32_t block =
-          key->head && *key->slot >= 0 && key->owner
-              ? key->owner(key->owner_context, *key, *key->slot)
-              : key->block;
-      region_ = table->phi({block, *key->slot}, std::move(operands), key->head);
-      return;
+        m_Region = table->Unite(m_Region, other.m_Region);
     }
-    region_ = table->unite(region_, other.region_);
-  } else {
-    loans_.merge(other.loans_);
-  }
+    else
+    {
+        m_Loans.Merge(other.m_Loans);
+    }
 }
 
-}  // namespace Agni::borrow_internal
+} // namespace Agni::BorrowInternal

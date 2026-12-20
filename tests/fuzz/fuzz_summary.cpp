@@ -67,9 +67,9 @@ std::string sign(const Digest& key, std::string_view body) {
 // The spans one accepted unit records, lexed against `text`.
 void lex_spans(const Agni::UnitSummary& unit, std::string_view text) {
     std::vector<Agni::Span> spans;
-    for (const auto& f : unit.functions) {
-        if (f.body_end != 0) {
-            spans.push_back({f.body_start, f.body_end});
+    for (const auto& f : unit.m_Functions) {
+        if (f.m_BodyEnd != 0) {
+            spans.push_back({f.m_BodyStart, f.m_BodyEnd});
         }
     }
     Agni::Source source;
@@ -86,11 +86,11 @@ void lex_spans(const Agni::UnitSummary& unit, std::string_view text) {
     }
     size_t at = 0;
     for (const auto& token : *tokens) {
-        if (token.text != Agni::kLazyBodyText) {
+        if (token.m_Text != Agni::k_LazyBodyText) {
             continue;
         }
-        require(at < spans.size() && token.span.m_Start == spans[at].m_Start &&
-                    token.span.m_End == spans[at].m_End,
+        require(at < spans.size() && token.m_Span.m_Start == spans[at].m_Start &&
+                    token.m_Span.m_End == spans[at].m_End,
                 "a placeholder off its span");
         ++at;
     }
@@ -102,7 +102,7 @@ bool exercise(std::string_view bytes) {
     if (!parsed) {
         return false;
     }
-    require(parsed->units.size() <= Agni::kSummaryUnitLimit, "accepted over the unit bound");
+    require(parsed->m_Units.size() <= Agni::kSummaryUnitLimit, "accepted over the unit bound");
     if (!bytes.starts_with("crux-summary-3\n")) {
         require(Agni::FormatSummaries(secret, *parsed) == bytes,
                 "accepted bytes are not the canonical encoding");
@@ -110,8 +110,8 @@ bool exercise(std::string_view bytes) {
     require(!Agni::ParseSummaries(foreign, bytes, bytes.size()), "a foreign secret accepted it");
     require(!bytes.empty() && !Agni::ParseSummaries(secret, bytes, bytes.size() - 1),
             "accepted over the byte bound");
-    for (const auto& unit : parsed->units) {
-        require(unit.functions.size() <= Agni::kSummaryFunctionLimit,
+    for (const auto& unit : parsed->m_Units) {
+        require(unit.m_Functions.size() <= Agni::kSummaryFunctionLimit,
                 "accepted over the function bound");
         lex_spans(unit, bytes);
     }
@@ -153,9 +153,9 @@ int write_seeds(const std::filesystem::path& directory) {
     };
     Agni::SummaryFile valid;
     Agni::SummaryFunction lazy{2, "crux_fn_lib$f", {true, false}};
-    lazy.body_start = 3;
-    lazy.body_end = 9;
-    valid.units.push_back({make_key(10),
+    lazy.m_BodyStart = 3;
+    lazy.m_BodyEnd = 9;
+    valid.m_Units.push_back({make_key(10),
                            make_key(11),
                            make_key(12),
                            {{0, "crux_fn_lib$a", {}}, lazy},
@@ -163,7 +163,7 @@ int write_seeds(const std::filesystem::path& directory) {
                            {},
                            {},
                            {}});
-    valid.units.push_back(
+    valid.m_Units.push_back(
         {make_key(13), make_key(11), make_key(14), {}, {make_key(10)}, {}, {}, {}});
     const auto text = Agni::FormatSummaries(secret, valid);
     const auto p = Agni::ToHex(make_key(20)), i = Agni::ToHex(make_key(21)),

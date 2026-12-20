@@ -25,7 +25,7 @@
 namespace Agni {
 
 std::string ReflectTypeName(const Type& t) {
-  const std::string shown = display_type(t);
+  const std::string shown = DisplayType(t);
   std::string out;
   out.reserve(shown.size());
   for (size_t i = 0; i < shown.size(); ++i) {
@@ -46,34 +46,34 @@ std::string ReflectTypeName(const Type& t) {
 // (FieldKind order in stdlib/std/reflect.agni); isize / usize are the
 // fixed-width kind of the target pointer width.
 uint32_t ReflectKind(const Program& program, const Type& t) {
-  if (t.form == Type::Array) {
+  if (t.m_Form == Type::Form::Array) {
     return 13;
   }
-  if (t.pointer() || t.c_fn_pointer() || t.reference()) {
+  if (t.Pointer() || t.CFnPointer() || t.Reference()) {
     return 14;
   }
-  if (t.form != Type::Named) {
+  if (t.m_Form != Type::Form::Named) {
     return 15;
   }
-  const bool wide = !program.target || program.target->pointer_bits == 64;
+  const bool wide = !program.m_Target || program.m_Target->pointer_bits == 64;
   static const std::map<std::string, uint32_t, std::less<>> scalars = {
       {"bool", 0}, {"i8", 1},  {"i16", 2},  {"i32", 3},
       {"i64", 4},  {"u8", 5},  {"u16", 6},  {"u32", 7},
       {"u64", 8},  {"f32", 9}, {"f64", 10}, {"c_char", 1},
   };
-  if (const auto found = scalars.find(t.name); found != scalars.end()) {
+  if (const auto found = scalars.find(t.m_Name); found != scalars.end()) {
     return found->second;
   }
-  if (t.name == "isize") {
+  if (t.m_Name == "isize") {
     return wide ? 4 : 3;
   }
-  if (t.name == "usize") {
+  if (t.m_Name == "usize") {
     return wide ? 8 : 7;
   }
-  if (program.structures->contains(t.name)) {
+  if (program.m_Structures->contains(t.m_Name)) {
     return 11;
   }
-  if (program.enumerations->contains(t.name)) {
+  if (program.m_Enumerations->contains(t.m_Name)) {
     return 12;
   }
   return 15;
@@ -86,16 +86,16 @@ uint32_t ReflectKind(const Program& program, const Type& t) {
 // with the E0102 reason in `why`.
 std::optional<std::string> ReflectDescriptor(const Program& program,
                                              const Type& t, std::string& why) {
-  const auto found = t.form == Type::Named ? program.structures->find(t.name)
-                                           : program.structures->end();
-  if (found == program.structures->end() || !found->second->reflect) {
-    why = display_diagnostic_type(program, t) +
+  const auto found = t.m_Form == Type::Form::Named ? program.m_Structures->find(t.m_Name)
+                                           : program.m_Structures->end();
+  if (found == program.m_Structures->end() || !found->second->m_Reflect) {
+    why = DisplayDiagnosticType(program, t) +
           " is not a reflect struct; declare `reflect struct`";
     return std::nullopt;
   }
   const Structure& structure = *found->second;
-  if (structure.c_union || layout::HasBitfields(structure)) {
-    why = "reflect struct " + display_diagnostic_type(program, t) +
+  if (structure.m_CUnion || layout::HasBitfields(structure)) {
+    why = "reflect struct " + DisplayDiagnosticType(program, t) +
           " has no byte offset per field (a `c union` or bitfields); v1 "
           "reflects plain fields";
     return std::nullopt;
@@ -104,7 +104,7 @@ std::optional<std::string> ReflectDescriptor(const Program& program,
   std::set<std::string> open;
   const auto laid = CheckedIrShape(types, program, t, open);
   if (!laid) {
-    why = "reflect struct " + display_diagnostic_type(program, t) +
+    why = "reflect struct " + DisplayDiagnosticType(program, t) +
           " has no layout here";
     return std::nullopt;
   }
@@ -114,18 +114,18 @@ std::optional<std::string> ReflectDescriptor(const Program& program,
     why = std::string(types.error());
     return std::nullopt;
   }
-  std::string text = structure.name;
+  std::string text = structure.m_Name;
   text += '\0';
   text += std::to_string(total_size) + '\0';
   text += std::to_string(total_align) + '\0';
-  for (size_t i = 0; i < structure.fields.size(); ++i) {
-    const Field& field = structure.fields[i];
-    if (!field.public_symbol) {
+  for (size_t i = 0; i < structure.m_Fields.size(); ++i) {
+    const Field& field = structure.m_Fields[i];
+    if (!field.m_PublicSymbol) {
       continue;
     }
     std::set<std::string> field_open;
-    const auto shape = CheckedIrShape(types, program, field.type, field_open);
-    text += field.name + '\0';
+    const auto shape = CheckedIrShape(types, program, field.m_Type, field_open);
+    text += field.m_Name + '\0';
     const auto field_offset = lowering::FieldOffset(types, *laid, {i});
     if (!field_offset) {
       why = std::string(types.error());
@@ -138,17 +138,17 @@ std::optional<std::string> ReflectDescriptor(const Program& program,
     }
     text += std::to_string(*field_offset) + '\0';
     text += std::to_string(field_size) + '\0';
-    text += std::to_string(ReflectKind(program, field.type)) + '\0';
+    text += std::to_string(ReflectKind(program, field.m_Type)) + '\0';
     // L-7 slice 2: `1` when the field is an optional `X?`, then its
     // `@link::name` text (empty without one), for std::dylib's symbol tables.
-    text += field.type.form == Type::Optional ? "1" : "0";
+    text += field.m_Type.m_Form == Type::Form::Optional ? "1" : "0";
     text += '\0';
-    for (const auto& a : field.annotations) {
-      if (a.space == "link" && a.name == "name" && a.text) {
+    for (const auto& a : field.m_Annotations) {
+      if (a.m_Space == "link" && a.m_Name == "name" && a.m_Text) {
         // L-7 s2 review: the text sits between NULs, so a NUL (or any
         // non-C-identifier) would shift std::reflect's walk; a link name is a C
         // symbol anyway.
-        const std::string& sym = *a.text;
+        const std::string& sym = *a.m_Text;
         const bool identifier =
             !sym.empty() && !std::isdigit(static_cast<unsigned char>(sym[0])) &&
             std::ranges::all_of(sym, [](char c) {
@@ -157,8 +157,8 @@ std::optional<std::string> ReflectDescriptor(const Program& program,
             });
         if (!identifier) {
           why =
-              "field `" + field.name + "` of reflect struct " +
-              display_diagnostic_type(program, t) +
+              "field `" + field.m_Name + "` of reflect struct " +
+              DisplayDiagnosticType(program, t) +
               " has `@link::name` text that is not a plain ASCII C identifier";
           return std::nullopt;
         }

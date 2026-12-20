@@ -45,23 +45,23 @@ bool CheckWireFormat() {
                "existing syntax record")) {
     return false;
   }
-  if (!Require(decoded.name == "fixture" && decoded.functions.size() == 1 &&
-                   decoded.functions.front().name == "answer" &&
-                   decoded.functions.front().public_symbol &&
-                   decoded.functions.front().span.m_Start == 11 &&
-                   decoded.functions.front().span.m_End == 24 &&
-                   decoded.functions.front().result.name == "i32",
+  if (!Require(decoded.m_Name == "fixture" && decoded.m_Functions.size() == 1 &&
+                   decoded.m_Functions.front().m_Name == "answer" &&
+                   decoded.m_Functions.front().m_PublicSymbol &&
+                   decoded.m_Functions.front().m_Span.m_Start == 11 &&
+                   decoded.m_Functions.front().m_Span.m_End == 24 &&
+                   decoded.m_Functions.front().m_Result.m_Name == "i32",
                "decoded module fields")) {
     return false;
   }
 
   Agni::Module module;
-  module.name = "fixture";
-  auto& fn = module.functions.emplace_back();
-  fn.name = "answer";
-  fn.public_symbol = true;
-  fn.span = {11, 24};
-  fn.result = Agni::Type{"i32"};
+  module.m_Name = "fixture";
+  auto& fn = module.m_Functions.emplace_back();
+  fn.m_Name = "answer";
+  fn.m_PublicSymbol = true;
+  fn.m_Span = {11, 24};
+  fn.m_Result = Agni::Type{"i32"};
   const auto encoded = Agni::EncodeModuleAst(module);
   if (!Require(encoded && encoded->bytes == wire && encoded->node_count == 1 &&
                    encoded->string_count == 4,

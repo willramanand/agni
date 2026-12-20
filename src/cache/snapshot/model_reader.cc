@@ -29,18 +29,18 @@ namespace Agni::snapshot_internal {
 // any ref resolves.
 Function* ResolveUnitFn(Unit& u, const SnapFnRef& ref) {
   if (ref.kind == 1) {
-    return ref.fn_idx < u.module.functions.size()
-               ? &u.module.functions[ref.fn_idx]
+    return ref.fn_idx < u.m_Module.m_Functions.size()
+               ? &u.m_Module.m_Functions[ref.fn_idx]
                : nullptr;
   }
   if (ref.kind == 2) {
-    return ref.fn_idx < u.module.synthesized_methods.size()
-               ? u.module.synthesized_methods[ref.fn_idx].get()
+    return ref.fn_idx < u.m_Module.m_SynthesizedMethods.size()
+               ? u.m_Module.m_SynthesizedMethods[ref.fn_idx].get()
                : nullptr;
   }
   if (ref.kind == 3) {
-    return ref.fn_idx < u.module.functions.size()
-               ? u.module.functions[ref.fn_idx].async_poll
+    return ref.fn_idx < u.m_Module.m_Functions.size()
+               ? u.m_Module.m_Functions[ref.fn_idx].m_AsyncPoll
                : nullptr;
   }
   return nullptr;
@@ -146,7 +146,7 @@ Unit* AstReader::ResolveUnit(const SnapUnitRef& ref) const {
   if (it == live_by_mod->end()) {
     return nullptr;
   }
-  return live_program->units[it->second].get();
+  return live_program->m_Units[it->second].get();
 }
 
 std::pair<Unit*, const Interface*> AstReader::ResolveIface(
@@ -158,11 +158,11 @@ std::pair<Unit*, const Interface*> AstReader::ResolveIface(
   if (it == live_by_mod->end()) {
     return {nullptr, nullptr};
   }
-  Unit* u = live_program->units[it->second].get();
-  if (ref.iface_idx >= u->module.interfaces.size()) {
+  Unit* u = live_program->m_Units[it->second].get();
+  if (ref.iface_idx >= u->m_Module.m_Interfaces.size()) {
     return {nullptr, nullptr};
   }
-  return {u, &u->module.interfaces[ref.iface_idx]};
+  return {u, &u->m_Module.m_Interfaces[ref.iface_idx]};
 }
 
 Function* AstReader::ResolveFn(const SnapFnRef& ref) const {
@@ -174,7 +174,7 @@ Function* AstReader::ResolveFn(const SnapFnRef& ref) const {
   if (it == live_by_mod->end()) {
     return nullptr;
   }
-  Unit* u = live_program->units[it->second].get();
+  Unit* u = live_program->m_Units[it->second].get();
   return ResolveUnitFn(*u, ref);
 }
 
@@ -189,19 +189,19 @@ const Structure* AstReader::ResolveStruct(const SnapStructRef& ref) const {
   if (!ref.env_name.empty()) {
     // A closure env template hydrated from `closure_environments` (decoded
     // first): only a non-instance env of the named module resolves.
-    const auto found = live_program->structures->find(ref.env_name);
-    if (found == live_program->structures->end()) {
+    const auto found = live_program->m_Structures->find(ref.env_name);
+    if (found == live_program->m_Structures->end()) {
       return nullptr;
     }
     const Structure* env = found->second;
-    return env && (env->closure || env->async_fn) && !env->instance_of &&
-                   env->module_name == ref.module_name
+    return env && (env->m_Closure || env->m_AsyncFn) && !env->m_InstanceOf &&
+                   env->m_ModuleName == ref.module_name
                ? env
                : nullptr;
   }
-  const Unit& u = *live_program->units[it->second];
-  return ref.struct_idx < u.module.structures.size()
-             ? &u.module.structures[ref.struct_idx]
+  const Unit& u = *live_program->m_Units[it->second];
+  return ref.struct_idx < u.m_Module.m_Structures.size()
+             ? &u.m_Module.m_Structures[ref.struct_idx]
              : nullptr;
 }
 
@@ -213,9 +213,9 @@ const Enumeration* AstReader::ResolveEnum(const SnapEnumRef& ref) const {
   if (it == live_by_mod->end()) {
     return nullptr;
   }
-  const Unit& u = *live_program->units[it->second];
-  return ref.enum_idx < u.module.enumerations.size()
-             ? &u.module.enumerations[ref.enum_idx]
+  const Unit& u = *live_program->m_Units[it->second];
+  return ref.enum_idx < u.m_Module.m_Enumerations.size()
+             ? &u.m_Module.m_Enumerations[ref.enum_idx]
              : nullptr;
 }
 
@@ -227,9 +227,9 @@ const Constant* AstReader::ResolveConst(const SnapConstRef& ref) const {
   if (it == live_by_mod->end()) {
     return nullptr;
   }
-  const Unit& u = *live_program->units[it->second];
-  return ref.const_idx < u.module.constants.size()
-             ? &u.module.constants[ref.const_idx]
+  const Unit& u = *live_program->m_Units[it->second];
+  return ref.const_idx < u.m_Module.m_Constants.size()
+             ? &u.m_Module.m_Constants[ref.const_idx]
              : nullptr;
 }
 
@@ -243,17 +243,17 @@ void AstReader::ReadTargetPred(TargetPredicate& p) {
     r.Fail();
     return;
   }
-  p.kind = static_cast<TargetPredicate::Kind>(k);
-  p.predicate = r.ReadString();
-  p.value = r.ReadString();
-  p.span = r.ReadSpan();
+  p.m_Kind = static_cast<TargetPredicate::Kind>(k);
+  p.m_Predicate = r.ReadString();
+  p.m_Value = r.ReadString();
+  p.m_Span = r.ReadSpan();
   const size_t n = r.Count(kMaxVecItems, 4);
   if (r.failed_) {
     return;
   }
-  p.children.resize(n);
+  p.m_Children.resize(n);
   for (size_t i = 0; i < n; ++i) {
-    ReadTargetPred(p.children[i]);
+    ReadTargetPred(p.m_Children[i]);
     if (r.failed_) {
       return;
     }
@@ -275,27 +275,27 @@ void AstReader::ReadTargetPreds(std::vector<TargetPredicate>& v) {
 }
 
 void AstReader::ReadBuiltinAnn(BuiltinAnnotation& a) {
-  a.space = r.ReadString();
-  a.name = r.ReadString();
+  a.m_Space = r.ReadString();
+  a.m_Name = r.ReadString();
   if (r.ReadBool()) {
-    a.number = static_cast<unsigned long long>(r.ReadVarUint());
+    a.m_Number = static_cast<unsigned long long>(r.ReadVarUint());
   }
   if (r.ReadBool()) {
-    a.text = r.ReadString();
+    a.m_Text = r.ReadString();
   }
-  a.span = r.ReadSpan();
+  a.m_Span = r.ReadSpan();
   const size_t n = r.Count(kMaxVecItems, 1);
   if (r.failed_) {
     return;
   }
-  a.more_texts.resize(n);
+  a.m_MoreTexts.resize(n);
   for (size_t i = 0; i < n; ++i) {
-    a.more_texts[i] = r.ReadString();
+    a.m_MoreTexts[i] = r.ReadString();
   }
   if (r.ReadBool()) {
-    a.constant = r.ReadString();
+    a.m_Constant = r.ReadString();
   }
-  a.constant_span = r.ReadSpan();
+  a.m_ConstantSpan = r.ReadSpan();
 }
 
 void AstReader::ReadBuiltinAnns(std::vector<BuiltinAnnotation>& v) {
@@ -313,31 +313,31 @@ void AstReader::ReadBuiltinAnns(std::vector<BuiltinAnnotation>& v) {
 }
 
 void AstReader::ReadUserAnn(UserAnnotation& u) {
-  u.path = r.ReadString();
+  u.m_Path = r.ReadString();
   const size_t n = r.Count(kMaxVecItems, 2);
   if (r.failed_) {
     return;
   }
-  u.segment_spans.resize(n);
+  u.m_SegmentSpans.resize(n);
   for (size_t i = 0; i < n; ++i) {
-    u.segment_spans[i] = r.ReadSpan();
+    u.m_SegmentSpans[i] = r.ReadSpan();
   }
-  u.path_span = r.ReadSpan();
-  u.span = r.ReadSpan();
+  u.m_PathSpan = r.ReadSpan();
+  u.m_Span = r.ReadSpan();
   if (auto e = [&] {
         AstArenaPauseGuard pause;
         return ReadOptExpr();
       }()) {
-    u.init = to_shared_expr(std::move(e));
+    u.m_Init = ToSharedExpr(std::move(e));
   }
-  u.resolved_struct = r.ReadString();
-  u.canonical_value = r.ReadString();
-  u.display_value = r.ReadString();
+  u.m_ResolvedStruct = r.ReadString();
+  u.m_CanonicalValue = r.ReadString();
+  u.m_DisplayValue = r.ReadString();
   if (auto e = [&] {
         AstArenaPauseGuard pause;
         return ReadOptExpr();
       }()) {
-    u.evaluated = to_shared_expr(std::move(e));
+    u.m_Evaluated = ToSharedExpr(std::move(e));
   }
 }
 
@@ -356,18 +356,18 @@ void AstReader::ReadUserAnns(std::vector<UserAnnotation>& v) {
 }
 
 void AstReader::ReadUnitBlob(Module& m, std::vector<Span>& inactive_spans) {
-  m.name = r.ReadString();
-  m.doc = r.ReadSpan();
-  m.inactive = r.ReadBool();
-  ReadTargetPreds(m.target_conditions);
+  m.m_Name = r.ReadString();
+  m.m_Doc = r.ReadSpan();
+  m.m_Inactive = r.ReadBool();
+  ReadTargetPreds(m.m_TargetConditions);
   {
     const size_t n = r.Count(kMaxVecItems, 1);
     if (r.failed_) {
       return;
     }
-    m.condition_inputs.resize(n);
+    m.m_ConditionInputs.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      m.condition_inputs[i] = r.ReadString();
+      m.m_ConditionInputs[i] = r.ReadString();
     }
   }
   {
@@ -401,14 +401,14 @@ void AstReader::ReadUnitBlob(Module& m, std::vector<Span>& inactive_spans) {
     if (r.failed_) {
       return;
     }
-    m.imports.resize(n);
+    m.m_Imports.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      auto& imp = m.imports[i];
-      imp.path = r.ReadString();
-      imp.alias = r.ReadString();
-      imp.span = r.ReadSpan();
-      ReadTargetPreds(imp.target_conditions);
-      imp.public_symbol = r.ReadBool();
+      auto& imp = m.m_Imports[i];
+      imp.m_Path = r.ReadString();
+      imp.m_Alias = r.ReadString();
+      imp.m_Span = r.ReadSpan();
+      ReadTargetPreds(imp.m_TargetConditions);
+      imp.m_PublicSymbol = r.ReadBool();
     }
   }
   {
@@ -416,10 +416,10 @@ void AstReader::ReadUnitBlob(Module& m, std::vector<Span>& inactive_spans) {
     if (r.failed_) {
       return;
     }
-    m.std_only.resize(n);
+    m.m_StdOnly.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      m.std_only[i].first = r.ReadString();
-      m.std_only[i].second = r.ReadSpan();
+      m.m_StdOnly[i].first = r.ReadString();
+      m.m_StdOnly[i].second = r.ReadSpan();
     }
   }
   {
@@ -427,10 +427,10 @@ void AstReader::ReadUnitBlob(Module& m, std::vector<Span>& inactive_spans) {
     if (r.failed_) {
       return;
     }
-    m.pkg_only.resize(n);
+    m.m_PkgOnly.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      m.pkg_only[i].first = r.ReadString();
-      m.pkg_only[i].second = r.ReadSpan();
+      m.m_PkgOnly[i].first = r.ReadString();
+      m.m_PkgOnly[i].second = r.ReadSpan();
     }
   }
   {
@@ -438,9 +438,9 @@ void AstReader::ReadUnitBlob(Module& m, std::vector<Span>& inactive_spans) {
     if (r.failed_) {
       return;
     }
-    m.structures.resize(n);
+    m.m_Structures.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      ReadStructure(m.structures[i], false, i);
+      ReadStructure(m.m_Structures[i], false, i);
       if (r.failed_) {
         return;
       }
@@ -451,9 +451,9 @@ void AstReader::ReadUnitBlob(Module& m, std::vector<Span>& inactive_spans) {
     if (r.failed_) {
       return;
     }
-    m.enumerations.resize(n);
+    m.m_Enumerations.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      ReadEnumeration(m.enumerations[i], false, i);
+      ReadEnumeration(m.m_Enumerations[i], false, i);
       if (r.failed_) {
         return;
       }
@@ -464,21 +464,21 @@ void AstReader::ReadUnitBlob(Module& m, std::vector<Span>& inactive_spans) {
     if (r.failed_) {
       return;
     }
-    m.interfaces.resize(n);
+    m.m_Interfaces.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      auto& iface = m.interfaces[i];
-      iface.name = r.ReadString();
-      iface.module_name = r.ReadString();
-      iface.span = r.ReadSpan();
-      iface.public_symbol = r.ReadBool();
-      ReadGenericParams(iface.generics);
+      auto& iface = m.m_Interfaces[i];
+      iface.m_Name = r.ReadString();
+      iface.m_ModuleName = r.ReadString();
+      iface.m_Span = r.ReadSpan();
+      iface.m_PublicSymbol = r.ReadBool();
+      ReadGenericParams(iface.m_Generics);
       const size_t rn = r.Count(kMaxVecItems, 8);
       if (r.failed_) {
         return;
       }
-      iface.requirements.resize(rn);
+      iface.m_Requirements.resize(rn);
       for (size_t j = 0; j < rn; ++j) {
-        ReadFunction(iface.requirements[j]);
+        ReadFunction(iface.m_Requirements[j]);
         if (r.failed_) {
           return;
         }
@@ -487,9 +487,9 @@ void AstReader::ReadUnitBlob(Module& m, std::vector<Span>& inactive_spans) {
       if (r.failed_) {
         return;
       }
-      iface.types.resize(tn);
+      iface.m_Types.resize(tn);
       for (size_t j = 0; j < tn; ++j) {
-        ReadAssocType(iface.types[j]);
+        ReadAssocType(iface.m_Types[j]);
         if (r.failed_) {
           return;
         }
@@ -498,19 +498,19 @@ void AstReader::ReadUnitBlob(Module& m, std::vector<Span>& inactive_spans) {
       if (r.failed_) {
         return;
       }
-      iface.constants.resize(cn);
+      iface.m_Constants.resize(cn);
       for (size_t j = 0; j < cn; ++j) {
-        ReadAssocConst(iface.constants[j]);
+        ReadAssocConst(iface.m_Constants[j]);
         if (r.failed_) {
           return;
         }
       }
-      ReadTargetPreds(iface.target_conditions);
-      iface.poisoned = r.ReadBool();
-      iface.placeholder = r.ReadBool();
-      iface.unsafe_interface = r.ReadBool();
-      iface.doc = r.ReadSpan();
-      ReadBuiltinAnns(iface.annotations);
+      ReadTargetPreds(iface.m_TargetConditions);
+      iface.m_Poisoned = r.ReadBool();
+      iface.m_Placeholder = r.ReadBool();
+      iface.m_UnsafeInterface = r.ReadBool();
+      iface.m_Doc = r.ReadSpan();
+      ReadBuiltinAnns(iface.m_Annotations);
     }
   }
   {
@@ -518,9 +518,9 @@ void AstReader::ReadUnitBlob(Module& m, std::vector<Span>& inactive_spans) {
     if (r.failed_) {
       return;
     }
-    m.functions.resize(n);
+    m.m_Functions.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      ReadFunction(m.functions[i]);
+      ReadFunction(m.m_Functions[i]);
       if (r.failed_) {
         return;
       }
@@ -531,11 +531,11 @@ void AstReader::ReadUnitBlob(Module& m, std::vector<Span>& inactive_spans) {
     if (r.failed_) {
       return;
     }
-    m.synthesized_methods.resize(n);
+    m.m_SynthesizedMethods.resize(n);
     for (size_t i = 0; i < n; ++i) {
       if (r.ReadBool()) {
-        m.synthesized_methods[i] = std::make_unique<Function>();
-        ReadFunction(*m.synthesized_methods[i]);
+        m.m_SynthesizedMethods[i] = std::make_unique<Function>();
+        ReadFunction(*m.m_SynthesizedMethods[i]);
         if (r.failed_) {
           return;
         }
@@ -547,21 +547,21 @@ void AstReader::ReadUnitBlob(Module& m, std::vector<Span>& inactive_spans) {
     if (r.failed_) {
       return;
     }
-    m.constants.resize(n);
+    m.m_Constants.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      auto& c = m.constants[i];
-      c.name = r.ReadString();
-      c.link_name = r.ReadString();
-      ReadType(c.type, false);
-      c.expr = ReadOptExpr();
-      c.span = r.ReadSpan();
-      c.public_symbol = r.ReadBool();
-      c.symbol = static_cast<int>(r.ReadVarInt());
-      ReadTargetPreds(c.target_conditions);
-      c.poisoned = r.ReadBool();
-      c.placeholder = r.ReadBool();
-      c.late = r.ReadBool();
-      c.doc = r.ReadSpan();
+      auto& c = m.m_Constants[i];
+      c.m_Name = r.ReadString();
+      c.m_LinkName = r.ReadString();
+      ReadType(c.m_Type, false);
+      c.m_Expr = ReadOptExpr();
+      c.m_Span = r.ReadSpan();
+      c.m_PublicSymbol = r.ReadBool();
+      c.m_Symbol = static_cast<int>(r.ReadVarInt());
+      ReadTargetPreds(c.m_TargetConditions);
+      c.m_Poisoned = r.ReadBool();
+      c.m_Placeholder = r.ReadBool();
+      c.m_Late = r.ReadBool();
+      c.m_Doc = r.ReadSpan();
     }
   }
   {
@@ -569,23 +569,23 @@ void AstReader::ReadUnitBlob(Module& m, std::vector<Span>& inactive_spans) {
     if (r.failed_) {
       return;
     }
-    m.aliases.resize(n);
+    m.m_Aliases.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      auto& al = m.aliases[i];
-      al.name = r.ReadString();
-      ReadType(al.target, false);
-      al.span = r.ReadSpan();
-      al.public_symbol = r.ReadBool();
-      ReadTargetPreds(al.target_conditions);
-      ReadGenericParams(al.generics);
-      ReadOptType(al.resolved);
-      al.active = r.ReadBool();
-      al.level = static_cast<size_t>(r.ReadVarUint());
-      al.depth = static_cast<size_t>(r.ReadVarUint());
-      al.result_positions = static_cast<size_t>(r.ReadVarUint());
-      al.poisoned = r.ReadBool();
-      al.placeholder = r.ReadBool();
-      al.doc = r.ReadSpan();
+      auto& al = m.m_Aliases[i];
+      al.m_Name = r.ReadString();
+      ReadType(al.m_Target, false);
+      al.m_Span = r.ReadSpan();
+      al.m_PublicSymbol = r.ReadBool();
+      ReadTargetPreds(al.m_TargetConditions);
+      ReadGenericParams(al.m_Generics);
+      ReadOptType(al.m_Resolved);
+      al.m_Active = r.ReadBool();
+      al.m_Level = static_cast<size_t>(r.ReadVarUint());
+      al.m_Depth = static_cast<size_t>(r.ReadVarUint());
+      al.m_ResultPositions = static_cast<size_t>(r.ReadVarUint());
+      al.m_Poisoned = r.ReadBool();
+      al.m_Placeholder = r.ReadBool();
+      al.m_Doc = r.ReadSpan();
     }
   }
   {
@@ -593,32 +593,32 @@ void AstReader::ReadUnitBlob(Module& m, std::vector<Span>& inactive_spans) {
     if (r.failed_) {
       return;
     }
-    m.globals.resize(n);
+    m.m_Globals.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      auto& g = m.globals[i];
-      g.name = r.ReadString();
-      g.span = r.ReadSpan();
-      ReadOptType(g.annotation);
-      g.initializer = ReadOptExpr();
-      ReadType(g.type, false);
-      g.link_name = r.ReadString();
-      ReadTargetPreds(g.target_conditions);
-      ReadBuiltinAnns(g.annotations);
-      ReadUserAnns(g.user_annotations);
-      g.meta_annotation_targets = r.ReadU8();
-      g.doc = r.ReadSpan();
+      auto& g = m.m_Globals[i];
+      g.m_Name = r.ReadString();
+      g.m_Span = r.ReadSpan();
+      ReadOptType(g.m_Annotation);
+      g.m_Initializer = ReadOptExpr();
+      ReadType(g.m_Type, false);
+      g.m_LinkName = r.ReadString();
+      ReadTargetPreds(g.m_TargetConditions);
+      ReadBuiltinAnns(g.m_Annotations);
+      ReadUserAnns(g.m_UserAnnotations);
+      g.m_MetaAnnotationTargets = r.ReadU8();
+      g.m_Doc = r.ReadSpan();
       const uint16_t gflags = r.ReadU16();
-      g.mutable_binding = (gflags & (1u << 0)) != 0;
-      g.public_symbol = (gflags & (1u << 1)) != 0;
-      g.c_extern = (gflags & (1u << 2)) != 0;
-      g.dllimport = (gflags & (1u << 3)) != 0;
-      g.poisoned = (gflags & (1u << 4)) != 0;
-      g.is_static = (gflags & (1u << 5)) != 0;
-      g.writable = (gflags & (1u << 6)) != 0;
-      g.per_thread = (gflags & (1u << 7)) != 0;
-      g.size = r.ReadVarUint();
-      g.align = r.ReadVarUint();
-      g.image = r.ReadRawString();
+      g.m_MutableBinding = (gflags & (1u << 0)) != 0;
+      g.m_PublicSymbol = (gflags & (1u << 1)) != 0;
+      g.m_CExtern = (gflags & (1u << 2)) != 0;
+      g.m_Dllimport = (gflags & (1u << 3)) != 0;
+      g.m_Poisoned = (gflags & (1u << 4)) != 0;
+      g.m_IsStatic = (gflags & (1u << 5)) != 0;
+      g.m_Writable = (gflags & (1u << 6)) != 0;
+      g.m_PerThread = (gflags & (1u << 7)) != 0;
+      g.m_Size = r.ReadVarUint();
+      g.m_Align = r.ReadVarUint();
+      g.m_Image = r.ReadRawString();
     }
   }
   {
@@ -626,27 +626,27 @@ void AstReader::ReadUnitBlob(Module& m, std::vector<Span>& inactive_spans) {
     if (r.failed_) {
       return;
     }
-    m.statement_records.resize(n);
+    m.m_StatementRecords.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      auto& sr = m.statement_records[i];
-      ReadType(sr.interface_type, false);
-      ReadType(sr.target, false);
-      sr.span = r.ReadSpan();
-      sr.interface_span = r.ReadSpan();
-      sr.target_span = r.ReadSpan();
+      auto& sr = m.m_StatementRecords[i];
+      ReadType(sr.m_InterfaceType, false);
+      ReadType(sr.m_Target, false);
+      sr.m_Span = r.ReadSpan();
+      sr.m_InterfaceSpan = r.ReadSpan();
+      sr.m_TargetSpan = r.ReadSpan();
       const size_t tn = r.Count(kMaxVecItems, 4);
       if (r.failed_) {
         return;
       }
-      sr.types.resize(tn);
+      sr.m_Types.resize(tn);
       for (size_t j = 0; j < tn; ++j) {
-        ReadAssocType(sr.types[j]);
+        ReadAssocType(sr.m_Types[j]);
       }
-      ReadTargetPreds(sr.target_conditions);
-      ReadGenericParams(sr.statement_generics);
-      ReadOptType(sr.resolved_target);
-      sr.poisoned = r.ReadBool();
-      sr.unsafe_marker = r.ReadBool();
+      ReadTargetPreds(sr.m_TargetConditions);
+      ReadGenericParams(sr.m_StatementGenerics);
+      ReadOptType(sr.m_ResolvedTarget);
+      sr.m_Poisoned = r.ReadBool();
+      sr.m_UnsafeMarker = r.ReadBool();
     }
   }
   {
@@ -654,30 +654,30 @@ void AstReader::ReadUnitBlob(Module& m, std::vector<Span>& inactive_spans) {
     if (r.failed_) {
       return;
     }
-    m.conformances.resize(n);
+    m.m_Conformances.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      auto& cd = m.conformances[i];
-      ReadType(cd.interface_type, false);
-      ReadType(cd.target, false);
-      cd.span = r.ReadSpan();
-      cd.interface_span = r.ReadSpan();
-      cd.target_span = r.ReadSpan();
-      cd.unsafe_marker = r.ReadBool();
-      cd.negated = r.ReadBool();
-      cd.statement_span = r.ReadSpan();
-      cd.statement = r.ReadBool();
-      ReadTargetPreds(cd.target_conditions);
-      ReadGenericParams(cd.statement_generics);
-      cd.doc = r.ReadSpan();
-      ReadOptType(cd.resolved_target);
+      auto& cd = m.m_Conformances[i];
+      ReadType(cd.m_InterfaceType, false);
+      ReadType(cd.m_Target, false);
+      cd.m_Span = r.ReadSpan();
+      cd.m_InterfaceSpan = r.ReadSpan();
+      cd.m_TargetSpan = r.ReadSpan();
+      cd.m_UnsafeMarker = r.ReadBool();
+      cd.m_Negated = r.ReadBool();
+      cd.m_StatementSpan = r.ReadSpan();
+      cd.m_Statement = r.ReadBool();
+      ReadTargetPreds(cd.m_TargetConditions);
+      ReadGenericParams(cd.m_StatementGenerics);
+      cd.m_Doc = r.ReadSpan();
+      ReadOptType(cd.m_ResolvedTarget);
       if (r.ReadBool()) {
-        cd.statement_record = static_cast<size_t>(r.ReadVarUint());
+        cd.m_StatementRecord = static_cast<size_t>(r.ReadVarUint());
       }
       if (r.ReadBool()) {
-        cd.owner = static_cast<size_t>(r.ReadVarUint());
+        cd.m_Owner = static_cast<size_t>(r.ReadVarUint());
       }
-      cd.owner_enumeration = r.ReadBool();
-      cd.poisoned = r.ReadBool();
+      cd.m_OwnerEnumeration = r.ReadBool();
+      cd.m_Poisoned = r.ReadBool();
     }
   }
   {
@@ -685,18 +685,18 @@ void AstReader::ReadUnitBlob(Module& m, std::vector<Span>& inactive_spans) {
     if (r.failed_) {
       return;
     }
-    m.associated_definitions.resize(n);
+    m.m_AssociatedDefinitions.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      auto& ad = m.associated_definitions[i];
-      ReadType(ad.owner, false);
-      ReadOptType(ad.interface);
-      ad.name = r.ReadString();
-      ReadType(ad.type, false);
-      ad.span = r.ReadSpan();
-      ReadTargetPreds(ad.target_conditions);
-      ReadOptType(ad.resolved);
-      ad.statement = r.ReadBool();
-      ad.poisoned = r.ReadBool();
+      auto& ad = m.m_AssociatedDefinitions[i];
+      ReadType(ad.m_Owner, false);
+      ReadOptType(ad.m_Interface);
+      ad.m_Name = r.ReadString();
+      ReadType(ad.m_Type, false);
+      ad.m_Span = r.ReadSpan();
+      ReadTargetPreds(ad.m_TargetConditions);
+      ReadOptType(ad.m_Resolved);
+      ad.m_Statement = r.ReadBool();
+      ad.m_Poisoned = r.ReadBool();
     }
   }
   {
@@ -704,19 +704,19 @@ void AstReader::ReadUnitBlob(Module& m, std::vector<Span>& inactive_spans) {
     if (r.failed_) {
       return;
     }
-    m.explicit_owner_args.resize(n);
+    m.m_ExplicitOwnerArgs.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      auto& eo = m.explicit_owner_args[i];
-      eo.owner = r.ReadString();
-      eo.suggestion = r.ReadString();
-      eo.span = r.ReadSpan();
+      auto& eo = m.m_ExplicitOwnerArgs[i];
+      eo.m_Owner = r.ReadString();
+      eo.m_Suggestion = r.ReadString();
+      eo.m_Span = r.ReadSpan();
       const size_t rn = r.Count(kMaxVecItems, 1);
       if (r.failed_) {
         return;
       }
-      eo.respell.resize(rn);
+      eo.m_Respell.resize(rn);
       for (size_t j = 0; j < rn; ++j) {
-        eo.respell[j] = r.ReadString();
+        eo.m_Respell[j] = r.ReadString();
       }
     }
   }
@@ -725,11 +725,11 @@ void AstReader::ReadUnitBlob(Module& m, std::vector<Span>& inactive_spans) {
     if (r.failed_) {
       return;
     }
-    m.static_asserts.resize(n);
+    m.m_StaticAsserts.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      m.static_asserts[i].expr = ReadOptExpr();
-      m.static_asserts[i].span = r.ReadSpan();
-      ReadTargetPreds(m.static_asserts[i].target_conditions);
+      m.m_StaticAsserts[i].m_Expr = ReadOptExpr();
+      m.m_StaticAsserts[i].m_Span = r.ReadSpan();
+      ReadTargetPreds(m.m_StaticAsserts[i].m_TargetConditions);
     }
   }
 }

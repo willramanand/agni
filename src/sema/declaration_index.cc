@@ -20,26 +20,26 @@
 namespace Agni {
 
 DeclarationIndex::DeclarationIndex(const Program& program) {
-  units_by_name_.reserve(program.units.size());
-  module_to_unit_.reserve(program.units.size());
-  fn_ranges_.reserve(program.units.size());
-  for (auto& u : program.units) {
-    units_by_name_[u->module.name].push_back(u.get());
-    if (u->shipped_std) {
-      if (u->module.name == k_FastMathModule) {
-        fast_math_owner_ = &u->module;
+  units_by_name_.reserve(program.m_Units.size());
+  module_to_unit_.reserve(program.m_Units.size());
+  fn_ranges_.reserve(program.m_Units.size());
+  for (auto& u : program.m_Units) {
+    units_by_name_[u->m_Module.m_Name].push_back(u.get());
+    if (u->m_ShippedStd) {
+      if (u->m_Module.m_Name == k_FastMathModule) {
+        fast_math_owner_ = &u->m_Module;
       }
       for (size_t i = 0; i < arch_modules.size(); ++i) {
-        if (u->module.name == arch_modules[i].path) {
-          arch_owners_[i] = &u->module;
+        if (u->m_Module.m_Name == arch_modules[i].path) {
+          arch_owners_[i] = &u->m_Module;
         }
       }
     }
-    module_to_unit_.emplace(&u->module, u.get());
-    if (!u->module.functions.empty()) {
+    module_to_unit_.emplace(&u->m_Module, u.get());
+    if (!u->m_Module.m_Functions.empty()) {
       fn_ranges_.push_back(
-          {u->module.functions.data(),
-           u->module.functions.data() + u->module.functions.size(), u.get()});
+          {u->m_Module.m_Functions.data(),
+           u->m_Module.m_Functions.data() + u->m_Module.m_Functions.size(), u.get()});
     }
   }
   std::sort(fn_ranges_.begin(), fn_ranges_.end(),
@@ -49,19 +49,19 @@ DeclarationIndex::DeclarationIndex(const Program& program) {
 }
 void DeclarationIndex::BuildBodyIndexes(const Program& program) {
   mod_fns_.clear();
-  mod_fns_.reserve(program.units.size());
-  for (auto& u : program.units) {
+  mod_fns_.reserve(program.m_Units.size());
+  for (auto& u : program.m_Units) {
     ModuleFnIndex idx;
     const size_t n =
-        u->module.functions.size() + u->module.synthesized_methods.size();
+        u->m_Module.m_Functions.size() + u->m_Module.m_SynthesizedMethods.size();
     idx.by_name.reserve(n);
     auto add_fn = [&](Function& f) {
-      idx.by_name[f.name].push_back(&f);
-      if (f.conformance_statement) {
-        const auto dot = f.name.rfind('.');
+      idx.by_name[f.m_Name].push_back(&f);
+      if (f.m_ConformanceStatement) {
+        const auto dot = f.m_Name.rfind('.');
         const std::string_view bare =
-            dot == std::string::npos ? std::string_view(f.name)
-                                     : std::string_view(f.name).substr(dot + 1);
+            dot == std::string::npos ? std::string_view(f.m_Name)
+                                     : std::string_view(f.m_Name).substr(dot + 1);
         auto it = idx.impl_by_method.find(bare);
         if (it == idx.impl_by_method.end()) {
           it = idx.impl_by_method
@@ -71,19 +71,19 @@ void DeclarationIndex::BuildBodyIndexes(const Program& program) {
         it->second.push_back(&f);
       }
     };
-    for (auto& f : u->module.functions) {
+    for (auto& f : u->m_Module.m_Functions) {
       add_fn(f);
     }
-    for (auto& fp : u->module.synthesized_methods) {
+    for (auto& fp : u->m_Module.m_SynthesizedMethods) {
       if (fp) {
         add_fn(*fp);
       }
     }
-    mod_fns_.emplace(&u->module, std::move(idx));
+    mod_fns_.emplace(&u->m_Module, std::move(idx));
   }
   conformance_target_method_.clear();
-  conformance_target_method_.reserve(program.conformance_methods.size());
-  for (const auto& [key, _] : program.conformance_methods) {
+  conformance_target_method_.reserve(program.m_ConformanceMethods.size());
+  for (const auto& [key, _] : program.m_ConformanceMethods) {
     const auto& [interface, target, arguments, requirement] = key;
     conformance_target_method_.emplace(target, requirement);
   }
@@ -91,12 +91,12 @@ void DeclarationIndex::BuildBodyIndexes(const Program& program) {
 }
 bool DeclarationIndex::IsDeclaredFunction(const Module& m,
                                           const Function* f) noexcept {
-  if (m.functions.empty()) {
+  if (m.m_Functions.empty()) {
     return false;
   }
   constexpr std::less<const Function*> kPtrLess{};
-  return !kPtrLess(f, m.functions.data()) &&
-         kPtrLess(f, m.functions.data() + m.functions.size());
+  return !kPtrLess(f, m.m_Functions.data()) &&
+         kPtrLess(f, m.m_Functions.data() + m.m_Functions.size());
 }
 const Unit* DeclarationIndex::UnitFor(const Function* f) const {
   constexpr std::less<const Function*> kPtrLess{};

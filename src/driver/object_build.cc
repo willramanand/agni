@@ -226,14 +226,14 @@ std::expected<int, SummaryStale> EmitObjects(FileSession& session,
   session.checks["code_generation"] = "passed";
   if (!file_request.timings_path.empty()) {
     timings.counters.instance_verdict_hits =
-        program.instance_verdict_checker_hits;
+        program.m_InstanceVerdictCheckerHits;
     timings.counters.instance_verdict_misses =
-        program.instance_verdict_checker_misses;
+        program.m_InstanceVerdictCheckerMisses;
     timings.counters.split_surface_cutoffs =
-        summaries ? summaries->split_surface_cutoffs : 0;
+        summaries ? summaries->m_SplitSurfaceCutoffs : 0;
     timings.counters.split_surface_invalidations =
-        summaries ? summaries->split_surface_invalidations : 0;
-    timings.counters.summary_view_edges = program.summary_view_edges;
+        summaries ? summaries->m_SplitSurfaceInvalidations : 0;
+    timings.counters.summary_view_edges = program.m_SummaryViewEdges;
     if (auto wr = TryWriteWholeFile(file_request.timings_path,
                                     timings.json(native_tools::IsLlvmMapped()));
         !wr) {

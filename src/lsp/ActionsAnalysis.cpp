@@ -66,16 +66,16 @@ std::string CallerName(const Program& program, const Unit& root,
   if (&home == &root) {
     return name;
   }
-  for (const auto& [alias, index] : root.imports) {
-    if (index < program.units.size() && program.units[index].get() == &home) {
+  for (const auto& [alias, index] : root.m_Imports) {
+    if (index < program.m_Units.size() && program.m_Units[index].get() == &home) {
       auto qualified = alias;
       qualified.append("::").append(name);
       return qualified;
     }
   }
-  for (const auto& [alias, symbol] : root.imported_symbols) {
-    if (symbol.unit < program.units.size() &&
-        program.units[symbol.unit].get() == &home && symbol.name == name) {
+  for (const auto& [alias, symbol] : root.m_ImportedSymbols) {
+    if (symbol.m_Unit < program.m_Units.size() &&
+        program.m_Units[symbol.m_Unit].get() == &home && symbol.m_Name == name) {
       return alias;
     }
   }
@@ -84,13 +84,13 @@ std::string CallerName(const Program& program, const Unit& root,
 
 std::string RequirementName(const Program& program, const Unit& root,
                             const Unit& home, const std::string& name) {
-  if (const auto found = home.imported_symbols.find(name);
-      found != home.imported_symbols.end()) {
+  if (const auto found = home.m_ImportedSymbols.find(name);
+      found != home.m_ImportedSymbols.end()) {
     const auto& symbol = found->second;
-    if (symbol.unit >= program.units.size()) {
+    if (symbol.m_Unit >= program.m_Units.size()) {
       return {};
     }
-    return CallerName(program, root, *program.units[symbol.unit], symbol.name);
+    return CallerName(program, root, *program.m_Units[symbol.m_Unit], symbol.m_Name);
   }
   const auto visibility = [&](const auto& items) -> std::optional<bool> {
     for (const auto& item : items) {
@@ -100,19 +100,19 @@ std::string RequirementName(const Program& program, const Unit& root,
     }
     return std::nullopt;
   };
-  const auto& module = home.module;
-  auto visible = visibility(module.structures);
+  const auto& module = home.m_Module;
+  auto visible = visibility(module.m_Structures);
   if (!visible) {
-    visible = visibility(module.enumerations);
+    visible = visibility(module.m_Enumerations);
   }
   if (!visible) {
-    visible = visibility(module.aliases);
+    visible = visibility(module.m_Aliases);
   }
   if (!visible) {
-    visible = visibility(module.interfaces);
+    visible = visibility(module.m_Interfaces);
   }
   if (!visible) {
-    visible = visibility(module.constants);
+    visible = visibility(module.m_Constants);
   }
   if (!visible) {
     return name;  // language type or keyword
@@ -126,9 +126,9 @@ std::optional<std::string> RequirementSignature(
     const Program& program, const Unit& root, const Unit& home,
     const Interface& interface, const ConformanceDecl& conformance,
     const Function& requirement, const std::string& owner) {
-  const auto& text = root.source->m_Text;
-  const auto& source = *home.source;
-  const auto span = requirement.span;
+  const auto& text = root.m_Source->m_Text;
+  const auto& source = *home.m_Source;
+  const auto span = requirement.m_Span;
   if (span.m_Start >= span.m_End || span.m_End > source.m_Text.size() ||
       source.m_Text[span.m_End - 1] != ';') {
     return std::nullopt;
@@ -140,21 +140,21 @@ std::optional<std::string> RequirementSignature(
   if (!TryLex(signature, tokens)) {
     return std::nullopt;
   }
-  const size_t method = requirement.unsafe_function ? 2 : 1;
-  if (tokens.size() <= method + 1 || tokens[method].text != requirement.name ||
-      tokens[method + 1].text != "(") {
+  const size_t method = requirement.m_UnsafeFunction ? 2 : 1;
+  if (tokens.size() <= method + 1 || tokens[method].m_Text != requirement.m_Name ||
+      tokens[method + 1].m_Text != "(") {
     return std::nullopt;
   }
   std::string result =
-      signature.m_Text.substr(0, tokens[method].span.m_Start) + owner + ".";
-  size_t copied = tokens[method].span.m_Start;
-  const auto& arguments = conformance.interface_type.args;
-  const auto* generics = &conformance.statement_generics;
-  if (conformance.owner) {
-    const auto index = *conformance.owner;
-    generics = conformance.owner_enumeration
-                   ? &root.module.enumerations[index].generics
-                   : &root.module.structures[index].generics;
+      signature.m_Text.substr(0, tokens[method].m_Span.m_Start) + owner + ".";
+  size_t copied = tokens[method].m_Span.m_Start;
+  const auto& arguments = conformance.m_InterfaceType.m_Args;
+  const auto* generics = &conformance.m_StatementGenerics;
+  if (conformance.m_Owner) {
+    const auto index = *conformance.m_Owner;
+    generics = conformance.m_OwnerEnumeration
+                   ? &root.m_Module.m_Enumerations[index].m_Generics
+                   : &root.m_Module.m_Structures[index].m_Generics;
   }
   // A generic owner's bare name cannot stand in for its instantiation.
   const std::string self = generics->empty() ? owner : "Self";
@@ -162,36 +162,36 @@ std::optional<std::string> RequirementSignature(
     // A method cannot introduce an owner parameter named like the
     // module alias in a qualified path, even when the item name differs.
     const auto head = type.substr(0, type.find("::"));
-    return std::ranges::find(*generics, head, &GenericParam::name) !=
+    return std::ranges::find(*generics, head, &GenericParam::m_Name) !=
            generics->end();
   };
   size_t parameter = 0;
   for (size_t i = method + 2; i + 1 < tokens.size(); ++i) {
     const auto& token = tokens[i];
-    if (token.kind != Token::kWord) {
+    if (token.m_Kind != Token::Word) {
       continue;
     }
-    if (parameter < requirement.parameters.size() &&
-        requirement.parameters[parameter].span.m_Start ==
-            span.m_Start + token.span.m_Start) {
+    if (parameter < requirement.m_Parameters.size() &&
+        requirement.m_Parameters[parameter].m_Span.m_Start ==
+            span.m_Start + token.m_Span.m_Start) {
       ++parameter;
       continue;
     }
-    const auto& word = token.text;
-    if (word == "from" && !requirement.borrow_from.empty() &&
-        tokens[i + 1].text == requirement.borrow_from) {
+    const auto& word = token.m_Text;
+    if (word == "from" && !requirement.m_BorrowFrom.empty() &&
+        tokens[i + 1].m_Text == requirement.m_BorrowFrom) {
       break;  // the remaining tokens are binding and field names
     }
-    if (tokens[i - 1].text == ".") {
+    if (tokens[i - 1].m_Text == ".") {
       continue;  // the associated name in Self.T is not a parameter
     }
     std::string replacement;
-    if (tokens[i + 1].text == "::") {
+    if (tokens[i + 1].m_Text == "::") {
       std::string prefix = word;
-      while (i + 2 < tokens.size() && tokens[i + 1].text == "::") {
+      while (i + 2 < tokens.size() && tokens[i + 1].m_Text == "::") {
         i += 2;
-        if (i + 1 < tokens.size() && tokens[i + 1].text == "::") {
-          prefix += "." + tokens[i].text;
+        if (i + 1 < tokens.size() && tokens[i + 1].m_Text == "::") {
+          prefix += "." + tokens[i].m_Text;
         }
       }
       if (&home == &root) {
@@ -201,23 +201,23 @@ std::optional<std::string> RequirementSignature(
       if (!unit) {
         return std::nullopt;
       }
-      replacement = CallerName(program, root, *unit, tokens[i].text);
+      replacement = CallerName(program, root, *unit, tokens[i].m_Text);
       if (shadowed(replacement)) {
         return std::nullopt;
       }
     } else if (word == "Self") {
-      if (tokens[i + 1].text == ".") {
+      if (tokens[i + 1].m_Text == ".") {
         continue;
       }
       replacement = self;
-    } else if (auto generic = std::ranges::find(interface.generics, word,
-                                                &GenericParam::name);
-               generic != interface.generics.end()) {
+    } else if (auto generic = std::ranges::find(interface.m_Generics, word,
+                                                &GenericParam::m_Name);
+               generic != interface.m_Generics.end()) {
       const auto index =
-          static_cast<size_t>(generic - interface.generics.begin());
+          static_cast<size_t>(generic - interface.m_Generics.begin());
       if (arguments && index < arguments->size()) {
-        const auto arg = (*arguments)[index].span;
-        const auto list = conformance.interface_span;
+        const auto arg = (*arguments)[index].m_Span;
+        const auto list = conformance.m_InterfaceSpan;
         if (list.m_Start >= list.m_End || list.m_End > text.size() ||
             arg.m_Start <= list.m_Start || arg.m_End > list.m_End ||
             arg.m_Start >= arg.m_End) {
@@ -230,8 +230,8 @@ std::optional<std::string> RequirementSignature(
                 ? list.m_End - 1
                 : arg.m_End;
         replacement = text.substr(arg.m_Start, end - arg.m_Start);
-      } else if (generic->default_type &&
-                 generic->default_type->name == "Self") {
+      } else if (generic->m_DefaultType &&
+                 generic->m_DefaultType->m_Name == "Self") {
         replacement = self;
       }
     } else if (&home != &root) {
@@ -248,9 +248,9 @@ std::optional<std::string> RequirementSignature(
     if (replacement.empty()) {
       return std::nullopt;
     }
-    result.append(signature.m_Text, copied, token.span.m_Start - copied);
+    result.append(signature.m_Text, copied, token.m_Span.m_Start - copied);
     result += replacement;
-    copied = tokens[i].span.m_End;
+    copied = tokens[i].m_Span.m_End;
   }
   result.append(signature.m_Text, copied);
   return result;
@@ -260,18 +260,18 @@ const Expr* MatchAt(const Stmt* s, Span span) {
   if (!s) {
     return nullptr;
   }
-  for (const auto* e : {s->expr.get(), s->condition.get(), s->place.get()}) {
+  for (const auto* e : {s->m_Expr.Get(), s->m_Condition.Get(), s->m_Place.Get()}) {
     if (const auto* found = MatchAt(e, span)) {
       return found;
     }
   }
-  for (const auto& child : s->statements) {
-    if (const auto* found = MatchAt(child.get(), span)) {
+  for (const auto& child : s->m_Statements) {
+    if (const auto* found = MatchAt(child.Get(), span)) {
       return found;
     }
   }
   for (const auto* child :
-       {s->body.get(), s->otherwise.get(), s->init.get(), s->increment.get()}) {
+       {s->m_Body.Get(), s->m_Otherwise.Get(), s->m_Init.Get(), s->m_Increment.Get()}) {
     if (const auto* found = MatchAt(child, span)) {
       return found;
     }
@@ -285,23 +285,23 @@ const Expr* MatchAt(const Expr* e, Span span) {
   if (!e) {
     return nullptr;
   }
-  if (e->kind == Expr::Match && e->span.m_Start == span.m_Start &&
-      e->span.m_End == span.m_End) {
+  if (e->m_Kind == Expr::Match && e->m_Span.m_Start == span.m_Start &&
+      e->m_Span.m_End == span.m_End) {
     return e;
   }
-  for (const auto& arg : e->args) {
-    if (const auto* found = MatchAt(arg.get(), span)) {
+  for (const auto& arg : e->m_Args) {
+    if (const auto* found = MatchAt(arg.Get(), span)) {
       return found;
     }
   }
-  for (const auto& arm : e->arms) {
-    if (const auto* found = MatchAt(arm->guard.get(), span)) {
+  for (const auto& arm : e->m_Arms) {
+    if (const auto* found = MatchAt(arm->m_Guard.Get(), span)) {
       return found;
     }
-    if (const auto* found = MatchAt(arm->expr.get(), span)) {
+    if (const auto* found = MatchAt(arm->m_Expr.Get(), span)) {
       return found;
     }
-    if (const auto* found = MatchAt(arm->body.get(), span)) {
+    if (const auto* found = MatchAt(arm->m_Body.Get(), span)) {
       return found;
     }
   }
@@ -355,23 +355,23 @@ std::optional<EnclosingStmt> FindEnclosingStmtInExpr(const Expr* e, Span target,
   if (!e) {
     return std::nullopt;
   }
-  for (const auto& arg : e->args) {
+  for (const auto& arg : e->m_Args) {
     if (auto found =
-            FindEnclosingStmtInExpr(arg.get(), target, in_unsafe, text)) {
+            FindEnclosingStmtInExpr(arg.Get(), target, in_unsafe, text)) {
       return found;
     }
   }
-  for (const auto& arm : e->arms) {
-    if (auto found = FindEnclosingStmtInExpr(arm->guard.get(), target,
+  for (const auto& arm : e->m_Arms) {
+    if (auto found = FindEnclosingStmtInExpr(arm->m_Guard.Get(), target,
                                              in_unsafe, text)) {
       return found;
     }
     if (auto found =
-            FindEnclosingStmtInExpr(arm->expr.get(), target, in_unsafe, text)) {
+            FindEnclosingStmtInExpr(arm->m_Expr.Get(), target, in_unsafe, text)) {
       return found;
     }
     if (auto found =
-            FindEnclosingStmt(arm->body.get(), target, in_unsafe, text)) {
+            FindEnclosingStmt(arm->m_Body.Get(), target, in_unsafe, text)) {
       return found;
     }
   }
@@ -383,65 +383,65 @@ std::optional<EnclosingStmt> FindEnclosingStmtInExpr(const Expr* e, Span target,
 std::optional<EnclosingStmt> FindEnclosingStmt(const Stmt* s, Span target,
                                                bool in_unsafe,
                                                const std::string& text) {
-  if (!s || target.m_Start < s->span.m_Start || target.m_End > s->span.m_End ||
-      s->destructure_part || s->destructure_end ||
-      (s->kind == Stmt::Binding && s->name.StartsWith('$'))) {
+  if (!s || target.m_Start < s->m_Span.m_Start || target.m_End > s->m_Span.m_End ||
+      s->m_DestructurePart || s->m_DestructureEnd ||
+      (s->m_Kind == Stmt::Binding && s->m_Name.StartsWith('$'))) {
     return std::nullopt;
   }
-  const bool next_unsafe = in_unsafe || s->unsafe_block;
-  if (s->range_for || s->for_in) {
-    if (!s->statements.empty() && s->statements.back() &&
-        s->statements.back()->body &&
-        !s->statements.back()->body->statements.empty()) {
-      const auto* user = s->statements.back()->body->statements.back().get();
+  const bool next_unsafe = in_unsafe || s->m_UnsafeBlock;
+  if (s->m_RangeFor || s->m_ForIn) {
+    if (!s->m_Statements.empty() && s->m_Statements.back() &&
+        s->m_Statements.back()->m_Body &&
+        !s->m_Statements.back()->m_Body->m_Statements.empty()) {
+      const auto* user = s->m_Statements.back()->m_Body->m_Statements.back().Get();
       if (auto found = FindEnclosingStmt(user, target, next_unsafe, text)) {
         return found;
       }
     }
     return EnclosingStmt{nullptr, s, next_unsafe};
   }
-  if (s->kind == Stmt::Block) {
-    for (const auto& child : s->statements) {
+  if (s->m_Kind == Stmt::Block) {
+    for (const auto& child : s->m_Statements) {
       if (auto found =
-              FindEnclosingStmt(child.get(), target, next_unsafe, text)) {
-        if (found->stmt == child.get()) {
-          found->scope_end = s->span.m_End;
+              FindEnclosingStmt(child.Get(), target, next_unsafe, text)) {
+        if (found->stmt == child.Get()) {
+          found->scope_end = s->m_Span.m_End;
         }
         return found;
       }
     }
     return std::nullopt;
   }
-  if (s->kind == Stmt::If || s->kind == Stmt::IfLet || s->kind == Stmt::While ||
-      s->kind == Stmt::For || s->kind == Stmt::ConstFor) {
-    for (const auto* branch : {s->body.get(), s->otherwise.get()}) {
+  if (s->m_Kind == Stmt::If || s->m_Kind == Stmt::IfLet || s->m_Kind == Stmt::While ||
+      s->m_Kind == Stmt::For || s->m_Kind == Stmt::ConstFor) {
+    for (const auto* branch : {s->m_Body.Get(), s->m_Otherwise.Get()}) {
       if (auto found = FindEnclosingStmt(branch, target, next_unsafe, text)) {
         return found;
       }
     }
     return EnclosingStmt{nullptr, s, next_unsafe};
   }
-  if (s->kind == Stmt::Match) {
+  if (s->m_Kind == Stmt::Match) {
     if (auto found =
-            FindEnclosingStmtInExpr(s->expr.get(), target, next_unsafe, text)) {
+            FindEnclosingStmtInExpr(s->m_Expr.Get(), target, next_unsafe, text)) {
       return found;
     }
     const bool synthetic_while_if_let =
-        s->if_let_pattern && s->span.m_Start + 3 <= text.size() &&
-        text.compare(s->span.m_Start, 3, "let") == 0;
+        s->m_IfLetPattern && s->m_Span.m_Start + 3 <= text.size() &&
+        text.compare(s->m_Span.m_Start, 3, "let") == 0;
     if (synthetic_while_if_let) {
       return std::nullopt;
     }
     return EnclosingStmt{nullptr, s, next_unsafe};
   }
-  for (const auto* e : {s->expr.get(), s->condition.get(), s->place.get()}) {
+  for (const auto* e : {s->m_Expr.Get(), s->m_Condition.Get(), s->m_Place.Get()}) {
     if (auto found = FindEnclosingStmtInExpr(e, target, next_unsafe, text)) {
       return found;
     }
   }
-  const bool tail_expr = s->kind == Stmt::Expression &&
-                         (s->span.m_End == 0 || s->span.m_End > text.size() ||
-                          text[s->span.m_End - 1] != ';');
+  const bool tail_expr = s->m_Kind == Stmt::Expression &&
+                         (s->m_Span.m_End == 0 || s->m_Span.m_End > text.size() ||
+                          text[s->m_Span.m_End - 1] != ';');
   if (tail_expr) {
     return std::nullopt;
   }
@@ -451,9 +451,9 @@ std::optional<EnclosingStmt> FindEnclosingStmt(const Stmt* s, Span target,
 
 std::optional<EnclosingStmt> FindStmtInModule(const Module& module, Span target,
                                               const std::string& text) {
-  for (const auto& function : module.functions) {
+  for (const auto& function : module.m_Functions) {
     if (auto found =
-            FindEnclosingStmt(function.body.get(), target, false, text)) {
+            FindEnclosingStmt(function.m_Body.Get(), target, false, text)) {
       found->function = &function;
       return found;
     }
@@ -462,20 +462,20 @@ std::optional<EnclosingStmt> FindStmtInModule(const Module& module, Span target,
 }
 
 std::string AssocConstZero(const Type& t) {
-  if (t.form == Type::Named) {
-    if (t.name == "bool") {
+  if (t.m_Form == Type::Form::Named) {
+    if (t.m_Name == "bool") {
       return "false";
     }
-    if (t.character()) {
+    if (t.Character()) {
       return "'a'";
     }
-    if (t.integer()) {
+    if (t.Integer()) {
       return "0";
     }
-    if (t.floating()) {
+    if (t.Floating()) {
       return "0.0";
     }
-    if (t.string_view()) {
+    if (t.StringView()) {
       return "\"\"";
     }
   }
@@ -487,16 +487,16 @@ std::string AssocConstZero(const Type& t) {
 // written and aliased optionals, but never expose a nominal or borrowed type.
 std::optional<std::string> OptionalConstant(const Type& type, size_t depth) {
   const Type* scalar = &type;
-  while (scalar->form == Type::Optional) {
+  while (scalar->m_Form == Type::Form::Optional) {
     ++depth;
-    scalar = scalar->element.get();
+    scalar = scalar->m_Element.get();
   }
-  if (!depth || scalar->form != Type::Named || scalar->args ||
-      !scalar->bits()) {
+  if (!depth || scalar->m_Form != Type::Form::Named || scalar->m_Args ||
+      !scalar->Bits()) {
     return std::nullopt;
   }
   std::string spelling(depth - 1, '(');
-  spelling += scalar->name.str() + "?";
+  spelling += scalar->m_Name.Str() + "?";
   for (size_t i = 1; i < depth; ++i) {
     spelling += ")?";
   }
@@ -510,22 +510,22 @@ std::optional<std::string> AssocConstStub(const Program& program,
                                           const Type& type) {
   const Type* element = &type;
   size_t depth = 0;
-  while (element->form == Type::Optional) {
+  while (element->m_Form == Type::Form::Optional) {
     ++depth;
-    element = element->element.get();
+    element = element->m_Element.get();
   }
   const auto& base = *element;
-  if (base.form != Type::Named || base.args) {
+  if (base.m_Form != Type::Form::Named || base.m_Args) {
     return std::nullopt;
   }
   if (const auto literal = AssocConstZero(base); !literal.empty()) {
     if (depth) {
       return OptionalConstant(base, depth);
     }
-    return display_type(type) + " = " + literal;
+    return DisplayType(type) + " = " + literal;
   }
   const Unit* unit = &home;
-  auto name = base.name.str();
+  auto name = base.m_Name.Str();
   if (const auto dot = name.rfind('.'); dot != std::string::npos) {
     unit = exact_unit(program, home, name.substr(0, dot));
     if (!unit) {
@@ -533,25 +533,25 @@ std::optional<std::string> AssocConstStub(const Program& program,
     }
     name.erase(0, dot + 1);
   }
-  std::string spelling = &home == &root ? DisplayName(base.name.str()) : "";
-  if (const auto symbol = unit->imported_symbols.find(name);
-      symbol != unit->imported_symbols.end()) {
+  std::string spelling = &home == &root ? DisplayName(base.m_Name.Str()) : "";
+  if (const auto symbol = unit->m_ImportedSymbols.find(name);
+      symbol != unit->m_ImportedSymbols.end()) {
     const auto& binding = symbol->second;
-    if (binding.kind != Unit::ImportedSymbol::Alias ||
-        binding.unit >= program.units.size() ||
-        (unit != &home && !binding.reexported)) {
+    if (binding.m_Kind != Unit::ImportedSymbol::Alias ||
+        binding.m_Unit >= program.m_Units.size() ||
+        (unit != &home && !binding.m_Reexported)) {
       return std::nullopt;
     }
-    if (binding.reexported && spelling.empty()) {
+    if (binding.m_Reexported && spelling.empty()) {
       spelling = CallerName(program, root, *unit, name);
     }
-    unit = program.units[binding.unit].get();
-    name = binding.name;
+    unit = program.m_Units[binding.m_Unit].get();
+    name = binding.m_Name;
   }
-  const auto& aliases = unit->module.aliases;
-  const auto alias = std::ranges::find(aliases, name, &TypeAlias::name);
-  if (alias == aliases.end() || !alias->resolved || alias->poisoned ||
-      !alias->generics.empty() || (unit != &root && !alias->public_symbol)) {
+  const auto& aliases = unit->m_Module.m_Aliases;
+  const auto alias = std::ranges::find(aliases, name, &TypeAlias::m_Name);
+  if (alias == aliases.end() || !alias->m_Resolved || alias->m_Poisoned ||
+      !alias->m_Generics.empty() || (unit != &root && !alias->m_PublicSymbol)) {
     return std::nullopt;
   }
   if (spelling.empty()) {
@@ -560,10 +560,10 @@ std::optional<std::string> AssocConstStub(const Program& program,
   if (spelling.empty()) {
     return std::nullopt;
   }
-  if (depth || alias->resolved->form == Type::Optional) {
-    return OptionalConstant(*alias->resolved, depth);
+  if (depth || alias->m_Resolved->m_Form == Type::Form::Optional) {
+    return OptionalConstant(*alias->m_Resolved, depth);
   }
-  const auto literal = AssocConstZero(*alias->resolved);
+  const auto literal = AssocConstZero(*alias->m_Resolved);
   if (literal.empty()) {
     return std::nullopt;
   }
@@ -575,20 +575,20 @@ std::optional<std::string> AssocConstStub(const Program& program,
 bool UnsafeWrapHidesBinding(const EnclosingStmt& found,
                             const std::vector<Token>& tokens) {
   const auto& stmt = *found.stmt;
-  if (stmt.kind != Stmt::Binding) {
+  if (stmt.m_Kind != Stmt::Binding) {
     return false;
   }
-  if (found.scope_end <= stmt.span.m_End || tokens.empty()) {
+  if (found.scope_end <= stmt.m_Span.m_End || tokens.empty()) {
     return true;
   }
-  const auto& name = stmt.name.Str();
+  const auto& name = stmt.m_Name.Str();
   auto it = std::partition_point(
       tokens.begin(), tokens.end(),
-      [&](const Token& t) { return t.span.m_Start < stmt.span.m_End; });
-  for (; it != tokens.end() && it->span.m_Start < found.scope_end; ++it) {
-    if ((it->kind == Token::kWord && it->text == name) ||
-        (it->kind == Token::kText && it->text.find('{') != std::string::npos &&
-         it->text.find(name) != std::string::npos)) {
+      [&](const Token& t) { return t.m_Span.m_Start < stmt.m_Span.m_End; });
+  for (; it != tokens.end() && it->m_Span.m_Start < found.scope_end; ++it) {
+    if ((it->m_Kind == Token::Word && it->m_Text == name) ||
+        (it->m_Kind == Token::Text && it->m_Text.find('{') != std::string::npos &&
+         it->m_Text.find(name) != std::string::npos)) {
       return true;
     }
   }

@@ -9,14 +9,14 @@
 
 namespace Agni {
 CheckIndex::CheckIndex(Program& program, Start start)
-    : program_(program), outer_(program.check_index), declarations_(program) {
+    : program_(program), outer_(program.m_CheckIndex), declarations_(program) {
   if (start == Start::kBodies) {
     PrepareBodies();
   }
-  program_.check_index = this;
+  program_.m_CheckIndex = this;
 }
 
-CheckIndex::~CheckIndex() { program_.check_index = outer_; }
+CheckIndex::~CheckIndex() { program_.m_CheckIndex = outer_; }
 
 void CheckIndex::PrepareBodies() { declarations_.BuildBodyIndexes(program_); }
 

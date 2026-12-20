@@ -10,93 +10,116 @@
 #include "model/Function.hpp"
 #include "source/SourceFile.hpp"
 
-namespace Agni::borrow_internal {
-void BorrowChecker::run(bool check_cancellation, uint64_t* run_counter) {
-  // Include dense reruns, cancellation checks and default-on instance checks.
-  if (run_counter) ++*run_counter;
-  cancellation = check_cancellation;
-  borrow_work() = spent;
-  site_units() = {};
-  site_units()[static_cast<size_t>(Site::other)] =
-      spent;  // split sums to `units`
-  revive_count() = 0;
-  const uint64_t bytes = function.span.m_End - function.span.m_Start;
-  const uint64_t budget = work_budget(bytes, BorrowWorkScale());
-  struct Budget {
-    explicit Budget(uint64_t units) { borrow_budget() = units; }
-    Budget(const Budget&) = delete;
-    Budget& operator=(const Budget&) = delete;
-    ~Budget() { borrow_budget() = UINT64_MAX; }
-  } scope_budget(budget);
-  struct Pools {
-    borrow_place::IdPool* ids;
-    LoanPool* loans;
-    Pools(borrow_place::IdPool& ids, LoanPool& loans)
-        : ids(std::exchange(id_pool(), &ids)),
-          loans(std::exchange(loan_pool(), &loans)) {}
-    Pools(const Pools&) = delete;
-    Pools& operator=(const Pools&) = delete;
-    ~Pools() {
-      id_pool() = ids;
-      loan_pool() = loans;
+namespace Agni::BorrowInternal
+{
+void BorrowChecker::Run(bool checkCancellation, uint64_t* runCounter)
+{
+    // Include dense reruns, cancellation checks and default-on instance checks.
+    if (runCounter)
+    {
+        ++*runCounter;
     }
-  } scope_pools(id_table, loan_table);
-  struct Symbolic {  // sp6e2: RefSets are region handles while this run is
-                     // sparse
-    RegionContext saved;
-    explicit Symbolic(RegionContext context)
-        : saved(std::exchange(CurrentRegions(), context)) {}
-    Symbolic(const Symbolic&) = delete;
-    Symbolic& operator=(const Symbolic&) = delete;
-    ~Symbolic() { CurrentRegions() = saved; }
-  } scope_symbolic(
-      {engine == Agni::Borrow::Engine::Sparse ? &region_table : nullptr,
-       policy.m_Crosscheck, policy.m_SkippedSite});
-  struct Mask {  // D186: stale references masked while this run is sparse
-    bool saved;
-    explicit Mask(bool on) : saved(std::exchange(stale_masked(), on)) {}
-    Mask(const Mask&) = delete;
-    Mask& operator=(const Mask&) = delete;
-    ~Mask() { stale_masked() = saved; }
-  } scope_mask(engine == Agni::Borrow::Engine::Sparse);
-  borrow_abort() = BorrowAbort::none;
-  analyse();
-  if (borrow_abort() == BorrowAbort::addressed_miss) {
-    return;
-  }
-  if (borrow_abort() == BorrowAbort::none) {
-    generic_results.publish(source);
-  }
-  if (borrow_abort() == BorrowAbort::work_budget) {
-    borrow_abort() = BorrowAbort::none;
-    fail_borrow(
-        source, "E0002",
-        "borrow analysis of '" + function.name + "' exceeds its work budget (" +
-            std::to_string(borrow_work()) + " > " + std::to_string(budget) +
-            " for " + std::to_string(bytes) +
-            " source bytes); split the function or pass --borrow-work-scale 0",
-        function.span);
-    return;
-  }
-  if (borrow_aborted()) {
-    return;
-  }
-  // Only reached when analyse() returned with no abort, so the fault hits
-  // exactly the bodies analyse() raised nothing on; a rejected body keeps its
-  // own error. Raising it before analyse() would leave replaces_parameters
-  // unsized, and the E0210 destructor pass indexes [0]
-  // (history.md#hardening-debt, sp6b).
-  if (engine == Agni::Borrow::Engine::Sparse &&
-      policy.m_Fault != Agni::Borrow::Fault::Off &&
-      policy.m_Fault != Agni::Borrow::Fault::Addressed &&
-      policy.m_Fault != Agni::Borrow::Fault::Close &&
-      policy.m_Fault != Agni::Borrow::Fault::Oracle &&
-      policy.m_Fault != Agni::Borrow::Fault::Lost) {
-    fail_borrow(source, "E9000",
-                "internal error: forced sparse borrow-engine fault in '" +
-                    function.name + "' (AGNI_INTERNAL_BORROW_SPARSE_FAULT=" +
-                    Agni::Borrow::FaultName(policy.m_Fault) + ")",
-                function.span);
-  }
+    m_Cancellation = checkCancellation;
+    BorrowWork() = m_Spent;
+    SiteUnits() = {};
+    SiteUnits()[static_cast<size_t>(Site::Other)] = m_Spent; // split sums to `units`
+    ReviveCount() = 0;
+    const uint64_t k_Bytes = m_Function.m_Span.m_End - m_Function.m_Span.m_Start;
+    const uint64_t k_Budget = WorkBudget(k_Bytes, BorrowWorkScale());
+    struct Budget
+    {
+        explicit Budget(uint64_t units)
+        {
+            BorrowBudget() = units;
+        }
+        Budget(const Budget&) = delete;
+        auto operator=(const Budget&) -> Budget& = delete;
+        ~Budget()
+        {
+            BorrowBudget() = UINT64_MAX;
+        }
+    } scopeBudget(k_Budget);
+    struct Pools
+    {
+        BorrowPlace::IdPool* m_Ids;
+        LoanPool* m_Loans;
+        Pools(BorrowPlace::IdPool& ids, LoanPool& loans)
+            : m_Ids(std::exchange(IdPool(), &ids)), m_Loans(std::exchange(LoanPool(), &loans))
+        {
+        }
+        Pools(const Pools&) = delete;
+        auto operator=(const Pools&) -> Pools& = delete;
+        ~Pools()
+        {
+            IdPool() = m_Ids;
+            LoanPool() = m_Loans;
+        }
+    } scopePools(m_IdTable, m_LoanTable);
+    struct Symbolic
+    { // sp6e2: RefSets are region handles while this run is
+      // sparse
+        RegionContext m_Saved;
+        explicit Symbolic(RegionContext context) : m_Saved(std::exchange(CurrentRegions(), context))
+        {
+        }
+        Symbolic(const Symbolic&) = delete;
+        auto operator=(const Symbolic&) -> Symbolic& = delete;
+        ~Symbolic()
+        {
+            CurrentRegions() = m_Saved;
+        }
+    } scopeSymbolic({m_Engine == Agni::Borrow::Engine::Sparse ? &m_RegionTable : nullptr, m_Policy.m_Crosscheck,
+                     m_Policy.m_SkippedSite});
+    struct Mask
+    { // D186: stale references masked while this run is sparse
+        bool m_Saved;
+        explicit Mask(bool on) : m_Saved(std::exchange(StaleMasked(), on))
+        {
+        }
+        Mask(const Mask&) = delete;
+        auto operator=(const Mask&) -> Mask& = delete;
+        ~Mask()
+        {
+            StaleMasked() = m_Saved;
+        }
+    } scopeMask(m_Engine == Agni::Borrow::Engine::Sparse);
+    BorrowAbort() = BorrowAbort::None;
+    Analyse();
+    if (BorrowAbort() == BorrowAbort::AddressedMiss)
+    {
+        return;
+    }
+    if (BorrowAbort() == BorrowAbort::None)
+    {
+        m_GenericResults.Publish(m_Source);
+    }
+    if (BorrowAbort() == BorrowAbort::WorkBudget)
+    {
+        BorrowAbort() = BorrowAbort::None;
+        FailBorrow(m_Source, "E0002",
+                   "borrow analysis of '" + m_Function.m_Name + "' exceeds its work budget (" +
+                       std::to_string(BorrowWork()) + " > " + std::to_string(k_Budget) + " for " +
+                       std::to_string(k_Bytes) + " source bytes); split the function or pass --borrow-work-scale 0",
+                   m_Function.m_Span);
+        return;
+    }
+    if (BorrowAborted())
+    {
+        return;
+    }
+    // Only reached when analyse() returned with no abort, so the fault hits
+    // exactly the bodies analyse() raised nothing on; a rejected body keeps its
+    // own error. Raising it before analyse() would leave replaces_parameters
+    // unsized, and the E0210 destructor pass indexes [0]
+    // (history.md#hardening-debt, sp6b).
+    if (m_Engine == Agni::Borrow::Engine::Sparse && m_Policy.m_Fault != Agni::Borrow::Fault::Off &&
+        m_Policy.m_Fault != Agni::Borrow::Fault::Addressed && m_Policy.m_Fault != Agni::Borrow::Fault::Close &&
+        m_Policy.m_Fault != Agni::Borrow::Fault::Oracle && m_Policy.m_Fault != Agni::Borrow::Fault::Lost)
+    {
+        FailBorrow(m_Source, "E9000",
+                   "internal error: forced sparse borrow-engine fault in '" + m_Function.m_Name +
+                       "' (AGNI_INTERNAL_BORROW_SPARSE_FAULT=" + Agni::Borrow::FaultName(m_Policy.m_Fault) + ")",
+                   m_Function.m_Span);
+    }
 }
-}  // namespace Agni::borrow_internal
+} // namespace Agni::BorrowInternal

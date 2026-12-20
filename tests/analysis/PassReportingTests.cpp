@@ -32,15 +32,15 @@ namespace
 {
 void AddUnit(Agni::Program& program, std::string_view text, bool shipped)
 {
-    auto& unit = *program.units.emplace_back(std::make_unique<Agni::Unit>());
-    unit.storage = std::make_unique<Agni::Source>();
-    unit.source = unit.storage.get();
-    unit.source->m_Text = text;
+    auto& unit = *program.m_Units.emplace_back(std::make_unique<Agni::Unit>());
+    unit.m_Storage = std::make_unique<Agni::Source>();
+    unit.m_Source = unit.m_Storage.get();
+    unit.m_Source->m_Text = text;
     std::vector<Agni::Token> tokens;
-    (void)Agni::TryLex(*unit.source, tokens);
-    (void)Agni::TryParse(*unit.source, tokens, unit.module);
-    unit.source->m_Path = unit.module.name + ".agni";
-    unit.shipped_std = shipped;
+    (void)Agni::TryLex(*unit.m_Source, tokens);
+    (void)Agni::TryParse(*unit.m_Source, tokens, unit.m_Module);
+    unit.m_Source->m_Path = unit.m_Module.m_Name + ".agni";
+    unit.m_ShippedStd = shipped;
 }
 
 struct Capture final
@@ -74,8 +74,8 @@ auto CheckRequest(std::size_t workers, bool reject) -> bool
                    : "module app; import util as u; fn f():i32{return u::value();}",
             false);
     AddUnit(program, "module util; pub fn value():i32{return 2;}", true);
-    program.units.front()->imports.emplace("u", 1);
-    program.order = {1, 0};
+    program.m_Units.front()->m_Imports.emplace("u", 1);
+    program.m_Order = {1, 0};
 
     Agni::BuildWork counters;
     const Agni::WorkScope k_WorkScope(&counters);
@@ -90,19 +90,19 @@ auto CheckRequest(std::size_t workers, bool reject) -> bool
             return false;
         }
         Agni::ClearThreadBail();
-            const auto k_Report = Agni::progress::CurrentPassReport();
-            Agni::check(program, false, nullptr, &k_Report);
-            if (Agni::HasThreadBail())
-            {
-                Agni::ClearThreadBail();
-                stopped = true;
-            }
-            else
-            {
-                std::uint64_t work = 0;
-                stopped = !Agni::TryCheckBorrows(program, work, false, nullptr, &k_Report);
-                Agni::ClearThreadBail();
-            }
+        const auto k_Report = Agni::progress::CurrentPassReport();
+        Agni::check(program, false, nullptr, &k_Report);
+        if (Agni::HasThreadBail())
+        {
+            Agni::ClearThreadBail();
+            stopped = true;
+        }
+        else
+        {
+            std::uint64_t work = 0;
+            stopped = !Agni::TryCheckBorrows(program, work, false, nullptr, &k_Report);
+            Agni::ClearThreadBail();
+        }
     }
     const auto k_Text = lines.str();
     const auto k_Borrow = k_Text.find("\nprogress: borrow 2/2 ");
@@ -122,8 +122,8 @@ auto CheckRetry(std::size_t workers, std::uint64_t& work) -> bool
     Agni::Program program;
     AddUnit(program, "module app; import util as u; fn f():i32{return u::value();}", false);
     AddUnit(program, "module util; pub fn value():i32{var n:i32=1; let r=&n; n=2; return *r;}", true);
-    program.units.front()->imports.emplace("u", 1);
-    program.order = {1, 0};
+    program.m_Units.front()->m_Imports.emplace("u", 1);
+    program.m_Order = {1, 0};
     Agni::check(program, false);
 
     Agni::BuildWork counters;
@@ -144,8 +144,8 @@ auto CheckRetry(std::size_t workers, std::uint64_t& work) -> bool
         stopped = !Agni::TryCheckBorrows(program, work, false, nullptr, &k_Report);
         Agni::SetErrorLimit(k_Limit);
     }
-    const auto& errors = program.units.front()->source->m_Diagnostics;
-    return stopped && !program.borrows_checked && counters.user.m_BorrowRuns == 0 &&
+    const auto& errors = program.m_Units.front()->m_Source->m_Diagnostics;
+    return stopped && !program.m_BorrowsChecked && counters.user.m_BorrowRuns == 0 &&
            counters.standard.m_BorrowRuns == 1 && lines.str().starts_with("progress: borrow 1/2 ") &&
            errors.size() == 2 && errors[0].m_Code == "E0202" && errors[1].m_Code == "E0002" && work > 0;
 }
@@ -156,8 +156,8 @@ auto CheckReentry() -> bool
     Agni::Program program;
     AddUnit(program, "module app; import util as u; fn main(){}", false);
     AddUnit(program, "module util; pub fn value():i32{return 1;}", false);
-    program.units.front()->imports.emplace("u", 1);
-    program.order = {1, 0};
+    program.m_Units.front()->m_Imports.emplace("u", 1);
+    program.m_Order = {1, 0};
     Agni::BuildWork outer;
     const Agni::WorkScope k_WorkScope(&outer);
     Agni::StageMap stages;
@@ -186,13 +186,13 @@ auto CheckReentry() -> bool
     Agni::OriginWork inner;
     const Agni::PassReport k_Inner{{&inner, nullptr}};
     const Agni::DirtyUnitInput k_Edit{1, "module util; pub fn value():i32{return 2;}", {}};
-    const auto k_Result = Agni::recheck_non_root_bodies(program, {k_Edit}, false, work, nullptr, nullptr, &k_Inner);
-    if (!k_Result.applied || inner.m_BodiesChecked != 1 || inner.m_BorrowRuns != 1)
+    const auto k_Result = Agni::RecheckNonRootBodies(program, {k_Edit}, false, work, nullptr, nullptr, &k_Inner);
+    if (!k_Result.m_Applied || inner.m_BodiesChecked != 1 || inner.m_BorrowRuns != 1)
     {
         return false;
     }
     const auto k_CheckInstance = Agni::TryInstanceBorrowChecker(program, &work, k_Inner.m_Work);
-    if (!k_CheckInstance(1, program.units[1]->module.functions.front()))
+    if (!k_CheckInstance(1, program.m_Units[1]->m_Module.m_Functions.front()))
     {
         return false;
     }

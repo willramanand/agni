@@ -38,8 +38,8 @@ std::pair<const Interface*, const Unit*> InterfaceNamed(
       return {nullptr, nullptr};
     }
   }
-  for (const auto& interface : home->module.interfaces) {
-    if (interface.name == name) {
+  for (const auto& interface : home->m_Module.m_Interfaces) {
+    if (interface.m_Name == name) {
       return {&interface, home};
     }
   }
@@ -76,8 +76,8 @@ Span WordAfter(const std::string& text, size_t from, std::string_view keyword,
 // The unit whose module holds `interface` (pointer into its interfaces), or
 // null.
 const Unit* UnitDeclaring(const Program& program, const Interface* interface) {
-  for (const auto& unit : program.units) {
-    const auto& all = unit->module.interfaces;
+  for (const auto& unit : program.m_Units) {
+    const auto& all = unit->m_Module.m_Interfaces;
     if (!all.empty() && &all.front() <= interface && interface <= &all.back()) {
       return unit.get();
     }
@@ -89,17 +89,17 @@ const Unit* UnitDeclaring(const Program& program, const Interface* interface) {
 // first `=`).
 Span AssociatedNameSpan(const std::string& text,
                         const AssociatedDefinition& definition) {
-  const auto end = std::min(definition.span.m_End, text.size());
-  const auto equals = text.find('=', definition.span.m_Start);
+  const auto end = std::min(definition.m_Span.m_End, text.size());
+  const auto equals = text.find('=', definition.m_Span.m_Start);
   if (equals == std::string::npos || equals >= end) {
     return {};
   }
   auto stop = equals;
-  while (stop > definition.span.m_Start &&
+  while (stop > definition.m_Span.m_Start &&
          std::isspace(static_cast<unsigned char>(text[stop - 1]))) {
     --stop;
   }
-  return {stop - std::min(stop, definition.name.size()), stop};
+  return {stop - std::min(stop, definition.m_Name.size()), stop};
 }
 
 // The `fn T.m` methods meeting requirement `requirement` of `owner` in every
@@ -113,38 +113,38 @@ std::vector<Location> RequirementMethods(const Program& program,
   std::vector<Location> out;
   std::set<std::pair<std::string, size_t>> seen;
   const auto add = [&](const Unit& unit, const Function& function) {
-    const auto described = describe(unit, function);
-    if (!seen.emplace(described.target, described.declaration.m_Start).second) {
+    const auto described = Describe(unit, function);
+    if (!seen.emplace(described.m_Target, described.m_Declaration.m_Start).second) {
       return;
     }
     Location where;
-    where.m_File = described.target;
-    where.m_Bytes = described.declaration;
+    where.m_File = described.m_Target;
+    where.m_Bytes = described.m_Declaration;
     out.push_back(std::move(where));
   };
-  const auto suffix = "." + requirement.name;
-  for (const auto& unit : program.units) {
-    for (const auto& function : unit->module.functions) {
-      if (!function.conformance_statement || !function.name.ends_with(suffix) ||
-          *function.conformance_statement >=
-              unit->module.statement_records.size()) {
+  const auto suffix = "." + requirement.m_Name;
+  for (const auto& unit : program.m_Units) {
+    for (const auto& function : unit->m_Module.m_Functions) {
+      if (!function.m_ConformanceStatement || !function.m_Name.ends_with(suffix) ||
+          *function.m_ConformanceStatement >=
+              unit->m_Module.m_StatementRecords.size()) {
         continue;
       }
       const auto& record =
-          unit->module.statement_records[*function.conformance_statement];
-      if (InterfaceNamed(program, *unit, record.interface_type.name).first ==
+          unit->m_Module.m_StatementRecords[*function.m_ConformanceStatement];
+      if (InterfaceNamed(program, *unit, record.m_InterfaceType.m_Name).first ==
           &owner) {
         add(*unit, function);
       }
     }
   }
-  for (const auto& [key, value] : program.conformance_methods) {
-    if (std::get<0>(key) != &owner || std::get<3>(key) != requirement.name ||
+  for (const auto& [key, value] : program.m_ConformanceMethods) {
+    if (std::get<0>(key) != &owner || std::get<3>(key) != requirement.m_Name ||
         !value.first) {
       continue;
     }
-    for (const auto& unit : program.units) {
-      const auto& functions = unit->module.functions;
+    for (const auto& unit : program.m_Units) {
+      const auto& functions = unit->m_Module.m_Functions;
       if (!functions.empty() && value.first >= &functions.front() &&
           value.first <= &functions.back()) {
         add(*unit, *value.first);
@@ -159,16 +159,16 @@ std::string InterfaceSummary(const Interface& interface) {
   // R5.7b (D840): an `unsafe interface` says so (implementing it is the unsafe
   // act).
   std::string text = std::string("```agni\n") +
-                     (interface.unsafe_interface ? "unsafe " : "") +
-                     "interface " + interface.name + "\n```";
+                     (interface.m_UnsafeInterface ? "unsafe " : "") +
+                     "interface " + interface.m_Name + "\n```";
   std::string needs;
-  for (const auto& type : interface.types) {
+  for (const auto& type : interface.m_Types) {
     needs +=
-        (needs.empty() ? "" : ", ") + std::string("`type ") + type.name + "`";
+        (needs.empty() ? "" : ", ") + std::string("`type ") + type.m_Name + "`";
   }
-  for (const auto& requirement : interface.requirements) {
+  for (const auto& requirement : interface.m_Requirements) {
     needs += (needs.empty() ? "" : ", ") + std::string("`fn ") +
-             requirement.name + "`";
+             requirement.m_Name + "`";
   }
   return needs.empty() ? text : text + "\n\nRequires " + needs + ".";
 }
@@ -180,20 +180,20 @@ std::string InterfaceSummary(const Interface& interface) {
 // checker's short-form rule).
 const Interface* AssociatedInterface(const Program& program, const Unit& unit,
                                      const AssociatedDefinition& definition) {
-  if (definition.interface) {
-    return InterfaceNamed(program, unit, definition.interface->name).first;
+  if (definition.m_Interface) {
+    return InterfaceNamed(program, unit, definition.m_Interface->m_Name).first;
   }
-  const std::string owner = definition.owner.name;
-  for (const auto& c : unit.module.conformances) {
-    if (std::string(c.target.name) != owner) {
+  const std::string owner = definition.m_Owner.m_Name;
+  for (const auto& c : unit.m_Module.m_Conformances) {
+    if (std::string(c.m_Target.m_Name) != owner) {
       continue;
     }
     const auto* interface =
-        InterfaceNamed(program, unit, c.interface_type.name).first;
+        InterfaceNamed(program, unit, c.m_InterfaceType.m_Name).first;
     if (interface &&
-        std::any_of(interface->types.begin(), interface->types.end(),
+        std::any_of(interface->m_Types.begin(), interface->m_Types.end(),
                     [&](const AssociatedType& t) {
-                      return t.name == definition.name;
+                      return t.m_Name == definition.m_Name;
                     })) {
       return interface;
     }
@@ -207,19 +207,19 @@ std::vector<std::string> SatisfiedRequirements(const Program& program,
                                                const Unit& unit,
                                                const Function& function) {
   std::vector<std::string> out;
-  if (function.conformance_statement &&
-      *function.conformance_statement < unit.module.statement_records.size()) {
+  if (function.m_ConformanceStatement &&
+      *function.m_ConformanceStatement < unit.m_Module.m_StatementRecords.size()) {
     const auto& record =
-        unit.module.statement_records[*function.conformance_statement];
+        unit.m_Module.m_StatementRecords[*function.m_ConformanceStatement];
     if (const auto* interface =
-            InterfaceNamed(program, unit, record.interface_type.name).first) {
-      out.push_back(interface->name + "." +
-                    function.name.substr(function.name.rfind('.') + 1));
+            InterfaceNamed(program, unit, record.m_InterfaceType.m_Name).first) {
+      out.push_back(interface->m_Name + "." +
+                    function.m_Name.substr(function.m_Name.rfind('.') + 1));
     }
   }
-  for (const auto& [key, value] : program.conformance_methods) {
+  for (const auto& [key, value] : program.m_ConformanceMethods) {
     if (value.first == &function && std::get<0>(key)) {
-      auto text = std::get<0>(key)->name + "." + std::get<3>(key);
+      auto text = std::get<0>(key)->m_Name + "." + std::get<3>(key);
       if (std::find(out.begin(), out.end(), text) == out.end()) {
         out.push_back(std::move(text));
       }
@@ -235,11 +235,11 @@ std::vector<std::string> SatisfiedRequirements(const Program& program,
 // offers (declaration first).
 std::optional<ConformanceSite> FindConformanceSite(const Analysis& analysis,
                                                    size_t offset) {
-  if (!analysis.program || analysis.program->units.empty()) {
+  if (!analysis.program || analysis.program->m_Units.empty()) {
     return std::nullopt;
   }
   const auto& program = *analysis.program;
-  const auto& unit = *program.units[0];
+  const auto& unit = *program.m_Units[0];
   const auto& text = analysis.source->m_Text;
   const auto contains = [&](Span span) {
     return span.m_Start <= offset && offset < span.m_End;
@@ -247,19 +247,19 @@ std::optional<ConformanceSite> FindConformanceSite(const Analysis& analysis,
   const auto interface_location = [&](const Interface& interface,
                                       const Unit& home) {
     Location where;
-    where.m_File = home.source->m_Path;
-    where.m_Bytes = WordAfter(home.source->m_Text, interface.span.m_Start,
-                            "interface", interface.name);
+    where.m_File = home.m_Source->m_Path;
+    where.m_Bytes = WordAfter(home.m_Source->m_Text, interface.m_Span.m_Start,
+                            "interface", interface.m_Name);
     if (where.m_Bytes.m_End == 0) {
-      where.m_Bytes = interface.span;
+      where.m_Bytes = interface.m_Span;
     }
     return where;
   };
-  for (const auto& c : unit.module.conformances) {
+  for (const auto& c : unit.m_Module.m_Conformances) {
     // The interface path only (is1-c3 review): a type argument (`T` in `impl
     // Into<T>`) is the generic site's / a type reference's, not the
     // interface's.
-    Span path = c.interface_span;
+    Span path = c.m_InterfaceSpan;
     if (const auto open = text.find('<', path.m_Start);
         open != std::string::npos && open < path.m_End) {
       path.m_End = open;
@@ -268,29 +268,29 @@ std::optional<ConformanceSite> FindConformanceSite(const Analysis& analysis,
       continue;
     }
     const auto [interface, home] =
-        InterfaceNamed(program, unit, c.interface_type.name);
+        InterfaceNamed(program, unit, c.m_InterfaceType.m_Name);
     if (!interface) {
       return std::nullopt;
     }
     ConformanceSite site{path, InterfaceSummary(*interface), {}};
-    site.note += "\n\n`" + display_type(c.target) + "` conforms to `" +
-                 display_type(c.interface_type) + "`" +
-                 (c.statement ? " (statement)." : " (declaration list).");
+    site.note += "\n\n`" + DisplayType(c.m_Target) + "` conforms to `" +
+                 DisplayType(c.m_InterfaceType) + "`" +
+                 (c.m_Statement ? " (statement)." : " (declaration list).");
     site.targets.push_back(interface_location(*interface, *home));
     return site;
   }
-  for (const auto& definition : unit.module.associated_definitions) {
+  for (const auto& definition : unit.m_Module.m_AssociatedDefinitions) {
     const auto name = AssociatedNameSpan(text, definition);
     if (!contains(name)) {
       continue;
     }
     const auto* interface = AssociatedInterface(program, unit, definition);
     const auto resolved =
-        definition.resolved ? definition.resolved : definition.type;
+        definition.m_Resolved ? definition.m_Resolved : definition.m_Type;
     // The head as spelled (is1-c3 review): `Holder.Item`, `u32.Show.Item`, not
     // the internal `main.Holder` nor a dropped `.I<A>` qualifier.
-    std::string head = definition.name;
-    if (const auto keyword = text.find("type", definition.span.m_Start);
+    std::string head = definition.m_Name;
+    if (const auto keyword = text.find("type", definition.m_Span.m_Start);
         keyword != std::string::npos && keyword + 4 < name.m_Start) {
       auto from = keyword + 4;
       while (from < name.m_Start &&
@@ -301,43 +301,43 @@ std::optional<ConformanceSite> FindConformanceSite(const Analysis& analysis,
     }
     ConformanceSite site{
         name,
-        "```agni\ntype " + head + " = " + display_type(*resolved) + "\n```",
+        "```agni\ntype " + head + " = " + DisplayType(*resolved) + "\n```",
         {}};
     if (!interface) {
-      site.note += "\n\nNo conformance of `" + display_type(definition.owner) +
-                   "` declares `" + definition.name + "`.";
+      site.note += "\n\nNo conformance of `" + DisplayType(definition.m_Owner) +
+                   "` declares `" + definition.m_Name + "`.";
       return site;
     }
-    site.note += "\n\nAssociated type `" + definition.name + "` of `" +
-                 display_type(definition.owner) + "` for `" + interface->name +
+    site.note += "\n\nAssociated type `" + definition.m_Name + "` of `" +
+                 DisplayType(definition.m_Owner) + "` for `" + interface->m_Name +
                  "`.";
     const auto* home = UnitDeclaring(program, interface);
-    for (const auto& type : interface->types) {
-      if (type.name == definition.name && home) {
+    for (const auto& type : interface->m_Types) {
+      if (type.m_Name == definition.m_Name && home) {
         Location where;
-        where.m_File = home->source->m_Path;
-        where.m_Bytes = type.span;
+        where.m_File = home->m_Source->m_Path;
+        where.m_Bytes = type.m_Span;
         site.targets.push_back(std::move(where));
       }
     }
     return site;
   }
-  for (const auto& interface : unit.module.interfaces) {
-    for (const auto& requirement : interface.requirements) {
-      const auto at = describe(unit, requirement).declaration;
+  for (const auto& interface : unit.m_Module.m_Interfaces) {
+    for (const auto& requirement : interface.m_Requirements) {
+      const auto at = Describe(unit, requirement).m_Declaration;
       if (!contains(at)) {
         continue;
       }
       const auto methods = RequirementMethods(program, interface, requirement);
       ConformanceSite site{
           at,
-          "```agni\n" + interface.name + "." + requirement.name +
-              "\n```\n\nRequirement `" + requirement.name + "` of interface `" +
-              interface.name + "`, met by " + std::to_string(methods.size()) +
+          "```agni\n" + interface.m_Name + "." + requirement.m_Name +
+              "\n```\n\nRequirement `" + requirement.m_Name + "` of interface `" +
+              interface.m_Name + "`, met by " + std::to_string(methods.size()) +
               (methods.size() == 1 ? " method." : " methods."),
           {}};
       Location self;
-      self.m_File = unit.source->m_Path;
+      self.m_File = unit.m_Source->m_Path;
       self.m_Bytes = at;
       site.targets.push_back(std::move(self));
       site.targets.insert(site.targets.end(), methods.begin(), methods.end());
@@ -354,20 +354,20 @@ std::optional<ConformanceSite> FindConformanceSite(const Analysis& analysis,
 std::vector<Location> InterfaceImplMethods(
     const std::optional<Program>& program, const SymbolReference& found) {
   std::vector<Location> out;
-  if (!program || found.kind != SymbolReference::Function) {
+  if (!program || found.m_Kind != SymbolReference::Function) {
     return out;
   }
   const Interface* owner = nullptr;
   const Function* requirement = nullptr;
-  for (const auto& unit : program->units) {
-    if (unit->source->m_Path != found.target) {
+  for (const auto& unit : program->m_Units) {
+    if (unit->m_Source->m_Path != found.m_Target) {
       continue;
     }
-    for (const auto& interface : unit->module.interfaces) {
-      for (const auto& r : interface.requirements) {
-        const auto at = describe(*unit, r).declaration;
-        if (at.m_Start == found.declaration.m_Start &&
-            at.m_End == found.declaration.m_End) {
+    for (const auto& interface : unit->m_Module.m_Interfaces) {
+      for (const auto& r : interface.m_Requirements) {
+        const auto at = Describe(*unit, r).m_Declaration;
+        if (at.m_Start == found.m_Declaration.m_Start &&
+            at.m_End == found.m_Declaration.m_End) {
           owner = &interface;
           requirement = &r;
         }
@@ -389,8 +389,8 @@ std::vector<Location> Server::RequirementSites(
       return methods;
     }
     Location self;
-    self.m_File = found->target;
-    self.m_Bytes = found->declaration;
+    self.m_File = found->m_Target;
+    self.m_Bytes = found->m_Declaration;
     methods.insert(methods.begin(), std::move(self));
     return methods;
   }

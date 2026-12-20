@@ -43,20 +43,20 @@ constexpr std::array<std::string_view, 19> kBuiltinTypes = {
 // 8), so it reads `static NAME` (`thread_local static NAME`), never `var` /
 // `let`.
 std::string GlobalDetail(const GlobalDeclaration& item) {
-  if (item.is_static) {
-    return (item.per_thread ? "thread_local static " : "static ") + item.name;
+  if (item.m_IsStatic) {
+    return (item.m_PerThread ? "thread_local static " : "static ") + item.m_Name;
   }
-  return (item.mutable_binding ? "var " : "let ") + item.name;
+  return (item.m_MutableBinding ? "var " : "let ") + item.m_Name;
 }
 
 std::string CallSnippet(const Function& function, const std::string& label,
                         bool receiver) {
   std::string snippet = label + "(";
   size_t number = 0;
-  for (size_t i = receiver ? 1 : 0; i < function.parameters.size(); ++i) {
+  for (size_t i = receiver ? 1 : 0; i < function.m_Parameters.size(); ++i) {
     snippet += number ? ", " : "";
     snippet += "${" + std::to_string(++number) + ":" +
-               function.parameters[i].name + "}";
+               function.m_Parameters[i].m_Name + "}";
   }
   return snippet + ")$0";
 }
@@ -71,16 +71,16 @@ class Collector {
   Docs docs_;
 
   const Unit* UnitOf(const std::string& module_name) const {
-    for (const auto& unit : program_.units) {
-      if (unit->module.name == module_name) {
+    for (const auto& unit : program_.m_Units) {
+      if (unit->m_Module.m_Name == module_name) {
         return unit.get();
       }
     }
     return nullptr;
   }
   bool Visible(const Unit& owner, bool public_symbol) const {
-    return public_symbol || &owner.module == &root_.module ||
-           owner.module.name == root_.module.name;
+    return public_symbol || &owner.m_Module == &root_.m_Module ||
+           owner.m_Module.m_Name == root_.m_Module.m_Name;
   }
   static Candidate Entry(std::string label, int kind, Group group,
                          std::string detail = {}) {
@@ -102,7 +102,7 @@ class Collector {
       local_labels_.insert(candidate.label);
     }
     if (owner && declaration.m_End > declaration.m_Start) {
-      candidate.documentation = docs_(owner->source->m_Text, declaration);
+      candidate.documentation = docs_(owner->m_Source->m_Text, declaration);
     }
     items_.push_back(std::move(candidate));
   }
@@ -113,8 +113,8 @@ class Collector {
   const Function* FunctionNamed(const Module& module, const std::string& name) {
     auto [at, fresh] = function_index_.try_emplace(&module);
     if (fresh) {
-      for (const auto& item : module.functions) {
-        at->second.emplace(item.name, &item);
+      for (const auto& item : module.m_Functions) {
+        at->second.emplace(item.m_Name, &item);
       }
     }
     auto found = at->second.find(name);
@@ -126,10 +126,10 @@ class Collector {
     Add({label,
          kind,
          group,
-         ShortDetail(std::move(described.detail)),
+         ShortDetail(std::move(described.m_Detail)),
          {},
          std::move(snippet)},
-        &owner, described.declaration);
+        &owner, described.m_Declaration);
   }
 
  public:
@@ -137,7 +137,7 @@ class Collector {
       false;  // the text after the cursor does not already open a call
   Collector(const Program& analyzed, bool snippet_support)
       : program_(analyzed),
-        root_(*analyzed.units.front()),
+        root_(*analyzed.m_Units.front()),
         snippets_(snippet_support) {}
   std::vector<Candidate> Take() { return std::move(items_); }
   void Keywords(bool items_only) {
@@ -163,39 +163,39 @@ class Collector {
   }
   void Locals(const std::vector<CompletionProbe::Local>& bindings) {
     for (const auto& local : bindings) {
-      Add(Entry(local.name, kVariableItem, kLocals, local.detail));
+      Add(Entry(local.m_Name, kVariableItem, kLocals, local.m_Detail));
     }
   }
   void AddFunction(const Unit& owner, const Function& function,
                    const std::string& label, bool receiver) {
-    const bool method = function.name.find('.') != std::string::npos;
+    const bool method = function.m_Name.find('.') != std::string::npos;
     AddDescribed(label, method ? kMethodItem : kFunctionItem, kItems, owner,
-                 describe(owner, function),
+                 Describe(owner, function),
                  snippets_ && call_snippets_
                      ? CallSnippet(function, label, receiver)
                      : std::string{});
   }
   // Items of a module: everything when it is the root's own, else pub ones.
   void ModuleItems(const Unit& owner, bool values, bool types) {
-    const auto& module = owner.module;
+    const auto& module = owner.m_Module;
     if (values) {
-      for (const auto& item : module.functions) {
-        if (item.name.find('.') == std::string::npos &&
-            item.destructor_target.empty() && !item.test &&
-            Visible(owner, item.public_symbol)) {
-          AddFunction(owner, item, item.name, false);
+      for (const auto& item : module.m_Functions) {
+        if (item.m_Name.find('.') == std::string::npos &&
+            item.m_DestructorTarget.empty() && !item.m_Test &&
+            Visible(owner, item.m_PublicSymbol)) {
+          AddFunction(owner, item, item.m_Name, false);
         }
       }
-      for (const auto& item : module.constants) {
-        if (Visible(owner, item.public_symbol) && !item.name.starts_with('$')) {
-          AddDescribed(item.name, kConstantItem, kItems, owner,
-                       describe(owner, item));
+      for (const auto& item : module.m_Constants) {
+        if (Visible(owner, item.m_PublicSymbol) && !item.m_Name.starts_with('$')) {
+          AddDescribed(item.m_Name, kConstantItem, kItems, owner,
+                       Describe(owner, item));
         }
       }
-      for (const auto& item : module.globals) {
-        if (Visible(owner, item.public_symbol)) {
-          Add(Entry(item.name, kVariableItem, kItems, GlobalDetail(item)),
-              &owner, IdentifierSpan(owner.source->m_Text, item.span, item.name));
+      for (const auto& item : module.m_Globals) {
+        if (Visible(owner, item.m_PublicSymbol)) {
+          Add(Entry(item.m_Name, kVariableItem, kItems, GlobalDetail(item)),
+              &owner, IdentifierSpan(owner.m_Source->m_Text, item.m_Span, item.m_Name));
         }
       }
     }
@@ -204,22 +204,22 @@ class Collector {
     }
     // Types name initializers, variants and static methods in value positions
     // too.
-    for (const auto& item : module.structures) {
-      if (Visible(owner, item.public_symbol)) {
-        AddDescribed(item.name, kStructItem, kItems, owner,
-                     describe(owner, item));
+    for (const auto& item : module.m_Structures) {
+      if (Visible(owner, item.m_PublicSymbol)) {
+        AddDescribed(item.m_Name, kStructItem, kItems, owner,
+                     Describe(owner, item));
       }
     }
-    for (const auto& item : module.enumerations) {
-      if (Visible(owner, item.public_symbol)) {
-        AddDescribed(item.name, kEnumItem, kItems, owner,
-                     describe(owner, item));
+    for (const auto& item : module.m_Enumerations) {
+      if (Visible(owner, item.m_PublicSymbol)) {
+        AddDescribed(item.m_Name, kEnumItem, kItems, owner,
+                     Describe(owner, item));
       }
     }
-    for (const auto& item : module.aliases) {
-      if (Visible(owner, item.public_symbol)) {
-        AddDescribed(item.name, kTypeItem, kItems, owner,
-                     describe(owner, item));
+    for (const auto& item : module.m_Aliases) {
+      if (Visible(owner, item.m_PublicSymbol)) {
+        AddDescribed(item.m_Name, kTypeItem, kItems, owner,
+                     Describe(owner, item));
       }
     }
     if (&owner != &root_) {
@@ -229,72 +229,72 @@ class Collector {
   // `import m::{a, b}` names and `import m as x` modules of the root unit.
   void Imports(bool values) {
     ImportedNames(root_, values, false);
-    for (const auto& [name, index] : root_.imports) {
-      const auto& owner = *program_.units.at(index);
-      Add(Entry(name, kModuleItem, kModules, describe_module(owner).detail));
+    for (const auto& [name, index] : root_.m_Imports) {
+      const auto& owner = *program_.m_Units.at(index);
+      Add(Entry(name, kModuleItem, kModules, DescribeModule(owner).m_Detail));
     }
   }
   // The names `from` binds by symbol import; `reexported_only` = its `pub
   // import`s (R5.3d slice 2: `memory::` lists the facade's re-exports beside
   // its own items).
   void ImportedNames(const Unit& from, bool values, bool reexported_only) {
-    for (const auto& [name, symbol] : from.imported_symbols) {
-      if (reexported_only && !symbol.reexported) {
+    for (const auto& [name, symbol] : from.m_ImportedSymbols) {
+      if (reexported_only && !symbol.m_Reexported) {
         continue;
       }
-      const auto& owner = *program_.units.at(symbol.unit);
-      const auto& module = owner.module;
+      const auto& owner = *program_.m_Units.at(symbol.m_Unit);
+      const auto& module = owner.m_Module;
       using Kind = Unit::ImportedSymbol::Kind;
-      const auto key = module.name + '.' + symbol.name;
-      switch (symbol.kind) {
+      const auto key = module.m_Name + '.' + symbol.m_Name;
+      switch (symbol.m_Kind) {
         case Kind::Function:
           if (values) {
-            if (const auto* item = FunctionNamed(module, symbol.name)) {
+            if (const auto* item = FunctionNamed(module, symbol.m_Name)) {
               AddFunction(owner, *item, name, false);
             }
           }
           break;
         case Kind::Constant:
-          if (values && module.constant_index) {
-            if (auto at = module.constant_index->find(symbol.name);
-                at != module.constant_index->end()) {
-              const auto& item = module.constants.at(at->second);
+          if (values && module.m_ConstantIndex) {
+            if (auto at = module.m_ConstantIndex->find(symbol.m_Name);
+                at != module.m_ConstantIndex->end()) {
+              const auto& item = module.m_Constants.at(at->second);
               AddDescribed(name, kConstantItem, kItems, owner,
-                           describe(owner, item));
+                           Describe(owner, item));
             }
           }
           break;
         case Kind::Structure:
-          if (auto at = program_.structures->find(key);
-              at != program_.structures->end()) {
+          if (auto at = program_.m_Structures->find(key);
+              at != program_.m_Structures->end()) {
             AddDescribed(name, kStructItem, kItems, owner,
-                         describe(owner, *at->second));
+                         Describe(owner, *at->second));
           }
           break;
         case Kind::Enumeration:
-          if (auto at = program_.enumerations->find(key);
-              at != program_.enumerations->end()) {
+          if (auto at = program_.m_Enumerations->find(key);
+              at != program_.m_Enumerations->end()) {
             AddDescribed(name, kEnumItem, kItems, owner,
-                         describe(owner, *at->second));
+                         Describe(owner, *at->second));
           }
           break;
         case Kind::Alias:
-          if (module.alias_index) {
-            if (auto at = module.alias_index->find(symbol.name);
-                at != module.alias_index->end()) {
-              const auto& item = module.aliases.at(at->second);
+          if (module.m_AliasIndex) {
+            if (auto at = module.m_AliasIndex->find(symbol.m_Name);
+                at != module.m_AliasIndex->end()) {
+              const auto& item = module.m_Aliases.at(at->second);
               AddDescribed(name, kTypeItem, kItems, owner,
-                           describe(owner, item));
+                           Describe(owner, item));
             }
           }
           break;
         case Kind::Interface:  // D733: `import std::ops::Add;`
-          Add(Entry(name, kInterfaceItem, kItems, "interface " + symbol.name));
+          Add(Entry(name, kInterfaceItem, kItems, "interface " + symbol.m_Name));
           break;
         case Kind::Static:  // HX1.4 (L13): `import m::COUNTER;`
           if (values) {
-            for (const auto& item : module.globals) {
-              if (item.name == symbol.name) {
+            for (const auto& item : module.m_Globals) {
+              if (item.m_Name == symbol.m_Name) {
                 Add(Entry(name, kVariableItem, kItems, GlobalDetail(item)));
                 break;
               }
@@ -341,20 +341,20 @@ class Collector {
     if (!static_only) {
       SealedMembers(key, array);
     }
-    const auto found = program_.structures->find(key);
-    if (found == program_.structures->end()) {
-      if (program_.enumerations) {
-        if (const auto ef = program_.enumerations->find(key);
-            ef != program_.enumerations->end()) {
+    const auto found = program_.m_Structures->find(key);
+    if (found == program_.m_Structures->end()) {
+      if (program_.m_Enumerations) {
+        if (const auto ef = program_.m_Enumerations->find(key);
+            ef != program_.m_Enumerations->end()) {
           const auto& enumeration = *ef->second;
-          const auto* owner = UnitOf(enumeration.module_name);
-          if (!owner || !Visible(*owner, enumeration.public_symbol)) {
+          const auto* owner = UnitOf(enumeration.m_ModuleName);
+          if (!owner || !Visible(*owner, enumeration.m_PublicSymbol)) {
             return;
           }
-          if (enumeration.has_backing_int()) {
-            const auto repr = display_type(*enumeration.repr_type);
+          if (enumeration.HasBackingInt()) {
+            const auto repr = DisplayType(*enumeration.m_ReprType);
             if (static_only) {
-              const auto ename = display_type(enumeration.type);
+              const auto ename = DisplayType(enumeration.m_Type);
               Add({"from_raw",
                    kMethodItem,
                    kItems,
@@ -370,12 +370,12 @@ class Collector {
                    snippets_ && call_snippets_ ? "raw()$0" : ""});
             }
           }
-          const auto prefix = enumeration.name + '.';
-          for (const auto& item : owner->module.functions) {
-            if (item.name.starts_with(prefix) && item.receiver != static_only &&
-                Visible(*owner, item.public_symbol)) {
-              AddFunction(*owner, item, item.name.substr(prefix.size()),
-                          item.receiver);
+          const auto prefix = enumeration.m_Name + '.';
+          for (const auto& item : owner->m_Module.m_Functions) {
+            if (item.m_Name.starts_with(prefix) && item.m_Receiver != static_only &&
+                Visible(*owner, item.m_PublicSymbol)) {
+              AddFunction(*owner, item, item.m_Name.substr(prefix.size()),
+                          item.m_Receiver);
             }
           }
         }
@@ -383,31 +383,31 @@ class Collector {
       return;
     }
     const auto& structure = *found->second;
-    if (structure.tuple) {
+    if (structure.m_Tuple) {
       if (!static_only) {
-        const auto owner_name = display_type(structure.type);
-        for (const auto& field : structure.fields) {
+        const auto owner_name = DisplayType(structure.m_Type);
+        for (const auto& field : structure.m_Fields) {
           Add(Entry(
-              field.name, kFieldItem, kItems,
-              owner_name + "." + field.name + ": " + display_type(field.type)));
+              field.m_Name, kFieldItem, kItems,
+              owner_name + "." + field.m_Name + ": " + DisplayType(field.m_Type)));
         }
       }
       return;
     }
-    const auto* owner = UnitOf(structure.module_name);
-    if (!owner || !Visible(*owner, structure.public_symbol)) {
+    const auto* owner = UnitOf(structure.m_ModuleName);
+    if (!owner || !Visible(*owner, structure.m_PublicSymbol)) {
       return;
     }
     if (!static_only) {
-      for (const auto& field : structure.fields) {
-        if (Visible(*owner, field.public_symbol)) {
-          AddDescribed(field.name, kFieldItem, kItems, *owner,
-                       describe(*owner, structure, field));
+      for (const auto& field : structure.m_Fields) {
+        if (Visible(*owner, field.m_PublicSymbol)) {
+          AddDescribed(field.m_Name, kFieldItem, kItems, *owner,
+                       Describe(*owner, structure, field));
         }
       }
     }
     if (!static_only &&
-        (structure.name == "Slice" || structure.name == "SliceMut")) {
+        (structure.m_Name == "Slice" || structure.m_Name == "SliceMut")) {
       Add({"enumerate",
            kMethodItem,
            kItems,
@@ -415,18 +415,18 @@ class Collector {
            {},
            snippets_ && call_snippets_ ? "enumerate()$0" : ""});
     }
-    const auto prefix = structure.name + '.';
-    for (const auto& item : owner->module.functions) {
-      if (item.name.starts_with(prefix) && item.receiver != static_only &&
-          Visible(*owner, item.public_symbol)) {
-        AddFunction(*owner, item, item.name.substr(prefix.size()),
-                    item.receiver);
+    const auto prefix = structure.m_Name + '.';
+    for (const auto& item : owner->m_Module.m_Functions) {
+      if (item.m_Name.starts_with(prefix) && item.m_Receiver != static_only &&
+          Visible(*owner, item.m_PublicSymbol)) {
+        AddFunction(*owner, item, item.m_Name.substr(prefix.size()),
+                    item.m_Receiver);
       }
     }
     if (!static_only &&
-        program_.is_lang_item(Agni::LangItem::Atomic, &structure)) {
-      AtomicMembers(structure.instance_args.size() == 1
-                        ? &structure.instance_args[0]
+        program_.IsLangItem(Agni::LangItem::Atomic, &structure)) {
+      AtomicMembers(structure.m_InstanceArgs.size() == 1
+                        ? &structure.m_InstanceArgs[0]
                         : nullptr);
     }
   }
@@ -435,9 +435,9 @@ class Collector {
   // `<name>_explicit` with its MemoryOrder parameters. Only the ops `value`
   // (the instance's T; null = unknown, all ops) has, by the checker's rule.
   void AtomicMembers(const Type* value) {
-    const bool pointer = value && (value->pointer() || value->null_niche());
+    const bool pointer = value && (value->Pointer() || value->NullNiche());
     const bool flag =
-        value && value->form == Type::Named && value->name.str() == "bool";
+        value && value->m_Form == Type::Form::Named && value->m_Name.Str() == "bool";
     for (const auto& op : Agni::atomic_methods) {
       if (!Agni::atomic_method_allowed(op, pointer, flag)) {
         continue;
@@ -466,23 +466,23 @@ class Collector {
   // Checker::sealed_method answers), a scalar its own.
   void SealedMembers(const std::string& key, bool array) {
     std::vector<std::string_view> names;
-    names.reserve(program_.sealed_methods.size());
-    for (const auto& [name, candidates] : program_.sealed_methods) {
+    names.reserve(program_.m_SealedMethods.size());
+    for (const auto& [name, candidates] : program_.m_SealedMethods) {
       (void)candidates;
       names.push_back(name);
     }
     std::ranges::sort(names);
     for (const auto name_sv : names) {
-      const auto found = program_.sealed_methods.find(name_sv);
-      if (found == program_.sealed_methods.end()) {
+      const auto found = program_.m_SealedMethods.find(name_sv);
+      if (found == program_.m_SealedMethods.end()) {
         continue;
       }
       const auto& [name, candidates] = *found;
       for (const Function* f : candidates) {
-        if (!f->method_type ||
-            (array ? f->method_type->form != Type::Array
-                   : f->method_type->form == Type::Array ||
-                         display_type(*f->method_type) != key)) {
+        if (!f->m_MethodType ||
+            (array ? f->m_MethodType->m_Form != Type::Form::Array
+                   : f->m_MethodType->m_Form == Type::Form::Array ||
+                         DisplayType(*f->m_MethodType) != key)) {
           continue;
         }
         if (const auto* owner = UnitHolding(*f)) {
@@ -493,8 +493,8 @@ class Collector {
     }
   }
   const Unit* UnitHolding(const Function& f) const {
-    for (const auto& unit : program_.units) {
-      if (std::ranges::any_of(unit->module.functions,
+    for (const auto& unit : program_.m_Units) {
+      if (std::ranges::any_of(unit->m_Module.m_Functions,
                               [&](const Function& g) { return &g == &f; })) {
         return unit.get();
       }
@@ -502,36 +502,36 @@ class Collector {
     return nullptr;
   }
   void Variants(const std::string& key) {
-    const auto found = program_.enumerations->find(key);
-    if (found == program_.enumerations->end()) {
+    const auto found = program_.m_Enumerations->find(key);
+    if (found == program_.m_Enumerations->end()) {
       return;
     }
     const auto& enumeration = *found->second;
-    const auto* owner = UnitOf(enumeration.module_name);
+    const auto* owner = UnitOf(enumeration.m_ModuleName);
     if (!owner) {
       return;
     }
-    for (size_t i = 0; i < enumeration.variants.size(); ++i) {
-      AddDescribed(enumeration.variants[i].name, kEnumMemberItem, kItems,
-                   *owner, describe(*owner, enumeration, i));
+    for (size_t i = 0; i < enumeration.m_Variants.size(); ++i) {
+      AddDescribed(enumeration.m_Variants[i].m_Name, kEnumMemberItem, kItems,
+                   *owner, Describe(*owner, enumeration, i));
     }
   }
   void InitializerFields(const std::string& key,
                          const std::vector<std::string>& given) {
-    const auto found = program_.structures->find(key);
-    if (found == program_.structures->end()) {
+    const auto found = program_.m_Structures->find(key);
+    if (found == program_.m_Structures->end()) {
       return;
     }
     const auto& structure = *found->second;
-    const auto* owner = UnitOf(structure.module_name);
+    const auto* owner = UnitOf(structure.m_ModuleName);
     if (!owner) {
       return;
     }
-    for (const auto& field : structure.fields) {
-      if (Visible(*owner, field.public_symbol) &&
-          std::find(given.begin(), given.end(), field.name) == given.end()) {
-        AddDescribed(field.name, kFieldItem, kItems, *owner,
-                     describe(*owner, structure, field));
+    for (const auto& field : structure.m_Fields) {
+      if (Visible(*owner, field.m_PublicSymbol) &&
+          std::find(given.begin(), given.end(), field.m_Name) == given.end()) {
+        AddDescribed(field.m_Name, kFieldItem, kItems, *owner,
+                     Describe(*owner, structure, field));
       }
     }
   }
@@ -550,7 +550,7 @@ std::vector<Candidate> CollectCandidates(const Program& program,
                                          bool call_snippets, bool top_level) {
   Collector collect(program, snippet_support);
   collect.call_snippets_ = call_snippets;
-  switch (probe.kind) {
+  switch (probe.m_Kind) {
     case CompletionProbe::None:
       if (top_level) {
         collect.Keywords(true);
@@ -559,25 +559,25 @@ std::vector<Candidate> CollectCandidates(const Program& program,
       }
       break;
     case CompletionProbe::Scope:
-      collect.Scope(probe.locals);
+      collect.Scope(probe.m_Locals);
       break;
     case CompletionProbe::Member:
-      collect.Members(probe.type, probe.array, false);
+      collect.Members(probe.m_Type, probe.m_Array, false);
       break;
     case CompletionProbe::TypeMember:
-      collect.Members(probe.type, false, true);
+      collect.Members(probe.m_Type, false, true);
       break;
     case CompletionProbe::Module:
-      collect.ModuleMembers(probe.module);
+      collect.ModuleMembers(probe.m_Module);
       break;
     case CompletionProbe::Variant:
-      collect.Variants(probe.type);
+      collect.Variants(probe.m_Type);
       break;
     case CompletionProbe::InitializerField:
-      collect.InitializerFields(probe.type, probe.given);
+      collect.InitializerFields(probe.m_Type, probe.m_Given);
       break;
     case CompletionProbe::Type:
-      collect.Types(probe.module);
+      collect.Types(probe.m_Module);
       break;
   }
   return collect.Take();

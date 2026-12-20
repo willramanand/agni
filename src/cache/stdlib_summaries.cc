@@ -34,33 +34,33 @@ SummaryFile CollectStdSummaries(const Program& program, const Partition& cgus,
                                 const std::vector<std::string>& inputs,
                                 const SummaryCopies* copies) {
   SummaryFile file;
-  const auto* summaries = program.body_summaries;
-  if (!summaries || summaries->std_context.empty() ||
-      inputs.size() != program.units.size() ||
-      summaries->std_predict.size() != program.units.size()) {
+  const auto* summaries = program.m_BodySummaries;
+  if (!summaries || summaries->m_StdContext.empty() ||
+      inputs.size() != program.m_Units.size() ||
+      summaries->m_StdPredict.size() != program.m_Units.size()) {
     return file;
   }
   std::unordered_set<std::string> seen_predict, seen_source;
-  for (size_t index = 0; index < program.units.size(); ++index) {
-    const auto& unit_ptr = program.units[index];
-    if (!unit_ptr->shipped_std || unit_ptr->snapshot_hydrated ||
-        summaries->tainted[index] || inputs[index].size() != k_HashSize) {
+  for (size_t index = 0; index < program.m_Units.size(); ++index) {
+    const auto& unit_ptr = program.m_Units[index];
+    if (!unit_ptr->m_ShippedStd || unit_ptr->m_SnapshotHydrated ||
+        summaries->m_Tainted[index] || inputs[index].size() != k_HashSize) {
       continue;
     }
-    const Digest pred = summaries->std_predict[index];
+    const Digest pred = summaries->m_StdPredict[index];
     if (!seen_predict.insert(DigestBytes(pred)).second) {
       continue;
     }
     UnitSummary unit;
-    unit.predict = pred;
-    std::copy(inputs[index].begin(), inputs[index].end(), unit.input.begin());
-    unit.source = summaries->StdSourceKey(*unit_ptr->source);
-    if (!seen_source.insert(DigestBytes(unit.source)).second) {
+    unit.m_Predict = pred;
+    std::copy(inputs[index].begin(), inputs[index].end(), unit.m_Input.begin());
+    unit.m_Source = summaries->StdSourceKey(*unit_ptr->m_Source);
+    if (!seen_source.insert(DigestBytes(unit.m_Source)).second) {
       continue;
     }
-    const auto& functions = unit_ptr->module.functions;
+    const auto& functions = unit_ptr->m_Module.m_Functions;
     if (functions.size() > kSummaryFunctionLimit ||
-        file.units.size() >= kStdCacheMaxSummaryUnits) {
+        file.m_Units.size() >= kStdCacheMaxSummaryUnits) {
       continue;
     }
     bool fits = true;
@@ -73,54 +73,54 @@ SummaryFile CollectStdSummaries(const Program& program, const Partition& cgus,
           (cgus.cross_unit_inline && CopiedFrom(cgus, f))) {
         continue;
       }
-      if (f.parameters.size() > kSummaryParameterLimit ||
-          f.link_name.size() > kSummaryNameLimit ||
-          f.link_name.find('\n') != std::string::npos) {
+      if (f.m_Parameters.size() > kSummaryParameterLimit ||
+          f.m_LinkName.size() > kSummaryNameLimit ||
+          f.m_LinkName.find('\n') != std::string::npos) {
         fits = false;
         break;
       }
       SummaryFunction function;
-      function.index = static_cast<uint32_t>(i);
-      function.name = f.link_name;
-      if (std::find(f.replaces_parameters.begin(), f.replaces_parameters.end(),
-                    true) != f.replaces_parameters.end()) {
-        function.replaces = f.replaces_parameters;
+      function.m_Index = static_cast<uint32_t>(i);
+      function.m_Name = f.m_LinkName;
+      if (std::find(f.m_ReplacesParameters.begin(), f.m_ReplacesParameters.end(),
+                    true) != f.m_ReplacesParameters.end()) {
+        function.m_Replaces = f.m_ReplacesParameters;
       }
       Span body{};
-      if (f.lazy_body.m_End != 0) {
-        body = f.lazy_body;
-      } else if (f.body_portable && f.body) {
-        body = f.body->span;
+      if (f.m_LazyBody.m_End != 0) {
+        body = f.m_LazyBody;
+      } else if (f.m_BodyPortable && f.m_Body) {
+        body = f.m_Body->m_Span;
       }
       if (body.m_Start < body.m_End && body.m_End <= kSummaryOffsetLimit) {
-        function.body_start = static_cast<uint32_t>(body.m_Start);
-        function.body_end = static_cast<uint32_t>(body.m_End);
+        function.m_BodyStart = static_cast<uint32_t>(body.m_Start);
+        function.m_BodyEnd = static_cast<uint32_t>(body.m_End);
       }
-      unit.functions.push_back(std::move(function));
+      unit.m_Functions.push_back(std::move(function));
     }
     if (copies && index < copies->deps.size()) {
       for (const size_t dep : copies->deps[index]) {
-        if (dep != index && dep < program.units.size() &&
-            program.units[dep]->shipped_std &&
-            dep < summaries->std_predict.size()) {
-          unit.deps.push_back(summaries->std_predict[dep]);
+        if (dep != index && dep < program.m_Units.size() &&
+            program.m_Units[dep]->m_ShippedStd &&
+            dep < summaries->m_StdPredict.size()) {
+          unit.m_Deps.push_back(summaries->m_StdPredict[dep]);
         }
       }
-      std::sort(unit.deps.begin(), unit.deps.end());
-      unit.deps.erase(std::unique(unit.deps.begin(), unit.deps.end()),
-                      unit.deps.end());
+      std::sort(unit.m_Deps.begin(), unit.m_Deps.end());
+      unit.m_Deps.erase(std::unique(unit.m_Deps.begin(), unit.m_Deps.end()),
+                      unit.m_Deps.end());
     }
-    if (index < summaries->recorded.size()) {
-      const auto& fx = summaries->recorded[index];
-      if (fx.size() > kSummaryEffectLimit ||
+    if (index < summaries->m_Recorded.size()) {
+      const auto& fx = summaries->m_Recorded[index];
+      if (fx.size() > k_SummaryEffectLimit ||
           !std::all_of(fx.begin(), fx.end(), ValidateRecordedEffect)) {
         fits = false;
       } else {
-        unit.effects = fx;
+        unit.m_Effects = fx;
       }
     }
     if (fits) {
-      file.units.push_back(std::move(unit));
+      file.m_Units.push_back(std::move(unit));
     }
   }
   return file;
@@ -131,18 +131,18 @@ SummaryReachMap CollectStdSummaryReach(const Program& program,
                                        const SummaryReachMap* previous_local,
                                        const SummaryReachMap* previous_std) {
   SummaryReachMap out;
-  if (summaries.std_context.empty() ||
-      summaries.std_predict.size() != program.units.size()) {
+  if (summaries.m_StdContext.empty() ||
+      summaries.m_StdPredict.size() != program.m_Units.size()) {
     return out;
   }
-  for (size_t index = 0; index < program.units.size(); ++index) {
-    if (!program.units[index]->shipped_std ||
-        program.units[index]->snapshot_hydrated || summaries.tainted[index]) {
+  for (size_t index = 0; index < program.m_Units.size(); ++index) {
+    if (!program.m_Units[index]->m_ShippedStd ||
+        program.m_Units[index]->m_SnapshotHydrated || summaries.m_Tainted[index]) {
       continue;
     }
-    const std::string std_pbytes = DigestBytes(summaries.std_predict[index]);
-    const std::string local_pbytes = index < summaries.predict.size()
-                                         ? DigestBytes(summaries.predict[index])
+    const std::string std_pbytes = DigestBytes(summaries.m_StdPredict[index]);
+    const std::string local_pbytes = index < summaries.m_Predict.size()
+                                         ? DigestBytes(summaries.m_Predict[index])
                                          : std::string();
     const std::unordered_map<std::string, SummaryFunctionReach>*
         prev_local_unit = nullptr;
@@ -162,24 +162,24 @@ SummaryReachMap CollectStdSummaryReach(const Program& program,
     }
     std::unordered_map<std::string, SummaryFunctionReach> unit_entries;
     bool ok = true;
-    for (const auto& f : program.units[index]->module.functions) {
+    for (const auto& f : program.m_Units[index]->m_Module.m_Functions) {
       if (!SummaryPlainFunction(f)) {
         continue;
       }
-      if (f.link_name.size() > kSummaryNameLimit) {
+      if (f.m_LinkName.size() > kSummaryNameLimit) {
         ok = false;
         break;
       }
-      if (f.summary_skipped) {
+      if (f.m_SummarySkipped) {
         const SummaryFunctionReach* found = nullptr;
         if (prev_local_unit) {
-          if (const auto it = prev_local_unit->find(f.link_name);
+          if (const auto it = prev_local_unit->find(f.m_LinkName);
               it != prev_local_unit->end()) {
             found = &it->second;
           }
         }
         if (!found && prev_std_unit) {
-          if (const auto it = prev_std_unit->find(f.link_name);
+          if (const auto it = prev_std_unit->find(f.m_LinkName);
               it != prev_std_unit->end()) {
             found = &it->second;
           }
@@ -188,9 +188,9 @@ SummaryReachMap CollectStdSummaryReach(const Program& program,
           ok = false;
           break;
         }
-        unit_entries.emplace(f.link_name, *found);
+        unit_entries.emplace(f.m_LinkName, *found);
       } else {
-        unit_entries.emplace(f.link_name, ExtractFunctionReach(program, f));
+        unit_entries.emplace(f.m_LinkName, ExtractFunctionReach(program, f));
       }
     }
     if (ok) {

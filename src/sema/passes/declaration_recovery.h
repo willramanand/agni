@@ -102,7 +102,7 @@ class DeclarationRecovery {
   // it fails.
   template <typename Declaration, typename Body>
   void Check(Source& source, Declaration& declaration, Body&& body) {
-    if (stopped() || declaration.poisoned) {
+    if (stopped() || declaration.m_Poisoned) {
       return;
     }
     const auto outcome = RecoverNonThrowing(source, body);
@@ -111,7 +111,7 @@ class DeclarationRecovery {
       return;
     }
     if (!outcome.ok) {
-      declaration.poisoned = true;
+      declaration.m_Poisoned = true;
       ++poisonings_;
     }
   }
@@ -123,7 +123,7 @@ class DeclarationRecovery {
     if (stopped()) {
       return;
     }
-    if (!declaration.placeholder) {
+    if (!declaration.m_Placeholder) {
       Check(source, declaration, body);
       return;
     }
@@ -135,7 +135,7 @@ class DeclarationRecovery {
     if (outcome.ok) {
       ++poisonings_;
     } else {
-      declaration.placeholder = false;
+      declaration.m_Placeholder = false;
     }
   }
 

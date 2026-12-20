@@ -15,31 +15,31 @@ bool IsStdCacheEligible(const Program& program, const Partition& cgus,
   }
   const auto& cgu = cgus.cgus[index];
   if (cgu.whole_program || cgu.entry || cgu.unit == 0 ||
-      cgu.unit >= program.units.size()) {
+      cgu.unit >= program.m_Units.size()) {
     return false;
   }
   if (cgu.instances && !cgu.std_instances) {
     return false;
   }
-  if (!program.units[cgu.unit]->shipped_std) {
+  if (!program.m_Units[cgu.unit]->m_ShippedStd) {
     return false;
   }
   for (const size_t provider : cgu.providers) {
-    if (provider == 0 || provider >= program.units.size() ||
-        !program.units[provider]->shipped_std) {
+    if (provider == 0 || provider >= program.m_Units.size() ||
+        !program.m_Units[provider]->m_ShippedStd) {
       return false;
     }
   }
   if (cgu.std_instances) {
     for (const auto& [u, _] : cgu.generic_providers) {
-      if (u == 0 || u >= program.units.size() ||
-          !program.units[u]->shipped_std) {
+      if (u == 0 || u >= program.m_Units.size() ||
+          !program.m_Units[u]->m_ShippedStd) {
         return false;
       }
     }
     for (const auto& fn : cgu.fns) {
-      if (fn.unit == 0 || fn.unit >= program.units.size() ||
-          !program.units[fn.unit]->shipped_std) {
+      if (fn.unit == 0 || fn.unit >= program.m_Units.size() ||
+          !program.m_Units[fn.unit]->m_ShippedStd) {
         return false;
       }
     }

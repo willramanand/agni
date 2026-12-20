@@ -26,14 +26,14 @@
 namespace Agni {
 namespace {
 void AddUnit(Program& program, std::string_view text) {
-  auto& unit = *program.units.emplace_back(std::make_unique<Unit>());
-  unit.storage = std::make_unique<Source>();
-  unit.source = unit.storage.get();
-  unit.source->m_Text = text;
-  const auto tokens = Lex(*unit.source);
-  unit.module = Parse(*unit.source, tokens);
-  unit.source->m_Path = unit.module.name + ".agni";
-  program.order.push_back(program.units.size() - 1);
+  auto& unit = *program.m_Units.emplace_back(std::make_unique<Unit>());
+  unit.m_Storage = std::make_unique<Source>();
+  unit.m_Source = unit.m_Storage.get();
+  unit.m_Source->m_Text = text;
+  const auto tokens = Lex(*unit.m_Source);
+  unit.m_Module = Parse(*unit.m_Source, tokens);
+  unit.m_Source->m_Path = unit.m_Module.m_Name + ".agni";
+  program.m_Order.push_back(program.m_Units.size() - 1);
 }
 void Require(bool value, const char* message) {
   if (!value) {
@@ -47,7 +47,7 @@ void ExpectFailure(Program& program, std::string_view code, size_t begin,
   ClearThreadBail();
   check(program, false);
   ClearThreadBail();
-  const auto& errors = program.units.front()->source->m_Diagnostics;
+  const auto& errors = program.m_Units.front()->m_Source->m_Diagnostics;
   if (!errors.empty()) {
     Require(errors.size() == 1, "unexpected signature diagnostic count");
     const auto& error = errors.front();
@@ -74,11 +74,11 @@ void AddHydratedUnit(Program& program, std::string_view text) {
   Program frozen;
   AddUnit(frozen, text);
   check(frozen, false);
-  auto api = std::move(frozen.units.front());
-  api->shipped_std = true;
-  api->snapshot_hydrated = true;
-  program.order.push_back(program.units.size());
-  program.units.push_back(std::move(api));
+  auto api = std::move(frozen.m_Units.front());
+  api->m_ShippedStd = true;
+  api->m_SnapshotHydrated = true;
+  program.m_Order.push_back(program.m_Units.size());
+  program.m_Units.push_back(std::move(api));
 }
 
 void TestBorrowSignatures() {
@@ -137,8 +137,8 @@ void TestCSymbols() {
   AddUnit(aliases, R"(module one; @link::name("same") extern C fn first();)");
   AddUnit(aliases, R"(module two; @link::name("same") extern C fn second();)");
   check(aliases, false);
-  for (const auto& unit : aliases.units) {
-    Require(unit->module.functions.front().link_name == "same",
+  for (const auto& unit : aliases.m_Units) {
+    Require(unit->m_Module.m_Functions.front().m_LinkName == "same",
             "explicit link name lost");
   }
   Reject(
@@ -156,18 +156,18 @@ void TestBinders() {
           "module one; fn first<T>(a:T):T{return a;} fn "
           "second<T>(b:T):T{return b;}");
   check(independent, false);
-  const auto& functions = independent.units.front()->module.functions;
+  const auto& functions = independent.m_Units.front()->m_Module.m_Functions;
   Require(
-      functions[0].generics.front().type.parameter_scope.Str() == "one:21" &&
-          functions[1].generics.front().type.parameter_scope.Str() == "one:52",
+      functions[0].m_Generics.front().m_Type.m_ParameterScope.Str() == "one:21" &&
+          functions[1].m_Generics.front().m_Type.m_ParameterScope.Str() == "one:52",
       "unrelated generic functions share a binder");
   Program inherited;
   AddUnit(inherited,
           "module one; struct Cell<T> { item:T; } fn "
           "Cell.view(self:&Cell<T>):&T from self{return &self.item;}");
   check(inherited, false);
-  const auto& member = inherited.units.front()->module.functions.front();
-  Require(member.generics.front().type.parameter_scope.Str() == "one:24",
+  const auto& member = inherited.m_Units.front()->m_Module.m_Functions.front();
+  Require(member.m_Generics.front().m_Type.m_ParameterScope.Str() == "one:24",
           "member lost its owner's binder");
   Reject("module one; fn f<T,T>(a:T):T{return a;}", "E0101", 19, 20,
          "duplicate type parameter 'T'");
@@ -193,9 +193,9 @@ type Second.Item=u32;
 fn Second.get(self:&Self):Self.Item{return self.item;}
 )");
   check(associated, false);
-  const auto& methods = associated.units.front()->module.functions;
-  Require(methods.at(0).result.name.str() == "i32" &&
-              methods.at(1).result.name.str() == "u32",
+  const auto& methods = associated.m_Units.front()->m_Module.m_Functions;
+  Require(methods.at(0).m_Result.m_Name.Str() == "i32" &&
+              methods.at(1).m_Result.m_Name.Str() == "u32",
           "associated type escaped its method owner");
 
   Program generic;
@@ -205,11 +205,11 @@ fn Cell.make(value:T):Self{return Self{item:value};}
 fn mk():Cell<i32>{return Cell<i32>.make(42);}
 )");
   check(generic, false);
-  const auto& functions = generic.units.front()->module.functions;
+  const auto& functions = generic.m_Units.front()->m_Module.m_Functions;
   const auto& factory = functions.at(0);
-  Require(factory.body && factory.body->statements.at(0)->expr &&
-              factory.body->statements.front()->expr->text == "Cell" &&
-              functions.at(1).result.name.str() == "one.Cell<i32>",
+  Require(factory.m_Body && factory.m_Body->m_Statements.at(0)->m_Expr &&
+              factory.m_Body->m_Statements.front()->m_Expr->m_Text == "Cell" &&
+              functions.at(1).m_Result.m_Name.Str() == "one.Cell<i32>",
           "generic Self initializer lost its owner");
 }
 
@@ -217,12 +217,12 @@ void TestLookupOrder() {
   Program program;
   AddUnit(program, "module here;");
   AddUnit(program, "module remote;");
-  auto& local = *program.units.front();
-  local.package_id = "pkg";
-  local.module.name = "pkg.here";
-  local.imports = {{"here", 1}, {"alias", 1}};
-  local.import_paths = {{"alias", 0}, {"pkg.remote", 1}};
-  const auto* remote = program.units.back().get();
+  auto& local = *program.m_Units.front();
+  local.m_PackageId = "pkg";
+  local.m_Module.m_Name = "pkg.here";
+  local.m_Imports = {{"here", 1}, {"alias", 1}};
+  local.m_ImportPaths = {{"alias", 0}, {"pkg.remote", 1}};
+  const auto* remote = program.m_Units.back().get();
   Require(exact_unit(program, local, "here") == &local &&
               exact_unit(program, local, "alias") == remote &&
               exact_unit(program, local, "pkg.remote") == remote &&

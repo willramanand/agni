@@ -363,8 +363,8 @@ std::array<bool, k_CapPropCount> CapFormulas::EvalAll(const std::vector<Type>& a
     std::vector<Caps> arg_caps(args.size());
     std::vector<uint8_t> arg_is_opt(args.size(), 0);
     for (size_t i = 0; i < args.size(); ++i) {
-        arg_caps[i] = args[i].caps();
-        arg_is_opt[i] = args[i].form == Type::Optional ? 1 : 0;
+        arg_caps[i] = args[i].Caps();
+        arg_is_opt[i] = args[i].m_Form == Type::Form::Optional ? 1 : 0;
     }
     std::vector<uint8_t> memo(m_Graph->m_Nodes.size(), 0);
     for (size_t p = 0; p < k_CapPropCount; ++p) {

@@ -10,16 +10,16 @@ namespace Agni {
 // else null; CheckInstanceBounds and MarkerRule read the same one.
 const GenericParam* ScopeTypeParameter(const Program& program, const Type& t) {
   const auto matches = [&](const GenericParam& p) {
-    return p.name == t.name && (t.parameter_scope.Empty() ||
-                                p.type.parameter_scope == t.parameter_scope);
+    return p.m_Name == t.m_Name && (t.m_ParameterScope.Empty() ||
+                                p.m_Type.m_ParameterScope == t.m_ParameterScope);
   };
   const GenericParam* found = nullptr;
   if (const auto* params = ActiveTypeParameters(program)) {
     for (const auto& p : *params) {
-      if (matches(p) && !p.const_type) {
+      if (matches(p) && !p.m_ConstType) {
         found = &p;
       }
-      for (const auto& q : p.projections) {
+      for (const auto& q : p.m_Projections) {
         if (matches(q)) {
           found = &q;  // R4-2: a bounded projection `T.Name`
         }

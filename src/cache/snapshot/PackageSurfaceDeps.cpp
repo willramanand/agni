@@ -45,34 +45,34 @@ void ScanTypeDeps(
       masks[std::string(pkg)] |= bits;
     }
   };
-  if (!t.name.empty()) {
-    if (const auto it = nominal_to_pkg.find(t.name.str());
+  if (!t.m_Name.Empty()) {
+    if (const auto it = nominal_to_pkg.find(t.m_Name.Str());
         it != nominal_to_pkg.end()) {
-      uint8_t bits = surface_facet_mask(SurfaceFacet::Decl);
+      uint8_t bits = SurfaceFacetMask(SurfaceFacet::Decl);
       if (by_value) {
-        bits |= surface_facet_mask(SurfaceFacet::Layout);
+        bits |= SurfaceFacetMask(SurfaceFacet::Layout);
       }
-      if (t.traits && t.traits->parametric) {
-        bits |= surface_facet_mask(SurfaceFacet::Inline);
+      if (t.m_Traits && t.m_Traits->m_Parametric) {
+        bits |= SurfaceFacetMask(SurfaceFacet::Inline);
       }
       note_pkg(it->second, bits);
     }
   }
   const bool elem_by_value =
-      by_value && !t.reference() && t.form != Type::Pointer;
-  if (t.element) {
-    ScanTypeDeps(*t.element, nominal_to_pkg, self_pkg, masks, elem_by_value);
+      by_value && !t.Reference() && t.m_Form != Type::Form::Pointer;
+  if (t.m_Element) {
+    ScanTypeDeps(*t.m_Element, nominal_to_pkg, self_pkg, masks, elem_by_value);
   }
-  if (t.error) {
-    ScanTypeDeps(*t.error, nominal_to_pkg, self_pkg, masks, elem_by_value);
+  if (t.m_Error) {
+    ScanTypeDeps(*t.m_Error, nominal_to_pkg, self_pkg, masks, elem_by_value);
   }
-  if (t.args) {
-    for (const auto& a : *t.args) {
-      ScanTypeDeps(a.type, nominal_to_pkg, self_pkg, masks, true);
+  if (t.m_Args) {
+    for (const auto& a : *t.m_Args) {
+      ScanTypeDeps(a.m_Type, nominal_to_pkg, self_pkg, masks, true);
     }
   }
-  if (t.params) {
-    for (const auto& p : *t.params) {
+  if (t.m_Params) {
+    for (const auto& p : *t.m_Params) {
       ScanTypeDeps(p, nominal_to_pkg, self_pkg, masks, true);
     }
   }
@@ -86,42 +86,42 @@ void ScanStmtDeps(
         link_to_pkg_inline,
     std::string_view self_pkg,
     std::unordered_map<std::string, uint8_t>& masks) {
-  if (s.annotation) {
-    ScanTypeDeps(*s.annotation, nominal_to_pkg, self_pkg, masks, true);
+  if (s.m_Annotation) {
+    ScanTypeDeps(*s.m_Annotation, nominal_to_pkg, self_pkg, masks, true);
   }
-  ScanTypeDeps(s.type, nominal_to_pkg, self_pkg, masks, true);
-  if (s.expr) {
-    ScanAstDeps(*s.expr, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
+  ScanTypeDeps(s.m_Type, nominal_to_pkg, self_pkg, masks, true);
+  if (s.m_Expr) {
+    ScanAstDeps(*s.m_Expr, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
                 self_pkg, masks);
   }
-  if (s.condition) {
-    ScanAstDeps(*s.condition, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
+  if (s.m_Condition) {
+    ScanAstDeps(*s.m_Condition, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
                 self_pkg, masks);
   }
-  if (s.place) {
-    ScanAstDeps(*s.place, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
+  if (s.m_Place) {
+    ScanAstDeps(*s.m_Place, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
                 self_pkg, masks);
   }
-  for (const auto& st : s.statements) {
+  for (const auto& st : s.m_Statements) {
     if (st) {
       ScanStmtDeps(*st, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
                    self_pkg, masks);
     }
   }
-  if (s.body) {
-    ScanStmtDeps(*s.body, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
+  if (s.m_Body) {
+    ScanStmtDeps(*s.m_Body, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
                  self_pkg, masks);
   }
-  if (s.otherwise) {
-    ScanStmtDeps(*s.otherwise, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
+  if (s.m_Otherwise) {
+    ScanStmtDeps(*s.m_Otherwise, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
                  self_pkg, masks);
   }
-  if (s.init) {
-    ScanStmtDeps(*s.init, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
+  if (s.m_Init) {
+    ScanStmtDeps(*s.m_Init, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
                  self_pkg, masks);
   }
-  if (s.increment) {
-    ScanStmtDeps(*s.increment, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
+  if (s.m_Increment) {
+    ScanStmtDeps(*s.m_Increment, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
                  self_pkg, masks);
   }
 }
@@ -134,103 +134,103 @@ void ScanAstDeps(
         link_to_pkg_inline,
     std::string_view self_pkg,
     std::unordered_map<std::string, uint8_t>& masks) {
-  ScanTypeDeps(e.type, nominal_to_pkg, self_pkg, masks,
-               e.is_place || e.layout_query);
-  if (e.cast_type.present()) {
-    ScanTypeDeps(e.cast_type.get(), nominal_to_pkg, self_pkg, masks, true);
+  ScanTypeDeps(e.m_Type, nominal_to_pkg, self_pkg, masks,
+               e.m_IsPlace || e.m_LayoutQuery);
+  if (e.m_CastType.Present()) {
+    ScanTypeDeps(e.m_CastType.Get(), nominal_to_pkg, self_pkg, masks, true);
   }
-  if (e.type_args) {
-    for (const auto& ta : *e.type_args) {
-      ScanTypeDeps(ta.type, nominal_to_pkg, self_pkg, masks, true);
+  if (e.m_TypeArgs) {
+    for (const auto& ta : *e.m_TypeArgs) {
+      ScanTypeDeps(ta.m_Type, nominal_to_pkg, self_pkg, masks, true);
     }
   }
-  if (e.layout_query && !e.type.name.empty()) {
-    if (const auto it = nominal_to_pkg.find(e.type.name.str());
+  if (e.m_LayoutQuery && !e.m_Type.m_Name.Empty()) {
+    if (const auto it = nominal_to_pkg.find(e.m_Type.m_Name.Str());
         it != nominal_to_pkg.end() && it->second != self_pkg) {
-      masks[it->second] |= surface_facet_mask(SurfaceFacet::Layout);
+      masks[it->second] |= SurfaceFacetMask(SurfaceFacet::Layout);
     }
   }
-  if (e.kind == Expr::Kind::Call || e.kind == Expr::Kind::MethodCall) {
-    if (!e.link_name.Empty()) {
-      if (const auto lit = link_to_pkg_inline.find(e.link_name);
+  if (e.m_Kind == Expr::Kind::Call || e.m_Kind == Expr::Kind::MethodCall) {
+    if (!e.m_LinkName.Empty()) {
+      if (const auto lit = link_to_pkg_inline.find(e.m_LinkName);
           lit != link_to_pkg_inline.end() && lit->second.first != self_pkg) {
-        uint8_t bits = surface_facet_mask(SurfaceFacet::Decl) |
-                       surface_facet_mask(SurfaceFacet::BorrowExport);
+        uint8_t bits = SurfaceFacetMask(SurfaceFacet::Decl) |
+                       SurfaceFacetMask(SurfaceFacet::BorrowExport);
         if (lit->second.second) {
-          bits |= surface_facet_mask(SurfaceFacet::Inline);
+          bits |= SurfaceFacetMask(SurfaceFacet::Inline);
         }
         masks[lit->second.first] |= bits;
       }
     }
-    if (!e.type.name.empty()) {
-      if (const auto it = nominal_to_pkg.find(e.type.name.str());
+    if (!e.m_Type.m_Name.Empty()) {
+      if (const auto it = nominal_to_pkg.find(e.m_Type.m_Name.Str());
           it != nominal_to_pkg.end() && it->second != self_pkg) {
-        masks[it->second] |= surface_facet_mask(SurfaceFacet::BorrowExport);
+        masks[it->second] |= SurfaceFacetMask(SurfaceFacet::BorrowExport);
       }
     }
-    if (e.instance_call && e.instance_call->generic &&
-        !e.instance_call->generic->link_name.empty()) {
+    if (e.m_InstanceCall && e.m_InstanceCall->m_Generic &&
+        !e.m_InstanceCall->m_Generic->m_LinkName.empty()) {
       if (const auto lit =
-              link_to_pkg_inline.find(e.instance_call->generic->link_name);
+              link_to_pkg_inline.find(e.m_InstanceCall->m_Generic->m_LinkName);
           lit != link_to_pkg_inline.end() && lit->second.first != self_pkg) {
         masks[lit->second.first] |=
-            surface_facet_mask(SurfaceFacet::Decl) |
-            surface_facet_mask(SurfaceFacet::BorrowExport) |
-            surface_facet_mask(SurfaceFacet::Inline);
+            SurfaceFacetMask(SurfaceFacet::Decl) |
+            SurfaceFacetMask(SurfaceFacet::BorrowExport) |
+            SurfaceFacetMask(SurfaceFacet::Inline);
       }
     }
-    if (e.bound_interface && !e.bound_interface->module_name.empty()) {
-      if (const auto mit = mod_to_pkg.find(e.bound_interface->module_name);
+    if (e.m_BoundInterface && !e.m_BoundInterface->m_ModuleName.empty()) {
+      if (const auto mit = mod_to_pkg.find(e.m_BoundInterface->m_ModuleName);
           mit != mod_to_pkg.end() && mit->second != self_pkg) {
-        masks[mit->second] |= surface_facet_mask(SurfaceFacet::Decl) |
-                              surface_facet_mask(SurfaceFacet::BorrowExport);
+        masks[mit->second] |= SurfaceFacetMask(SurfaceFacet::Decl) |
+                              SurfaceFacetMask(SurfaceFacet::BorrowExport);
       }
     }
-    if (e.dyn_interface && !e.dyn_interface->module_name.empty()) {
-      if (const auto mit = mod_to_pkg.find(e.dyn_interface->module_name);
+    if (e.m_DynInterface && !e.m_DynInterface->m_ModuleName.empty()) {
+      if (const auto mit = mod_to_pkg.find(e.m_DynInterface->m_ModuleName);
           mit != mod_to_pkg.end() && mit->second != self_pkg) {
-        masks[mit->second] |= surface_facet_mask(SurfaceFacet::Decl) |
-                              surface_facet_mask(SurfaceFacet::BorrowExport);
+        masks[mit->second] |= SurfaceFacetMask(SurfaceFacet::Decl) |
+                              SurfaceFacetMask(SurfaceFacet::BorrowExport);
       }
     }
   }
-  for (const auto& a : e.args) {
+  for (const auto& a : e.m_Args) {
     if (a) {
       ScanAstDeps(*a, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline, self_pkg,
                   masks);
     }
   }
-  if (e.count) {
-    ScanAstDeps(*e.count, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
+  if (e.m_Count) {
+    ScanAstDeps(*e.m_Count, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
                 self_pkg, masks);
   }
-  for (const auto& arm : e.arms) {
+  for (const auto& arm : e.m_Arms) {
     if (!arm) {
       continue;
     }
-    for (const auto& t : arm->types) {
+    for (const auto& t : arm->m_Types) {
       ScanTypeDeps(t, nominal_to_pkg, self_pkg, masks, true);
     }
-    for (const auto& vp : arm->values) {
-      if (vp.low) {
-        ScanAstDeps(*vp.low, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
+    for (const auto& vp : arm->m_Values) {
+      if (vp.m_Low) {
+        ScanAstDeps(*vp.m_Low, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
                     self_pkg, masks);
       }
-      if (vp.high) {
-        ScanAstDeps(*vp.high, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
+      if (vp.m_High) {
+        ScanAstDeps(*vp.m_High, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
                     self_pkg, masks);
       }
     }
-    if (arm->guard) {
-      ScanAstDeps(*arm->guard, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
+    if (arm->m_Guard) {
+      ScanAstDeps(*arm->m_Guard, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
                   self_pkg, masks);
     }
-    if (arm->expr) {
-      ScanAstDeps(*arm->expr, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
+    if (arm->m_Expr) {
+      ScanAstDeps(*arm->m_Expr, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
                   self_pkg, masks);
     }
-    if (arm->body) {
-      ScanStmtDeps(*arm->body, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
+    if (arm->m_Body) {
+      ScanStmtDeps(*arm->m_Body, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
                    self_pkg, masks);
     }
   }
@@ -249,164 +249,164 @@ std::optional<std::vector<PackageSnapshotDep>> ComputePackageSnapshotDeps(
   std::unordered_map<std::string, std::pair<std::string, bool>>
       link_to_pkg_inline;
   std::unordered_map<std::string, const Module*> mod_by_name;
-  for (const auto& u : program.units) {
-    if (!u || u->shipped_std || u->package_id.empty()) {
+  for (const auto& u : program.m_Units) {
+    if (!u || u->m_ShippedStd || u->m_PackageId.empty()) {
       continue;
     }
-    mod_to_pkg.emplace(u->module.name, u->package_id);
-    mod_by_name.emplace(u->module.name, &u->module);
-    for (const auto& s : u->module.structures) {
-      if (!s.type.name.empty()) {
-        nominal_to_pkg.emplace(s.type.name.str(), u->package_id);
+    mod_to_pkg.emplace(u->m_Module.m_Name, u->m_PackageId);
+    mod_by_name.emplace(u->m_Module.m_Name, &u->m_Module);
+    for (const auto& s : u->m_Module.m_Structures) {
+      if (!s.m_Type.m_Name.Empty()) {
+        nominal_to_pkg.emplace(s.m_Type.m_Name.Str(), u->m_PackageId);
       }
     }
-    for (const auto& e : u->module.enumerations) {
-      if (!e.type.name.empty()) {
-        nominal_to_pkg.emplace(e.type.name.str(), u->package_id);
+    for (const auto& e : u->m_Module.m_Enumerations) {
+      if (!e.m_Type.m_Name.Empty()) {
+        nominal_to_pkg.emplace(e.m_Type.m_Name.Str(), u->m_PackageId);
       }
     }
-    for (const auto& f : u->module.functions) {
-      exported_fns.emplace(u->module.name + "::" + f.name, &f);
-      if (!f.link_name.empty()) {
+    for (const auto& f : u->m_Module.m_Functions) {
+      exported_fns.emplace(u->m_Module.m_Name + "::" + f.m_Name, &f);
+      if (!f.m_LinkName.empty()) {
         link_to_pkg_inline.emplace(
-            f.link_name, std::pair{u->package_id, FnContributesInlineBody(f)});
+            f.m_LinkName, std::pair{u->m_PackageId, FnContributesInlineBody(f)});
       }
     }
   }
 
   std::unordered_map<std::string, uint8_t> dep_masks;
-  for (const auto& u : program.units) {
-    if (!u || u->shipped_std || u->package_id != package_id) {
+  for (const auto& u : program.m_Units) {
+    if (!u || u->m_ShippedStd || u->m_PackageId != package_id) {
       continue;
     }
-    for (const auto& [_, dep_idx] : u->imports) {
-      if (dep_idx < program.units.size()) {
-        const auto& du = *program.units[dep_idx];
-        if (!du.shipped_std && !du.package_id.empty() &&
-            du.package_id != package_id) {
-          dep_masks[du.package_id] |= surface_facet_mask(SurfaceFacet::Decl);
+    for (const auto& [_, dep_idx] : u->m_Imports) {
+      if (dep_idx < program.m_Units.size()) {
+        const auto& du = *program.m_Units[dep_idx];
+        if (!du.m_ShippedStd && !du.m_PackageId.empty() &&
+            du.m_PackageId != package_id) {
+          dep_masks[du.m_PackageId] |= SurfaceFacetMask(SurfaceFacet::Decl);
         }
       }
     }
-    for (const auto& [_, sym] : u->imported_symbols) {
-      if (sym.unit >= program.units.size()) {
+    for (const auto& [_, sym] : u->m_ImportedSymbols) {
+      if (sym.m_Unit >= program.m_Units.size()) {
         continue;
       }
-      const auto& du = *program.units[sym.unit];
-      if (du.shipped_std || du.package_id.empty() ||
-          du.package_id == package_id) {
+      const auto& du = *program.m_Units[sym.m_Unit];
+      if (du.m_ShippedStd || du.m_PackageId.empty() ||
+          du.m_PackageId == package_id) {
         continue;
       }
-      uint8_t& mask = dep_masks[du.package_id];
-      mask |= surface_facet_mask(SurfaceFacet::Decl);
-      if (sym.kind == Unit::ImportedSymbol::Function) {
-        mask |= surface_facet_mask(SurfaceFacet::BorrowExport);
+      uint8_t& mask = dep_masks[du.m_PackageId];
+      mask |= SurfaceFacetMask(SurfaceFacet::Decl);
+      if (sym.m_Kind == Unit::ImportedSymbol::Function) {
+        mask |= SurfaceFacetMask(SurfaceFacet::BorrowExport);
         if (const auto fit =
-                exported_fns.find(du.module.name + "::" + sym.name);
+                exported_fns.find(du.m_Module.m_Name + "::" + sym.m_Name);
             fit != exported_fns.end() &&
             FnContributesInlineBody(*fit->second)) {
-          mask |= surface_facet_mask(SurfaceFacet::Inline);
+          mask |= SurfaceFacetMask(SurfaceFacet::Inline);
         }
-      } else if (sym.kind == Unit::ImportedSymbol::Constant) {
-        mask |= surface_facet_mask(SurfaceFacet::Inline);
-      } else if (sym.kind == Unit::ImportedSymbol::Structure) {
-        for (const auto& st : du.module.structures) {
-          if (st.name == sym.name && !st.generics.empty()) {
-            mask |= surface_facet_mask(SurfaceFacet::Inline);
+      } else if (sym.m_Kind == Unit::ImportedSymbol::Constant) {
+        mask |= SurfaceFacetMask(SurfaceFacet::Inline);
+      } else if (sym.m_Kind == Unit::ImportedSymbol::Structure) {
+        for (const auto& st : du.m_Module.m_Structures) {
+          if (st.m_Name == sym.m_Name && !st.m_Generics.empty()) {
+            mask |= SurfaceFacetMask(SurfaceFacet::Inline);
           }
         }
-      } else if (sym.kind == Unit::ImportedSymbol::Enumeration) {
-        for (const auto& en : du.module.enumerations) {
-          if (en.name == sym.name && !en.generics.empty()) {
-            mask |= surface_facet_mask(SurfaceFacet::Inline);
+      } else if (sym.m_Kind == Unit::ImportedSymbol::Enumeration) {
+        for (const auto& en : du.m_Module.m_Enumerations) {
+          if (en.m_Name == sym.m_Name && !en.m_Generics.empty()) {
+            mask |= SurfaceFacetMask(SurfaceFacet::Inline);
           }
         }
       }
     }
-    for (const auto& s : u->module.structures) {
-      for (const auto& fld : s.fields) {
-        ScanTypeDeps(fld.type, nominal_to_pkg, package_id, dep_masks, true);
+    for (const auto& s : u->m_Module.m_Structures) {
+      for (const auto& fld : s.m_Fields) {
+        ScanTypeDeps(fld.m_Type, nominal_to_pkg, package_id, dep_masks, true);
       }
     }
-    for (const auto& e : u->module.enumerations) {
-      for (const auto& v : e.variants) {
-        for (const auto& fld : v.fields) {
-          ScanTypeDeps(fld.type, nominal_to_pkg, package_id, dep_masks, true);
+    for (const auto& e : u->m_Module.m_Enumerations) {
+      for (const auto& v : e.m_Variants) {
+        for (const auto& fld : v.m_Fields) {
+          ScanTypeDeps(fld.m_Type, nominal_to_pkg, package_id, dep_masks, true);
         }
       }
     }
-    for (const auto& f : u->module.functions) {
-      for (const auto& p : f.parameters) {
-        ScanTypeDeps(p.type, nominal_to_pkg, package_id, dep_masks, true);
+    for (const auto& f : u->m_Module.m_Functions) {
+      for (const auto& p : f.m_Parameters) {
+        ScanTypeDeps(p.m_Type, nominal_to_pkg, package_id, dep_masks, true);
       }
-      ScanTypeDeps(f.result, nominal_to_pkg, package_id, dep_masks, true);
-      if (f.body) {
-        ScanStmtDeps(*f.body, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
+      ScanTypeDeps(f.m_Result, nominal_to_pkg, package_id, dep_masks, true);
+      if (f.m_Body) {
+        ScanStmtDeps(*f.m_Body, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
                      package_id, dep_masks);
       }
     }
-    for (const auto& sm : u->module.synthesized_methods) {
+    for (const auto& sm : u->m_Module.m_SynthesizedMethods) {
       if (!sm) {
         continue;
       }
-      for (const auto& p : sm->parameters) {
-        ScanTypeDeps(p.type, nominal_to_pkg, package_id, dep_masks, true);
+      for (const auto& p : sm->m_Parameters) {
+        ScanTypeDeps(p.m_Type, nominal_to_pkg, package_id, dep_masks, true);
       }
-      ScanTypeDeps(sm->result, nominal_to_pkg, package_id, dep_masks, true);
-      if (sm->body) {
-        ScanStmtDeps(*sm->body, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
+      ScanTypeDeps(sm->m_Result, nominal_to_pkg, package_id, dep_masks, true);
+      if (sm->m_Body) {
+        ScanStmtDeps(*sm->m_Body, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
                      package_id, dep_masks);
       }
     }
-    for (const auto& iface : u->module.interfaces) {
-      for (const auto& req : iface.requirements) {
-        for (const auto& p : req.parameters) {
-          ScanTypeDeps(p.type, nominal_to_pkg, package_id, dep_masks, true);
+    for (const auto& iface : u->m_Module.m_Interfaces) {
+      for (const auto& req : iface.m_Requirements) {
+        for (const auto& p : req.m_Parameters) {
+          ScanTypeDeps(p.m_Type, nominal_to_pkg, package_id, dep_masks, true);
         }
-        ScanTypeDeps(req.result, nominal_to_pkg, package_id, dep_masks, true);
-        if (req.body) {
-          ScanStmtDeps(*req.body, mod_to_pkg, nominal_to_pkg,
+        ScanTypeDeps(req.m_Result, nominal_to_pkg, package_id, dep_masks, true);
+        if (req.m_Body) {
+          ScanStmtDeps(*req.m_Body, mod_to_pkg, nominal_to_pkg,
                        link_to_pkg_inline, package_id, dep_masks);
         }
       }
-      for (const auto& at : iface.types) {
-        if (at.type) {
-          ScanTypeDeps(*at.type, nominal_to_pkg, package_id, dep_masks, true);
+      for (const auto& at : iface.m_Types) {
+        if (at.m_Type) {
+          ScanTypeDeps(*at.m_Type, nominal_to_pkg, package_id, dep_masks, true);
         }
-        if (at.resolved) {
-          ScanTypeDeps(*at.resolved, nominal_to_pkg, package_id, dep_masks,
+        if (at.m_Resolved) {
+          ScanTypeDeps(*at.m_Resolved, nominal_to_pkg, package_id, dep_masks,
                        true);
         }
       }
-      for (const auto& ac : iface.constants) {
-        ScanTypeDeps(ac.type, nominal_to_pkg, package_id, dep_masks, true);
-        if (ac.resolved) {
-          ScanTypeDeps(*ac.resolved, nominal_to_pkg, package_id, dep_masks,
+      for (const auto& ac : iface.m_Constants) {
+        ScanTypeDeps(ac.m_Type, nominal_to_pkg, package_id, dep_masks, true);
+        if (ac.m_Resolved) {
+          ScanTypeDeps(*ac.m_Resolved, nominal_to_pkg, package_id, dep_masks,
                        true);
         }
       }
     }
-    for (const auto& c : u->module.constants) {
-      ScanTypeDeps(c.type, nominal_to_pkg, package_id, dep_masks, true);
-      if (c.expr) {
-        ScanAstDeps(*c.expr, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
+    for (const auto& c : u->m_Module.m_Constants) {
+      ScanTypeDeps(c.m_Type, nominal_to_pkg, package_id, dep_masks, true);
+      if (c.m_Expr) {
+        ScanAstDeps(*c.m_Expr, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
                     package_id, dep_masks);
       }
     }
-    for (const auto& al : u->module.aliases) {
-      ScanTypeDeps(al.target, nominal_to_pkg, package_id, dep_masks, true);
-      if (al.resolved) {
-        ScanTypeDeps(*al.resolved, nominal_to_pkg, package_id, dep_masks, true);
+    for (const auto& al : u->m_Module.m_Aliases) {
+      ScanTypeDeps(al.m_Target, nominal_to_pkg, package_id, dep_masks, true);
+      if (al.m_Resolved) {
+        ScanTypeDeps(*al.m_Resolved, nominal_to_pkg, package_id, dep_masks, true);
       }
     }
-    for (const auto& g : u->module.globals) {
-      if (g.annotation) {
-        ScanTypeDeps(*g.annotation, nominal_to_pkg, package_id, dep_masks,
+    for (const auto& g : u->m_Module.m_Globals) {
+      if (g.m_Annotation) {
+        ScanTypeDeps(*g.m_Annotation, nominal_to_pkg, package_id, dep_masks,
                      true);
       }
-      ScanTypeDeps(g.type, nominal_to_pkg, package_id, dep_masks, true);
-      if (g.initializer) {
-        ScanAstDeps(*g.initializer, mod_to_pkg, nominal_to_pkg,
+      ScanTypeDeps(g.m_Type, nominal_to_pkg, package_id, dep_masks, true);
+      if (g.m_Initializer) {
+        ScanAstDeps(*g.m_Initializer, mod_to_pkg, nominal_to_pkg,
                     link_to_pkg_inline, package_id, dep_masks);
       }
     }
@@ -430,7 +430,7 @@ std::optional<std::vector<PackageSnapshotDep>> ComputePackageSnapshotDeps(
         kit != upstream_surface_keys.end()) {
       dep.surface_key = kit->second;
     }
-    dep.consumed_mask = mask ? mask : surface_facet_mask(SurfaceFacet::Decl);
+    dep.consumed_mask = mask ? mask : SurfaceFacetMask(SurfaceFacet::Decl);
     dep.replace_bit = st_it->second.second;
     dep.surface = st_it->second.first;
     out.push_back(std::move(dep));

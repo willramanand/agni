@@ -77,14 +77,14 @@ std::expected<Partition, ReachabilityError> TryPlanPartition(
   InitializePartition(program, result, strategy, placement);
 
   const auto has_unit_error = [&] {
-    return !program.units.empty() && program.units[0]->source &&
-           !program.units[0]->source->m_Diagnostics.empty();
+    return !program.m_Units.empty() && program.m_Units[0]->m_Source &&
+           !program.m_Units[0]->m_Source->m_Diagnostics.empty();
   };
   const bool pruning = ReachabilityEnabled(reach_opts);
   const bool use_memo =
       !whole_program && pruning && PartitionMemoEnabled() &&
-      (!program.body_summaries || program.body_summaries->read) &&
-      !InstanceRecheckForced() && !program.units.empty();
+      (!program.m_BodySummaries || program.m_BodySummaries->m_Read) &&
+      !InstanceRecheckForced() && !program.m_Units.empty();
   const auto trace_memo_env =
       TryEnvironmentValue("AGNI_INTERNAL_TRACE_PARTITION_MEMO");
   const bool trace_memo = trace_memo_env && *trace_memo_env == "1";
@@ -94,8 +94,8 @@ std::expected<Partition, ReachabilityError> TryPlanPartition(
     memo_dir = PartitionMemoDirectory();
     if (memo_dir) {
       const auto t0 = std::chrono::steady_clock::now();
-      if (program.body_summaries) {
-        memo_secret = program.body_summaries->secret;
+      if (program.m_BodySummaries) {
+        memo_secret = program.m_BodySummaries->m_Secret;
       } else {
         auto loaded = LoadOrCreateCacheSecret();
         if (loaded) {
@@ -110,7 +110,7 @@ std::expected<Partition, ReachabilityError> TryPlanPartition(
         const fs::path memo_file = *memo_dir / (ToHex(slot_key) + ".pmem");
         const auto candidate =
             ReadPartitionMemo(*memo_secret, memo_file,
-                              PartitionMemoSizeBound(program.units.size()));
+                              PartitionMemoSizeBound(program.m_Units.size()));
         const auto t1 = std::chrono::steady_clock::now();
         if (!candidate) {
           if (trace_memo) {
@@ -154,7 +154,7 @@ std::expected<Partition, ReachabilityError> TryPlanPartition(
             }
             if (trace_memo) {
               size_t mismatch_u = SIZE_MAX;
-              for (size_t u = 0; u < program.units.size() &&
+              for (size_t u = 0; u < program.m_Units.size() &&
                                  u < candidate->unit_placements.size() &&
                                  u < key_info->unit_placements.size();
                    ++u) {
@@ -164,9 +164,9 @@ std::expected<Partition, ReachabilityError> TryPlanPartition(
                   break;
                 }
               }
-              if (mismatch_u < program.units.size()) {
+              if (mismatch_u < program.m_Units.size()) {
                 std::cerr << "[partition-memo] miss unit=" << mismatch_u << " ("
-                          << program.units[mismatch_u]->module.name << ")\n";
+                          << program.m_Units[mismatch_u]->m_Module.m_Name << ")\n";
               } else {
                 std::cerr << "[partition-memo] miss\n";
               }
@@ -182,10 +182,10 @@ std::expected<Partition, ReachabilityError> TryPlanPartition(
 
   result.reachability_pruned = pruning;
   ReachabilityReplay replay;
-  if (const auto* summaries = program.body_summaries) {
-    replay = {summary_reach, summaries->predict,
-              &summaries->replayed_fn_instance_calls,
-              summaries->replayed_instance_calls};
+  if (const auto* summaries = program.m_BodySummaries) {
+    replay = {summary_reach, summaries->m_Predict,
+              &summaries->m_ReplayedFnInstanceCalls,
+              summaries->m_ReplayedInstanceCalls};
   }
   std::optional<ReachablePlan> plan;
   const Reachability* reach = nullptr;

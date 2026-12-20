@@ -26,12 +26,12 @@ void Require(bool value, const char* message) {
 Program MakeProgram() {
   Program program;
   for (size_t i = 0; i < 4; ++i) {
-    auto& unit = *program.units.emplace_back(std::make_unique<Unit>());
-    unit.storage = std::make_unique<Source>();
-    unit.source = unit.storage.get();
-    unit.source->m_Text = "module example;";
+    auto& unit = *program.m_Units.emplace_back(std::make_unique<Unit>());
+    unit.m_Storage = std::make_unique<Source>();
+    unit.m_Source = unit.m_Storage.get();
+    unit.m_Source->m_Text = "module example;";
   }
-  program.order = {3, 1, 2, 0};
+  program.m_Order = {3, 1, 2, 0};
   return program;
 }
 
@@ -41,19 +41,19 @@ void TestOrders() {
     const PhaseUnits full(program, CheckScope::kFull);
     Require(std::ranges::equal(full.DeclarationOrder(),
                                std::vector<size_t>{0, 1, 2, 3}) &&
-                &full.DependencyOrder() == &program.order &&
+                &full.DependencyOrder() == &program.m_Order &&
                 !full.HasHydrated() && !full.RetainEntryChecks(),
             "ordinary check changed loader order");
     PrepareCheck(program, full);
-    Require(program.structures && program.enumerations &&
-                program.type_name_bytes_prior == 0,
+    Require(program.m_Structures && program.m_Enumerations &&
+                program.m_TypeNameBytesPrior == 0,
             "full check did not create fresh nominal tables");
   }
-  program.units[1]->snapshot_hydrated = true;
-  program.units[3]->snapshot_hydrated = true;
-  program.type_name_bytes_full = 41;
-  const auto* structures = program.structures.get();
-  const auto* enumerations = program.enumerations.get();
+  program.m_Units[1]->m_SnapshotHydrated = true;
+  program.m_Units[3]->m_SnapshotHydrated = true;
+  program.m_TypeNameBytesFull = 41;
+  const auto* structures = program.m_Structures.get();
+  const auto* enumerations = program.m_Enumerations.get();
   {
     const PhaseUnits snapshot(program, CheckScope::kDependencySnapshot);
     Require(snapshot.HasHydrated() && snapshot.RetainEntryChecks() &&
@@ -62,9 +62,9 @@ void TestOrders() {
                 snapshot.DependencyOrder() == std::vector<size_t>{2, 0},
             "snapshot filtering or entry retention changed");
     PrepareCheck(program, snapshot);
-    Require(program.structures.get() == structures &&
-                program.enumerations.get() == enumerations &&
-                program.type_name_bytes_prior == 41,
+    Require(program.m_Structures.get() == structures &&
+                program.m_Enumerations.get() == enumerations &&
+                program.m_TypeNameBytesPrior == 41,
             "snapshot state was discarded");
   }
   const PhaseUnits root(program, CheckScope::kRootOnly);
@@ -73,42 +73,42 @@ void TestOrders() {
           std::ranges::equal(root.DeclarationOrder(), std::vector<size_t>{0}) &&
           root.DependencyOrder() == std::vector<size_t>{0},
       "root-only check visited dependencies");
-  program.type_name_budget = Program::minimum_type_name_budget + 1;
-  program.alias_result_budget = Program::minimum_alias_result_budget + 1;
+  program.m_TypeNameBudget = Program::k_MinimumTypeNameBudget + 1;
+  program.m_AliasResultBudget = Program::k_MinimumAliasResultBudget + 1;
   PrepareCheck(program, root);
   Require(
-      program.root_rechecking && program.type_name_bytes_prior == 41 &&
-          program.type_name_budget == Program::minimum_type_name_budget &&
-          program.alias_result_budget == Program::minimum_alias_result_budget,
+      program.m_RootRechecking && program.m_TypeNameBytesPrior == 41 &&
+          program.m_TypeNameBudget == Program::k_MinimumTypeNameBudget &&
+          program.m_AliasResultBudget == Program::k_MinimumAliasResultBudget,
       "root check did not reset budgets");
 }
 
 void TestNestedVisits() {
   auto program = MakeProgram();
-  auto& first = *program.units[0];
-  auto& second = *program.units[1];
-  const auto* initial = current_ast_arena;
+  auto& first = *program.m_Units[0];
+  auto& second = *program.m_Units[1];
+  const auto* initial = g_CurrentAstArena;
   Module edited;
   {
     const ScopedUnitVisit outer(program, &first);
-    Require(program.checking_unit == &first && current_ast_arena &&
-                current_ast_arena == first.module.arena.get(),
+    Require(program.m_CheckingUnit == &first && g_CurrentAstArena &&
+                g_CurrentAstArena == first.m_Module.m_Arena.get(),
             "normal visit selected the wrong arena");
     struct Interrupted : std::exception {};
     try {
-      const ScopedUnitVisit inner(program, &second, ensure_arena(edited).get());
-      Require(program.checking_unit == &second &&
-                  current_ast_arena == edited.arena.get() &&
-                  !second.module.arena,
+      const ScopedUnitVisit inner(program, &second, EnsureArena(edited).get());
+      Require(program.m_CheckingUnit == &second &&
+                  g_CurrentAstArena == edited.m_Arena.get() &&
+                  !second.m_Module.m_Arena,
               "dirty visit allocated in the old body");
       throw Interrupted{};
     } catch (const Interrupted&) {
-      Require(program.checking_unit == &first &&
-                  current_ast_arena == first.module.arena.get(),
+      Require(program.m_CheckingUnit == &first &&
+                  g_CurrentAstArena == first.m_Module.m_Arena.get(),
               "interrupted visit failed to restore the parent");
     }
   }
-  Require(!program.checking_unit && current_ast_arena == initial,
+  Require(!program.m_CheckingUnit && g_CurrentAstArena == initial,
           "visit escaped the check");
 }
 }  // namespace

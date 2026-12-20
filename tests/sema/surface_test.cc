@@ -60,19 +60,19 @@ void Require(bool condition, const char* message) {
 
 std::unique_ptr<Unit> ParseUnit(std::string_view text) {
   auto unit = std::make_unique<Unit>();
-  unit->storage = std::make_unique<Source>();
-  unit->source = unit->storage.get();
-  unit->source->m_Path = "surface.agni";
-  unit->source->m_Text = text;
-  const auto tokens = Lex(*unit->source);
-  unit->module = Parse(*unit->source, tokens);
+  unit->m_Storage = std::make_unique<Source>();
+  unit->m_Source = unit->m_Storage.get();
+  unit->m_Source->m_Path = "surface.agni";
+  unit->m_Source->m_Text = text;
+  const auto tokens = Lex(*unit->m_Source);
+  unit->m_Module = Parse(*unit->m_Source, tokens);
   return unit;
 }
 
 Program Checked(std::string_view text) {
   Program program;
-  program.units.push_back(ParseUnit(text));
-  program.order.push_back(0);
+  program.m_Units.push_back(ParseUnit(text));
+  program.m_Order.push_back(0);
   check(program, false);
   return program;
 }
@@ -86,12 +86,12 @@ struct Surface {
 };
 
 Surface ReadSurface(const Program& program) {
-  const auto split = unit_split_surface_hash(program, 0);
-  const auto deep = deep_interface_hash(program, 0);
-  const auto visible = interface_surface_hash(program, 0);
+  const auto split = UnitSplitSurfaceHash(program, 0);
+  const auto deep = DeepInterfaceHash(program, 0);
+  const auto visible = InterfaceSurfaceHash(program, 0);
   Require(split.has_value() && deep.has_value() && visible.has_value(),
           "surface hash computation failed");
-  return {interface_text(program.units[0]->module), *split, deep->get(),
+  return {InterfaceText(program.m_Units[0]->m_Module), *split, deep->get(),
           visible->get()};
 }
 
@@ -100,19 +100,19 @@ void TestSurface() {
   const auto baseline = ReadSurface(program);
   Require(baseline.text == kInterface, "interface spelling changed");
   Require(
-      ToHex(baseline.split.decl) ==
+      ToHex(baseline.split.m_Decl) ==
           "8ff5daf6074bd935fa32b25f9c760ef70b0db51cecb6705fe249191edc9be394",
       "decl hash changed");
   Require(
-      ToHex(baseline.split.layout) ==
+      ToHex(baseline.split.m_Layout) ==
           "7d682543b9b456a6f54e04bb5777ec10f6251d5f7bef1dbfa236f267c5de61a7",
       "layout hash changed");
   Require(
-      ToHex(baseline.split.borrow_export) ==
+      ToHex(baseline.split.m_BorrowExport) ==
           "231284ea1ee40999439e4f46dd216ce0bd651e5a6d238f923a0ab97a98c5d27f",
       "borrow_export hash changed");
   Require(
-      ToHex(baseline.split.inline_body) ==
+      ToHex(baseline.split.m_InlineBody) ==
           "57f5067d0e0d312cadbb2adcf5c3c3ec23143a3a20888b1de3c562258a7e0a5f",
       "inline_body hash changed");
   Require(
@@ -128,10 +128,10 @@ void TestSurface() {
   // Exercise the same reset, parse and recheck sequence as an editor edit.
   std::string edited(kSource);
   edited.replace(edited.find("2 + 3"), 5, "2 + 4");
-  forget_root_checking(program);
-  program.units[0] = ParseUnit(edited);
+  ForgetRootChecking(program);
+  program.m_Units[0] = ParseUnit(edited);
   bool needs_full = false;
-  recheck_root(program, false, needs_full);
+  RecheckRoot(program, false, needs_full);
   Require(!needs_full, "unexpected fallback to full check");
   const auto incremental = ReadSurface(program);
   Require(incremental.text != baseline.text, "edit left stale interface text");
@@ -146,46 +146,46 @@ void TestDependencies() {
   Program program;
   for (const auto text : {"module root;", "module zulu;", "module alpha;",
                           "module echo;", "module beta;"}) {
-    program.units.push_back(ParseUnit(text));
+    program.m_Units.push_back(ParseUnit(text));
   }
-  auto& root = *program.units.front();
-  root.imports = {{"z", 1}, {"also_z", 1}, {"e", 3}, {"b", 4}};
-  program.units[2]->package_id = "pkg";
+  auto& root = *program.m_Units.front();
+  root.m_Imports = {{"z", 1}, {"also_z", 1}, {"e", 3}, {"b", 4}};
+  program.m_Units[2]->m_PackageId = "pkg";
   using Symbol = Unit::ImportedSymbol;
-  root.imported_symbols = {
+  root.m_ImportedSymbols = {
       {"pub_name", {Symbol::Structure, 2, "Thing", {}, {}, true}},
       {"local", {Symbol::Function, 4, "call", {}, {}, false}}};
-  const auto order = deep_import_order(program, 0);
+  const auto order = DeepImportOrder(program, 0);
   Require(order.has_value() && *order == std::vector<size_t>{2, 4, 3, 1},
           "imports must be distinct and ordered by module");
-  const auto reexports = imported_symbol_identities(program, 0, true);
+  const auto reexports = ImportedSymbolIdentities(program, 0, true);
   Require(reexports.has_value() && *reexports == "pub_name=0:pkg:alpha:Thing\n",
           "re-export identity changed");
-  const auto all_ids = imported_symbol_identities(program, 0, false);
+  const auto all_ids = ImportedSymbolIdentities(program, 0, false);
   Require(all_ids.has_value() &&
               *all_ids == "local=2::beta:call\npub_name=0:pkg:alpha:Thing\n",
           "symbol identity order changed");
 
-  Require(collect_consumed_surfaces(program).has_value(),
+  Require(CollectConsumedSurfaces(program).has_value(),
           "collect_consumed_surfaces failed");
-  const auto& consumed = program.consumed_surfaces.front();
+  const auto& consumed = program.m_ConsumedSurfaces.front();
   Require(consumed.size() == 4, "duplicate or missing dependency");
-  for (size_t i = 1; i < program.units.size(); ++i) {
+  for (size_t i = 1; i < program.m_Units.size(); ++i) {
     Require(consumed.at(i) == 1, "unused imports consume only declarations");
   }
 
   const auto serial = ReadSurface(program);
-  const auto hashes = program.interface_surfaces->hashes;
-  const auto split = program.interface_surfaces->split_hashes;
-  program.interface_surfaces.reset();
+  const auto hashes = program.m_InterfaceSurfaces->m_Hashes;
+  const auto split = program.m_InterfaceSurfaces->m_SplitHashes;
+  program.m_InterfaceSurfaces.reset();
   // Four distinct imports force the worker path.
-  Require(precompute_interface_surfaces(program, 2).has_value(),
+  Require(PrecomputeInterfaceSurfaces(program, 2).has_value(),
           "precompute_interface_surfaces failed");
-  Require(!program.interface_surfaces->hashes[1].empty(),
+  Require(!program.m_InterfaceSurfaces->m_Hashes[1].empty(),
           "imports not precomputed");
   Require(ReadSurface(program) == serial &&
-              program.interface_surfaces->hashes == hashes &&
-              program.interface_surfaces->split_hashes == split,
+              program.m_InterfaceSurfaces->m_Hashes == hashes &&
+              program.m_InterfaceSurfaces->m_SplitHashes == split,
           "serial and parallel hashes differ");
 }
 

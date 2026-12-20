@@ -36,11 +36,11 @@ auto SubstituteDefaultType(Program& program, const Function& tmpl, const Type& t
                            const std::vector<std::optional<Type>>& bound,
                            const std::map<std::string, Type>& associatedTypes) -> Type
 {
-    if (t.form == Type::Parameter)
+    if (t.m_Form == Type::Form::Parameter)
     {
-        if (t.name.starts_with("Self."))
+        if (t.m_Name.StartsWith("Self."))
         {
-            const auto found = associatedTypes.find(t.name.str().substr(5));
+            const auto found = associatedTypes.find(t.m_Name.Str().substr(5));
             if (found != associatedTypes.end())
             {
                 return found->second;
@@ -52,7 +52,7 @@ auto SubstituteDefaultType(Program& program, const Function& tmpl, const Type& t
     {
         return t;
     }
-    if (t.form == Type::Named)
+    if (t.m_Form == Type::Form::Named)
     {
         return substitute_instance_type(program, t,
                                         [&](const Type& arg)
@@ -60,34 +60,34 @@ auto SubstituteDefaultType(Program& program, const Function& tmpl, const Type& t
                                             return SubstituteDefaultType(program, tmpl, arg, bound, associatedTypes);
                                         });
     }
-    if (t.signature_leaf())
+    if (t.SignatureLeaf())
     {
-        return t.map_signature(
+        return t.MapSignature(
             [&](const Type& p)
             {
                 return SubstituteDefaultType(program, tmpl, p, bound, associatedTypes);
             });
     }
-    if (t.form == Type::Tuple && t.params)
+    if (t.m_Form == Type::Form::Tuple && t.m_Params)
     {
         std::vector<Type> elements;
-        elements.reserve(t.params->size());
-        for (const auto& p : *t.params)
+        elements.reserve(t.m_Params->size());
+        for (const auto& p : *t.m_Params)
         {
             elements.push_back(SubstituteDefaultType(program, tmpl, p, bound, associatedTypes));
         }
-        return Type::tuple(std::move(elements));
+        return Type::Tuple(std::move(elements));
     }
-    auto element = SubstituteDefaultType(program, tmpl, *t.element, bound, associatedTypes);
-    if (t.form == Type::Result)
+    auto element = SubstituteDefaultType(program, tmpl, *t.m_Element, bound, associatedTypes);
+    if (t.m_Form == Type::Form::Result)
     {
-        return Type::result(std::move(element), SubstituteDefaultType(program, tmpl, *t.error, bound, associatedTypes));
+        return Type::Result(std::move(element), SubstituteDefaultType(program, tmpl, *t.m_Error, bound, associatedTypes));
     }
-    if (t.form == Type::Array)
+    if (t.m_Form == Type::Form::Array)
     {
         return rebuild_array_type(std::move(element), t);
     }
-    return Type::compose(t.form, std::move(element));
+    return Type::Compose(t.m_Form, std::move(element));
 }
 
 } // namespace
@@ -98,39 +98,39 @@ auto SynthesizeDefaultMethod(Program& program, std::vector<DefaultConformanceUse
                              const std::vector<Type>& interfaceArgs, const std::map<std::string, Type>& associatedTypes,
                              std::optional<size_t> conformanceStatement) -> Function*
 {
-    AstArenaScope arenaScope(ensure_arena(unit.module).get());
-    Function* tmpl = r.default_template;
+    AstArenaScope arenaScope(EnsureArena(unit.m_Module).get());
+    Function* tmpl = r.m_DefaultTemplate;
     auto made = std::make_unique<Function>();
-    made->name = targetSpelling + '.' + r.name;
-    made->link_name = linkName;
-    made->span = conformanceSpan;
-    made->public_symbol = exposed;
-    made->unsafe_function = r.unsafe_function;
-    made->async_function = r.async_function;
-    made->receiver = !r.parameters.empty() && r.parameters[0].name == "self";
-    made->method_type = target;
-    made->conformance_statement = conformanceStatement;
-    made->inline_hint = "inline";
+    made->m_Name = targetSpelling + '.' + r.m_Name;
+    made->m_LinkName = linkName;
+    made->m_Span = conformanceSpan;
+    made->m_PublicSymbol = exposed;
+    made->m_UnsafeFunction = r.m_UnsafeFunction;
+    made->m_AsyncFunction = r.m_AsyncFunction;
+    made->m_Receiver = !r.m_Parameters.empty() && r.m_Parameters[0].m_Name == "self";
+    made->m_MethodType = target;
+    made->m_ConformanceStatement = conformanceStatement;
+    made->m_InlineHint = "inline";
     if (ownerGenerics && !ownerGenerics->empty())
     {
-        made->generics = *ownerGenerics;
-        made->owner_generics = ownerGenerics->size();
+        made->m_Generics = *ownerGenerics;
+        made->m_OwnerGenerics = ownerGenerics->size();
     }
     std::vector<Type> instanceArgs;
-    instanceArgs.reserve(tmpl->generics.size());
+    instanceArgs.reserve(tmpl->m_Generics.size());
     instanceArgs.push_back(target);
     for (const auto& a : interfaceArgs)
     {
         instanceArgs.push_back(a);
     }
     const size_t k_MemberStart = 1 + interfaceArgs.size();
-    const size_t k_MemberBegin = made->generics.size();
-    for (size_t gi = k_MemberStart; gi < tmpl->generics.size(); ++gi)
+    const size_t k_MemberBegin = made->m_Generics.size();
+    for (size_t gi = k_MemberStart; gi < tmpl->m_Generics.size(); ++gi)
     {
-        GenericParam gp = tmpl->generics[gi];
-        gp.type = ScopedParameter(unit, conformanceSpan, gp.name);
-        instanceArgs.push_back(gp.type);
-        made->generics.push_back(std::move(gp));
+        GenericParam gp = tmpl->m_Generics[gi];
+        gp.m_Type = ScopedParameter(unit, conformanceSpan, gp.m_Name);
+        instanceArgs.push_back(gp.m_Type);
+        made->m_Generics.push_back(std::move(gp));
     }
     std::vector<std::optional<Type>> bound;
     bound.reserve(instanceArgs.size());
@@ -138,18 +138,18 @@ auto SynthesizeDefaultMethod(Program& program, std::vector<DefaultConformanceUse
     {
         bound.push_back(a);
     }
-    for (size_t mi = k_MemberBegin; mi < made->generics.size(); ++mi)
+    for (size_t mi = k_MemberBegin; mi < made->m_Generics.size(); ++mi)
     {
-        auto& gp = made->generics[mi];
-        if (gp.fn_signature)
+        auto& gp = made->m_Generics[mi];
+        if (gp.m_FnSignature)
         {
-            gp.fn_signature = gp.fn_signature->map_signature(
+            gp.m_FnSignature = gp.m_FnSignature->MapSignature(
                 [&](const Type& p)
                 {
                     return SubstituteDefaultType(program, *tmpl, p, bound, associatedTypes);
                 });
         }
-        for (auto& ia : gp.interface_args)
+        for (auto& ia : gp.m_InterfaceArgs)
         {
             for (auto& arg : ia)
             {
@@ -157,105 +157,105 @@ auto SynthesizeDefaultMethod(Program& program, std::vector<DefaultConformanceUse
             }
         }
     }
-    made->parameters = tmpl->parameters;
-    for (size_t i = 0; i < made->parameters.size(); ++i)
+    made->m_Parameters = tmpl->m_Parameters;
+    for (size_t i = 0; i < made->m_Parameters.size(); ++i)
     {
-        made->parameters[i].type =
-            SubstituteDefaultType(program, *tmpl, tmpl->parameters[i].type, bound, associatedTypes);
-        made->parameters[i].symbol = static_cast<int>(i);
+        made->m_Parameters[i].m_Type =
+            SubstituteDefaultType(program, *tmpl, tmpl->m_Parameters[i].m_Type, bound, associatedTypes);
+        made->m_Parameters[i].m_Symbol = static_cast<int>(i);
     }
-    made->result = SubstituteDefaultType(program, *tmpl, tmpl->result, bound, associatedTypes);
-    made->never_result = tmpl->never_result;
-    if (made->result.form == Type::Result && !program.enumerations->contains(made->result.name))
+    made->m_Result = SubstituteDefaultType(program, *tmpl, tmpl->m_Result, bound, associatedTypes);
+    made->m_NeverResult = tmpl->m_NeverResult;
+    if (made->m_Result.m_Form == Type::Form::Result && !program.m_Enumerations->contains(made->m_Result.m_Name))
     {
-        made->result = ResolveResultShape(program, unit, made->result, conformanceSpan);
+        made->m_Result = ResolveResultShape(program, unit, made->m_Result, conformanceSpan);
     }
-    made->borrow_from = tmpl->borrow_from;
-    made->borrow_from_more = tmpl->borrow_from_more;
-    made->borrow_from_fields = tmpl->borrow_from_fields;
-    made->borrow_source = tmpl->borrow_source;
-    made->borrow_sources_more = tmpl->borrow_sources_more;
-    made->borrow_field = tmpl->borrow_field;
-    made->borrow_carried = tmpl->borrow_carried;
-    made->receiver_view_written = tmpl->receiver_view_written;
-    made->receiver_view_span = tmpl->receiver_view_span;
-    made->receiver_view_entries = tmpl->receiver_view_entries;
-    made->exported_receiver_view = tmpl->exported_receiver_view;
-    made->store_into = BuildStorePlan(program, *made);
+    made->m_BorrowFrom = tmpl->m_BorrowFrom;
+    made->m_BorrowFromMore = tmpl->m_BorrowFromMore;
+    made->m_BorrowFromFields = tmpl->m_BorrowFromFields;
+    made->m_BorrowSource = tmpl->m_BorrowSource;
+    made->m_BorrowSourcesMore = tmpl->m_BorrowSourcesMore;
+    made->m_BorrowField = tmpl->m_BorrowField;
+    made->m_BorrowCarried = tmpl->m_BorrowCarried;
+    made->m_ReceiverViewWritten = tmpl->m_ReceiverViewWritten;
+    made->m_ReceiverViewSpan = tmpl->m_ReceiverViewSpan;
+    made->m_ReceiverViewEntries = tmpl->m_ReceiverViewEntries;
+    made->m_ExportedReceiverView = tmpl->m_ExportedReceiverView;
+    made->m_StoreInto = BuildStorePlan(program, *made);
 
-    auto call = make_expr();
-    call->kind = Expr::Call;
-    call->span = conformanceSpan;
-    call->text = tmpl->name;
-    call->type = r.async_function && tmpl->async_op
-                     ? InstantiateType(program, tmpl->async_op, nullptr, instanceArgs, &unit, conformanceSpan)
-                     : made->result;
+    auto call = MakeExpr();
+    call->m_Kind = Expr::Call;
+    call->m_Span = conformanceSpan;
+    call->m_Text = tmpl->m_Name;
+    call->m_Type = r.m_AsyncFunction && tmpl->m_AsyncOp
+                     ? InstantiateType(program, tmpl->m_AsyncOp, nullptr, instanceArgs, &unit, conformanceSpan)
+                     : made->m_Result;
     auto ic = std::make_shared<InstanceCall>();
-    ic->generic = tmpl;
-    ic->args = instanceArgs;
-    if (std::ranges::none_of(ic->args, TypeMentionsParameter))
+    ic->m_Generic = tmpl;
+    ic->m_Args = instanceArgs;
+    if (std::ranges::none_of(ic->m_Args, TypeMentionsParameter))
     {
-        call->link_name = instance_link_name(tmpl->link_name, ic->args);
+        call->m_LinkName = InstanceLinkName(tmpl->m_LinkName, ic->m_Args);
     }
-    call->instance_call = std::move(ic);
-    for (size_t i = 0; i < made->parameters.size(); ++i)
+    call->m_InstanceCall = std::move(ic);
+    for (size_t i = 0; i < made->m_Parameters.size(); ++i)
     {
-        auto arg = make_expr();
-        arg->kind = Expr::Name;
-        arg->span = conformanceSpan;
-        arg->text = made->parameters[i].name;
-        arg->type = made->parameters[i].type;
-        arg->symbol = made->parameters[i].symbol;
-        arg->is_place = true;
-        if (!made->parameters[i].type.reference())
+        auto arg = MakeExpr();
+        arg->m_Kind = Expr::Name;
+        arg->m_Span = conformanceSpan;
+        arg->m_Text = made->m_Parameters[i].m_Name;
+        arg->m_Type = made->m_Parameters[i].m_Type;
+        arg->m_Symbol = made->m_Parameters[i].m_Symbol;
+        arg->m_IsPlace = true;
+        if (!made->m_Parameters[i].m_Type.Reference())
         {
-            auto mv = make_expr();
-            mv->kind = Expr::Move;
-            mv->span = conformanceSpan;
-            mv->text = "move";
-            mv->type = made->parameters[i].type;
-            mv->args.push_back(std::move(arg));
-            call->args.push_back(std::move(mv));
+            auto mv = MakeExpr();
+            mv->m_Kind = Expr::Move;
+            mv->m_Span = conformanceSpan;
+            mv->m_Text = "move";
+            mv->m_Type = made->m_Parameters[i].m_Type;
+            mv->m_Args.push_back(std::move(arg));
+            call->m_Args.push_back(std::move(mv));
         }
         else
         {
-            call->args.push_back(std::move(arg));
+            call->m_Args.push_back(std::move(arg));
         }
     }
     E bodyExpr = std::move(call);
-    if (r.async_function)
+    if (r.m_AsyncFunction)
     {
-        auto awaited = make_expr();
-        awaited->kind = Expr::Await;
-        awaited->span = conformanceSpan;
-        awaited->type = made->result;
-        if (tmpl->async_poll)
+        auto awaited = MakeExpr();
+        awaited->m_Kind = Expr::Await;
+        awaited->m_Span = conformanceSpan;
+        awaited->m_Type = made->m_Result;
+        if (tmpl->m_AsyncPoll)
         {
             auto pollCall = std::make_shared<InstanceCall>();
-            pollCall->generic = tmpl->async_poll;
-            pollCall->args = std::move(instanceArgs);
+            pollCall->m_Generic = tmpl->m_AsyncPoll;
+            pollCall->m_Args = std::move(instanceArgs);
             if (!TypeMentionsParameter(target))
             {
-                awaited->link_name = instance_link_name(tmpl->async_poll->link_name, pollCall->args);
+                awaited->m_LinkName = InstanceLinkName(tmpl->m_AsyncPoll->m_LinkName, pollCall->m_Args);
             }
-            awaited->instance_call = std::move(pollCall);
+            awaited->m_InstanceCall = std::move(pollCall);
         }
-        awaited->args.push_back(std::move(bodyExpr));
+        awaited->m_Args.push_back(std::move(bodyExpr));
         bodyExpr = std::move(awaited);
     }
-    auto stmt = make_stmt();
-    stmt->kind = made->result.name == "void" ? Stmt::Expression : Stmt::Return;
-    stmt->span = conformanceSpan;
-    stmt->expr = std::move(bodyExpr);
-    auto blk = make_stmt();
-    blk->kind = Stmt::Block;
-    blk->span = conformanceSpan;
-    blk->statements.push_back(std::move(stmt));
-    made->body = std::move(blk);
+    auto stmt = MakeStmt();
+    stmt->m_Kind = made->m_Result.m_Name == "void" ? Stmt::Expression : Stmt::Return;
+    stmt->m_Span = conformanceSpan;
+    stmt->m_Expr = std::move(bodyExpr);
+    auto blk = MakeStmt();
+    blk->m_Kind = Stmt::Block;
+    blk->m_Span = conformanceSpan;
+    blk->m_Statements.push_back(std::move(stmt));
+    made->m_Body = std::move(blk);
 
     Function* raw = made.get();
-    unit.module.synthesized_methods.push_back(std::move(made));
-    uses.push_back({&unit, conformanceSpan, target, &interface, r.name, tmpl, interfaceArgs, raw});
+    unit.m_Module.m_SynthesizedMethods.push_back(std::move(made));
+    uses.push_back({&unit, conformanceSpan, target, &interface, r.m_Name, tmpl, interfaceArgs, raw});
     return raw;
 }
 

@@ -14,27 +14,27 @@ namespace {
 // types recursive).
 const Structure* LinearRootStructure(const Program& program, const Type& type,
                                      int depth) {
-  if (depth > 32 || !type.contains_linear()) {
+  if (depth > 32 || !type.ContainsLinear()) {
     return nullptr;
   }
-  if (type.form == Type::Named) {
-    if (auto s = program.structures->find(type.name);
-        s != program.structures->end()) {
-      if (type.traits->linear_root) {
+  if (type.m_Form == Type::Form::Named) {
+    if (auto s = program.m_Structures->find(type.m_Name);
+        s != program.m_Structures->end()) {
+      if (type.m_Traits->m_LinearRoot) {
         return s->second;
       }
-      for (const auto& field : s->second->fields) {
+      for (const auto& field : s->second->m_Fields) {
         if (const auto* found =
-                LinearRootStructure(program, field.type, depth + 1)) {
+                LinearRootStructure(program, field.m_Type, depth + 1)) {
           return found;
         }
       }
-    } else if (auto e = program.enumerations->find(type.name);
-               e != program.enumerations->end()) {
-      for (const auto& variant : e->second->variants) {
-        for (const auto& field : variant.fields) {
+    } else if (auto e = program.m_Enumerations->find(type.m_Name);
+               e != program.m_Enumerations->end()) {
+      for (const auto& variant : e->second->m_Variants) {
+        for (const auto& field : variant.m_Fields) {
           if (const auto* found =
-                  LinearRootStructure(program, field.type, depth + 1)) {
+                  LinearRootStructure(program, field.m_Type, depth + 1)) {
             return found;
           }
         }
@@ -42,7 +42,7 @@ const Structure* LinearRootStructure(const Program& program, const Type& type,
     }
     return nullptr;
   }
-  for (const Type* inner : {type.element.get(), type.error.get()}) {
+  for (const Type* inner : {type.m_Element.get(), type.m_Error.get()}) {
     if (inner) {
       if (const auto* found = LinearRootStructure(program, *inner, depth + 1)) {
         return found;
@@ -59,17 +59,17 @@ std::string LinearConsumeHint(const Program& program, const Type& type) {
   if (!root) {
     return hint;
   }
-  const Structure* declared = root->instance_of ? root->instance_of : root;
+  const Structure* declared = root->m_InstanceOf ? root->m_InstanceOf : root;
   hint += " or with ";
-  if (declared->linear_consumers.empty()) {
+  if (declared->m_LinearConsumers.empty()) {
     hint += "a by-value `self` method of ";
-    hint += declared->name;
+    hint += declared->m_Name;
     hint += " in its module";
     return hint;
   }
-  for (size_t i = 0; i < declared->linear_consumers.size(); ++i) {
+  for (size_t i = 0; i < declared->m_LinearConsumers.size(); ++i) {
     hint += i == 0 ? "" : " / ";
-    hint += declared->linear_consumers[i];
+    hint += declared->m_LinearConsumers[i];
   }
   return hint;
 }

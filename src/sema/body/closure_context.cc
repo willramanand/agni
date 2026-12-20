@@ -15,15 +15,15 @@
 namespace Agni {
 
 bool ClosureNeedsInference(const Function& f) {
-  if (!f.closure) {
+  if (!f.m_Closure) {
     return false;
   }
-  if (f.infer_closure_result ||
-      (f.result.form == Type::Named && f.result.name.empty())) {
+  if (f.m_InferClosureResult ||
+      (f.m_Result.m_Form == Type::Form::Named && f.m_Result.m_Name.Empty())) {
     return true;
   }
-  return std::ranges::any_of(f.parameters, [](const Parameter& p) {
-    return p.type.form == Type::Named && p.type.name.empty();
+  return std::ranges::any_of(f.m_Parameters, [](const Parameter& p) {
+    return p.m_Type.m_Form == Type::Form::Named && p.m_Type.m_Name.Empty();
   });
 }
 ClosureContext ClosureContextOf(const Type* expected,
@@ -31,32 +31,32 @@ ClosureContext ClosureContextOf(const Type* expected,
   ClosureContext ctx;
   if (expected) {
     const Type* sig = nullptr;
-    if (expected->fn_pointer() || expected->fn_interface()) {
+    if (expected->FnPointer() || expected->FnInterface()) {
       sig = expected;
-    } else if ((expected->reference() || expected->form == Type::Owner) &&
-               expected->element && expected->element->fn_interface()) {
-      sig = expected->element.get();
+    } else if ((expected->Reference() || expected->m_Form == Type::Form::Owner) &&
+               expected->m_Element && expected->m_Element->FnInterface()) {
+      sig = expected->m_Element.get();
     }
-    if (sig && sig->params) {
-      ctx.params = *sig->params;
-      if (sig->element &&
-          !(sig->element->form == Type::Named && sig->element->name.empty())) {
-        ctx.result = *sig->element;
+    if (sig && sig->m_Params) {
+      ctx.params = *sig->m_Params;
+      if (sig->m_Element &&
+          !(sig->m_Element->m_Form == Type::Form::Named && sig->m_Element->m_Name.Empty())) {
+        ctx.result = *sig->m_Element;
       }
     }
   }
   if (callback_result) {
-    if (callback_result->signature_leaf() && callback_result->params) {
+    if (callback_result->SignatureLeaf() && callback_result->m_Params) {
       if (!ctx.params) {
-        ctx.params = *callback_result->params;
+        ctx.params = *callback_result->m_Params;
       }
-      if (!ctx.result && callback_result->element &&
-          !(callback_result->element->form == Type::Named &&
-            callback_result->element->name.empty())) {
-        ctx.result = *callback_result->element;
+      if (!ctx.result && callback_result->m_Element &&
+          !(callback_result->m_Element->m_Form == Type::Form::Named &&
+            callback_result->m_Element->m_Name.Empty())) {
+        ctx.result = *callback_result->m_Element;
       }
-    } else if (!ctx.result && !(callback_result->form == Type::Named &&
-                                callback_result->name.empty())) {
+    } else if (!ctx.result && !(callback_result->m_Form == Type::Form::Named &&
+                                callback_result->m_Name.Empty())) {
       ctx.result = *callback_result;
     }
   }
@@ -65,11 +65,11 @@ ClosureContext ClosureContextOf(const Type* expected,
 bool FillClosureContext(Source& s, const Function* current_function,
                         Function& f, const ClosureContext& ctx,
                         Span literal_span) {
-  const size_t user_count = f.parameters.size();
+  const size_t user_count = f.m_Parameters.size();
   bool filled = false;
   const bool any_omitted =
-      std::ranges::any_of(f.parameters, [](const Parameter& p) {
-        return p.type.form == Type::Named && p.type.name.empty();
+      std::ranges::any_of(f.m_Parameters, [](const Parameter& p) {
+        return p.m_Type.m_Form == Type::Form::Named && p.m_Type.m_Name.Empty();
       });
   if (ctx.params && any_omitted) {
     if (ctx.params->size() != user_count) {
@@ -81,33 +81,33 @@ bool FillClosureContext(Source& s, const Function* current_function,
       return false;
     }
     for (size_t i = 0; i < user_count; ++i) {
-      auto& p = f.parameters[i];
-      if (p.type.form == Type::Named && p.type.name.empty()) {
+      auto& p = f.m_Parameters[i];
+      if (p.m_Type.m_Form == Type::Form::Named && p.m_Type.m_Name.Empty()) {
         const Type& fill = (*ctx.params)[i];
-        if (fill.form == Type::Named && fill.name.empty()) {
+        if (fill.m_Form == Type::Form::Named && fill.m_Name.Empty()) {
           continue;
         }
-        if (fill.name == "void") {
+        if (fill.m_Name == "void") {
           RecordThreadStop(s, "E0102", "parameters cannot have type void",
-                           p.span);
+                           p.m_Span);
           return false;
         }
-        p.type = fill;
+        p.m_Type = fill;
         filled = true;
-        if (current_function && f.generics.empty() &&
-            NeedsSubstitution(p.type)) {
-          f.generics = current_function->generics;
+        if (current_function && f.m_Generics.empty() &&
+            NeedsSubstitution(p.m_Type)) {
+          f.m_Generics = current_function->m_Generics;
         }
       }
     }
   }
-  for (const auto& p : f.parameters) {
-    if (p.type.form == Type::Named && p.type.name.empty()) {
+  for (const auto& p : f.m_Parameters) {
+    if (p.m_Type.m_Form == Type::Form::Named && p.m_Type.m_Name.Empty()) {
       RecordThreadStop(s, "E0102",
-                       "closure parameter '" + p.name +
+                       "closure parameter '" + p.m_Name +
                            "' requires a type annotation (no immediate "
                            "expected callable type)",
-                       p.span);
+                       p.m_Span);
       return false;
     }
   }

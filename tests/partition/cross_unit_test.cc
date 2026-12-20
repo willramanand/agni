@@ -14,9 +14,9 @@
 namespace {
 void CheckCopies() {
   Agni::Function f{};
-  f.body = Agni::make_stmt();
-  f.public_symbol = true;
-  f.span = {5, 197};
+  f.m_Body = Agni::MakeStmt();
+  f.m_PublicSymbol = true;
+  f.m_Span = {5, 197};
   Agni::Partition units;
   units.function_units.emplace(&f, 1);
   units.unit_buckets = {1, 1};
@@ -28,7 +28,7 @@ void CheckCopies() {
   if (Agni::CopiedFrom(units, f) != 1) {
     throw std::runtime_error("dependency at threshold");
   }
-  ++f.span.m_End;
+  ++f.m_Span.m_End;
   if (Agni::CopiedFrom(units, f) || Agni::CopiedFrom(units, f, true, 0) != 1 ||
       Agni::CopiedFrom(units, f, true, 1)) {
     throw std::runtime_error("loop bonus outside direct call");
@@ -37,11 +37,11 @@ void CheckCopies() {
   if (Agni::CopiedFrom(units, f) != 1) {
     throw std::runtime_error("standard library threshold");
   }
-  f.inline_hint = "noinline";
+  f.m_InlineHint = "noinline";
   if (Agni::CopiedFrom(units, f, true, 0)) {
     throw std::runtime_error("noinline ignored");
   }
-  f.public_symbol = false;
+  f.m_PublicSymbol = false;
   if (Agni::CopiedFrom(units, f) != 1) {
     throw std::runtime_error("must copy private callee for linkage");
   }
@@ -49,7 +49,7 @@ void CheckCopies() {
   if (Agni::CopiedFrom(units, f)) {
     throw std::runtime_error("bucketed unit exposes its functions");
   }
-  f.instance = true;
+  f.m_Instance = true;
   if (Agni::CopiedFrom(units, f) != 1) {
     throw std::runtime_error("unowned instance needs a copy");
   }
@@ -61,16 +61,16 @@ void CheckCopies() {
 
 void CheckLoopCalls() {
   Agni::Function f{};
-  f.body = Agni::make_stmt();
-  f.body->kind = Agni::Stmt::For;
-  f.body->init = Agni::make_stmt();
-  f.body->init->kind = Agni::Stmt::Expression;
-  f.body->init->expr = Agni::make_expr();
-  f.body->init->expr->kind = Agni::Expr::Call;
-  f.body->init->expr->link_name = "once";
-  f.body->condition = Agni::make_expr();
-  f.body->condition->kind = Agni::Expr::Call;
-  f.body->condition->link_name = "repeat";
+  f.m_Body = Agni::MakeStmt();
+  f.m_Body->m_Kind = Agni::Stmt::For;
+  f.m_Body->m_Init = Agni::MakeStmt();
+  f.m_Body->m_Init->m_Kind = Agni::Stmt::Expression;
+  f.m_Body->m_Init->m_Expr = Agni::MakeExpr();
+  f.m_Body->m_Init->m_Expr->m_Kind = Agni::Expr::Call;
+  f.m_Body->m_Init->m_Expr->m_LinkName = "once";
+  f.m_Body->m_Condition = Agni::MakeExpr();
+  f.m_Body->m_Condition->m_Kind = Agni::Expr::Call;
+  f.m_Body->m_Condition->m_LinkName = "repeat";
   Agni::Cgu cgu;
   cgu.fns.push_back({0, &f});
   if (Agni::CollectLoopCalled(cgu) !=

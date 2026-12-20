@@ -34,15 +34,15 @@ namespace Agni
 
 auto IsStatementMethodTarget(const Program& program, const Type& t) -> bool
 {
-    if (t.form == Type::Optional || t.form == Type::Result)
+    if (t.m_Form == Type::Form::Optional || t.m_Form == Type::Form::Result)
     {
         return true;
     }
-    if (t.form != Type::Named)
+    if (t.m_Form != Type::Form::Named)
     {
         return false;
     }
-    return program.enumerations->contains(t.name) || t.numeric() || t.name == "bool" || t.character();
+    return program.m_Enumerations->contains(t.m_Name) || t.Numeric() || t.m_Name == "bool" || t.Character();
 }
 // A foreign impl target written as `module::Type` itself, not a local or
 // qualified alias (spec 11: conformance through an alias is unsupported).
@@ -55,13 +55,13 @@ auto NamesForeignType(Program& program, Unit& unit, const std::string& written, 
         return false;
     }
     const Module* home = ExactModule(program, unit, written.substr(0, dot));
-    return home && home->name == moduleName;
+    return home && home->m_Name == moduleName;
 }
 namespace
 {
 auto NamesForeignStructure(Program& program, Unit& unit, const std::string& written, const Structure& structure) -> bool
 {
-    return NamesForeignType(program, unit, written, structure.name, structure.module_name);
+    return NamesForeignType(program, unit, written, structure.m_Name, structure.m_ModuleName);
 }
 } // namespace
 // c5 slice 4 (D479): `impl I for Holder` on a local generic struct / enum
@@ -73,133 +73,133 @@ auto ResolveConformanceTargetNonThrowing(Program& program, Unit& unit, const Typ
                                          Span writtenSpan) -> std::expected<Type, SemaBailKind>
 {
     Module* owner = nullptr;
-    auto [structure, enumeration] = written.form == Type::Named
-                                        ? FindTemplate(program, unit, written.name.str(), &owner)
+    auto [structure, enumeration] = written.m_Form == Type::Form::Named
+                                        ? FindTemplate(program, unit, written.m_Name.Str(), &owner)
                                         : std::pair<Structure*, Enumeration*>{};
     if (!structure && !enumeration)
     {
         return ResolveType(program, unit, written, writtenSpan);
     }
-    if (owner != &unit.module)
+    if (owner != &unit.m_Module)
     {
         return std::unexpected(
-            FailNonThrowing(*unit.source, "E0901", "impls for a generic type of another module are not implemented",
+            FailNonThrowing(*unit.m_Source, "E0901", "impls for a generic type of another module are not implemented",
                             writtenSpan));
     }
-    if (written.args)
+    if (written.m_Args)
     {
         return std::unexpected(FailNonThrowing(
-            *unit.source, "E0102",
-            "a conformance for a generic type names the template bare (" + written.name.str() +
+            *unit.m_Source, "E0102",
+            "a conformance for a generic type names the template bare (" + written.m_Name.Str() +
                 " impl I); its type parameters are implicit, one "
                 "conformance for every instance",
             writtenSpan));
     }
-    const auto& generics = structure ? structure->generics : enumeration->generics;
-    Type shape{written.name};
+    const auto& generics = structure ? structure->m_Generics : enumeration->m_Generics;
+    Type shape{written.m_Name};
     auto args = std::make_shared<std::vector<TypeArgument>>();
     for (const auto& p : generics)
     {
-        args->push_back(TypeArgument{Type{p.name}, nullptr, p.span});
+        args->push_back(TypeArgument{Type{p.m_Name}, nullptr, p.m_Span});
     }
-    shape.args = std::move(args);
+    shape.m_Args = std::move(args);
     const TypeParameters scope(program, generics);
     return ResolveType(program, unit, shape, writtenSpan);
 }
 auto ResolveStatementTargetNonThrowing(Program& program, Unit& unit,
                                        const StatementRecord& impl) -> std::expected<Type, SemaBailKind>
 {
-    if (!impl.statement_generics.empty())
+    if (!impl.m_StatementGenerics.empty())
     {
-        const bool is_option = impl.target.form == Type::Named && impl.target.name == "Option" && !impl.target.args &&
+        const bool is_option = impl.m_Target.m_Form == Type::Form::Named && impl.m_Target.m_Name == "Option" && !impl.m_Target.m_Args &&
                                !HasScopeItem(unit, "Option");
         if (is_option)
         {
-            if (impl.statement_generics.size() != 1 || impl.statement_generics[0].const_type)
+            if (impl.m_StatementGenerics.size() != 1 || impl.m_StatementGenerics[0].m_ConstType)
             {
-                return std::unexpected(FailNonThrowing(*unit.source, "E0102",
+                return std::unexpected(FailNonThrowing(*unit.m_Source, "E0102",
                                                        "`Option` takes 1 type parameter; conditional conformance "
                                                        "must match",
-                                                       impl.target_span));
+                                                       impl.m_TargetSpan));
             }
-            Type elem{impl.statement_generics[0].name};
-            elem.form = Type::Parameter;
-            return Type::compose(Type::Optional, std::move(elem));
+            Type elem{impl.m_StatementGenerics[0].m_Name};
+            elem.m_Form = Type::Form::Parameter;
+            return Type::Compose(Type::Form::Optional, std::move(elem));
         }
-        const bool is_result = impl.target.form == Type::Named && impl.target.name == "Result" && !impl.target.args &&
+        const bool is_result = impl.m_Target.m_Form == Type::Form::Named && impl.m_Target.m_Name == "Result" && !impl.m_Target.m_Args &&
                                !HasScopeItem(unit, "Result");
         if (is_result)
         {
-            if (impl.statement_generics.size() != 2 || impl.statement_generics[0].const_type ||
-                impl.statement_generics[1].const_type)
+            if (impl.m_StatementGenerics.size() != 2 || impl.m_StatementGenerics[0].m_ConstType ||
+                impl.m_StatementGenerics[1].m_ConstType)
             {
-                return std::unexpected(FailNonThrowing(*unit.source, "E0102",
+                return std::unexpected(FailNonThrowing(*unit.m_Source, "E0102",
                                                        "`Result` takes 2 type parameters; conditional conformance "
                                                        "must match",
-                                                       impl.target_span));
+                                                       impl.m_TargetSpan));
             }
-            Type ok_t{impl.statement_generics[0].name};
-            ok_t.form = Type::Parameter;
-            Type err_t{impl.statement_generics[1].name};
-            err_t.form = Type::Parameter;
-            return Type::result(std::move(ok_t), std::move(err_t));
+            Type ok_t{impl.m_StatementGenerics[0].m_Name};
+            ok_t.m_Form = Type::Form::Parameter;
+            Type err_t{impl.m_StatementGenerics[1].m_Name};
+            err_t.m_Form = Type::Form::Parameter;
+            return Type::Result(std::move(ok_t), std::move(err_t));
         }
         Module* owner = nullptr;
-        auto [structure, enumeration] = impl.target.form == Type::Named
-                                            ? FindTemplate(program, unit, impl.target.name.str(), &owner)
+        auto [structure, enumeration] = impl.m_Target.m_Form == Type::Form::Named
+                                            ? FindTemplate(program, unit, impl.m_Target.m_Name.Str(), &owner)
                                             : std::pair<Structure*, Enumeration*>{};
         if (structure || enumeration)
         {
-            const auto& generics = structure ? structure->generics : enumeration->generics;
-            if (generics.size() != impl.statement_generics.size())
+            const auto& generics = structure ? structure->m_Generics : enumeration->m_Generics;
+            if (generics.size() != impl.m_StatementGenerics.size())
             {
                 return std::unexpected(
-                    FailNonThrowing(*unit.source, "E0102",
-                                    "'" + impl.target.name.str() + "' has " + std::to_string(generics.size()) +
+                    FailNonThrowing(*unit.m_Source, "E0102",
+                                    "'" + impl.m_Target.m_Name.Str() + "' has " + std::to_string(generics.size()) +
                                         " type parameter(s); conditional conformance names " +
-                                        std::to_string(impl.statement_generics.size()),
-                                    impl.target_span));
+                                        std::to_string(impl.m_StatementGenerics.size()),
+                                    impl.m_TargetSpan));
             }
             for (size_t i = 0; i < generics.size(); ++i)
             {
-                const auto& sg = impl.statement_generics[i];
-                const bool ok = generics[i].const_type ? ConstHeadParamMatches(generics[i], sg)
-                                                       : (generics[i].name == sg.name && !sg.const_type);
+                const auto& sg = impl.m_StatementGenerics[i];
+                const bool ok = generics[i].m_ConstType ? ConstHeadParamMatches(generics[i], sg)
+                                                       : (generics[i].m_Name == sg.m_Name && !sg.m_ConstType);
                 if (!ok)
                 {
                     return std::unexpected(
-                        FailNonThrowing(*unit.source, "E0102",
-                                        "conditional conformance parameter '" + sg.name +
-                                            "' must match declaration parameter '" + generics[i].name +
+                        FailNonThrowing(*unit.m_Source, "E0102",
+                                        "conditional conformance parameter '" + sg.m_Name +
+                                            "' must match declaration parameter '" + generics[i].m_Name +
                                             "' in name and order",
-                                        sg.span));
+                                        sg.m_Span));
                 }
             }
-            Type shape{impl.target.name};
+            Type shape{impl.m_Target.m_Name};
             auto args = std::make_shared<std::vector<TypeArgument>>();
             for (const auto& p : generics)
             {
-                args->push_back(TypeArgument{Type{p.name}, nullptr, p.span});
+                args->push_back(TypeArgument{Type{p.m_Name}, nullptr, p.m_Span});
             }
-            shape.args = std::move(args);
+            shape.m_Args = std::move(args);
             const TypeParameters scope(program, generics);
-            return ResolveType(program, unit, shape, impl.target_span);
+            return ResolveType(program, unit, shape, impl.m_TargetSpan);
         }
     }
-    return ResolveConformanceTargetNonThrowing(program, unit, impl.target, impl.target_span);
+    return ResolveConformanceTargetNonThrowing(program, unit, impl.m_Target, impl.m_TargetSpan);
 }
 // A struct target uses its method table. An unsupported target remains
 // poisoned until the statement pass reports the primary diagnostic.
 auto ResolveStatementMethodTypeNonThrowing(Program& program, Unit& unit, Function& f, const std::string& method)
     -> std::expected<std::optional<Type>, SemaBailKind>
 {
-    auto& impl = unit.module.statement_records[*f.conformance_statement];
-    if (impl.poisoned || !impl.resolved_target)
+    auto& impl = unit.m_Module.m_StatementRecords[*f.m_ConformanceStatement];
+    if (impl.m_Poisoned || !impl.m_ResolvedTarget)
     {
         return std::unexpected(SemaBailKind::Poisoned);
     }
-    const auto& target = *impl.resolved_target;
-    if (program.structures->contains(target.name))
+    const auto& target = *impl.m_ResolvedTarget;
+    if (program.m_Structures->contains(target.m_Name))
     {
         return std::optional<Type>{std::nullopt};
     }
@@ -207,18 +207,18 @@ auto ResolveStatementMethodTypeNonThrowing(Program& program, Unit& unit, Functio
     {
         return std::unexpected(SemaBailKind::Poisoned);
     }
-    for (const auto& g : unit.module.functions)
+    for (const auto& g : unit.m_Module.m_Functions)
     {
         // IS1 A6 slice 3: qualified members key apart (D719); same keys are E0101.
-        if (&g != &f && g.conformance_statement && g.method_type && *g.method_type == target &&
-            !g.conformance_qualifier && !f.conformance_qualifier && g.name.substr(g.name.rfind('.') + 1) == method)
+        if (&g != &f && g.m_ConformanceStatement && g.m_MethodType && *g.m_MethodType == target &&
+            !g.m_ConformanceQualifier && !f.m_ConformanceQualifier && g.m_Name.substr(g.m_Name.rfind('.') + 1) == method)
         {
             return std::unexpected(
-                FailNonThrowing(*unit.source, "E0416",
-                                "method '" + method + "' is already defined for " + display_type(target) +
+                FailNonThrowing(*unit.m_Source, "E0416",
+                                "method '" + method + "' is already defined for " + DisplayType(target) +
                                     " (another conformance); interfaces sharing a method name need "
                                     "distinct methods or an adapter type",
-                                f.span));
+                                f.m_Span));
         }
     }
     return std::optional<Type>{target};
@@ -230,20 +230,20 @@ auto ResolveStatementMethodTypeNonThrowing(Program& program, Unit& unit, Functio
 auto RegisterStatementMethodNonThrowing(Program& program, Unit& unit, Function& f, const std::string& owner,
                                         const std::string& method) -> std::expected<Structure*, SemaBailKind>
 {
-    auto& impl = unit.module.statement_records[*f.conformance_statement];
-    if (impl.poisoned || !impl.resolved_target)
+    auto& impl = unit.m_Module.m_StatementRecords[*f.m_ConformanceStatement];
+    if (impl.m_Poisoned || !impl.m_ResolvedTarget)
     {
         return std::unexpected(SemaBailKind::Poisoned);
     }
-    auto found = program.structures->find(impl.resolved_target->name);
-    if (found == program.structures->end())
+    auto found = program.m_Structures->find(impl.m_ResolvedTarget->m_Name);
+    if (found == program.m_Structures->end())
     {
         return std::unexpected(SemaBailKind::Poisoned);
     }
     auto& structure = *found->second;
-    if (structure.module_name == unit.module.name)
+    if (structure.m_ModuleName == unit.m_Module.m_Name)
     {
-        if (unit.module.name + '.' + owner != ConformanceKey(program, structure.type))
+        if (unit.m_Module.m_Name + '.' + owner != ConformanceKey(program, structure.m_Type))
         {
             return std::unexpected(SemaBailKind::Poisoned);
         }
@@ -253,20 +253,20 @@ auto RegisterStatementMethodNonThrowing(Program& program, Unit& unit, Function& 
     {
         return std::unexpected(SemaBailKind::Poisoned); // check_statements reports the alias
     }
-    if (!structure.interface_methods)
+    if (!structure.m_InterfaceMethods)
     {
-        structure.interface_methods = std::make_unique<std::map<std::string, std::pair<Function*, const Module*>>>();
+        structure.m_InterfaceMethods = std::make_unique<std::map<std::string, std::pair<Function*, const Module*>>>();
     }
-    if (f.conformance_qualifier)
+    if (f.m_ConformanceQualifier)
     {
         // IS1 A6 slice 3 (D719): qualified members key apart (`Mul<f32>.mul`);
         // `v.m()` reaches a sole one by name, several stay call-by-key (E0102 on
         // `v.m()`).
-        const auto key = qualified_member_name(f).substr(owner.size() + 1);
-        auto& methods = *structure.interface_methods;
+        const auto key = QualifiedMemberName(f).substr(owner.size() + 1);
+        auto& methods = *structure.m_InterfaceMethods;
         if (auto plain = methods.find(method); plain != methods.end())
         {
-            if (plain->second.first && plain->second.first->conformance_qualifier)
+            if (plain->second.first && plain->second.first->m_ConformanceQualifier)
             {
                 methods.erase(plain);
             }
@@ -279,42 +279,42 @@ auto RegisterStatementMethodNonThrowing(Program& program, Unit& unit, Function& 
                                                  m.first.ends_with('.' + method);
                                       }))
         {
-            methods[method] = {&f, &unit.module};
+            methods[method] = {&f, &unit.m_Module};
         }
-        methods[key] = {&f, &unit.module};
+        methods[key] = {&f, &unit.m_Module};
         return &structure;
     }
     // is1-a6c review SHOULD: a sole qualified member's plain-name alias never
     // clashes; the plain method takes the name (same result whichever is declared
     // first).
-    const auto alias = structure.interface_methods->find(method);
-    bool clash = alias != structure.interface_methods->end() &&
-                 !(alias->second.first && alias->second.first->conformance_qualifier);
-    for (const auto& other : program.units)
+    const auto alias = structure.m_InterfaceMethods->find(method);
+    bool clash = alias != structure.m_InterfaceMethods->end() &&
+                 !(alias->second.first && alias->second.first->m_ConformanceQualifier);
+    for (const auto& other : program.m_Units)
     {
-        if (other->module.name != structure.module_name)
+        if (other->m_Module.m_Name != structure.m_ModuleName)
         {
             continue;
         }
-        for (const auto& g : other->module.functions)
+        for (const auto& g : other->m_Module.m_Functions)
         {
-            clash = clash || g.name == structure.name + '.' + method;
+            clash = clash || g.m_Name == structure.m_Name + '.' + method;
         }
     }
-    for (const auto& field : structure.fields)
+    for (const auto& field : structure.m_Fields)
     {
-        clash = clash || field.name == method;
+        clash = clash || field.m_Name == method;
     }
     if (clash)
     {
         return std::unexpected(
-            FailNonThrowing(*unit.source, "E0416",
-                            "method '" + method + "' is already defined for " + display_type(*impl.resolved_target) +
+            FailNonThrowing(*unit.m_Source, "E0416",
+                            "method '" + method + "' is already defined for " + DisplayType(*impl.m_ResolvedTarget) +
                                 " (inherent, field or another conformance); interfaces sharing a "
                                 "method name need distinct methods or an adapter type",
-                            f.span));
+                            f.m_Span));
     }
-    (*structure.interface_methods)[method] = {&f, &unit.module};
+    (*structure.m_InterfaceMethods)[method] = {&f, &unit.m_Module};
     return &structure;
 }
 auto ResolveConformanceTarget(Program& program, Unit& unit, const Type& written, Span writtenSpan) -> Type

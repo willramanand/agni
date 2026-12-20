@@ -246,7 +246,7 @@ struct ValidationPass final : ArtifactValidation {
       std::string name = cgu.whole_program   ? std::string("<program>")
                          : cgu.std_instances ? std::string("<std-instances>")
                          : cgu.instances ? std::string("<instances>")
-                                         : program.units[cgu.unit]->module.name;
+                                         : program.m_Units[cgu.unit]->m_Module.m_Name;
       if (cgu.buckets > 1) {
         name += '#' + std::to_string(cgu.bucket);
       }
@@ -316,7 +316,7 @@ struct ValidationPass final : ArtifactValidation {
       if (auto ok = TryRequireNoLinks(cache, fs::path("dev-deps-sidecar"),
                                       "dev-deps sidecar");
           !ok) {
-        Source& root_source = *program.units[0]->source;
+        Source& root_source = *program.m_Units[0]->m_Source;
         RecordFailure(root_source, Diagnostic{"E9000", ok.error(), {0, 0},
                                               root_source.Locate({0, 0})});
         return false;
@@ -386,10 +386,10 @@ struct ValidationPass final : ArtifactValidation {
           return std::unexpected(SummaryStale{});
         }
       }
-      timings.counters.units_summarized = summaries->skipped_units;
-      for (const auto& unit : program.units) {
-        for (const auto& f : unit->module.functions) {
-          timings.counters.bodies_unparsed += f.lazy_body.m_End != 0 ? 1 : 0;
+      timings.counters.units_summarized = summaries->m_SkippedUnits;
+      for (const auto& unit : program.m_Units) {
+        for (const auto& f : unit->m_Module.m_Functions) {
+          timings.counters.bodies_unparsed += f.m_LazyBody.m_End != 0 ? 1 : 0;
         }
       }
     } else if (warm.reused && warm.cached) {

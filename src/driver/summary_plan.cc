@@ -75,14 +75,14 @@ std::expected<void, std::string> SummaryPlan::Read(
         return !env || *env != "off";
       }()) {
     summaries.emplace();
-    summaries->read =
+    summaries->m_Read =
         !options.retry && !file_request.no_incremental;  // still recorded
-    summaries->trace =
+    summaries->m_Trace =
         file_request.explain_cache || !file_request.timings_path.empty();
-    if (!summaries->read) {
-      summaries->miss = options.retry ? "stale_retry" : "bypassed";
+    if (!summaries->m_Read) {
+      summaries->m_Miss = options.retry ? "stale_retry" : "bypassed";
     }
-    summaries->context =
+    summaries->m_Context =
         build_identity.compiler_identity + "\n" +
         target_description_json(*file_plan.selected) +
         "\ncommand=" + file_request.command +
@@ -100,24 +100,24 @@ std::expected<void, std::string> SummaryPlan::Read(
     // Every input-manifest context field too (borrow-work-scale, limits, stack
     // size): what can change a check's outcome must change the prediction.
     for (const auto& field : noop_context_fields(build_identity.request)) {
-      summaries->context += '\n' + std::to_string(field.size()) + ':' + field;
+      summaries->m_Context += '\n' + std::to_string(field.size()) + ':' + field;
     }
     if (input_probe.secret_value) {
-      summaries->secret = *input_probe.secret_value;
+      summaries->m_Secret = *input_probe.secret_value;
     } else {
       auto loaded = LoadOrCreateCacheSecret();
       if (!loaded) {
         return std::unexpected(loaded.error());
       }
-      summaries->secret = *loaded;
+      summaries->m_Secret = *loaded;
     }
-    summaries->std_context =
+    summaries->m_StdContext =
         StdSummaryContext(file_request, file_plan, build_identity);
-    snapshots.EnsureStdCache(file_request, summaries->secret);
+    snapshots.EnsureStdCache(file_request, summaries->m_Secret);
     snapshots.std_ctx_key = StdlibCache::SummaryContextKey(
-        summaries->secret, summaries->std_context);
+        summaries->m_Secret, summaries->m_StdContext);
     // Slice 2: read before the load, so recorded body spans can skip lexing.
-    if (summaries->read) {
+    if (summaries->m_Read) {
       std::expected<void, std::string> links_result;
       timings.measure("summary_read", [&] {
         links_result =
@@ -126,15 +126,15 @@ std::expected<void, std::string> SummaryPlan::Read(
           return;
         }
         if (auto cached_sum =
-                DaemonLookupSummaryFile(summary_file, summaries->secret)) {
-          summaries->loaded = std::move(*cached_sum);
-        } else if (auto file = ReadSummaries(summaries->secret, summary_file,
+                DaemonLookupSummaryFile(summary_file, summaries->m_Secret)) {
+          summaries->m_Loaded = std::move(*cached_sum);
+        } else if (auto file = ReadSummaries(summaries->m_Secret, summary_file,
                                              summary_size_file)) {
-          DaemonStoreSummaryFile(summary_file, summaries->secret, *file);
-          summaries->loaded = std::move(*file);
-        } else if (summaries->trace) {
+          DaemonStoreSummaryFile(summary_file, summaries->m_Secret, *file);
+          summaries->m_Loaded = std::move(*file);
+        } else if (summaries->m_Trace) {
           std::error_code ec;
-          summaries->miss = !fs::exists(summary_file, ec) && !ec
+          summaries->m_Miss = !fs::exists(summary_file, ec) && !ec
                                 ? "missing_file"
                                 : "invalid_file";
         }
@@ -146,7 +146,7 @@ std::expected<void, std::string> SummaryPlan::Read(
             !snapshots.std_snapshot_want) {
           if (auto std_sum =
                   snapshots.std_cache->LoadSummaries(snapshots.std_ctx_key)) {
-            summaries->std_loaded = std::move(*std_sum);
+            summaries->m_StdLoaded = std::move(*std_sum);
           }
         }
       });
@@ -178,18 +178,18 @@ std::expected<void, std::string> SummaryPlan::Publish(
         CollectSummaryCopies(products.program, products.cgus, products.callees);
     const auto collected_sum =
         CollectSummaries(products.program, products.unit_inputs, &copied);
-    if (summaries->trace) {
+    if (summaries->m_Trace) {
       auto report =
           summaries->Report(products.program, file_request.explain_cache);
-      timings.counters.units_tainted = report.units_tainted;
-      timings.counters.fns_tainted = report.fns_tainted;
-      timings.summary_json = std::move(report.json);
+      timings.counters.units_tainted = report.m_UnitsTainted;
+      timings.counters.fns_tainted = report.m_FnsTainted;
+      timings.summary_json = std::move(report.m_Json);
       if (file_request.explain_cache) {
         const progress::Hold quiet;
-        std::cerr << report.explanation;
+        std::cerr << report.m_Explanation;
       }
     }
-    const auto text = FormatSummaries(summaries->secret, collected_sum);
+    const auto text = FormatSummaries(summaries->m_Secret, collected_sum);
     const auto current = ReadBounded(summary_file, text.size() + 1);
     if (current.m_Status != BoundedRead::Status::Ok || current.m_Text != text) {
       std::error_code ec;
@@ -199,9 +199,9 @@ std::expected<void, std::string> SummaryPlan::Publish(
         return;
       }
     }
-    DaemonStoreSummaryFile(summary_file, summaries->secret, collected_sum);
+    DaemonStoreSummaryFile(summary_file, summaries->m_Secret, collected_sum);
     // The size sidecar bounds the next build's pre-load read (cache/summary.h).
-    const auto size_text = FormatSummarySize(summaries->secret, text.size());
+    const auto size_text = FormatSummarySize(summaries->m_Secret, text.size());
     const auto sized = ReadBounded(summary_size_file, size_text.size() + 1);
     if (sized.m_Status != BoundedRead::Status::Ok || sized.m_Text != size_text) {
       if (auto wr = TryReplaceFileContents(summary_size_file, size_text); !wr) {
@@ -210,7 +210,7 @@ std::expected<void, std::string> SummaryPlan::Publish(
       }
     }
     const auto reach_text =
-        FormatSummaryReach(summaries->secret, products.program, *summaries,
+        FormatSummaryReach(summaries->m_Secret, products.program, *summaries,
                            products.summary_reach);
     const auto reached =
         ReadBounded(products.summary_reach_file, reach_text.size() + 1);
@@ -222,16 +222,16 @@ std::expected<void, std::string> SummaryPlan::Publish(
         return;
       }
     }
-    if (auto parsed_reach = ParseSummaryReach(summaries->secret, reach_text,
+    if (auto parsed_reach = ParseSummaryReach(summaries->m_Secret, reach_text,
                                               reach_text.size() + 1)) {
-      DaemonStoreSummaryReach(products.summary_reach_file, summaries->secret,
+      DaemonStoreSummaryReach(products.summary_reach_file, summaries->m_Secret,
                               *parsed_reach);
     }
     if (products.use_store && snapshots.std_cache &&
         snapshots.std_cache->Enabled()) {
       const auto fresh_std_sum = CollectStdSummaries(
           products.program, products.cgus, products.unit_inputs, &copied);
-      if (!fresh_std_sum.units.empty()) {
+      if (!fresh_std_sum.m_Units.empty()) {
         const auto fresh_std_reach =
             CollectStdSummaryReach(products.program, *summaries,
                                    products.summary_reach, products.std_reach);

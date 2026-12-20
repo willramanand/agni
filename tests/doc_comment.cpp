@@ -35,7 +35,7 @@ void require(bool value, const std::string& message) {
 
 template <class T> const T& named(const std::vector<T>& items, const std::string& name) {
     for (const auto& item : items) {
-        if (item.name == name) {
+        if (item.m_Name == name) {
             return item;
         }
     }
@@ -59,28 +59,28 @@ void fixture(const std::string& path) {
     auto warnings = Agni::doc::AttachDocComments(source, tokens, trivia, module);
 
     // Module doc: block above `module geo;`.
-    auto module_doc = Agni::doc::ParseDocComment(source.m_Text, module.doc);
+    auto module_doc = Agni::doc::ParseDocComment(source.m_Text, module.m_Doc);
     require(module_doc.body == "Geometry helpers. Second sentence.\n\nMore detail.", "module body");
     require(module_doc.summary == "Geometry helpers.", "module summary");
 
     // Struct + field (with and without `pub`), enum + variant.
-    const auto& point = named(module.structures, "Point");
-    require(slice(source, point.doc) == "/// A point on the grid.", "struct doc");
-    require(Agni::doc::ParseDocComment(source.m_Text, named(point.fields, "x").doc).body ==
+    const auto& point = named(module.m_Structures, "Point");
+    require(slice(source, point.m_Doc) == "/// A point on the grid.", "struct doc");
+    require(Agni::doc::ParseDocComment(source.m_Text, named(point.m_Fields, "x").m_Doc).body ==
                 "Horizontal position.",
             "pub field doc");
-    require(named(point.fields, "y").doc.m_End == 0, "undocumented field has no doc");
-    const auto& error = named(module.enumerations, "LoadError");
-    require(Agni::doc::ParseDocComment(source.m_Text, error.doc).summary ==
+    require(named(point.m_Fields, "y").m_Doc.m_End == 0, "undocumented field has no doc");
+    const auto& error = named(module.m_Enumerations, "LoadError");
+    require(Agni::doc::ParseDocComment(source.m_Text, error.m_Doc).summary ==
                 "Why a point fails to load.",
             "enum doc");
-    require(Agni::doc::ParseDocComment(source.m_Text, named(error.variants, "missing").doc).body ==
+    require(Agni::doc::ParseDocComment(source.m_Text, named(error.m_Variants, "missing").m_Doc).body ==
                 "The file is missing.",
             "variant doc");
-    require(named(error.variants, "invalid").doc.m_End == 0, "undocumented variant");
+    require(named(error.m_Variants, "invalid").m_Doc.m_End == 0, "undocumented variant");
 
     // fn with params / returns / fails / example; a fenced `@` line stays body.
-    auto scale = Agni::doc::ParseDocComment(source.m_Text, named(module.functions, "scale").doc);
+    auto scale = Agni::doc::ParseDocComment(source.m_Text, named(module.m_Functions, "scale").m_Doc);
     require(scale.summary == "Scales a value.", "fn summary");
     require(scale.body.find("@not_a_tag inside a fence") != std::string::npos, "fenced @ is body");
     require(scale.tags.size() == 5, "five tags");
@@ -98,7 +98,7 @@ void fixture(const std::string& path) {
                 scale.tags[4].text == "```agni\nmodule m;\n```",
             "example attrs + fence");
     require(slice(source, scale.tags[2].span) == "@returns the scaled value", "tag span");
-    require(named(module.functions, "tail").doc.m_End == 0, "blank line breaks attachment");
+    require(named(module.m_Functions, "tail").m_Doc.m_End == 0, "blank line breaks attachment");
 
     // W0701: inside a body, and above a blank line.
     require(warnings.size() == 2, "two orphan blocks, got " + std::to_string(warnings.size()));
@@ -121,9 +121,9 @@ void edge_cases() {
     auto module = Agni::Parse(source, tokens);
     require(source.m_Diagnostics.empty(), "edge parses");
     auto warnings = Agni::doc::AttachDocComments(source, tokens, trivia, module);
-    require(named(module.functions, "a").doc.m_End == 0, "//// is not doc");
-    require(named(module.functions, "b").doc.m_End == 0, "plain comment breaks attachment");
-    require(slice(source, named(module.functions, "c").doc) == "/// targeted", "@target item doc");
+    require(named(module.m_Functions, "a").m_Doc.m_End == 0, "//// is not doc");
+    require(named(module.m_Functions, "b").m_Doc.m_End == 0, "plain comment breaks attachment");
+    require(slice(source, named(module.m_Functions, "c").m_Doc) == "/// targeted", "@target item doc");
     require(warnings.size() == 2, "broken + end orphans");
 }
 
@@ -140,7 +140,7 @@ void trailing_and_import() {
     auto module = Agni::Parse(source, tokens);
     require(source.m_Diagnostics.empty(), "trail parses");
     auto warnings = Agni::doc::AttachDocComments(source, tokens, trivia, module);
-    require(named(module.constants, "B").doc.m_End == 0, "trailing /// does not document B");
+    require(named(module.m_Constants, "B").m_Doc.m_End == 0, "trailing /// does not document B");
     require(warnings.size() == 2,
             "import + trailing orphans, got " + std::to_string(warnings.size()));
     require(slice(source, warnings[0].m_Span) == "/// on import", "import orphan");
@@ -166,17 +166,17 @@ void crlf_and_bom() {
     std::vector<Agni::Diagnostic> warnings;
     auto module = parse_doc(crlf, warnings);
     require(warnings.empty(), "crlf: no orphan");
-    auto fn = Agni::doc::ParseDocComment(crlf.m_Text, named(module.functions, "a").doc);
+    auto fn = Agni::doc::ParseDocComment(crlf.m_Text, named(module.m_Functions, "a").m_Doc);
     require(fn.body == "Adds.\nMore." && fn.summary == "Adds.", "crlf body: " + fn.body);
     require(fn.tags.size() == 1 && fn.tags[0].text == "the sum\n  on two lines", "crlf tag text");
-    require(Agni::doc::ParseDocComment(crlf.m_Text, module.doc).body == "Mod doc.", "crlf module");
+    require(Agni::doc::ParseDocComment(crlf.m_Text, module.m_Doc).body == "Mod doc.", "crlf module");
 
     // A UTF-8 BOM before a `///` on the first line: the line still starts the block, so the
     // module doc attaches (it used to be an orphan: the BOM bytes counted as code before it).
     Agni::Source bom{"bom.agni", "\xEF\xBB\xBF/// Mod doc.\nmodule m;\n", {}};
     auto bom_module = parse_doc(bom, warnings);
     require(warnings.empty(), "bom: module doc is no orphan");
-    require(Agni::doc::ParseDocComment(bom.m_Text, bom_module.doc).body == "Mod doc.", "bom doc");
+    require(Agni::doc::ParseDocComment(bom.m_Text, bom_module.m_Doc).body == "Mod doc.", "bom doc");
 }
 
 void indented_fence() {
@@ -189,7 +189,7 @@ void indented_fence() {
         {}};
     std::vector<Agni::Diagnostic> warnings;
     auto module = parse_doc(source, warnings);
-    const auto& doc = named(module.functions, "a").doc;
+    const auto& doc = named(module.m_Functions, "a").m_Doc;
     auto parsed = Agni::doc::ParseDocComment(source.m_Text, doc);
     require(parsed.body.find("@example nope") != std::string::npos, "indented fence keeps @ line");
     require(parsed.tags.size() == 1 && parsed.tags[0].argument == "run", "one real tag");

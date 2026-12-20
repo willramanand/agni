@@ -37,61 +37,61 @@ PtrLookup PtrLookup::BuildFiltered(
     bool allow_external) {
   PtrLookup p;
   auto index_unit = [&](const Unit& u, bool is_owned) {
-    const std::string& mname = u.module.name;
+    const std::string& mname = u.m_Module.m_Name;
     if (is_owned) {
       p.std_modules.insert(mname);
     } else {
       p.external_modules.insert(mname);
     }
     p.unit_to_mod.emplace(&u, mname);
-    p.mod_to_name.emplace(&u.module, mname);
-    for (size_t k = 0; k < u.module.interfaces.size(); ++k) {
-      p.iface_to_ref.emplace(&u.module.interfaces[k],
+    p.mod_to_name.emplace(&u.m_Module, mname);
+    for (size_t k = 0; k < u.m_Module.m_Interfaces.size(); ++k) {
+      p.iface_to_ref.emplace(&u.m_Module.m_Interfaces[k],
                              SnapIfaceRef{mname, static_cast<uint32_t>(k)});
     }
-    for (size_t k = 0; k < u.module.functions.size(); ++k) {
-      p.fn_to_ref.emplace(&u.module.functions[k],
+    for (size_t k = 0; k < u.m_Module.m_Functions.size(); ++k) {
+      p.fn_to_ref.emplace(&u.m_Module.m_Functions[k],
                           SnapFnRef{mname, 1, static_cast<uint32_t>(k)});
-      if (const Function* poll = u.module.functions[k].async_poll) {
+      if (const Function* poll = u.m_Module.m_Functions[k].m_AsyncPoll) {
         p.fn_to_ref.emplace(poll,
                             SnapFnRef{mname, 3, static_cast<uint32_t>(k)});
       }
     }
-    for (size_t k = 0; k < u.module.synthesized_methods.size(); ++k) {
-      if (u.module.synthesized_methods[k]) {
-        p.fn_to_ref.emplace(u.module.synthesized_methods[k].get(),
+    for (size_t k = 0; k < u.m_Module.m_SynthesizedMethods.size(); ++k) {
+      if (u.m_Module.m_SynthesizedMethods[k]) {
+        p.fn_to_ref.emplace(u.m_Module.m_SynthesizedMethods[k].get(),
                             SnapFnRef{mname, 2, static_cast<uint32_t>(k)});
       }
     }
     auto index_nominal_name = [&](const std::string& nm) {
       p.nominal_to_mod.emplace(nm, mname);
-      if (!u.shipped_std) {
+      if (!u.m_ShippedStd) {
         const std::string disp = NormalizeDisplayDots(DisplayName(nm));
         if (disp != nm) {
           p.nominal_to_mod.try_emplace(disp, mname);
         }
       }
     };
-    for (size_t k = 0; k < u.module.structures.size(); ++k) {
+    for (size_t k = 0; k < u.m_Module.m_Structures.size(); ++k) {
       p.struct_to_ref.emplace(
-          &u.module.structures[k],
+          &u.m_Module.m_Structures[k],
           SnapStructRef{mname, static_cast<uint32_t>(k), {}});
-      index_nominal_name(u.module.structures[k].type.name.str());
+      index_nominal_name(u.m_Module.m_Structures[k].m_Type.m_Name.Str());
     }
-    for (size_t k = 0; k < u.module.enumerations.size(); ++k) {
-      p.enum_to_ref.emplace(&u.module.enumerations[k],
+    for (size_t k = 0; k < u.m_Module.m_Enumerations.size(); ++k) {
+      p.enum_to_ref.emplace(&u.m_Module.m_Enumerations[k],
                             SnapEnumRef{mname, static_cast<uint32_t>(k)});
-      index_nominal_name(u.module.enumerations[k].type.name.str());
+      index_nominal_name(u.m_Module.m_Enumerations[k].m_Type.m_Name.Str());
     }
-    for (size_t k = 0; k < u.module.constants.size(); ++k) {
-      p.const_to_ref.emplace(&u.module.constants[k],
+    for (size_t k = 0; k < u.m_Module.m_Constants.size(); ++k) {
+      p.const_to_ref.emplace(&u.m_Module.m_Constants[k],
                              SnapConstRef{mname, static_cast<uint32_t>(k)});
     }
   };
 
-  for (size_t i = 0; i < program.units.size(); ++i) {
+  for (size_t i = 0; i < program.m_Units.size(); ++i) {
     if (owned_indices.contains(i)) {
-      index_unit(*program.units[i], true);
+      index_unit(*program.m_Units[i], true);
     }
   }
   if (allow_external) {
@@ -101,28 +101,28 @@ PtrLookup PtrLookup::BuildFiltered(
     std::vector<size_t> q(owned_indices.begin(), owned_indices.end());
     std::unordered_set<size_t> visited = owned_indices;
     for (size_t qi = 0; qi < q.size(); ++qi) {
-      const auto& u = *program.units[q[qi]];
-      for (const auto& [_, dep_idx] : u.imports) {
-        if (dep_idx < program.units.size() && visited.insert(dep_idx).second) {
+      const auto& u = *program.m_Units[q[qi]];
+      for (const auto& [_, dep_idx] : u.m_Imports) {
+        if (dep_idx < program.m_Units.size() && visited.insert(dep_idx).second) {
           q.push_back(dep_idx);
         }
       }
-      for (const auto& [_, sym] : u.imported_symbols) {
-        if (sym.unit < program.units.size() &&
-            visited.insert(sym.unit).second) {
-          q.push_back(sym.unit);
+      for (const auto& [_, sym] : u.m_ImportedSymbols) {
+        if (sym.m_Unit < program.m_Units.size() &&
+            visited.insert(sym.m_Unit).second) {
+          q.push_back(sym.m_Unit);
         }
       }
     }
     for (const size_t idx : visited) {
       if (!owned_indices.contains(idx)) {
-        index_unit(*program.units[idx], false);
+        index_unit(*program.m_Units[idx], false);
       }
     }
   }
-  for (const auto& env : program.closure_environments) {
+  for (const auto& env : program.m_ClosureEnvironments) {
     const Function* owner =
-        env ? (env->closure ? env->closure : env->async_fn) : nullptr;
+        env ? (env->m_Closure ? env->m_Closure : env->m_AsyncFn) : nullptr;
     if (!owner) {
       continue;
     }
@@ -135,8 +135,8 @@ PtrLookup PtrLookup::BuildFiltered(
 
 PtrLookup PtrLookup::Build(const Program& program) {
   std::unordered_set<size_t> std_indices;
-  for (size_t i = 1; i < program.units.size(); ++i) {
-    if (program.units[i]->shipped_std) {
+  for (size_t i = 1; i < program.m_Units.size(); ++i) {
+    if (program.m_Units[i]->m_ShippedStd) {
       std_indices.insert(i);
     }
   }

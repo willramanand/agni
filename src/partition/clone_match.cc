@@ -29,82 +29,82 @@ std::shared_ptr<MatchPattern> Instantiator::ClonePattern(
     return nullptr;
   }
   auto copy = std::make_shared<MatchPattern>();
-  copy->kind = pat->kind;
-  copy->span = pat->span;
-  copy->name = pat->name;
-  if (pat->struct_type) {
-    copy->struct_type = sub(*pat->struct_type);
+  copy->m_Kind = pat->m_Kind;
+  copy->m_Span = pat->m_Span;
+  copy->m_Name = pat->m_Name;
+  if (pat->m_StructType) {
+    copy->m_StructType = sub(*pat->m_StructType);
   }
-  copy->bool_val = pat->bool_val;
-  copy->arity = pat->arity;
-  copy->rest = pat->rest;
-  for (const auto& entry : pat->entries) {
-    copy->entries.push_back(
-        {entry.key, entry.span, ClonePattern(entry.sub, sub, clone_expr)});
+  copy->m_BoolVal = pat->m_BoolVal;
+  copy->m_Arity = pat->m_Arity;
+  copy->m_Rest = pat->m_Rest;
+  for (const auto& entry : pat->m_Entries) {
+    copy->m_Entries.push_back(
+        {entry.m_Key, entry.m_Span, ClonePattern(entry.m_Sub, sub, clone_expr)});
   }
-  for (const auto& v : pat->values) {
-    copy->values.push_back({v.low ? clone_expr(*v.low) : nullptr,
-                            v.high ? clone_expr(*v.high) : nullptr, v.span,
-                            v.exclusive});
+  for (const auto& v : pat->m_Values) {
+    copy->m_Values.push_back({v.m_Low ? clone_expr(*v.m_Low) : nullptr,
+                            v.m_High ? clone_expr(*v.m_High) : nullptr, v.m_Span,
+                            v.m_Exclusive});
   }
   return copy;
 }
 
 AstPtr<MatchArm> Instantiator::Clone(const MatchArm& arm) {
-  auto c = make_match_arm();
-  c->span = arm.span;
-  c->variant = arm.variant;
-  c->fields = arm.fields;
-  c->bindings = arm.bindings;
-  c->field_indices = arm.field_indices;
-  c->field_paths = arm.field_paths;
-  for (int sym : arm.symbols) {
-    c->symbols.push_back(DeclareRemappedSymbol(sym));
+  auto c = MakeMatchArm();
+  c->m_Span = arm.m_Span;
+  c->m_Variant = arm.m_Variant;
+  c->m_Fields = arm.m_Fields;
+  c->m_Bindings = arm.m_Bindings;
+  c->m_FieldIndices = arm.m_FieldIndices;
+  c->m_FieldPaths = arm.m_FieldPaths;
+  for (int sym : arm.m_Symbols) {
+    c->m_Symbols.push_back(DeclareRemappedSymbol(sym));
   }
-  for (const auto& t : arm.types) {
-    c->types.push_back(Substitute(t));
+  for (const auto& t : arm.m_Types) {
+    c->m_Types.push_back(Substitute(t));
   }
-  c->variant_index = arm.variant_index;
-  c->or_group = arm.or_group;
-  c->target_conditions = arm.target_conditions;
-  c->wildcard = arm.wildcard;
-  c->terminates = arm.terminates;
-  c->positional = arm.positional;
-  c->is_struct_pattern = arm.is_struct_pattern;
+  c->m_VariantIndex = arm.m_VariantIndex;
+  c->m_OrGroup = arm.m_OrGroup;
+  c->m_TargetConditions = arm.m_TargetConditions;
+  c->m_Wildcard = arm.m_Wildcard;
+  c->m_Terminates = arm.m_Terminates;
+  c->m_Positional = arm.m_Positional;
+  c->m_IsStructPattern = arm.m_IsStructPattern;
   const auto sub_fn = [this](const Type& t) { return Substitute(t); };
   const auto clone_fn = [this](const Expr& ex) { return Clone(ex); };
-  c->pattern = ClonePattern(arm.pattern, sub_fn, clone_fn);
-  for (const auto& pp : arm.payload_patterns) {
-    c->payload_patterns.push_back(ClonePattern(pp, sub_fn, clone_fn));
+  c->m_Pattern = ClonePattern(arm.m_Pattern, sub_fn, clone_fn);
+  for (const auto& pp : arm.m_PayloadPatterns) {
+    c->m_PayloadPatterns.push_back(ClonePattern(pp, sub_fn, clone_fn));
   }
-  for (const auto& ft : arm.field_tests) {
+  for (const auto& ft : arm.m_FieldTests) {
     MatchArm::FieldTest copy_ft;
-    copy_ft.path = ft.path;
-    copy_ft.ranges = ft.ranges;
-    copy_ft.type = Substitute(ft.type);
-    copy_ft.is_bool = ft.is_bool;
-    copy_ft.bool_val = ft.bool_val;
-    copy_ft.span = ft.span;
-    copy_ft.is_tag = ft.is_tag;
-    copy_ft.tag = ft.tag;
-    c->field_tests.push_back(std::move(copy_ft));
+    copy_ft.m_Path = ft.m_Path;
+    copy_ft.m_Ranges = ft.m_Ranges;
+    copy_ft.m_Type = Substitute(ft.m_Type);
+    copy_ft.m_IsBool = ft.m_IsBool;
+    copy_ft.m_BoolVal = ft.m_BoolVal;
+    copy_ft.m_Span = ft.m_Span;
+    copy_ft.m_IsTag = ft.m_IsTag;
+    copy_ft.m_Tag = ft.m_Tag;
+    c->m_FieldTests.push_back(std::move(copy_ft));
   }
-  for (const auto& dp : arm.drop_paths) {
-    c->drop_paths.emplace_back(dp.first, Substitute(dp.second));
+  for (const auto& dp : arm.m_DropPaths) {
+    c->m_DropPaths.emplace_back(dp.first, Substitute(dp.second));
   }
-  for (const auto& v : arm.values) {
-    c->values.push_back({v.low ? Clone(*v.low) : nullptr,
-                         v.high ? Clone(*v.high) : nullptr, v.span,
-                         v.exclusive});
+  for (const auto& v : arm.m_Values) {
+    c->m_Values.push_back({v.m_Low ? Clone(*v.m_Low) : nullptr,
+                         v.m_High ? Clone(*v.m_High) : nullptr, v.m_Span,
+                         v.m_Exclusive});
   }
-  if (arm.guard) {
-    c->guard = Clone(*arm.guard);
+  if (arm.m_Guard) {
+    c->m_Guard = Clone(*arm.m_Guard);
   }
-  if (arm.expr) {
-    c->expr = Clone(*arm.expr);
+  if (arm.m_Expr) {
+    c->m_Expr = Clone(*arm.m_Expr);
   }
-  if (arm.body) {
-    c->body = Clone(*arm.body);
+  if (arm.m_Body) {
+    c->m_Body = Clone(*arm.m_Body);
   }
   return c;
 }

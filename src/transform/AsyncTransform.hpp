@@ -2,7 +2,8 @@
 
 #include "base/OriginWork.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 struct Program;
 struct Source;
@@ -11,10 +12,8 @@ struct Function;
 // check, lifts every `await` of an `async fn` body into its own `let $awaitN =
 // await op;` statement and lays out the operation's frame
 // (Structure::async_slots); lowering then emits the poll state machine.
-void async_transform(Program& program, bool root_only = false,
-                     OriginCounters counters = {});
+void AsyncTransform(Program& program, bool rootOnly = false, OriginCounters counters = {});
 // Transform one generic instance before its concrete frame is remeasured.
-void async_transform_instance(Program& program, Source& source, Function& f,
-                              OriginCounters counters);
+void AsyncTransformInstance(Program& program, Source& source, Function& f, OriginCounters counters);
 
-}  // namespace Agni
+} // namespace Agni

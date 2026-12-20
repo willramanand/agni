@@ -31,14 +31,14 @@ namespace Agni {
 namespace {
 
 Span marker_removal_span(std::string_view text, const ConformanceDecl& decl) {
-    if (decl.statement && decl.statement_span.m_Start < decl.statement_span.m_End &&
-        decl.statement_span.m_End <= text.size()) {
-        return decl.statement_span;
+    if (decl.m_Statement && decl.m_StatementSpan.m_Start < decl.m_StatementSpan.m_End &&
+        decl.m_StatementSpan.m_End <= text.size()) {
+        return decl.m_StatementSpan;
     }
-    if (decl.span.m_Start >= decl.span.m_End || decl.span.m_End > text.size()) {
+    if (decl.m_Span.m_Start >= decl.m_Span.m_End || decl.m_Span.m_End > text.size()) {
         return {};
     }
-    size_t after = decl.span.m_End;
+    size_t after = decl.m_Span.m_End;
     while (after < text.size() && (text[after] == ' ' || text[after] == '\t')) {
         ++after;
     }
@@ -47,9 +47,9 @@ Span marker_removal_span(std::string_view text, const ConformanceDecl& decl) {
         while (after < text.size() && (text[after] == ' ' || text[after] == '\t')) {
             ++after;
         }
-        return {decl.span.m_Start, after};
+        return {decl.m_Span.m_Start, after};
     }
-    size_t before = decl.span.m_Start;
+    size_t before = decl.m_Span.m_Start;
     while (before > 0 && (text[before - 1] == ' ' || text[before - 1] == '\t')) {
         --before;
     }
@@ -58,7 +58,7 @@ Span marker_removal_span(std::string_view text, const ConformanceDecl& decl) {
         while (before > 0 && (text[before - 1] == ' ' || text[before - 1] == '\t')) {
             --before;
         }
-        return {before, decl.span.m_End};
+        return {before, decl.m_Span.m_End};
     }
     if (before >= 4 && text.substr(before - 4, 4) == "impl" &&
         (before == 4 || !word_byte(text[before - 5]))) {
@@ -66,73 +66,73 @@ Span marker_removal_span(std::string_view text, const ConformanceDecl& decl) {
         if (start > 0 && (text[start - 1] == ' ' || text[start - 1] == '\t')) {
             --start;
         }
-        return {start, decl.span.m_End};
+        return {start, decl.m_Span.m_End};
     }
-    return decl.span;
+    return decl.m_Span;
 }
 
 } // namespace
 
 void unsafe_marker_safety(const Unit& unit, const SourceIndex& index,
                           const std::vector<Span>& merged_inactive, std::vector<Diagnostic>& out) {
-    const auto& module = unit.module;
-    const auto& source = *unit.source;
-    for (const auto& decl : module.conformances) {
-        if (decl.poisoned || decl.negated || !decl.unsafe_marker ||
-            span_is_inactive(merged_inactive, decl.span)) {
+    const auto& module = unit.m_Module;
+    const auto& source = *unit.m_Source;
+    for (const auto& decl : module.m_Conformances) {
+        if (decl.m_Poisoned || decl.m_Negated || !decl.m_UnsafeMarker ||
+            span_is_inactive(merged_inactive, decl.m_Span)) {
             continue;
         }
-        Span anchor = decl.target_span.m_Start < decl.span.m_Start ? decl.target_span : decl.span;
+        Span anchor = decl.m_TargetSpan.m_Start < decl.m_Span.m_Start ? decl.m_TargetSpan : decl.m_Span;
         Span owner_doc{};
-        if (decl.owner && !decl.statement) {
-            if (decl.owner_enumeration && *decl.owner < module.enumerations.size()) {
-                owner_doc = module.enumerations[*decl.owner].doc;
-                anchor = module.enumerations[*decl.owner].span;
-            } else if (!decl.owner_enumeration && *decl.owner < module.structures.size()) {
-                owner_doc = module.structures[*decl.owner].doc;
-                anchor = module.structures[*decl.owner].span;
+        if (decl.m_Owner && !decl.m_Statement) {
+            if (decl.m_OwnerEnumeration && *decl.m_Owner < module.m_Enumerations.size()) {
+                owner_doc = module.m_Enumerations[*decl.m_Owner].m_Doc;
+                anchor = module.m_Enumerations[*decl.m_Owner].m_Span;
+            } else if (!decl.m_OwnerEnumeration && *decl.m_Owner < module.m_Structures.size()) {
+                owner_doc = module.m_Structures[*decl.m_Owner].m_Doc;
+                anchor = module.m_Structures[*decl.m_Owner].m_Span;
             }
         }
-        const std::string target_name = decl.target.name.str();
+        const std::string target_name = decl.m_Target.m_Name.Str();
         check_safety_target(source, index, anchor, {}, owner_doc, "unsafe-marker",
-                            "untagged `impl unsafe " + decl.interface_type.name + "` on '" +
+                            "untagged `impl unsafe " + decl.m_InterfaceType.m_Name + "` on '" +
                                 target_name + "'; add a `/// SAFETY(<class>): ...` comment",
                             out);
     }
 }
 
 void redundant_marker_overrides(const Unit& unit, std::vector<Diagnostic>& out) {
-    const auto& module = unit.module;
-    const auto& text = unit.source->m_Text;
-    for (const auto& decl : module.conformances) {
-        if (decl.poisoned || decl.negated || !decl.unsafe_marker || decl.interface_type.args) {
+    const auto& module = unit.m_Module;
+    const auto& text = unit.m_Source->m_Text;
+    for (const auto& decl : module.m_Conformances) {
+        if (decl.m_Poisoned || decl.m_Negated || !decl.m_UnsafeMarker || decl.m_InterfaceType.m_Args) {
             continue;
         }
-        const std::string& path = decl.interface_type.name;
+        const std::string& path = decl.m_InterfaceType.m_Name;
         if (path != "Share" && path != "Transfer" && path != "ReloadSafe") {
             continue;
         }
         const CapProp prop = path == "Share"      ? CapProp::Share
                              : path == "Transfer" ? CapProp::Transfer
                                                   : CapProp::ReloadSafe;
-        const std::string target = decl.target.name.str();
+        const std::string target = decl.m_Target.m_Name.Str();
         bool redundant = false;
-        if (decl.owner && !decl.statement) {
-            if (decl.owner_enumeration && *decl.owner < module.enumerations.size()) {
-                redundant = marker_override_is_redundant(module.enumerations[*decl.owner], prop);
-            } else if (!decl.owner_enumeration && *decl.owner < module.structures.size()) {
-                redundant = marker_override_is_redundant(module.structures[*decl.owner], prop);
+        if (decl.m_Owner && !decl.m_Statement) {
+            if (decl.m_OwnerEnumeration && *decl.m_Owner < module.m_Enumerations.size()) {
+                redundant = marker_override_is_redundant(module.m_Enumerations[*decl.m_Owner], prop);
+            } else if (!decl.m_OwnerEnumeration && *decl.m_Owner < module.m_Structures.size()) {
+                redundant = marker_override_is_redundant(module.m_Structures[*decl.m_Owner], prop);
             }
         } else {
-            for (const auto& s : module.structures) {
-                if (s.name == target) {
+            for (const auto& s : module.m_Structures) {
+                if (s.m_Name == target) {
                     redundant = marker_override_is_redundant(s, prop);
                     break;
                 }
             }
             if (!redundant) {
-                for (const auto& e : module.enumerations) {
-                    if (e.name == target) {
+                for (const auto& e : module.m_Enumerations) {
+                    if (e.m_Name == target) {
                         redundant = marker_override_is_redundant(e, prop);
                         break;
                     }
@@ -152,8 +152,8 @@ void redundant_marker_overrides(const Unit& unit, std::vector<Diagnostic>& out) 
         d.m_Message += "' (the type satisfies `";
         d.m_Message += path;
         d.m_Message += "` structurally)";
-        d.m_Span = fix_span.m_Start < fix_span.m_End ? fix_span : decl.span;
-        d.m_Location = unit.source->Locate(d.m_Span);
+        d.m_Span = fix_span.m_Start < fix_span.m_End ? fix_span : decl.m_Span;
+        d.m_Location = unit.m_Source->Locate(d.m_Span);
         if (fix_span.m_Start < fix_span.m_End) {
             d.m_Fix = std::string{};
         }
@@ -169,10 +169,10 @@ void redundant_marker_overrides(const Unit& unit, std::vector<Diagnostic>& out) 
 }
 
 void check_redundant_from_unit(const Unit& unit, std::vector<Diagnostic>& out) {
-    if (!unit.source) {
+    if (!unit.m_Source) {
         return;
     }
-    const auto& source = *unit.source;
+    const auto& source = *unit.m_Source;
     const std::string& text = source.m_Text;
     auto is_ident_start = [](char c) {
         const unsigned char u = static_cast<unsigned char>(c);
@@ -183,14 +183,14 @@ void check_redundant_from_unit(const Unit& unit, std::vector<Diagnostic>& out) {
         return is_ident_start(c) || (u >= '0' && u <= '9');
     };
     auto find_from_removal_span = [&](const Function& f) -> std::optional<Span> {
-        if (f.borrow_from.empty() || f.span.m_Start >= f.span.m_End || f.span.m_End > text.size()) {
+        if (f.m_BorrowFrom.empty() || f.m_Span.m_Start >= f.m_Span.m_End || f.m_Span.m_End > text.size()) {
             return std::nullopt;
         }
-        size_t limit = f.span.m_End;
-        if (f.body && f.body->span.m_Start > f.span.m_Start && f.body->span.m_Start <= f.span.m_End) {
-            limit = f.body->span.m_Start;
+        size_t limit = f.m_Span.m_End;
+        if (f.m_Body && f.m_Body->m_Span.m_Start > f.m_Span.m_Start && f.m_Body->m_Span.m_Start <= f.m_Span.m_End) {
+            limit = f.m_Body->m_Span.m_Start;
         }
-        size_t pos = f.span.m_Start;
+        size_t pos = f.m_Span.m_Start;
         auto skip_ws_and_trivia = [&]() {
             while (pos < limit) {
                 const char ch = text[pos];
@@ -324,9 +324,9 @@ void check_redundant_from_unit(const Unit& unit, std::vector<Diagnostic>& out) {
                     while (pos < limit && is_ident_cont(text[pos])) {
                         ++pos;
                     }
-                    if (text.compare(id_start, pos - id_start, f.borrow_from) == 0) {
+                    if (text.compare(id_start, pos - id_start, f.m_BorrowFrom) == 0) {
                         bool all_matched = true;
-                        for (const auto& extra_name : f.borrow_from_more) {
+                        for (const auto& extra_name : f.m_BorrowFromMore) {
                             skip_ws_and_trivia();
                             if (pos >= limit || text[pos] != ',') {
                                 all_matched = false;
@@ -349,7 +349,7 @@ void check_redundant_from_unit(const Unit& unit, std::vector<Diagnostic>& out) {
                         }
                         if (all_matched) {
                             size_t rm_start = kw_start;
-                            while (rm_start > f.span.m_Start &&
+                            while (rm_start > f.m_Span.m_Start &&
                                    (text[rm_start - 1] == ' ' || text[rm_start - 1] == '\t')) {
                                 --rm_start;
                             }
@@ -366,41 +366,41 @@ void check_redundant_from_unit(const Unit& unit, std::vector<Diagnostic>& out) {
 
     std::vector<std::pair<size_t, size_t>> seen_spans;
     auto check_fn = [&](const Function& f) {
-        if (f.poisoned || f.placeholder || f.instance || f.async_body != nullptr ||
-            f.default_body_template || f.default_template != nullptr ||
-            f.dyn_interface != nullptr || !f.destructor_target.empty() || f.borrow_from.empty() ||
-            !f.borrow_from_fields.empty() || !f.result.contains_borrow()) {
+        if (f.m_Poisoned || f.m_Placeholder || f.m_Instance || f.m_AsyncBody != nullptr ||
+            f.m_DefaultBodyTemplate || f.m_DefaultTemplate != nullptr ||
+            f.m_DynInterface != nullptr || !f.m_DestructorTarget.empty() || f.m_BorrowFrom.empty() ||
+            !f.m_BorrowFromFields.empty() || !f.m_Result.ContainsBorrow()) {
             return;
         }
-        if (std::ranges::any_of(f.borrow_from_more, [](const std::string& name) {
+        if (std::ranges::any_of(f.m_BorrowFromMore, [](const std::string& name) {
                 return name.find('.') != std::string::npos;
             })) {
             return;
         }
         std::vector<std::string> explicit_names;
-        explicit_names.reserve(1 + f.borrow_from_more.size());
-        explicit_names.push_back(f.borrow_from);
-        explicit_names.insert(explicit_names.end(), f.borrow_from_more.begin(),
-                              f.borrow_from_more.end());
+        explicit_names.reserve(1 + f.m_BorrowFromMore.size());
+        explicit_names.push_back(f.m_BorrowFrom);
+        explicit_names.insert(explicit_names.end(), f.m_BorrowFromMore.begin(),
+                              f.m_BorrowFromMore.end());
 
-        const bool has_borrowed_self = f.receiver && !f.parameters.empty() &&
-                                       f.parameters[0].name == "self" &&
-                                       f.parameters[0].type.contains_borrow();
+        const bool has_borrowed_self = f.m_Receiver && !f.m_Parameters.empty() &&
+                                       f.m_Parameters[0].m_Name == "self" &&
+                                       f.m_Parameters[0].m_Type.ContainsBorrow();
         bool redundant = false;
         if (has_borrowed_self) {
             redundant = explicit_names.size() == 1 && explicit_names[0] == "self" &&
-                        (!f.borrow_source || *f.borrow_source == 0);
+                        (!f.m_BorrowSource || *f.m_BorrowSource == 0);
         } else {
             std::vector<size_t> borrowed_indices;
-            for (size_t idx = 0; idx < f.parameters.size(); ++idx) {
-                if (f.parameters[idx].type.contains_borrow()) {
+            for (size_t idx = 0; idx < f.m_Parameters.size(); ++idx) {
+                if (f.m_Parameters[idx].m_Type.ContainsBorrow()) {
                     borrowed_indices.push_back(idx);
                 }
             }
             if (explicit_names.size() == 1) {
                 redundant = (borrowed_indices.size() == 1) &&
-                            f.parameters[borrowed_indices[0]].name == f.borrow_from &&
-                            (!f.borrow_source || *f.borrow_source == borrowed_indices[0]);
+                            f.m_Parameters[borrowed_indices[0]].m_Name == f.m_BorrowFrom &&
+                            (!f.m_BorrowSource || *f.m_BorrowSource == borrowed_indices[0]);
             } else if (!borrowed_indices.empty() &&
                        explicit_names.size() == borrowed_indices.size()) {
                 // L-OWN.7 union default: multi-input `from a, b, ...` is redundant when the
@@ -411,7 +411,7 @@ void check_redundant_from_unit(const Unit& unit, std::vector<Diagnostic>& out) {
                 for (const auto& name : explicit_names) {
                     bool matched = false;
                     for (const size_t bi : borrowed_indices) {
-                        if (f.parameters[bi].name == name) {
+                        if (f.m_Parameters[bi].m_Name == name) {
                             explicit_set.insert(bi);
                             matched = true;
                             break;
@@ -438,8 +438,8 @@ void check_redundant_from_unit(const Unit& unit, std::vector<Diagnostic>& out) {
         }
         seen_spans.push_back(key);
 
-        std::string clause = f.borrow_from;
-        for (const auto& extra : f.borrow_from_more) {
+        std::string clause = f.m_BorrowFrom;
+        for (const auto& extra : f.m_BorrowFromMore) {
             clause += ", ";
             clause += extra;
         }
@@ -457,18 +457,18 @@ void check_redundant_from_unit(const Unit& unit, std::vector<Diagnostic>& out) {
         facts.m_Place = clause;
         facts.m_Notes.push_back(
             "Remove `from " + clause + "`; this borrowed result already defaults to " +
-            (f.borrow_from_more.empty() ? ("`" + clause + "`")
+            (f.m_BorrowFromMore.empty() ? ("`" + clause + "`")
                                         : std::string("the union of all borrowed inputs")) +
             ".");
         out.push_back(std::move(d));
     };
 
-    for (const auto& f : unit.module.functions) {
+    for (const auto& f : unit.m_Module.m_Functions) {
         check_fn(f);
     }
-    for (const auto& iface : unit.module.interfaces) {
-        if (!iface.poisoned && !iface.placeholder) {
-            for (const auto& req : iface.requirements) {
+    for (const auto& iface : unit.m_Module.m_Interfaces) {
+        if (!iface.m_Poisoned && !iface.m_Placeholder) {
+            for (const auto& req : iface.m_Requirements) {
                 check_fn(req);
             }
         }
@@ -478,19 +478,19 @@ void check_redundant_from_unit(const Unit& unit, std::vector<Diagnostic>& out) {
 void check_deref_shadow_unit(const Program& program, const Unit& unit,
                              const std::unordered_set<const Function*>& conformance_fns,
                              std::vector<Diagnostic>& out) {
-    const Interface* deref_iface = program.lang_interface(LangItem::Deref);
-    const Interface* deref_mut_iface = program.lang_interface(LangItem::DerefMut);
+    const Interface* deref_iface = program.LangInterface(LangItem::Deref);
+    const Interface* deref_mut_iface = program.LangInterface(LangItem::DerefMut);
     if (!deref_iface && !deref_mut_iface) {
         return;
     }
-    const Source& source = *unit.source;
+    const Source& source = *unit.m_Source;
     const auto resolve_target = [&](const std::string& key) -> std::optional<Type> {
         for (const Interface* iface : {deref_iface, deref_mut_iface}) {
             if (!iface) {
                 continue;
             }
-            if (const auto it = program.associated_types.find({iface, key});
-                it != program.associated_types.end()) {
+            if (const auto it = program.m_AssociatedTypes.find({iface, key});
+                it != program.m_AssociatedTypes.end()) {
                 if (const auto tit = it->second.find("Target"); tit != it->second.end()) {
                     return tit->second;
                 }
@@ -503,16 +503,16 @@ void check_deref_shadow_unit(const Program& program, const Unit& unit,
         std::unordered_set<std::string> visited;
         Type cur = root_target;
         for (size_t hop = 0; hop < 8; ++hop) {
-            while (cur.reference() || cur.form == Type::Owner) {
-                cur = *cur.element;
+            while (cur.Reference() || cur.m_Form == Type::Form::Owner) {
+                cur = *cur.m_Element;
             }
-            if (cur.form == Type::Parameter) {
-                for (const auto& gp : owner_st.generics) {
-                    if (gp.name == cur.name.str()) {
-                        for (const auto& [_, iface] : gp.interfaces) {
+            if (cur.m_Form == Type::Form::Parameter) {
+                for (const auto& gp : owner_st.m_Generics) {
+                    if (gp.m_Name == cur.m_Name.Str()) {
+                        for (const auto& [_, iface] : gp.m_Interfaces) {
                             if (iface) {
-                                for (const auto& req : iface->requirements) {
-                                    members.try_emplace(req.name, iface->name);
+                                for (const auto& req : iface->m_Requirements) {
+                                    members.try_emplace(req.m_Name, iface->m_Name);
                                 }
                             }
                         }
@@ -520,39 +520,39 @@ void check_deref_shadow_unit(const Program& program, const Unit& unit,
                 }
                 break;
             }
-            if (cur.form != Type::Named || !visited.insert(cur.name.str()).second) {
+            if (cur.m_Form != Type::Form::Named || !visited.insert(cur.m_Name.Str()).second) {
                 break;
             }
-            if (program.structures) {
-                if (const auto sit = program.structures->find(cur.name);
-                    sit != program.structures->end()) {
+            if (program.m_Structures) {
+                if (const auto sit = program.m_Structures->find(cur.m_Name);
+                    sit != program.m_Structures->end()) {
                     const Structure* st = sit->second;
-                    const Structure* base_st = st->instance_of ? st->instance_of : st;
-                    for (const auto& f : st->fields) {
-                        members.try_emplace(f.name, base_st->name);
+                    const Structure* base_st = st->m_InstanceOf ? st->m_InstanceOf : st;
+                    for (const auto& f : st->m_Fields) {
+                        members.try_emplace(f.m_Name, base_st->m_Name);
                     }
-                    const std::string prefix = base_st->name + '.';
-                    for (const auto& u : program.units) {
-                        if (!u || u->module.name != base_st->module_name) {
+                    const std::string prefix = base_st->m_Name + '.';
+                    for (const auto& u : program.m_Units) {
+                        if (!u || u->m_Module.m_Name != base_st->m_ModuleName) {
                             continue;
                         }
-                        for (const auto& fn : u->module.functions) {
-                            if (fn.receiver && fn.name.starts_with(prefix) &&
-                                !fn.conformance_qualifier && !conformance_fns.contains(&fn)) {
-                                members.try_emplace(fn.name.substr(prefix.size()), base_st->name);
+                        for (const auto& fn : u->m_Module.m_Functions) {
+                            if (fn.m_Receiver && fn.m_Name.starts_with(prefix) &&
+                                !fn.m_ConformanceQualifier && !conformance_fns.contains(&fn)) {
+                                members.try_emplace(fn.m_Name.substr(prefix.size()), base_st->m_Name);
                             }
                         }
                     }
                     for (const auto* table :
-                         {st->interface_methods.get(),
-                          base_st != st ? base_st->interface_methods.get() : nullptr}) {
+                         {st->m_InterfaceMethods.get(),
+                          base_st != st ? base_st->m_InterfaceMethods.get() : nullptr}) {
                         if (table) {
                             for (const auto& [mname, _] : *table) {
-                                members.try_emplace(mname, base_st->name);
+                                members.try_emplace(mname, base_st->m_Name);
                             }
                         }
                     }
-                    const auto next = resolve_target(base_st->type.name.str());
+                    const auto next = resolve_target(base_st->m_Type.m_Name.Str());
                     if (!next) {
                         break;
                     }
@@ -582,11 +582,11 @@ void check_deref_shadow_unit(const Program& program, const Unit& unit,
         facts.m_Notes.push_back("Rename the outer member if forwarding through deref was intended.");
         out.push_back(std::move(d));
     };
-    for (const auto& st : unit.module.structures) {
-        if (st.poisoned || st.closure || st.tuple || st.instance_of) {
+    for (const auto& st : unit.m_Module.m_Structures) {
+        if (st.m_Poisoned || st.m_Closure || st.m_Tuple || st.m_InstanceOf) {
             continue;
         }
-        const auto target_opt = resolve_target(st.type.name.str());
+        const auto target_opt = resolve_target(st.m_Type.m_Name.Str());
         if (!target_opt) {
             continue;
         }
@@ -594,21 +594,21 @@ void check_deref_shadow_unit(const Program& program, const Unit& unit,
         if (target_members.empty()) {
             continue;
         }
-        for (const auto& f : st.fields) {
-            if (const auto hit = target_members.find(f.name); hit != target_members.end()) {
-                emit_shadow(f.span, st.name, f.name, hit->second, false);
+        for (const auto& f : st.m_Fields) {
+            if (const auto hit = target_members.find(f.m_Name); hit != target_members.end()) {
+                emit_shadow(f.m_Span, st.m_Name, f.m_Name, hit->second, false);
             }
         }
-        const std::string prefix = st.name + '.';
-        for (const auto& f : unit.module.functions) {
-            if (!f.receiver || !f.name.starts_with(prefix) || f.poisoned ||
-                f.conformance_statement.has_value() || f.conformance_qualifier.has_value() ||
-                !f.also_implements.empty() || conformance_fns.contains(&f)) {
+        const std::string prefix = st.m_Name + '.';
+        for (const auto& f : unit.m_Module.m_Functions) {
+            if (!f.m_Receiver || !f.m_Name.starts_with(prefix) || f.m_Poisoned ||
+                f.m_ConformanceStatement.has_value() || f.m_ConformanceQualifier.HasValue() ||
+                !f.m_AlsoImplements.empty() || conformance_fns.contains(&f)) {
                 continue;
             }
-            const std::string mname = f.name.substr(prefix.size());
+            const std::string mname = f.m_Name.substr(prefix.size());
             if (const auto hit = target_members.find(mname); hit != target_members.end()) {
-                emit_shadow(find_decl_name_span(source, f.span, f.name, "fn"), st.name, mname,
+                emit_shadow(find_decl_name_span(source, f.m_Span, f.m_Name, "fn"), st.m_Name, mname,
                             hit->second, true);
             }
         }

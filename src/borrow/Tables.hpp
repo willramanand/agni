@@ -20,23 +20,27 @@
 #include "model/Function.hpp"
 #include "model/Type.hpp"
 
-namespace Agni::borrow_internal {
+namespace Agni::BorrowInternal
+{
 
-struct PermitEntry {
-  uint64_t generation;
-  IdSet permits;
+struct PermitEntry
+{
+    uint64_t m_Generation;
+    IdSet m_Permits;
 };
-struct EscapeSummary {
-  int max_scope = std::numeric_limits<int>::min();
-  bool temp_resource = false;
-  bool temp_root = false;
-  bool foreign = false;  // a root other than the `from` input (verify_return)
-  bool operator==(const EscapeSummary&) const = default;
+struct EscapeSummary
+{
+    int m_MaxScope = std::numeric_limits<int>::min();
+    bool m_TempResource = false;
+    bool m_TempRoot = false;
+    bool m_Foreign = false; // a root other than the `from` input (verify_return)
+    auto operator==(const EscapeSummary&) const -> bool = default;
 };
-struct EscapeEntry {
-  uint64_t generation;
-  uint64_t scopes;
-  EscapeSummary summary;
+struct EscapeEntry
+{
+    uint64_t m_Generation;
+    uint64_t m_Scopes;
+    EscapeSummary m_Summary;
 };
 // Phase 5B: reusable per-thread scratch tables for BorrowChecker. On MSVC STL,
 // each empty std::unordered_map / std::unordered_set / std::map / std::set
@@ -44,129 +48,153 @@ struct EscapeEntry {
 // alloc/free pairs per function x 4,555 fns contending on the heap lock across
 // 10 worker threads). Pooling tables per thread eliminates that churn while
 // keeping nested/reentrant BorrowChecker runs completely isolated.
-struct BorrowTables {
-  std::vector<Loan> loans;
-  std::map<const Expr*, std::map<std::pair<Path, bool>, int>> identities;
-  std::unordered_map<const MatchArm*, std::vector<Path>> guard_frozen;
-  std::map<const Expr*, size_t> returned_origins;
-  std::unordered_map<Root, int, RootHash> root_scopes;
-  std::unordered_set<Root, RootHash> temporary_resources;
-  std::unordered_set<Root, RootHash> temporary_roots;
-  std::unordered_map<Root, uint64_t, RootHash> temporary_full_expr;
-  std::unordered_map<Root, size_t, RootHash> parameter_roots;
-  std::unordered_map<int, std::vector<Reference>> carried_parameters;
-  std::unordered_map<int, size_t> value_loan_parameter;
-  std::unordered_map<int, std::vector<std::pair<Projection, Reference>>>
-      carried_nested;
-  std::unordered_map<int, std::vector<Reference>> borrowed_carried;
-  std::unordered_map<int, int> returned_input_of;
-  std::set<ReplacementCall> replacement_edges;
-  std::unordered_map<const Expr*, S> spawn_sites;
-  std::unordered_map<uint64_t, IdSet> exit_memo;
-  std::unordered_map<RefRegions::Handle, PermitEntry> permit_memo;
-  std::unordered_map<Root, std::vector<int>, RootHash> loans_by_root;
-  std::unordered_map<int, std::vector<int>> loan_children;
-  std::unordered_set<uint64_t> child_edges;
-  std::unordered_map<int, std::vector<RefRegions::Handle>> loan_bases;
-  std::unordered_map<RefRegions::Handle, EscapeEntry> escape_memo;
-  std::vector<const Type*> summary_types;
-  std::unordered_map<const Type*, size_t> summary_index;
-  std::unordered_map<std::string, int> global_roots;
-  std::vector<const std::string*> global_names;
-  std::unordered_set<int> destructured;
-  borrow_cfg::Graph cfg;
-  borrow_cfg::Forward forward_cfg;
-  bool forward_cfg_in_use = false;
+struct BorrowTables
+{
+    std::vector<Loan> m_Loans;
+    std::map<const Expr*, std::map<std::pair<Path, bool>, int>> m_Identities;
+    std::unordered_map<const MatchArm*, std::vector<Path>> m_GuardFrozen;
+    std::map<const Expr*, size_t> m_ReturnedOrigins;
+    std::unordered_map<Root, int, RootHash> m_RootScopes;
+    std::unordered_set<Root, RootHash> m_TemporaryResources;
+    std::unordered_set<Root, RootHash> m_TemporaryRoots;
+    std::unordered_map<Root, uint64_t, RootHash> m_TemporaryFullExpr;
+    std::unordered_map<Root, size_t, RootHash> m_ParameterRoots;
+    std::unordered_map<int, std::vector<Reference>> m_CarriedParameters;
+    std::unordered_map<int, size_t> m_ValueLoanParameter;
+    std::unordered_map<int, std::vector<std::pair<Projection, Reference>>> m_CarriedNested;
+    std::unordered_map<int, std::vector<Reference>> m_BorrowedCarried;
+    std::unordered_map<int, int> m_ReturnedInputOf;
+    std::set<ReplacementCall> m_ReplacementEdges;
+    std::unordered_map<const Expr*, S> m_SpawnSites;
+    std::unordered_map<uint64_t, IdSet> m_ExitMemo;
+    std::unordered_map<RefRegions::Handle, PermitEntry> m_PermitMemo;
+    std::unordered_map<Root, std::vector<int>, RootHash> m_LoansByRoot;
+    std::unordered_map<int, std::vector<int>> m_LoanChildren;
+    std::unordered_set<uint64_t> m_ChildEdges;
+    std::unordered_map<int, std::vector<RefRegions::Handle>> m_LoanBases;
+    std::unordered_map<RefRegions::Handle, EscapeEntry> m_EscapeMemo;
+    std::vector<const Type*> m_SummaryTypes;
+    std::unordered_map<const Type*, size_t> m_SummaryIndex;
+    std::unordered_map<std::string, int> m_GlobalRoots;
+    std::vector<const std::string*> m_GlobalNames;
+    std::unordered_set<int> m_Destructured;
+    BorrowCfg::Graph m_Cfg;
+    BorrowCfg::Forward m_ForwardCfg;
+    bool m_ForwardCfgInUse = false;
 
-  template <typename C>
-  static void reset_hash(C& c) {
-    if (!c.empty()) {
-      c.clear();
+    template <typename C>
+    static void ResetHash(C& c)
+    {
+        if (!c.empty())
+        {
+            c.clear();
+        }
+        if (c.bucket_count() > 256)
+        {
+            C{}.swap(c);
+        }
     }
-    if (c.bucket_count() > 256) {
-      C{}.swap(c);
+    void Reset()
+    {
+        m_Loans.clear();
+        if (m_Loans.capacity() > 512)
+        {
+            m_Loans.shrink_to_fit();
+        }
+        if (!m_Identities.empty())
+        {
+            m_Identities.clear();
+        }
+        ResetHash(m_GuardFrozen);
+        if (!m_ReturnedOrigins.empty())
+        {
+            m_ReturnedOrigins.clear();
+        }
+        ResetHash(m_RootScopes);
+        ResetHash(m_TemporaryResources);
+        ResetHash(m_TemporaryRoots);
+        ResetHash(m_TemporaryFullExpr);
+        ResetHash(m_ParameterRoots);
+        ResetHash(m_CarriedParameters);
+        ResetHash(m_ValueLoanParameter);
+        ResetHash(m_CarriedNested);
+        ResetHash(m_BorrowedCarried);
+        ResetHash(m_ReturnedInputOf);
+        if (!m_ReplacementEdges.empty())
+        {
+            m_ReplacementEdges.clear();
+        }
+        ResetHash(m_SpawnSites);
+        ResetHash(m_ExitMemo);
+        ResetHash(m_PermitMemo);
+        ResetHash(m_LoansByRoot);
+        ResetHash(m_LoanChildren);
+        ResetHash(m_ChildEdges);
+        ResetHash(m_LoanBases);
+        ResetHash(m_EscapeMemo);
+        m_SummaryTypes.clear();
+        if (m_SummaryTypes.capacity() > 256)
+        {
+            m_SummaryTypes.shrink_to_fit();
+        }
+        ResetHash(m_SummaryIndex);
+        ResetHash(m_GlobalRoots);
+        m_GlobalNames.clear();
+        if (m_GlobalNames.capacity() > 256)
+        {
+            m_GlobalNames.shrink_to_fit();
+        }
+        ResetHash(m_Destructured);
+        m_Cfg.Clear();
+        m_ForwardCfg.Clear();
+        m_ForwardCfgInUse = false;
     }
-  }
-  void reset() {
-    loans.clear();
-    if (loans.capacity() > 512) {
-      loans.shrink_to_fit();
-    }
-    if (!identities.empty()) {
-      identities.clear();
-    }
-    reset_hash(guard_frozen);
-    if (!returned_origins.empty()) {
-      returned_origins.clear();
-    }
-    reset_hash(root_scopes);
-    reset_hash(temporary_resources);
-    reset_hash(temporary_roots);
-    reset_hash(temporary_full_expr);
-    reset_hash(parameter_roots);
-    reset_hash(carried_parameters);
-    reset_hash(value_loan_parameter);
-    reset_hash(carried_nested);
-    reset_hash(borrowed_carried);
-    reset_hash(returned_input_of);
-    if (!replacement_edges.empty()) {
-      replacement_edges.clear();
-    }
-    reset_hash(spawn_sites);
-    reset_hash(exit_memo);
-    reset_hash(permit_memo);
-    reset_hash(loans_by_root);
-    reset_hash(loan_children);
-    reset_hash(child_edges);
-    reset_hash(loan_bases);
-    reset_hash(escape_memo);
-    summary_types.clear();
-    if (summary_types.capacity() > 256) {
-      summary_types.shrink_to_fit();
-    }
-    reset_hash(summary_index);
-    reset_hash(global_roots);
-    global_names.clear();
-    if (global_names.capacity() > 256) {
-      global_names.shrink_to_fit();
-    }
-    reset_hash(destructured);
-    cfg.clear();
-    forward_cfg.clear();
-    forward_cfg_in_use = false;
-  }
 };
-struct BorrowTablesSlot {
-  static std::vector<std::unique_ptr<BorrowTables>>& pool() {
-    thread_local std::vector<std::unique_ptr<BorrowTables>> free_list = [] {
-      std::vector<std::unique_ptr<BorrowTables>> v;
-      v.reserve(4);
-      return v;
-    }();
-    return free_list;
-  }
-  std::unique_ptr<BorrowTables> owned;
-  BorrowTablesSlot() {
-    auto& fl = pool();
-    if (!fl.empty()) {
-      owned = std::move(fl.back());
-      fl.pop_back();
-    } else {
-      owned = std::make_unique<BorrowTables>();
+struct BorrowTablesSlot
+{
+    static std::vector<std::unique_ptr<BorrowTables>> auto Pool() -> &
+    {
+        thread_local std::vector<std::unique_ptr<BorrowTables>> freeList = []
+        {
+            std::vector<std::unique_ptr<BorrowTables>> v;
+            v.reserve(4);
+            return v;
+        }();
+        return freeList;
     }
-  }
-  BorrowTablesSlot(const BorrowTablesSlot&) = delete;
-  BorrowTablesSlot& operator=(const BorrowTablesSlot&) = delete;
-  ~BorrowTablesSlot() {
-    if (owned) {
-      owned->reset();
-      auto& fl = pool();
-      if (fl.size() < 4) {
-        fl.push_back(std::move(owned));
-      }
+    std::unique_ptr<BorrowTables> m_Owned;
+    BorrowTablesSlot()
+    {
+        auto& fl = Pool();
+        if (!fl.empty())
+        {
+            m_Owned = std::move(fl.back());
+            fl.pop_back();
+        }
+        else
+        {
+            m_Owned = std::make_unique<BorrowTables>();
+        }
     }
-  }
-  BorrowTables& get() const noexcept { return *owned; }
+    BorrowTablesSlot(const BorrowTablesSlot&) = delete;
+    auto operator=(const BorrowTablesSlot&) -> BorrowTablesSlot& = delete;
+    ~BorrowTablesSlot()
+    {
+        if (m_Owned)
+        {
+            m_Owned->Reset();
+            auto& fl = Pool();
+            if (fl.size() < 4)
+            {
+                fl.push_back(std::move(m_Owned));
+            }
+        }
+    }
+    [[nodiscard]]
+    auto Get() const noexcept -> BorrowTables&
+    {
+        return *m_Owned;
+    }
 };
 
-}  // namespace Agni::borrow_internal
+} // namespace Agni::BorrowInternal

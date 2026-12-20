@@ -13,7 +13,7 @@ struct AssociatedType;
 struct GenericParam;
 struct Program;
 // R4c c5 slice 2 (D475): `T.Name` inside a generic fn is an opaque projection
-// leaf (Type::Parameter named "T.Name"); `projection_parts` splits one into (T,
+// leaf (Type::Form::Parameter named "T.Name"); `projection_parts` splits one into (T,
 // Name) (nullopt for a plain parameter). `project_associated` maps it for T
 // bound to `argument`: the impl's associated type for a concrete argument, a
 // projection of a parameter argument (a generic body calling another), else the

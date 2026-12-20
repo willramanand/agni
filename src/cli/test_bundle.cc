@@ -79,26 +79,26 @@ std::optional<StagedTestProgram> StageTestProgramForBundle(
   auto has_link_annotation =
       [](const std::vector<Agni::BuiltinAnnotation>& anns) {
         for (const auto& ann : anns) {
-          if (ann.space == "link") {
+          if (ann.m_Space == "link") {
             return true;
           }
         }
         return false;
       };
 
-  for (const auto& g : mod.globals) {
-    if (g.c_extern || has_link_annotation(g.annotations)) {
+  for (const auto& g : mod.m_Globals) {
+    if (g.m_CExtern || has_link_annotation(g.m_Annotations)) {
       return std::nullopt;
     }
   }
 
-  for (const auto& imp : mod.imports) {
-    if (!imp.c_header.empty()) {
+  for (const auto& imp : mod.m_Imports) {
+    if (!imp.m_CHeader.empty()) {
       return std::nullopt;
     }
-    const size_t sep = imp.path.find_first_of(".:");
+    const size_t sep = imp.m_Path.find_first_of(".:");
     const std::string root_seg =
-        sep == std::string::npos ? imp.path : imp.path.substr(0, sep);
+        sep == std::string::npos ? imp.m_Path : imp.m_Path.substr(0, sep);
     const bool allowed = root_seg == "std" ||
                          (valid_import_alias && root_seg == import_alias) ||
                          dependencies.contains(root_seg);
@@ -111,19 +111,19 @@ std::optional<StagedTestProgram> StageTestProgramForBundle(
   const Agni::Function* plain_main_fn = nullptr;
   size_t failing_main_count = 0;
   size_t plain_main_count = 0;
-  for (const auto& fn : mod.functions) {
-    if (fn.c_abi == Agni::Function::CAbi::Export ||
-        fn.c_abi == Agni::Function::CAbi::Extern ||
-        has_link_annotation(fn.annotations)) {
+  for (const auto& fn : mod.m_Functions) {
+    if (fn.m_CAbi == Agni::Function::CAbi::Export ||
+        fn.m_CAbi == Agni::Function::CAbi::Extern ||
+        has_link_annotation(fn.m_Annotations)) {
       return std::nullopt;
     }
-    if (fn.receiver || fn.method_type) {
+    if (fn.m_Receiver || fn.m_MethodType) {
       continue;
     }
-    if (fn.name == "$main") {
+    if (fn.m_Name == "$main") {
       failing_main_fn = &fn;
       ++failing_main_count;
-    } else if (fn.name == "main") {
+    } else if (fn.m_Name == "main") {
       plain_main_fn = &fn;
       ++plain_main_count;
     }
@@ -133,16 +133,16 @@ std::optional<StagedTestProgram> StageTestProgramForBundle(
   bool is_void_result = false;
   if (failing_main_count == 1) {
     const auto& fn = *failing_main_fn;
-    if (fn.result.form != Agni::Type::Result || !fn.result.element ||
-        !fn.parameters.empty() || !fn.generics.empty() || fn.async_function ||
-        fn.unsafe_function || fn.c_abi != Agni::Function::CAbi::None ||
-        fn.never_result) {
+    if (fn.m_Result.m_Form != Agni::Type::Form::Result || !fn.m_Result.m_Element ||
+        !fn.m_Parameters.empty() || !fn.m_Generics.empty() || fn.m_AsyncFunction ||
+        fn.m_UnsafeFunction || fn.m_CAbi != Agni::Function::CAbi::None ||
+        fn.m_NeverResult) {
       return std::nullopt;
     }
-    const auto& elem = *fn.result.element;
-    if (elem.form == Agni::Type::Named && elem.name == "void") {
+    const auto& elem = *fn.m_Result.m_Element;
+    if (elem.m_Form == Agni::Type::Form::Named && elem.m_Name == "void") {
       is_void_result = true;
-    } else if (elem.form == Agni::Type::Named && elem.name == "i32") {
+    } else if (elem.m_Form == Agni::Type::Form::Named && elem.m_Name == "i32") {
       is_void_result = false;
     } else {
       return std::nullopt;
@@ -150,14 +150,14 @@ std::optional<StagedTestProgram> StageTestProgramForBundle(
     is_failing = true;
   } else if (failing_main_count == 0 && plain_main_count == 1) {
     const auto& fn = *plain_main_fn;
-    if (!fn.parameters.empty() || !fn.generics.empty() || fn.async_function ||
-        fn.unsafe_function || fn.c_abi != Agni::Function::CAbi::None ||
-        fn.never_result) {
+    if (!fn.m_Parameters.empty() || !fn.m_Generics.empty() || fn.m_AsyncFunction ||
+        fn.m_UnsafeFunction || fn.m_CAbi != Agni::Function::CAbi::None ||
+        fn.m_NeverResult) {
       return std::nullopt;
     }
-    if (fn.result.form == Agni::Type::Named && fn.result.name == "void") {
+    if (fn.m_Result.m_Form == Agni::Type::Form::Named && fn.m_Result.m_Name == "void") {
       is_void_result = true;
-    } else if (fn.result.form == Agni::Type::Named && fn.result.name == "i32") {
+    } else if (fn.m_Result.m_Form == Agni::Type::Form::Named && fn.m_Result.m_Name == "i32") {
       is_void_result = false;
     } else {
       return std::nullopt;
@@ -183,26 +183,26 @@ std::optional<StagedTestProgram> StageTestProgramForBundle(
   int brace_depth = 0;
   for (size_t i = 0; i < tokens.size(); ++i) {
     const auto& tok = tokens[i];
-    if (tok.kind == Agni::Token::kSymbol) {
-      if (tok.text == "{") {
+    if (tok.m_Kind == Agni::Token::Symbol) {
+      if (tok.m_Text == "{") {
         ++brace_depth;
-      } else if (tok.text == "}") {
+      } else if (tok.m_Text == "}") {
         if (brace_depth > 0) {
           --brace_depth;
         }
       }
       continue;
     }
-    if (brace_depth != 0 || in_inactive(tok.span.m_Start)) {
+    if (brace_depth != 0 || in_inactive(tok.m_Span.m_Start)) {
       continue;
     }
-    if (!module_decl_span && tok.kind == Agni::Token::kWord &&
-        tok.text == "module") {
+    if (!module_decl_span && tok.m_Kind == Agni::Token::Word &&
+        tok.m_Text == "module") {
       for (size_t j = i + 1; j < tokens.size(); ++j) {
-        if (tokens[j].kind == Agni::Token::kSymbol && tokens[j].text == ";") {
-          module_decl_span = Agni::Span{tok.span.m_Start, tokens[j].span.m_End};
-          if (j == i + 2 && tokens[i + 1].kind == Agni::Token::kWord) {
-            orig_module_name = tokens[i + 1].text;
+        if (tokens[j].m_Kind == Agni::Token::Symbol && tokens[j].m_Text == ";") {
+          module_decl_span = Agni::Span{tok.m_Span.m_Start, tokens[j].m_Span.m_End};
+          if (j == i + 2 && tokens[i + 1].m_Kind == Agni::Token::Word) {
+            orig_module_name = tokens[i + 1].m_Text;
           }
           i = j;
           break;
@@ -210,12 +210,12 @@ std::optional<StagedTestProgram> StageTestProgramForBundle(
       }
       continue;
     }
-    if (tok.kind == Agni::Token::kWord && tok.text == "fn" &&
-        i + 2 < tokens.size() && tokens[i + 1].kind == Agni::Token::kWord &&
-        tokens[i + 1].text == "main" &&
-        tokens[i + 2].kind == Agni::Token::kSymbol &&
-        tokens[i + 2].text == "(") {
-      main_name_span = tokens[i + 1].span;
+    if (tok.m_Kind == Agni::Token::Word && tok.m_Text == "fn" &&
+        i + 2 < tokens.size() && tokens[i + 1].m_Kind == Agni::Token::Word &&
+        tokens[i + 1].m_Text == "main" &&
+        tokens[i + 2].m_Kind == Agni::Token::Symbol &&
+        tokens[i + 2].m_Text == "(") {
+      main_name_span = tokens[i + 1].m_Span;
       ++main_token_hits;
     }
   }
@@ -253,8 +253,8 @@ std::optional<StagedTestProgram> StageTestProgramForBundle(
   // rewrite `<orig>` -> `p<slot>`.
   bool orig_shadowed_by_import = false;
   if (!orig_module_name.empty() && orig_module_name != "main") {
-    for (const auto& imp : mod.imports) {
-      if (imp.alias == orig_module_name || imp.path == orig_module_name) {
+    for (const auto& imp : mod.m_Imports) {
+      if (imp.m_Alias == orig_module_name || imp.m_Path == orig_module_name) {
         orig_shadowed_by_import = true;
         break;
       }
@@ -264,21 +264,21 @@ std::optional<StagedTestProgram> StageTestProgramForBundle(
       !orig_shadowed_by_import) {
     for (size_t i = 0; i + 1 < tokens.size(); ++i) {
       const auto& tok = tokens[i];
-      if (tok.kind != Agni::Token::kWord || tok.text != orig_module_name ||
-          in_inactive(tok.span.m_Start)) {
+      if (tok.m_Kind != Agni::Token::Word || tok.m_Text != orig_module_name ||
+          in_inactive(tok.m_Span.m_Start)) {
         continue;
       }
-      if (module_decl_span && tok.span.m_Start >= module_decl_span->m_Start &&
-          tok.span.m_End <= module_decl_span->m_End) {
+      if (module_decl_span && tok.m_Span.m_Start >= module_decl_span->m_Start &&
+          tok.m_Span.m_End <= module_decl_span->m_End) {
         continue;
       }
-      if (tokens[i + 1].kind == Agni::Token::kSymbol &&
-          tokens[i + 1].text == "::") {
+      if (tokens[i + 1].m_Kind == Agni::Token::Symbol &&
+          tokens[i + 1].m_Text == "::") {
         const bool preceded_by_sep =
-            i > 0 && tokens[i - 1].kind == Agni::Token::kSymbol &&
-            (tokens[i - 1].text == "::" || tokens[i - 1].text == ".");
+            i > 0 && tokens[i - 1].m_Kind == Agni::Token::Symbol &&
+            (tokens[i - 1].m_Text == "::" || tokens[i - 1].m_Text == ".");
         if (!preceded_by_sep) {
-          edits.push_back({tok.span.m_Start, tok.span.m_End, staged_mod_name});
+          edits.push_back({tok.m_Span.m_Start, tok.m_Span.m_End, staged_mod_name});
         }
       }
     }

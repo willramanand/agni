@@ -30,45 +30,45 @@ struct ItemPaths
     std::unordered_set<std::string> m_Items, m_Modules, m_Aliases;
     explicit ItemPaths(const Program& program)
     {
-        if (program.structures)
+        if (program.m_Structures)
         {
-            for (const auto& [k_Name, k_Structure] : *program.structures)
+            for (const auto& [k_Name, k_Structure] : *program.m_Structures)
             {
                 m_Items.insert(k_Name);
             }
         }
-        if (program.enumerations)
+        if (program.m_Enumerations)
         {
-            for (const auto& [k_Name, k_Enumeration] : *program.enumerations)
+            for (const auto& [k_Name, k_Enumeration] : *program.m_Enumerations)
             {
                 m_Items.insert(k_Name);
             }
         }
-        for (const auto& unit : program.units)
+        for (const auto& unit : program.m_Units)
         {
-            const auto& module = unit->module;
-            m_Modules.insert(module.name);
+            const auto& module = unit->m_Module;
+            m_Modules.insert(module.m_Name);
             const auto k_Add = [&](const std::string& name)
             {
-                m_Items.insert(module.name + '.' + name);
+                m_Items.insert(module.m_Name + '.' + name);
             };
-            for (const auto& function : module.functions)
+            for (const auto& function : module.m_Functions)
             {
-                k_Add(function.name);
+                k_Add(function.m_Name);
             }
-            for (const auto& constant : module.constants)
+            for (const auto& constant : module.m_Constants)
             {
-                k_Add(constant.name);
+                k_Add(constant.m_Name);
             }
-            for (const auto& alias : module.aliases)
+            for (const auto& alias : module.m_Aliases)
             {
-                k_Add(alias.name);
+                k_Add(alias.m_Name);
             }
-            for (const auto& import : module.imports)
+            for (const auto& import : module.m_Imports)
             {
-                if (!import.alias.empty())
+                if (!import.m_Alias.empty())
                 {
-                    m_Aliases.insert(import.alias);
+                    m_Aliases.insert(import.m_Alias);
                 }
             }
         }

@@ -29,39 +29,39 @@ namespace {
 const Expr* FoldedText(const Module& module, Span span) {
   std::vector<const Expr*> exprs;
   std::vector<const Stmt*> stmts;
-  for (const auto& function : module.functions) {
-    if (function.body) {
-      stmts.push_back(function.body.get());
+  for (const auto& function : module.m_Functions) {
+    if (function.m_Body) {
+      stmts.push_back(function.m_Body.Get());
     }
   }
-  for (const auto& constant : module.constants) {
-    if (constant.expr) {
-      exprs.push_back(constant.expr.get());
+  for (const auto& constant : module.m_Constants) {
+    if (constant.m_Expr) {
+      exprs.push_back(constant.m_Expr.Get());
     }
   }
-  for (const auto& global : module.globals) {
-    if (global.initializer) {
-      exprs.push_back(global.initializer.get());
+  for (const auto& global : module.m_Globals) {
+    if (global.m_Initializer) {
+      exprs.push_back(global.m_Initializer.Get());
     }
   }
   while (!exprs.empty() || !stmts.empty()) {
     if (!stmts.empty()) {
       const auto* stmt = stmts.back();
       stmts.pop_back();
-      for (const auto* e : {&stmt->expr, &stmt->condition, &stmt->place}) {
+      for (const auto* e : {&stmt->m_Expr, &stmt->m_Condition, &stmt->m_Place}) {
         if (*e) {
-          exprs.push_back(e->get());
+          exprs.push_back(e->Get());
         }
       }
-      for (const auto& child : stmt->statements) {
+      for (const auto& child : stmt->m_Statements) {
         if (child) {
-          stmts.push_back(child.get());
+          stmts.push_back(child.Get());
         }
       }
       for (const auto* s :
-           {&stmt->body, &stmt->otherwise, &stmt->init, &stmt->increment}) {
+           {&stmt->m_Body, &stmt->m_Otherwise, &stmt->m_Init, &stmt->m_Increment}) {
         if (*s) {
-          stmts.push_back(s->get());
+          stmts.push_back(s->Get());
         }
       }
       continue;
@@ -71,28 +71,28 @@ const Expr* FoldedText(const Module& module, Span span) {
     // The text segments and joins of one literal all carry its span: the
     // outermost node (seen first) decides; an unfolded join means a runtime
     // hole.
-    if (e->span.m_Start == span.m_Start && e->span.m_End == span.m_End) {
-      if (e->kind == Expr::Integer && e->literal == Expr::Literal::Text) {
+    if (e->m_Span.m_Start == span.m_Start && e->m_Span.m_End == span.m_End) {
+      if (e->m_Kind == Expr::Integer && e->m_Literal == Expr::Literal::Text) {
         return e;
       }
-      if (e->kind == Expr::Binary && e->interpolation) {
+      if (e->m_Kind == Expr::Binary && e->m_Interpolation) {
         return nullptr;
       }
     }
-    for (const auto& arg : e->args) {
+    for (const auto& arg : e->m_Args) {
       if (arg) {
-        exprs.push_back(arg.get());
+        exprs.push_back(arg.Get());
       }
     }
-    for (const auto& arm : e->arms) {
-      if (arm && arm->guard) {
-        exprs.push_back(arm->guard.get());
+    for (const auto& arm : e->m_Arms) {
+      if (arm && arm->m_Guard) {
+        exprs.push_back(arm->m_Guard.Get());
       }
-      if (arm && arm->expr) {
-        exprs.push_back(arm->expr.get());
+      if (arm && arm->m_Expr) {
+        exprs.push_back(arm->m_Expr.Get());
       }
-      if (arm && arm->body) {
-        stmts.push_back(arm->body.get());
+      if (arm && arm->m_Body) {
+        stmts.push_back(arm->m_Body.Get());
       }
     }
   }
@@ -105,44 +105,44 @@ void EachExpr(const Module& module,
               const std::function<void(const Expr&)>& visit) {
   std::vector<const Expr*> exprs;
   std::vector<const Stmt*> stmts;
-  for (const auto& function : module.functions) {
-    if (function.body) {
-      stmts.push_back(function.body.get());
+  for (const auto& function : module.m_Functions) {
+    if (function.m_Body) {
+      stmts.push_back(function.m_Body.Get());
     }
   }
-  for (const auto& constant : module.constants) {
-    if (constant.expr) {
-      exprs.push_back(constant.expr.get());
+  for (const auto& constant : module.m_Constants) {
+    if (constant.m_Expr) {
+      exprs.push_back(constant.m_Expr.Get());
     }
   }
-  for (const auto& global : module.globals) {
-    if (global.initializer) {
-      exprs.push_back(global.initializer.get());
+  for (const auto& global : module.m_Globals) {
+    if (global.m_Initializer) {
+      exprs.push_back(global.m_Initializer.Get());
     }
   }
-  for (const auto& assertion : module.static_asserts) {
-    if (assertion.expr) {
-      exprs.push_back(assertion.expr.get());
+  for (const auto& assertion : module.m_StaticAsserts) {
+    if (assertion.m_Expr) {
+      exprs.push_back(assertion.m_Expr.Get());
     }
   }
   while (!exprs.empty() || !stmts.empty()) {
     if (!stmts.empty()) {
       const auto* stmt = stmts.back();
       stmts.pop_back();
-      for (const auto* e : {&stmt->expr, &stmt->condition, &stmt->place}) {
+      for (const auto* e : {&stmt->m_Expr, &stmt->m_Condition, &stmt->m_Place}) {
         if (*e) {
-          exprs.push_back(e->get());
+          exprs.push_back(e->Get());
         }
       }
-      for (const auto& child : stmt->statements) {
+      for (const auto& child : stmt->m_Statements) {
         if (child) {
-          stmts.push_back(child.get());
+          stmts.push_back(child.Get());
         }
       }
       for (const auto* s :
-           {&stmt->body, &stmt->otherwise, &stmt->init, &stmt->increment}) {
+           {&stmt->m_Body, &stmt->m_Otherwise, &stmt->m_Init, &stmt->m_Increment}) {
         if (*s) {
-          stmts.push_back(s->get());
+          stmts.push_back(s->Get());
         }
       }
       continue;
@@ -150,20 +150,20 @@ void EachExpr(const Module& module,
     const auto* e = exprs.back();
     exprs.pop_back();
     visit(*e);
-    for (const auto& arg : e->args) {
+    for (const auto& arg : e->m_Args) {
       if (arg) {
-        exprs.push_back(arg.get());
+        exprs.push_back(arg.Get());
       }
     }
-    for (const auto& arm : e->arms) {
-      if (arm && arm->guard) {
-        exprs.push_back(arm->guard.get());
+    for (const auto& arm : e->m_Arms) {
+      if (arm && arm->m_Guard) {
+        exprs.push_back(arm->m_Guard.Get());
       }
-      if (arm && arm->expr) {
-        exprs.push_back(arm->expr.get());
+      if (arm && arm->m_Expr) {
+        exprs.push_back(arm->m_Expr.Get());
       }
-      if (arm && arm->body) {
-        stmts.push_back(arm->body.get());
+      if (arm && arm->m_Body) {
+        stmts.push_back(arm->m_Body.Get());
       }
     }
   }
@@ -208,38 +208,38 @@ std::optional<std::pair<Span, std::string>> Server::NewSite(Analysis& analysis,
                                                             size_t offset) {
   // Parser tokens, not a text scan: `new` inside a comment or string is no
   // allocation.
-  const auto& tokens = analysis.layout.tokens;
+  const auto& tokens = analysis.layout.m_Tokens;
   // The token holding the offset; a token ending exactly there (`take(` before
   // `new`) is only the neighbour, so it counts when no token starts at or after
   // the offset.
   auto at = std::partition_point(
       tokens.begin(), tokens.end(),
-      [&](const Token& token) { return token.span.m_End <= offset; });
-  if ((at == tokens.end() || at->span.m_Start > offset) && at != tokens.begin()) {
+      [&](const Token& token) { return token.m_Span.m_End <= offset; });
+  if ((at == tokens.end() || at->m_Span.m_Start > offset) && at != tokens.begin()) {
     --at;
   }
-  if (at == tokens.end() || at->kind != Token::kWord || at->text != "new" ||
-      at->span.m_Start > offset || at->span.m_End < offset) {
+  if (at == tokens.end() || at->m_Kind != Token::Word || at->m_Text != "new" ||
+      at->m_Span.m_Start > offset || at->m_Span.m_End < offset) {
     return std::nullopt;
   }
-  const auto start = at->span.m_Start, end = at->span.m_End;
+  const auto start = at->m_Span.m_Start, end = at->m_Span.m_End;
   // The checker records no link for the type of a `new`: resolve the spelled
   // path from the root.
   std::string name, spelled;  // spelled: as written (`mod::T`, c-debt-batch10)
   // Words joined by `::`: step over each `::` to the next word.
-  for (++at; at != tokens.end() && at->kind == Token::kWord; at += 2) {
-    name += at->text;
-    spelled += at->text;
-    if (at + 1 == tokens.end() || at[1].text != "::") {
+  for (++at; at != tokens.end() && at->m_Kind == Token::Word; at += 2) {
+    name += at->m_Text;
+    spelled += at->m_Text;
+    if (at + 1 == tokens.end() || at[1].m_Text != "::") {
       break;
     }
     name += '.';
     spelled += "::";
   }
-  if (name.empty() || !analysis.program || analysis.program->units.empty()) {
+  if (name.empty() || !analysis.program || analysis.program->m_Units.empty()) {
     return std::nullopt;
   }
-  const auto found = resolve_type_reference(*analysis.program, 0, name);
+  const auto found = ResolveTypeReference(*analysis.program, 0, name);
   if (!found) {
     return std::nullopt;
   }
@@ -257,12 +257,12 @@ std::optional<std::pair<Span, std::string>> Server::NewSite(Analysis& analysis,
 // (E0008 / E0007) has no hover beyond its diagnostic.
 std::optional<std::pair<Span, std::string>> Server::LiteralSite(
     Analysis& analysis, size_t offset) {
-  const auto& tokens = analysis.layout.tokens;
+  const auto& tokens = analysis.layout.m_Tokens;
   auto found = std::partition_point(
       tokens.begin(), tokens.end(),
-      [&](const Token& token) { return token.span.m_End <= offset; });
-  if (found == tokens.end() || found->span.m_Start > offset ||
-      (found->kind != Token::kChar && found->kind != Token::kText)) {
+      [&](const Token& token) { return token.m_Span.m_End <= offset; });
+  if (found == tokens.end() || found->m_Span.m_Start > offset ||
+      (found->m_Kind != Token::Char && found->m_Kind != Token::Text)) {
     return std::nullopt;
   }
   // Inside a `$"` hole (c-lsp-interp): the literal under the cursor in the hole
@@ -270,12 +270,12 @@ std::optional<std::pair<Span, std::string>> Server::LiteralSite(
   // r2-7-end); hole code that is no literal and no symbol has no hover. The
   // braces belong to the outer literal.
   Token chosen = *found;
-  if (chosen.kind == Token::kText && chosen.text.starts_with('$')) {
+  if (chosen.m_Kind == Token::Text && chosen.m_Text.starts_with('$')) {
     Source scan;
     scan.m_Text = analysis.source->m_Text;
     for (;;) {
       std::vector<InterpolationHole> holes;
-      if (!TryInterpolationHoles(scan, chosen.span.m_Start, holes)) {
+      if (!TryInterpolationHoles(scan, chosen.m_Span.m_Start, holes)) {
         return std::nullopt;
       }
       const auto hole = std::find_if(
@@ -285,44 +285,44 @@ std::optional<std::pair<Span, std::string>> Server::LiteralSite(
         break;
       }
       std::vector<Token> inner;
-      if (!TryLexInterpolationHole(scan, hole->open + 1, hole->split, inner)) {
+      if (!TryLexInterpolationHole(scan, hole->m_Open + 1, hole->m_Split, inner)) {
         return std::nullopt;
       }
       const auto part =
           std::find_if(inner.begin(), inner.end(), [&](const Token& t) {
-            return t.kind != Token::kEnd && t.span.m_Start <= offset &&
-                   offset < t.span.m_End;
+            return t.m_Kind != Token::End && t.m_Span.m_Start <= offset &&
+                   offset < t.m_Span.m_End;
           });
       if (part == inner.end() ||
-          (part->kind != Token::kText && part->kind != Token::kChar)) {
+          (part->m_Kind != Token::Text && part->m_Kind != Token::Char)) {
         return std::nullopt;
       }
-      chosen = Token{scan.m_Text.substr(part->span.m_Start,
-                                      part->span.m_End - part->span.m_Start),
-                     part->span, part->kind};
-      if (!chosen.text.starts_with('$')) {
+      chosen = Token{scan.m_Text.substr(part->m_Span.m_Start,
+                                      part->m_Span.m_End - part->m_Span.m_Start),
+                     part->m_Span, part->m_Kind};
+      if (!chosen.m_Text.starts_with('$')) {
         break;
       }
     }
   }
   const Token* at = &chosen;
   Source scratch;
-  scratch.m_Text = at->text;
+  scratch.m_Text = at->m_Text;
   std::string code, note;
-  if (at->kind == Token::kChar) {
+  if (at->m_Kind == Token::Char) {
     size_t cursor = 0;
     uint32_t scalar = 0;
     if (!TryScanCharLiteral(scratch, cursor, scalar)) {
       return std::nullopt;
     }
     char hex[16];
-    if (at->text.front() == 'b') {
+    if (at->m_Text.front() == 'b') {
       std::snprintf(hex, sizeof hex, "0x%02X", static_cast<unsigned>(scalar));
-      code = at->text + ": u8";
+      code = at->m_Text + ": u8";
       note = "Byte value " + std::to_string(scalar) + " (" + hex + ").";
     } else {
       std::snprintf(hex, sizeof hex, "U+%04X", static_cast<unsigned>(scalar));
-      code = at->text + ": char";
+      code = at->m_Text + ": char";
       note = std::string("Unicode scalar ") + hex + " (" +
              std::to_string(scalar) + ").";
     }
@@ -330,12 +330,12 @@ std::optional<std::pair<Span, std::string>> Server::LiteralSite(
     // `$"` / `$"""` interpolated text: decode_text does not read holes, so no
     // byte count; constant holes fold to one static literal (D607), runtime
     // ones are E0901.
-    const bool interpolated = at->text.front() == '$';
+    const bool interpolated = at->m_Text.front() == '$';
     // R6a.9g: `b"..."` byte strings hover as `Slice<u8>` with their byte
     // count.
-    const bool byte_string = at->text.starts_with("b\"");
+    const bool byte_string = at->m_Text.starts_with("b\"");
     const size_t prefix = interpolated || byte_string ? 1 : 0;
-    const Token whole{at->text, {0, at->text.size()}, Token::kText};
+    const Token whole{at->m_Text, {0, at->m_Text.size()}, Token::Text};
     std::string bytes;
     if (!interpolated) {
       const bool decoded = byte_string
@@ -350,25 +350,25 @@ std::optional<std::pair<Span, std::string>> Server::LiteralSite(
     // `\u{1F600}`) so the hover stays one short line.
     // Raw `"""` text (D561) has no escapes: a `\` there is one plain byte
     // (c-debt-batch2).
-    const bool raw = at->text.compare(prefix, 3, "\"\"\"") == 0;
-    size_t cut = at->text.size();
+    const bool raw = at->m_Text.compare(prefix, 3, "\"\"\"") == 0;
+    size_t cut = at->m_Text.size();
     if (cut > 80) {
       cut = 77;
       while (cut > 0 &&
-             (static_cast<unsigned char>(at->text[cut]) & 0xc0) == 0x80) {
+             (static_cast<unsigned char>(at->m_Text[cut]) & 0xc0) == 0x80) {
         --cut;
       }
       for (size_t i = 0; i < cut && !raw; ++i) {
-        if (at->text[i] != '\\') {
+        if (at->m_Text[i] != '\\') {
           continue;
         }
         size_t end = i + 2;  // `\n`, `\\`, `\"` ...
-        if (i + 1 < at->text.size() && at->text[i + 1] == 'x') {
+        if (i + 1 < at->m_Text.size() && at->m_Text[i + 1] == 'x') {
           end = i + 4;  // `\xNN`
         }
-        if (i + 1 < at->text.size() && at->text[i + 1] == 'u') {
-          const auto close = at->text.find('}', i);
-          end = close == std::string::npos ? at->text.size() : close + 1;
+        if (i + 1 < at->m_Text.size() && at->m_Text[i + 1] == 'u') {
+          const auto close = at->m_Text.find('}', i);
+          end = close == std::string::npos ? at->m_Text.size() : close + 1;
         }
         if (end > cut) {
           cut = i;
@@ -381,33 +381,33 @@ std::optional<std::pair<Span, std::string>> Server::LiteralSite(
     // literal stays one short line too.
     if (raw) {
       const auto run =
-          std::min(at->text.find_first_not_of('"', prefix) - prefix,
-                   (at->text.size() - prefix) / 2);
-      const auto newline = at->text.find('\n');
+          std::min(at->m_Text.find_first_not_of('"', prefix) - prefix,
+                   (at->m_Text.size() - prefix) / 2);
+      const auto newline = at->m_Text.find('\n');
       cut = std::min(
-          {cut, newline == std::string::npos ? at->text.size() : newline});
+          {cut, newline == std::string::npos ? at->m_Text.size() : newline});
       while (cut > 0 &&
-             (at->text[cut - 1] == '\r' || at->text[cut - 1] == ' ')) {
+             (at->m_Text[cut - 1] == '\r' || at->m_Text[cut - 1] == ' ')) {
         --cut;
       }
-      code = cut < at->text.size()
-                 ? at->text.substr(0, cut) + "..." + std::string(run, '"')
-                 : at->text;
+      code = cut < at->m_Text.size()
+                 ? at->m_Text.substr(0, cut) + "..." + std::string(run, '"')
+                 : at->m_Text;
     } else {
-      code = cut < at->text.size() ? at->text.substr(0, cut) + "...\""
-                                   : at->text;
+      code = cut < at->m_Text.size() ? at->m_Text.substr(0, cut) + "...\""
+                                   : at->m_Text;
     }
     code += byte_string ? ": Slice<u8>" : ": StringView";
     const Expr* folded =
-        interpolated && analysis.program && !analysis.program->units.empty()
-            ? FoldedText(analysis.program->units[0]->module, at->span)
+        interpolated && analysis.program && !analysis.program->m_Units.empty()
+            ? FoldedText(analysis.program->m_Units[0]->m_Module, at->m_Span)
             : nullptr;
     if (folded) {
       // In a code block: the value may hold backticks (a fence closes only at
       // a line start, and the quoted line starts with `"`).
       note = std::string("Interpolated text") + (raw ? " (raw)" : "") +
-             ", folded: byte_len " + std::to_string(folded->text.size()) +
-             " (UTF-8, static).\n\n```agni\n" + QuotedValue(folded->text) +
+             ", folded: byte_len " + std::to_string(folded->m_Text.size()) +
+             " (UTF-8, static).\n\n```agni\n" + QuotedValue(folded->m_Text) +
              "\n```";
     } else if (interpolated) {
       note = std::string("Interpolated text") + (raw ? " (raw)" : "") +
@@ -422,7 +422,7 @@ std::optional<std::pair<Span, std::string>> Server::LiteralSite(
              (raw ? " (UTF-8, static, raw)." : " (UTF-8, static).");
     }
   }
-  return std::make_pair(at->span, "```agni\n" + code + "\n```\n\n" + note);
+  return std::make_pair(at->m_Span, "```agni\n" + code + "\n```\n\n" + note);
 }
 
 // c-static-assert-ed3: `memory::size_of<T>()` / `align_of<T>()` /
@@ -431,38 +431,38 @@ std::optional<std::pair<Span, std::string>> Server::LiteralSite(
 // failing one shows its E0835 diagnostic instead).
 std::optional<std::pair<Span, std::string>> Server::LayoutSite(
     Analysis& analysis, size_t offset) {
-  if (!analysis.program || analysis.program->units.empty()) {
+  if (!analysis.program || analysis.program->m_Units.empty()) {
     return std::nullopt;
   }
-  const auto& tokens = analysis.layout.tokens;
+  const auto& tokens = analysis.layout.m_Tokens;
   const auto at = std::partition_point(
       tokens.begin(), tokens.end(),
-      [&](const Token& token) { return token.span.m_End <= offset; });
-  if (at == tokens.end() || at->span.m_Start > offset ||
-      at->kind != Token::kWord) {
+      [&](const Token& token) { return token.m_Span.m_End <= offset; });
+  if (at == tokens.end() || at->m_Span.m_Start > offset ||
+      at->m_Kind != Token::Word) {
     return std::nullopt;
   }
-  const auto& word = at->text;
+  const auto& word = at->m_Text;
   const bool assertion = word == "static_assert";
   if (!assertion && word != "size_of" && word != "align_of" &&
       word != "offset_of") {
     return std::nullopt;
   }
   const Expr* best = nullptr;
-  EachExpr(analysis.program->units[0]->module, [&](const Expr& e) {
-    if (e.span.m_Start > at->span.m_Start || e.span.m_End < at->span.m_End ||
+  EachExpr(analysis.program->m_Units[0]->m_Module, [&](const Expr& e) {
+    if (e.m_Span.m_Start > at->m_Span.m_Start || e.m_Span.m_End < at->m_Span.m_End ||
         (best &&
-         best->span.m_End - best->span.m_Start <= e.span.m_End - e.span.m_Start)) {
+         best->m_Span.m_End - best->m_Span.m_Start <= e.m_Span.m_End - e.m_Span.m_Start)) {
       return;
     }
     // The checker tags each folded query (layout_query): offset_of becomes an
     // Integer (args gone); size_of / align_of stay a PointerMethod (a generic
     // `T` is answered per instance, no constant); a held assertion = `true`.
     const bool match =
-        assertion ? e.kind == Expr::Boolean && e.span.m_Start == at->span.m_Start
+        assertion ? e.m_Kind == Expr::Boolean && e.m_Span.m_Start == at->m_Span.m_Start
         : word == "offset_of"
-            ? e.layout_query && e.kind == Expr::Integer
-            : e.layout_query && e.kind == Expr::PointerMethod && e.text == word;
+            ? e.m_LayoutQuery && e.m_Kind == Expr::Integer
+            : e.m_LayoutQuery && e.m_Kind == Expr::PointerMethod && e.m_Text == word;
     if (match) {
       best = &e;
     }
@@ -471,7 +471,7 @@ std::optional<std::pair<Span, std::string>> Server::LayoutSite(
     return std::nullopt;
   }
   const auto& text = analysis.source->m_Text;
-  auto code = text.substr(best->span.m_Start, best->span.m_End - best->span.m_Start);
+  auto code = text.substr(best->m_Span.m_Start, best->m_Span.m_End - best->m_Span.m_Start);
   if (const auto newline = code.find('\n');
       newline != std::string::npos || code.size() > 80) {
     size_t cut = std::min<size_t>(newline, 77);
@@ -487,9 +487,9 @@ std::optional<std::pair<Span, std::string>> Server::LayoutSite(
   if (assertion) {
     note = "Static assertion: the condition holds for target '" +
            analysis.target + "' (checked at compile time, no code).";
-  } else if (best->constant) {
+  } else if (best->m_Constant) {
     note = "`usize` constant **" +
-           std::to_string(static_cast<uint64_t>(*best->constant)) +
+           std::to_string(static_cast<uint64_t>(*best->m_Constant)) +
            "** for target '" + analysis.target + "' (" +
            (word == "size_of"    ? "alloc size"
             : word == "align_of" ? "ABI alignment"
@@ -500,7 +500,7 @@ std::optional<std::pair<Span, std::string>> Server::LayoutSite(
         "`usize`: answered per instance (the type is a generic parameter; each "
         "instance is laid out when lowered).";
   }
-  return std::make_pair(best->span, "```agni\n" + code + "\n```\n\n" + note);
+  return std::make_pair(best->m_Span, "```agni\n" + code + "\n```\n\n" + note);
 }
 
 }  // namespace Agni::lsp

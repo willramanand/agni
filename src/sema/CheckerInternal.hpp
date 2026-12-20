@@ -484,9 +484,9 @@ class Checker : private FunctionContext {
         const Expr*& slot;
         const Expr* saved;
         BorrowRoot(const Expr*& root, const Expr* place) : slot(root), saved(root) {
-            while (place && (place->kind == Expr::Member || place->kind == Expr::Index) &&
-                   !place->args.empty()) {
-                place = place->args[0].get();
+            while (place && (place->m_Kind == Expr::Member || place->m_Kind == Expr::Index) &&
+                   !place->m_Args.empty()) {
+                place = place->m_Args[0].Get();
             }
             slot = place;
         }
@@ -593,31 +593,31 @@ class Checker : private FunctionContext {
     // `??`). Returns the statement's new index; what stays registered is E0901.
     template <class Registered>
     size_t hoist_statement_forms(Stmt& block, size_t i, const Registered& registered) {
-        Stmt& st = *block.statements[i];
+        Stmt& st = *block.m_Statements[i];
         std::vector<S> hoisted;
         bool blocked = false;
         auto hoist = [&](E& slot, bool borrowed) {
-            const Type type = slot->type;
-            const Span span = slot->span;
+            const Type type = slot->m_Type;
+            const Span span = slot->m_Span;
             const std::string name = "$if" + std::to_string(++if_form_locals);
-            auto local = make_stmt();
-            local->kind = Stmt::Binding;
-            local->span = span;
-            local->name = name;
-            local->type = type;
-            local->annotation = type;
-            local->mutable_binding = true;
-            local->symbol = symbols_.Bind(name, type, true, span);
-            const ArmTarget target{ArmTarget::Assign, name, local->symbol, type};
+            auto local = MakeStmt();
+            local->m_Kind = Stmt::Binding;
+            local->m_Span = span;
+            local->m_Name = name;
+            local->m_Type = type;
+            local->m_Annotation = type;
+            local->m_MutableBinding = true;
+            local->m_Symbol = symbols_.Bind(name, type, true, span);
+            const ArmTarget target{ArmTarget::Assign, name, local->m_Symbol, type};
             auto form = if_statement(*slot, target);
-            E read = local_name(name, local->symbol, type, span);
-            if (!borrowed && (type.needs_cleanup() || !type.copyable())) {
+            E read = local_name(name, local->m_Symbol, type, span);
+            if (!borrowed && (type.NeedsCleanup() || !type.Copyable())) {
                 auto moved = make_expr();
-                moved->kind = Expr::Move;
-                moved->text = "move";
-                moved->type = type;
-                moved->span = span;
-                moved->args.push_back(std::move(read));
+                moved->m_Kind = Expr::Move;
+                moved->m_Text = "move";
+                moved->m_Type = type;
+                moved->m_Span = span;
+                moved->m_Args.push_back(std::move(read));
                 read = std::move(moved);
             }
             slot = std::move(read);
@@ -628,8 +628,8 @@ class Checker : private FunctionContext {
             if (!e || blocked) {
                 return;
             }
-            if (registered(e.get())) {
-                if (borrowed && e->type.needs_cleanup()) {
+            if (registered(e.Get())) {
+                if (borrowed && e->m_Type.NeedsCleanup()) {
                     // `&if ..` of an owner: the local would drop at the block end, not with the
                     // statement as a temporary does.
                     blocked = true;
@@ -638,54 +638,54 @@ class Checker : private FunctionContext {
                 hoist(e, borrowed);
                 return;
             }
-            if (e->kind == Expr::Match ||
-                (e->kind == Expr::Binary &&
-                 (e->text == "&&" || e->text == "||" || e->text == "??"))) {
-                if (!e->args.empty()) {
-                    self(self, e->args[0], false);
+            if (e->m_Kind == Expr::Match ||
+                (e->m_Kind == Expr::Binary &&
+                 (e->m_Text == "&&" || e->m_Text == "||" || e->m_Text == "??"))) {
+                if (!e->m_Args.empty()) {
+                    self(self, e->m_Args[0], false);
                 }
                 blocked = true;
                 return;
             }
-            if (e->kind == Expr::Borrow && !e->args.empty() && inert_path(*e->args[0])) {
+            if (e->m_Kind == Expr::Borrow && !e->m_Args.empty() && inert_path(*e->m_Args[0])) {
                 return;
             }
-            const bool borrows = e->kind == Expr::Borrow;
-            const size_t n = e->args.size();
+            const bool borrows = e->m_Kind == Expr::Borrow;
+            const size_t n = e->m_Args.size();
             for (size_t step = 0; step < n; ++step) {
-                const size_t k = e->operands_first && n > 1 ? (step + 1) % n : step;
-                self(self, e->args[k], borrows);
+                const size_t k = e->m_OperandsFirst && n > 1 ? (step + 1) % n : step;
+                self(self, e->m_Args[k], borrows);
             }
             if (!inert_operand(*e)) {
                 blocked = true;
             }
         };
-        switch (st.kind) {
+        switch (st.m_Kind) {
         case Stmt::Binding:
         case Stmt::Expression:
         case Stmt::Discard:
         case Stmt::Return:
-            visit(visit, st.expr, false);
+            visit(visit, st.m_Expr, false);
             break;
         case Stmt::Assign:
-            if (st.op == "=" && st.place && inert_path(*st.place)) {
-                visit(visit, st.expr, false);
+            if (st.m_Op == "=" && st.m_Place && inert_path(*st.m_Place)) {
+                visit(visit, st.m_Expr, false);
             }
             break;
         case Stmt::If:
         case Stmt::IfLet:
-            visit(visit, st.condition, false);
+            visit(visit, st.m_Condition, false);
             break;
         case Stmt::Match:
-            if (st.expr && st.expr->kind == Expr::Match && !st.expr->args.empty()) {
-                visit(visit, st.expr->args[0], false);
+            if (st.m_Expr && st.m_Expr->m_Kind == Expr::Match && !st.m_Expr->m_Args.empty()) {
+                visit(visit, st.m_Expr->m_Args[0], false);
             }
             break;
         default:
             break;
         }
         const size_t count = hoisted.size();
-        block.statements.insert(block.statements.begin() + static_cast<std::ptrdiff_t>(i),
+        block.m_Statements.insert(block.m_Statements.begin() + static_cast<std::ptrdiff_t>(i),
                                 std::make_move_iterator(hoisted.begin()),
                                 std::make_move_iterator(hoisted.end()));
         return i + count;
@@ -988,31 +988,31 @@ class Checker : private FunctionContext {
     bool passes_mutably(const Function& closure, const Sources& sources, const std::string& callee,
                         size_t index) const {
         const auto mutable_slot = [&](const Type& held) {
-            return held.form == Type::FnPointer && held.params && index < held.params->size() &&
-                   (*held.params)[index].form == Type::MutableReference;
+            return held.m_Form == Type::Form::FnPointer && held.m_Params && index < held.m_Params->size() &&
+                   (*held.m_Params)[index].m_Form == Type::Form::MutableReference;
         };
         if (callee.starts_with("$param.")) {
             const auto name = std::string_view(callee).substr(7);
-            const auto at = std::ranges::find_if(closure.parameters,
+            const auto at = std::ranges::find_if(closure.m_Parameters,
                                                  [&](const auto& p) { return p.name == name; });
-            return at != closure.parameters.end() && mutable_slot(at->type);
+            return at != closure.m_Parameters.end() && mutable_slot(at->m_Type);
         }
         if (callee.starts_with("$outer.")) {
             const auto name = std::string_view(callee).substr(7);
-            for (size_t i = 0; i < closure.closure_captures.size() && i < sources.size(); ++i) {
-                if (closure.closure_captures[i].name == name) {
+            for (size_t i = 0; i < closure.m_ClosureCaptures.size() && i < sources.size(); ++i) {
+                if (closure.m_ClosureCaptures[i].m_Name == name) {
                     const Type& held = sources[i].type;
-                    return mutable_slot(held.reference() && held.element ? *held.element : held);
+                    return mutable_slot(held.Reference() && held.m_Element ? *held.m_Element : held);
                 }
             }
             return false;
         }
         const auto found = functions.find(callee);
         if (callee.empty() || found == functions.end() || !found->second ||
-            index >= found->second->parameters.size()) {
+            index >= found->second->m_Parameters.size()) {
             return false;
         }
-        return found->second->parameters[index].type.form == Type::MutableReference;
+        return found->second->m_Parameters[index].m_Type.m_Form == Type::Form::MutableReference;
     }
     bool mutating_method(const Type& type, const std::string& name);
     bool env_type_field_mutable(const Type& env, size_t i);
@@ -1180,12 +1180,12 @@ class Checker : private FunctionContext {
     template <typename Declaration>
     bool linear_argument(const Declaration& instance,
                          std::optional<std::unordered_set<std::string_view>>& seen) const {
-        if (!instance.instance_of) {
+        if (!instance.m_InstanceOf) {
             return false;
         }
-        const auto& declared = instance.instance_of->generics;
+        const auto& declared = instance.m_InstanceOf->generics;
         for (size_t i = 0; i < declared.size() && i < instance.instance_args.size(); ++i) {
-            if (declared[i].linear && holds_linear(instance.instance_args[i], seen)) {
+            if (declared[i].m_Linear && holds_linear(instance.instance_args[i], seen)) {
                 return true;
             }
         }
@@ -1600,97 +1600,97 @@ class Checker : private FunctionContext {
             std::unordered_set<std::string> seen;
             for (auto& ua : list) {
                 recover_nonthrowing(s, [&] {
-                    auto selected = FindModuleMember(program, unit, ua.path);
+                    auto selected = FindModuleMember(program, unit, ua.m_Path);
                     if (!selected) {
-                        fail_nonthrowing(s, "E0801", "unknown annotation '@" + ua.path + "'",
-                                         ua.path_span);
+                        fail_nonthrowing(s, "E0801", "unknown annotation '@" + ua.m_Path + "'",
+                                         ua.m_PathSpan);
                         return;
                     }
                     Module* target_mod = selected->first;
                     const std::string& member = selected->second;
-                    const Unit* target_unit = FindUnitByModule(program, target_mod->name);
+                    const Unit* target_unit = FindUnitByModule(program, target_mod->m_Name);
                     const Structure* target_struct = nullptr;
-                    for (const auto& st : target_mod->structures) {
-                        if (st.name == member) {
+                    for (const auto& st : target_mod->m_Structures) {
+                        if (st.m_Name == member) {
                             target_struct = &st;
                             break;
                         }
                     }
                     if (!target_struct) {
                         bool exists = false;
-                        for (const auto& en : target_mod->enumerations) {
-                            exists = exists || en.name == member;
+                        for (const auto& en : target_mod->m_Enumerations) {
+                            exists = exists || en.m_Name == member;
                         }
-                        for (const auto& al : target_mod->aliases) {
-                            exists = exists || al.name == member;
+                        for (const auto& al : target_mod->m_Aliases) {
+                            exists = exists || al.m_Name == member;
                         }
-                        for (const auto& c : target_mod->constants) {
-                            exists = exists || c.name == member;
+                        for (const auto& c : target_mod->m_Constants) {
+                            exists = exists || c.m_Name == member;
                         }
                         fail_nonthrowing(s, "E0801",
-                                         exists ? "'@" + ua.path +
+                                         exists ? "'@" + ua.m_Path +
                                                       "' is not a `@meta::annotation` struct"
-                                                : "unknown annotation '@" + ua.path + "'",
-                                         ua.path_span);
+                                                : "unknown annotation '@" + ua.m_Path + "'",
+                                         ua.m_PathSpan);
                         return;
                     }
-                    if (target_mod != &module && !target_struct->public_symbol) {
+                    if (target_mod != &module && !target_struct->m_PublicSymbol) {
                         fail_nonthrowing(s, "E0111",
-                                         "annotation struct '" + target_struct->name +
-                                             "' is private to module " + target_mod->name,
-                                         ua.path_span);
+                                         "annotation struct '" + target_struct->m_Name +
+                                             "' is private to module " + target_mod->m_Name,
+                                         ua.m_PathSpan);
                         return;
                     }
-                    if (target_struct->poisoned) {
+                    if (target_struct->m_Poisoned) {
                         record_poisoned();
                         return;
                     }
-                    if (target_struct->meta_annotation_targets == 0) {
+                    if (target_struct->m_MetaAnnotationTargets == 0) {
                         fail_nonthrowing(s, "E0801",
-                                         "'" + target_struct->name +
+                                         "'" + target_struct->m_Name +
                                              "' is not declared with `@meta::annotation`",
-                                         ua.path_span);
+                                         ua.m_PathSpan);
                         return;
                     }
-                    if ((target_struct->meta_annotation_targets & target_bit) == 0) {
+                    if ((target_struct->m_MetaAnnotationTargets & target_bit) == 0) {
                         fail_nonthrowing(s, "E0801",
-                                         "'@" + ua.path + "' attaches to " +
-                                             mask_text(target_struct->meta_annotation_targets) +
+                                         "'@" + ua.m_Path + "' attaches to " +
+                                             mask_text(target_struct->m_MetaAnnotationTargets) +
                                              ", not this " + std::string(site_kind),
-                                         ua.span);
+                                         ua.m_Span);
                         return;
                     }
-                    const std::string canonical = target_mod->name + "." + target_struct->name;
+                    const std::string canonical = target_mod->m_Name + "." + target_struct->m_Name;
                     if (!seen.insert(canonical).second) {
                         fail_nonthrowing(s, "E0803",
-                                         "repeated annotation '@" + ua.path + "' on this " +
+                                         "repeated annotation '@" + ua.m_Path + "' on this " +
                                              std::string(site_kind),
-                                         ua.span);
+                                         ua.m_Span);
                         return;
                     }
                     // Record LSP references for `@m::X` so definition/hover work even if init
                     // fails.
-                    if (target_unit && !ua.segment_spans.empty()) {
-                        if (ua.segment_spans.size() >= 2) {
-                            Span mod_span{ua.segment_spans.front().m_Start,
-                                          ua.segment_spans[ua.segment_spans.size() - 2].m_End};
-                            IndexLink(program, s, mod_span, describe_module(*target_unit));
+                    if (target_unit && !ua.m_SegmentSpans.empty()) {
+                        if (ua.m_SegmentSpans.size() >= 2) {
+                            Span mod_span{ua.m_SegmentSpans.front().m_Start,
+                                          ua.m_SegmentSpans[ua.m_SegmentSpans.size() - 2].m_End};
+                            IndexLink(program, s, mod_span, DescribeModule(*target_unit));
                         }
-                        IndexLink(program, s, ua.segment_spans.back(),
-                                  describe(*target_unit, *target_struct));
+                        IndexLink(program, s, ua.m_SegmentSpans.back(),
+                                  Describe(*target_unit, *target_struct));
                     }
-                    if (!ua.init) {
+                    if (!ua.m_Init) {
                         return;
                     }
                     AstArenaPauseGuard pause;
-                    auto checked_expr = Agni::make_expr(std::move(*ua.init));
+                    auto checked_expr = Agni::MakeExpr(std::move(*ua.m_Init));
                     invalidate_hint_tree(*checked_expr);
                     const size_t before = s.m_Diagnostics.size();
                     const Unwind restore(*this);
                     const bool ok = recover_nonthrowing(
-                        s, [&] { expression(checked_expr, target_struct->type); });
+                        s, [&] { expression(checked_expr, target_struct->m_Type); });
                     if (aborted()) {
-                        ua.init = to_shared_expr(std::move(checked_expr));
+                        ua.m_Init = ToSharedExpr(std::move(checked_expr));
                         return;
                     }
                     for (size_t di = before; di < s.m_Diagnostics.size(); ++di) {
@@ -1698,80 +1698,80 @@ class Checker : private FunctionContext {
                             s.m_Diagnostics[di].m_Code = "E0802";
                         }
                     }
-                    ua.init = to_shared_expr(std::move(checked_expr));
+                    ua.m_Init = ToSharedExpr(std::move(checked_expr));
                     if (!ok) {
                         return;
                     }
                     const auto hooks = const_generics();
                     const auto outcome = const_eval::expression(
-                        *ua.init, [&](const Expr& call) { return const_callee(call, false); },
+                        *ua.m_Init, [&](const Expr& call) { return const_callee(call, false); },
                         &hooks);
                     if (!outcome.error.empty() || !outcome.full) {
                         fail_nonthrowing(
                             s, "E0802",
-                            "annotation '@" + ua.path + "': " +
+                            "annotation '@" + ua.m_Path + "': " +
                                 (outcome.error.empty() ? "value is not a compile-time constant"
                                                        : outcome.error),
-                            outcome.at.m_End > outcome.at.m_Start ? outcome.at : ua.span);
+                            outcome.at.m_End > outcome.at.m_Start ? outcome.at : ua.m_Span);
                         return;
                     }
-                    E tree = constant_tree(*outcome.full, target_struct->type, ua.span);
+                    E tree = constant_tree(*outcome.full, target_struct->m_Type, ua.m_Span);
                     if (const Expr* bad = non_constant_element(*tree)) {
                         fail_nonthrowing(s, "E0802",
-                                         "annotation '@" + ua.path +
+                                         "annotation '@" + ua.m_Path +
                                              "' did not evaluate to a compile-time constant",
-                                         bad->span);
+                                         bad->m_Span);
                         return;
                     }
                     std::ostringstream canon_out, disp_out;
-                    annotation_value_text(*outcome.full, target_struct->type, program, canon_out);
-                    annotation_display_text(*outcome.full, target_struct->type, program, disp_out);
-                    ua.resolved_struct = canonical;
-                    ua.canonical_value = canon_out.str();
-                    ua.display_value = disp_out.str();
-                    ua.evaluated = to_shared_expr(std::move(tree));
+                    annotation_value_text(*outcome.full, target_struct->m_Type, program, canon_out);
+                    annotation_display_text(*outcome.full, target_struct->m_Type, program, disp_out);
+                    ua.m_ResolvedStruct = canonical;
+                    ua.m_CanonicalValue = canon_out.str();
+                    ua.m_DisplayValue = disp_out.str();
+                    ua.m_Evaluated = ToSharedExpr(std::move(tree));
                 });
                 if (aborted()) {
                     return;
                 }
             }
         };
-        for (auto& structure : module.structures) {
-            if (!structure.user_annotations.empty()) {
-                check_list(structure.user_annotations, 1U << 0, "struct");
+        for (auto& structure : module.m_Structures) {
+            if (!structure.m_UserAnnotations.empty()) {
+                check_list(structure.m_UserAnnotations, 1U << 0, "struct");
                 if (aborted()) {
                     return;
                 }
             }
-            for (auto& f : structure.fields) {
-                if (!f.user_annotations.empty()) {
-                    check_list(f.user_annotations, 1U << 2, "field");
+            for (auto& f : structure.m_Fields) {
+                if (!f.m_UserAnnotations.empty()) {
+                    check_list(f.m_UserAnnotations, 1U << 2, "field");
                     if (aborted()) {
                         return;
                     }
                 }
             }
         }
-        for (auto& enumeration : module.enumerations) {
-            if (!enumeration.user_annotations.empty()) {
-                check_list(enumeration.user_annotations, 1U << 1, "enum");
+        for (auto& enumeration : module.m_Enumerations) {
+            if (!enumeration.m_UserAnnotations.empty()) {
+                check_list(enumeration.m_UserAnnotations, 1U << 1, "enum");
                 if (aborted()) {
                     return;
                 }
             }
-            for (auto& variant : enumeration.variants) {
-                if (variant.inactive) {
+            for (auto& variant : enumeration.m_Variants) {
+                if (variant.m_Inactive) {
                     continue;
                 }
-                if (!variant.user_annotations.empty()) {
-                    check_list(variant.user_annotations, 1U << 3, "variant");
+                if (!variant.m_UserAnnotations.empty()) {
+                    check_list(variant.m_UserAnnotations, 1U << 3, "variant");
                     if (aborted()) {
                         return;
                     }
                 }
-                for (auto& f : variant.fields) {
-                    if (!f.user_annotations.empty()) {
-                        check_list(f.user_annotations, 1U << 2, "field");
+                for (auto& f : variant.m_Fields) {
+                    if (!f.m_UserAnnotations.empty()) {
+                        check_list(f.m_UserAnnotations, 1U << 2, "field");
                         if (aborted()) {
                             return;
                         }
@@ -1779,9 +1779,9 @@ class Checker : private FunctionContext {
                 }
             }
         }
-        for (auto& f : module.functions) {
-            if (!f.poisoned && f.destructor_target.empty() && !f.user_annotations.empty()) {
-                check_list(f.user_annotations, 1U << 4, "fn");
+        for (auto& f : module.m_Functions) {
+            if (!f.m_Poisoned && f.m_DestructorTarget.empty() && !f.m_UserAnnotations.empty()) {
+                check_list(f.m_UserAnnotations, 1U << 4, "fn");
                 if (aborted()) {
                     return;
                 }

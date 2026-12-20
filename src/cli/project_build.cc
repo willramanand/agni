@@ -436,7 +436,7 @@ std::optional<InProcessHit> BuildPlan::CheckCachedBuild(
   request.timings_path = report_path;
   Agni::Source diagnostics{"<source plan>", "", {}};
   std::unique_ptr<Agni::SourcePlan> plan =
-      Agni::try_read_source_plan(diagnostics, "inputs.toml", &plan_text);
+      Agni::TryReadSourcePlan(diagnostics, "inputs.toml", &plan_text);
   if (!plan) {
     return std::nullopt;
   }

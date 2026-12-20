@@ -93,11 +93,11 @@ std::optional<Wide> IntegerLiteralValue(const Expr& e, const Type& t,
   const auto invalid = [&](std::string code,
                            std::string message) -> std::optional<Wide> {
     if (report) {
-      RecordThreadStop(*report, std::move(code), std::move(message), e.span);
+      RecordThreadStop(*report, std::move(code), std::move(message), e.m_Span);
     }
     return std::nullopt;
   };
-  const std::string& digits = e.text;
+  const std::string& digits = e.m_Text;
   unsigned base = 10;
   size_t i = 0;
   if (digits.starts_with("0x")) {
@@ -110,7 +110,7 @@ std::optional<Wide> IntegerLiteralValue(const Expr& e, const Type& t,
   if (i == digits.size()) {
     return invalid("E0003", "integer literal requires digits");
   }
-  Wide limit = negative ? -minimum(t) : maximum(t), value = 0;
+  Wide limit = negative ? -Minimum(t) : Maximum(t), value = 0;
   bool previous_digit = false;
   for (; i < digits.size(); ++i) {
     char c = digits[i];
@@ -132,7 +132,7 @@ std::optional<Wide> IntegerLiteralValue(const Expr& e, const Type& t,
     // value <= limit < 2^129, so the product cannot overflow Wide.
     if (value * base + static_cast<Wide>(d) > limit) {
       return invalid("E0501",
-                     "integer literal is outside the range of " + t.name);
+                     "integer literal is outside the range of " + t.m_Name);
     }
     value = value * base + d;
     previous_digit = true;
@@ -146,18 +146,18 @@ std::optional<double> FloatingLiteralValue(const Program& program,
   const auto invalid = [&](std::string code,
                            std::string message) -> std::optional<double> {
     if (report) {
-      RecordThreadStop(*report, std::move(code), std::move(message), e.span);
+      RecordThreadStop(*report, std::move(code), std::move(message), e.m_Span);
     }
     return std::nullopt;
   };
-  if (e.text.starts_with("0x") || e.text.starts_with("0b")) {
-    bool binary = e.text.starts_with("0b");
+  if (e.m_Text.starts_with("0x") || e.m_Text.starts_with("0b")) {
+    bool binary = e.m_Text.starts_with("0b");
     std::string digits;
     bool previous = false;
-    for (size_t i = 2; i < e.text.size(); ++i) {
-      char c = e.text[i];
+    for (size_t i = 2; i < e.m_Text.size(); ++i) {
+      char c = e.m_Text[i];
       if (c == '_') {
-        if (!previous || i + 1 == e.text.size()) {
+        if (!previous || i + 1 == e.m_Text.size()) {
           return invalid("E0003",
                          "numeric separators must occur between digits");
         }
@@ -191,7 +191,7 @@ std::optional<double> FloatingLiteralValue(const Program& program,
       digits = std::move(hex);
     }
     double value = 0;
-    if (target.name == "f32") {
+    if (target.m_Name == "f32") {
       float rounded = 0;
       auto parsed =
           std::from_chars(digits.data(), digits.data() + digits.size(), rounded,
@@ -202,7 +202,7 @@ std::optional<double> FloatingLiteralValue(const Program& program,
             "integer literal is outside the floating destination range");
       }
       value = rounded;
-    } else if (target.half()) {
+    } else if (target.Half()) {
       // Exact integer, then one rounding (D900): a double parse first would
       // round twice past 53 significant bits. 2^128 and above is inf in both
       // formats.
@@ -219,7 +219,7 @@ std::optional<double> FloatingLiteralValue(const Program& program,
         const int nibble = c <= '9' ? c - '0' : (c | 0x20) - 'a' + 10;
         exact = exact * 16 + nibble;
       }
-      value = integer_to_floating(exact, target);
+      value = IntegerToFloating(exact, target);
       if (std::isinf(value)) {
         return invalid(
             "E0501",
@@ -238,14 +238,14 @@ std::optional<double> FloatingLiteralValue(const Program& program,
     return value;
   }
   std::string digits;
-  for (size_t i = 0; i < e.text.size(); ++i) {
-    if (e.text[i] == '_') {
-      if (i == 0 || i + 1 == e.text.size() || e.text[i - 1] < '0' ||
-          e.text[i - 1] > '9' || e.text[i + 1] < '0' || e.text[i + 1] > '9') {
+  for (size_t i = 0; i < e.m_Text.size(); ++i) {
+    if (e.m_Text[i] == '_') {
+      if (i == 0 || i + 1 == e.m_Text.size() || e.m_Text[i - 1] < '0' ||
+          e.m_Text[i - 1] > '9' || e.m_Text[i + 1] < '0' || e.m_Text[i + 1] > '9') {
         return invalid("E0003", "numeric separators must occur between digits");
       }
     } else {
-      digits += e.text[i];
+      digits += e.m_Text[i];
     }
   }
   double value = 0;
@@ -292,7 +292,7 @@ std::optional<double> FloatingLiteralValue(const Program& program,
     }
     value = 0.0;
   }
-  if (target.name == "f32") {
+  if (target.m_Name == "f32") {
     float rounded = 0;
     auto conversion =
         std::from_chars(digits.data(), digits.data() + digits.size(), rounded,
@@ -301,17 +301,17 @@ std::optional<double> FloatingLiteralValue(const Program& program,
       if (std::abs(value) > std::numeric_limits<float>::max()) {
         return invalid("E0501", "floating literal is out of range for f32");
       }
-      value = round_floating(value, target);
+      value = RoundFloating(value, target);
     } else {
       value = rounded;
     }
   }
-  if (target.half()) {
+  if (target.Half()) {
     // D-H7.5: one rounding of the decimal. The double only misleads when it
     // lands on a midpoint of the format the decimal is not exactly on: step
     // past it toward it.
     double nearest = value;
-    if (half_midpoint(nearest, target)) {
+    if (HalfMidpoint(nearest, target)) {
       const int side = CompareDecimal(digits, std::abs(nearest));
       if (side != 0) {
         nearest = std::nextafter(
@@ -320,10 +320,10 @@ std::optional<double> FloatingLiteralValue(const Program& program,
                          : -std::numeric_limits<double>::infinity());
       }
     }
-    const double rounded = round_floating(nearest, target);
+    const double rounded = RoundFloating(nearest, target);
     if (std::isinf(rounded) && std::isfinite(value)) {
       return invalid("E0501", "floating literal is out of range for " +
-                                  display_diagnostic_type(program, target));
+                                  DisplayDiagnosticType(program, target));
     }
     value = rounded;
   }
@@ -331,15 +331,15 @@ std::optional<double> FloatingLiteralValue(const Program& program,
 }
 
 bool HasUntypedNumber(const E& e) {
-  if (e->kind == Expr::Float ||
-      (e->kind == Expr::Integer && e->literal == Expr::Literal::Number) ||
-      e->kind == Expr::Match) {
+  if (e->m_Kind == Expr::Float ||
+      (e->m_Kind == Expr::Integer && e->m_Literal == Expr::Literal::Number) ||
+      e->m_Kind == Expr::Match) {
     return true;
   }
-  if (e->kind == Expr::Cast) {
+  if (e->m_Kind == Expr::Cast) {
     return false;
   }
-  return std::ranges::any_of(e->args,
+  return std::ranges::any_of(e->m_Args,
                              [&](const E& a) { return HasUntypedNumber(a); });
 }
 

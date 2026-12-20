@@ -35,8 +35,8 @@ class OriginIndex {
 
  private:
   bool IsStandardUnit(size_t u) const {
-    return u != 0 && u < program_.units.size() &&
-           program_.units[u]->shipped_std;
+    return u != 0 && u < program_.m_Units.size() &&
+           program_.m_Units[u]->m_ShippedStd;
   }
   bool IsStandardType(const Type& t);
   bool IsStandardNominal(const Type& t);
@@ -70,78 +70,78 @@ OriginIndex::OriginIndex(const Program& program,
   const size_t count = result_.instances.size();
   instance_by_link_.reserve(count);
   for (size_t i = 0; i < count; ++i) {
-    instance_by_link_.emplace(result_.instances[i]->link_name, i);
+    instance_by_link_.emplace(result_.instances[i]->m_LinkName, i);
   }
-  for (size_t u = 0; u < program_.units.size(); ++u) {
-    const auto& mod = program_.units[u]->module;
+  for (size_t u = 0; u < program_.m_Units.size(); ++u) {
+    const auto& mod = program_.m_Units[u]->m_Module;
     if (IsStandardUnit(u)) {
-      for (const auto& s : mod.structures) {
+      for (const auto& s : mod.m_Structures) {
         std_structs_.insert(&s);
       }
-      for (const auto& en : mod.enumerations) {
+      for (const auto& en : mod.m_Enumerations) {
         std_enums_.insert(&en);
       }
-      for (const auto& iface : mod.interfaces) {
+      for (const auto& iface : mod.m_Interfaces) {
         std_ifaces_.insert(&iface);
-        std_iface_names_.insert(iface.module_name.empty()
-                                    ? iface.name
-                                    : iface.module_name + "." + iface.name);
+        std_iface_names_.insert(iface.m_ModuleName.empty()
+                                    ? iface.m_Name
+                                    : iface.m_ModuleName + "." + iface.m_Name);
       }
     }
-    for (const auto& c : mod.constants) {
-      const_units_.emplace(c.link_name, u);
+    for (const auto& c : mod.m_Constants) {
+      const_units_.emplace(c.m_LinkName, u);
     }
-    for (const auto& g : mod.globals) {
-      if (g.is_static) {
-        static_units_.emplace(g.link_name, u);
+    for (const auto& g : mod.m_Globals) {
+      if (g.m_IsStatic) {
+        static_units_.emplace(g.m_LinkName, u);
       }
-      if (g.c_extern) {
+      if (g.m_CExtern) {
         foreign_global_units_.emplace(
-            g.link_name.empty() ? g.name : g.link_name, u);
+            g.m_LinkName.empty() ? g.m_Name : g.m_LinkName, u);
       }
     }
   }
 }
 
 bool OriginIndex::IsStandardType(const Type& t) {
-  if (t.form == Type::Parameter) {
+  if (t.m_Form == Type::Form::Parameter) {
     return false;
   }
-  if (t.element && !IsStandardType(*t.element)) {
+  if (t.m_Element && !IsStandardType(*t.m_Element)) {
     return false;
   }
-  if (t.error && !IsStandardType(*t.error)) {
+  if (t.m_Error && !IsStandardType(*t.m_Error)) {
     return false;
   }
-  if (t.params) {
-    for (const auto& p : *t.params) {
+  if (t.m_Params) {
+    for (const auto& p : *t.m_Params) {
       if (!IsStandardType(p)) {
         return false;
       }
     }
   }
-  if (t.args) {
-    for (const auto& a : *t.args) {
-      if (!a.value && !IsStandardType(a.type)) {
+  if (t.m_Args) {
+    for (const auto& a : *t.m_Args) {
+      if (!a.m_Value && !IsStandardType(a.m_Type)) {
         return false;
       }
     }
   }
-  if (t.form == Type::Interface) {
-    if (t.fn_interface()) {
+  if (t.m_Form == Type::Form::Interface) {
+    if (t.FnInterface()) {
       // `Fn` / `FnMut` / `FnOnce` — element and params were already checked
       // above.
       return true;
     }
-    return std_iface_names_.contains(t.name.str());
+    return std_iface_names_.contains(t.m_Name.Str());
   }
-  if (t.form != Type::Named) {
+  if (t.m_Form != Type::Form::Named) {
     return true;
   }
-  const std::string_view name = t.name.str();
+  const std::string_view name = t.m_Name.Str();
   if (name == "void" || name == "bool" || name == "char" || name == "never" ||
       name == "f16" || name == "bf16" || name == "f32" || name == "f64" ||
-      t.bits() != 0 || t.simd()) {
+      t.Bits() != 0 || t.Simd()) {
     return true;
   }
 
@@ -159,40 +159,40 @@ bool OriginIndex::IsStandardType(const Type& t) {
 
 bool OriginIndex::IsStandardNominal(const Type& t) {
   bool ok = false;
-  if (program_.structures) {
-    if (const auto s_it = program_.structures->find(t.name.str());
-        s_it != program_.structures->end()) {
+  if (program_.m_Structures) {
+    if (const auto s_it = program_.m_Structures->find(t.m_Name.Str());
+        s_it != program_.m_Structures->end()) {
       const Structure* s = s_it->second;
-      ok = !s->poisoned && !s->placeholder;
+      ok = !s->m_Poisoned && !s->m_Placeholder;
       if (ok) {
-        if (s->tuple) {
+        if (s->m_Tuple) {
           // Structural tuple: pure iff every field is pure.
-        } else if (s->closure != nullptr) {
-          const auto u = instantiator_.MaybeUnitOf(s->closure);
+        } else if (s->m_Closure != nullptr) {
+          const auto u = instantiator_.MaybeUnitOf(s->m_Closure);
           ok = u && IsStandardUnit(*u);
-        } else if (s->instance_of != nullptr) {
-          ok = std_structs_.contains(s->instance_of);
-          for (const auto& arg : s->instance_args) {
+        } else if (s->m_InstanceOf != nullptr) {
+          ok = std_structs_.contains(s->m_InstanceOf);
+          for (const auto& arg : s->m_InstanceArgs) {
             if (!ok) {
               break;
             }
             ok = IsStandardType(arg);
           }
-        } else if (s->async_fn != nullptr) {
-          ok = s->generic_unit != nullptr && s->generic_unit->shipped_std &&
-               !program_.units.empty() &&
-               s->generic_unit != program_.units[0].get();
+        } else if (s->m_AsyncFn != nullptr) {
+          ok = s->m_GenericUnit != nullptr && s->m_GenericUnit->m_ShippedStd &&
+               !program_.m_Units.empty() &&
+               s->m_GenericUnit != program_.m_Units[0].get();
         } else {
           ok = std_structs_.contains(s);
         }
       }
-      if (ok && s->destructor) {
-        const auto u = instantiator_.MaybeUnitOf(s->destructor);
+      if (ok && s->m_Destructor) {
+        const auto u = instantiator_.MaybeUnitOf(s->m_Destructor);
         ok = u && IsStandardUnit(*u);
       }
       if (ok) {
-        for (const auto& field : s->fields) {
-          if (!IsStandardType(field.type)) {
+        for (const auto& field : s->m_Fields) {
+          if (!IsStandardType(field.m_Type)) {
             ok = false;
             break;
           }
@@ -201,37 +201,37 @@ bool OriginIndex::IsStandardNominal(const Type& t) {
       return ok;
     }
   }
-  if (program_.enumerations) {
-    if (const auto e_it = program_.enumerations->find(t.name.str());
-        e_it != program_.enumerations->end()) {
+  if (program_.m_Enumerations) {
+    if (const auto e_it = program_.m_Enumerations->find(t.m_Name.Str());
+        e_it != program_.m_Enumerations->end()) {
       const Enumeration* en = e_it->second;
-      ok = !en->poisoned && !en->placeholder;
+      ok = !en->m_Poisoned && !en->m_Placeholder;
       if (ok) {
-        if (en->instance_of != nullptr) {
-          ok = std_enums_.contains(en->instance_of);
-          for (const auto& arg : en->instance_args) {
+        if (en->m_InstanceOf != nullptr) {
+          ok = std_enums_.contains(en->m_InstanceOf);
+          for (const auto& arg : en->m_InstanceArgs) {
             if (!ok) {
               break;
             }
             ok = IsStandardType(arg);
           }
-        } else if (en->module_name.empty()) {
+        } else if (en->m_ModuleName.empty()) {
           // Structural Result shape: pure iff every payload is pure.
         } else {
           ok = std_enums_.contains(en);
         }
       }
-      if (ok && en->repr_type) {
-        ok = IsStandardType(*en->repr_type);
+      if (ok && en->m_ReprType) {
+        ok = IsStandardType(*en->m_ReprType);
       }
-      if (ok && en->destructor) {
-        const auto u = instantiator_.MaybeUnitOf(en->destructor);
+      if (ok && en->m_Destructor) {
+        const auto u = instantiator_.MaybeUnitOf(en->m_Destructor);
         ok = u && IsStandardUnit(*u);
       }
       if (ok) {
-        for (const auto& variant : en->variants) {
-          for (const auto& field : variant.fields) {
-            if (!IsStandardType(field.type)) {
+        for (const auto& variant : en->m_Variants) {
+          for (const auto& field : variant.m_Fields) {
+            if (!IsStandardType(field.m_Type)) {
               ok = false;
               break;
             }
@@ -245,18 +245,18 @@ bool OriginIndex::IsStandardNominal(const Type& t) {
     }
   }
 
-  return std_iface_names_.contains(t.name.str());
+  return std_iface_names_.contains(t.m_Name.Str());
 }
 
 bool OriginIndex::IsStandardCall(const InstanceCall& call) {
-  if (!call.generic) {
+  if (!call.m_Generic) {
     return true;
   }
-  const auto u = instantiator_.MaybeUnitOf(call.generic);
+  const auto u = instantiator_.MaybeUnitOf(call.m_Generic);
   if (!u || !IsStandardUnit(*u)) {
     return false;
   }
-  for (const auto& arg : call.args) {
+  for (const auto& arg : call.m_Args) {
     if (!IsStandardType(arg)) {
       return false;
     }
@@ -295,37 +295,37 @@ bool OriginIndex::IsStandardSymbol(std::string_view name,
 }
 
 bool OriginIndex::IsStandardNode(const Stmt& stmt, std::vector<size_t>&) {
-  return IsStandardType(stmt.type) &&
-         (!stmt.annotation || IsStandardType(*stmt.annotation)) &&
-         (!stmt.destructure || IsStandardType(stmt.destructure->type));
+  return IsStandardType(stmt.m_Type) &&
+         (!stmt.m_Annotation || IsStandardType(*stmt.m_Annotation)) &&
+         (!stmt.m_Destructure || IsStandardType(stmt.m_Destructure->m_Type));
 }
 
 bool OriginIndex::IsStandardNode(const Expr& e, std::vector<size_t>& edges) {
-  if (!IsStandardType(e.type)) {
+  if (!IsStandardType(e.m_Type)) {
     return false;
   }
-  if ((e.kind == Expr::Cast || e.kind == Expr::PointerMethod) &&
-      (e.cast_type->form != Type::Named || !e.cast_type->name.empty()) &&
-      !IsStandardType(e.cast_type)) {
+  if ((e.m_Kind == Expr::Cast || e.m_Kind == Expr::PointerMethod) &&
+      (e.m_CastType->m_Form != Type::Form::Named || !e.m_CastType->m_Name.Empty()) &&
+      !IsStandardType(e.m_CastType)) {
     return false;
   }
-  if (e.dyn_interface && !std_ifaces_.contains(e.dyn_interface)) {
+  if (e.m_DynInterface && !std_ifaces_.contains(e.m_DynInterface)) {
     return false;
   }
-  if (e.instance_call && !IsStandardCall(*e.instance_call)) {
+  if (e.m_InstanceCall && !IsStandardCall(*e.m_InstanceCall)) {
     return false;
   }
-  if (e.dyn_slot_calls) {
-    for (const auto& call : *e.dyn_slot_calls) {
+  if (e.m_DynSlotCalls) {
+    for (const auto& call : *e.m_DynSlotCalls) {
       if (call && !IsStandardCall(*call)) {
         return false;
       }
     }
   }
   // Interface casts carry a vtable name. Check the slot symbols instead.
-  if (e.kind == Expr::Cast &&
-      (e.dyn_interface != nullptr || e.link_name.StartsWith("crux_vt$"))) {
-    for (const auto& slot : e.field_names) {
+  if (e.m_Kind == Expr::Cast &&
+      (e.m_DynInterface != nullptr || e.m_LinkName.StartsWith("crux_vt$"))) {
+    for (const auto& slot : e.m_FieldNames) {
       if (!IsStandardSymbol(slot, edges, SymbolKind::kVtableSlot)) {
         return false;
       }
@@ -333,12 +333,12 @@ bool OriginIndex::IsStandardNode(const Expr& e, std::vector<size_t>& edges) {
     return true;
   }
   // These pointer methods carry payload text in link_name.
-  if (e.kind == Expr::PointerMethod &&
-      (e.text == "assert" || e.text.starts_with("atomic.") ||
-       e.text == "caller_location")) {
+  if (e.m_Kind == Expr::PointerMethod &&
+      (e.m_Text == "assert" || e.m_Text.starts_with("atomic.") ||
+       e.m_Text == "caller_location")) {
     return true;
   }
-  return IsStandardSymbol(e.link_name, edges, SymbolKind::kLink);
+  return IsStandardSymbol(e.m_LinkName, edges, SymbolKind::kLink);
 }
 
 bool OriginIndex::IsStandardInstance(size_t i, std::vector<size_t>& edges) {
@@ -360,23 +360,23 @@ bool OriginIndex::IsStandardInstance(size_t i, std::vector<size_t>& edges) {
     }
   }
   const Function& f = *result_.instances[i];
-  if (!IsStandardType(f.result)) {
+  if (!IsStandardType(f.m_Result)) {
     return false;
   }
-  for (const auto& param : f.parameters) {
-    if (!IsStandardType(param.type)) {
+  for (const auto& param : f.m_Parameters) {
+    if (!IsStandardType(param.m_Type)) {
       return false;
     }
   }
-  if (f.async_op && !IsStandardType(f.async_op->type)) {
+  if (f.m_AsyncOp && !IsStandardType(f.m_AsyncOp->m_Type)) {
     return false;
   }
   bool ok = true;
-  if (f.body) {
+  if (f.m_Body) {
     auto visit = [&](const auto& node) {
       ok = ok && IsStandardNode(node, edges);
     };
-    WalkStmt(*f.body, visit);
+    WalkStmt(*f.m_Body, visit);
   }
   return ok;
 }
@@ -391,8 +391,8 @@ std::vector<bool> ClassifyStandardInstances(const Program& program,
     return pure;
   }
   bool any_std_unit = false;
-  for (size_t u = 1; u < program.units.size(); ++u) {
-    if (program.units[u]->shipped_std) {
+  for (size_t u = 1; u < program.m_Units.size(); ++u) {
+    if (program.m_Units[u]->m_ShippedStd) {
       any_std_unit = true;
       break;
     }

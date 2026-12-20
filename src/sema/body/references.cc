@@ -15,8 +15,8 @@ namespace Agni {
 
 const Unit* FindUnitByModule(const Program& program,
                              const std::string& module_name) {
-  for (const auto& candidate : program.units) {
-    if (candidate->module.name == module_name) {
+  for (const auto& candidate : program.m_Units) {
+    if (candidate->m_Module.m_Name == module_name) {
       return candidate.get();
     }
   }
@@ -25,13 +25,13 @@ const Unit* FindUnitByModule(const Program& program,
 
 std::optional<size_t> IndexLink(Program& program, const Source& s, Span use,
                                 SymbolReference target) {
-  if (!program.resolutions || use.m_End <= use.m_Start) {
+  if (!program.m_Resolutions || use.m_End <= use.m_Start) {
     return std::nullopt;
   }
-  target.file = s.m_Path;
-  target.span = use;
-  program.resolutions->references.push_back(std::move(target));
-  return program.resolutions->references.size() - 1;
+  target.m_File = s.m_Path;
+  target.m_Span = use;
+  program.m_Resolutions->m_References.push_back(std::move(target));
+  return program.m_Resolutions->m_References.size() - 1;
 }
 
 }  // namespace Agni

@@ -48,7 +48,7 @@ auto ParseFixture(Agni::Source& source) -> Agni::Module
     auto module = Agni::Parse(source, Agni::Lex(source));
     // Text literals add an implicit standard string view import. Isolate the
     // embed walk from the installed library and its transitive source probes.
-    module.imports.clear();
+    module.m_Imports.clear();
     return module;
 }
 
@@ -78,25 +78,26 @@ auto ReadInputs(const Fs::path& root) -> bool
         return false;
     }
     const auto k_Program = Agni::LoadProgram(entry, ParseFixture(entry), root);
-    if (!entry.m_Diagnostics.empty() || k_Program.units.size() != 1)
+    if (!entry.m_Diagnostics.empty() || k_Program.m_Units.size() != 1)
     {
         return false;
     }
-    const auto& unit = *k_Program.units.front();
-    if (unit.embedded.size() != 4 || unit.embedded[0].bytes != k_Binary || unit.embedded[1].bytes != "first" ||
-        unit.embedded[2].bytes != k_Binary || unit.embedded[3].bytes != "last" || unit.module.embeds.size() != 2)
+    const auto& unit = *k_Program.m_Units.front();
+    if (unit.m_Embedded.size() != 4 || unit.m_Embedded[0].m_Bytes != k_Binary ||
+        unit.m_Embedded[1].m_Bytes != "first" || unit.m_Embedded[2].m_Bytes != k_Binary ||
+        unit.m_Embedded[3].m_Bytes != "last" || unit.m_Module.m_Embeds.size() != 2)
     {
         return false;
     }
-    const auto& entries = unit.module.embeds[1].node->args;
-    if (entries.size() != 6 || entries[0]->text != "a" || entries[1]->text != "first" ||
-        entries[2]->text != "pictures/logo" || entries[3]->text != k_Binary || entries[4]->text != "z" ||
-        entries[5]->text != "last")
+    const auto& entries = unit.m_Module.m_Embeds[1].m_Node->m_Args;
+    if (entries.size() != 6 || entries[0]->m_Text != "a" || entries[1]->m_Text != "first" ||
+        entries[2]->m_Text != "pictures/logo" || entries[3]->m_Text != k_Binary || entries[4]->m_Text != "z" ||
+        entries[5]->m_Text != "last")
     {
         return false;
     }
     unsigned listings = 0;
-    for (const auto& probe : k_Program.inputs_log)
+    for (const auto& probe : k_Program.m_InputsLog)
     {
         if (probe.m_Kind == Agni::InputProbe::Kind::DirListing)
         {
@@ -129,25 +130,26 @@ auto RecoverInOrder(const Fs::path& root) -> bool
     const DiskSources k_Files;
     const auto k_Program =
         Agni::LoadProgramPartial(entry, ParseFixture(entry), root, nullptr, Agni::host_target(), k_Files);
-    if (entry.m_Diagnostics.size() != 3 || entry.m_Diagnostics[0].m_Code != "E0890" || entry.m_Diagnostics[1].m_Code != "E0891" ||
-        entry.m_Diagnostics[2].m_Code != "E0894" || k_Program.units.size() != 1)
+    if (entry.m_Diagnostics.size() != 3 || entry.m_Diagnostics[0].m_Code != "E0890" ||
+        entry.m_Diagnostics[1].m_Code != "E0891" || entry.m_Diagnostics[2].m_Code != "E0894" ||
+        k_Program.m_Units.size() != 1)
     {
         return false;
     }
-    const auto& unit = *k_Program.units.front();
-    if (unit.module.embeds.size() != 4 || unit.embedded.size() != 1 || unit.embedded[0].bytes != "ok")
+    const auto& unit = *k_Program.m_Units.front();
+    if (unit.m_Module.m_Embeds.size() != 4 || unit.m_Embedded.size() != 1 || unit.m_Embedded[0].m_Bytes != "ok")
     {
         return false;
     }
-    for (const auto& site : unit.module.embeds)
+    for (const auto& site : unit.m_Module.m_Embeds)
     {
-        if (site.node->embed_pending)
+        if (site.m_Node->m_EmbedPending)
         {
             return false;
         }
     }
-    return unit.module.embeds[0].node->text.empty() && unit.module.embeds[1].node->text.empty() &&
-           unit.module.embeds[2].node->text.empty() && unit.module.embeds[3].node->text == "ok";
+    return unit.m_Module.m_Embeds[0].m_Node->m_Text.empty() && unit.m_Module.m_Embeds[1].m_Node->m_Text.empty() &&
+           unit.m_Module.m_Embeds[2].m_Node->m_Text.empty() && unit.m_Module.m_Embeds[3].m_Node->m_Text == "ok";
 }
 } // namespace
 

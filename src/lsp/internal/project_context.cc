@@ -179,7 +179,7 @@ std::expected<std::unique_ptr<SourcePlan>, cp::Error> PlanFor(
     compiler.m_Version = package.version;
     plan->m_Packages.emplace(id, compiler);
   }
-  assign_package_labels(
+  AssignPackageLabels(
       *plan);  // hover / diagnostics spell packages by name (D237)
   return plan;
 }

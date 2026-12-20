@@ -74,7 +74,7 @@ std::expected<bool, std::string> InputPublication::RecordVendorFiles(
 }
 std::vector<Digest> InputPublication::RecordSources(
     InputManifest& record, const WarmRecheck& warm) const {
-  const size_t unit_count = program.units.size();
+  const size_t unit_count = program.m_Units.size();
   std::vector<Digest> source_digests(unit_count);
   if (warm.reused && warm.cached && warm.cached->secret == cache_state.secret &&
       warm.cached->source_digests.size() == unit_count) {
@@ -82,7 +82,7 @@ std::vector<Digest> InputPublication::RecordSources(
     for (const size_t u : warm.dirty_units) {
       if (u < unit_count) {
         source_digests[u] =
-            ProductDigest(cache_state.secret, program.units[u]->source->m_Text);
+            ProductDigest(cache_state.secret, program.m_Units[u]->m_Source->m_Text);
       }
     }
   } else {
@@ -90,22 +90,22 @@ std::vector<Digest> InputPublication::RecordSources(
                               : DefaultWorkers(unit_count),
             unit_count, [&](size_t i) {
               source_digests[i] = ProductDigest(
-                  cache_state.secret, program.units[i]->source->m_Text);
+                  cache_state.secret, program.m_Units[i]->m_Source->m_Text);
               return true;
             });
   }
   for (size_t i = 0; i < unit_count; ++i) {
-    const auto& unit = program.units[i];
-    const auto& text_now = unit->source->m_Text;
+    const auto& unit = program.m_Units[i];
+    const auto& text_now = unit->m_Source->m_Text;
     timings.counters.bytes_hashed += text_now.size();
     record.files.push_back(
-        {unit->source->m_Path, text_now.size(), source_digests[i]});
+        {unit->m_Source->m_Path, text_now.size(), source_digests[i]});
     // L4 (D642): the bytes this build embedded (not a re-read), so an edit to
     // an embedded file is never a no-op hit.
-    for (const auto& file : unit->embedded) {
-      timings.counters.bytes_hashed += file.bytes.size();
-      record.files.push_back({file.path, file.bytes.size(),
-                              ProductDigest(cache_state.secret, file.bytes)});
+    for (const auto& file : unit->m_Embedded) {
+      timings.counters.bytes_hashed += file.m_Bytes.size();
+      record.files.push_back({file.m_Path, file.m_Bytes.size(),
+                              ProductDigest(cache_state.secret, file.m_Bytes)});
     }
   }
 
@@ -147,7 +147,7 @@ std::expected<RecordedInputs, std::string> InputPublication::Write(
     record.cgu_manifest = ProductDigest(cache_state.secret, cgu_manifest.m_Text);
     record.cgu_count = cgu_count;
     record.executable = executable->digest;
-    record.files.reserve(program.units.size());
+    record.files.reserve(program.m_Units.size());
     // P2 b1: the source digests on the pool (-j), recorded in unit order.
     result.saved_source_digests = RecordSources(record, warm);
     record.files.insert(record.files.end(), result.vendor_files.begin(),

@@ -26,10 +26,10 @@ namespace Agni
 {
 void MeasureAsyncFrame(Program& program, const Structure& op, Source& source)
 {
-    program.nominal_layouts->erase(op.type.name.str());
-    program.nominal_depths->erase(op.type.name.str());
+    program.m_NominalLayouts->erase(op.m_Type.m_Name.Str());
+    program.m_NominalDepths->erase(op.m_Type.m_Name.Str());
     std::set<std::string> active;
-    MeasureLayout(program, ActiveWorkerLayouts(), active, op.type, source, op.span);
+    MeasureLayout(program, ActiveWorkerLayouts(), active, op.m_Type, source, op.m_Span);
 }
 // Changing a frame invalidates every aggregate containing it by value.
 // Invalidate the whole dependency closure before measuring any member so a
@@ -45,42 +45,42 @@ void RemeasureAsyncFrames(Program& program, const std::vector<const Structure*>&
     {
         for (const auto& field : fields)
         {
-            const auto* type = &field.type;
-            while (type->form == Type::Optional || type->form == Type::Array)
+            const auto* type = &field.m_Type;
+            while (type->m_Form == Type::Form::Optional || type->m_Form == Type::Form::Array)
             {
-                type = type->element.get();
+                type = type->m_Element.get();
             }
-            if (type->form == Type::Result || (type->form == Type::Named && type->traits))
+            if (type->m_Form == Type::Form::Result || (type->m_Form == Type::Form::Named && type->m_Traits))
             {
-                parents[type->name.str()].push_back(&parent);
+                parents[type->m_Name.Str()].push_back(&parent);
             }
         }
     };
-    for (const auto& [name, s] : *program.structures)
+    for (const auto& [name, s] : *program.m_Structures)
     {
-        if (s->generics.empty() && !s->poisoned && !(s->type.traits && s->type.traits->parametric))
+        if (s->m_Generics.empty() && !s->m_Poisoned && !(s->m_Type.m_Traits && s->m_Type.m_Traits->m_Parametric))
         {
-            k_Index(s->type, s->fields);
+            k_Index(s->m_Type, s->m_Fields);
         }
     }
-    for (const auto& [name, e] : *program.enumerations)
+    for (const auto& [name, e] : *program.m_Enumerations)
     {
-        if (e->generics.empty() && !e->poisoned && !(e->type.traits && e->type.traits->parametric))
+        if (e->m_Generics.empty() && !e->m_Poisoned && !(e->m_Type.m_Traits && e->m_Type.m_Traits->m_Parametric))
         {
-            for (const auto& variant : e->variants)
+            for (const auto& variant : e->m_Variants)
             {
-                k_Index(e->type, variant.fields);
+                k_Index(e->m_Type, variant.m_Fields);
             }
         }
     }
     std::unordered_map<const Structure*, Source*> sources;
-    for (const auto& unit : program.units)
+    for (const auto& unit : program.m_Units)
     {
-        for (const auto& f : unit->module.functions)
+        for (const auto& f : unit->m_Module.m_Functions)
         {
-            if (f.async_op)
+            if (f.m_AsyncOp)
             {
-                sources.emplace(f.async_op, unit->source);
+                sources.emplace(f.m_AsyncOp, unit->m_Source);
             }
         }
     }
@@ -94,20 +94,20 @@ void RemeasureAsyncFrames(Program& program, const std::vector<const Structure*>&
     std::unordered_set<const Type*> seen;
     for (const auto* frame : frames)
     {
-        if (seen.insert(&frame->type).second)
+        if (seen.insert(&frame->m_Type).second)
         {
-            const auto k_Source = sources.find(frame->instance_of ? frame->instance_of : frame);
-            affected.push_back({&frame->type,
-                                k_Source == sources.end() ? program.units.front()->source : k_Source->second,
-                                frame->span});
+            const auto k_Source = sources.find(frame->m_InstanceOf ? frame->m_InstanceOf : frame);
+            affected.push_back({&frame->m_Type,
+                                k_Source == sources.end() ? program.m_Units.front()->m_Source : k_Source->second,
+                                frame->m_Span});
         }
     }
     for (size_t i = 0; i < affected.size(); ++i)
     {
         const auto k_Current = affected[i];
-        program.nominal_layouts->erase(k_Current.m_Type->name.str());
-        program.nominal_depths->erase(k_Current.m_Type->name.str());
-        if (const auto k_It = parents.find(k_Current.m_Type->name.str()); k_It != parents.end())
+        program.m_NominalLayouts->erase(k_Current.m_Type->m_Name.Str());
+        program.m_NominalDepths->erase(k_Current.m_Type->m_Name.Str());
+        if (const auto k_It = parents.find(k_Current.m_Type->m_Name.Str()); k_It != parents.end())
         {
             for (const auto* parent : k_It->second)
             {
@@ -119,22 +119,22 @@ void RemeasureAsyncFrames(Program& program, const std::vector<const Structure*>&
         }
     }
     // The storage memo also covers structural arrays and optionals.
-    if (program.type_facts)
+    if (program.m_TypeFacts)
     {
-        for (auto& [key, facts] : *program.type_facts)
+        for (auto& [key, facts] : *program.m_TypeFacts)
         {
-            facts.layout.reset();
-            facts.storage_valid = false;
+            facts.m_Layout.reset();
+            facts.m_StorageValid = false;
         }
     }
     std::ranges::sort(affected, {},
                       [](const Affected& a) -> std::string_view
                       {
-                          return a.m_Type->name.str();
+                          return a.m_Type->m_Name.Str();
                       });
     for (const auto& [type, source, span] : affected)
     {
-        if (!program.nominal_layouts->contains(type->name.str()))
+        if (!program.m_NominalLayouts->contains(type->m_Name.Str()))
         {
             std::set<std::string> active;
             MeasureLayout(program, ActiveWorkerLayouts(), active, *type, *source, span);

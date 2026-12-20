@@ -81,14 +81,14 @@ Digest ComputeInstanceVerdictSlotKey(const Digest& secret,
   HashField(hasher, whole_program ? "1" : "0");
   HashField(hasher, cross_unit_inline ? "1" : "0");
   HashField(hasher, recheck_borrows ? "1" : "0");
-  HashField(hasher, program.executable_build ? "1" : "0");
-  HashField(hasher, program.library_build ? "1" : "0");
+  HashField(hasher, program.m_ExecutableBuild ? "1" : "0");
+  HashField(hasher, program.m_LibraryBuild ? "1" : "0");
   HashField(hasher,
-            program.target ? target_description_json(*program.target) : "");
-  if (!program.units.empty()) {
+            program.m_Target ? target_description_json(*program.m_Target) : "");
+  if (!program.m_Units.empty()) {
     HashField(hasher,
-              program.units[0]->source ? program.units[0]->source->m_Path : "");
-    HashField(hasher, program.units[0]->package_id);
+              program.m_Units[0]->m_Source ? program.m_Units[0]->m_Source->m_Path : "");
+    HashField(hasher, program.m_Units[0]->m_PackageId);
   }
   return hasher.GetDigest();
 }
@@ -104,7 +104,7 @@ std::optional<std::string> FormatInstanceVerdictCache(
   body += "entries " + std::to_string(cache.entries.size()) + '\n';
   for (const auto& entry : cache.entries) {
     if (entry.dep_keys.size() > kInstanceVerdictDepLimit ||
-        entry.instance_id.size() > kSummaryEffectStrLimit) {
+        entry.instance_id.size() > k_SummaryEffectStrLimit) {
       return std::nullopt;
     }
     body += "e ";
@@ -229,7 +229,7 @@ std::optional<InstanceVerdictCache> ParseInstanceVerdictCache(
       return std::nullopt;
     }
     line.remove_prefix(2);
-    const auto id_sv = TakeLengthPrefixed(line, kSummaryEffectStrLimit);
+    const auto id_sv = TakeLengthPrefixed(line, k_SummaryEffectStrLimit);
     if (!id_sv || line.empty() || line.front() != ' ') {
       return std::nullopt;
     }

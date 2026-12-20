@@ -20,21 +20,21 @@
 
 namespace {
 void AddCall(Agni::Function& f, const char* callee) {
-  f.body = Agni::make_stmt();
-  f.body->kind = Agni::Stmt::Expression;
-  f.body->type = Agni::Type{"void"};
-  f.body->expr = Agni::make_expr();
-  f.body->expr->kind = Agni::Expr::Call;
-  f.body->expr->type = Agni::Type{"void"};
-  f.body->expr->link_name = callee;
+  f.m_Body = Agni::MakeStmt();
+  f.m_Body->m_Kind = Agni::Stmt::Expression;
+  f.m_Body->m_Type = Agni::Type{"void"};
+  f.m_Body->m_Expr = Agni::MakeExpr();
+  f.m_Body->m_Expr->m_Kind = Agni::Expr::Call;
+  f.m_Body->m_Expr->m_Type = Agni::Type{"void"};
+  f.m_Body->m_Expr->m_LinkName = callee;
 }
 }  // namespace
 
 int main() try {
   Agni::Program program;
-  program.units.emplace_back(std::make_unique<Agni::Unit>());
-  program.units.emplace_back(std::make_unique<Agni::Unit>());
-  program.units[1]->shipped_std = true;
+  program.m_Units.emplace_back(std::make_unique<Agni::Unit>());
+  program.m_Units.emplace_back(std::make_unique<Agni::Unit>());
+  program.m_Units[1]->m_ShippedStd = true;
   Agni::Partition partition;
   Agni::Function generic{};
   Agni::Instantiator inst(program, partition, Agni::InstanceCounters{});
@@ -42,8 +42,8 @@ int main() try {
   for (size_t i = 0; i < kCount; ++i) {
     auto& f =
         *partition.instances.emplace_back(std::make_unique<Agni::Function>());
-    f.link_name = "fn" + std::to_string(i);
-    f.result = Agni::Type{"i32"};
+    f.m_LinkName = "fn" + std::to_string(i);
+    f.m_Result = Agni::Type{"i32"};
     partition.instance_units.push_back(i == 4 ? 0 : 1);
     inst.templates_.push_back(&generic);
   }
@@ -82,19 +82,19 @@ int main() try {
   if (!classify()[6]) {
     throw std::runtime_error("runtime symbol rejected");
   }
-  auto& cast = *partition.instances[6]->body->expr;
-  cast.kind = Agni::Expr::Cast;
-  cast.cast_type = Agni::Type{"i32"};
-  cast.link_name = "crux_vt$example";
-  cast.field_names = {"", "fn3"};
+  auto& cast = *partition.instances[6]->m_Body->m_Expr;
+  cast.m_Kind = Agni::Expr::Cast;
+  cast.m_CastType = Agni::Type{"i32"};
+  cast.m_LinkName = "crux_vt$example";
+  cast.m_FieldNames = {"", "fn3"};
   if (!classify()[6]) {
     throw std::runtime_error("resolved standard vtable slot rejected");
   }
-  cast.field_names = {"fn4"};
+  cast.m_FieldNames = {"fn4"};
   if (classify()[6]) {
     throw std::runtime_error("user vtable slot classified as standard");
   }
-  cast.field_names = {"crux_rt_probe"};
+  cast.m_FieldNames = {"crux_rt_probe"};
   if (classify()[6]) {
     throw std::runtime_error("runtime symbol accepted as a vtable slot");
   }

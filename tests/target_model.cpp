@@ -71,13 +71,13 @@ void run() {
         )",
                   {}};
     auto module = Parse(source, Lex(source));
-    require(source.m_Diagnostics.empty() && module.functions.size() == 2,
+    require(source.m_Diagnostics.empty() && module.m_Functions.size() == 2,
             "conditional declarations must parse before filtering");
-    require(module.functions[0].target_conditions[0].value == "windows",
+    require(module.m_Functions[0].m_TargetConditions[0].m_Value == "windows",
             "target strings must decode compile-time escapes");
     std::vector<Span> inactive;
     SelectTarget(source, module, *find_target("windows-x64"), inactive);
-    require(module.functions.size() == 1 && inactive.size() == 1,
+    require(module.m_Functions.size() == 1 && inactive.size() == 1,
             "inactive declarations must leave a reusable source range");
     // HX1.7 (L312): only the key's own sanitizer set asks for the ASan DLL copy. A library or a
     // fuzz target named *address* made every Windows no-op check miss (the DLL never exists).

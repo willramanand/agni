@@ -31,7 +31,7 @@ std::expected<LLVMModuleRef, std::string> LowerToLlvm(
     return std::unexpected(api.error());
   }
   lowering::IrTypes types;
-  LlvmSink sink(**api, context, "crux", *program.target, keep_names);
+  LlvmSink sink(**api, context, "crux", *program.m_Target, keep_names);
   sink.EnableDebug(options.debug);
   auto lowered =
       lowering::Lower(program, partition, cgu, options, types, sink);

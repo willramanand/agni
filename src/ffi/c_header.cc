@@ -206,9 +206,9 @@ class Writer {
 
   CHeader Run() {
     std::vector<std::pair<const Unit*, const Function*>> exports;
-    for (const auto& unit : program_.units) {
-      for (const auto& f : unit->module.functions) {
-        if (library_export(program_, *unit, f)) {
+    for (const auto& unit : program_.m_Units) {
+      for (const auto& f : unit->m_Module.m_Functions) {
+        if (LibraryExport(program_, *unit, f)) {
           exports.emplace_back(unit.get(), &f);
         }
       }
@@ -216,7 +216,7 @@ class Writer {
     std::string prototypes;
     for (const auto& [unit, f] : exports) {
       at_unit_ = unit;
-      at_span_ = f->span;
+      at_span_ = f->m_Span;
       prototypes += Prototype(*unit, *f);
       if (failed_) {
         return {};
@@ -242,16 +242,16 @@ class Writer {
       return;
     }
     failed_ = true;
-    at_unit_->source->RecordError(
+    at_unit_->m_Source->RecordError(
         "E0614", "the C header cannot spell this export: " + why, at_span_);
   }
 
   const Structure* Nominal(const Type& t) const {
-    if (t.form != Type::Named || !program_.structures) {
+    if (t.m_Form != Type::Form::Named || !program_.m_Structures) {
       return nullptr;
     }
-    const auto found = program_.structures->find(t.name.str());
-    return found == program_.structures->end() ? nullptr : found->second;
+    const auto found = program_.m_Structures->find(t.m_Name.Str());
+    return found == program_.m_Structures->end() ? nullptr : found->second;
   }
 
   std::string Claim(const std::string& internal) {
@@ -267,7 +267,7 @@ class Writer {
   }
 
   static std::string Scalar(const Type& t) {
-    const std::string name = t.name.str();
+    const std::string name = t.m_Name.Str();
     static const std::map<std::string, std::string> kTable = {
         {"i8", "int8_t"},
         {"i16", "int16_t"},
@@ -294,17 +294,17 @@ class Writer {
   // `crux_f32x4`: one typedef per Simd shape, guarded so two generated headers
   // can meet.
   std::string Simd(const Type& t) {
-    const auto lane = Scalar(*t.element);
-    if (lane.empty() || t.element->name == "bool") {
-      Refuse("`" + DisplayName(t.name.str()) + "` has no C lane type");
+    const auto lane = Scalar(*t.m_Element);
+    if (lane.empty() || t.m_Element->m_Name == "bool") {
+      Refuse("`" + DisplayName(t.m_Name.Str()) + "` has no C lane type");
       return {};
     }
     const std::string name =
-        "crux_" + t.element->name.str() + "x" + std::to_string(t.length);
+        "crux_" + t.m_Element->m_Name.Str() + "x" + std::to_string(t.m_Length);
     if (simd_done_.insert(name).second) {
-      const auto shape = simd_layout(t);
+      const auto shape = SimdLayout(t);
       const std::string guard =
-          "CRUX_SIMD_" + t.element->name.str() + "X" + std::to_string(t.length);
+          "CRUX_SIMD_" + t.m_Element->m_Name.Str() + "X" + std::to_string(t.m_Length);
       std::string upper;
       for (char c : guard) {
         upper += (c >= 'a' && c <= 'z') ? static_cast<char>(c - 'a' + 'A') : c;
@@ -312,10 +312,10 @@ class Writer {
       simd_types_ += "#ifndef " + upper + "\n#define " + upper +
                      "\n#if defined(__clang__)\n" + "typedef " + lane + " " +
                      name + " __attribute__((ext_vector_type(" +
-                     std::to_string(t.length) + ")));\n#else\ntypedef struct " +
+                     std::to_string(t.m_Length) + ")));\n#else\ntypedef struct " +
                      name + " {\n" + "    " + prefix_ + "_ALIGNAS(" +
-                     std::to_string(shape.align) + ") " + lane + " v[" +
-                     std::to_string(t.length) + "];\n} " + name +
+                     std::to_string(shape.m_Align) + ") " + lane + " v[" +
+                     std::to_string(t.m_Length) + "];\n} " + name +
                      ";\n#endif\n#endif\n" + AssertSize(name, shape) + "\n";
     }
     return name;
@@ -323,9 +323,9 @@ class Writer {
 
   std::string AssertSize(const std::string& name, StorageLayout shape) const {
     return prefix_ + "_STATIC_ASSERT(sizeof(" + name +
-           ") == " + std::to_string(shape.size) + ", \"" + name +
+           ") == " + std::to_string(shape.m_Size) + ", \"" + name +
            " size\");\n" + prefix_ + "_STATIC_ASSERT(" + prefix_ + "_ALIGNOF(" +
-           name + ") == " + std::to_string(shape.align) + ", \"" + name +
+           name + ") == " + std::to_string(shape.m_Align) + ", \"" + name +
            " alignment\");\n";
   }
 
@@ -339,7 +339,7 @@ class Writer {
   // `(..)`), defining what a value of it needs; `pointee`: reached through a
   // pointer, so a native record is a handle.
   std::string Base(const Type& t, bool pointee) {
-    if (t.simd()) {
+    if (t.Simd()) {
       return Simd(t);
     }
     if (const auto s = Scalar(t); !s.empty()) {
@@ -347,35 +347,35 @@ class Writer {
     }
     const auto* record = Nominal(t);
     if (!record) {
-      if (pointee && t.form == Type::Named && program_.enumerations &&
-          program_.enumerations->contains(t.name.str())) {
-        const auto name = Claim(t.name.str());
+      if (pointee && t.m_Form == Type::Form::Named && program_.m_Enumerations &&
+          program_.m_Enumerations->contains(t.m_Name.Str())) {
+        const auto name = Claim(t.m_Name.Str());
         Forward("struct", name);
         return name;
       }
-      Refuse("type `" + DisplayName(t.name.str()) + "` has no C spelling");
+      Refuse("type `" + DisplayName(t.m_Name.Str()) + "` has no C spelling");
       return {};
     }
-    const auto name = Claim(t.name.str());
+    const auto name = Claim(t.m_Name.Str());
     if (failed_) {
       return {};
     }
-    if (record->c_opaque) {
+    if (record->m_COpaque) {
       Forward("struct", name);
       return name;
     }
-    if (record->distinct) {
+    if (record->m_Distinct) {
       DefineDistinct(*record, name);
       return name;
     }
-    if (record->c_layout) {
-      const auto laid = program_.nominal_layouts->find(t.name.str());
-      if (laid == program_.nominal_layouts->end() || laid->second.size == 0) {
+    if (record->m_CLayout) {
+      const auto laid = program_.m_NominalLayouts->find(t.m_Name.Str());
+      if (laid == program_.m_NominalLayouts->end() || laid->second.m_Size == 0) {
         // C has no empty struct: an empty or unsized record is a handle.
-        Forward(record->c_union ? "union" : "struct", name);
+        Forward(record->m_CUnion ? "union" : "struct", name);
         return name;
       }
-      Forward(record->c_union ? "union" : "struct", name);
+      Forward(record->m_CUnion ? "union" : "struct", name);
       DefineRecord(*record, name);
       return name;
     }
@@ -383,7 +383,7 @@ class Writer {
       Forward("struct", name);  // a native record: opaque to C
       return name;
     }
-    Refuse("native type `" + DisplayName(t.name.str()) + "` crosses by value");
+    Refuse("native type `" + DisplayName(t.m_Name.Str()) + "` crosses by value");
     return {};
   }
 
@@ -395,53 +395,53 @@ class Writer {
       return {};
     }
     const std::string qualifier = constant ? "const " : "";
-    switch (t.form) {
-      case Type::Pointer:
-      case Type::ConstPointer: {
+    switch (t.m_Form) {
+      case Type::Form::Pointer:
+      case Type::Form::ConstPointer: {
         std::string next =
             "*" + (constant ? std::string(" const ") : std::string()) + inner;
-        const auto& element = *t.element;
-        if (element.form == Type::Array || element.fn_pointer()) {
+        const auto& element = *t.m_Element;
+        if (element.m_Form == Type::Form::Array || element.FnPointer()) {
           next = "(" + next + ")";
         }
-        return Declare(element, next, true, t.form == Type::ConstPointer);
+        return Declare(element, next, true, t.m_Form == Type::Form::ConstPointer);
       }
-      case Type::Optional:
-        if (!t.null_niche()) {
-          Refuse("optional `" + DisplayName(t.name.str()) + "` has no C form");
+      case Type::Form::Optional:
+        if (!t.NullNiche()) {
+          Refuse("optional `" + DisplayName(t.m_Name.Str()) + "` has no C form");
           return {};
         }
-        return Declare(*t.element, inner, pointee, constant);
-      case Type::Array:
-        if (t.length == Type::unsized) {
+        return Declare(*t.m_Element, inner, pointee, constant);
+      case Type::Form::Array:
+        if (t.m_Length == Type::k_Unsized) {
           Refuse("an unsized array has no C form");
           return {};
         }
-        return Declare(*t.element, inner + "[" + std::to_string(t.length) + "]",
+        return Declare(*t.m_Element, inner + "[" + std::to_string(t.m_Length) + "]",
                        false, constant);
-      case Type::FnPointer: {
-        if (!t.c_fn_pointer() || t.fn_abi() != Agni::Abi::C) {
+      case Type::Form::FnPointer: {
+        if (!t.CFnPointer() || t.FnAbi() != Agni::Abi::C) {
           Refuse("only `extern C fn` pointers cross into C");
           return {};
         }
         std::string params;
-        for (const auto& p : *t.params) {
+        for (const auto& p : *t.m_Params) {
           params += (params.empty() ? "" : ", ") + Declare(p, "");
           if (failed_) {
             return {};
           }
         }
-        if (t.c_variadic()) {
+        if (t.CVariadic()) {
           params += params.empty() ? "..." : ", ...";
         }
         if (params.empty()) {
           params = "void";
         }
-        return Declare(*t.element, "(*" +
+        return Declare(*t.m_Element, "(*" +
                                        (constant ? std::string("const ") : "") +
                                        inner + ")(" + params + ")");
       }
-      case Type::Named: {
+      case Type::Form::Named: {
         const auto b = Base(t, pointee);
         if (failed_) {
           return {};
@@ -449,7 +449,7 @@ class Writer {
         return qualifier + b + (inner.empty() ? "" : " " + inner);
       }
       default:
-        Refuse("type `" + DisplayName(t.name.str()) + "` has no C form");
+        Refuse("type `" + DisplayName(t.m_Name.Str()) + "` has no C form");
         return {};
     }
   }
@@ -459,18 +459,18 @@ class Writer {
       return;
     }
     std::string text =
-        "typedef " + Declare(record.fields[0].type, name) + ";\n";
-    if (record.c_enum) {
+        "typedef " + Declare(record.m_Fields[0].m_Type, name) + ";\n";
+    if (record.m_CEnum) {
       std::string constants, defines;
-      for (const auto& member : record.c_enum_members) {
-        const auto value = EnumValue(member.value);
+      for (const auto& member : record.m_CEnumMembers) {
+        const auto value = EnumValue(member.m_Value);
         if (!value) {
-          Refuse("c enum constant `" + member.name +
+          Refuse("c enum constant `" + member.m_Name +
                  "` is not an integer literal");
           return;
         }
         const auto [negative, magnitude] = *value;
-        const std::string constant = name + "_" + member.name;
+        const std::string constant = name + "_" + member.m_Name;
         if (magnitude <= (negative ? 2147483648ULL : 2147483647ULL)) {
           constants += "    " + constant + " = " + (negative ? "-" : "") +
                        std::to_string(magnitude) + ",\n";
@@ -501,26 +501,26 @@ class Writer {
              "` has bitfields (no portable C spelling yet)");
       return;
     }
-    if (layout::PackedCap(record.annotations) != 0) {
+    if (layout::PackedCap(record.m_Annotations) != 0) {
       Refuse("c struct `" + name + "` is packed (no portable C spelling yet)");
       return;
     }
     const auto laid = record_layout(program_, record);
-    const auto raise = layout::RecordAlignment(record.annotations);
+    const auto raise = layout::RecordAlignment(record.m_Annotations);
     std::string body, asserts;
-    for (size_t i = 0; i < record.fields.size(); ++i) {
-      const auto& field = record.fields[i];
-      const auto natural = storage_layout(program_, field.type);
-      auto align = laid.fields[i].storage.align;
+    for (size_t i = 0; i < record.m_Fields.size(); ++i) {
+      const auto& field = record.m_Fields[i];
+      const auto natural = storage_layout(program_, field.m_Type);
+      auto align = laid.fields[i].storage.m_Align;
       if (i == 0 && raise > align) {
         align = raise;  // the record's raise, spelled on its first member
       }
-      const std::string member = CWord(field.name);
+      const std::string member = CWord(field.m_Name);
       const std::string alignas_text =
-          align > natural.align
+          align > natural.m_Align
               ? prefix_ + "_ALIGNAS(" + std::to_string(align) + ") "
               : std::string{};
-      body += "    " + alignas_text + Declare(field.type, member) + ";\n";
+      body += "    " + alignas_text + Declare(field.m_Type, member) + ";\n";
       asserts.append(prefix_)
           .append("_STATIC_ASSERT(offsetof(")
           .append(name)
@@ -530,8 +530,8 @@ class Writer {
       asserts.append(", \"").append(name).append(".").append(member).append(
           " offset\");\n");
     }
-    definitions_ += DocLines(UnitOf(record.module_name), record.span.m_Start) +
-                    std::string(record.c_union ? "union " : "struct ") + name +
+    definitions_ += DocLines(UnitOf(record.m_ModuleName), record.m_Span.m_Start) +
+                    std::string(record.m_CUnion ? "union " : "struct ") + name +
                     " {\n" + body + "};\n" + AssertSize(name, laid.whole) +
                     asserts + "\n";
   }
@@ -540,10 +540,10 @@ class Writer {
   // `unit`, as `//` lines (the checker does not attach doc comments; only `agni
   // doc` does).
   static std::string DocLines(const Unit* unit, size_t start) {
-    if (!unit || start > unit->source->m_Text.size()) {
+    if (!unit || start > unit->m_Source->m_Text.size()) {
       return {};
     }
-    const std::string_view text(unit->source->m_Text);
+    const std::string_view text(unit->m_Source->m_Text);
     std::vector<std::string_view> lines;
     size_t line_start = text.rfind('\n', start == 0 ? 0 : start - 1);
     line_start =
@@ -577,8 +577,8 @@ class Writer {
     return out;
   }
   const Unit* UnitOf(const std::string& module_name) const {
-    for (const auto& unit : program_.units) {
-      if (unit->module.name == module_name) {
+    for (const auto& unit : program_.m_Units) {
+      if (unit->m_Module.m_Name == module_name) {
         return unit.get();
       }
     }
@@ -586,13 +586,13 @@ class Writer {
   }
 
   std::string Prototype(const Unit& unit, const Function& f) {
-    if (f.abi != Agni::Abi::C) {
+    if (f.m_Abi != Agni::Abi::C) {
       Refuse("only the C calling convention is spelled");
       return {};
     }
     std::string params;
-    for (const auto& p : f.parameters) {
-      params += (params.empty() ? "" : ", ") + Declare(p.type, CWord(p.name));
+    for (const auto& p : f.m_Parameters) {
+      params += (params.empty() ? "" : ", ") + Declare(p.m_Type, CWord(p.m_Name));
       if (failed_) {
         return {};
       }
@@ -600,8 +600,8 @@ class Writer {
     if (params.empty()) {
       params = "void";
     }
-    return DocLines(&unit, f.span.m_Start) + prefix_ + "_API " +
-           Declare(f.result, f.link_name + "(" + params + ")") + ";\n";
+    return DocLines(&unit, f.m_Span.m_Start) + prefix_ + "_API " +
+           Declare(f.m_Result, f.m_LinkName + "(" + params + ")") + ";\n";
   }
 
   CHeader Assemble(const std::string& prototypes) const {

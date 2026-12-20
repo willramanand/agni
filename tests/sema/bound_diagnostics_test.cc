@@ -30,22 +30,22 @@ void TestScope() {
   std::vector<GenericParam> params(2);
   auto& first = params[0];
   auto& last = params[1];
-  first.name = last.name = "T";
-  first.type = ScopedParameter(*unit, {1, 2}, "T");
-  last.type = ScopedParameter(*unit, {3, 4}, "T");
-  last.plain_bound = true;
-  first.projections.emplace_back();
-  auto& projection = first.projections[0];
-  projection.name = "T.Item";
-  projection.type = ScopedParameter(*unit, {1, 2}, "T.Item");
+  first.m_Name = last.m_Name = "T";
+  first.m_Type = ScopedParameter(*unit, {1, 2}, "T");
+  last.m_Type = ScopedParameter(*unit, {3, 4}, "T");
+  last.m_PlainBound = true;
+  first.m_Projections.emplace_back();
+  auto& projection = first.m_Projections[0];
+  projection.m_Name = "T.Item";
+  projection.m_Type = ScopedParameter(*unit, {1, 2}, "T.Item");
   const TypeParameters active(program, params);
-  Require(ScopeTypeParameter(program, first.type) == &first &&
-              ScopeTypeParameter(program, last.type) == &last,
+  Require(ScopeTypeParameter(program, first.m_Type) == &first &&
+              ScopeTypeParameter(program, last.m_Type) == &last,
           "collapsed same-name parameters");
-  Require(ScopeTypeParameter(program, projection.type) == &projection,
+  Require(ScopeTypeParameter(program, projection.m_Type) == &projection,
           "projection not in scope");
   Type bare{"T"};
-  bare.form = Type::Parameter;
+  bare.m_Form = Type::Form::Parameter;
   Require(ScopeTypeParameter(program, bare) == &last,
           "last declaration did not shadow");
   std::vector<const GenericParam*> visits;
@@ -60,12 +60,12 @@ void TestScope() {
 void TestPlain() {
   auto program = testing::CheckModule(
       "struct Filled{a:u32;b:u32;} struct Padded{a:u8;b:u32;}");
-  auto& structs = program.units[0]->module.structures;
-  Require(PlainType(program, structs[0].type) &&
-              PlainFailure(program, structs[0].type).empty(),
+  auto& structs = program.m_Units[0]->m_Module.m_Structures;
+  Require(PlainType(program, structs[0].m_Type) &&
+              PlainFailure(program, structs[0].m_Type).empty(),
           "valid Plain rejected");
-  Require(!PlainType(program, structs[1].type) &&
-              !PlainFailure(program, structs[1].type).empty(),
+  Require(!PlainType(program, structs[1].m_Type) &&
+              !PlainFailure(program, structs[1].m_Type).empty(),
           "padding accepted");
   const Type flag{"bool"};
   std::set<std::string> open;
@@ -79,24 +79,24 @@ void TestOriginOrder() {
   auto program = testing::CheckModule(
       "struct Inner{pointer:u32*?;} struct Outer{child:Inner;}", false,
       "values");
-  program.units.push_back(testing::ParseModule("struct Box<T: Share>{value:T;}",
+  program.m_Units.push_back(testing::ParseModule("struct Box<T: Share>{value:T;}",
                                                "contract", false));
-  auto& unit = *program.units[0];
-  auto& params = program.units[1]->module.structures[0].generics;
+  auto& unit = *program.m_Units[0];
+  auto& params = program.m_Units[1]->m_Module.m_Structures[0].m_Generics;
   // The second module supplies declaration spans without running a new
   // signature pass.
-  params.at(0).share_bound = true;
-  const Type& outer = unit.module.structures[1].type;
-  Require(BoundOwner(program, params) == program.units[1].get() &&
+  params.at(0).m_ShareBound = true;
+  const Type& outer = unit.m_Module.m_Structures[1].m_Type;
+  Require(BoundOwner(program, params) == program.m_Units[1].get() &&
               !MarkerType(program, outer, MarkerKind::kShare),
           "bound declaration or marker mismatch");
   ClearThreadBail();
   CheckInstanceBounds(program, params, {outer}, "Box", unit, {2, 3});
   const bool failed = CurrentThreadBail() == ThreadBailKind::Stop;
   ClearThreadBail();
-  Require(failed && unit.source->m_Diagnostics.size() == 1,
+  Require(failed && unit.m_Source->m_Diagnostics.size() == 1,
           "missing marker error");
-  const auto& diagnostic = unit.source->m_Diagnostics[0];
+  const auto& diagnostic = unit.m_Source->m_Diagnostics[0];
   Require(diagnostic.m_Code == "E0863" && diagnostic.m_Facts &&
               diagnostic.m_Facts->m_Operation == "instantiate-type",
           "marker diagnostic changed");

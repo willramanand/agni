@@ -30,135 +30,135 @@ namespace Agni {
 void Instantiator::ClosureCall(Expr& c, Span span) {
   // d4 slice 2 (D752): an FnOnce-bounded call passes `move f` (args[0] typed F
   // itself).
-  const bool by_value = c.args[0]->kind == Expr::Move;
-  const Type target = by_value ? c.args[0]->type : *c.args[0]->type.element;
+  const bool by_value = c.m_Args[0]->m_Kind == Expr::Move;
+  const Type target = by_value ? c.m_Args[0]->m_Type : *c.m_Args[0]->m_Type.m_Element;
   // d3 slice 5 (D750): F = `&Fn(A): R` / `&mut FnMut(A): R` -> a vtable slot 0
   // call on the fat reference (as the checker shapes a direct `&Fn` call).
   const bool fn_reference =
-      target.interface_reference() && target.element->fn_interface();
-  if (target.fn_pointer() || fn_reference) {
+      target.InterfaceReference() && target.m_Element->FnInterface();
+  if (target.FnPointer() || fn_reference) {
     // By value (`&f` / `move f` here) -> `f`; d3 slice 3 `f: &F` -> `*f`.
-    if (c.args[0]->kind == Expr::Borrow || by_value) {
-      auto callee = std::move(c.args[0]->args[0]);
-      c.args[0] = std::move(callee);
+    if (c.m_Args[0]->m_Kind == Expr::Borrow || by_value) {
+      auto callee = std::move(c.m_Args[0]->m_Args[0]);
+      c.m_Args[0] = std::move(callee);
     } else {
-      auto deref = make_expr();
-      deref->kind = Expr::Dereference;
-      deref->span = c.args[0]->span;
-      deref->type = target;
-      deref->is_place = true;
-      deref->args.push_back(std::move(c.args[0]));
-      c.args[0] = std::move(deref);
+      auto deref = MakeExpr();
+      deref->m_Kind = Expr::Dereference;
+      deref->m_Span = c.m_Args[0]->m_Span;
+      deref->m_Type = target;
+      deref->m_IsPlace = true;
+      deref->m_Args.push_back(std::move(c.m_Args[0]));
+      c.m_Args[0] = std::move(deref);
     }
-    c.link_name.Clear();
-    c.dyn_slot = fn_reference ? 0 : Expr::fn_pointer_slot;
-    c.dyn_interface = nullptr;
+    c.m_LinkName.Clear();
+    c.m_DynSlot = fn_reference ? 0 : Expr::k_FnPointerSlot;
+    c.m_DynInterface = nullptr;
     return;
   }
   const Structure* found =
-      target.form == Type::Named ? FindStructureSv(target.name.str()) : nullptr;
-  if (!found || !found->closure) {
+      target.m_Form == Type::Form::Named ? FindStructureSv(target.m_Name.Str()) : nullptr;
+  if (!found || !found->m_Closure) {
     Fail(current_unit_, "E0102",
          "internal: a closure-bound call in a generic instance got " +
-             display_diagnostic_type(program_, target),
+             DisplayDiagnosticType(program_, target),
          span);
     return;
   }
-  const Function& closure = *found->closure;
+  const Function& closure = *found->m_Closure;
   // `move f` on an Fn / FnMut closure type: its fn takes the env by reference,
   // so the call borrows `f` (dropped at its scope end as usual); an FnOnce env
   // stays by value.
-  if (by_value && !found->closure_once) {
-    c.args[0]->kind = Expr::Borrow;
-    c.args[0]->text = found->closure_mutable ? "&mut" : "&";
-    c.args[0]->type = found->closure_mutable
-                          ? Type::compose(Type::MutableReference, target)
-                          : Type::compose(Type::SharedReference, target);
+  if (by_value && !found->m_ClosureOnce) {
+    c.m_Args[0]->m_Kind = Expr::Borrow;
+    c.m_Args[0]->m_Text = found->m_ClosureMutable ? "&mut" : "&";
+    c.m_Args[0]->m_Type = found->m_ClosureMutable
+                          ? Type::Compose(Type::Form::MutableReference, target)
+                          : Type::Compose(Type::Form::SharedReference, target);
     // The FnOnce bound gave up `f` (owned here, its last use), so an FnMut
     // env's
     // `&mut f` is fine on an immutable binding (`f: F`): the D115 recheck
     // borrows it.
-    if (found->closure_mutable) {
-      for (Expr* place = c.args[0]->args[0].get(); place;
-           place = place->kind == Expr::Member ? place->args[0].get()
+    if (found->m_ClosureMutable) {
+      for (Expr* place = c.m_Args[0]->m_Args[0].Get(); place;
+           place = place->m_Kind == Expr::Member ? place->m_Args[0].Get()
                                                : nullptr) {
-        place->mutable_place = true;
+        place->m_MutablePlace = true;
       }
     }
   }
-  c.text = closure.name;
-  c.link_name = ClosureLink(*found, span, &c);
-  c.dyn_slot = -1;
+  c.m_Text = closure.m_Name;
+  c.m_LinkName = ClosureLink(*found, span, &c);
+  c.m_DynSlot = -1;
 }
 
 std::string Instantiator::ClosureLink(const Structure& env, Span span,
                                       Expr* call_site) {
-  const Function& closure = *env.closure;
-  if (closure.generics.empty() || !env.instance_of) {
-    NoteCallee(closure.link_name);
-    return closure.link_name;
+  const Function& closure = *env.m_Closure;
+  if (closure.m_Generics.empty() || !env.m_InstanceOf) {
+    NoteCallee(closure.m_LinkName);
+    return closure.m_LinkName;
   }
   auto call = std::make_shared<InstanceCall>();
-  call->generic = &closure;
-  call->args = env.instance_args;
-  auto link = instance_link_name(closure.link_name, call->args);
+  call->m_Generic = &closure;
+  call->m_Args = env.m_InstanceArgs;
+  auto link = InstanceLinkName(closure.m_LinkName, call->m_Args);
   if (call_site) {
-    call_site->instance_call = call;
+    call_site->m_InstanceCall = call;
   }
   QueueCallee(call, span);
   return link;
 }
 
 E Instantiator::FnVtable(E c) {
-  const Type concrete = *c->args[0]->type.element;
-  const Type& sig = *c->type.element;
-  if (concrete.owned_closure()) {
+  const Type concrete = *c->m_Args[0]->m_Type.m_Element;
+  const Type& sig = *c->m_Type.m_Element;
+  if (concrete.OwnedClosure()) {
     // A borrow of an erased owner loads the existing vtable at runtime.
     return c;
   }
-  if (concrete.fn_pointer()) {
-    c->link_name = std::string(fn_pointer_vtable);
+  if (concrete.FnPointer()) {
+    c->m_LinkName = std::string(k_FnPointerVtable);
     return c;
   }
-  if (concrete.interface_reference()) {
-    if (concrete != c->type) {
+  if (concrete.InterfaceReference()) {
+    if (concrete != c->m_Type) {
       Fail(current_unit_, "E0901",
-           "a `" + display_diagnostic_type(program_, concrete) +
+           "a `" + DisplayDiagnosticType(program_, concrete) +
                "` through a bounded `&F` as `" +
-               display_diagnostic_type(program_, c->type) +
+               DisplayDiagnosticType(program_, c->m_Type) +
                "` is not implemented yet; pass it as `f: F`",
-           c->span);
+           c->m_Span);
       return c;
     }
-    auto deref = make_expr();
-    deref->kind = Expr::Dereference;
-    deref->span = c->span;
-    deref->type = concrete;
-    deref->is_place = true;
-    deref->args.push_back(std::move(c->args[0]));
+    auto deref = MakeExpr();
+    deref->m_Kind = Expr::Dereference;
+    deref->m_Span = c->m_Span;
+    deref->m_Type = concrete;
+    deref->m_IsPlace = true;
+    deref->m_Args.push_back(std::move(c->m_Args[0]));
     return deref;
   }
-  const Structure* found = concrete.form == Type::Named
-                               ? FindStructureSv(concrete.name.str())
+  const Structure* found = concrete.m_Form == Type::Form::Named
+                               ? FindStructureSv(concrete.m_Name.Str())
                                : nullptr;
-  if (!found || !found->closure) {
+  if (!found || !found->m_Closure) {
     Fail(current_unit_, "E0102",
          "internal: a bounded `&F` as `&Fn` in a generic instance got " +
-             display_diagnostic_type(program_, concrete),
-         c->span);
+             DisplayDiagnosticType(program_, concrete),
+         c->m_Span);
     return c;
   }
-  c->link_name = "crux_vt$" + concrete.name.str() + '$' +
-                 sig.name.str().substr(0, sig.name.str().find('('));
-  c->field_names = {ClosureLink(*found, c->span)};
+  c->m_LinkName = "crux_vt$" + concrete.m_Name.Str() + '$' +
+                 sig.m_Name.Str().substr(0, sig.m_Name.Str().find('('));
+  c->m_FieldNames = {ClosureLink(*found, c->m_Span)};
   return c;
 }
 
 E Instantiator::CloneNode(const Expr& e) {
-  auto c = make_expr();
-  c->kind = e.kind;
-  c->span = e.span;
-  c->text = e.text;
+  auto c = MakeExpr();
+  c->m_Kind = e.m_Kind;
+  c->m_Span = e.m_Span;
+  c->m_Text = e.m_Text;
   return c;
 }
 

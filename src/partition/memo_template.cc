@@ -26,37 +26,37 @@ class TemplateScan {
                MemoTemplate& meta)
       : instantiator_(instantiator), tmpl_(tmpl), meta_(meta) {}
   void Run() {
-    RecordType(tmpl_.result);
-    for (const auto& p : tmpl_.parameters) {
-      RecordType(p.type);
+    RecordType(tmpl_.m_Result);
+    for (const auto& p : tmpl_.m_Parameters) {
+      RecordType(p.m_Type);
     }
 
     meta_.parallel = true;
-    Inspect(*tmpl_.body);
+    Inspect(*tmpl_.m_Body);
   }
 
  private:
   void RecordType(const Type& t) {
-    if (((t.traits && t.traits->parametric) || t.form == Type::Result) &&
-        !t.name.empty() && seen_types_.insert(t.name.str()).second) {
+    if (((t.m_Traits && t.m_Traits->m_Parametric) || t.m_Form == Type::Form::Result) &&
+        !t.m_Name.Empty() && seen_types_.insert(t.m_Name.Str()).second) {
       Instantiator::ParamWarmSpec spec{&t, nullptr, -1};
-      if (t.traits && t.traits->parametric) {
+      if (t.m_Traits && t.m_Traits->m_Parametric) {
         const void* owner_decl = nullptr;
         const std::vector<Type>* inst_args = nullptr;
-        if (const Structure* st = instantiator_.FindStructure(t.name);
-            st && st->instance_of) {
-          owner_decl = st->instance_of;
-          inst_args = &st->instance_args;
+        if (const Structure* st = instantiator_.FindStructure(t.m_Name);
+            st && st->m_InstanceOf) {
+          owner_decl = st->m_InstanceOf;
+          inst_args = &st->m_InstanceArgs;
         } else if (const Enumeration* en =
-                       instantiator_.FindEnumeration(t.name);
-                   en && en->instance_of) {
-          owner_decl = en->instance_of;
-          inst_args = &en->instance_args;
+                       instantiator_.FindEnumeration(t.m_Name);
+                   en && en->m_InstanceOf) {
+          owner_decl = en->m_InstanceOf;
+          inst_args = &en->m_InstanceArgs;
         }
         if (owner_decl && inst_args && inst_args->size() == 1 &&
-            (*inst_args)[0].form == Type::Parameter) {
-          for (size_t gi = 0; gi < tmpl_.generics.size(); ++gi) {
-            if (tmpl_.generics[gi].name == (*inst_args)[0].name) {
+            (*inst_args)[0].m_Form == Type::Form::Parameter) {
+          for (size_t gi = 0; gi < tmpl_.m_Generics.size(); ++gi) {
+            if (tmpl_.m_Generics[gi].m_Name == (*inst_args)[0].m_Name) {
               spec.owner_decl = owner_decl;
               spec.single_arg_idx = static_cast<int>(gi);
               break;
@@ -66,76 +66,76 @@ class TemplateScan {
       }
       meta_.param_types.push_back(spec);
     }
-    if (t.element) {
-      RecordType(*t.element);
+    if (t.m_Element) {
+      RecordType(*t.m_Element);
     }
-    if (t.error) {
-      RecordType(*t.error);
+    if (t.m_Error) {
+      RecordType(*t.m_Error);
     }
-    if (t.params) {
-      for (const auto& p : *t.params) {
+    if (t.m_Params) {
+      for (const auto& p : *t.m_Params) {
         RecordType(p);
       }
     }
   }
   void Inspect(const Expr& e) {
-    if (e.kind == Expr::Boolean && e.link_name == deferred_static_assert_mark) {
+    if (e.m_Kind == Expr::Boolean && e.m_LinkName == deferred_static_assert_mark) {
       meta_.parallel = false;
     }
-    RecordType(e.type);
-    RecordType(e.cast_type);
-    for (const auto& a : e.args) {
+    RecordType(e.m_Type);
+    RecordType(e.m_CastType);
+    for (const auto& a : e.m_Args) {
       if (a) {
         Inspect(*a);
       }
     }
-    for (const auto& arm : e.arms) {
+    for (const auto& arm : e.m_Arms) {
       if (arm) {
-        if (arm->guard) {
-          Inspect(*arm->guard);
+        if (arm->m_Guard) {
+          Inspect(*arm->m_Guard);
         }
-        if (arm->expr) {
-          Inspect(*arm->expr);
+        if (arm->m_Expr) {
+          Inspect(*arm->m_Expr);
         }
-        if (arm->body) {
-          Inspect(*arm->body);
+        if (arm->m_Body) {
+          Inspect(*arm->m_Body);
         }
       }
     }
   }
   void Inspect(const Stmt& st) {
-    if (st.kind == Stmt::ConstFor) {
+    if (st.m_Kind == Stmt::ConstFor) {
       meta_.parallel = false;
     }
-    RecordType(st.type);
-    if (st.destructure) {
-      RecordType(st.destructure->type);
+    RecordType(st.m_Type);
+    if (st.m_Destructure) {
+      RecordType(st.m_Destructure->m_Type);
     }
-    if (st.init) {
-      Inspect(*st.init);
+    if (st.m_Init) {
+      Inspect(*st.m_Init);
     }
-    if (st.condition) {
-      Inspect(*st.condition);
+    if (st.m_Condition) {
+      Inspect(*st.m_Condition);
     }
-    if (st.place) {
-      Inspect(*st.place);
+    if (st.m_Place) {
+      Inspect(*st.m_Place);
     }
-    if (st.expr) {
-      Inspect(*st.expr);
+    if (st.m_Expr) {
+      Inspect(*st.m_Expr);
     }
-    if (st.increment) {
-      Inspect(*st.increment);
+    if (st.m_Increment) {
+      Inspect(*st.m_Increment);
     }
-    for (const auto& ch : st.statements) {
+    for (const auto& ch : st.m_Statements) {
       if (ch) {
         Inspect(*ch);
       }
     }
-    if (st.body) {
-      Inspect(*st.body);
+    if (st.m_Body) {
+      Inspect(*st.m_Body);
     }
-    if (st.otherwise) {
-      Inspect(*st.otherwise);
+    if (st.m_Otherwise) {
+      Inspect(*st.m_Otherwise);
     }
   }
   const Instantiator& instantiator_;
@@ -149,7 +149,7 @@ MemoTemplate AnalyzeMemoTemplate(const Instantiator& instantiator,
                                  const Function& tmpl) {
   MemoTemplate meta;
   meta.next_sym = MaxSymbolInFn(tmpl) + 1;
-  if (tmpl.body) {
+  if (tmpl.m_Body) {
     TemplateScan(instantiator, tmpl, meta).Run();
   }
   return meta;

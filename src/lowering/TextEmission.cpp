@@ -14,7 +14,7 @@ namespace Agni
 auto llvm_ir(const Program& program, const Partition& partition, size_t cgu, const LoweringOptions& options)
     -> LowerTextOutcome
 {
-    const auto& target = *program.target;
+    const auto& target = *program.m_Target;
     lowering::IrTypes types;
     lowering::TextSink sink(types, target.llvm_datalayout, target.llvm_triple);
     auto outcome = lowering::Lower(program, partition, cgu, options, types, sink);

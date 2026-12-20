@@ -31,64 +31,64 @@ namespace Agni {
 
 bool Instantiator::StdOpsCall(const Expr& e) const {
   // The checker resolves the method call to a Call node.
-  return (e.kind == Expr::Call || e.kind == Expr::MethodCall) &&
-         e.link_name.StartsWith("crux_bound$") &&
-         program_.operator_role(e.bound_interface) != LangItem::Count;
+  return (e.m_Kind == Expr::Call || e.m_Kind == Expr::MethodCall) &&
+         e.m_LinkName.StartsWith("crux_bound$") &&
+         program_.OperatorRole(e.m_BoundInterface) != LangItem::Count;
 }
 
 bool Instantiator::ScalarReceiver(const Expr& c) {
-  if (c.args.empty()) {
+  if (c.m_Args.empty()) {
     return false;
   }
-  Type type = c.args[0]->type;
-  while (type.reference()) {
-    type = *type.element;
+  Type type = c.m_Args[0]->m_Type;
+  while (type.Reference()) {
+    type = *type.m_Element;
   }
-  return type.form == Type::Named &&
-         (type.numeric() || type.name == "bool" || type.character());
+  return type.m_Form == Type::Form::Named &&
+         (type.Numeric() || type.m_Name == "bool" || type.Character());
 }
 
 bool Instantiator::StatementConformance(const Expr& e, const Expr& c) {
-  if (!e.bound_arguments) {
+  if (!e.m_BoundArguments) {
     return false;
   }
-  Type self = c.args[0]->type;
-  while (self.reference()) {
-    self = *self.element;
+  Type self = c.m_Args[0]->m_Type;
+  while (self.Reference()) {
+    self = *self.m_Element;
   }
-  return std::ranges::any_of(*e.bound_arguments,
+  return std::ranges::any_of(*e.m_BoundArguments,
                              [&](const Type& a) { return a != self; });
 }
 
 E Instantiator::OperandValue(E e) {
-  if (e->kind == Expr::Borrow) {
-    e = std::move(e->args[0]);
-    if (e->kind == Expr::Temporary) {
-      e = std::move(e->args[0]);
+  if (e->m_Kind == Expr::Borrow) {
+    e = std::move(e->m_Args[0]);
+    if (e->m_Kind == Expr::Temporary) {
+      e = std::move(e->m_Args[0]);
     }
     return e;
   }
-  while (e->type.reference()) {
-    auto deref = make_expr();
-    deref->kind = Expr::Dereference;
-    deref->span = e->span;
-    deref->type = *e->type.element;
-    deref->is_place = true;
-    deref->args.push_back(std::move(e));
+  while (e->m_Type.Reference()) {
+    auto deref = MakeExpr();
+    deref->m_Kind = Expr::Dereference;
+    deref->m_Span = e->m_Span;
+    deref->m_Type = *e->m_Type.m_Element;
+    deref->m_IsPlace = true;
+    deref->m_Args.push_back(std::move(e));
     e = std::move(deref);
   }
   return e;
 }
 
 E Instantiator::BuiltinOperator(E& call, const std::string& op, bool compare) {
-  auto b = make_expr();
-  b->span = call->span;
-  b->text = op;
-  for (auto& a : call->args) {
-    b->args.push_back(OperandValue(std::move(a)));
+  auto b = MakeExpr();
+  b->m_Span = call->m_Span;
+  b->m_Text = op;
+  for (auto& a : call->m_Args) {
+    b->m_Args.push_back(OperandValue(std::move(a)));
   }
-  b->kind = b->args.size() == 1 ? Expr::Unary : Expr::Binary;
-  b->type = compare ? Type{"bool"} : b->args[0]->type;
+  b->m_Kind = b->m_Args.size() == 1 ? Expr::Unary : Expr::Binary;
+  b->m_Type = compare ? Type{"bool"} : b->m_Args[0]->m_Type;
   return b;
 }
 
@@ -103,71 +103,71 @@ const Instantiator::MetaScope* Instantiator::FindMetaScope(int symbol) const {
 
 E Instantiator::RewriteMetaVariantCall(const Expr& e, const std::string& method,
                                        const MetaScope& scope) {
-  const Variant& var = scope.enumeration->variants[scope.variant_index];
+  const Variant& var = scope.enumeration->m_Variants[scope.variant_index];
   auto make_bool = [&](bool val) {
-    auto b = make_expr();
-    b->kind = Expr::Boolean;
-    b->span = e.span;
-    b->text = val ? "true" : "false";
-    b->constant = Wide{val ? 1 : 0};
-    b->type = Type{"bool"};
+    auto b = MakeExpr();
+    b->m_Kind = Expr::Boolean;
+    b->m_Span = e.m_Span;
+    b->m_Text = val ? "true" : "false";
+    b->m_Constant = Wide{val ? 1 : 0};
+    b->m_Type = Type{"bool"};
     return b;
   };
   if (method == "Variant.name") {
-    auto s = make_expr();
-    s->kind = Expr::Integer;
-    s->literal = Expr::Literal::Text;
-    s->span = e.span;
-    s->text = var.name;
-    s->type = Substitute(e.type);
+    auto s = MakeExpr();
+    s->m_Kind = Expr::Integer;
+    s->m_Literal = Expr::Literal::Text;
+    s->m_Span = e.m_Span;
+    s->m_Text = var.m_Name;
+    s->m_Type = Substitute(e.m_Type);
     return s;
   }
   if (method == "Variant.tag") {
-    auto u = make_expr();
-    u->kind = Expr::Integer;
-    u->literal = Expr::Literal::Number;
-    u->span = e.span;
-    u->text = std::to_string(scope.variant_index);
-    u->constant = Wide{scope.variant_index};
-    u->type = Type{"usize"};
+    auto u = MakeExpr();
+    u->m_Kind = Expr::Integer;
+    u->m_Literal = Expr::Literal::Number;
+    u->m_Span = e.m_Span;
+    u->m_Text = std::to_string(scope.variant_index);
+    u->m_Constant = Wide{scope.variant_index};
+    u->m_Type = Type{"usize"};
     return u;
   }
   if (method == "Variant.has") {
-    const Type ann = Substitute(e.instance_call->args[1]);
+    const Type ann = Substitute(e.m_InstanceCall->m_Args[1]);
     const bool found = std::ranges::any_of(
-        var.user_annotations, [&](const UserAnnotation& ua) {
-          return ua.resolved_struct == ann.name.str();
+        var.m_UserAnnotations, [&](const UserAnnotation& ua) {
+          return ua.m_ResolvedStruct == ann.m_Name.Str();
         });
     return make_bool(found);
   }
   if (method == "Variant.annotation") {
-    const Type ann = Substitute(e.instance_call->args[1]);
-    const Type opt_type = Substitute(e.type);
-    for (const auto& ua : var.user_annotations) {
-      if (ua.resolved_struct == ann.name.str() && ua.evaluated) {
-        auto p = make_expr();
-        p->kind = Expr::Present;
-        p->span = e.span;
-        p->type = opt_type;
-        p->args.push_back(clone_constant_expr(*ua.evaluated, e.span));
+    const Type ann = Substitute(e.m_InstanceCall->m_Args[1]);
+    const Type opt_type = Substitute(e.m_Type);
+    for (const auto& ua : var.m_UserAnnotations) {
+      if (ua.m_ResolvedStruct == ann.m_Name.Str() && ua.m_Evaluated) {
+        auto p = MakeExpr();
+        p->m_Kind = Expr::Present;
+        p->m_Span = e.m_Span;
+        p->m_Type = opt_type;
+        p->m_Args.push_back(clone_constant_expr(*ua.m_Evaluated, e.m_Span));
         return p;
       }
     }
-    auto n = make_expr();
-    n->kind = Expr::Null;
-    n->span = e.span;
-    n->type = opt_type;
+    auto n = MakeExpr();
+    n->m_Kind = Expr::Null;
+    n->m_Span = e.m_Span;
+    n->m_Type = opt_type;
     return n;
   }
   // Variant.is(e: &E): bool
-  auto p = make_expr();
-  p->kind = Expr::PointerMethod;
-  p->span = e.span;
-  p->text = "meta_variant_is";
-  p->type = Type{"bool"};
-  p->symbol = static_cast<int>(scope.variant_index);
-  p->cast_type = scope.target_type;
-  p->args.push_back(Clone(*e.args[1]));
+  auto p = MakeExpr();
+  p->m_Kind = Expr::PointerMethod;
+  p->m_Span = e.m_Span;
+  p->m_Text = "meta_variant_is";
+  p->m_Type = Type{"bool"};
+  p->m_Symbol = static_cast<int>(scope.variant_index);
+  p->m_CastType = scope.target_type;
+  p->m_Args.push_back(Clone(*e.m_Args[1]));
   return p;
 }
 

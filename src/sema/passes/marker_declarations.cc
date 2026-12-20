@@ -27,7 +27,7 @@ namespace Agni {
 // H4.1 / LC3 / LC6: conformance to builtin marker or capability (`Share`,
 // `Transfer`, `ReloadSafe`, `Copy`, `Plain`, not a user item so named).
 bool IsMarkerOverride(const Unit& unit, const ConformanceDecl& decl) {
-  const std::string path = decl.interface_type.name;
+  const std::string path = decl.m_InterfaceType.m_Name;
   return (path == "Share" || path == "Transfer" || path == "ReloadSafe" ||
           path == "Copy" || path == "Plain" || path == "NoDrop" ||
           path == "Owned") &&
@@ -43,38 +43,38 @@ namespace {
 // (satisfies_interface), and a bounded member `fn Box<T: ops::Eq>.eq` may serve
 // it.
 bool ConditionalConformance(Module& module, ConformanceDecl& decl) {
-  const std::string target = decl.target.name.str();
+  const std::string target = decl.m_Target.m_Name.Str();
   const auto same_params = [&](const std::vector<GenericParam>& generics) {
-    if (generics.size() != decl.statement_generics.size()) {
+    if (generics.size() != decl.m_StatementGenerics.size()) {
       return false;
     }
     for (size_t i = 0; i < generics.size(); ++i) {
-      const auto& sg = decl.statement_generics[i];
-      if (generics[i].const_type) {
+      const auto& sg = decl.m_StatementGenerics[i];
+      if (generics[i].m_ConstType) {
         if (!ConstHeadParamMatches(generics[i], sg)) {
           return false;
         }
-      } else if (generics[i].name != sg.name || sg.const_type) {
+      } else if (generics[i].m_Name != sg.m_Name || sg.m_ConstType) {
         return false;
       }
     }
     return true;
   };
-  for (size_t i = 0; i < module.structures.size(); ++i) {
-    if (module.structures[i].name == target &&
-        same_params(module.structures[i].generics)) {
-      decl.owner = i;
-      decl.owner_enumeration = false;
-      decl.statement = false;
+  for (size_t i = 0; i < module.m_Structures.size(); ++i) {
+    if (module.m_Structures[i].m_Name == target &&
+        same_params(module.m_Structures[i].m_Generics)) {
+      decl.m_Owner = i;
+      decl.m_OwnerEnumeration = false;
+      decl.m_Statement = false;
       return true;
     }
   }
-  for (size_t i = 0; i < module.enumerations.size(); ++i) {
-    if (module.enumerations[i].name == target &&
-        same_params(module.enumerations[i].generics)) {
-      decl.owner = i;
-      decl.owner_enumeration = true;
-      decl.statement = false;
+  for (size_t i = 0; i < module.m_Enumerations.size(); ++i) {
+    if (module.m_Enumerations[i].m_Name == target &&
+        same_params(module.m_Enumerations[i].m_Generics)) {
+      decl.m_Owner = i;
+      decl.m_OwnerEnumeration = true;
+      decl.m_Statement = false;
       return true;
     }
   }
@@ -132,8 +132,8 @@ std::vector<uint8_t> MarkerNeeds(Unit& unit, const ConformanceDecl& decl,
                                  const std::vector<GenericParam>& generics,
                                  uint8_t need_mode, SemaBailKind& bail) {
   bail = SemaBailKind::None;
-  auto& source = *unit.source;
-  const std::string& path = decl.interface_type.name;
+  auto& source = *unit.m_Source;
+  const std::string& path = decl.m_InterfaceType.m_Name;
   const char* cond_code = need_mode == 1         ? "E0102"
                           : need_mode == 2       ? "E0832"
                           : path == "ReloadSafe" ? "E0864"
@@ -141,28 +141,28 @@ std::vector<uint8_t> MarkerNeeds(Unit& unit, const ConformanceDecl& decl,
   std::vector<uint8_t> needs;
   std::vector<std::pair<std::string, Span>> names;
   bool any = false;
-  if (!decl.statement_generics.empty()) {
-    for (const auto& p : decl.statement_generics) {
-      if (need_mode == 3 && !p.bounds.empty()) {
+  if (!decl.m_StatementGenerics.empty()) {
+    for (const auto& p : decl.m_StatementGenerics) {
+      if (need_mode == 3 && !p.m_Bounds.empty()) {
         bail = FailNonThrowing(
             source, cond_code,
             "`impl not " + path +
                 "` cannot have conditional type-parameter bounds",
-            p.span);
+            p.m_Span);
         return {};
       }
-      names.emplace_back(p.name, p.span);
+      names.emplace_back(p.m_Name, p.m_Span);
       uint8_t need = 0;
-      for (const auto& bound : p.bounds) {
-        if (HasScopeItem(unit, bound) || p.const_type) {
+      for (const auto& bound : p.m_Bounds) {
+        if (HasScopeItem(unit, bound) || p.m_ConstType) {
           std::string msg = "unsupported conditional parameter bound '";
-          msg += p.name;
+          msg += p.m_Name;
           msg += ": ";
           msg += bound;
           msg += "' on `";
           msg += path;
           msg += '`';
-          bail = FailNonThrowing(source, cond_code, msg, p.span);
+          bail = FailNonThrowing(source, cond_code, msg, p.m_Span);
           return {};
         }
         if (need_mode == 1) {
@@ -171,98 +171,98 @@ std::vector<uint8_t> MarkerNeeds(Unit& unit, const ConformanceDecl& decl,
                 source, "E0102",
                 "a `Copy` promise bounds its parameters by `Copy` or "
                 "`Plain` only; '" +
-                    p.name + ": " + bound + "' is not allowed",
-                p.span);
+                    p.m_Name + ": " + bound + "' is not allowed",
+                p.m_Span);
             return {};
           }
-          need |= bound == "Copy" ? marker_need_copy : marker_need_plain;
+          need |= bound == "Copy" ? MarkerNeedCopy : MarkerNeedPlain;
         } else if (need_mode == 2) {
           if (bound != "Plain") {
             bail = FailNonThrowing(
                 source, "E0832",
                 "a `Plain` promise bounds its parameters by `Plain` "
                 "only; '" +
-                    p.name + ": " + bound + "' is not allowed",
-                p.span);
+                    p.m_Name + ": " + bound + "' is not allowed",
+                p.m_Span);
             return {};
           }
-          need |= marker_need_plain;
+          need |= MarkerNeedPlain;
         } else {
           if (bound != "Share" && bound != "Transfer" &&
               bound != "ReloadSafe") {
             std::string message =
                 "a marker statement bounds its parameters by "
                 "`Share` / `Transfer` / `ReloadSafe` only; '";
-            message += p.name;
+            message += p.m_Name;
             message += ": ";
             message += bound;
             message += "' is not a marker condition";
             auto d = diagnostic_rules::error(
-                source, diagnostic_rules::marker_condition, p.span,
+                source, diagnostic_rules::marker_condition, p.m_Span,
                 std::move(message), "constrain-marker",
                 "Review the declaration and restrict its conditions to marker "
                 "bounds.");
-            d.m_Facts->m_Place = p.name;
-            if (decl.interface_span.m_Start < decl.interface_span.m_End &&
-                decl.interface_span.m_End <= source.m_Text.size()) {
+            d.m_Facts->m_Place = p.m_Name;
+            if (decl.m_InterfaceSpan.m_Start < decl.m_InterfaceSpan.m_End &&
+                decl.m_InterfaceSpan.m_End <= source.m_Text.size()) {
               d.m_Facts->m_Origin.push_back(
-                  {"contract", source.Locate(decl.interface_span),
+                  {"contract", source.Locate(decl.m_InterfaceSpan),
                    "this marker depends on the condition"});
             }
             bail = RecordStop(source, std::move(d));
             return {};
           }
-          need |= bound == "Share"      ? marker_need_share
-                  : bound == "Transfer" ? marker_need_transfer
-                                        : marker_need_reload_safe;
+          need |= bound == "Share"      ? MarkerNeedShare
+                  : bound == "Transfer" ? MarkerNeedTransfer
+                                        : MarkerNeedReloadSafe;
         }
       }
       any = any || need != 0;
       needs.push_back(need);
     }
-  } else if (decl.target.args) {
-    for (const auto& argument : *decl.target.args) {
-      if (argument.value || argument.type.form != Type::Named ||
-          argument.type.args ||
-          argument.type.name.str().find("::") != std::string::npos) {
+  } else if (decl.m_Target.m_Args) {
+    for (const auto& argument : *decl.m_Target.m_Args) {
+      if (argument.m_Value || argument.m_Type.m_Form != Type::Form::Named ||
+          argument.m_Type.m_Args ||
+          argument.m_Type.m_Name.Str().find("::") != std::string::npos) {
         auto d = diagnostic_rules::error(
-            source, diagnostic_rules::marker_arguments, decl.target_span,
+            source, diagnostic_rules::marker_arguments, decl.m_TargetSpan,
             "a capability statement names the type's parameters "
             "(`Wrap<T: Copy> impl Copy;`), not type arguments",
             "declare-marker",
             "Review the declaration for every instance before naming the "
             "declared "
             "parameters.");
-        if (argument.span.m_Start < argument.span.m_End &&
-            argument.span.m_End <= source.m_Text.size()) {
+        if (argument.m_Span.m_Start < argument.m_Span.m_End &&
+            argument.m_Span.m_End <= source.m_Text.size()) {
           d.m_Facts->m_Origin.push_back(
-              {"expression", source.Locate(argument.span),
+              {"expression", source.Locate(argument.m_Span),
                "this argument is not a parameter name"});
         }
         bail = RecordStop(source, std::move(d));
         return {};
       }
-      names.emplace_back(argument.type.name.str(), argument.span);
+      names.emplace_back(argument.m_Type.m_Name.Str(), argument.m_Span);
       needs.push_back(0);
     }
   }
   if (needs.size() != generics.size() &&
       (!needs.empty() || !generics.empty())) {
     std::string message = "'";
-    message += decl.target.name.str();
+    message += decl.m_Target.m_Name.Str();
     message += "' has ";
     message += std::to_string(generics.size());
     message += " type parameter(s); the statement names ";
     message += std::to_string(needs.size());
-    bail = FailNonThrowing(source, "E0102", message, decl.target_span);
+    bail = FailNonThrowing(source, "E0102", message, decl.m_TargetSpan);
     return {};
   }
   for (size_t i = 0; i < names.size(); ++i) {
-    if (names[i].first != generics[i].name) {
+    if (names[i].first != generics[i].m_Name) {
       std::string message =
           "a capability statement names the type's parameters as "
           "declared: '";
-      message += generics[i].name;
+      message += generics[i].m_Name;
       message += "', not '";
       message += names[i].first;
       message += "' (a head is every instance, not one type argument)";
@@ -271,11 +271,11 @@ std::vector<uint8_t> MarkerNeeds(Unit& unit, const ConformanceDecl& decl,
           std::move(message), "declare-marker",
           "Use the declared parameter names in order after reviewing the "
           "declaration.");
-      if (generics[i].span.m_Start < generics[i].span.m_End &&
-          generics[i].span.m_End <= source.m_Text.size()) {
+      if (generics[i].m_Span.m_Start < generics[i].m_Span.m_End &&
+          generics[i].m_Span.m_End <= source.m_Text.size()) {
         d.m_Facts->m_Origin.push_back(
-            {"declaration", source.Locate(generics[i].span),
-             "parameter '" + generics[i].name + "' is declared here"});
+            {"declaration", source.Locate(generics[i].m_Span),
+             "parameter '" + generics[i].m_Name + "' is declared here"});
       }
       bail = RecordStop(source, std::move(d));
       return {};
@@ -292,32 +292,32 @@ std::vector<uint8_t> MarkerNeeds(Unit& unit, const ConformanceDecl& decl,
 // exception to E0415; `///` above the statement) grants the marker to the
 // instances whose arguments meet the head's bounds (marker_rule).
 void RegisterMarkerOverrides(Unit& unit, DeclarationRecovery& recovery) {
-  auto& module = unit.module;
-  auto& source = *unit.source;
+  auto& module = unit.m_Module;
+  auto& source = *unit.m_Source;
   std::set<std::pair<std::string, uint8_t>>
       seen;  // (type, capability) already declared
-  for (auto& decl : module.conformances) {
-    const std::string path = decl.interface_type.name;
+  for (auto& decl : module.m_Conformances) {
+    const std::string path = decl.m_InterfaceType.m_Name;
     if (!IsMarkerOverride(unit, decl)) {
-      if (decl.negated) {
+      if (decl.m_Negated) {
         recovery.Check(source, decl, [&]() -> SemaBailKind {
           return FailNonThrowing(
               source, "E0863",
               "`impl not " + path +
                   "` is not supported; `impl not ...` supports only `Share`, "
                   "`Transfer`, `ReloadSafe`, and `Copy`",
-              decl.interface_span);
+              decl.m_InterfaceSpan);
         });
         continue;
       }
-      if (!decl.statement_generics.empty() &&
+      if (!decl.m_StatementGenerics.empty() &&
           !ConditionalConformance(module, decl)) {
         const bool may_be_foreign_or_opt =
-            (decl.target.name == "Option" && !decl.target.args &&
+            (decl.m_Target.m_Name == "Option" && !decl.m_Target.m_Args &&
              !HasScopeItem(unit, "Option")) ||
-            (decl.target.name == "Result" && !decl.target.args &&
+            (decl.m_Target.m_Name == "Result" && !decl.m_Target.m_Args &&
              !HasScopeItem(unit, "Result")) ||
-            decl.target.name.str().find('.') != std::string::npos;
+            decl.m_Target.m_Name.Str().find('.') != std::string::npos;
         if (!may_be_foreign_or_opt) {
           recovery.Check(source, decl, [&]() -> SemaBailKind {
             return FailNonThrowing(
@@ -327,7 +327,7 @@ void RegisterMarkerOverrides(Unit& unit, DeclarationRecovery& recovery) {
                 "parameters in order, or `Option<T: ...>` / a module-qualified "
                 "foreign generic type, or a conditional capability promise / "
                 "marker statement",
-                decl.target_span);
+                decl.m_TargetSpan);
           });
         }
       }
@@ -341,19 +341,19 @@ void RegisterMarkerOverrides(Unit& unit, DeclarationRecovery& recovery) {
                              : is_copy        ? "E0102"
                              : is_reload_safe ? "E0864"
                                               : "E0863";
-      if (decl.interface_type.args) {
+      if (decl.m_InterfaceType.m_Args) {
         return FailNonThrowing(source, cap_code,
                                "'" + path + "' takes no type arguments",
-                               decl.interface_span);
+                               decl.m_InterfaceSpan);
       }
-      if (decl.negated && is_plain) {
+      if (decl.m_Negated && is_plain) {
         return FailNonThrowing(
             source, "E0863",
             "`impl not Plain` is not supported; `impl not ...` supports only "
             "`Share`, `Transfer`, `ReloadSafe`, and `Copy`",
-            decl.interface_span);
+            decl.m_InterfaceSpan);
       }
-      if (!decl.negated && !decl.unsafe_marker && !is_copy && !is_plain) {
+      if (!decl.m_Negated && !decl.m_UnsafeMarker && !is_copy && !is_plain) {
         std::string message = "'";
         message += path;
         message +=
@@ -362,84 +362,84 @@ void RegisterMarkerOverrides(Unit& unit, DeclarationRecovery& recovery) {
         message += path;
         message += "` with a `///` comment stating that invariant";
         if (is_reload_safe) {
-          return FailNonThrowing(source, "E0864", message, decl.interface_span);
+          return FailNonThrowing(source, "E0864", message, decl.m_InterfaceSpan);
         }
         auto d = diagnostic_rules::error(
-            source, diagnostic_rules::marker_inferred, decl.interface_span,
+            source, diagnostic_rules::marker_inferred, decl.m_InterfaceSpan,
             std::move(message), "declare-marker",
             "Remove the explicit marker and let the "
             "compiler check the type's fields.");
-        if (decl.interface_span.m_Start < decl.interface_span.m_End &&
-            decl.interface_span.m_End <= source.m_Text.size()) {
+        if (decl.m_InterfaceSpan.m_Start < decl.m_InterfaceSpan.m_End &&
+            decl.m_InterfaceSpan.m_End <= source.m_Text.size()) {
           d.m_Facts->m_Origin.push_back(
-              {"declaration", source.Locate(decl.interface_span),
+              {"declaration", source.Locate(decl.m_InterfaceSpan),
                path + " is inferred structurally"});
         }
         return RecordStop(source, std::move(d));
       }
-      if ((is_copy || is_plain) && decl.unsafe_marker) {
+      if ((is_copy || is_plain) && decl.m_UnsafeMarker) {
         return FailNonThrowing(
             source, cap_code,
             "'" + path +
                 "' is structurally checked and cannot be asserted unsafely",
-            decl.span);
+            decl.m_Span);
       }
       const uint8_t kind_id = path == "Share"        ? 0
                               : path == "Transfer"   ? 1
                               : path == "ReloadSafe" ? 2
                               : is_copy              ? 3
                                                      : 4;
-      const std::string target = decl.target.name.str();
+      const std::string target = decl.m_Target.m_Name.Str();
       Structure* structure = nullptr;
       Enumeration* enumeration = nullptr;
       Span owner_span;
-      if (decl.statement || !decl.owner) {
-        for (auto& s : module.structures) {
-          if (s.name == target) {
+      if (decl.m_Statement || !decl.m_Owner) {
+        for (auto& s : module.m_Structures) {
+          if (s.m_Name == target) {
             structure = &s;
           }
         }
-        for (auto& e : module.enumerations) {
-          if (e.name == target) {
+        for (auto& e : module.m_Enumerations) {
+          if (e.m_Name == target) {
             enumeration = &e;
           }
         }
-        if (decl.target.form != Type::Named || (!structure && !enumeration)) {
+        if (decl.m_Target.m_Form != Type::Form::Named || (!structure && !enumeration)) {
           const bool is_builtin =
-              decl.target.form == Type::Named && !decl.target.args &&
-              (decl.target.integer() || decl.target.floating() ||
+              decl.m_Target.m_Form == Type::Form::Named && !decl.m_Target.m_Args &&
+              (decl.m_Target.Integer() || decl.m_Target.Floating() ||
                target == "bool" || target == "char" || target == "void");
-          if ((is_copy || is_plain) && !decl.negated && is_builtin) {
+          if ((is_copy || is_plain) && !decl.m_Negated && is_builtin) {
             std::string msg = "'";
             msg += path;
             msg += "' on primitive type '";
             msg += target;
             msg += "' is built in and cannot be declared";
-            return FailNonThrowing(source, cap_code, msg, decl.target_span);
+            return FailNonThrowing(source, cap_code, msg, decl.m_TargetSpan);
           }
           std::string message =
-              decl.negated
-                  ? "a capability opt-out `" + qualifier_text(decl.target) +
+              decl.m_Negated
+                  ? "a capability opt-out `" + QualifierText(decl.m_Target) +
                         " impl not " + path + ";`"
               : (is_copy || is_plain)
-                  ? "a capability promise `" + qualifier_text(decl.target) +
+                  ? "a capability promise `" + QualifierText(decl.m_Target) +
                         " impl " + path + ";`"
-                  : "a marker statement `" + qualifier_text(decl.target) +
+                  : "a marker statement `" + QualifierText(decl.m_Target) +
                         " impl unsafe " + path + ";`";
           message += " belongs in the module that declares the type";
-          return FailNonThrowing(source, "E0415", message, decl.target_span);
+          return FailNonThrowing(source, "E0415", message, decl.m_TargetSpan);
         }
-        owner_span = decl.target_span;
-      } else if (decl.owner_enumeration) {
-        enumeration = &module.enumerations[*decl.owner];
-        owner_span = enumeration->span;
+        owner_span = decl.m_TargetSpan;
+      } else if (decl.m_OwnerEnumeration) {
+        enumeration = &module.m_Enumerations[*decl.m_Owner];
+        owner_span = enumeration->m_Span;
       } else {
-        structure = &module.structures[*decl.owner];
-        owner_span = structure->span;
+        structure = &module.m_Structures[*decl.m_Owner];
+        owner_span = structure->m_Span;
       }
-      if ((is_copy || is_plain) && !decl.negated) {
+      if ((is_copy || is_plain) && !decl.m_Negated) {
         const bool is_public =
-            structure ? structure->public_symbol : enumeration->public_symbol;
+            structure ? structure->m_PublicSymbol : enumeration->m_PublicSymbol;
         if (!is_public) {
           std::string msg = "'";
           msg += target;
@@ -448,7 +448,7 @@ void RegisterMarkerOverrides(Unit& unit, DeclarationRecovery& recovery) {
           msg += "` is inferred privately and only `pub` types declare `impl ";
           msg += path;
           msg += '`';
-          return FailNonThrowing(source, cap_code, msg, decl.span);
+          return FailNonThrowing(source, cap_code, msg, decl.m_Span);
         }
       }
       if (!seen.insert({target, kind_id}).second) {
@@ -457,29 +457,29 @@ void RegisterMarkerOverrides(Unit& unit, DeclarationRecovery& recovery) {
         message += "' already declares ";
         message += path;
         message += "; at most one `";
-        message += decl.negated         ? "impl not " + path
-                   : decl.unsafe_marker ? "impl unsafe " + path
+        message += decl.m_Negated         ? "impl not " + path
+                   : decl.m_UnsafeMarker ? "impl unsafe " + path
                                         : "impl " + path;
         message +=
             "` per type (list or statement), and opt-in cannot conflict with "
             "opt-out";
-        return FailNonThrowing(source, "E0418", message, decl.span);
+        return FailNonThrowing(source, "E0418", message, decl.m_Span);
       }
-      if (!decl.negated && !is_copy && !is_plain &&
+      if (!decl.m_Negated && !is_copy && !is_plain &&
           !DocCommentAbove(source.m_Text, owner_span.m_Start)) {
         std::string message = "`impl unsafe ";
         message += path;
         message += "` on '";
         message += target;
         message += "' needs a `///` comment directly above the ";
-        message += decl.statement ? "statement" : "declaration";
+        message += decl.m_Statement ? "statement" : "declaration";
         message += " stating the invariant that makes it ";
         message += path;
         if (is_reload_safe) {
-          return FailNonThrowing(source, "E0864", message, decl.span);
+          return FailNonThrowing(source, "E0864", message, decl.m_Span);
         }
         auto d = diagnostic_rules::error(
-            source, diagnostic_rules::marker_invariant, decl.span,
+            source, diagnostic_rules::marker_invariant, decl.m_Span,
             std::move(message), "assert-marker",
             "Remove the assertion or document the reviewed invariant directly "
             "above "
@@ -494,10 +494,10 @@ void RegisterMarkerOverrides(Unit& unit, DeclarationRecovery& recovery) {
         return RecordStop(source, std::move(d));
       }
       const auto& generics =
-          structure ? structure->generics : enumeration->generics;
+          structure ? structure->m_Generics : enumeration->m_Generics;
       std::vector<uint8_t> needs;
-      if (decl.statement) {
-        const uint8_t need_mode = decl.negated ? 3
+      if (decl.m_Statement) {
+        const uint8_t need_mode = decl.m_Negated ? 3
                                   : is_copy    ? 1
                                   : is_plain   ? 2
                                                : 0;
@@ -508,19 +508,19 @@ void RegisterMarkerOverrides(Unit& unit, DeclarationRecovery& recovery) {
         }
       }
       const auto apply_target = [&](auto* item) {
-        if (decl.negated) {
+        if (decl.m_Negated) {
           if (kind_id == 0) {
             item->not_share = true;
-            item->not_share_span = decl.span;
+            item->not_share_span = decl.m_Span;
           } else if (kind_id == 1) {
             item->not_transfer = true;
-            item->not_transfer_span = decl.span;
+            item->not_transfer_span = decl.m_Span;
           } else if (kind_id == 2) {
             item->not_reload_safe = true;
-            item->not_reload_safe_span = decl.span;
+            item->not_reload_safe_span = decl.m_Span;
           } else {
             item->not_copy = true;
-            item->not_copy_span = decl.span;
+            item->not_copy_span = decl.m_Span;
           }
           return;
         }
@@ -535,11 +535,11 @@ void RegisterMarkerOverrides(Unit& unit, DeclarationRecovery& recovery) {
           item->reload_safe_needs = std::move(needs);
         } else if (kind_id == 3) {
           item->promised_copy = true;
-          item->promised_copy_span = decl.span;
+          item->promised_copy_span = decl.m_Span;
           item->copy_needs = std::move(needs);
         } else {
           item->promised_plain = true;
-          item->promised_plain_span = decl.span;
+          item->promised_plain_span = decl.m_Span;
           item->plain_needs = std::move(needs);
         }
       };

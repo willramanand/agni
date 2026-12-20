@@ -24,11 +24,11 @@ namespace Agni {
 
 std::optional<StagedBodies> StageBodyChanges(
     const Program& program, const std::vector<DirtyUnitInput>& dirty_units) {
-  if (dirty_units.empty() || program.units.size() < 2 || !program.structures ||
-      !program.enumerations || !program.phases_complete ||
-      !program.borrows_checked || program.partition_mutated_async ||
-      program.instances_forgotten || program.reclaim_failed ||
-      program.snapshot_reclaim_failed) {
+  if (dirty_units.empty() || program.m_Units.size() < 2 || !program.m_Structures ||
+      !program.m_Enumerations || !program.m_PhasesComplete ||
+      !program.m_BorrowsChecked || program.m_PartitionMutatedAsync ||
+      program.m_InstancesForgotten || program.m_ReclaimFailed ||
+      program.m_SnapshotReclaimFailed) {
     return std::nullopt;
   }
 
@@ -37,18 +37,18 @@ std::optional<StagedBodies> StageBodyChanges(
   parsed.reserve(dirty_units.size());
   edits.parsed_pos.reserve(dirty_units.size());
   for (const auto& d : dirty_units) {
-    if (d.unit_index == 0 || d.unit_index >= program.units.size() ||
-        !edits.parsed_pos.emplace(d.unit_index, parsed.size()).second) {
+    if (d.m_UnitIndex == 0 || d.m_UnitIndex >= program.m_Units.size() ||
+        !edits.parsed_pos.emplace(d.m_UnitIndex, parsed.size()).second) {
       return std::nullopt;
     }
-    const auto& old_unit = *program.units[d.unit_index];
-    if (!old_unit.source || old_unit.shipped_std) {
+    const auto& old_unit = *program.m_Units[d.m_UnitIndex];
+    if (!old_unit.m_Source || old_unit.m_ShippedStd) {
       return std::nullopt;
     }
     StagedBody item;
-    item.unit_index = d.unit_index;
+    item.unit_index = d.m_UnitIndex;
     item.source = std::make_unique<Source>(
-        Source{old_unit.source->m_Path, d.source_text, {}});
+        Source{old_unit.m_Source->m_Path, d.m_SourceText, {}});
     std::vector<Token> new_tokens;
     if (!item.source->TryValidate() || !TryLex(*item.source, new_tokens) ||
         !TryParse(*item.source, new_tokens, item.module) ||
@@ -56,24 +56,24 @@ std::optional<StagedBodies> StageBodyChanges(
       return std::nullopt;
     }
     Unit tmp_unit;
-    tmp_unit.source = item.source.get();
-    tmp_unit.shipped_std = old_unit.shipped_std;
-    tmp_unit.package_id = old_unit.package_id;
-    tmp_unit.module = std::move(item.module);
+    tmp_unit.m_Source = item.source.get();
+    tmp_unit.m_ShippedStd = old_unit.m_ShippedStd;
+    tmp_unit.m_PackageId = old_unit.m_PackageId;
+    tmp_unit.m_Module = std::move(item.module);
     if (!RefuseStdOnly(tmp_unit)) {
       return std::nullopt;
     }
     std::optional<BuildConfig> pkg_build;
     if (!TrySelectTarget(
-            *tmp_unit.source, tmp_unit.module,
-            program.build.for_package(old_unit.package_id, pkg_build),
+            *tmp_unit.m_Source, tmp_unit.m_Module,
+            program.m_Build.for_package(old_unit.m_PackageId, pkg_build),
             item.inactive)) {
       return std::nullopt;
     }
-    if (!old_unit.package_id.empty()) {
-      tmp_unit.module.name = old_unit.package_id + '.' + tmp_unit.module.name;
+    if (!old_unit.m_PackageId.empty()) {
+      tmp_unit.m_Module.m_Name = old_unit.m_PackageId + '.' + tmp_unit.m_Module.m_Name;
     }
-    item.module = std::move(tmp_unit.module);
+    item.module = std::move(tmp_unit.m_Module);
     if (!item.source->m_Diagnostics.empty() ||
         !IsBodyOnlyCompatible(old_unit, *item.source, item.module, new_tokens,
                               item.replaceable_fns)) {
@@ -84,36 +84,36 @@ std::optional<StagedBodies> StageBodyChanges(
 
   // Check budgets & ensure no dirty unit owns a phase_bodies result_shape.
   size_t new_total_bytes = 0;
-  for (size_t i = 0; i < program.units.size(); ++i) {
+  for (size_t i = 0; i < program.m_Units.size(); ++i) {
     if (!edits.parsed_pos.contains(i)) {
       new_total_bytes =
-          new_total_bytes > SIZE_MAX - program.units[i]->source->m_Text.size()
+          new_total_bytes > SIZE_MAX - program.m_Units[i]->m_Source->m_Text.size()
               ? SIZE_MAX
-              : new_total_bytes + program.units[i]->source->m_Text.size();
+              : new_total_bytes + program.m_Units[i]->m_Source->m_Text.size();
     }
   }
   for (const auto& p : parsed) {
     new_total_bytes = new_total_bytes > SIZE_MAX - p.source->m_Text.size()
                           ? SIZE_MAX
                           : new_total_bytes + p.source->m_Text.size();
-    const auto& mod_name = program.units[p.unit_index]->module.name;
-    for (const auto& shape : program.result_shapes) {
-      if (!shape->post_check_only && shape->module_name == mod_name &&
-          shape->import_phase == Program::phase_bodies) {
+    const auto& mod_name = program.m_Units[p.unit_index]->m_Module.m_Name;
+    for (const auto& shape : program.m_ResultShapes) {
+      if (!shape->m_PostCheckOnly && shape->m_ModuleName == mod_name &&
+          shape->m_ImportPhase == Program::k_PhaseBodies) {
         return std::nullopt;
       }
     }
   }
-  const size_t per_byte = Program::type_name_bytes_per_source_byte;
+  const size_t per_byte = Program::k_TypeNameBytesPerSourceByte;
   const size_t new_type_name_budget = std::max(
-      Program::minimum_type_name_budget, new_total_bytes > SIZE_MAX / per_byte
+      Program::k_MinimumTypeNameBudget, new_total_bytes > SIZE_MAX / per_byte
                                              ? SIZE_MAX
                                              : new_total_bytes * per_byte);
   const size_t new_alias_result_budget =
-      std::max(Program::minimum_alias_result_budget, new_total_bytes);
-  if (program.type_name_bytes_full > new_type_name_budget / 2 ||
-      program.alias_result_positions == SIZE_MAX ||
-      program.alias_result_positions > new_alias_result_budget) {
+      std::max(Program::k_MinimumAliasResultBudget, new_total_bytes);
+  if (program.m_TypeNameBytesFull > new_type_name_budget / 2 ||
+      program.m_AliasResultPositions == SIZE_MAX ||
+      program.m_AliasResultPositions > new_alias_result_budget) {
     return std::nullopt;
   }
 

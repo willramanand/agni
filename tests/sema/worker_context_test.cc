@@ -27,8 +27,8 @@ void TestWorkerLifetime() {
   Unit other;
   Source canonical;
   Source worker;
-  home.source = &canonical;
-  program.alias_result_positions = 17;
+  home.m_Source = &canonical;
+  program.m_AliasResultPositions = 17;
   BodyCheckContext context;
   context.unit = &home;
   context.task_source = &worker;
@@ -45,7 +45,7 @@ void TestWorkerLifetime() {
     Require(ActiveAliasResultPositions(program) == SIZE_MAX,
             "worker result budget wrapped");
     ActiveTypeNesting(program) = 3;
-    Require(context.type_nesting == 3 && program.type_nesting == 0,
+    Require(context.type_nesting == 3 && program.m_TypeNesting == 0,
             "worker wrote shared type state");
     bool separate = false;
     std::thread sibling([&] {

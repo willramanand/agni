@@ -73,7 +73,7 @@ void WithMergedDiagnostics(Source& root, const Units& units, Work&& work)
     starts.reserve(units.size());
     for (const auto& unit : units)
     {
-        starts.emplace_back(unit->source, unit->source->m_Diagnostics.size());
+        starts.emplace_back(unit->m_Source, unit->m_Source->m_Diagnostics.size());
     }
     work();
     MergeDiagnostics(root, k_RootStart, starts);

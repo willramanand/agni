@@ -28,15 +28,15 @@ using testing::Require;
 
 void TestVisibility() {
   Program program;
-  program.units.push_back(testing::ParseModule("", "caller", false));
-  program.units.push_back(testing::ParseModule("", "defs", false));
-  auto& caller = *program.units.front();
-  auto& owner = *program.units.back();
-  caller.package_id = "client";
-  owner.package_id = "library";
-  Module::list(owner.module.pkg_only, "item", {});
+  program.m_Units.push_back(testing::ParseModule("", "caller", false));
+  program.m_Units.push_back(testing::ParseModule("", "defs", false));
+  auto& caller = *program.m_Units.front();
+  auto& owner = *program.m_Units.back();
+  caller.m_PackageId = "client";
+  owner.m_PackageId = "library";
+  Module::List(owner.m_Module.m_PkgOnly, "item", {});
   Field field;
-  field.package_only = true;
+  field.m_PackageOnly = true;
   Require(PackageHidden(program, caller, field, "defs") &&
               !PackageHidden(program, owner, field, "defs") &&
               !PackageHidden(program, caller, field, "missing"),
@@ -53,7 +53,7 @@ void TestVisibility() {
   const ScopedWorkerContext worker(context);
   auto hidden = [&]() {
     ClearThreadBail();
-    RequireVisibleMember(program, caller, owner.module, "item", "defs.item",
+    RequireVisibleMember(program, caller, owner.m_Module, "item", "defs.item",
                          {0, 4});
     const bool stopped = CurrentThreadBail() == ThreadBailKind::Stop;
     ClearThreadBail();
@@ -62,29 +62,29 @@ void TestVisibility() {
   Require(hidden() && worker_source.m_Diagnostics.back().m_Code == "E0111" &&
               worker_source.m_Diagnostics.back().m_Message.find("pub(pkg)") !=
                   std::string::npos &&
-              caller.source->m_Diagnostics.empty(),
+              caller.m_Source->m_Diagnostics.empty(),
           "foreign package access did not diagnose in worker buffer");
-  caller.package_id = owner.package_id;
+  caller.m_PackageId = owner.m_PackageId;
   Require(!hidden() && !PackageHidden(program, caller, field, "defs"),
           "same package lost access");
-  caller.package_id = "client";
-  owner.module.add_std_only("item", {});
+  caller.m_PackageId = "client";
+  owner.m_Module.AddStdOnly("item", {});
   Require(hidden() && worker_source.m_Diagnostics.back().m_Message.find(
                           "pub(std)") != std::string::npos,
           "std restriction lost priority");
-  owner.shipped_std = true;
-  caller.shipped_std = true;
+  owner.m_ShippedStd = true;
+  caller.m_ShippedStd = true;
   Require(!hidden() && !PackageHidden(program, caller, field, "defs"),
           "shipped modules lost shared package identity");
 }
 
 void TestInterfaceLookup() {
   Program program;
-  program.units.push_back(testing::ParseModule("", "demo", false));
-  auto& unit = *program.units.front();
-  auto& iface = unit.module.interfaces.emplace_back();
-  iface.name = "I";
-  iface.module_name = "demo";
+  program.m_Units.push_back(testing::ParseModule("", "demo", false));
+  auto& unit = *program.m_Units.front();
+  auto& iface = unit.m_Module.m_Interfaces.emplace_back();
+  iface.m_Name = "I";
+  iface.m_ModuleName = "demo";
   const Type spelled{"I"};
   const Type qualified{"demo.I"};
   Require(FindWrittenInterface(program, unit, spelled) == &iface &&
@@ -95,15 +95,15 @@ void TestInterfaceLookup() {
   Require(InterfaceOf(program, qualified) == &iface &&
               !InterfaceOf(program, spelled),
           "interface referent did not require a module");
-  iface.generics.emplace_back();
+  iface.m_Generics.emplace_back();
   ClearThreadBail();
   ReferenceInterface(program, unit, spelled, {0, 1});
   const bool rejected = CurrentThreadBail() == ThreadBailKind::Stop;
   ClearThreadBail();
-  Require(rejected && unit.source->m_Diagnostics.back().m_Code == "E0901" &&
+  Require(rejected && unit.m_Source->m_Diagnostics.back().m_Code == "E0901" &&
               FindWrittenInterface(program, unit, spelled) == &iface,
           "registration and dynamic dispatch policies were conflated");
-  const auto early_lookup = FindConstant(unit.module, "missing");
+  const auto early_lookup = FindConstant(unit.m_Module, "missing");
   Require(!early_lookup.has_value(),
           "lookup silently accepted an uninitialized constant index");
 }
@@ -111,8 +111,8 @@ void TestInterfaceLookup() {
 void TestLiteralRole() {
   Program program;
   Structure view;
-  view.type = Type{"demo.StringView"};
-  program.lang_structs[static_cast<size_t>(LangItem::StringView)] = &view;
+  view.m_Type = Type{"demo.StringView"};
+  program.m_LangStructs[static_cast<size_t>(LangItem::StringView)] = &view;
   Source source;
   source.m_Text = "x";
   ClearThreadBail();
@@ -121,9 +121,9 @@ void TestLiteralRole() {
   ClearThreadBail();
   Require(rejected && source.m_Diagnostics.at(0).m_Code == "E0801",
           "accepted declaration with the wrong literal role");
-  view.type.traits = std::make_shared<TypeTraits>();
-  view.type.traits->literal = LiteralRole::Text;
-  Require(StringViewType(program, source, {0, 1}).string_view(),
+  view.m_Type.m_Traits = std::make_shared<TypeTraits>();
+  view.m_Type.m_Traits->m_Literal = LiteralRole::Text;
+  Require(StringViewType(program, source, {0, 1}).StringView(),
           "valid text role was rejected");
 }
 }  // namespace

@@ -44,9 +44,9 @@ struct ResidueCheck {
       const char* prefix = kind == BodyKind::kInstance
                                ? "internal compiler error: instance '"
                                : "internal compiler error: expanded fn '";
-      std::string message = prefix + function.link_name +
+      std::string message = prefix + function.m_LinkName +
                             "' keeps a type parameter in " +
-                            display_diagnostic_type(program, type) +
+                            DisplayDiagnosticType(program, type) +
                             " after substitution; please report";
       RecordFailure(source,
                     Diagnostic{"E9000", std::move(message), span,
@@ -61,9 +61,9 @@ struct ResidueCheck {
     if (failed && *failed) {
       return;
     }
-    CheckType(expr.type, expr.span);
-    if (kind == BodyKind::kInstance && expr.kind == Expr::Cast) {
-      CheckType(expr.cast_type, expr.span);
+    CheckType(expr.m_Type, expr.m_Span);
+    if (kind == BodyKind::kInstance && expr.m_Kind == Expr::Cast) {
+      CheckType(expr.m_CastType, expr.m_Span);
     }
   }
 
@@ -71,7 +71,7 @@ struct ResidueCheck {
     if (failed && *failed) {
       return;
     }
-    if (stmt.kind == Stmt::ConstFor && stmt.body) {
+    if (stmt.m_Kind == Stmt::ConstFor && stmt.m_Body) {
       std::string message =
           kind == BodyKind::kInstance
               ? "internal compiler error: unexpanded `const for` "
@@ -79,16 +79,16 @@ struct ResidueCheck {
               : "internal compiler error: unexpanded `const for` "
                 "survived concrete expansion";
       RecordFailure(source,
-                    Diagnostic{"E9000", std::move(message), stmt.span,
-                               source.Locate(stmt.span)});
+                    Diagnostic{"E9000", std::move(message), stmt.m_Span,
+                               source.Locate(stmt.m_Span)});
       if (failed) {
         *failed = true;
       }
       return;
     }
-    CheckType(stmt.type, stmt.span);
-    if (kind == BodyKind::kInstance && stmt.annotation) {
-      CheckType(*stmt.annotation, stmt.span);
+    CheckType(stmt.m_Type, stmt.m_Span);
+    if (kind == BodyKind::kInstance && stmt.m_Annotation) {
+      CheckType(*stmt.m_Annotation, stmt.m_Span);
     }
   }
 };
@@ -102,26 +102,26 @@ void RecheckInstances(Program& program, const Partition& result,
     return;
   }
   const auto recheck_borrows =
-      instance_borrow_checker(program, borrow_work, counters);
+      InstanceBorrowChecker(program, borrow_work, counters);
   bool failed = false;
   auto check = [&](Function& function, size_t unit, BodyKind kind) {
-    const ResidueCheck visit{program, *program.units[unit]->source, function,
+    const ResidueCheck visit{program, *program.m_Units[unit]->m_Source, function,
                              kind, &failed};
     if (kind == BodyKind::kInstance) {
-      visit.CheckType(function.result, function.span);
-      for (const auto& parameter : function.parameters) {
-        visit.CheckType(parameter.type, function.span);
+      visit.CheckType(function.m_Result, function.m_Span);
+      for (const auto& parameter : function.m_Parameters) {
+        visit.CheckType(parameter.m_Type, function.m_Span);
       }
     }
-    if (!failed && function.body) {
-      WalkStmt(*function.body, visit);
+    if (!failed && function.m_Body) {
+      WalkStmt(*function.m_Body, visit);
     }
     if (failed) {
       return;
     }
     // The async transform rewrites the body after checking. Only the original
     // body shape can be checked again for borrows.
-    if (!function.async_op) {
+    if (!function.m_AsyncOp) {
       recheck_borrows(unit, function);
     }
   };
@@ -130,7 +130,7 @@ void RecheckInstances(Program& program, const Partition& result,
       continue;
     }
     auto& function = *result.instances[i];
-    if (!function.async_body) {
+    if (!function.m_AsyncBody) {
       check(function, result.instance_units[i], BodyKind::kInstance);
       if (failed) {
         return;

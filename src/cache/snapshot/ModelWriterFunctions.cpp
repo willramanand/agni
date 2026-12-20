@@ -9,19 +9,19 @@
 namespace Agni::snapshot_internal {
 
 void AstWriter::WriteReceiverView(const ReceiverView& rv) {
-  w.WriteBool(rv.active);
-  w.WriteVarUint(rv.entries.size());
-  for (const auto& e : rv.entries) {
-    w.WriteVarUint(e.field_names.size());
-    for (const auto& fn : e.field_names) {
+  w.WriteBool(rv.m_Active);
+  w.WriteVarUint(rv.m_Entries.size());
+  for (const auto& e : rv.m_Entries) {
+    w.WriteVarUint(e.m_FieldNames.size());
+    for (const auto& fn : e.m_FieldNames) {
       w.WriteString(fn);
     }
-    w.WriteVarUint(e.field_indices.size());
-    for (const size_t fi : e.field_indices) {
+    w.WriteVarUint(e.m_FieldIndices.size());
+    for (const size_t fi : e.m_FieldIndices) {
       w.WriteVarUint(fi);
     }
-    w.WriteBool(e.exclusive);
-    w.WriteSpan(e.span);
+    w.WriteBool(e.m_Exclusive);
+    w.WriteSpan(e.m_Span);
   }
 }
 
@@ -30,232 +30,232 @@ void AstWriter::WriteFunction(const Function& f, bool as_poll) {
   // `closure_environments`) and its poll inline; any other async wiring is
   // unencodable.
   const bool wired =
-      f.async_function && f.async_op && f.async_poll && !f.async_body;
+      f.m_AsyncFunction && f.m_AsyncOp && f.m_AsyncPoll && !f.m_AsyncBody;
   if (as_poll
-          ? (!f.async_body || f.async_function || f.async_op || f.async_poll)
-          : (f.async_function ? !wired
-                              : (f.async_op || f.async_poll || f.async_body))) {
+          ? (!f.m_AsyncBody || f.m_AsyncFunction || f.m_AsyncOp || f.m_AsyncPoll)
+          : (f.m_AsyncFunction ? !wired
+                              : (f.m_AsyncOp || f.m_AsyncPoll || f.m_AsyncBody))) {
     ok = false;
     return;
   }
-  w.WriteString(f.name);
-  w.WriteString(f.link_name);
-  WriteBuiltinAnns(f.annotations);
-  WriteUserAnns(f.user_annotations);
-  w.WriteString(f.inline_hint);
-  w.WriteString(f.destructor_target);
-  w.WriteString(f.borrow_from);
-  w.WriteVarUint(f.borrow_from_fields.size());
-  for (const auto& s : f.borrow_from_fields) {
+  w.WriteString(f.m_Name);
+  w.WriteString(f.m_LinkName);
+  WriteBuiltinAnns(f.m_Annotations);
+  WriteUserAnns(f.m_UserAnnotations);
+  w.WriteString(f.m_InlineHint);
+  w.WriteString(f.m_DestructorTarget);
+  w.WriteString(f.m_BorrowFrom);
+  w.WriteVarUint(f.m_BorrowFromFields.size());
+  for (const auto& s : f.m_BorrowFromFields) {
     w.WriteString(s);
   }
-  w.WriteVarUint(f.borrow_field.size());
-  for (const size_t x : f.borrow_field) {
+  w.WriteVarUint(f.m_BorrowField.size());
+  for (const size_t x : f.m_BorrowField) {
     w.WriteVarUint(x);
   }
-  w.WriteU8(static_cast<uint8_t>(f.abi));
-  w.WriteVarInt(f.dyn_slot);
-  w.WriteBool(f.borrow_source.has_value());
-  if (f.borrow_source) {
-    w.WriteVarUint(*f.borrow_source);
+  w.WriteU8(static_cast<uint8_t>(f.m_Abi));
+  w.WriteVarInt(f.m_DynSlot);
+  w.WriteBool(f.m_BorrowSource.has_value());
+  if (f.m_BorrowSource) {
+    w.WriteVarUint(*f.m_BorrowSource);
   }
-  w.WriteVarUint(f.borrow_from_more.size());
-  for (const auto& s : f.borrow_from_more) {
+  w.WriteVarUint(f.m_BorrowFromMore.size());
+  for (const auto& s : f.m_BorrowFromMore) {
     w.WriteString(s);
   }
-  w.WriteBool(f.borrow_sources_more != nullptr);
-  if (f.borrow_sources_more) {
-    w.WriteVarUint(f.borrow_sources_more->size());
-    for (const size_t x : *f.borrow_sources_more) {
+  w.WriteBool(f.m_BorrowSourcesMore != nullptr);
+  if (f.m_BorrowSourcesMore) {
+    w.WriteVarUint(f.m_BorrowSourcesMore->size());
+    for (const size_t x : *f.m_BorrowSourcesMore) {
       w.WriteVarUint(x);
     }
   }
-  w.WriteSpan(f.receiver_view_span);
-  w.WriteVarUint(f.receiver_view_entries.size());
-  for (const auto& s : f.receiver_view_entries) {
+  w.WriteSpan(f.m_ReceiverViewSpan);
+  w.WriteVarUint(f.m_ReceiverViewEntries.size());
+  for (const auto& s : f.m_ReceiverViewEntries) {
     w.WriteString(s);
   }
-  WriteReceiverView(f.exported_receiver_view);
-  WriteReceiverView(f.inferred_receiver_view);
-  w.WriteSpan(f.span);
+  WriteReceiverView(f.m_ExportedReceiverView);
+  WriteReceiverView(f.m_InferredReceiverView);
+  w.WriteSpan(f.m_Span);
   uint64_t flags = 0;
   auto set_bit = [&](unsigned bit, bool v) {
     if (v) {
       flags |= (uint64_t{1} << bit);
     }
   };
-  set_bit(0, f.borrow_carried);
-  set_bit(1, f.c_variadic);
-  set_bit(2, f.public_symbol);
-  set_bit(3, f.receiver);
-  set_bit(4, f.linear_consumer);
-  set_bit(5, f.fresh_loan);
-  set_bit(6, f.carried_view);
-  set_bit(7, f.foreign_symbol);
-  set_bit(8, f.foreign_table);
+  set_bit(0, f.m_BorrowCarried);
+  set_bit(1, f.m_CVariadic);
+  set_bit(2, f.m_PublicSymbol);
+  set_bit(3, f.m_Receiver);
+  set_bit(4, f.m_LinearConsumer);
+  set_bit(5, f.m_FreshLoan);
+  set_bit(6, f.m_CarriedView);
+  set_bit(7, f.m_ForeignSymbol);
+  set_bit(8, f.m_ForeignTable);
   // Bit 9 retired. Reflection roles are rebound from source annotations.
-  set_bit(10, f.store_result);
-  set_bit(11, f.scoped_spawn);
-  set_bit(12, f.scope_entry);
-  set_bit(13, f.scope_body);
-  set_bit(14, f.unsafe_function);
-  set_bit(15, f.const_fn);
-  set_bit(16, f.const_ready);
-  set_bit(17, f.package_only);
-  set_bit(18, f.never_result);
-  set_bit(19, f.instance);
-  set_bit(20, f.body_portable);
-  set_bit(21, f.summary_skipped);
-  set_bit(22, f.poisoned);
-  set_bit(23, f.sealed_builtin);
-  set_bit(24, f.builtin);
-  set_bit(25, f.default_body_template);
-  set_bit(26, f.default_needs_record);
-  set_bit(27, f.default_needs_enum);
-  set_bit(28, f.has_default_body);
-  set_bit(29, f.placeholder);
-  set_bit(30, f.partial_body);
-  set_bit(31, f.expression_body);
-  set_bit(32, f.closure);
-  set_bit(33, f.closure_scanned);
-  set_bit(34, f.closure_rewritten);
-  set_bit(35, f.receiver_view_written);
-  set_bit(36, f.test);
-  set_bit(37, f.test_serial);
-  set_bit(38, f.bench);
-  set_bit(39, f.panic_hook);
-  set_bit(40, f.async_function);
-  set_bit(42, f.infer_closure_result);
+  set_bit(10, f.m_StoreResult);
+  set_bit(11, f.m_ScopedSpawn);
+  set_bit(12, f.m_ScopeEntry);
+  set_bit(13, f.m_ScopeBody);
+  set_bit(14, f.m_UnsafeFunction);
+  set_bit(15, f.m_ConstFn);
+  set_bit(16, f.m_ConstReady);
+  set_bit(17, f.m_PackageOnly);
+  set_bit(18, f.m_NeverResult);
+  set_bit(19, f.m_Instance);
+  set_bit(20, f.m_BodyPortable);
+  set_bit(21, f.m_SummarySkipped);
+  set_bit(22, f.m_Poisoned);
+  set_bit(23, f.m_SealedBuiltin);
+  set_bit(24, f.m_Builtin);
+  set_bit(25, f.m_DefaultBodyTemplate);
+  set_bit(26, f.m_DefaultNeedsRecord);
+  set_bit(27, f.m_DefaultNeedsEnum);
+  set_bit(28, f.m_HasDefaultBody);
+  set_bit(29, f.m_Placeholder);
+  set_bit(30, f.m_PartialBody);
+  set_bit(31, f.m_ExpressionBody);
+  set_bit(32, f.m_Closure);
+  set_bit(33, f.m_ClosureScanned);
+  set_bit(34, f.m_ClosureRewritten);
+  set_bit(35, f.m_ReceiverViewWritten);
+  set_bit(36, f.m_Test);
+  set_bit(37, f.m_TestSerial);
+  set_bit(38, f.m_Bench);
+  set_bit(39, f.m_PanicHook);
+  set_bit(40, f.m_AsyncFunction);
+  set_bit(42, f.m_InferClosureResult);
   w.WriteVarUint(flags);
-  w.WriteU8(static_cast<uint8_t>(f.c_abi));
-  WriteStorePlan(f.store_into);
-  w.WriteVarUint(f.target_features.size());
-  for (const auto& s : f.target_features) {
+  w.WriteU8(static_cast<uint8_t>(f.m_CAbi));
+  WriteStorePlan(f.m_StoreInto);
+  w.WriteVarUint(f.m_TargetFeatures.size());
+  for (const auto& s : f.m_TargetFeatures) {
     w.WriteString(s);
   }
-  w.WriteVarUint(f.inherited_target_features.size());
-  for (const auto& s : f.inherited_target_features) {
+  w.WriteVarUint(f.m_InheritedTargetFeatures.size());
+  for (const auto& s : f.m_InheritedTargetFeatures) {
     w.WriteString(s);
   }
-  WriteGenericParams(f.generics);
-  WriteGenericParams(f.owner_bounds);
-  w.WriteSpan(f.owner_bounds_span);
-  w.WriteVarUint(f.owner_generics);
-  WriteOptType(f.method_type);
-  w.WriteBool(f.conformance_statement.has_value());
-  if (f.conformance_statement) {
-    w.WriteVarUint(*f.conformance_statement);
+  WriteGenericParams(f.m_Generics);
+  WriteGenericParams(f.m_OwnerBounds);
+  w.WriteSpan(f.m_OwnerBoundsSpan);
+  w.WriteVarUint(f.m_OwnerGenerics);
+  WriteOptType(f.m_MethodType);
+  w.WriteBool(f.m_ConformanceStatement.has_value());
+  if (f.m_ConformanceStatement) {
+    w.WriteVarUint(*f.m_ConformanceStatement);
   }
-  w.WriteVarUint(f.also_implements.size());
-  for (const size_t x : f.also_implements) {
+  w.WriteVarUint(f.m_AlsoImplements.size());
+  for (const size_t x : f.m_AlsoImplements) {
     w.WriteVarUint(x);
   }
-  WriteOptType(f.receiver_path);
-  WriteOptType(f.conformance_qualifier);
-  WriteIfaceRef(f.bound_interface);
-  WriteIfaceRef(f.dyn_interface);
-  WriteFnRef(f.default_template);
-  w.WriteBool(f.bound_arguments != nullptr);
-  if (f.bound_arguments) {
-    w.WriteVarUint(f.bound_arguments->size());
-    for (const auto& t : *f.bound_arguments) {
+  WriteOptType(f.m_ReceiverPath);
+  WriteOptType(f.m_ConformanceQualifier);
+  WriteIfaceRef(f.m_BoundInterface);
+  WriteIfaceRef(f.m_DynInterface);
+  WriteFnRef(f.m_DefaultTemplate);
+  w.WriteBool(f.m_BoundArguments != nullptr);
+  if (f.m_BoundArguments) {
+    w.WriteVarUint(f.m_BoundArguments->size());
+    for (const auto& t : *f.m_BoundArguments) {
       WriteType(t);
     }
   }
-  WriteType(f.result);
-  w.WriteVarUint(f.parameters.size());
-  for (const auto& p : f.parameters) {
-    w.WriteString(p.name);
-    WriteType(p.type);
-    w.WriteSpan(p.span);
-    w.WriteBool(p.mutable_binding);
-    w.LocalSym(p.symbol);
-    w.WriteBool(p.raw_address);
-    w.WriteBool(p.params);
-    w.WriteBool(p.pinning);
+  WriteType(f.m_Result);
+  w.WriteVarUint(f.m_Parameters.size());
+  for (const auto& p : f.m_Parameters) {
+    w.WriteString(p.m_Name);
+    WriteType(p.m_Type);
+    w.WriteSpan(p.m_Span);
+    w.WriteBool(p.m_MutableBinding);
+    w.LocalSym(p.m_Symbol);
+    w.WriteBool(p.m_RawAddress);
+    w.WriteBool(p.m_Params);
+    w.WriteBool(p.m_Pinning);
   }
-  w.WriteVarUint(f.replaces_parameters.size());
-  for (const bool bit : f.replaces_parameters) {
+  w.WriteVarUint(f.m_ReplacesParameters.size());
+  for (const bool bit : f.m_ReplacesParameters) {
     w.WriteBool(bit);
   }
-  w.WriteVarUint(f.replacement_spans.size());
-  for (const auto& sp : f.replacement_spans) {
+  w.WriteVarUint(f.m_ReplacementSpans.size());
+  for (const auto& sp : f.m_ReplacementSpans) {
     w.WriteSpan(sp);
   }
-  w.WriteVarUint(f.replacement_calls.size());
-  for (const auto& rc : f.replacement_calls) {
-    w.WriteString(rc.callee);
-    w.WriteVarUint(rc.callee_parameter);
-    w.WriteVarUint(rc.parameter);
-    w.WriteSpan(rc.span);
+  w.WriteVarUint(f.m_ReplacementCalls.size());
+  for (const auto& rc : f.m_ReplacementCalls) {
+    w.WriteString(rc.m_Callee);
+    w.WriteVarUint(rc.m_CalleeParameter);
+    w.WriteVarUint(rc.m_Parameter);
+    w.WriteSpan(rc.m_Span);
   }
-  WriteOptStmt(f.body.get());
-  w.WriteSpan(f.lazy_body);
-  WriteTargetPreds(f.target_conditions);
-  w.WriteVarUint(f.closure_outer.size());
-  for (const auto& s : f.closure_outer) {
+  WriteOptStmt(f.m_Body.Get());
+  w.WriteSpan(f.m_LazyBody);
+  WriteTargetPreds(f.m_TargetConditions);
+  w.WriteVarUint(f.m_ClosureOuter.size());
+  for (const auto& s : f.m_ClosureOuter) {
     w.WriteString(s);
   }
-  w.WriteVarUint(f.closure_moves.size());
-  for (const auto& s : f.closure_moves) {
+  w.WriteVarUint(f.m_ClosureMoves.size());
+  for (const auto& s : f.m_ClosureMoves) {
     w.WriteString(s);
   }
-  w.WriteVarUint(f.closure_captures.size());
-  for (const auto& cap : f.closure_captures) {
-    w.WriteString(cap.name);
+  w.WriteVarUint(f.m_ClosureCaptures.size());
+  for (const auto& cap : f.m_ClosureCaptures) {
+    w.WriteString(cap.m_Name);
     uint8_t cflags = 0;
-    if (cap.assigned) {
+    if (cap.m_Assigned) {
       cflags |= (1u << 0);
     }
-    if (cap.receiver) {
+    if (cap.m_Receiver) {
       cflags |= (1u << 1);
     }
-    if (cap.called) {
+    if (cap.m_Called) {
       cflags |= (1u << 2);
     }
-    if (cap.by_copy) {
+    if (cap.m_ByCopy) {
       cflags |= (1u << 3);
     }
-    if (cap.written_through) {
+    if (cap.m_WrittenThrough) {
       cflags |= (1u << 4);
     }
-    if (cap.moved) {
+    if (cap.m_Moved) {
       cflags |= (1u << 5);
     }
-    if (cap.consumed) {
+    if (cap.m_Consumed) {
       cflags |= (1u << 6);
     }
     w.WriteU8(cflags);
-    w.WriteU8(cap.reborrow);
-    w.WriteVarUint(cap.methods.size());
-    for (const auto& m : cap.methods) {
+    w.WriteU8(cap.m_Reborrow);
+    w.WriteVarUint(cap.m_Methods.size());
+    for (const auto& m : cap.m_Methods) {
       w.WriteString(m);
     }
-    w.WriteVarUint(cap.passed.size());
-    for (const auto& [cn, ci] : cap.passed) {
+    w.WriteVarUint(cap.m_Passed.size());
+    for (const auto& [cn, ci] : cap.m_Passed) {
       w.WriteString(cn);
       w.WriteVarUint(ci);
     }
   }
-  w.WriteVarUint(f.partial_moves.size());
-  for (const auto& [sym, path] : f.partial_moves) {
+  w.WriteVarUint(f.m_PartialMoves.size());
+  for (const auto& [sym, path] : f.m_PartialMoves) {
     w.WriteVarInt(sym);
     w.WriteVarUint(path.size());
     for (const size_t x : path) {
       w.WriteVarUint(x);
     }
   }
-  w.WriteSpan(f.doc);
-  w.WriteString(f.test_name);
-  w.WriteString(f.test_panics);
-  w.WriteVarUint(f.test_tags.size());
-  for (const auto& s : f.test_tags) {
+  w.WriteSpan(f.m_Doc);
+  w.WriteString(f.m_TestName);
+  w.WriteString(f.m_TestPanics);
+  w.WriteVarUint(f.m_TestTags.size());
+  for (const auto& s : f.m_TestTags) {
     w.WriteString(s);
   }
-  if (f.async_function && !as_poll) {
+  if (f.m_AsyncFunction && !as_poll) {
     // G5.0: the operation type (laid out by the async transform) and its poll.
-    WriteStructRef(f.async_op);
-    WriteFunction(*f.async_poll, true);
+    WriteStructRef(f.m_AsyncOp);
+    WriteFunction(*f.m_AsyncPoll, true);
   }
 }
 

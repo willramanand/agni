@@ -42,16 +42,16 @@ bool ParamAssumedCopy(const std::vector<GenericParam>& generics, const std::vect
     size_t idx = 0;
     if (const auto* p = FindTemplateParam(generics, name, &idx))
     {
-        return p->copy_bound || p->plain_bound ||
-               (idx < needs.size() && (needs[idx] & (marker_need_copy | marker_need_plain)) != 0);
+        return p->m_CopyBound || p->m_PlainBound ||
+               (idx < needs.size() && (needs[idx] & (MarkerNeedCopy | MarkerNeedPlain)) != 0);
     }
     for (const auto& p : generics)
     {
-        for (const auto& q : p.projections)
+        for (const auto& q : p.m_Projections)
         {
-            if (q.name == name)
+            if (q.m_Name == name)
             {
-                return q.copy_bound || q.plain_bound;
+                return q.m_CopyBound || q.m_PlainBound;
             }
         }
     }
@@ -64,15 +64,15 @@ bool ParamAssumedPlain(const std::vector<GenericParam>& generics, const std::vec
     size_t idx = 0;
     if (const auto* p = FindTemplateParam(generics, name, &idx))
     {
-        return p->plain_bound || (idx < needs.size() && (needs[idx] & marker_need_plain) != 0);
+        return p->m_PlainBound || (idx < needs.size() && (needs[idx] & MarkerNeedPlain) != 0);
     }
     for (const auto& p : generics)
     {
-        for (const auto& q : p.projections)
+        for (const auto& q : p.m_Projections)
         {
-            if (q.name == name)
+            if (q.m_Name == name)
             {
-                return q.plain_bound;
+                return q.m_PlainBound;
             }
         }
     }
@@ -87,66 +87,66 @@ bool VerifyCopyPromiseType(const Program& program, const Type& t, const std::vec
 {
     if (!TypeMentionsParameter(t))
     {
-        if (t.copyable())
+        if (t.Copyable())
         {
             return true;
         }
         why = CopyReason(program, t);
         if (why.empty())
         {
-            why = "`" + display_diagnostic_type(program, t) + "` does not copy";
+            why = "`" + DisplayDiagnosticType(program, t) + "` does not copy";
         }
         return false;
     }
     const auto shown = [&]
     {
-        return "`" + display_diagnostic_type(program, t) + "`";
+        return "`" + DisplayDiagnosticType(program, t) + "`";
     };
-    switch (t.form)
+    switch (t.m_Form)
     {
-    case Type::Parameter:
-        if (ParamAssumedCopy(generics, needs, t.name.str()))
+    case Type::Form::Parameter:
+        if (ParamAssumedCopy(generics, needs, t.m_Name.Str()))
         {
             return true;
         }
-        why = shown() + " has no `" + display_diagnostic_type(program, t) + ": Copy` bound";
+        why = shown() + " has no `" + DisplayDiagnosticType(program, t) + ": Copy` bound";
         return false;
-    case Type::Owner:
+    case Type::Form::Owner:
         why = shown() + " is an owner (it moves)";
         return false;
-    case Type::MutableReference:
+    case Type::Form::MutableReference:
         why = shown() + " is an exclusive reference";
         return false;
-    case Type::Array:
-    case Type::Optional:
+    case Type::Form::Array:
+    case Type::Form::Optional:
     {
         std::string inner;
-        if (!t.element || VerifyCopyPromiseType(program, *t.element, generics, needs, open, inner))
+        if (!t.m_Element || VerifyCopyPromiseType(program, *t.m_Element, generics, needs, open, inner))
         {
             return true;
         }
         why = "its element " + inner;
         return false;
     }
-    case Type::Result:
+    case Type::Form::Result:
     {
         std::string inner;
-        if (t.element && !VerifyCopyPromiseType(program, *t.element, generics, needs, open, inner))
+        if (t.m_Element && !VerifyCopyPromiseType(program, *t.m_Element, generics, needs, open, inner))
         {
             why = "its value " + inner;
             return false;
         }
-        if (t.error && !VerifyCopyPromiseType(program, *t.error, generics, needs, open, inner))
+        if (t.m_Error && !VerifyCopyPromiseType(program, *t.m_Error, generics, needs, open, inner))
         {
             why = "its error " + inner;
             return false;
         }
         return true;
     }
-    case Type::Tuple:
-        if (t.params)
+    case Type::Form::Tuple:
+        if (t.m_Params)
         {
-            for (const auto& elem : *t.params)
+            for (const auto& elem : *t.m_Params)
             {
                 if (!VerifyCopyPromiseType(program, elem, generics, needs, open, why))
                 {
@@ -155,12 +155,12 @@ bool VerifyCopyPromiseType(const Program& program, const Type& t, const std::vec
             }
         }
         return true;
-    case Type::Named:
+    case Type::Form::Named:
         break;
     default:
         return true;
     }
-    const std::string key = t.name.str();
+    const std::string key = t.m_Name.Str();
     if (!open.insert(key).second)
     {
         return true;
@@ -169,47 +169,47 @@ bool VerifyCopyPromiseType(const Program& program, const Type& t, const std::vec
     {
         open.erase(key);
     };
-    if (program.structures)
+    if (program.m_Structures)
     {
-        if (const auto found = program.structures->find(key); found != program.structures->end())
+        if (const auto found = program.m_Structures->find(key); found != program.m_Structures->end())
         {
             const auto& inst = *found->second;
-            const auto* root = inst.instance_of ? inst.instance_of : &inst;
-            if (root->not_copy)
+            const auto* root = inst.m_InstanceOf ? inst.m_InstanceOf : &inst;
+            if (root->m_NotCopy)
             {
                 cleanup_open();
                 why = shown() + " opted out of Copy";
                 return false;
             }
-            if (inst.has_destructor())
+            if (inst.HasDestructor())
             {
                 cleanup_open();
                 why = shown() + " has a destructor";
                 return false;
             }
-            if (inst.linear)
+            if (inst.m_Linear)
             {
                 cleanup_open();
                 why = shown() + " is linear";
                 return false;
             }
-            if (program.strict_capability_promises && root->public_symbol && !root->tuple && !root->promised_copy &&
-                !root->promised_plain)
+            if (program.m_StrictCapabilityPromises && root->m_PublicSymbol && !root->m_Tuple && !root->m_PromisedCopy &&
+                !root->m_PromisedPlain)
             {
                 cleanup_open();
                 why = shown() + " is a public type without `impl Copy`";
                 return false;
             }
-            if (!root->ref_struct && !program.is_lang_item(LangItem::Field, root) &&
-                !program.is_lang_item(LangItem::Variant, root) && !program.is_lang_item(LangItem::Type, root) &&
-                !program.is_lang_item(LangItem::Method, root))
+            if (!root->m_RefStruct && !program.IsLangItem(LangItem::Field, root) &&
+                !program.IsLangItem(LangItem::Variant, root) && !program.IsLangItem(LangItem::Type, root) &&
+                !program.IsLangItem(LangItem::Method, root))
             {
-                for (size_t i = 0; i < root->generics.size() && i < inst.instance_args.size(); ++i)
+                for (size_t i = 0; i < root->m_Generics.size() && i < inst.m_InstanceArgs.size(); ++i)
                 {
-                    if (root->generics[i].linear)
+                    if (root->m_Generics[i].m_Linear)
                     {
                         std::string inner;
-                        if (!VerifyCopyPromiseType(program, inst.instance_args[i], generics, needs, open, inner))
+                        if (!VerifyCopyPromiseType(program, inst.m_InstanceArgs[i], generics, needs, open, inner))
                         {
                             cleanup_open();
                             why = inner;
@@ -218,27 +218,27 @@ bool VerifyCopyPromiseType(const Program& program, const Type& t, const std::vec
                     }
                 }
             }
-            if (inst.instance_of && (root->promised_copy || root->promised_plain))
+            if (inst.m_InstanceOf && (root->m_PromisedCopy || root->m_PromisedPlain))
             {
-                const auto& req_needs = root->promised_copy ? root->copy_needs : root->plain_needs;
+                const auto& req_needs = root->m_PromisedCopy ? root->m_CopyNeeds : root->m_PlainNeeds;
                 if (!req_needs.empty())
                 {
-                    for (size_t i = 0; i < req_needs.size() && i < inst.instance_args.size(); ++i)
+                    for (size_t i = 0; i < req_needs.size() && i < inst.m_InstanceArgs.size(); ++i)
                     {
                         const uint8_t req = req_needs[i];
                         std::string inner;
-                        if ((req & marker_need_plain) != 0)
+                        if ((req & MarkerNeedPlain) != 0)
                         {
-                            if (!VerifyPlainPromiseType(program, inst.instance_args[i], generics, needs, open, inner))
+                            if (!VerifyPlainPromiseType(program, inst.m_InstanceArgs[i], generics, needs, open, inner))
                             {
                                 cleanup_open();
                                 why = inner;
                                 return false;
                             }
                         }
-                        else if ((req & marker_need_copy) != 0)
+                        else if ((req & MarkerNeedCopy) != 0)
                         {
-                            if (!VerifyCopyPromiseType(program, inst.instance_args[i], generics, needs, open, inner))
+                            if (!VerifyCopyPromiseType(program, inst.m_InstanceArgs[i], generics, needs, open, inner))
                             {
                                 cleanup_open();
                                 why = inner;
@@ -250,13 +250,13 @@ bool VerifyCopyPromiseType(const Program& program, const Type& t, const std::vec
                     return true;
                 }
             }
-            for (const auto& field : inst.fields)
+            for (const auto& field : inst.m_Fields)
             {
                 std::string inner;
-                if (!VerifyCopyPromiseType(program, field.type, generics, needs, open, inner))
+                if (!VerifyCopyPromiseType(program, field.m_Type, generics, needs, open, inner))
                 {
                     cleanup_open();
-                    why = "field `" + field.name + ": " + display_diagnostic_type(program, field.type) + "`: " + inner;
+                    why = "field `" + field.m_Name + ": " + DisplayDiagnosticType(program, field.m_Type) + "`: " + inner;
                     return false;
                 }
             }
@@ -264,45 +264,45 @@ bool VerifyCopyPromiseType(const Program& program, const Type& t, const std::vec
             return true;
         }
     }
-    if (program.enumerations)
+    if (program.m_Enumerations)
     {
-        if (const auto found = program.enumerations->find(key); found != program.enumerations->end())
+        if (const auto found = program.m_Enumerations->find(key); found != program.m_Enumerations->end())
         {
             const auto& inst = *found->second;
-            const auto* root = inst.instance_of ? inst.instance_of : &inst;
-            if (root->not_copy)
+            const auto* root = inst.m_InstanceOf ? inst.m_InstanceOf : &inst;
+            if (root->m_NotCopy)
             {
                 cleanup_open();
                 why = shown() + " opted out of Copy";
                 return false;
             }
-            if (inst.has_destructor())
+            if (inst.HasDestructor())
             {
                 cleanup_open();
                 why = shown() + " has a destructor";
                 return false;
             }
-            if (inst.linear)
+            if (inst.m_Linear)
             {
                 cleanup_open();
                 why = shown() + " is linear";
                 return false;
             }
-            if (program.strict_capability_promises && root->public_symbol && !root->promised_copy &&
-                !root->promised_plain)
+            if (program.m_StrictCapabilityPromises && root->m_PublicSymbol && !root->m_PromisedCopy &&
+                !root->m_PromisedPlain)
             {
                 cleanup_open();
                 why = shown() + " is a public type without `impl Copy`";
                 return false;
             }
-            if (!root->ref_enum)
+            if (!root->m_RefEnum)
             {
-                for (size_t i = 0; i < root->generics.size() && i < inst.instance_args.size(); ++i)
+                for (size_t i = 0; i < root->m_Generics.size() && i < inst.m_InstanceArgs.size(); ++i)
                 {
-                    if (root->generics[i].linear)
+                    if (root->m_Generics[i].m_Linear)
                     {
                         std::string inner;
-                        if (!VerifyCopyPromiseType(program, inst.instance_args[i], generics, needs, open, inner))
+                        if (!VerifyCopyPromiseType(program, inst.m_InstanceArgs[i], generics, needs, open, inner))
                         {
                             cleanup_open();
                             why = inner;
@@ -311,24 +311,24 @@ bool VerifyCopyPromiseType(const Program& program, const Type& t, const std::vec
                     }
                 }
             }
-            if (inst.instance_of && root->promised_copy && !root->copy_needs.empty())
+            if (inst.m_InstanceOf && root->m_PromisedCopy && !root->m_CopyNeeds.empty())
             {
-                for (size_t i = 0; i < root->copy_needs.size() && i < inst.instance_args.size(); ++i)
+                for (size_t i = 0; i < root->m_CopyNeeds.size() && i < inst.m_InstanceArgs.size(); ++i)
                 {
-                    const uint8_t req = root->copy_needs[i];
+                    const uint8_t req = root->m_CopyNeeds[i];
                     std::string inner;
-                    if ((req & marker_need_plain) != 0)
+                    if ((req & MarkerNeedPlain) != 0)
                     {
-                        if (!VerifyPlainPromiseType(program, inst.instance_args[i], generics, needs, open, inner))
+                        if (!VerifyPlainPromiseType(program, inst.m_InstanceArgs[i], generics, needs, open, inner))
                         {
                             cleanup_open();
                             why = inner;
                             return false;
                         }
                     }
-                    else if ((req & marker_need_copy) != 0)
+                    else if ((req & MarkerNeedCopy) != 0)
                     {
-                        if (!VerifyCopyPromiseType(program, inst.instance_args[i], generics, needs, open, inner))
+                        if (!VerifyCopyPromiseType(program, inst.m_InstanceArgs[i], generics, needs, open, inner))
                         {
                             cleanup_open();
                             why = inner;
@@ -339,16 +339,16 @@ bool VerifyCopyPromiseType(const Program& program, const Type& t, const std::vec
                 cleanup_open();
                 return true;
             }
-            for (const auto& variant : inst.variants)
+            for (const auto& variant : inst.m_Variants)
             {
-                for (const auto& field : variant.fields)
+                for (const auto& field : variant.m_Fields)
                 {
                     std::string inner;
-                    if (!VerifyCopyPromiseType(program, field.type, generics, needs, open, inner))
+                    if (!VerifyCopyPromiseType(program, field.m_Type, generics, needs, open, inner))
                     {
                         cleanup_open();
-                        why = "variant `" + variant.name + "` payload `" +
-                              display_diagnostic_type(program, field.type) + "`: " + inner;
+                        why = "variant `" + variant.m_Name + "` payload `" +
+                              DisplayDiagnosticType(program, field.m_Type) + "`: " + inner;
                         return false;
                     }
                 }
@@ -363,56 +363,56 @@ bool VerifyCopyPromiseType(const Program& program, const Type& t, const std::vec
 
 std::string VerifyCopyPromise(const Program& program, const Structure& decl)
 {
-    if (decl.not_copy)
+    if (decl.m_NotCopy)
     {
-        return "`" + decl.name + "` opted out of Copy";
+        return "`" + decl.m_Name + "` opted out of Copy";
     }
-    if (decl.has_destructor())
+    if (decl.HasDestructor())
     {
-        return "`" + decl.name + "` has a destructor";
+        return "`" + decl.m_Name + "` has a destructor";
     }
-    if (decl.linear)
+    if (decl.m_Linear)
     {
-        return "`" + decl.name + "` is linear";
+        return "`" + decl.m_Name + "` is linear";
     }
-    const bool ignore_linear_params = decl.ref_struct || program.is_lang_item(LangItem::Field, &decl) ||
-                                      program.is_lang_item(LangItem::Variant, &decl) ||
-                                      program.is_lang_item(LangItem::Type, &decl) ||
-                                      program.is_lang_item(LangItem::Method, &decl);
+    const bool ignore_linear_params = decl.m_RefStruct || program.IsLangItem(LangItem::Field, &decl) ||
+                                      program.IsLangItem(LangItem::Variant, &decl) ||
+                                      program.IsLangItem(LangItem::Type, &decl) ||
+                                      program.IsLangItem(LangItem::Method, &decl);
     if (!ignore_linear_params)
     {
-        for (const auto& p : decl.generics)
+        for (const auto& p : decl.m_Generics)
         {
-            if (p.linear && !ParamAssumedCopy(decl.generics, decl.copy_needs, p.name))
+            if (p.m_Linear && !ParamAssumedCopy(decl.m_Generics, decl.m_CopyNeeds, p.m_Name))
             {
-                return "`" + decl.name + "` has linear parameter `" + p.name + "` without `" + p.name + ": Copy`";
+                return "`" + decl.m_Name + "` has linear parameter `" + p.m_Name + "` without `" + p.m_Name + ": Copy`";
             }
         }
     }
-    if (decl.generics.empty())
+    if (decl.m_Generics.empty())
     {
-        for (const auto& field : decl.fields)
+        for (const auto& field : decl.m_Fields)
         {
-            if (!field.type.copyable())
+            if (!field.m_Type.Copyable())
             {
-                std::string inner = CopyReason(program, field.type);
+                std::string inner = CopyReason(program, field.m_Type);
                 if (inner.empty())
                 {
-                    inner = "`" + display_diagnostic_type(program, field.type) + "` does not copy";
+                    inner = "`" + DisplayDiagnosticType(program, field.m_Type) + "` does not copy";
                 }
-                return "field `" + field.name + ": " + display_diagnostic_type(program, field.type) + "`: " + inner;
+                return "field `" + field.m_Name + ": " + DisplayDiagnosticType(program, field.m_Type) + "`: " + inner;
             }
         }
         return {};
     }
     std::set<std::string> open;
-    open.insert(decl.type.name.str());
-    for (const auto& field : decl.fields)
+    open.insert(decl.m_Type.m_Name.Str());
+    for (const auto& field : decl.m_Fields)
     {
         std::string inner;
-        if (!VerifyCopyPromiseType(program, field.type, decl.generics, decl.copy_needs, open, inner))
+        if (!VerifyCopyPromiseType(program, field.m_Type, decl.m_Generics, decl.m_CopyNeeds, open, inner))
         {
-            return "field `" + field.name + ": " + display_diagnostic_type(program, field.type) + "`: " + inner;
+            return "field `" + field.m_Name + ": " + DisplayDiagnosticType(program, field.m_Type) + "`: " + inner;
         }
     }
     return {};
@@ -420,42 +420,42 @@ std::string VerifyCopyPromise(const Program& program, const Structure& decl)
 
 std::string VerifyCopyPromise(const Program& program, const Enumeration& decl)
 {
-    if (decl.not_copy)
+    if (decl.m_NotCopy)
     {
-        return "`" + decl.name + "` opted out of Copy";
+        return "`" + decl.m_Name + "` opted out of Copy";
     }
-    if (decl.has_destructor())
+    if (decl.HasDestructor())
     {
-        return "`" + decl.name + "` has a destructor";
+        return "`" + decl.m_Name + "` has a destructor";
     }
-    if (decl.linear)
+    if (decl.m_Linear)
     {
-        return "`" + decl.name + "` is linear";
+        return "`" + decl.m_Name + "` is linear";
     }
-    if (!decl.ref_enum)
+    if (!decl.m_RefEnum)
     {
-        for (const auto& p : decl.generics)
+        for (const auto& p : decl.m_Generics)
         {
-            if (p.linear && !ParamAssumedCopy(decl.generics, decl.copy_needs, p.name))
+            if (p.m_Linear && !ParamAssumedCopy(decl.m_Generics, decl.m_CopyNeeds, p.m_Name))
             {
-                return "`" + decl.name + "` has linear parameter `" + p.name + "` without `" + p.name + ": Copy`";
+                return "`" + decl.m_Name + "` has linear parameter `" + p.m_Name + "` without `" + p.m_Name + ": Copy`";
             }
         }
     }
-    if (decl.generics.empty())
+    if (decl.m_Generics.empty())
     {
-        for (const auto& variant : decl.variants)
+        for (const auto& variant : decl.m_Variants)
         {
-            for (const auto& field : variant.fields)
+            for (const auto& field : variant.m_Fields)
             {
-                if (!field.type.copyable())
+                if (!field.m_Type.Copyable())
                 {
-                    std::string inner = CopyReason(program, field.type);
+                    std::string inner = CopyReason(program, field.m_Type);
                     if (inner.empty())
                     {
-                        inner = "`" + display_diagnostic_type(program, field.type) + "` does not copy";
+                        inner = "`" + DisplayDiagnosticType(program, field.m_Type) + "` does not copy";
                     }
-                    return "variant `" + variant.name + "` payload `" + display_diagnostic_type(program, field.type) +
+                    return "variant `" + variant.m_Name + "` payload `" + DisplayDiagnosticType(program, field.m_Type) +
                            "`: " + inner;
                 }
             }
@@ -463,15 +463,15 @@ std::string VerifyCopyPromise(const Program& program, const Enumeration& decl)
         return {};
     }
     std::set<std::string> open;
-    open.insert(decl.type.name.str());
-    for (const auto& variant : decl.variants)
+    open.insert(decl.m_Type.m_Name.Str());
+    for (const auto& variant : decl.m_Variants)
     {
-        for (const auto& field : variant.fields)
+        for (const auto& field : variant.m_Fields)
         {
             std::string inner;
-            if (!VerifyCopyPromiseType(program, field.type, decl.generics, decl.copy_needs, open, inner))
+            if (!VerifyCopyPromiseType(program, field.m_Type, decl.m_Generics, decl.m_CopyNeeds, open, inner))
             {
-                return "variant `" + variant.name + "` payload `" + display_diagnostic_type(program, field.type) +
+                return "variant `" + variant.m_Name + "` payload `" + DisplayDiagnosticType(program, field.m_Type) +
                        "`: " + inner;
             }
         }
@@ -491,68 +491,68 @@ bool VerifyPlainPromiseType(const Program& program, const Type& t, const std::ve
         why = PlainFailure(program, t);
         if (why.empty())
         {
-            why = "`" + display_diagnostic_type(program, t) + "` is not Plain";
+            why = "`" + DisplayDiagnosticType(program, t) + "` is not Plain";
         }
         return false;
     }
     const auto shown = [&]
     {
-        return "`" + display_diagnostic_type(program, t) + "`";
+        return "`" + DisplayDiagnosticType(program, t) + "`";
     };
-    switch (t.form)
+    switch (t.m_Form)
     {
-    case Type::Parameter:
-        if (ParamAssumedPlain(generics, needs, t.name.str()))
+    case Type::Form::Parameter:
+        if (ParamAssumedPlain(generics, needs, t.m_Name.Str()))
         {
             return true;
         }
-        why = shown() + " has no `" + display_diagnostic_type(program, t) + ": Plain` bound";
+        why = shown() + " has no `" + DisplayDiagnosticType(program, t) + ": Plain` bound";
         return false;
-    case Type::Array:
+    case Type::Form::Array:
     {
-        if (t.length == Type::unsized || !t.element)
+        if (t.m_Length == Type::k_Unsized || !t.m_Element)
         {
             why = "an unsized array view";
             return false;
         }
         std::string inner;
-        if (VerifyPlainPromiseType(program, *t.element, generics, needs, open, inner))
+        if (VerifyPlainPromiseType(program, *t.m_Element, generics, needs, open, inner))
         {
             return true;
         }
         why = "its element " + inner;
         return false;
     }
-    case Type::Pointer:
-    case Type::ConstPointer:
+    case Type::Form::Pointer:
+    case Type::Form::ConstPointer:
         why = shown() + " is a pointer (not every address is valid)";
         return false;
-    case Type::SharedReference:
-    case Type::MutableReference:
+    case Type::Form::SharedReference:
+    case Type::Form::MutableReference:
         why = shown() + " is a reference";
         return false;
-    case Type::Interface:
+    case Type::Form::Interface:
         why = shown() + " is an interface";
         return false;
-    case Type::FnPointer:
+    case Type::Form::FnPointer:
         why = shown() + " is a function pointer";
         return false;
-    case Type::Owner:
+    case Type::Form::Owner:
         why = shown() + " is an owner";
         return false;
-    case Type::Optional:
+    case Type::Form::Optional:
         why = shown() + " is an optional (its tag has invalid bit patterns)";
         return false;
-    case Type::Result:
+    case Type::Form::Result:
         why = shown() + " is a result";
         return false;
-    case Type::Tuple:
-        if (!t.params)
+    case Type::Form::Tuple:
+        if (!t.m_Params)
         {
             why = shown() + " is not Plain";
             return false;
         }
-        for (const auto& elem : *t.params)
+        for (const auto& elem : *t.m_Params)
         {
             std::string inner;
             if (!VerifyPlainPromiseType(program, elem, generics, needs, open, inner))
@@ -562,10 +562,10 @@ bool VerifyPlainPromiseType(const Program& program, const Type& t, const std::ve
             }
         }
         return true;
-    case Type::Named:
+    case Type::Form::Named:
         break;
     }
-    const std::string key = t.name.str();
+    const std::string key = t.m_Name.Str();
     if (!open.insert(key).second)
     {
         why = shown() + " contains itself by value";
@@ -575,50 +575,50 @@ bool VerifyPlainPromiseType(const Program& program, const Type& t, const std::ve
     {
         open.erase(key);
     };
-    if (!program.structures || program.structures->find(key) == program.structures->end())
+    if (!program.m_Structures || program.m_Structures->find(key) == program.m_Structures->end())
     {
         cleanup_open();
         why = shown() + " is not a struct of Plain fields";
         return false;
     }
-    const auto& inst = *program.structures->find(key)->second;
-    const auto* root = inst.instance_of ? inst.instance_of : &inst;
-    if (inst.has_destructor())
+    const auto& inst = *program.m_Structures->find(key)->second;
+    const auto* root = inst.m_InstanceOf ? inst.m_InstanceOf : &inst;
+    if (inst.HasDestructor())
     {
         cleanup_open();
         why = shown() + " has a destructor";
         return false;
     }
-    if (inst.c_union)
+    if (inst.m_CUnion)
     {
         cleanup_open();
         why = shown() + " is a c union (members overlap)";
         return false;
     }
-    if (program.is_lang_item(LangItem::Uninit, root))
+    if (program.IsLangItem(LangItem::Uninit, root))
     {
         cleanup_open();
         why = shown() + " may hold uninitialized bytes until assume_init";
         return false;
     }
-    if (root->not_copy)
+    if (root->m_NotCopy)
     {
         cleanup_open();
         why = shown() + " opted out of Copy";
         return false;
     }
-    if (program.strict_capability_promises && root->public_symbol && !root->tuple && !root->promised_plain)
+    if (program.m_StrictCapabilityPromises && root->m_PublicSymbol && !root->m_Tuple && !root->m_PromisedPlain)
     {
         cleanup_open();
         why = shown() + " is a public type without `impl Plain`";
         return false;
     }
-    for (size_t i = 0; i < root->generics.size() && i < inst.instance_args.size(); ++i)
+    for (size_t i = 0; i < root->m_Generics.size() && i < inst.m_InstanceArgs.size(); ++i)
     {
-        if (root->generics[i].linear)
+        if (root->m_Generics[i].m_Linear)
         {
             std::string inner;
-            if (!VerifyPlainPromiseType(program, inst.instance_args[i], generics, needs, open, inner))
+            if (!VerifyPlainPromiseType(program, inst.m_InstanceArgs[i], generics, needs, open, inner))
             {
                 cleanup_open();
                 why = inner;
@@ -626,16 +626,16 @@ bool VerifyPlainPromiseType(const Program& program, const Type& t, const std::ve
             }
         }
     }
-    if (inst.instance_of && root->promised_plain && !root->plain_needs.empty())
+    if (inst.m_InstanceOf && root->m_PromisedPlain && !root->m_PlainNeeds.empty())
     {
-        for (size_t i = 0; i < root->plain_needs.size() && i < inst.instance_args.size(); ++i)
+        for (size_t i = 0; i < root->m_PlainNeeds.size() && i < inst.m_InstanceArgs.size(); ++i)
         {
-            if ((root->plain_needs[i] & marker_need_plain) == 0)
+            if ((root->m_PlainNeeds[i] & MarkerNeedPlain) == 0)
             {
                 continue;
             }
             std::string inner;
-            if (!VerifyPlainPromiseType(program, inst.instance_args[i], generics, needs, open, inner))
+            if (!VerifyPlainPromiseType(program, inst.m_InstanceArgs[i], generics, needs, open, inner))
             {
                 cleanup_open();
                 why = inner;
@@ -645,17 +645,17 @@ bool VerifyPlainPromiseType(const Program& program, const Type& t, const std::ve
         cleanup_open();
         return true;
     }
-    for (const auto& field : inst.fields)
+    for (const auto& field : inst.m_Fields)
     {
         std::string inner;
-        if (!VerifyPlainPromiseType(program, field.type, generics, needs, open, inner))
+        if (!VerifyPlainPromiseType(program, field.m_Type, generics, needs, open, inner))
         {
             cleanup_open();
-            why = "field `" + field.name + ": " + display_diagnostic_type(program, field.type) + "`: " + inner;
+            why = "field `" + field.m_Name + ": " + DisplayDiagnosticType(program, field.m_Type) + "`: " + inner;
             return false;
         }
     }
-    if (inst.instance_of)
+    if (inst.m_InstanceOf)
     {
         if (auto pad = GenericPlainPaddingReason(program, *root); !pad.empty())
         {
@@ -670,64 +670,64 @@ bool VerifyPlainPromiseType(const Program& program, const Type& t, const std::ve
 
 std::string VerifyPlainPromise(const Program& program, const Structure& decl)
 {
-    if (decl.not_copy)
+    if (decl.m_NotCopy)
     {
-        return "`" + decl.name + "` opted out of Copy";
+        return "`" + decl.m_Name + "` opted out of Copy";
     }
-    if (decl.has_destructor())
+    if (decl.HasDestructor())
     {
-        return "`" + decl.name + "` has a destructor";
+        return "`" + decl.m_Name + "` has a destructor";
     }
-    if (decl.c_union)
+    if (decl.m_CUnion)
     {
-        return "`" + decl.name + "` is a c union (members overlap)";
+        return "`" + decl.m_Name + "` is a c union (members overlap)";
     }
-    if (decl.c_opaque)
+    if (decl.m_COpaque)
     {
-        return "`" + decl.name + "` is a c opaque struct";
+        return "`" + decl.m_Name + "` is a c opaque struct";
     }
-    if (program.is_lang_item(LangItem::Uninit, &decl))
+    if (program.IsLangItem(LangItem::Uninit, &decl))
     {
-        return "`" + decl.name + "` may hold uninitialized bytes until assume_init";
+        return "`" + decl.m_Name + "` may hold uninitialized bytes until assume_init";
     }
-    for (const auto& p : decl.generics)
+    for (const auto& p : decl.m_Generics)
     {
-        if (p.linear && !ParamAssumedPlain(decl.generics, decl.plain_needs, p.name))
+        if (p.m_Linear && !ParamAssumedPlain(decl.m_Generics, decl.m_PlainNeeds, p.m_Name))
         {
-            return "`" + decl.name + "` has linear parameter `" + p.name + "` without `" + p.name + ": Plain`";
+            return "`" + decl.m_Name + "` has linear parameter `" + p.m_Name + "` without `" + p.m_Name + ": Plain`";
         }
     }
-    if (decl.generics.empty())
+    if (decl.m_Generics.empty())
     {
-        for (const auto& field : decl.fields)
+        for (const auto& field : decl.m_Fields)
         {
-            if (!PlainType(program, field.type))
+            if (!PlainType(program, field.m_Type))
             {
-                std::string inner = PlainFailure(program, field.type);
+                std::string inner = PlainFailure(program, field.m_Type);
                 if (inner.empty())
                 {
-                    inner = "`" + display_diagnostic_type(program, field.type) + "` is not Plain";
+                    inner = "`" + DisplayDiagnosticType(program, field.m_Type) + "` is not Plain";
                 }
-                return "field `" + field.name + ": " + display_diagnostic_type(program, field.type) + "`: " + inner;
+                return "field `" + field.m_Name + ": " + DisplayDiagnosticType(program, field.m_Type) + "`: " + inner;
             }
         }
         if (!StructureHasNoPadding(program, decl))
         {
             std::set<std::string> open;
             std::string why;
-            PlainRule(program, decl.type, open, &why);
+            PlainRule(program, decl.m_Type, open, &why);
             return why.empty() ? "has layout padding bytes" : why;
         }
         return {};
     }
     std::set<std::string> open;
-    open.insert(decl.type.name.str());
-    for (const auto& field : decl.fields)
+    open.insert(decl.m_Type.m_Name.Str());
+    for (const auto& field : decl.m_Fields)
     {
         std::string inner;
-        if (!VerifyPlainPromiseType(program, field.type, decl.generics, decl.plain_needs, open, inner))
+        if (!VerifyPlainPromiseType(program, field.m_Type, decl.m_Generics, decl.m_PlainNeeds, open, inner))
         {
-            return "field `" + field.name + ": " + display_diagnostic_type(program, field.type) + "`: " + inner;
+            return "field `" + field.m_Name + ": " + DisplayDiagnosticType(program, field.m_Type) + "`: " + inner;
         }
     }
     return GenericPlainPaddingReason(program, decl);
@@ -736,23 +736,23 @@ std::string VerifyPlainPromise(const Program& program, const Structure& decl)
 } // namespace
 auto CheckCapabilityPromises(const Program& program, const Unit& unit) -> SemaBailKind
 {
-    for (const auto& structure : unit.module.structures)
+    for (const auto& structure : unit.m_Module.m_Structures)
     {
-        if (structure.poisoned || structure.snapshot_hydrated)
+        if (structure.m_Poisoned || structure.m_SnapshotHydrated)
         {
             continue;
         }
-        if (structure.promised_copy)
+        if (structure.m_PromisedCopy)
         {
             if (const auto err = VerifyCopyPromise(program, structure); !err.empty())
             {
                 const auto outcome = RecoverNonThrowing(
-                    *unit.source,
+                    *unit.m_Source,
                     [&]() -> SemaBailKind
                     {
-                        return FailNonThrowing(*unit.source, "E0102",
-                                               "'" + structure.name + "' cannot satisfy `impl Copy`: " + err,
-                                               structure.promised_copy_span);
+                        return FailNonThrowing(*unit.m_Source, "E0102",
+                                               "'" + structure.m_Name + "' cannot satisfy `impl Copy`: " + err,
+                                               structure.m_PromisedCopySpan);
                     });
                 if (outcome.bail != SemaBailKind::None)
                 {
@@ -760,17 +760,17 @@ auto CheckCapabilityPromises(const Program& program, const Unit& unit) -> SemaBa
                 }
             }
         }
-        if (structure.promised_plain)
+        if (structure.m_PromisedPlain)
         {
             if (const auto err = VerifyPlainPromise(program, structure); !err.empty())
             {
                 const auto outcome = RecoverNonThrowing(
-                    *unit.source,
+                    *unit.m_Source,
                     [&]() -> SemaBailKind
                     {
-                        return FailNonThrowing(*unit.source, "E0832",
-                                               "'" + structure.name + "' cannot satisfy `impl Plain`: " + err,
-                                               structure.promised_plain_span);
+                        return FailNonThrowing(*unit.m_Source, "E0832",
+                                               "'" + structure.m_Name + "' cannot satisfy `impl Plain`: " + err,
+                                               structure.m_PromisedPlainSpan);
                     });
                 if (outcome.bail != SemaBailKind::None)
                 {
@@ -779,23 +779,23 @@ auto CheckCapabilityPromises(const Program& program, const Unit& unit) -> SemaBa
             }
         }
     }
-    for (const auto& enumeration : unit.module.enumerations)
+    for (const auto& enumeration : unit.m_Module.m_Enumerations)
     {
-        if (enumeration.poisoned || enumeration.snapshot_hydrated)
+        if (enumeration.m_Poisoned || enumeration.m_SnapshotHydrated)
         {
             continue;
         }
-        if (enumeration.promised_copy)
+        if (enumeration.m_PromisedCopy)
         {
             if (const auto err = VerifyCopyPromise(program, enumeration); !err.empty())
             {
                 const auto outcome = RecoverNonThrowing(
-                    *unit.source,
+                    *unit.m_Source,
                     [&]() -> SemaBailKind
                     {
-                        return FailNonThrowing(*unit.source, "E0102",
-                                               "'" + enumeration.name + "' cannot satisfy `impl Copy`: " + err,
-                                               enumeration.promised_copy_span);
+                        return FailNonThrowing(*unit.m_Source, "E0102",
+                                               "'" + enumeration.m_Name + "' cannot satisfy `impl Copy`: " + err,
+                                               enumeration.m_PromisedCopySpan);
                     });
                 if (outcome.bail != SemaBailKind::None)
                 {
@@ -803,17 +803,17 @@ auto CheckCapabilityPromises(const Program& program, const Unit& unit) -> SemaBa
                 }
             }
         }
-        if (enumeration.promised_plain)
+        if (enumeration.m_PromisedPlain)
         {
             const auto outcome = RecoverNonThrowing(
-                *unit.source,
+                *unit.m_Source,
                 [&]() -> SemaBailKind
                 {
-                    return FailNonThrowing(*unit.source, "E0832",
-                                           "'" + enumeration.name +
+                    return FailNonThrowing(*unit.m_Source, "E0832",
+                                           "'" + enumeration.m_Name +
                                                "' cannot satisfy `impl Plain` (enums have invalid "
                                                "bit patterns)",
-                                           enumeration.promised_plain_span);
+                                           enumeration.m_PromisedPlainSpan);
                 });
             if (outcome.bail != SemaBailKind::None)
             {
@@ -825,9 +825,9 @@ auto CheckCapabilityPromises(const Program& program, const Unit& unit) -> SemaBa
 }
 void PreviewCapabilityPromises(const Program& program)
 {
-    for (const auto& unit : program.units)
+    for (const auto& unit : program.m_Units)
     {
-        if (!unit || unit->shipped_std)
+        if (!unit || unit->m_ShippedStd)
         {
             continue;
         }
@@ -839,7 +839,7 @@ void PreviewCapabilityPromises(const Program& program)
                         std::string(cap) + "` promise; external callers will lose `" + std::string(cap) +
                         "` when public promise enforcement turns on";
             d.m_Span = span;
-            d.m_Location = unit->source->Locate(span);
+            d.m_Location = unit->m_Source->Locate(span);
             auto& facts = d.m_Facts.emplace();
             facts.m_Kind = diagnostic_rules::capability_pub_promise.kind;
             facts.m_Rule = diagnostic_rules::capability_pub_promise.name;
@@ -847,32 +847,32 @@ void PreviewCapabilityPromises(const Program& program)
             facts.m_Place = name;
             facts.m_Notes.push_back("Add `impl " + std::string(cap) + "` to `" + name +
                                   "` if external callers rely on it.");
-            unit->source->m_Warnings.push_back(std::move(d));
+            unit->m_Source->m_Warnings.push_back(std::move(d));
         };
-        for (const auto& s : unit->module.structures)
+        for (const auto& s : unit->m_Module.m_Structures)
         {
-            if (!s.public_symbol || s.snapshot_hydrated || s.poisoned || s.closure || s.async_fn || s.c_opaque)
+            if (!s.m_PublicSymbol || s.m_SnapshotHydrated || s.m_Poisoned || s.m_Closure || s.m_AsyncFn || s.m_COpaque)
             {
                 continue;
             }
-            if (!s.promised_copy && !s.not_copy && VerifyCopyPromise(program, s).empty())
+            if (!s.m_PromisedCopy && !s.m_NotCopy && VerifyCopyPromise(program, s).empty())
             {
-                emit_preview(s.name, s.span, "Copy");
+                emit_preview(s.m_Name, s.m_Span, "Copy");
             }
-            if (!s.promised_plain && VerifyPlainPromise(program, s).empty())
+            if (!s.m_PromisedPlain && VerifyPlainPromise(program, s).empty())
             {
-                emit_preview(s.name, s.span, "Plain");
+                emit_preview(s.m_Name, s.m_Span, "Plain");
             }
         }
-        for (const auto& e : unit->module.enumerations)
+        for (const auto& e : unit->m_Module.m_Enumerations)
         {
-            if (!e.public_symbol || e.snapshot_hydrated || e.poisoned)
+            if (!e.m_PublicSymbol || e.m_SnapshotHydrated || e.m_Poisoned)
             {
                 continue;
             }
-            if (!e.promised_copy && !e.not_copy && VerifyCopyPromise(program, e).empty())
+            if (!e.m_PromisedCopy && !e.m_NotCopy && VerifyCopyPromise(program, e).empty())
             {
-                emit_preview(e.name, e.span, "Copy");
+                emit_preview(e.m_Name, e.m_Span, "Copy");
             }
         }
     }

@@ -7,151 +7,194 @@
 
 #include "source/Span.hpp"
 
-namespace Agni {
-namespace {
-bool IdentifierStart(char c) {
-  const auto byte = static_cast<unsigned char>(c);
-  return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' ||
-         byte >= 0x80;
+namespace Agni
+{
+namespace
+{
+auto IdentifierStart(char c) -> bool
+{
+    const auto k_Byte = static_cast<unsigned char>(c);
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || k_Byte >= 0x80;
 }
-bool IdentifierPart(char c) {
-  return IdentifierStart(c) || (c >= '0' && c <= '9');
+auto IdentifierPart(char c) -> bool
+{
+    return IdentifierStart(c) || (c >= '0' && c <= '9');
 }
-size_t IdentifierEnd(const std::string& text, size_t at, size_t end) {
-  while (at < end && IdentifierPart(text[at])) {
-    ++at;
-  }
-  return at;
-}
-}  // namespace
-
-size_t SkipPathTrivia(const std::string& text, size_t at, size_t end) {
-  while (at < end) {
-    const char c = text[at];
-    if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
-      ++at;
-    } else if (c == '/' && at + 1 < end && text[at + 1] == '/') {
-      while (at < end && text[at] != '\n') {
+auto IdentifierEnd(const std::string& text, size_t at, size_t end) -> size_t
+{
+    while (at < end && IdentifierPart(text[at]))
+    {
         ++at;
-      }
-    } else if (c == '/' && at + 1 < end && text[at + 1] == '*') {
-      at += 2;
-      while (at + 1 < end && !(text[at] == '*' && text[at + 1] == '/')) {
-        ++at;
-      }
-      at = std::min(end, at + 2);
-    } else {
-      break;
     }
-  }
-  return at;
+    return at;
+}
+} // namespace
+
+auto SkipPathTrivia(const std::string& text, size_t at, size_t end) -> size_t
+{
+    while (at < end)
+    {
+        const char k_C = text[at];
+        if (k_C == ' ' || k_C == '\t' || k_C == '\r' || k_C == '\n')
+        {
+            ++at;
+        }
+        else if (k_C == '/' && at + 1 < end && text[at + 1] == '/')
+        {
+            while (at < end && text[at] != '\n')
+            {
+                ++at;
+            }
+        }
+        else if (k_C == '/' && at + 1 < end && text[at + 1] == '*')
+        {
+            at += 2;
+            while (at + 1 < end && !(text[at] == '*' && text[at + 1] == '/'))
+            {
+                ++at;
+            }
+            at = std::min(end, at + 2);
+        }
+        else
+        {
+            break;
+        }
+    }
+    return at;
 }
 
-std::vector<Span> PathSpans(const std::string& text, size_t start, size_t end) {
-  std::vector<Span> result;
-  end = std::min(end, text.size());
-  auto at = SkipPathTrivia(text, start, end);
-  if (at < end && text[at] == '.') {
-    at = SkipPathTrivia(text, at + 1, end);
-  }
-  while (at < end && IdentifierStart(text[at])) {
-    const auto finish = IdentifierEnd(text, at, end);
-    result.push_back({at, finish});
-    at = SkipPathTrivia(text, finish, end);
-    if (at + 1 < end && text[at] == ':' && text[at + 1] == ':') {
-      at = SkipPathTrivia(text, at + 2, end);
-    } else if (at < end && text[at] == '.' &&
-               (at + 1 >= end || text[at + 1] != '.')) {
-      at = SkipPathTrivia(text, at + 1, end);
-    } else {
-      break;
+auto PathSpans(const std::string& text, size_t start, size_t end) -> std::vector<Span>
+{
+    std::vector<Span> result;
+    end = std::min(end, text.size());
+    auto at = SkipPathTrivia(text, start, end);
+    if (at < end && text[at] == '.')
+    {
+        at = SkipPathTrivia(text, at + 1, end);
     }
-  }
-  return result;
+    while (at < end && IdentifierStart(text[at]))
+    {
+        const auto k_Finish = IdentifierEnd(text, at, end);
+        result.push_back({at, k_Finish});
+        at = SkipPathTrivia(text, k_Finish, end);
+        if (at + 1 < end && text[at] == ':' && text[at + 1] == ':')
+        {
+            at = SkipPathTrivia(text, at + 2, end);
+        }
+        else if (at < end && text[at] == '.' && (at + 1 >= end || text[at + 1] != '.'))
+        {
+            at = SkipPathTrivia(text, at + 1, end);
+        }
+        else
+        {
+            break;
+        }
+    }
+    return result;
 }
-std::vector<Span> KeywordPath(const std::string& text, Span within,
-                              const std::string& keyword) {
-  const auto keyword_at = IdentifierSpan(text, within, keyword);
-  if (keyword_at.m_End == 0) {
+auto KeywordPath(const std::string& text, Span within, const std::string& keyword) -> std::vector<Span>
+{
+    const auto k_KeywordAt = IdentifierSpan(text, within, keyword);
+    if (k_KeywordAt.m_End == 0)
+    {
+        return {};
+    }
+    return PathSpans(text, k_KeywordAt.m_End, within.m_End);
+}
+auto ModuleDeclarationPath(const std::string& text) -> std::vector<Span>
+{
+    // Match Lex() at the start of a UTF-8 file, including the original byte
+    // offsets.
+    const auto k_First = SkipPathTrivia(text, text.starts_with("\xef\xbb\xbf") ? 3 : 0, text.size());
+    const auto k_KeywordAt = IdentifierSpan(text, {k_First, text.size()}, "module");
+    if (k_KeywordAt.m_End == 0 || k_KeywordAt.m_Start != k_First)
+    {
+        return {};
+    }
+    return PathSpans(text, k_KeywordAt.m_End, text.size());
+}
+auto IdentifierSpan(const std::string& text, Span within, const std::string& name) -> Span
+{
+    const auto end = std::min(within.m_End, text.size());
+    auto at = within.m_Start;
+    while (at < end)
+    {
+        at = SkipPathTrivia(text, at, end);
+        if (at >= end)
+        {
+            break;
+        }
+        const char k_C = text[at];
+        if (k_C == '"')
+        {
+            ++at;
+            while (at < end && text[at] != '"')
+            {
+                at += text[at] == '\\' ? 2 : 1;
+            }
+            ++at;
+        }
+        else if (IdentifierStart(k_C))
+        {
+            const auto k_Finish = IdentifierEnd(text, at, end);
+            if (text.compare(at, k_Finish - at, name) == 0 && k_Finish - at == name.size())
+            {
+                return {at, k_Finish};
+            }
+            at = k_Finish;
+        }
+        else if (k_C >= '0' && k_C <= '9')
+        {
+            at = IdentifierEnd(text, at, end);
+        }
+        else
+        {
+            ++at;
+        }
+    }
     return {};
-  }
-  return PathSpans(text, keyword_at.m_End, within.m_End);
 }
-std::vector<Span> ModuleDeclarationPath(const std::string& text) {
-  // Match Lex() at the start of a UTF-8 file, including the original byte
-  // offsets.
-  const auto first = SkipPathTrivia(
-      text, text.starts_with("\xef\xbb\xbf") ? 3 : 0, text.size());
-  const auto keyword_at = IdentifierSpan(text, {first, text.size()}, "module");
-  if (keyword_at.m_End == 0 || keyword_at.m_Start != first) {
-    return {};
-  }
-  return PathSpans(text, keyword_at.m_End, text.size());
-}
-Span IdentifierSpan(const std::string& text, Span within,
-                    const std::string& name) {
-  const auto end = std::min(within.m_End, text.size());
-  auto at = within.m_Start;
-  while (at < end) {
-    at = SkipPathTrivia(text, at, end);
-    if (at >= end) {
-      break;
+auto IdentifierBefore(const std::string& text, size_t before, char separator) -> Span
+{
+    auto at = std::min(before, text.size());
+    auto back = [&]
+    {
+        while (at > 0 && (text[at - 1] == ' ' || text[at - 1] == '\t' || text[at - 1] == '\r' || text[at - 1] == '\n'))
+        {
+            --at;
+        }
+    };
+    back();
+    if (at == 0 || text[at - 1] != separator)
+    {
+        return {};
     }
-    const char c = text[at];
-    if (c == '"') {
-      ++at;
-      while (at < end && text[at] != '"') {
-        at += text[at] == '\\' ? 2 : 1;
-      }
-      ++at;
-    } else if (IdentifierStart(c)) {
-      const auto finish = IdentifierEnd(text, at, end);
-      if (text.compare(at, finish - at, name) == 0 &&
-          finish - at == name.size()) {
-        return {at, finish};
-      }
-      at = finish;
-    } else if (c >= '0' && c <= '9') {
-      at = IdentifierEnd(text, at, end);
-    } else {
-      ++at;
-    }
-  }
-  return {};
-}
-Span IdentifierBefore(const std::string& text, size_t before, char separator) {
-  auto at = std::min(before, text.size());
-  auto back = [&] {
-    while (at > 0 && (text[at - 1] == ' ' || text[at - 1] == '\t' ||
-                      text[at - 1] == '\r' || text[at - 1] == '\n')) {
-      --at;
-    }
-  };
-  back();
-  if (at == 0 || text[at - 1] != separator) {
-    return {};
-  }
-  --at;
-  back();
-  const auto finish = at;
-  while (at > 0 && IdentifierPart(text[at - 1])) {
     --at;
-  }
-  if (at == finish || !IdentifierStart(text[at])) {
-    return {};
-  }
-  return {at, finish};
+    back();
+    const auto k_Finish = at;
+    while (at > 0 && IdentifierPart(text[at - 1]))
+    {
+        --at;
+    }
+    if (at == k_Finish || !IdentifierStart(text[at]))
+    {
+        return {};
+    }
+    return {at, k_Finish};
 }
-Span MemberAfter(const std::string& text, size_t after) {
-  auto at = SkipPathTrivia(text, after, text.size());
-  if (at >= text.size() || text[at] != '.') {
-    return {};
-  }
-  at = SkipPathTrivia(text, at + 1, text.size());
-  if (at >= text.size() || !IdentifierStart(text[at])) {
-    return {};
-  }
-  return {at, IdentifierEnd(text, at, text.size())};
+auto MemberAfter(const std::string& text, size_t after) -> Span
+{
+    auto at = SkipPathTrivia(text, after, text.size());
+    if (at >= text.size() || text[at] != '.')
+    {
+        return {};
+    }
+    at = SkipPathTrivia(text, at + 1, text.size());
+    if (at >= text.size() || !IdentifierStart(text[at]))
+    {
+        return {};
+    }
+    return {at, IdentifierEnd(text, at, text.size())};
 }
 
-}  // namespace Agni
+} // namespace Agni

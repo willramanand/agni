@@ -31,13 +31,13 @@ size_t SaturatingAdd(size_t a, size_t b) {
 // place projects into it (R4a.7, D105), which also keeps recursive nominal
 // types finite.
 size_t NominalResultPositions(Program& program, const Type& type) {
-  if (type.reference() || type.form == Type::Owner || type.pointer()) {
+  if (type.Reference() || type.m_Form == Type::Form::Owner || type.Pointer()) {
     return 0;
   }
   TypeFacts ephemeral;
   auto& facts = LookupTypeFacts(program, type, ephemeral);
-  if (facts.nominal_results) {
-    return *facts.nominal_results;
+  if (facts.m_NominalResults) {
+    return *facts.m_NominalResults;
   }
   size_t count = 0;
   auto add_field = [&](const Type& field) {
@@ -45,33 +45,33 @@ size_t NominalResultPositions(Program& program, const Type& type) {
         count, SaturatingAdd(ResultPositions(program, field),
                              NominalResultPositions(program, field)));
   };
-  if (type.form != Type::Named) {
-    if (type.element) {
+  if (type.m_Form != Type::Form::Named) {
+    if (type.m_Element) {
       count =
-          SaturatingAdd(count, NominalResultPositions(program, *type.element));
+          SaturatingAdd(count, NominalResultPositions(program, *type.m_Element));
     }
-    if (type.error) {
+    if (type.m_Error) {
       count =
-          SaturatingAdd(count, NominalResultPositions(program, *type.error));
+          SaturatingAdd(count, NominalResultPositions(program, *type.m_Error));
     }
-  } else if (type.traits && type.traits->results) {
-    if (type.traits->enumeration) {
-      if (auto found = program.enumerations->find(type.name);
-          found != program.enumerations->end()) {
-        for (const auto& variant : found->second->variants) {
-          for (const auto& field : variant.fields) {
-            add_field(field.type);
+  } else if (type.m_Traits && type.m_Traits->m_Results) {
+    if (type.m_Traits->m_Enumeration) {
+      if (auto found = program.m_Enumerations->find(type.m_Name);
+          found != program.m_Enumerations->end()) {
+        for (const auto& variant : found->second->m_Variants) {
+          for (const auto& field : variant.m_Fields) {
+            add_field(field.m_Type);
           }
         }
       }
-    } else if (auto found = program.structures->find(type.name);
-               found != program.structures->end()) {
-      for (const auto& field : found->second->fields) {
-        add_field(field.type);
+    } else if (auto found = program.m_Structures->find(type.m_Name);
+               found != program.m_Structures->end()) {
+      for (const auto& field : found->second->m_Fields) {
+        add_field(field.m_Type);
       }
     }
   }
-  facts.nominal_results =
+  facts.m_NominalResults =
       count;  // unordered_map references survive the inserts above
   return count;
 }
@@ -82,14 +82,14 @@ size_t NominalResultPositions(Program& program, const Type& type) {
 // spelled in source, so they are not alias amplification), memoized per
 // distinct type: O(distinct nodes).
 size_t ResultPositions(Program& program, const Type& type) {
-  if (type.form == Type::Named || type.form == Type::Parameter) {
+  if (type.m_Form == Type::Form::Named || type.m_Form == Type::Form::Parameter) {
     return 0;
   }
   if (auto* ctx = active_body_ctx) {
-    const uint64_t key = type.name.memo_key();
-    if (program.result_position_memo) {
-      if (auto found = program.result_position_memo->find(key);
-          found != program.result_position_memo->end()) {
+    const uint64_t key = type.m_Name.MemoKey();
+    if (program.m_ResultPositionMemo) {
+      if (auto found = program.m_ResultPositionMemo->find(key);
+          found != program.m_ResultPositionMemo->end()) {
         return found->second.second;
       }
     }
@@ -97,38 +97,38 @@ size_t ResultPositions(Program& program, const Type& type) {
         found != ctx->local_result_position_memo.end()) {
       return found->second.second;
     }
-    size_t count = type.form == Type::Result ? 1 : 0;
+    size_t count = type.m_Form == Type::Form::Result ? 1 : 0;
     auto add = [&](size_t more) {
       count = more > SIZE_MAX - count ? SIZE_MAX : count + more;
     };
-    if (type.element) {
-      add(ResultPositions(program, *type.element));
+    if (type.m_Element) {
+      add(ResultPositions(program, *type.m_Element));
     }
-    if (type.error) {
-      add(ResultPositions(program, *type.error));
+    if (type.m_Error) {
+      add(ResultPositions(program, *type.m_Error));
     }
-    ctx->local_result_position_memo.emplace(key, std::pair{type.name, count});
+    ctx->local_result_position_memo.emplace(key, std::pair{type.m_Name, count});
     return count;
   }
-  if (!program.result_position_memo) {
-    program.result_position_memo = std::make_unique<
+  if (!program.m_ResultPositionMemo) {
+    program.m_ResultPositionMemo = std::make_unique<
         std::unordered_map<uint64_t, std::pair<TypeName, size_t>>>();
   }
-  auto& memo = *program.result_position_memo;
-  if (auto found = memo.find(type.name.memo_key()); found != memo.end()) {
+  auto& memo = *program.m_ResultPositionMemo;
+  if (auto found = memo.find(type.m_Name.MemoKey()); found != memo.end()) {
     return found->second.second;
   }
-  size_t count = type.form == Type::Result ? 1 : 0;
+  size_t count = type.m_Form == Type::Form::Result ? 1 : 0;
   auto add = [&](size_t more) {
     count = more > SIZE_MAX - count ? SIZE_MAX : count + more;
   };
-  if (type.element) {
-    add(ResultPositions(program, *type.element));
+  if (type.m_Element) {
+    add(ResultPositions(program, *type.m_Element));
   }
-  if (type.error) {
-    add(ResultPositions(program, *type.error));
+  if (type.m_Error) {
+    add(ResultPositions(program, *type.m_Error));
   }
-  memo.emplace(type.name.memo_key(), std::pair{type.name, count});
+  memo.emplace(type.m_Name.MemoKey(), std::pair{type.m_Name, count});
   return count;
 }
 // Spends `amount` positions of the result budget; units[0]'s share is kept
@@ -142,27 +142,27 @@ void SpendResultPositions(Program& program, const Source& source,
     ctx->delta_alias_result_positions =
         add(ctx->delta_alias_result_positions, amount);
     const bool is_root =
-        !program.units.empty() &&
-        (program.units[0]->source == &source ||
-         (ctx->unit == program.units[0].get() && ctx->task_source == &source));
+        !program.m_Units.empty() &&
+        (program.m_Units[0]->m_Source == &source ||
+         (ctx->unit == program.m_Units[0].get() && ctx->task_source == &source));
     if (is_root) {
       ctx->delta_root_result_positions =
           add(ctx->delta_root_result_positions, amount);
     }
-    if (ctx->checking_unit && ctx->checking_unit->shipped_std) {
+    if (ctx->checking_unit && ctx->checking_unit->m_ShippedStd) {
       ctx->delta_std_result_positions =
           add(ctx->delta_std_result_positions, amount);
     }
     return;
   }
-  program.alias_result_positions = add(program.alias_result_positions, amount);
-  if (!program.units.empty() && program.units[0]->source == &source) {
-    program.root_result_positions = add(program.root_result_positions, amount);
+  program.m_AliasResultPositions = add(program.m_AliasResultPositions, amount);
+  if (!program.m_Units.empty() && program.m_Units[0]->m_Source == &source) {
+    program.m_RootResultPositions = add(program.m_RootResultPositions, amount);
   }
-  if (program.checking_unit && program.checking_unit->shipped_std) {
-    program.std_result_positions = add(program.std_result_positions, amount);
-  } else if (amount && program.checking_unit && !program.navigating) {
-    auto& positions = program.checking_unit->package_result_positions;
+  if (program.m_CheckingUnit && program.m_CheckingUnit->m_ShippedStd) {
+    program.m_StdResultPositions = add(program.m_StdResultPositions, amount);
+  } else if (amount && program.m_CheckingUnit && !program.m_Navigating) {
+    auto& positions = program.m_CheckingUnit->m_PackageResultPositions;
     positions = add(positions, amount);
   }
 }
@@ -171,12 +171,12 @@ void SpendResultPositions(Program& program, const Source& source,
 // tracking enumerates every position of every value.
 void ChargeNominalResults(Program& program, Source& source, const Type& type,
                           Span span) {
-  if (!active_body_ctx && !program.type_facts) {
-    program.type_facts =
+  if (!active_body_ctx && !program.m_TypeFacts) {
+    program.m_TypeFacts =
         std::make_unique<std::unordered_map<uint64_t, TypeFacts>>();
   }
   SpendResultPositions(program, source, NominalResultPositions(program, type));
-  if (ActiveAliasResultPositions(program) > program.alias_result_budget) {
+  if (ActiveAliasResultPositions(program) > program.m_AliasResultBudget) {
     RecordThreadStop(
         source, "E0002",
         "type uses reach more nested result positions (through aliases, struct "
@@ -193,17 +193,17 @@ void ChargeNominalResults(Program& program, Source& source, const Type& type,
 // bytes.
 void ChargeValueResults(Program& program, Source& source, const Type& type,
                         Span span) {
-  if (!program.traits_final || !type.contains_result()) {
+  if (!program.m_TraitsFinal || !type.ContainsResult()) {
     return;
   }
-  if (!active_body_ctx && !program.type_facts) {
-    program.type_facts =
+  if (!active_body_ctx && !program.m_TypeFacts) {
+    program.m_TypeFacts =
         std::make_unique<std::unordered_map<uint64_t, TypeFacts>>();
   }
   SpendResultPositions(program, source,
                        SaturatingAdd(ResultPositions(program, type),
                                      NominalResultPositions(program, type)));
-  if (ActiveAliasResultPositions(program) > program.alias_result_budget) {
+  if (ActiveAliasResultPositions(program) > program.m_AliasResultBudget) {
     RecordThreadStop(
         source, "E0002",
         "values reach more nested result positions (through aliases, struct "

@@ -42,23 +42,23 @@ std::expected<std::vector<BodyTaskKey>, std::string> PlanBodyTasks(
   };
   std::vector<Pending> pending;
   for (const size_t ui : ordered_units) {
-    if (ui >= program.units.size() || !program.units[ui]) {
+    if (ui >= program.m_Units.size() || !program.m_Units[ui]) {
       continue;
     }
-    const auto& u = *program.units[ui];
-    if (u.snapshot_hydrated) {
+    const auto& u = *program.m_Units[ui];
+    if (u.m_SnapshotHydrated) {
       continue;
     }
-    for (uint32_t fi = 0; fi < u.module.functions.size(); ++fi) {
-      const auto& f = u.module.functions[fi];
-      if (!f.poisoned && !f.placeholder && !f.summary_skipped) {
+    for (uint32_t fi = 0; fi < u.m_Module.m_Functions.size(); ++fi) {
+      const auto& f = u.m_Module.m_Functions[fi];
+      if (!f.m_Poisoned && !f.m_Placeholder && !f.m_SummarySkipped) {
         pending.push_back({ui, fi, false});
       }
     }
     if (include_synthesized) {
-      for (uint32_t si = 0; si < u.module.synthesized_methods.size(); ++si) {
-        const auto& sm = u.module.synthesized_methods[si];
-        if (sm && !sm->poisoned && !sm->placeholder && !sm->summary_skipped) {
+      for (uint32_t si = 0; si < u.m_Module.m_SynthesizedMethods.size(); ++si) {
+        const auto& sm = u.m_Module.m_SynthesizedMethods[si];
+        if (sm && !sm->m_Poisoned && !sm->m_Placeholder && !sm->m_SummarySkipped) {
           pending.push_back({ui, si, true});
         }
       }

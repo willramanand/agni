@@ -20,12 +20,12 @@ constexpr std::array kEffectNames{
     "operation_poll",   "write_instance", "diagnostic",      "registry",
     "borrow_diagnostic"};
 static_assert(kEffectNames.size() ==
-              static_cast<size_t>(SummaryEffect::kCount));
+              static_cast<size_t>(SummaryEffect::Count));
 
 using Histogram = std::map<std::string_view, uint64_t>;
 void CountEffects(Histogram& counts, const BodyEffects& effects) {
   for (size_t i = 0; i < kEffectNames.size(); ++i) {
-    if (effects.kinds.test(i)) {
+    if (effects.m_Kinds.test(i)) {
       ++counts[kEffectNames[i]];
     }
   }
@@ -46,18 +46,18 @@ struct SummaryCounts {
   Histogram lookup, collection, excluded, units_by_effect, fns_by_effect;
 
   void Count(const SummaryObservation& observed) {
-    ++lookup[observed.lookup];
-    ++collection[observed.collection];
-    for (const auto& [reason, n] : observed.excluded) {
+    ++lookup[observed.m_Lookup];
+    ++collection[observed.m_Collection];
+    for (const auto& [reason, n] : observed.m_Excluded) {
       excluded[reason] += n;
     }
-    if (!observed.functions.empty()) {
+    if (!observed.m_Functions.empty()) {
       ++units;
-      functions += observed.functions.size();
+      functions += observed.m_Functions.size();
       BodyEffects combined;
-      for (const auto& entry : observed.functions) {
+      for (const auto& entry : observed.m_Functions) {
         CountEffects(fns_by_effect, entry.second);
-        combined.kinds |= entry.second.kinds;
+        combined.m_Kinds |= entry.second.m_Kinds;
       }
       CountEffects(units_by_effect, combined);
     }
@@ -78,27 +78,27 @@ SummaryReport BodySummaries::Report(const Program& program,
                                     bool explain) const {
   SummaryCounts user, standard;
   SummaryReport result;
-  for (size_t i = 0; i < observations.size(); ++i) {
-    const auto& observed = observations[i];
-    const auto& unit = *program.units[i];
-    (unit.shipped_std ? standard : user).Count(observed);
+  for (size_t i = 0; i < m_Observations.size(); ++i) {
+    const auto& observed = m_Observations[i];
+    const auto& unit = *program.m_Units[i];
+    (unit.m_ShippedStd ? standard : user).Count(observed);
     if (explain) {
-      auto& line = result.explanation;
-      line += "[cache] summary " + unit.module.name + " lookup=";
-      line += observed.lookup;
+      auto& line = result.m_Explanation;
+      line += "[cache] summary " + unit.m_Module.m_Name + " lookup=";
+      line += observed.m_Lookup;
       line += " collection=";
-      line += observed.collection;
-      if (observed.first != SummaryEffect::kCount) {
+      line += observed.m_Collection;
+      if (observed.m_First != SummaryEffect::Count) {
         line += " first_effect=";
-        line += kEffectNames[static_cast<size_t>(observed.first)];
-        line += " function=" + observed.first_function;
+        line += kEffectNames[static_cast<size_t>(observed.m_First)];
+        line += " function=" + observed.m_FirstFunction;
       }
       line += '\n';
     }
   }
-  result.units_tainted = user.units + standard.units;
-  result.fns_tainted = user.functions + standard.functions;
-  result.json =
+  result.m_UnitsTainted = user.units + standard.units;
+  result.m_FnsTainted = user.functions + standard.functions;
+  result.m_Json =
       "{\"user\":" + user.Json() + ",\"std\":" + standard.Json() + "}";
   return result;
 }

@@ -262,7 +262,7 @@ size_t UninitializedBindingEnd(const std::string& text, size_t start) {
 // indexes closed and the statement ended, for a statement still being typed.
 std::vector<std::string> ProbeTexts(const std::string& text, size_t start,
                                     size_t end, const Lexical& lexical) {
-  const auto head = text.substr(0, start) + std::string(probe_identifier);
+  const auto head = text.substr(0, start) + std::string(k_ProbeIdentifier);
   const auto tail = text.substr(end);
   std::vector<std::string> texts{head + tail};
   size_t before = start;
@@ -447,7 +447,7 @@ std::optional<std::pair<std::string, size_t>> SlotProbeText(
       semicolon != std::string::npos) {
     tail.insert(semicolon - insert, " = 0");
   }
-  return std::pair{head + std::string(probe_identifier) + ";\n" + tail, focus};
+  return std::pair{head + std::string(k_ProbeIdentifier) + ";\n" + tail, focus};
 }
 
 }  // namespace Agni::lsp

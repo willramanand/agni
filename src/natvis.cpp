@@ -34,45 +34,45 @@ std::string escape(std::string_view text) {
 
 std::string natvis_for(const Program& program, std::string_view fixed) {
     std::string entries;
-    if (program.enumerations) {
+    if (program.m_Enumerations) {
         std::vector<std::pair<std::string_view, const Enumeration*>> ordered;
-        ordered.reserve(program.enumerations->size());
-        for (const auto& [key, enumeration] : *program.enumerations) {
+        ordered.reserve(program.m_Enumerations->size());
+        for (const auto& [key, enumeration] : *program.m_Enumerations) {
             ordered.emplace_back(key, enumeration);
         }
         std::ranges::sort(ordered, [](const auto& a, const auto& b) { return a.first < b.first; });
         for (const auto& [key, enumeration] : ordered) {
             (void)key;
-            if (!enumeration || enumeration->poisoned || enumeration->placeholder) {
+            if (!enumeration || enumeration->m_Poisoned || enumeration->m_Placeholder) {
                 continue;
             }
             // `Result<T, E>` shapes are listed here too; the fixed `Result<*,*>` entry owns them.
             bool result_shape = false;
-            for (const auto& shape : program.result_shapes) {
+            for (const auto& shape : program.m_ResultShapes) {
                 result_shape = result_shape || shape.get() == enumeration;
             }
             if (result_shape) {
                 continue;
             }
             bool payload = false;
-            for (const auto& variant : enumeration->variants) {
-                payload = payload || !variant.fields.empty();
+            for (const auto& variant : enumeration->m_Variants) {
+                payload = payload || !variant.m_Fields.empty();
             }
             if (!payload) {
                 continue; // a C-like enum is a CodeView enumeration: shown by name already
             }
             // D296 shape: `{tag, <Variant>: {fields}...}`, fieldless variants have no member.
             entries.append("  <Type Name=\"")
-                .append(escape(display_type(enumeration->type)))
+                .append(escape(DisplayType(enumeration->m_Type)))
                 .append("\">\n");
             std::string expand;
-            for (size_t i = 0; i < enumeration->variants.size(); ++i) {
-                const auto& variant = enumeration->variants[i];
+            for (size_t i = 0; i < enumeration->m_Variants.size(); ++i) {
+                const auto& variant = enumeration->m_Variants[i];
                 const auto condition = "tag == " + std::to_string(i);
-                const auto name = escape(variant.name);
+                const auto name = escape(variant.m_Name);
                 entries.append("    <DisplayString Condition=\"").append(condition).append("\">");
                 entries.append(name);
-                if (variant.fields.empty()) {
+                if (variant.m_Fields.empty()) {
                     entries.append("</DisplayString>\n");
                     continue;
                 }

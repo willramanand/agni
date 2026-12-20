@@ -70,32 +70,32 @@ std::string read_bytes(const fs::path& p) {
 }
 
 std::string trait_bits(const Type& t) {
-  if (!t.traits) {
+  if (!t.m_Traits) {
     return "none";
   }
-  const auto& x = *t.traits;
+  const auto& x = *t.m_Traits;
   std::string b;
-  b += x.copyable ? '1' : '0';
-  b += x.cleanup ? '1' : '0';
-  b += x.destructor ? '1' : '0';
-  b += x.enumeration ? '1' : '0';
-  b += x.results ? '1' : '0';
-  b += x.parametric ? '1' : '0';
-  b += x.never_drops ? '1' : '0';
-  b += x.interior_root ? '1' : '0';
-  b += x.interior ? '1' : '0';
-  b += x.borrows ? '1' : '0';
-  b += x.mutable_borrows ? '1' : '0';
-  b += x.loan_drop ? '1' : '0';
-  b += x.linear_root ? '1' : '0';
-  b += x.linear ? '1' : '0';
-  b += x.released_linear ? '1' : '0';
-  b += x.share ? '1' : '0';
-  b += x.transfer ? '1' : '0';
-  b += x.reload_safe ? '1' : '0';
-  b += x.plain ? '1' : '0';
-  b += x.zero_valid ? '1' : '0';
-  b += ':' + std::to_string(static_cast<int>(x.literal));
+  b += x.m_Copyable ? '1' : '0';
+  b += x.m_Cleanup ? '1' : '0';
+  b += x.m_Destructor ? '1' : '0';
+  b += x.m_Enumeration ? '1' : '0';
+  b += x.m_Results ? '1' : '0';
+  b += x.m_Parametric ? '1' : '0';
+  b += x.m_NeverDrops ? '1' : '0';
+  b += x.m_InteriorRoot ? '1' : '0';
+  b += x.m_Interior ? '1' : '0';
+  b += x.m_Borrows ? '1' : '0';
+  b += x.m_MutableBorrows ? '1' : '0';
+  b += x.m_LoanDrop ? '1' : '0';
+  b += x.m_LinearRoot ? '1' : '0';
+  b += x.m_Linear ? '1' : '0';
+  b += x.m_ReleasedLinear ? '1' : '0';
+  b += x.m_Share ? '1' : '0';
+  b += x.m_Transfer ? '1' : '0';
+  b += x.m_ReloadSafe ? '1' : '0';
+  b += x.m_Plain ? '1' : '0';
+  b += x.m_ZeroValid ? '1' : '0';
+  b += ':' + std::to_string(static_cast<int>(x.m_Literal));
   return b;
 }
 
@@ -130,64 +130,64 @@ struct SnapSummary {
 SnapSummary extract_package_summary(const Program& p, std::string_view pkg_id) {
   SnapSummary s;
   std::unordered_set<std::string> pkg_mods;
-  for (const auto& u : p.units) {
-    if (!u || u->shipped_std || u->package_id != pkg_id) {
+  for (const auto& u : p.m_Units) {
+    if (!u || u->m_ShippedStd || u->m_PackageId != pkg_id) {
       continue;
     }
-    pkg_mods.insert(u->module.name);
-    for (const auto& st : u->module.structures) {
-      const std::string& nm = st.type.name.str();
-      s.struct_traits[nm] = trait_bits(st.type);
+    pkg_mods.insert(u->m_Module.m_Name);
+    for (const auto& st : u->m_Module.m_Structures) {
+      const std::string& nm = st.m_Type.m_Name.Str();
+      s.struct_traits[nm] = trait_bits(st.m_Type);
       std::vector<std::string> flds;
-      flds.reserve(st.fields.size());
-      for (const auto& f : st.fields) {
-        flds.push_back(f.name + ":" + f.type.name.str());
+      flds.reserve(st.m_Fields.size());
+      for (const auto& f : st.m_Fields) {
+        flds.push_back(f.m_Name + ":" + f.m_Type.m_Name.Str());
       }
       s.struct_fields[nm] = std::move(flds);
-      if (p.nominal_layouts && p.nominal_layouts->contains(nm)) {
-        const auto& lay = p.nominal_layouts->at(nm);
-        s.layouts[nm] = {lay.size, lay.align};
+      if (p.m_NominalLayouts && p.m_NominalLayouts->contains(nm)) {
+        const auto& lay = p.m_NominalLayouts->at(nm);
+        s.layouts[nm] = {lay.m_Size, lay.m_Align};
       }
-      if (p.nominal_depths && p.nominal_depths->contains(nm)) {
-        s.depths[nm] = p.nominal_depths->at(nm);
+      if (p.m_NominalDepths && p.m_NominalDepths->contains(nm)) {
+        s.depths[nm] = p.m_NominalDepths->at(nm);
       }
-      if (st.interface_methods) {
-        for (const auto& [mname, pair] : *st.interface_methods) {
+      if (st.m_InterfaceMethods) {
+        for (const auto& [mname, pair] : *st.m_InterfaceMethods) {
           if (pair.first && pair.second) {
             s.struct_iface_methods.insert(std::string(nm)
                                               .append("|")
                                               .append(mname)
                                               .append("|")
-                                              .append(pair.first->link_name)
+                                              .append(pair.first->m_LinkName)
                                               .append("@")
-                                              .append(pair.second->name));
+                                              .append(pair.second->m_Name));
           }
         }
       }
     }
-    for (const auto& en : u->module.enumerations) {
-      const std::string& nm = en.type.name.str();
-      s.enum_traits[nm] = trait_bits(en.type);
+    for (const auto& en : u->m_Module.m_Enumerations) {
+      const std::string& nm = en.m_Type.m_Name.Str();
+      s.enum_traits[nm] = trait_bits(en.m_Type);
       std::vector<std::string> vs;
-      vs.reserve(en.variants.size());
-      for (const auto& v : en.variants) {
-        vs.push_back(v.name + ":" + std::to_string(v.fields.size()));
+      vs.reserve(en.m_Variants.size());
+      for (const auto& v : en.m_Variants) {
+        vs.push_back(v.m_Name + ":" + std::to_string(v.m_Fields.size()));
       }
       s.enum_variants[nm] = std::move(vs);
-      if (p.nominal_layouts && p.nominal_layouts->contains(nm)) {
-        const auto& lay = p.nominal_layouts->at(nm);
-        s.layouts[nm] = {lay.size, lay.align};
+      if (p.m_NominalLayouts && p.m_NominalLayouts->contains(nm)) {
+        const auto& lay = p.m_NominalLayouts->at(nm);
+        s.layouts[nm] = {lay.m_Size, lay.m_Align};
       }
-      if (p.nominal_depths && p.nominal_depths->contains(nm)) {
-        s.depths[nm] = p.nominal_depths->at(nm);
+      if (p.m_NominalDepths && p.m_NominalDepths->contains(nm)) {
+        s.depths[nm] = p.m_NominalDepths->at(nm);
       }
     }
-    for (const auto& fn : u->module.functions) {
-      s.fn_sigs[fn.link_name] = {fn.result.name.str(), fn.replaces_parameters};
-      if (fn.async_function) {
-        require(fn.async_op != nullptr && fn.async_poll != nullptr,
-                "missing async wiring on " + fn.link_name);
-        s.async_ops.insert(fn.link_name + "->" + fn.async_op->type.name.str());
+    for (const auto& fn : u->m_Module.m_Functions) {
+      s.fn_sigs[fn.m_LinkName] = {fn.m_Result.m_Name.Str(), fn.m_ReplacesParameters};
+      if (fn.m_AsyncFunction) {
+        require(fn.m_AsyncOp != nullptr && fn.m_AsyncPoll != nullptr,
+                "missing async wiring on " + fn.m_LinkName);
+        s.async_ops.insert(fn.m_LinkName + "->" + fn.m_AsyncOp->m_Type.m_Name.Str());
       }
     }
   }
@@ -195,34 +195,34 @@ SnapSummary extract_package_summary(const Program& p, std::string_view pkg_id) {
   auto belongs_pkg_mod = [&](const std::string& m) {
     return pkg_mods.contains(m);
   };
-  for (const auto& si : p.structure_instances) {
-    if (si && si->instance_of &&
-        belongs_pkg_mod(si->instance_of->module_name)) {
-      const std::string& nm = si->type.name.str();
+  for (const auto& si : p.m_StructureInstances) {
+    if (si && si->m_InstanceOf &&
+        belongs_pkg_mod(si->m_InstanceOf->m_ModuleName)) {
+      const std::string& nm = si->m_Type.m_Name.Str();
       s.struct_insts.insert(nm);
-      if (p.nominal_layouts && p.nominal_layouts->contains(nm)) {
-        const auto& lay = p.nominal_layouts->at(nm);
-        s.layouts[nm] = {lay.size, lay.align};
+      if (p.m_NominalLayouts && p.m_NominalLayouts->contains(nm)) {
+        const auto& lay = p.m_NominalLayouts->at(nm);
+        s.layouts[nm] = {lay.m_Size, lay.m_Align};
       }
     }
   }
-  for (const auto& ei : p.enumeration_instances) {
-    if (ei && ei->instance_of &&
-        belongs_pkg_mod(ei->instance_of->module_name)) {
-      s.enum_insts.insert(ei->type.name.str());
+  for (const auto& ei : p.m_EnumerationInstances) {
+    if (ei && ei->m_InstanceOf &&
+        belongs_pkg_mod(ei->m_InstanceOf->m_ModuleName)) {
+      s.enum_insts.insert(ei->m_Type.m_Name.Str());
     }
   }
-  for (const auto& c : p.closure_environments) {
-    if (c && belongs_pkg_mod(c->module_name)) {
-      s.closures.insert(c->type.name.str());
+  for (const auto& c : p.m_ClosureEnvironments) {
+    if (c && belongs_pkg_mod(c->m_ModuleName)) {
+      s.closures.insert(c->m_Type.m_Name.Str());
     }
   }
-  for (const auto& rs : p.result_shapes) {
-    if (rs && belongs_pkg_mod(rs->module_name)) {
-      s.results.insert(rs->name);
+  for (const auto& rs : p.m_ResultShapes) {
+    if (rs && belongs_pkg_mod(rs->m_ModuleName)) {
+      s.results.insert(rs->m_Name);
     }
   }
-  for (const auto& [k, fn] : p.const_functions) {
+  for (const auto& [k, fn] : p.m_ConstFunctions) {
     (void)fn;
     for (const auto& m : pkg_mods) {
       const std::string& normalized = m;
@@ -233,54 +233,54 @@ SnapSummary extract_package_summary(const Program& p, std::string_view pkg_id) {
       }
     }
   }
-  for (const auto& [iface, tgt] : p.conformances) {
-    if (iface && belongs_pkg_mod(iface->module_name)) {
-      s.conformances.insert(iface->module_name + "::" + iface->name + "|" +
+  for (const auto& [iface, tgt] : p.m_Conformances) {
+    if (iface && belongs_pkg_mod(iface->m_ModuleName)) {
+      s.conformances.insert(iface->m_ModuleName + "::" + iface->m_Name + "|" +
                             tgt);
     }
   }
-  for (const auto& [key, home] : p.conformance_homes) {
+  for (const auto& [key, home] : p.m_ConformanceHomes) {
     const auto& [iface, tgt, args_text] = key;
-    if (iface && home && belongs_pkg_mod(home->name)) {
-      s.conformance_homes.insert(std::string(iface->name)
+    if (iface && home && belongs_pkg_mod(home->m_Name)) {
+      s.conformance_homes.insert(std::string(iface->m_Name)
                                      .append("|")
                                      .append(tgt)
                                      .append("|")
                                      .append(args_text)
                                      .append("@")
-                                     .append(home->name));
+                                     .append(home->m_Name));
     }
   }
-  for (const auto& [key, heads] : p.conformance_conditions) {
-    if (key.first && belongs_pkg_mod(key.first->module_name)) {
+  for (const auto& [key, heads] : p.m_ConformanceConditions) {
+    if (key.first && belongs_pkg_mod(key.first->m_ModuleName)) {
       std::set<std::string> hs;
       for (const auto& [spec, _] : heads) {
         hs.insert(spec);
       }
-      s.conformance_conditions[key.first->name + "|" + key.second] =
+      s.conformance_conditions[key.first->m_Name + "|" + key.second] =
           std::move(hs);
     }
   }
-  for (const auto& [key, mp] : p.associated_types) {
-    if (key.first && belongs_pkg_mod(key.first->module_name)) {
-      auto& dst = s.assoc_types[key.first->name + "|" + key.second];
+  for (const auto& [key, mp] : p.m_AssociatedTypes) {
+    if (key.first && belongs_pkg_mod(key.first->m_ModuleName)) {
+      auto& dst = s.assoc_types[key.first->m_Name + "|" + key.second];
       for (const auto& [an, t] : mp) {
-        dst[an] = t.name.str();
+        dst[an] = t.m_Name.Str();
       }
     }
   }
-  for (const auto& [key, mp] : p.associated_consts) {
-    if (key.first && belongs_pkg_mod(key.first->module_name)) {
-      auto& dst = s.assoc_consts[key.first->name + "|" + key.second];
+  for (const auto& [key, mp] : p.m_AssociatedConsts) {
+    if (key.first && belongs_pkg_mod(key.first->m_ModuleName)) {
+      auto& dst = s.assoc_consts[key.first->m_Name + "|" + key.second];
       for (const auto& [cn, c] : mp) {
-        dst[cn] = c ? c->name : "";
+        dst[cn] = c ? c->m_Name : "";
       }
     }
   }
-  for (const auto& [key, val] : p.conformance_methods) {
+  for (const auto& [key, val] : p.m_ConformanceMethods) {
     const auto& [iface, tgt, args, req] = key;
-    if (iface && val.first && val.second && belongs_pkg_mod(val.second->name)) {
-      s.conformance_methods.insert(std::string(iface->name)
+    if (iface && val.first && val.second && belongs_pkg_mod(val.second->m_Name)) {
+      s.conformance_methods.insert(std::string(iface->m_Name)
                                        .append("|")
                                        .append(tgt)
                                        .append("|")
@@ -288,22 +288,22 @@ SnapSummary extract_package_summary(const Program& p, std::string_view pkg_id) {
                                        .append("|")
                                        .append(req)
                                        .append("->")
-                                       .append(val.first->link_name));
+                                       .append(val.first->m_LinkName));
     }
   }
-  s.has_const_for = p.has_const_for;
-  if (p.non_root_body_checks) {
-    for (const auto& r : p.non_root_body_checks->const_for_reqs) {
-      if (belongs_pkg_mod(r.site_module)) {
+  s.has_const_for = p.m_HasConstFor;
+  if (p.m_NonRootBodyChecks) {
+    for (const auto& r : p.m_NonRootBodyChecks->m_ConstForReqs) {
+      if (belongs_pkg_mod(r.m_SiteModule)) {
         ++s.const_for_count;
       }
     }
-    for (const auto& e : p.non_root_body_checks->generic_edges) {
+    for (const auto& e : p.m_NonRootBodyChecks->m_GenericEdges) {
       (void)e;
       ++s.generic_edge_count;
     }
-    for (const auto& r : p.non_root_body_checks->static_assert_reqs) {
-      if (belongs_pkg_mod(r.site_module)) {
+    for (const auto& r : p.m_NonRootBodyChecks->m_StaticAssertReqs) {
+      if (belongs_pkg_mod(r.m_SiteModule)) {
         ++s.static_assert_count;
       }
     }
@@ -357,10 +357,10 @@ Program check_pkg(const fs::path& entry_path, const fs::path& root_dir,
     require(false, "parse failed without diagnostic");
   };
   auto fail_stopped = [&](const Program& p) {
-    for (const auto& u : p.units) {
-      if (!u->source->m_Diagnostics.empty()) {
-        require(false, "stopped diag in " + u->module.name + ": " +
-                           u->source->m_Diagnostics[0].m_Message);
+    for (const auto& u : p.m_Units) {
+      if (!u->m_Source->m_Diagnostics.empty()) {
+        require(false, "stopped diag in " + u->m_Module.m_Name + ": " +
+                           u->m_Source->m_Diagnostics[0].m_Message);
       }
     }
     require(false, "check stopped without diagnostic");
@@ -378,9 +378,9 @@ Program check_pkg(const fs::path& entry_path, const fs::path& root_dir,
       ClearThreadBail();
       fail_parse();
     }
-    for (auto& u : p.units) {
-      if (!u->shipped_std) {
-        u->package_id = pkg_id;
+    for (auto& u : p.m_Units) {
+      if (!u->m_ShippedStd) {
+        u->m_PackageId = pkg_id;
       }
     }
       check(p, true);
@@ -393,15 +393,15 @@ Program check_pkg(const fs::path& entry_path, const fs::path& root_dir,
         ClearThreadBail();
         fail_stopped(p);
       }
-      async_transform(p);
+      AsyncTransform(p);
       if (HasThreadBail()) {
         ClearThreadBail();
         fail_stopped(p);
       }
-    for (const auto& u : p.units) {
-      if (!u->source->m_Diagnostics.empty()) {
-        require(false, "diag in " + u->module.name + ": " +
-                           u->source->m_Diagnostics[0].m_Message);
+    for (const auto& u : p.m_Units) {
+      if (!u->m_Source->m_Diagnostics.empty()) {
+        require(false, "diag in " + u->m_Module.m_Name + ": " +
+                           u->m_Source->m_Diagnostics[0].m_Message);
       }
     }
     return p;
@@ -495,15 +495,15 @@ pub fn main(): i32 {
               !expected.const_fns.empty(),
           "expected rich package tables in fresh check");
 
-  const SplitSurfaceHash up_base = compute_split_surface_hash(
+  const SplitSurfaceHash up_base = ComputeSplitSurfaceHash(
       "up decl", "up layout", "up borrow", "up inline");
   const Digest up_key = HashBytes("upstream-pkg-key");
-  const uint8_t consumed_dl = surface_facet_mask(SurfaceFacet::Decl) |
-                              surface_facet_mask(SurfaceFacet::Layout);
+  const uint8_t consumed_dl = SurfaceFacetMask(SurfaceFacet::Decl) |
+                              SurfaceFacetMask(SurfaceFacet::Layout);
   const std::vector<PackageSnapshotDep> deps{
       {"upstream_dep", up_key, consumed_dl, false, up_base},
   };
-  const SplitSurfaceHash pkg_surface = compute_split_surface_hash(
+  const SplitSurfaceHash pkg_surface = ComputeSplitSurfaceHash(
       "pkg decl", "pkg layout", "pkg borrow", "pkg inline");
 
   const Digest ctx =
@@ -511,7 +511,7 @@ pub fn main(): i32 {
 
   // L4.4 Early Cutoff vs Invalidation on package context_digest:
   {
-    const auto unconsumed_edit = compute_split_surface_hash(
+    const auto unconsumed_edit = ComputeSplitSurfaceHash(
         "up decl", "up layout", "up borrow NEW", "up inline NEW");
     const std::vector<PackageSnapshotDep> deps_unconsumed{
         {"upstream_dep", up_key, consumed_dl, false, unconsumed_edit},
@@ -525,11 +525,11 @@ pub fn main(): i32 {
     for (const auto& [label, edited_surf, rep_bit] :
          std::vector<std::tuple<std::string, SplitSurfaceHash, bool>>{
              {"decl",
-              compute_split_surface_hash("up decl V2", "up layout", "up borrow",
+              ComputeSplitSurfaceHash("up decl V2", "up layout", "up borrow",
                                          "up inline"),
               false},
              {"layout",
-              compute_split_surface_hash("up decl", "up layout V2", "up borrow",
+              ComputeSplitSurfaceHash("up decl", "up layout V2", "up borrow",
                                          "up inline"),
               false},
              {"replace_bit", up_base, true},
@@ -547,8 +547,8 @@ pub fn main(): i32 {
   // The fresh graph contains only this package and shipped std. A cache hit
   // must charge the package once, without charging its imported std again.
   const size_t package_positions =
-      fresh.alias_result_positions - fresh.std_result_positions;
-  require(package_positions != 0 && fresh.std_result_positions != 0,
+      fresh.m_AliasResultPositions - fresh.m_StdResultPositions;
+  require(package_positions != 0 && fresh.m_StdResultPositions != 0,
           "expected nonzero package and std result budgets");
   const auto bytes = SerializePackageSnapshot(secret, ctx, pkg_id, pkg_canon,
                                               pkg_surface, deps, fresh);
@@ -567,20 +567,20 @@ pub fn main(): i32 {
           "PackageSnapshot metadata round-trip mismatch");
 
   for (const auto& index : parsed->bundle.units) {
-    for (const auto& unit : fresh.units) {
-      if (unit->module.name == index.module_name) {
-        require(index.runtime_path == unit->runtime_path,
+    for (const auto& unit : fresh.m_Units) {
+      if (unit->m_Module.m_Name == index.module_name) {
+        require(index.runtime_path == unit->m_RuntimePath,
                 "snapshot lost runtime path");
       }
     }
   }
   {
     Program graph;
-    graph.units.push_back(std::make_unique<Unit>());
-    graph.units.push_back(std::make_unique<Unit>());
-    graph.units[0]->package_id = pkg_id;
-    graph.units[1]->package_id = "upstream_dep";
-    graph.units[0]->imports["dep"] = 1;
+    graph.m_Units.push_back(std::make_unique<Unit>());
+    graph.m_Units.push_back(std::make_unique<Unit>());
+    graph.m_Units[0]->m_PackageId = pkg_id;
+    graph.m_Units[1]->m_PackageId = "upstream_dep";
+    graph.m_Units[0]->m_Imports["dep"] = 1;
     require(!ComputePackageSnapshotDeps(graph, pkg_id, {}, {}),
             "an untracked import must prevent snapshot publication");
     const auto edges = ComputePackageSnapshotDeps(
@@ -599,11 +599,11 @@ pub fn main(): i32 {
   {
     const fs::path mirror = work / "std-mirror";
     PackageSnapshot original;
-    for (const auto& unit : fresh.units) {
-      if (!unit->shipped_std || !unit->source || unit->source->m_Text.empty()) {
+    for (const auto& unit : fresh.m_Units) {
+      if (!unit->m_ShippedStd || !unit->m_Source || unit->m_Source->m_Text.empty()) {
         continue;
       }
-      const auto path = fs::path(unit->source->m_Path).generic_string();
+      const auto path = fs::path(unit->m_Source->m_Path).generic_string();
       const auto found = std::find_if(
           parsed->std_inputs.begin(), parsed->std_inputs.end(),
           [&](const auto& f) { return path.ends_with("/" + f.rel_path); });
@@ -615,7 +615,7 @@ pub fn main(): i32 {
       original.std_inputs.push_back(*found);
       const fs::path input = mirror / found->rel_path;
       fs::create_directories(input.parent_path());
-      write_text(input, unit->source->m_Text);
+      write_text(input, unit->m_Source->m_Text);
       const auto now = StdSnapshotNowNs();
       std::unordered_map<std::string, Digest> checked;
       require(PackageInputsFresh(original, mirror, pkg_canon, now, checked),
@@ -626,7 +626,7 @@ pub fn main(): i32 {
       other.std_inputs.front().source_blake3[0] ^= 1;
       require(!PackageInputsFresh(other, mirror, pkg_canon, now, checked),
               "conflicting recorded digest accepted on a shared std input");
-      auto changed = std::string(unit->source->m_Text);
+      auto changed = std::string(unit->m_Source->m_Text);
       changed.front() = changed.front() == ' ' ? '/' : ' ';
       write_text(input, changed);
       checked.clear();
@@ -641,22 +641,22 @@ pub fn main(): i32 {
 
   auto make_base_std_prog = [&]() {
     Program p;
-    for (const auto& u : fresh.units) {
-      if (!u->shipped_std) {
+    for (const auto& u : fresh.m_Units) {
+      if (!u->m_ShippedStd) {
         continue;
       }
       auto copy = std::make_unique<Unit>();
-      copy->storage = std::make_unique<Source>(*u->source);
-      copy->source = copy->storage.get();
-      copy->package_id = u->package_id;
-      copy->runtime_path = u->runtime_path;
-      copy->shipped_std = true;
+      copy->m_Storage = std::make_unique<Source>(*u->m_Source);
+      copy->m_Source = copy->m_Storage.get();
+      copy->m_PackageId = u->m_PackageId;
+      copy->m_RuntimePath = u->m_RuntimePath;
+      copy->m_ShippedStd = true;
       // Re-lex/parse not needed for metadata-only unit entries that `fresh` has
       // checked; share read-only module names/structures for live external refs
       // in Program.
-      auto arena = ensure_arena(copy->module);
+      auto arena = EnsureArena(copy->m_Module);
       (void)arena;
-      p.units.push_back(std::move(copy));
+      p.m_Units.push_back(std::move(copy));
     }
     return p;
   };
@@ -682,28 +682,28 @@ pub fn main(): i32 {
     uint64_t bw = 0;
     require(TryCheckBorrows(base, bw) && !HasThreadBail(),
             "stub borrow check failed");
-    async_transform(base);
+    AsyncTransform(base);
     require(!HasThreadBail(), "stub async_transform bailed");
 
     const std::unordered_map<std::string, std::pair<SplitSurfaceHash, bool>>
         live_up_ok{
             {"upstream_dep",
-             {compute_split_surface_hash("up decl", "up layout", "up borrow V9",
+             {ComputeSplitSurfaceHash("up decl", "up layout", "up borrow V9",
                                          "up inline V9"),
               false}},
     };
     const int64_t future_ns =
         StdSnapshotNowNs() + 10LL * 1000LL * 1000LL * 1000LL;
-    const size_t prior_positions = base.alias_result_positions;
-    const size_t prior_std = base.std_result_positions;
+    const size_t prior_positions = base.m_AliasResultPositions;
+    const size_t prior_std = base.m_StdResultPositions;
     require(HydratePackageSnapshotUnits(*parsed, pkg_canon, base, live_up_ok,
                                         true, future_ns),
             "hydrate_package_snapshot_units failed on valid unconsumed "
             "upstream change");
 
-    require(base.std_result_positions == prior_std,
+    require(base.m_StdResultPositions == prior_std,
             "hydrating a package charged its results to the std snapshot");
-    require(base.alias_result_positions == prior_positions + package_positions,
+    require(base.m_AliasResultPositions == prior_positions + package_positions,
             "hydrating a package changed the total result budget");
     const SnapSummary actual = extract_package_summary(base, pkg_id);
     assert_summary_eq(expected, actual);
@@ -713,11 +713,11 @@ pub fn main(): i32 {
     for (const auto& [label, bad_surf, bad_rep] :
          std::vector<std::tuple<std::string, SplitSurfaceHash, bool>>{
              {"decl",
-              compute_split_surface_hash("up decl V2", "up layout", "up borrow",
+              ComputeSplitSurfaceHash("up decl V2", "up layout", "up borrow",
                                          "up inline"),
               false},
              {"layout",
-              compute_split_surface_hash("up decl", "up layout V2", "up borrow",
+              ComputeSplitSurfaceHash("up decl", "up layout V2", "up borrow",
                                          "up inline"),
               false},
              {"replace_bit", up_base, true},
@@ -730,7 +730,7 @@ pub fn main(): i32 {
       require(!HydratePackageSnapshotUnits(*parsed, pkg_canon, bad_p, live_bad,
                                            true, future_ns),
               "consumed upstream edit must reject hydration: " + label);
-      require(bad_p.units.empty() && !bad_p.has_snapshot_hydrated,
+      require(bad_p.m_Units.empty() && !bad_p.m_HasSnapshotHydrated,
               "rejected hydration must leave Program clean: " + label);
     }
   }
@@ -779,7 +779,7 @@ pub fn main(): i32 {
     require(!HydratePackageSnapshotUnits(*parsed, pkg_canon, stale_p, {}, false,
                                          StdSnapshotNowNs()),
             "on-disk edit must reject stale package snapshot");
-    require(stale_p.units.empty() && !stale_p.has_snapshot_hydrated,
+    require(stale_p.m_Units.empty() && !stale_p.m_HasSnapshotHydrated,
             "stale rejection must roll back cleanly");
     write_text(pkg_canon / "types.agni", orig_types);
   }
@@ -804,55 +804,55 @@ pub fn main(): i32 {
     uint64_t bw = 0;
     require(TryCheckBorrows(p, bw) && !HasThreadBail(),
             "stub2 borrow check failed");
-    async_transform(p);
+    AsyncTransform(p);
     require(!HasThreadBail(), "stub2 async_transform bailed");
 
     auto hydration = std::make_shared<StdSnapshotHydration>();
-    const size_t base = p.units.size();
+    const size_t base = p.m_Units.size();
     hydration->unit_fixups.resize(base + snap.bundle.units.size());
     StringUnorderedMap<size_t> by_mod;
     for (size_t si = 0; si < snap.bundle.units.size(); ++si) {
       auto unit = std::make_unique<Unit>();
-      unit->storage = std::make_unique<Source>();
-      unit->source = unit->storage.get();
-      unit->package_id = pkg_id;
-      unit->shipped_std = false;
-      unit->snapshot_hydrated = true;
+      unit->m_Storage = std::make_unique<Source>();
+      unit->m_Source = unit->m_Storage.get();
+      unit->m_PackageId = pkg_id;
+      unit->m_ShippedStd = false;
+      unit->m_SnapshotHydrated = true;
       StdSnapshotUnitFixups fx;
       require(snap.bundle.DecodeUnit(
-                  si, pkg_canon / snap.bundle.units[si].rel_path, *unit->source,
-                  unit->module, unit->inactive_spans, fx),
+                  si, pkg_canon / snap.bundle.units[si].rel_path, *unit->m_Source,
+                  unit->m_Module, unit->m_InactiveSpans, fx),
               "decode_unit failed in completeness test");
-      const size_t idx = p.units.size();
-      by_mod[unit->module.name] = idx;
+      const size_t idx = p.m_Units.size();
+      by_mod[unit->m_Module.m_Name] = idx;
       hydration->unit_fixups[idx] = std::move(fx);
-      p.units.push_back(std::move(unit));
+      p.m_Units.push_back(std::move(unit));
     }
     for (size_t si = 0; si < snap.bundle.units.size(); ++si) {
       const size_t idx = base + si;
       for (const auto& d : snap.bundle.units[si].dep_modules) {
-        p.units[idx]->imports[d] = by_mod.at(d);
+        p.m_Units[idx]->m_Imports[d] = by_mod.at(d);
       }
-      p.order.push_back(idx);
+      p.m_Order.push_back(idx);
     }
     // Topological order: types before lib
     if (by_mod.contains("types") && by_mod.contains("lib")) {
-      p.order[p.order.size() - 2] = by_mod.at("types");
-      p.order[p.order.size() - 1] = by_mod.at("lib");
+      p.m_Order[p.m_Order.size() - 2] = by_mod.at("types");
+      p.m_Order[p.m_Order.size() - 1] = by_mod.at("lib");
     }
-    p.snapshot_hydration = std::move(hydration);
+    p.m_SnapshotHydration = std::move(hydration);
   };
 
   // Case A: Missing unit_fixups -> atomic rollback
   {
     Program p;
     build_hydrated_candidate(p, *parsed);
-    p.snapshot_hydration->unit_fixups.back().reset();
+    p.m_SnapshotHydration->unit_fixups.back().reset();
     require(HydratePackageSnapshotProgram(p, *parsed) == 0,
             "missing fixups must reject hydration");
-    for (const auto& u : p.units) {
-      if (!u->shipped_std && u->package_id == pkg_id) {
-        require(!u->snapshot_hydrated,
+    for (const auto& u : p.m_Units) {
+      if (!u->m_ShippedStd && u->m_PackageId == pkg_id) {
+        require(!u->m_SnapshotHydrated,
                 "atomic rollback failed on missing fixup");
       }
     }
@@ -862,16 +862,16 @@ pub fn main(): i32 {
   {
     Program p;
     build_hydrated_candidate(p, *parsed);
-    for (auto& u : p.units) {
-      if (u->module.name == "types") {
-        u->snapshot_hydrated = false;
+    for (auto& u : p.m_Units) {
+      if (u->m_Module.m_Name == "types") {
+        u->m_SnapshotHydrated = false;
       }
     }
     require(HydratePackageSnapshotProgram(p, *parsed) == 0,
             "unhydrated dep must reject hydration");
-    for (const auto& u : p.units) {
-      if (!u->shipped_std && u->package_id == pkg_id) {
-        require(!u->snapshot_hydrated,
+    for (const auto& u : p.m_Units) {
+      if (!u->m_ShippedStd && u->m_PackageId == pkg_id) {
+        require(!u->m_SnapshotHydrated,
                 "atomic rollback failed on unhydrated dep");
       }
     }
@@ -882,7 +882,7 @@ pub fn main(): i32 {
     Program p;
     build_hydrated_candidate(p, *parsed);
     bool cleared = false;
-    for (auto& fx : p.snapshot_hydration->unit_fixups) {
+    for (auto& fx : p.m_SnapshotHydration->unit_fixups) {
       if (fx && !fx->async_fns.empty()) {
         fx->async_fns[0].op.env_name = "nonexistent$op";
         cleared = true;
@@ -918,7 +918,7 @@ pub fn main(): i32 {
     Program stripped =
         check_pkg(pkg_canon / "lib.agni", pkg_canon, pkg_id, target, e2);
     // Strip Vec2 layout and re-serialize:
-    stripped.nominal_layouts->erase("types.Vec2");
+    stripped.m_NominalLayouts->erase("types.Vec2");
     const auto bytes_no_lay = SerializePackageSnapshot(
         secret, ctx, pkg_id, pkg_canon, pkg_surface, deps, stripped);
     require(bytes_no_lay.has_value(), "stripped ser failed");
@@ -934,7 +934,7 @@ pub fn main(): i32 {
     std::unique_ptr<Source> e3;
     Program stripped_depth =
         check_pkg(pkg_canon / "lib.agni", pkg_canon, pkg_id, target, e3);
-    stripped_depth.nominal_depths->erase("types.Vec2");
+    stripped_depth.m_NominalDepths->erase("types.Vec2");
     const auto bytes_no_dep = SerializePackageSnapshot(
         secret, ctx, pkg_id, pkg_canon, pkg_surface, deps, stripped_depth);
     const auto snap_no_dep =
@@ -948,7 +948,7 @@ pub fn main(): i32 {
     std::unique_ptr<Source> e4;
     Program stripped_conf =
         check_pkg(pkg_canon / "lib.agni", pkg_canon, pkg_id, target, e4);
-    stripped_conf.conformances.clear();
+    stripped_conf.m_Conformances.clear();
     const auto bytes_no_conf = SerializePackageSnapshot(
         secret, ctx, pkg_id, pkg_canon, pkg_surface, deps, stripped_conf);
     const auto snap_no_conf =
@@ -963,7 +963,7 @@ pub fn main(): i32 {
     std::unique_ptr<Source> e5;
     Program zero_align =
         check_pkg(pkg_canon / "lib.agni", pkg_canon, pkg_id, target, e5);
-    (*zero_align.nominal_layouts)["types.Vec2"] = StorageLayout{8, 0};
+    (*zero_align.m_NominalLayouts)["types.Vec2"] = StorageLayout{8, 0};
     const auto bytes_zero_align = SerializePackageSnapshot(
         secret, ctx, pkg_id, pkg_canon, pkg_surface, deps, zero_align);
     const auto snap_zero_align =
@@ -994,7 +994,7 @@ pub fn main(): i32 {
       uint64_t bw = 0;
       require(TryCheckBorrows(p, bw) && !HasThreadBail(),
               "stub2 borrow check failed");
-      async_transform(p);
+      AsyncTransform(p);
       require(!HasThreadBail(), "stub2 async_transform bailed");
       return p;
     };
@@ -1006,8 +1006,8 @@ pub fn main(): i32 {
                                         {{"prior.hop", "HopSym"}}};
     {
       Program multi_p = make_checked_stub();
-      multi_p.snapshot_hydration = std::make_shared<StdSnapshotHydration>();
-      multi_p.snapshot_hydration->export_routes.push_back(prior_route);
+      multi_p.m_SnapshotHydration = std::make_shared<StdSnapshotHydration>();
+      multi_p.m_SnapshotHydration->export_routes.push_back(prior_route);
 
       PackageSnapshot pkg_with_route = *parsed;
       pkg_with_route.bundle.export_routes.push_back(ModuleExportRoute{
@@ -1017,11 +1017,11 @@ pub fn main(): i32 {
                                           StdSnapshotNowNs() + 10000000000LL),
               "multi-package hydration must succeed with pre-existing "
               "snapshot_hydration");
-      require(multi_p.snapshot_hydration != nullptr,
+      require(multi_p.m_SnapshotHydration != nullptr,
               "snapshot_hydration missing after hydrate");
       bool saw_prior = false;
       bool saw_pkg = false;
-      for (const auto& r : multi_p.snapshot_hydration->export_routes) {
+      for (const auto& r : multi_p.m_SnapshotHydration->export_routes) {
         if (r.m_FromModule == "prior.pkg" && r.m_SymbolName == "PriorSym") {
           saw_prior = true;
         }
@@ -1039,31 +1039,31 @@ pub fn main(): i32 {
     // map/set.
     {
       Program rb_p = make_checked_stub();
-      rb_p.snapshot_hydration = std::make_shared<StdSnapshotHydration>();
-      rb_p.snapshot_hydration->export_routes.push_back(prior_route);
+      rb_p.m_SnapshotHydration = std::make_shared<StdSnapshotHydration>();
+      rb_p.m_SnapshotHydration->export_routes.push_back(prior_route);
 
-      const size_t orig_units = rb_p.units.size();
-      const auto orig_order = rb_p.order;
+      const size_t orig_units = rb_p.m_Units.size();
+      const auto orig_order = rb_p.m_Order;
       const size_t orig_structures =
-          rb_p.structures ? rb_p.structures->size() : 0;
+          rb_p.m_Structures ? rb_p.m_Structures->size() : 0;
       const size_t orig_enums =
-          rb_p.enumerations ? rb_p.enumerations->size() : 0;
+          rb_p.m_Enumerations ? rb_p.m_Enumerations->size() : 0;
       const size_t orig_layouts =
-          rb_p.nominal_layouts ? rb_p.nominal_layouts->size() : 0;
+          rb_p.m_NominalLayouts ? rb_p.m_NominalLayouts->size() : 0;
       const size_t orig_depths =
-          rb_p.nominal_depths ? rb_p.nominal_depths->size() : 0;
-      const size_t orig_confs = rb_p.conformances.size();
-      const size_t orig_assoc_types = rb_p.associated_types.size();
-      const size_t orig_assoc_consts = rb_p.associated_consts.size();
-      const size_t orig_conf_homes = rb_p.conformance_homes.size();
-      const size_t orig_conf_methods = rb_p.conformance_methods.size();
-      const size_t orig_closures = rb_p.closure_environments.size();
-      const size_t orig_s_insts = rb_p.structure_instances.size();
-      const size_t orig_e_insts = rb_p.enumeration_instances.size();
-      const size_t orig_tuples = rb_p.tuple_structures.size();
-      const size_t orig_results = rb_p.result_shapes.size();
-      const size_t orig_polls = rb_p.async_polls.size();
-      const size_t orig_const_fns = rb_p.const_functions.size();
+          rb_p.m_NominalDepths ? rb_p.m_NominalDepths->size() : 0;
+      const size_t orig_confs = rb_p.m_Conformances.size();
+      const size_t orig_assoc_types = rb_p.m_AssociatedTypes.size();
+      const size_t orig_assoc_consts = rb_p.m_AssociatedConsts.size();
+      const size_t orig_conf_homes = rb_p.m_ConformanceHomes.size();
+      const size_t orig_conf_methods = rb_p.m_ConformanceMethods.size();
+      const size_t orig_closures = rb_p.m_ClosureEnvironments.size();
+      const size_t orig_s_insts = rb_p.m_StructureInstances.size();
+      const size_t orig_e_insts = rb_p.m_EnumerationInstances.size();
+      const size_t orig_tuples = rb_p.m_TupleStructures.size();
+      const size_t orig_results = rb_p.m_ResultShapes.size();
+      const size_t orig_polls = rb_p.m_AsyncPolls.size();
+      const size_t orig_const_fns = rb_p.m_ConstFunctions.size();
 
       // Completeness check fails inside HydratePackageSnapshotProgram AFTER
       // mutating Program tables.
@@ -1072,130 +1072,130 @@ pub fn main(): i32 {
                                            StdSnapshotNowNs() + 10000000000LL),
               "snap_no_conf must fail hydration against populated Program");
 
-      require(rb_p.units.size() == orig_units, "rollback left stale units");
-      require(rb_p.order == orig_order, "rollback left stale order");
+      require(rb_p.m_Units.size() == orig_units, "rollback left stale units");
+      require(rb_p.m_Order == orig_order, "rollback left stale order");
       require(
-          (rb_p.structures ? rb_p.structures->size() : 0) == orig_structures,
+          (rb_p.m_Structures ? rb_p.m_Structures->size() : 0) == orig_structures,
           "rollback leaked structures");
-      require((rb_p.enumerations ? rb_p.enumerations->size() : 0) == orig_enums,
+      require((rb_p.m_Enumerations ? rb_p.m_Enumerations->size() : 0) == orig_enums,
               "rollback leaked enumerations");
-      require((rb_p.nominal_layouts ? rb_p.nominal_layouts->size() : 0) ==
+      require((rb_p.m_NominalLayouts ? rb_p.m_NominalLayouts->size() : 0) ==
                   orig_layouts,
               "rollback leaked nominal_layouts");
-      require((rb_p.nominal_depths ? rb_p.nominal_depths->size() : 0) ==
+      require((rb_p.m_NominalDepths ? rb_p.m_NominalDepths->size() : 0) ==
                   orig_depths,
               "rollback leaked nominal_depths");
-      require(rb_p.conformances.size() == orig_confs,
+      require(rb_p.m_Conformances.size() == orig_confs,
               "rollback leaked conformances");
-      require(rb_p.associated_types.size() == orig_assoc_types,
+      require(rb_p.m_AssociatedTypes.size() == orig_assoc_types,
               "rollback leaked associated_types");
-      require(rb_p.associated_consts.size() == orig_assoc_consts,
+      require(rb_p.m_AssociatedConsts.size() == orig_assoc_consts,
               "rollback leaked associated_consts");
-      require(rb_p.conformance_homes.size() == orig_conf_homes,
+      require(rb_p.m_ConformanceHomes.size() == orig_conf_homes,
               "rollback leaked conformance_homes");
-      require(rb_p.conformance_methods.size() == orig_conf_methods,
+      require(rb_p.m_ConformanceMethods.size() == orig_conf_methods,
               "rollback leaked conformance_methods");
-      require(rb_p.closure_environments.size() == orig_closures,
+      require(rb_p.m_ClosureEnvironments.size() == orig_closures,
               "rollback leaked closure_environments");
-      require(rb_p.structure_instances.size() == orig_s_insts,
+      require(rb_p.m_StructureInstances.size() == orig_s_insts,
               "rollback leaked structure_instances");
-      require(rb_p.enumeration_instances.size() == orig_e_insts,
+      require(rb_p.m_EnumerationInstances.size() == orig_e_insts,
               "rollback leaked enumeration_instances");
-      require(rb_p.tuple_structures.size() == orig_tuples,
+      require(rb_p.m_TupleStructures.size() == orig_tuples,
               "rollback leaked tuple_structures");
-      require(rb_p.result_shapes.size() == orig_results,
+      require(rb_p.m_ResultShapes.size() == orig_results,
               "rollback leaked result_shapes");
-      require(rb_p.async_polls.size() == orig_polls,
+      require(rb_p.m_AsyncPolls.size() == orig_polls,
               "rollback leaked async_polls");
-      require(rb_p.const_functions.size() == orig_const_fns,
+      require(rb_p.m_ConstFunctions.size() == orig_const_fns,
               "rollback leaked const_functions");
-      require(rb_p.snapshot_hydration != nullptr &&
-                  rb_p.snapshot_hydration->export_routes.size() == 1 &&
-                  rb_p.snapshot_hydration->export_routes[0].m_SymbolName ==
+      require(rb_p.m_SnapshotHydration != nullptr &&
+                  rb_p.m_SnapshotHydration->export_routes.size() == 1 &&
+                  rb_p.m_SnapshotHydration->export_routes[0].m_SymbolName ==
                       "PriorSym",
               "rollback clobbered prior export_routes");
 
       // Collect all live pointers owned by surviving units/instances and verify
       // no table points outside.
       std::unordered_set<const void*> live_ptrs;
-      for (const auto& u : rb_p.units) {
+      for (const auto& u : rb_p.m_Units) {
         if (!u) {
           continue;
         }
-        for (const auto& st : u->module.structures) {
+        for (const auto& st : u->m_Module.m_Structures) {
           live_ptrs.insert(&st);
         }
-        for (const auto& en : u->module.enumerations) {
+        for (const auto& en : u->m_Module.m_Enumerations) {
           live_ptrs.insert(&en);
         }
-        for (const auto& fn : u->module.functions) {
+        for (const auto& fn : u->m_Module.m_Functions) {
           live_ptrs.insert(&fn);
         }
-        for (const auto& sm : u->module.synthesized_methods) {
+        for (const auto& sm : u->m_Module.m_SynthesizedMethods) {
           if (sm) {
             live_ptrs.insert(sm.get());
           }
         }
-        for (const auto& iface : u->module.interfaces) {
+        for (const auto& iface : u->m_Module.m_Interfaces) {
           live_ptrs.insert(&iface);
         }
       }
-      for (const auto& c : rb_p.closure_environments) {
+      for (const auto& c : rb_p.m_ClosureEnvironments) {
         if (c) {
           live_ptrs.insert(c.get());
         }
       }
-      for (const auto& si : rb_p.structure_instances) {
+      for (const auto& si : rb_p.m_StructureInstances) {
         if (si) {
           live_ptrs.insert(si.get());
         }
       }
-      for (const auto& ei : rb_p.enumeration_instances) {
+      for (const auto& ei : rb_p.m_EnumerationInstances) {
         if (ei) {
           live_ptrs.insert(ei.get());
         }
       }
-      for (const auto& ts : rb_p.tuple_structures) {
+      for (const auto& ts : rb_p.m_TupleStructures) {
         if (ts) {
           live_ptrs.insert(ts.get());
         }
       }
-      for (const auto& rs : rb_p.result_shapes) {
+      for (const auto& rs : rb_p.m_ResultShapes) {
         if (rs) {
           live_ptrs.insert(rs.get());
         }
       }
-      for (const auto& ap : rb_p.async_polls) {
+      for (const auto& ap : rb_p.m_AsyncPolls) {
         if (ap) {
           live_ptrs.insert(ap.get());
         }
       }
-      if (rb_p.structures) {
-        for (const auto& [k, st] : *rb_p.structures) {
+      if (rb_p.m_Structures) {
+        for (const auto& [k, st] : *rb_p.m_Structures) {
           (void)k;
           require(live_ptrs.contains(st),
                   "dangling Struct* in Program::structures after rollback");
         }
       }
-      if (rb_p.enumerations) {
-        for (const auto& [k, en] : *rb_p.enumerations) {
+      if (rb_p.m_Enumerations) {
+        for (const auto& [k, en] : *rb_p.m_Enumerations) {
           (void)k;
           require(live_ptrs.contains(en),
                   "dangling Enum* in Program::enumerations after rollback");
         }
       }
-      for (const auto& [k, fn] : rb_p.const_functions) {
+      for (const auto& [k, fn] : rb_p.m_ConstFunctions) {
         (void)k;
         require(
             live_ptrs.contains(fn),
             "dangling Function* in Program::const_functions after rollback");
       }
-      for (const auto& [iface, tgt] : rb_p.conformances) {
+      for (const auto& [iface, tgt] : rb_p.m_Conformances) {
         (void)tgt;
         require(live_ptrs.contains(iface),
                 "dangling Interface* in Program::conformances after rollback");
       }
-      for (const auto& [key, val] : rb_p.conformance_methods) {
+      for (const auto& [key, val] : rb_p.m_ConformanceMethods) {
         const auto& [iface, tgt, args_s, req] = key;
         (void)tgt;
         (void)args_s;
@@ -1228,7 +1228,7 @@ pub fn main(): i32 {
                                            {}, false,
                                            StdSnapshotNowNs() + 10000000000LL),
               "unsafe rel_path must reject hydration: " + bad_rel);
-      require(p_bad_rel.units.empty() && !p_bad_rel.has_snapshot_hydrated,
+      require(p_bad_rel.m_Units.empty() && !p_bad_rel.m_HasSnapshotHydrated,
               "unsafe rel_path rejection must leave Program clean: " + bad_rel);
     }
   }
@@ -1246,11 +1246,11 @@ int run_refuse_link(const fs::path& linked_dir, const fs::path& real_snap_path,
                     const fs::path& pkg_canon) {
   const Digest secret = HashBytes("l4-9-pkg-snapshot-test-secret");
   const std::string pkg_id = "pkg_alpha";
-  const SplitSurfaceHash up_base = compute_split_surface_hash(
+  const SplitSurfaceHash up_base = ComputeSplitSurfaceHash(
       "up decl", "up layout", "up borrow", "up inline");
   const Digest up_key = HashBytes("upstream-pkg-key");
-  const uint8_t consumed_dl = surface_facet_mask(SurfaceFacet::Decl) |
-                              surface_facet_mask(SurfaceFacet::Layout);
+  const uint8_t consumed_dl = SurfaceFacetMask(SurfaceFacet::Decl) |
+                              SurfaceFacetMask(SurfaceFacet::Layout);
   const std::vector<PackageSnapshotDep> deps{
       {"upstream_dep", up_key, consumed_dl, false, up_base},
   };

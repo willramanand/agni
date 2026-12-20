@@ -21,109 +21,141 @@
 #include <utility>
 #include <vector>
 
-namespace Agni {
-std::expected<toml::table, TomlParseError> TryParseToml(std::string_view text,
-                                                        std::string_view source_path) {
-    toml::parse_result parsed = toml::parse(text, source_path);
-    if (!parsed) {
-        return std::unexpected(TomlParseError{std::string(parsed.error().description()),
-                                              parsed.error().source().begin.line});
+namespace Agni
+{
+auto TryParseToml(std::string_view text, std::string_view sourcePath) -> std::expected<toml::table, TomlParseError>
+{
+    toml::parse_result parsed = toml::parse(text, sourcePath);
+    if (!parsed)
+    {
+        return std::unexpected(
+            TomlParseError{std::string(parsed.error().description()), parsed.error().source().begin.line});
     }
     return std::move(parsed).table();
 }
-namespace fs = std::filesystem;
-namespace {
-bool inside(const fs::path& child, const fs::path& parent) {
+namespace Fs = std::filesystem;
+namespace
+{
+auto Inside(const Fs::path& child, const Fs::path& parent) -> bool
+{
     auto at = child.begin();
-    for (const auto& part : parent) {
-        if (at == child.end() || *at++ != part) {
+    for (const auto& part : parent)
+    {
+        if (at == child.end() || *at++ != part)
+        {
             return false;
         }
     }
     return true;
 }
-bool identifier(const std::string& value) {
-    if (value.empty() || !((value[0] >= 'a' && value[0] <= 'z') ||
-                           (value[0] >= 'A' && value[0] <= 'Z') || value[0] == '_')) {
+auto Identifier(const std::string& value) -> bool
+{
+    if (value.empty() ||
+        !((value[0] >= 'a' && value[0] <= 'z') || (value[0] >= 'A' && value[0] <= 'Z') || value[0] == '_'))
+    {
         return false;
     }
-    return std::all_of(value.begin(), value.end(), [](char c) {
-        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
-               c == '_';
-    });
+    return std::all_of(value.begin(), value.end(),
+                       [](char c)
+                       {
+                           return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+                                  c == '_';
+                       });
 }
 // A package name or version as it may appear in runtime panic paths: bounded printable text that
 // cannot read as a path step.
-bool label_part(const std::string& value, std::string_view extra) {
+auto LabelPart(const std::string& value, std::string_view extra) -> bool
+{
     return !value.empty() && value.size() <= 64 && value != "." && value != ".." &&
-           std::all_of(value.begin(), value.end(), [&](char c) {
-               return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
-                      c == '_' || c == '-' || extra.find(c) != std::string_view::npos;
-           });
+           std::all_of(value.begin(), value.end(),
+                       [&](char c)
+                       {
+                           return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+                                  c == '_' || c == '-' || extra.find(c) != std::string_view::npos;
+                       });
 }
 } // namespace
-void assign_package_labels(SourcePlan& plan) {
+void AssignPackageLabels(SourcePlan& plan)
+{
     // Only labels: text outside the safe form drops back to the identity, never fails.
-    for (auto& [id, package] : plan.m_Packages) {
-        (void)id;
-        if (!label_part(package.m_Name, "")) {
+    for (auto& [k_Id, package] : plan.m_Packages)
+    {
+        (void)k_Id;
+        if (!LabelPart(package.m_Name, ""))
+        {
             package.m_Name.clear();
         }
-        if (!label_part(package.m_Version, ".+")) {
+        if (!LabelPart(package.m_Version, ".+"))
+        {
             package.m_Version.clear();
         }
     }
     // Runtime path prefix: the name, `name@version` when names repeat, else the identity.
-    std::map<std::string, size_t> names, versions;
-    for (const auto& [id, package] : plan.m_Packages) {
-        (void)id;
-        ++names[package.m_Name];
-        ++versions[package.m_Name + '@' + package.m_Version];
+    std::map<std::string, size_t> names;
+    std::map<std::string, size_t> versions;
+    for (const auto& [k_Id, k_Package] : plan.m_Packages)
+    {
+        (void)k_Id;
+        ++names[k_Package.m_Name];
+        ++versions[k_Package.m_Name + '@' + k_Package.m_Version];
     }
-    for (auto& [id, package] : plan.m_Packages) {
-        const auto both = package.m_Name + '@' + package.m_Version;
-        if (!package.m_Name.empty() && names[package.m_Name] == 1) {
+    for (auto& [k_Id, package] : plan.m_Packages)
+    {
+        const auto k_Both = package.m_Name + '@' + package.m_Version;
+        if (!package.m_Name.empty() && names[package.m_Name] == 1)
+        {
             package.m_Label = package.m_Name;
-        } else if (!package.m_Name.empty() && !package.m_Version.empty() && versions[both] == 1) {
-            package.m_Label = both;
-        } else {
-            package.m_Label = id;
+        }
+        else if (!package.m_Name.empty() && !package.m_Version.empty() && versions[k_Both] == 1)
+        {
+            package.m_Label = k_Both;
+        }
+        else
+        {
+            package.m_Label = k_Id;
         }
     }
 }
-std::unique_ptr<SourcePlan> try_read_source_plan(Source& diagnostics, const fs::path& path,
-                                                 const std::string* text) {
+auto TryReadSourcePlan(Source& diagnostics, const Fs::path& path, const std::string* text)
+    -> std::unique_ptr<SourcePlan>
+{
     Source input{path.string(), {}, {}};
-    auto fail = [&](const std::string& message) -> std::unique_ptr<SourcePlan> {
-        diagnostics.m_Diagnostics.push_back(
-            {"E0005", "invalid source plan: " + message, {0, 0}, input.Locate({0, 0})});
+    auto fail = [&](const std::string& message) -> std::unique_ptr<SourcePlan>
+    {
+        diagnostics.m_Diagnostics.push_back({"E0005", "invalid source plan: " + message, {0, 0}, input.Locate({0, 0})});
         return nullptr;
     };
-    auto read =
-        text ? BoundedRead{BoundedRead::Status::Ok, *text} : ReadBounded(path, MetadataSizeLimit());
-    if (read.m_Status == BoundedRead::Status::Ok && read.m_Text.size() > MetadataSizeLimit()) {
+    auto read = text ? BoundedRead{BoundedRead::Status::Ok, *text} : ReadBounded(path, MetadataSizeLimit());
+    if (read.m_Status == BoundedRead::Status::Ok && read.m_Text.size() > MetadataSizeLimit())
+    {
         read.m_Status = BoundedRead::Status::TooLarge;
     }
-    if (read.m_Status == BoundedRead::Status::TooLarge) {
+    if (read.m_Status == BoundedRead::Status::TooLarge)
+    {
         return fail("compiler source plan exceeds " + MetadataSizeLimitText());
     }
-    if (read.m_Status != BoundedRead::Status::Ok) {
+    if (read.m_Status != BoundedRead::Status::Ok)
+    {
         return fail("cannot read compiler source plan " + path.string());
     }
     input.m_Text = std::move(read.m_Text);
     auto parsed = TryParseToml(input.m_Text);
-    if (!parsed) {
+    if (!parsed)
+    {
         return fail(parsed.error().description);
     }
     auto& data = *parsed;
-    for (const auto& [key, unused] : data) {
+    for (const auto& [key, unused] : data)
+    {
         (void)unused;
-        if (key.str() != "schema_version" && key.str() != "entry_package" &&
-            key.str() != "packages" && key.str() != "profiles") {
+        if (key.str() != "schema_version" && key.str() != "entry_package" && key.str() != "packages" &&
+            key.str() != "profiles")
+        {
             return fail("unknown source-plan field: " + std::string(key.str()));
         }
     }
-    if (data["schema_version"].value<int64_t>() != 2) {
+    if (data["schema_version"].value<int64_t>() != 2)
+    {
         return fail("unsupported compiler source-plan schema; expected version 2");
     }
     auto result = std::make_unique<SourcePlan>();
@@ -131,45 +163,55 @@ std::unique_ptr<SourcePlan> try_read_source_plan(Source& diagnostics, const fs::
     // inherits: at most one custom name over dev / release, D-H5.7); `features` /
     // `declared_features` per package. Bounded like the manifest (D-H5.5) and checked by
     // spelling; values are never echoed.
-    if (data.contains("profiles")) {
+    if (data.contains("profiles"))
+    {
         const auto* chain = data["profiles"].as_array();
         if (!chain || chain->empty() || chain->size() > 2 ||
-            !std::all_of(chain->begin(), chain->end(), [](const toml::node& name) {
-                const auto* text_node = name.as_string();
-                return text_node && valid_build_name(text_node->get());
-            })) {
+            !std::all_of(chain->begin(), chain->end(),
+                         [](const toml::node& name)
+                         {
+                             const auto* textNode = name.as_string();
+                             return textNode && valid_build_name(textNode->get());
+                         }))
+        {
             return fail("source-plan profiles must be 1 or 2 profile names");
         }
-        for (const auto& name : *chain) {
+        for (const auto& name : *chain)
+        {
             result->m_Profiles.push_back(name.as_string()->get());
         }
         const auto& base = result->m_Profiles.back();
-        if (base != "dev" && base != "release") {
+        if (base != "dev" && base != "release")
+        {
             return fail("source-plan profiles must end in dev or release");
         }
     }
-    const auto names = [&](const toml::table& table,
-                           std::string_view key) -> std::expected<std::vector<std::string>, std::string> {
+    const auto k_Names = [&](const toml::table& table,
+                             std::string_view key) -> std::expected<std::vector<std::string>, std::string>
+    {
         std::vector<std::string> list;
-        if (!table.contains(key)) {
+        if (!table.contains(key))
+        {
             return list;
         }
         const auto* array = table[key].as_array();
-        if (!array || array->size() > max_build_features) {
-            return std::unexpected("source-plan package " + std::string(key) +
-                                   " must be an array of at most " +
+        if (!array || array->size() > max_build_features)
+        {
+            return std::unexpected("source-plan package " + std::string(key) + " must be an array of at most " +
                                    std::to_string(max_build_features) + " names");
         }
-        for (const auto& item : *array) {
-            const auto* text_node = item.as_string();
-            if (!text_node || !valid_build_name(text_node->get())) {
-                return std::unexpected("source-plan package " + std::string(key) +
-                                       " holds feature names");
+        for (const auto& item : *array)
+        {
+            const auto* textNode = item.as_string();
+            if (!textNode || !valid_build_name(textNode->get()))
+            {
+                return std::unexpected("source-plan package " + std::string(key) + " holds feature names");
             }
-            list.push_back(text_node->get());
+            list.push_back(textNode->get());
         }
         std::sort(list.begin(), list.end());
-        if (std::adjacent_find(list.begin(), list.end()) != list.end()) {
+        if (std::adjacent_find(list.begin(), list.end()) != list.end())
+        {
             return std::unexpected("source-plan package " + std::string(key) + " repeats a name");
         }
         return list;
@@ -177,114 +219,142 @@ std::unique_ptr<SourcePlan> try_read_source_plan(Source& diagnostics, const fs::
     result->m_Identity = Fingerprint(input.m_Text);
     result->m_EntryPackage = data["entry_package"].value_or(std::string{});
     auto* packages = data["packages"].as_array();
-    if (!packages || packages->empty()) {
+    if (!packages || packages->empty())
+    {
         return fail("compiler source plan requires at least one package");
     }
-    for (const auto& node : *packages) {
+    for (const auto& node : *packages)
+    {
         const auto* table = node.as_table();
-        if (!table) {
+        if (!table)
+        {
             return fail("source-plan package must be a table");
         }
-        for (const auto& [key, unused] : *table) {
+        for (const auto& [key, unused] : *table)
+        {
             (void)unused;
-            static const std::set<std::string_view> fields = {
+            static const std::set<std::string_view> k_Fields = {
                 "id",    "name",         "version",           "root",    "source_root",
                 "entry", "dependencies", "declared_features", "features"};
-            if (!fields.contains(key.str())) {
+            if (!k_Fields.contains(key.str()))
+            {
                 return fail("unknown compiler package field: " + std::string(key.str()));
             }
-            if (key.str() == "features" || key.str() == "declared_features") {
+            if (key.str() == "features" || key.str() == "declared_features")
+            {
                 continue; // checked by `names`
             }
-            if (key.str() == "dependencies" ? !unused.is_table() : !unused.is_string()) {
+            if (key.str() == "dependencies" ? !unused.is_table() : !unused.is_string())
+            {
                 return fail("incorrect compiler package field type: " + std::string(key.str()));
             }
         }
-        const auto id = (*table)["id"].value_or(std::string{});
-        if (id == "std") {
+        const auto k_Id = (*table)["id"].value_or(std::string{});
+        if (k_Id == "std")
+        {
             return fail("compiler package identity 'std' is reserved");
         }
-        if (!identifier(id) || result->m_Packages.contains(id)) {
-            return fail("duplicate or invalid compiler package identity: " + id);
+        if (!Identifier(k_Id) || result->m_Packages.contains(k_Id))
+        {
+            return fail("duplicate or invalid compiler package identity: " + k_Id);
         }
-        const auto root = (*table)["root"].value_or(std::string{});
+        const auto k_Root = (*table)["root"].value_or(std::string{});
         std::error_code ec;
-        if (root.empty() || !fs::is_directory(root, ec) || ec) {
-            return fail("compiler package root is unavailable: " + root);
+        if (k_Root.empty() || !Fs::is_directory(k_Root, ec) || ec)
+        {
+            return fail("compiler package root is unavailable: " + k_Root);
         }
         CompilerPackage package;
-        auto declared_features = names(*table, "declared_features");
-        if (!declared_features) {
-            return fail(declared_features.error());
+        auto declaredFeatures = k_Names(*table, "declared_features");
+        if (!declaredFeatures)
+        {
+            return fail(declaredFeatures.error());
         }
-        auto features = names(*table, "features");
-        if (!features) {
+        auto features = k_Names(*table, "features");
+        if (!features)
+        {
             return fail(features.error());
         }
-        package.m_DeclaredFeatures = std::move(*declared_features);
+        package.m_DeclaredFeatures = std::move(*declaredFeatures);
         package.m_Features = std::move(*features);
         if (!std::includes(package.m_DeclaredFeatures.begin(), package.m_DeclaredFeatures.end(),
-                           package.m_Features.begin(), package.m_Features.end())) {
+                           package.m_Features.begin(), package.m_Features.end()))
+        {
             return fail("source-plan package enables an undeclared feature");
         }
         package.m_Name = (*table)["name"].value_or(std::string{});
         package.m_Version = (*table)["version"].value_or(std::string{});
-        package.m_Root = fs::canonical(root, ec);
-        if (ec) {
-            return fail("compiler package root is unavailable: " + root);
+        package.m_Root = Fs::canonical(k_Root, ec);
+        if (ec)
+        {
+            return fail("compiler package root is unavailable: " + k_Root);
         }
-        auto source_root = (*table)["source_root"].value_or(std::string{"src"});
-        const auto entry = (*table)["entry"].value_or(std::string{});
-        const auto entry_ext = fs::path(entry).extension();
-        if (!entry.empty() && entry_ext != ".agni") {
+        auto sourceRoot = (*table)["source_root"].value_or(std::string{"src"});
+        const auto k_Entry = (*table)["entry"].value_or(std::string{});
+        const auto k_EntryExt = Fs::path(k_Entry).extension();
+        if (!k_Entry.empty() && k_EntryExt != ".agni")
+        {
             return fail("resolved entry sources must use .agni");
         }
-        if (fs::path(source_root).is_absolute() || fs::path(entry).is_absolute()) {
+        if (Fs::path(sourceRoot).is_absolute() || Fs::path(k_Entry).is_absolute())
+        {
             return fail("source_root and entry must be relative to the package root");
         }
-        package.m_SourceRoot = fs::weakly_canonical(package.m_Root / source_root, ec);
-        if (ec || !inside(package.m_SourceRoot, package.m_Root)) {
+        package.m_SourceRoot = Fs::weakly_canonical(package.m_Root / sourceRoot, ec);
+        if (ec || !Inside(package.m_SourceRoot, package.m_Root))
+        {
             return fail("source root escapes its declared package");
         }
-        if (!entry.empty()) {
-            package.m_Entry = fs::weakly_canonical(package.m_Root / entry, ec);
-            if (ec || !inside(package.m_Entry, package.m_Root)) {
+        if (!k_Entry.empty())
+        {
+            package.m_Entry = Fs::weakly_canonical(package.m_Root / k_Entry, ec);
+            if (ec || !Inside(package.m_Entry, package.m_Root))
+            {
                 return fail("entry escapes its declared package");
             }
         }
-        if (const auto* dependencies = (*table)["dependencies"].as_table()) {
-            for (const auto& [alias, target] : *dependencies) {
-                if (alias.str() == "std") {
+        if (const auto* dependencies = (*table)["dependencies"].as_table())
+        {
+            for (const auto& [alias, target] : *dependencies)
+            {
+                if (alias.str() == "std")
+                {
                     return fail("dependency alias 'std' is reserved");
                 }
                 auto selected = target.value<std::string>();
-                if (!identifier(std::string{alias.str()}) || !selected) {
+                if (!Identifier(std::string{alias.str()}) || !selected)
+                {
                     return fail("source-plan dependency aliases require package identities");
                 }
                 package.m_Dependencies.emplace(alias.str(), *selected);
             }
         }
-        result->m_Packages.emplace(id, package);
+        result->m_Packages.emplace(k_Id, package);
     }
-    if (!result->m_Packages.contains(result->m_EntryPackage)) {
+    if (!result->m_Packages.contains(result->m_EntryPackage))
+    {
         return fail("source plan does not define its entry package");
     }
-    assign_package_labels(*result);
-    for (const auto& [id, package] : result->m_Packages) {
-        (void)id;
-        for (const auto& [alias, target] : package.m_Dependencies) {
-            (void)alias;
-            if (!result->m_Packages.contains(target)) {
-                return fail("source plan refers to an unknown package: " + target);
+    AssignPackageLabels(*result);
+    for (const auto& [k_Id, k_Package] : result->m_Packages)
+    {
+        (void)k_Id;
+        for (const auto& [k_Alias, k_Target] : k_Package.m_Dependencies)
+        {
+            (void)k_Alias;
+            if (!result->m_Packages.contains(k_Target))
+            {
+                return fail("source plan refers to an unknown package: " + k_Target);
             }
         }
     }
     return result;
 }
-std::unique_ptr<SourcePlan> read_source_plan(Source& diagnostics, const fs::path& path,
-                                             const std::string* text) {
-    auto result = try_read_source_plan(diagnostics, path, text);
-    if (!result) {
+auto ReadSourcePlan(Source& diagnostics, const Fs::path& path, const std::string* text) -> std::unique_ptr<SourcePlan>
+{
+    auto result = TryReadSourcePlan(diagnostics, path, text);
+    if (!result)
+    {
         SetThreadBail(ThreadBailKind::Stop);
     }
     return result;

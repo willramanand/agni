@@ -5,49 +5,62 @@
 #include <string>
 #include <string_view>
 
-namespace Agni {
+namespace Agni
+{
 
-namespace {
-bool ReplayableEffectKind(SummaryEffect kind) {
-  return static_cast<size_t>(kind) <=
-         static_cast<size_t>(SummaryEffect::kWriteInstance);
+namespace
+{
+auto ReplayableEffectKind(SummaryEffect kind) -> bool
+{
+    return static_cast<size_t>(kind) <= static_cast<size_t>(SummaryEffect::WriteInstance);
 }
 
-bool ValidEffectString(std::string_view value) {
-  if (value.size() > kSummaryEffectStrLimit) {
-    return false;
-  }
-  size_t depth = 0;
-  for (size_t i = 0; i < value.size(); ++i) {
-    const char c = value[i];
-    if (c == '\0' || c == '\n' || c == '\r') {
-      return false;
-    }
-    if (c == '(' || c == '[' || c == '{' || c == '<') {
-      if (++depth > kSummaryEffectDepthLimit) {
+auto ValidEffectString(std::string_view value) -> bool
+{
+    if (value.size() > k_SummaryEffectStrLimit)
+    {
         return false;
-      }
-    } else if (c == ')' || c == ']' || c == '}' ||
-               (c == '>' && (i == 0 || value[i - 1] != '-'))) {
-      if (depth == 0) {
-        return false;
-      }
-      --depth;
     }
-  }
-  return depth == 0;
+    size_t depth = 0;
+    for (size_t i = 0; i < value.size(); ++i)
+    {
+        const char k_C = value[i];
+        if (k_C == '\0' || k_C == '\n' || k_C == '\r')
+        {
+            return false;
+        }
+        if (k_C == '(' || k_C == '[' || k_C == '{' || k_C == '<')
+        {
+            if (++depth > k_SummaryEffectDepthLimit)
+            {
+                return false;
+            }
+        }
+        else if (k_C == ')' || k_C == ']' || k_C == '}' || (k_C == '>' && (i == 0 || value[i - 1] != '-')))
+        {
+            if (depth == 0)
+            {
+                return false;
+            }
+            --depth;
+        }
+    }
+    return depth == 0;
 }
 
-}  // namespace
-bool ValidateRecordedEffect(const RecordedEffect& effect) {
-  if (!ReplayableEffectKind(effect.kind) ||
-      effect.args.size() > kSummaryEffectArgLimit ||
-      !ValidEffectString(effect.primary) || !ValidEffectString(effect.member)) {
-    return false;
-  }
-  return std::all_of(
-      effect.args.begin(), effect.args.end(),
-      [](const std::string& arg) { return ValidEffectString(arg); });
+} // namespace
+auto ValidateRecordedEffect(const RecordedEffect& effect) -> bool
+{
+    if (!ReplayableEffectKind(effect.m_Kind) || effect.m_Args.size() > k_SummaryEffectArgLimit ||
+        !ValidEffectString(effect.m_Primary) || !ValidEffectString(effect.m_Member))
+    {
+        return false;
+    }
+    return std::all_of(effect.m_Args.begin(), effect.m_Args.end(),
+                       [](const std::string& arg)
+                       {
+                           return ValidEffectString(arg);
+                       });
 }
 
-}  // namespace Agni
+} // namespace Agni

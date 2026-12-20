@@ -21,13 +21,13 @@ namespace Agni {
 
 void MatchIntervals::Add(Source& s, const MatchValuePattern& pattern, Wide low,
                          Wide high, size_t arm_index, bool guarded) {
-  if (pattern.exclusive) {
+  if (pattern.m_Exclusive) {
     // L8 (D-C220): `a..b` stops before `b`; fold to the inclusive last value.
     if (high <= low) {
       RecordThreadStop(s, "E0312",
                        "empty range pattern: " + WideDecimal(low) + ".." +
                            WideDecimal(high) + " matches no value",
-                       pattern.span);
+                       pattern.m_Span);
       return;
     }
     high -= 1;  // == pattern.last(); the AST bound stays as written
@@ -35,11 +35,11 @@ void MatchIntervals::Add(Source& s, const MatchValuePattern& pattern, Wide low,
     RecordThreadStop(s, "E0312",
                      "empty range pattern: " + WideDecimal(low) +
                          " is above " + WideDecimal(high),
-                     pattern.span);
+                     pattern.m_Span);
     return;
   }
   if (!guarded) {  // D649: a guarded arm neither covers nor overlaps
-    intervals_.push_back({low, high, pattern.span, arm_index});
+    intervals_.push_back({low, high, pattern.m_Span, arm_index});
   }
 }
 
@@ -95,9 +95,9 @@ void MatchIntervals::Check(const Program& program, Source& s, const Type& type,
   }
   if (!wildcard) {
     // Domain gaps: char excludes the surrogates 0xD800..=0xDFFF.
-    const bool character = type.character();
-    const Wide first = character ? Wide{0} : minimum(type);
-    const Wide last = character ? Wide{0x10FFFF} : maximum(type);
+    const bool character = type.Character();
+    const Wide first = character ? Wide{0} : Minimum(type);
+    const Wide last = character ? Wide{0x10FFFF} : Maximum(type);
     Wide cursor = first;
     auto skip_hole = [&] {
       if (character && cursor >= 0xD800 && cursor <= 0xDFFF) {
@@ -117,7 +117,7 @@ void MatchIntervals::Check(const Program& program, Source& s, const Type& type,
     if (cursor <= last) {
       RecordThreadStop(
           s, "E0310",
-          "a " + display_diagnostic_type(program, type) +
+          "a " + DisplayDiagnosticType(program, type) +
               " match must cover every value or include a `_` catch-all (first "
               "uncovered value " +
               WideDecimal(cursor) + ")",

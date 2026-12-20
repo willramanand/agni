@@ -16,12 +16,12 @@ namespace {
 using testing::Require;
 void TestWave() {
   Program program;
-  program.units.push_back(testing::ParseModule("", "root", false));
-  program.units.push_back(testing::ParseModule("", "lib", false));
-  program.units.push_back(std::make_unique<Unit>());
-  program.units.emplace_back();
-  auto& root = *program.units[0]->source;
-  auto& lib = *program.units[1]->source;
+  program.m_Units.push_back(testing::ParseModule("", "root", false));
+  program.m_Units.push_back(testing::ParseModule("", "lib", false));
+  program.m_Units.push_back(std::make_unique<Unit>());
+  program.m_Units.emplace_back();
+  auto& root = *program.m_Units[0]->m_Source;
+  auto& lib = *program.m_Units[1]->m_Source;
   root.m_Diagnostics.emplace_back().m_Code = "baseline";
   lib.m_Warnings.emplace_back().m_Code = "earlier";
   WaveDiagnostics wave(program);

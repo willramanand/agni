@@ -76,27 +76,27 @@ AsyncRecoverOutcome recover_async_nonthrowing(Source& source, Body&& body) {
 } // namespace
 
 static bool concrete_body(const Function& f) {
-    return f.async_function && f.async_op && f.async_poll && f.body && f.generics.empty();
+    return f.m_AsyncFunction && f.m_AsyncOp && f.m_AsyncPoll && f.m_Body && f.m_Generics.empty();
 }
 
 void check_editor_suspensions(Program& program) {
     ClearThreadBail();
-    if (program.async_polls.empty() || program.units.empty() ||
-        program.units.front()->snapshot_hydrated) {
+    if (program.m_AsyncPolls.empty() || program.m_Units.empty() ||
+        program.m_Units.front()->m_SnapshotHydrated) {
         return;
     }
-    auto& root = *program.units.front();
+    auto& root = *program.m_Units.front();
     AstArenaPauseGuard pause;
     bool failed = false;
-    for (auto& f : root.module.functions) {
+    for (auto& f : root.m_Module.m_Functions) {
         if (!concrete_body(f)) {
             continue;
         }
-        const auto outcome = recover_async_nonthrowing(*root.source, [&] {
+        const auto outcome = recover_async_nonthrowing(*root.m_Source, [&] {
             // A by-value parameter can need rollback even before the first poll.
-            if (!async_internal::statement_awaits(*f.body) &&
-                !std::ranges::any_of(f.parameters, [](const Parameter& p) {
-                    return p.type.contains_linear();
+            if (!async_internal::statement_awaits(*f.m_Body) &&
+                !std::ranges::any_of(f.m_Parameters, [](const Parameter& p) {
+                    return p.m_Type.ContainsLinear();
                 })) {
                 return true;
             }
@@ -106,14 +106,14 @@ void check_editor_suspensions(Program& program) {
                 Function& function;
                 S original;
                 ~Restore() {
-                    function.body = std::move(original);
+                    function.m_Body = std::move(original);
                 }
-            } restore{f, std::exchange(f.body, clone_editor_body(*f.body))};
+            } restore{f, std::exchange(f.m_Body, CloneEditorBody(*f.m_Body))};
             if (PollCancellationNonThrowing()) {
                 RecordThreadCancelled();
                 return false;
             }
-            async_internal::Transform transform(program, *root.source, f);
+            async_internal::Transform transform(program, *root.m_Source, f);
             transform.check_suspensions({});
             return !transform.aborted();
         });
@@ -133,13 +133,13 @@ void check_editor_suspensions(Program& program) {
 static void fail_recursive_async(Source& source, const Function& f) {
     Diagnostic diagnostic{
         "E0901",
-        "a recursive `async fn` ('" + f.name +
+        "a recursive `async fn` ('" + f.m_Name +
             "' awaits itself) needs explicit boxing: its frame would hold itself",
-        f.span,
-        source.Locate(f.span),
+        f.m_Span,
+        source.Locate(f.m_Span),
     };
     diagnostic.m_Related.push_back(
-        {source.Locate(f.span),
+        {source.Locate(f.m_Span),
          "use a manual state machine (`struct` + `impl task::Operation`) with explicit "
          "heap-allocated storage (`new`) for recursive steps"});
     RecordFailure(source, std::move(diagnostic));
@@ -148,7 +148,7 @@ static void fail_recursive_async(Source& source, const Function& f) {
 bool transform_bodies_nonthrowing(Program& program, bool root_only, OriginCounters counters) {
     std::vector<std::pair<Unit*, Function*>> done;
     const size_t limit =
-        root_only ? std::min<size_t>(1, program.units.size()) : program.units.size();
+        root_only ? std::min<size_t>(1, program.m_Units.size()) : program.m_Units.size();
     bool failed = false;
     bool propagating_stop = false;
     const auto transform_one = [&](Unit& unit, Function& f) {
@@ -156,16 +156,16 @@ bool transform_bodies_nonthrowing(Program& program, bool root_only, OriginCounte
             return; // R9 s5: a generic body transforms per instance
                     // (async_transform_instance)
         }
-        if (unit.snapshot_hydrated) {
+        if (unit.m_SnapshotHydrated) {
             // G5.0: std.cxmod carries the transformed body and laid-out frame (and its
             // layout); transforming again would re-lift the lifted awaits.
-            if (!program.nominal_layouts->contains(f.async_op->type.name.str())) {
-                MeasureAsyncFrame(program, *f.async_op, *unit.source);
+            if (!program.m_NominalLayouts->contains(f.m_AsyncOp->m_Type.m_Name.Str())) {
+                MeasureAsyncFrame(program, *f.m_AsyncOp, *unit.m_Source);
             }
             return;
         }
-        const auto outcome = recover_async_nonthrowing(*unit.source, [&] {
-            async_internal::Transform transform(program, *unit.source, f);
+        const auto outcome = recover_async_nonthrowing(*unit.m_Source, [&] {
+            async_internal::Transform transform(program, *unit.m_Source, f);
             transform.run(counters);
             return !transform.aborted();
         });
@@ -177,12 +177,12 @@ bool transform_bodies_nonthrowing(Program& program, bool root_only, OriginCounte
         done.emplace_back(&unit, &f);
     };
     for (size_t ui = 0; ui < limit && !propagating_stop; ++ui) {
-        auto& unit = program.units[ui];
-        AstArenaScope arena_scope(ensure_arena(unit->module).get());
-        for (auto& f : unit->module.functions) {
+        auto& unit = program.m_Units[ui];
+        AstArenaScope arena_scope(EnsureArena(unit->m_Module).get());
+        for (auto& f : unit->m_Module.m_Functions) {
             transform_one(*unit, f);
         }
-        for (auto& fp : unit->module.synthesized_methods) {
+        for (auto& fp : unit->m_Module.m_SynthesizedMethods) {
             if (fp) {
                 transform_one(*unit, *fp);
             }
@@ -193,10 +193,10 @@ bool transform_bodies_nonthrowing(Program& program, bool root_only, OriginCounte
     }
     for (const auto& [unit, f] : done) {
         std::set<const Structure*> open;
-        open.insert(f->async_op);
-        for (const auto& field : f->async_op->fields) {
-            if (async_internal::frame_holds_self(field.type, *f->async_op, open, program)) {
-                fail_recursive_async(*unit->source, *f);
+        open.insert(f->m_AsyncOp);
+        for (const auto& field : f->m_AsyncOp->m_Fields) {
+            if (async_internal::frame_holds_self(field.m_Type, *f->m_AsyncOp, open, program)) {
+                fail_recursive_async(*unit->m_Source, *f);
                 return false;
             }
         }
@@ -204,18 +204,18 @@ bool transform_bodies_nonthrowing(Program& program, bool root_only, OriginCounte
     std::vector<const Structure*> frames;
     frames.reserve(done.size());
     for (const auto& [unit, f] : done) {
-        frames.push_back(f->async_op);
+        frames.push_back(f->m_AsyncOp);
     }
     RemeasureAsyncFrames(program, frames);
     return true;
 }
-void async_transform(Program& program, bool root_only, OriginCounters counters) {
+void AsyncTransform(Program& program, bool root_only, OriginCounters counters) {
     ClearThreadBail();
     bool ok = true;
-    if (root_only || program.units.empty()) {
+    if (root_only || program.m_Units.empty()) {
         ok = transform_bodies_nonthrowing(program, root_only, counters);
     } else {
-        WithMergedDiagnostics(*program.units.front()->source, program.units,
+        WithMergedDiagnostics(*program.m_Units.front()->m_Source, program.m_Units,
                                 [&] { ok = transform_bodies_nonthrowing(program, false, counters); });
     }
     if (CurrentThreadBail() != ThreadBailKind::Cancelled) {
@@ -223,7 +223,7 @@ void async_transform(Program& program, bool root_only, OriginCounters counters) 
     }
     (void)ok;
 }
-void async_transform_instance(Program& program, Source& source, Function& f,
+void AsyncTransformInstance(Program& program, Source& source, Function& f,
                               OriginCounters counters) {
     ClearThreadBail();
     async_internal::Transform transform(program, source, f);
@@ -235,9 +235,9 @@ void async_transform_instance(Program& program, Source& source, Function& f,
         return;
     }
     std::set<const Structure*> open;
-    open.insert(f.async_op);
-    for (const auto& field : f.async_op->fields) {
-        if (async_internal::frame_holds_self(field.type, *f.async_op, open, program)) {
+    open.insert(f.m_AsyncOp);
+    for (const auto& field : f.m_AsyncOp->m_Fields) {
+        if (async_internal::frame_holds_self(field.m_Type, *f.m_AsyncOp, open, program)) {
             fail_recursive_async(source, f);
             if (CurrentThreadBail() != ThreadBailKind::Cancelled) {
                 ClearThreadBail();

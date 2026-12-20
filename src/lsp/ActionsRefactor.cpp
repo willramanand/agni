@@ -130,44 +130,44 @@ void EmitWarningActions(const ActionSink& sink, const Analysis& analysis,
 
 void EmitReceiverViewActions(const ActionSink& sink, const Analysis& analysis,
                              const Unit& root, size_t from, size_t to) {
-  if (!analysis.program || analysis.layout.tokens.empty()) {
+  if (!analysis.program || analysis.layout.m_Tokens.empty()) {
     return;
   }
   const auto& source = *analysis.source;
   const auto& text = source.m_Text;
-  const auto& lexed = analysis.layout.tokens;
-  for (const auto& f : root.module.functions) {
-    if (!f.public_symbol || f.receiver_view_written ||
-        !f.inferred_receiver_view.active || f.parameters.empty() ||
-        f.span.m_Start >= f.span.m_End) {
+  const auto& lexed = analysis.layout.m_Tokens;
+  for (const auto& f : root.m_Module.m_Functions) {
+    if (!f.m_PublicSymbol || f.m_ReceiverViewWritten ||
+        !f.m_InferredReceiverView.m_Active || f.m_Parameters.empty() ||
+        f.m_Span.m_Start >= f.m_Span.m_End) {
       continue;
     }
-    const size_t header_end = f.body ? f.body->span.m_Start : f.span.m_End;
-    if (to < f.span.m_Start || from > header_end) {
+    const size_t header_end = f.m_Body ? f.m_Body->m_Span.m_Start : f.m_Span.m_End;
+    if (to < f.m_Span.m_Start || from > header_end) {
       continue;
     }
-    const size_t search_from = f.parameters[0].span.m_End;
+    const size_t search_from = f.m_Parameters[0].m_Span.m_End;
     auto it = std::partition_point(
         lexed.begin(), lexed.end(),
-        [&](const Agni::Token& t) { return t.span.m_Start < search_from; });
-    if (it == lexed.end() || it->text != ":") {
+        [&](const Agni::Token& t) { return t.m_Span.m_Start < search_from; });
+    if (it == lexed.end() || it->m_Text != ":") {
       continue;
     }
     ++it;
     size_t depth = 0;
     std::optional<size_t> insert_at;
-    for (; it != lexed.end() && it->span.m_Start < header_end; ++it) {
-      if (depth == 0 && (it->text == "," || it->text == ")")) {
+    for (; it != lexed.end() && it->m_Span.m_Start < header_end; ++it) {
+      if (depth == 0 && (it->m_Text == "," || it->m_Text == ")")) {
         break;
       }
-      if (it->text == "(" || it->text == "[" || it->text == "<") {
+      if (it->m_Text == "(" || it->m_Text == "[" || it->m_Text == "<") {
         ++depth;
-      } else if (it->text == ")" || it->text == "]") {
+      } else if (it->m_Text == ")" || it->m_Text == "]") {
         if (depth > 0) {
           --depth;
         }
-      } else if (!it->text.empty() && it->text[0] == '>') {
-        for (char c : it->text) {
+      } else if (!it->m_Text.empty() && it->m_Text[0] == '>') {
+        for (char c : it->m_Text) {
           if (c == '>' && depth > 0) {
             --depth;
           } else {
@@ -175,13 +175,13 @@ void EmitReceiverViewActions(const ActionSink& sink, const Analysis& analysis,
           }
         }
       }
-      insert_at = it->span.m_End;
+      insert_at = it->m_Span.m_End;
     }
     if (!insert_at || *insert_at > text.size()) {
       continue;
     }
     const std::string suffix =
-        format_receiver_view(*analysis.program, f, f.inferred_receiver_view);
+        format_receiver_view(*analysis.program, f, f.m_InferredReceiverView);
     if (!suffix.empty()) {
       sink.emit("Write inferred receiver view", source.m_Path, text,
                 {{Span{*insert_at, *insert_at}, suffix}}, false);

@@ -22,56 +22,56 @@ namespace Agni {
 // These shortcuts take one unqualified type and a member. The parser keeps
 // both separators as dots in text, but `::` always requires module lookup.
 bool Checker::simple_type_member_call(const Expr& e) {
-    return e.kind == Expr::Call && e.module_segments == 0;
+    return e.m_Kind == Expr::Call && e.m_ModuleSegments == 0;
 }
 bool Checker::char_from_u32(const Expr& e) const {
-    return simple_type_member_call(e) && e.text == "char.from_u32" && !scopes.HasLocalRoot(e.text);
+    return simple_type_member_call(e) && e.m_Text == "char.from_u32" && !scopes.HasLocalRoot(e.m_Text);
 }
 // D687 (H2.5, was D556 std-only): `StringView.from_utf8_unchecked(bytes)` is an ordinary
 // unsafe operation (history.md#raw-memory list item 9) wherever `StringView` names the std
 // type: imported (any alias) or, inside the shipped std, by its bare name.
 bool Checker::retype_primitive(const Expr& e) const {
     constexpr std::string_view member = ".from_utf8_unchecked";
-    if (!simple_type_member_call(e) || e.type_args || !e.text.ends_with(member) ||
-        scopes.HasLocalRoot(e.text)) {
+    if (!simple_type_member_call(e) || e.m_TypeArgs || !e.m_Text.ends_with(member) ||
+        scopes.HasLocalRoot(e.m_Text)) {
         return false;
     }
-    const auto root = e.text.substr(0, e.text.size() - member.size());
-    if (const auto found = unit.builtin_types.find(root); found != unit.builtin_types.end()) {
-        return found->second == LangItem::StringView && program.lang_struct(found->second);
+    const auto root = e.m_Text.substr(0, e.m_Text.size() - member.size());
+    if (const auto found = unit.m_BuiltinTypes.find(root); found != unit.m_BuiltinTypes.end()) {
+        return found->second == LangItem::StringView && program.LangStruct(found->second);
     }
-    const auto* view = program.lang_struct(LangItem::StringView);
-    return unit.shipped_std && view && root == view->name;
+    const auto* view = program.LangStruct(LangItem::StringView);
+    return unit.m_ShippedStd && view && root == view->m_Name;
 }
 // H2.2c (D573): `Slice.from_raw_parts(..)` / `SliceMut.from_raw_parts_mut(..)`; DF.3c
 // (D772): the split anchor `SliceMut.from_raw_parts_split(anchor, ..)`.
 // RF1.j (F-016): `Slice<u8>.from_raw_parts(..)` writes the element type on the type.
 bool Checker::raw_view_call(const Expr& e) const {
-    return simple_type_member_call(e) && (!e.type_args || e.type_args_on_type) &&
-           (e.text == "Slice.from_raw_parts" || e.text == "SliceMut.from_raw_parts_mut" ||
-            e.text == "SliceMut.from_raw_parts_split") &&
-           !scopes.HasLocalRoot(e.text);
+    return simple_type_member_call(e) && (!e.m_TypeArgs || e.m_TypeArgsOnType) &&
+           (e.m_Text == "Slice.from_raw_parts" || e.m_Text == "SliceMut.from_raw_parts_mut" ||
+            e.m_Text == "SliceMut.from_raw_parts_split") &&
+           !scopes.HasLocalRoot(e.m_Text);
 }
 void Checker::expand_name(E& e) {
-    if (e->kind != Expr::Name || e->text.find('.') == std::string::npos ||
-        !scopes.HasLocalRoot(e->text)) {
+    if (e->m_Kind != Expr::Name || e->m_Text.find('.') == std::string::npos ||
+        !scopes.HasLocalRoot(e->m_Text)) {
         return;
     }
-    auto text = e->text;
-    auto span = e->span;
+    auto text = e->m_Text;
+    auto span = e->m_Span;
     size_t dot = text.find('.');
     auto base = make_expr();
-    base->kind = Expr::Name;
-    base->text = text.substr(0, dot);
-    base->span = span;
+    base->m_Kind = Expr::Name;
+    base->m_Text = text.substr(0, dot);
+    base->m_Span = span;
     while (dot != std::string::npos) {
         size_t start = dot + 1;
         dot = text.find('.', start);
         auto member = make_expr();
-        member->kind = Expr::Member;
-        member->text = text.substr(start, dot - start);
-        member->span = span;
-        member->args.push_back(std::move(base));
+        member->m_Kind = Expr::Member;
+        member->m_Text = text.substr(start, dot - start);
+        member->m_Span = span;
+        member->m_Args.push_back(std::move(base));
         base = std::move(member);
     }
     e = std::move(base);
@@ -88,44 +88,44 @@ void Checker::expand_name(E& e) {
 // `checked` marks the args already checked. Templates with const params need args.
 // `Opt.some { .. }` naming a generic enum template bare (no `Opt<u8>.some`).
 const Enumeration* Checker::bare_generic_variant(const Expr& e) {
-    const auto dot = e.text.find_last_of('.');
-    if (dot == std::string::npos || dot == 0 || (e.type_args && e.type_args_on_type)) {
+    const auto dot = e.m_Text.find_last_of('.');
+    if (dot == std::string::npos || dot == 0 || (e.m_TypeArgs && e.m_TypeArgsOnType)) {
         return nullptr;
     }
     Module* owner = nullptr;
-    return FindTemplate(program, unit, e.text.substr(0, dot), &owner).second;
+    return FindTemplate(program, unit, e.m_Text.substr(0, dot), &owner).second;
 }
 std::optional<Type> Checker::infer_literal(E& e, const std::optional<Type>& expected,
                                   std::vector<bool>& checked) {
-    if (e->type_args || e->text.empty() || e->args.empty()) {
+    if (e->m_TypeArgs || e->m_Text.empty() || e->m_Args.empty()) {
         return {};
     }
     Module* owner = nullptr;
     // A variant payload `Opt.some { v: .. }` infers the enum's instance the same way.
     Enumeration* variant_of = nullptr;
     const std::vector<Field>* fields = nullptr;
-    std::string template_name = e->text;
-    if (const auto dot = e->text.find_last_of('.'); dot != std::string::npos && dot != 0) {
-        if (auto* en = FindTemplate(program, unit, e->text.substr(0, dot), &owner).second) {
-            for (const auto& v : en->variants) {
-                if (v.name == e->text.substr(dot + 1)) {
+    std::string template_name = e->m_Text;
+    if (const auto dot = e->m_Text.find_last_of('.'); dot != std::string::npos && dot != 0) {
+        if (auto* en = FindTemplate(program, unit, e->m_Text.substr(0, dot), &owner).second) {
+            for (const auto& v : en->m_Variants) {
+                if (v.m_Name == e->m_Text.substr(dot + 1)) {
                     variant_of = en;
-                    fields = &v.fields;
-                    template_name = e->text.substr(0, dot);
+                    fields = &v.m_Fields;
+                    template_name = e->m_Text.substr(0, dot);
                 }
             }
         }
     }
     Structure* generic =
-        variant_of ? nullptr : FindTemplate(program, unit, e->text, &owner).first;
+        variant_of ? nullptr : FindTemplate(program, unit, e->m_Text, &owner).first;
     // A re-export in an incomplete std::ops overlay cannot redirect range syntax.
-    if (e->text == k_RangeAlias || e->text == k_InclusiveRangeAlias) {
-        const auto role = e->text == k_RangeAlias ? LangItem::Range : LangItem::RangeInclusive;
-        if (!program.is_lang_item(role, generic)) {
+    if (e->m_Text == k_RangeAlias || e->m_Text == k_InclusiveRangeAlias) {
+        const auto role = e->m_Text == k_RangeAlias ? LangItem::Range : LangItem::RangeInclusive;
+        if (!program.IsLangItem(role, generic)) {
             fail_nonthrowing(
                 s, "E0801",
                 "missing shipped lang item '" + std::string(LangItemSpec(role).Name()) + "'",
-                e->span);
+                e->m_Span);
             return {};
         }
     }
@@ -133,16 +133,16 @@ std::optional<Type> Checker::infer_literal(E& e, const std::optional<Type>& expe
         return {};
     }
     if (generic) {
-        fields = &generic->fields;
+        fields = &generic->m_Fields;
     }
     if (expected) {
         const void* of = nullptr;
-        if (auto found = program.structures->find(expected->name);
-            found != program.structures->end()) {
-            of = found->second->instance_of;
-        } else if (auto en = program.enumerations->find(expected->name);
-                   en != program.enumerations->end()) {
-            of = en->second->instance_of;
+        if (auto found = program.m_Structures->find(expected->m_Name);
+            found != program.m_Structures->end()) {
+            of = found->second->m_InstanceOf;
+        } else if (auto en = program.m_Enumerations->find(expected->m_Name);
+                   en != program.m_Enumerations->end()) {
+            of = en->second->m_InstanceOf;
         }
         if (of && (of == generic || of == variant_of)) {
             return {};
@@ -150,23 +150,23 @@ std::optional<Type> Checker::infer_literal(E& e, const std::optional<Type>& expe
     }
     const auto& generics = generic ? generic->generics : variant_of->generics;
     for (const auto& p : generics) {
-        if (p.const_type) {
+        if (p.m_ConstType) {
             return {};
         }
     }
     Function shape;
-    shape.generics = generics;
-    Bindings bound(shape.generics.size());
-    checked.assign(e->args.size(), false);
+    shape.m_Generics = generics;
+    Bindings bound(shape.m_Generics.size());
+    checked.assign(e->m_Args.size(), false);
     const auto pattern_of = [&](size_t i) -> const Type* {
         for (const auto& f : *fields) {
-            if (f.name == e->field_names[i]) {
-                return &f.type;
+            if (f.m_Name == e->m_FieldNames[i]) {
+                return &f.m_Type;
             }
         }
         return nullptr;
     };
-    for (size_t i = 0; i < e->args.size(); ++i) {
+    for (size_t i = 0; i < e->m_Args.size(); ++i) {
         const Type* pattern = pattern_of(i);
         if (!pattern || !mentions_unbound(shape, *pattern, bound)) {
             continue;
@@ -176,7 +176,7 @@ std::optional<Type> Checker::infer_literal(E& e, const std::optional<Type>& expe
         {
             const bool outer = infer_hint;
             infer_hint = true;
-            told = hint(e->args[i]);
+            told = hint(e->m_Args[i]);
             infer_hint = outer;
             if (aborted()) {
                 return {};
@@ -191,95 +191,95 @@ std::optional<Type> Checker::infer_literal(E& e, const std::optional<Type>& expe
         if (!mentions_unbound(shape, *pattern, bound)) {
             continue;
         }
-        expression(e->args[i]);
+        expression(e->m_Args[i]);
         if (aborted()) {
             return {};
         }
         checked[i] = true;
-        const bool unified = unify(shape, *pattern, e->args[i]->type, bound);
+        const bool unified = unify(shape, *pattern, e->m_Args[i]->m_Type, bound);
         if (aborted()) {
             return {};
         }
         if (!unified) {
             fail_nonthrowing(s, "E0102",
-                             "field '" + e->field_names[i] + "' of '" + e->text + "' is " +
-                                 display_type(e->args[i]->type) + ", which does not fit " +
+                             "field '" + e->m_FieldNames[i] + "' of '" + e->m_Text + "' is " +
+                                 display_type(e->m_Args[i]->m_Type) + ", which does not fit " +
                                  display_type(*pattern),
-                             e->args[i]->span);
+                             e->m_Args[i]->m_Span);
             return {};
         }
     }
     std::vector<Type> args;
     for (size_t i = 0; i < bound.size(); ++i) {
         if (!bound[i]) {
-            std::string message = "cannot infer type parameter '" + shape.generics[i].name +
+            std::string message = "cannot infer type parameter '" + shape.m_Generics[i].m_Name +
                                   "' of '" + template_name + "' from its fields; write ";
             message += template_name;
             message += "<..>";
-            message += e->text.substr(template_name.size());
+            message += e->m_Text.substr(template_name.size());
             message += " { .. }";
-            fail_nonthrowing(s, "E0102", message, e->span);
+            fail_nonthrowing(s, "E0102", message, e->m_Span);
             return {};
         }
-        if (!shape.generics[i].ref && !shape.generics[i].owned_bound &&
-            !shape.generics[i].fn_signature && stores_borrow(*bound[i])) {
-            RejectBorrowedArgument(program, s, e->span, generics[i], *bound[i], template_name,
+        if (!shape.m_Generics[i].m_Ref && !shape.m_Generics[i].m_OwnedBound &&
+            !shape.m_Generics[i].m_FnSignature && StoresBorrow(*bound[i])) {
+            RejectBorrowedArgument(program, s, e->m_Span, generics[i], *bound[i], template_name,
                                      BoundOwner(program, generics), false);
             return {};
-        } else if (!shape.generics[i].ref && shape.generics[i].fn_signature &&
-                   shape.generics[i].transfer_bound && stores_borrow(*bound[i])) {
+        } else if (!shape.m_Generics[i].m_Ref && shape.m_Generics[i].m_FnSignature &&
+                   shape.m_Generics[i].m_TransferBound && StoresBorrow(*bound[i])) {
             auto diagnostic = diagnostic_rules::error(
-                s, diagnostic_rules::borrow_transfer_capture, e->span,
-                "closure for '" + shape.generics[i].name + "' in '" + template_name +
+                s, diagnostic_rules::borrow_transfer_capture, e->m_Span,
+                "closure for '" + shape.m_Generics[i].m_Name + "' in '" + template_name +
                     "' borrows its captures, but a Transfer closure may outlive this frame "
                     "(move them in with `fn [move x, ..]`)",
                 "pass-closure",
                 "Pass a closure whose captures own their data for the lifetime of the task.");
-            diagnostic.m_Facts->m_Place = shape.generics[i].name;
+            diagnostic.m_Facts->m_Place = shape.m_Generics[i].m_Name;
             record_stop(s, std::move(diagnostic));
             return {};
         }
         args.push_back(*bound[i]);
     }
     const Type result =
-        InstantiateType(program, generic, variant_of, std::move(args), &unit, e->span);
+        InstantiateType(program, generic, variant_of, std::move(args), &unit, e->m_Span);
     if (aborted()) {
         return {};
     }
     return result;
 }
 Type Checker::literal_type(const Expr& e, const std::optional<Type>& expected) {
-    Type written{e.text};
-    if (e.type_args && !e.type_args_on_type) {
-        written.args = e.type_args;
-        return ResolveType(program, unit, written, e.span);
+    Type written{e.m_Text};
+    if (e.m_TypeArgs && !e.m_TypeArgsOnType) {
+        written.m_Args = e.m_TypeArgs;
+        return ResolveType(program, unit, written, e.m_Span);
     }
     Module* owner = nullptr;
-    if (auto* generic = FindTemplate(program, unit, e.text, &owner).first;
+    if (auto* generic = FindTemplate(program, unit, e.m_Text, &owner).first;
         generic && expected) {
-        if (auto found = program.structures->find(expected->name);
-            found != program.structures->end() && found->second->instance_of == generic) {
+        if (auto found = program.m_Structures->find(expected->m_Name);
+            found != program.m_Structures->end() && found->second->m_InstanceOf == generic) {
             return *expected;
         }
     }
-    return ResolveType(program, unit, written, e.span);
+    return ResolveType(program, unit, written, e.m_Span);
 }
 bool Checker::template_path(const Expr& e) {
-    if (e.kind != Expr::Name && e.kind != Expr::Initializer) {
+    if (e.m_Kind != Expr::Name && e.m_Kind != Expr::Initializer) {
         return false;
     }
     Module* owner = nullptr;
     // D477: a generic alias names its target's instance in a literal / variant path
     // (`Twin<u8> { .. }`, `OptA<u8>.some { .. }`); what it expands to is checked there.
-    if (!e.type_args_on_type) {
-        return e.kind == Expr::Initializer &&
-               (FindTemplate(program, unit, e.text, &owner).first ||
-                FindGenericAlias(program, unit, e.text, &owner));
+    if (!e.m_TypeArgsOnType) {
+        return e.m_Kind == Expr::Initializer &&
+               (FindTemplate(program, unit, e.m_Text, &owner).first ||
+                FindGenericAlias(program, unit, e.m_Text, &owner));
     }
-    const auto dot = e.text.find_last_of('.');
+    const auto dot = e.m_Text.find_last_of('.');
     return dot != std::string::npos && dot != 0 &&
-           (FindTemplate(program, unit, e.text.substr(0, dot), &owner).second ||
-            FindGenericAlias(program, unit, e.text.substr(0, dot), &owner));
+           (FindTemplate(program, unit, e.m_Text.substr(0, dot), &owner).second ||
+            FindGenericAlias(program, unit, e.m_Text.substr(0, dot), &owner));
 }
 // c5 slice 6 (D483): `Twin<u8>.make()` through a generic alias calls the target template's
 // method on the expanded instance (`Pair<u8, u8>.make()`). An alias whose target template
@@ -287,16 +287,16 @@ bool Checker::template_path(const Expr& e) {
 // The text naming `name` of module `module_name` from this unit (own module, an imported
 // symbol, or an imported module's alias), or "" when it has none.
 std::string Checker::spelling_from_unit(const std::string& module_name, const std::string& name) {
-    if (module_name == module.name) {
+    if (module_name == module.m_Name) {
         return name;
     }
     if (const auto* symbol = FindImportedSymbol(unit, name);
-        symbol && symbol->name == name &&
-        program.units[symbol->unit]->module.name == module_name) {
+        symbol && symbol->m_Name == name &&
+        program.m_Units[symbol->m_Unit]->m_Module.m_Name == module_name) {
         return name;
     }
-    for (const auto& [alias, index] : unit.imports) {
-        if (program.units[index]->module.name == module_name) {
+    for (const auto& [alias, index] : unit.m_Imports) {
+        if (program.m_Units[index]->m_Module.m_Name == module_name) {
             std::string spelled = alias;
             spelled += '.';
             spelled += name;
@@ -304,8 +304,8 @@ std::string Checker::spelling_from_unit(const std::string& module_name, const st
         }
     }
     // F-031: reached through an alias only (neither the target nor its module imported).
-    for (size_t index = 0; index < program.units.size(); ++index) {
-        if (program.units[index]->module.name == module_name) {
+    for (size_t index = 0; index < program.m_Units.size(); ++index) {
+        if (program.m_Units[index]->m_Module.m_Name == module_name) {
             return HiddenUnitPrefix(index) + '.' + name;
         }
     }
@@ -315,14 +315,14 @@ std::string Checker::spelling_from_unit(const std::string& module_name, const st
 // target's method: the text becomes the target's template (`Flags.empty`) and its args
 // move onto the type, as if written `Flags<Feature>.empty()`.
 void Checker::alias_owner_call(const E& e) {
-    if (e->kind != Expr::Call || (e->type_args && !e->type_args_on_type)) {
+    if (e->m_Kind != Expr::Call || (e->m_TypeArgs && !e->m_TypeArgsOnType)) {
         return;
     }
-    const auto dot = e->text.find_last_of('.');
+    const auto dot = e->m_Text.find_last_of('.');
     if (dot == std::string::npos || dot == 0) {
         return;
     }
-    const auto head = e->text.substr(0, e->text.find('.'));
+    const auto head = e->m_Text.substr(0, e->m_Text.find('.'));
     for (auto i = scopes.ReverseBegin(); i != scopes.ReverseEnd(); ++i) {
         if (i->contains(head)) {
             return; // a local value, not a type
@@ -330,32 +330,32 @@ void Checker::alias_owner_call(const E& e) {
     }
     Module* owner = nullptr;
     TypeAlias* alias =
-        FindGenericAlias(program, unit, e->text.substr(0, dot), &owner, !e->type_args);
-    if (!alias || !owner || (alias->generics.empty() != !e->type_args)) {
+        FindGenericAlias(program, unit, e->m_Text.substr(0, dot), &owner, !e->m_TypeArgs);
+    if (!alias || !owner || (alias->m_Generics.empty() != !e->m_TypeArgs)) {
         return;
     }
-    Type written{e->text.substr(0, dot)};
-    written.args = e->type_args;
-    const Type instance = ResolveLocalType(program, unit, scopes, written, e->span);
+    Type written{e->m_Text.substr(0, dot)};
+    written.m_Args = e->m_TypeArgs;
+    const Type instance = ResolveLocalType(program, unit, scopes, written, e->m_Span);
     if (aborted()) {
         return;
     }
-    if (!e->type_args) {
+    if (!e->m_TypeArgs) {
         const std::string* name = nullptr;
         const std::string* module_name = nullptr;
         const std::vector<Type>* args = nullptr;
-        if (auto st = program.structures->find(instance.name);
-            st != program.structures->end()) {
-            const auto* own = st->second->instance_of ? st->second->instance_of : st->second;
-            name = &own->name;
-            module_name = &own->module_name;
-            args = st->second->instance_of ? &st->second->instance_args : nullptr;
-        } else if (auto en = program.enumerations->find(instance.name);
-                   en != program.enumerations->end()) {
-            const auto* own = en->second->instance_of ? en->second->instance_of : en->second;
-            name = &own->name;
-            module_name = &own->module_name;
-            args = en->second->instance_of ? &en->second->instance_args : nullptr;
+        if (auto st = program.m_Structures->find(instance.m_Name);
+            st != program.m_Structures->end()) {
+            const auto* own = st->second->m_InstanceOf ? st->second->m_InstanceOf : st->second;
+            name = &own->m_Name;
+            module_name = &own->m_ModuleName;
+            args = st->second->m_InstanceOf ? &st->second->m_InstanceArgs : nullptr;
+        } else if (auto en = program.m_Enumerations->find(instance.m_Name);
+                   en != program.m_Enumerations->end()) {
+            const auto* own = en->second->m_InstanceOf ? en->second->m_InstanceOf : en->second;
+            name = &own->m_Name;
+            module_name = &own->m_ModuleName;
+            args = en->second->m_InstanceOf ? &en->second->m_InstanceArgs : nullptr;
         }
         if (!name) {
             return;
@@ -364,46 +364,46 @@ void Checker::alias_owner_call(const E& e) {
         if (spelled.empty()) {
             return;
         }
-        e->text = spelled + e->text.substr(dot);
+        e->m_Text = spelled + e->m_Text.substr(dot);
         if (HiddenUnitIndex(spelled.substr(0, spelled.find('.')))) {
-            e->module_segments = 1; // the hidden prefix is the module path
+            e->m_ModuleSegments = 1; // the hidden prefix is the module path
         }
         if (args) {
             auto rewritten = std::make_shared<TypeArguments>();
             for (const auto& a : *args) {
-                rewritten->push_back(TypeArgument{a, nullptr, e->span, true});
+                rewritten->push_back(TypeArgument{a, nullptr, e->m_Span, true});
             }
-            e->type_args = std::move(rewritten);
-            e->type_args_on_type = true;
+            e->m_TypeArgs = std::move(rewritten);
+            e->m_TypeArgsOnType = true;
         }
         return;
     }
     const std::string* name = nullptr;
     const std::string* module_name = nullptr;
     const std::vector<Type>* args = nullptr;
-    if (auto st = program.structures->find(instance.name);
-        st != program.structures->end() && st->second->instance_of) {
-        name = &st->second->instance_of->name;
-        module_name = &st->second->instance_of->module_name;
-        args = &st->second->instance_args;
-    } else if (auto en = program.enumerations->find(instance.name);
-               en != program.enumerations->end() && en->second->instance_of) {
-        name = &en->second->instance_of->name;
-        module_name = &en->second->instance_of->module_name;
-        args = &en->second->instance_args;
+    if (auto st = program.m_Structures->find(instance.m_Name);
+        st != program.m_Structures->end() && st->second->m_InstanceOf) {
+        name = &st->second->m_InstanceOf->m_Name;
+        module_name = &st->second->m_InstanceOf->m_ModuleName;
+        args = &st->second->m_InstanceArgs;
+    } else if (auto en = program.m_Enumerations->find(instance.m_Name);
+               en != program.m_Enumerations->end() && en->second->m_InstanceOf) {
+        name = &en->second->m_InstanceOf->m_Name;
+        module_name = &en->second->m_InstanceOf->m_ModuleName;
+        args = &en->second->m_InstanceArgs;
     }
-    if (!name || *module_name != owner->name) {
+    if (!name || *module_name != owner->m_Name) {
         return;
     }
-    const auto start = dot > 1 ? e->text.rfind('.', dot - 1) : std::string::npos;
+    const auto start = dot > 1 ? e->m_Text.rfind('.', dot - 1) : std::string::npos;
     const auto prefix =
-        start == std::string::npos ? std::string() : e->text.substr(0, start + 1);
-    e->text = prefix + *name + e->text.substr(dot);
+        start == std::string::npos ? std::string() : e->m_Text.substr(0, start + 1);
+    e->m_Text = prefix + *name + e->m_Text.substr(dot);
     auto rewritten = std::make_shared<TypeArguments>();
     for (const auto& a : *args) {
-        rewritten->push_back(TypeArgument{a, nullptr, e->span, true});
+        rewritten->push_back(TypeArgument{a, nullptr, e->m_Span, true});
     }
-    e->type_args = std::move(rewritten);
+    e->m_TypeArgs = std::move(rewritten);
 }
 // IS1 A6 slice 2 (D720): `Vec3.Mul<f32>.mul(v, x)` calls the qualified member declared as
 // `Vec3.Mul<f32>.mul` (the parser leaves `Vec3.Mul.mul` with the args on the type; a
@@ -424,14 +424,14 @@ std::string Checker::resolved_qualified_call(const std::string& owner_text, cons
     }
     const auto wanted = SpellingKey(program, unit, qualifier);
     const bool caller_interface = [&] {
-        const std::string name = qualifier.name.str();
-        const Module* home = &unit.module;
+        const std::string name = qualifier.m_Name.Str();
+        const Module* home = &unit.m_Module;
         std::string local = name;
         if (auto member = FindModuleMember(program, unit, name)) {
             home = member->first;
             local = member->second;
         }
-        return std::ranges::any_of(home->interfaces,
+        return std::ranges::any_of(home->m_Interfaces,
                                    [&](const auto& i) { return i.name == local; });
     }();
     // The qualifier may name an interface only the owner's module sees
@@ -441,7 +441,7 @@ std::string Checker::resolved_qualified_call(const std::string& owner_text, cons
             caller_interface ? std::nullopt : FindModuleMember(program, unit, owner_text)) {
         Unit* there = FindDeclaringUnit(program, *member->first);
         auto name =
-            there ? SpellingKey(program, *there, Type{qualifier.name.str()}) : std::nullopt;
+            there ? SpellingKey(program, *there, Type{qualifier.m_Name.Str()}) : std::nullopt;
         auto args = SpellingKey(program, unit, qualifier);
         const auto open = args ? args->find('<') : std::string::npos;
         if (name && args) {
@@ -449,32 +449,32 @@ std::string Checker::resolved_qualified_call(const std::string& owner_text, cons
         }
     }
     const auto search = [&](Unit& u, const std::string& prefix) -> std::string {
-        for (const auto& f : u.module.functions) {
-            if (!f.conformance_qualifier || f.poisoned) {
+        for (const auto& f : u.m_Module.m_Functions) {
+            if (!f.m_ConformanceQualifier || f.m_Poisoned) {
                 continue;
             }
-            const auto dot = f.name.rfind('.');
-            if (dot == std::string::npos || f.name.substr(dot + 1) != method ||
-                SpellingKey(program, u, Type{f.name.substr(0, dot)}) != owner) {
+            const auto dot = f.m_Name.rfind('.');
+            if (dot == std::string::npos || f.m_Name.substr(dot + 1) != method ||
+                SpellingKey(program, u, Type{f.m_Name.substr(0, dot)}) != owner) {
                 continue;
             }
-            const auto q = SpellingKey(program, u, *f.conformance_qualifier);
+            const auto q = SpellingKey(program, u, *f.m_ConformanceQualifier);
             if (q && (q == wanted || (wanted_there && q == wanted_there))) {
-                return prefix + qualified_member_name(f);
+                return prefix + QualifiedMemberName(f);
             }
         }
         return {};
     };
     std::vector<std::pair<std::string, std::string>> hits; // (callee text, module)
     if (auto found = search(unit, ""); !found.empty()) {
-        hits.emplace_back(std::move(found), unit.module.name);
+        hits.emplace_back(std::move(found), unit.m_Module.m_Name);
     }
-    for (const auto& [alias, index] : unit.imports) {
-        Unit& there = *program.units[index];
+    for (const auto& [alias, index] : unit.m_Imports) {
+        Unit& there = *program.m_Units[index];
         if (auto found = search(there, alias + '.'); !found.empty()) {
             if (std::ranges::none_of(
-                    hits, [&](const auto& h) { return h.second == there.module.name; })) {
-                hits.emplace_back(std::move(found), there.module.name);
+                    hits, [&](const auto& h) { return h.second == there.m_Module.m_Name; })) {
+                hits.emplace_back(std::move(found), there.m_Module.m_Name);
             }
         }
     }
@@ -492,65 +492,65 @@ std::string Checker::resolved_qualified_call(const std::string& owner_text, cons
     return hits.empty() ? std::string() : hits[0].first;
 }
 void Checker::qualified_member_call(const E& e) {
-    if (e->kind != Expr::Call || !e->type_args || !e->type_args_on_type) {
+    if (e->m_Kind != Expr::Call || !e->m_TypeArgs || !e->m_TypeArgsOnType) {
         return;
     }
-    const auto last = e->text.rfind('.');
+    const auto last = e->m_Text.rfind('.');
     if (last == std::string::npos || last == 0) {
         return;
     }
-    const auto mid = e->text.rfind('.', last - 1);
+    const auto mid = e->m_Text.rfind('.', last - 1);
     if (mid == std::string::npos || mid == 0) {
         return;
     }
-    Type qualifier{e->text.substr(mid + 1, last - mid - 1)};
-    qualifier.args = e->type_args;
-    auto key = e->text.substr(0, mid + 1) + qualifier_text(qualifier) + e->text.substr(last);
+    Type qualifier{e->m_Text.substr(mid + 1, last - mid - 1)};
+    qualifier.m_Args = e->m_TypeArgs;
+    auto key = e->m_Text.substr(0, mid + 1) + QualifierText(qualifier) + e->m_Text.substr(last);
     if (!functions.contains(key)) {
-        key = resolved_qualified_call(e->text.substr(0, mid), qualifier,
-                                      e->text.substr(last + 1), e->span);
+        key = resolved_qualified_call(e->m_Text.substr(0, mid), qualifier,
+                                      e->m_Text.substr(last + 1), e->m_Span);
         if (aborted() || key.empty()) {
             return;
         }
     }
-    e->text = std::move(key);
-    e->type_args = nullptr;
-    e->type_args_on_type = false;
+    e->m_Text = std::move(key);
+    e->m_TypeArgs = nullptr;
+    e->m_TypeArgsOnType = false;
 }
 // H4.3: `m::S.rest` / `m::S.rest(..)` with `S` another module's static -> a member /
 // method chain on the place `m::S` (a qualified constant's members stay a value path).
 void Checker::static_path(Expr& e) {
-    if ((e.kind != Expr::Name && e.kind != Expr::Call) || e.module_segments == 0) {
+    if ((e.m_Kind != Expr::Name && e.m_Kind != Expr::Call) || e.m_ModuleSegments == 0) {
         return;
     }
-    size_t boundary = e.text.find('.');
-    for (size_t i = 1; i < e.module_segments && boundary != std::string::npos; ++i) {
-        boundary = e.text.find('.', boundary + 1);
+    size_t boundary = e.m_Text.find('.');
+    for (size_t i = 1; i < e.m_ModuleSegments && boundary != std::string::npos; ++i) {
+        boundary = e.m_Text.find('.', boundary + 1);
     }
     const auto member_end =
-        boundary == std::string::npos ? boundary : e.text.find('.', boundary + 1);
+        boundary == std::string::npos ? boundary : e.m_Text.find('.', boundary + 1);
     if (member_end == std::string::npos) {
         return;
     }
-    const auto path = e.text.substr(0, member_end);
+    const auto path = e.m_Text.substr(0, member_end);
     const auto imported = FindModuleMember(program, unit, path);
     if (!imported || !imported->first) {
         return;
     }
     const auto& [target, member] = *imported;
     const bool is_static = std::ranges::any_of(
-        target->globals, [&](const auto& g) { return g.is_static && g.name == member; });
+        target->m_Globals, [&](const auto& g) { return g.is_static && g.name == member; });
     if (!is_static) {
         return;
     }
     auto chain = make_expr();
-    chain->kind = Expr::Name;
-    chain->text = path;
-    chain->module_segments = e.module_segments;
-    chain->span = e.span;
-    std::string rest = e.text.substr(member_end + 1);
+    chain->m_Kind = Expr::Name;
+    chain->m_Text = path;
+    chain->m_ModuleSegments = e.m_ModuleSegments;
+    chain->m_Span = e.m_Span;
+    std::string rest = e.m_Text.substr(member_end + 1);
     std::string method;
-    if (e.kind == Expr::Call) {
+    if (e.m_Kind == Expr::Call) {
         const auto last = rest.rfind('.');
         method = last == std::string::npos ? rest : rest.substr(last + 1);
         rest = last == std::string::npos ? std::string() : rest.substr(0, last);
@@ -559,37 +559,37 @@ void Checker::static_path(Expr& e) {
     while (!rest.empty() && start <= rest.size()) {
         const auto end = std::min(rest.find('.', start), rest.size());
         auto field = make_expr();
-        field->kind = Expr::Member;
-        field->text = rest.substr(start, end - start);
-        field->span = e.span;
-        field->args.push_back(std::move(chain));
+        field->m_Kind = Expr::Member;
+        field->m_Text = rest.substr(start, end - start);
+        field->m_Span = e.m_Span;
+        field->m_Args.push_back(std::move(chain));
         chain = std::move(field);
         start = end + 1;
     }
-    if (e.kind == Expr::Call) {
-        e.args.insert(e.args.begin(), std::move(chain));
-        e.kind = Expr::MethodCall;
-        e.text = method;
-        e.module_segments = 0;
+    if (e.m_Kind == Expr::Call) {
+        e.m_Args.insert(e.m_Args.begin(), std::move(chain));
+        e.m_Kind = Expr::MethodCall;
+        e.m_Text = method;
+        e.m_ModuleSegments = 0;
     } else {
         e = std::move(*chain);
     }
 }
 void Checker::validate_qualification(const E& e) {
     static_path(*e);
-    if (e->kind == Expr::Call &&
+    if (e->m_Kind == Expr::Call &&
         (payloadless_variant_receiver(*e) || imported_constant_receiver(*e))) {
         // Call the method on the variant or constant value.
-        const auto dot = e->text.find_last_of('.');
+        const auto dot = e->m_Text.find_last_of('.');
         auto object = make_expr();
-        object->kind = Expr::Name;
-        object->text = e->text.substr(0, dot);
-        object->module_segments = e->module_segments;
-        object->span = e->span;
-        e->module_segments = 0;
-        e->text = e->text.substr(dot + 1);
-        e->kind = Expr::MethodCall;
-        e->args.insert(e->args.begin(), std::move(object));
+        object->m_Kind = Expr::Name;
+        object->m_Text = e->m_Text.substr(0, dot);
+        object->m_ModuleSegments = e->m_ModuleSegments;
+        object->m_Span = e->m_Span;
+        e->m_ModuleSegments = 0;
+        e->m_Text = e->m_Text.substr(dot + 1);
+        e->m_Kind = Expr::MethodCall;
+        e->m_Args.insert(e->m_Args.begin(), std::move(object));
     }
     qualified_member_call(e);
     if (aborted()) {
@@ -603,7 +603,7 @@ void Checker::validate_qualification(const E& e) {
     // A method of a call result (`p.f().cast<u8>()`) resolves its args like `v.m<T>()`.
     // D476: `Pair<u8>.make()` binds a generic struct's params on its method.
     const auto owner_args = [&] {
-        const auto dot = e->text.find_last_of('.');
+        const auto dot = e->m_Text.find_last_of('.');
         Module* owner = nullptr;
         if (dot == std::string::npos) {
             return false;
@@ -612,30 +612,30 @@ void Checker::validate_qualification(const E& e) {
         // the callee the qualified member's key `Bx.Score.score` (D719).
         auto owner_end = dot;
         if (auto [generic, generic_enum] =
-                FindTemplate(program, unit, e->text.substr(0, dot), &owner);
+                FindTemplate(program, unit, e->m_Text.substr(0, dot), &owner);
             !generic && !generic_enum) {
-            const auto mid = dot > 1 ? e->text.rfind('.', dot - 1) : std::string::npos;
+            const auto mid = dot > 1 ? e->m_Text.rfind('.', dot - 1) : std::string::npos;
             if (mid == std::string::npos || mid == 0) {
                 return false;
             }
-            if (auto [g, ge] = FindTemplate(program, unit, e->text.substr(0, mid), &owner);
+            if (auto [g, ge] = FindTemplate(program, unit, e->m_Text.substr(0, mid), &owner);
                 !g && !ge) {
                 return false;
             }
             owner_end = mid;
         }
         // A local template with no matching method is not a module alias.
-        if (owner == &module && !functions.contains(e->text) && !module_import(e->text) &&
-            !static_bound_param(e->text)) {
+        if (owner == &module && !functions.contains(e->m_Text) && !module_import(e->m_Text) &&
+            !static_bound_param(e->m_Text)) {
             return false;
         }
-        const auto* f = find_function(e->text, e->span);
+        const auto* f = find_function(e->m_Text, e->m_Span);
         if (aborted()) {
             return false;
         }
-        return f && f->owner_generics &&
+        return f && f->m_OwnerGenerics &&
                (owner_end == dot ||
-                (f->conformance_qualifier && qualified_member_name(*f) == e->text));
+                (f->m_ConformanceQualifier && QualifiedMemberName(*f) == e->m_Text));
     };
     // D-C369: `f<A>` / `Type<A>.m` as a value binds its args where the Name resolves
     // (generic_function_value).
@@ -643,50 +643,50 @@ void Checker::validate_qualification(const E& e) {
         if (aborted()) {
             return false;
         }
-        return e->kind == Expr::Name && !scopes.HasLocalRoot(e->text) &&
-               (e->type_args_on_type ? owner_args()
-                                     : find_function(e->text, e->span) != nullptr);
+        return e->m_Kind == Expr::Name && !scopes.HasLocalRoot(e->m_Text) &&
+               (e->m_TypeArgsOnType ? owner_args()
+                                     : find_function(e->m_Text, e->m_Span) != nullptr);
     };
     const auto call = [&] {
-        if (aborted() || e->kind != Expr::Call) {
+        if (aborted() || e->m_Kind != Expr::Call) {
             return false;
         }
-        if (e->type_args_on_type && !owner_args()) {
+        if (e->m_TypeArgsOnType && !owner_args()) {
             return false;
         }
-        if (scopes.HasLocalRoot(e->text)) {
+        if (scopes.HasLocalRoot(e->m_Text)) {
             // A binding shadows any function of the same name. Only a
             // method on the bound value can take its own type arguments.
-            return e->text.find('.') != std::string::npos;
+            return e->m_Text.find('.') != std::string::npos;
         }
-        return memory_intrinsic_name(e->text) || find_function(e->text, e->span);
+        return memory_intrinsic_name(e->m_Text) || find_function(e->m_Text, e->m_Span);
     };
-    if (e->type_args && !template_path(*e) && e->kind != Expr::MethodCall && !fn_value() &&
+    if (e->m_TypeArgs && !template_path(*e) && e->m_Kind != Expr::MethodCall && !fn_value() &&
         !raw_view_call(*e) && !call()) {
         if (aborted()) {
             return;
         }
         const auto path = GenericPath(*e);
-        const auto at = GenericNameSpan(s, path, *e->type_args, e->span);
+        const auto at = GenericNameSpan(s, path, *e->m_TypeArgs, e->m_Span);
         if (scopes.HasLocalRoot(path)) {
             fail_nonthrowing(s, "E0102",
                              "binding '" + path + "' is not generic; drop the type arguments", at);
             return;
         }
-        if (e->kind == Expr::Initializer || e->type_args_on_type) {
+        if (e->m_Kind == Expr::Initializer || e->m_TypeArgsOnType) {
             // A qualifier like Vec.Mul<u8>.mul names a member, not a module
             // or a type called Vec.Mul. A failed qualifier lookup stays here.
-            if (static_cast<size_t>(std::ranges::count(path, '.')) == e->module_segments) {
+            if (static_cast<size_t>(std::ranges::count(path, '.')) == e->m_ModuleSegments) {
                 Type owner{path};
-                owner.args = e->type_args;
+                owner.m_Args = e->m_TypeArgs;
                 ResolveType(program, unit, owner, at);
                 if (aborted()) {
                     return;
                 }
-                if (path.size() < e->text.size() && !e->type_args->empty()) {
-                    const auto member = e->text.substr(path.size() + 1);
+                if (path.size() < e->m_Text.size() && !e->m_TypeArgs->empty()) {
+                    const auto member = e->m_Text.substr(path.size() + 1);
                     const auto where = IdentifierSpan(
-                        s.m_Text, {e->type_args->back().span.m_End, e->span.m_End}, member);
+                        s.m_Text, {e->m_TypeArgs->back().m_Span.m_End, e->m_Span.m_End}, member);
                     fail_nonthrowing(s, "E0100",
                                      "unknown member '" + member + "' on type '" + path + "'",
                                      where.m_End ? where : at);
@@ -694,11 +694,11 @@ void Checker::validate_qualification(const E& e) {
                 }
             }
             fail_nonthrowing(s, "E0100",
-                             "unknown member '" + e->text + "' for these type arguments", at);
+                             "unknown member '" + e->m_Text + "' for these type arguments", at);
             return;
         }
         const bool nullary =
-            e->kind == Expr::Call && e->args.empty() && e->type_args->size() == 1;
+            e->m_Kind == Expr::Call && e->m_Args.empty() && e->m_TypeArgs->size() == 1;
         FailLookup(program, unit, path, at,
                     nullary ? MissingLookup::kNullaryGenericCall : MissingLookup::kFunction);
         return;
@@ -706,51 +706,51 @@ void Checker::validate_qualification(const E& e) {
     if (aborted()) {
         return;
     }
-    if (e->kind != Expr::Name && e->kind != Expr::Call && e->kind != Expr::Initializer) {
+    if (e->m_Kind != Expr::Name && e->m_Kind != Expr::Call && e->m_Kind != Expr::Initializer) {
         return;
     }
-    const auto dot = e->text.find('.');
+    const auto dot = e->m_Text.find('.');
     if (dot == std::string::npos || char_from_u32(*e) || int_static(*e) || simd_static(*e) ||
         retype_primitive(*e) || raw_view_call(*e)) {
         return;
     }
-    const auto root = e->text.substr(0, dot);
-    const bool local = scopes.HasLocalRoot(e->text);
-    if (e->module_segments) {
+    const auto root = e->m_Text.substr(0, dot);
+    const bool local = scopes.HasLocalRoot(e->m_Text);
+    if (e->m_ModuleSegments) {
         size_t boundary = dot;
-        for (size_t i = 1; i < e->module_segments; ++i) {
-            boundary = e->text.find('.', boundary + 1);
+        for (size_t i = 1; i < e->m_ModuleSegments; ++i) {
+            boundary = e->m_Text.find('.', boundary + 1);
         }
         if (local) {
             fail_nonthrowing(s, "E0003", "use '.' for value members; '::' qualifies modules",
-                             e->span);
+                             e->m_Span);
             return;
         }
-        const auto prefix = e->text.substr(0, boundary);
-        const auto member_end = e->text.find('.', boundary + 1);
-        const bool explicit_symbol = unit.symbol_paths.contains(e->text.substr(0, member_end));
+        const auto prefix = e->m_Text.substr(0, boundary);
+        const auto member_end = e->m_Text.find('.', boundary + 1);
+        const bool explicit_symbol = unit.m_SymbolPaths.contains(e->m_Text.substr(0, member_end));
         if (!ExactModule(program, unit, prefix) && !explicit_symbol) {
             if (ExactModule(program, unit, root) || IsImportedType(unit, prefix) ||
                 IsImportedType(unit, root) ||
-                program.structures->contains(module.name + '.' + root) ||
-                program.enumerations->contains(module.name + '.' + root)) {
+                program.m_Structures->contains(module.m_Name + '.' + root) ||
+                program.m_Enumerations->contains(module.m_Name + '.' + root)) {
                 fail_nonthrowing(s, "E0003",
                                  "use '.' for type members; '::' qualifies imported modules",
-                                 e->span);
+                                 e->m_Span);
                 return;
             }
             record_stop(s, diagnostic_rules::with_subject(
                                s, "E0110", "unknown or unimported module path '" + prefix + "'",
-                               e->span, MissingModule{prefix}));
+                               e->m_Span, MissingModule{prefix}));
             return;
         }
-    } else if (!local && !program.structures->contains(module.name + '.' + root) &&
-               !program.enumerations->contains(module.name + '.' + root) &&
-               !IsImportedType(unit, root) && !unit.builtin_types.contains(root) &&
-               module_import(e->text) && qualified_value_end(e->text) == std::string::npos) {
+    } else if (!local && !program.m_Structures->contains(module.m_Name + '.' + root) &&
+               !program.m_Enumerations->contains(module.m_Name + '.' + root) &&
+               !IsImportedType(unit, root) && !unit.m_BuiltinTypes.contains(root) &&
+               module_import(e->m_Text) && qualified_value_end(e->m_Text) == std::string::npos) {
         fail_nonthrowing(s, "E0003",
                          "module access uses '::', not '.'; migrate this qualified expression",
-                         e->span);
+                         e->m_Span);
         return;
     }
 }
@@ -758,53 +758,53 @@ bool Checker::module_import(const std::string& name) {
     return FindModuleMember(program, unit, name).has_value();
 }
 void Checker::dereference_one(E& e) {
-    if (e->type.owned_closure()) {
+    if (e->m_Type.OwnedClosure()) {
         fail_nonthrowing(s, "E0102",
-                         "an owned closure " + display(e->type) +
+                         "an owned closure " + display(e->m_Type) +
                              " has no readable referent; call it or borrow the closure directly",
-                         e->span);
+                         e->m_Span);
         return;
     }
-    if (is_owned_interface_type(e->type)) {
+    if (IsOwnedInterfaceType(e->m_Type)) {
         fail_nonthrowing(s, "E0102",
-                         "an owned interface object " + display(e->type) +
+                         "an owned interface object " + display(e->m_Type) +
                              " has no readable referent; call its methods",
-                         e->span);
+                         e->m_Span);
         return;
     }
-    if (e->type.interface_reference()) {
+    if (e->m_Type.InterfaceReference()) {
         fail_nonthrowing(s, "E0102",
-                         "an interface reference " + display(e->type) +
+                         "an interface reference " + display(e->m_Type) +
                              " has no readable referent; call its methods",
-                         e->span);
+                         e->m_Span);
         return;
     }
-    if (e->type.form == Type::Owner && !e->is_place) {
+    if (e->m_Type.m_Form == Type::Form::Owner && !e->m_IsPlace) {
         auto temporary = make_expr();
-        temporary->kind = Expr::Temporary;
-        temporary->span = e->span;
-        temporary->type = e->type;
-        temporary->symbol = symbols_.FreshId(temporary->span);
-        if (aborted() || temporary->symbol < 0) {
+        temporary->m_Kind = Expr::Temporary;
+        temporary->m_Span = e->m_Span;
+        temporary->m_Type = e->m_Type;
+        temporary->m_Symbol = symbols_.FreshId(temporary->m_Span);
+        if (aborted() || temporary->m_Symbol < 0) {
             return;
         }
-        temporary->is_place = temporary->mutable_place = true;
-        temporary->args.push_back(std::move(e));
+        temporary->m_IsPlace = temporary->m_MutablePlace = true;
+        temporary->m_Args.push_back(std::move(e));
         e = std::move(temporary);
     }
     auto deref = make_expr();
-    deref->kind = Expr::Dereference;
-    deref->span = e->span;
-    deref->type = *e->type.element;
-    deref->is_place = true;
-    deref->mutable_place = e->type.form == Type::Owner
-                               ? e->mutable_place
-                               : e->type.form == Type::MutableReference && !through_shared(*e);
-    deref->args.push_back(std::move(e));
+    deref->m_Kind = Expr::Dereference;
+    deref->m_Span = e->m_Span;
+    deref->m_Type = *e->m_Type.m_Element;
+    deref->m_IsPlace = true;
+    deref->m_MutablePlace = e->m_Type.m_Form == Type::Form::Owner
+                               ? e->m_MutablePlace
+                               : e->m_Type.m_Form == Type::Form::MutableReference && !through_shared(*e);
+    deref->m_Args.push_back(std::move(e));
     e = std::move(deref);
 }
 void Checker::dereference(E& e) {
-    while (e->type.reference() || e->type.form == Type::Owner) {
+    while (e->m_Type.Reference() || e->m_Type.m_Form == Type::Form::Owner) {
         dereference_one(e);
         if (aborted()) {
             return;
@@ -813,8 +813,8 @@ void Checker::dereference(E& e) {
 }
 std::pair<const Field*, size_t> Checker::field(const Type& type, const std::string& name, Span span,
                                       bool fail_missing) {
-    auto found = program.structures->find(type.name);
-    if (found == program.structures->end()) {
+    auto found = program.m_Structures->find(type.m_Name);
+    if (found == program.m_Structures->end()) {
         if (!fail_missing) {
             return {nullptr, 0};
         }
@@ -823,54 +823,54 @@ std::pair<const Field*, size_t> Checker::field(const Type& type, const std::stri
         return {nullptr, 0};
     }
     const auto& structure = *found->second;
-    if (structure.poisoned) {
+    if (structure.m_Poisoned) {
         record_poisoned();
         return {nullptr, 0};
     }
-    if (structure.c_opaque) {
+    if (structure.m_COpaque) {
         if (!fail_missing) {
             return {nullptr, 0};
         }
         fail_nonthrowing(s, "E0607",
-                         "c opaque type '" + structure.name +
+                         "c opaque type '" + structure.m_Name +
                              "' has no fields; use its owner library's functions",
                          span);
         return {nullptr, 0};
     }
-    if (structure.c_enum) {
+    if (structure.m_CEnum) {
         if (!fail_missing) {
             return {nullptr, 0};
         }
         fail_nonthrowing(s, "E0102",
-                         "c enum '" + structure.name + "' has no fields; use '" + structure.name +
+                         "c enum '" + structure.m_Name + "' has no fields; use '" + structure.m_Name +
                              ".from_raw(value)', its constants and '.raw()'",
                          span);
         return {nullptr, 0};
     }
-    if (structure.distinct) {
+    if (structure.m_Distinct) {
         if (!fail_missing) {
             return {nullptr, 0};
         }
         // H3.1c (D-C63): no fields, no initializer; the conversions are explicit.
         fail_nonthrowing(s, "E0102",
-                         "distinct type '" + structure.name + "' has no fields; build it with '" +
-                             structure.name + ".from_repr(value)' and read it with '.repr()'",
+                         "distinct type '" + structure.m_Name + "' has no fields; build it with '" +
+                             structure.m_Name + ".from_repr(value)' and read it with '.repr()'",
                          span);
         return {nullptr, 0};
     }
-    if (structure.module_name != module.name && !structure.public_symbol) {
+    if (structure.m_ModuleName != module.m_Name && !structure.m_PublicSymbol) {
         fail_nonthrowing(s, "E0111",
-                         "containing type is private to module " + structure.module_name, span);
+                         "containing type is private to module " + structure.m_ModuleName, span);
         return {nullptr, 0};
     }
-    for (size_t i = 0; i < structure.fields.size(); ++i) {
-        const auto& f = structure.fields[i];
-        if (f.name == name) {
-            if ((!f.public_symbol || PackageHidden(program, unit, f, structure.module_name)) &&
-                structure.module_name != module.name) {
+    for (size_t i = 0; i < structure.m_Fields.size(); ++i) {
+        const auto& f = structure.m_Fields[i];
+        if (f.m_Name == name) {
+            if ((!f.m_PublicSymbol || PackageHidden(program, unit, f, structure.m_ModuleName)) &&
+                structure.m_ModuleName != module.m_Name) {
                 fail_nonthrowing(s, "E0111",
                                  "field '" + name + "' is private to module " +
-                                     structure.module_name,
+                                     structure.m_ModuleName,
                                  span);
                 return {nullptr, 0};
             }
@@ -881,13 +881,13 @@ std::pair<const Field*, size_t> Checker::field(const Type& type, const std::stri
         return {nullptr, 0};
     }
     ProbeMember(program, unit, type, name);
-    if (structure.tuple) {
+    if (structure.m_Tuple) {
         const bool digits =
             !name.empty() && std::all_of(name.begin(), name.end(),
                                          [](unsigned char c) { return std::isdigit(c) != 0; });
         fail_nonthrowing(s, "E0100",
                          digits ? "tuple '" + display_type(type) + "' has no element '." + name +
-                                      "' (length " + std::to_string(structure.fields.size()) + ")"
+                                      "' (length " + std::to_string(structure.m_Fields.size()) + ")"
                                 : "tuple '" + display_type(type) + "' has no field '" + name +
                                       "'; access tuple elements by index (e.g. '.0')",
                          span);
@@ -916,7 +916,7 @@ size_t Checker::qualified_value_end(const std::string& name) {
     }
     const auto base = member.substr(0, dot);
     const bool value = LookupConstantOrAbort(*target, base) ||
-                       std::ranges::any_of(target->globals, [&](const auto& g) {
+                       std::ranges::any_of(target->m_Globals, [&](const auto& g) {
                            return g.is_static && g.name == base;
                        });
     return value ? name.size() - member.size() + dot : std::string::npos;
@@ -951,7 +951,7 @@ std::pair<Module*, std::string> Checker::qualified(const std::string& name, Span
 }
 // A failed signature makes every call silent (D201).
 Function* Checker::usable(Function* function) {
-    if (function->poisoned) {
+    if (function->m_Poisoned) {
         record_poisoned();
         return nullptr;
     }
@@ -965,11 +965,11 @@ const GenericParam* Checker::static_bound_param(const std::string& name) const {
         return nullptr;
     }
     auto match_in = [&](const GenericParam& p) -> const GenericParam* {
-        if (!p.const_type && name.compare(0, dot, p.name) == 0 && p.name.size() == dot) {
+        if (!p.m_ConstType && name.compare(0, dot, p.m_Name) == 0 && p.m_Name.size() == dot) {
             // R4-2: `T.Dev.make(..)` on a bounded projection calls Dev's bound.
-            for (const auto& q : p.projections) {
-                if (name.size() > q.name.size() && name.starts_with(q.name) &&
-                    name[q.name.size()] == '.') {
+            for (const auto& q : p.m_Projections) {
+                if (name.size() > q.m_Name.size() && name.starts_with(q.m_Name) &&
+                    name[q.m_Name.size()] == '.') {
                     return &q;
                 }
             }
@@ -985,7 +985,7 @@ const GenericParam* Checker::static_bound_param(const std::string& name) const {
     if (!current_function) {
         return nullptr;
     }
-    for (const auto& p : current_function->generics) {
+    for (const auto& p : current_function->m_Generics) {
         if (const auto* hit = match_in(p)) {
             return hit;
         }
@@ -998,26 +998,26 @@ const GenericParam* Checker::static_bound_param(const std::string& name) const {
 // constant `X.NAME` like any constant. False when the name is neither. `index` = record
 // the name for the editor (false from hint(), which expression() follows).
 bool Checker::associated_constant(Expr& e, bool index) {
-    const auto dot = e.text.find('.');
-    if (dot == std::string::npos || e.text.find('.', dot + 1) != std::string::npos ||
-        e.text.find("::") != std::string::npos || scopes.HasLocalRoot(e.text)) {
+    const auto dot = e.m_Text.find('.');
+    if (dot == std::string::npos || e.m_Text.find('.', dot + 1) != std::string::npos ||
+        e.m_Text.find("::") != std::string::npos || scopes.HasLocalRoot(e.m_Text)) {
         return false;
     }
-    const auto name = e.text.substr(dot + 1);
-    if (const auto* param = static_bound_param(e.text)) {
+    const auto name = e.m_Text.substr(dot + 1);
+    if (const auto* param = static_bound_param(e.m_Text)) {
         const Interface* owner = nullptr;
         const AssociatedConst* declared = nullptr;
         Unit* declared_unit = nullptr;
-        for (const auto& [unit_of, interface] : param->interfaces) {
-            for (const auto& c : interface->constants) {
-                if (c.name != name) {
+        for (const auto& [unit_of, interface] : param->m_Interfaces) {
+            for (const auto& c : interface->m_Constants) {
+                if (c.m_Name != name) {
                     continue;
                 }
                 if (declared) {
                     fail_nonthrowing(s, "E0416",
-                                     "bounds of '" + param->name + "' declare constant '" + name +
+                                     "bounds of '" + param->m_Name + "' declare constant '" + name +
                                          "' more than once",
-                                     e.span);
+                                     e.m_Span);
                     return true;
                 }
                 declared = &c;
@@ -1025,21 +1025,21 @@ bool Checker::associated_constant(Expr& e, bool index) {
                 declared_unit = unit_of;
             }
         }
-        if (!declared && std::ranges::any_of(param->interfaces, [&](const auto& bound) {
+        if (!declared && std::ranges::any_of(param->m_Interfaces, [&](const auto& bound) {
                 return std::ranges::any_of(bound.second->requirements,
-                                           [&](const Function& r) { return r.name == name; });
+                                           [&](const Function& r) { return r.m_Name == name; });
             })) {
             return false; // a requirement named as a value: the function path decides
         }
         if (!declared) {
             fail_nonthrowing(
                 s, "E0100",
-                "type parameter '" + param->name + "' has no associated constant '" + name +
+                "type parameter '" + param->m_Name + "' has no associated constant '" + name +
                     "': no interface in its bounds declares `const " + name + ": ..;`",
-                e.span);
+                e.m_Span);
             return true;
         }
-        if (!declared->resolved) {
+        if (!declared->m_Resolved) {
             if (active_body_ctx && active_body_ctx->speculative) {
                 DeferNonInstanceTask();
                 if (aborted()) {
@@ -1056,46 +1056,46 @@ bool Checker::associated_constant(Expr& e, bool index) {
                 }
             } restore{program, scope};
             const Type resolved_const =
-                ResolveType(program, *declared_unit, declared->type, declared->span);
+                ResolveType(program, *declared_unit, declared->m_Type, declared->m_Span);
             if (aborted()) {
                 return true;
             }
-            const_cast<AssociatedConst*>(declared)->resolved = resolved_const;
+            const_cast<AssociatedConst*>(declared)->m_Resolved = resolved_const;
         }
         if (index) {
             links_.IndexName(e);
         }
-        e.type = *declared->resolved;
-        e.bound_interface = owner;
-        e.symbol = -1;
-        e.link_name = "crux_assoc$" + owner->module_name + '$' + owner->name + '$' + name;
-        e.is_place = true;
-        e.mutable_place = false;
+        e.m_Type = *declared->m_Resolved;
+        e.m_BoundInterface = owner;
+        e.m_Symbol = -1;
+        e.m_LinkName = "crux_assoc$" + owner->m_ModuleName + '$' + owner->m_Name + '$' + name;
+        e.m_IsPlace = true;
+        e.m_MutablePlace = false;
         return true;
     }
-    const Constant* found = LookupConstantOrAbort(module, e.text);
+    const Constant* found = LookupConstantOrAbort(module, e.m_Text);
     if (aborted() || !found) {
         return false;
     }
-    if (found->poisoned) {
+    if (found->m_Poisoned) {
         record_poisoned();
         return true;
     }
-    WarnConstantDeprecated(program, unit, s, &unit, *found, e.span);
+    WarnConstantDeprecated(program, unit, s, &unit, *found, e.m_Span);
     if (index) {
         links_.IndexName(e);
     }
-    if (static_view_literal(*found)) {
+    if (StaticViewLiteral(*found)) {
         view_constant_use(e, *found);
         return true;
     }
-    e.type = found->type;
-    e.symbol = found->symbol;
-    e.constant = found->expr->constant;
-    e.floating_constant = found->expr->floating_constant;
-    e.link_name = found->link_name;
-    e.is_place = true;
-    e.mutable_place = false;
+    e.m_Type = found->m_Type;
+    e.m_Symbol = found->m_Symbol;
+    e.m_Constant = found->m_Expr->m_Constant;
+    e.m_FloatingConstant = found->m_Expr->m_FloatingConstant;
+    e.m_LinkName = found->m_LinkName;
+    e.m_IsPlace = true;
+    e.m_MutablePlace = false;
     return true;
 }
 // D1113: `f32.from_bits(b)` = a static fn a module declares on a scalar type (`pub fn
@@ -1108,29 +1108,29 @@ Function* Checker::scalar_static(const std::string& name, Span span) {
         return nullptr;
     }
     const Type root{name.substr(0, dot)};
-    if (!root.integer() && !root.floating() && root != Type{"bool"} && !root.character()) {
+    if (!root.Integer() && !root.Floating() && root != Type{"bool"} && !root.Character()) {
         return nullptr;
     }
     std::vector<Module*> homes{&module};
-    for (const auto& [alias, index] : unit.imports) {
-        homes.push_back(&program.units[index]->module);
+    for (const auto& [alias, index] : unit.m_Imports) {
+        homes.push_back(&program.m_Units[index]->m_Module);
     }
-    for (const auto& [sym_name, sym] : unit.imported_symbols) {
-        homes.push_back(&program.units[sym.unit]->module);
+    for (const auto& [sym_name, sym] : unit.m_ImportedSymbols) {
+        homes.push_back(&program.m_Units[sym.m_Unit]->m_Module);
     }
     Function* match = nullptr;
     const Module* match_home = nullptr;
-    const auto* ci = program.check_index ? program.check_index->BodyDeclarations() : nullptr;
+    const auto* ci = program.m_CheckIndex ? program.m_CheckIndex->BodyDeclarations() : nullptr;
     for (auto* home : homes) {
         auto visit = [&](Function& f) {
-            if (f.name != name || f.receiver || &f == match ||
-                (home != &module && !f.public_symbol)) {
+            if (f.m_Name != name || f.m_Receiver || &f == match ||
+                (home != &module && !f.m_PublicSymbol)) {
                 return;
             }
             if (match) {
                 fail_nonthrowing(s, "E0101",
                                  "function '" + name + "' is ambiguous: declared in modules " +
-                                     match_home->name + " and " + home->name,
+                                     match_home->m_Name + " and " + home->m_Name,
                                  span);
                 return;
             }
@@ -1147,7 +1147,7 @@ Function* Checker::scalar_static(const std::string& name, Span span) {
                 }
             }
         } else {
-            for (auto& f : home->functions) {
+            for (auto& f : home->m_Functions) {
                 visit(f);
                 if (aborted()) {
                     return nullptr;
@@ -1167,15 +1167,15 @@ Function* Checker::find_function(const std::string& name, Span span) {
     }
     if (param) {
         // R4-1 (D946): a requirement called on the type parameter, static dispatch.
-        const auto member = name.substr(param->name.size() + 1);
+        const auto member = name.substr(param->m_Name.size() + 1);
         const auto dot = member.find('.');
-        return bound_method(param->type,
+        return bound_method(param->m_Type,
                             dot == std::string::npos ? member : member.substr(dot + 1), span,
                             dot == std::string::npos ? nullptr : &member);
     }
     if (name.find('.') == std::string::npos) {
         const auto* symbol = FindImportedSymbol(unit, name);
-        if (!symbol || symbol->kind != Unit::ImportedSymbol::Function) {
+        if (!symbol || symbol->m_Kind != Unit::ImportedSymbol::Function) {
             return nullptr;
         }
     }
@@ -1193,8 +1193,8 @@ Function* Checker::find_function(const std::string& name, Span span) {
     // type is the text before the qualifier.
     const Function* keyed = nullptr;
     if (std::ranges::count(member, '.') >= 2) { // `Owner.Qualifier.m`
-        for (const auto& f : target->functions) {
-            if (f.conformance_qualifier && qualified_member_name(f) == member) {
+        for (const auto& f : target->m_Functions) {
+            if (f.m_ConformanceQualifier && QualifiedMemberName(f) == member) {
                 keyed = &f;
             }
         }
@@ -1203,14 +1203,14 @@ Function* Checker::find_function(const std::string& name, Span span) {
         // A generic struct's method (`m::Pair<u8>.make()`, D476): the bare template is no
         // type, so only its visibility checks (the method's own E0111 below).
         Module* owner = nullptr;
-        const auto suffix = keyed ? member.substr(keyed->name.rfind('.')) : std::string();
+        const auto suffix = keyed ? member.substr(keyed->m_Name.rfind('.')) : std::string();
         const auto prefix = keyed && name.ends_with(suffix)
                                 ? name.substr(0, name.size() - suffix.size())
                                 : name.substr(0, name.find_last_of('.'));
         if (auto [generic, generic_enum] = FindTemplate(program, unit, prefix, &owner);
             generic || generic_enum) {
-            if ((generic ? generic->module_name : generic_enum->module_name) != module.name &&
-                !(generic ? generic->public_symbol : generic_enum->public_symbol)) {
+            if ((generic ? generic->m_ModuleName : generic_enum->m_ModuleName) != module.m_Name &&
+                !(generic ? generic->m_PublicSymbol : generic_enum->m_PublicSymbol)) {
                 fail_nonthrowing(s, "E0111",
                                  (generic ? "struct '" : "enum '") + prefix + "' is private", span);
                 return nullptr;
@@ -1223,21 +1223,21 @@ Function* Checker::find_function(const std::string& name, Span span) {
         }
     }
     const auto* body_index =
-        program.check_index ? program.check_index->BodyDeclarations() : nullptr;
+        program.m_CheckIndex ? program.m_CheckIndex->BodyDeclarations() : nullptr;
     if (!keyed && body_index) {
         for (Function* fp : body_index->FunctionsNamed(target, member)) {
             // Only match functions from target->functions (not synthesized_methods),
             // preserving exact find_function semantics.
             if (DeclarationIndex::IsDeclaredFunction(*target, fp)) {
-                if (target != &module && !fp->public_symbol) {
+                if (target != &module && !fp->m_PublicSymbol) {
                     record_stop(
                         s, diagnostic_rules::with_subject(
                                s, "E0111",
-                               "function '" + name + "' is private to module " + target->name, span,
-                               PrivateDeclaration{target->name, fp->name, fp->span}));
+                               "function '" + name + "' is private to module " + target->m_Name, span,
+                               PrivateDeclaration{target->m_Name, fp->m_Name, fp->m_Span}));
                     return nullptr;
                 }
-                RequireVisibleMember(program, unit, *target, fp->name, name, span);
+                RequireVisibleMember(program, unit, *target, fp->m_Name, name, span);
                 if (aborted()) {
                     return nullptr;
                 }
@@ -1246,17 +1246,17 @@ Function* Checker::find_function(const std::string& name, Span span) {
         }
         return nullptr;
     }
-    for (auto& f : target->functions) {
-        if (keyed ? &f == keyed : f.name == member) {
-            if (target != &module && !f.public_symbol) {
+    for (auto& f : target->m_Functions) {
+        if (keyed ? &f == keyed : f.m_Name == member) {
+            if (target != &module && !f.m_PublicSymbol) {
                 record_stop(
                     s, diagnostic_rules::with_subject(
                            s, "E0111",
-                           "function '" + name + "' is private to module " + target->name, span,
-                           PrivateDeclaration{target->name, f.name, f.span}));
+                           "function '" + name + "' is private to module " + target->m_Name, span,
+                           PrivateDeclaration{target->m_Name, f.m_Name, f.m_Span}));
                 return nullptr;
             }
-            RequireVisibleMember(program, unit, *target, f.name, name, span);
+            RequireVisibleMember(program, unit, *target, f.m_Name, name, span);
             if (aborted()) {
                 return nullptr;
             }
@@ -1276,10 +1276,10 @@ Function* Checker::impl_method(const Type& type, const std::string& name, Span s
     const auto& base_homes = reexport_homes();
     std::vector<Module*> extra_homes;
     const std::vector<Module*>* homes_ptr = &base_homes;
-    if (auto e = program.enumerations->find(type.name); e != program.enumerations->end()) {
-        if (e->second->module_name != module.name && !e->second->public_symbol) {
+    if (auto e = program.m_Enumerations->find(type.m_Name); e != program.m_Enumerations->end()) {
+        if (e->second->m_ModuleName != module.m_Name && !e->second->m_PublicSymbol) {
             fail_nonthrowing(s, "E0111",
-                             "containing type is private to module " + e->second->module_name,
+                             "containing type is private to module " + e->second->m_ModuleName,
                              span);
             return nullptr;
         }
@@ -1289,15 +1289,15 @@ Function* Checker::impl_method(const Type& type, const std::string& name, Span s
                 enum_homes.push_back(m);
             }
         };
-        if (program.check_index) {
-            for (Unit* u : program.check_index->Declarations().UnitsNamed(
-                     e->second->module_name)) {
-                add_enum_home(&u->module);
+        if (program.m_CheckIndex) {
+            for (Unit* u : program.m_CheckIndex->Declarations().UnitsNamed(
+                     e->second->m_ModuleName)) {
+                add_enum_home(&u->m_Module);
             }
         } else {
-            for (const auto& u : program.units) {
-                if (u->module.name == e->second->module_name) {
-                    add_enum_home(&u->module);
+            for (const auto& u : program.m_Units) {
+                if (u->m_Module.m_Name == e->second->m_ModuleName) {
+                    add_enum_home(&u->m_Module);
                 }
             }
         }
@@ -1325,20 +1325,20 @@ Function* Checker::impl_method(const Type& type, const std::string& name, Span s
     // (D719): only with no plain match, one key -> it, several -> E0416.
     std::vector<Function*> qualified;
     const Module* qualified_home = nullptr;
-    const auto* ci = program.check_index ? program.check_index->BodyDeclarations() : nullptr;
+    const auto* ci = program.m_CheckIndex ? program.m_CheckIndex->BodyDeclarations() : nullptr;
     for (auto* home : homes) {
         auto visit_fn = [&](Function& g) {
             const bool target_match =
-                g.method_type &&
-                (*g.method_type == type ||
-                 (type.form == Type::Optional && g.method_type->form == Type::Optional &&
-                  g.owner_generics == 1) ||
-                 (type.form == Type::Result && g.method_type->form == Type::Result &&
-                  g.owner_generics == 2));
-            if (!g.conformance_statement || !target_match || &g == match) {
+                g.m_MethodType &&
+                (*g.m_MethodType == type ||
+                 (type.m_Form == Type::Form::Optional && g.m_MethodType->m_Form == Type::Form::Optional &&
+                  g.m_OwnerGenerics == 1) ||
+                 (type.m_Form == Type::Form::Result && g.m_MethodType->m_Form == Type::Form::Result &&
+                  g.m_OwnerGenerics == 2));
+            if (!g.m_ConformanceStatement || !target_match || &g == match) {
                 return;
             }
-            if (g.conformance_qualifier) {
+            if (g.m_ConformanceQualifier) {
                 if (std::ranges::find(qualified, &g) == qualified.end()) {
                     qualified.push_back(&g);
                     qualified_home = qualified_home ? qualified_home : home;
@@ -1348,8 +1348,8 @@ Function* Checker::impl_method(const Type& type, const std::string& name, Span s
             if (match) {
                 fail_nonthrowing(s, "E0101",
                                  "method '" + name + "' of " + display_type(type) +
-                                     " is ambiguous: impls in modules " + match_home->name +
-                                     " and " + home->name,
+                                     " is ambiguous: impls in modules " + match_home->m_Name +
+                                     " and " + home->m_Name,
                                  span);
                 return;
             }
@@ -1373,8 +1373,8 @@ Function* Checker::impl_method(const Type& type, const std::string& name, Span s
                             return *item;
                         }
                     }();
-                    if (g.conformance_statement &&
-                        std::string_view(g.name).substr(g.name.rfind('.') + 1) == name) {
+                    if (g.m_ConformanceStatement &&
+                        std::string_view(g.m_Name).substr(g.m_Name.rfind('.') + 1) == name) {
                         visit_fn(g);
                         if (aborted()) {
                             return;
@@ -1382,11 +1382,11 @@ Function* Checker::impl_method(const Type& type, const std::string& name, Span s
                     }
                 }
             };
-            scan_impl(home->functions);
+            scan_impl(home->m_Functions);
             if (aborted()) {
                 return nullptr;
             }
-            scan_impl(home->synthesized_methods);
+            scan_impl(home->m_SynthesizedMethods);
             if (aborted()) {
                 return nullptr;
             }
@@ -1411,7 +1411,7 @@ Function* Checker::impl_method(const Type& type, const std::string& name, Span s
         return nullptr;
     }
     if (match_home != &module &&
-        (!match->public_symbol || foreign_package_only(*match, *match_home))) {
+        (!match->m_PublicSymbol || foreign_package_only(*match, *match_home))) {
         fail_nonthrowing(s, "E0111", "method '" + display_type(type) + '.' + name + "' is private",
                          span);
         return nullptr;
@@ -1422,35 +1422,35 @@ Function* Checker::impl_method(const Type& type, const std::string& name, Span s
 // c5 slice 4: an inherent `fn Opt.m` of an enum (an instance's = its template's), in the
 // enum's module; nullptr when there is none (impl methods are impl_method's).
 Function* Checker::enum_method(const Type& type, const std::string& name, Span span) {
-    auto e = program.enumerations->find(type.name);
-    if (e == program.enumerations->end()) {
+    auto e = program.m_Enumerations->find(type.m_Name);
+    if (e == program.m_Enumerations->end()) {
         return nullptr;
     }
-    const auto* named = e->second->instance_of ? e->second->instance_of : e->second;
-    const auto qualified_name = named->name + '.' + name;
-    const auto* ci = program.check_index ? &program.check_index->Declarations() : nullptr;
+    const auto* named = e->second->m_InstanceOf ? e->second->m_InstanceOf : e->second;
+    const auto qualified_name = named->m_Name + '.' + name;
+    const auto* ci = program.m_CheckIndex ? &program.m_CheckIndex->Declarations() : nullptr;
     auto check_target = [&](Unit* target) -> Function* {
         std::vector<Function*> qualified;
         Function* direct = nullptr;
         auto visit_fn = [&](Function& f) {
             // An instance also takes its template's impl methods (local only, D479).
-            if ((f.conformance_statement && !e->second->instance_of) ||
-                f.name != qualified_name) {
+            if ((f.m_ConformanceStatement && !e->second->m_InstanceOf) ||
+                f.m_Name != qualified_name) {
                 return;
             }
-            if (e->second->module_name != module.name && !e->second->public_symbol) {
+            if (e->second->m_ModuleName != module.m_Name && !e->second->m_PublicSymbol) {
                 fail_nonthrowing(s, "E0111",
-                                 "containing type is private to module " + named->module_name,
+                                 "containing type is private to module " + named->m_ModuleName,
                                  span);
                 return;
             }
             // A qualified member (IS1 A6) answers `v.m()` like find_method's (D719).
-            if (f.conformance_qualifier) {
+            if (f.m_ConformanceQualifier) {
                 qualified.push_back(&f);
                 return;
             }
-            if (&target->module != &module &&
-                (!f.public_symbol || (f.package_only && !same_package(*target, unit)))) {
+            if (&target->m_Module != &module &&
+                (!f.m_PublicSymbol || (f.m_PackageOnly && !SamePackage(*target, unit)))) {
                 fail_nonthrowing(s, "E0111", "method '" + qualified_name + "' is private", span);
                 return;
             }
@@ -1459,20 +1459,20 @@ Function* Checker::enum_method(const Type& type, const std::string& name, Span s
             }
         };
         if (ci && ci->BodiesReady()) {
-            for (Function* f : ci->FunctionsNamed(&target->module, qualified_name)) {
+            for (Function* f : ci->FunctionsNamed(&target->m_Module, qualified_name)) {
                 visit_fn(*f);
                 if (aborted()) {
                     return nullptr;
                 }
             }
         } else {
-            for (auto& f : target->module.functions) {
+            for (auto& f : target->m_Module.m_Functions) {
                 visit_fn(f);
                 if (aborted()) {
                     return nullptr;
                 }
             }
-            for (auto& fp : target->module.synthesized_methods) {
+            for (auto& fp : target->m_Module.m_SynthesizedMethods) {
                 visit_fn(*fp);
                 if (aborted()) {
                     return nullptr;
@@ -1482,13 +1482,13 @@ Function* Checker::enum_method(const Type& type, const std::string& name, Span s
         if (direct) {
             return direct;
         }
-        if (auto* f = qualified_candidate(qualified, target->module, named->name, name, span)) {
+        if (auto* f = qualified_candidate(qualified, target->m_Module, named->m_Name, name, span)) {
             return f;
         }
         return nullptr;
     };
     if (ci) {
-        for (Unit* target : ci->UnitsNamed(named->module_name)) {
+        for (Unit* target : ci->UnitsNamed(named->m_ModuleName)) {
             auto* f = check_target(target);
             if (aborted()) {
                 return nullptr;
@@ -1499,8 +1499,8 @@ Function* Checker::enum_method(const Type& type, const std::string& name, Span s
         }
         return nullptr;
     }
-    for (const auto& target : program.units) {
-        if (target->module.name != named->module_name) {
+    for (const auto& target : program.m_Units) {
+        if (target->m_Module.m_Name != named->m_ModuleName) {
             continue;
         }
         auto* f = check_target(target.get());
@@ -1523,11 +1523,11 @@ Function* Checker::qualified_candidate(const std::vector<Function*>& qualified, 
     std::set<std::string> keys;
     bool poisoned = false;
     for (auto* f : qualified) {
-        if (f->poisoned) {
+        if (f->m_Poisoned) {
             poisoned = true;
             continue;
         }
-        if (keys.insert(qualified_member_name(*f)).second) {
+        if (keys.insert(QualifiedMemberName(*f)).second) {
             distinct.push_back(f);
         }
     }
@@ -1535,7 +1535,7 @@ Function* Checker::qualified_candidate(const std::vector<Function*>& qualified, 
         std::string options;
         for (const auto* f : distinct) {
             options +=
-                (options.empty() ? "call " : " or ") + qualified_member_name(*f) + "(..)";
+                (options.empty() ? "call " : " or ") + QualifiedMemberName(*f) + "(..)";
         }
         std::string message = "method '" + name + "' of " + type_name;
         message += " is ambiguous between conformances; ";
@@ -1550,7 +1550,7 @@ Function* Checker::qualified_candidate(const std::vector<Function*>& qualified, 
         return nullptr;
     }
     if (&owner != &module &&
-        (!distinct[0]->public_symbol || foreign_package_only(*distinct[0], owner))) {
+        (!distinct[0]->m_PublicSymbol || foreign_package_only(*distinct[0], owner))) {
         fail_nonthrowing(s, "E0111", "method '" + type_name + '.' + name + "' is private", span);
         return nullptr;
     }
@@ -1562,23 +1562,23 @@ Function* Checker::qualified_candidate(const std::vector<Function*>& qualified, 
 // (D-C292); lookup goes through the signature pass's name index (`program.sealed_methods`).
 Function* Checker::sealed_method(const Type& type, const std::string& name) {
     // A sized array receiver (`xs.is_empty()` on `u32[2]`) answers too: it auto-views.
-    const bool view = type.form == Type::Array;
-    const bool optional = type.form == Type::Optional; // RF1.l: `fn Option.m` on any `T?`
-    const bool is_result = type.form == Type::Result;  // L7.5: `fn Result.m` on any `T fails E`
+    const bool view = type.m_Form == Type::Form::Array;
+    const bool optional = type.m_Form == Type::Form::Optional; // RF1.l: `fn Option.m` on any `T?`
+    const bool is_result = type.m_Form == Type::Form::Result;  // L7.5: `fn Result.m` on any `T fails E`
     if (!view && !optional && !is_result &&
-        !(type.form == Type::Named &&
-          (type.numeric() || type.name == "bool" || type.character() || type.string_view()))) {
+        !(type.m_Form == Type::Form::Named &&
+          (type.Numeric() || type.m_Name == "bool" || type.Character() || type.StringView()))) {
         return nullptr;
     }
-    const auto found = program.sealed_methods.find(name);
-    if (found == program.sealed_methods.end()) {
+    const auto found = program.m_SealedMethods.find(name);
+    if (found == program.m_SealedMethods.end()) {
         return nullptr;
     }
     for (auto* f : found->second) {
-        if (view        ? f->method_type->form == Type::Array
-            : optional  ? f->method_type->form == Type::Optional
-            : is_result ? f->method_type->form == Type::Result
-                        : *f->method_type == type) {
+        if (view        ? f->m_MethodType->m_Form == Type::Form::Array
+            : optional  ? f->m_MethodType->m_Form == Type::Form::Optional
+            : is_result ? f->m_MethodType->m_Form == Type::Form::Result
+                        : *f->m_MethodType == type) {
             return f;
         }
     }
@@ -1591,8 +1591,8 @@ Function* Checker::sealed_method(const Type& type, const std::string& name) {
 bool Checker::std_module_defines(std::string_view std_module, std::string_view owner,
                         std::string_view name) const {
     std::string text;
-    if (const auto open = program.std_overlays.find(std_module);
-        open != program.std_overlays.end()) {
+    if (const auto open = program.m_StdOverlays.find(std_module);
+        open != program.m_StdOverlays.end()) {
         text = open->second;
     } else {
         std::string relative(std_module);
@@ -1640,7 +1640,7 @@ void Checker::sealed_missing_method(const std::string& shown, std::string_view s
     message += name;
     message += '\'';
     const bool loaded = std::ranges::any_of(
-        program.units, [&](const auto& unit) { return unit->module.name == std_module; });
+        program.m_Units, [&](const auto& unit) { return unit->module.name == std_module; });
     if (!loaded && std::ranges::any_of(owners, [&](std::string_view owner) {
             return std_module_defines(std_module, owner, name);
         })) {
@@ -1660,40 +1660,40 @@ Function* Checker::find_method(const Type& receiver_type, const std::string& nam
                       bool fail_missing) {
     bool mutable_view = false; // the innermost reference was `&mut` (a SliceMut receiver)
     const Type* tp = &receiver_type;
-    while (tp->reference() || tp->form == Type::Owner) {
-        mutable_view = tp->form == Type::MutableReference;
-        tp = tp->element.get();
+    while (tp->Reference() || tp->m_Form == Type::Form::Owner) {
+        mutable_view = tp->m_Form == Type::Form::MutableReference;
+        tp = tp->m_Element.get();
     }
     const Type& type = *tp;
-    if (type.form == Type::Parameter) {
+    if (type.m_Form == Type::Form::Parameter) {
         return bound_method(type, name, span, nullptr, fail_missing);
     }
-    if (type.form == Type::Named && name == "poll") {
+    if (type.m_Form == Type::Form::Named && name == "poll") {
         // R9 step 4: an async fn's operation polls by hand too (an executor, a test).
-        if (auto found = program.structures->find(type.name.str());
-            found != program.structures->end()) {
-            if (found->second->async_fn && found->second->async_fn->async_poll) {
-                return found->second->async_fn->async_poll;
+        if (auto found = program.m_Structures->find(type.m_Name.Str());
+            found != program.m_Structures->end()) {
+            if (found->second->m_AsyncFn && found->second->m_AsyncFn->m_AsyncPoll) {
+                return found->second->m_AsyncFn->m_AsyncPoll;
             }
-            if (found->second->instance_of && found->second->instance_of->async_fn &&
-                found->second->instance_of->async_fn->async_poll) {
-                return found->second->instance_of->async_fn
-                    ->async_poll; // R9 s5 (owner generics)
+            if (found->second->m_InstanceOf && found->second->m_InstanceOf->m_AsyncFn &&
+                found->second->m_InstanceOf->m_AsyncFn->m_AsyncPoll) {
+                return found->second->m_InstanceOf->m_AsyncFn
+                    ->m_AsyncPoll; // R9 s5 (owner generics)
             }
         }
     }
-    const auto* ci = program.check_index ? &program.check_index->Declarations() : nullptr;
+    const auto* ci = program.m_CheckIndex ? &program.m_CheckIndex->Declarations() : nullptr;
     if (auto* f = sealed_method(type, name)) {
         // Precedence (R5c.1): a sealed method answers before a conformance / enum method;
         // std keeps their names apart, so a scalar clash (`u32.eq` sealed + `ops::Eq`) is a
         // std bug reported here instead of a silent shadow.
-        if (f->method_type->form == Type::Named) {
+        if (f->m_MethodType->m_Form == Type::Form::Named) {
             bool clash = false;
             if (ci && ci->BodiesReady()) {
-                clash = ci->HasConformanceMethod(type.name.str(), name);
+                clash = ci->HasConformanceMethod(type.m_Name.Str(), name);
             } else {
-                for (const auto& [key, value] : program.conformance_methods) {
-                    if (std::get<1>(key) == type.name && std::get<3>(key) == name) {
+                for (const auto& [key, value] : program.m_ConformanceMethods) {
+                    if (std::get<1>(key) == type.m_Name && std::get<3>(key) == name) {
                         clash = true;
                         break;
                     }
@@ -1703,7 +1703,7 @@ Function* Checker::find_method(const Type& receiver_type, const std::string& nam
                 std::string message = "method '";
                 message += name;
                 message += "' of ";
-                message += type.name;
+                message += type.m_Name;
                 message += " is both a sealed std method and a conformance method";
                 fail_nonthrowing(s, "E0416", message, span);
                 return nullptr;
@@ -1711,8 +1711,8 @@ Function* Checker::find_method(const Type& receiver_type, const std::string& nam
         }
         return usable(f);
     }
-    auto structure = program.structures->find(type.name);
-    if (structure == program.structures->end()) {
+    auto structure = program.m_Structures->find(type.m_Name);
+    if (structure == program.m_Structures->end()) {
         if (auto* f = enum_method(type, name, span)) {
             if (IsStatementMethodTarget(program, type)) {
                 auto* imp = impl_method(type, name, span, true);
@@ -1733,7 +1733,7 @@ Function* Checker::find_method(const Type& receiver_type, const std::string& nam
         if (aborted()) {
             return nullptr;
         }
-        if (type.form == Type::Optional) {
+        if (type.m_Form == Type::Form::Optional) {
             if (auto* f = impl_method(type, name, span, true)) {
                 return f;
             }
@@ -1744,7 +1744,7 @@ Function* Checker::find_method(const Type& receiver_type, const std::string& nam
             sealed_missing_method(display_type(type), "std.option", {"Option"}, name, span);
             return nullptr;
         }
-        if (type.form == Type::Result) {
+        if (type.m_Form == Type::Form::Result) {
             if (auto* f = impl_method(type, name, span, true)) {
                 return f;
             }
@@ -1758,16 +1758,16 @@ Function* Checker::find_method(const Type& receiver_type, const std::string& nam
         if (IsStatementMethodTarget(program, type)) {
             return impl_method(type, name, span, !fail_missing);
         }
-        if (type.form == Type::Array && type.element) {
+        if (type.m_Form == Type::Form::Array && type.m_Element) {
             if (!fail_missing) {
                 return nullptr;
             }
             // sv-std3 (sv-std2b debt): a view / array receiver's std methods live in
             // std::slice (sealed, R5c.1): the same import hint as StringView's (D779).
             std::string shown = display_type(type);
-            if (type.length == Type::unsized) {
+            if (type.m_Length == Type::k_Unsized) {
                 shown = mutable_view ? "SliceMut<" : "Slice<";
-                shown += display_type(*type.element);
+                shown += display_type(*type.m_Element);
                 shown += '>';
             }
             sealed_missing_method(shown, "std.slice", {"Slice", "SliceMut"}, name, span);
@@ -1779,34 +1779,34 @@ Function* Checker::find_method(const Type& receiver_type, const std::string& nam
         fail_nonthrowing(s, "E0102", "type '" + display_type(type) + "' has no methods", span);
         return nullptr;
     }
-    if (structure->second->poisoned) {
+    if (structure->second->m_Poisoned) {
         record_poisoned();
         return nullptr;
     }
-    if (structure->second->module_name != module.name && !structure->second->public_symbol) {
+    if (structure->second->m_ModuleName != module.m_Name && !structure->second->m_PublicSymbol) {
         fail_nonthrowing(s, "E0111",
-                         "containing type is private to module " + structure->second->module_name,
+                         "containing type is private to module " + structure->second->m_ModuleName,
                          span);
         return nullptr;
     }
     const auto* named =
-        structure->second->instance_of ? structure->second->instance_of : structure->second;
-    const auto qualified_name = named->name + '.' + name;
+        structure->second->m_InstanceOf ? structure->second->m_InstanceOf : structure->second;
+    const auto qualified_name = named->m_Name + '.' + name;
     auto check_target = [&](Unit* target) -> Function* {
         // IS1 A6 (D701): qualified members `fn T.I<A>.m` answer `v.m()` only when one
         // is the sole candidate; two -> E0416 naming the qualified call.
         std::vector<Function*> qualified;
         Function* direct = nullptr;
         auto visit_fn = [&](Function& f) {
-            if (f.name != qualified_name) {
+            if (f.m_Name != qualified_name) {
                 return;
             }
-            if (f.conformance_qualifier) {
+            if (f.m_ConformanceQualifier) {
                 qualified.push_back(&f);
                 return;
             }
-            if (&target->module != &module &&
-                (!f.public_symbol || (f.package_only && !same_package(*target, unit)))) {
+            if (&target->m_Module != &module &&
+                (!f.m_PublicSymbol || (f.m_PackageOnly && !SamePackage(*target, unit)))) {
                 fail_nonthrowing(s, "E0111", "method '" + qualified_name + "' is private", span);
                 return;
             }
@@ -1815,20 +1815,20 @@ Function* Checker::find_method(const Type& receiver_type, const std::string& nam
             }
         };
         if (ci && ci->BodiesReady()) {
-            for (Function* f : ci->FunctionsNamed(&target->module, qualified_name)) {
+            for (Function* f : ci->FunctionsNamed(&target->m_Module, qualified_name)) {
                 visit_fn(*f);
                 if (aborted()) {
                     return nullptr;
                 }
             }
         } else {
-            for (auto& f : target->module.functions) {
+            for (auto& f : target->m_Module.m_Functions) {
                 visit_fn(f);
                 if (aborted()) {
                     return nullptr;
                 }
             }
-            for (auto& fp : target->module.synthesized_methods) {
+            for (auto& fp : target->m_Module.m_SynthesizedMethods) {
                 visit_fn(*fp);
                 if (aborted()) {
                     return nullptr;
@@ -1838,45 +1838,45 @@ Function* Checker::find_method(const Type& receiver_type, const std::string& nam
         if (direct) {
             return direct;
         }
-        if (auto* f = qualified_candidate(qualified, target->module, named->name, name, span)) {
+        if (auto* f = qualified_candidate(qualified, target->m_Module, named->m_Name, name, span)) {
             return f;
         }
         if (aborted()) {
             return nullptr;
         }
-        for (const auto& f : structure->second->fields) {
-            if (f.name != name) {
+        for (const auto& f : structure->second->m_Fields) {
+            if (f.m_Name != name) {
                 continue;
             }
             auto is_callable_field = [&](Type ft) {
-                while (ft.reference() || ft.form == Type::Owner) {
-                    if (ft.interface_reference() && ft.element->fn_interface()) {
+                while (ft.Reference() || ft.m_Form == Type::Form::Owner) {
+                    if (ft.InterfaceReference() && ft.m_Element->FnInterface()) {
                         return true;
                     }
-                    if (!ft.element) {
+                    if (!ft.m_Element) {
                         break;
                     }
-                    ft = *ft.element;
+                    ft = *ft.m_Element;
                 }
-                if (ft.fn_pointer() || ft.owned_closure() || fn_bounded(ft) != nullptr) {
+                if (ft.FnPointer() || ft.OwnedClosure() || fn_bounded(ft) != nullptr) {
                     return true;
                 }
-                if (ft.form == Type::Named) {
-                    if (const auto st = program.structures->find(ft.name.str());
-                        st != program.structures->end() && st->second->closure) {
+                if (ft.m_Form == Type::Form::Named) {
+                    if (const auto st = program.m_Structures->find(ft.m_Name.Str());
+                        st != program.m_Structures->end() && st->second->m_Closure) {
                         return true;
                     }
                 }
                 return false;
             };
-            if (callable_field_probe && is_callable_field(f.type)) {
+            if (callable_field_probe && is_callable_field(f.m_Type)) {
                 *callable_field_probe = &f; // D-CI3-2: the caller calls through it
                 return nullptr;
             }
             std::string message = "field '" + name + "' is not callable: its type is " +
-                                  display_type(f.type) + ", not a function pointer";
-            if (f.type.form == Type::Optional && f.type.element &&
-                f.type.element->fn_pointer()) {
+                                  display_type(f.m_Type) + ", not a function pointer";
+            if (f.m_Type.m_Form == Type::Form::Optional && f.m_Type.m_Element &&
+                f.m_Type.m_Element->FnPointer()) {
                 message += "; an optional fn pointer may be null: unwrap it first (`if let "
                            "g = v." +
                            name + " { g(..) }`)";
@@ -1887,7 +1887,7 @@ Function* Checker::find_method(const Type& receiver_type, const std::string& nam
         return nullptr;
     };
     if (ci) {
-        for (Unit* target : ci->UnitsNamed(structure->second->module_name)) {
+        for (Unit* target : ci->UnitsNamed(structure->second->m_ModuleName)) {
             auto* f = check_target(target);
             if (aborted()) {
                 return nullptr;
@@ -1897,8 +1897,8 @@ Function* Checker::find_method(const Type& receiver_type, const std::string& nam
             }
         }
     } else {
-        for (const auto& target : program.units) {
-            if (target->module.name != structure->second->module_name) {
+        for (const auto& target : program.m_Units) {
+            if (target->m_Module.m_Name != structure->second->m_ModuleName) {
                 continue;
             }
             auto* f = check_target(target.get());
@@ -1913,8 +1913,8 @@ Function* Checker::find_method(const Type& receiver_type, const std::string& nam
     // An impl of an interface for this type in the interface's or defining module (R4c c2,
     // L-DX.8). Search both the instance's table and (for generic instances) the template's.
     const std::array<const std::map<std::string, std::pair<Function*, const Module*>>*, 2>
-        tables{structure->second->interface_methods.get(),
-               named != structure->second ? named->interface_methods.get() : nullptr};
+        tables{structure->second->m_InterfaceMethods.get(),
+               named != structure->second ? named->m_InterfaceMethods.get() : nullptr};
     std::optional<std::pair<Function*, const Module*>> match;
     for (const auto* table : tables) {
         if (!table) {
@@ -1925,14 +1925,14 @@ Function* Checker::find_method(const Type& receiver_type, const std::string& nam
             break;
         }
     }
-    if (type.string_view() && !match) {
+    if (type.StringView() && !match) {
         if (!fail_missing) {
             return nullptr;
         }
         sealed_missing_method("StringView", "std.string", {"StringView"}, name, span);
         return nullptr;
     }
-    if (type.c_string() && !match) {
+    if (type.CString() && !match) {
         if (!fail_missing) {
             return nullptr;
         }
@@ -1955,7 +1955,7 @@ Function* Checker::find_method(const Type& receiver_type, const std::string& nam
                 continue;
             }
             for (const auto& entry : *table) {
-                if (entry.second.first && entry.second.first->conformance_qualifier &&
+                if (entry.second.first && entry.second.first->m_ConformanceQualifier &&
                     entry.first.ends_with('.' + name)) {
                     qualified.push_back(entry.second.first);
                     last_qualified = entry.second;
@@ -1967,7 +1967,7 @@ Function* Checker::find_method(const Type& receiver_type, const std::string& nam
             // different modules: the privacy + import checks below use the chosen entry's
             // own home (is1-a7 review), so the inner check is skipped (owner = module).
             auto* only =
-                qualified_candidate(qualified, module, structure->second->name, name, span);
+                qualified_candidate(qualified, module, structure->second->m_Name, name, span);
             if (aborted()) {
                 return nullptr;
             }
@@ -1993,25 +1993,25 @@ Function* Checker::find_method(const Type& receiver_type, const std::string& nam
     }
     {
         auto [f, home] = *match;
-        if (home != &module && (!f->public_symbol || foreign_package_only(*f, *home))) {
+        if (home != &module && (!f->m_PublicSymbol || foreign_package_only(*f, *home))) {
             fail_nonthrowing(s, "E0111",
-                             "method '" + structure->second->name + '.' + name + "' is private",
+                             "method '" + structure->second->m_Name + '.' + name + "' is private",
                              span);
             return nullptr;
         }
         // The caller imports the impl's module, so its deep interface hash (cache key)
         // covers the impl (D569). L-DX.8: an impl in the receiver type's defining module is
         // reached via receiver-driven lookup without importing that module.
-        bool imported = home == &module || home->name == named->module_name ||
-                        home->name == structure->second->module_name;
-        for (const auto& [alias, index] : unit.imports) {
-            imported = imported || &program.units[index]->module == home;
+        bool imported = home == &module || home->m_Name == named->m_ModuleName ||
+                        home->m_Name == structure->second->m_ModuleName;
+        for (const auto& [alias, index] : unit.m_Imports) {
+            imported = imported || &program.m_Units[index]->m_Module == home;
         }
         if (!imported) {
             fail_nonthrowing(s, "E0102",
-                             "method '" + structure->second->name + '.' + name +
-                                 "' comes from an impl in module " + home->name + "; import " +
-                                 home->name + " to call it",
+                             "method '" + structure->second->m_Name + '.' + name +
+                                 "' comes from an impl in module " + home->m_Name + "; import " +
+                                 home->m_Name + " to call it",
                              span);
             return nullptr;
         }

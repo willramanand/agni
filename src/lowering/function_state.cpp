@@ -95,7 +95,7 @@ void Backend::bit_range(const Value& value, const Addr& dest, Span span) {
     guard(fn.icmp(Pred::Ne, back, value), "P0004", span);
 }
 void Backend::aligned(const Value& pointer, const Type& pointee, Span span) {
-    if (!options.unsafe_checks || pointee.name == "void") {
+    if (!options.unsafe_checks || pointee.m_Name == "void") {
         return;
     }
     const auto align = types.alignment(ir(pointee));

@@ -69,16 +69,16 @@ void TestScopeRestoration() {
     context.current_function = &nested;
     context.scopes.Push();
     context.scopes.Current()["local"].id = 4;
-    context.result.traits = std::make_shared<TypeTraits>();
-    intermediate = context.result.traits;
+    context.result.m_Traits = std::make_shared<TypeTraits>();
+    intermediate = context.result.m_Traits;
     {
       const ClosureScope second(context);
       Require(context.scopes.Size() == 1 && !context.current_function &&
                   !intermediate.expired(),
               "nested context not isolated");
       context.scopes.ModuleScope()["shared"].id = 7;
-      context.result.traits = std::make_shared<TypeTraits>();
-      leaf = context.result.traits;
+      context.result.m_Traits = std::make_shared<TypeTraits>();
+      leaf = context.result.m_Traits;
     }
     Require(context.current_function == &nested &&
                 context.scopes.Current().at("local").id == 4 &&
@@ -91,8 +91,8 @@ void TestScopeRestoration() {
               context.scopes.ModuleScope().at("shared").id == 7 &&
               context.scopes.Current().at("local").id == 2,
           "restoration lost shared module changes or local bindings");
-  Require(context.current_function == &outer && context.result.name == "u32" &&
-              context.hint_cache[1].at(nullptr)->name == "u8" &&
+  Require(context.current_function == &outer && context.result.m_Name == "u32" &&
+              context.hint_cache[1].at(nullptr)->m_Name == "u8" &&
               context.cast_site.callee == &outer &&
               context.feature_guards.at(0).at(0) == "feature" &&
               context.statement_forms.size() == 1,

@@ -24,15 +24,15 @@ const Function* const_callee_of(const Program& program, const Expr& call,
                                 bool any) {
   // L-7 slice 6: a generic call names its template (its own link name is the
   // instance's, or empty inside a generic body).
-  const std::string& key = call.instance_call && call.instance_call->generic
-                               ? call.instance_call->generic->link_name
-                               : call.link_name.Str();
-  if (call.kind != Expr::Call || key.empty()) {
+  const std::string& key = call.m_InstanceCall && call.m_InstanceCall->m_Generic
+                               ? call.m_InstanceCall->m_Generic->m_LinkName
+                               : call.m_LinkName.Str();
+  if (call.m_Kind != Expr::Call || key.empty()) {
     return nullptr;
   }
-  const auto found = program.const_functions.find(key);
-  if (found == program.const_functions.end() ||
-      (!any && !found->second->const_ready)) {
+  const auto found = program.m_ConstFunctions.find(key);
+  if (found == program.m_ConstFunctions.end() ||
+      (!any && !found->second->m_ConstReady)) {
     return nullptr;
   }
   return found->second;
@@ -43,7 +43,7 @@ const_eval::Generics ConstGenericsOf(Program& program, lowering::IrTypes& types,
                                      std::string site_module) {
   return {[&program](const Function& f, const std::vector<Type>& args,
                      const Type& t) {
-            return substitute_type_params(program, f.generics, args, t);
+            return substitute_type_params(program, f.m_Generics, args, t);
           },
           [&program, &types](const std::string& query,
                              const Type& t) -> std::optional<Wide> {

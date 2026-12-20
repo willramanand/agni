@@ -162,7 +162,7 @@ bool StdSnapshot::DecodeUnit(size_t snap_idx, const fs::path& canonical_path,
   out_fixups = {};
   out_inactive_spans.clear();
   out_module = Module{};
-  auto arena = ensure_arena(out_module);
+  auto arena = EnsureArena(out_module);
   {
     AstArenaScope scope(arena.get());
     AstReader ar{reader, &out_fixups, nullptr, nullptr};
@@ -172,15 +172,15 @@ bool StdSnapshot::DecodeUnit(size_t snap_idx, const fs::path& canonical_path,
     return false;
   }
   // Rebuild constant_index and alias_index for O(1) lookup by user units.
-  out_module.constant_index = std::make_unique<StringUnorderedMap<size_t>>();
-  out_module.alias_index = std::make_unique<StringUnorderedMap<size_t>>();
-  out_module.constant_index->reserve(out_module.constants.size());
-  out_module.alias_index->reserve(out_module.aliases.size());
-  for (size_t i = 0; i < out_module.constants.size(); ++i) {
-    (*out_module.constant_index)[out_module.constants[i].name] = i;
+  out_module.m_ConstantIndex = std::make_unique<StringUnorderedMap<size_t>>();
+  out_module.m_AliasIndex = std::make_unique<StringUnorderedMap<size_t>>();
+  out_module.m_ConstantIndex->reserve(out_module.m_Constants.size());
+  out_module.m_AliasIndex->reserve(out_module.m_Aliases.size());
+  for (size_t i = 0; i < out_module.m_Constants.size(); ++i) {
+    (*out_module.m_ConstantIndex)[out_module.m_Constants[i].m_Name] = i;
   }
-  for (size_t i = 0; i < out_module.aliases.size(); ++i) {
-    (*out_module.alias_index)[out_module.aliases[i].name] = i;
+  for (size_t i = 0; i < out_module.m_Aliases.size(); ++i) {
+    (*out_module.m_AliasIndex)[out_module.m_Aliases[i].m_Name] = i;
   }
   return true;
 }

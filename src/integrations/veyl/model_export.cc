@@ -95,7 +95,7 @@ std::expected<std::vector<std::string>, std::string> Names(
 void Reject(Source& entry, const Unit& unit, Span span,
             const std::string& message) {
   RecordFailure(entry, Diagnostic{"E0005", "Veyl model: " + message, span,
-                                  unit.source->Locate(span)});
+                                  unit.m_Source->Locate(span)});
 }
 
 struct DiskSources final : SourceProvider {
@@ -105,13 +105,13 @@ struct DiskSources final : SourceProvider {
 bool CheckImports(Program& program, const Selection& selection) {
   // Follow both module and selected-symbol imports. Retain predecessor indices,
   // not a copy of the entire chain per module.
-  std::vector<size_t> parent(program.units.size(), SIZE_MAX);
+  std::vector<size_t> parent(program.m_Units.size(), SIZE_MAX);
   std::vector<size_t> queue{0};
   parent[0] = 0;
   for (size_t i = 0; i < queue.size(); ++i) {
-    const auto& unit = *program.units[queue[i]];
-    for (const auto& edge : unit.module.imports) {
-      const auto top = edge.path.substr(0, edge.path.find('.'));
+    const auto& unit = *program.m_Units[queue[i]];
+    for (const auto& edge : unit.m_Module.m_Imports) {
+      const auto top = edge.m_Path.substr(0, edge.m_Path.find('.'));
       if (top == selection.generated || top == "veyl_models") {
         std::string chain;
         std::vector<size_t> path;
@@ -122,22 +122,22 @@ bool CheckImports(Program& program, const Selection& selection) {
           }
         }
         for (auto it = path.rbegin(); it != path.rend(); ++it) {
-          chain += DisplayName(program.units[*it]->module.name) + " -> ";
+          chain += DisplayName(program.m_Units[*it]->m_Module.m_Name) + " -> ";
         }
-        Reject(*program.units[0]->source, unit, edge.span,
-               "generated import cycle: " + chain + DisplayName(edge.path) +
-                   " -> " + DisplayName(program.units[0]->module.name));
+        Reject(*program.m_Units[0]->m_Source, unit, edge.m_Span,
+               "generated import cycle: " + chain + DisplayName(edge.m_Path) +
+                   " -> " + DisplayName(program.m_Units[0]->m_Module.m_Name));
         return false;
       }
       size_t next = SIZE_MAX;
-      if (auto found = unit.import_paths.find(edge.path);
-          found != unit.import_paths.end()) {
+      if (auto found = unit.m_ImportPaths.find(edge.m_Path);
+          found != unit.m_ImportPaths.end()) {
         next = found->second;
-      } else if (auto sym = unit.symbol_paths.find(edge.path);
-                 sym != unit.symbol_paths.end()) {
-        next = sym->second.unit;
+      } else if (auto sym = unit.m_SymbolPaths.find(edge.m_Path);
+                 sym != unit.m_SymbolPaths.end()) {
+        next = sym->second.m_Unit;
       }
-      if (next < parent.size() && !program.units[next]->shipped_std &&
+      if (next < parent.size() && !program.m_Units[next]->m_ShippedStd &&
           parent[next] == SIZE_MAX) {
         parent[next] = queue[i];
         queue.push_back(next);
@@ -247,15 +247,15 @@ struct Exporter {
   Exporter(const Program& p, const Selection& s)
       : program(p),
         selection(s),
-        entry(*p.units.front()->source),
+        entry(*p.m_Units.front()->m_Source),
         schema("@ui 2\n@module " + s.module + "\n") {}
 
   const Unit* Owner(const std::string& path) {
     const auto sep = path.rfind("::");
     if (sep != std::string::npos) {
       const auto prefix = path.substr(0, sep);
-      for (const auto& unit : program.units) {
-        if (!unit->shipped_std && DisplayName(unit->module.name) == prefix) {
+      for (const auto& unit : program.m_Units) {
+        if (!unit->m_ShippedStd && DisplayName(unit->m_Module.m_Name) == prefix) {
           return unit.get();
         }
       }
@@ -275,18 +275,18 @@ struct Exporter {
                    const std::vector<T>& decls) {
     const auto name = path.substr(path.rfind("::") + 2);
     for (const auto& type : decls) {
-      if (type.name != name) {
+      if (type.m_Name != name) {
         continue;
       }
-      if (!type.public_symbol || unit.module.is_pkg_only(name) ||
-          unit.module.is_std_only(name)) {
-        Reject(entry, unit, type.span,
+      if (!type.public_symbol || unit.m_Module.IsPkgOnly(name) ||
+          unit.m_Module.IsStdOnly(name)) {
+        Reject(entry, unit, type.m_Span,
                path + " must be public outside its package");
         return nullptr;
       }
       if (!type.generics.empty() || !type.target_conditions.empty() ||
           type.has_destructor()) {
-        Reject(entry, unit, type.span,
+        Reject(entry, unit, type.m_Span,
                path +
                    " must be unconditional, concrete and have no custom "
                    "destructor");
@@ -295,7 +295,7 @@ struct Exporter {
       if (!types.insert(name).second || name == "bool" || name == "f64" ||
           name == "i64" || name == "string" || name == "model" ||
           name == "list") {
-        Reject(entry, unit, type.span,
+        Reject(entry, unit, type.m_Span,
                "duplicate or reserved portable type name " + name);
         return nullptr;
       }
@@ -321,7 +321,7 @@ struct Exporter {
     if (!origins.empty()) {
       origins += ",\n";
     }
-    const auto path = unit.runtime_path;
+    const auto path = unit.m_RuntimePath;
     if (path.empty() || fs::path(path).is_absolute() ||
         path.starts_with("../")) {
       Reject(entry, unit, span, "missing relative module path for " + name);
@@ -330,7 +330,7 @@ struct Exporter {
     origins += "    {\"id\":" + Agni::Support::JsonString(selection.module + "." + name) +
                ",\"kind\":" + Agni::Support::JsonString(kind) +
                ",\"file\":" + Agni::Support::JsonString(path) + ",\"native\":" +
-               Agni::Support::JsonString(DisplayName(unit.module.name) + "::" + name) +
+               Agni::Support::JsonString(DisplayName(unit.m_Module.m_Name) + "::" + name) +
                ",\"start\":" + std::to_string(span.m_Start) +
                ",\"end\":" + std::to_string(span.m_End) +
                ",\"generatedStart\":" + std::to_string(start) +
@@ -354,70 +354,70 @@ struct Exporter {
     if (!unit) {
       return false;
     }
-    const auto* type = Resolve(*unit, path, unit->module.enumerations);
+    const auto* type = Resolve(*unit, path, unit->m_Module.m_Enumerations);
     if (!type) {
       return false;
     }
-    if (!type->has_backing_int() || type->repr_type->name != "i32" ||
-        type->variants.empty()) {
-      Reject(entry, *unit, type->span,
+    if (!type->HasBackingInt() || type->m_ReprType->m_Name != "i32" ||
+        type->m_Variants.empty()) {
+      Reject(entry, *unit, type->m_Span,
              path + " requires a closed native enum with i32 backing");
       return false;
     }
     std::map<int32_t, const Variant*> variants;
-    for (const auto& variant : type->variants) {
-      if (!variant.fields.empty() || !variant.discriminant ||
-          !variant.has_discriminant || variant.inactive ||
-          !variant.target_conditions.empty() ||
-          variant.discriminant_value < std::numeric_limits<int32_t>::min() ||
-          variant.discriminant_value > std::numeric_limits<int32_t>::max()) {
-        Reject(entry, *unit, variant.span,
-               path + "." + variant.name +
+    for (const auto& variant : type->m_Variants) {
+      if (!variant.m_Fields.empty() || !variant.m_Discriminant ||
+          !variant.m_HasDiscriminant || variant.m_Inactive ||
+          !variant.m_TargetConditions.empty() ||
+          variant.m_DiscriminantValue < std::numeric_limits<int32_t>::min() ||
+          variant.m_DiscriminantValue > std::numeric_limits<int32_t>::max()) {
+        Reject(entry, *unit, variant.m_Span,
+               path + "." + variant.m_Name +
                    " requires an explicit, unconditional signed 32-bit tag");
         return false;
       }
-      variants.emplace(static_cast<int32_t>(variant.discriminant_value),
+      variants.emplace(static_cast<int32_t>(variant.m_DiscriminantValue),
                        &variant);
     }
     const auto& name = type->name;
-    enum_types.emplace(type->type.name.str(), name);
-    if (!Mark(*unit, name, "enum", type->span, "\n@enum " + name + " {\n", 7)) {
+    enum_types.emplace(type->m_Type.m_Name.Str(), name);
+    if (!Mark(*unit, name, "enum", type->m_Span, "\n@enum " + name + " {\n", 7)) {
       return false;
     }
     std::string mapping =
         "(value: &Native_" + name + "): i32 {\n    return match value {\n";
     for (const auto& [tag, variant] : variants) {
       mapping +=
-          "        ." + variant->name + " => " + std::to_string(tag) + ",\n";
-      if (!Mark(*unit, name + "." + variant->name, "member", variant->span,
-                "    " + variant->name + " = " + std::to_string(tag) + ",\n", 4,
+          "        ." + variant->m_Name + " => " + std::to_string(tag) + ",\n";
+      if (!Mark(*unit, name + "." + variant->m_Name, "member", variant->m_Span,
+                "    " + variant->m_Name + " = " + std::to_string(tag) + ",\n", 4,
                 ",\"tag\":" + std::to_string(tag))) {
         return false;
       }
     }
     schema += "}\n";
-    return Helper(*unit, type->span, name + "_tag", mapping + "    };\n}") &&
-           Helper(*unit, type->span, name + "_from_tag",
+    return Helper(*unit, type->m_Span, name + "_tag", mapping + "    };\n}") &&
+           Helper(*unit, type->m_Span, name + "_from_tag",
                   "(tag: i32): Native_" + name + "? { return Native_" + name +
                       ".from_raw(tag); }");
   }
 
   bool EmitField(const Unit& unit, const Structure& type, const Field& field) {
-    const auto label = type.name + "." + field.name;
-    if (!field.public_symbol || field.package_only) {
-      Reject(entry, unit, field.span,
+    const auto label = type.m_Name + "." + field.m_Name;
+    if (!field.m_PublicSymbol || field.m_PackageOnly) {
+      Reject(entry, unit, field.m_Span,
              label + " must be a public field outside its package");
       return false;
     }
-    const bool optional = field.type.form == Type::Optional;
-    const auto& base = optional ? *field.type.element : field.type;
-    const auto& key = base.name.str();
+    const bool optional = field.m_Type.m_Form == Type::Form::Optional;
+    const auto& base = optional ? *field.m_Type.m_Element : field.m_Type;
+    const auto& key = base.m_Name.Str();
     const bool text = is_owned_string_type(base);
     const auto member = enum_types.find(key);
-    if (base.form != Type::Named ||
+    if (base.m_Form != Type::Form::Named ||
         (!text && member == enum_types.end() && key != "i64" && key != "bool" &&
          key != "f64")) {
-      Reject(entry, unit, field.span,
+      Reject(entry, unit, field.m_Span,
              label +
                  " has no lossless portable projection. "
                  "Use bool, i64, f64, owned String or a selected i32 enum, "
@@ -431,8 +431,8 @@ struct Exporter {
     const auto qualified_type = member == enum_types.end()
                                     ? portable
                                     : selection.module + "." + portable;
-    if (!Mark(unit, label, "field", field.span,
-              "    " + field.name + ": " + portable + suffix + ";\n", 4,
+    if (!Mark(unit, label, "field", field.m_Span,
+              "    " + field.m_Name + ": " + portable + suffix + ";\n", 4,
               ",\"type\":" + Agni::Support::JsonString(qualified_type) +
                   ",\"optional\":" + (optional ? "true" : "false"))) {
       return false;
@@ -441,10 +441,10 @@ struct Exporter {
     const std::string result = text                         ? "StringView"
                                : member != enum_types.end() ? "i32"
                                                             : key;
-    const auto field_access = "value." + field.name;
+    const auto field_access = "value." + field.m_Name;
     const bool is_enum = member != enum_types.end();
     std::string signature =
-        "(value: &Native_" + type.name + "): " + result + suffix;
+        "(value: &Native_" + type.m_Name + "): " + result + suffix;
     if (optional && (is_enum || text)) {
       const std::string converted =
           text ? "present.view()" : member->second + "_tag(present)";
@@ -457,7 +457,7 @@ struct Exporter {
       signature +=
           " { return " + field_access + (text ? ".view()" : "") + "; }";
     }
-    return Helper(unit, field.span, type.name + "_" + field.name, signature);
+    return Helper(unit, field.m_Span, type.m_Name + "_" + field.m_Name, signature);
   }
 
   bool EmitRecord(const std::string& path,
@@ -466,25 +466,25 @@ struct Exporter {
     if (!unit) {
       return false;
     }
-    const auto* type = Resolve(*unit, path, unit->module.structures);
+    const auto* type = Resolve(*unit, path, unit->m_Module.m_Structures);
     if (!type) {
       return false;
     }
-    if (type->c_layout || type->c_enum || type->c_opaque || type->ref_struct ||
-        type->linear || type->distinct) {
+    if (type->m_CLayout || type->m_CEnum || type->m_COpaque || type->m_RefStruct ||
+        type->m_Linear || type->m_Distinct) {
       Reject(entry, *unit, type->span,
              path + " requires an owned native struct");
       return false;
     }
-    if (!Mark(*unit, type->name, "record", type->span,
-              "\n@record " + type->name + " {\n", 9,
-              fields.size() == type->fields.size() ? ",\"partial\":false"
+    if (!Mark(*unit, type->m_Name, "record", type->span,
+              "\n@record " + type->m_Name + " {\n", 9,
+              fields.size() == type->m_Fields.size() ? ",\"partial\":false"
                                                    : ",\"partial\":true")) {
       return false;
     }
     for (const auto& name : fields) {
-      auto field = std::ranges::find(type->fields, name, &Field::name);
-      if (field == type->fields.end()) {
+      auto field = std::ranges::find(type->m_Fields, name, &Field::m_Name);
+      if (field == type->m_Fields.end()) {
         Reject(entry, *unit, type->span,
                std::string("unknown field ")
                    .append(path)

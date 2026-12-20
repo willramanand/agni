@@ -28,12 +28,12 @@ struct ExpectedDiagnostic
 auto CheckFixture(std::string_view body) -> std::vector<Diagnostic>
 {
     Program program;
-    program.units.push_back(testing::ParseModule(body, "local", false));
-    program.order = {0};
+    program.m_Units.push_back(testing::ParseModule(body, "local", false));
+    program.m_Order = {0};
     ClearThreadBail();
     check(program, false);
     ClearThreadBail();
-    return program.units.front()->source->m_Diagnostics;
+    return program.m_Units.front()->m_Source->m_Diagnostics;
 }
 
 void VerifyDiagnostics(std::string_view body, const std::vector<ExpectedDiagnostic>& expected, const char* context)

@@ -15,12 +15,12 @@ void AstEncoder::WriteTargetPred(const TargetPredicate& p) {
   if (!dg.ok || !w.CountNode()) {
     return;
   }
-  w.WriteU8(static_cast<uint8_t>(p.kind));
-  w.WriteString(p.predicate);
-  w.WriteString(p.value);
-  w.WriteSpan(p.span);
-  w.VecSize(p.children.size());
-  for (const auto& c : p.children) {
+  w.WriteU8(static_cast<uint8_t>(p.m_Kind));
+  w.WriteString(p.m_Predicate);
+  w.WriteString(p.m_Value);
+  w.WriteSpan(p.m_Span);
+  w.VecSize(p.m_Children.size());
+  for (const auto& c : p.m_Children) {
     WriteTargetPred(c);
   }
 }
@@ -33,26 +33,26 @@ void AstEncoder::WriteTargetPreds(const std::vector<TargetPredicate>& v) {
 }
 
 void AstEncoder::WriteBuiltinAnn(const BuiltinAnnotation& a) {
-  w.WriteString(a.space);
-  w.WriteString(a.name);
-  w.WriteBool(a.number.has_value());
-  if (a.number) {
-    w.WriteVarUint(*a.number);
+  w.WriteString(a.m_Space);
+  w.WriteString(a.m_Name);
+  w.WriteBool(a.m_Number.has_value());
+  if (a.m_Number) {
+    w.WriteVarUint(*a.m_Number);
   }
-  w.WriteBool(a.text.has_value());
-  if (a.text) {
-    w.WriteString(*a.text);
+  w.WriteBool(a.m_Text.has_value());
+  if (a.m_Text) {
+    w.WriteString(*a.m_Text);
   }
-  w.WriteSpan(a.span);
-  w.VecSize(a.more_texts.size());
-  for (const auto& mt : a.more_texts) {
+  w.WriteSpan(a.m_Span);
+  w.VecSize(a.m_MoreTexts.size());
+  for (const auto& mt : a.m_MoreTexts) {
     w.WriteString(mt);
   }
-  w.WriteBool(a.constant.has_value());
-  if (a.constant) {
-    w.WriteString(*a.constant);
+  w.WriteBool(a.m_Constant.has_value());
+  if (a.m_Constant) {
+    w.WriteString(*a.m_Constant);
   }
-  w.WriteSpan(a.constant_span);
+  w.WriteSpan(a.m_ConstantSpan);
 }
 
 void AstEncoder::WriteBuiltinAnns(const std::vector<BuiltinAnnotation>& v) {
@@ -63,18 +63,18 @@ void AstEncoder::WriteBuiltinAnns(const std::vector<BuiltinAnnotation>& v) {
 }
 
 void AstEncoder::WriteUserAnn(const UserAnnotation& u) {
-  w.WriteString(u.path);
-  w.VecSize(u.segment_spans.size());
-  for (const auto& s : u.segment_spans) {
+  w.WriteString(u.m_Path);
+  w.VecSize(u.m_SegmentSpans.size());
+  for (const auto& s : u.m_SegmentSpans) {
     w.WriteSpan(s);
   }
-  w.WriteSpan(u.path_span);
-  w.WriteSpan(u.span);
-  WriteOptExpr(u.init.get());
-  w.WriteString(u.resolved_struct);
-  w.WriteString(u.canonical_value);
-  w.WriteString(u.display_value);
-  WriteOptExpr(u.evaluated.get());
+  w.WriteSpan(u.m_PathSpan);
+  w.WriteSpan(u.m_Span);
+  WriteOptExpr(u.m_Init.get());
+  w.WriteString(u.m_ResolvedStruct);
+  w.WriteString(u.m_CanonicalValue);
+  w.WriteString(u.m_DisplayValue);
+  WriteOptExpr(u.m_Evaluated.get());
 }
 
 void AstEncoder::WriteUserAnns(const std::vector<UserAnnotation>& v) {
@@ -85,10 +85,10 @@ void AstEncoder::WriteUserAnns(const std::vector<UserAnnotation>& v) {
 }
 
 void AstEncoder::WriteTypeArg(const TypeArgument& a) {
-  WriteType(a.type);
-  WriteOptExpr(a.value.get());
-  w.WriteSpan(a.span);
-  w.WriteBool(a.resolved);
+  WriteType(a.m_Type);
+  WriteOptExpr(a.m_Value.get());
+  w.WriteSpan(a.m_Span);
+  w.WriteBool(a.m_Resolved);
 }
 
 void AstEncoder::WriteTypeArgs(const TypeArguments& args) {
@@ -103,79 +103,79 @@ void AstEncoder::WriteType(const Type& t) {
   if (!dg.ok || !w.CountNode()) {
     return;
   }
-  uint16_t flags = static_cast<uint16_t>(t.form) & 0x0Fu;
-  if (t.self_spelled) {
+  uint16_t flags = static_cast<uint16_t>(t.m_Form) & 0x0Fu;
+  if (t.m_SelfSpelled) {
     flags |= (1u << 4);
   }
-  if (t.length != 0) {
+  if (t.m_Length != 0) {
     flags |= (1u << 5);
   }
-  if (!t.length_text.Empty()) {
+  if (!t.m_LengthText.Empty()) {
     flags |= (1u << 6);
   }
-  if (!t.spelling.Empty()) {
+  if (!t.m_Spelling.Empty()) {
     flags |= (1u << 7);
   }
-  if (t.length_expr) {
+  if (t.m_LengthExpr) {
     flags |= (1u << 8);
   }
-  if (t.element) {
+  if (t.m_Element) {
     flags |= (1u << 9);
   }
-  if (t.error) {
+  if (t.m_Error) {
     flags |= (1u << 10);
   }
-  if (t.traits) {
+  if (t.m_Traits) {
     flags |= (1u << 11);
   }
-  if (t.args) {
+  if (t.m_Args) {
     flags |= (1u << 12);
   }
-  if (t.params) {
+  if (t.m_Params) {
     flags |= (1u << 13);
   }
-  if (!t.parameter_scope.Empty()) {
+  if (!t.m_ParameterScope.Empty()) {
     flags |= (1u << 14);
   }
   w.WriteU16(flags);
-  w.WriteString(t.name.str());
-  if (!t.parameter_scope.Empty()) {
-    w.WriteString(t.parameter_scope);
+  w.WriteString(t.m_Name.Str());
+  if (!t.m_ParameterScope.Empty()) {
+    w.WriteString(t.m_ParameterScope);
   }
-  if (t.length != 0) {
-    w.WriteVarUint(t.length);
+  if (t.m_Length != 0) {
+    w.WriteVarUint(t.m_Length);
   }
-  if (!t.length_text.Empty()) {
-    w.WriteString(t.length_text);
+  if (!t.m_LengthText.Empty()) {
+    w.WriteString(t.m_LengthText);
   }
-  if (!t.spelling.Empty()) {
-    w.WriteString(t.spelling);
+  if (!t.m_Spelling.Empty()) {
+    w.WriteString(t.m_Spelling);
   }
-  if (t.length_expr) {
-    WriteExpr(*t.length_expr);
+  if (t.m_LengthExpr) {
+    WriteExpr(*t.m_LengthExpr);
   }
-  if (t.element) {
-    WriteType(*t.element);
+  if (t.m_Element) {
+    WriteType(*t.m_Element);
   }
-  if (t.error) {
-    WriteType(*t.error);
+  if (t.m_Error) {
+    WriteType(*t.m_Error);
   }
-  if (t.traits) {
-    w.WriteVarUint(PackTraits(*t.traits));
+  if (t.m_Traits) {
+    w.WriteVarUint(PackTraits(*t.m_Traits));
   }
-  if (t.args) {
-    WriteTypeArgs(*t.args);
+  if (t.m_Args) {
+    WriteTypeArgs(*t.m_Args);
   }
-  if (t.params) {
-    w.VecSize(t.params->size());
-    for (const auto& p : *t.params) {
+  if (t.m_Params) {
+    w.VecSize(t.m_Params->size());
+    for (const auto& p : *t.m_Params) {
       WriteType(p);
     }
   }
 }
 
 void AstEncoder::WriteOptType(const OptionalType& ot) {
-  w.WriteBool(ot.has_value());
+  w.WriteBool(ot.HasValue());
   if (ot) {
     WriteType(*ot);
   }
@@ -186,86 +186,86 @@ void AstEncoder::WriteGenericParam(const GenericParam& g) {
   if (!dg.ok || !w.CountNode()) {
     return;
   }
-  w.WriteString(g.name);
-  w.WriteSpan(g.span);
-  w.VecSize(g.bounds.size());
-  for (const auto& b : g.bounds) {
+  w.WriteString(g.m_Name);
+  w.WriteSpan(g.m_Span);
+  w.VecSize(g.m_Bounds.size());
+  for (const auto& b : g.m_Bounds) {
     w.WriteString(b);
   }
-  WriteOptType(g.const_type);
+  WriteOptType(g.m_ConstType);
   uint32_t flags = 0;
-  if (g.linear) {
+  if (g.m_Linear) {
     flags |= (1u << 0);
   }
-  if (g.ref) {
+  if (g.m_Ref) {
     flags |= (1u << 1);
   }
-  if (g.copy_bound) {
+  if (g.m_CopyBound) {
     flags |= (1u << 2);
   }
-  if (g.linear_bound) {
+  if (g.m_LinearBound) {
     flags |= (1u << 3);
   }
-  if (g.plain_bound) {
+  if (g.m_PlainBound) {
     flags |= (1u << 4);
   }
-  if (g.share_bound) {
+  if (g.m_ShareBound) {
     flags |= (1u << 5);
   }
-  if (g.transfer_bound) {
+  if (g.m_TransferBound) {
     flags |= (1u << 6);
   }
-  if (g.reload_safe_bound) {
+  if (g.m_ReloadSafeBound) {
     flags |= (1u << 7);
   }
-  if (g.record_bound) {
+  if (g.m_RecordBound) {
     flags |= (1u << 8);
   }
-  if (g.enum_bound) {
+  if (g.m_EnumBound) {
     flags |= (1u << 9);
   }
-  if (g.fn_bound_mutable) {
+  if (g.m_FnBoundMutable) {
     flags |= (1u << 10);
   }
-  if (g.fn_bound_once) {
+  if (g.m_FnBoundOnce) {
     flags |= (1u << 11);
   }
-  if (g.requires_result_free) {
+  if (g.m_RequiresResultFree) {
     flags |= (1u << 12);
   }
-  if (g.requires_shared_borrows) {
+  if (g.m_RequiresSharedBorrows) {
     flags |= (1u << 13);
   }
-  if (g.no_drop_bound) {
+  if (g.m_NoDropBound) {
     flags |= (1u << 14);
   }
-  if (g.owned_bound) {
+  if (g.m_OwnedBound) {
     flags |= (1u << 15);
   }
-  if (g.fn_bound_lending) {
+  if (g.m_FnBoundLending) {
     flags |= (1u << 16);
   }
   w.WriteU32(flags);
-  WriteOptType(g.default_type);
-  WriteType(g.type);
-  w.VecSize(g.bound_args.size());
-  for (const auto& ba : g.bound_args) {
+  WriteOptType(g.m_DefaultType);
+  WriteType(g.m_Type);
+  w.VecSize(g.m_BoundArgs.size());
+  for (const auto& ba : g.m_BoundArgs) {
     w.WriteBool(ba != nullptr);
     if (ba) {
       WriteTypeArgs(*ba);
     }
   }
-  w.VecSize(g.interface_args.size());
-  for (const auto& ia : g.interface_args) {
+  w.VecSize(g.m_InterfaceArgs.size());
+  for (const auto& ia : g.m_InterfaceArgs) {
     w.VecSize(ia.size());
     for (const auto& t : ia) {
       WriteType(t);
     }
   }
-  WriteOptType(g.fn_bound);
-  WriteOptType(g.fn_signature);
-  w.VecSize(g.projections.size());
-  for (const auto& proj : g.projections) {
+  WriteOptType(g.m_FnBound);
+  WriteOptType(g.m_FnSignature);
+  w.VecSize(g.m_Projections.size());
+  for (const auto& proj : g.m_Projections) {
     WriteGenericParam(proj);
   }
 }

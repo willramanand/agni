@@ -20,57 +20,57 @@ namespace Agni {
 namespace {
 bool Representable(const Program& program, const Type& t,
                    std::set<std::string>& seen, std::string& reason) {
-  if (t.form == Type::Named) {
-    if (t.name == "bool" || t.integer() || t.floating() || t.character() ||
-        t.string_view()) {
+  if (t.m_Form == Type::Form::Named) {
+    if (t.m_Name == "bool" || t.Integer() || t.Floating() || t.Character() ||
+        t.StringView()) {
       return true;
     }
-    if (const auto en = program.enumerations->find(t.name);
-        en != program.enumerations->end()) {
-      for (const auto& variant : en->second->variants) {
-        if (!variant.inactive && !variant.fields.empty()) {
-          reason = display_type(t) + " (payload-carrying enum)";
+    if (const auto en = program.m_Enumerations->find(t.m_Name);
+        en != program.m_Enumerations->end()) {
+      for (const auto& variant : en->second->m_Variants) {
+        if (!variant.m_Inactive && !variant.m_Fields.empty()) {
+          reason = DisplayType(t) + " (payload-carrying enum)";
           return false;
         }
       }
       return true;
     }
-    if (const auto st = program.structures->find(t.name);
-        st != program.structures->end()) {
+    if (const auto st = program.m_Structures->find(t.m_Name);
+        st != program.m_Structures->end()) {
       const Structure& nested = *st->second;
-      if (nested.c_union || nested.distinct || nested.c_enum ||
-          nested.c_opaque || nested.linear || nested.tuple ||
-          !nested.type.copyable()) {
-        reason = display_type(t);
+      if (nested.m_CUnion || nested.m_Distinct || nested.m_CEnum ||
+          nested.m_COpaque || nested.m_Linear || nested.m_Tuple ||
+          !nested.m_Type.Copyable()) {
+        reason = DisplayType(t);
         return false;
       }
-      if (!seen.insert(nested.type.name.str()).second) {
+      if (!seen.insert(nested.m_Type.m_Name.Str()).second) {
         return true;
       }
-      for (const auto& f : nested.fields) {
-        if (!f.type.copyable() ||
-            !Representable(program, f.type, seen, reason)) {
+      for (const auto& f : nested.m_Fields) {
+        if (!f.m_Type.Copyable() ||
+            !Representable(program, f.m_Type, seen, reason)) {
           if (reason.empty()) {
-            reason = display_type(f.type);
+            reason = DisplayType(f.m_Type);
           }
-          seen.erase(nested.type.name.str());
+          seen.erase(nested.m_Type.m_Name.Str());
           return false;
         }
       }
-      seen.erase(nested.type.name.str());
+      seen.erase(nested.m_Type.m_Name.Str());
       return true;
     }
-    reason = display_type(t);
+    reason = DisplayType(t);
     return false;
   }
-  if (t.form == Type::Array) {
-    if (t.length == Type::unsized || !t.element) {
-      reason = display_type(t);
+  if (t.m_Form == Type::Form::Array) {
+    if (t.m_Length == Type::k_Unsized || !t.m_Element) {
+      reason = DisplayType(t);
       return false;
     }
-    return Representable(program, *t.element, seen, reason);
+    return Representable(program, *t.m_Element, seen, reason);
   }
-  reason = display_type(t);
+  reason = DisplayType(t);
   return false;
 }
 uint8_t AnnotationTargets(const BuiltinAnnotation& annotation) {
@@ -88,10 +88,10 @@ uint8_t AnnotationTargets(const BuiltinAnnotation& annotation) {
       targets |= 1U << 4;
     }
   };
-  if (annotation.text) {
-    add_target(*annotation.text);
+  if (annotation.m_Text) {
+    add_target(*annotation.m_Text);
   }
-  for (const auto& more : annotation.more_texts) {
+  for (const auto& more : annotation.m_MoreTexts) {
     add_target(more);
   }
 
@@ -102,54 +102,54 @@ uint8_t AnnotationTargets(const BuiltinAnnotation& annotation) {
 void CheckAnnotationDeclarations(Program& program, const PhaseUnits& units,
                                  DeclarationRecovery& recovery) {
   for (size_t index : units.DeclarationOrder()) {
-    auto& unit = program.units[index];
-    for (auto& structure : unit->module.structures) {
+    auto& unit = program.m_Units[index];
+    for (auto& structure : unit->m_Module.m_Structures) {
       const BuiltinAnnotation* meta_ann = nullptr;
-      for (const auto& a : structure.annotations) {
-        if (a.space == "meta" && a.name == "annotation") {
+      for (const auto& a : structure.m_Annotations) {
+        if (a.m_Space == "meta" && a.m_Name == "annotation") {
           meta_ann = &a;
           break;
         }
       }
-      if (!meta_ann || structure.poisoned) {
+      if (!meta_ann || structure.m_Poisoned) {
         continue;
       }
 
-      structure.meta_annotation_targets = AnnotationTargets(*meta_ann);
-      recovery.Check(*unit->source, structure, [&]() -> SemaBailKind {
-        if (!structure.generics.empty()) {
+      structure.m_MetaAnnotationTargets = AnnotationTargets(*meta_ann);
+      recovery.Check(*unit->m_Source, structure, [&]() -> SemaBailKind {
+        if (!structure.m_Generics.empty()) {
           return FailNonThrowing(
-              *unit->source, "E0901",
+              *unit->m_Source, "E0901",
               "generic `@meta::annotation` structs are not supported",
-              structure.span);
+              structure.m_Span);
         }
-        if (structure.c_union || structure.distinct || structure.c_enum ||
-            structure.c_opaque || structure.linear) {
+        if (structure.m_CUnion || structure.m_Distinct || structure.m_CEnum ||
+            structure.m_COpaque || structure.m_Linear) {
           return FailNonThrowing(
-              *unit->source, "E0807",
-              "@meta::annotation cannot mark '" + structure.name + "'",
-              structure.span);
+              *unit->m_Source, "E0807",
+              "@meta::annotation cannot mark '" + structure.m_Name + "'",
+              structure.m_Span);
         }
-        if (!structure.type.copyable()) {
+        if (!structure.m_Type.Copyable()) {
           return FailNonThrowing(
-              *unit->source, "E0807",
-              "@meta::annotation struct '" + structure.name + "' must be Copy",
-              structure.span);
+              *unit->m_Source, "E0807",
+              "@meta::annotation struct '" + structure.m_Name + "' must be Copy",
+              structure.m_Span);
         }
-        for (const auto& field : structure.fields) {
-          std::set<std::string> seen{structure.type.name.str()};
+        for (const auto& field : structure.m_Fields) {
+          std::set<std::string> seen{structure.m_Type.m_Name.Str()};
           std::string bad;
-          if (!field.type.copyable() ||
-              !Representable(program, field.type, seen, bad)) {
+          if (!field.m_Type.Copyable() ||
+              !Representable(program, field.m_Type, seen, bad)) {
             if (bad.empty()) {
-              bad = display_type(field.type);
+              bad = DisplayType(field.m_Type);
             }
             return FailNonThrowing(
-                *unit->source, "E0807",
-                "@meta::annotation struct '" + structure.name + "' field '" +
-                    field.name + "' has non-const-representable type `" + bad +
+                *unit->m_Source, "E0807",
+                "@meta::annotation struct '" + structure.m_Name + "' field '" +
+                    field.m_Name + "' has non-const-representable type `" + bad +
                     "`",
-                field.span);
+                field.m_Span);
           }
         }
         return SemaBailKind::None;

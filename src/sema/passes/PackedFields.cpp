@@ -16,33 +16,33 @@ namespace Agni
 
 void CheckPackedFields(Unit& unit, DeclarationRecovery& recovery)
 {
-    for (auto& structure : unit.module.structures)
+    for (auto& structure : unit.m_Module.m_Structures)
     {
-        if (structure.c_union || layout::PackedCap(structure.annotations) == 0)
+        if (structure.m_CUnion || layout::PackedCap(structure.m_Annotations) == 0)
         {
             continue;
         }
-        recovery.Check(*unit.source, structure,
+        recovery.Check(*unit.m_Source, structure,
                        [&]() -> SemaBailKind
                        {
-                           if (structure.destructor)
+                           if (structure.m_Destructor)
                            {
-                               return FailNonThrowing(*unit.source, "E0833",
-                                                      "packed struct '" + structure.name +
+                               return FailNonThrowing(*unit.m_Source, "E0833",
+                                                      "packed struct '" + structure.m_Name +
                                                           "' cannot have a destructor (packed fields are "
                                                           "cleanup-free)",
-                                                      structure.span);
+                                                      structure.m_Span);
                            }
-                           for (const auto& field : structure.fields)
+                           for (const auto& field : structure.m_Fields)
                            {
-                               if (field.type.needs_cleanup())
+                               if (field.m_Type.NeedsCleanup())
                                {
                                    return FailNonThrowing(
-                                       *unit.source, "E0833",
-                                       "packed field '" + field.name + "' has type " + display_type(field.type) +
+                                       *unit.m_Source, "E0833",
+                                       "packed field '" + field.m_Name + "' has type " + DisplayType(field.m_Type) +
                                            ", which needs cleanup (packed fields are cleanup-free); "
                                            "keep owning values outside the packed record",
-                                       field.span);
+                                       field.m_Span);
                                }
                            }
                            return SemaBailKind::None;

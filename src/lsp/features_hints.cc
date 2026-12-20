@@ -72,17 +72,17 @@ bool TypeQualified(const std::string& text, size_t callee,
   return std::string_view(text).substr(start, callee - 1 - start) == type;
 }
 bool TypeHasParam(const Type& t) {
-  if (t.form == Type::Parameter ||
-      (t.form == Type::Named && t.name.str() == "Self") ||
-      (t.traits && t.traits->parametric)) {
+  if (t.m_Form == Type::Form::Parameter ||
+      (t.m_Form == Type::Form::Named && t.m_Name.Str() == "Self") ||
+      (t.m_Traits && t.m_Traits->m_Parametric)) {
     return true;
   }
-  if ((t.element && TypeHasParam(*t.element)) ||
-      (t.error && TypeHasParam(*t.error))) {
+  if ((t.m_Element && TypeHasParam(*t.m_Element)) ||
+      (t.m_Error && TypeHasParam(*t.m_Error))) {
     return true;
   }
-  if ((t.signature_leaf() || t.is_tuple_type()) && t.params) {
-    for (const auto& param : *t.params) {
+  if ((t.SignatureLeaf() || t.IsTupleType()) && t.m_Params) {
+    for (const auto& param : *t.m_Params) {
       if (TypeHasParam(param)) {
         return true;
       }
@@ -105,33 +105,33 @@ std::shared_ptr<const HintIndex> BuildHintIndex(const Analysis& analysis) {
   auto index = std::make_shared<HintIndex>();
   const auto& text = analysis.source->m_Text;
   const auto& path = analysis.source->m_Path;
-  const auto& references = analysis.index.references;
+  const auto& references = analysis.index.m_References;
   index->scan = ScanText(text);
   const auto& frames = index->scan.frames;
   std::vector<IntervalIndex::Entry> calls;
   for (size_t id = 0; id < references.size(); ++id) {
     const auto& reference = references[id];
-    if (reference.file != path || reference.span.m_End <= reference.span.m_Start ||
-        reference.span.m_End > text.size()) {
+    if (reference.m_File != path || reference.m_Span.m_End <= reference.m_Span.m_Start ||
+        reference.m_Span.m_End > text.size()) {
       continue;
     }
     index->by_end.push_back(static_cast<uint32_t>(id));
-    if (reference.kind != SymbolReference::Function &&
-        reference.kind != SymbolReference::Method) {
+    if (reference.m_Kind != SymbolReference::Function &&
+        reference.m_Kind != SymbolReference::Method) {
       continue;
     }
-    const auto open = SkipSpace(text, reference.span.m_End, text.size());
+    const auto open = SkipSpace(text, reference.m_Span.m_End, text.size());
     const auto frame = std::lower_bound(
         frames.begin(), frames.end(), open,
         [](const ScanFrame& f, size_t at) { return f.start < at; });
     if (open < text.size() && text[open] == '(' && frame != frames.end() &&
         frame->start == open && frame->end != TextScan::kUnclosed) {
-      calls.push_back({reference.span.m_End, frame->end, id});
+      calls.push_back({reference.m_Span.m_End, frame->end, id});
     }
   }
   std::stable_sort(index->by_end.begin(), index->by_end.end(),
                    [&](uint32_t a, uint32_t b) {
-                     return references[a].span.m_End < references[b].span.m_End;
+                     return references[a].m_Span.m_End < references[b].m_Span.m_End;
                    });
   index->calls = IntervalIndex(std::move(calls));
   return index;
@@ -178,53 +178,53 @@ Json Server::InlayHints(Document& document, const Json& params) {
     }
     const auto& index = *analysis->hint_index;
     const auto* scan = &index.scan;
-    const auto& references = analysis->index.references;
+    const auto& references = analysis->index.m_References;
     // D367: only references ending inside the range, plus calls whose callee
     // ends before it and whose argument list reaches into it, instead of every
     // reference before the end.
     std::vector<uint32_t> visit;
     for (const auto id : index.calls.Containing(from)) {
-      if (references[id].span.m_End < from) {
+      if (references[id].m_Span.m_End < from) {
         visit.push_back(static_cast<uint32_t>(id));
       }
     }
     const auto first = std::lower_bound(
         index.by_end.begin(), index.by_end.end(), from,
-        [&](uint32_t id, size_t at) { return references[id].span.m_End < at; });
+        [&](uint32_t id, size_t at) { return references[id].m_Span.m_End < at; });
     for (auto at = first;
-         at != index.by_end.end() && references[*at].span.m_End <= to; ++at) {
+         at != index.by_end.end() && references[*at].m_Span.m_End <= to; ++at) {
       visit.push_back(*at);
     }
     stats_.hint_references += static_cast<int64_t>(visit.size());
     for (const auto id : visit) {
       const auto& reference = references[id];
       const bool declaration =
-          reference.target == path &&
-          reference.span.m_Start == reference.declaration.m_Start &&
-          reference.span.m_End == reference.declaration.m_End;
-      if (reference.kind == SymbolReference::Local && declaration) {
-        if (!hint_settings_.binding_types || !inside(reference.span.m_End)) {
+          reference.m_Target == path &&
+          reference.m_Span.m_Start == reference.m_Declaration.m_Start &&
+          reference.m_Span.m_End == reference.m_Declaration.m_End;
+      if (reference.m_Kind == SymbolReference::Local && declaration) {
+        if (!hint_settings_.binding_types || !inside(reference.m_Span.m_End)) {
           continue;
         }
         // Written type (`let x: T`, parameters) -> no hint.
-        const auto next = SkipSpace(text, reference.span.m_End, text.size());
+        const auto next = SkipSpace(text, reference.m_Span.m_End, text.size());
         if (next < text.size() && text[next] == ':') {
           continue;
         }
-        const auto type = BindingType(reference.detail);
+        const auto type = BindingType(reference.m_Detail);
         if (!type.empty()) {
           hints.push_back(
-              {reference.span.m_End, ": " + type, 1, false, false, {}});
+              {reference.m_Span.m_End, ": " + type, 1, false, false, {}});
         }
         continue;
       }
       if (declaration || !hint_settings_.parameter_names ||
           !analysis->program ||
-          (reference.kind != SymbolReference::Function &&
-           reference.kind != SymbolReference::Method)) {
+          (reference.m_Kind != SymbolReference::Function &&
+           reference.m_Kind != SymbolReference::Method)) {
         continue;
       }
-      const auto open = SkipSpace(text, reference.span.m_End, text.size());
+      const auto open = SkipSpace(text, reference.m_Span.m_End, text.size());
       if (open >= text.size() || text[open] != '(') {
         continue;  // named, not called
       }
@@ -240,14 +240,14 @@ Json Server::InlayHints(Document& document, const Json& params) {
         continue;
       }
       const auto frame = static_cast<int32_t>(frame_at - scan->frames.begin());
-      const auto& parameters = callee->function->parameters;
+      const auto& parameters = callee->function->m_Parameters;
       // `value.method(...)`: the receiver is not an argument.
       // `Type.method(value, ...)` passes it first, so it is labelled like any
       // parameter (D362).
       const size_t start_parameter =
-          callee->function->receiver &&
-                  !TypeQualified(text, reference.span.m_Start,
-                                 callee->function->name)
+          callee->function->m_Receiver &&
+                  !TypeQualified(text, reference.m_Span.m_Start,
+                                 callee->function->m_Name)
               ? 1
               : 0;
       size_t parameter = start_parameter;
@@ -257,7 +257,7 @@ Json Server::InlayHints(Document& document, const Json& params) {
         if (parameter >= parameters.size() || start >= end || !inside(start)) {
           return;
         }
-        const auto& name = parameters[parameter].name;
+        const auto& name = parameters[parameter].m_Name;
         auto finish = end;
         while (finish > start && Space(text[finish - 1])) {
           --finish;
@@ -284,26 +284,26 @@ Json Server::InlayHints(Document& document, const Json& params) {
       if (!parameters.empty() &&
           start_parameter + written_args + 1 == parameters.size() &&
           inside(frame_at->end)) {
-        const auto& last_type = parameters.back().type;
+        const auto& last_type = parameters.back().m_Type;
         const Structure* st = nullptr;
-        if (last_type.form == Type::Named && !last_type.args &&
-            analysis->program && analysis->program->structures) {
+        if (last_type.m_Form == Type::Form::Named && !last_type.m_Args &&
+            analysis->program && analysis->program->m_Structures) {
           if (auto found =
-                  analysis->program->structures->find(last_type.name.str());
-              found != analysis->program->structures->end()) {
+                  analysis->program->m_Structures->find(last_type.m_Name.Str());
+              found != analysis->program->m_Structures->end()) {
             st = found->second;
           }
         }
-        if (st && analysis->program->is_lang_item(Agni::LangItem::Caller, st)) {
+        if (st && analysis->program->IsLangItem(Agni::LangItem::Caller, st)) {
           const auto slash = path.find_last_of("/\\");
           const auto basename =
               slash == std::string::npos ? path : path.substr(slash + 1);
           const auto line =
-              analysis->source->Position(reference.span.m_Start).first;
+              analysis->source->Position(reference.m_Span.m_Start).first;
           const bool has_prior = written_args > 0 || comma_count > 0;
           hints.push_back({frame_at->end,
                            (has_prior ? std::string(", ") : std::string()) +
-                               parameters.back().name + ": " + basename + ":" +
+                               parameters.back().m_Name + ": " + basename + ":" +
                                std::to_string(line),
                            2,
                            false,
@@ -315,30 +315,30 @@ Json Server::InlayHints(Document& document, const Json& params) {
     // Borrow sources the checker inferred (D221): root unit signatures without
     // `from`.
     if (hint_settings_.borrow_sources && analysis->program &&
-        !analysis->program->units.empty() &&
-        analysis->program->units[0]->source->m_Path == path) {
+        !analysis->program->m_Units.empty() &&
+        analysis->program->m_Units[0]->m_Source->m_Path == path) {
       for (const auto& function :
-           analysis->program->units[0]->module.functions) {
-        if (!function.borrow_from.empty() || !function.borrow_source ||
-            !function.body || function.poisoned || function.placeholder ||
-            *function.borrow_source >= function.parameters.size() ||
-            !function.result.contains_borrow() ||
-            (function.receiver && *function.borrow_source == 0)) {
+           analysis->program->m_Units[0]->m_Module.m_Functions) {
+        if (!function.m_BorrowFrom.empty() || !function.m_BorrowSource ||
+            !function.m_Body || function.m_Poisoned || function.m_Placeholder ||
+            *function.m_BorrowSource >= function.m_Parameters.size() ||
+            !function.m_Result.ContainsBorrow() ||
+            (function.m_Receiver && *function.m_BorrowSource == 0)) {
           // D252: a receiver source is the obvious default; only parameter
           // sources show.
           continue;
         }
         // Comments between the result type and the body are skipped
         // (c-debt-batch1).
-        auto at = index.scan.CodeEndBefore(text, function.body->span.m_Start,
-                                           function.span.m_Start);
+        auto at = index.scan.CodeEndBefore(text, function.m_Body->m_Span.m_Start,
+                                           function.m_Span.m_Start);
         if (at >= 2 && text.compare(at - 2, 2, "=>") == 0) {
-          at = index.scan.CodeEndBefore(text, at - 2, function.span.m_Start);
+          at = index.scan.CodeEndBefore(text, at - 2, function.m_Span.m_Start);
         }
         if (inside(at)) {
           hints.push_back(
               {at,
-               "from " + function.parameters[*function.borrow_source].name,
+               "from " + function.m_Parameters[*function.m_BorrowSource].m_Name,
                1,
                true,
                false,
@@ -351,13 +351,13 @@ Json Server::InlayHints(Document& document, const Json& params) {
     // value of each `move`. A file the check never reached (syntax error,
     // stopped earlier) has no facts and no hints.
     if (hint_settings_.moves) {
-      for (const auto& move : analysis->facts.moves) {
-        if (move.source->m_Path == path && move.value.m_End <= text.size() &&
-            inside(move.value.m_End)) {
-          hints.push_back({move.value.m_End, "moved", 0, true, false,
+      for (const auto& move : analysis->facts.m_Moves) {
+        if (move.m_Source->m_Path == path && move.m_Value.m_End <= text.size() &&
+            inside(move.m_Value.m_End)) {
+          hints.push_back({move.m_Value.m_End, "moved", 0, true, false,
                            "`" +
-                               text.substr(move.value.m_Start,
-                                           move.value.m_End - move.value.m_Start) +
+                               text.substr(move.m_Value.m_Start,
+                                           move.m_Value.m_End - move.m_Value.m_Start) +
                                "` moves here: later uses are errors",
                            true});
         }
@@ -366,44 +366,44 @@ Json Server::InlayHints(Document& document, const Json& params) {
     // UA.7: concrete `const for (f in meta::fields<T>())` /
     // `meta::variants<E>()` hints.
     if (hint_settings_.binding_types && analysis->program &&
-        !analysis->program->units.empty() &&
-        analysis->program->units[0]->source->m_Path == path) {
-      const auto& root_mod = analysis->program->units[0]->module;
+        !analysis->program->m_Units.empty() &&
+        analysis->program->m_Units[0]->m_Source->m_Path == path) {
+      const auto& root_mod = analysis->program->m_Units[0]->m_Module;
       std::function<void(const Stmt&)> visit_stmt;
       std::function<void(const Expr&)> visit_expr;
       visit_expr = [&](const Expr& e) {
-        for (const auto& arg : e.args) {
+        for (const auto& arg : e.m_Args) {
           if (arg) {
             visit_expr(*arg);
           }
         }
-        for (const auto& arm : e.arms) {
+        for (const auto& arm : e.m_Arms) {
           if (arm) {
-            if (arm->expr) {
-              visit_expr(*arm->expr);
+            if (arm->m_Expr) {
+              visit_expr(*arm->m_Expr);
             }
-            if (arm->body) {
-              visit_stmt(*arm->body);
+            if (arm->m_Body) {
+              visit_stmt(*arm->m_Body);
             }
           }
         }
       };
       visit_stmt = [&](const Stmt& st) {
-        if (st.kind == Stmt::ConstFor && st.const_for && st.body) {
-          const auto& info = *st.const_for;
-          if (!TypeHasParam(info.target_type)) {
-            const auto at = index.scan.CodeEndBefore(text, st.body->span.m_Start,
-                                                     st.span.m_Start);
-            if (at > st.span.m_Start && inside(at)) {
-              if (info.kind == Stmt::ConstForInfo::Kind::Fields &&
-                  analysis->program->structures) {
-                const auto found = analysis->program->structures->find(
-                    info.target_type.name.str());
-                if (found != analysis->program->structures->end()) {
+        if (st.m_Kind == Stmt::ConstFor && st.m_ConstFor && st.m_Body) {
+          const auto& info = *st.m_ConstFor;
+          if (!TypeHasParam(info.m_TargetType)) {
+            const auto at = index.scan.CodeEndBefore(text, st.m_Body->m_Span.m_Start,
+                                                     st.m_Span.m_Start);
+            if (at > st.m_Span.m_Start && inside(at)) {
+              if (info.m_Kind == Stmt::ConstForInfo::Kind::Fields &&
+                  analysis->program->m_Structures) {
+                const auto found = analysis->program->m_Structures->find(
+                    info.m_TargetType.m_Name.Str());
+                if (found != analysis->program->m_Structures->end()) {
                   size_t count = 0;
-                  for (const auto& field : found->second->fields) {
+                  for (const auto& field : found->second->m_Fields) {
                     if (meta_field_visible(*found->second, field,
-                                           root_mod.name)) {
+                                           root_mod.m_Name)) {
                       ++count;
                     }
                   }
@@ -413,14 +413,14 @@ Json Server::InlayHints(Document& document, const Json& params) {
                                        " visible fields",
                                    false});
                 }
-              } else if (info.kind == Stmt::ConstForInfo::Kind::Variants &&
-                         analysis->program->enumerations) {
-                const auto found = analysis->program->enumerations->find(
-                    info.target_type.name.str());
-                if (found != analysis->program->enumerations->end()) {
+              } else if (info.m_Kind == Stmt::ConstForInfo::Kind::Variants &&
+                         analysis->program->m_Enumerations) {
+                const auto found = analysis->program->m_Enumerations->find(
+                    info.m_TargetType.m_Name.Str());
+                if (found != analysis->program->m_Enumerations->end()) {
                   size_t count = 0;
-                  for (const auto& variant : found->second->variants) {
-                    if (!variant.inactive) {
+                  for (const auto& variant : found->second->m_Variants) {
+                    if (!variant.m_Inactive) {
                       ++count;
                     }
                   }
@@ -434,29 +434,29 @@ Json Server::InlayHints(Document& document, const Json& params) {
             }
           }
         }
-        for (const auto& child : st.statements) {
+        for (const auto& child : st.m_Statements) {
           if (child) {
             visit_stmt(*child);
           }
         }
-        for (const auto* child : {st.body.get(), st.otherwise.get(),
-                                  st.init.get(), st.increment.get()}) {
+        for (const auto* child : {st.m_Body.Get(), st.m_Otherwise.Get(),
+                                  st.m_Init.Get(), st.m_Increment.Get()}) {
           if (child) {
             visit_stmt(*child);
           }
         }
         for (const auto* e :
-             {st.expr.get(), st.condition.get(), st.place.get()}) {
+             {st.m_Expr.Get(), st.m_Condition.Get(), st.m_Place.Get()}) {
           if (e) {
             visit_expr(*e);
           }
         }
       };
-      for (const auto& function : root_mod.functions) {
-        if (function.poisoned || function.placeholder || !function.body) {
+      for (const auto& function : root_mod.m_Functions) {
+        if (function.m_Poisoned || function.m_Placeholder || !function.m_Body) {
           continue;
         }
-        visit_stmt(*function.body);
+        visit_stmt(*function.m_Body);
       }
     }
     return hints;
@@ -466,9 +466,9 @@ Json Server::InlayHints(Document& document, const Json& params) {
   // Last-good hints per function (D375, history.md#editor-r3d "Last-good inlay
   // hints"): a syntax error anywhere skips the borrow check, so `moved` /
   // `from` hints would drop file-wide.
-  if (analysis->program && !analysis->program->units.empty() &&
-      analysis->program->units[0]->source->m_Path == analysis->source->m_Path) {
-    const auto& functions = analysis->program->units[0]->module.functions;
+  if (analysis->program && !analysis->program->m_Units.empty() &&
+      analysis->program->m_Units[0]->m_Source->m_Path == analysis->source->m_Path) {
+    const auto& functions = analysis->program->m_Units[0]->m_Module.m_Functions;
     std::unordered_set<std::string> present;
     std::unordered_map<std::string, size_t> seen;
     // Hints only the borrow check produces (`moved`, inferred `from p`): the
@@ -476,15 +476,15 @@ Json Server::InlayHints(Document& document, const Json& params) {
     // matched by label text.
     const auto borrow_derived = [](const Hint& hint) { return hint.borrow; };
     for (const auto& function : functions) {
-      const auto lo = std::min(function.span.m_Start, text.size());
+      const auto lo = std::min(function.m_Span.m_Start, text.size());
       const auto hi =
-          std::min(std::max(function.span.m_End,
-                            function.body ? function.body->span.m_End : 0),
+          std::min(std::max(function.m_Span.m_End,
+                            function.m_Body ? function.m_Body->m_Span.m_End : 0),
                    text.size());
       // A method's name already carries its owner (`Point.sum`), so same-name
       // methods on two types differ; twins of one name (target_conditions
       // variants) get an ordinal.
-      auto key = (function.receiver ? "method " : "fn ") + function.name;
+      auto key = (function.m_Receiver ? "method " : "fn ") + function.m_Name;
       if (const auto twin = ++seen[key]; twin > 1) {
         key += "#" + std::to_string(twin);
       }
@@ -498,7 +498,7 @@ Json Server::InlayHints(Document& document, const Json& params) {
       };
       const std::string_view spelled(text.data() + lo, hi - lo);
       if (!analysis->syntax_failed) {
-        if (function.placeholder || function.partial_body) {
+        if (function.m_Placeholder || function.m_PartialBody) {
           continue;
         }
         // `had` before operator[]: an insert may rehash and invalidate a found

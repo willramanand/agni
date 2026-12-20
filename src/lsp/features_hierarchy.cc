@@ -65,20 +65,20 @@ Json Server::PrepareCallHierarchy(Document& document, const Json& params) {
     return {};
   }
   const auto found = ResolveAt(*analysis, *offset);
-  if (!found || found->target.empty() ||
-      found->declaration.m_End <= found->declaration.m_Start) {
+  if (!found || found->m_Target.empty() ||
+      found->m_Declaration.m_End <= found->m_Declaration.m_Start) {
     return {};
   }
   const auto index = CurrentWorkspace();
   if (!index) {
     return {};
   }
-  const auto target_key = PathKey(fs::path(found->target));
+  const auto target_key = PathKey(fs::path(found->m_Target));
   for (const auto& symbol : index->symbols) {
     const auto& file = index->files[symbol.file];
     if (Callable(symbol) && file.key == target_key &&
-        symbol.span.m_Start == found->declaration.m_Start &&
-        symbol.span.m_End == found->declaration.m_End) {
+        symbol.span.m_Start == found->m_Declaration.m_Start &&
+        symbol.span.m_End == found->m_Declaration.m_End) {
       const LineIndex lines(*file.text);
       auto uri = PathUri(fs::path(file.path));
       if (auto open = documents_.find(file.key); open != documents_.end()) {

@@ -148,8 +148,8 @@ static_assert(SortedUnique(kSimdMethods));
 
 const Type& Receiver(const Type& type) {
   const auto* current = &type;
-  while (current->reference()) {
-    current = current->element.get();
+  while (current->Reference()) {
+    current = current->m_Element.get();
   }
   return *current;
 }
@@ -157,7 +157,7 @@ const Type& Receiver(const Type& type) {
 
 bool IsIntegerReceiver(const Type& receiver) {
   const auto& type = Receiver(receiver);
-  return type.form == Type::Named && type.integer();
+  return type.m_Form == Type::Form::Named && type.Integer();
 }
 
 const IntegerMethod* FindIntegerMethod(std::string_view name) {
@@ -165,7 +165,7 @@ const IntegerMethod* FindIntegerMethod(std::string_view name) {
 }
 
 Type IntegerBytesType(const Type& t) {
-  return Type::array(Type{"u8"}, static_cast<uint64_t>(t.bits() / 8));
+  return Type::Array(Type{"u8"}, static_cast<uint64_t>(t.Bits() / 8));
 }
 
 // Even a rejected call counts the array type inferred before arity and
@@ -176,8 +176,8 @@ void IntegerMethod::RegisterHint(const Type& receiver) const {
   }
 }
 Type IntegerMethod::ResultType(Type receiver) const {
-  while (receiver.reference()) {
-    receiver = *receiver.element;
+  while (receiver.Reference()) {
+    receiver = *receiver.m_Element;
   }
   switch (result) {
     case Result::kU32:
@@ -194,13 +194,13 @@ Type IntegerMethod::ResultType(Type receiver) const {
 const FloatMethod* FindFloatMethod(const Type& receiver,
                                    std::string_view name) {
   const auto& type = Receiver(receiver);
-  if (type.form != Type::Named || !type.floating() || type.half()) {
+  if (type.m_Form != Type::Form::Named || !type.Floating() || type.Half()) {
     return nullptr;
   }
   return FindMethod(kFloatMethods, name);
 }
 const SimdMethod* FindSimdMethod(const Type& receiver, std::string_view name) {
-  return Receiver(receiver).simd() ? FindMethod(kSimdMethods, name) : nullptr;
+  return Receiver(receiver).Simd() ? FindMethod(kSimdMethods, name) : nullptr;
 }
 // Preserve type interning order even when validation rejects this method.
 void SimdMethod::RegisterHint(const Type& receiver) const {
@@ -209,21 +209,21 @@ void SimdMethod::RegisterHint(const Type& receiver) const {
   }
 }
 Type SimdMethod::ResultType(Type receiver) const {
-  while (receiver.reference()) {
-    receiver = *receiver.element;
+  while (receiver.Reference()) {
+    receiver = *receiver.m_Element;
   }
   switch (result) {
     case Result::kLane:
-      return *receiver.element;
+      return *receiver.m_Element;
     case Result::kMask:
       // Masks have signed lanes with the same bit width as the operand.
-      return Type::simd_of(
-          Type{TypeName("i" + std::to_string(receiver.element->bits()))},
-          receiver.length);
+      return Type::SimdOf(
+          Type{TypeName("i" + std::to_string(receiver.m_Element->Bits()))},
+          receiver.m_Length);
     case Result::kBool:
       return Type{"bool"};
     case Result::kArray:
-      return Type::array(*receiver.element, receiver.length);
+      return Type::Array(*receiver.m_Element, receiver.m_Length);
     case Result::kVoid:
       return Type{"void"};
     case Result::kSelf:
@@ -234,9 +234,9 @@ Type SimdMethod::ResultType(Type receiver) const {
 // `Slice<T>` / `SliceMut<T>` of the lanes of `t` (spec SIMD rule 2 load /
 // store).
 Type SimdView(const Type& t, bool exclusive) {
-  return Type::compose(
-      exclusive ? Type::MutableReference : Type::SharedReference,
-      Type::array(*t.element, Type::unsized));
+  return Type::Compose(
+      exclusive ? Type::Form::MutableReference : Type::Form::SharedReference,
+      Type::Array(*t.m_Element, Type::k_Unsized));
 }
 
 }  // namespace Agni

@@ -19,56 +19,56 @@ class ClosureScanner {
                  const NestedClosureLookup& nested)
       : function_(function), rebound_(rebound), nested_(nested) {}
   void Scan() {
-    if (!function_.closure || !function_.body) {
+    if (!function_.m_Closure || !function_.m_Body) {
       return;
     }
     // d4 (D751): every `[move x]` entry is a capture, used in the body or not
     // (the env owns and drops it).
-    for (const auto& name : function_.closure_moves) {
+    for (const auto& name : function_.m_ClosureMoves) {
       if (auto* c = Capture(name)) {
-        c->moved = true;
+        c->m_Moved = true;
       }
     }
-    Statement(function_.body.get());
+    Statement(function_.m_Body.Get());
     // A callee the closure itself binds (a fn-typed parameter, capture or local
     // spelled like a module fn) is not that module fn: `$param.f` / `$outer.f`
     // resolve by the binding's `fn(..)` type in `passes_mutably`, a body local
     // is unknown (empty).
-    for (auto& c : function_.closure_captures) {
-      for (auto& slot : c.passed) {
+    for (auto& c : function_.m_ClosureCaptures) {
+      for (auto& slot : c.m_Passed) {
         auto& callee = slot.first;
         if (std::ranges::find(rebound_, callee) != rebound_.end()) {
           callee.clear();
         } else if (std::ranges::any_of(
-                       function_.parameters,
+                       function_.m_Parameters,
                        [&](const auto& p) { return p.name == callee; })) {
           callee.insert(0, "$param.");
-        } else if (std::ranges::find(function_.closure_outer, callee) !=
-                   function_.closure_outer.end()) {
+        } else if (std::ranges::find(function_.m_ClosureOuter, callee) !=
+                   function_.m_ClosureOuter.end()) {
           callee.insert(0, "$outer.");
         }
       }
     }
-    std::erase_if(function_.closure_captures, [&](const Function::Capture& c) {
-      return std::ranges::find(merged_only_, c.name) != merged_only_.end() &&
-             std::ranges::find(rebound_, c.name) != rebound_.end();
+    std::erase_if(function_.m_ClosureCaptures, [&](const Function::Capture& c) {
+      return std::ranges::find(merged_only_, c.m_Name) != merged_only_.end() &&
+             std::ranges::find(rebound_, c.m_Name) != rebound_.end();
     });
   }
 
  private:
   Function::Capture* Capture(std::string_view text, bool via_merge = false) {
     const auto root = text.substr(0, text.find('.'));
-    if (std::ranges::find(function_.closure_outer, root) ==
-        function_.closure_outer.end()) {
+    if (std::ranges::find(function_.m_ClosureOuter, root) ==
+        function_.m_ClosureOuter.end()) {
       return nullptr;
     }
-    for (const auto& p : function_.parameters) {
-      if (p.name == root) {
+    for (const auto& p : function_.m_Parameters) {
+      if (p.m_Name == root) {
         return nullptr;
       }
     }
-    for (auto& c : function_.closure_captures) {
-      if (c.name == root) {
+    for (auto& c : function_.m_ClosureCaptures) {
+      if (c.m_Name == root) {
         if (!via_merge) {
           std::erase(merged_only_, root);
         }
@@ -79,28 +79,28 @@ class ClosureScanner {
       merged_only_.emplace_back(root);
     }
     Function::Capture made;
-    made.name = root;
-    function_.closure_captures.push_back(std::move(made));
-    return &function_.closure_captures.back();
+    made.m_Name = root;
+    function_.m_ClosureCaptures.push_back(std::move(made));
+    return &function_.m_ClosureCaptures.back();
   }
   void PlaceRoot(const Expr* place) {
     bool deref = false, nested = false;
     while (place &&
-           (place->kind == Expr::Member || place->kind == Expr::Index ||
-            place->kind == Expr::Dereference) &&
-           !place->args.empty()) {
-      deref = deref || place->kind == Expr::Dereference;
+           (place->m_Kind == Expr::Member || place->m_Kind == Expr::Index ||
+            place->m_Kind == Expr::Dereference) &&
+           !place->m_Args.empty()) {
+      deref = deref || place->m_Kind == Expr::Dereference;
       nested = true;
-      place = place->args[0].get();
+      place = place->m_Args[0].Get();
     }
-    if (place && place->kind == Expr::Name) {
-      if (auto* c = Capture(place->text)) {
+    if (place && place->m_Kind == Expr::Name) {
+      if (auto* c = Capture(place->m_Text)) {
         // d3 slice 4: `*x = v` / `x.f = v` write through x (a `&mut T` capture
         // reborrows exclusively); only `x = v` / `x.f` assign the binding
         // itself.
-        nested = nested || place->text.find('.') != std::string::npos;
-        c->written_through = c->written_through || nested;
-        c->assigned = c->assigned || !deref;
+        nested = nested || place->m_Text.find('.') != std::string::npos;
+        c->m_WrittenThrough = c->m_WrittenThrough || nested;
+        c->m_Assigned = c->m_Assigned || !deref;
       }
     }
   }
@@ -108,90 +108,90 @@ class ClosureScanner {
     if (!e) {
       return;
     }
-    if (e->kind == Expr::Name && e->text.starts_with("$closure")) {
-      if (const auto* g = nested_(e->text); g && g != &function_) {
-        for (const auto& gc : g->closure_captures) {
-          if (auto* c = Capture(gc.name, true)) {
-            c->assigned = c->assigned || gc.assigned;
-            c->receiver = c->receiver || gc.receiver;
-            c->called = c->called || gc.called;
-            c->written_through = c->written_through || gc.written_through;
+    if (e->m_Kind == Expr::Name && e->m_Text.starts_with("$closure")) {
+      if (const auto* g = nested_(e->m_Text); g && g != &function_) {
+        for (const auto& gc : g->m_ClosureCaptures) {
+          if (auto* c = Capture(gc.m_Name, true)) {
+            c->m_Assigned = c->m_Assigned || gc.m_Assigned;
+            c->m_Receiver = c->m_Receiver || gc.m_Receiver;
+            c->m_Called = c->m_Called || gc.m_Called;
+            c->m_WrittenThrough = c->m_WrittenThrough || gc.m_WrittenThrough;
             // d4 slice 3 (D753): an inner `[move x]` moves x out of this env.
-            c->consumed = c->consumed || gc.moved;
-            c->methods.insert(c->methods.end(), gc.methods.begin(),
-                              gc.methods.end());
-            c->passed.insert(c->passed.end(), gc.passed.begin(),
-                             gc.passed.end());
+            c->m_Consumed = c->m_Consumed || gc.m_Moved;
+            c->m_Methods.insert(c->m_Methods.end(), gc.m_Methods.begin(),
+                              gc.m_Methods.end());
+            c->m_Passed.insert(c->m_Passed.end(), gc.m_Passed.begin(),
+                             gc.m_Passed.end());
           }
         }
       }
-    } else if (e->kind == Expr::Name) {
-      Capture(e->text);
-    } else if (e->kind == Expr::Call && !e->text.empty()) {
-      if (auto* c = Capture(e->text)) {
-        const auto dot = e->text.find('.');
+    } else if (e->m_Kind == Expr::Name) {
+      Capture(e->m_Text);
+    } else if (e->m_Kind == Expr::Call && !e->m_Text.empty()) {
+      if (auto* c = Capture(e->m_Text)) {
+        const auto dot = e->m_Text.find('.');
         if (dot == std::string::npos) {
-          c->called = true;
-        } else if (e->text.find('.', dot + 1) == std::string::npos) {
-          c->methods.push_back(e->text.substr(dot + 1));
+          c->m_Called = true;
+        } else if (e->m_Text.find('.', dot + 1) == std::string::npos) {
+          c->m_Methods.push_back(e->m_Text.substr(dot + 1));
         } else {
-          c->receiver = true;
+          c->m_Receiver = true;
         }
       }
-      if (e->text.find('.') == std::string::npos) {
-        for (size_t i = 0; i < e->args.size(); ++i) {
-          const Expr* arg = e->args[i].get();
-          if (arg && arg->kind == Expr::Name) {
-            if (auto* c = Capture(arg->text)) {
-              c->passed.emplace_back(e->text, i);
+      if (e->m_Text.find('.') == std::string::npos) {
+        for (size_t i = 0; i < e->m_Args.size(); ++i) {
+          const Expr* arg = e->m_Args[i].Get();
+          if (arg && arg->m_Kind == Expr::Name) {
+            if (auto* c = Capture(arg->m_Text)) {
+              c->m_Passed.emplace_back(e->m_Text, i);
             }
           }
         }
       }
-    } else if (e->kind == Expr::Borrow && e->text == "&mut" &&
-               !e->args.empty()) {
-      PlaceRoot(e->args[0].get());
-    } else if (e->kind == Expr::Move && !e->args.empty() && e->args[0] &&
-               e->args[0]->kind == Expr::Name) {
+    } else if (e->m_Kind == Expr::Borrow && e->m_Text == "&mut" &&
+               !e->m_Args.empty()) {
+      PlaceRoot(e->m_Args[0].Get());
+    } else if (e->m_Kind == Expr::Move && !e->m_Args.empty() && e->m_Args[0] &&
+               e->m_Args[0]->m_Kind == Expr::Name) {
       // d4 (D751): `move x` / `move x.f` on a capture consumes it (FnOnce when
       // moved).
-      if (auto* c = Capture(e->args[0]->text)) {
-        c->consumed = true;
+      if (auto* c = Capture(e->m_Args[0]->m_Text)) {
+        c->m_Consumed = true;
       }
     }
-    for (const auto& a : e->args) {
-      Expression(a.get());
+    for (const auto& a : e->m_Args) {
+      Expression(a.Get());
     }
-    for (const auto& arm : e->arms) {
-      Expression(arm->guard.get());
-      Expression(arm->expr.get());
-      for (const auto& b : arm->bindings) {
+    for (const auto& arm : e->m_Arms) {
+      Expression(arm->m_Guard.Get());
+      Expression(arm->m_Expr.Get());
+      for (const auto& b : arm->m_Bindings) {
         rebound_.push_back(b);
       }
-      Statement(arm->body.get());
+      Statement(arm->m_Body.Get());
     }
   }
   void Statement(const Stmt* st) {
     if (!st) {
       return;
     }
-    if (st->kind == Stmt::Assign) {
-      PlaceRoot(st->place.get());
+    if (st->m_Kind == Stmt::Assign) {
+      PlaceRoot(st->m_Place.Get());
     }
-    if (st->kind == Stmt::Binding || st->kind == Stmt::For ||
-        st->kind == Stmt::ConstFor || st->kind == Stmt::IfLet) {
-      rebound_.push_back(st->name);
+    if (st->m_Kind == Stmt::Binding || st->m_Kind == Stmt::For ||
+        st->m_Kind == Stmt::ConstFor || st->m_Kind == Stmt::IfLet) {
+      rebound_.push_back(st->m_Name);
     }
-    Expression(st->expr.get());
-    Expression(st->condition.get());
-    Expression(st->place.get());
-    for (const auto& child : st->statements) {
-      Statement(child.get());
+    Expression(st->m_Expr.Get());
+    Expression(st->m_Condition.Get());
+    Expression(st->m_Place.Get());
+    for (const auto& child : st->m_Statements) {
+      Statement(child.Get());
     }
-    Statement(st->body.get());
-    Statement(st->otherwise.get());
-    Statement(st->init.get());
-    Statement(st->increment.get());
+    Statement(st->m_Body.Get());
+    Statement(st->m_Otherwise.Get());
+    Statement(st->m_Init.Get());
+    Statement(st->m_Increment.Get());
   }
   Function& function_;
   std::vector<std::string>& rebound_;

@@ -38,8 +38,8 @@ void AssignFunctions(std::span<Cgu> units,
   if (buckets == 1) {
     for (const Function* f : live_fns) {
       units.front().fns.push_back({index, ExpandedFunction(reach, *f)});
-      if (f->async_poll) {
-        units.front().fns.push_back({index, f->async_poll});
+      if (f->m_AsyncPoll) {
+        units.front().fns.push_back({index, f->m_AsyncPoll});
       }
     }
   } else {
@@ -55,15 +55,15 @@ void AssignFunctions(std::span<Cgu> units,
     std::vector<BucketItem> items;
     items.reserve(live_fns.size());
     const auto span_weight = [](const Function& f) -> size_t {
-      return f.span.m_End > f.span.m_Start ? f.span.m_End - f.span.m_Start : 0;
+      return f.m_Span.m_End > f.m_Span.m_Start ? f.m_Span.m_End - f.m_Span.m_Start : 0;
     };
     for (const Function* f : live_fns) {
       size_t w = span_weight(*f) + 64;
-      if (f->async_poll) {
-        w += span_weight(*f->async_poll);
+      if (f->m_AsyncPoll) {
+        w += span_weight(*f->m_AsyncPoll);
       }
       items.push_back(
-          {ExpandedFunction(reach, *f), f->async_poll, items.size(), w});
+          {ExpandedFunction(reach, *f), f->m_AsyncPoll, items.size(), w});
     }
     std::vector<size_t> order(items.size());
     for (size_t i = 0; i < items.size(); ++i) {
@@ -98,42 +98,42 @@ void AssignFunctions(std::span<Cgu> units,
 
 void PopulateMemoryNames(const Program& program, Partition& result) {
   auto is_memory = [&](const Type& type) -> bool {
-    if (type.form == Type::Array) {
-      return type.length != Type::unsized;
+    if (type.m_Form == Type::Form::Array) {
+      return type.m_Length != Type::k_Unsized;
     }
-    if (type.null_niche()) {
+    if (type.NullNiche()) {
       return false;
     }
-    if (type.form == Type::Optional || type.form == Type::Result) {
+    if (type.m_Form == Type::Form::Optional || type.m_Form == Type::Form::Result) {
       return true;
     }
-    return type.form == Type::Named &&
-           result.memory_names.contains(type.name.str());
+    return type.m_Form == Type::Form::Named &&
+           result.memory_names.contains(type.m_Name.Str());
   };
-  const size_t est = (program.structures ? program.structures->size() : 0) +
-                     (program.enumerations ? program.enumerations->size() : 0);
+  const size_t est = (program.m_Structures ? program.m_Structures->size() : 0) +
+                     (program.m_Enumerations ? program.m_Enumerations->size() : 0);
   result.memory_names.reserve(est);
-  if (program.structures) {
-    for (const auto& entry : *program.structures) {
-      if (!entry.second->distinct) {
+  if (program.m_Structures) {
+    for (const auto& entry : *program.m_Structures) {
+      if (!entry.second->m_Distinct) {
         result.memory_names.insert(entry.first);
       }
     }
   }
-  if (program.enumerations) {
-    for (const auto& entry : *program.enumerations) {
-      if (!entry.second->has_backing_int()) {
+  if (program.m_Enumerations) {
+    for (const auto& entry : *program.m_Enumerations) {
+      if (!entry.second->HasBackingInt()) {
         result.memory_names.insert(entry.first);
       }
     }
   }
-  if (program.structures) {
+  if (program.m_Structures) {
     for (bool changed = true; changed;) {
       changed = false;
-      for (const auto& entry : *program.structures) {
-        if (entry.second->distinct &&
+      for (const auto& entry : *program.m_Structures) {
+        if (entry.second->m_Distinct &&
             !result.memory_names.contains(entry.first) &&
-            is_memory(entry.second->fields[0].type)) {
+            is_memory(entry.second->m_Fields[0].m_Type)) {
           result.memory_names.insert(entry.first);
           changed = true;
         }
@@ -146,19 +146,19 @@ void MarkConformanceExports(const Program& program, Partition& result) {
   // R4d d1: a vtable (emitted in whichever CGU coerces `&T` to `&I`) points at
   // T's conformance methods, so they are `hidden`. The set depends only on the
   // conformance's own unit, so a cached object of that unit stays valid.
-  for (const auto& [key, met] : program.conformance_methods) {
-    if (met.first && met.first->generics.empty()) {
+  for (const auto& [key, met] : program.m_ConformanceMethods) {
+    if (met.first && met.first->m_Generics.empty()) {
       result.exported.insert(met.first);
     }
   }
-  for (const auto& unit : program.units) {
-    for (const auto& f : unit->module.functions) {
-      if (f.conformance_statement && f.generics.empty()) {
+  for (const auto& unit : program.m_Units) {
+    for (const auto& f : unit->m_Module.m_Functions) {
+      if (f.m_ConformanceStatement && f.m_Generics.empty()) {
         result.exported.insert(&f);
       }
     }
-    for (const auto& fp : unit->module.synthesized_methods) {
-      if (fp->conformance_statement && fp->generics.empty()) {
+    for (const auto& fp : unit->m_Module.m_SynthesizedMethods) {
+      if (fp->m_ConformanceStatement && fp->m_Generics.empty()) {
         result.exported.insert(fp.get());
       }
     }
@@ -173,11 +173,11 @@ void InitializePartition(const Program& program, Partition& result,
   result.cross_unit_inline = strategy == PartitionStrategy::kCrossUnit;
   result.cross_unit_budget = {};
   size_t est_fns = 0, est_consts = 0, est_globals = 0;
-  for (const auto& unit : program.units) {
+  for (const auto& unit : program.m_Units) {
     est_fns +=
-        unit->module.functions.size() + unit->module.synthesized_methods.size();
-    est_consts += unit->module.constants.size();
-    est_globals += unit->module.globals.size();
+        unit->m_Module.m_Functions.size() + unit->m_Module.m_SynthesizedMethods.size();
+    est_consts += unit->m_Module.m_Constants.size();
+    est_globals += unit->m_Module.m_Globals.size();
   }
   result.functions.reserve(est_fns);
   if (strategy == PartitionStrategy::kCrossUnit) {
@@ -185,37 +185,37 @@ void InitializePartition(const Program& program, Partition& result,
   }
   result.constants.reserve(est_consts);
   result.statics.reserve(est_globals);
-  for (size_t index = 0; index < program.units.size(); ++index) {
-    const auto& unit = program.units[index];
+  for (size_t index = 0; index < program.m_Units.size(); ++index) {
+    const auto& unit = program.m_Units[index];
     auto add_fn = [&](const Function& f) {
-      if (!f.generics.empty()) {
+      if (!f.m_Generics.empty()) {
         return;  // D115: generic bodies lower per instance (R4c c4)
       }
-      result.functions.emplace(f.link_name, &f);
+      result.functions.emplace(f.m_LinkName, &f);
       if (strategy == PartitionStrategy::kCrossUnit) {
         result.function_units.emplace(&f, index);
       }
-      if (f.async_poll) {
+      if (f.m_AsyncPoll) {
         // R9 step 4: an async fn's state-machine poll lowers beside it.
-        result.functions.emplace(f.async_poll->link_name, f.async_poll);
+        result.functions.emplace(f.m_AsyncPoll->m_LinkName, f.m_AsyncPoll);
       }
     };
-    for (const auto& f : unit->module.functions) {
+    for (const auto& f : unit->m_Module.m_Functions) {
       add_fn(f);
     }
-    for (const auto& fp : unit->module.synthesized_methods) {
+    for (const auto& fp : unit->m_Module.m_SynthesizedMethods) {
       add_fn(*fp);
     }
-    for (const auto& c : unit->module.constants) {
-      result.constants.emplace(c.link_name, &c);
+    for (const auto& c : unit->m_Module.m_Constants) {
+      result.constants.emplace(c.m_LinkName, &c);
     }
-    for (const auto& g : unit->module.globals) {
-      if (g.c_extern) {
+    for (const auto& g : unit->m_Module.m_Globals) {
+      if (g.m_CExtern) {
         result.foreign_globals.emplace(
-            g.link_name.empty() ? g.name : g.link_name, &g);
+            g.m_LinkName.empty() ? g.m_Name : g.m_LinkName, &g);
       }
-      if (g.is_static) {
-        result.statics.emplace(g.link_name, &g);
+      if (g.m_IsStatic) {
+        result.statics.emplace(g.m_LinkName, &g);
       }
     }
   }
@@ -228,13 +228,13 @@ void DiscardPartitionReplay(Program& program, Partition& result,
   // points into the partition. A failed replay can leave even a partially
   // transformed frame behind. Restore the template-only state before
   // normal reachability walks the operation types again.
-  if (program.partition_mutated_async) {
-    for (const auto& op : program.structure_instances) {
-      if (op->instance_of && op->instance_of->async_fn && op->async_fn) {
-        op->async_fn = nullptr;
-        op->async_slots.clear();
-        op->async_states = 0;
-        op->fields.clear();
+  if (program.m_PartitionMutatedAsync) {
+    for (const auto& op : program.m_StructureInstances) {
+      if (op->m_InstanceOf && op->m_InstanceOf->m_AsyncFn && op->m_AsyncFn) {
+        op->m_AsyncFn = nullptr;
+        op->m_AsyncSlots.clear();
+        op->m_AsyncStates = 0;
+        op->m_Fields.clear();
       }
     }
   }
@@ -244,16 +244,16 @@ void DiscardPartitionReplay(Program& program, Partition& result,
 
 void BuildCodegenUnits(const Program& program, Partition& result,
                        PartitionStrategy strategy, const Reachability* reach) {
-  for (size_t index = 0; index < program.units.size(); ++index) {
-    const auto& mod = program.units[index]->module;
-    for (const auto& f : mod.functions) {
-      if (f.c_abi == Function::CAbi::Extern &&
+  for (size_t index = 0; index < program.m_Units.size(); ++index) {
+    const auto& mod = program.m_Units[index]->m_Module;
+    for (const auto& f : mod.m_Functions) {
+      if (f.m_CAbi == Function::CAbi::Extern &&
           (!reach || reach->reachable_extern_functions.contains(&f))) {
         result.reached_extern_functions.emplace_back(index, &f);
       }
     }
-    for (const auto& g : mod.globals) {
-      if (g.c_extern &&
+    for (const auto& g : mod.m_Globals) {
+      if (g.m_CExtern &&
           (!reach || reach->reachable_extern_globals.contains(&g))) {
         result.reached_extern_globals.emplace_back(index, &g);
       }
@@ -261,7 +261,7 @@ void BuildCodegenUnits(const Program& program, Partition& result,
   }
 
   auto fn_kept = [&](const Function& f) {
-    return f.generics.empty() &&
+    return f.m_Generics.empty() &&
            (!reach || reach->reachable_functions.contains(&f));
   };
   if (strategy == PartitionStrategy::kWholeProgram) {
@@ -269,23 +269,23 @@ void BuildCodegenUnits(const Program& program, Partition& result,
     whole.whole_program = true;
     whole.entry = true;
     whole.statics = !reach || !reach->reachable_statics.empty();
-    for (size_t index : program.order) {
-      for (const auto& f : program.units[index]->module.functions) {
+    for (size_t index : program.m_Order) {
+      for (const auto& f : program.m_Units[index]->m_Module.m_Functions) {
         if (!fn_kept(f)) {
           continue;
         }
         whole.fns.push_back({index, ExpandedFunction(reach, f)});
-        if (f.async_poll) {
-          whole.fns.push_back({index, f.async_poll});
+        if (f.m_AsyncPoll) {
+          whole.fns.push_back({index, f.m_AsyncPoll});
         }
       }
-      for (const auto& fp : program.units[index]->module.synthesized_methods) {
+      for (const auto& fp : program.m_Units[index]->m_Module.m_SynthesizedMethods) {
         if (!fn_kept(*fp)) {
           continue;
         }
         whole.fns.push_back({index, ExpandedFunction(reach, *fp)});
-        if (fp->async_poll) {
-          whole.fns.push_back({index, fp->async_poll});
+        if (fp->m_AsyncPoll) {
+          whole.fns.push_back({index, fp->m_AsyncPoll});
         }
       }
     }
@@ -293,37 +293,37 @@ void BuildCodegenUnits(const Program& program, Partition& result,
     return;
   }
 
-  result.cgus.reserve(program.order.size());
+  result.cgus.reserve(program.m_Order.size());
   if (strategy == PartitionStrategy::kCrossUnit) {
-    result.unit_buckets.assign(program.units.size(), 1);
+    result.unit_buckets.assign(program.m_Units.size(), 1);
     // G0.3 A3: a single-file build gives the root and its modules an empty
     // package id, so only std is not the root there.
-    result.unit_origins.resize(program.units.size(), CopyOrigin::kRoot);
-    for (size_t index = 0; index < program.units.size(); ++index) {
-      const auto& unit = *program.units[index];
-      result.unit_origins[index] = unit.shipped_std ? CopyOrigin::kStandard
-                                   : same_package(unit, *program.units[0])
+    result.unit_origins.resize(program.m_Units.size(), CopyOrigin::kRoot);
+    for (size_t index = 0; index < program.m_Units.size(); ++index) {
+      const auto& unit = *program.m_Units[index];
+      result.unit_origins[index] = unit.m_ShippedStd ? CopyOrigin::kStandard
+                                   : SamePackage(unit, *program.m_Units[0])
                                        ? CopyOrigin::kRoot
                                        : CopyOrigin::kDependency;
     }
   }
-  for (size_t index : program.order) {
-    const auto& unit = *program.units[index];
-    const auto& functions = unit.module.functions;
+  for (size_t index : program.m_Order) {
+    const auto& unit = *program.m_Units[index];
+    const auto& functions = unit.m_Module.m_Functions;
     const bool has_static =
-        std::any_of(unit.module.globals.begin(), unit.module.globals.end(),
+        std::any_of(unit.m_Module.m_Globals.begin(), unit.m_Module.m_Globals.end(),
                     [&](const auto& g) {
                       return g.is_static &&
                              (!reach || reach->reachable_statics.contains(&g));
                     });
     std::vector<const Function*> live_fns;
-    live_fns.reserve(functions.size() + unit.module.synthesized_methods.size());
+    live_fns.reserve(functions.size() + unit.m_Module.m_SynthesizedMethods.size());
     for (const auto& f : functions) {
       if (fn_kept(f)) {
         live_fns.push_back(&f);
       }
     }
-    for (const auto& fp : unit.module.synthesized_methods) {
+    for (const auto& fp : unit.m_Module.m_SynthesizedMethods) {
       if (fn_kept(*fp)) {
         live_fns.push_back(fp.get());
       }
@@ -332,7 +332,7 @@ void BuildCodegenUnits(const Program& program, Partition& result,
       continue;
     }
     // D36: round the unit size up to a whole number of buckets.
-    const size_t bytes = unit.source->m_Text.size();
+    const size_t bytes = unit.m_Source->m_Text.size();
     const size_t buckets =
         std::max<size_t>(1, bytes == 0 ? 0 : (bytes - 1) / kBucketBytes + 1);
     const size_t first = result.cgus.size();
@@ -352,7 +352,7 @@ void BuildCodegenUnits(const Program& program, Partition& result,
       const bool keep_empty_zero =
           reach ? (index == 0 || has_static)
                 : ((functions.empty() &&
-                    unit.module.synthesized_methods.empty()) ||
+                    unit.m_Module.m_SynthesizedMethods.empty()) ||
                    has_static);
       const auto begin =
           result.cgus.begin() + static_cast<std::ptrdiff_t>(first);

@@ -6,82 +6,96 @@
 
 #include "borrow/Work.hpp"
 
-namespace Agni::borrow_place {
+namespace Agni::BorrowPlace
+{
 
-uint32_t PlaceIndex::add_loan(Root root, const std::vector<size_t>& fields,
-                              bool exclusive) {
-  charge(1 + fields.size());
-  auto [found, fresh] =
-      roots.try_emplace(root, static_cast<uint32_t>(nodes.size()));
-  if (fresh) {
-    nodes.emplace_back();
-  }
-  uint32_t at = found->second;
-  std::vector<uint32_t> path{at};
-  for (const size_t label : fields) {
-    const uint32_t next = child(at, label);
-    if (next == UINT32_MAX) {
-      if (nodes.size() >= UINT32_MAX) {
-        Agni::borrow_internal::fatal_borrow_error(
-            "internal error: borrow place index exhausted");
-      }
-      const auto id = static_cast<uint32_t>(nodes.size());
-      edges.emplace(Edge{at, label}, id);
-      Node node;
-      node.parent = at;
-      node.label = label;
-      node.origin_label = origin(label);
-      nodes.push_back(node);
-      at = id;
-    } else {
-      at = next;
+auto PlaceIndex::AddLoan(Root root, const std::vector<size_t>& fields, bool exclusive) -> uint32_t
+{
+    m_Charge(1 + fields.size());
+    auto [found, fresh] = m_Roots.try_emplace(root, static_cast<uint32_t>(m_Nodes.size()));
+    if (fresh)
+    {
+        m_Nodes.emplace_back();
     }
-    path.push_back(at);
-  }
-  nodes[at].at.add(exclusive);
-  for (const uint32_t id : path) {
-    nodes[id].subtree.add(exclusive);
-    if (nodes[id].origin_label) {
-      nodes[nodes[id].parent].origin_children.add(exclusive);
+    uint32_t at = found->second;
+    std::vector<uint32_t> path{at};
+    for (const size_t k_Label : fields)
+    {
+        const uint32_t k_Next = Child(at, k_Label);
+        if (k_Next == UINT32_MAX)
+        {
+            if (m_Nodes.size() >= UINT32_MAX)
+            {
+                Agni::BorrowInternal::FatalBorrowError("internal error: borrow place index exhausted");
+            }
+            const auto k_Id = static_cast<uint32_t>(m_Nodes.size());
+            m_Edges.emplace(Edge{at, k_Label}, k_Id);
+            Node node;
+            node.m_Parent = at;
+            node.m_Label = k_Label;
+            node.m_OriginLabel = m_Origin(k_Label);
+            m_Nodes.push_back(node);
+            at = k_Id;
+        }
+        else
+        {
+            at = k_Next;
+        }
+        path.push_back(at);
     }
-  }
-  return at;
+    m_Nodes[at].m_At.Add(exclusive);
+    for (const uint32_t k_Id : path)
+    {
+        m_Nodes[k_Id].m_Subtree.Add(exclusive);
+        if (m_Nodes[k_Id].m_OriginLabel)
+        {
+            m_Nodes[m_Nodes[k_Id].m_Parent].m_OriginChildren.Add(exclusive);
+        }
+    }
+    return at;
 }
 
-uint64_t PlaceIndex::overlapping(Root root, const std::vector<size_t>& fields,
-                                 bool exclusive_only) const {
-  const auto found = roots.find(root);
-  if (found == roots.end()) {
-    return 0;
-  }
-  charge(1 + fields.size());
-  uint32_t at = found->second;
-  uint64_t total = 0;
-  for (const size_t label : fields) {
-    const auto& node = nodes[at];
-    // A loan on a prefix of the place overlaps it.
-    total += node.at.of(exclusive_only);
-    const uint32_t next = child(at, label);
-    if (origin(label)) {
-      // A returned origin may designate any subplace: every loan below a
-      // sibling overlaps; the same origin compares the rest of the path.
-      total += node.subtree.of(exclusive_only) - node.at.of(exclusive_only);
-      if (next == UINT32_MAX) {
-        return total;
-      }
-      total -= nodes[next].subtree.of(exclusive_only);
-    } else {
-      // A loan through a returned origin here differs from `label`: it
-      // overlaps.
-      total += node.origin_children.of(exclusive_only);
+auto PlaceIndex::Overlapping(Root root, const std::vector<size_t>& fields, bool exclusiveOnly) const -> uint64_t
+{
+    const auto k_Found = m_Roots.find(root);
+    if (k_Found == m_Roots.end())
+    {
+        return 0;
     }
-    if (next == UINT32_MAX) {
-      return total;
+    m_Charge(1 + fields.size());
+    uint32_t at = k_Found->second;
+    uint64_t total = 0;
+    for (const size_t k_Label : fields)
+    {
+        const auto& node = m_Nodes[at];
+        // A loan on a prefix of the place overlaps it.
+        total += node.m_At.Of(exclusiveOnly);
+        const uint32_t k_Next = Child(at, k_Label);
+        if (m_Origin(k_Label))
+        {
+            // A returned origin may designate any subplace: every loan below a
+            // sibling overlaps; the same origin compares the rest of the path.
+            total += node.m_Subtree.Of(exclusiveOnly) - node.m_At.Of(exclusiveOnly);
+            if (k_Next == UINT32_MAX)
+            {
+                return total;
+            }
+            total -= m_Nodes[k_Next].m_Subtree.Of(exclusiveOnly);
+        }
+        else
+        {
+            // A loan through a returned origin here differs from `label`: it
+            // overlaps.
+            total += node.m_OriginChildren.Of(exclusiveOnly);
+        }
+        if (k_Next == UINT32_MAX)
+        {
+            return total;
+        }
+        at = k_Next;
     }
-    at = next;
-  }
-  // Loans on the place itself and on every extension of it.
-  return total + nodes[at].subtree.of(exclusive_only);
+    // Loans on the place itself and on every extension of it.
+    return total + m_Nodes[at].m_Subtree.Of(exclusiveOnly);
 }
 
-}  // namespace Agni::borrow_place
+} // namespace Agni::BorrowPlace

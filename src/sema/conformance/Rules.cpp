@@ -28,7 +28,7 @@ auto MissingRequirementDiagnostic(const Source& source, const Interface& interfa
                                   Span span) -> Diagnostic
 {
     return diagnostic_rules::with_subject(source, "E0412", std::move(message), span,
-                                          MissingRequirement{kind, interface.module_name, interface.name, owner, name});
+                                          MissingRequirement{kind, interface.m_ModuleName, interface.m_Name, owner, name});
 }
 // DF.3b (D124): a plain `type X;` is owned in every conformance (generic bodies
 // store `T.X` freely); only `ref type X;` admits a borrowed type (reference,
@@ -36,9 +36,9 @@ auto MissingRequirementDiagnostic(const Source& source, const Interface& interfa
 auto CheckAssociatedOwnership(Source& source, const Interface& interface, const std::string& name, const Type& resolved,
                               Span span) -> SemaBailKind
 {
-    for (const auto& a : interface.types)
+    for (const auto& a : interface.m_Types)
     {
-        if (a.name == name && !a.ref && (stores_borrow(resolved) || resolved.contains_ref_struct()))
+        if (a.m_Name == name && !a.m_Ref && (StoresBorrow(resolved) || resolved.ContainsRefStruct()))
         {
             std::string message = "associated type '";
             message += name;
@@ -73,23 +73,23 @@ auto RegisterConditions(Program& program, Unit& unit, std::vector<GenericParam>&
     conditions.reserve(statementGenerics.size());
     for (const auto& p : statementGenerics)
     {
-        if (p.copy_bound || p.plain_bound || p.share_bound || p.transfer_bound || p.reload_safe_bound ||
-            p.record_bound || p.enum_bound || p.fn_signature || (p.linear_bound && !p.linear))
+        if (p.m_CopyBound || p.m_PlainBound || p.m_ShareBound || p.m_TransferBound || p.m_ReloadSafeBound ||
+            p.m_RecordBound || p.m_EnumBound || p.m_FnSignature || (p.m_LinearBound && !p.m_Linear))
         {
-            return FailNonThrowing(*unit.source, "E0901",
+            return FailNonThrowing(*unit.m_Source, "E0901",
                                    "a conditional conformance bound is an interface; marker and "
                                    "closure bounds are not implemented here",
-                                   p.span);
+                                   p.m_Span);
         }
         std::vector<Program::ConformanceBound> bounds;
-        bounds.reserve(p.interfaces.size());
-        for (size_t j = 0; j < p.interfaces.size(); ++j)
+        bounds.reserve(p.m_Interfaces.size());
+        for (size_t j = 0; j < p.m_Interfaces.size(); ++j)
         {
-            bounds.push_back({p.interfaces[j].second, p.interface_args[j]});
+            bounds.push_back({p.m_Interfaces[j].second, p.m_InterfaceArgs[j]});
         }
         conditions.push_back(std::move(bounds));
     }
-    program.conformance_conditions[slot][arguments] = std::move(conditions);
+    program.m_ConformanceConditions[slot][arguments] = std::move(conditions);
     return SemaBailKind::None;
 }
 // R5c.1 slice 2 review: a bounded member `fn Owner<T: B>.m` answers only
@@ -101,9 +101,9 @@ auto RegisterConditions(Program& program, Unit& unit, std::vector<GenericParam>&
 auto CheckRequirementBounds(Source& source, const std::string& path, const Function& f,
                             const std::vector<GenericParam>& statementGenerics) -> SemaBailKind
 {
-    for (size_t i = 0; i < f.owner_bounds.size() && i < f.generics.size(); ++i)
+    for (size_t i = 0; i < f.m_OwnerBounds.size() && i < f.m_Generics.size(); ++i)
     {
-        if (f.owner_bounds[i].bounds.empty())
+        if (f.m_OwnerBounds[i].m_Bounds.empty())
         {
             continue;
         }
@@ -113,7 +113,7 @@ auto CheckRequirementBounds(Source& source, const std::string& path, const Funct
         // (register_conditions).
         size_t added = 0;
         bool covered = true;
-        for (const auto& b : f.owner_bounds[i].bounds)
+        for (const auto& b : f.m_OwnerBounds[i].m_Bounds)
         {
             if (b == "Copy" || b == "Linear" || b == "Plain" || b == "Share" || b == "Transfer" || b == "Fn" ||
                 b == "FnMut" || b == "FnOnce")
@@ -125,18 +125,18 @@ auto CheckRequirementBounds(Source& source, const std::string& path, const Funct
                 ++added;
             }
         }
-        const auto& param = f.generics[i];
-        const auto count = param.interfaces.size();
+        const auto& param = f.m_Generics[i];
+        const auto count = param.m_Interfaces.size();
         added = std::min(count, added);
         // Order supplies only the default Eq. Match the arguments of every member
         // requirement against those of the same resolved interface in the head.
         for (size_t j = count - added; covered && j < count; ++j)
         {
             covered = false;
-            for (size_t k = 0; condition && k < condition->interfaces.size(); ++k)
+            for (size_t k = 0; condition && k < condition->m_Interfaces.size(); ++k)
             {
-                if (param.interfaces[j].second == condition->interfaces[k].second &&
-                    param.interface_args[j] == condition->interface_args[k])
+                if (param.m_Interfaces[j].second == condition->m_Interfaces[k].second &&
+                    param.m_InterfaceArgs[j] == condition->m_InterfaceArgs[k])
                 {
                     covered = true;
                     break;
@@ -147,28 +147,28 @@ auto CheckRequirementBounds(Source& source, const std::string& path, const Funct
         {
             continue;
         }
-        const auto dot = f.name.rfind('.');
+        const auto dot = f.m_Name.rfind('.');
         std::string message = "a bounded member cannot implement ";
         message += path;
         message += '.';
-        message += f.name.substr(dot + 1);
+        message += f.m_Name.substr(dot + 1);
         message += " for every instance; make the conformance conditional: `";
-        message += f.name.substr(0, dot);
+        message += f.m_Name.substr(0, dot);
         message += '<';
-        for (size_t k = 0; k < f.owner_bounds.size(); ++k)
+        for (size_t k = 0; k < f.m_OwnerBounds.size(); ++k)
         {
             message += k ? ", " : "";
-            message += f.owner_bounds[k].name;
-            for (size_t b = 0; b < f.owner_bounds[k].bounds.size(); ++b)
+            message += f.m_OwnerBounds[k].m_Name;
+            for (size_t b = 0; b < f.m_OwnerBounds[k].m_Bounds.size(); ++b)
             {
                 message += b ? " + " : ": ";
-                message += f.owner_bounds[k].bounds[b];
+                message += f.m_OwnerBounds[k].m_Bounds[b];
             }
         }
         message += "> impl ";
         message += path;
         message += ";`";
-        return FailNonThrowing(source, "E0419", std::move(message), f.span);
+        return FailNonThrowing(source, "E0419", std::move(message), f.m_Span);
     }
     return SemaBailKind::None;
 }
@@ -179,13 +179,13 @@ auto CheckRequirementBounds(Source& source, const std::string& path, const Funct
 auto CheckOperatorResult(const Program& program, Source& source, const Interface& interface,
                          const Function& f) -> SemaBailKind
 {
-    if (f.result.form == Type::Result && program.operator_role(&interface) != LangItem::Count)
+    if (f.m_Result.m_Form == Type::Form::Result && program.OperatorRole(&interface) != LangItem::Count)
     {
         return FailNonThrowing(source, "E0413",
-                               "operator method '" + f.name.substr(f.name.rfind('.') + 1) +
+                               "operator method '" + f.m_Name.substr(f.m_Name.rfind('.') + 1) +
                                    "' cannot declare `fails` (spec 11 Operators: operator methods "
                                    "may trap like built-in arithmetic, not fail)",
-                               f.span);
+                               f.m_Span);
     }
     return SemaBailKind::None;
 }

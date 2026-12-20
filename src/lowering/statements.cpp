@@ -49,24 +49,24 @@ void Backend::reset_moved(int symbol, const std::vector<size_t>& prefix) {
 bool Backend::field_chain(const Expr& place, int& symbol, std::vector<size_t>& path) {
     path.clear();
     const Expr* at = &place;
-    for (; at->kind == Expr::Member; at = at->args[0].get()) {
-        path.push_back(at->field_indices[0]);
+    for (; at->m_Kind == Expr::Member; at = at->m_Args[0].Get()) {
+        path.push_back(at->m_FieldIndices[0]);
     }
-    if (at->kind != Expr::Name || !at->link_name.Empty() || path.empty()) {
+    if (at->m_Kind != Expr::Name || !at->m_LinkName.Empty() || path.empty()) {
         return false;
     }
     std::reverse(path.begin(), path.end());
-    symbol = at->symbol;
+    symbol = at->m_Symbol;
     return true;
 }
 void Backend::moved_out(const Expr& place) {
-    if (!place.type.needs_cleanup()) {
+    if (!place.m_Type.NeedsCleanup()) {
         return;
     }
     int symbol = -1;
     std::vector<size_t> path;
     if (!field_chain(place, symbol, path)) {
-        fn.store(fn.boolean(false), locals.at(place.symbol).live);
+        fn.store(fn.boolean(false), locals.at(place.m_Symbol).live);
         return;
     }
     for (const auto& [moved, flag] : locals.at(symbol).moved) {
@@ -82,7 +82,7 @@ void Backend::moved_out(const Expr& place) {
 // destructor: the checker rejects partial moves out of those, D110).
 void Backend::partial_drop(const Type& type, const Addr& pointer, std::vector<size_t>& prefix,
                            const MovedFlags& moved) {
-    if (!type.needs_cleanup()) {
+    if (!type.NeedsCleanup()) {
         return;
     }
     std::string skip;
@@ -101,12 +101,12 @@ void Backend::partial_drop(const Type& type, const Addr& pointer, std::vector<si
     if (!nested) {
         drop_at(type, pointer);
     } else {
-        const auto& structure = *program.structures->at(type.name);
-        for (size_t field = structure.fields.size(); field > 0; --field) {
-            const auto& member = structure.fields[field - 1];
-            if (member.type.needs_cleanup()) {
+        const auto& structure = *program.m_Structures->at(type.m_Name);
+        for (size_t field = structure.m_Fields.size(); field > 0; --field) {
+            const auto& member = structure.m_Fields[field - 1];
+            if (member.m_Type.NeedsCleanup()) {
                 prefix.push_back(field - 1);
-                partial_drop(member.type, fn.field(pointer, field - 1), prefix, moved);
+                partial_drop(member.m_Type, fn.field(pointer, field - 1), prefix, moved);
                 prefix.pop_back();
             }
         }
@@ -117,7 +117,7 @@ void Backend::partial_drop(const Type& type, const Addr& pointer, std::vector<si
     }
 }
 void Backend::drop_at(const Type& type, const Addr& pointer) {
-    if (type.needs_cleanup()) {
+    if (type.NeedsCleanup()) {
         fn.call(module.callee(drop_name(type)), {Arg(pointer, types)});
     }
 }
@@ -139,7 +139,7 @@ void Backend::guarded_drop(const ResourceSlot& resource) {
 // R4-4: the end of a destructuring `let`: the fields left in the hidden binding (the `..` rest)
 // drop now, field by field; the struct destructor never runs (spec 6 destructuring).
 void Backend::destructured_drop(int symbol, const Type& type) {
-    if (!type.needs_cleanup()) {
+    if (!type.NeedsCleanup()) {
         return;
     }
     const auto resource = local_resource(symbol, type);
@@ -148,13 +148,13 @@ void Backend::destructured_drop(int symbol, const Type& type) {
     fn.br(active, yes, end);
     begin(yes);
     fn.store(fn.boolean(false), resource.flag);
-    const auto& structure = *program.structures->at(type.name);
+    const auto& structure = *program.m_Structures->at(type.m_Name);
     std::vector<size_t> prefix;
-    for (size_t field = structure.fields.size(); field > 0; --field) {
-        const auto& member = structure.fields[field - 1];
-        if (member.type.needs_cleanup()) {
+    for (size_t field = structure.m_Fields.size(); field > 0; --field) {
+        const auto& member = structure.m_Fields[field - 1];
+        if (member.m_Type.NeedsCleanup()) {
             prefix.push_back(field - 1);
-            partial_drop(member.type, fn.field(resource.pointer, field - 1), prefix,
+            partial_drop(member.m_Type, fn.field(resource.pointer, field - 1), prefix,
                          resource.moved);
             prefix.pop_back();
         }
@@ -220,13 +220,13 @@ void Backend::cleanup_deferred(const Stmt& st) {
     fn.br(active, yes, end);
     begin(yes);
     fn.store(fn.boolean(false), deferred.flag);
-    if (st.body) {
+    if (st.m_Body) {
         auto saved_temps = std::move(owned_temporaries);
         auto saved_pending = std::move(pending_temporaries);
         owned_temporaries.clear();
         pending_temporaries.clear();
         scopes.emplace_back();
-        statement(*st.body);
+        statement(*st.m_Body);
         if (!fn.ended()) {
             cleanup_from(scopes.size() - 1);
             jump(end);
@@ -251,13 +251,13 @@ void Backend::flush_temporaries() {
     pending_temporaries.clear();
 }
 void Backend::consume(const Expr& e) {
-    if (!e.type.needs_cleanup()) {
+    if (!e.m_Type.NeedsCleanup()) {
         return;
     }
-    if (e.kind == Expr::Temporary) {
-        fn.store(fn.boolean(false), locals.at(e.symbol).live);
+    if (e.m_Kind == Expr::Temporary) {
+        fn.store(fn.boolean(false), locals.at(e.m_Symbol).live);
     } else {
-        if (e.is_place) {
+        if (e.m_IsPlace) {
             fail_internal("internal error: unchecked resource copy reached lowering");
             return;
         }
@@ -266,7 +266,7 @@ void Backend::consume(const Expr& e) {
 }
 void Backend::local_slot(int symbol, const Type& type) {
     if (async_local(symbol)) {
-        if (type.needs_cleanup()) {
+        if (type.NeedsCleanup()) {
             moved_slots(symbol);
         }
         return;
@@ -275,8 +275,8 @@ void Backend::local_slot(int symbol, const Type& type) {
     // A generic R = void local holds nothing; a byte slot keeps the alloca sized (never read).
     // R9 step 4: an empty record, the shape of a void payload field (`task::Poll<void>`).
     local.slot =
-        fn.stack_slot(SlotName(symbol), type.name == "void" ? types.literal({}, false) : ir(type));
-    if (type.needs_cleanup()) {
+        fn.stack_slot(SlotName(symbol), type.m_Name == "void" ? types.literal({}, false) : ir(type));
+    if (type.NeedsCleanup()) {
         local.live = fn.flag(live(symbol));
         moved_slots(symbol);
     }
@@ -294,7 +294,7 @@ void Backend::statement_local(int symbol, const Type& type) {
     }
     auto& local = locals[symbol];
     local.slot = statement_slot(type);
-    if (type.needs_cleanup()) {
+    if (type.NeedsCleanup()) {
         local.live = fn.flag(live(symbol));
         moved_slots(symbol);
     }
@@ -306,11 +306,11 @@ const Backend::ResourceSlot& Backend::owned_temporary(const Expr& e, bool pooled
     auto found = owned_temporaries.find(&e);
     if (found == owned_temporaries.end()) {
         auto id = std::to_string(owned_temporary_id++);
-        ResourceSlot resource{{}, {}, e.type};
-        if (pooled && memory(e.type)) {
-            resource.pointer = statement_slot(e.type);
+        ResourceSlot resource{{}, {}, e.m_Type};
+        if (pooled && memory(e.m_Type)) {
+            resource.pointer = statement_slot(e.m_Type);
         } else {
-            resource.pointer = fn.stack_slot("%ot" + id, ir(e.type));
+            resource.pointer = fn.stack_slot("%ot" + id, ir(e.m_Type));
         }
         resource.flag = fn.flag("%otlive" + id);
         found = owned_temporaries.emplace(&e, std::move(resource)).first;
@@ -319,7 +319,7 @@ const Backend::ResourceSlot& Backend::owned_temporary(const Expr& e, bool pooled
 }
 // Evaluates `e` for its effects; a memory value lands in a scratch slot or owned temporary.
 void Backend::discard(const Expr& e) {
-    if (memory(e.type)) {
+    if (memory(e.m_Type)) {
         view(e);
     } else {
         expression(e);
@@ -334,27 +334,27 @@ void Backend::discard(const Expr& e) {
 // body runs.
 namespace {
 std::optional<bool> const_bool(const Expr& e) {
-    if (e.kind == Expr::Boolean) {
-        if (e.constant) {
-            return *e.constant != 0;
+    if (e.m_Kind == Expr::Boolean) {
+        if (e.m_Constant) {
+            return *e.m_Constant != 0;
         }
-        return e.text == "true";
+        return e.m_Text == "true";
     }
-    if (e.constant && e.type.name == "bool") {
-        return *e.constant != 0;
+    if (e.m_Constant && e.m_Type.m_Name == "bool") {
+        return *e.m_Constant != 0;
     }
-    if (e.kind == Expr::Unary && e.text == "!" && e.args.size() == 1 && e.args[0]) {
-        if (auto inner = const_bool(*e.args[0])) {
+    if (e.m_Kind == Expr::Unary && e.m_Text == "!" && e.m_Args.size() == 1 && e.m_Args[0]) {
+        if (auto inner = const_bool(*e.m_Args[0])) {
             return !*inner;
         }
         return std::nullopt;
     }
-    if (e.kind == Expr::Binary && (e.text == "&&" || e.text == "||") && e.args.size() == 2 &&
-        e.args[0] && e.args[1]) {
-        const auto a = const_bool(*e.args[0]);
-        const auto b = const_bool(*e.args[1]);
+    if (e.m_Kind == Expr::Binary && (e.m_Text == "&&" || e.m_Text == "||") && e.m_Args.size() == 2 &&
+        e.m_Args[0] && e.m_Args[1]) {
+        const auto a = const_bool(*e.m_Args[0]);
+        const auto b = const_bool(*e.m_Args[1]);
         if (a && b) {
-            return e.text == "&&" ? (*a && *b) : (*a || *b);
+            return e.m_Text == "&&" ? (*a && *b) : (*a || *b);
         }
     }
     return std::nullopt;
@@ -367,27 +367,27 @@ void Backend::statement(const Stmt& st) {
     }
     const auto mark = taken_scratch.size();
     const auto slot_mark = statement_slots.size();
-    const DebugRestore at(*this, st.span.m_Start);
+    const DebugRestore at(*this, st.m_Span.m_Start);
     lower_statement(st);
     release_scratch(mark);
     release_statement_slots(slot_mark);
 }
 void Backend::lower_statement(const Stmt& st) {
-    switch (st.kind) {
+    switch (st.m_Kind) {
     case Stmt::Block: {
         // H1.1: one lexical block per body; its cleanup / defer runs at the closing brace.
-        const bool scoped = debug() && st.span.m_End > st.span.m_Start;
+        const bool scoped = debug() && st.m_Span.m_End > st.m_Span.m_Start;
         if (scoped) {
-            const auto [line, column] = source->Position(st.span.m_Start);
+            const auto [line, column] = source->Position(st.m_Span.m_Start);
             sink.scope_open(line, column);
         }
         scopes.emplace_back();
-        for (const auto& child : st.statements) {
+        for (const auto& child : st.m_Statements) {
             statement(*child);
         }
         if (!fn.ended()) {
             if (scoped) {
-                locate_at(st.span.m_End - 1);
+                locate_at(st.m_Span.m_End - 1);
             }
             cleanup_from(scopes.size() - 1);
         }
@@ -398,44 +398,44 @@ void Backend::lower_statement(const Stmt& st) {
         break;
     }
     case Stmt::Binding: {
-        if (async_frame && st.async_let) {
+        if (async_frame && st.m_AsyncLet) {
             init_async_let(st);
             break;
         }
-        if (async_frame && st.expr && st.expr->kind == Expr::Await) {
+        if (async_frame && st.m_Expr && st.m_Expr->m_Kind == Expr::Await) {
             await_binding(st); // R9 step 4: one suspension point
             break;
         }
-        const bool first_emit = locals.count(st.symbol) == 0;
-        local_slot(st.symbol, st.type);
-        const auto& local = locals.at(st.symbol);
+        const bool first_emit = locals.count(st.m_Symbol) == 0;
+        local_slot(st.m_Symbol, st.m_Type);
+        const auto& local = locals.at(st.m_Symbol);
         if (debug() && first_emit) {
-            debug_variable(st.name, st.span.m_Start, st.type, local.slot.ptr, 0);
+            debug_variable(st.m_Name, st.m_Span.m_Start, st.m_Type, local.slot.ptr, 0);
         }
-        if (!st.expr) {
+        if (!st.m_Expr) {
             // D1121: set by the `if` statement that follows (the statement form of its `if`
             // initializer); it owns nothing until an arm assigns it.
-            if (st.type.needs_cleanup()) {
+            if (st.m_Type.NeedsCleanup()) {
                 fn.store(fn.boolean(false), local.live);
-                reset_moved(st.symbol);
-                scopes.back().push_back(local_resource(st.symbol, st.type));
+                reset_moved(st.m_Symbol);
+                scopes.back().push_back(local_resource(st.m_Symbol, st.m_Type));
             }
             break;
         }
-        if (memory(st.type)) {
-            into(*st.expr, local.slot);
-        } else if (st.type.name == "void") {
+        if (memory(st.m_Type)) {
+            into(*st.m_Expr, local.slot);
+        } else if (st.m_Type.m_Name == "void") {
             // A generic `let r = f();` instantiated with R = void (`thread::scope` over a void
             // body): the call runs, nothing is stored.
-            expression(*st.expr);
+            expression(*st.m_Expr);
         } else {
-            fn.store(expression(*st.expr), local.slot);
+            fn.store(expression(*st.m_Expr), local.slot);
         }
-        consume(*st.expr);
-        if (st.type.needs_cleanup()) {
+        consume(*st.m_Expr);
+        if (st.m_Type.NeedsCleanup()) {
             fn.store(fn.boolean(true), local.live);
-            reset_moved(st.symbol);
-            scopes.back().push_back(local_resource(st.symbol, st.type));
+            reset_moved(st.m_Symbol);
+            scopes.back().push_back(local_resource(st.m_Symbol, st.m_Type));
         }
         flush_temporaries();
         break;
@@ -443,72 +443,72 @@ void Backend::lower_statement(const Stmt& st) {
     case Stmt::Assign: {
         // c7 slice 4: `a[i] = v` through `a.index_mut(i)` runs `v` before the place (the borrow
         // engine's order), so the `&mut a` loan starts after the operands are computed.
-        const bool late = st.value_first;
+        const bool late = st.m_ValueFirst;
         Addr target;
         bool placed = false;
         if (!late) {
-            target = address(*st.place);
+            target = address(*st.m_Place);
             placed = true;
         }
         Value value;
         Addr built;
-        const bool in_memory = memory(st.type);
+        const bool in_memory = memory(st.m_Type);
         // R4c c7: `a op= b` on a user type is `a = a.op(b)`; its PlaceValue reads `target`.
-        const bool operator_call = st.op != "=" && st.expr->kind != Expr::Binary;
+        const bool operator_call = st.m_Op != "=" && st.m_Expr->m_Kind != Expr::Binary;
         std::optional<Addr> outer = std::exchange(compound_place, std::nullopt);
         const Expr* outer_late = std::exchange(compound_late, nullptr);
         if (operator_call) {
             if (late) {
-                compound_late = st.place.get(); // taken when the call reads the old value
+                compound_late = st.m_Place.Get(); // taken when the call reads the old value
             } else {
                 compound_place = target;
             }
         }
         if (in_memory) {
             // The target is live and may be read by the right side (`p = P{a: p.b, b: p.a}`).
-            built = scratch(st.type);
-            into(*st.expr, built);
-        } else if (st.op == "=" || operator_call) {
-            value = expression(*st.expr);
+            built = scratch(st.m_Type);
+            into(*st.m_Expr, built);
+        } else if (st.m_Op == "=" || operator_call) {
+            value = expression(*st.m_Expr);
         } else if (late) {
-            auto rhs = expression(*st.expr->args[1]);
-            target = address(*st.place);
+            auto rhs = expression(*st.m_Expr->m_Args[1]);
+            target = address(*st.m_Place);
             placed = true;
             auto old = fn.load(target);
-            value = arithmetic(*st.expr, old, rhs);
+            value = arithmetic(*st.m_Expr, old, rhs);
         } else {
             auto old = fn.load(target);
-            auto rhs = expression(*st.expr->args[1]);
-            value = arithmetic(*st.expr, old, rhs);
+            auto rhs = expression(*st.m_Expr->m_Args[1]);
+            value = arithmetic(*st.m_Expr, old, rhs);
         }
         if (!placed) {
             // The right side ran; the place's address is next (or the call already took it).
-            target = late && operator_call && compound_place ? *compound_place : address(*st.place);
+            target = late && operator_call && compound_place ? *compound_place : address(*st.m_Place);
         }
         compound_place = outer;
         compound_late = outer_late;
-        if (st.type.needs_cleanup()) {
+        if (st.m_Type.NeedsCleanup()) {
             int symbol = -1;
             std::vector<size_t> path;
-            if (st.place->kind == Expr::Name) {
-                auto resource = local_resource(st.place->symbol, st.type);
+            if (st.m_Place->m_Kind == Expr::Name) {
+                auto resource = local_resource(st.m_Place->m_Symbol, st.m_Type);
                 guarded_drop(resource);
                 fn.store(fn.boolean(true), resource.flag);
-                reset_moved(st.place->symbol);
-            } else if (field_chain(*st.place, symbol, path) && !locals.at(symbol).moved.empty()) {
+                reset_moved(st.m_Place->m_Symbol);
+            } else if (field_chain(*st.m_Place, symbol, path) && !locals.at(symbol).moved.empty()) {
                 // D110: the old field value may be (partly) moved out; it is whole again after.
                 const auto moved = locals.at(symbol).moved;
-                partial_drop(st.type, target, path, moved);
+                partial_drop(st.m_Type, target, path, moved);
                 reset_moved(symbol, path);
             } else {
-                drop_at(st.type, target);
+                drop_at(st.m_Type, target);
             }
-            consume(*st.expr);
+            consume(*st.m_Expr);
         }
         if (in_memory) {
             copy(target, built);
         } else {
-            bit_range(value, target, st.expr->span);
+            bit_range(value, target, st.m_Expr->m_Span);
             fn.store(value, target);
         }
         flush_temporaries();
@@ -516,12 +516,12 @@ void Backend::lower_statement(const Stmt& st) {
     }
     case Stmt::Expression:
     case Stmt::Discard:
-        if (st.destructure_end) {
-            destructured_drop(st.expr->symbol, st.expr->type);
+        if (st.m_DestructureEnd) {
+            destructured_drop(st.m_Expr->m_Symbol, st.m_Expr->m_Type);
             break;
         }
-        discard(*st.expr);
-        if (st.kind == Stmt::Expression && st.expr->kind == Expr::Call && st.expr->terminates) {
+        discard(*st.m_Expr);
+        if (st.m_Kind == Stmt::Expression && st.m_Expr->m_Kind == Expr::Call && st.m_Expr->m_Terminates) {
             // H2.1d: a `never` call does not come back: no temporaries, cleanup or defers run, so
             // the argument temporaries are dropped from the list, not flushed.
             pending_temporaries.clear();
@@ -532,7 +532,7 @@ void Backend::lower_statement(const Stmt& st) {
         flush_temporaries();
         break;
     case Stmt::Match:
-        discard(*st.expr);
+        discard(*st.m_Expr);
         if (!fn.ended()) {
             flush_temporaries();
         }
@@ -559,12 +559,12 @@ void Backend::lower_statement(const Stmt& st) {
         break;
     }
     case Stmt::Return: {
-        if (st.expr && st.expr->kind == Expr::Match && st.expr->terminates) {
+        if (st.m_Expr && st.m_Expr->m_Kind == Expr::Match && st.m_Expr->m_Terminates) {
             // Every arm leaves. Lower the branches directly, since there is
             // no joined scalar to read or aggregate to copy into a result slot.
             const ValueScope value_scope(raw_place);
-            const DebugRestore at_match(*this, st.expr->span.m_Start);
-            matching(*st.expr);
+            const DebugRestore at_match(*this, st.m_Expr->m_Span.m_Start);
+            matching(*st.m_Expr);
             if (!fn.ended() && !has_failure()) {
                 fail_internal("internal error: terminating return match fell through");
                 break;
@@ -579,21 +579,21 @@ void Backend::lower_statement(const Stmt& st) {
             fn.set_ended(true);
             break;
         }
-        if (st.expr && memory(st.expr->type)) {
-            into(*st.expr, result_slot);
-            consume(*st.expr);
+        if (st.m_Expr && memory(st.m_Expr->m_Type)) {
+            into(*st.m_Expr, result_slot);
+            consume(*st.m_Expr);
             finish_return();
-        } else if (st.expr && c_result.kind == CPass::Kind::Coerce) {
+        } else if (st.m_Expr && c_result.kind == CPass::Kind::Coerce) {
             // R6a.6: a Win64 `i128` C result leaves through `%retslot` as `<2 x i64>`.
-            fn.store(expression(*st.expr), result_slot);
-            consume(*st.expr);
+            fn.store(expression(*st.m_Expr), result_slot);
+            consume(*st.m_Expr);
             finish_return();
-        } else if (st.expr) {
-            auto value = expression(*st.expr);
-            consume(*st.expr);
+        } else if (st.m_Expr) {
+            auto value = expression(*st.m_Expr);
+            consume(*st.m_Expr);
             flush_temporaries();
             cleanup_from(0);
-            if (st.expr->type.name == "void") {
+            if (st.m_Expr->m_Type.m_Name == "void") {
                 fn.ret();
             } else {
                 fn.ret(value);
@@ -609,86 +609,86 @@ void Backend::lower_statement(const Stmt& st) {
     case Stmt::If:
     case Stmt::IfLet: {
         // D-GX.91: constant-condition `if` / `if let` lowers only the taken arm at every opt level.
-        if (st.kind == Stmt::If && st.condition) {
-            if (const auto taken = const_bool(*st.condition)) {
+        if (st.m_Kind == Stmt::If && st.m_Condition) {
+            if (const auto taken = const_bool(*st.m_Condition)) {
                 if (*taken) {
-                    statement(*st.body);
-                } else if (st.otherwise) {
-                    statement(*st.otherwise);
+                    statement(*st.m_Body);
+                } else if (st.m_Otherwise) {
+                    statement(*st.m_Otherwise);
                 }
                 break;
             }
         }
-        if (st.kind == Stmt::IfLet && st.condition && st.condition->kind == Expr::Null) {
-            if (st.otherwise) {
-                statement(*st.otherwise);
+        if (st.m_Kind == Stmt::IfLet && st.m_Condition && st.m_Condition->m_Kind == Expr::Null) {
+            if (st.m_Otherwise) {
+                statement(*st.m_Otherwise);
             }
             break;
         }
-        if (st.kind == Stmt::IfLet && st.condition && st.condition->kind == Expr::Present &&
-            !st.condition->type.reference() && st.condition->args.size() == 1) {
-            statement_local(st.symbol, st.type);
-            if (memory(st.type)) {
-                into(*st.condition->args[0], place(st.symbol));
+        if (st.m_Kind == Stmt::IfLet && st.m_Condition && st.m_Condition->m_Kind == Expr::Present &&
+            !st.m_Condition->m_Type.Reference() && st.m_Condition->m_Args.size() == 1) {
+            statement_local(st.m_Symbol, st.m_Type);
+            if (memory(st.m_Type)) {
+                into(*st.m_Condition->m_Args[0], place(st.m_Symbol));
             } else {
-                fn.store(expression(*st.condition->args[0]), place(st.symbol));
+                fn.store(expression(*st.m_Condition->m_Args[0]), place(st.m_Symbol));
             }
-            consume(*st.condition->args[0]);
+            consume(*st.m_Condition->m_Args[0]);
             flush_temporaries();
             scopes.emplace_back();
             if (debug()) {
-                debug_variable(st.name, st.span.m_Start, st.type, locals.at(st.symbol).slot.ptr, 0);
+                debug_variable(st.m_Name, st.m_Span.m_Start, st.m_Type, locals.at(st.m_Symbol).slot.ptr, 0);
             }
-            if (st.type.needs_cleanup()) {
-                auto resource = local_resource(st.symbol, st.type);
+            if (st.m_Type.NeedsCleanup()) {
+                auto resource = local_resource(st.m_Symbol, st.m_Type);
                 fn.store(fn.boolean(true), resource.flag);
-                reset_moved(st.symbol);
+                reset_moved(st.m_Symbol);
                 scopes.back().push_back(std::move(resource));
             }
-            statement(*st.body);
+            statement(*st.m_Body);
             if (!fn.ended()) {
                 cleanup_from(scopes.size() - 1);
             }
             scopes.pop_back();
             break;
         }
-        if (st.kind == Stmt::IfLet) {
-            statement_local(st.symbol, st.type);
+        if (st.m_Kind == Stmt::IfLet) {
+            statement_local(st.m_Symbol, st.m_Type);
         }
         Value cond;
-        if (st.kind == Stmt::IfLet && st.condition->type.reference()) {
+        if (st.m_Kind == Stmt::IfLet && st.m_Condition->m_Type.Reference()) {
             // A borrowed scrutinee (`if let v = &o`) binds a reference to the payload in place.
-            const auto& optional_type = *st.condition->type.element;
-            auto optional = referent(*st.condition, optional_type);
+            const auto& optional_type = *st.m_Condition->m_Type.m_Element;
+            auto optional = referent(*st.m_Condition, optional_type);
             cond = optional_present(optional, optional_type);
-            fn.store(optional_payload(optional, optional_type).value(types), place(st.symbol));
-        } else if (st.kind == Stmt::IfLet) {
+            fn.store(optional_payload(optional, optional_type).value(types), place(st.m_Symbol));
+        } else if (st.m_Kind == Stmt::IfLet) {
             // The payload is copied before temporaries are flushed, present or not; it only
             // becomes live on the present edge.
-            auto optional = view(*st.condition);
-            cond = optional_present(optional, st.condition->type);
-            transfer(place(st.symbol), optional_payload(optional, st.condition->type), st.type);
-            consume(*st.condition);
+            auto optional = view(*st.m_Condition);
+            cond = optional_present(optional, st.m_Condition->m_Type);
+            transfer(place(st.m_Symbol), optional_payload(optional, st.m_Condition->m_Type), st.m_Type);
+            consume(*st.m_Condition);
         } else {
-            cond = expression(*st.condition);
+            cond = expression(*st.m_Condition);
         }
         flush_temporaries();
         auto yes = label(), no = label(), end = label();
         fn.br(cond, yes, no);
         begin(yes);
         scopes.emplace_back();
-        if (st.kind == Stmt::IfLet) {
+        if (st.m_Kind == Stmt::IfLet) {
             if (debug()) {
-                debug_variable(st.name, st.span.m_Start, st.type, locals.at(st.symbol).slot.ptr, 0);
+                debug_variable(st.m_Name, st.m_Span.m_Start, st.m_Type, locals.at(st.m_Symbol).slot.ptr, 0);
             }
-            if (st.type.needs_cleanup()) {
-                auto resource = local_resource(st.symbol, st.type);
+            if (st.m_Type.NeedsCleanup()) {
+                auto resource = local_resource(st.m_Symbol, st.m_Type);
                 fn.store(fn.boolean(true), resource.flag);
-                reset_moved(st.symbol);
+                reset_moved(st.m_Symbol);
                 scopes.back().push_back(std::move(resource));
             }
         }
-        statement(*st.body);
+        statement(*st.m_Body);
         bool a = fn.ended();
         if (!fn.ended()) {
             cleanup_from(scopes.size() - 1);
@@ -696,8 +696,8 @@ void Backend::lower_statement(const Stmt& st) {
         scopes.pop_back();
         jump(end);
         begin(no);
-        if (st.otherwise) {
-            statement(*st.otherwise);
+        if (st.m_Otherwise) {
+            statement(*st.m_Otherwise);
         }
         bool b = fn.ended();
         jump(end);
@@ -711,24 +711,24 @@ void Backend::lower_statement(const Stmt& st) {
     case Stmt::While:
     case Stmt::For: {
         scopes.emplace_back();
-        if (st.init) {
-            statement(*st.init);
+        if (st.m_Init) {
+            statement(*st.m_Init);
         }
         auto head = label(), body = label(), step = label(), exit = label();
         jump(head);
         begin(head);
-        auto cond = st.condition ? expression(*st.condition) : fn.boolean(true);
+        auto cond = st.m_Condition ? expression(*st.m_Condition) : fn.boolean(true);
         flush_temporaries();
         fn.br(cond, body, exit);
         begin(body);
         loops.push_back({exit, step, nullptr, nullptr});
         loop_scopes.push_back(scopes.size());
-        statement(*st.body);
+        statement(*st.m_Body);
         jump(step);
         begin(step);
         scopes.emplace_back();
-        if (st.increment) {
-            statement(*st.increment);
+        if (st.m_Increment) {
+            statement(*st.m_Increment);
         }
         cleanup_from(scopes.size() - 1);
         scopes.pop_back();
@@ -743,13 +743,13 @@ void Backend::lower_statement(const Stmt& st) {
     case Stmt::ConstFor: {
         bool exit_used = false;
         const std::string exit = label();
-        for (size_t i = 0; i < st.statements.size(); ++i) {
-            const bool last = i + 1 == st.statements.size();
+        for (size_t i = 0; i < st.m_Statements.size(); ++i) {
+            const bool last = i + 1 == st.m_Statements.size();
             bool next_used = false;
             const std::string next = last ? exit : label();
             loops.push_back({exit, next, &exit_used, last ? &exit_used : &next_used});
             loop_scopes.push_back(scopes.size());
-            statement(*st.statements[i]);
+            statement(*st.m_Statements[i]);
             loops.pop_back();
             loop_scopes.pop_back();
             if (last) {
@@ -779,11 +779,11 @@ void Backend::lower_statement(const Stmt& st) {
     case Stmt::Continue: {
         // L5: a labeled jump leaves every scope inside its target loop (checker-resolved depth).
         const size_t target =
-            st.loop_depth >= 0 ? static_cast<size_t>(st.loop_depth) : loops.size() - 1;
+            st.m_LoopDepth >= 0 ? static_cast<size_t>(st.m_LoopDepth) : loops.size() - 1;
         flush_temporaries();
         cleanup_from(loop_scopes[target]);
         auto& loop = loops[target];
-        if (st.kind == Stmt::Break) {
+        if (st.m_Kind == Stmt::Break) {
             if (loop.exit_used) {
                 *loop.exit_used = true;
             }

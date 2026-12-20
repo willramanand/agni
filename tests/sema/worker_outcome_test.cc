@@ -20,73 +20,73 @@ using testing::Require;
 void TestDraft() {
   std::unique_ptr<Function> draft;
   auto shared = std::make_shared<Stmt::ConstForInfo>();
-  shared->parent_variant_symbol = 103;
+  shared->m_ParentVariantSymbol = 103;
   {
     AstArena arena;
     const AstArenaScope scope(&arena);
     Function original;
-    original.name = "sample";
-    original.link_name = "test.sample";
-    original.parameters.emplace_back().symbol = 100;
-    original.generics.emplace_back().requires_value =
+    original.m_Name = "sample";
+    original.m_LinkName = "test.sample";
+    original.m_Parameters.emplace_back().m_Symbol = 100;
+    original.m_Generics.emplace_back().m_RequiresValue =
         std::make_shared<ValueRequirement>();
-    original.partial_moves.push_back({101, {1}});
-    original.body = make_stmt();
-    auto& st = *original.body;
-    st.kind = Stmt::ConstFor;
-    st.symbol = 102;
-    st.const_for = shared;
-    st.expr = make_expr();
-    st.expr->kind = Expr::Match;
-    st.expr->symbol = 100;
-    auto& arm = *st.expr->arms.emplace_back(make_match_arm());
-    arm.symbols = {99, 100, 103, 104};
-    arm.guard = make_expr();
-    arm.guard->kind = Expr::Name;
-    arm.guard->symbol = 102;
-    arm.expr = make_expr();
-    arm.expr->kind = Expr::Temporary;
-    arm.expr->symbol = 103;
-    arm.body = make_stmt();
-    arm.body->kind = Stmt::Expression;
-    arm.body->expr = make_expr();
-    arm.body->expr->kind = Expr::PlaceValue;
-    arm.body->expr->symbol = 101;
+    original.m_PartialMoves.push_back({101, {1}});
+    original.m_Body = MakeStmt();
+    auto& st = *original.m_Body;
+    st.m_Kind = Stmt::ConstFor;
+    st.m_Symbol = 102;
+    st.m_ConstFor = shared;
+    st.m_Expr = MakeExpr();
+    st.m_Expr->m_Kind = Expr::Match;
+    st.m_Expr->m_Symbol = 100;
+    auto& arm = *st.m_Expr->m_Arms.emplace_back(MakeMatchArm());
+    arm.m_Symbols = {99, 100, 103, 104};
+    arm.m_Guard = MakeExpr();
+    arm.m_Guard->m_Kind = Expr::Name;
+    arm.m_Guard->m_Symbol = 102;
+    arm.m_Expr = MakeExpr();
+    arm.m_Expr->m_Kind = Expr::Temporary;
+    arm.m_Expr->m_Symbol = 103;
+    arm.m_Body = MakeStmt();
+    arm.m_Body->m_Kind = Stmt::Expression;
+    arm.m_Body->m_Expr = MakeExpr();
+    arm.m_Body->m_Expr->m_Kind = Expr::PlaceValue;
+    arm.m_Body->m_Expr->m_Symbol = 101;
     draft = CloneFunctionForBody(original);
-    Require(st.expr.is_arena() && !draft->body.is_arena() &&
-                !draft->body->expr.is_arena() &&
-                !draft->body->expr->arms[0].is_arena(),
+    Require(st.m_Expr.IsArena() && !draft->m_Body.IsArena() &&
+                !draft->m_Body->m_Expr.IsArena() &&
+                !draft->m_Body->m_Expr->m_Arms[0].IsArena(),
             "worker draft retained arena ownership");
-    Require(draft->body->const_for == shared && draft->name == original.name &&
-                draft->link_name == original.link_name,
+    Require(draft->m_Body->m_ConstFor == shared && draft->m_Name == original.m_Name &&
+                draft->m_LinkName == original.m_LinkName,
             "draft metadata changed");
-    draft->body->symbol = 101;
-    Require(st.symbol == 102, "worker mutated original body");
+    draft->m_Body->m_Symbol = 101;
+    Require(st.m_Symbol == 102, "worker mutated original body");
   }
   Function final_fn;
-  final_fn.generics.emplace_back().requires_value = nullptr;
+  final_fn.m_Generics.emplace_back().m_RequiresValue = nullptr;
   int next_id = 7;
   CommitFunctionDraft(final_fn, *draft, 100, 104, next_id);
-  const auto& st = *final_fn.body;
-  const auto& arm = *st.expr->arms[0];
-  Require(!draft->body && next_id == 11 && final_fn.generics[0].requires_value,
+  const auto& st = *final_fn.m_Body;
+  const auto& arm = *st.m_Expr->m_Arms[0];
+  Require(!draft->m_Body && next_id == 11 && final_fn.m_Generics[0].m_RequiresValue,
           "wrong transfer or reserved symbol count");
-  Require(st.symbol == 8 && st.expr->symbol == 100 &&
-              final_fn.parameters[0].symbol == 7 &&
-              final_fn.partial_moves[0].first == 8,
+  Require(st.m_Symbol == 8 && st.m_Expr->m_Symbol == 100 &&
+              final_fn.m_Parameters[0].m_Symbol == 7 &&
+              final_fn.m_PartialMoves[0].first == 8,
           "wrong declaration or expression remap");
-  Require(arm.symbols == std::vector<int>{99, 7, 10, 104} &&
-              arm.guard->symbol == 9 && arm.expr->symbol == 10 &&
-              arm.body->expr->symbol == 8,
+  Require(arm.m_Symbols == std::vector<int>{99, 7, 10, 104} &&
+              arm.m_Guard->m_Symbol == 9 && arm.m_Expr->m_Symbol == 10 &&
+              arm.m_Body->m_Expr->m_Symbol == 8,
           "worker symbol range changed");
-  Require(st.const_for->parent_variant_symbol == 10 &&
-              shared->parent_variant_symbol == 103,
+  Require(st.m_ConstFor->m_ParentVariantSymbol == 10 &&
+              shared->m_ParentVariantSymbol == 103,
           "remap modified shared metadata");
   Function retry;
-  retry.parameters.emplace_back().symbol = 100;
+  retry.m_Parameters.emplace_back().m_Symbol = 100;
   next_id = INT32_MAX - 1;
   CommitFunctionDraft(final_fn, retry, 100, 104, next_id);
-  Require(next_id == INT32_MAX - 1 && final_fn.parameters[0].symbol == 100,
+  Require(next_id == INT32_MAX - 1 && final_fn.m_Parameters[0].m_Symbol == 100,
           "symbol overflow changed IDs");
 }
 void TestState() {
@@ -103,22 +103,22 @@ void TestState() {
   worker.reclaim_failed = true;
   worker.snapshot_reclaim_failed = true;
   worker.has_const_for = true;
-  unit.package_result_positions = SIZE_MAX - 1;
-  program.root_result_positions = SIZE_MAX - 1;
+  unit.m_PackageResultPositions = SIZE_MAX - 1;
+  program.m_RootResultPositions = SIZE_MAX - 1;
   ApplyWorkerState(program, unit, worker);
-  Require(program.alias_result_positions == 3 &&
-              program.std_result_positions == 5 &&
-              program.root_result_positions == SIZE_MAX &&
-              unit.package_result_positions == SIZE_MAX,
+  Require(program.m_AliasResultPositions == 3 &&
+              program.m_StdResultPositions == 5 &&
+              program.m_RootResultPositions == SIZE_MAX &&
+              unit.m_PackageResultPositions == SIZE_MAX,
           "result counters did not saturate");
-  Require(program.reclaim_failed && program.snapshot_reclaim_failed &&
-              program.has_const_for && structure.non_root_used &&
-              enumeration.non_root_used,
+  Require(program.m_ReclaimFailed && program.m_SnapshotReclaimFailed &&
+              program.m_HasConstFor && structure.m_NonRootUsed &&
+              enumeration.m_NonRootUsed,
           "lost deferred worker state");
-  unit.shipped_std = true;
-  unit.package_result_positions = 0;
+  unit.m_ShippedStd = true;
+  unit.m_PackageResultPositions = 0;
   ApplyWorkerState(program, unit, worker);
-  Require(unit.package_result_positions == 0,
+  Require(unit.m_PackageResultPositions == 0,
           "standard unit charged a package");
   VoidCall site{};
   site.callbacks.push_back({4, {}, nullptr});

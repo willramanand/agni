@@ -9,38 +9,42 @@
 #include "model/Type.hpp"
 #include "source/Span.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 struct Expr;
 struct Function;
 // Phase 4A / Phase 8A: non-root / hydrated stdlib units' deferred body checks
 // (`const for`, generic call edges, deferred `static_assert`s), shared between
 // `checker.cpp` and `std_snapshot`.
-struct ProgramConstForReq {
-  const Function* fn = nullptr;
-  Type target;
-  GenericParam bound;
-  Span loop_span;
-  std::string site_module;
-  bool is_enum = false;
+struct ProgramConstForReq
+{
+    const Function* m_Fn = nullptr;
+    Type m_Target;
+    GenericParam m_Bound;
+    Span m_LoopSpan;
+    std::string m_SiteModule;
+    bool m_IsEnum = false;
 };
-struct ProgramStaticAssertReq {
-  const Function* fn = nullptr;
-  const Expr* condition = nullptr;
-  std::string message;
-  std::string site_module;
-  std::shared_ptr<Expr> owned_condition =
-      {};  // populated when hydrated from `std.cxmod`
+struct ProgramStaticAssertReq
+{
+    const Function* m_Fn = nullptr;
+    const Expr* m_Condition = nullptr;
+    std::string m_Message;
+    std::string m_SiteModule;
+    std::shared_ptr<Expr> m_OwnedCondition = {}; // populated when hydrated from `std.cxmod`
 };
-struct ProgramGenericCallEdge {
-  const Function* caller = nullptr;
-  const Function* callee = nullptr;
-  std::vector<Type> args;
+struct ProgramGenericCallEdge
+{
+    const Function* m_Caller = nullptr;
+    const Function* m_Callee = nullptr;
+    std::vector<Type> m_Args;
 };
-struct ProgramBodyChecks {
-  std::vector<ProgramConstForReq> const_for_reqs;
-  std::vector<ProgramGenericCallEdge> generic_edges;
-  std::vector<ProgramStaticAssertReq> static_assert_reqs;
+struct ProgramBodyChecks
+{
+    std::vector<ProgramConstForReq> m_ConstForReqs;
+    std::vector<ProgramGenericCallEdge> m_GenericEdges;
+    std::vector<ProgramStaticAssertReq> m_StaticAssertReqs;
 };
 
-}  // namespace Agni
+} // namespace Agni

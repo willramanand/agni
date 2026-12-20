@@ -26,21 +26,21 @@ namespace Agni {
 namespace {
 using testing::Require;
 E Leaf(Expr::Kind kind, std::string text) {
-  auto expr = make_expr();
-  expr->kind = kind;
-  expr->text = std::move(text);
-  expr->span = {0, 1};
+  auto expr = MakeExpr();
+  expr->m_Kind = kind;
+  expr->m_Text = std::move(text);
+  expr->m_Span = {0, 1};
   return expr;
 }
 E Binary(E left, std::string op, E right) {
   auto expr = Leaf(Expr::Binary, std::move(op));
-  expr->args.push_back(std::move(left));
-  expr->args.push_back(std::move(right));
+  expr->m_Args.push_back(std::move(left));
+  expr->m_Args.push_back(std::move(right));
   return expr;
 }
 void TestArithmetic() {
   auto program = testing::CheckModule("");
-  auto& unit = *program.units.front();
+  auto& unit = *program.m_Units.front();
   auto valid =
       Binary(Leaf(Expr::Integer, "0x1_0"), "*", Leaf(Expr::Integer, "0b10"));
   Require(FoldLength(program, unit, *valid, nullptr) == 32,
@@ -50,7 +50,7 @@ void TestArithmetic() {
     FoldLength(program, unit, *expr, nullptr);
     const bool stopped = CurrentThreadBail() == ThreadBailKind::Stop;
     ClearThreadBail();
-    Require(stopped && unit.source->m_Diagnostics.back().m_Code == code,
+    Require(stopped && unit.m_Source->m_Diagnostics.back().m_Code == code,
             "wrong length diagnostic");
   };
   reject(Leaf(Expr::Integer, "1__2"), "E0003");
@@ -65,12 +65,12 @@ void TestArithmetic() {
 }
 void TestSubstitution() {
   auto program = testing::CheckModule("");
-  auto& unit = *program.units.front();
+  auto& unit = *program.m_Units.front();
   Function function;
-  auto& param = function.generics.emplace_back();
-  param.name = "N";
-  param.const_type = Type{"u32"};
-  param.type = ScopedParameter(unit, {0, 1}, "N");
+  auto& param = function.m_Generics.emplace_back();
+  param.m_Name = "N";
+  param.m_ConstType = Type{"u32"};
+  param.m_Type = ScopedParameter(unit, {0, 1}, "N");
   Type array;
   {
     AstArena arena;
@@ -80,41 +80,41 @@ void TestSubstitution() {
         Binary(Leaf(Expr::Name, "N"), "-", Leaf(Expr::Integer, "2"));
     array = ResolveArrayType(program, unit, Type{"u8"}, *count, nullptr);
     Require(
-        current_ast_arena == &arena && array.length_expr && array.length == 1,
+        g_CurrentAstArena == &arena && array.m_LengthExpr && array.m_Length == 1,
         "parametric fold lost active arena or placeholder");
   }
-  Require(canonical_length_text(*array.length_expr) == "(N - 2)",
+  Require(canonical_length_text(*array.m_LengthExpr) == "(N - 2)",
           "retained expression depended on a released arena");
   Bindings args(1);
   const auto pending = SubstituteGeneric(program, function, array, args);
-  Require(pending.length_expr &&
-              canonical_length_text(*pending.length_expr) == "(N - 2)",
+  Require(pending.m_LengthExpr &&
+              canonical_length_text(*pending.m_LengthExpr) == "(N - 2)",
           "unbound parameter was folded");
   args[0] = Type{"7"};
   const auto concrete = SubstituteGeneric(program, function, array, args);
-  Require(!concrete.length_expr && concrete.length == 5 &&
-              concrete.element->name == "u8",
+  Require(!concrete.m_LengthExpr && concrete.m_Length == 5 &&
+              concrete.m_Element->m_Name == "u8",
           "partial substitution lost array length");
   const auto final_type =
-      substitute_type_params(program, function.generics, {Type{"9"}}, array);
-  Require(!final_type.length_expr && final_type.length == 7,
+      substitute_type_params(program, function.m_Generics, {Type{"9"}}, array);
+  Require(!final_type.m_LengthExpr && final_type.m_Length == 7,
           "full substitution missed the length binding");
   args[0] = Type{"1"};
   ClearThreadBail();
   SubstituteGeneric(program, function, array, args);
   const bool rejected = CurrentThreadBail() == ThreadBailKind::Stop;
   ClearThreadBail();
-  Require(rejected && unit.source->m_Diagnostics.back().m_Code == "E0501",
+  Require(rejected && unit.m_Source->m_Diagnostics.back().m_Code == "E0501",
           "negative instantiated array size accepted");
 }
 void TestConstRange() {
   Source source;
   source.m_Text = "N";
   GenericParam p;
-  p.name = "N";
-  p.const_type = Type{"i8"};
-  Require(ConstArgRangeCheck(source, p, "Box", -128, {0, 1}).name == "-128" &&
-              ConstArgRangeCheck(source, p, "Box", 127, {0, 1}).name == "127",
+  p.m_Name = "N";
+  p.m_ConstType = Type{"i8"};
+  Require(ConstArgRangeCheck(source, p, "Box", -128, {0, 1}).m_Name == "-128" &&
+              ConstArgRangeCheck(source, p, "Box", 127, {0, 1}).m_Name == "127",
           "signed const boundaries changed");
   ClearThreadBail();
   ConstArgRangeCheck(source, p, "Box", 128, {0, 1});

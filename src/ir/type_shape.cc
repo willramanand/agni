@@ -23,16 +23,16 @@ std::optional<IrType> IrShape(IrTypes& types, const Type& t,
   auto part = [&](const Type& inner) {
     return IrShape(types, inner, named, sized_only);
   };
-  if (t.form == Type::Result) {
+  if (t.m_Form == Type::Form::Result) {
     std::vector<IrType> value;
-    if (t.element->name != "void") {
-      auto ok = part(*t.element);
+    if (t.m_Element->m_Name != "void") {
+      auto ok = part(*t.m_Element);
       if (!ok) {
         return std::nullopt;
       }
       value.push_back(*ok);
     }
-    auto error = part(*t.error);
+    auto error = part(*t.m_Error);
     if (!error) {
       return std::nullopt;
     }
@@ -40,50 +40,50 @@ std::optional<IrType> IrShape(IrTypes& types, const Type& t,
                           types.literal({*error}, false)},
                          true);
   }
-  if (t.slice()) {
+  if (t.Slice()) {
     return types.slice_type();
   }
-  if (t.interface_reference() || (t.form == Type::Owner && t.element &&
-                                  t.element->form == Type::Interface)) {
+  if (t.InterfaceReference() || (t.m_Form == Type::Form::Owner && t.m_Element &&
+                                  t.m_Element->m_Form == Type::Form::Interface)) {
     return types.fat_ptr_type();  // R4d d1: {data, vtable}
   }
   // H4.2c (D889): `T*?` is one pointer word, None = null (Type::null_niche).
-  if (t.reference() || t.form == Type::Owner || t.pointer() || t.fn_pointer() ||
-      t.null_niche()) {
+  if (t.Reference() || t.m_Form == Type::Form::Owner || t.Pointer() || t.FnPointer() ||
+      t.NullNiche()) {
     return types.ptr();
   }
-  if (t.form == Type::Array || t.form == Type::Optional) {
-    if (t.form == Type::Array && sized_only && t.length == Type::unsized) {
+  if (t.m_Form == Type::Form::Array || t.m_Form == Type::Form::Optional) {
+    if (t.m_Form == Type::Form::Array && sized_only && t.m_Length == Type::k_Unsized) {
       return std::nullopt;
     }
-    auto element = part(*t.element);
+    auto element = part(*t.m_Element);
     if (!element) {
       return std::nullopt;
     }
-    return t.form == Type::Array ? types.array(t.length, *element)
+    return t.m_Form == Type::Form::Array ? types.array(t.m_Length, *element)
                                  : types.literal({types.i1(), *element}, true);
   }
-  if (t.form != Type::Named) {
+  if (t.m_Form != Type::Form::Named) {
     return std::nullopt;
   }
   // f32 / f64 report bits() too, so the floats go first; bits() runs once.
-  if (t.name == "f32") {
+  if (t.m_Name == "f32") {
     return types.f32();
   }
-  if (t.name == "f64") {
+  if (t.m_Name == "f64") {
     return types.f64();
   }
-  if (t.name == "f16") {
+  if (t.m_Name == "f16") {
     return types.f16();
   }
-  if (t.name == "bf16") {
+  if (t.m_Name == "bf16") {
     return types.bf16();
   }
-  if (const int bits = t.bits()) {
+  if (const int bits = t.Bits()) {
     return types.integer(static_cast<unsigned>(bits));
   }
-  if (t.simd()) {
-    return types.vector(t.length, *part(*t.element));  // H7.3: `<N x T>`
+  if (t.Simd()) {
+    return types.vector(t.m_Length, *part(*t.m_Element));  // H7.3: `<N x T>`
   }
   return named(t);
 }
@@ -97,10 +97,10 @@ std::optional<IrType> UnionBody(IrTypes& types, const Structure& structure,
                                 std::vector<IrType>* union_members) {
   std::vector<IrType> members;
   std::vector<StorageLayout> sizes;
-  members.reserve(structure.fields.size());
-  sizes.reserve(structure.fields.size());
-  for (const auto& member : structure.fields) {
-    auto value = field(member.type);
+  members.reserve(structure.m_Fields.size());
+  sizes.reserve(structure.m_Fields.size());
+  for (const auto& member : structure.m_Fields) {
+    auto value = field(member.m_Type);
     if (!value) {
       return std::nullopt;
     }
@@ -112,20 +112,20 @@ std::optional<IrType> UnionBody(IrTypes& types, const Structure& structure,
     members.push_back(*value);
     sizes.push_back(layout::FieldAligned(
         {member_size, member_align},
-        layout::RecordAlignment(member.annotations)));
+        layout::RecordAlignment(member.m_Annotations)));
   }
   const auto whole = layout::Aligned(
-      layout::UnionOf(sizes), layout::RecordAlignment(structure.annotations));
+      layout::UnionOf(sizes), layout::RecordAlignment(structure.m_Annotations));
   std::vector<IrType> fields;
-  if (whole.size > 0) {
-    const uint64_t head = std::min<uint64_t>(whole.align, 16);
+  if (whole.m_Size > 0) {
+    const uint64_t head = std::min<uint64_t>(whole.m_Align, 16);
     fields.push_back(types.integer(static_cast<unsigned>(head * 8)));
-    if (whole.size > head) {
-      fields.push_back(types.array(whole.size - head, types.i8()));
+    if (whole.m_Size > head) {
+      fields.push_back(types.array(whole.m_Size - head, types.i8()));
     }
   }
-  if (whole.align > (fields.empty() ? 1 : 16)) {
-    fields.push_back(types.align_marker(whole.align));
+  if (whole.m_Align > (fields.empty() ? 1 : 16)) {
+    fields.push_back(types.align_marker(whole.m_Align));
   }
   if (union_members) {
     *union_members = std::move(members);
@@ -148,16 +148,16 @@ std::optional<IrType> NamedBody(IrTypes& types, const Program& program,
     }
     return true;
   };
-  if (program.enumerations) {
-    if (auto found = program.enumerations->find(key);
-        found != program.enumerations->end()) {
-      if (found->second->repr_type) {
-        return field(*found->second->repr_type);
+  if (program.m_Enumerations) {
+    if (auto found = program.m_Enumerations->find(key);
+        found != program.m_Enumerations->end()) {
+      if (found->second->m_ReprType) {
+        return field(*found->second->m_ReprType);
       }
       std::vector<IrType> fields{types.i32()};
-      for (const auto& variant : found->second->variants) {
+      for (const auto& variant : found->second->m_Variants) {
         std::vector<IrType> payload;
-        if (!fields_of(variant.fields, payload)) {
+        if (!fields_of(variant.m_Fields, payload)) {
           return std::nullopt;
         }
         fields.push_back(types.literal(payload, false));
@@ -165,23 +165,23 @@ std::optional<IrType> NamedBody(IrTypes& types, const Program& program,
       return types.literal(fields, true);
     }
   }
-  if (program.structures) {
-    if (auto found = program.structures->find(key);
-        found != program.structures->end()) {
-      if (found->second->c_union) {
+  if (program.m_Structures) {
+    if (auto found = program.m_Structures->find(key);
+        found != program.m_Structures->end()) {
+      if (found->second->m_CUnion) {
         return UnionBody(types, *found->second, field, union_members);
       }
-      if (found->second->distinct) {
-        return field(found->second->fields[0].type);  // H3.1c: T's own shape
+      if (found->second->m_Distinct) {
+        return field(found->second->m_Fields[0].m_Type);  // H3.1c: T's own shape
       }
       if (layout::HasBitfields(*found->second)) {
         // H3.3a slice 1: a bitfield record is its engine bytes `[size x i8]` +
         // an alignment marker (field access lands in slice 2, E0901 until
         // then).
         std::vector<StorageLayout> own;
-        own.reserve(found->second->fields.size());
-        for (const auto& member : found->second->fields) {
-          auto value = field(member.type);
+        own.reserve(found->second->m_Fields.size());
+        for (const auto& member : found->second->m_Fields) {
+          auto value = field(member.m_Type);
           if (!value) {
             return std::nullopt;
           }
@@ -192,29 +192,29 @@ std::optional<IrType> NamedBody(IrTypes& types, const Program& program,
           }
           own.push_back(layout::FieldLayout(
               {member_size, member_align},
-              *found->second, member, *program.target));
+              *found->second, member, *program.m_Target));
         }
         const auto whole = layout::Aligned(
-            layout::CStructPlaces(*found->second, own, *program.target).whole,
-            layout::RecordAlignment(found->second->annotations));
+            layout::CStructPlaces(*found->second, own, *program.m_Target).whole,
+            layout::RecordAlignment(found->second->m_Annotations));
         // Integer head + byte tail like union_body, so by-value copies have
         // leaves.
         std::vector<IrType> bytes;
-        const uint64_t head = std::min<uint64_t>(whole.align, 16);
+        const uint64_t head = std::min<uint64_t>(whole.m_Align, 16);
         bytes.push_back(types.integer(static_cast<unsigned>(head * 8)));
-        if (whole.size > head) {
-          bytes.push_back(types.array(whole.size - head, types.i8()));
+        if (whole.m_Size > head) {
+          bytes.push_back(types.array(whole.m_Size - head, types.i8()));
         }
-        if (whole.align > 16) {
-          bytes.push_back(types.align_marker(whole.align));
+        if (whole.m_Align > 16) {
+          bytes.push_back(types.align_marker(whole.m_Align));
         }
         return types.literal(bytes, false);
       }
       std::vector<IrType> fields;
-      fields.reserve(found->second->fields.size());
-      const auto cap = layout::PackedCap(found->second->annotations);
-      for (const auto& member : found->second->fields) {
-        auto value = field(member.type);
+      fields.reserve(found->second->m_Fields.size());
+      const auto cap = layout::PackedCap(found->second->m_Annotations);
+      for (const auto& member : found->second->m_Fields) {
+        auto value = field(member.m_Type);
         if (!value) {
           return std::nullopt;
         }
@@ -229,7 +229,7 @@ std::optional<IrType> NamedBody(IrTypes& types, const Program& program,
         // H3.2b: the engine's per-target rule (src/ir/record_layout.h
         // FieldAlignment, L13).
         const auto want = layout::FieldAlignment(natural, *found->second,
-                                                 member, *program.target);
+                                                 member, *program.m_Target);
         if (cap != 0 && natural > cap) {
           // H3.2a (D708): a field above the pack cap becomes a `[S x i8]`
           // stand-in at the engine's alignment (a marker before it when > 1);
@@ -253,7 +253,7 @@ std::optional<IrType> NamedBody(IrTypes& types, const Program& program,
       // H3.1b: an alignment above the natural one ends the body with a
       // zero-byte marker (src/ir/record_layout.h); at or below it (L2) the body
       // is today's, no IR change.
-      const auto raise = layout::RecordAlignment(found->second->annotations);
+      const auto raise = layout::RecordAlignment(found->second->m_Annotations);
       const auto current_align = types.alignment(types.literal(fields, false));
       if (types.has_error()) {
         return std::nullopt;

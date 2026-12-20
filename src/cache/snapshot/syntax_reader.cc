@@ -66,9 +66,9 @@ bool DecodeModuleAst(std::string_view bytes, size_t source_size, Module& out) {
   }
 
   Module decoded;
-  ensure_arena(decoded);
+  EnsureArena(decoded);
   {
-    AstArenaScope scope(decoded.arena.get());
+    AstArenaScope scope(decoded.m_Arena.get());
     syntax_codec_internal::AstDecoder dec{reader};
     dec.ReadModule(decoded);
   }

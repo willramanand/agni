@@ -14,21 +14,24 @@
 #include <utility>
 #include <vector>
 
-namespace Agni::borrow_undo {
+namespace Agni::BorrowUndo
+{
 
 using Journal = std::vector<std::function<void()>>;
 
 // One journal per thread; `depth` counts the open scopes (records are kept only
 // while > 0). The records live in the thread-local, never on a scope's stack,
 // so no global points at a frame.
-struct UndoState {
-  std::size_t depth = 0;
-  Journal records;
+struct UndoState
+{
+    std::size_t m_Depth = 0;
+    Journal m_Records;
 };
 
-inline UndoState& state() {
-  thread_local UndoState active;
-  return active;
+inline auto State() -> UndoState&
+{
+    thread_local UndoState active;
+    return active;
 }
 
 // Lifetime: a record holds a reference to the map / value it restores, so every
@@ -47,24 +50,38 @@ inline UndoState& state() {
 // Records how to undo the next write of `map[key]` (map or set): erase a new
 // key, put an old value back.
 template <class Map, class Key>
-void note_fill(Map& map, const Key& key) {
-  UndoState& undo = state();
-  if (undo.depth == 0) {
-    return;
-  }
-  auto found = map.find(key);
-  if (found == map.end()) {
-    undo.records.push_back([&map, key] { map.erase(key); });
-  } else if constexpr (requires { found->second; }) {
-    static_assert(std::is_nothrow_move_assignable_v<typename Map::mapped_type>);
-    undo.records.push_back([&map, key, old = found->second]() mutable {
-      if (auto at = map.find(key); at != map.end()) {
-        at->second = std::move(old);
-      } else {
-        map.insert_or_assign(key, std::move(old));
-      }
-    });
-  }
+void NoteFill(Map& map, const Key& key)
+{
+    UndoState& undo = State();
+    if (undo.m_Depth == 0)
+    {
+        return;
+    }
+    auto found = map.find(key);
+    if (found == map.end())
+    {
+        undo.m_Records.push_back(
+            [&map, key]
+            {
+                map.erase(key);
+            });
+    }
+    else if constexpr (requires { found->second; })
+    {
+        static_assert(std::is_nothrow_move_assignable_v<typename Map::mapped_type>);
+        undo.m_Records.push_back(
+            [&map, key, old = found->second]() mutable
+            {
+                if (auto at = map.find(key); at != map.end())
+                {
+                    at->second = std::move(old);
+                }
+                else
+                {
+                    map.insert_or_assign(key, std::move(old));
+                }
+            });
+    }
 }
 
 // Records how to undo appends to the vector `map[key]`: erase a new key, else
@@ -74,55 +91,77 @@ void note_fill(Map& map, const Key& key) {
 // not copied, so it cannot be put back): same precondition as above, no erase
 // of a noted key while a scope is open.
 template <class Map, class Key>
-void note_append(Map& map, const Key& key) {
-  UndoState& undo = state();
-  if (undo.depth == 0) {
-    return;
-  }
-  auto found = map.find(key);
-  if (found == map.end()) {
-    undo.records.push_back([&map, key] { map.erase(key); });
-  } else {
-    undo.records.push_back([&map, key, size = found->second.size()] {
-      if (auto at = map.find(key);
-          at != map.end() && at->second.size() > size) {
-        at->second.erase(at->second.begin() + static_cast<std::ptrdiff_t>(size),
-                         at->second.end());
-      }
-    });
-  }
+void NoteAppend(Map& map, const Key& key)
+{
+    UndoState& undo = State();
+    if (undo.m_Depth == 0)
+    {
+        return;
+    }
+    auto found = map.find(key);
+    if (found == map.end())
+    {
+        undo.m_Records.push_back(
+            [&map, key]
+            {
+                map.erase(key);
+            });
+    }
+    else
+    {
+        undo.m_Records.push_back(
+            [&map, key, size = found->second.size()]
+            {
+                if (auto at = map.find(key); at != map.end() && at->second.size() > size)
+                {
+                    at->second.erase(at->second.begin() + static_cast<std::ptrdiff_t>(size), at->second.end());
+                }
+            });
+    }
 }
 
 // Records the current value of `value` to put back.
 template <class T>
-void note_value(T& value) {
-  static_assert(std::is_nothrow_move_assignable_v<T>);
-  UndoState& undo = state();
-  if (undo.depth != 0) {
-    undo.records.push_back(
-        [&value, old = value]() mutable { value = std::move(old); });
-  }
+void NoteValue(T& value)
+{
+    static_assert(std::is_nothrow_move_assignable_v<T>);
+    UndoState& undo = State();
+    if (undo.m_Depth != 0)
+    {
+        undo.m_Records.push_back(
+            [&value, old = value]() mutable
+            {
+                value = std::move(old);
+            });
+    }
 }
 
 // Opens the journal for its lifetime (nested scopes share it) and undoes every
 // recorded write at the end of the outermost (non-allocating replay, see
 // above).
-class MemoUndoScope {
- public:
-  MemoUndoScope() { ++state().depth; }
-  MemoUndoScope(const MemoUndoScope&) = delete;
-  MemoUndoScope& operator=(const MemoUndoScope&) = delete;
-  ~MemoUndoScope() noexcept {
-    UndoState& undo = state();
-    if (--undo.depth != 0) {
-      return;
+class MemoUndoScope
+{
+public:
+    MemoUndoScope()
+    {
+        ++State().m_Depth;
     }
-    Journal records = std::move(undo.records);  // a move: no allocation
-    undo.records.clear();
-    for (auto record = records.rbegin(); record != records.rend(); ++record) {
-      (*record)();
+    MemoUndoScope(const MemoUndoScope&) = delete;
+    auto operator=(const MemoUndoScope&) -> MemoUndoScope& = delete;
+    ~MemoUndoScope() noexcept
+    {
+        UndoState& undo = State();
+        if (--undo.m_Depth != 0)
+        {
+            return;
+        }
+        Journal records = std::move(undo.m_Records); // a move: no allocation
+        undo.m_Records.clear();
+        for (auto record = records.rbegin(); record != records.rend(); ++record)
+        {
+            (*record)();
+        }
     }
-  }
 };
 
-}  // namespace Agni::borrow_undo
+} // namespace Agni::BorrowUndo

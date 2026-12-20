@@ -38,13 +38,13 @@ void TestOverlaps() {
   source.m_Text = "01234567890123456789";
   MatchIntervals matches;
   MatchValuePattern pattern;
-  pattern.span = {1, 2};
+  pattern.m_Span = {1, 2};
   matches.Add(source, pattern, 10, 12, 1, false);
-  pattern.span = {4, 5};
+  pattern.m_Span = {4, 5};
   matches.Add(source, pattern, 0, 100, 2, false);
-  pattern.span = {7, 8};
+  pattern.m_Span = {7, 8};
   matches.Add(source, pattern, 20, 22, 3, false);
-  pattern.span = {10, 11};
+  pattern.m_Span = {10, 11};
   matches.Add(source, pattern, 30, 31, 4, true);
   const auto& diagnostic = Reject(source, "E0311", [&] {
     matches.Check(program, source, Type{"u8"}, true, {});
@@ -60,7 +60,7 @@ void TestDomains() {
   Source source;
   MatchIntervals matches;
   MatchValuePattern pattern;
-  pattern.exclusive = true;
+  pattern.m_Exclusive = true;
   matches.Add(source, pattern, 0, 127, 1, false);
   matches.Add(source, pattern, 127, 128, 2, true);
   matches.Add(source, pattern, 128, 256, 3, false);
@@ -71,7 +71,7 @@ void TestDomains() {
           "guard contributed to coverage");
   matches.Check(program, source, Type{"u8"}, true, {});
   const auto range = SubpatternRange(source, pattern, 1, 5);
-  Require(range.low == 1 && range.high == 4, "half-open nested range changed");
+  Require(range.m_Low == 1 && range.m_High == 4, "half-open nested range changed");
   const auto& nested =
       Reject(source, "E0312", [&] { SubpatternRange(source, pattern, 3, 3); });
   Require(nested.m_Message.starts_with("half-open range pattern"),
@@ -81,7 +81,7 @@ void TestDomains() {
   Require(top.m_Message == "empty range pattern: 3..3 matches no value",
           "guarded range was not checked");
   MatchIntervals letters;
-  pattern.exclusive = false;
+  pattern.m_Exclusive = false;
   letters.Add(source, pattern, 0, 0xd7ff, 1, false);
   letters.Add(source, pattern, 0xe000, 0x10ffff, 2, false);
   letters.Check(program, source, Type{"char"}, false, {});
@@ -90,27 +90,27 @@ void TestPatterns() {
   Program program;
   Source source;
   Expr expression{};
-  expression.type = Type{"u32"};
+  expression.m_Type = Type{"u32"};
   Reject(source, "E0102", [&] {
-    PatternConstant(program, source, expression.type, expression);
+    PatternConstant(program, source, expression.m_Type, expression);
   });
-  expression.constant = Wide{42};
-  Require(PatternConstant(program, source, expression.type, expression) == 42,
+  expression.m_Constant = Wide{42};
+  Require(PatternConstant(program, source, expression.m_Type, expression) == 42,
           "constant not preserved");
   Reject(source, "E0102",
          [&] { PatternConstant(program, source, Type{"u8"}, expression); });
   MatchArm arm;
   Variant variant;
-  variant.name = "enabled";
+  variant.m_Name = "enabled";
   TargetPredicate os;
-  os.predicate = "os";
-  os.value = "linux";
+  os.m_Predicate = "os";
+  os.m_Value = "linux";
   TargetPredicate test;
-  test.predicate = "build::test";
-  variant.target_conditions = {os, test};
-  arm.target_conditions = {test, os, test};
+  test.m_Predicate = "build::test";
+  variant.m_TargetConditions = {os, test};
+  arm.m_TargetConditions = {test, os, test};
   CheckVariantGate(source, arm, variant);
-  arm.target_conditions = {os};
+  arm.m_TargetConditions = {os};
   const auto& diagnostic =
       Reject(source, "E0122", [&] { CheckVariantGate(source, arm, variant); });
   Require(diagnostic.m_Message.ends_with("@build::test @target::os(\"linux\")"),

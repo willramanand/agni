@@ -28,16 +28,16 @@ namespace Agni {
 // the owner's params implicit (`fn Holder.I<A>.m`, D476); written args are no
 // specialization (D725).
 SemaBailKind RejectExplicitOwnerArgs(Program& program, Unit& unit) {
-  for (const auto& written : unit.module.explicit_owner_args) {
+  for (const auto& written : unit.m_Module.m_ExplicitOwnerArgs) {
     // The owner's declaration read in its module's own lists (an imported
     // module's types may not be registered yet while this unit declares).
     std::string dotted =
-        written.owner;  // `q::Holder` -> `q.Holder` (FindModuleMember)
+        written.m_Owner;  // `q::Holder` -> `q.Holder` (FindModuleMember)
     for (auto at = dotted.find("::"); at != std::string::npos;
          at = dotted.find("::", at)) {
       dotted.replace(at, 2, ".");
     }
-    const Module* home = &unit.module;
+    const Module* home = &unit.m_Module;
     std::string local = dotted;
     if (auto member = FindModuleMember(program, unit, dotted)) {
       home = member->first;
@@ -45,52 +45,52 @@ SemaBailKind RejectExplicitOwnerArgs(Program& program, Unit& unit) {
     }
     const std::vector<GenericParam>* generics = nullptr;
     const char* keyword = "enum ";
-    for (const auto& st : home->structures) {
-      if (st.name == local && !st.generics.empty()) {
-        generics = &st.generics;
+    for (const auto& st : home->m_Structures) {
+      if (st.m_Name == local && !st.m_Generics.empty()) {
+        generics = &st.m_Generics;
         keyword = "struct ";
       }
     }
-    for (const auto& en : home->enumerations) {
-      if (en.name == local && !en.generics.empty()) {
-        generics = &en.generics;
+    for (const auto& en : home->m_Enumerations) {
+      if (en.m_Name == local && !en.m_Generics.empty()) {
+        generics = &en.m_Generics;
       }
     }
     // D1071: `fn List<T>.clear` on `struct List<linear T>` re-spells the params
     // without `linear` to narrow the member (merge_owner_bounds); only that
     // owner accepts it.
-    if (generics && !written.respell.empty() &&
-        written.respell.size() == generics->size() &&
+    if (generics && !written.m_Respell.empty() &&
+        written.m_Respell.size() == generics->size() &&
         std::ranges::any_of(*generics,
                             [](const auto& g) { return g.linear; }) &&
         std::ranges::equal(
-            written.respell, *generics,
+            written.m_Respell, *generics,
             [](const auto& n, const auto& g) { return n == g.name; })) {
       continue;
     }
     // A generic alias owner (`type Twin<T> = Holder<T>`) names its own params;
     // members on it never get those params (hardening-debt), so the suggestion
     // names the target.
-    std::string suggestion = written.suggestion;
-    for (const auto& al : home->aliases) {
-      if (al.name == local && !al.generics.empty()) {
-        generics = &al.generics;
+    std::string suggestion = written.m_Suggestion;
+    for (const auto& al : home->m_Aliases) {
+      if (al.m_Name == local && !al.m_Generics.empty()) {
+        generics = &al.m_Generics;
         keyword = "type ";
         const size_t head = suggestion.find(' ') + 1;  // after `fn ` / `type `
-        if (al.target.form == Type::Named && head != 0 &&
-            suggestion.compare(head, written.owner.size(), written.owner) ==
+        if (al.m_Target.m_Form == Type::Form::Named && head != 0 &&
+            suggestion.compare(head, written.m_Owner.size(), written.m_Owner) ==
                 0) {
-          std::string target = al.target.name;
+          std::string target = al.m_Target.m_Name;
           for (auto at = target.find('.'); at != std::string::npos;
                at = target.find('.', at + 2)) {
             target.replace(at, 1, "::");
           }
-          const auto qualifier = written.owner.rfind("::");
+          const auto qualifier = written.m_Owner.rfind("::");
           if (target.find("::") == std::string::npos &&
               qualifier != std::string::npos) {
-            target.insert(0, written.owner, 0, qualifier + 2);
+            target.insert(0, written.m_Owner, 0, qualifier + 2);
           }
-          suggestion.replace(head, written.owner.size(), target);
+          suggestion.replace(head, written.m_Owner.size(), target);
         }
       }
     }
@@ -98,78 +98,78 @@ SemaBailKind RejectExplicitOwnerArgs(Program& program, Unit& unit) {
     if (generics) {
       std::string params;
       for (const auto& g : *generics) {
-        params += (params.empty() ? "" : ", ") + g.name;
+        params += (params.empty() ? "" : ", ") + g.m_Name;
       }
       message = "parameters come from `" + std::string(keyword) +
-                written.owner + '<' + params + ">`; write `";
+                written.m_Owner + '<' + params + ">`; write `";
       message += suggestion;
       message += '`';
     } else {
-      message = "`" + written.owner + "` takes no parameters here; write `" +
-                written.suggestion + '`';
+      message = "`" + written.m_Owner + "` takes no parameters here; write `" +
+                written.m_Suggestion + '`';
     }
-    return FailNonThrowing(*unit.source, "E0419", message, written.span);
+    return FailNonThrowing(*unit.m_Source, "E0419", message, written.m_Span);
   }
   return SemaBailKind::None;
 }
 void BindConformanceStatements(Program& program, Unit& unit,
                                DeclarationRecovery& recovery) {
-  auto& module = unit.module;
-  auto& source = *unit.source;
+  auto& module = unit.m_Module;
+  auto& source = *unit.m_Source;
   const auto local_type = [&](const std::string& name) {
-    return std::ranges::any_of(module.structures,
+    return std::ranges::any_of(module.m_Structures,
                                [&](const auto& s) { return s.name == name; }) ||
-           std::ranges::any_of(module.enumerations,
+           std::ranges::any_of(module.m_Enumerations,
                                [&](const auto& e) { return e.name == name; });
   };
   // (target spelling, statement record index) of each checked statement; failed
   // targets.
   std::vector<std::pair<std::string, size_t>> made;
   std::set<std::string> failed;
-  for (auto& decl : module.conformances) {
-    if (!decl.statement) {
+  for (auto& decl : module.m_Conformances) {
+    if (!decl.m_Statement) {
       continue;
     }
-    const std::string target = decl.target.name.str();
-    if (decl.statement_record) {
-      made.emplace_back(target, *decl.statement_record);
+    const std::string target = decl.m_Target.m_Name.Str();
+    if (decl.m_StatementRecord) {
+      made.emplace_back(target, *decl.m_StatementRecord);
       continue;
     }
     recovery.Check(source, decl, [&]() -> SemaBailKind {
-      const std::string path = decl.interface_type.name;
-      if (decl.negated || IsMarkerOverride(unit, decl)) {
+      const std::string path = decl.m_InterfaceType.m_Name;
+      if (decl.m_Negated || IsMarkerOverride(unit, decl)) {
         return SemaBailKind::None;  // H4.1 / LC3 / LC6: capability override or opt-out
       }
       if (path == "Plain" &&
-          !FindWrittenInterface(program, unit, decl.interface_type)) {
+          !FindWrittenInterface(program, unit, decl.m_InterfaceType)) {
         // D575: the same refusal as the list form, before placement rules.
         return FailNonThrowing(
             source, "E0832",
             "'Plain' is inferred from the type's layout and cannot be "
             "implemented",
-            decl.interface_span);
+            decl.m_InterfaceSpan);
       }
       // is1-a7 review: hints print the interface with its args (`Mul<f32>`).
-      const std::string written = qualifier_text(decl.interface_type);
+      const std::string written = QualifierText(decl.m_InterfaceType);
       // The list form of a local type: `struct Holder<T> impl I { .. }` (D702).
       const auto list_form = [&](const std::string& name) {
         const std::vector<GenericParam>* generics = nullptr;
         std::string text = "struct ";
-        for (const auto& s : module.structures) {
-          if (s.name == name) {
-            generics = &s.generics;
+        for (const auto& s : module.m_Structures) {
+          if (s.m_Name == name) {
+            generics = &s.m_Generics;
           }
         }
-        for (const auto& en : module.enumerations) {
-          if (en.name == name) {
-            generics = &en.generics;
+        for (const auto& en : module.m_Enumerations) {
+          if (en.m_Name == name) {
+            generics = &en.m_Generics;
             text = "enum ";
           }
         }
         text += name;
         if (generics && !generics->empty()) {
           for (size_t i = 0; i < generics->size(); ++i) {
-            text += (i ? ", " : "<") + (*generics)[i].name;
+            text += (i ? ", " : "<") + (*generics)[i].m_Name;
           }
           text += '>';
         }
@@ -178,29 +178,29 @@ void BindConformanceStatements(Program& program, Unit& unit,
         text += " { .. }";
         return text;
       };
-      if (decl.target.form == Type::Named && !decl.target.args &&
+      if (decl.m_Target.m_Form == Type::Form::Named && !decl.m_Target.m_Args &&
           local_type(target)) {
         // D702: one spelling per place.
         std::string message = "conformance statement for " + target;
         message += " in its own module; list it on the declaration: `";
         message += list_form(target);
         message += '`';
-        return FailNonThrowing(source, "E0415", message, decl.span);
+        return FailNonThrowing(source, "E0415", message, decl.m_Span);
       }
-      if (decl.target.form == Type::Named && decl.target.args) {
+      if (decl.m_Target.m_Form == Type::Form::Named && decl.m_Target.m_Args) {
         // D725: a conformance covers every instance of a generic type (spec 11,
         // D479); one instance cannot conform alone (no specialization). A local
         // type lists it on its declaration (D702), a foreign one writes the
         // statement for the bare template.
-        const std::string bare = decl.target.name.str();
+        const std::string bare = decl.m_Target.m_Name.Str();
         const bool local = local_type(bare);
         const bool generic =
             !local ||
-            std::ranges::any_of(module.structures,
+            std::ranges::any_of(module.m_Structures,
                                 [&](const auto& s) {
                                   return s.name == bare && !s.generics.empty();
                                 }) ||
-            std::ranges::any_of(module.enumerations, [&](const auto& en) {
+            std::ranges::any_of(module.m_Enumerations, [&](const auto& en) {
               return en.name == bare && !en.generics.empty();
             });
         std::string message = "a conformance statement names one instance of ";
@@ -219,27 +219,27 @@ void BindConformanceStatements(Program& program, Unit& unit,
           message += ";`";
         }
         message += " (conditional conformance is a later addition)";
-        return FailNonThrowing(source, "E0102", message, decl.target_span);
+        return FailNonThrowing(source, "E0102", message, decl.m_TargetSpan);
       }
-      if (decl.target.form != Type::Named) {
+      if (decl.m_Target.m_Form != Type::Form::Named) {
         return FailNonThrowing(
             source, "E0901",
             "a conformance statement for a compound type is not implemented; "
             "name a primitive, struct or enum",
-            decl.target_span);
+            decl.m_TargetSpan);
       }
       StatementRecord impl;
-      impl.interface_type = decl.interface_type;
-      impl.target = decl.target;
-      impl.span = decl.span;
-      impl.interface_span = decl.interface_span;
-      impl.target_span = decl.target_span;
-      impl.target_conditions = decl.target_conditions;
-      impl.statement_generics = decl.statement_generics;
-      impl.unsafe_marker = decl.unsafe_marker;
-      decl.statement_record = module.statement_records.size();
-      module.statement_records.push_back(std::move(impl));
-      made.emplace_back(target, *decl.statement_record);
+      impl.m_InterfaceType = decl.m_InterfaceType;
+      impl.m_Target = decl.m_Target;
+      impl.m_Span = decl.m_Span;
+      impl.m_InterfaceSpan = decl.m_InterfaceSpan;
+      impl.m_TargetSpan = decl.m_TargetSpan;
+      impl.m_TargetConditions = decl.m_TargetConditions;
+      impl.m_StatementGenerics = decl.m_StatementGenerics;
+      impl.m_UnsafeMarker = decl.m_UnsafeMarker;
+      decl.m_StatementRecord = module.m_StatementRecords.size();
+      module.m_StatementRecords.push_back(std::move(impl));
+      made.emplace_back(target, *decl.m_StatementRecord);
       return SemaBailKind::None;
     });
     if (decl.poisoned) {
@@ -263,12 +263,12 @@ void BindConformanceStatements(Program& program, Unit& unit,
       }
       first = first ? first : index;
       const auto* interface = FindWrittenInterface(
-          program, unit, module.statement_records[index].interface_type);
-      if (interface && (type ? std::ranges::any_of(interface->types,
+          program, unit, module.m_StatementRecords[index].m_InterfaceType);
+      if (interface && (type ? std::ranges::any_of(interface->m_Types,
                                                    [&](const auto& a) {
                                                      return a.name == name;
                                                    })
-                             : std::ranges::any_of(interface->requirements,
+                             : std::ranges::any_of(interface->m_Requirements,
                                                    [&](const auto& r) {
                                                      return r.name == name;
                                                    }))) {
@@ -291,56 +291,56 @@ void BindConformanceStatements(Program& program, Unit& unit,
   // qualifier (written spelling, like D720); none -> left to the declare pass's
   // E0413.
   std::set<std::pair<size_t, std::string>> claimed;  // (statement, method)
-  for (auto& f : module.functions) {
-    if (f.conformance_statement || !f.conformance_qualifier) {
+  for (auto& f : module.m_Functions) {
+    if (f.m_ConformanceStatement || !f.m_ConformanceQualifier) {
       continue;
     }
-    const auto dot = f.name.rfind('.');
-    const auto target = f.name.substr(0, dot);
+    const auto dot = f.m_Name.rfind('.');
+    const auto target = f.m_Name.substr(0, dot);
     if (failed.contains(target)) {
-      f.poisoned = true;
+      f.m_Poisoned = true;
       continue;
     }
     const auto* wanted =
-        FindWrittenInterface(program, unit, *f.conformance_qualifier);
-    const auto text = qualifier_text(*f.conformance_qualifier);
+        FindWrittenInterface(program, unit, *f.m_ConformanceQualifier);
+    const auto text = QualifierText(*f.m_ConformanceQualifier);
     // D726: else the same type + interface + args read through any alias /
     // path.
     const auto canonical_target = SpellingKey(program, unit, Type{target});
     const auto canonical_qualifier =
-        SpellingKey(program, unit, *f.conformance_qualifier);
+        SpellingKey(program, unit, *f.m_ConformanceQualifier);
     for (const auto& [spelled, index] : made) {
-      const auto& written = module.statement_records[index].interface_type;
+      const auto& written = module.m_StatementRecords[index].m_InterfaceType;
       const bool same_target =
           spelled == target ||
           (canonical_target &&
            SpellingKey(program, unit, Type{spelled}) == canonical_target);
       const bool same_qualifier =
           (wanted && FindWrittenInterface(program, unit, written) == wanted &&
-           qualifier_text(written) == text) ||
+           QualifierText(written) == text) ||
           (canonical_qualifier &&
            SpellingKey(program, unit, written) == canonical_qualifier);
       if (same_target && same_qualifier) {
-        f.conformance_statement = index;
-        claimed.emplace(index, f.name.substr(dot + 1));
+        f.m_ConformanceStatement = index;
+        claimed.emplace(index, f.m_Name.substr(dot + 1));
         break;
       }
     }
   }
-  for (auto& f : module.functions) {
-    if (f.conformance_statement || f.conformance_qualifier) {
+  for (auto& f : module.m_Functions) {
+    if (f.m_ConformanceStatement || f.m_ConformanceQualifier) {
       continue;
     }
-    const auto dot = f.name.rfind('.');
+    const auto dot = f.m_Name.rfind('.');
     if (dot == std::string::npos) {
       continue;
     }
-    const auto target = f.name.substr(0, dot);
+    const auto target = f.m_Name.substr(0, dot);
     if (failed.contains(target)) {
-      f.poisoned = true;  // the statement's own error is reported
+      f.m_Poisoned = true;  // the statement's own error is reported
       continue;
     }
-    const auto method = f.name.substr(dot + 1);
+    const auto method = f.m_Name.substr(dot + 1);
     auto owners = owners_of(target, method, false);
     // A requirement a qualified member meets is not met twice (D721).
     const auto before = owners.size();
@@ -350,43 +350,43 @@ void BindConformanceStatements(Program& program, Unit& unit,
       recovery.Enter(source, f, [&]() -> SemaBailKind {
         return FailNonThrowing(
             source, "E0416",
-            "method '" + f.name +
+            "method '" + f.m_Name +
                 "' is already met by a qualified member of the same "
                 "conformance; keep one",
-            f.span);
+            f.m_Span);
       });
       continue;
     }
     if (!owners.empty()) {
-      f.conformance_statement = owners.front();
-      f.also_implements.assign(owners.begin() + 1, owners.end());
+      f.m_ConformanceStatement = owners.front();
+      f.m_AlsoImplements.assign(owners.begin() + 1, owners.end());
     }
   }
-  for (auto& d : module.associated_definitions) {
-    const auto target = d.owner.name.str();
+  for (auto& d : module.m_AssociatedDefinitions) {
+    const auto target = d.m_Owner.m_Name.Str();
     if (failed.contains(target)) {
-      d.poisoned = true;
+      d.m_Poisoned = true;
       continue;
     }
-    if (d.statement || d.poisoned) {
+    if (d.m_Statement || d.m_Poisoned) {
       continue;
     }
     std::optional<size_t> index;
-    if (d.interface) {
+    if (d.m_Interface) {
       for (const auto& [spelled, made_index] : made) {
         if (spelled == target &&
-            module.statement_records[made_index].interface_type.name ==
-                d.interface->name) {
+            module.m_StatementRecords[made_index].m_InterfaceType.m_Name ==
+                d.m_Interface->m_Name) {
           index = made_index;
         }
       }
     } else {
-      index = owner_of(target, d.name, true);
+      index = owner_of(target, d.m_Name, true);
     }
     if (index) {
-      d.statement = true;
-      module.statement_records[*index].types.push_back(
-          AssociatedType{d.name, d.type, d.span});
+      d.m_Statement = true;
+      module.m_StatementRecords[*index].m_Types.push_back(
+          AssociatedType{d.m_Name, d.m_Type, d.m_Span});
     }
   }
 }

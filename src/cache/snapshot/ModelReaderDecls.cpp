@@ -28,20 +28,20 @@ namespace Agni::snapshot_internal {
 
 namespace {
 bool NamedAs(const Type& type, std::string_view name) {
-  return type.form == Type::Named && type.name == name;
+  return type.m_Form == Type::Form::Named && type.m_Name == name;
 }
 }  // namespace
 
 void AstReader::ReadField(Field& f) {
-  f.name = r.ReadString();
-  ReadType(f.type, false);
-  f.span = r.ReadSpan();
-  f.public_symbol = r.ReadBool();
-  f.package_only = r.ReadBool();
-  f.doc = r.ReadSpan();
-  ReadBuiltinAnns(f.annotations);
-  ReadUserAnns(f.user_annotations);
-  f.has_default = r.ReadBool();
+  f.m_Name = r.ReadString();
+  ReadType(f.m_Type, false);
+  f.m_Span = r.ReadSpan();
+  f.m_PublicSymbol = r.ReadBool();
+  f.m_PackageOnly = r.ReadBool();
+  f.m_Doc = r.ReadSpan();
+  ReadBuiltinAnns(f.m_Annotations);
+  ReadUserAnns(f.m_UserAnnotations);
+  f.m_HasDefault = r.ReadBool();
 }
 
 void AstReader::ReadStructure(Structure& s, bool is_program_owned,
@@ -51,8 +51,8 @@ void AstReader::ReadStructure(Structure& s, bool is_program_owned,
     if (fixups) {
       fixups->struct_destructors.push_back({struct_idx, std::move(dtor)});
     } else {
-      s.destructor = ResolveFn(dtor);
-      if (!s.destructor) {
+      s.m_Destructor = ResolveFn(dtor);
+      if (!s.m_Destructor) {
         r.Fail();
         return;
       }
@@ -63,36 +63,36 @@ void AstReader::ReadStructure(Structure& s, bool is_program_owned,
     if (fixups) {
       fixups->struct_generic_units.push_back({struct_idx, std::move(gunit)});
     } else {
-      s.generic_unit = ResolveUnit(gunit);
-      if (!s.generic_unit && fallback_std_unit) {
-        s.generic_unit = fallback_std_unit;
+      s.m_GenericUnit = ResolveUnit(gunit);
+      if (!s.m_GenericUnit && fallback_std_unit) {
+        s.m_GenericUnit = fallback_std_unit;
       }
-      if (!s.generic_unit) {
+      if (!s.m_GenericUnit) {
         r.Fail();
         return;
       }
     }
   } else if (!fixups && fallback_std_unit) {
-    s.generic_unit = fallback_std_unit;
+    s.m_GenericUnit = fallback_std_unit;
   }
   if (is_program_owned) {
     auto inst_of = ReadStructRef();
     if (!inst_of.module_name.empty()) {
-      s.instance_of = ResolveStruct(inst_of);
-      if (!s.instance_of) {
+      s.m_InstanceOf = ResolveStruct(inst_of);
+      if (!s.m_InstanceOf) {
         r.Fail();
         return;
       }
     }
   }
-  s.instance_depth = static_cast<size_t>(r.ReadVarUint());
+  s.m_InstanceDepth = static_cast<size_t>(r.ReadVarUint());
   auto cl = ReadFnRef();
   if (cl.kind != 0) {
     if (fixups) {
       fixups->struct_closures.push_back({struct_idx, std::move(cl)});
     } else {
-      s.closure = ResolveFn(cl);
-      if (!s.closure) {
+      s.m_Closure = ResolveFn(cl);
+      if (!s.m_Closure) {
         r.Fail();
         return;
       }
@@ -108,8 +108,8 @@ void AstReader::ReadStructure(Structure& s, bool is_program_owned,
       r.Fail();
       return;
     }
-    s.async_fn = ResolveFn(afn);
-    if (!s.async_fn || !s.async_fn->async_function) {
+    s.m_AsyncFn = ResolveFn(afn);
+    if (!s.m_AsyncFn || !s.m_AsyncFn->m_AsyncFunction) {
       r.Fail();
       return;
     }
@@ -120,7 +120,7 @@ void AstReader::ReadStructure(Structure& s, bool is_program_owned,
       r.Fail();  // a state per await: bounded like any count, before narrowing
       return;
     }
-    s.async_states = static_cast<size_t>(states);
+    s.m_AsyncStates = static_cast<size_t>(states);
   }
   {
     // Each slot is >= 3 bytes (three varints).
@@ -128,13 +128,13 @@ void AstReader::ReadStructure(Structure& s, bool is_program_owned,
     if (r.failed_) {
       return;
     }
-    if ((n != 0 || s.async_states != 0) && !s.async_fn) {
+    if ((n != 0 || s.m_AsyncStates != 0) && !s.m_AsyncFn) {
       r.Fail();
       return;
     }
-    s.async_slots.resize(n);
+    s.m_AsyncSlots.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      auto& slot = s.async_slots[i];
+      auto& slot = s.m_AsyncSlots[i];
       // Range-check every wire integer before narrowing it (G5.0 review N5).
       const int64_t symbol = r.ReadVarInt();
       const uint64_t value = r.ReadVarUint();
@@ -145,51 +145,51 @@ void AstReader::ReadStructure(Structure& s, bool is_program_owned,
         r.Fail();
         return;
       }
-      slot.symbol = static_cast<int>(symbol);
-      slot.value = static_cast<size_t>(value);
-      slot.flag = flag == 0 ? SIZE_MAX : static_cast<size_t>(flag - 1);
+      slot.m_Symbol = static_cast<int>(symbol);
+      slot.m_Value = static_cast<size_t>(value);
+      slot.m_Flag = flag == 0 ? SIZE_MAX : static_cast<size_t>(flag - 1);
     }
   }
-  s.span = r.ReadSpan();
-  s.doc = r.ReadSpan();
+  s.m_Span = r.ReadSpan();
+  s.m_Doc = r.ReadSpan();
   {
     const size_t n = r.Count(kMaxVecItems, 4);
     if (r.failed_) {
       return;
     }
-    s.fields.resize(n);
+    s.m_Fields.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      ReadField(s.fields[i]);
+      ReadField(s.m_Fields[i]);
     }
   }
   // Lowering indexes the frame's fields by slot: every slot names a field, a
   // laid-out frame starts with its `$state` u32, and a drop flag is a bool
   // (G5.0). (A generic fn's template op is never laid out: no slots, fields =
   // its parameters.)
-  if (!s.async_slots.empty() &&
-      (s.fields.empty() || s.fields[0].name != "$state" ||
-       !NamedAs(s.fields[0].type, "u32"))) {
+  if (!s.m_AsyncSlots.empty() &&
+      (s.m_Fields.empty() || s.m_Fields[0].m_Name != "$state" ||
+       !NamedAs(s.m_Fields[0].m_Type, "u32"))) {
     r.Fail();
     return;
   }
-  for (const auto& slot : s.async_slots) {
-    if (slot.value == 0 || slot.value >= s.fields.size() ||
-        (slot.flag != SIZE_MAX &&
-         (slot.flag == 0 || slot.flag >= s.fields.size() ||
-          !NamedAs(s.fields[slot.flag].type, "bool")))) {
+  for (const auto& slot : s.m_AsyncSlots) {
+    if (slot.m_Value == 0 || slot.m_Value >= s.m_Fields.size() ||
+        (slot.m_Flag != SIZE_MAX &&
+         (slot.m_Flag == 0 || slot.m_Flag >= s.m_Fields.size() ||
+          !NamedAs(s.m_Fields[slot.m_Flag].m_Type, "bool")))) {
       r.Fail();
       return;
     }
   }
-  ReadGenericParams(s.generics);
+  ReadGenericParams(s.m_Generics);
   {
     const size_t n = r.Count(kMaxVecItems, 3);
     if (r.failed_) {
       return;
     }
-    s.written_fields.resize(n);
+    s.m_WrittenFields.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      ReadType(s.written_fields[i], false);
+      ReadType(s.m_WrittenFields[i], false);
     }
   }
   {
@@ -197,25 +197,25 @@ void AstReader::ReadStructure(Structure& s, bool is_program_owned,
     if (r.failed_) {
       return;
     }
-    s.instance_args.resize(n);
+    s.m_InstanceArgs.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      ReadType(s.instance_args[i], false);
+      ReadType(s.m_InstanceArgs[i], false);
     }
   }
-  ReadTargetPreds(s.target_conditions);
-  ReadBuiltinAnns(s.annotations);
-  ReadUserAnns(s.user_annotations);
-  s.meta_annotation_targets = r.ReadU8();
+  ReadTargetPreds(s.m_TargetConditions);
+  ReadBuiltinAnns(s.m_Annotations);
+  ReadUserAnns(s.m_UserAnnotations);
+  s.m_MetaAnnotationTargets = r.ReadU8();
   {
     const size_t n = r.Count(kMaxVecItems, 4);
     if (r.failed_) {
       return;
     }
-    s.c_enum_members.resize(n);
+    s.m_CEnumMembers.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      s.c_enum_members[i].name = r.ReadString();
-      s.c_enum_members[i].value = r.ReadString();
-      s.c_enum_members[i].span = r.ReadSpan();
+      s.m_CEnumMembers[i].m_Name = r.ReadString();
+      s.m_CEnumMembers[i].m_Value = r.ReadString();
+      s.m_CEnumMembers[i].m_Span = r.ReadSpan();
     }
   }
   {
@@ -223,40 +223,40 @@ void AstReader::ReadStructure(Structure& s, bool is_program_owned,
     if (r.failed_) {
       return;
     }
-    s.linear_consumers.resize(n);
+    s.m_LinearConsumers.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      s.linear_consumers[i] = r.ReadString();
+      s.m_LinearConsumers[i] = r.ReadString();
     }
   }
-  s.name = r.ReadString();
-  s.module_name = r.ReadString();
-  ReadType(s.type, true);
+  s.m_Name = r.ReadString();
+  s.m_ModuleName = r.ReadString();
+  ReadType(s.m_Type, true);
   const uint32_t flags = static_cast<uint32_t>(r.ReadVarUint());
-  s.public_symbol = (flags & (1u << 0)) != 0;
-  s.poisoned = (flags & (1u << 1)) != 0;
-  s.placeholder = (flags & (1u << 2)) != 0;
-  s.c_layout = (flags & (1u << 3)) != 0;
-  s.reflect = (flags & (1u << 4)) != 0;
-  s.c_union = (flags & (1u << 5)) != 0;
-  s.ref_struct = (flags & (1u << 6)) != 0;
-  s.tuple = (flags & (1u << 7)) != 0;
-  s.linear = (flags & (1u << 8)) != 0;
-  s.closure_mutable = (flags & (1u << 9)) != 0;
-  s.closure_once = (flags & (1u << 10)) != 0;
-  s.distinct = (flags & (1u << 11)) != 0;
-  s.c_enum = (flags & (1u << 12)) != 0;
-  s.c_opaque = (flags & (1u << 13)) != 0;
-  s.unsafe_share = (flags & (1u << 14)) != 0;
-  s.unsafe_transfer = (flags & (1u << 15)) != 0;
-  s.unsafe_reload_safe = (flags & (1u << 16)) != 0;
-  s.not_share = (flags & (1u << 17)) != 0;
-  s.not_transfer = (flags & (1u << 18)) != 0;
-  s.not_reload_safe = (flags & (1u << 19)) != 0;
-  s.not_copy = (flags & (1u << 20)) != 0;
-  s.promised_copy = (flags & (1u << 21)) != 0;
-  s.promised_plain = (flags & (1u << 22)) != 0;
-  s.root_made = false;
-  s.non_root_used = true;
+  s.m_PublicSymbol = (flags & (1u << 0)) != 0;
+  s.m_Poisoned = (flags & (1u << 1)) != 0;
+  s.m_Placeholder = (flags & (1u << 2)) != 0;
+  s.m_CLayout = (flags & (1u << 3)) != 0;
+  s.m_Reflect = (flags & (1u << 4)) != 0;
+  s.m_CUnion = (flags & (1u << 5)) != 0;
+  s.m_RefStruct = (flags & (1u << 6)) != 0;
+  s.m_Tuple = (flags & (1u << 7)) != 0;
+  s.m_Linear = (flags & (1u << 8)) != 0;
+  s.m_ClosureMutable = (flags & (1u << 9)) != 0;
+  s.m_ClosureOnce = (flags & (1u << 10)) != 0;
+  s.m_Distinct = (flags & (1u << 11)) != 0;
+  s.m_CEnum = (flags & (1u << 12)) != 0;
+  s.m_COpaque = (flags & (1u << 13)) != 0;
+  s.m_UnsafeShare = (flags & (1u << 14)) != 0;
+  s.m_UnsafeTransfer = (flags & (1u << 15)) != 0;
+  s.m_UnsafeReloadSafe = (flags & (1u << 16)) != 0;
+  s.m_NotShare = (flags & (1u << 17)) != 0;
+  s.m_NotTransfer = (flags & (1u << 18)) != 0;
+  s.m_NotReloadSafe = (flags & (1u << 19)) != 0;
+  s.m_NotCopy = (flags & (1u << 20)) != 0;
+  s.m_PromisedCopy = (flags & (1u << 21)) != 0;
+  s.m_PromisedPlain = (flags & (1u << 22)) != 0;
+  s.m_RootMade = false;
+  s.m_NonRootUsed = true;
   auto read_u8_vec = [&](std::vector<uint8_t>& v) {
     const size_t n = r.Count(kMaxVecItems, 1);
     if (r.failed_) {
@@ -267,39 +267,39 @@ void AstReader::ReadStructure(Structure& s, bool is_program_owned,
       v[i] = r.ReadU8();
     }
   };
-  read_u8_vec(s.share_needs);
-  read_u8_vec(s.transfer_needs);
-  read_u8_vec(s.reload_safe_needs);
-  if (s.not_share) {
-    s.not_share_span = r.ReadSpan();
+  read_u8_vec(s.m_ShareNeeds);
+  read_u8_vec(s.m_TransferNeeds);
+  read_u8_vec(s.m_ReloadSafeNeeds);
+  if (s.m_NotShare) {
+    s.m_NotShareSpan = r.ReadSpan();
   }
-  if (s.not_transfer) {
-    s.not_transfer_span = r.ReadSpan();
+  if (s.m_NotTransfer) {
+    s.m_NotTransferSpan = r.ReadSpan();
   }
-  if (s.not_reload_safe) {
-    s.not_reload_safe_span = r.ReadSpan();
+  if (s.m_NotReloadSafe) {
+    s.m_NotReloadSafeSpan = r.ReadSpan();
   }
-  if (s.not_copy) {
-    s.not_copy_span = r.ReadSpan();
+  if (s.m_NotCopy) {
+    s.m_NotCopySpan = r.ReadSpan();
   }
-  if (s.promised_copy) {
-    s.promised_copy_span = r.ReadSpan();
-    read_u8_vec(s.copy_needs);
-    if (!s.copy_needs.empty() && s.copy_needs.size() > s.generics.size()) {
+  if (s.m_PromisedCopy) {
+    s.m_PromisedCopySpan = r.ReadSpan();
+    read_u8_vec(s.m_CopyNeeds);
+    if (!s.m_CopyNeeds.empty() && s.m_CopyNeeds.size() > s.m_Generics.size()) {
       r.Fail();
       return;
     }
   }
-  if (s.promised_plain) {
-    s.promised_plain_span = r.ReadSpan();
-    read_u8_vec(s.plain_needs);
-    if (!s.plain_needs.empty() && s.plain_needs.size() > s.generics.size()) {
+  if (s.m_PromisedPlain) {
+    s.m_PromisedPlainSpan = r.ReadSpan();
+    read_u8_vec(s.m_PlainNeeds);
+    if (!s.m_PlainNeeds.empty() && s.m_PlainNeeds.size() > s.m_Generics.size()) {
       r.Fail();
       return;
     }
   }
-  ReadCapFormulas(s.cap_formulas, s.generics.size());
-  s.snapshot_hydrated = true;
+  ReadCapFormulas(s.m_CapFormulas, s.m_Generics.size());
+  s.m_SnapshotHydrated = true;
 }
 
 void AstReader::ReadCapFormulas(CapFormulas& f, size_t param_count) {
@@ -407,56 +407,56 @@ void AstReader::ReadCapFormulas(CapFormulas& f, size_t param_count) {
 
 void AstReader::ReadEnumeration(Enumeration& e, bool is_program_owned,
                                 size_t enum_idx) {
-  e.name = r.ReadString();
-  e.module_name = r.ReadString();
-  ReadType(e.type, true);
-  e.span = r.ReadSpan();
-  e.public_symbol = r.ReadBool();
-  ReadOptType(e.repr_type);
-  e.repr_span = r.ReadSpan();
+  e.m_Name = r.ReadString();
+  e.m_ModuleName = r.ReadString();
+  ReadType(e.m_Type, true);
+  e.m_Span = r.ReadSpan();
+  e.m_PublicSymbol = r.ReadBool();
+  ReadOptType(e.m_ReprType);
+  e.m_ReprSpan = r.ReadSpan();
   {
     const size_t n = r.Count(kMaxVecItems, 4);
     if (r.failed_) {
       return;
     }
-    e.variants.resize(n);
+    e.m_Variants.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      auto& v = e.variants[i];
-      v.name = r.ReadString();
-      v.span = r.ReadSpan();
+      auto& v = e.m_Variants[i];
+      v.m_Name = r.ReadString();
+      v.m_Span = r.ReadSpan();
       const size_t fn = r.Count(kMaxVecItems, 4);
       if (r.failed_) {
         return;
       }
-      v.fields.resize(fn);
+      v.m_Fields.resize(fn);
       for (size_t j = 0; j < fn; ++j) {
-        ReadField(v.fields[j]);
+        ReadField(v.m_Fields[j]);
       }
-      v.doc = r.ReadSpan();
-      v.wraps = r.ReadBool();
-      ReadTargetPreds(v.target_conditions);
-      v.inactive = r.ReadBool();
-      ReadUserAnns(v.user_annotations);
+      v.m_Doc = r.ReadSpan();
+      v.m_Wraps = r.ReadBool();
+      ReadTargetPreds(v.m_TargetConditions);
+      v.m_Inactive = r.ReadBool();
+      ReadUserAnns(v.m_UserAnnotations);
       if (auto ex = [&] {
             AstArenaPauseGuard pause;
             return ReadOptExpr();
           }()) {
-        v.discriminant = to_shared_expr(std::move(ex));
+        v.m_Discriminant = ToSharedExpr(std::move(ex));
       }
-      v.has_discriminant = r.ReadBool();
-      v.discriminant_value = r.ReadWide();
+      v.m_HasDiscriminant = r.ReadBool();
+      v.m_DiscriminantValue = r.ReadWide();
     }
   }
-  ReadBuiltinAnns(e.annotations);
-  ReadUserAnns(e.user_annotations);
-  ReadGenericParams(e.generics);
+  ReadBuiltinAnns(e.m_Annotations);
+  ReadUserAnns(e.m_UserAnnotations);
+  ReadGenericParams(e.m_Generics);
   auto gunit = ReadUnitRef();
   if (!gunit.module_name.empty()) {
     if (fixups) {
       fixups->enum_generic_units.push_back({enum_idx, std::move(gunit)});
     } else {
-      e.generic_unit = ResolveUnit(gunit);
-      if (!e.generic_unit) {
+      e.m_GenericUnit = ResolveUnit(gunit);
+      if (!e.m_GenericUnit) {
         r.Fail();
         return;
       }
@@ -467,23 +467,23 @@ void AstReader::ReadEnumeration(Enumeration& e, bool is_program_owned,
     if (r.failed_) {
       return;
     }
-    e.written_fields.resize(n);
+    e.m_WrittenFields.resize(n);
     for (size_t i = 0; i < n; ++i) {
       const size_t fn = r.Count(kMaxVecItems, 3);
       if (r.failed_) {
         return;
       }
-      e.written_fields[i].resize(fn);
+      e.m_WrittenFields[i].resize(fn);
       for (size_t j = 0; j < fn; ++j) {
-        ReadType(e.written_fields[i][j], false);
+        ReadType(e.m_WrittenFields[i][j], false);
       }
     }
   }
   if (is_program_owned) {
     auto inst_of = ReadEnumRef();
     if (!inst_of.module_name.empty()) {
-      e.instance_of = ResolveEnum(inst_of);
-      if (!e.instance_of) {
+      e.m_InstanceOf = ResolveEnum(inst_of);
+      if (!e.m_InstanceOf) {
         r.Fail();
         return;
       }
@@ -494,46 +494,46 @@ void AstReader::ReadEnumeration(Enumeration& e, bool is_program_owned,
     if (r.failed_) {
       return;
     }
-    e.instance_args.resize(n);
+    e.m_InstanceArgs.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      ReadType(e.instance_args[i], false);
+      ReadType(e.m_InstanceArgs[i], false);
     }
   }
-  e.instance_depth = static_cast<size_t>(r.ReadVarUint());
+  e.m_InstanceDepth = static_cast<size_t>(r.ReadVarUint());
   auto dtor = ReadFnRef();
   if (dtor.kind != 0) {
     if (fixups) {
       fixups->enum_destructors.push_back({enum_idx, std::move(dtor)});
     } else {
-      e.destructor = ResolveFn(dtor);
-      if (!e.destructor) {
+      e.m_Destructor = ResolveFn(dtor);
+      if (!e.m_Destructor) {
         r.Fail();
         return;
       }
     }
   }
-  ReadTargetPreds(e.target_conditions);
+  ReadTargetPreds(e.m_TargetConditions);
   const uint16_t flags = r.ReadU16();
-  e.ref_enum = (flags & (1u << 0)) != 0;
-  e.linear = (flags & (1u << 1)) != 0;
-  e.poisoned = (flags & (1u << 2)) != 0;
-  e.placeholder = (flags & (1u << 3)) != 0;
-  e.unsafe_share = (flags & (1u << 4)) != 0;
-  e.unsafe_transfer = (flags & (1u << 5)) != 0;
-  e.unsafe_reload_safe = (flags & (1u << 6)) != 0;
-  e.not_share = (flags & (1u << 7)) != 0;
-  e.not_transfer = (flags & (1u << 8)) != 0;
-  e.not_reload_safe = (flags & (1u << 9)) != 0;
-  e.not_copy = (flags & (1u << 10)) != 0;
-  e.promised_copy = (flags & (1u << 11)) != 0;
-  e.promised_plain = (flags & (1u << 12)) != 0;
-  e.root_made = false;
-  e.non_root_used = true;
-  e.import_phase = static_cast<int>(r.ReadVarInt());
-  e.reclaim = false;
-  e.root_seen = false;
-  e.post_check_only = false;
-  e.doc = r.ReadSpan();
+  e.m_RefEnum = (flags & (1u << 0)) != 0;
+  e.m_Linear = (flags & (1u << 1)) != 0;
+  e.m_Poisoned = (flags & (1u << 2)) != 0;
+  e.m_Placeholder = (flags & (1u << 3)) != 0;
+  e.m_UnsafeShare = (flags & (1u << 4)) != 0;
+  e.m_UnsafeTransfer = (flags & (1u << 5)) != 0;
+  e.m_UnsafeReloadSafe = (flags & (1u << 6)) != 0;
+  e.m_NotShare = (flags & (1u << 7)) != 0;
+  e.m_NotTransfer = (flags & (1u << 8)) != 0;
+  e.m_NotReloadSafe = (flags & (1u << 9)) != 0;
+  e.m_NotCopy = (flags & (1u << 10)) != 0;
+  e.m_PromisedCopy = (flags & (1u << 11)) != 0;
+  e.m_PromisedPlain = (flags & (1u << 12)) != 0;
+  e.m_RootMade = false;
+  e.m_NonRootUsed = true;
+  e.m_ImportPhase = static_cast<int>(r.ReadVarInt());
+  e.m_Reclaim = false;
+  e.m_RootSeen = false;
+  e.m_PostCheckOnly = false;
+  e.m_Doc = r.ReadSpan();
   auto read_u8_vec = [&](std::vector<uint8_t>& v) {
     const size_t n = r.Count(kMaxVecItems, 1);
     if (r.failed_) {
@@ -544,60 +544,60 @@ void AstReader::ReadEnumeration(Enumeration& e, bool is_program_owned,
       v[i] = r.ReadU8();
     }
   };
-  read_u8_vec(e.share_needs);
-  read_u8_vec(e.transfer_needs);
-  read_u8_vec(e.reload_safe_needs);
-  if (e.not_share) {
-    e.not_share_span = r.ReadSpan();
+  read_u8_vec(e.m_ShareNeeds);
+  read_u8_vec(e.m_TransferNeeds);
+  read_u8_vec(e.m_ReloadSafeNeeds);
+  if (e.m_NotShare) {
+    e.m_NotShareSpan = r.ReadSpan();
   }
-  if (e.not_transfer) {
-    e.not_transfer_span = r.ReadSpan();
+  if (e.m_NotTransfer) {
+    e.m_NotTransferSpan = r.ReadSpan();
   }
-  if (e.not_reload_safe) {
-    e.not_reload_safe_span = r.ReadSpan();
+  if (e.m_NotReloadSafe) {
+    e.m_NotReloadSafeSpan = r.ReadSpan();
   }
-  if (e.not_copy) {
-    e.not_copy_span = r.ReadSpan();
+  if (e.m_NotCopy) {
+    e.m_NotCopySpan = r.ReadSpan();
   }
-  if (e.promised_copy) {
-    e.promised_copy_span = r.ReadSpan();
-    read_u8_vec(e.copy_needs);
-    if (!e.copy_needs.empty() && e.copy_needs.size() > e.generics.size()) {
+  if (e.m_PromisedCopy) {
+    e.m_PromisedCopySpan = r.ReadSpan();
+    read_u8_vec(e.m_CopyNeeds);
+    if (!e.m_CopyNeeds.empty() && e.m_CopyNeeds.size() > e.m_Generics.size()) {
       r.Fail();
       return;
     }
   }
-  if (e.promised_plain) {
-    e.promised_plain_span = r.ReadSpan();
-    read_u8_vec(e.plain_needs);
-    if (!e.plain_needs.empty() && e.plain_needs.size() > e.generics.size()) {
+  if (e.m_PromisedPlain) {
+    e.m_PromisedPlainSpan = r.ReadSpan();
+    read_u8_vec(e.m_PlainNeeds);
+    if (!e.m_PlainNeeds.empty() && e.m_PlainNeeds.size() > e.m_Generics.size()) {
       r.Fail();
       return;
     }
   }
-  ReadCapFormulas(e.cap_formulas, e.generics.size());
-  e.snapshot_hydrated = true;
+  ReadCapFormulas(e.m_CapFormulas, e.m_Generics.size());
+  e.m_SnapshotHydrated = true;
 }
 
 void AstReader::ReadAssocType(AssociatedType& a) {
-  a.name = r.ReadString();
-  ReadOptType(a.type);
-  a.span = r.ReadSpan();
-  ReadOptType(a.resolved);
-  a.ref = r.ReadBool();
-  a.doc = r.ReadSpan();
-  a.head = static_cast<size_t>(r.ReadVarUint());
-  ReadGenericParams(a.bound);
-  a.bound_resolved = r.ReadBool();
+  a.m_Name = r.ReadString();
+  ReadOptType(a.m_Type);
+  a.m_Span = r.ReadSpan();
+  ReadOptType(a.m_Resolved);
+  a.m_Ref = r.ReadBool();
+  a.m_Doc = r.ReadSpan();
+  a.m_Head = static_cast<size_t>(r.ReadVarUint());
+  ReadGenericParams(a.m_Bound);
+  a.m_BoundResolved = r.ReadBool();
 }
 
 void AstReader::ReadAssocConst(AssociatedConst& c) {
-  c.name = r.ReadString();
-  ReadType(c.type, false);
-  c.span = r.ReadSpan();
-  c.doc = r.ReadSpan();
-  c.head = static_cast<size_t>(r.ReadVarUint());
-  ReadOptType(c.resolved);
+  c.m_Name = r.ReadString();
+  ReadType(c.m_Type, false);
+  c.m_Span = r.ReadSpan();
+  c.m_Doc = r.ReadSpan();
+  c.m_Head = static_cast<size_t>(r.ReadVarUint());
+  ReadOptType(c.m_Resolved);
 }
 
 }  // namespace Agni::snapshot_internal

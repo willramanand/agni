@@ -91,7 +91,7 @@ uint64_t part_size(IrType type) {
 } // namespace
 
 CPass Backend::c_pass(const Type& type, bool result, CRegisters* registers, CAggregateRule rule) {
-    if (type.null_niche()) {
+    if (type.NullNiche()) {
         // R6a.7 slice 2: the null niche, one pointer register like any C pointer.
         if (registers && !result && registers->integer > 0) {
             --registers->integer;
@@ -101,7 +101,7 @@ CPass Backend::c_pass(const Type& type, bool result, CRegisters* registers, CAgg
         return out;
     }
     if (!memory(type)) {
-        if (rule == CAggregateRule::Win64 && type.integer() && type.bits() == 128) {
+        if (rule == CAggregateRule::Win64 && type.Integer() && type.Bits() == 128) {
             if (result) {
                 return {CPass::Kind::Coerce, types.vector(2, types.i64()), 16};
             }
@@ -110,7 +110,7 @@ CPass Backend::c_pass(const Type& type, bool result, CRegisters* registers, CAgg
         return {};
     }
     const auto layout = storage_layout(program, type);
-    const uint64_t size = layout.size;
+    const uint64_t size = layout.m_Size;
     if (rule == CAggregateRule::SysV) {
         return sysv_pass(type, result, registers);
     }
@@ -122,66 +122,66 @@ CPass Backend::c_pass(const Type& type, bool result, CRegisters* registers, CAgg
         return {};
     }
     if (size == 1 || size == 2 || size == 4 || size == 8) {
-        return {CPass::Kind::Coerce, types.integer(static_cast<unsigned>(size * 8)), layout.align};
+        return {CPass::Kind::Coerce, types.integer(static_cast<unsigned>(size * 8)), layout.m_Align};
     }
-    return {CPass::Kind::Indirect, {}, layout.align};
+    return {CPass::Kind::Indirect, {}, layout.m_Align};
 }
 CPass Backend::sysv_pass(const Type& type, bool result, CRegisters* registers) {
     const auto layout = storage_layout(program, type);
-    const uint64_t size = layout.size;
+    const uint64_t size = layout.m_Size;
     std::vector<Leaf> leaves;
     bool unaligned = false;
     std::function<void(const Type&, uint64_t, bool)> walk = [&](const Type& t, uint64_t at,
                                                                 bool view) {
-        if (t.form == Type::Array) {
-            const auto element = storage_layout(program, *t.element);
-            unaligned = unaligned || at % element.align != 0;
-            for (uint64_t i = 0; i < t.length; ++i) {
-                walk(*t.element, at + i * element.size, view);
+        if (t.m_Form == Type::Form::Array) {
+            const auto element = storage_layout(program, *t.m_Element);
+            unaligned = unaligned || at % element.m_Align != 0;
+            for (uint64_t i = 0; i < t.m_Length; ++i) {
+                walk(*t.m_Element, at + i * element.m_Size, view);
             }
             return;
         }
-        if (t.pointer() || t.fn_pointer() || t.null_niche()) {
+        if (t.Pointer() || t.FnPointer() || t.NullNiche()) {
             leaves.push_back({at * 8, 64, types.ptr(), false, view});
             return;
         }
         const Structure* record = nullptr;
-        if (t.form == Type::Named && !t.args && program.structures) {
-            const auto found = program.structures->find(t.name.str());
-            record = found != program.structures->end() ? found->second : nullptr;
+        if (t.m_Form == Type::Form::Named && !t.m_Args && program.m_Structures) {
+            const auto found = program.m_Structures->find(t.m_Name.Str());
+            record = found != program.m_Structures->end() ? found->second : nullptr;
         }
-        if (record && record->distinct) {
-            walk(record->fields.at(0).type, at, view);
+        if (record && record->m_Distinct) {
+            walk(record->m_Fields.at(0).m_Type, at, view);
             return;
         }
-        if (record && record->c_layout) {
+        if (record && record->m_CLayout) {
             std::vector<StorageLayout> own;
-            own.reserve(record->fields.size());
-            for (const auto& field : record->fields) {
-                own.push_back(layout::FieldLayout(storage_layout(program, field.type), *record,
-                                                   field, *program.target));
+            own.reserve(record->m_Fields.size());
+            for (const auto& field : record->m_Fields) {
+                own.push_back(layout::FieldLayout(storage_layout(program, field.m_Type), *record,
+                                                   field, *program.m_Target));
             }
-            if (record->c_union) {
+            if (record->m_CUnion) {
                 // clang's union IR: the member of the largest alignment, then size (first wins).
                 size_t best = 0;
                 for (size_t i = 1; i < own.size(); ++i) {
-                    const auto a = storage_layout(program, record->fields[i].type);
-                    const auto b = storage_layout(program, record->fields[best].type);
-                    if (a.align > b.align || (a.align == b.align && a.size > b.size)) {
+                    const auto a = storage_layout(program, record->m_Fields[i].m_Type);
+                    const auto b = storage_layout(program, record->m_Fields[best].m_Type);
+                    if (a.m_Align > b.m_Align || (a.m_Align == b.m_Align && a.m_Size > b.m_Size)) {
                         best = i;
                     }
                 }
                 for (size_t i = 0; i < own.size(); ++i) {
-                    walk(record->fields[i].type, at, view && i == best);
+                    walk(record->m_Fields[i].m_Type, at, view && i == best);
                 }
-                const uint64_t whole = storage_layout(program, t).size;
-                for (uint64_t byte = own.empty() ? 0 : own[best].size; byte < whole; ++byte) {
+                const uint64_t whole = storage_layout(program, t).m_Size;
+                for (uint64_t byte = own.empty() ? 0 : own[best].m_Size; byte < whole; ++byte) {
                     leaves.push_back({(at + byte) * 8, 8, types.i8(), false, view, false, true});
                 }
                 return;
             }
             if (layout::HasBitfields(*record)) {
-                const auto places = layout::CStructPlaces(*record, own, *program.target);
+                const auto places = layout::CStructPlaces(*record, own, *program.m_Target);
                 for (size_t i = 0; i < own.size(); ++i) {
                     const auto& place = places.fields[i];
                     const uint64_t offset = at + place.byte_offset;
@@ -192,29 +192,29 @@ CPass Backend::sysv_pass(const Type& type, bool result, CRegisters* registers) {
                         continue;
                     }
                     unaligned = unaligned ||
-                                offset % storage_layout(program, record->fields[i].type).align != 0;
-                    walk(record->fields[i].type, offset, view);
+                                offset % storage_layout(program, record->m_Fields[i].m_Type).m_Align != 0;
+                    walk(record->m_Fields[i].m_Type, offset, view);
                 }
                 return;
             }
             uint64_t offset = 0;
             for (size_t i = 0; i < own.size(); ++i) {
-                offset = round_up(offset, own[i].align);
-                const auto natural = storage_layout(program, record->fields[i].type);
-                unaligned = unaligned || (at + offset) % natural.align != 0;
-                walk(record->fields[i].type, at + offset, view);
-                offset += own[i].size;
+                offset = round_up(offset, own[i].m_Align);
+                const auto natural = storage_layout(program, record->m_Fields[i].m_Type);
+                unaligned = unaligned || (at + offset) % natural.m_Align != 0;
+                walk(record->m_Fields[i].m_Type, at + offset, view);
+                offset += own[i].m_Size;
             }
             return;
         }
-        if (t.form == Type::Named && t.floating()) {
-            const bool wide = t.bits() == 64;
+        if (t.m_Form == Type::Form::Named && t.Floating()) {
+            const bool wide = t.Bits() == 64;
             leaves.push_back(
                 {at * 8, wide ? 64U : 32U, wide ? types.f64() : types.f32(), true, view});
             return;
         }
-        if (t.form == Type::Named && t.bits() != 0) {
-            const auto bits = static_cast<uint64_t>(storage_layout(program, t).size * 8);
+        if (t.m_Form == Type::Form::Named && t.Bits() != 0) {
+            const auto bits = static_cast<uint64_t>(storage_layout(program, t).m_Size * 8);
             leaves.push_back(
                 {at * 8, bits, types.integer(static_cast<unsigned>(bits)), false, view});
             return;
@@ -278,12 +278,12 @@ CPass Backend::sysv_pass(const Type& type, bool result, CRegisters* registers) {
             if (registers && registers->integer > 0) {
                 --registers->integer; // the sret pointer
             }
-            return {CPass::Kind::Indirect, {}, layout.align};
+            return {CPass::Kind::Indirect, {}, layout.m_Align};
         }
-        const uint64_t align = std::max<uint64_t>(layout.align, 8);
+        const uint64_t align = std::max<uint64_t>(layout.m_Align, 8);
         if (registers && registers->integer == 0 && align == 8 && size <= 8) {
             return {CPass::Kind::Coerce, types.integer(static_cast<unsigned>(size * 8)),
-                    layout.align};
+                    layout.m_Align};
         }
         CPass out{CPass::Kind::Indirect, {}, align};
         out.byval = true;
@@ -305,7 +305,7 @@ CPass Backend::sysv_pass(const Type& type, bool result, CRegisters* registers) {
         registers->sse -= need_sse;
     }
     CPass out{CPass::Kind::Coerce, lo == Eight::Integer ? integer_part(0) : sse_part(0),
-              layout.align};
+              layout.m_Align};
     // An `i128` at offset 0 of the IR shape (both eightbytes INTEGER): clang passes the record
     // as that one `i128` (RAX:RDX / two GPRs) instead of the `{ i64, i64 }` pair.
     if (const auto* wide = leaf_at(0, false);
@@ -334,56 +334,56 @@ std::optional<Backend::Homogeneous> Backend::homogeneous(const Type& type, bool 
     std::function<bool(const Type&, uint64_t, uint64_t&)> walk = [&](const Type& t, uint64_t at,
                                                                      uint64_t& members) {
         members = 0;
-        if (t.form == Type::Array) {
-            const auto element = storage_layout(program, *t.element);
-            for (uint64_t i = 0; i < t.length; ++i) {
+        if (t.m_Form == Type::Form::Array) {
+            const auto element = storage_layout(program, *t.m_Element);
+            for (uint64_t i = 0; i < t.m_Length; ++i) {
                 uint64_t one = 0;
-                if (!walk(*t.element, at + i * element.size, one)) {
+                if (!walk(*t.m_Element, at + i * element.m_Size, one)) {
                     return false;
                 }
                 members += one;
             }
             return members > 0;
         }
-        if (t.form != Type::Named) {
+        if (t.m_Form != Type::Form::Named) {
             return false;
         }
         const Structure* record = nullptr;
-        if (!t.args && program.structures) {
-            const auto found = program.structures->find(t.name.str());
-            record = found != program.structures->end() ? found->second : nullptr;
+        if (!t.m_Args && program.m_Structures) {
+            const auto found = program.m_Structures->find(t.m_Name.Str());
+            record = found != program.m_Structures->end() ? found->second : nullptr;
         }
-        if (record && record->distinct) {
-            return walk(record->fields.at(0).type, at, members);
+        if (record && record->m_Distinct) {
+            return walk(record->m_Fields.at(0).m_Type, at, members);
         }
-        if (record && record->c_layout) {
-            if (layout::HasBitfields(*record) || record->fields.empty()) {
+        if (record && record->m_CLayout) {
+            if (layout::HasBitfields(*record) || record->m_Fields.empty()) {
                 return false;
             }
             uint64_t offset = 0;
-            for (const auto& field : record->fields) {
-                const auto own = layout::FieldLayout(storage_layout(program, field.type), *record,
-                                                      field, *program.target);
+            for (const auto& field : record->m_Fields) {
+                const auto own = layout::FieldLayout(storage_layout(program, field.m_Type), *record,
+                                                      field, *program.m_Target);
                 uint64_t one = 0;
-                offset = record->c_union ? 0 : round_up(offset, own.align);
-                if (!walk(field.type, at + offset, one)) {
+                offset = record->m_CUnion ? 0 : round_up(offset, own.m_Align);
+                if (!walk(field.m_Type, at + offset, one)) {
                     return false;
                 }
-                members = record->c_union ? std::max(members, one) : members + one;
-                offset += own.size;
+                members = record->m_CUnion ? std::max(members, one) : members + one;
+                offset += own.m_Size;
             }
-            return base_size * members == storage_layout(program, t).size;
+            return base_size * members == storage_layout(program, t).m_Size;
         }
         IrType leaf;
-        const bool vector = t.simd();
-        const uint64_t bytes = storage_layout(program, t).size;
+        const bool vector = t.Simd();
+        const uint64_t bytes = storage_layout(program, t).m_Size;
         if (vector &&
             (x86 ? bytes == 16 || bytes == 32 || bytes == 64 : bytes == 8 || bytes == 16)) {
             leaf = ir(t);
-        } else if (!vector && t.floating()) {
-            leaf = t.name == "f16"    ? types.f16()
-                   : t.name == "bf16" ? types.bf16()
-                   : t.name == "f32"  ? types.f32()
+        } else if (!vector && t.Floating()) {
+            leaf = t.m_Name == "f16"    ? types.f16()
+                   : t.m_Name == "bf16" ? types.bf16()
+                   : t.m_Name == "f32"  ? types.f32()
                                       : types.f64();
         } else {
             return false;
@@ -417,29 +417,29 @@ std::optional<Backend::Homogeneous> Backend::homogeneous(const Type& type, bool 
 }
 CPass Backend::aapcs64_pass(const Type& type, bool result) {
     const auto layout = storage_layout(program, type);
-    const uint64_t size = layout.size;
+    const uint64_t size = layout.m_Size;
     if (const auto found = homogeneous(type, false)) {
         if (result) {
-            return {CPass::Kind::Coerce, types.literal(found->fields, true), layout.align};
+            return {CPass::Kind::Coerce, types.literal(found->fields, true), layout.m_Align};
         }
-        CPass out{CPass::Kind::Coerce, types.array(found->members, found->base), layout.align};
-        const std::string_view os = program.target->os;
+        CPass out{CPass::Kind::Coerce, types.array(found->members, found->base), layout.m_Align};
+        const std::string_view os = program.m_Target->os;
         if (os != "macos" && os != "windows") {
-            out.stack_align = layout.align >= 16 ? 16 : 8; // AAPCS64 C.? NSAA rounding
+            out.stack_align = layout.m_Align >= 16 ? 16 : 8; // AAPCS64 C.? NSAA rounding
         }
         return out;
     }
     if (size > 16) {
-        return {CPass::Kind::Indirect, {}, layout.align}; // caller copy / sret in x8
+        return {CPass::Kind::Indirect, {}, layout.m_Align}; // caller copy / sret in x8
     }
     if (result && size <= 8) {
-        return {CPass::Kind::Coerce, types.integer(static_cast<unsigned>(size * 8)), layout.align};
+        return {CPass::Kind::Coerce, types.integer(static_cast<unsigned>(size * 8)), layout.m_Align};
     }
-    if (layout.align >= 16) {
-        return {CPass::Kind::Coerce, types.integer(128), layout.align};
+    if (layout.m_Align >= 16) {
+        return {CPass::Kind::Coerce, types.integer(128), layout.m_Align};
     }
     CPass out{CPass::Kind::Coerce, size <= 8 ? types.i64() : types.array(2, types.i64()),
-              layout.align};
+              layout.m_Align};
     out.bytes = size == 8 || size == 16 ? 0 : size;
     return out;
 }
@@ -488,23 +488,23 @@ void Backend::c_store_coerced(const CPass& how, const Value& value, const Value&
 std::vector<CPass> Backend::vectorcall_params(const Function& f) {
     std::vector<CPass> out;
     unsigned free_sse = 6;
-    for (size_t i = 0; i < f.parameters.size(); ++i) {
-        const auto& type = f.parameters[i].type;
-        if (i < 6 && !memory(type) && type.form == Type::Named && type.floating()) {
+    for (size_t i = 0; i < f.m_Parameters.size(); ++i) {
+        const auto& type = f.m_Parameters[i].m_Type;
+        if (i < 6 && !memory(type) && type.m_Form == Type::Form::Named && type.Floating()) {
             --free_sse;
         }
         out.push_back(c_pass(type, false, nullptr, CAggregateRule::Win64));
     }
-    for (size_t i = 0; i < f.parameters.size(); ++i) {
-        const auto& type = f.parameters[i].type;
-        if (!memory(type) || type.form == Type::Array) {
+    for (size_t i = 0; i < f.m_Parameters.size(); ++i) {
+        const auto& type = f.m_Parameters[i].m_Type;
+        if (!memory(type) || type.m_Form == Type::Form::Array) {
             continue;
         }
         const auto found = homogeneous(type, true);
         if (!found) {
             continue;
         }
-        const auto align = storage_layout(program, type).align;
+        const auto align = storage_layout(program, type).m_Align;
         if (free_sse >= found->members) {
             free_sse -= static_cast<unsigned>(found->members);
             out[i] = {CPass::Kind::Coerce, types.literal(found->fields, true), align};
@@ -516,27 +516,27 @@ std::vector<CPass> Backend::vectorcall_params(const Function& f) {
     return out;
 }
 Callee Backend::c_signature(const Function& f) {
-    const bool extend = c_extends_small_integers(*program.target, f.abi);
-    const auto rule = c_aggregate_rule(*program.target, f.abi);
-    const bool extend_bool = c_bool_zeroext(*program.target);
+    const bool extend = c_extends_small_integers(*program.m_Target, f.m_Abi);
+    const auto rule = c_aggregate_rule(*program.m_Target, f.m_Abi);
+    const bool extend_bool = c_bool_zeroext(*program.m_Target);
     const auto extension = [&](const Type& written) {
         // R6a.7 slice 3: a `c enum` (a distinct) extends as its representation.
         const Type* base = &written;
-        for (size_t links = 0; links < 64 && base->form == Type::Named; ++links) {
-            const auto found = program.structures->find(base->name);
-            if (found == program.structures->end() || !found->second->distinct) {
+        for (size_t links = 0; links < 64 && base->m_Form == Type::Form::Named; ++links) {
+            const auto found = program.m_Structures->find(base->m_Name);
+            if (found == program.m_Structures->end() || !found->second->m_Distinct) {
                 break;
             }
-            base = &found->second->fields[0].type;
+            base = &found->second->m_Fields[0].m_Type;
         }
         const Type& type = *base;
         Attributes attributes;
-        if (type.form == Type::Named && type.name == "bool") {
+        if (type.m_Form == Type::Form::Named && type.m_Name == "bool") {
             if (extend_bool) {
                 attributes.kinds.push_back(Attribute::ZeroExt);
             }
-        } else if (extend && type.integer() && type.bits() < 32) {
-            attributes.kinds.push_back(type.signed_int() ? Attribute::SignExt : Attribute::ZeroExt);
+        } else if (extend && type.Integer() && type.Bits() < 32) {
+            attributes.kinds.push_back(type.SignedInt() ? Attribute::SignExt : Attribute::ZeroExt);
         }
         return attributes;
     };
@@ -546,13 +546,13 @@ Callee Backend::c_signature(const Function& f) {
     // H6.1b (clang WinX86_64ABIInfo, IsVectorCall): an HFA / HVA result comes back in XMM0-3
     // as its literal shape; parameters get theirs from vectorcall_params.
     const bool vectorcall =
-        f.abi == Agni::Abi::VectorCall && std::string_view(program.target->arch) == "x86_64";
+        f.m_Abi == Agni::Abi::VectorCall && std::string_view(program.m_Target->arch) == "x86_64";
     const auto result_hfa =
-        vectorcall && memory(f.result) ? homogeneous(f.result, true) : std::nullopt;
+        vectorcall && memory(f.m_Result) ? homogeneous(f.m_Result, true) : std::nullopt;
     const auto result = result_hfa
                             ? CPass{CPass::Kind::Coerce, types.literal(result_hfa->fields, true),
-                                    storage_layout(program, f.result).align}
-                            : c_pass(f.result, true, registers, rule);
+                                    storage_layout(program, f.m_Result).m_Align}
+                            : c_pass(f.m_Result, true, registers, rule);
     const auto vector_params = vectorcall ? vectorcall_params(f) : std::vector<CPass>{};
     const auto result_type = [&]() {
         if (result.kind == CPass::Kind::Indirect) {
@@ -562,40 +562,40 @@ Callee Backend::c_signature(const Function& f) {
             return result.coerce_hi ? types.literal({result.coerce, result.coerce_hi}, true)
                                     : result.coerce;
         }
-        return ir(f.result);
+        return ir(f.m_Result);
     };
-    Callee callee{f.link_name,
+    Callee callee{f.m_LinkName,
                   result_type(),
                   {},
                   {},
-                  result.kind == CPass::Kind::Indirect ? ir(f.result) : IrType()};
+                  result.kind == CPass::Kind::Indirect ? ir(f.m_Result) : IrType()};
     if (result.kind == CPass::Kind::Scalar) {
-        callee.result_attributes = extension(f.result);
+        callee.result_attributes = extension(f.m_Result);
     }
-    callee.foreign = f.c_abi == Function::CAbi::Extern;
+    callee.foreign = f.m_CAbi == Function::CAbi::Extern;
     callee.c_abi = true;
-    callee.call_conv = abi_call_conv(*program.target, f.abi);
+    callee.call_conv = abi_call_conv(*program.m_Target, f.m_Abi);
     callee.c_result = result;
     if (vectorcall) {
         uint64_t bytes = 0;
-        for (const auto& p : f.parameters) {
-            bytes += round_up(storage_layout(program, p.type).size, 8);
+        for (const auto& p : f.m_Parameters) {
+            bytes += round_up(storage_layout(program, p.m_Type).m_Size, 8);
         }
-        callee.symbol = "\x01" + f.link_name + "@@" + std::to_string(bytes);
+        callee.symbol = "\x01" + f.m_LinkName + "@@" + std::to_string(bytes);
     }
-    for (size_t index = 0; index < f.parameters.size(); ++index) {
-        const auto& p = f.parameters[index];
-        if (registers && !memory(p.type)) {
+    for (size_t index = 0; index < f.m_Parameters.size(); ++index) {
+        const auto& p = f.m_Parameters[index];
+        if (registers && !memory(p.m_Type)) {
             // A scalar takes one register of its class while any is left (`i128`: two).
-            if (p.type.form == Type::Named && p.type.floating()) {
+            if (p.m_Type.m_Form == Type::Form::Named && p.m_Type.Floating()) {
                 free.sse -= free.sse > 0 ? 1 : 0;
-            } else if (p.type.integer() && p.type.bits() == 128) {
+            } else if (p.m_Type.Integer() && p.m_Type.Bits() == 128) {
                 free.integer -= free.integer >= 2 ? 2 : 0;
             } else {
                 free.integer -= free.integer > 0 ? 1 : 0;
             }
         }
-        const auto how = vectorcall ? vector_params[index] : c_pass(p.type, false, registers, rule);
+        const auto how = vectorcall ? vector_params[index] : c_pass(p.m_Type, false, registers, rule);
         callee.c_params.push_back(how);
         if (how.kind == CPass::Kind::Coerce) {
             callee.params.push_back(how.coerce);
@@ -614,25 +614,25 @@ Callee Backend::c_signature(const Function& f) {
         }
         if (how.kind == CPass::Kind::Indirect) {
             callee.params.push_back(types.ptr());
-            callee.pointees.push_back(ir(p.type));
+            callee.pointees.push_back(ir(p.m_Type));
             Attributes attributes;
             if (how.byval) {
-                attributes.byval = ir(p.type);
+                attributes.byval = ir(p.m_Type);
                 attributes.byval_align = how.align;
             }
             callee.param_attributes.push_back(std::move(attributes));
             continue;
         }
-        if (passing(p.type) != Passing::Scalar) {
+        if (passing(p.m_Type) != Passing::Scalar) {
             fail_internal("internal error: C signature element is not a scalar");
             return callee;
         }
-        const auto type = ir(p.type);
+        const auto type = ir(p.m_Type);
         callee.params.push_back(type == types.i1() ? types.i8() : type);
         callee.pointees.push_back(IrType());
-        callee.param_attributes.push_back(extension(p.type));
+        callee.param_attributes.push_back(extension(p.m_Type));
     }
-    callee.variadic = f.c_variadic;
+    callee.variadic = f.m_CVariadic;
     callee.fixed = callee.params.size();
     return callee;
 }
@@ -641,9 +641,9 @@ Callee Backend::c_signature(const Function& f) {
 // promoted types need no extension (clang emits none either).
 Callee Backend::c_variadic_call(const Callee& declared, const Expr& call, size_t first_extra) {
     Callee out = declared;
-    for (size_t i = first_extra; i < call.args.size(); ++i) {
-        const auto& type = call.args[i]->type;
-        const auto how = c_pass(type, false, nullptr, c_aggregate_rule(*program.target));
+    for (size_t i = first_extra; i < call.m_Args.size(); ++i) {
+        const auto& type = call.m_Args[i]->m_Type;
+        const auto how = c_pass(type, false, nullptr, c_aggregate_rule(*program.m_Target));
         out.c_params.push_back(how);
         out.params.push_back(how.kind == CPass::Kind::Coerce ? how.coerce : ir(type));
         out.pointees.push_back(IrType());
@@ -652,25 +652,25 @@ Callee Backend::c_variadic_call(const Callee& declared, const Expr& call, size_t
     return out;
 }
 const Callee* Backend::c_callee(const Expr& call) {
-    if (call.kind == Expr::Call && call.dyn_slot == Expr::fn_pointer_slot && !call.args.empty() &&
-        call.args[0]->type.c_fn_pointer()) {
+    if (call.m_Kind == Expr::Call && call.m_DynSlot == Expr::k_FnPointerSlot && !call.m_Args.empty() &&
+        call.m_Args[0]->m_Type.CFnPointer()) {
         // R6a.7: a call through an `extern C fn(..)` pointer: the C signature of its type, with
         // a leading Scalar row for args[0] (the pointer operand) so c_params index call.args.
-        const auto& pointer = call.args[0]->type;
-        auto key = display_type(pointer);
+        const auto& pointer = call.m_Args[0]->m_Type;
+        auto key = DisplayType(pointer);
         auto found = c_pointer_callees.find(key);
         if (found == c_pointer_callees.end()) {
             Function shape;
-            shape.c_abi = Function::CAbi::Export;
-            shape.abi = pointer.fn_abi();
-            shape.link_name = "cfnptr";
-            shape.result = *pointer.element;
-            for (const auto& type : *pointer.params) {
+            shape.m_CAbi = Function::CAbi::Export;
+            shape.m_Abi = pointer.FnAbi();
+            shape.m_LinkName = "cfnptr";
+            shape.m_Result = *pointer.m_Element;
+            for (const auto& type : *pointer.m_Params) {
                 Agni::Parameter p{};
-                p.type = type;
-                shape.parameters.push_back(std::move(p));
+                p.m_Type = type;
+                shape.m_Parameters.push_back(std::move(p));
             }
-            shape.c_variadic = pointer.c_variadic();
+            shape.m_CVariadic = pointer.CVariadic();
             auto signature = c_signature(shape);
             signature.c_params.insert(signature.c_params.begin(), CPass{});
             found = c_pointer_callees.emplace(std::move(key), std::move(signature)).first;
@@ -683,18 +683,18 @@ const Callee* Backend::c_callee(const Expr& call) {
             if (own == c_variadic_callees.end()) {
                 own = c_variadic_callees
                           .emplace(&call,
-                                   c_variadic_call(found->second, call, pointer.params->size() + 1))
+                                   c_variadic_call(found->second, call, pointer.m_Params->size() + 1))
                           .first;
             }
             return &own->second;
         }
         return &found->second;
     }
-    if (call.dyn_slot >= 0 || call.link_name.Empty()) {
+    if (call.m_DynSlot >= 0 || call.m_LinkName.Empty()) {
         return nullptr;
     }
-    const auto& callee = module.callee(call.link_name);
-    if (callee.variadic && call.args.size() > callee.c_params.size()) {
+    const auto& callee = module.callee(call.m_LinkName);
+    if (callee.variadic && call.m_Args.size() > callee.c_params.size()) {
         auto found = c_variadic_callees.find(&call);
         if (found == c_variadic_callees.end()) {
             found = c_variadic_callees

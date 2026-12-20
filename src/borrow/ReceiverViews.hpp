@@ -14,90 +14,115 @@
 #include "model/Function.hpp"
 #include "source/SourceFile.hpp"
 
-namespace Agni {
+namespace Agni
+{
 struct Program;
 }
 
-namespace Agni::borrow_internal {
+namespace Agni::BorrowInternal
+{
 
-enum class TaskEffect { None, Create, Spawn, Run, Take };
-
-struct ReceiverViewLookup {
-  explicit ReceiverViewLookup(const Program& program);
-  // Shared by this check's units and replays only. Source text is immutable
-  // during the check, but a later editor revision may reuse a Source address.
-  mutable std::mutex edit_hash_lock;
-  mutable std::unordered_map<const Source*, std::string> edit_hashes;
-  std::string edit_hash(const Source& source) const {
-    std::lock_guard guard(edit_hash_lock);
-    const auto [entry, inserted] = edit_hashes.try_emplace(&source);
-    if (inserted) {
-      entry->second = sha256_hex(source.m_Text);
-    }
-    return entry->second;
-  }
-  std::unordered_map<std::string_view, std::pair<size_t, const Function*>>
-      by_link;
-  std::unordered_map<const Function*, size_t> unit_of;
-  // Resolved anew from the sealed types in the current program, including on
-  // a snapshot hit. No caller or cached body supplies an effect flag.
-  const Function* task_new = nullptr;
-  const Function* task_spawn = nullptr;
-  const Function* task_run = nullptr;
-  const Function* task_take = nullptr;
-
-  std::pair<size_t, const Function*> callee(const Expr& call) const {
-    if (call.instance_call && call.instance_call->generic) {
-      const auto* generic = call.instance_call->generic;
-      if (const auto u = unit_of.find(generic); u != unit_of.end()) {
-        return {u->second, generic};
-      }
-    } else if (!call.link_name.Empty()) {
-      if (const auto found = by_link.find(call.link_name);
-          found != by_link.end()) {
-        return found->second;
-      }
-    }
-    return {SIZE_MAX, nullptr};
-  }
-
-  TaskEffect task_effect(const Expr& e) const {
-    if (!task_new || !task_spawn || !task_run || !task_take ||
-        e.kind != Expr::Call || e.dyn_slot != -1 || e.args.empty()) {
-      return TaskEffect::None;
-    }
-    if (e.instance_call) {
-      const auto* callee = e.instance_call->generic;
-      if (callee == task_new) {
-        return TaskEffect::Create;
-      }
-      if (callee == task_spawn) {
-        return TaskEffect::Spawn;
-      }
-      if (callee == task_take) {
-        return TaskEffect::Take;
-      }
-    } else if (!e.link_name.Empty() && e.link_name == task_run->link_name) {
-      const auto found = by_link.find(e.link_name);
-      if (found != by_link.end() && found->second.second == task_run) {
-        return TaskEffect::Run;
-      }
-    }
-    return TaskEffect::None;
-  }
+enum class TaskEffect
+{
+    None,
+    Create,
+    Spawn,
+    Run,
+    Take
 };
 
-struct ResolvedCallReceiverView {
-  const ReceiverView* view = nullptr;
-  const Function* callee = nullptr;
-  size_t callee_unit = SIZE_MAX;
-  bool same_package = false;
+struct ReceiverViewLookup
+{
+    explicit ReceiverViewLookup(const Program& program);
+    // Shared by this check's units and replays only. Source text is immutable
+    // during the check, but a later editor revision may reuse a Source address.
+    mutable std::mutex m_EditHashLock;
+    mutable std::unordered_map<const Source*, std::string> m_EditHashes;
+    auto EditHash(const Source& source) const -> std::string
+    {
+        std::lock_guard guard(m_EditHashLock);
+        const auto [k_Entry, k_Inserted] = m_EditHashes.try_emplace(&source);
+        if (k_Inserted)
+        {
+            k_Entry->second = sha256_hex(source.m_Text);
+        }
+        return k_Entry->second;
+    }
+    std::unordered_map<std::string_view, std::pair<size_t, const Function*>> m_ByLink;
+    std::unordered_map<const Function*, size_t> m_UnitOf;
+    // Resolved anew from the sealed types in the current program, including on
+    // a snapshot hit. No caller or cached body supplies an effect flag.
+    const Function* m_TaskNew = nullptr;
+    const Function* m_TaskSpawn = nullptr;
+    const Function* m_TaskRun = nullptr;
+    const Function* m_TaskTake = nullptr;
+
+    auto Callee(const Expr& call) const -> std::pair<size_t, const Function*>
+    {
+        if (call.m_InstanceCall && call.m_InstanceCall->m_Generic)
+        {
+            const auto* generic = call.m_InstanceCall->m_Generic;
+            if (const auto k_U = m_UnitOf.find(generic); k_U != m_UnitOf.end())
+            {
+                return {k_U->second, generic};
+            }
+        }
+        else if (!call.m_LinkName.Empty())
+        {
+            if (const auto k_Found = m_ByLink.find(call.m_LinkName); k_Found != m_ByLink.end())
+            {
+                return k_Found->second;
+            }
+        }
+        return {SIZE_MAX, nullptr};
+    }
+
+    auto TaskEffect(const Expr& e) const -> TaskEffect
+    {
+        if (!m_TaskNew || !m_TaskSpawn || !m_TaskRun || !m_TaskTake || e.m_Kind != Expr::Call || e.m_DynSlot != -1 ||
+            e.m_Args.empty())
+        {
+            return TaskEffect::None;
+        }
+        if (e.m_InstanceCall)
+        {
+            const auto* callee = e.m_InstanceCall->m_Generic;
+            if (callee == m_TaskNew)
+            {
+                return TaskEffect::Create;
+            }
+            if (callee == m_TaskSpawn)
+            {
+                return TaskEffect::Spawn;
+            }
+            if (callee == m_TaskTake)
+            {
+                return TaskEffect::Take;
+            }
+        }
+        else if (!e.m_LinkName.Empty() && e.m_LinkName == m_TaskRun->m_LinkName)
+        {
+            const auto k_Found = m_ByLink.find(e.m_LinkName);
+            if (k_Found != m_ByLink.end() && k_Found->second.second == m_TaskRun)
+            {
+                return TaskEffect::Run;
+            }
+        }
+        return TaskEffect::None;
+    }
 };
 
-ResolvedCallReceiverView resolve_call_receiver_view(
-    const Program& program, const ReceiverViewLookup* receiver_views,
-    size_t current_unit, const Expr& call);
-void infer_receiver_views(Program& program, const ReceiverViewLookup& lookup,
-                          const std::vector<size_t>& order, size_t workers);
+struct ResolvedCallReceiverView
+{
+    const ReceiverView* m_View = nullptr;
+    const Function* m_Callee = nullptr;
+    size_t m_CalleeUnit = SIZE_MAX;
+    bool m_SamePackage = false;
+};
 
-}  // namespace Agni::borrow_internal
+auto ResolveCallReceiverView(const Program& program, const ReceiverViewLookup* receiverViews, size_t currentUnit,
+                             const Expr& call) -> ResolvedCallReceiverView;
+void InferReceiverViews(Program& program, const ReceiverViewLookup& lookup, const std::vector<size_t>& order,
+                        size_t workers);
+
+} // namespace Agni::BorrowInternal

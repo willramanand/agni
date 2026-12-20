@@ -47,7 +47,7 @@ bool FastX64Eligible(const TargetDescription& target, int opt_level,
 FastX64Result EmitCguFastX64(const Program& program, const Partition& partition,
                              size_t cgu, const LoweringOptions& options) {
   FastX64Result out;
-  const bool is_windows = std::string_view(program.target->os) == "windows";
+  const bool is_windows = std::string_view(program.m_Target->os) == "windows";
   const bool debug_lines = options.debug == LoweringOptions::Debug::Lines;
   lowering::IrTypes types;
   x64::FastX64Sink sink(types, is_windows, debug_lines);

@@ -28,7 +28,7 @@ bool ArgsMatchGenerics(const std::vector<GenericParam>& generics,
     return false;
   }
   for (size_t i = 0; i < args.size(); ++i) {
-    if (IsConstArgument(args[i]) != static_cast<bool>(generics[i].const_type)) {
+    if (IsConstArgument(args[i]) != static_cast<bool>(generics[i].m_ConstType)) {
       return false;
     }
   }
@@ -42,30 +42,30 @@ EffectReplay::EffectReplay(Program& program, std::vector<Calls>& unit_calls,
     : program_(program),
       unit_calls_(unit_calls),
       function_calls_(function_calls) {
-  for (size_t ui = 0; ui < program_.units.size(); ++ui) {
-    const auto& u = program_.units[ui];
-    for (auto& fn : u->module.functions) {
-      if (!fn.link_name.empty()) {
-        fns_.emplace(fn.link_name, std::pair{&fn, ui});
+  for (size_t ui = 0; ui < program_.m_Units.size(); ++ui) {
+    const auto& u = program_.m_Units[ui];
+    for (auto& fn : u->m_Module.m_Functions) {
+      if (!fn.m_LinkName.empty()) {
+        fns_.emplace(fn.m_LinkName, std::pair{&fn, ui});
       }
     }
-    for (auto& fp : u->module.synthesized_methods) {
-      if (fp && !fp->link_name.empty()) {
-        fns_.emplace(fp->link_name, std::pair{fp.get(), ui});
+    for (auto& fp : u->m_Module.m_SynthesizedMethods) {
+      if (fp && !fp->m_LinkName.empty()) {
+        fns_.emplace(fp->m_LinkName, std::pair{fp.get(), ui});
       }
     }
-    for (const auto& iface : u->module.interfaces) {
-      ifaces_.emplace(iface.module_name + '.' + iface.name, &iface);
+    for (const auto& iface : u->m_Module.m_Interfaces) {
+      ifaces_.emplace(iface.m_ModuleName + '.' + iface.m_Name, &iface);
     }
   }
 }
 
 std::pair<Function*, size_t> EffectReplay::FindFn(
     const std::string& link_name) {
-  while (indexed_async_polls_ < program_.async_polls.size()) {
-    const auto& poll = program_.async_polls[indexed_async_polls_++];
-    if (poll && !poll->link_name.empty()) {
-      fns_.emplace(poll->link_name, std::pair{poll.get(), SIZE_MAX});
+  while (indexed_async_polls_ < program_.m_AsyncPolls.size()) {
+    const auto& poll = program_.m_AsyncPolls[indexed_async_polls_++];
+    if (poll && !poll->m_LinkName.empty()) {
+      fns_.emplace(poll->m_LinkName, std::pair{poll.get(), SIZE_MAX});
     }
   }
   const auto found = fns_.find(link_name);
@@ -76,12 +76,12 @@ std::pair<Function*, size_t> EffectReplay::FindFn(
 void EffectReplay::PushReplayedCall(size_t unit_idx, const Function* caller,
                                     const Function* callee,
                                     const std::vector<Type>& args) {
-  if (!callee || callee->builtin) {
+  if (!callee || callee->m_Builtin) {
     return;
   }
   auto call = std::make_shared<InstanceCall>();
-  call->generic = callee;
-  call->args = args;
+  call->m_Generic = callee;
+  call->m_Args = args;
   if (caller) {
     function_calls_[caller].push_back(std::move(call));
   } else if (unit_idx < unit_calls_.size()) {
@@ -90,96 +90,96 @@ void EffectReplay::PushReplayedCall(size_t unit_idx, const Function* caller,
 }
 
 ReplayAction EffectReplay::Apply(const RecordedEffect& fx, size_t unit_idx) {
-  if (unit_idx >= program_.units.size()) {
+  if (unit_idx >= program_.m_Units.size()) {
     return false;
   }
-  Unit* const use_unit = program_.units[unit_idx].get();
+  Unit* const use_unit = program_.m_Units[unit_idx].get();
 
-  switch (fx.kind) {
-    case SummaryEffect::kTypeInstance: {
-      if ((fx.primary != "S" && fx.primary != "E") || fx.member.empty()) {
+  switch (fx.m_Kind) {
+    case SummaryEffect::TypeInstance: {
+      if ((fx.m_Primary != "S" && fx.m_Primary != "E") || fx.m_Member.empty()) {
         return false;
       }
-      auto args = DecodeAllArgs(fx.args);
+      auto args = DecodeAllArgs(fx.m_Args);
       if (!args) {
         return false;
       }
-      if (fx.primary == "S") {
-        if (!program_.structures) {
+      if (fx.m_Primary == "S") {
+        if (!program_.m_Structures) {
           return false;
         }
-        const auto s = program_.structures->find(fx.member);
-        if (s == program_.structures->end() || s->second->poisoned ||
-            !ArgsMatchGenerics(s->second->generics, *args)) {
+        const auto s = program_.m_Structures->find(fx.m_Member);
+        if (s == program_.m_Structures->end() || s->second->m_Poisoned ||
+            !ArgsMatchGenerics(s->second->m_Generics, *args)) {
           return false;
         }
         InstantiateType(program_, s->second, nullptr, std::move(*args),
-                        use_unit, s->second->span);
+                        use_unit, s->second->m_Span);
         return true;
       }
-      if (!program_.enumerations) {
+      if (!program_.m_Enumerations) {
         return false;
       }
-      const auto e = program_.enumerations->find(fx.member);
-      if (e == program_.enumerations->end() || e->second->poisoned ||
-          !ArgsMatchGenerics(e->second->generics, *args)) {
+      const auto e = program_.m_Enumerations->find(fx.m_Member);
+      if (e == program_.m_Enumerations->end() || e->second->m_Poisoned ||
+          !ArgsMatchGenerics(e->second->m_Generics, *args)) {
         return false;
       }
       InstantiateType(program_, nullptr, e->second, std::move(*args), use_unit,
-                      e->second->span);
+                      e->second->m_Span);
       return true;
     }
-    case SummaryEffect::kTuple: {
-      if (!fx.primary.empty() || !fx.member.empty() || fx.args.size() < 2) {
+    case SummaryEffect::Tuple: {
+      if (!fx.m_Primary.empty() || !fx.m_Member.empty() || fx.m_Args.size() < 2) {
         return false;
       }
-      auto elems = DecodeAllArgs(fx.args);
+      auto elems = DecodeAllArgs(fx.m_Args);
       if (!elems) {
         return false;
       }
       MakeTuple(program_, use_unit, std::move(*elems), Span{});
       return true;
     }
-    case SummaryEffect::kResultShape: {
-      if (!fx.primary.empty() || !fx.member.empty() || fx.args.size() != 2) {
+    case SummaryEffect::ResultShape: {
+      if (!fx.m_Primary.empty() || !fx.m_Member.empty() || fx.m_Args.size() != 2) {
         return false;
       }
-      auto args = DecodeAllArgs(fx.args);
+      auto args = DecodeAllArgs(fx.m_Args);
       if (!args) {
         return false;
       }
       const Type res =
-          Type::result(std::move((*args)[0]), std::move((*args)[1]));
+          Type::Result(std::move((*args)[0]), std::move((*args)[1]));
       ResolveResultShape(program_, *use_unit, res, Span{});
       return true;
     }
-    case SummaryEffect::kDynamicCall: {
-      if (fx.primary.empty() || fx.member.empty() || fx.args.size() != 1 ||
-          !ifaces_.contains(fx.primary)) {
+    case SummaryEffect::DynamicCall: {
+      if (fx.m_Primary.empty() || fx.m_Member.empty() || fx.m_Args.size() != 1 ||
+          !ifaces_.contains(fx.m_Primary)) {
         return false;
       }
-      auto args = DecodeAllArgs(fx.args);
+      auto args = DecodeAllArgs(fx.m_Args);
       if (!args) {
         return false;
       }
       const Type& concrete = (*args)[0];
       const std::vector<Type>* inst_args = nullptr;
-      if (program_.structures) {
-        if (const auto s = program_.structures->find(concrete.name);
-            s != program_.structures->end() && s->second->instance_of) {
-          inst_args = &s->second->instance_args;
+      if (program_.m_Structures) {
+        if (const auto s = program_.m_Structures->find(concrete.m_Name);
+            s != program_.m_Structures->end() && s->second->m_InstanceOf) {
+          inst_args = &s->second->m_InstanceArgs;
         }
       }
-      if (!inst_args && program_.enumerations) {
-        if (const auto e = program_.enumerations->find(concrete.name);
-            e != program_.enumerations->end() && e->second->instance_of) {
-          inst_args = &e->second->instance_args;
+      if (!inst_args && program_.m_Enumerations) {
+        if (const auto e = program_.m_Enumerations->find(concrete.m_Name);
+            e != program_.m_Enumerations->end() && e->second->m_InstanceOf) {
+          inst_args = &e->second->m_InstanceArgs;
         }
       }
       if (!inst_args) {
         return false;
       }
-      std::string_view slot_cur = fx.member;
+      std::string_view slot_cur = fx.m_Member;
       const auto caller_name = TakeLenPrefixed(slot_cur);
       if (!caller_name || caller_name->empty() || slot_cur.empty()) {
         return false;
@@ -195,67 +195,67 @@ ReplayAction EffectReplay::Apply(const RecordedEffect& fx, size_t unit_idx) {
         }
         const auto [method, owner_idx] = FindFn(std::string(*slot_name));
         (void)owner_idx;
-        if (!method || method->generics.size() != inst_args->size()) {
+        if (!method || method->m_Generics.size() != inst_args->size()) {
           return false;
         }
         PushReplayedCall(unit_idx, caller, method, *inst_args);
       }
       return true;
     }
-    case SummaryEffect::kGenericCall: {
-      if (fx.primary.empty() || fx.member.empty()) {
+    case SummaryEffect::GenericCall: {
+      if (fx.m_Primary.empty() || fx.m_Member.empty()) {
         return false;
       }
-      const Function* caller = FindFn(fx.member).first;
-      const auto [callee, owner_idx] = FindFn(fx.primary);
-      if (!caller || !callee || owner_idx >= program_.units.size() ||
-          callee->generics.size() != fx.args.size()) {
+      const Function* caller = FindFn(fx.m_Member).first;
+      const auto [callee, owner_idx] = FindFn(fx.m_Primary);
+      if (!caller || !callee || owner_idx >= program_.m_Units.size() ||
+          callee->m_Generics.size() != fx.m_Args.size()) {
         return false;
       }
-      auto args = DecodeAllArgs(fx.args);
-      if (!args || !ArgsMatchGenerics(callee->generics, *args)) {
+      auto args = DecodeAllArgs(fx.m_Args);
+      if (!args || !ArgsMatchGenerics(callee->m_Generics, *args)) {
         return false;
       }
       PushReplayedCall(unit_idx, caller, callee, *args);
-      if (!callee->builtin) {
+      if (!callee->m_Builtin) {
         return ReplayGenericCall{callee, std::move(*args), use_unit};
       }
       return true;
     }
-    case SummaryEffect::kAsyncOperation: {
-      if (fx.primary.empty() || !fx.member.empty() || !fx.args.empty()) {
+    case SummaryEffect::AsyncOperation: {
+      if (fx.m_Primary.empty() || !fx.m_Member.empty() || !fx.m_Args.empty()) {
         return false;
       }
-      const auto [target, owner_idx] = FindFn(fx.primary);
-      if (!target || !target->async_function) {
+      const auto [target, owner_idx] = FindFn(fx.m_Primary);
+      if (!target || !target->m_AsyncFunction) {
         return false;
       }
       return ReplayAsyncOperation{owner_idx, target};
     }
-    case SummaryEffect::kAsyncPoll:
-    case SummaryEffect::kOperationPoll:
-    case SummaryEffect::kWriteInstance: {
-      if (fx.primary.empty() || fx.member.empty()) {
+    case SummaryEffect::AsyncPoll:
+    case SummaryEffect::OperationPoll:
+    case SummaryEffect::WriteInstance: {
+      if (fx.m_Primary.empty() || fx.m_Member.empty()) {
         return false;
       }
-      const Function* caller = FindFn(fx.member).first;
-      const auto [target, owner_idx] = FindFn(fx.primary);
+      const Function* caller = FindFn(fx.m_Member).first;
+      const auto [target, owner_idx] = FindFn(fx.m_Primary);
       (void)owner_idx;
-      if (!caller || !target || target->generics.size() != fx.args.size()) {
+      if (!caller || !target || target->m_Generics.size() != fx.m_Args.size()) {
         return false;
       }
-      auto args = DecodeAllArgs(fx.args);
-      if (!args || !ArgsMatchGenerics(target->generics, *args)) {
+      auto args = DecodeAllArgs(fx.m_Args);
+      if (!args || !ArgsMatchGenerics(target->m_Generics, *args)) {
         return false;
       }
       PushReplayedCall(unit_idx, caller, target, *args);
       return true;
     }
-    case SummaryEffect::kClosure:
-    case SummaryEffect::kDiagnostic:
-    case SummaryEffect::kRegistry:
-    case SummaryEffect::kBorrowDiagnostic:
-    case SummaryEffect::kCount:
+    case SummaryEffect::Closure:
+    case SummaryEffect::Diagnostic:
+    case SummaryEffect::Registry:
+    case SummaryEffect::BorrowDiagnostic:
+    case SummaryEffect::Count:
       return false;
   }
   return false;

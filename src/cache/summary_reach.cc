@@ -231,15 +231,15 @@ std::string FormatSummaryReach(const Digest& secret, const Program& program,
                                const SummaryReachMap* previous) {
   std::string body;
   std::unordered_set<std::string> seen_predict;
-  for (size_t index = 0; index < program.units.size(); ++index) {
-    if (summaries.tainted[index] || index >= summaries.predict.size()) {
+  for (size_t index = 0; index < program.m_Units.size(); ++index) {
+    if (summaries.m_Tainted[index] || index >= summaries.m_Predict.size()) {
       continue;
     }
-    const std::string pbytes = DigestBytes(summaries.predict[index]);
+    const std::string pbytes = DigestBytes(summaries.m_Predict[index]);
     if (!seen_predict.insert(pbytes).second) {
       continue;
     }
-    const auto& functions = program.units[index]->module.functions;
+    const auto& functions = program.m_Units[index]->m_Module.m_Functions;
     std::vector<SummaryFunctionReach> entries;
     const std::unordered_map<std::string, SummaryFunctionReach>* prev_unit =
         nullptr;
@@ -254,16 +254,16 @@ std::string FormatSummaryReach(const Digest& secret, const Program& program,
       if (!SummaryPlainFunction(f)) {
         continue;
       }
-      if (f.link_name.size() > kSummaryNameLimit) {
+      if (f.m_LinkName.size() > kSummaryNameLimit) {
         ok = false;
         break;
       }
-      if (f.summary_skipped) {
+      if (f.m_SummarySkipped) {
         if (!prev_unit) {
           ok = false;
           break;
         }
-        const auto found = prev_unit->find(f.link_name);
+        const auto found = prev_unit->find(f.m_LinkName);
         if (found == prev_unit->end()) {
           ok = false;
           break;
@@ -276,7 +276,7 @@ std::string FormatSummaryReach(const Digest& secret, const Program& program,
     if (!ok) {
       continue;
     }
-    body += "unit " + ToHex(summaries.predict[index]) + ' ' +
+    body += "unit " + ToHex(summaries.m_Predict[index]) + ' ' +
             std::to_string(entries.size()) + '\n';
     for (const auto& e : entries) {
       body += "fn " + std::to_string(e.link_name.size()) + ':' + e.link_name +

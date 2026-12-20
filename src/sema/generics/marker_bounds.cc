@@ -44,11 +44,11 @@ struct MarkerWalk {
     if (!origins || span.m_Start >= span.m_End) {
       return;
     }
-    for (const auto& unit : program.units) {
-      if (unit->module.name == module &&
-          span.m_End <= unit->source->m_Text.size()) {
+    for (const auto& unit : program.m_Units) {
+      if (unit->m_Module.m_Name == module &&
+          span.m_End <= unit->m_Source->m_Text.size()) {
         origins->push_back(
-            {std::move(role), unit->source->Locate(span), std::move(message)});
+            {std::move(role), unit->m_Source->Locate(span), std::move(message)});
         return;
       }
     }
@@ -84,86 +84,86 @@ bool MarkerRule(const Program& program, const Type& t, MarkerKind kind,
     return false;
   };
   const auto shown = [&] {
-    return "`" + display_diagnostic_type(program, t) + "`";
+    return "`" + DisplayDiagnosticType(program, t) + "`";
   };
   const char* marker = kind == MarkerKind::kShare      ? "Share"
                        : kind == MarkerKind::kTransfer ? "Transfer"
                                                        : "ReloadSafe";
-  switch (t.form) {
-    case Type::Parameter:
+  switch (t.m_Form) {
+    case Type::Form::Parameter:
       if (const auto* p = ScopeTypeParameter(program, t);
-          p && (kind == MarkerKind::kShare      ? p->share_bound
-                : kind == MarkerKind::kTransfer ? p->transfer_bound
-                                                : p->reload_safe_bound)) {
+          p && (kind == MarkerKind::kShare      ? p->m_ShareBound
+                : kind == MarkerKind::kTransfer ? p->m_TransferBound
+                                                : p->m_ReloadSafeBound)) {
         return true;
       }
       return fail([&] {
-        return shown() + " has no `" + display_diagnostic_type(program, t) +
+        return shown() + " has no `" + DisplayDiagnosticType(program, t) +
                ": " + marker + "` bound";
       });
-    case Type::Pointer:
-    case Type::ConstPointer:
+    case Type::Form::Pointer:
+    case Type::Form::ConstPointer:
       return fail([&] { return shown() + " is a raw pointer"; });
-    case Type::Interface:
+    case Type::Form::Interface:
       return fail(
           [&] { return shown() + " is an interface (dynamic type unknown)"; });
-    case Type::FnPointer:
+    case Type::Form::FnPointer:
       if (kind == MarkerKind::kReloadSafe) {
         return fail([&] { return shown() + " is a function pointer"; });
       }
       return true;
-    case Type::SharedReference:
-    case Type::MutableReference: {
+    case Type::Form::SharedReference:
+    case Type::Form::MutableReference: {
       if (kind == MarkerKind::kReloadSafe) {
         return fail([&] { return shown() + " is a borrowed reference"; });
       }
-      if (t.form == Type::MutableReference && kind == MarkerKind::kTransfer &&
-          t.element->fn_interface_transfer()) {
+      if (t.m_Form == Type::Form::MutableReference && kind == MarkerKind::kTransfer &&
+          t.m_Element->FnInterfaceTransfer()) {
         return true;
       }
-      if (t.element->form == Type::Interface) {
+      if (t.m_Element->m_Form == Type::Form::Interface) {
         return fail([&] { return shown() + " is an interface reference"; });
       }
       // `&T`: both need T Share; `&mut T`: the same marker of T.
       const MarkerKind inner_kind =
-          t.form == Type::SharedReference ? MarkerKind::kShare : kind;
+          t.m_Form == Type::Form::SharedReference ? MarkerKind::kShare : kind;
       std::string inner;
-      if (MarkerRule(program, *t.element, inner_kind, walk,
+      if (MarkerRule(program, *t.m_Element, inner_kind, walk,
                      why ? &inner : nullptr)) {
         return true;
       }
       return fail([&] { return "its referent " + inner; });
     }
-    case Type::Owner:
-      if (kind == MarkerKind::kTransfer && t.element->fn_interface_transfer()) {
+    case Type::Form::Owner:
+      if (kind == MarkerKind::kTransfer && t.m_Element->FnInterfaceTransfer()) {
         return true;
       }
-      if (t.element->form == Type::Interface) {
+      if (t.m_Element->m_Form == Type::Form::Interface) {
         return fail([&] { return shown() + " owns an interface value"; });
       }
       [[fallthrough]];
-    case Type::Array:
-    case Type::Optional: {
+    case Type::Form::Array:
+    case Type::Form::Optional: {
       std::string inner;
-      if (MarkerRule(program, *t.element, kind, walk, why ? &inner : nullptr)) {
+      if (MarkerRule(program, *t.m_Element, kind, walk, why ? &inner : nullptr)) {
         return true;
       }
       return fail([&] { return "its element " + inner; });
     }
-    case Type::Result: {
+    case Type::Form::Result: {
       std::string inner;
-      if (!MarkerRule(program, *t.element, kind, walk,
+      if (!MarkerRule(program, *t.m_Element, kind, walk,
                       why ? &inner : nullptr)) {
         return fail([&] { return "its value " + inner; });
       }
-      if (!MarkerRule(program, *t.error, kind, walk, why ? &inner : nullptr)) {
+      if (!MarkerRule(program, *t.m_Error, kind, walk, why ? &inner : nullptr)) {
         return fail([&] { return "its error " + inner; });
       }
       return true;
     }
-    case Type::Tuple:
-      if (t.params) {
-        for (const auto& elem : *t.params) {
+    case Type::Form::Tuple:
+      if (t.m_Params) {
+        for (const auto& elem : *t.m_Params) {
           std::string inner;
           if (!MarkerRule(program, elem, kind, walk, why ? &inner : nullptr)) {
             return fail([&] { return "its element " + inner; });
@@ -172,16 +172,16 @@ bool MarkerRule(const Program& program, const Type& t, MarkerKind kind,
         return true;
       }
       return false;
-    case Type::Named:
+    case Type::Form::Named:
       break;
   }
-  if (t.traits && t.traits->interior_root && kind == MarkerKind::kShare) {
+  if (t.m_Traits && t.m_Traits->m_InteriorRoot && kind == MarkerKind::kShare) {
     return fail(
         [&] { return shown() + " is InteriorMut (mutable behind `&`)"; });
   }
-  const std::string& name = t.name.str();
+  const std::string& name = t.m_Name.Str();
   if (kind == MarkerKind::kReloadSafe &&
-      ((t.traits && t.traits->borrows) || t.ref_struct() ||
+      ((t.m_Traits && t.m_Traits->m_Borrows) || t.RefStruct() ||
        name.find("$closure") != std::string::npos)) {
     return fail([&] { return shown() + " carries borrows or closure state"; });
   }
@@ -190,23 +190,23 @@ bool MarkerRule(const Program& program, const Type& t, MarkerKind kind,
                                const std::string& module, bool capture) {
     for (const auto& field : fields) {
       std::string inner;
-      if (!MarkerRule(program, field.type, kind, walk,
+      if (!MarkerRule(program, field.m_Type, kind, walk,
                       why ? &inner : nullptr)) {
         return fail([&] {
-          if (walk.origins && ValidIdentifier(field.name)) {
-            walk.Origin(program, module, field.span,
+          if (walk.origins && ValidIdentifier(field.m_Name)) {
+            walk.Origin(program, module, field.m_Span,
                         capture ? "capture" : "field",
                         std::string(capture ? "capture '" : "field '") +
-                            field.name + "' of type " +
-                            display_diagnostic_type(program, field.type) +
+                            field.m_Name + "' of type " +
+                            DisplayDiagnosticType(program, field.m_Type) +
                             " does not satisfy " + marker);
           }
           std::string text = "`";
           text += owner;
           text += '.';
-          text += field.name;
+          text += field.m_Name;
           text += ": ";
-          text += display_diagnostic_type(program, field.type);
+          text += DisplayDiagnosticType(program, field.m_Type);
           text += "` -> ";
           text += inner;
           return text;
@@ -219,9 +219,9 @@ bool MarkerRule(const Program& program, const Type& t, MarkerKind kind,
                                   const std::vector<uint8_t>& needs,
                                   const std::vector<Type>& args) {
     static constexpr std::pair<MarkerKind, uint8_t> kTable[] = {
-        {MarkerKind::kShare, marker_need_share},
-        {MarkerKind::kTransfer, marker_need_transfer},
-        {MarkerKind::kReloadSafe, marker_need_reload_safe},
+        {MarkerKind::kShare, MarkerNeedShare},
+        {MarkerKind::kTransfer, MarkerNeedTransfer},
+        {MarkerKind::kReloadSafe, MarkerNeedReloadSafe},
     };
     for (size_t i = 0; i < needs.size() && i < args.size(); ++i) {
       for (const auto& [req_kind, bit] : kTable) {
@@ -238,7 +238,7 @@ bool MarkerRule(const Program& program, const Type& t, MarkerKind kind,
                                        : "ReloadSafe";
             std::string text = shown();
             text += " opts in only when its parameter '";
-            text += i < generics.size() ? generics[i].name : std::string("?");
+            text += i < generics.size() ? generics[i].m_Name : std::string("?");
             text += "' is ";
             text += req_name;
             text += "; its argument ";
@@ -250,15 +250,15 @@ bool MarkerRule(const Program& program, const Type& t, MarkerKind kind,
     }
     return true;
   };
-  if (program.structures) {
-    if (auto found = program.structures->find(name);
-        found != program.structures->end()) {
+  if (program.m_Structures) {
+    if (auto found = program.m_Structures->find(name);
+        found != program.m_Structures->end()) {
       if (!walk.First(found->second, kind)) {
         return true;
       }
       const auto& s = *found->second;
-      const auto* root = s.instance_of ? s.instance_of : &s;
-      if (const auto* fn = root->async_fn;
+      const auto* root = s.m_InstanceOf ? s.m_InstanceOf : &s;
+      if (const auto* fn = root->m_AsyncFn;
           fn && kind != MarkerKind::kReloadSafe) {
         // Async callers see a stable contract, even after the transform
         // replaces the placeholder fields with a frame. A generic instance
@@ -270,114 +270,114 @@ bool MarkerRule(const Program& program, const Type& t, MarkerKind kind,
         if (policy == "local" ||
             (kind == MarkerKind::kShare && policy == "no_share")) {
           return fail([&] {
-            walk.Origin(program, root->module_name, fn->span, "contract",
+            walk.Origin(program, root->m_ModuleName, fn->m_Span, "contract",
                         "this operation is @task::" + std::string(policy));
-            return "operation '" + fn->name +
+            return "operation '" + fn->m_Name +
                    "' is @task::" + std::string(policy);
           });
         }
-        for (size_t i = 0; i < fn->parameters.size(); ++i) {
-          const auto& p = fn->parameters[i];
-          const auto* type = &p.type;
-          if (s.instance_of) {
-            if (!s.async_slots.empty() && i >= s.async_slots.size()) {
+        for (size_t i = 0; i < fn->m_Parameters.size(); ++i) {
+          const auto& p = fn->m_Parameters[i];
+          const auto* type = &p.m_Type;
+          if (s.m_InstanceOf) {
+            if (!s.m_AsyncSlots.empty() && i >= s.m_AsyncSlots.size()) {
               return false;
             }
             const size_t index =
-                s.async_slots.empty() ? i : s.async_slots[i].value;
-            if (index >= s.fields.size()) {
+                s.m_AsyncSlots.empty() ? i : s.m_AsyncSlots[i].m_Value;
+            if (index >= s.m_Fields.size()) {
               return false;
             }
-            type = &s.fields[index].type;
+            type = &s.m_Fields[index].m_Type;
           }
           std::string inner;
           if (!MarkerRule(program, *type, kind, walk, why ? &inner : nullptr)) {
             return fail([&] {
-              walk.Origin(program, root->module_name, p.span, "declaration",
-                          "the operation holds parameter '" + p.name + "'");
-              return "operation '" + fn->name + "' holds parameter '" + p.name +
+              walk.Origin(program, root->m_ModuleName, p.m_Span, "declaration",
+                          "the operation holds parameter '" + p.m_Name + "'");
+              return "operation '" + fn->m_Name + "' holds parameter '" + p.m_Name +
                      "': " + inner;
             });
           }
         }
         return true;
       }
-      const bool negated = kind == MarkerKind::kShare ? root->not_share
+      const bool negated = kind == MarkerKind::kShare ? root->m_NotShare
                            : kind == MarkerKind::kTransfer
-                               ? root->not_transfer
-                               : root->not_reload_safe;
+                               ? root->m_NotTransfer
+                               : root->m_NotReloadSafe;
       if (negated) {
-        const Span opt_span = kind == MarkerKind::kShare ? root->not_share_span
+        const Span opt_span = kind == MarkerKind::kShare ? root->m_NotShareSpan
                               : kind == MarkerKind::kTransfer
-                                  ? root->not_transfer_span
-                                  : root->not_reload_safe_span;
+                                  ? root->m_NotTransferSpan
+                                  : root->m_NotReloadSafeSpan;
         return fail([&] {
-          walk.Origin(program, root->module_name, opt_span, "opt-out",
+          walk.Origin(program, root->m_ModuleName, opt_span, "opt-out",
                       "opted out of " + std::string(marker) + " here");
           const std::string at =
-              LocateDeclSpan(program, root->module_name, opt_span);
+              LocateDeclSpan(program, root->m_ModuleName, opt_span);
           return shown() + " opted out of " + marker +
                  (at.empty() ? std::string() : " at " + at);
         });
       }
-      const bool opted = kind == MarkerKind::kShare ? root->unsafe_share
+      const bool opted = kind == MarkerKind::kShare ? root->m_UnsafeShare
                          : kind == MarkerKind::kTransfer
-                             ? root->unsafe_transfer
-                             : root->unsafe_reload_safe;
+                             ? root->m_UnsafeTransfer
+                             : root->m_UnsafeReloadSafe;
       if (opted) {
-        const auto& needs = kind == MarkerKind::kShare ? root->share_needs
+        const auto& needs = kind == MarkerKind::kShare ? root->m_ShareNeeds
                             : kind == MarkerKind::kTransfer
-                                ? root->transfer_needs
-                                : root->reload_safe_needs;
-        return override_holds(root->generics, needs, s.instance_args);
+                                ? root->m_TransferNeeds
+                                : root->m_ReloadSafeNeeds;
+        return override_holds(root->m_Generics, needs, s.m_InstanceArgs);
       }
       return fields_hold(
-          s.fields, why ? display_diagnostic_type(program, t) : std::string(),
-          root->module_name, root->closure != nullptr);
+          s.m_Fields, why ? DisplayDiagnosticType(program, t) : std::string(),
+          root->m_ModuleName, root->m_Closure != nullptr);
     }
   }
-  if (program.enumerations) {
-    if (auto found = program.enumerations->find(name);
-        found != program.enumerations->end()) {
+  if (program.m_Enumerations) {
+    if (auto found = program.m_Enumerations->find(name);
+        found != program.m_Enumerations->end()) {
       if (!walk.First(found->second, kind)) {
         return true;
       }
       const auto& e = *found->second;
-      const auto* root = e.instance_of ? e.instance_of : &e;
-      const bool negated = kind == MarkerKind::kShare ? root->not_share
+      const auto* root = e.m_InstanceOf ? e.m_InstanceOf : &e;
+      const bool negated = kind == MarkerKind::kShare ? root->m_NotShare
                            : kind == MarkerKind::kTransfer
-                               ? root->not_transfer
-                               : root->not_reload_safe;
+                               ? root->m_NotTransfer
+                               : root->m_NotReloadSafe;
       if (negated) {
-        const Span opt_span = kind == MarkerKind::kShare ? root->not_share_span
+        const Span opt_span = kind == MarkerKind::kShare ? root->m_NotShareSpan
                               : kind == MarkerKind::kTransfer
-                                  ? root->not_transfer_span
-                                  : root->not_reload_safe_span;
+                                  ? root->m_NotTransferSpan
+                                  : root->m_NotReloadSafeSpan;
         return fail([&] {
-          walk.Origin(program, root->module_name, opt_span, "opt-out",
+          walk.Origin(program, root->m_ModuleName, opt_span, "opt-out",
                       "opted out of " + std::string(marker) + " here");
           const std::string at =
-              LocateDeclSpan(program, root->module_name, opt_span);
+              LocateDeclSpan(program, root->m_ModuleName, opt_span);
           return shown() + " opted out of " + marker +
                  (at.empty() ? std::string() : " at " + at);
         });
       }
-      const bool opted = kind == MarkerKind::kShare ? root->unsafe_share
+      const bool opted = kind == MarkerKind::kShare ? root->m_UnsafeShare
                          : kind == MarkerKind::kTransfer
-                             ? root->unsafe_transfer
-                             : root->unsafe_reload_safe;
+                             ? root->m_UnsafeTransfer
+                             : root->m_UnsafeReloadSafe;
       if (opted) {
-        const auto& needs = kind == MarkerKind::kShare ? root->share_needs
+        const auto& needs = kind == MarkerKind::kShare ? root->m_ShareNeeds
                             : kind == MarkerKind::kTransfer
-                                ? root->transfer_needs
-                                : root->reload_safe_needs;
-        return override_holds(root->generics, needs, e.instance_args);
+                                ? root->m_TransferNeeds
+                                : root->m_ReloadSafeNeeds;
+        return override_holds(root->m_Generics, needs, e.m_InstanceArgs);
       }
-      for (const auto& variant : e.variants) {
+      for (const auto& variant : e.m_Variants) {
         if (!fields_hold(
-                variant.fields,
-                display_diagnostic_type(program, t) + "." + variant.name,
-                root->module_name, false)) {
+                variant.m_Fields,
+                DisplayDiagnosticType(program, t) + "." + variant.m_Name,
+                root->m_ModuleName, false)) {
           return false;
         }
       }
@@ -445,10 +445,10 @@ void RejectMarkerBound(const Program& program, Source& source,
     diagnostic.m_Message += ": " + why;
   }
   diagnostic.m_Message += hint;
-  if (owner && parameter.span.m_Start < parameter.span.m_End &&
-      parameter.span.m_End <= owner->source->m_Text.size()) {
-    origins.push_back({"contract", owner->source->Locate(parameter.span),
-                       "'" + parameter.name + "' requires " + bound + " here"});
+  if (owner && parameter.m_Span.m_Start < parameter.m_Span.m_End &&
+      parameter.m_Span.m_End <= owner->m_Source->m_Text.size()) {
+    origins.push_back({"contract", owner->m_Source->Locate(parameter.m_Span),
+                       "'" + parameter.m_Name + "' requires " + bound + " here"});
   }
   // The recursive walk unwinds from the failing leaf. Present the contract and
   // the outer capture or field before its nested cause.

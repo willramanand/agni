@@ -177,7 +177,7 @@ AnalysisHolds();  // test holds begun inside a root recheck so far (agni/stats)
 // SymbolIds 1..kBuiltinSymbolCount. (Every short name interns, so two TypeNames
 // sharing an id says nothing about builtin-ness.)
 inline bool IsBuiltinTypeName(const std::string& name) {
-  const auto id = TypeName(name).symbol_id();
+  const auto id = TypeName(name).SymbolId();
   return id && *id != k_EmptySymbolId && *id <= k_BuiltinSymbolCount;
 }
 // One analysis of `text` (the document at `path`, `version`). `probing`: the

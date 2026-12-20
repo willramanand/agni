@@ -20,55 +20,55 @@ namespace Agni {
 // own their referent. `seen` stops recursive instances.
 bool Checker::holds_linear(const Type& t,
                   std::optional<std::unordered_set<std::string_view>>& seen) const {
-    if (t.pointer() || t.reference() || t.signature_leaf()) {
+    if (t.Pointer() || t.Reference() || t.SignatureLeaf()) {
         return false;
     }
-    if (t.contains_linear()) {
+    if (t.ContainsLinear()) {
         return true; // DF.4a: a `linear struct` value (or one holding it)
     }
-    if (t.form == Type::Parameter) {
+    if (t.m_Form == Type::Form::Parameter) {
         if (const auto* active_params = ActiveTypeParameters(program)) {
             for (const auto& parameter : *active_params) {
-                if (parameter.linear_bound && parameter.type == t) {
+                if (parameter.m_LinearBound && parameter.m_Type == t) {
                     return true;
                 }
             }
         }
         return false;
     }
-    if ((t.element && holds_linear(*t.element, seen)) ||
-        (t.error && holds_linear(*t.error, seen))) {
+    if ((t.m_Element && holds_linear(*t.m_Element, seen)) ||
+        (t.m_Error && holds_linear(*t.m_Error, seen))) {
         return true;
     }
     // D589: Uninit<Linear> is not Linear (the obligation returns at assume_init).
-    if (t.form != Type::Named || !t.traits || !t.traits->parametric || t.traits->never_drops) {
+    if (t.m_Form != Type::Form::Named || !t.m_Traits || !t.m_Traits->m_Parametric || t.m_Traits->m_NeverDrops) {
         return false;
     }
     if (!seen) {
         seen.emplace();
     }
-    if (!seen->insert(t.name.str()).second) {
+    if (!seen->insert(t.m_Name.Str()).second) {
         return false;
     }
-    if (auto structure = program.structures->find(t.name);
-        structure != program.structures->end()) {
-        if (!structure->second->closure && linear_argument(*structure->second, seen)) {
+    if (auto structure = program.m_Structures->find(t.m_Name);
+        structure != program.m_Structures->end()) {
+        if (!structure->second->m_Closure && linear_argument(*structure->second, seen)) {
             return true;
         }
-        for (const auto& field : structure->second->fields) {
-            if (holds_linear(field.type, seen)) {
+        for (const auto& field : structure->second->m_Fields) {
+            if (holds_linear(field.m_Type, seen)) {
                 return true;
             }
         }
     }
-    if (auto enumeration = program.enumerations->find(t.name);
-        enumeration != program.enumerations->end()) {
+    if (auto enumeration = program.m_Enumerations->find(t.m_Name);
+        enumeration != program.m_Enumerations->end()) {
         if (linear_argument(*enumeration->second, seen)) {
             return true;
         }
-        for (const auto& variant : enumeration->second->variants) {
-            for (const auto& field : variant.fields) {
-                if (holds_linear(field.type, seen)) {
+        for (const auto& variant : enumeration->second->m_Variants) {
+            for (const auto& field : variant.m_Fields) {
+                if (holds_linear(field.m_Type, seen)) {
                     return true;
                 }
             }
@@ -100,9 +100,9 @@ void Checker::validate_meta_annotation_type(const Type& ann, Span span) {
     if (TypeMentionsParameter(ann)) {
         return;
     }
-    const auto found = ann.form == Type::Named ? program.structures->find(ann.name)
-                                               : program.structures->end();
-    if (found == program.structures->end() || found->second->meta_annotation_targets == 0) {
+    const auto found = ann.m_Form == Type::Form::Named ? program.m_Structures->find(ann.m_Name)
+                                               : program.m_Structures->end();
+    if (found == program.m_Structures->end() || found->second->m_MetaAnnotationTargets == 0) {
         fail_nonthrowing(s, "E0801",
                          "type " + display_type(ann) + " is not a `@meta::annotation` struct",
                          span);
@@ -110,91 +110,91 @@ void Checker::validate_meta_annotation_type(const Type& ann, Span span) {
     }
 }
 std::string Checker::meta_short_type_name(const Program& program, const Type& t) {
-    if (t.form == Type::Named) {
-        if (const auto st = program.structures->find(t.name); st != program.structures->end()) {
-            return st->second->name;
+    if (t.m_Form == Type::Form::Named) {
+        if (const auto st = program.m_Structures->find(t.m_Name); st != program.m_Structures->end()) {
+            return st->second->m_Name;
         }
-        if (const auto en = program.enumerations->find(t.name);
-            en != program.enumerations->end()) {
-            return en->second->name;
+        if (const auto en = program.m_Enumerations->find(t.m_Name);
+            en != program.m_Enumerations->end()) {
+            return en->second->m_Name;
         }
     }
-    return Agni::display_type(t);
+    return Agni::DisplayType(t);
 }
 void Checker::fold_meta_fn_query(E& e, bool has_only, const Function& target_fn, const Type& ann_type) {
     if (!TypeMentionsParameter(ann_type) && user_annotations_checked) {
         const UserAnnotation* hit = nullptr;
-        for (const auto& ua : target_fn.user_annotations) {
-            if (ua.resolved_struct == ann_type.name.str()) {
+        for (const auto& ua : target_fn.m_UserAnnotations) {
+            if (ua.m_ResolvedStruct == ann_type.m_Name.Str()) {
                 hit = &ua;
                 break;
             }
         }
         if (has_only) {
             const bool found_ann = hit != nullptr;
-            e->kind = Expr::Boolean;
-            e->text = found_ann ? "true" : "false";
-            e->constant = Wide{found_ann ? 1 : 0};
-            e->type = Type{"bool"};
-            e->args.clear();
-            e->type_args.reset();
-            e->is_place = false;
+            e->m_Kind = Expr::Boolean;
+            e->m_Text = found_ann ? "true" : "false";
+            e->m_Constant = Wide{found_ann ? 1 : 0};
+            e->m_Type = Type{"bool"};
+            e->m_Args.clear();
+            e->m_TypeArgs.reset();
+            e->m_IsPlace = false;
             return;
         }
-        const Type opt_type = Type::compose(Type::Optional, ann_type);
-        e->args.clear();
-        e->type_args.reset();
-        e->is_place = false;
-        if (hit && hit->evaluated) {
-            e->kind = Expr::Present;
-            e->type = opt_type;
-            e->args.push_back(clone_constant(*hit->evaluated, e->span));
+        const Type opt_type = Type::Compose(Type::Form::Optional, ann_type);
+        e->m_Args.clear();
+        e->m_TypeArgs.reset();
+        e->m_IsPlace = false;
+        if (hit && hit->m_Evaluated) {
+            e->m_Kind = Expr::Present;
+            e->m_Type = opt_type;
+            e->m_Args.push_back(clone_constant(*hit->m_Evaluated, e->m_Span));
         } else {
-            e->kind = Expr::Null;
-            e->type = opt_type;
+            e->m_Kind = Expr::Null;
+            e->m_Type = opt_type;
         }
         return;
     }
-    e->kind = Expr::PointerMethod;
-    e->text = has_only ? "meta_fn_has_annotation" : "meta_fn_annotation";
-    e->type = has_only ? Type{"bool"} : Type::compose(Type::Optional, ann_type);
-    e->cast_type = ann_type;
-    e->link_name = target_fn.link_name;
-    e->args.clear();
-    e->type_args.reset();
-    e->is_place = false;
+    e->m_Kind = Expr::PointerMethod;
+    e->m_Text = has_only ? "meta_fn_has_annotation" : "meta_fn_annotation";
+    e->m_Type = has_only ? Type{"bool"} : Type::Compose(Type::Form::Optional, ann_type);
+    e->m_CastType = ann_type;
+    e->m_LinkName = target_fn.m_LinkName;
+    e->m_Args.clear();
+    e->m_TypeArgs.reset();
+    e->m_IsPlace = false;
 }
 void Checker::fold_meta_type_query(E& e, const std::string& method, const Type& target,
                           const Type* ann_type) {
     if (method == "Type.name") {
-        const Type sv_type = StringViewType(program, s, e->span);
+        const Type sv_type = StringViewType(program, s, e->m_Span);
         if (aborted()) {
             return;
         }
-        e->kind = Expr::Integer;
-        e->literal = Expr::Literal::Text;
-        e->text = meta_short_type_name(program, target);
-        e->type = sv_type;
-        e->args.clear();
-        e->instance_call.reset();
-        e->type_args.reset();
-        e->is_place = false;
+        e->m_Kind = Expr::Integer;
+        e->m_Literal = Expr::Literal::Text;
+        e->m_Text = meta_short_type_name(program, target);
+        e->m_Type = sv_type;
+        e->m_Args.clear();
+        e->m_InstanceCall.reset();
+        e->m_TypeArgs.reset();
+        e->m_IsPlace = false;
         return;
     }
     const std::vector<UserAnnotation>* list = nullptr;
-    if (target.form == Type::Named) {
-        if (const auto st = program.structures->find(target.name);
-            st != program.structures->end()) {
-            list = &st->second->user_annotations;
-        } else if (const auto en = program.enumerations->find(target.name);
-                   en != program.enumerations->end()) {
-            list = &en->second->user_annotations;
+    if (target.m_Form == Type::Form::Named) {
+        if (const auto st = program.m_Structures->find(target.m_Name);
+            st != program.m_Structures->end()) {
+            list = &st->second->m_UserAnnotations;
+        } else if (const auto en = program.m_Enumerations->find(target.m_Name);
+                   en != program.m_Enumerations->end()) {
+            list = &en->second->m_UserAnnotations;
         }
     }
     const UserAnnotation* hit = nullptr;
     if (list && ann_type) {
         for (const auto& ua : *list) {
-            if (ua.resolved_struct == ann_type->name.str()) {
+            if (ua.m_ResolvedStruct == ann_type->m_Name.Str()) {
                 hit = &ua;
                 break;
             }
@@ -202,31 +202,31 @@ void Checker::fold_meta_type_query(E& e, const std::string& method, const Type& 
     }
     if (method == "Type.has") {
         const bool found_ann = hit != nullptr;
-        e->kind = Expr::Boolean;
-        e->text = found_ann ? "true" : "false";
-        e->constant = Wide{found_ann ? 1 : 0};
-        e->type = Type{"bool"};
-        e->args.clear();
-        e->instance_call.reset();
-        e->type_args.reset();
-        e->is_place = false;
+        e->m_Kind = Expr::Boolean;
+        e->m_Text = found_ann ? "true" : "false";
+        e->m_Constant = Wide{found_ann ? 1 : 0};
+        e->m_Type = Type{"bool"};
+        e->m_Args.clear();
+        e->m_InstanceCall.reset();
+        e->m_TypeArgs.reset();
+        e->m_IsPlace = false;
         return;
     }
     if (!ann_type) { // only `Type.name` passes none, and it returned above
         return;
     }
-    const Type opt_type = Type::compose(Type::Optional, *ann_type);
-    e->args.clear();
-    e->instance_call.reset();
-    e->type_args.reset();
-    e->is_place = false;
-    if (hit && hit->evaluated) {
-        e->kind = Expr::Present;
-        e->type = opt_type;
-        e->args.push_back(clone_constant(*hit->evaluated, e->span));
+    const Type opt_type = Type::Compose(Type::Form::Optional, *ann_type);
+    e->m_Args.clear();
+    e->m_InstanceCall.reset();
+    e->m_TypeArgs.reset();
+    e->m_IsPlace = false;
+    if (hit && hit->m_Evaluated) {
+        e->m_Kind = Expr::Present;
+        e->m_Type = opt_type;
+        e->m_Args.push_back(clone_constant(*hit->m_Evaluated, e->m_Span));
     } else {
-        e->kind = Expr::Null;
-        e->type = opt_type;
+        e->m_Kind = Expr::Null;
+        e->m_Type = opt_type;
     }
 }
 // std::reflect's builtins: `reflect_descriptor<T>(): StringView` (T's descriptor text) and
@@ -238,21 +238,21 @@ void Checker::reflect_builtin(E& e, const std::string& name) {
             fail_nonthrowing(
                 s, code,
                 "reflect::fn_annotation<A>(f) takes one type argument and one function path",
-                e->span);
+                e->m_Span);
             return;
         }
-        const Type ann_type = ResolveLocalType(program, unit, scopes, (*e->type_args)[0].type, (*e->type_args)[0].span);
+        const Type ann_type = ResolveLocalType(program, unit, scopes, (*e->m_TypeArgs)[0].m_Type, (*e->m_TypeArgs)[0].m_Span);
         if (aborted()) {
             return;
         }
-        validate_meta_annotation_type(ann_type, e->span);
+        validate_meta_annotation_type(ann_type, e->m_Span);
         if (aborted()) {
             return;
         }
-        const auto& arg = e->args[0];
+        const auto& arg = e->m_Args[0];
         Function* target_fn = nullptr;
-        if (arg && arg->kind == Expr::Name && !scopes.HasLocalRoot(arg->text)) {
-            target_fn = find_function(arg->text, arg->span);
+        if (arg && arg->m_Kind == Expr::Name && !scopes.HasLocalRoot(arg->m_Text)) {
+            target_fn = find_function(arg->m_Text, arg->m_Span);
             if (aborted()) {
                 return;
             }
@@ -261,7 +261,7 @@ void Checker::reflect_builtin(E& e, const std::string& name) {
             fail_nonthrowing(
                 s, "E0805",
                 "`reflect::fn_annotation<A>(f)` requires a function path, not a runtime value",
-                arg ? arg->span : e->span);
+                arg ? arg->m_Span : e->m_Span);
             return;
         }
         fold_meta_fn_query(e, false, *target_fn, ann_type);
@@ -271,76 +271,76 @@ void Checker::reflect_builtin(E& e, const std::string& name) {
         name == "reflect_variant_annotation") {
         const bool takes_index = name != "reflect_type_annotation";
         if (const auto* code = BuiltinArgumentError(*e, 2, takes_index ? 1 : 0)) {
-            fail_nonthrowing(s, code, name + "<T, A> takes two type arguments", e->span);
+            fail_nonthrowing(s, code, name + "<T, A> takes two type arguments", e->m_Span);
             return;
         }
-        const Type t = ResolveLocalType(program, unit, scopes, (*e->type_args)[0].type, (*e->type_args)[0].span);
+        const Type t = ResolveLocalType(program, unit, scopes, (*e->m_TypeArgs)[0].m_Type, (*e->m_TypeArgs)[0].m_Span);
         if (aborted()) {
             return;
         }
-        const Type ann = ResolveLocalType(program, unit, scopes, (*e->type_args)[1].type, (*e->type_args)[1].span);
+        const Type ann = ResolveLocalType(program, unit, scopes, (*e->m_TypeArgs)[1].m_Type, (*e->m_TypeArgs)[1].m_Span);
         if (aborted()) {
             return;
         }
-        validate_meta_annotation_type(ann, e->span);
+        validate_meta_annotation_type(ann, e->m_Span);
         if (aborted()) {
             return;
         }
         if (!TypeMentionsParameter(t)) {
             if (name == "reflect_field_annotation") {
-                reflect_check(t, e->span);
+                reflect_check(t, e->m_Span);
                 if (aborted()) {
                     return;
                 }
             } else if (name == "reflect_variant_annotation" && !is_meta_enum(program, t)) {
                 fail_nonthrowing(s, "E0102",
                                  "type " + display_type(t) + " is not an enum (expected an `enum`)",
-                                 e->span);
+                                 e->m_Span);
                 return;
             }
         }
         if (takes_index) {
-            expression(e->args[0], Type{"usize"});
+            expression(e->m_Args[0], Type{"usize"});
             if (aborted()) {
                 return;
             }
         }
-        e->kind = Expr::PointerMethod;
-        e->text = name;
-        e->type = Type::compose(Type::Optional, ann);
-        e->cast_type = t;
-        e->type_args.reset();
-        e->is_place = false;
+        e->m_Kind = Expr::PointerMethod;
+        e->m_Text = name;
+        e->m_Type = Type::Compose(Type::Form::Optional, ann);
+        e->m_CastType = t;
+        e->m_TypeArgs.reset();
+        e->m_IsPlace = false;
         return;
     }
     if (const auto* code = BuiltinArgumentError(*e, 1, 0)) {
-        fail_nonthrowing(s, code, name + "<T>() takes one type argument", e->span);
+        fail_nonthrowing(s, code, name + "<T>() takes one type argument", e->m_Span);
         return;
     }
-    const Type t = ResolveLocalType(program, unit, scopes, (*e->type_args)[0].type, (*e->type_args)[0].span);
+    const Type t = ResolveLocalType(program, unit, scopes, (*e->m_TypeArgs)[0].m_Type, (*e->m_TypeArgs)[0].m_Span);
     if (aborted()) {
         return;
     }
-    if (name == "reflect_descriptor" && t.form != Type::Parameter) {
-        reflect_check(t, e->span);
+    if (name == "reflect_descriptor" && t.m_Form != Type::Form::Parameter) {
+        reflect_check(t, e->m_Span);
         if (aborted()) {
             return;
         }
     }
-    e->kind = Expr::PointerMethod;
-    e->text = name;
+    e->m_Kind = Expr::PointerMethod;
+    e->m_Text = name;
     if (name == "type_id" || name == "layout_id") {
         const auto id = name == "layout_id" ? LangItem::LayoutId : LangItem::TypeId;
-        e->type = LangItemType(program, id, s, e->span);
+        e->m_Type = LangItemType(program, id, s, e->m_Span);
     } else {
-        e->type = name == "reflect_kind" ? Type{"u32"} : StringViewType(program, s, e->span);
+        e->m_Type = name == "reflect_kind" ? Type{"u32"} : StringViewType(program, s, e->m_Span);
     }
     if (aborted()) {
         return;
     }
-    e->cast_type = t;
-    e->type_args.reset();
-    e->is_place = false;
+    e->m_CastType = t;
+    e->m_TypeArgs.reset();
+    e->m_IsPlace = false;
 }
 // UA.2 / UA.6: std::meta free builtins.
 std::optional<std::string> Checker::meta_builtin_name(const std::string& text) const {
@@ -351,7 +351,7 @@ std::optional<std::string> Checker::meta_builtin_name(const std::string& text) c
     if (!selected) {
         return std::nullopt;
     }
-    if (program.builtin_family(*selected->first, selected->second) != BuiltinFamily::Meta) {
+    if (program.BuiltinFamily(*selected->first, selected->second) != BuiltinFamily::Meta) {
         return std::nullopt;
     }
     if (selected->second == "fields" || selected->second == "variants" ||
@@ -363,7 +363,7 @@ std::optional<std::string> Checker::meta_builtin_name(const std::string& text) c
     return std::nullopt;
 }
 bool Checker::meta_builtin(E& e) {
-    const auto found = meta_builtin_name(e->text);
+    const auto found = meta_builtin_name(e->m_Text);
     if (!found) {
         return false;
     }
@@ -371,58 +371,58 @@ bool Checker::meta_builtin(E& e) {
         fail_nonthrowing(
             s, "E0805",
             "'meta::fields<T>()' can only appear as the iterable of a `const for` statement",
-            e->span);
+            e->m_Span);
         return true;
     }
     if (*found == "variants") {
         fail_nonthrowing(
             s, "E0805",
             "'meta::variants<E>()' can only appear as the iterable of a `const for` statement",
-            e->span);
+            e->m_Span);
         return true;
     }
     if (*found == "methods") {
         fail_nonthrowing(
             s, "E0805",
             "'meta::methods<T>()' can only appear as the iterable of a `const for` statement",
-            e->span);
+            e->m_Span);
         return true;
     }
     if (*found == "of") {
         if (const auto* code = BuiltinArgumentError(*e, 1, 0)) {
             fail_nonthrowing(s, code, "meta::of<T>() takes one type argument and no arguments",
-                             e->span);
+                             e->m_Span);
             return true;
         }
-        const Type t = ResolveLocalType(program, unit, scopes, (*e->type_args)[0].type, (*e->type_args)[0].span);
+        const Type t = ResolveLocalType(program, unit, scopes, (*e->m_TypeArgs)[0].m_Type, (*e->m_TypeArgs)[0].m_Span);
         if (aborted()) {
             return true;
         }
-        const auto* type_template = RequireLangStruct(program, LangItem::Type, s, e->span);
+        const auto* type_template = RequireLangStruct(program, LangItem::Type, s, e->m_Span);
         if (aborted() || !type_template) {
             return true;
         }
         const Type type_inst =
-            InstantiateType(program, type_template, nullptr, {t}, &unit, e->span);
+            InstantiateType(program, type_template, nullptr, {t}, &unit, e->m_Span);
         if (aborted()) {
             return true;
         }
         auto zero = make_expr();
-        zero->kind = Expr::Integer;
-        zero->literal = Expr::Literal::Number;
-        zero->text = "0";
-        zero->constant = Wide{0};
-        zero->type = Type{"u8"};
-        zero->span = e->span;
-        e->kind = Expr::Initializer;
-        e->text = type_inst.name.str();
-        e->type = type_inst;
-        e->args.clear();
-        e->field_names = {"_sealed"};
-        e->field_indices = {0};
-        e->args.push_back(std::move(zero));
-        e->type_args.reset();
-        e->is_place = false;
+        zero->m_Kind = Expr::Integer;
+        zero->m_Literal = Expr::Literal::Number;
+        zero->m_Text = "0";
+        zero->m_Constant = Wide{0};
+        zero->m_Type = Type{"u8"};
+        zero->m_Span = e->m_Span;
+        e->m_Kind = Expr::Initializer;
+        e->m_Text = type_inst.m_Name.Str();
+        e->m_Type = type_inst;
+        e->m_Args.clear();
+        e->m_FieldNames = {"_sealed"};
+        e->m_FieldIndices = {0};
+        e->m_Args.push_back(std::move(zero));
+        e->m_TypeArgs.reset();
+        e->m_IsPlace = false;
         return true;
     }
     if (*found == "annotation" || *found == "has_annotation") {
@@ -431,21 +431,21 @@ bool Checker::meta_builtin(E& e) {
             fail_nonthrowing(
                 s, code,
                 "meta::" + *found + "<A>(f) takes one type argument and one function path",
-                e->span);
+                e->m_Span);
             return true;
         }
-        const Type ann_type = ResolveLocalType(program, unit, scopes, (*e->type_args)[0].type, (*e->type_args)[0].span);
+        const Type ann_type = ResolveLocalType(program, unit, scopes, (*e->m_TypeArgs)[0].m_Type, (*e->m_TypeArgs)[0].m_Span);
         if (aborted()) {
             return true;
         }
-        validate_meta_annotation_type(ann_type, e->span);
+        validate_meta_annotation_type(ann_type, e->m_Span);
         if (aborted()) {
             return true;
         }
-        const auto& arg = e->args[0];
+        const auto& arg = e->m_Args[0];
         Function* target_fn = nullptr;
-        if (arg && arg->kind == Expr::Name && !scopes.HasLocalRoot(arg->text)) {
-            target_fn = find_function(arg->text, arg->span);
+        if (arg && arg->m_Kind == Expr::Name && !scopes.HasLocalRoot(arg->m_Text)) {
+            target_fn = find_function(arg->m_Text, arg->m_Span);
             if (aborted()) {
                 return true;
             }
@@ -454,7 +454,7 @@ bool Checker::meta_builtin(E& e) {
             fail_nonthrowing(
                 s, "E0805",
                 "`meta::" + *found + "<A>(f)` requires a function path, not a runtime value",
-                arg ? arg->span : e->span);
+                arg ? arg->m_Span : e->m_Span);
             return true;
         }
         fold_meta_fn_query(e, has_only, *target_fn, ann_type);
@@ -462,10 +462,10 @@ bool Checker::meta_builtin(E& e) {
     }
     if (const auto* code = BuiltinArgumentError(*e, 1, 0)) {
         fail_nonthrowing(s, code, "meta::has_hidden<T>() takes one type argument and no arguments",
-                         e->span);
+                         e->m_Span);
         return true;
     }
-    const Type t = ResolveLocalType(program, unit, scopes, (*e->type_args)[0].type, (*e->type_args)[0].span);
+    const Type t = ResolveLocalType(program, unit, scopes, (*e->m_TypeArgs)[0].m_Type, (*e->m_TypeArgs)[0].m_Span);
     if (aborted()) {
         return true;
     }
@@ -474,27 +474,27 @@ bool Checker::meta_builtin(E& e) {
             s, "E0102",
             "type " + display_type(t) +
                 " does not implement meta::Record (expected a `struct` or `c struct`)",
-            e->span);
+            e->m_Span);
         return true;
     }
     if (!TypeMentionsParameter(t)) {
-        const bool hidden = meta_has_hidden(program, t, module.name);
-        e->kind = Expr::Boolean;
-        e->text = hidden ? "true" : "false";
-        e->constant = Wide{hidden ? 1 : 0};
-        e->type = Type{"bool"};
-        e->args.clear();
-        e->type_args.reset();
-        e->is_place = false;
+        const bool hidden = meta_has_hidden(program, t, module.m_Name);
+        e->m_Kind = Expr::Boolean;
+        e->m_Text = hidden ? "true" : "false";
+        e->m_Constant = Wide{hidden ? 1 : 0};
+        e->m_Type = Type{"bool"};
+        e->m_Args.clear();
+        e->m_TypeArgs.reset();
+        e->m_IsPlace = false;
         return true;
     }
-    e->kind = Expr::PointerMethod;
-    e->text = "meta_has_hidden";
-    e->type = Type{"bool"};
-    e->cast_type = t;
-    e->args.clear();
-    e->type_args.reset();
-    e->is_place = false;
+    e->m_Kind = Expr::PointerMethod;
+    e->m_Text = "meta_has_hidden";
+    e->m_Type = Type{"bool"};
+    e->m_CastType = t;
+    e->m_Args.clear();
+    e->m_TypeArgs.reset();
+    e->m_IsPlace = false;
     return true;
 }
 // `memory::size_of<T>()` / `memory::align_of<T>()` (spec section 13 Static assertions and
@@ -502,38 +502,38 @@ bool Checker::meta_builtin(E& e) {
 // PointerMethod lowering answers per instance (cast_type = T). No unsafe needed.
 void Checker::layout_query(E& e, const std::string& name) {
     const std::string spelled = "memory::" + name;
-    if (!e->args.empty()) {
-        fail_nonthrowing(s, "E0127", spelled + "<T>() takes no arguments", e->span);
+    if (!e->m_Args.empty()) {
+        fail_nonthrowing(s, "E0127", spelled + "<T>() takes no arguments", e->m_Span);
         return;
     }
     if (const auto* code = BuiltinArgumentError(*e, 1)) {
         fail_nonthrowing(s, code, spelled + " takes one type argument: " + spelled + "<T>()",
-                         e->span);
+                         e->m_Span);
         return;
     }
-    const Type t = ResolveLocalType(program, unit, scopes, (*e->type_args)[0].type, (*e->type_args)[0].span);
+    const Type t = ResolveLocalType(program, unit, scopes, (*e->m_TypeArgs)[0].m_Type, (*e->m_TypeArgs)[0].m_Span);
     if (aborted()) {
         return;
     }
-    if (t == Type{"void"} || (t.form == Type::Array && t.length == Type::unsized)) {
+    if (t == Type{"void"} || (t.m_Form == Type::Form::Array && t.m_Length == Type::k_Unsized)) {
         fail_nonthrowing(s, "E0102",
                          spelled + " needs a sized type; `" + display_type(t) + "` has no size",
-                         e->span);
+                         e->m_Span);
         return;
     }
-    e->kind = Expr::PointerMethod;
-    e->text = name;
-    e->type = Type{"usize"};
-    e->cast_type = t;
-    e->type_args.reset();
-    e->is_place = false;
-    e->layout_query = true;
+    e->m_Kind = Expr::PointerMethod;
+    e->m_Text = name;
+    e->m_Type = Type{"usize"};
+    e->m_CastType = t;
+    e->m_TypeArgs.reset();
+    e->m_IsPlace = false;
+    e->m_LayoutQuery = true;
     std::set<std::string> open;
     if (auto laid = layout_type(t, open)) {
         if (aborted()) {
             return;
         }
-        e->constant = Wide(name == "size_of" ? layout_types.alloc_size(*laid)
+        e->m_Constant = Wide(name == "size_of" ? layout_types.alloc_size(*laid)
                                              : layout_types.alignment(*laid));
     }
 }
@@ -541,33 +541,33 @@ void Checker::layout_query(E& e, const std::string& name) {
 // declaration (go-to-def / hover / references), like `x.f` (EditorLinks::IndexMember); OffsetPath
 // already proved every step a visible struct field.
 void Checker::index_offset_path(const Expr& path, Type at) {
-    if (!program.resolutions) {
+    if (!program.m_Resolutions) {
         return;
     }
     std::vector<const Expr*> steps;
     for (const Expr* step = &path; step;
-         step = step->kind == Expr::Member ? step->args[0].get() : nullptr) {
+         step = step->m_Kind == Expr::Member ? step->m_Args[0].Get() : nullptr) {
         steps.push_back(step);
     }
     std::reverse(steps.begin(), steps.end());
     for (const Expr* step : steps) {
-        const auto found = program.structures->find(at.name);
-        if (at.form != Type::Named || found == program.structures->end()) {
+        const auto found = program.m_Structures->find(at.m_Name);
+        if (at.m_Form != Type::Form::Named || found == program.m_Structures->end()) {
             return;
         }
         const auto& structure = *found->second;
-        const auto name = step->kind == Expr::Member ? step->text : step->text.substr(1);
-        const auto field = std::find_if(structure.fields.begin(), structure.fields.end(),
-                                        [&](const Field& f) { return f.name == name; });
-        if (field == structure.fields.end()) {
+        const auto name = step->m_Kind == Expr::Member ? step->m_Text : step->m_Text.substr(1);
+        const auto field = std::find_if(structure.m_Fields.begin(), structure.m_Fields.end(),
+                                        [&](const Field& f) { return f.m_Name == name; });
+        if (field == structure.m_Fields.end()) {
             return;
         }
         const auto use = MemberAfter(
-            s.m_Text, step->kind == Expr::Member ? step->args[0]->span.m_End : step->span.m_Start);
-        if (const auto* owner = FindUnitByModule(program, structure.module_name)) {
-            IndexLink(program, s, use, describe(*owner, structure, *field));
+            s.m_Text, step->m_Kind == Expr::Member ? step->m_Args[0]->m_Span.m_End : step->m_Span.m_Start);
+        if (const auto* owner = FindUnitByModule(program, structure.m_ModuleName)) {
+            IndexLink(program, s, use, Describe(*owner, structure, *field));
         }
-        at = field->type;
+        at = field->m_Type;
     }
 }
 // `memory::offset_of<T>(.field.path)`: a usize constant (OffsetPath, D669).
@@ -575,15 +575,15 @@ void Checker::offset_query(E& e) {
     if (const auto* code = BuiltinArgumentError(*e, 1)) {
         fail_nonthrowing(s, code,
                          "memory::offset_of takes one type argument: memory::offset_of<T>(.f)",
-                         e->span);
+                         e->m_Span);
         return;
     }
-    if (e->args.size() != 1) {
+    if (e->m_Args.size() != 1) {
         fail_nonthrowing(s, "E0834", "memory::offset_of<T>(.field.path) takes one field path",
-                         e->span);
+                         e->m_Span);
         return;
     }
-    const Type root = ResolveLocalType(program, unit, scopes, (*e->type_args)[0].type, (*e->type_args)[0].span);
+    const Type root = ResolveLocalType(program, unit, scopes, (*e->m_TypeArgs)[0].m_Type, (*e->m_TypeArgs)[0].m_Span);
     if (aborted()) {
         return;
     }
@@ -591,16 +591,16 @@ void Checker::offset_query(E& e) {
     if (aborted()) {
         return;
     }
-    index_offset_path(*e->args[0], root);
-    e->kind = Expr::Integer;
-    e->literal = Expr::Literal::Number;
-    e->text = std::to_string(offset);
-    e->type = Type{"usize"};
-    e->constant = Wide(offset);
-    e->args.clear();
-    e->type_args.reset();
-    e->is_place = false;
-    e->layout_query = true;
+    index_offset_path(*e->m_Args[0], root);
+    e->m_Kind = Expr::Integer;
+    e->m_Literal = Expr::Literal::Number;
+    e->m_Text = std::to_string(offset);
+    e->m_Type = Type{"usize"};
+    e->m_Constant = Wide(offset);
+    e->m_Args.clear();
+    e->m_TypeArgs.reset();
+    e->m_IsPlace = false;
+    e->m_LayoutQuery = true;
 }
 // `static_assert(condition, "message");` (spec section 13): a section 5 constant bool;
 // false or not constant = E0835 with the message. A block statement becomes the constant
@@ -612,149 +612,149 @@ void Checker::offset_query(E& e) {
 // Expr::PointerMethod "assert" (args = the condition); link_name carries the whole panic
 // text, fixed at compile time (a lazy `$"..."` message waits, hardening-debt L3).
 void Checker::assertion(E& e) {
-    const bool wrong_count = e->args.empty() || e->args.size() > 2;
-    if (wrong_count || (e->args.size() == 2 && (e->args[1]->literal != Expr::Literal::Text ||
-                                                e->args[1]->kind != Expr::Integer))) {
+    const bool wrong_count = e->m_Args.empty() || e->m_Args.size() > 2;
+    if (wrong_count || (e->m_Args.size() == 2 && (e->m_Args[1]->m_Literal != Expr::Literal::Text ||
+                                                e->m_Args[1]->m_Kind != Expr::Integer))) {
         fail_nonthrowing(s, wrong_count ? "E0127" : "E0102",
                          "assert takes a condition and an optional string literal message",
-                         e->span);
+                         e->m_Span);
         return;
     }
-    expression(e->args[0], Type{"bool"});
+    expression(e->m_Args[0], Type{"bool"});
     if (aborted()) {
         return;
     }
-    const auto& span = e->args[0]->span;
+    const auto& span = e->m_Args[0]->m_Span;
     std::string condition = s.m_Text.substr(span.m_Start, span.m_End - span.m_Start);
     for (auto& c : condition) {
         c = c == '\n' || c == '\r' || c == '\t' ? ' ' : c;
     }
     std::string text = "P0009: assertion failed: ";
-    text += e->args.size() == 2 ? e->args[1]->text + " (" + condition + ")" : condition;
-    e->args.resize(1);
-    e->kind = Expr::PointerMethod;
-    e->text = "assert";
-    e->link_name = text;
-    e->type = Type{"void"};
-    e->is_place = false;
+    text += e->m_Args.size() == 2 ? e->m_Args[1]->m_Text + " (" + condition + ")" : condition;
+    e->m_Args.resize(1);
+    e->m_Kind = Expr::PointerMethod;
+    e->m_Text = "assert";
+    e->m_LinkName = text;
+    e->m_Type = Type{"void"};
+    e->m_IsPlace = false;
 }
 // RF2.d.6 (D1099): whether `e` reads a field / element of a literal aggregate (a composite
 // constant's copied tree: `P.x`, `ARR[1]`).
 bool Checker::reads_literal_part(const Expr& e) {
-    if (e.kind == Expr::Variant || (e.kind == Expr::PointerMethod &&
-                                    (e.text == "distinct_repr" || e.text == "enum_from_raw"))) {
+    if (e.m_Kind == Expr::Variant || (e.m_Kind == Expr::PointerMethod &&
+                                    (e.m_Text == "distinct_repr" || e.m_Text == "enum_from_raw"))) {
         return true;
     }
-    if ((e.kind == Expr::Member || e.kind == Expr::Index) && !e.args.empty() && e.args[0]) {
-        const Expr* base = e.args[0].get();
+    if ((e.m_Kind == Expr::Member || e.m_Kind == Expr::Index) && !e.m_Args.empty() && e.m_Args[0]) {
+        const Expr* base = e.m_Args[0].Get();
         // Rvalue field and array access materialize the copied literal in a temporary.
-        while ((base->kind == Expr::Member || base->kind == Expr::Index ||
-                base->kind == Expr::Temporary) &&
-               !base->args.empty() && base->args[0]) {
-            base = base->args[0].get();
+        while ((base->m_Kind == Expr::Member || base->m_Kind == Expr::Index ||
+                base->m_Kind == Expr::Temporary) &&
+               !base->m_Args.empty() && base->m_Args[0]) {
+            base = base->m_Args[0].Get();
         }
-        if (base->kind == Expr::Initializer || base->kind == Expr::ArrayLiteral ||
-            base->kind == Expr::ArrayRepeat) {
+        if (base->m_Kind == Expr::Initializer || base->m_Kind == Expr::ArrayLiteral ||
+            base->m_Kind == Expr::ArrayRepeat) {
             return true;
         }
     }
-    return std::any_of(e.args.begin(), e.args.end(),
+    return std::any_of(e.m_Args.begin(), e.m_Args.end(),
                        [](const E& arg) { return arg && reads_literal_part(*arg); });
 }
 // UA2 / P1: `e` asks `meta::has_hidden`, a `meta::Type` query, or a generic `const fn`
 // call about a type that mentions a type parameter, so it folds only per instance. A bare
 // generic layout query (`size_of<T>` etc.) stays E0835 (test_static_assert pins it).
 bool Checker::asks_generic_query(const Expr& e) const {
-    if (e.kind == Expr::PointerMethod && e.text == "meta_has_hidden" &&
-        TypeMentionsParameter(e.cast_type)) {
+    if (e.m_Kind == Expr::PointerMethod && e.m_Text == "meta_has_hidden" &&
+        TypeMentionsParameter(e.m_CastType)) {
         return true;
     }
-    if (e.kind == Expr::Call && e.instance_call && e.instance_call->generic) {
-        const Function* g = e.instance_call->generic;
-        const bool meta_type_query = g->builtin &&
-                                     program.builtin_family(*g) == BuiltinFamily::Meta &&
-                                     g->name.starts_with("Type.");
+    if (e.m_Kind == Expr::Call && e.m_InstanceCall && e.m_InstanceCall->m_Generic) {
+        const Function* g = e.m_InstanceCall->m_Generic;
+        const bool meta_type_query = g->m_Builtin &&
+                                     program.BuiltinFamily(*g) == BuiltinFamily::Meta &&
+                                     g->m_Name.starts_with("Type.");
         const bool parametric_arg =
-            std::ranges::any_of(e.instance_call->args,
+            std::ranges::any_of(e.m_InstanceCall->m_Args,
                                 [](const Type& t) { return TypeMentionsParameter(t); }) ||
-            (!e.args.empty() && e.args[0] && TypeMentionsParameter(e.args[0]->type));
+            (!e.m_Args.empty() && e.m_Args[0] && TypeMentionsParameter(e.m_Args[0]->m_Type));
         if (meta_type_query && parametric_arg) {
             return true;
         }
         if (const_callee(e, true) != nullptr &&
-            std::ranges::any_of(e.instance_call->args,
+            std::ranges::any_of(e.m_InstanceCall->m_Args,
                                 [](const Type& t) { return TypeMentionsParameter(t); })) {
             return true;
         }
     }
-    return std::any_of(e.args.begin(), e.args.end(),
+    return std::any_of(e.m_Args.begin(), e.m_Args.end(),
                        [this](const auto& a) { return a && asks_generic_query(*a); });
 }
 void Checker::static_assertion(E& e, bool keep_operands) {
-    const bool wrong_count = e->args.size() != 2;
-    if (wrong_count || e->args[1]->literal != Expr::Literal::Text ||
-        e->args[1]->kind != Expr::Integer) {
+    const bool wrong_count = e->m_Args.size() != 2;
+    if (wrong_count || e->m_Args[1]->m_Literal != Expr::Literal::Text ||
+        e->m_Args[1]->m_Kind != Expr::Integer) {
         fail_nonthrowing(s, wrong_count ? "E0127" : "E0102",
-                         "static_assert takes a condition and a string literal message", e->span);
+                         "static_assert takes a condition and a string literal message", e->m_Span);
         return;
     }
-    expression(e->args[0], Type{"bool"});
+    expression(e->m_Args[0], Type{"bool"});
     if (aborted()) {
         return;
     }
-    const std::string& message = e->args[1]->text;
+    const std::string& message = e->m_Args[1]->m_Text;
     const bool defer_generic =
-        keep_operands && current_function && asks_generic_query(*e->args[0]);
+        keep_operands && current_function && asks_generic_query(*e->m_Args[0]);
     if (!defer_generic) {
-        run_const_calls(e->args[0], "static_assert"); // L-7 slice 3: const fn calls
+        run_const_calls(e->m_Args[0], "static_assert"); // L-7 slice 3: const fn calls
         if (aborted()) {
             return;
         }
-        if (!e->args[0]->constant && reads_literal_part(*e->args[0])) {
+        if (!e->m_Args[0]->m_Constant && reads_literal_part(*e->m_Args[0])) {
             // RF2.d.6 (D1099): a field / element of a composite constant (`P.x == 1`, its use a
             // copied literal tree) folds through the interpreter; anything else stays E0835.
             const auto hooks = const_generics();
             const auto outcome = const_eval::expression(
-                *e->args[0], [&](const Expr& call) { return const_callee(call, false); },
+                *e->m_Args[0], [&](const Expr& call) { return const_callee(call, false); },
                 &hooks);
             if (outcome.error.empty() && outcome.value) {
-                e->args[0]->constant = *outcome.value;
+                e->m_Args[0]->m_Constant = *outcome.value;
             }
         }
     }
-    if (!e->args[0]->constant && defer_generic) {
+    if (!e->m_Args[0]->m_Constant && defer_generic) {
         // UA2: the condition holds per instance (`!meta::has_hidden<Self>()` in a default
         // interface body); the program pass checks it at each conformance / concrete call.
         fn_static_assert_reqs.push_back(
-            {current_function, e->args[0].get(), message, module.name});
-        e->kind = Expr::Boolean;
-        e->text = "true";
+            {current_function, e->m_Args[0].Get(), message, module.m_Name});
+        e->m_Kind = Expr::Boolean;
+        e->m_Text = "true";
         // The instantiator re-checks it in every instance it clones (codegen/instances.cpp),
         // which also covers instances this pass cannot see (a generic conformance's target,
         // a generic caller forwarding its parameter).
-        e->link_name = std::string(deferred_static_assert_mark);
-        e->type = Type{"bool"};
-        e->constant = Wide(1);
-        e->is_place = false;
+        e->m_LinkName = std::string(deferred_static_assert_mark);
+        e->m_Type = Type{"bool"};
+        e->m_Constant = Wide(1);
+        e->m_IsPlace = false;
         return;
     }
-    if (!e->args[0]->constant) {
+    if (!e->m_Args[0]->m_Constant) {
         fail_nonthrowing(s, "E0835", "static_assert condition is not a constant: " + message,
-                         e->args[0]->span);
+                         e->m_Args[0]->m_Span);
         return;
     }
-    if (*e->args[0]->constant == 0) {
-        fail_nonthrowing(s, "E0835", "static_assert failed: " + message, e->args[0]->span);
+    if (*e->m_Args[0]->m_Constant == 0) {
+        fail_nonthrowing(s, "E0835", "static_assert failed: " + message, e->m_Args[0]->m_Span);
         return;
     }
-    e->kind = Expr::Boolean;
-    e->text = "true";
+    e->m_Kind = Expr::Boolean;
+    e->m_Text = "true";
     if (!keep_operands) {
-        e->args.clear();
+        e->m_Args.clear();
     }
-    e->type = Type{"bool"};
-    e->constant = Wide(1);
-    e->is_place = false;
+    e->m_Type = Type{"bool"};
+    e->m_Constant = Wide(1);
+    e->m_IsPlace = false;
 }
 // H2.3b (spec section 15 Raw memory rules 3 / 4 / 7): the byte-level operations, rewritten
 // to Expr::PointerMethod (text = the name, cast_type = the target / element type).
@@ -774,7 +774,7 @@ void Checker::byte_operation(E& e, const std::string& name) {
         record_stop(
             s,
             diagnostic_rules::error(
-                s, diagnostic_rules::missing_unsafe, e->span,
+                s, diagnostic_rules::missing_unsafe, e->m_Span,
                 "'memory::transmute' requires an `unsafe { }` block (the bytes must be a "
                 "valid value of the target type); use memory::bitcast for Plain types",
                 "unsafe-operation",
@@ -784,28 +784,28 @@ void Checker::byte_operation(E& e, const std::string& name) {
     const size_t want = name == "zeroed" || name == "c_zeroed" ? 0
                         : name == "read_from"                  ? 2
                                                                : 1;
-    if (e->args.size() != want) {
+    if (e->m_Args.size() != want) {
         fail_nonthrowing(s, "E0127",
                          spelled + " takes " +
                              (want == 0   ? std::string("no arguments")
                               : want == 1 ? std::string("one argument")
                                           : std::string("two arguments: (bytes, offset)")),
-                         e->span);
+                         e->m_Span);
         return;
     }
     std::optional<Type> target;
-    if (e->type_args) {
+    if (e->m_TypeArgs) {
         if (const auto* code = BuiltinArgumentError(*e, 1)) {
-            fail_nonthrowing(s, code, spelled + " takes one type argument", e->span);
+            fail_nonthrowing(s, code, spelled + " takes one type argument", e->m_Span);
             return;
         }
-        target = ResolveLocalType(program, unit, scopes, (*e->type_args)[0].type, (*e->type_args)[0].span);
+        target = ResolveLocalType(program, unit, scopes, (*e->m_TypeArgs)[0].m_Type, (*e->m_TypeArgs)[0].m_Span);
         if (aborted()) {
             return;
         }
     } else if (!view) {
         fail_nonthrowing(s, "E0127",
-                         spelled + " needs its type argument: " + spelled + "<T>(..)", e->span);
+                         spelled + " needs its type argument: " + spelled + "<T>(..)", e->m_Span);
         return;
     }
     const auto not_plain = [&](const Type& t, Span span) {
@@ -827,21 +827,21 @@ void Checker::byte_operation(E& e, const std::string& name) {
     Type produced{"void"};
     if (cast) {
         if (!target || *target == Type{"void"}) {
-            fail_nonthrowing(s, "E0102", spelled + " needs a sized target type", e->span);
+            fail_nonthrowing(s, "E0102", spelled + " needs a sized target type", e->m_Span);
             return;
         }
-        expression(e->args[0]);
+        expression(e->m_Args[0]);
         if (aborted()) {
             return;
         }
-        const Type& from = e->args[0]->type;
+        const Type& from = e->m_Args[0]->m_Type;
         if (name == "bitcast") {
             if (!PlainType(program, from)) {
-                not_plain(from, e->args[0]->span);
+                not_plain(from, e->m_Args[0]->m_Span);
                 return;
             }
             if (!PlainType(program, *target)) {
-                not_plain(*target, e->span);
+                not_plain(*target, e->m_Span);
                 return;
             }
         }
@@ -866,41 +866,41 @@ void Checker::byte_operation(E& e, const std::string& name) {
                     (a ? std::to_string(*a) + " bytes" : std::string("not sized here")) + ", `" +
                     display_type(*target) + "` is " +
                     (b ? std::to_string(*b) + " bytes" : std::string("not sized here")),
-                e->span);
+                e->m_Span);
             return;
         }
         produced = *target;
     } else if (view) {
         const bool mut = name == "bytes_of_mut";
-        expression(e->args[0]);
+        expression(e->m_Args[0]);
         if (aborted()) {
             return;
         }
-        const Type& reference = e->args[0]->type;
-        if (mut ? reference.form != Type::MutableReference : !reference.reference()) {
+        const Type& reference = e->m_Args[0]->m_Type;
+        if (mut ? reference.m_Form != Type::Form::MutableReference : !reference.Reference()) {
             fail_nonthrowing(
                 s, "E0102",
                 spelled + " takes " + (mut ? "a `&mut` reference" : "a reference") + ": " +
                     spelled + (mut ? "(&mut v)" : "(&v)"),
-                e->args[0]->span);
+                e->m_Args[0]->m_Span);
             return;
         }
-        const Type& pointee = *reference.element;
+        const Type& pointee = *reference.m_Element;
         if (target && *target != pointee) {
             fail_nonthrowing(
                 s, "E0102",
                 spelled + "<" + display_type(*target) + "> takes a reference to `" +
                     display_type(*target) + "`",
-                e->args[0]->span);
+                e->m_Args[0]->m_Span);
             return;
         }
         if (!PlainType(program, pointee)) {
-            not_plain(pointee, e->args[0]->span);
+            not_plain(pointee, e->m_Args[0]->m_Span);
             return;
         }
         target = pointee;
-        produced = Type::compose(mut ? Type::MutableReference : Type::SharedReference,
-                                 Type::array(Type{"u8"}, Type::unsized));
+        produced = Type::Compose(mut ? Type::Form::MutableReference : Type::Form::SharedReference,
+                                 Type::Array(Type{"u8"}, Type::k_Unsized));
     } else if (name == "c_zeroed") {
         std::set<std::string> open;
         if (const auto why = ZeroValidFailure(program, *target, open); !why.empty()) {
@@ -911,34 +911,34 @@ void Checker::byte_operation(E& e, const std::string& name) {
                     "nullable pointers, c enums, records and arrays of them; padding "
                     "is fine); `" +
                     display_type(*target) + "` is not: " + why,
-                e->span);
+                e->m_Span);
             return;
         }
         produced = *target;
     } else {
         if (!PlainType(program, *target)) {
-            not_plain(*target, e->span);
+            not_plain(*target, e->m_Span);
             return;
         }
         if (name == "read_from") {
-            expression(e->args[0], Type::compose(Type::SharedReference,
-                                                 Type::array(Type{"u8"}, Type::unsized)));
+            expression(e->m_Args[0], Type::Compose(Type::Form::SharedReference,
+                                                 Type::Array(Type{"u8"}, Type::k_Unsized)));
             if (aborted()) {
                 return;
             }
-            expression(e->args[1], Type{"usize"});
+            expression(e->m_Args[1], Type{"usize"});
             if (aborted()) {
                 return;
             }
         }
         produced = *target;
     }
-    e->kind = Expr::PointerMethod;
-    e->text = name;
-    e->type = produced;
-    e->cast_type = *target;
-    e->type_args.reset();
-    e->is_place = false;
+    e->m_Kind = Expr::PointerMethod;
+    e->m_Text = name;
+    e->m_Type = produced;
+    e->m_CastType = *target;
+    e->m_TypeArgs.reset();
+    e->m_IsPlace = false;
 }
 // H2.2a slice 2 + H2.2b: the compiler-provided `std::memory` functions (history.md#raw-memory
 // Unsafe operations rows 5 / 6, Provenance lowering). Rewritten to Expr::PointerMethod
@@ -946,7 +946,7 @@ void Checker::byte_operation(E& e, const std::string& name) {
 // SA.6 slice 3 (D-C296): calls bind by the `@runtime::builtin` declaration (std::memory::core
 // declares them bodiless; the facade re-exports them), not by a name list.
 bool Checker::memory_intrinsic_declared(const Module& owner, const std::string& name) const {
-    const auto family = program.builtin_family(owner, name);
+    const auto family = program.BuiltinFamily(owner, name);
     return family == BuiltinFamily::Memory || family == BuiltinFamily::Arch ||
            family == BuiltinFamily::Hint || family == BuiltinFamily::Reflect;
 }
@@ -981,7 +981,7 @@ void Checker::raw_allocation(E& e, const std::string& name) {
         record_stop(
             s,
             diagnostic_rules::error(
-                s, diagnostic_rules::missing_unsafe, e->span,
+                s, diagnostic_rules::missing_unsafe, e->m_Span,
                 "'" + spelled +
                     "' requires an `unsafe { }` block (the pointer must come from "
                     "memory::alloc / realloc with the same size and align)",
@@ -989,47 +989,47 @@ void Checker::raw_allocation(E& e, const std::string& name) {
                 "Verify the operation's safety requirements before introducing an unsafe block."));
         return;
     }
-    if (e->type_args) {
-        fail_nonthrowing(s, "E0127", spelled + " takes no type arguments", e->span);
+    if (e->m_TypeArgs) {
+        fail_nonthrowing(s, "E0127", spelled + " takes no type arguments", e->m_Span);
         return;
     }
     const size_t want = name == "alloc" ? 2 : name == "free" ? 3 : 4;
-    if (e->args.size() != want) {
+    if (e->m_Args.size() != want) {
         fail_nonthrowing(s, "E0127", spelled + " takes " + std::to_string(want) + " arguments",
-                         e->span);
+                         e->m_Span);
         return;
     }
-    const auto byte_pointer = Type::compose(Type::Pointer, Type{"u8"});
+    const auto byte_pointer = Type::Compose(Type::Form::Pointer, Type{"u8"});
     size_t align_at = 1;
     if (name != "alloc") {
-        expression(e->args[0], byte_pointer);
+        expression(e->m_Args[0], byte_pointer);
         if (aborted()) {
             return;
         }
         align_at = 2;
     }
     for (size_t i = name == "alloc" ? 0 : 1; i < want; ++i) {
-        expression(e->args[i], Type{"usize"});
+        expression(e->m_Args[i], Type{"usize"});
         if (aborted()) {
             return;
         }
     }
-    if (const auto& align = e->args[align_at]->constant) {
+    if (const auto& align = e->m_Args[align_at]->m_Constant) {
         const Wide value = *align;
         if (value <= 0 || (value & (value - 1)) != 0) {
             fail_nonthrowing(s, "E0844",
                              spelled + " alignment must be a power of two (1, 2, 4, ..)",
-                             e->args[align_at]->span);
+                             e->m_Args[align_at]->m_Span);
             return;
         }
     }
-    e->kind = Expr::PointerMethod;
-    e->text = name;
-    e->type = name == "free" ? Type{"void"} : Type::compose(Type::Optional, byte_pointer);
-    e->is_place = false;
+    e->m_Kind = Expr::PointerMethod;
+    e->m_Text = name;
+    e->m_Type = name == "free" ? Type{"void"} : Type::Compose(Type::Form::Optional, byte_pointer);
+    e->m_IsPlace = false;
 }
 bool Checker::memory_intrinsic(E& e, const std::optional<Type>& expected) {
-    const auto found = memory_intrinsic_name(e->text);
+    const auto found = memory_intrinsic_name(e->m_Text);
     if (!found) {
         return false;
     }
@@ -1059,53 +1059,53 @@ bool Checker::memory_intrinsic(E& e, const std::optional<Type>& expected) {
     }
     if (name == "uninit_value") {
         if (const auto* code = BuiltinArgumentError(*e, 1, 0)) {
-            fail_nonthrowing(s, code, "uninit_value<T>() takes one type argument", e->span);
+            fail_nonthrowing(s, code, "uninit_value<T>() takes one type argument", e->m_Span);
             return true;
         }
-        const Type t = ResolveLocalType(program, unit, scopes, (*e->type_args)[0].type, (*e->type_args)[0].span);
+        const Type t = ResolveLocalType(program, unit, scopes, (*e->m_TypeArgs)[0].m_Type, (*e->m_TypeArgs)[0].m_Span);
         if (aborted()) {
             return true;
         }
-        e->kind = Expr::PointerMethod;
-        e->type = t;
-        e->cast_type = e->type;
-        e->type_args.reset();
-        e->is_place = false;
+        e->m_Kind = Expr::PointerMethod;
+        e->m_Type = t;
+        e->m_CastType = e->m_Type;
+        e->m_TypeArgs.reset();
+        e->m_IsPlace = false;
         return true;
     }
     if (name == "black_box") {
-        if (e->args.size() != 1) {
-            fail_nonthrowing(s, "E0127", "hint::black_box takes one argument", e->span);
+        if (e->m_Args.size() != 1) {
+            fail_nonthrowing(s, "E0127", "hint::black_box takes one argument", e->m_Span);
             return true;
         }
         std::optional<Type> explicit_type;
-        if (e->type_args) {
+        if (e->m_TypeArgs) {
             if (const auto* code = BuiltinArgumentError(*e, 1)) {
                 fail_nonthrowing(s, code, "hint::black_box takes at most one type argument",
-                                 e->span);
+                                 e->m_Span);
                 return true;
             }
-            explicit_type = ResolveLocalType(program, unit, scopes, (*e->type_args)[0].type, (*e->type_args)[0].span);
+            explicit_type = ResolveLocalType(program, unit, scopes, (*e->m_TypeArgs)[0].m_Type, (*e->m_TypeArgs)[0].m_Span);
             if (aborted()) {
                 return true;
             }
         }
         const auto inner_expected = explicit_type ? explicit_type : expected;
-        expression(e->args[0], inner_expected);
+        expression(e->m_Args[0], inner_expected);
         if (aborted()) {
             return true;
         }
-        const Type result_type = explicit_type ? *explicit_type : e->args[0]->type;
-        if (result_type.name == "void") {
-            fail_nonthrowing(s, "E0102", "hint::black_box cannot take void", e->span);
+        const Type result_type = explicit_type ? *explicit_type : e->m_Args[0]->m_Type;
+        if (result_type.m_Name == "void") {
+            fail_nonthrowing(s, "E0102", "hint::black_box cannot take void", e->m_Span);
             return true;
         }
-        e->kind = Expr::PointerMethod;
-        e->text = "black_box";
-        e->type = result_type;
-        e->cast_type = result_type;
-        e->type_args.reset();
-        e->is_place = false;
+        e->m_Kind = Expr::PointerMethod;
+        e->m_Text = "black_box";
+        e->m_Type = result_type;
+        e->m_CastType = result_type;
+        e->m_TypeArgs.reset();
+        e->m_IsPlace = false;
         return true;
     }
     if (name == "alloc" || name == "free" || name == "realloc") {
@@ -1118,7 +1118,7 @@ bool Checker::memory_intrinsic(E& e, const std::optional<Type>& expected) {
         record_stop(
             s,
             diagnostic_rules::error(
-                s, diagnostic_rules::missing_unsafe, e->span,
+                s, diagnostic_rules::missing_unsafe, e->m_Span,
                 "'" + spelled + "' requires an `unsafe { }` block (" +
                     (maker ? "the address must belong to an exposed allocation or "
                              "non-Agni memory"
@@ -1129,40 +1129,40 @@ bool Checker::memory_intrinsic(E& e, const std::optional<Type>& expected) {
         return true;
     }
     const size_t want = maker || name == "forget" ? 1 : 3;
-    if (e->args.size() != want) {
+    if (e->m_Args.size() != want) {
         fail_nonthrowing(s, "E0127",
                          spelled + (want == 1 ? " takes one argument" : " takes three arguments"),
-                         e->span);
+                         e->m_Span);
         return true;
     }
     std::optional<Type> element;
-    if (e->type_args) {
+    if (e->m_TypeArgs) {
         if (const auto* code = BuiltinArgumentError(*e, 1)) {
-            fail_nonthrowing(s, code, spelled + " takes one type argument", e->span);
+            fail_nonthrowing(s, code, spelled + " takes one type argument", e->m_Span);
             return true;
         }
-        element = ResolveLocalType(program, unit, scopes, (*e->type_args)[0].type, (*e->type_args)[0].span);
+        element = ResolveLocalType(program, unit, scopes, (*e->m_TypeArgs)[0].m_Type, (*e->m_TypeArgs)[0].m_Span);
         if (aborted()) {
             return true;
         }
     } else if (maker) {
         fail_nonthrowing(s, "E0127",
                          spelled + " needs the pointee type: " + spelled + "<T>(address)",
-                         e->span);
+                         e->m_Span);
         return true;
     }
     Type call_type{"void"};
     if (maker) {
-        expression(e->args[0], Type{"usize"});
+        expression(e->m_Args[0], Type{"usize"});
         if (aborted()) {
             return true;
         }
-        call_type = Type::compose(Type::Pointer, *element);
+        call_type = Type::Compose(Type::Form::Pointer, *element);
     } else if (name == "forget") {
         if (element) {
-            expression(e->args[0], *element);
+            expression(e->m_Args[0], *element);
         } else {
-            expression(e->args[0]);
+            expression(e->m_Args[0]);
         }
         if (aborted()) {
             return true;
@@ -1170,73 +1170,73 @@ bool Checker::memory_intrinsic(E& e, const std::optional<Type>& expected) {
         // D584: a Linear value ends only through its consuming API, never a safe leak.
         // D659: checked on the value's whole type, so wrapping it does not hide it.
         std::optional<std::unordered_set<std::string_view>> seen;
-        if (holds_linear(e->args[0]->type, seen)) {
+        if (holds_linear(e->m_Args[0]->m_Type, seen)) {
             fail_nonthrowing(s, "E0102",
                              "memory::forget cannot end a Linear value (or one holding a Linear "
                              "value); use its consuming API",
-                             e->span);
+                             e->m_Span);
             return true;
         }
         // D1092: only drop glue can release optional linear fields and
         // cancel opaque frames. A safe leak would skip it.
-        if (e->args[0]->type.contains_released_linear()) {
+        if (e->m_Args[0]->m_Type.ContainsReleasedLinear()) {
             fail_nonthrowing(
                 s, "E0102",
                 "memory::forget cannot end a value whose cleanup may release a Linear "
                 "value; let it drop",
-                e->span);
+                e->m_Span);
             return true;
         }
     } else {
         // copy(src: const T*, dst: T*, count) / set_bytes(dst: T*, value: u8, count).
         const bool fill = name == "set_bytes";
         if (element) {
-            expression(e->args[0],
-                       Type::compose(fill ? Type::Pointer : Type::ConstPointer, *element));
+            expression(e->m_Args[0],
+                       Type::Compose(fill ? Type::Form::Pointer : Type::Form::ConstPointer, *element));
             if (aborted()) {
                 return true;
             }
         } else {
-            expression(e->args[0]);
+            expression(e->m_Args[0]);
             if (aborted()) {
                 return true;
             }
-            if (!e->args[0]->type.pointer()) {
-                fail_nonthrowing(s, "E0102", spelled + " takes a pointer first", e->args[0]->span);
+            if (!e->m_Args[0]->m_Type.Pointer()) {
+                fail_nonthrowing(s, "E0102", spelled + " takes a pointer first", e->m_Args[0]->m_Span);
                 return true;
             }
-            element = *e->args[0]->type.element;
+            element = *e->m_Args[0]->m_Type.m_Element;
         }
-        if (fill && e->args[0]->type.form != Type::Pointer) {
+        if (fill && e->m_Args[0]->m_Type.m_Form != Type::Form::Pointer) {
             fail_nonthrowing(s, "E0102",
                              "memory::set_bytes writes; it needs a `T*`, not `const T*`",
-                             e->args[0]->span);
+                             e->m_Args[0]->m_Span);
             return true;
         }
         if (*element == Type{"void"}) {
             fail_nonthrowing(
                 s, "E0102",
-                spelled + " needs a sized pointee; cast `void*` with cast<u8>() first", e->span);
+                spelled + " needs a sized pointee; cast `void*` with cast<u8>() first", e->m_Span);
             return true;
         }
         if (fill) {
-            expression(e->args[1], Type{"u8"});
+            expression(e->m_Args[1], Type{"u8"});
         } else {
-            expression(e->args[1], Type::compose(Type::Pointer, *element));
+            expression(e->m_Args[1], Type::Compose(Type::Form::Pointer, *element));
         }
         if (aborted()) {
             return true;
         }
-        expression(e->args[2], Type{"usize"});
+        expression(e->m_Args[2], Type{"usize"});
         if (aborted()) {
             return true;
         }
     }
-    e->kind = Expr::PointerMethod;
-    e->text = name;
-    e->type = call_type;
-    e->type_args.reset();
-    e->is_place = false;
+    e->m_Kind = Expr::PointerMethod;
+    e->m_Text = name;
+    e->m_Type = call_type;
+    e->m_TypeArgs.reset();
+    e->m_IsPlace = false;
     return true;
 }
 

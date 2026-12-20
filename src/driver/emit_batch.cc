@@ -94,14 +94,14 @@ std::uint64_t CguWeight(const FileRequest& file_request, const Partition& cgus,
   std::uint64_t weight = 0;
   for (const auto& entry : cgus.cgus[cgu_index].fns) {
     const Function& f = *entry.function;
-    if ((f.test && !file_request.test_build) ||
-        (f.bench && !file_request.bench_build && !file_request.test_build) ||
-        f.c_abi == Function::CAbi::Extern || f.builtin) {
+    if ((f.m_Test && !file_request.test_build) ||
+        (f.m_Bench && !file_request.bench_build && !file_request.test_build) ||
+        f.m_CAbi == Function::CAbi::Extern || f.m_Builtin) {
       continue;
     }
     const std::uint64_t span =
-        f.span.m_End > f.span.m_Start
-            ? static_cast<std::uint64_t>(f.span.m_End - f.span.m_Start)
+        f.m_Span.m_End > f.m_Span.m_Start
+            ? static_cast<std::uint64_t>(f.m_Span.m_End - f.m_Span.m_Start)
             : 0;
     weight += span + 64;
   }
@@ -128,7 +128,7 @@ std::expected<void, SummaryStale> EmissionBatch::Run(
       file_plan.address_sanitizer,
       file_plan.thread_sanitizer,
       file_plan.fuzzer
-          ? FuzzTargetFunction(program, file_request.fuzz_target)->link_name
+          ? FuzzTargetFunction(program, file_request.fuzz_target)->m_LinkName
           : std::string(),
       file_plan.unsafe_checks,
       file_request.test_build,

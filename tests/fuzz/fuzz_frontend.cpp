@@ -57,13 +57,13 @@ using BorrowOutcome = std::vector<std::pair<std::string, size_t>>;
     using namespace Agni;
     struct Engine {
         explicit Engine(bool dense) {
-            set_borrow_engine_for_testing(dense);
+            SetBorrowEngineForTesting(dense);
         }
         Engine(const Engine&) = delete;
         Engine& operator=(const Engine&) = delete;
         ~Engine() {
-            set_borrow_engine_for_testing(std::nullopt);
-            reset_type_interning();
+            SetBorrowEngineForTesting(std::nullopt);
+            ResetTypeInterning();
         }
     } engine(dense);
     Source source{"fuzz.agni", text, {}};
@@ -226,7 +226,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     }
     // Inputs are independent compilations: drop this one's interned types (the parser stages
     // never reach check(), which resets too).
-    Agni::reset_type_interning();
+    Agni::ResetTypeInterning();
     // Any other exception escapes: libFuzzer reports it as a crash (an internal compiler error).
     return 0;
 }

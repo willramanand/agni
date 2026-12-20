@@ -36,9 +36,9 @@ void AppendTestImports(const FilePlan& file_plan, Module& module) {
   // same).
   for (std::size_t i = 0; i < file_plan.test_modules.size(); ++i) {
     Import import;
-    import.path = file_plan.test_modules[i];
-    import.alias = "__crux_t" + std::to_string(i);
-    module.imports.push_back(std::move(import));
+    import.m_Path = file_plan.test_modules[i];
+    import.m_Alias = "__crux_t" + std::to_string(i);
+    module.m_Imports.push_back(std::move(import));
   }
 }
 void ModuleLoad::Load(FileSession& session, const FilePlan& file_plan,
@@ -81,7 +81,7 @@ void ModuleLoad::Load(FileSession& session, const FilePlan& file_plan,
       bool std_hydrate_failed = false;
       if (snapshots.std_snapshot) {
         const bool any_attempted =
-            std::ranges::any_of(loaded.units, [](const auto& u) {
+            std::ranges::any_of(loaded.m_Units, [](const auto& u) {
               return u && u->shipped_std && u->snapshot_hydrated;
             });
         {
@@ -104,7 +104,7 @@ void ModuleLoad::Load(FileSession& session, const FilePlan& file_plan,
             continue;
           }
           const bool any_pkg =
-              std::ranges::any_of(loaded.units, [&](const auto& u) {
+              std::ranges::any_of(loaded.m_Units, [&](const auto& u) {
                 return u && !u->shipped_std && u->package_id == dep_id &&
                        u->snapshot_hydrated;
               });
@@ -177,7 +177,7 @@ void ModuleLoad::Load(FileSession& session, const FilePlan& file_plan,
     }
     if (summaries) {
       summaries->Begin(program);
-      program.body_summaries = summaries;
+      program.m_BodySummaries = summaries;
     }
     session.checks[session.active] = syntax_failed ? "failed" : "passed";
   }
@@ -221,8 +221,8 @@ void ModuleLoad::ReloadFromSource(FileSession& session,
   }
   if (summaries) {
     summaries->Begin(program);
-    program.body_summaries = summaries;
+    program.m_BodySummaries = summaries;
   }
-  program.library_build = file_plan.library;
+  program.m_LibraryBuild = file_plan.library;
 }
 }  // namespace Agni

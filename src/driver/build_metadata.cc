@@ -44,14 +44,14 @@ std::vector<std::string> BuildMetadata::FingerprintSources(
   // taken from
   // the interface-surface memo when the cache keys computed it (else computed
   // on the pool).
-  const size_t unit_count = program.units.size();
+  const size_t unit_count = program.m_Units.size();
   std::vector<std::string> source_fingerprints(unit_count);
   if (warm.reused && warm.cached &&
       warm.cached->source_fingerprints.size() == unit_count) {
     source_fingerprints = warm.cached->source_fingerprints;
     for (const size_t u : warm.dirty_units) {
       if (u < unit_count) {
-        source_fingerprints[u] = Fingerprint(program.units[u]->source->m_Text);
+        source_fingerprints[u] = Fingerprint(program.m_Units[u]->m_Source->m_Text);
       }
     }
   } else {
@@ -59,7 +59,7 @@ std::vector<std::string> BuildMetadata::FingerprintSources(
                               : DefaultWorkers(unit_count),
             unit_count, [&](size_t i) {
               source_fingerprints[i] =
-                  Fingerprint(program.units[i]->source->m_Text);
+                  Fingerprint(program.m_Units[i]->m_Source->m_Text);
               return true;
             });
   }
@@ -69,15 +69,15 @@ std::vector<std::string> BuildMetadata::FingerprintSources(
 void BuildMetadata::AppendUnits(
     std::string& metadata,
     const std::vector<std::string>& source_fingerprints) const {
-  const size_t unit_count = program.units.size();
-  const auto* surfaces = program.interface_surfaces.get();
+  const size_t unit_count = program.m_Units.size();
+  const auto* surfaces = program.m_InterfaceSurfaces.get();
   // Phase 5B: compute any missing interface fingerprints in parallel (now
   // stream-free).
   std::vector<std::pair<std::string, size_t>> missing_ifaces(unit_count);
   std::vector<size_t> need_iface;
   for (size_t i = 0; i < unit_count; ++i) {
-    if (!surfaces || i >= surfaces->interface_fingerprints.size() ||
-        surfaces->interface_fingerprints[i].first.empty()) {
+    if (!surfaces || i >= surfaces->m_InterfaceFingerprints.size() ||
+        surfaces->m_InterfaceFingerprints[i].first.empty()) {
       need_iface.push_back(i);
     }
   }
@@ -87,25 +87,25 @@ void BuildMetadata::AppendUnits(
                          : DefaultWorkers(need_iface.size());
     RunPool(w, need_iface.size(), [&](size_t idx) {
       const size_t u = need_iface[idx];
-      const std::string text = interface_text(program.units[u]->module);
+      const std::string text = InterfaceText(program.m_Units[u]->m_Module);
       missing_ifaces[u] = {Fingerprint(text), text.size()};
       return true;
     });
   } else {
     for (const size_t u : need_iface) {
-      const std::string text = interface_text(program.units[u]->module);
+      const std::string text = InterfaceText(program.m_Units[u]->m_Module);
       missing_ifaces[u] = {Fingerprint(text), text.size()};
     }
   }
   for (size_t i = 0; i < unit_count; ++i) {
-    const auto& unit = *program.units[i];
-    timings.counters.bytes_hashed += unit.source->m_Text.size();
+    const auto& unit = *program.m_Units[i];
+    timings.counters.bytes_hashed += unit.m_Source->m_Text.size();
     std::string_view surface_fingerprint;
-    if (surfaces && i < surfaces->interface_fingerprints.size() &&
-        !surfaces->interface_fingerprints[i].first.empty()) {
-      surface_fingerprint = surfaces->interface_fingerprints[i].first;
+    if (surfaces && i < surfaces->m_InterfaceFingerprints.size() &&
+        !surfaces->m_InterfaceFingerprints[i].first.empty()) {
+      surface_fingerprint = surfaces->m_InterfaceFingerprints[i].first;
       timings.counters.bytes_hashed +=
-          surfaces->interface_fingerprints[i].second;
+          surfaces->m_InterfaceFingerprints[i].second;
     } else {
       surface_fingerprint = missing_ifaces[i].first;
       timings.counters.bytes_hashed += missing_ifaces[i].second;
@@ -114,22 +114,22 @@ void BuildMetadata::AppendUnits(
       metadata.push_back(',');
     }
     metadata += "{\"name\":";
-    metadata += Agni::Support::JsonString(unit.module.name);
+    metadata += Agni::Support::JsonString(unit.m_Module.m_Name);
     metadata += ",\"file\":";
-    metadata += Agni::Support::JsonString(unit.source->m_Path);
+    metadata += Agni::Support::JsonString(unit.m_Source->m_Path);
     metadata += ",\"source_fingerprint\":";
     metadata += Agni::Support::JsonString(source_fingerprints[i]);
     metadata += ",\"public_interface_fingerprint\":";
     metadata += Agni::Support::JsonString(std::string(surface_fingerprint));
     metadata += ",\"inactive_spans\":[";
-    for (size_t j = 0; j < unit.inactive_spans.size(); ++j) {
+    for (size_t j = 0; j < unit.m_InactiveSpans.size(); ++j) {
       if (j) {
         metadata.push_back(',');
       }
       metadata += "{\"start_byte\":";
-      metadata += std::to_string(unit.inactive_spans[j].m_Start);
+      metadata += std::to_string(unit.m_InactiveSpans[j].m_Start);
       metadata += ",\"end_byte\":";
-      metadata += std::to_string(unit.inactive_spans[j].m_End);
+      metadata += std::to_string(unit.m_InactiveSpans[j].m_End);
       metadata.push_back('}');
     }
     metadata += "]}";
@@ -149,7 +149,7 @@ void BuildMetadata::AppendObjects(
         cgu.whole_program   ? std::string("<program>")
         : cgu.std_instances ? std::string("<std-instances>")  // Phase 7B
         : cgu.instances     ? std::string("<instances>")      // P2 b7 shard
-                            : program.units[cgu.unit]->module.name;
+                            : program.m_Units[cgu.unit]->m_Module.m_Name;
     if (cgu.buckets > 1) {
       name += '#' + std::to_string(cgu.bucket);
     }
@@ -202,12 +202,12 @@ std::expected<std::vector<std::string>, std::string> BuildMetadata::Write(
     return Fingerprint(text);
   };
   std::string metadata;
-  metadata.reserve(4096 + program.units.size() * 256 + cgu_count * 256);
+  metadata.reserve(4096 + program.m_Units.size() * 256 + cgu_count * 256);
   metadata += "{\"schema_version\":\"0.2\",\"source_fingerprint\":";
   metadata += Agni::Support::JsonString(content_fingerprint(source.m_Text));
   metadata += ",\"public_interface_fingerprint\":";
   metadata +=
-      Agni::Support::JsonString(content_fingerprint(interface_text(program.units[0]->module)));
+      Agni::Support::JsonString(content_fingerprint(InterfaceText(program.m_Units[0]->m_Module)));
   metadata += ",\"target\":";
   metadata += Agni::Support::JsonString(file_plan.triple);
   metadata += ",\"target_model\":";

@@ -4,12 +4,23 @@
 
 #include "source/Span.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
-struct Token {
-  std::string text;
-  Span span;
-  enum Kind { kWord, kNumber, kFloatNumber, kSymbol, kEnd, kText, kChar } kind;
+struct Token
+{
+    std::string m_Text;
+    Span m_Span;
+    enum Kind
+    {
+        Word,
+        Number,
+        FloatNumber,
+        Symbol,
+        End,
+        Text,
+        Char
+    } m_Kind;
 };
 
-}  // namespace Agni
+} // namespace Agni

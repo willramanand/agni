@@ -25,22 +25,22 @@ void TestRoles() {
   const auto caller = CheckModule(
       R"(@runtime::lang_item("Caller") pub struct Caller { pub x:i32; })",
       false, "std::source", true);
-  Require(caller.lang_struct(LangItem::Caller) ==
-              &caller.units[0]->module.structures.at(0),
+  Require(caller.LangStruct(LangItem::Caller) ==
+              &caller.m_Units[0]->m_Module.m_Structures.at(0),
           "nominal lang item has the wrong address");
   const auto reflect =
       CheckModule(R"(@runtime::lang_item("ReflectInfo") pub fn info<T>() {})",
                   false, "std::reflect", true);
-  Require(reflect.reflect_role(reflect.units[0]->module.functions.at(0)) ==
+  Require(reflect.ReflectRole(reflect.m_Units[0]->m_Module.m_Functions.at(0)) ==
               ReflectRole::Query,
           "reflection role not bound");
   const auto arch = CheckModule("@runtime::builtin pub fn has_feature(): bool;",
                                 false, "std::arch", true);
-  Require(arch.builtin_family(arch.units[0]->module.functions.at(0)) ==
+  Require(arch.BuiltinFamily(arch.m_Units[0]->m_Module.m_Functions.at(0)) ==
               BuiltinFamily::Arch,
           "builtin family not bound");
   const auto contract = CheckModule(kScope, false, "std::thread", true);
-  Require(contract.contract_role(contract.units[0]->module.functions.at(0)) ==
+  Require(contract.ContractRole(contract.m_Units[0]->m_Module.m_Functions.at(0)) ==
               ContractRole::ScopeEntry,
           "contract role not bound");
 }
@@ -48,7 +48,7 @@ void Reject(std::string_view module_name, bool shipped, std::string_view body,
             std::string_view code, std::string_view message, size_t start,
             size_t end) {
   const auto program = CheckModule(body, true, module_name, shipped);
-  const auto& error = program.units[0]->source->m_Diagnostics.at(0);
+  const auto& error = program.m_Units[0]->m_Source->m_Diagnostics.at(0);
   Require(error.m_Code == code && error.m_Message == message &&
               error.m_Span.m_Start == start && error.m_Span.m_End == end,
           "declaration diagnostic changed");
@@ -56,22 +56,22 @@ void Reject(std::string_view module_name, bool shipped, std::string_view body,
 void TestRootReplacement() {
   auto program = CheckModule(kScope, false, "std::thread", true);
   auto fresh = testing::ParseModule(kScope, "std::thread", true);
-  forget_root_checking(program);
+  ForgetRootChecking(program);
   // Keep the old declarations alive to rule out address reuse and let the
   // role query distinguish the retired function from its replacement.
-  const auto retired = std::exchange(program.units[0], std::move(fresh));
+  const auto retired = std::exchange(program.m_Units[0], std::move(fresh));
   bool needs_full = false;
   ClearThreadBail();
-  recheck_root(program, false, needs_full);
-  if (HasThreadBail() || !program.units[0]->source->m_Diagnostics.empty()) {
+  RecheckRoot(program, false, needs_full);
+  if (HasThreadBail() || !program.m_Units[0]->m_Source->m_Diagnostics.empty()) {
     ClearThreadBail();
     throw std::runtime_error("unchanged contract rejected on root replacement");
   }
-  Require(!needs_full && program.units[0]->source->m_Diagnostics.empty(),
+  Require(!needs_full && program.m_Units[0]->m_Source->m_Diagnostics.empty(),
           "contract replacement required a fallback");
-  Require(program.contract_role(retired->module.functions.at(0)) ==
+  Require(program.ContractRole(retired->m_Module.m_Functions.at(0)) ==
                   ContractRole::None &&
-              program.contract_role(program.units[0]->module.functions.at(0)) ==
+              program.ContractRole(program.m_Units[0]->m_Module.m_Functions.at(0)) ==
                   ContractRole::ScopeEntry,
           "contract role still references the retired root");
 }

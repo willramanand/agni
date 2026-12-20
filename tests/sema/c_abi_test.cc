@@ -15,7 +15,7 @@ using testing::Require;
 void Reject(std::string_view body, std::string_view message, size_t start,
             size_t end) {
   const auto program = CheckModule(body, true);
-  const auto& error = program.units[0]->source->m_Diagnostics.at(0);
+  const auto& error = program.m_Units[0]->m_Source->m_Diagnostics.at(0);
   Require(error.m_Code == "E0609" && error.m_Message == message &&
               error.m_Span.m_Start == start && error.m_Span.m_End == end,
           "C ABI diagnostic changed");

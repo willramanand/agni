@@ -15,17 +15,17 @@ namespace Agni {
 bool ReadsNominalCopy(const Type& type) {
   const auto* part = &type;
   while (true) {
-    switch (storage_rule(part->form)) {
+    switch (StorageRule(part->m_Form)) {
       case StorageRule::Nominal:
-        return part->traits != nullptr;
+        return part->m_Traits != nullptr;
       case StorageRule::Element:
-        part = part->element.get();
+        part = part->m_Element.get();
         break;
       case StorageRule::Both:
-        if (ReadsNominalCopy(*part->element)) {
+        if (ReadsNominalCopy(*part->m_Element)) {
           return true;
         }
-        part = part->error.get();
+        part = part->m_Error.get();
         break;
       default:
         return false;
@@ -36,11 +36,11 @@ bool ReadsNominalCopy(const Type& type) {
 bool ReadsNominalPlain(const Type& type) {
   const auto* part = &type;
   while (part) {
-    if (part->form == Type::Named) {
-      return part->traits != nullptr;
+    if (part->m_Form == Type::Form::Named) {
+      return part->m_Traits != nullptr;
     }
-    if (part->form == Type::Array) {
-      part = part->element.get();
+    if (part->m_Form == Type::Form::Array) {
+      part = part->m_Element.get();
       continue;
     }
     return false;
@@ -49,21 +49,21 @@ bool ReadsNominalPlain(const Type& type) {
 }
 
 bool ReadsNominalMarker(const Type& type) {
-  switch (cap_leaf_rule(type.form)) {
+  switch (CapLeafRule(type.m_Form)) {
     case CapLeafRule::Nominal:
-      return type.traits != nullptr;
+      return type.m_Traits != nullptr;
     case CapLeafRule::Optional:
     case CapLeafRule::Array:
     case CapLeafRule::Owner:
     case CapLeafRule::SharedRef:
     case CapLeafRule::MutRef:
-      return type.element && ReadsNominalMarker(*type.element);
+      return type.m_Element && ReadsNominalMarker(*type.m_Element);
     case CapLeafRule::Result:
-      return (type.element && ReadsNominalMarker(*type.element)) ||
-             (type.error && ReadsNominalMarker(*type.error));
+      return (type.m_Element && ReadsNominalMarker(*type.m_Element)) ||
+             (type.m_Error && ReadsNominalMarker(*type.m_Error));
     case CapLeafRule::Tuple:
-      return type.params &&
-             std::ranges::any_of(*type.params, [](const Type& p) {
+      return type.m_Params &&
+             std::ranges::any_of(*type.m_Params, [](const Type& p) {
                return ReadsNominalMarker(p);
              });
     default:
@@ -72,19 +72,19 @@ bool ReadsNominalMarker(const Type& type) {
 }
 
 bool ReadsNominalReloadSafe(const Type& type) {
-  switch (cap_leaf_rule(type.form)) {
+  switch (CapLeafRule(type.m_Form)) {
     case CapLeafRule::Nominal:
-      return type.traits != nullptr;
+      return type.m_Traits != nullptr;
     case CapLeafRule::Optional:
     case CapLeafRule::Array:
     case CapLeafRule::Owner:
-      return type.element && ReadsNominalReloadSafe(*type.element);
+      return type.m_Element && ReadsNominalReloadSafe(*type.m_Element);
     case CapLeafRule::Result:
-      return (type.element && ReadsNominalReloadSafe(*type.element)) ||
-             (type.error && ReadsNominalReloadSafe(*type.error));
+      return (type.m_Element && ReadsNominalReloadSafe(*type.m_Element)) ||
+             (type.m_Error && ReadsNominalReloadSafe(*type.m_Error));
     case CapLeafRule::Tuple:
-      return type.params &&
-             std::ranges::any_of(*type.params, [](const Type& p) {
+      return type.m_Params &&
+             std::ranges::any_of(*type.m_Params, [](const Type& p) {
                return ReadsNominalReloadSafe(p);
              });
     default:
@@ -94,39 +94,39 @@ bool ReadsNominalReloadSafe(const Type& type) {
 
 bool SatisfiesNoDrop(const Type& t, const GenericParam* declared) {
   if (declared) {
-    return declared->no_drop_bound || declared->plain_bound ||
-           declared->copy_bound;
+    return declared->m_NoDropBound || declared->m_PlainBound ||
+           declared->m_CopyBound;
   }
-  if (t.needs_cleanup()) {
+  if (t.NeedsCleanup()) {
     return false;
   }
-  return t.copyable() || !TypeMentionsParameter(t);
+  return t.Copyable() || !TypeMentionsParameter(t);
 }
 bool SatisfiesOwned(const Type& t, const GenericParam* declared) {
   if (declared) {
-    return declared->owned_bound || declared->plain_bound ||
-           (!declared->ref &&
-            (!declared->fn_signature || declared->transfer_bound));
+    return declared->m_OwnedBound || declared->m_PlainBound ||
+           (!declared->m_Ref &&
+            (!declared->m_FnSignature || declared->m_TransferBound));
   }
-  return !t.contains_borrow() && !t.ref_struct();
+  return !t.ContainsBorrow() && !t.RefStruct();
 }
 bool TryStructuralBound(Source& source, GenericParam& p,
                         const std::string& path, bool shadowed) {
   if ((path != "NoDrop" && path != "Owned") || shadowed) {
     return false;
   }
-  bool& flag = path == "NoDrop" ? p.no_drop_bound : p.owned_bound;
+  bool& flag = path == "NoDrop" ? p.m_NoDropBound : p.m_OwnedBound;
   if (flag) {
-    RecordThreadStop(source, "E0101", "duplicate bound '" + path + "'", p.span);
+    RecordThreadStop(source, "E0101", "duplicate bound '" + path + "'", p.m_Span);
     return true;
   }
   flag = true;
-  if (p.owned_bound && p.ref) {
+  if (p.m_OwnedBound && p.m_Ref) {
     RecordThreadStop(source, "E0102",
-                     "type parameter '" + p.name +
+                     "type parameter '" + p.m_Name +
                          "' cannot have both `<ref>` and `: Owned` (Owned "
                          "rejects borrowed types)",
-                     p.span);
+                     p.m_Span);
     return true;
   }
   return true;

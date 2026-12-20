@@ -14,129 +14,129 @@ namespace Agni {
 
 void CheckBodySignatures(Program& program, Unit& unit,
                          DeclarationRecovery& recovery) {
-  for (auto& structure : unit.module.structures) {
-    if (!structure.generics.empty()) {
-      recovery.Check(*unit.source, structure, [&] {
+  for (auto& structure : unit.m_Module.m_Structures) {
+    if (!structure.m_Generics.empty()) {
+      recovery.Check(*unit.m_Source, structure, [&] {
         struct TypeParamGuard {
           Program& program;
           const std::vector<GenericParam>* outer;
-          ~TypeParamGuard() { program.type_parameters = outer; }
-        } guard{program, program.type_parameters};
-        program.type_parameters = &structure.generics;
-        for (const auto& field : structure.fields) {
-          RejectLinearArrays(program, *unit.source, field.type, field.span);
+          ~TypeParamGuard() { program.m_TypeParameters = outer; }
+        } guard{program, program.m_TypeParameters};
+        program.m_TypeParameters = &structure.m_Generics;
+        for (const auto& field : structure.m_Fields) {
+          RejectLinearArrays(program, *unit.m_Source, field.m_Type, field.m_Span);
         }
       });
       continue;
     }
-    recovery.Check(*unit.source, structure, [&] {
+    recovery.Check(*unit.m_Source, structure, [&] {
       const UninitLinearArrayScope uninit_scope(
-          structure.type.traits && structure.type.traits->never_drops);
-      for (const auto& field : structure.fields) {
-        ValidateArrayStorage(program, *unit.source, field.type, field.span);
+          structure.m_Type.m_Traits && structure.m_Type.m_Traits->m_NeverDrops);
+      for (const auto& field : structure.m_Fields) {
+        ValidateArrayStorage(program, *unit.m_Source, field.m_Type, field.m_Span);
       }
-      ValidateArrayStorage(program, *unit.source, structure.type,
-                           structure.span);
+      ValidateArrayStorage(program, *unit.m_Source, structure.m_Type,
+                           structure.m_Span);
     });
   }
-  for (auto& enumeration : unit.module.enumerations) {
-    if (!enumeration.generics.empty()) {
-      recovery.Check(*unit.source, enumeration, [&] {
+  for (auto& enumeration : unit.m_Module.m_Enumerations) {
+    if (!enumeration.m_Generics.empty()) {
+      recovery.Check(*unit.m_Source, enumeration, [&] {
         struct TypeParamGuard {
           Program& program;
           const std::vector<GenericParam>* outer;
-          ~TypeParamGuard() { program.type_parameters = outer; }
-        } guard{program, program.type_parameters};
-        program.type_parameters = &enumeration.generics;
-        for (const auto& variant : enumeration.variants) {
-          for (const auto& field : variant.fields) {
-            RejectLinearArrays(program, *unit.source, field.type, field.span);
+          ~TypeParamGuard() { program.m_TypeParameters = outer; }
+        } guard{program, program.m_TypeParameters};
+        program.m_TypeParameters = &enumeration.m_Generics;
+        for (const auto& variant : enumeration.m_Variants) {
+          for (const auto& field : variant.m_Fields) {
+            RejectLinearArrays(program, *unit.m_Source, field.m_Type, field.m_Span);
           }
         }
       });
       continue;
     }
-    recovery.Check(*unit.source, enumeration, [&] {
-      for (const auto& variant : enumeration.variants) {
-        for (const auto& field : variant.fields) {
-          ValidateArrayStorage(program, *unit.source, field.type, field.span);
+    recovery.Check(*unit.m_Source, enumeration, [&] {
+      for (const auto& variant : enumeration.m_Variants) {
+        for (const auto& field : variant.m_Fields) {
+          ValidateArrayStorage(program, *unit.m_Source, field.m_Type, field.m_Span);
         }
       }
-      ValidateArrayStorage(program, *unit.source, enumeration.type,
-                           enumeration.span);
+      ValidateArrayStorage(program, *unit.m_Source, enumeration.m_Type,
+                           enumeration.m_Span);
     });
   }
-  for (auto& function : unit.module.functions) {
-    recovery.Check(*unit.source, function, [&] {
+  for (auto& function : unit.m_Module.m_Functions) {
+    recovery.Check(*unit.m_Source, function, [&] {
       const TypeParameters scope(program, function);
-      ValidateArrayStorage(program, *unit.source, function.result,
-                           function.span);
-      for (const auto& parameter : function.parameters) {
-        ValidateArrayStorage(program, *unit.source, parameter.type,
-                             parameter.span);
+      ValidateArrayStorage(program, *unit.m_Source, function.m_Result,
+                           function.m_Span);
+      for (const auto& parameter : function.m_Parameters) {
+        ValidateArrayStorage(program, *unit.m_Source, parameter.m_Type,
+                             parameter.m_Span);
       }
     });
   }
-  for (auto& fp : unit.module.synthesized_methods) {
-    if (!fp->default_body_template) {
+  for (auto& fp : unit.m_Module.m_SynthesizedMethods) {
+    if (!fp->m_DefaultBodyTemplate) {
       continue;
     }
-    recovery.Check(*unit.source, *fp, [&] {
+    recovery.Check(*unit.m_Source, *fp, [&] {
       const TypeParameters scope(program, *fp);
-      ValidateArrayStorage(program, *unit.source, fp->result, fp->span);
-      for (const auto& parameter : fp->parameters) {
-        ValidateArrayStorage(program, *unit.source, parameter.type,
-                             parameter.span);
+      ValidateArrayStorage(program, *unit.m_Source, fp->m_Result, fp->m_Span);
+      for (const auto& parameter : fp->m_Parameters) {
+        ValidateArrayStorage(program, *unit.m_Source, parameter.m_Type,
+                             parameter.m_Span);
       }
     });
   }
   const auto check_result = [&](const Function& f) -> SemaBailKind {
-    if (f.result.form == Type::SharedReference &&
-        f.result.element->form == Type::Named &&
-        f.result.element->ref_struct() &&
-        f.result.element->contains_mutable_borrow()) {
+    if (f.m_Result.m_Form == Type::Form::SharedReference &&
+        f.m_Result.m_Element->m_Form == Type::Form::Named &&
+        f.m_Result.m_Element->RefStruct() &&
+        f.m_Result.m_Element->ContainsMutableBorrow()) {
       auto d = diagnostic_rules::error(
-          *unit.source, diagnostic_rules::mutable_carrier, f.span,
+          *unit.m_Source, diagnostic_rules::mutable_carrier, f.m_Span,
           "a returned shared reference to a ref struct or ref "
           "enum cannot carry mutable borrows yet",
           "declare-result",
           "The checker cannot preserve exclusive access through a shared "
           "result. Return a shared view of just the data the caller needs.");
       const Span sig = diagnostic_rules::signature(f);
-      if (sig.m_Start < sig.m_End && sig.m_End <= unit.source->m_Text.size()) {
+      if (sig.m_Start < sig.m_End && sig.m_End <= unit.m_Source->m_Text.size()) {
         d.m_Facts->m_Origin.push_back(
-            {"contract", unit.source->Locate(sig),
+            {"contract", unit.m_Source->Locate(sig),
              "the referenced result type contains a mutable borrow"});
       }
-      return RecordStop(*unit.source, std::move(d));
+      return RecordStop(*unit.m_Source, std::move(d));
     }
-    ChargeNominalResults(program, *unit.source, f.result, f.span);
+    ChargeNominalResults(program, *unit.m_Source, f.m_Result, f.m_Span);
     return SemaBailKind::None;
   };
-  for (auto& function : unit.module.functions) {
-    recovery.Check(*unit.source, function, [&]() -> SemaBailKind {
+  for (auto& function : unit.m_Module.m_Functions) {
+    recovery.Check(*unit.m_Source, function, [&]() -> SemaBailKind {
       if (const auto bail = check_result(function);
           bail != SemaBailKind::None) {
         return bail;
       }
-      for (const auto& parameter : function.parameters) {
-        ChargeNominalResults(program, *unit.source, parameter.type,
-                             parameter.span);
+      for (const auto& parameter : function.m_Parameters) {
+        ChargeNominalResults(program, *unit.m_Source, parameter.m_Type,
+                             parameter.m_Span);
       }
       return SemaBailKind::None;
     });
   }
-  for (auto& fp : unit.module.synthesized_methods) {
-    if (!fp->default_body_template) {
+  for (auto& fp : unit.m_Module.m_SynthesizedMethods) {
+    if (!fp->m_DefaultBodyTemplate) {
       continue;
     }
-    recovery.Check(*unit.source, *fp, [&]() -> SemaBailKind {
+    recovery.Check(*unit.m_Source, *fp, [&]() -> SemaBailKind {
       if (const auto bail = check_result(*fp); bail != SemaBailKind::None) {
         return bail;
       }
-      for (const auto& parameter : fp->parameters) {
-        ChargeNominalResults(program, *unit.source, parameter.type,
-                             parameter.span);
+      for (const auto& parameter : fp->m_Parameters) {
+        ChargeNominalResults(program, *unit.m_Source, parameter.m_Type,
+                             parameter.m_Span);
       }
       return SemaBailKind::None;
     });

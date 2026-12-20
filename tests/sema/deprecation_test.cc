@@ -26,15 +26,15 @@ void TestWarning() {
   src.m_Path = "active.agni";
   src.m_Text = "first\n  old";
   BuiltinAnnotation annotation;
-  annotation.name = "deprecated";
-  annotation.space = "lint";
-  annotation.text = "choose another";
-  annotation.more_texts = {"0.5"};
+  annotation.m_Name = "deprecated";
+  annotation.m_Space = "lint";
+  annotation.m_Text = "choose another";
+  annotation.m_MoreTexts = {"0.5"};
   GlobalDeclaration global;
-  global.name = "old";
-  global.annotations.push_back(annotation);
-  const auto info = FindDeprecation(global.annotations);
-  Require(info && info->since == "0.5" && info->note == "choose another",
+  global.m_Name = "old";
+  global.m_Annotations.push_back(annotation);
+  const auto info = FindDeprecation(global.m_Annotations);
+  Require(info && info->m_Since == "0.5" && info->m_Note == "choose another",
           "annotation fields changed");
   const Span span{8, 11};
   {
@@ -47,15 +47,15 @@ void TestWarning() {
     }
     WarnGlobalDeprecated(program, unit, src, global, span);
   }
-  program.navigating = true;
+  program.m_Navigating = true;
   WarnGlobalDeprecated(program, unit, src, global, span);
-  program.navigating = false;
-  unit.snapshot_hydrated = true;
+  program.m_Navigating = false;
+  unit.m_SnapshotHydrated = true;
   WarnGlobalDeprecated(program, unit, src, global, span);
-  unit.snapshot_hydrated = false;
-  unit.shipped_std = true;
+  unit.m_SnapshotHydrated = false;
+  unit.m_ShippedStd = true;
   WarnGlobalDeprecated(program, unit, src, global, span);
-  unit.shipped_std = false;
+  unit.m_ShippedStd = false;
   WarnGlobalDeprecated(program, unit, src, global, {11, 12});
   WarnGlobalDeprecated(program, unit, src, global, {8, 8});
   Require(src.m_Warnings.empty(), "suppressed or invalid use site emitted W0937");
@@ -74,7 +74,7 @@ void TestWarning() {
   Require(warning.m_Facts && warning.m_Facts->m_Rule == "deprecated.use" &&
               warning.m_Facts->m_Operation == "use-deprecated" &&
               warning.m_Facts->m_Place == "old" &&
-              warning.m_Facts->m_Notes.at(0) == info->note,
+              warning.m_Facts->m_Notes.at(0) == info->m_Note,
           "warning lost diagnostic facts");
   EmitDeprecationWarning(program, unit, src, span, "other", *info, nullptr);
   Require(src.m_Warnings.size() == 2,
@@ -105,7 +105,7 @@ void TestComments() {
 void TestUseSite() {
   const auto program = testing::CheckModule(
       "@deprecated(\"choose another\") fn old(){} fn caller(){old();}");
-  const auto& source = *program.units.front()->source;
+  const auto& source = *program.m_Units.front()->m_Source;
   Require(source.m_Warnings.size() == 1 && source.m_Warnings[0].m_Code == "W0937" &&
               source.m_Warnings[0].m_Span.m_Start == source.m_Text.rfind("old"),
           "checked call did not warn at the use site");

@@ -24,26 +24,26 @@ int main() try {
   if (analyze().parallel) {
     throw std::runtime_error("declaration scheduled for parallel replay");
   }
-  f.body = Agni::make_stmt();
-  f.body->kind = Agni::Stmt::Expression;
-  f.body->expr = Agni::make_expr();
-  f.body->expr->kind = Agni::Expr::Boolean;
-  f.body->expr->symbol = 16;
-  f.result = Agni::Type::result(Agni::Type{"i32"}, Agni::Type{"u8"});
-  f.body->expr->type = f.result;
+  f.m_Body = Agni::MakeStmt();
+  f.m_Body->m_Kind = Agni::Stmt::Expression;
+  f.m_Body->m_Expr = Agni::MakeExpr();
+  f.m_Body->m_Expr->m_Kind = Agni::Expr::Boolean;
+  f.m_Body->m_Expr->m_Symbol = 16;
+  f.m_Result = Agni::Type::Result(Agni::Type{"i32"}, Agni::Type{"u8"});
+  f.m_Body->m_Expr->m_Type = f.m_Result;
   const auto replay = analyze();
   if (!replay.parallel || replay.next_sym != 17 ||
       replay.param_types.size() != 1 ||
-      replay.param_types.front().type != &f.result) {
+      replay.param_types.front().type != &f.m_Result) {
     throw std::runtime_error("symbol allocation or first-use type warming");
   }
-  f.body->expr->link_name = Agni::deferred_static_assert_mark;
+  f.m_Body->m_Expr->m_LinkName = Agni::deferred_static_assert_mark;
   if (analyze().parallel) {
     throw std::runtime_error("deferred assertion accepted by worker");
   }
-  f.body->expr->link_name = "";
-  f.body->otherwise = Agni::make_stmt();
-  f.body->otherwise->kind = Agni::Stmt::ConstFor;
+  f.m_Body->m_Expr->m_LinkName = "";
+  f.m_Body->m_Otherwise = Agni::MakeStmt();
+  f.m_Body->m_Otherwise->m_Kind = Agni::Stmt::ConstFor;
   if (analyze().parallel) {
     throw std::runtime_error("nested constant loop accepted by worker");
   }

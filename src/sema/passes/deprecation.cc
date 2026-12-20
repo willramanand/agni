@@ -22,16 +22,16 @@
 
 namespace Agni {
 
-std::optional<annotations::DeprecationInfo> FindDeprecation(
+std::optional<Annotations::DeprecationInfo> FindDeprecation(
     const std::vector<BuiltinAnnotation>& annotations) {
   for (const auto& a : annotations) {
-    if (a.space == "lint" && a.name == "deprecated") {
-      annotations::DeprecationInfo info;
-      if (!a.more_texts.empty()) {
-        info.since = a.more_texts.front();
+    if (a.m_Space == "lint" && a.m_Name == "deprecated") {
+      Annotations::DeprecationInfo info;
+      if (!a.m_MoreTexts.empty()) {
+        info.m_Since = a.m_MoreTexts.front();
       }
-      if (a.text) {
-        info.note = *a.text;
+      if (a.m_Text) {
+        info.m_Note = *a.m_Text;
       }
       return info;
     }
@@ -208,10 +208,10 @@ bool IsW0937Suppressed(const Source& source, Span span) {
 
 void EmitDeprecationWarning(const Program& program, const Unit& unit,
                             Source& src, Span span, std::string_view item_name,
-                            const annotations::DeprecationInfo& info,
+                            const Annotations::DeprecationInfo& info,
                             const void* decl_ptr) {
-  if (DeprecatedSuppressGuard::Suppressed() || program.navigating ||
-      unit.shipped_std || unit.snapshot_hydrated) {
+  if (DeprecatedSuppressGuard::Suppressed() || program.m_Navigating ||
+      unit.m_ShippedStd || unit.m_SnapshotHydrated) {
     return;
   }
   if (decl_ptr && decl_ptr == DeprecatedOwnerGuard::Owner()) {
@@ -223,7 +223,7 @@ void EmitDeprecationWarning(const Program& program, const Unit& unit,
   if (IsW0937Suppressed(src, span)) {
     return;
   }
-  std::string msg = annotations::FormatDeprecationMessage(item_name, info);
+  std::string msg = Annotations::FormatDeprecationMessage(item_name, info);
   for (const auto& w : src.m_Warnings) {
     if (w.m_Code == diagnostic_rules::deprecated_use.code &&
         w.m_Span.m_Start == span.m_Start && w.m_Span.m_End == span.m_End &&
@@ -241,8 +241,8 @@ void EmitDeprecationWarning(const Program& program, const Unit& unit,
   facts.m_Rule = diagnostic_rules::deprecated_use.name;
   facts.m_Operation = "use-deprecated";
   facts.m_Place = std::string(item_name);
-  if (!info.note.empty()) {
-    facts.m_Notes.push_back(info.note);
+  if (!info.m_Note.empty()) {
+    facts.m_Notes.push_back(info.m_Note);
   }
   src.m_Warnings.push_back(std::move(d));
 }
@@ -250,50 +250,50 @@ void WarnVariantDeprecated(const Program& program, const Unit& unit, Source& s,
                            const Enumeration& enumeration, size_t variant_idx,
                            Span span) {
   const Enumeration& base =
-      enumeration.instance_of ? *enumeration.instance_of : enumeration;
-  if (variant_idx >= base.variants.size()) {
+      enumeration.m_InstanceOf ? *enumeration.m_InstanceOf : enumeration;
+  if (variant_idx >= base.m_Variants.size()) {
     return;
   }
-  const auto* owner = FindUnitByModule(program, base.module_name);
-  if (!owner || !owner->source) {
+  const auto* owner = FindUnitByModule(program, base.m_ModuleName);
+  if (!owner || !owner->m_Source) {
     return;
   }
-  const auto& v = base.variants[variant_idx];
-  annotations::DeprecationInfo info;
-  if (annotations::ParseLeadingDeprecation(owner->source->m_Text, v.span.m_Start,
-                                           v.span.m_End, info)) {
-    EmitDeprecationWarning(program, unit, s, span, base.name + "." + v.name,
+  const auto& v = base.m_Variants[variant_idx];
+  Annotations::DeprecationInfo info;
+  if (Annotations::ParseLeadingDeprecation(owner->m_Source->m_Text, v.m_Span.m_Start,
+                                           v.m_Span.m_End, info)) {
+    EmitDeprecationWarning(program, unit, s, span, base.m_Name + "." + v.m_Name,
                            info, &v);
   }
 }
 void WarnConstantDeprecated(const Program& program, const Unit& unit, Source& s,
                             const Unit* owner, const Constant& c, Span span) {
-  if (!owner || !owner->source) {
+  if (!owner || !owner->m_Source) {
     return;
   }
-  annotations::DeprecationInfo info;
-  if (annotations::ParseLeadingDeprecation(owner->source->m_Text, c.span.m_Start,
-                                           c.span.m_End, info)) {
-    EmitDeprecationWarning(program, unit, s, span, c.name, info, &c);
+  Annotations::DeprecationInfo info;
+  if (Annotations::ParseLeadingDeprecation(owner->m_Source->m_Text, c.m_Span.m_Start,
+                                           c.m_Span.m_End, info)) {
+    EmitDeprecationWarning(program, unit, s, span, c.m_Name, info, &c);
   }
 }
 void WarnGlobalDeprecated(const Program& program, const Unit& unit, Source& s,
                           const GlobalDeclaration& g, Span span) {
-  if (const auto info = FindDeprecation(g.annotations)) {
-    EmitDeprecationWarning(program, unit, s, span, g.name, *info, &g);
+  if (const auto info = FindDeprecation(g.m_Annotations)) {
+    EmitDeprecationWarning(program, unit, s, span, g.m_Name, *info, &g);
   }
 }
 void WarnFieldDeprecated(const Program& program, const Unit& unit, Source& s,
                          const Structure& structure, size_t field_idx,
                          Span span) {
   const Structure& base =
-      structure.instance_of ? *structure.instance_of : structure;
-  if (field_idx >= base.fields.size()) {
+      structure.m_InstanceOf ? *structure.m_InstanceOf : structure;
+  if (field_idx >= base.m_Fields.size()) {
     return;
   }
-  const auto& fld = base.fields[field_idx];
-  if (const auto info = FindDeprecation(fld.annotations)) {
-    EmitDeprecationWarning(program, unit, s, span, base.name + "." + fld.name,
+  const auto& fld = base.m_Fields[field_idx];
+  if (const auto info = FindDeprecation(fld.m_Annotations)) {
+    EmitDeprecationWarning(program, unit, s, span, base.m_Name + "." + fld.m_Name,
                            *info, &fld);
   }
 }

@@ -58,7 +58,7 @@ ReachabilityOptions ReachOptions(const FileRequest& file_request,
   opts.whole_program = file_plan.optimize && GetO2Cgus() == O2Cgus::kWhole;
   if (file_plan.fuzzer) {
     opts.fuzz_target =
-        FuzzTargetFunction(program, file_request.fuzz_target)->link_name;
+        FuzzTargetFunction(program, file_request.fuzz_target)->m_LinkName;
   }
   return opts;
 }
@@ -82,22 +82,22 @@ std::expected<void, ReachabilityError> VerifyUnitInputs(
     build_secret = *loaded;
   }
   if (warm.reused && warm.cached && warm.cached->secret == build_secret &&
-      warm.cached->unit_inputs.size() == program.units.size()) {
+      warm.cached->unit_inputs.size() == program.m_Units.size()) {
     // Phase 4A + 7A: clean units and interface-unchanged dirty non-root units
     // keep their invariant interface surface hashes & unit_inputs; recompute
     // ONLY dirty units fresh!
-    if (warm.cached->interface_surface_hashes.size() == program.units.size()) {
+    if (warm.cached->interface_surface_hashes.size() == program.m_Units.size()) {
       auto restored = std::make_unique<Program::InterfaceSurfaces>();
-      restored->hashes = warm.cached->interface_surface_hashes;
-      restored->interface_fingerprints = warm.cached->interface_fingerprints;
+      restored->m_Hashes = warm.cached->interface_surface_hashes;
+      restored->m_InterfaceFingerprints = warm.cached->interface_fingerprints;
       if (warm.root_dirty) {
-        restored->hashes[0].clear();
-        if (!restored->interface_fingerprints.empty()) {
-          restored->interface_fingerprints[0] = {};
+        restored->m_Hashes[0].clear();
+        if (!restored->m_InterfaceFingerprints.empty()) {
+          restored->m_InterfaceFingerprints[0] = {};
         }
       }
-      restored->units_by_module = warm.cached->units_by_module;
-      program.interface_surfaces = std::move(restored);
+      restored->m_UnitsByModule = warm.cached->units_by_module;
+      program.m_InterfaceSurfaces = std::move(restored);
     }
     unit_inputs = warm.cached->unit_inputs;
     for (const std::size_t u : warm.dirty_units) {
@@ -107,14 +107,14 @@ std::expected<void, ReachabilityError> VerifyUnitInputs(
       }
     }
     inputs.summary_reach = warm.cached->cached_summary_reach;
-    program.body_summaries = warm.cached->cached_body_summaries.get();
+    program.m_BodySummaries = warm.cached->cached_body_summaries.get();
   } else if (summaries) {
     bool stale = false;
     timings.measure("summary_verify", [&] {
-      program.interface_surfaces.reset();
-      program.deep_interface_hashes.reset();
+      program.m_InterfaceSurfaces.reset();
+      program.m_DeepInterfaceHashes.reset();
       // P2 b1: on the pool (-j), one task per unit.
-      const std::size_t units = program.units.size();
+      const std::size_t units = program.m_Units.size();
       unit_inputs = UnitInputDigests(
           program,
           file_request.jobs ? std::min(file_request.jobs, units)
@@ -124,7 +124,7 @@ std::expected<void, ReachabilityError> VerifyUnitInputs(
         if (summaries->Skips(u) &&
             std::string_view(unit_inputs[u]) !=
                 std::string_view(reinterpret_cast<const char*>(
-                                     summaries->used[u]->input.data()),
+                                     summaries->m_Used[u]->m_Input.data()),
                                  k_HashSize)) {
           stale = true;
           return;
@@ -147,7 +147,7 @@ std::expected<void, ReachabilityError> LoadReachability(
   const auto& summary_reach_file = inputs.summary_reach_file;
   auto& summary_reach = inputs.summary_reach;
   auto& std_reach = inputs.std_reach;
-  if (summaries && summaries->skipped_units > 0) {
+  if (summaries && summaries->m_SkippedUnits > 0) {
     if (const auto links_ok =
             try_check_cache_links(file_request.cache_root, request_slot);
         !links_ok) {
@@ -155,21 +155,21 @@ std::expected<void, ReachabilityError> LoadReachability(
           ReachabilityError::Kind::kInternalError, links_ok.error()});
     }
     std::uint64_t total_source_bytes = 0;
-    for (const auto& u : program.units) {
-      total_source_bytes += u->source->m_Text.size();
+    for (const auto& u : program.m_Units) {
+      total_source_bytes += u->m_Source->m_Text.size();
     }
     if (auto cached_reach =
-            DaemonLookupSummaryReach(summary_reach_file, summaries->secret)) {
+            DaemonLookupSummaryReach(summary_reach_file, summaries->m_Secret)) {
       summary_reach = std::move(*cached_reach);
     } else {
-      summary_reach = ReadSummaryReach(summaries->secret, summary_reach_file,
+      summary_reach = ReadSummaryReach(summaries->m_Secret, summary_reach_file,
                                        SummarySizeBound(total_source_bytes));
       if (summary_reach) {
-        DaemonStoreSummaryReach(summary_reach_file, summaries->secret,
+        DaemonStoreSummaryReach(summary_reach_file, summaries->m_Secret,
                                 *summary_reach);
       }
     }
-    if (summaries->std_skipped_units > 0 && snapshots.std_cache &&
+    if (summaries->m_StdSkippedUnits > 0 && snapshots.std_cache &&
         snapshots.std_cache->Enabled()) {
       std_reach = snapshots.std_cache->LoadReach(snapshots.std_ctx_key);
       if (std_reach) {
@@ -177,16 +177,16 @@ std::expected<void, ReachabilityError> LoadReachability(
           summary_reach.emplace();
         }
         std::size_t hydrated_reach = 0;
-        for (std::size_t u = 0; u < program.units.size(); ++u) {
-          if (!summaries->used_std[u] || u >= summaries->predict.size() ||
-              u >= summaries->std_predict.size()) {
+        for (std::size_t u = 0; u < program.m_Units.size(); ++u) {
+          if (!summaries->m_UsedStd[u] || u >= summaries->m_Predict.size() ||
+              u >= summaries->m_StdPredict.size()) {
             continue;
           }
           const std::string local_key(
-              reinterpret_cast<const char*>(summaries->predict[u].data()),
+              reinterpret_cast<const char*>(summaries->m_Predict[u].data()),
               k_HashSize);
           const std::string std_key(
-              reinterpret_cast<const char*>(summaries->std_predict[u].data()),
+              reinterpret_cast<const char*>(summaries->m_StdPredict[u].data()),
               k_HashSize);
           if (!summary_reach->units.contains(local_key)) {
             if (const auto found = std_reach->units.find(std_key);
@@ -204,19 +204,19 @@ std::expected<void, ReachabilityError> LoadReachability(
       }
     }
     if (summary_reach) {
-      for (std::size_t u = 0; u < program.units.size(); ++u) {
-        if (!summaries->Skips(u) || u >= summaries->predict.size() ||
-            !summaries->used[u]) {
+      for (std::size_t u = 0; u < program.m_Units.size(); ++u) {
+        if (!summaries->Skips(u) || u >= summaries->m_Predict.size() ||
+            !summaries->m_Used[u]) {
           continue;
         }
         const std::string cur_key(
-            reinterpret_cast<const char*>(summaries->predict[u].data()),
+            reinterpret_cast<const char*>(summaries->m_Predict[u].data()),
             k_HashSize);
         if (summary_reach->units.contains(cur_key)) {
           continue;
         }
         const std::string used_key(
-            reinterpret_cast<const char*>(summaries->used[u]->predict.data()),
+            reinterpret_cast<const char*>(summaries->m_Used[u]->m_Predict.data()),
             k_HashSize);
         if (const auto found = summary_reach->units.find(used_key);
             found != summary_reach->units.end()) {
@@ -266,10 +266,10 @@ std::expected<Partition, ReachabilityError> PartitionInputs::Prepare(
   timings.counters.instance_verdict_hits = cgus.instance_verdict_hits;
   timings.counters.instance_verdict_misses = cgus.instance_verdict_misses;
   timings.counters.split_surface_cutoffs =
-      summaries ? summaries->split_surface_cutoffs : 0;
+      summaries ? summaries->m_SplitSurfaceCutoffs : 0;
   timings.counters.split_surface_invalidations =
-      summaries ? summaries->split_surface_invalidations : 0;
-  timings.counters.summary_view_edges = program.summary_view_edges;
+      summaries ? summaries->m_SplitSurfaceInvalidations : 0;
+  timings.counters.summary_view_edges = program.m_SummaryViewEdges;
 
   return cgus;
 }

@@ -70,11 +70,11 @@ size_t EstimateStatIndexBytes(
 
 size_t EstimateSummaryBytes(const SummaryFile& file) {
   size_t total = 64;
-  for (const auto& u : file.units) {
-    total += sizeof(UnitSummary) + u.deps.size() * sizeof(Digest);
-    for (const auto& f : u.functions) {
+  for (const auto& u : file.m_Units) {
+    total += sizeof(UnitSummary) + u.m_Deps.size() * sizeof(Digest);
+    for (const auto& f : u.m_Functions) {
       total +=
-          sizeof(SummaryFunction) + f.name.size() + f.replaces.size() / 8 + 16;
+          sizeof(SummaryFunction) + f.m_Name.size() + f.m_Replaces.size() / 8 + 16;
     }
   }
   return total;
@@ -101,9 +101,9 @@ size_t EstimateReachBytes(const SummaryReachMap& map) {
 size_t EstimateWarmProgramBytes(const WarmProgramEntry& entry) {
   size_t total = sizeof(WarmProgramEntry) + 4096;
   if (entry.program) {
-    for (const auto& u : entry.program->units) {
+    for (const auto& u : entry.program->m_Units) {
       // Heuristic: checked AST + tables are roughly ~12x source size.
-      total += u->source ? (u->source->m_Text.size() * 12 + 4096) : 4096;
+      total += u->m_Source ? (u->m_Source->m_Text.size() * 12 + 4096) : 4096;
     }
   }
   return total;

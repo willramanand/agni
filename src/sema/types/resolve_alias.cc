@@ -30,14 +30,14 @@ namespace Agni {
 namespace {
 size_t TypeDepth(const Type& type) {
   size_t depth = 0;
-  if (type.element) {
-    depth = TypeDepth(*type.element);
+  if (type.m_Element) {
+    depth = TypeDepth(*type.m_Element);
   }
-  if (type.error) {
-    depth = std::max(depth, TypeDepth(*type.error));
+  if (type.m_Error) {
+    depth = std::max(depth, TypeDepth(*type.m_Error));
   }
-  if (type.params) {
-    for (const auto& p : *type.params) {
+  if (type.m_Params) {
+    for (const auto& p : *type.m_Params) {
       depth = std::max(depth, TypeDepth(p));
     }
   }
@@ -56,11 +56,11 @@ void FinishAlias(Program& program, Unit& owner, TypeAlias& alias,
     ~Resolving() { --count; }
   };
   auto resolved = [&] {
-    annotations::DeprecationInfo dep_info;
+    Annotations::DeprecationInfo dep_info;
     const bool self_deprecated =
-        owner.source &&
-        annotations::ParseLeadingDeprecation(
-            owner.source->m_Text, alias.span.m_Start, alias.span.m_End, dep_info);
+        owner.m_Source &&
+        Annotations::ParseLeadingDeprecation(
+            owner.m_Source->m_Text, alias.m_Span.m_Start, alias.m_Span.m_End, dep_info);
     const DeprecatedSuppressGuard dep_guard(self_deprecated);
     Resolving resolving{ActiveAliasTargetsResolving(program)};
     // A generic alias's template target checks once with its parameters opaque
@@ -70,7 +70,7 @@ void FinishAlias(Program& program, Unit& owner, TypeAlias& alias,
     // non-generic alias resolved on demand from a generic alias's check clears
     // them.
     SetActiveTypeParameters(program,
-                            alias.generics.empty() ? nullptr : &alias.generics);
+                            alias.m_Generics.empty() ? nullptr : &alias.m_Generics);
     struct Restore {
       Program& program;
       const std::vector<GenericParam>* outer;
@@ -84,54 +84,54 @@ void FinishAlias(Program& program, Unit& owner, TypeAlias& alias,
     // in `Op*`: a value use of H is refused where it resolves (E0607), `H*` is
     // a pointer like `Op*`.
     ActiveOpaquePointee(program) =
-        alias.target.form == Type::Named && !alias.target.args;
-    return ResolveType(program, owner, alias.target, alias.span);
+        alias.m_Target.m_Form == Type::Form::Named && !alias.m_Target.m_Args;
+    return ResolveType(program, owner, alias.m_Target, alias.m_Span);
   }();
   if (HasThreadBail()) {
     return;
   }
-  alias.level = ActiveAliasLevel(program) + 1;
+  alias.m_Level = ActiveAliasLevel(program) + 1;
   ActiveAliasLevel(program) = outer_level;
-  if (const auto limit = GetDepthLimits().m_Alias; alias.level > limit) {
+  if (const auto limit = GetDepthLimits().m_Alias; alias.m_Level > limit) {
     RecordThreadStop(
-        *owner.source, "E0002",
+        *owner.m_Source, "E0002",
         "type alias chain exceeds the compiler's stack-derived limit of " +
             std::to_string(limit),
-        alias.span);
+        alias.m_Span);
     return;
   }
-  alias.depth = TypeDepth(resolved);
-  if (alias.depth > GetDepthLimits().m_Type) {
-    RecordThreadStop(*owner.source, "E0002", TypeNestingMessage(), alias.span);
+  alias.m_Depth = TypeDepth(resolved);
+  if (alias.m_Depth > GetDepthLimits().m_Type) {
+    RecordThreadStop(*owner.m_Source, "E0002", TypeNestingMessage(), alias.m_Span);
     return;
   }
-  resolved.spelling.Clear();
-  alias.result_positions = ResultPositions(program, resolved);
-  alias.resolved = std::move(resolved);
-  alias.active = false;
+  resolved.m_Spelling.Clear();
+  alias.m_ResultPositions = ResultPositions(program, resolved);
+  alias.m_Resolved = std::move(resolved);
+  alias.m_Active = false;
 }
 
 }  // namespace
 // Resolves an alias target once, in its declaring unit (imports and constants
 // are the declaring module's). Diagnostics point at the declaration.
 void ResolveAlias(Program& program, Unit& owner, TypeAlias& alias) {
-  if (alias.resolved) {
+  if (alias.m_Resolved) {
     return;
   }
   if (active_body_ctx && active_body_ctx->speculative) {
     DeferNonInstanceTask();
     return;
   }
-  if (alias.active) {
-    RecordThreadStop(*owner.source, "E0102",
-                     "cyclic type alias '" + alias.name + "'", alias.span);
+  if (alias.m_Active) {
+    RecordThreadStop(*owner.m_Source, "E0102",
+                     "cyclic type alias '" + alias.m_Name + "'", alias.m_Span);
     return;
   }
-  if (alias.poisoned) {
+  if (alias.m_Poisoned) {
     RecordThreadPoisoned();
     return;
   }
-  alias.active = true;
+  alias.m_Active = true;
   const auto outer_level = std::exchange(ActiveAliasLevel(program), 0);
   struct AliasGuard {
     Program& program;
@@ -144,8 +144,8 @@ void ResolveAlias(Program& program, Unit& owner, TypeAlias& alias) {
       }
       // Poisoned (D201): uses abort silently, and the stale `active` mark
       // cannot later report a cycle that is not there.
-      alias.active = false;
-      alias.poisoned = true;
+      alias.m_Active = false;
+      alias.m_Poisoned = true;
       ActiveAliasLevel(program) = outer_level;
     }
   } guard{program, alias, outer_level};
@@ -162,25 +162,25 @@ void ResolveAlias(Program& program, Unit& owner, TypeAlias& alias) {
 // template check (ResolveAlias) already ran.
 Type ExpandGenericAlias(Program& program, Unit& owner, const TypeAlias& alias,
                         std::vector<Type> args, const Type& use) {
-  std::vector<GenericParam> bound = alias.generics;
+  std::vector<GenericParam> bound = alias.m_Generics;
   for (size_t i = 0; i < bound.size(); ++i) {
-    bound[i].type = std::move(args[i]);
+    bound[i].m_Type = std::move(args[i]);
   }
   const TypeParameters scope(program, bound);
   const DeprecatedSuppressGuard dep_guard(true);
-  ActiveAliasLevel(program) = std::max(ActiveAliasLevel(program), alias.level);
-  auto expanded = ResolveType(program, owner, alias.target, alias.span);
+  ActiveAliasLevel(program) = std::max(ActiveAliasLevel(program), alias.m_Level);
+  auto expanded = ResolveType(program, owner, alias.m_Target, alias.m_Span);
   if (HasThreadBail()) {
     return Type{};
   }
-  expanded.spelling = use.name;
+  expanded.m_Spelling = use.m_Name;
   return expanded;
 }
 // The generic alias a type path names (no reports; null when it names something
 // else). `any`: a non-generic alias too (RF2.d.2, F-031).
 TypeAlias* FindGenericAlias(Program& program, Unit& unit,
                             const std::string& name, Module** owner, bool any) {
-  Module* target = &unit.module;
+  Module* target = &unit.m_Module;
   std::string member = name;
   if (auto selected = FindModuleMember(program, unit, member)) {
     target = selected->first;
@@ -189,7 +189,7 @@ TypeAlias* FindGenericAlias(Program& program, Unit& unit,
     return nullptr;
   }
   auto* found = FindAlias(*target, member);
-  if (!found || (found->generics.empty() && !any)) {
+  if (!found || (found->m_Generics.empty() && !any)) {
     return nullptr;
   }
   *owner = target;

@@ -39,17 +39,17 @@ namespace {
 std::expected<InstanceVerdicts, std::string> LoadInstanceVerdicts(
     const Program& program, const Instantiator& inst, const Partition& result) {
   const size_t n = result.instances.size();
-  if (n == 0 || program.units.empty() || !InstanceVerdictCacheEnabled() ||
+  if (n == 0 || program.m_Units.empty() || !InstanceVerdictCacheEnabled() ||
       RecheckMode() == "fault" ||
-      (program.body_summaries && !program.body_summaries->read)) {
+      (program.m_BodySummaries && !program.m_BodySummaries->m_Read)) {
     InstanceVerdicts bypass(n);
     bypass.stats.new_count = n;
     return bypass;
   }
 
   Digest secret;
-  if (program.body_summaries) {
-    secret = program.body_summaries->secret;
+  if (program.m_BodySummaries) {
+    secret = program.m_BodySummaries->m_Secret;
   } else {
     auto loaded = LoadOrCreateCacheSecret();
     if (!loaded) {
@@ -167,8 +167,8 @@ void CheckInstanceVerdicts(Program& program, const Instantiator& inst,
                            Partition& result, uint64_t* borrow_work) {
   auto loaded_decision = LoadInstanceVerdicts(program, inst, result);
   if (!loaded_decision) {
-    if (!program.units.empty() && program.units[0]->source) {
-      Source& src = *program.units[0]->source;
+    if (!program.m_Units.empty() && program.m_Units[0]->m_Source) {
+      Source& src = *program.m_Units[0]->m_Source;
       RecordFailure(src, Diagnostic{"E9000", loaded_decision.error(), {0, 0},
                                     src.Locate({0, 0})});
     }
@@ -181,19 +181,19 @@ void CheckInstanceVerdicts(Program& program, const Instantiator& inst,
                    inst.WorkCounters());
 
   const bool has_errors = std::any_of(
-      program.units.begin(), program.units.end(), [](const auto& u) {
+      program.m_Units.begin(), program.m_Units.end(), [](const auto& u) {
         return u && u->source && !u->source->m_Diagnostics.empty();
       });
   if (!has_errors && next_cache) {
     if (const auto dir = InstanceVerdictCacheDirectory()) {
       Digest secret;
-      if (program.body_summaries) {
-        secret = program.body_summaries->secret;
+      if (program.m_BodySummaries) {
+        secret = program.m_BodySummaries->m_Secret;
       } else {
         auto loaded = LoadOrCreateCacheSecret();
         if (!loaded) {
-          if (!program.units.empty() && program.units[0]->source) {
-            Source& src = *program.units[0]->source;
+          if (!program.m_Units.empty() && program.m_Units[0]->m_Source) {
+            Source& src = *program.m_Units[0]->m_Source;
             RecordFailure(src, Diagnostic{"E9000", loaded.error(), {0, 0},
                                           src.Locate({0, 0})});
           }

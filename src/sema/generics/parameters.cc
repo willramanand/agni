@@ -19,12 +19,12 @@ namespace Agni {
 bool TypeMentionsParameter(const Type& t) {
   // RF2.d.6 (F-035): `ArenaList<&Fn(&mut Pass<T>)>` is parametric through the
   // Fn leaf's params, so a generic body's clone substitutes it.
-  return t.form == Type::Parameter || (t.traits && t.traits->parametric) ||
-         (t.form == Type::Array && t.length_expr != nullptr) ||
-         (t.element && TypeMentionsParameter(*t.element)) ||
-         (t.error && TypeMentionsParameter(*t.error)) ||
-         ((t.signature_leaf() || t.is_tuple_type()) &&
-          std::ranges::any_of(*t.params, [](const Type& p) {
+  return t.m_Form == Type::Form::Parameter || (t.m_Traits && t.m_Traits->m_Parametric) ||
+         (t.m_Form == Type::Form::Array && t.m_LengthExpr != nullptr) ||
+         (t.m_Element && TypeMentionsParameter(*t.m_Element)) ||
+         (t.m_Error && TypeMentionsParameter(*t.m_Error)) ||
+         ((t.SignatureLeaf() || t.IsTupleType()) &&
+          std::ranges::any_of(*t.m_Params, [](const Type& p) {
             return TypeMentionsParameter(p);
           }));
 }
@@ -34,33 +34,33 @@ namespace {
 // Validate parameters in declaration order so the first failure is stable.
 void ValidateParameter(const Unit& unit, const GenericParam& p,
                        std::set<std::string>& names, bool function) {
-  auto& source = *unit.source;
-  if (p.const_type && (p.const_type->form != Type::Named ||
-                       p.const_type->args || !p.const_type->integer())) {
+  auto& source = *unit.m_Source;
+  if (p.m_ConstType && (p.m_ConstType->m_Form != Type::Form::Named ||
+                       p.m_ConstType->m_Args || !p.m_ConstType->Integer())) {
     RecordThreadStop(source, "E0102",
-                     "const parameter '" + p.name +
-                         "' needs an integer type (`const " + p.name +
+                     "const parameter '" + p.m_Name +
+                         "' needs an integer type (`const " + p.m_Name +
                          ": usize`)",
-                     p.span);
+                     p.m_Span);
     return;
   }
-  if (!names.insert(p.name).second) {
+  if (!names.insert(p.m_Name).second) {
     RecordThreadStop(source, "E0101",
-                     "duplicate type parameter '" + p.name + "'", p.span);
+                     "duplicate type parameter '" + p.m_Name + "'", p.m_Span);
     return;
   }
-  if (function && unit.imports.contains(p.name)) {
+  if (function && unit.m_Imports.contains(p.m_Name)) {
     std::string message = "type parameter '";
-    message.append(p.name).append("' is named like the module alias '");
-    message.append(p.name).append("'; rename one");
-    RecordThreadStop(source, "E0101", std::move(message), p.span);
+    message.append(p.m_Name).append("' is named like the module alias '");
+    message.append(p.m_Name).append("'; rename one");
+    RecordThreadStop(source, "E0101", std::move(message), p.m_Span);
     return;
   }
-  Type probe{p.name};
-  if (probe.bits() || p.name == "void" || p.name == "Self") {
+  Type probe{p.m_Name};
+  if (probe.Bits() || p.m_Name == "void" || p.m_Name == "Self") {
     RecordThreadStop(
         source, "E0102",
-        "type parameter '" + p.name + "' shadows a builtin type", p.span);
+        "type parameter '" + p.m_Name + "' shadows a builtin type", p.m_Span);
     return;
   }
 }
@@ -71,8 +71,8 @@ void ValidateParameter(const Unit& unit, const GenericParam& p,
 // and root rechecking.
 Type ScopedParameter(const Unit& unit, Span site, const std::string& name) {
   Type t{name};
-  t.form = Type::Parameter;
-  t.parameter_scope = unit.module.name + ':' + std::to_string(site.m_Start);
+  t.m_Form = Type::Form::Parameter;
+  t.m_ParameterScope = unit.m_Module.m_Name + ':' + std::to_string(site.m_Start);
   return t;
 }
 
@@ -82,19 +82,19 @@ void RefuseMemberGenerics(Source& source,
   if (!generics.empty()) {
     RecordThreadStop(source, "E0901",
                      std::string("generic ") + kind + " are not supported",
-                     generics.front().span);
+                     generics.front().m_Span);
     return;
   }
 }
 
 // Bounds are resolved in the signature pass, once all interfaces are declared.
 void DeclareGenerics(const Unit& unit, Function& f) {
-  if (f.generics.empty()) {
+  if (f.m_Generics.empty()) {
     return;
   }
   std::set<std::string> names;
-  for (size_t i = 0; i < f.generics.size(); ++i) {
-    auto& p = f.generics[i];
+  for (size_t i = 0; i < f.m_Generics.size(); ++i) {
+    auto& p = f.m_Generics[i];
 
     ValidateParameter(unit, p, names, /*function=*/true);
     if (HasThreadBail()) {
@@ -105,28 +105,28 @@ void DeclareGenerics(const Unit& unit, Function& f) {
     // bounds (including a narrowing of linear). In that case all owner
     // parameters belong to the new binder. Synthetic sealed receivers use the
     // method's own site.
-    Span site = p.span;
-    if (i < f.owner_bounds.size()) {
-      site = f.owner_bounds[i].span;
-    } else if (p.span.m_End == 0 ||
-               (f.conformance_statement && i < f.owner_generics)) {
-      site = f.span;
+    Span site = p.m_Span;
+    if (i < f.m_OwnerBounds.size()) {
+      site = f.m_OwnerBounds[i].m_Span;
+    } else if (p.m_Span.m_End == 0 ||
+               (f.m_ConformanceStatement && i < f.m_OwnerGenerics)) {
+      site = f.m_Span;
     }
-    p.type = ScopedParameter(unit, site, p.name);
+    p.m_Type = ScopedParameter(unit, site, p.m_Name);
   }
 }
 
 bool DeclareTypeGenerics(const Unit& unit, std::vector<GenericParam>& generics,
                          bool allow_const) {
-  auto& source = *unit.source;
+  auto& source = *unit.m_Source;
   std::set<std::string> names;
   for (auto& p : generics) {
     // D484: struct / enum const params take integer types; alias ones wait
     // (c6).
-    if (p.const_type && !allow_const) {
+    if (p.m_ConstType && !allow_const) {
       RecordThreadStop(source, "E0901",
                        "const parameters on generic aliases are not checked yet",
-                       p.span);
+                       p.m_Span);
       return false;
     }
 
@@ -134,7 +134,7 @@ bool DeclareTypeGenerics(const Unit& unit, std::vector<GenericParam>& generics,
     if (HasThreadBail()) {
       return false;
     }
-    p.type = ScopedParameter(unit, p.span, p.name);
+    p.m_Type = ScopedParameter(unit, p.m_Span, p.m_Name);
   }
   return !generics.empty();
 }
@@ -144,36 +144,36 @@ bool DeclareTypeGenerics(const Unit& unit, std::vector<GenericParam>& generics,
 // answers only instances meeting them; a call on another instance is E0414).
 // Anything else re-spelled is E0419.
 bool ConstHeadParamMatches(const GenericParam& decl, const GenericParam& head) {
-  if (decl.name != head.name || head.linear || head.ref || head.fn_bound ||
-      !head.bounds.empty()) {
+  if (decl.m_Name != head.m_Name || head.m_Linear || head.m_Ref || head.m_FnBound ||
+      !head.m_Bounds.empty()) {
     return false;
   }
-  if (!head.const_type) {
+  if (!head.m_ConstType) {
     return true;
   }
-  return head.const_type->form == Type::Named && !head.const_type->args &&
-         head.const_type->name == decl.const_type->name;
+  return head.m_ConstType->m_Form == Type::Form::Named && !head.m_ConstType->m_Args &&
+         head.m_ConstType->m_Name == decl.m_ConstType->m_Name;
 }
 void MergeOwnerBounds(const Function& f, const std::string& owner,
                       std::vector<GenericParam>& generics, Source* source) {
-  bool fits = f.owner_bounds.size() == generics.size();
+  bool fits = f.m_OwnerBounds.size() == generics.size();
   for (size_t i = 0; fits && i < generics.size(); ++i) {
-    const auto& written = f.owner_bounds[i];
+    const auto& written = f.m_OwnerBounds[i];
     // RF2.d.3 (D1071): `linear` may be re-spelled only where the owner declares
     // it; leaving it out narrows the member to non-linear arguments (see
     // below).
-    fits = generics[i].const_type
+    fits = generics[i].m_ConstType
                ? ConstHeadParamMatches(generics[i], written)
-               : (written.name == generics[i].name && !written.const_type &&
-                  (!written.linear || generics[i].linear) && !written.ref &&
-                  !written.fn_bound);
+               : (written.m_Name == generics[i].m_Name && !written.m_ConstType &&
+                  (!written.m_Linear || generics[i].m_Linear) && !written.m_Ref &&
+                  !written.m_FnBound);
   }
   if (!fits) {
     if (source) {
       std::string params;
       for (const auto& g : generics) {
         params += params.empty() ? "" : ", ";
-        params += g.name;
+        params += g.m_Name;
       }
       std::string message = "a bounded member re-spells every parameter of ";
       message += owner;
@@ -182,40 +182,40 @@ void MergeOwnerBounds(const Function& f, const std::string& owner,
       message += ">, in order, only to add bounds (`fn ";
       message += owner;
       message += '<';
-      message += generics.empty() ? std::string("T") : generics[0].name;
+      message += generics.empty() ? std::string("T") : generics[0].m_Name;
       message += ": ops::Eq";
       message += generics.size() > 1 ? ", ..>." : ">.";
-      message += f.name.substr(f.name.find('.') + 1);
+      message += f.m_Name.substr(f.m_Name.find('.') + 1);
       message += "`)";
       RecordThreadStop(*source, "E0419", std::move(message),
-                       f.owner_bounds_span);
+                       f.m_OwnerBoundsSpan);
     }
     return;
   }
   for (size_t i = 0; i < generics.size(); ++i) {
     auto& p = generics[i];
-    const auto& written = f.owner_bounds[i];
+    const auto& written = f.m_OwnerBounds[i];
     // D1071: `fn List<T>.clear` on `struct List<linear T>` would drop linear
     // elements, so a re-spelled param without `linear` admits only non-linear
     // arguments (E0126).
-    if (!p.const_type) {
-      p.linear = written.linear;
+    if (!p.m_ConstType) {
+      p.m_Linear = written.m_Linear;
     }
-    p.bound_args.resize(p.bounds.size());
-    for (size_t j = 0; j < written.bounds.size(); ++j) {
-      p.bounds.push_back(written.bounds[j]);
-      p.bound_args.push_back(
-          j < written.bound_args.size() ? written.bound_args[j] : nullptr);
+    p.m_BoundArgs.resize(p.m_Bounds.size());
+    for (size_t j = 0; j < written.m_Bounds.size(); ++j) {
+      p.m_Bounds.push_back(written.m_Bounds[j]);
+      p.m_BoundArgs.push_back(
+          j < written.m_BoundArgs.size() ? written.m_BoundArgs[j] : nullptr);
     }
   }
 }
 
 bool NeedsSubstitution(const Type& t) {
-  return t.form == Type::Parameter || (t.traits && t.traits->parametric) ||
-         (t.form == Type::Array && t.length_expr != nullptr) ||
-         (t.element && NeedsSubstitution(*t.element)) ||
-         (t.error && NeedsSubstitution(*t.error)) ||
-         (t.params && std::ranges::any_of(*t.params, [](const Type& p) {
+  return t.m_Form == Type::Form::Parameter || (t.m_Traits && t.m_Traits->m_Parametric) ||
+         (t.m_Form == Type::Form::Array && t.m_LengthExpr != nullptr) ||
+         (t.m_Element && NeedsSubstitution(*t.m_Element)) ||
+         (t.m_Error && NeedsSubstitution(*t.m_Error)) ||
+         (t.m_Params && std::ranges::any_of(*t.m_Params, [](const Type& p) {
             return NeedsSubstitution(p);
           }));
 }

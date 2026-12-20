@@ -37,20 +37,20 @@ namespace Agni {
 
 // H3.1b3: whether `t` names a `c union` (member access unsafe, E0612).
 bool CUnionType(const Program& program, const Type& t) {
-  if (t.form != Type::Named || !program.structures) {
+  if (t.m_Form != Type::Form::Named || !program.m_Structures) {
     return false;
   }
-  const auto found = program.structures->find(t.name.str());
-  return found != program.structures->end() && found->second->c_union;
+  const auto found = program.m_Structures->find(t.m_Name.Str());
+  return found != program.m_Structures->end() && found->second->m_CUnion;
 }
 // H3.2a: the record `t` names when it is `@layout::packed[(N)]`, else null.
 const Structure* PackedRecord(const Program& program, const Type& t) {
-  if (t.form != Type::Named || !program.structures) {
+  if (t.m_Form != Type::Form::Named || !program.m_Structures) {
     return nullptr;
   }
-  const auto found = program.structures->find(t.name.str());
-  return found != program.structures->end() && !found->second->c_union &&
-                 layout::PackedCap(found->second->annotations) != 0
+  const auto found = program.m_Structures->find(t.m_Name.Str());
+  return found != program.m_Structures->end() && !found->second->m_CUnion &&
+                 layout::PackedCap(found->second->m_Annotations) != 0
              ? found->second
              : nullptr;
 }
@@ -59,13 +59,13 @@ const Structure* PackedRecord(const Program& program, const Type& t) {
 // that validate both lists at the same point.
 const char* BuiltinArgumentError(const Expr& call, size_t types,
                                  std::optional<size_t> values) {
-  const auto count = call.type_args ? call.type_args->size() : 0;
-  if (count != types || (values && call.args.size() != *values)) {
+  const auto count = call.m_TypeArgs ? call.m_TypeArgs->size() : 0;
+  if (count != types || (values && call.m_Args.size() != *values)) {
     return "E0127";
   }
-  if (call.type_args) {
-    for (const auto& argument : *call.type_args) {
-      if (argument.value) {
+  if (call.m_TypeArgs) {
+    for (const auto& argument : *call.m_TypeArgs) {
+      if (argument.m_Value) {
         return "E0102";
       }
     }
@@ -77,14 +77,14 @@ bool ModuleShadowsName(const Unit& unit, std::string_view name) {
   if (FindImportedSymbol(unit, std::string(name))) {
     return true;
   }
-  const auto& m = unit.module;
+  const auto& m = unit.m_Module;
   auto has = [&](const auto& items) {
     return std::ranges::any_of(
         items, [&](const auto& item) { return item.name == name; });
   };
-  return has(m.functions) || has(m.constants) || has(m.globals) ||
-         has(m.structures) || has(m.enumerations) || has(m.aliases) ||
-         has(m.interfaces);
+  return has(m.m_Functions) || has(m.m_Constants) || has(m.m_Globals) ||
+         has(m.m_Structures) || has(m.m_Enumerations) || has(m.m_Aliases) ||
+         has(m.m_Interfaces);
 }
 
 // D671: `size_of` / `align_of` / `offset_of` named by a call
@@ -92,21 +92,21 @@ bool ModuleShadowsName(const Unit& unit, std::string_view name) {
 // `$size_of` when not shadowed), else empty.
 std::optional<std::string> LayoutQueryName(Program& program, Unit& unit,
                                            const Expr& e) {
-  if (e.kind != Expr::Call) {
+  if (e.m_Kind != Expr::Call) {
     return std::nullopt;
   }
-  auto selected = FindModuleMember(program, unit, e.text);
+  auto selected = FindModuleMember(program, unit, e.m_Text);
   if (!selected &&
-      (e.text == "size_of" || e.text == "align_of" || e.text == "offset_of") &&
-      !ModuleShadowsName(unit, e.text)) {
-    selected = FindModuleMember(program, unit, "$" + e.text);
+      (e.m_Text == "size_of" || e.m_Text == "align_of" || e.m_Text == "offset_of") &&
+      !ModuleShadowsName(unit, e.m_Text)) {
+    selected = FindModuleMember(program, unit, "$" + e.m_Text);
   }
   if (!selected) {
     return std::nullopt;
   }
   const auto& name = selected->second;
   if ((name != "size_of" && name != "align_of" && name != "offset_of") ||
-      program.builtin_family(*selected->first, name) != BuiltinFamily::Memory) {
+      program.BuiltinFamily(*selected->first, name) != BuiltinFamily::Memory) {
     return std::nullopt;
   }
   return name;
@@ -124,38 +124,38 @@ uint64_t OffsetPath(const Program& program, const Unit& unit, const Type& root,
     return 0;
   }
   auto& source = *source_ptr;
-  if (call.args.size() != 1) {
+  if (call.m_Args.size() != 1) {
     RecordThreadStop(source, "E0834",
                      "memory::offset_of<T>(.field.path) takes one field path",
-                     call.span);
+                     call.m_Span);
     return 0;
   }
   std::vector<std::pair<std::string, Span>> path;
-  const Expr* step = call.args[0].get();
-  while (step->kind == Expr::Member) {
-    path.emplace_back(step->text, step->span);
-    step = step->args[0].get();
+  const Expr* step = call.m_Args[0].Get();
+  while (step->m_Kind == Expr::Member) {
+    path.emplace_back(step->m_Text, step->m_Span);
+    step = step->m_Args[0].Get();
   }
-  if (step->kind != Expr::Variant || !step->text.starts_with('.') ||
-      !step->args.empty() || step->parenthesized) {
+  if (step->m_Kind != Expr::Variant || !step->m_Text.starts_with('.') ||
+      !step->m_Args.empty() || step->m_Parenthesized) {
     RecordThreadStop(source, "E0834",
                      "offset_of needs a field path `.field.path`",
-                     call.args[0]->span);
+                     call.m_Args[0]->m_Span);
     return 0;
   }
-  path.emplace_back(step->text.substr(1), step->span);
+  path.emplace_back(step->m_Text.substr(1), step->m_Span);
   std::reverse(path.begin(), path.end());
   Type at = root;
   std::vector<size_t> indices;
   std::vector<Type> parents;  // the record type each path step indexes
   for (const auto& [name, span] : path) {
-    const auto found = at.form == Type::Named
-                           ? program.structures->find(at.name)
-                           : program.structures->end();
-    if (found == program.structures->end()) {
+    const auto found = at.m_Form == Type::Form::Named
+                           ? program.m_Structures->find(at.m_Name)
+                           : program.m_Structures->end();
+    if (found == program.m_Structures->end()) {
       RecordThreadStop(source, "E0834",
                        "offset_of path steps into `" +
-                           display_diagnostic_type(program, at) +
+                           DisplayDiagnosticType(program, at) +
                            "`, which is not a struct; the path never goes "
                            "through references, "
                            "pointers, views, enums or arrays",
@@ -163,23 +163,23 @@ uint64_t OffsetPath(const Program& program, const Unit& unit, const Type& root,
       return 0;
     }
     const auto& structure = *found->second;
-    const auto& fields = structure.fields;
+    const auto& fields = structure.m_Fields;
     const auto field =
         std::find_if(fields.begin(), fields.end(),
-                     [&](const Field& f) { return f.name == name; });
+                     [&](const Field& f) { return f.m_Name == name; });
     if (field == fields.end()) {
       RecordThreadStop(source, "E0834",
                        "offset_of path: unknown field '" + name + "' on " +
-                           display_diagnostic_type(program, at),
+                           DisplayDiagnosticType(program, at),
                        span);
       return 0;
     }
-    if (structure.module_name != unit.module.name &&
-        (!structure.public_symbol || !field->public_symbol ||
-         PackageHidden(program, unit, *field, structure.module_name))) {
+    if (structure.m_ModuleName != unit.m_Module.m_Name &&
+        (!structure.m_PublicSymbol || !field->m_PublicSymbol ||
+         PackageHidden(program, unit, *field, structure.m_ModuleName))) {
       RecordThreadStop(
           source, "E0111",
-          "field '" + name + "' is private to module " + structure.module_name,
+          "field '" + name + "' is private to module " + structure.m_ModuleName,
           span);
       return 0;
     }
@@ -192,7 +192,7 @@ uint64_t OffsetPath(const Program& program, const Unit& unit, const Type& root,
     }
     indices.push_back(static_cast<size_t>(field - fields.begin()));
     parents.push_back(at);
-    at = field->type;
+    at = field->m_Type;
   }
   lowering::IrTypes types;
   std::set<std::string> open;
@@ -200,18 +200,18 @@ uint64_t OffsetPath(const Program& program, const Unit& unit, const Type& root,
   if (!laid) {
     RecordThreadStop(source, "E0834",
                      "offset_of needs a laid-out struct; `" +
-                         display_diagnostic_type(program, root) +
+                         DisplayDiagnosticType(program, root) +
                          "` is not one here (a generic parameter answers per "
                          "instance only for "
                          "size_of / align_of)",
-                     call.span);
+                     call.m_Span);
     return 0;
   }
   // H3.3a: a bitfield record's bytes are opaque to FieldOffset; the engine
   // places its fields.
   const auto bitfield_record = [&](const Type& t) -> const Structure* {
-    const auto found = program.structures->find(t.name);
-    return found != program.structures->end() && !found->second->c_union &&
+    const auto found = program.m_Structures->find(t.m_Name);
+    return found != program.m_Structures->end() && !found->second->m_CUnion &&
                    layout::HasBitfields(*found->second)
                ? found->second
                : nullptr;
@@ -238,16 +238,16 @@ uint64_t OffsetPath(const Program& program, const Unit& unit, const Type& root,
     }
     if (const auto* record = bitfield_record(parents[i])) {
       std::vector<StorageLayout> own;
-      own.reserve(record->fields.size());
-      for (const auto& member : record->fields) {
+      own.reserve(record->m_Fields.size());
+      for (const auto& member : record->m_Fields) {
         std::set<std::string> member_open;
         const auto shape =
-            CheckedIrShape(types, program, member.type, member_open);
+            CheckedIrShape(types, program, member.m_Type, member_open);
         own.push_back(layout::FieldLayout(
             {types.alloc_size(*shape), types.alignment(*shape)}, *record,
-            member, *program.target));
+            member, *program.m_Target));
       }
-      offset += layout::CStructPlaces(*record, own, *program.target)
+      offset += layout::CStructPlaces(*record, own, *program.m_Target)
                     .fields[indices[i]]
                     .byte_offset;
       continue;

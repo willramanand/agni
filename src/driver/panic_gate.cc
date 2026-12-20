@@ -54,19 +54,19 @@ struct Symbols {
 };
 
 Symbols::Symbols(const Program& program) {
-  for (const auto& unit : program.units) {
-    const auto prefix = "crux_fn_" + unit->module.name + '$';
+  for (const auto& unit : program.m_Units) {
+    const auto prefix = "crux_fn_" + unit->m_Module.m_Name + '$';
     // The source spelling of the module path (`rhift::hash`; stored dotted).
     // RF2.d.6 (F-043): a project build stores `p_<identity>.lib`; display_name
     // spells the root package's modules bare (`lib`) and a dependency's under
     // its name (`rhift::core`).
-    const std::string module = DisplayName(unit->module.name);
+    const std::string module = DisplayName(unit->m_Module.m_Name);
     // The root package's modules also answer to `<package>::<module>::name`.
     std::string qualified;
-    if (const auto dot = unit->module.name.find('.');
-        unit->module.name.starts_with("p_") && dot != std::string::npos) {
+    if (const auto dot = unit->m_Module.m_Name.find('.');
+        unit->m_Module.m_Name.starts_with("p_") && dot != std::string::npos) {
       const auto label =
-          UserText(std::string_view(unit->module.name).substr(0, dot));
+          UserText(std::string_view(unit->m_Module.m_Name).substr(0, dot));
       std::string head(label);
       head += "::";
       if (!label.starts_with("p_") && !module.starts_with(head)) {
@@ -74,18 +74,18 @@ Symbols::Symbols(const Program& program) {
         qualified += module;
       }
     }
-    for (const auto& f : unit->module.functions) {
-      if (f.link_name.empty()) {
+    for (const auto& f : unit->m_Module.m_Functions) {
+      if (f.m_LinkName.empty()) {
         continue;
       }
-      if (f.c_abi == Function::CAbi::Extern ||
-          f.c_abi == Function::CAbi::Export) {
-        display.emplace(f.link_name, f.link_name);
-        if (f.c_abi == Function::CAbi::Export) {
-          exports.emplace(f.link_name, std::pair{unit.get(), &f});
+      if (f.m_CAbi == Function::CAbi::Extern ||
+          f.m_CAbi == Function::CAbi::Export) {
+        display.emplace(f.m_LinkName, f.m_LinkName);
+        if (f.m_CAbi == Function::CAbi::Export) {
+          exports.emplace(f.m_LinkName, std::pair{unit.get(), &f});
         }
-      } else if (f.link_name.starts_with(prefix)) {
-        const auto item = f.link_name.substr(prefix.size());
+      } else if (f.m_LinkName.starts_with(prefix)) {
+        const auto item = f.m_LinkName.substr(prefix.size());
         std::string shown = module;
         shown += "::";
         shown += item;
@@ -95,7 +95,7 @@ Symbols::Symbols(const Program& program) {
           alias += item;
           aliases.emplace(std::move(alias), shown);
         }
-        display.emplace(f.link_name, std::move(shown));
+        display.emplace(f.m_LinkName, std::move(shown));
       }
     }
   }
@@ -167,7 +167,7 @@ bool ReadPanicAllowlist(const Program& program, Source& report,
                 "`@target::os(..)` takes windows, linux, macos, none or uefi";
             return fail("E0005", where);
           }
-          matches = matches || os == std::string_view(program.target->os);
+          matches = matches || os == std::string_view(program.m_Target->os);
         }
         line = Trim(std::string_view(line).substr(close + 1));
         if (!matches) {
@@ -284,9 +284,9 @@ std::expected<void, SummaryStale> CheckPanicReachability(
     message +=
         "; remove the panic or list the function in --panic-allowlist with a "
         "reason";
-    Diagnostic d{"E0613", std::move(message), function->span, std::nullopt};
-    if (unit->source != &report) {
-      d.m_Location = unit->source->Locate(function->span);
+    Diagnostic d{"E0613", std::move(message), function->m_Span, std::nullopt};
+    if (unit->m_Source != &report) {
+      d.m_Location = unit->m_Source->Locate(function->m_Span);
     }
     RecordFailure(report, std::move(d));
   }

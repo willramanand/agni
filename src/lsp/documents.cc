@@ -336,11 +336,11 @@ Json Server::DumpAnalysis(Document& document, const Json& params) {
     raw.push_back(diagnostic.m_Code + ' ' + span(diagnostic.m_Span) + ' ' +
                   diagnostic.m_Message);
   }
-  for (const auto& reference : analysis->index.references) {
-    references.push_back(std::to_string(reference.kind) + '|' + reference.file +
-                         '|' + span(reference.span) + '|' + reference.target +
-                         '|' + span(reference.declaration) + '|' +
-                         reference.detail);
+  for (const auto& reference : analysis->index.m_References) {
+    references.push_back(std::to_string(reference.m_Kind) + '|' + reference.m_File +
+                         '|' + span(reference.m_Span) + '|' + reference.m_Target +
+                         '|' + span(reference.m_Declaration) + '|' +
+                         reference.m_Detail);
   }
   for (const auto& [path, at] : analysis->imports) {
     imports.push_back(path + ' ' + span(at));
@@ -352,44 +352,44 @@ Json Server::DumpAnalysis(Document& document, const Json& params) {
   state.Set("raw_diagnostics", std::move(raw_json))
       .Set("references", sorted(std::move(references)))
       .Set("imports", sorted(std::move(imports)));
-  if (analysis->program && !analysis->program->units.empty()) {
+  if (analysis->program && !analysis->program->m_Units.empty()) {
     const auto& program = *analysis->program;
     std::vector<std::string> units, nominal, layouts, functions, inactive;
-    for (const auto& unit : program.units) {
-      units.push_back(unit->source->m_Path + ' ' + unit->module.name);
+    for (const auto& unit : program.m_Units) {
+      units.push_back(unit->m_Source->m_Path + ' ' + unit->m_Module.m_Name);
     }
     std::set<const Enumeration*> shapes;
-    for (const auto& shape : program.result_shapes) {
+    for (const auto& shape : program.m_ResultShapes) {
       shapes.insert(shape.get());
     }
-    if (program.structures) {
-      for (const auto& [key, structure] : *program.structures) {
-        nominal.push_back("struct " + key + ' ' + structure->module_name);
+    if (program.m_Structures) {
+      for (const auto& [key, structure] : *program.m_Structures) {
+        nominal.push_back("struct " + key + ' ' + structure->m_ModuleName);
       }
     }
-    if (program.enumerations) {
-      for (const auto& [key, enumeration] : *program.enumerations) {
+    if (program.m_Enumerations) {
+      for (const auto& [key, enumeration] : *program.m_Enumerations) {
         nominal.push_back(shapes.contains(enumeration)
                               ? "shape " + key + ' ' +
-                                    display_type(enumeration->type)
-                              : "enum " + key + ' ' + enumeration->module_name);
+                                    DisplayType(enumeration->m_Type)
+                              : "enum " + key + ' ' + enumeration->m_ModuleName);
       }
     }
-    if (program.nominal_layouts) {
-      for (const auto& [key, layout] : *program.nominal_layouts) {
-        layouts.push_back(key + ' ' + std::to_string(layout.size) + ' ' +
-                          std::to_string(layout.align));
+    if (program.m_NominalLayouts) {
+      for (const auto& [key, layout] : *program.m_NominalLayouts) {
+        layouts.push_back(key + ' ' + std::to_string(layout.m_Size) + ' ' +
+                          std::to_string(layout.m_Align));
       }
     }
-    const auto& root = *program.units[0];
-    for (const auto& function : root.module.functions) {
+    const auto& root = *program.m_Units[0];
+    for (const auto& function : root.m_Module.m_Functions) {
       std::string bits;
-      for (const bool replaces : function.replaces_parameters) {
+      for (const bool replaces : function.m_ReplacesParameters) {
         bits += replaces ? '1' : '0';
       }
-      functions.push_back(display_function(function) + " replaces=" + bits);
+      functions.push_back(DisplayFunction(function) + " replaces=" + bits);
     }
-    for (const auto& at : root.inactive_spans) {
+    for (const auto& at : root.m_InactiveSpans) {
       inactive.push_back(span(at));
     }
     auto units_json = Json::Array();  // load order is part of the state
@@ -403,7 +403,7 @@ Json Server::DumpAnalysis(Document& document, const Json& params) {
         .Set("inactive", sorted(std::move(inactive)))
         .Set(
             "alias_result_positions",
-            Json::Number(static_cast<int64_t>(program.alias_result_positions)));
+            Json::Number(static_cast<int64_t>(program.m_AliasResultPositions)));
   }
   return Json::Object()
       .Set("state", std::move(state))

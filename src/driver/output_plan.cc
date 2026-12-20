@@ -35,12 +35,12 @@ const Function* FuzzTargetFunction(const Program& program,
   // In a package build the root's name carries the package id
   // (`<id>.<declared>`, modules/open_unit.cc): the declared name is what the
   // user writes.
-  const auto& unit = *program.units[0];
-  const auto& root = unit.module;
+  const auto& unit = *program.m_Units[0];
+  const auto& root = unit.m_Module;
   if (const auto split = name.rfind("::"); split != std::string_view::npos) {
-    std::string_view declared = root.name;
-    const std::string prefix = unit.package_id + '.';
-    if (!unit.package_id.empty() && declared.starts_with(prefix)) {
+    std::string_view declared = root.m_Name;
+    const std::string prefix = unit.m_PackageId + '.';
+    if (!unit.m_PackageId.empty() && declared.starts_with(prefix)) {
       declared.remove_prefix(prefix.size());
     }
     std::string spelled;
@@ -52,20 +52,20 @@ const Function* FuzzTargetFunction(const Program& program,
     }
     name = name.substr(split + 2);
   }
-  for (const auto& f : root.functions) {
+  for (const auto& f : root.m_Functions) {
     // A generic fn has no body of its own to call until c4 lowers instances
     // (D115).
-    if (f.name != name || !f.generics.empty()) {
+    if (f.m_Name != name || !f.m_Generics.empty()) {
       continue;
     }
     const bool takes_bytes =
-        f.parameters.size() == 1 && f.parameters[0].type.slice() &&
-        f.parameters[0].type.form == Type::SharedReference &&
-        f.parameters[0].type.element->element &&
-        f.parameters[0].type.element->element->form == Type::Named &&
-        f.parameters[0].type.element->element->name == "u8";
-    return takes_bytes && f.result.form == Type::Named &&
-                   f.result.name == "void"
+        f.m_Parameters.size() == 1 && f.m_Parameters[0].m_Type.Slice() &&
+        f.m_Parameters[0].m_Type.m_Form == Type::Form::SharedReference &&
+        f.m_Parameters[0].m_Type.m_Element->m_Element &&
+        f.m_Parameters[0].m_Type.m_Element->m_Element->m_Form == Type::Form::Named &&
+        f.m_Parameters[0].m_Type.m_Element->m_Element->m_Name == "u8";
+    return takes_bytes && f.m_Result.m_Form == Type::Form::Named &&
+                   f.m_Result.m_Name == "void"
                ? &f
                : nullptr;
   }
@@ -89,7 +89,7 @@ bool PrepareBuildOutput(FileSession& session, const FilePlan& file_plan,
     // executables.
     file_request.output =
         state_root / "build" /
-        (program.units[0]->module.name + "-" + file_request.target + "-obj");
+        (program.m_Units[0]->m_Module.m_Name + "-" + file_request.target + "-obj");
     if (auto ok = TryRequireNoLinks({}, file_request.output.parent_path(),
                                     "build output directory");
         !ok) {
@@ -104,7 +104,7 @@ bool PrepareBuildOutput(FileSession& session, const FilePlan& file_plan,
                         file_request.library_kind == "reloadable";
     file_request.output =
         state_root / "build" /
-        ((windows ? "" : "lib") + program.units[0]->module.name +
+        ((windows ? "" : "lib") + program.m_Units[0]->m_Module.m_Name +
          (windows ? (shared ? ".dll" : ".lib") : (shared ? ".so" : ".a")));
     if (auto ok = TryRequireNoLinks({}, file_request.output.parent_path(),
                                     "build output directory");
@@ -114,7 +114,7 @@ bool PrepareBuildOutput(FileSession& session, const FilePlan& file_plan,
   }
   if (file_request.output.empty()) {
     file_request.output = state_root / "build" /
-                          (program.units[0]->module.name +
+                          (program.m_Units[0]->m_Module.m_Name +
 #ifdef _WIN32
                            ".exe"
 #else

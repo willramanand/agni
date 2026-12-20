@@ -119,10 +119,10 @@ bool BundleHasReplaceBit(const PackageSnapshot& snap,
                                 tmp_fixups)) {
       continue;
     }
-    for (const auto& f : tmp_mod.functions) {
-      if (((f.public_symbol && !tmp_mod.is_pkg_only(f.name)) ||
-           f.conformance_statement.has_value()) &&
-          std::ranges::any_of(f.replaces_parameters,
+    for (const auto& f : tmp_mod.m_Functions) {
+      if (((f.m_PublicSymbol && !tmp_mod.IsPkgOnly(f.m_Name)) ||
+           f.m_ConformanceStatement.has_value()) &&
+          std::ranges::any_of(f.m_ReplacesParameters,
                               [](bool b) { return b; })) {
         return true;
       }
@@ -450,7 +450,7 @@ std::expected<void, std::string> SnapshotPlan::Load(
           bool dep_hydrate_ok = true;
           if (std_snapshot) {
             const bool any_std =
-                std::ranges::any_of(dep_program.units, [](const auto& u) {
+                std::ranges::any_of(dep_program.m_Units, [](const auto& u) {
                   return u && u->shipped_std && u->snapshot_hydrated;
                 });
             const std::size_t std_h =
@@ -469,7 +469,7 @@ std::expected<void, std::string> SnapshotPlan::Load(
                 continue;
               }
               const bool any_up =
-                  std::ranges::any_of(dep_program.units, [&](const auto& u) {
+                  std::ranges::any_of(dep_program.m_Units, [&](const auto& u) {
                     return u && !u->shipped_std && u->package_id == up_id &&
                            u->snapshot_hydrated;
                   });
@@ -505,31 +505,31 @@ std::expected<void, std::string> SnapshotPlan::Load(
               continue;
             }
           }
-          dep_program.library_build = true;
+          dep_program.m_LibraryBuild = true;
           const auto report = progress::CurrentPassReport();
           check_package_for_snapshot(dep_program, &report);
           if (HasThreadBail()) {
             ClearThreadBail();
             continue;
           }
-          check_borrows(dep_program, timings.counters.borrow_work, false,
+          CheckBorrows(dep_program, timings.counters.borrow_work, false,
                         nullptr, &report);
           if (HasThreadBail()) {
             ClearThreadBail();
             continue;
           }
           ReportPinning(dep_program, dep_source, PinningFailure::kCollect);
-          async_transform(dep_program, false, report.m_Work);
+          AsyncTransform(dep_program, false, report.m_Work);
           if (HasThreadBail()) {
             ClearThreadBail();
             continue;
           }
           bool dep_units_clean =
-              dep_program.phases_complete && dep_program.borrows_checked &&
+              dep_program.m_PhasesComplete && dep_program.m_BorrowsChecked &&
               dep_source.m_Diagnostics.empty() && dep_source.m_Warnings.empty();
-          for (const auto& u : dep_program.units) {
-            if (!u || !u->source || !u->source->m_Diagnostics.empty() ||
-                !u->source->m_Warnings.empty()) {
+          for (const auto& u : dep_program.m_Units) {
+            if (!u || !u->m_Source || !u->m_Source->m_Diagnostics.empty() ||
+                !u->m_Source->m_Warnings.empty()) {
               dep_units_clean = false;
               break;
             }

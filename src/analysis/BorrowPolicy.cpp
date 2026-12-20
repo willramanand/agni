@@ -7,49 +7,52 @@
 #include "borrow/options/BorrowOptions.hpp"
 #include "platform/Environment.hpp"
 
-namespace Agni {
-namespace {
+namespace Agni
+{
+namespace
+{
 // D424: an individual differential test can explicitly select either engine.
-thread_local std::optional<bool> dense_override;
-}  // namespace
+thread_local std::optional<bool> g_DenseOverride;
+} // namespace
 
-void set_borrow_engine_for_testing(std::optional<bool> dense) {
-  dense_override = dense;
+void SetBorrowEngineForTesting(std::optional<bool> dense)
+{
+    g_DenseOverride = dense;
 }
 
-Agni::Borrow::BorrowOptions ReadBorrowOptions() {
-  Agni::Borrow::BorrowOptions options;
-  options.m_Forced = dense_override.has_value();
-  bool dense = false;
-  if (options.m_Forced) {
-    dense = *dense_override;
-  } else {
-    const auto dense_env = TryEnvironmentValue("AGNI_INTERNAL_BORROW_DENSE");
-    dense = dense_env && *dense_env == "1";
-  }
-  options.m_Engine =
-      dense ? Agni::Borrow::Engine::Dense : Agni::Borrow::Engine::Sparse;
-  const auto fault_env =
-      TryEnvironmentValue("AGNI_INTERNAL_BORROW_SPARSE_FAULT");
-  const std::string fault =
-      (fault_env && *fault_env) ? **fault_env : std::string{};
-  options.m_Fault = Agni::Borrow::ParseFault(fault);
-  options.m_SkippedSite = Agni::Borrow::ParseSkippedNote(fault);
-  const auto small_env = TryEnvironmentValue("AGNI_INTERNAL_BORROW_SMALL");
-  options.m_SmallBodyBytes = Agni::Borrow::ParseSmallBodyBytes(
-      (small_env && *small_env) ? **small_env : std::string{});
-  const auto crosscheck_env =
-      TryEnvironmentValue("AGNI_INTERNAL_SPARSE_CROSSCHECK");
-  options.m_Crosscheck = crosscheck_env && *crosscheck_env == "1";
-  const auto liveness_env = TryEnvironmentValue("AGNI_INTERNAL_LIVENESS_WORK");
-  options.m_LivenessReport = liveness_env && *liveness_env == "1";
-  const auto share_env = TryEnvironmentValue("AGNI_INTERNAL_BORROW_SHARE");
-  options.m_ShareDisabled = share_env && *share_env == "0";
-  const auto close_env = TryEnvironmentValue("AGNI_INTERNAL_CLOSE_CHECK");
-  options.m_CloseCheck = close_env && *close_env == "1";
-  const auto log_env = TryEnvironmentValue("AGNI_INTERNAL_BORROW_LOG");
-  options.m_LogDirectory = log_env ? *log_env : std::nullopt;
-  return options;
+auto ReadBorrowOptions() -> Agni::Borrow::BorrowOptions
+{
+    Agni::Borrow::BorrowOptions options;
+    options.m_Forced = g_DenseOverride.has_value();
+    bool dense = false;
+    if (options.m_Forced)
+    {
+        dense = *g_DenseOverride;
+    }
+    else
+    {
+        const auto k_DenseEnv = TryEnvironmentValue("AGNI_INTERNAL_BORROW_DENSE");
+        dense = k_DenseEnv && *k_DenseEnv == "1";
+    }
+    options.m_Engine = dense ? Agni::Borrow::Engine::Dense : Agni::Borrow::Engine::Sparse;
+    const auto k_FaultEnv = TryEnvironmentValue("AGNI_INTERNAL_BORROW_SPARSE_FAULT");
+    const std::string k_Fault = (k_FaultEnv && *k_FaultEnv) ? **k_FaultEnv : std::string{};
+    options.m_Fault = Agni::Borrow::ParseFault(k_Fault);
+    options.m_SkippedSite = Agni::Borrow::ParseSkippedNote(k_Fault);
+    const auto k_SmallEnv = TryEnvironmentValue("AGNI_INTERNAL_BORROW_SMALL");
+    options.m_SmallBodyBytes =
+        Agni::Borrow::ParseSmallBodyBytes((k_SmallEnv && *k_SmallEnv) ? **k_SmallEnv : std::string{});
+    const auto k_CrosscheckEnv = TryEnvironmentValue("AGNI_INTERNAL_SPARSE_CROSSCHECK");
+    options.m_Crosscheck = k_CrosscheckEnv && *k_CrosscheckEnv == "1";
+    const auto k_LivenessEnv = TryEnvironmentValue("AGNI_INTERNAL_LIVENESS_WORK");
+    options.m_LivenessReport = k_LivenessEnv && *k_LivenessEnv == "1";
+    const auto k_ShareEnv = TryEnvironmentValue("AGNI_INTERNAL_BORROW_SHARE");
+    options.m_ShareDisabled = k_ShareEnv && *k_ShareEnv == "0";
+    const auto k_CloseEnv = TryEnvironmentValue("AGNI_INTERNAL_CLOSE_CHECK");
+    options.m_CloseCheck = k_CloseEnv && *k_CloseEnv == "1";
+    const auto k_LogEnv = TryEnvironmentValue("AGNI_INTERNAL_BORROW_LOG");
+    options.m_LogDirectory = k_LogEnv ? *k_LogEnv : std::nullopt;
+    return options;
 }
 
-}  // namespace Agni
+} // namespace Agni

@@ -74,7 +74,7 @@ static int probe(int argc, char** argv) {
             try {
                 Agni::check(program, true);
                 uint64_t work = 0;
-                Agni::check_borrows(program, work);
+                Agni::CheckBorrows(program, work);
                 const auto cgus = Agni::PlanPartition(program, false);
                 std::printf("target %s %s\n", target.name, target.llvm_triple);
                 for (size_t i = 0; i < cgus.cgus.size(); ++i) {
@@ -98,8 +98,8 @@ static int probe(int argc, char** argv) {
                 }
             } catch (...) {
                 source.Report(false, {}, "check", target.name);
-                for (const auto& unit : program.units) { // the diagnostics, then fail
-                    unit->source->Report(false, {}, "check", target.name);
+                for (const auto& unit : program.m_Units) { // the diagnostics, then fail
+                    unit->m_Source->Report(false, {}, "check", target.name);
                 }
                 throw;
             }

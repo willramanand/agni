@@ -34,29 +34,29 @@ std::unique_ptr<Function> Instantiator::MakeAsyncInstance(
     Function& f, const Structure& op_template, const Function& poll,
     const std::vector<Type>& args) {
   auto& mutable_program = MutableProgram();
-  mutable_program.partition_mutated_async = true;
+  mutable_program.m_PartitionMutatedAsync = true;
   const Type op_type =
       operation_instance_type(mutable_program, op_template, args);
-  auto& op = *mutable_program.structures->at(op_type.name);
+  auto& op = *mutable_program.m_Structures->at(op_type.m_Name);
   auto made = std::make_unique<Function>();
   auto& p = *made;
-  p.name = poll.name;
-  p.link_name = instance_link_name(poll.link_name, args);
-  p.span = poll.span;
-  p.public_symbol = poll.public_symbol;
-  p.receiver = poll.receiver;
-  p.method_type = op.type;
-  p.instance = true;
-  p.parameters = poll.parameters;
-  p.parameters[0].type = Type::compose(Type::MutableReference, op.type);
-  p.result = Substitute(poll.result);
-  p.async_body = &f;
-  f.async_function = true;
-  f.async_op = &op;
-  f.async_poll = &p;
-  op.async_fn = &f;
-  async_transform_instance(mutable_program,
-                           *program_.units[current_unit_]->source, f,
+  p.m_Name = poll.m_Name;
+  p.m_LinkName = InstanceLinkName(poll.m_LinkName, args);
+  p.m_Span = poll.m_Span;
+  p.m_PublicSymbol = poll.m_PublicSymbol;
+  p.m_Receiver = poll.m_Receiver;
+  p.m_MethodType = op.m_Type;
+  p.m_Instance = true;
+  p.m_Parameters = poll.m_Parameters;
+  p.m_Parameters[0].m_Type = Type::Compose(Type::Form::MutableReference, op.m_Type);
+  p.m_Result = Substitute(poll.m_Result);
+  p.m_AsyncBody = &f;
+  f.m_AsyncFunction = true;
+  f.m_AsyncOp = &op;
+  f.m_AsyncPoll = &p;
+  op.m_AsyncFn = &f;
+  AsyncTransformInstance(mutable_program,
+                           *program_.m_Units[current_unit_]->m_Source, f,
                            WorkCounters());
   frames_.push_back(&op);
   return made;
@@ -67,7 +67,7 @@ void Instantiator::FinishFrameLayouts() {
     return;
   }
   auto& mutable_program = MutableProgram();
-  mutable_program.partition_mutated_async = true;
+  mutable_program.m_PartitionMutatedAsync = true;
   RemeasureAsyncFrames(mutable_program, frames_);
   for (const auto& [name, storage] : structural_storage_) {
     CheckStorage(storage.type, storage.unit, storage.span);

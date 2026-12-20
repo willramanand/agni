@@ -29,11 +29,11 @@ namespace Agni {
 
 namespace {
 Unit* LookupUnit(const Program& program, const Module& module) {
-  if (program.check_index) {
-    return program.check_index->Declarations().UnitFor(module);
+  if (program.m_CheckIndex) {
+    return program.m_CheckIndex->Declarations().UnitFor(module);
   }
-  for (auto& u : program.units) {
-    if (&u->module == &module) {
+  for (auto& u : program.m_Units) {
+    if (&u->m_Module == &module) {
       return u.get();
     }
   }
@@ -51,7 +51,7 @@ Module* ExactModule(Program& program, Unit& unit, const std::string& prefix) {
   // Every unit is owned mutable by `program`; exact_unit is const only to serve
   // the LSP.
   const auto* found = exact_unit(program, unit, prefix);
-  return found ? &const_cast<Unit*>(found)->module : nullptr;
+  return found ? &const_cast<Unit*>(found)->m_Module : nullptr;
 }
 // `prefix::name` through a module import: the module and the member's name in
 // it. A member the module only re-exports (`pub import`, R5.3d) resolves to the
@@ -64,24 +64,24 @@ std::pair<Module*, std::string> ExactMember(Program& program, Unit& unit,
   if (!found) {
     return {nullptr, name};
   }
-  if (auto re = found->imported_symbols.find(name);
-      found != &unit && re != found->imported_symbols.end() &&
-      re->second.reexported) {
-    return {&program.units[re->second.unit]->module, re->second.name};
+  if (auto re = found->m_ImportedSymbols.find(name);
+      found != &unit && re != found->m_ImportedSymbols.end() &&
+      re->second.m_Reexported) {
+    return {&program.m_Units[re->second.m_Unit]->m_Module, re->second.m_Name};
   }
-  return {&const_cast<Unit*>(found)->module, name};
+  return {&const_cast<Unit*>(found)->m_Module, name};
 }
 std::optional<std::pair<Module*, std::string>> FindModuleMember(
     Program& program, Unit& unit, const std::string& name) {
   if (const auto* symbol = FindImportedSymbol(unit, name)) {
-    return std::pair{&program.units[symbol->unit]->module, symbol->name};
+    return std::pair{&program.m_Units[symbol->m_Unit]->m_Module, symbol->m_Name};
   }
   auto boundary = name.find_last_of('.');
   while (boundary != std::string::npos) {
     if (const auto* symbol =
             FindImportedSymbol(unit, name.substr(0, boundary))) {
-      return std::pair{&program.units[symbol->unit]->module,
-                       symbol->name + name.substr(boundary)};
+      return std::pair{&program.m_Units[symbol->m_Unit]->m_Module,
+                       symbol->m_Name + name.substr(boundary)};
     }
     if (const auto* found =
             exact_unit(program, unit, name.substr(0, boundary))) {
@@ -89,15 +89,15 @@ std::optional<std::pair<Module*, std::string>> FindModuleMember(
       // R5.3d: `facade::X` names what the facade's `pub import` re-exports: the
       // defining declaration (same identity), never a copy in the facade.
       const auto first = rest.find('.');
-      if (auto re = found->imported_symbols.find(rest.substr(0, first));
-          found != &unit && re != found->imported_symbols.end() &&
-          re->second.reexported) {
+      if (auto re = found->m_ImportedSymbols.find(rest.substr(0, first));
+          found != &unit && re != found->m_ImportedSymbols.end() &&
+          re->second.m_Reexported) {
         return std::pair{
-            &program.units[re->second.unit]->module,
-            re->second.name +
+            &program.m_Units[re->second.m_Unit]->m_Module,
+            re->second.m_Name +
                 (first == std::string::npos ? "" : rest.substr(first))};
       }
-      return std::pair{&const_cast<Unit*>(found)->module, std::move(rest)};
+      return std::pair{&const_cast<Unit*>(found)->m_Module, std::move(rest)};
     }
     boundary = boundary == 0 ? std::string::npos
                              : name.find_last_of('.', boundary - 1);
@@ -106,24 +106,24 @@ std::optional<std::pair<Module*, std::string>> FindModuleMember(
   // symbol: its static members (`CStr.from_bytes_with_nul_unchecked`) live in
   // the lang item's leaf module.
   const auto root = name.find('.');
-  if (const auto builtin = unit.builtin_types.find(name.substr(0, root));
-      root != std::string::npos && builtin != unit.builtin_types.end()) {
+  if (const auto builtin = unit.m_BuiltinTypes.find(name.substr(0, root));
+      root != std::string::npos && builtin != unit.m_BuiltinTypes.end()) {
     const std::string_view internal = LangItemSpec(builtin->second).m_Path;
     const auto dot = internal.rfind('.');
     const std::string_view mod_name = internal.substr(0, dot);
-    if (program.check_index) {
+    if (program.m_CheckIndex) {
       const auto found =
-          program.check_index->Declarations().UnitsNamed(mod_name);
+          program.m_CheckIndex->Declarations().UnitsNamed(mod_name);
       if (!found.empty()) {
         return std::pair{
-            &found.front()->module,
+            &found.front()->m_Module,
             std::string(internal.substr(dot + 1)) + name.substr(root)};
       }
     } else {
-      for (auto& candidate : program.units) {
-        if (candidate->module.name == mod_name) {
+      for (auto& candidate : program.m_Units) {
+        if (candidate->m_Module.m_Name == mod_name) {
           return std::pair{
-              &candidate->module,
+              &candidate->m_Module,
               std::string(internal.substr(dot + 1)) + name.substr(root)};
         }
       }
@@ -134,13 +134,13 @@ std::optional<std::pair<Module*, std::string>> FindModuleMember(
 
 std::expected<const Constant*, std::string> FindConstant(
     const Module& module, const std::string& name) {
-  if (!module.constant_index) {
+  if (!module.m_ConstantIndex) {
     return std::unexpected("constant lookup before the declare pass");
   }
-  auto found = module.constant_index->find(name);
-  return found == module.constant_index->end()
+  auto found = module.m_ConstantIndex->find(name);
+  return found == module.m_ConstantIndex->end()
              ? nullptr
-             : &module.constants[found->second];
+             : &module.m_Constants[found->second];
 }
 
 const Constant* LookupConstantOrAbort(const Module& module,
@@ -159,8 +159,8 @@ namespace {
 // first matching declaration. The latter also checks visibility and arity.
 const Interface* LookupInterface(Program& program, Unit& unit,
                                  const Type& written, Module*& home) {
-  std::string name = written.name;
-  home = &unit.module;
+  std::string name = written.m_Name;
+  home = &unit.m_Module;
   if (auto dot = name.rfind('.'); dot != std::string::npos) {
     std::tie(home, name) =
         ExactMember(program, unit, name.substr(0, dot), name.substr(dot + 1));
@@ -170,8 +170,8 @@ const Interface* LookupInterface(Program& program, Unit& unit,
   if (!home) {
     return nullptr;
   }
-  for (const auto& candidate : home->interfaces) {
-    if (candidate.name != name) {
+  for (const auto& candidate : home->m_Interfaces) {
+    if (candidate.m_Name != name) {
       continue;
     }
 
@@ -192,7 +192,7 @@ const Interface* FindWrittenInterface(Program& program, Unit& unit,
 
 const Interface* ReferenceInterface(Program& program, Unit& unit,
                                     const Type& written, Span span) {
-  if (written.form != Type::Named) {
+  if (written.m_Form != Type::Form::Named) {
     return nullptr;
   }
   Module* home = nullptr;
@@ -206,22 +206,22 @@ const Interface* ReferenceInterface(Program& program, Unit& unit,
     return nullptr;
   }
   auto& source = *source_ptr;
-  if (home != &unit.module && !candidate.public_symbol) {
+  if (home != &unit.m_Module && !candidate.m_PublicSymbol) {
     RecordThreadStop(
         source, "E0111",
-        "interface '" + written.name + "' is private to module " + home->name,
+        "interface '" + written.m_Name + "' is private to module " + home->m_Name,
         span);
     return nullptr;
   }
-  if (!candidate.generics.empty() || written.args) {
+  if (!candidate.m_Generics.empty() || written.m_Args) {
     RecordThreadStop(source, "E0901",
-                     "a reference to generic interface '" + written.name +
+                     "a reference to generic interface '" + written.m_Name +
                          "' (dynamic dispatch) is not implemented",
                      span);
     return nullptr;
   }
-  if (const auto info = FindDeprecation(candidate.annotations)) {
-    EmitDeprecationWarning(program, unit, source, span, candidate.name, *info,
+  if (const auto info = FindDeprecation(candidate.m_Annotations)) {
+    EmitDeprecationWarning(program, unit, source, span, candidate.m_Name, *info,
                            &candidate);
   }
 
@@ -229,32 +229,32 @@ const Interface* ReferenceInterface(Program& program, Unit& unit,
 }
 
 // R4d d1: the interface an interface reference's referent names
-// (Type::Interface).
+// (Type::Form::Interface).
 const Interface* InterfaceOf(const Program& program, const Type& referent) {
-  const std::string& name = referent.name;
+  const std::string& name = referent.m_Name;
   const auto dot = name.rfind('.');
   if (dot == std::string::npos) {
     return nullptr;
   }
   const std::string_view mod_name = std::string_view(name).substr(0, dot);
   const std::string_view iface_name = std::string_view(name).substr(dot + 1);
-  if (program.check_index) {
+  if (program.m_CheckIndex) {
     for (const Unit* u :
-         program.check_index->Declarations().UnitsNamed(mod_name)) {
-      for (const auto& candidate : u->module.interfaces) {
-        if (candidate.name == iface_name) {
+         program.m_CheckIndex->Declarations().UnitsNamed(mod_name)) {
+      for (const auto& candidate : u->m_Module.m_Interfaces) {
+        if (candidate.m_Name == iface_name) {
           return &candidate;
         }
       }
     }
     return nullptr;
   }
-  for (const auto& u : program.units) {
-    if (u->module.name != mod_name) {
+  for (const auto& u : program.m_Units) {
+    if (u->m_Module.m_Name != mod_name) {
       continue;
     }
-    for (const auto& candidate : u->module.interfaces) {
-      if (candidate.name == iface_name) {
+    for (const auto& candidate : u->m_Module.m_Interfaces) {
+      if (candidate.m_Name == iface_name) {
         return &candidate;
       }
     }

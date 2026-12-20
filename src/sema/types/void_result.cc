@@ -55,7 +55,7 @@ void VoidResultUse::Fail(const Program& p, Source& source, Span span,
                         site->caller.Locate(site->use)};
   if (site->callback && site->declaration) {
     diagnostic.m_Related.push_back(
-        {site->declaration->Locate(site->callback->span),
+        {site->declaration->Locate(site->callback->m_Span),
          "callable bound declared here"});
   }
   diagnostic.m_Related.push_back({source.Locate(span), std::move(reason)});

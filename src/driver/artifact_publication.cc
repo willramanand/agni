@@ -72,14 +72,14 @@ void PublishBuiltObjects(const Program& program, const Partition& cgus,
           if (fit == cgus.functions.end()) {
             return false;
           }
-          if (fit->second->instance &&
+          if (fit->second->m_Instance &&
               !std_instance_fns.contains(fit->second)) {
             return false;
           }
           const auto uit = cgus.function_units.find(fit->second);
           if (uit == cgus.function_units.end() || uit->second == 0 ||
-              uit->second >= program.units.size() ||
-              !program.units[uit->second]->shipped_std) {
+              uit->second >= program.m_Units.size() ||
+              !program.m_Units[uit->second]->m_ShippedStd) {
             return false;
           }
         }

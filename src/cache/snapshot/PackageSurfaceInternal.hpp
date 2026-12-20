@@ -21,17 +21,17 @@ namespace Agni::snapshot_internal {
 
 inline bool IsPkgExportedName(const Module& m, bool public_symbol,
                               std::string_view name) {
-  return public_symbol && !m.is_pkg_only(name);
+  return public_symbol && !m.IsPkgOnly(name);
 }
 
 inline bool IsPkgExportedFn(const Module& m, const Function& f) {
-  return (f.public_symbol && !m.is_pkg_only(f.name)) ||
-         f.conformance_statement.has_value();
+  return (f.m_PublicSymbol && !m.IsPkgOnly(f.m_Name)) ||
+         f.m_ConformanceStatement.has_value();
 }
 
 inline bool FnContributesInlineBody(const Function& f) {
-  return !f.inline_hint.empty() || f.const_fn || !f.generics.empty() ||
-         f.default_body_template || f.has_default_body || f.async_function;
+  return !f.m_InlineHint.empty() || f.m_ConstFn || !f.m_Generics.empty() ||
+         f.m_DefaultBodyTemplate || f.m_HasDefaultBody || f.m_AsyncFunction;
 }
 
 void WriteFnDeclSignature(BinWriter& w, AstWriter& aw, const Function& f);

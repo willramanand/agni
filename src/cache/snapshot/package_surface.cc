@@ -41,16 +41,16 @@ SplitSurfaceHash ComputePackageSplitSurface(const Program& program,
                                             std::string_view package_id) {
   std::unordered_set<size_t> owned_set;
   std::vector<size_t> owned_indices;
-  for (size_t i = 0; i < program.units.size(); ++i) {
-    const auto& u = *program.units[i];
-    if (!u.shipped_std && u.package_id == package_id) {
+  for (size_t i = 0; i < program.m_Units.size(); ++i) {
+    const auto& u = *program.m_Units[i];
+    if (!u.m_ShippedStd && u.m_PackageId == package_id) {
       owned_set.insert(i);
       owned_indices.push_back(i);
     }
   }
   std::sort(
       owned_indices.begin(), owned_indices.end(), [&](size_t a, size_t b) {
-        return program.units[a]->module.name < program.units[b]->module.name;
+        return program.m_Units[a]->m_Module.m_Name < program.m_Units[b]->m_Module.m_Name;
       });
 
   const PtrLookup ptrs = PtrLookup::BuildFiltered(program, owned_set, true);
@@ -75,88 +75,88 @@ SplitSurfaceHash ComputePackageSplitSurface(const Program& program,
   PkgReachState reach;
   std::unordered_map<std::string, const Constant*> pkg_default_consts;
   for (const size_t idx : owned_indices) {
-    const auto& u = *program.units[idx];
-    for (const auto& s : u.module.structures) {
-      if (!s.type.name.empty()) {
-        reach.structs_by_name.emplace(s.type.name.str(),
-                                      std::pair{&s, &u.module});
+    const auto& u = *program.m_Units[idx];
+    for (const auto& s : u.m_Module.m_Structures) {
+      if (!s.m_Type.m_Name.Empty()) {
+        reach.structs_by_name.emplace(s.m_Type.m_Name.Str(),
+                                      std::pair{&s, &u.m_Module});
       }
     }
-    for (const auto& e : u.module.enumerations) {
-      if (!e.type.name.empty()) {
-        reach.enums_by_name.emplace(e.type.name.str(),
-                                    std::pair{&e, &u.module});
+    for (const auto& e : u.m_Module.m_Enumerations) {
+      if (!e.m_Type.m_Name.Empty()) {
+        reach.enums_by_name.emplace(e.m_Type.m_Name.Str(),
+                                    std::pair{&e, &u.m_Module});
       }
     }
-    for (const auto& f : u.module.functions) {
-      reach.owned_fn_modules.emplace(&f, &u.module);
-      if (!f.link_name.empty()) {
-        reach.fns_by_link.emplace(f.link_name, std::pair{&f, &u.module});
+    for (const auto& f : u.m_Module.m_Functions) {
+      reach.owned_fn_modules.emplace(&f, &u.m_Module);
+      if (!f.m_LinkName.empty()) {
+        reach.fns_by_link.emplace(f.m_LinkName, std::pair{&f, &u.m_Module});
       }
     }
-    for (const auto& c : u.module.constants) {
-      if (!c.link_name.empty()) {
-        reach.consts_by_link.emplace(c.link_name, std::pair{&c, &u.module});
+    for (const auto& c : u.m_Module.m_Constants) {
+      if (!c.m_LinkName.empty()) {
+        reach.consts_by_link.emplace(c.m_LinkName, std::pair{&c, &u.m_Module});
       }
-      if (c.name.starts_with("$default$")) {
-        pkg_default_consts.emplace(u.module.name + "::" + c.name, &c);
+      if (c.m_Name.starts_with("$default$")) {
+        pkg_default_consts.emplace(u.m_Module.m_Name + "::" + c.m_Name, &c);
       }
     }
   }
 
   for (const size_t idx : owned_indices) {
-    const auto& u = *program.units[idx];
-    const auto& m = u.module;
-    dw.WriteString(m.name);
+    const auto& u = *program.m_Units[idx];
+    const auto& m = u.m_Module;
+    dw.WriteString(m.m_Name);
 
     std::vector<const Import*> pub_imports;
-    for (const auto& imp : m.imports) {
-      if (imp.public_symbol) {
+    for (const auto& imp : m.m_Imports) {
+      if (imp.m_PublicSymbol) {
         pub_imports.push_back(&imp);
       }
     }
     dw.WriteVarUint(pub_imports.size());
     for (const Import* imp : pub_imports) {
-      dw.WriteString(imp->path);
-      dw.WriteString(imp->alias);
-      daw.WriteTargetPreds(imp->target_conditions);
+      dw.WriteString(imp->m_Path);
+      dw.WriteString(imp->m_Alias);
+      daw.WriteTargetPreds(imp->m_TargetConditions);
     }
 
     // 1. Structures (plus field defaults `$default$...`!)
-    for (const auto& s : m.structures) {
-      if (!IsPkgExportedName(m, s.public_symbol, s.name)) {
+    for (const auto& s : m.m_Structures) {
+      if (!IsPkgExportedName(m, s.m_PublicSymbol, s.m_Name)) {
         continue;
       }
       reach.MarkStruct(&s, &m);
-      dw.WriteString(s.name);
-      dw.WriteString(s.module_name);
-      daw.WriteType(s.type);
-      daw.WriteGenericParams(s.generics);
+      dw.WriteString(s.m_Name);
+      dw.WriteString(s.m_ModuleName);
+      daw.WriteType(s.m_Type);
+      daw.WriteGenericParams(s.m_Generics);
       bool has_private_fields = false;
-      for (const auto& fld : s.fields) {
-        if (fld.public_symbol && !fld.package_only) {
+      for (const auto& fld : s.m_Fields) {
+        if (fld.m_PublicSymbol && !fld.m_PackageOnly) {
           dw.WriteBool(true);
-          dw.WriteString(fld.name);
-          daw.WriteType(fld.type);
-          dw.WriteBool(fld.has_default);
-          daw.WriteBuiltinAnns(fld.annotations);
-          daw.WriteUserAnns(fld.user_annotations);
-          if (fld.has_default) {
+          dw.WriteString(fld.m_Name);
+          daw.WriteType(fld.m_Type);
+          dw.WriteBool(fld.m_HasDefault);
+          daw.WriteBuiltinAnns(fld.m_Annotations);
+          daw.WriteUserAnns(fld.m_UserAnnotations);
+          if (fld.m_HasDefault) {
             const auto dkey =
-                m.name + "::" + default_constant_name(s.name, fld.name);
+                m.m_Name + "::" + DefaultConstantName(s.m_Name, fld.m_Name);
             if (const auto cit = pkg_default_consts.find(dkey);
                 cit != pkg_default_consts.end() && cit->second) {
               dw.WriteBool(true);
-              daw.WriteType(cit->second->type);
+              daw.WriteType(cit->second->m_Type);
               dw.normalize_locals_ = true;
               dw.local_sym_map_.clear();
-              daw.WriteOptExpr(cit->second->expr.get());
+              daw.WriteOptExpr(cit->second->m_Expr.Get());
               dw.local_sym_map_.clear();
               dw.normalize_locals_ = false;
               iw.local_sym_map_.clear();
-              iaw.WriteOptExpr(cit->second->expr.get());
-              if (cit->second->expr) {
-                reach.MarkExpr(*cit->second->expr);
+              iaw.WriteOptExpr(cit->second->m_Expr.Get());
+              if (cit->second->m_Expr) {
+                reach.MarkExpr(*cit->second->m_Expr);
               }
             } else {
               dw.WriteBool(false);
@@ -168,238 +168,238 @@ SplitSurfaceHash ComputePackageSplitSurface(const Program& program,
       }
       dw.WriteBool(false);
       dw.WriteBool(has_private_fields);
-      dw.WriteBool(s.c_layout);
-      dw.WriteBool(s.c_union);
-      dw.WriteBool(s.ref_struct);
-      dw.WriteBool(s.linear);
-      dw.WriteBool(s.distinct);
-      dw.WriteBool(s.c_enum);
-      dw.WriteBool(s.c_opaque);
-      daw.WriteBuiltinAnns(s.annotations);
-      daw.WriteUserAnns(s.user_annotations);
+      dw.WriteBool(s.m_CLayout);
+      dw.WriteBool(s.m_CUnion);
+      dw.WriteBool(s.m_RefStruct);
+      dw.WriteBool(s.m_Linear);
+      dw.WriteBool(s.m_Distinct);
+      dw.WriteBool(s.m_CEnum);
+      dw.WriteBool(s.m_COpaque);
+      daw.WriteBuiltinAnns(s.m_Annotations);
+      daw.WriteUserAnns(s.m_UserAnnotations);
 
       WriteStructLayoutSurface(lw, law, program, s);
 
-      bw.WriteString(s.name);
+      bw.WriteString(s.m_Name);
       uint16_t sb = 0;
-      if (s.linear) {
+      if (s.m_Linear) {
         sb |= (1u << 0);
       }
-      if (s.unsafe_share) {
+      if (s.m_UnsafeShare) {
         sb |= (1u << 1);
       }
-      if (s.unsafe_transfer) {
+      if (s.m_UnsafeTransfer) {
         sb |= (1u << 2);
       }
-      if (s.unsafe_reload_safe) {
+      if (s.m_UnsafeReloadSafe) {
         sb |= (1u << 3);
       }
-      if (s.not_share) {
+      if (s.m_NotShare) {
         sb |= (1u << 4);
       }
-      if (s.not_transfer) {
+      if (s.m_NotTransfer) {
         sb |= (1u << 5);
       }
-      if (s.not_reload_safe) {
+      if (s.m_NotReloadSafe) {
         sb |= (1u << 6);
       }
-      if (s.not_copy) {
+      if (s.m_NotCopy) {
         sb |= (1u << 7);
       }
-      if (s.promised_copy) {
+      if (s.m_PromisedCopy) {
         sb |= (1u << 8);
       }
-      if (s.promised_plain) {
+      if (s.m_PromisedPlain) {
         sb |= (1u << 9);
       }
       bw.WriteU16(sb);
-      baw.WriteFnRef(s.destructor);
-      baw.WriteCapFormulas(s.cap_formulas);
+      baw.WriteFnRef(s.m_Destructor);
+      baw.WriteCapFormulas(s.m_CapFormulas);
     }
 
     // 2. Enumerations
-    for (const auto& e : m.enumerations) {
-      if (!IsPkgExportedName(m, e.public_symbol, e.name)) {
+    for (const auto& e : m.m_Enumerations) {
+      if (!IsPkgExportedName(m, e.m_PublicSymbol, e.m_Name)) {
         continue;
       }
       reach.MarkEnum(&e, &m);
-      dw.WriteString(e.name);
-      dw.WriteString(e.module_name);
-      daw.WriteType(e.type);
-      daw.WriteOptType(e.repr_type);
-      daw.WriteGenericParams(e.generics);
-      dw.WriteBool(e.ref_enum);
-      dw.WriteBool(e.linear);
-      dw.WriteVarUint(e.variants.size());
-      for (const auto& v : e.variants) {
-        dw.WriteString(v.name);
-        dw.WriteBool(v.wraps);
-        dw.WriteBool(v.inactive);
-        dw.WriteBool(v.has_discriminant);
-        dw.WriteWide(v.discriminant_value);
-        dw.WriteVarUint(v.fields.size());
-        for (const auto& f : v.fields) {
-          dw.WriteString(f.name);
-          daw.WriteType(f.type);
+      dw.WriteString(e.m_Name);
+      dw.WriteString(e.m_ModuleName);
+      daw.WriteType(e.m_Type);
+      daw.WriteOptType(e.m_ReprType);
+      daw.WriteGenericParams(e.m_Generics);
+      dw.WriteBool(e.m_RefEnum);
+      dw.WriteBool(e.m_Linear);
+      dw.WriteVarUint(e.m_Variants.size());
+      for (const auto& v : e.m_Variants) {
+        dw.WriteString(v.m_Name);
+        dw.WriteBool(v.m_Wraps);
+        dw.WriteBool(v.m_Inactive);
+        dw.WriteBool(v.m_HasDiscriminant);
+        dw.WriteWide(v.m_DiscriminantValue);
+        dw.WriteVarUint(v.m_Fields.size());
+        for (const auto& f : v.m_Fields) {
+          dw.WriteString(f.m_Name);
+          daw.WriteType(f.m_Type);
         }
-        daw.WriteUserAnns(v.user_annotations);
+        daw.WriteUserAnns(v.m_UserAnnotations);
       }
-      daw.WriteBuiltinAnns(e.annotations);
-      daw.WriteUserAnns(e.user_annotations);
+      daw.WriteBuiltinAnns(e.m_Annotations);
+      daw.WriteUserAnns(e.m_UserAnnotations);
 
       WriteEnumLayoutSurface(lw, law, program, e);
 
-      bw.WriteString(e.name);
+      bw.WriteString(e.m_Name);
       uint16_t eb = 0;
-      if (e.linear) {
+      if (e.m_Linear) {
         eb |= (1u << 0);
       }
-      if (e.unsafe_share) {
+      if (e.m_UnsafeShare) {
         eb |= (1u << 1);
       }
-      if (e.unsafe_transfer) {
+      if (e.m_UnsafeTransfer) {
         eb |= (1u << 2);
       }
-      if (e.unsafe_reload_safe) {
+      if (e.m_UnsafeReloadSafe) {
         eb |= (1u << 3);
       }
-      if (e.not_share) {
+      if (e.m_NotShare) {
         eb |= (1u << 4);
       }
-      if (e.not_transfer) {
+      if (e.m_NotTransfer) {
         eb |= (1u << 5);
       }
-      if (e.not_reload_safe) {
+      if (e.m_NotReloadSafe) {
         eb |= (1u << 6);
       }
-      if (e.not_copy) {
+      if (e.m_NotCopy) {
         eb |= (1u << 7);
       }
-      if (e.promised_copy) {
+      if (e.m_PromisedCopy) {
         eb |= (1u << 8);
       }
-      if (e.promised_plain) {
+      if (e.m_PromisedPlain) {
         eb |= (1u << 9);
       }
       bw.WriteU16(eb);
-      baw.WriteFnRef(e.destructor);
-      baw.WriteCapFormulas(e.cap_formulas);
+      baw.WriteFnRef(e.m_Destructor);
+      baw.WriteCapFormulas(e.m_CapFormulas);
     }
 
     // 3. Interfaces
-    for (const auto& iface : m.interfaces) {
-      if (!IsPkgExportedName(m, iface.public_symbol, iface.name)) {
+    for (const auto& iface : m.m_Interfaces) {
+      if (!IsPkgExportedName(m, iface.m_PublicSymbol, iface.m_Name)) {
         continue;
       }
-      dw.WriteString(iface.name);
-      dw.WriteString(iface.module_name);
-      dw.WriteBool(iface.unsafe_interface);
-      daw.WriteGenericParams(iface.generics);
-      daw.WriteBuiltinAnns(iface.annotations);
-      dw.WriteVarUint(iface.requirements.size());
-      for (const auto& req : iface.requirements) {
+      dw.WriteString(iface.m_Name);
+      dw.WriteString(iface.m_ModuleName);
+      dw.WriteBool(iface.m_UnsafeInterface);
+      daw.WriteGenericParams(iface.m_Generics);
+      daw.WriteBuiltinAnns(iface.m_Annotations);
+      dw.WriteVarUint(iface.m_Requirements.size());
+      for (const auto& req : iface.m_Requirements) {
         WriteFnDeclSignature(dw, daw, req);
         WriteFnBorrowSurface(bw, baw, req);
-        reach.MarkType(req.result);
-        for (const auto& p : req.parameters) {
-          reach.MarkType(p.type);
+        reach.MarkType(req.m_Result);
+        for (const auto& p : req.m_Parameters) {
+          reach.MarkType(p.m_Type);
         }
-        if (req.has_default_body && req.body) {
-          reach.MarkStmt(*req.body);
+        if (req.m_HasDefaultBody && req.m_Body) {
+          reach.MarkStmt(*req.m_Body);
           dw.normalize_locals_ = true;
           dw.local_sym_map_.clear();
-          daw.WriteOptStmt(req.body.get());
+          daw.WriteOptStmt(req.m_Body.Get());
           dw.local_sym_map_.clear();
           dw.normalize_locals_ = false;
           iw.local_sym_map_.clear();
-          iw.WriteString(iface.name);
-          iw.WriteString(req.name);
-          iaw.WriteOptStmt(req.body.get());
+          iw.WriteString(iface.m_Name);
+          iw.WriteString(req.m_Name);
+          iaw.WriteOptStmt(req.m_Body.Get());
         }
       }
-      dw.WriteVarUint(iface.types.size());
-      for (const auto& at : iface.types) {
-        dw.WriteString(at.name);
-        daw.WriteOptType(at.type);
-        dw.WriteBool(at.ref);
-        daw.WriteGenericParams(at.bound);
+      dw.WriteVarUint(iface.m_Types.size());
+      for (const auto& at : iface.m_Types) {
+        dw.WriteString(at.m_Name);
+        daw.WriteOptType(at.m_Type);
+        dw.WriteBool(at.m_Ref);
+        daw.WriteGenericParams(at.m_Bound);
       }
-      dw.WriteVarUint(iface.constants.size());
-      for (const auto& ac : iface.constants) {
-        dw.WriteString(ac.name);
-        daw.WriteType(ac.type);
+      dw.WriteVarUint(iface.m_Constants.size());
+      for (const auto& ac : iface.m_Constants) {
+        dw.WriteString(ac.m_Name);
+        daw.WriteType(ac.m_Type);
       }
     }
 
     // 4. Functions (exported signatures vs borrow contract vs
     // inline/generic/const bodies)
-    for (const auto& f : m.functions) {
+    for (const auto& f : m.m_Functions) {
       if (!IsPkgExportedFn(m, f)) {
         continue;
       }
       WriteFnDeclSignature(dw, daw, f);
       WriteFnBorrowSurface(bw, baw, f);
-      reach.MarkType(f.result);
-      for (const auto& p : f.parameters) {
-        reach.MarkType(p.type);
+      reach.MarkType(f.m_Result);
+      for (const auto& p : f.m_Parameters) {
+        reach.MarkType(p.m_Type);
       }
       if (FnContributesInlineBody(f)) {
         reach.visited_fns.insert(&f);
-        if (f.body) {
-          reach.MarkStmt(*f.body);
+        if (f.m_Body) {
+          reach.MarkStmt(*f.m_Body);
         }
-        if (f.async_function && f.async_poll && f.async_poll->body) {
-          reach.MarkStmt(*f.async_poll->body);
+        if (f.m_AsyncFunction && f.m_AsyncPoll && f.m_AsyncPoll->m_Body) {
+          reach.MarkStmt(*f.m_AsyncPoll->m_Body);
         }
         iw.local_sym_map_.clear();
-        iw.WriteString(f.name);
-        iw.WriteString(f.inline_hint);
-        iw.WriteBool(f.const_fn);
-        iaw.WriteGenericParams(f.generics);
-        iaw.WriteOptStmt(f.body.get());
-        if (f.async_function && f.async_poll && f.async_poll->body) {
-          iaw.WriteOptStmt(f.async_poll->body.get());
+        iw.WriteString(f.m_Name);
+        iw.WriteString(f.m_InlineHint);
+        iw.WriteBool(f.m_ConstFn);
+        iaw.WriteGenericParams(f.m_Generics);
+        iaw.WriteOptStmt(f.m_Body.Get());
+        if (f.m_AsyncFunction && f.m_AsyncPoll && f.m_AsyncPoll->m_Body) {
+          iaw.WriteOptStmt(f.m_AsyncPoll->m_Body.Get());
         }
       }
     }
 
     // 5. Exported constants, aliases, statics
-    for (const auto& c : m.constants) {
-      if (!IsPkgExportedName(m, c.public_symbol, c.name)) {
+    for (const auto& c : m.m_Constants) {
+      if (!IsPkgExportedName(m, c.m_PublicSymbol, c.m_Name)) {
         continue;
       }
       reach.visited_consts.insert(&c);
-      reach.MarkType(c.type);
-      if (c.expr) {
-        reach.MarkExpr(*c.expr);
+      reach.MarkType(c.m_Type);
+      if (c.m_Expr) {
+        reach.MarkExpr(*c.m_Expr);
       }
-      dw.WriteString(c.name);
-      dw.WriteString(c.link_name);
-      daw.WriteType(c.type);
+      dw.WriteString(c.m_Name);
+      dw.WriteString(c.m_LinkName);
+      daw.WriteType(c.m_Type);
       iw.local_sym_map_.clear();
-      iw.WriteString(c.name);
-      iaw.WriteOptExpr(c.expr.get());
+      iw.WriteString(c.m_Name);
+      iaw.WriteOptExpr(c.m_Expr.Get());
     }
-    for (const auto& al : m.aliases) {
-      if (!IsPkgExportedName(m, al.public_symbol, al.name)) {
+    for (const auto& al : m.m_Aliases) {
+      if (!IsPkgExportedName(m, al.m_PublicSymbol, al.m_Name)) {
         continue;
       }
-      reach.MarkType(al.target);
-      if (al.resolved) {
-        reach.MarkType(*al.resolved);
+      reach.MarkType(al.m_Target);
+      if (al.m_Resolved) {
+        reach.MarkType(*al.m_Resolved);
       }
-      dw.WriteString(al.name);
-      daw.WriteType(al.target);
-      daw.WriteGenericParams(al.generics);
-      daw.WriteOptType(al.resolved);
+      dw.WriteString(al.m_Name);
+      daw.WriteType(al.m_Target);
+      daw.WriteGenericParams(al.m_Generics);
+      daw.WriteOptType(al.m_Resolved);
     }
-    for (const auto& g : m.globals) {
-      if (g.is_static && IsPkgExportedName(m, g.public_symbol, g.name)) {
-        reach.MarkType(g.type);
-        dw.WriteString(g.name);
-        dw.WriteString(g.link_name);
-        daw.WriteType(g.type);
-        dw.WriteBool(g.mutable_binding);
+    for (const auto& g : m.m_Globals) {
+      if (g.m_IsStatic && IsPkgExportedName(m, g.m_PublicSymbol, g.m_Name)) {
+        reach.MarkType(g.m_Type);
+        dw.WriteString(g.m_Name);
+        dw.WriteString(g.m_LinkName);
+        daw.WriteType(g.m_Type);
+        dw.WriteBool(g.m_MutableBinding);
       }
     }
   }
@@ -409,67 +409,67 @@ SplitSurfaceHash ComputePackageSplitSurface(const Program& program,
   std::sort(reach.extra_private_structs.begin(),
             reach.extra_private_structs.end(),
             [](const Structure* a, const Structure* b) {
-              return std::tie(a->module_name, a->name) <
-                     std::tie(b->module_name, b->name);
+              return std::tie(a->m_ModuleName, a->m_Name) <
+                     std::tie(b->m_ModuleName, b->m_Name);
             });
   for (const Structure* s : reach.extra_private_structs) {
     WriteStructLayoutSurface(lw, law, program, *s);
-    bw.WriteString(s->module_name);
-    bw.WriteString(s->name);
-    baw.WriteCapFormulas(s->cap_formulas);
-    iw.WriteString(s->module_name);
-    iw.WriteString(s->name);
-    iaw.WriteType(s->type);
-    iaw.WriteGenericParams(s->generics);
-    for (const auto& fld : s->fields) {
-      iw.WriteString(fld.name);
-      iaw.WriteType(fld.type);
+    bw.WriteString(s->m_ModuleName);
+    bw.WriteString(s->m_Name);
+    baw.WriteCapFormulas(s->m_CapFormulas);
+    iw.WriteString(s->m_ModuleName);
+    iw.WriteString(s->m_Name);
+    iaw.WriteType(s->m_Type);
+    iaw.WriteGenericParams(s->m_Generics);
+    for (const auto& fld : s->m_Fields) {
+      iw.WriteString(fld.m_Name);
+      iaw.WriteType(fld.m_Type);
     }
   }
   std::sort(reach.extra_private_enums.begin(), reach.extra_private_enums.end(),
             [](const Enumeration* a, const Enumeration* b) {
-              return std::tie(a->module_name, a->name) <
-                     std::tie(b->module_name, b->name);
+              return std::tie(a->m_ModuleName, a->m_Name) <
+                     std::tie(b->m_ModuleName, b->m_Name);
             });
   for (const Enumeration* e : reach.extra_private_enums) {
     WriteEnumLayoutSurface(lw, law, program, *e);
-    bw.WriteString(e->module_name);
-    bw.WriteString(e->name);
-    baw.WriteCapFormulas(e->cap_formulas);
-    iw.WriteString(e->module_name);
-    iw.WriteString(e->name);
-    iaw.WriteType(e->type);
-    iaw.WriteGenericParams(e->generics);
+    bw.WriteString(e->m_ModuleName);
+    bw.WriteString(e->m_Name);
+    baw.WriteCapFormulas(e->m_CapFormulas);
+    iw.WriteString(e->m_ModuleName);
+    iw.WriteString(e->m_Name);
+    iaw.WriteType(e->m_Type);
+    iaw.WriteGenericParams(e->m_Generics);
   }
   std::sort(reach.extra_private_fns.begin(), reach.extra_private_fns.end(),
             [](const Function* a, const Function* b) {
-              return std::tie(a->link_name, a->name) <
-                     std::tie(b->link_name, b->name);
+              return std::tie(a->m_LinkName, a->m_Name) <
+                     std::tie(b->m_LinkName, b->m_Name);
             });
   for (const Function* f : reach.extra_private_fns) {
     WriteFnDeclSignature(iw, iaw, *f);
     WriteFnBorrowSurface(bw, baw, *f);
     iw.local_sym_map_.clear();
-    iaw.WriteOptStmt(f->body.get());
+    iaw.WriteOptStmt(f->m_Body.Get());
   }
   std::sort(reach.extra_private_consts.begin(),
             reach.extra_private_consts.end(),
             [](const Constant* a, const Constant* b) {
-              return std::tie(a->link_name, a->name) <
-                     std::tie(b->link_name, b->name);
+              return std::tie(a->m_LinkName, a->m_Name) <
+                     std::tie(b->m_LinkName, b->m_Name);
             });
   for (const Constant* c : reach.extra_private_consts) {
-    iw.WriteString(c->name);
-    iw.WriteString(c->link_name);
-    iaw.WriteType(c->type);
+    iw.WriteString(c->m_Name);
+    iw.WriteString(c->m_LinkName);
+    iaw.WriteType(c->m_Type);
     iw.local_sym_map_.clear();
-    iaw.WriteOptExpr(c->expr.get());
+    iaw.WriteOptExpr(c->m_Expr.Get());
   }
 
   // Include package-owned conformances in decl digest cleanly (sorted by key
   // string).
   std::vector<std::string> conf_keys;
-  for (const auto& [k, home] : program.conformance_homes) {
+  for (const auto& [k, home] : program.m_ConformanceHomes) {
     const auto& [iface, target, args_text] = k;
     const auto mit = ptrs.mod_to_name.find(home);
     if (mit != ptrs.mod_to_name.end() &&
@@ -480,7 +480,7 @@ SplitSurfaceHash ComputePackageSplitSurface(const Program& program,
               ? std::string_view(iit->second.module_name)
               : std::string_view();
       const std::string_view iface_name =
-          iface ? std::string_view(iface->name) : std::string_view();
+          iface ? std::string_view(iface->m_Name) : std::string_view();
       std::string entry_key;
       entry_key.reserve(mod_name.size() + iface_name.size() + target.size() +
                         args_text.size() + mit->second.size() + 5);
@@ -506,20 +506,20 @@ SplitSurfaceHash ComputePackageSplitSurface(const Program& program,
   const std::string layout_bytes = lw.FinishWithStrings();
   const std::string borrow_bytes = bw.FinishWithStrings();
   const std::string inline_bytes = iw.FinishWithStrings();
-  return compute_split_surface_hash(decl_bytes, layout_bytes, borrow_bytes,
+  return ComputeSplitSurfaceHash(decl_bytes, layout_bytes, borrow_bytes,
                                     inline_bytes);
 }
 
 bool PackageHasReplaceBit(const Program& program, std::string_view package_id) {
-  for (const auto& u : program.units) {
-    if (!u || u->shipped_std || u->package_id != package_id) {
+  for (const auto& u : program.m_Units) {
+    if (!u || u->m_ShippedStd || u->m_PackageId != package_id) {
       continue;
     }
-    for (const auto& f : u->module.functions) {
-      if (!IsPkgExportedFn(u->module, f)) {
+    for (const auto& f : u->m_Module.m_Functions) {
+      if (!IsPkgExportedFn(u->m_Module, f)) {
         continue;
       }
-      if (std::ranges::any_of(f.replaces_parameters,
+      if (std::ranges::any_of(f.m_ReplacesParameters,
                               [](bool b) { return b; })) {
         return true;
       }

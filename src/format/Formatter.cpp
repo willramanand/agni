@@ -33,8 +33,8 @@ struct Item
 {
     std::string m_Text;
     Span m_Span;
-    Role m_Role = SyntaxLayout::kNone;
-    Token::Kind m_Kind = Token::kSymbol;
+    Role m_Role = SyntaxLayout::None;
+    Token::Kind m_Kind = Token::Symbol;
     bool m_Comment = false, m_LineComment = false, m_StatementEnd = false;
     char m_ArmLayout = 0; // an `if` expression arm (IfArm): 0 undecided, 1 one line, 2 broken
 };
@@ -47,41 +47,41 @@ struct Syntax
 void StatementEnds(const Stmt& statement, std::vector<size_t>& ends);
 void ExpressionEnds(const Expr& expression, std::vector<size_t>& ends)
 {
-    for (const auto& argument : expression.args)
+    for (const auto& argument : expression.m_Args)
     {
         ExpressionEnds(*argument, ends);
     }
-    for (const auto& arm : expression.arms)
+    for (const auto& arm : expression.m_Arms)
     {
-        if (arm->expr)
+        if (arm->m_Expr)
         {
-            ExpressionEnds(*arm->expr, ends);
+            ExpressionEnds(*arm->m_Expr, ends);
         }
-        if (arm->body)
+        if (arm->m_Body)
         {
-            StatementEnds(*arm->body, ends);
+            StatementEnds(*arm->m_Body, ends);
         }
     }
 }
 void StatementEnds(const Stmt& statement, std::vector<size_t>& ends)
 {
-    if (statement.kind == Stmt::Match && !statement.if_let_pattern)
+    if (statement.m_Kind == Stmt::Match && !statement.m_IfLetPattern)
     {
-        ends.push_back(statement.expr->span.m_End);
+        ends.push_back(statement.m_Expr->m_Span.m_End);
     }
-    for (const auto& child : statement.statements)
+    for (const auto& child : statement.m_Statements)
     {
         StatementEnds(*child, ends);
     }
     for (const auto* child :
-         {statement.body.get(), statement.otherwise.get(), statement.init.get(), statement.increment.get()})
+         {statement.m_Body.Get(), statement.m_Otherwise.Get(), statement.m_Init.Get(), statement.m_Increment.Get()})
     {
         if (child)
         {
             StatementEnds(*child, ends);
         }
     }
-    for (const auto* expression : {statement.expr.get(), statement.place.get(), statement.condition.get()})
+    for (const auto* expression : {statement.m_Expr.Get(), statement.m_Place.Get(), statement.m_Condition.Get()})
     {
         if (expression)
         {
@@ -93,28 +93,28 @@ auto ParseSyntax(Source& source) -> std::optional<Syntax>
 {
     Syntax result;
     Module module;
-    if (!TryValidateLexParse(source, &result.m_Trivia, {.layout = &result.m_Layout}, module) ||
+    if (!TryValidateLexParse(source, &result.m_Trivia, {.m_Layout = &result.m_Layout}, module) ||
         !source.m_Diagnostics.empty())
     {
         return std::nullopt;
     }
-    for (const auto& function : module.functions)
+    for (const auto& function : module.m_Functions)
     {
-        StatementEnds(*function.body, result.m_StatementEnds);
+        StatementEnds(*function.m_Body, result.m_StatementEnds);
     }
-    for (const auto& interface : module.interfaces)
+    for (const auto& interface : module.m_Interfaces)
     {
-        for (const auto& requirement : interface.requirements)
+        for (const auto& requirement : interface.m_Requirements)
         {
-            if (requirement.body)
+            if (requirement.m_Body)
             {
-                StatementEnds(*requirement.body, result.m_StatementEnds);
+                StatementEnds(*requirement.m_Body, result.m_StatementEnds);
             }
         }
     }
-    for (const auto& constant : module.constants)
+    for (const auto& constant : module.m_Constants)
     {
-        ExpressionEnds(*constant.expr, result.m_StatementEnds);
+        ExpressionEnds(*constant.m_Expr, result.m_StatementEnds);
     }
     const auto k_AnnotationEnds = [&](const auto& declarations)
     {
@@ -143,69 +143,69 @@ auto ParseSyntax(Source& source) -> std::optional<Syntax>
             }
         }
     };
-    for (const auto& condition : module.target_conditions)
+    for (const auto& condition : module.m_TargetConditions)
     {
-        result.m_StatementEnds.push_back(condition.span.m_End); // RF1.b: before `module`
+        result.m_StatementEnds.push_back(condition.m_Span.m_End); // RF1.b: before `module`
     }
-    k_AnnotationEnds(module.imports);
-    k_AnnotationEnds(module.functions);
-    k_AnnotationEnds(module.structures);
-    for (const auto& structure : module.structures)
+    k_AnnotationEnds(module.m_Imports);
+    k_AnnotationEnds(module.m_Functions);
+    k_AnnotationEnds(module.m_Structures);
+    for (const auto& structure : module.m_Structures)
     {
-        k_AnnotationEnds(structure.fields);
+        k_AnnotationEnds(structure.m_Fields);
     }
-    k_AnnotationEnds(module.enumerations);
-    for (const auto& enumeration : module.enumerations)
+    k_AnnotationEnds(module.m_Enumerations);
+    for (const auto& enumeration : module.m_Enumerations)
     {
-        for (const auto& variant : enumeration.variants)
+        for (const auto& variant : enumeration.m_Variants)
         {
             // H5.4b: a gated variant keeps its conditions on the variant's line (no
             // end).
-            for (const auto& annotation : variant.user_annotations)
+            for (const auto& annotation : variant.m_UserAnnotations)
             {
-                result.m_StatementEnds.push_back(annotation.span.m_End);
+                result.m_StatementEnds.push_back(annotation.m_Span.m_End);
             }
-            if (variant.discriminant)
+            if (variant.m_Discriminant)
             {
-                ExpressionEnds(*variant.discriminant, result.m_StatementEnds);
+                ExpressionEnds(*variant.m_Discriminant, result.m_StatementEnds);
             }
-            for (const auto& field : variant.fields)
+            for (const auto& field : variant.m_Fields)
             {
-                for (const auto& annotation : field.user_annotations)
+                for (const auto& annotation : field.m_UserAnnotations)
                 {
-                    result.m_StatementEnds.push_back(annotation.span.m_End);
+                    result.m_StatementEnds.push_back(annotation.m_Span.m_End);
                 }
             }
         }
     }
-    k_AnnotationEnds(module.constants);
-    k_AnnotationEnds(module.globals);
-    k_AnnotationEnds(module.aliases);
+    k_AnnotationEnds(module.m_Constants);
+    k_AnnotationEnds(module.m_Globals);
+    k_AnnotationEnds(module.m_Aliases);
     // D-C85: interfaces too (an interface without methods has no function to
     // carry them).
-    k_AnnotationEnds(module.interfaces);
+    k_AnnotationEnds(module.m_Interfaces);
     // IS1 C2: `@target::os(..) u32 impl Hash;` and `type T.Name = X;` items. List
     // items share their struct's annotations (already ended above), so only
     // statements add theirs.
-    for (const auto& conformance : module.conformances)
+    for (const auto& conformance : module.m_Conformances)
     {
-        if (conformance.statement)
+        if (conformance.m_Statement)
         {
-            for (const auto& condition : conformance.target_conditions)
+            for (const auto& condition : conformance.m_TargetConditions)
             {
-                result.m_StatementEnds.push_back(condition.span.m_End);
+                result.m_StatementEnds.push_back(condition.m_Span.m_End);
             }
         }
     }
-    k_AnnotationEnds(module.associated_definitions);
+    k_AnnotationEnds(module.m_AssociatedDefinitions);
     // c-static-assert-ed4: an annotated static_assert item breaks after its
     // annotation too.
-    k_AnnotationEnds(module.static_asserts);
-    for (const auto& global : module.globals)
+    k_AnnotationEnds(module.m_StaticAsserts);
+    for (const auto& global : module.m_Globals)
     {
-        if (global.initializer)
+        if (global.m_Initializer)
         { // null for `extern C let / var`
-            ExpressionEnds(*global.initializer, result.m_StatementEnds);
+            ExpressionEnds(*global.m_Initializer, result.m_StatementEnds);
         }
     }
     std::sort(result.m_StatementEnds.begin(), result.m_StatementEnds.end());
@@ -225,8 +225,8 @@ auto Columns(const std::string& text) -> size_t
 // rewrite); block comments are kept byte-for-byte, embedded line ends included.
 auto CommentText(const Source& source, const Trivia& trivia) -> std::string
 {
-    auto text = source.m_Text.substr(trivia.span.m_Start, trivia.span.m_End - trivia.span.m_Start);
-    if (trivia.kind == Trivia::kLineComment)
+    auto text = source.m_Text.substr(trivia.m_Span.m_Start, trivia.m_Span.m_End - trivia.m_Span.m_Start);
+    if (trivia.m_Kind == Trivia::LineComment)
     {
         while (!text.empty() && text.back() == '\r')
         {
@@ -242,17 +242,17 @@ auto DetectNewline(const Source& source, const Syntax& syntax) -> FormatOptions:
     for (const auto& trivia : syntax.m_Trivia)
     {
         size_t end = std::string::npos;
-        if (trivia.kind == Trivia::kWhitespace)
+        if (trivia.m_Kind == Trivia::Whitespace)
         {
-            end = source.m_Text.find('\n', trivia.span.m_Start);
-            if (end >= trivia.span.m_End)
+            end = source.m_Text.find('\n', trivia.m_Span.m_Start);
+            if (end >= trivia.m_Span.m_End)
             {
                 end = std::string::npos;
             }
         }
-        else if (trivia.kind == Trivia::kLineComment && trivia.span.m_End < source.m_Text.size())
+        else if (trivia.m_Kind == Trivia::LineComment && trivia.m_Span.m_End < source.m_Text.size())
         {
-            end = trivia.span.m_End; // the lexer stops a line comment at the '\n'
+            end = trivia.m_Span.m_End; // the lexer stops a line comment at the '\n'
         }
         if (end != std::string::npos)
         {
@@ -420,8 +420,8 @@ auto SpaceBetween(const Item* previous, const Item& current) -> bool
     }
     const auto& left = previous->m_Text;
     const auto& right = current.m_Text;
-    if (right == "," || right == ";" || right == ":" || right == "::" || current.m_Role == SyntaxLayout::kSuffix ||
-        current.m_Role == SyntaxLayout::kAngleClose)
+    if (right == "," || right == ";" || right == ":" || right == "::" || current.m_Role == SyntaxLayout::Suffix ||
+        current.m_Role == SyntaxLayout::AngleClose)
     {
         return false;
     }
@@ -432,44 +432,44 @@ auto SpaceBetween(const Item* previous, const Item& current) -> bool
     {
         return false;
     }
-    if (right == "." && current.m_Role != SyntaxLayout::kPrefix)
+    if (right == "." && current.m_Role != SyntaxLayout::Prefix)
     {
-        return previous->m_Kind == Token::kNumber;
+        return previous->m_Kind == Token::Number;
     }
-    if (left == "." || left == "::" || left == "(" || left == "[" || previous->m_Role == SyntaxLayout::kAngleOpen)
+    if (left == "." || left == "::" || left == "(" || left == "[" || previous->m_Role == SyntaxLayout::AngleOpen)
     {
         return false;
     }
-    if (previous->m_Role == SyntaxLayout::kPrefix)
+    if (previous->m_Role == SyntaxLayout::Prefix)
     {
         return left == "&" && right == "&";
     }
-    if (current.m_Role == SyntaxLayout::kAngleOpen)
+    if (current.m_Role == SyntaxLayout::AngleOpen)
     {
         return left == "for";
     }
     if (right == "(")
     {
-        if (current.m_Role == SyntaxLayout::kTight)
+        if (current.m_Role == SyntaxLayout::Tight)
         {
             return false;
         }
-        if (current.m_Role == SyntaxLayout::kControl && previous->m_Role == SyntaxLayout::kAngleClose)
+        if (current.m_Role == SyntaxLayout::Control && previous->m_Role == SyntaxLayout::AngleClose)
         {
             return false;
         }
-        if (current.m_Role == SyntaxLayout::kList)
+        if (current.m_Role == SyntaxLayout::List)
         {
-            if (left == ")" || left == "]" || previous->m_Role == SyntaxLayout::kAngleClose)
+            if (left == ")" || left == "]" || previous->m_Role == SyntaxLayout::AngleClose)
             {
                 return false;
             }
-            if (previous->m_Kind == Token::kFloatNumber && !left.empty() &&
+            if (previous->m_Kind == Token::FloatNumber && !left.empty() &&
                 (std::isalpha(static_cast<unsigned char>(left.back())) || left.back() == '_'))
             {
                 return false;
             }
-            if (previous->m_Kind != Token::kWord)
+            if (previous->m_Kind != Token::Word)
             {
                 return true;
             }
@@ -484,7 +484,7 @@ auto SpaceBetween(const Item* previous, const Item& current) -> bool
     // spaced operands.
     if (right == "[")
     {
-        return current.m_Role != SyntaxLayout::kTight;
+        return current.m_Role != SyntaxLayout::Tight;
     }
     return true;
 }
@@ -500,14 +500,14 @@ class Formatter
     [[nodiscard]]
     auto Hard(Role role) const -> bool
     {
-        return role == SyntaxLayout::kBlock || role == SyntaxLayout::kMembers || role == SyntaxLayout::kEnum ||
-               role == SyntaxLayout::kMatch;
+        return role == SyntaxLayout::Block || role == SyntaxLayout::Members || role == SyntaxLayout::Enum ||
+               role == SyntaxLayout::Match;
     }
     [[nodiscard]]
     auto Opening(const Item& item) const -> bool
     {
         return !item.m_Comment && (item.m_Text == "(" || item.m_Text == "{" || item.m_Text == "[" ||
-                                   item.m_Role == SyntaxLayout::kAngleOpen);
+                                   item.m_Role == SyntaxLayout::AngleOpen);
     }
     [[nodiscard]]
     auto NewlineBetween(size_t left, size_t right, size_t minimum = 1) const -> bool
@@ -583,8 +583,8 @@ class Formatter
     }
     static auto LogicalContext(Role context) -> bool
     {
-        return context == SyntaxLayout::kNone || context == SyntaxLayout::kBlock || context == SyntaxLayout::kIfArm ||
-               context == SyntaxLayout::kControl;
+        return context == SyntaxLayout::None || context == SyntaxLayout::Block || context == SyntaxLayout::IfArm ||
+               context == SyntaxLayout::Control;
     }
     [[nodiscard]]
     auto InlineTailWidth(size_t end, size_t limitEnd, bool parentMulti, Role parentContext) const -> size_t
@@ -654,7 +654,7 @@ class Formatter
             }
         }
         if (!sawCommaOrStop && parentMulti && m_Options.m_Commas == FormatOptions::Commas::Multiline &&
-            (parentContext == SyntaxLayout::kList || parentContext == SyntaxLayout::kEnum))
+            (parentContext == SyntaxLayout::List || parentContext == SyntaxLayout::Enum))
         {
             ++tail;
         }
@@ -732,7 +732,7 @@ class Formatter
         while (last + 2 < m_Items.size() && !m_Items[last + 1].m_Comment && m_Items[last + 1].m_Text == "else")
         {
             size_t k = last + 2;
-            while (k < m_Items.size() && !(Opening(m_Items[k]) && m_Items[k].m_Role == SyntaxLayout::kIfArm))
+            while (k < m_Items.size() && !(Opening(m_Items[k]) && m_Items[k].m_Role == SyntaxLayout::IfArm))
             {
                 k = Opening(m_Items[k]) ? m_Closing[k] + 1 : k + 1;
             }
@@ -766,7 +766,7 @@ class Formatter
         {
             return false;
         }
-        if (m_Items[begin].m_Role == SyntaxLayout::kIfArm)
+        if (m_Items[begin].m_Role == SyntaxLayout::IfArm)
         {
             return m_Items[begin].m_ArmLayout != 1;
         }
@@ -779,13 +779,13 @@ class Formatter
         {
             return true;
         }
-        const bool k_AngleWrappable = m_Items[begin].m_Role == SyntaxLayout::kAngleOpen &&
+        const bool k_AngleWrappable = m_Items[begin].m_Role == SyntaxLayout::AngleOpen &&
                                       m_Options.m_Wrapping == FormatOptions::Wrapping::Width &&
                                       HasTopLevelComma(begin, end);
-        const bool k_ControlWrappable = m_Items[begin].m_Role == SyntaxLayout::kControl &&
+        const bool k_ControlWrappable = m_Items[begin].m_Role == SyntaxLayout::Control &&
                                         m_Options.m_Wrapping == FormatOptions::Wrapping::Width &&
                                         !ForControlHeader(begin, end) && HasTopLevelLogicalOp(begin, end);
-        if (m_Items[begin].m_Role != SyntaxLayout::kList && !k_AngleWrappable && !k_ControlWrappable)
+        if (m_Items[begin].m_Role != SyntaxLayout::List && !k_AngleWrappable && !k_ControlWrappable)
         {
             return false;
         }
@@ -899,12 +899,12 @@ class Formatter
             if (Opening(item))
             {
                 const size_t k_Last = m_Closing[i];
-                if (item.m_Role == SyntaxLayout::kIfArm && item.m_ArmLayout == 0)
+                if (item.m_Role == SyntaxLayout::IfArm && item.m_ArmLayout == 0)
                 {
                     IfChain(i, end, multi, context);
                 }
                 const bool k_Wrapped = Multiline(i, k_Last, end, multi, context);
-                if ((Hard(item.m_Role) || (item.m_Role == SyntaxLayout::kIfArm && k_Wrapped)) &&
+                if ((Hard(item.m_Role) || (item.m_Role == SyntaxLayout::IfArm && k_Wrapped)) &&
                     m_Options.m_Braces == FormatOptions::Braces::NextLine)
                 {
                     m_Out.Line();
@@ -919,7 +919,7 @@ class Formatter
                     m_Out.Line();
                     m_Out.Indent();
                     if (m_Options.m_Commas == FormatOptions::Commas::Multiline &&
-                        (item.m_Role == SyntaxLayout::kList || item.m_Role == SyntaxLayout::kEnum))
+                        (item.m_Role == SyntaxLayout::List || item.m_Role == SyntaxLayout::Enum))
                     {
                         size_t tail = k_Last - 1;
                         while (tail > i && m_Items[tail].m_Comment)
@@ -953,8 +953,8 @@ class Formatter
                 }
                 m_Out.Write(m_Items[k_Last].m_Text);
                 Suffix(k_Last, multi);
-                if (item.m_Role == SyntaxLayout::kBlock || item.m_Role == SyntaxLayout::kMembers ||
-                    item.m_Role == SyntaxLayout::kEnum || m_Items[k_Last].m_StatementEnd)
+                if (item.m_Role == SyntaxLayout::Block || item.m_Role == SyntaxLayout::Members ||
+                    item.m_Role == SyntaxLayout::Enum || m_Items[k_Last].m_StatementEnd)
                 {
                     const auto k_Next = k_Last + 1 < end ? m_Items[k_Last + 1].m_Text : "";
                     if (k_Next != "else" && k_Next != "," && k_Next != ";" && k_Next != ")")
@@ -987,7 +987,7 @@ class Formatter
                 }
                 // `for (init; condition; step)` and repeat literals `[value; count]`
                 // stay on a line.
-                if (context == SyntaxLayout::kControl || context == SyntaxLayout::kList)
+                if (context == SyntaxLayout::Control || context == SyntaxLayout::List)
                 {
                     m_Out.Space();
                 }
@@ -998,7 +998,7 @@ class Formatter
             }
             else if (item.m_Text == ",")
             {
-                if (multi && context != SyntaxLayout::kControl && !conformanceHead)
+                if (multi && context != SyntaxLayout::Control && !conformanceHead)
                 {
                     m_Out.Line();
                 }
@@ -1041,12 +1041,12 @@ class Formatter
             {
                 continue;
             }
-            if (item.m_Text == "-" && item.m_Role == SyntaxLayout::kNone && before &&
+            if (item.m_Text == "-" && item.m_Role == SyntaxLayout::None && before &&
                 (before->m_Text == "..=" || before->m_Text == ".." || before->m_Text == "|" || before->m_Text == "," ||
                  before->m_Text == "{" || before->m_Text == "(" || before->m_Text == ":") &&
-                i + 1 < m_Items.size() && m_Items[i + 1].m_Kind == Token::kNumber)
+                i + 1 < m_Items.size() && m_Items[i + 1].m_Kind == Token::Number)
             {
-                item.m_Role = SyntaxLayout::kPrefix;
+                item.m_Role = SyntaxLayout::Prefix;
             }
             before = &item;
         }
@@ -1056,19 +1056,19 @@ public:
     Formatter(const Source& source, const Syntax& syntax, const FormatOptions& options)
         : m_Source(source), m_Options(options), m_Out(options)
     {
-        m_Items.reserve(syntax.m_Layout.tokens.size() + syntax.m_Trivia.size());
-        for (const auto& token : syntax.m_Layout.tokens)
+        m_Items.reserve(syntax.m_Layout.m_Tokens.size() + syntax.m_Trivia.size());
+        for (const auto& token : syntax.m_Layout.m_Tokens)
         {
-            m_Items.push_back({token.text, token.span, syntax.m_Layout.RoleAt(token.span.m_Start), token.kind});
+            m_Items.push_back({token.m_Text, token.m_Span, syntax.m_Layout.RoleAt(token.m_Span.m_Start), token.m_Kind});
             m_Items.back().m_StatementEnd =
-                std::binary_search(syntax.m_StatementEnds.begin(), syntax.m_StatementEnds.end(), token.span.m_End);
+                std::binary_search(syntax.m_StatementEnds.begin(), syntax.m_StatementEnds.end(), token.m_Span.m_End);
         }
         for (const auto& trivia : syntax.m_Trivia)
         {
-            if (trivia.kind == Trivia::kLineComment || trivia.kind == Trivia::kBlockComment)
+            if (trivia.m_Kind == Trivia::LineComment || trivia.m_Kind == Trivia::BlockComment)
             {
-                m_Items.push_back({CommentText(source, trivia), trivia.span, SyntaxLayout::kNone, Token::kSymbol, true,
-                                   trivia.kind == Trivia::kLineComment});
+                m_Items.push_back({CommentText(source, trivia), trivia.m_Span, SyntaxLayout::None, Token::Symbol, true,
+                                   trivia.m_Kind == Trivia::LineComment});
             }
         }
         std::sort(m_Items.begin(), m_Items.end(),
@@ -1087,7 +1087,7 @@ public:
             }
             else if (!m_Items[i].m_Comment &&
                      (m_Items[i].m_Text == ")" || m_Items[i].m_Text == "}" || m_Items[i].m_Text == "]" ||
-                      m_Items[i].m_Role == SyntaxLayout::kAngleClose))
+                      m_Items[i].m_Role == SyntaxLayout::AngleClose))
             {
                 if (stack.empty())
                 {
@@ -1109,7 +1109,7 @@ public:
         {
             return std::unexpected(*m_InitError);
         }
-        Render(0, m_Items.size(), SyntaxLayout::kNone, true);
+        Render(0, m_Items.size(), SyntaxLayout::None, true);
         auto text = m_Out.Finish();
         if (!text)
         {
@@ -1121,23 +1121,23 @@ public:
 auto Signature(const Source& source, const Syntax& syntax) -> std::vector<std::string>
 {
     std::vector<std::pair<size_t, std::string>> pieces;
-    pieces.reserve(syntax.m_Layout.tokens.size() + syntax.m_Trivia.size());
-    for (size_t i = 0; i < syntax.m_Layout.tokens.size(); ++i)
+    pieces.reserve(syntax.m_Layout.m_Tokens.size() + syntax.m_Trivia.size());
+    for (size_t i = 0; i < syntax.m_Layout.m_Tokens.size(); ++i)
     {
-        const auto& token = syntax.m_Layout.tokens[i];
-        if (token.text == "," && i + 1 < syntax.m_Layout.tokens.size() &&
-            (syntax.m_Layout.tokens[i + 1].text == ")" || syntax.m_Layout.tokens[i + 1].text == "}" ||
-             syntax.m_Layout.tokens[i + 1].text == "]"))
+        const auto& token = syntax.m_Layout.m_Tokens[i];
+        if (token.m_Text == "," && i + 1 < syntax.m_Layout.m_Tokens.size() &&
+            (syntax.m_Layout.m_Tokens[i + 1].m_Text == ")" || syntax.m_Layout.m_Tokens[i + 1].m_Text == "}" ||
+             syntax.m_Layout.m_Tokens[i + 1].m_Text == "]"))
         {
             continue;
         }
-        pieces.push_back({token.span.m_Start, std::to_string(token.kind) + ':' + token.text});
+        pieces.push_back({token.m_Span.m_Start, std::to_string(token.m_Kind) + ':' + token.m_Text});
     }
     for (const auto& trivia : syntax.m_Trivia)
     {
-        if (trivia.kind != Trivia::kWhitespace)
+        if (trivia.m_Kind != Trivia::Whitespace)
         {
-            pieces.push_back({trivia.span.m_Start, "trivia:" + CommentText(source, trivia)});
+            pieces.push_back({trivia.m_Span.m_Start, "trivia:" + CommentText(source, trivia)});
         }
     }
     std::sort(pieces.begin(), pieces.end());

@@ -4,8 +4,9 @@
 
 static_assert(std::is_aggregate_v<Agni::SplitSurfaceHash>);
 
-namespace {
-constexpr Agni::SplitSurfaceHash kHashes{{1}, {2}, {3}, {4}};
-static_assert(kHashes.decl[0] == 1 && kHashes.layout[0] == 2 &&
-              kHashes.borrow_export[0] == 3 && kHashes.inline_body[0] == 4);
-}  // namespace
+namespace
+{
+constexpr Agni::SplitSurfaceHash k_Hashes{{1}, {2}, {3}, {4}};
+static_assert(k_Hashes.m_Decl[0] == 1 && k_Hashes.m_Layout[0] == 2 && k_Hashes.m_BorrowExport[0] == 3 &&
+              k_Hashes.m_InlineBody[0] == 4);
+} // namespace

@@ -49,11 +49,11 @@ void check_preseeded_builtins() {
     CHECK(empty == "");
     CHECK(empty.Str().empty());
 
-    const TypeName& v = TypeName::void_name();
-    CHECK(v.is_interned());
-    CHECK(v.symbol_id() == k_VoidSymbolId);
+    const TypeName& v = TypeName::VoidName();
+    CHECK(v.IsInterned());
+    CHECK(v.SymbolId() == k_VoidSymbolId);
     CHECK(v == "void");
-    CHECK(v.shares(TypeName("void")));
+    CHECK(v.Shares(TypeName("void")));
     CHECK(v == InternedString("void"));
 
     const char* builtins[] = {"void", "bool", "i8",   "i16",   "i32",  "i64", "i128",
@@ -61,8 +61,8 @@ void check_preseeded_builtins() {
                               "f32",  "f64",  "char", "isize", "usize"};
     for (uint32_t i = 0; i < 19; ++i) {
         const TypeName tn(builtins[i]);
-        CHECK(tn.is_interned());
-        CHECK(tn.symbol_id() == i + 1);
+        CHECK(tn.IsInterned());
+        CHECK(tn.SymbolId() == i + 1);
         CHECK(tn == builtins[i]);
     }
     CHECK(StringInterner::Instance().Size() >= 1 + k_BuiltinSymbolCount);
@@ -163,138 +163,138 @@ void check_arena_and_to_shared_expr() {
     {
         auto arena = std::make_shared<AstArena>();
         Module m;
-        m.arena = arena;
+        m.m_Arena = arena;
         {
             AstArenaScope scope(arena.get());
             // Allocate > 300 nodes across multiple 128-entry slabs.
-            auto root = make_stmt();
-            root->kind = Stmt::Block;
-            CHECK(root.is_arena());
+            auto root = MakeStmt();
+            root->m_Kind = Stmt::Block;
+            CHECK(root.IsArena());
             for (int i = 0; i < 300; ++i) {
-                auto st = make_stmt();
-                st->kind = Stmt::Expression;
-                auto ex = make_expr();
-                ex->kind = Expr::Integer;
-                ex->text = std::to_string(i);
-                CHECK(st.is_arena() && ex.is_arena());
-                st->expr = std::move(ex);
-                root->statements.push_back(std::move(st));
+                auto st = MakeStmt();
+                st->m_Kind = Stmt::Expression;
+                auto ex = MakeExpr();
+                ex->m_Kind = Expr::Integer;
+                ex->m_Text = std::to_string(i);
+                CHECK(st.IsArena() && ex.IsArena());
+                st->m_Expr = std::move(ex);
+                root->m_Statements.push_back(std::move(st));
             }
-            const Expr* raw_before_move = root->statements[0]->expr.get();
-            m.embeds.push_back({const_cast<Expr*>(raw_before_move), 0});
+            const Expr* raw_before_move = root->m_Statements[0]->m_Expr.Get();
+            m.m_Embeds.push_back({const_cast<Expr*>(raw_before_move), 0});
             Module moved = std::move(m);
-            CHECK(moved.embeds[0].node == raw_before_move);
-            CHECK(moved.embeds[0].node->text == "0");
+            CHECK(moved.m_Embeds[0].m_Node == raw_before_move);
+            CHECK(moved.m_Embeds[0].m_Node->m_Text == "0");
 
             // Arena Expr -> to_shared_expr must deep-clone to heap.
-            auto a_parent = make_expr();
-            a_parent->kind = Expr::Call;
-            a_parent->link_name = "callee_link";
-            auto a_child = make_expr();
-            a_child->kind = Expr::Name;
-            a_child->text = "x";
-            auto arm = make_match_arm();
-            arm->variant = ".ok";
-            arm->target_conditions = {{"os", "linux", Span{1, 5}, {}, TargetPredicate::Leaf}};
-            arm->expr = make_expr();
-            arm->expr->kind = Expr::Boolean;
-            arm->expr->text = "true";
-            a_parent->args.push_back(std::move(a_child));
-            a_parent->arms.push_back(std::move(arm));
-            CHECK(a_parent.is_arena());
-            surviving_from_arena = to_shared_expr(std::move(a_parent));
+            auto a_parent = MakeExpr();
+            a_parent->m_Kind = Expr::Call;
+            a_parent->m_LinkName = "callee_link";
+            auto a_child = MakeExpr();
+            a_child->m_Kind = Expr::Name;
+            a_child->m_Text = "x";
+            auto arm = MakeMatchArm();
+            arm->m_Variant = ".ok";
+            arm->m_TargetConditions = {{"os", "linux", Span{1, 5}, {}, TargetPredicate::Leaf}};
+            arm->m_Expr = MakeExpr();
+            arm->m_Expr->m_Kind = Expr::Boolean;
+            arm->m_Expr->m_Text = "true";
+            a_parent->m_Args.push_back(std::move(a_child));
+            a_parent->m_Arms.push_back(std::move(arm));
+            CHECK(a_parent.IsArena());
+            surviving_from_arena = ToSharedExpr(std::move(a_parent));
             CHECK(surviving_from_arena != nullptr);
-            CHECK(!surviving_from_arena->args[0].is_arena());
-            CHECK(!surviving_from_arena->arms[0].is_arena());
-            CHECK(!surviving_from_arena->arms[0]->expr.is_arena());
-            CHECK(surviving_from_arena->arms[0]->target_conditions.size() == 1);
-            CHECK(surviving_from_arena->arms[0]->target_conditions[0].value == "linux");
+            CHECK(!surviving_from_arena->m_Args[0].IsArena());
+            CHECK(!surviving_from_arena->m_Arms[0].IsArena());
+            CHECK(!surviving_from_arena->m_Arms[0]->m_Expr.IsArena());
+            CHECK(surviving_from_arena->m_Arms[0]->m_TargetConditions.size() == 1);
+            CHECK(surviving_from_arena->m_Arms[0]->m_TargetConditions[0].m_Value == "linux");
 
             // Heap root with arena child -> to_shared_expr must clone subtree cleanly.
             E mixed;
             {
                 AstArenaPauseGuard pause;
-                mixed = make_expr();
-                CHECK(!mixed.is_arena());
+                mixed = MakeExpr();
+                CHECK(!mixed.IsArena());
             }
-            mixed->kind = Expr::Binary;
-            mixed->text = "+";
-            auto arena_rhs = make_expr();
-            arena_rhs->kind = Expr::Integer;
-            arena_rhs->text = "7";
-            CHECK(arena_rhs.is_arena());
-            mixed->args.push_back(std::move(arena_rhs));
-            surviving_mixed = to_shared_expr(std::move(mixed));
-            CHECK(surviving_mixed && !surviving_mixed->args[0].is_arena());
-            CHECK(surviving_mixed->args[0]->text == "7");
+            mixed->m_Kind = Expr::Binary;
+            mixed->m_Text = "+";
+            auto arena_rhs = MakeExpr();
+            arena_rhs->m_Kind = Expr::Integer;
+            arena_rhs->m_Text = "7";
+            CHECK(arena_rhs.IsArena());
+            mixed->m_Args.push_back(std::move(arena_rhs));
+            surviving_mixed = ToSharedExpr(std::move(mixed));
+            CHECK(surviving_mixed && !surviving_mixed->m_Args[0].IsArena());
+            CHECK(surviving_mixed->m_Args[0]->m_Text == "7");
 
             // Heap root with heap child -> zero-copy transfer.
             {
                 AstArenaPauseGuard pause;
-                auto pure_heap = make_expr();
-                pure_heap->kind = Expr::Integer;
-                pure_heap->text = "99";
-                zero_copy_raw = pure_heap.get();
-                surviving_zero_copy = to_shared_expr(std::move(pure_heap));
+                auto pure_heap = MakeExpr();
+                pure_heap->m_Kind = Expr::Integer;
+                pure_heap->m_Text = "99";
+                zero_copy_raw = pure_heap.Get();
+                surviving_zero_copy = ToSharedExpr(std::move(pure_heap));
                 CHECK(surviving_zero_copy.get() == zero_copy_raw);
             }
 
-            moved.functions.push_back(Function{});
-            moved.functions.back().body = std::move(root);
+            moved.m_Functions.push_back(Function{});
+            moved.m_Functions.back().m_Body = std::move(root);
         }
         // Scope exits & moved Module + arena destroy cleanly here.
     }
 
     // Surviving shared_ptr<Expr>s must remain valid after arena is destroyed.
-    CHECK(surviving_from_arena->link_name == "callee_link");
-    CHECK(surviving_from_arena->args[0]->text == "x");
-    CHECK(surviving_from_arena->arms[0]->expr->text == "true");
-    CHECK(surviving_mixed->args[0]->text == "7");
-    CHECK(surviving_zero_copy->text == "99");
+    CHECK(surviving_from_arena->m_LinkName == "callee_link");
+    CHECK(surviving_from_arena->m_Args[0]->m_Text == "x");
+    CHECK(surviving_from_arena->m_Arms[0]->m_Expr->m_Text == "true");
+    CHECK(surviving_mixed->m_Args[0]->m_Text == "7");
+    CHECK(surviving_zero_copy->m_Text == "99");
 }
 
 void check_borrow_cfg_csr() {
-    auto body = make_stmt();
-    body->kind = Stmt::Block;
+    auto body = MakeStmt();
+    body->m_Kind = Stmt::Block;
 
-    auto b0 = make_stmt();
-    b0->kind = Stmt::Binding;
-    b0->name = "x";
-    b0->symbol = 0;
-    b0->type = Type{"i32"};
-    b0->expr = make_expr();
-    b0->expr->kind = Expr::Integer;
-    b0->expr->text = "1";
-    body->statements.push_back(std::move(b0));
+    auto b0 = MakeStmt();
+    b0->m_Kind = Stmt::Binding;
+    b0->m_Name = "x";
+    b0->m_Symbol = 0;
+    b0->m_Type = Type{"i32"};
+    b0->m_Expr = MakeExpr();
+    b0->m_Expr->m_Kind = Expr::Integer;
+    b0->m_Expr->m_Text = "1";
+    body->m_Statements.push_back(std::move(b0));
 
-    auto cond = make_expr();
-    cond->kind = Expr::Boolean;
-    cond->text = "true";
+    auto cond = MakeExpr();
+    cond->m_Kind = Expr::Boolean;
+    cond->m_Text = "true";
 
-    auto then_blk = make_stmt();
-    then_blk->kind = Stmt::Block;
-    auto ret = make_stmt();
-    ret->kind = Stmt::Return;
-    then_blk->statements.push_back(std::move(ret));
+    auto then_blk = MakeStmt();
+    then_blk->m_Kind = Stmt::Block;
+    auto ret = MakeStmt();
+    ret->m_Kind = Stmt::Return;
+    then_blk->m_Statements.push_back(std::move(ret));
 
-    auto else_blk = make_stmt();
-    else_blk->kind = Stmt::Block;
+    auto else_blk = MakeStmt();
+    else_blk->m_Kind = Stmt::Block;
 
-    auto if_st = make_stmt();
-    if_st->kind = Stmt::If;
-    if_st->condition = std::move(cond);
-    if_st->body = std::move(then_blk);
-    if_st->otherwise = std::move(else_blk);
-    body->statements.push_back(std::move(if_st));
+    auto if_st = MakeStmt();
+    if_st->m_Kind = Stmt::If;
+    if_st->m_Condition = std::move(cond);
+    if_st->m_Body = std::move(then_blk);
+    if_st->m_Otherwise = std::move(else_blk);
+    body->m_Statements.push_back(std::move(if_st));
 
-    borrow_cfg::Graph g;
-    borrow_cfg::build_into(*body, g);
-    CHECK(g.blocks.size() >= 4);
+    BorrowCfg::Graph g;
+    BorrowCfg::BuildInto(*body, g);
+    CHECK(g.m_Blocks.size() >= 4);
     size_t instr_sum = 0;
-    for (uint32_t b = 0; b < g.blocks.size(); ++b) {
-        instr_sum += g.block_instructions(b).size();
-        for (const uint32_t succ : g.block_successors(b)) {
-            const auto preds = g.block_predecessors(succ);
+    for (uint32_t b = 0; b < g.m_Blocks.size(); ++b) {
+        instr_sum += g.BlockInstructions(b).size();
+        for (const uint32_t succ : g.BlockSuccessors(b)) {
+            const auto preds = g.BlockPredecessors(succ);
             bool found = false;
             for (const uint32_t p : preds) {
                 if (p == b) {
@@ -304,44 +304,44 @@ void check_borrow_cfg_csr() {
             CHECK(found);
         }
     }
-    CHECK(instr_sum == g.instructions.size());
+    CHECK(instr_sum == g.m_Instructions.size());
 
     // Reuse the same Graph via build_into.
-    borrow_cfg::build_into(*body, g);
-    CHECK(g.blocks.size() >= 4);
+    BorrowCfg::BuildInto(*body, g);
+    CHECK(g.m_Blocks.size() >= 4);
 
-    borrow_cfg::Forward f;
-    borrow_cfg::build_forward_into(*body, f);
-    CHECK(f.blocks.size() >= 4);
-    CHECK(f.scope_counts.size() >= 1);
-    const auto ranks = borrow_cfg::forward_rank(f);
-    CHECK(ranks.size() == f.blocks.size());
+    BorrowCfg::Forward f;
+    BorrowCfg::BuildForwardInto(*body, f);
+    CHECK(f.m_Blocks.size() >= 4);
+    CHECK(f.m_ScopeCounts.size() >= 1);
+    const auto ranks = BorrowCfg::ForwardRank(f);
+    CHECK(ranks.size() == f.m_Blocks.size());
     CHECK(ranks[0] == 0);
-    CHECK(f.scope_symbols(99999).empty());
+    CHECK(f.ScopeSymbols(99999).empty());
 }
 
 void check_ast_ptr_self_child_move() {
     // Heap parent -> heap child self-reassignment: must not delete parent before moving child!
     AstArenaPauseGuard pause;
-    E child = make_expr();
-    child->kind = Expr::Name;
-    child->text = "inner_expr";
-    E parent = make_expr();
-    parent->kind = Expr::Call;
-    parent->args.push_back(std::move(child));
-    CHECK(!parent.is_arena() && !parent->args[0].is_arena());
-    parent = std::move(parent->args[0]);
-    CHECK(parent && !parent.is_arena() && parent->text == "inner_expr");
+    E child = MakeExpr();
+    child->m_Kind = Expr::Name;
+    child->m_Text = "inner_expr";
+    E parent = MakeExpr();
+    parent->m_Kind = Expr::Call;
+    parent->m_Args.push_back(std::move(child));
+    CHECK(!parent.IsArena() && !parent->m_Args[0].IsArena());
+    parent = std::move(parent->m_Args[0]);
+    CHECK(parent && !parent.IsArena() && parent->m_Text == "inner_expr");
 
-    S inner_stmt = make_stmt();
-    inner_stmt->kind = Stmt::Return;
-    inner_stmt->name = "ret_stmt";
-    S outer_stmt = make_stmt();
-    outer_stmt->kind = Stmt::If;
-    outer_stmt->body = std::move(inner_stmt);
-    CHECK(!outer_stmt.is_arena() && !outer_stmt->body.is_arena());
-    outer_stmt = std::move(outer_stmt->body);
-    CHECK(outer_stmt && !outer_stmt.is_arena() && outer_stmt->name == "ret_stmt");
+    S inner_stmt = MakeStmt();
+    inner_stmt->m_Kind = Stmt::Return;
+    inner_stmt->m_Name = "ret_stmt";
+    S outer_stmt = MakeStmt();
+    outer_stmt->m_Kind = Stmt::If;
+    outer_stmt->m_Body = std::move(inner_stmt);
+    CHECK(!outer_stmt.IsArena() && !outer_stmt->m_Body.IsArena());
+    outer_stmt = std::move(outer_stmt->m_Body);
+    CHECK(outer_stmt && !outer_stmt.IsArena() && outer_stmt->m_Name == "ret_stmt");
 }
 
 struct ThrowingNode {
@@ -365,21 +365,21 @@ void check_typed_slab_pool_exception_safety() {
     ThrowingNode::destroyed = 0;
     {
         TypedSlabPool<ThrowingNode, 4> pool;
-        pool.create(1, false);
-        pool.create(2, false);
-        CHECK(pool.allocated_count() == 2);
+        pool.Create(1, false);
+        pool.Create(2, false);
+        CHECK(pool.AllocatedCount() == 2);
         bool caught = false;
         try {
-            pool.create(3, true);
+            pool.Create(3, true);
         } catch (const std::runtime_error&) {
             caught = true;
         }
         CHECK(caught);
-        CHECK(pool.allocated_count() == 2);
+        CHECK(pool.AllocatedCount() == 2);
         CHECK(ThrowingNode::constructed == 2);
         CHECK(ThrowingNode::destroyed == 0);
-        pool.create(4, false);
-        CHECK(pool.allocated_count() == 3);
+        pool.Create(4, false);
+        CHECK(pool.AllocatedCount() == 3);
     }
     // ~TypedSlabPool must destroy all 3 successfully constructed nodes and zero unconstructed ones.
     CHECK(ThrowingNode::constructed == 3);
@@ -395,12 +395,12 @@ void check_hybrid_long_type_name() {
         TypeName a2(a1);
         TypeName a3(long_a);
         TypeName b1(long_b);
-        CHECK(!a1.is_interned());
-        CHECK(!a1.symbol_id().has_value());
-        CHECK(a1.shares(a2));
-        CHECK(!a1.shares(a3));
-        CHECK(a1.memo_key() == a2.memo_key());
-        CHECK((a1.memo_key() & 1ULL) == 0ULL);
+        CHECK(!a1.IsInterned());
+        CHECK(!a1.SymbolId().has_value());
+        CHECK(a1.Shares(a2));
+        CHECK(!a1.Shares(a3));
+        CHECK(a1.MemoKey() == a2.MemoKey());
+        CHECK((a1.MemoKey() & 1ULL) == 0ULL);
         CHECK(a1 == a2);
         CHECK(a1 == a3);
         CHECK(a1 == long_a);
@@ -410,7 +410,7 @@ void check_hybrid_long_type_name() {
         CHECK((a1 <=> long_b.c_str()) < 0);
 
         TypeName moved = std::move(a3);
-        CHECK(a3.empty()); // NOLINT(bugprone-use-after-move): intentional test of moved-from
+        CHECK(a3.Empty()); // NOLINT(bugprone-use-after-move): intentional test of moved-from
                            // TypeName
         CHECK(moved == long_a);
         a2 = b1;

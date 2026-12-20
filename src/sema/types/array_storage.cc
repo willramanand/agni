@@ -33,10 +33,10 @@ namespace {
 bool HoldsLinearParameter(
     const Program& program, const Type& type,
     std::optional<std::unordered_set<std::string_view>>& seen) {
-  if (type.pointer() || type.reference() || type.signature_leaf()) {
+  if (type.Pointer() || type.Reference() || type.SignatureLeaf()) {
     return false;
   }
-  if (program.type_facts) {
+  if (program.m_TypeFacts) {
     // O(1) per distinct parameter-free type (its facts do not depend on the
     // body being checked): Type::contains_linear walks the whole element chain,
     // and ValidateArrayStorage asks this per level of a deep alias (D^3
@@ -44,35 +44,35 @@ bool HoldsLinearParameter(
     // parametric instance.
     TypeFacts ephemeral;
     const auto& facts = LookupTypeFacts(program, type, ephemeral);
-    if (facts.parameter_free) {
-      return facts.caps
+    if (facts.m_ParameterFree) {
+      return facts.m_Caps
           .m_Linear;  // DF.4a: a `linear struct` value (or one holding it)
     }
   }
-  if (type.contains_linear()) {
+  if (type.ContainsLinear()) {
     return true;  // DF.4a: a `linear struct` value (or one holding it)
   }
-  if (type.form == Type::Parameter) {
+  if (type.m_Form == Type::Form::Parameter) {
     const auto* active_params = ActiveTypeParameters(program);
     return active_params &&
            std::ranges::any_of(
                *active_params, [&](const GenericParam& parameter) {
-                 return (parameter.linear || parameter.linear_bound) &&
-                        parameter.type == type;
+                 return (parameter.m_Linear || parameter.m_LinearBound) &&
+                        parameter.m_Type == type;
                });
   }
-  if ((type.element && HoldsLinearParameter(program, *type.element, seen)) ||
-      (type.error && HoldsLinearParameter(program, *type.error, seen))) {
+  if ((type.m_Element && HoldsLinearParameter(program, *type.m_Element, seen)) ||
+      (type.m_Error && HoldsLinearParameter(program, *type.m_Error, seen))) {
     return true;
   }
-  if (type.form != Type::Named || !type.traits || !type.traits->parametric ||
-      type.traits->never_drops) {
+  if (type.m_Form != Type::Form::Named || !type.m_Traits || !type.m_Traits->m_Parametric ||
+      type.m_Traits->m_NeverDrops) {
     return false;
   }
   if (!seen) {
     seen.emplace();
   }
-  if (!seen->insert(type.name.str()).second) {
+  if (!seen->insert(type.m_Name.Str()).second) {
     return false;
   }
   // D869: a `<linear T>` argument makes the instance linear, field or no field.
@@ -90,29 +90,29 @@ bool HoldsLinearParameter(
     }
     return false;
   };
-  if (program.structures) {
-    if (auto structure = program.structures->find(type.name);
-        structure != program.structures->end()) {
+  if (program.m_Structures) {
+    if (auto structure = program.m_Structures->find(type.m_Name);
+        structure != program.m_Structures->end()) {
       // Only capture fields own values in a generated closure.
-      if (!structure->second->closure && linear_argument(*structure->second)) {
+      if (!structure->second->m_Closure && linear_argument(*structure->second)) {
         return true;
       }
-      for (const auto& field : structure->second->fields) {
-        if (HoldsLinearParameter(program, field.type, seen)) {
+      for (const auto& field : structure->second->m_Fields) {
+        if (HoldsLinearParameter(program, field.m_Type, seen)) {
           return true;
         }
       }
     }
   }
-  if (program.enumerations) {
-    if (auto enumeration = program.enumerations->find(type.name);
-        enumeration != program.enumerations->end()) {
+  if (program.m_Enumerations) {
+    if (auto enumeration = program.m_Enumerations->find(type.m_Name);
+        enumeration != program.m_Enumerations->end()) {
       if (linear_argument(*enumeration->second)) {
         return true;
       }
-      for (const auto& variant : enumeration->second->variants) {
-        for (const auto& field : variant.fields) {
-          if (HoldsLinearParameter(program, field.type, seen)) {
+      for (const auto& variant : enumeration->second->m_Variants) {
+        for (const auto& field : variant.m_Fields) {
+          if (HoldsLinearParameter(program, field.m_Type, seen)) {
             return true;
           }
         }
@@ -130,32 +130,32 @@ bool HoldsLinearParameter(const Program& program, const Type& type) {
 // inside `type`.
 void RejectLinearArrays(const Program& program, Source& source,
                         const Type& type, Span span) {
-  if (!UninitLinearArrayScope::Enabled() && type.form == Type::Array &&
-      HoldsLinearParameter(program, *type.element)) {
+  if (!UninitLinearArrayScope::Enabled() && type.m_Form == Type::Form::Array &&
+      HoldsLinearParameter(program, *type.m_Element)) {
     RecordThreadStop(source, "E0901",
                      "arrays of linear elements are not implemented yet", span);
     return;
   }
-  if (type.element) {
-    RejectLinearArrays(program, source, *type.element, span);
+  if (type.m_Element) {
+    RejectLinearArrays(program, source, *type.m_Element, span);
     if (HasThreadBail()) {
       return;
     }
   }
-  if (type.error) {
-    RejectLinearArrays(program, source, *type.error, span);
+  if (type.m_Error) {
+    RejectLinearArrays(program, source, *type.m_Error, span);
   }
 }
 namespace {
 // A result belongs at its handling site, never in an indexed slot (D-DF8).
 void CheckArrayResult(const Program& program, Source& source, const Type& type,
                       Span span) {
-  if (!active_body_ctx && !program.type_facts) {
-    program.type_facts =
+  if (!active_body_ctx && !program.m_TypeFacts) {
+    program.m_TypeFacts =
         std::make_unique<std::unordered_map<uint64_t, TypeFacts>>();
   }
   TypeFacts ephemeral;
-  if (LookupTypeFacts(program, *type.element, ephemeral).caps.m_Results) {
+  if (LookupTypeFacts(program, *type.m_Element, ephemeral).m_Caps.m_Results) {
     RecordThreadStop(source, "E0301",
                      "an array element cannot hold a result: handle each "
                      "result where it is made",
@@ -171,15 +171,15 @@ void CheckArrayResult(const Program& program, Source& source, const Type& type,
 // a recursive owner.
 void CheckFieldArrays(const Program& program, Source& source, const Type& type,
                       Span span) {
-  for (const Type* part = &type; part; part = part->element.get()) {
-    if (part->form == Type::Array) {
+  for (const Type* part = &type; part; part = part->m_Element.get()) {
+    if (part->m_Form == Type::Form::Array) {
       CheckArrayResult(program, source, *part, span);
       if (HasThreadBail()) {
         return;
       }
     }
-    if (part->error) {
-      CheckFieldArrays(program, source, *part->error, span);
+    if (part->m_Error) {
+      CheckFieldArrays(program, source, *part->m_Error, span);
       if (HasThreadBail()) {
         return;
       }
@@ -191,12 +191,12 @@ void CheckFieldArrays(const Program& program, Source& source, const Type& type,
 // Memoized per distinct type: a type that passed once is not walked again.
 void ValidateArrayStorage(const Program& program, Source& source,
                           const Type& type, Span span) {
-  if (!active_body_ctx && !program.type_facts) {
-    program.type_facts =
+  if (!active_body_ctx && !program.m_TypeFacts) {
+    program.m_TypeFacts =
         std::make_unique<std::unordered_map<uint64_t, TypeFacts>>();
   }
-  if (!UninitLinearArrayScope::Enabled() && type.form == Type::Array &&
-      HoldsLinearParameter(program, *type.element)) {
+  if (!UninitLinearArrayScope::Enabled() && type.m_Form == Type::Form::Array &&
+      HoldsLinearParameter(program, *type.m_Element)) {
     RecordThreadStop(source, "E0901",
                      "arrays of linear elements are not implemented yet", span);
     return;
@@ -204,44 +204,44 @@ void ValidateArrayStorage(const Program& program, Source& source,
   // DF.1b: a view of any other element type is allowed; the per-name memo below
   // would skip the referent array (`Slice<T>` names every `T`), so check it
   // here.
-  if (type.slice() && HoldsLinearParameter(program, *type.element->element)) {
+  if (type.Slice() && HoldsLinearParameter(program, *type.m_Element->m_Element)) {
     RecordThreadStop(source, "E0901",
                      "views of linear elements are not implemented yet", span);
     return;
   }
   TypeFacts ephemeral;
   auto& facts = LookupTypeFacts(program, type, ephemeral);
-  if (facts.storage_valid) {
+  if (facts.m_StorageValid) {
     return;
   }
-  if (type.form == Type::Array) {
+  if (type.m_Form == Type::Form::Array) {
     CheckArrayResult(program, source, type, span);
     if (HasThreadBail()) {
       return;
     }
   }
-  if (type.element) {
-    ValidateArrayStorage(program, source, *type.element, span);
+  if (type.m_Element) {
+    ValidateArrayStorage(program, source, *type.m_Element, span);
     if (HasThreadBail()) {
       return;
     }
   }
-  if (type.error) {
-    ValidateArrayStorage(program, source, *type.error, span);
+  if (type.m_Error) {
+    ValidateArrayStorage(program, source, *type.m_Error, span);
     if (HasThreadBail()) {
       return;
     }
   }
-  if (!type.reference() && type.form != Type::Owner &&
-      MemoizedLayout(program, type).size > storage_limit) {
+  if (!type.Reference() && type.m_Form != Type::Form::Owner &&
+      MemoizedLayout(program, type).m_Size > k_StorageLimit) {
     RecordThreadStop(source, "E0002",
                      "implementation limit: a value may occupy at most 1 MiB (" +
-                         std::to_string(storage_limit) + " bytes)",
+                         std::to_string(k_StorageLimit) + " bytes)",
                      span);
     return;
   }
   if (!UninitLinearArrayScope::Enabled()) {
-    facts.storage_valid =
+    facts.m_StorageValid =
         true;  // unordered_map references survive the rehashes above
   }
 }

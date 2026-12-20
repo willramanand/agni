@@ -31,8 +31,8 @@ static void check_or_die(bool cond, const char* msg) {
 }
 
 static bool has_import_alias(const Module& m, std::string_view alias) {
-  for (const auto& imp : m.imports) {
-    if (imp.alias == alias) {
+  for (const auto& imp : m.m_Imports) {
+    if (imp.m_Alias == alias) {
       return true;
     }
   }
@@ -40,8 +40,8 @@ static bool has_import_alias(const Module& m, std::string_view alias) {
 }
 
 static bool has_closure_fn(const Module& m) {
-  for (const auto& f : m.functions) {
-    if (f.closure && f.name.rfind("$closure", 0) == 0) {
+  for (const auto& f : m.m_Functions) {
+    if (f.m_Closure && f.m_Name.rfind("$closure", 0) == 0) {
       return true;
     }
   }
@@ -90,19 +90,19 @@ fn plain_skippable(x: i32): i32 {
 
     const Function* loop_fn = nullptr;
     Function* skip_fn = nullptr;
-    for (auto& f : m_decl.functions) {
-      if (f.name == "loop_only") {
+    for (auto& f : m_decl.m_Functions) {
+      if (f.m_Name == "loop_only") {
         loop_fn = &f;
       }
-      if (f.name == "plain_skippable") {
+      if (f.m_Name == "plain_skippable") {
         skip_fn = &f;
       }
     }
-    check_or_die(loop_fn && loop_fn->lazy_body.m_End == 0,
+    check_or_die(loop_fn && loop_fn->m_LazyBody.m_End == 0,
                  "loop_only with ../..= must fall back cleanly");
-    check_or_die(skip_fn && skip_fn->lazy_body.m_End != 0,
+    check_or_die(skip_fn && skip_fn->m_LazyBody.m_End != 0,
                  "plain_skippable must skip");
-    AstArenaScope scope(m_decl.arena.get());
+    AstArenaScope scope(m_decl.m_Arena.get());
     check_or_die(ParseLazyBody(s_decl, *skip_fn),
                  "plain_skippable lazy reparse");
   }
@@ -141,8 +141,8 @@ drop fn Foo(self: &mut Foo) {}
                  "decl_only must preserve $text import");
 
     auto find_fn = [&](std::string_view name) -> Function* {
-      for (auto& f : m.functions) {
-        if (f.name == name) {
+      for (auto& f : m.m_Functions) {
+        if (f.m_Name == name) {
           return &f;
         }
       }
@@ -155,21 +155,21 @@ drop fn Foo(self: &mut Foo) {}
     Function* c_fn = find_fn("cadd");
     Function* f_drop = find_fn("$drop.Foo");
     Function* f_inc = find_fn("Foo.inc");
-    check_or_die(w_cl && w_cl->lazy_body.m_End == 0,
+    check_or_die(w_cl && w_cl->m_LazyBody.m_End == 0,
                  "with_closure must fall back cleanly");
-    check_or_die(w_cap && w_cap->lazy_body.m_End == 0,
+    check_or_die(w_cap && w_cap->m_LazyBody.m_End == 0,
                  "with_capture_closure must fall back cleanly");
-    check_or_die(w_int && w_int->lazy_body.m_End == 0,
+    check_or_die(w_int && w_int->m_LazyBody.m_End == 0,
                  "with_interp must fall back cleanly");
-    check_or_die(gen_m && gen_m->lazy_body.m_End == 0,
+    check_or_die(gen_m && gen_m->m_LazyBody.m_End == 0,
                  "GenBox.get must NOT skip");
-    check_or_die(c_fn && c_fn->lazy_body.m_End == 0,
+    check_or_die(c_fn && c_fn->m_LazyBody.m_End == 0,
                  "const fn cadd must NOT skip");
-    check_or_die(f_drop && f_drop->lazy_body.m_End == 0,
+    check_or_die(f_drop && f_drop->m_LazyBody.m_End == 0,
                  "drop Foo must NOT skip");
-    check_or_die(f_inc && f_inc->lazy_body.m_End != 0, "Foo.inc must skip");
+    check_or_die(f_inc && f_inc->m_LazyBody.m_End != 0, "Foo.inc must skip");
 
-    AstArenaScope scope(m.arena.get());
+    AstArenaScope scope(m.m_Arena.get());
     check_or_die(ParseLazyBody(s, *f_inc), "Foo.inc lazy reparse must succeed");
   }
 
@@ -196,44 +196,44 @@ drop fn Foo(self: &mut Foo) {}
     Program p_full =
         LoadProgram(e_full, std::move(m_full_entry), app_root, nullptr, cfg);
 
-    check_or_die(p_full.units.size() == p_decl.units.size(),
+    check_or_die(p_full.m_Units.size() == p_decl.m_Units.size(),
                  "closure unit count mismatch");
     size_t std_total = 0, std_skipped = 0, std_reparsed = 0;
-    for (size_t i = 0; i < p_decl.units.size(); ++i) {
-      auto& du = *p_decl.units[i];
-      const auto& fu = *p_full.units[i];
-      check_or_die(du.module.name == fu.module.name,
+    for (size_t i = 0; i < p_decl.m_Units.size(); ++i) {
+      auto& du = *p_decl.m_Units[i];
+      const auto& fu = *p_full.m_Units[i];
+      check_or_die(du.m_Module.m_Name == fu.m_Module.m_Name,
                    "unit name order mismatch");
-      check_or_die(du.module.imports.size() == fu.module.imports.size(),
+      check_or_die(du.m_Module.m_Imports.size() == fu.m_Module.m_Imports.size(),
                    "decl_only must match full import count per unit (no "
                    "spurious $Range)");
-      for (size_t j = 0; j < du.module.imports.size(); ++j) {
+      for (size_t j = 0; j < du.m_Module.m_Imports.size(); ++j) {
         check_or_die(
-            du.module.imports[j].path == fu.module.imports[j].path &&
-                du.module.imports[j].alias == fu.module.imports[j].alias,
+            du.m_Module.m_Imports[j].m_Path == fu.m_Module.m_Imports[j].m_Path &&
+                du.m_Module.m_Imports[j].m_Alias == fu.m_Module.m_Imports[j].m_Alias,
             "import entry mismatch");
       }
       if (i == 0) {
-        for (const auto& f : du.module.functions) {
-          check_or_die(f.lazy_body.m_End == 0, "entry unit must not skip bodies");
+        for (const auto& f : du.m_Module.m_Functions) {
+          check_or_die(f.m_LazyBody.m_End == 0, "entry unit must not skip bodies");
         }
-      } else if (du.shipped_std) {
-        check_or_die(du.module.functions.size() == fu.module.functions.size(),
+      } else if (du.m_ShippedStd) {
+        check_or_die(du.m_Module.m_Functions.size() == fu.m_Module.m_Functions.size(),
                      "std fn count mismatch (no dropped $closureN)");
-        AstArenaScope scope(du.module.arena.get());
-        for (auto& f : du.module.functions) {
+        AstArenaScope scope(du.m_Module.m_Arena.get());
+        for (auto& f : du.m_Module.m_Functions) {
           ++std_total;
-          if (f.lazy_body.m_End != 0) {
+          if (f.m_LazyBody.m_End != 0) {
             ++std_skipped;
             check_or_die(
-                ParseLazyBody(*du.source, f),
+                ParseLazyBody(*du.m_Source, f),
                 "every decl_only skipped std body must reparse cleanly");
             ++std_reparsed;
           }
         }
       }
     }
-    std::cout << "REGR: uuid_units=" << p_decl.units.size()
+    std::cout << "REGR: uuid_units=" << p_decl.m_Units.size()
               << " std_fns=" << std_total << " std_skipped=" << std_skipped
               << " std_reparsed=" << std_reparsed << '\n';
     check_or_die(std_skipped > 100 && std_skipped == std_reparsed,

@@ -32,7 +32,7 @@ void check_needless_discard_stmt(const Program& program, const Source& source,
                                  const SourceIndex& index, UnitRules& rules,
                                  const std::vector<Span>& merged_inactive,
                                  Function* generic_function,
-                                 std::optional<borrow_results::Storage>& result_storage,
+                                 std::optional<BorrowResults::Storage>& result_storage,
                                  Span current_fn_span, const Stmt& st);
 void check_redundant_return_move_expr(const Source& source, const SourceIndex& index,
                                       UnitRules& rules, const std::vector<Span>& merged_inactive,

@@ -189,10 +189,10 @@ bool NativeCommandPlan::AddExports(Source& source,
       link_extra.push_back("/IMPLIB:" + staged_implib.path.string());
     } else {
       std::string script = "{\n  global:\n";
-      for (const auto& unit : program.units) {
-        for (const auto& f : unit->module.functions) {
-          if (library_export(program, *unit, f)) {
-            script += "    " + f.link_name + ";\n";
+      for (const auto& unit : program.m_Units) {
+        for (const auto& f : unit->m_Module.m_Functions) {
+          if (LibraryExport(program, *unit, f)) {
+            script += "    " + f.m_LinkName + ";\n";
           }
         }
       }

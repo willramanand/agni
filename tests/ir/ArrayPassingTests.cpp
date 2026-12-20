@@ -28,54 +28,54 @@ bool Check(bool ok, const char* why)
 bool CheckPassing()
 {
     const Type k_Word("i32");
-    const Type k_Words = Type::array(k_Word, 4);
+    const Type k_Words = Type::Array(k_Word, 4);
     Structure row;
-    row.fields.push_back({"values", k_Words, {}});
+    row.m_Fields.push_back({"values", k_Words, {}});
     Structure link;
-    link.fields.push_back({"address", Type::compose(Type::Pointer, k_Words), {}});
+    link.m_Fields.push_back({"address", Type::Compose(Type::Form::Pointer, k_Words), {}});
     Structure packed;
-    packed.annotations.push_back({"layout", "packed", {}, {}, {}});
+    packed.m_Annotations.push_back({"layout", "packed", {}, {}, {}});
     Structure bits;
-    bits.fields.push_back({"tag", k_Word, {}});
-    bits.fields.back().annotations.push_back({"layout", "bits", 1, {}, {}});
+    bits.m_Fields.push_back({"tag", k_Word, {}});
+    bits.m_Fields.back().m_Annotations.push_back({"layout", "bits", 1, {}, {}});
     Structure overlay;
-    overlay.c_union = true;
+    overlay.m_CUnion = true;
     Enumeration choice;
-    choice.variants.emplace_back().fields.push_back({"row", Type("Row"), {}});
+    choice.m_Variants.emplace_back().m_Fields.push_back({"row", Type("Row"), {}});
     Type tag("Choice");
-    tag.traits = std::make_shared<Agni::TypeTraits>();
-    tag.traits->enumeration = true;
+    tag.m_Traits = std::make_shared<Agni::TypeTraits>();
+    tag.m_Traits->m_Enumeration = true;
     Program program;
-    program.structures = std::make_unique<StringUnorderedMap<Structure*>>();
-    program.enumerations = std::make_unique<StringUnorderedMap<Enumeration*>>();
-    program.nominal_contains_array = std::make_unique<StringUnorderedMap<bool>>();
-    program.structures->emplace("Row", &row);
-    program.structures->emplace("Link", &link);
-    program.structures->emplace("Packed", &packed);
-    program.structures->emplace("Bits", &bits);
-    program.structures->emplace("Overlay", &overlay);
-    program.enumerations->emplace("Choice", &choice);
+    program.m_Structures = std::make_unique<StringUnorderedMap<Structure*>>();
+    program.m_Enumerations = std::make_unique<StringUnorderedMap<Enumeration*>>();
+    program.m_NominalContainsArray = std::make_unique<StringUnorderedMap<bool>>();
+    program.m_Structures->emplace("Row", &row);
+    program.m_Structures->emplace("Link", &link);
+    program.m_Structures->emplace("Packed", &packed);
+    program.m_Structures->emplace("Bits", &bits);
+    program.m_Structures->emplace("Overlay", &overlay);
+    program.m_Enumerations->emplace("Choice", &choice);
     bool ok = true;
     Agni::SettleLoweringMemos(program);
-    ok &= Check(Agni::ContainsArray(program, tag) && program.nominal_contains_array->empty(),
+    ok &= Check(Agni::ContainsArray(program, tag) && program.m_NominalContainsArray->empty(),
                 "unfinalized traits entered the shared memo");
 
-    program.traits_final = true;
-    ok &= Check(Agni::ContainsArray(program, tag) && program.nominal_contains_array->empty(),
+    program.m_TraitsFinal = true;
+    ok &= Check(Agni::ContainsArray(program, tag) && program.m_NominalContainsArray->empty(),
                 "a worker query published a new passing fact");
     Agni::SettleLoweringMemos(program);
-    const auto k_Snapshot = *program.nominal_contains_array;
+    const auto k_Snapshot = *program.m_NominalContainsArray;
     ok &= Check(k_Snapshot.size() == 6 && k_Snapshot.at("Row") && !k_Snapshot.at("Link") && k_Snapshot.at("Packed") &&
                     k_Snapshot.at("Bits") && k_Snapshot.at("Overlay") && k_Snapshot.at("Choice"),
                 "aggregate passing classification changed");
-    ok &= Check(Agni::ContainsArray(program, tag) && Agni::ContainsArray(program, Type::compose(Type::Optional, tag)),
+    ok &= Check(Agni::ContainsArray(program, tag) && Agni::ContainsArray(program, Type::Compose(Type::Form::Optional, tag)),
                 "nested by-value array was missed");
-    ok &= Check(!Agni::ContainsArray(program, Type::compose(Type::Owner, tag)) &&
-                    !Agni::ContainsArray(program, Type::compose(Type::SharedReference, k_Words)),
+    ok &= Check(!Agni::ContainsArray(program, Type::Compose(Type::Form::Owner, tag)) &&
+                    !Agni::ContainsArray(program, Type::Compose(Type::Form::SharedReference, k_Words)),
                 "indirection counted as a value array");
     ok &= Check(!Agni::ContainsArray(program, Type("Unknown")), "unknown type classified as holding an array");
     Agni::SettleLoweringMemos(program);
-    ok &= Check(*program.nominal_contains_array == k_Snapshot, "subsequent queries changed settled passing facts");
+    ok &= Check(*program.m_NominalContainsArray == k_Snapshot, "subsequent queries changed settled passing facts");
     return ok;
 }
 } // namespace

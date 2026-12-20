@@ -21,21 +21,21 @@ void CheckCall(std::string_view body, std::string_view method,
                std::optional<Wide> value = std::nullopt, size_t tuples = 0) {
   const auto program = CheckModule(body);
   const auto& call = Returned(program);
-  Require(call.kind == Expr::PointerMethod && call.text == method &&
-              !call.is_place && display_type(call.cast_type) == receiver &&
-              display_type(call.type) == result,
+  Require(call.m_Kind == Expr::PointerMethod && call.m_Text == method &&
+              !call.m_IsPlace && DisplayType(call.m_CastType) == receiver &&
+              DisplayType(call.m_Type) == result,
           "intrinsic receiver or result changed");
-  Require((value && call.constant && *call.constant == *value) ||
-              (!value && !call.constant),
+  Require((value && call.m_Constant && *call.m_Constant == *value) ||
+              (!value && !call.m_Constant),
           "intrinsic constant changed");
-  Require(program.tuple_structures.size() == tuples,
+  Require(program.m_TupleStructures.size() == tuples,
           "intrinsic tuple registration changed");
 }
 
 void Reject(std::string_view body, std::string_view code,
             std::string_view message, size_t start, size_t end) {
   const auto program = CheckModule(body, true);
-  const auto& error = program.units[0]->source->m_Diagnostics.at(0);
+  const auto& error = program.m_Units[0]->m_Source->m_Diagnostics.at(0);
   Require(error.m_Code == code && error.m_Message == message &&
               error.m_Span.m_Start == start && error.m_Span.m_End == end,
           "intrinsic diagnostic changed");
@@ -45,10 +45,10 @@ void TestRejectedArrayBudget() {
   const auto valid = CheckModule("fn f(x:u8){let y=x.to_le_bytes();}");
   const auto rejected =
       CheckModule("fn f(x:u8){let y=x.to_le_bytes(7);}", true);
-  Require(rejected.units[0]->source->m_Diagnostics.at(0).m_Code == "E0127" &&
-              valid.type_name_bytes_spent != 0 &&
-              rejected.type_name_bytes_spent == valid.type_name_bytes_spent &&
-              rejected.type_name_bytes_full == valid.type_name_bytes_full,
+  Require(rejected.m_Units[0]->m_Source->m_Diagnostics.at(0).m_Code == "E0127" &&
+              valid.m_TypeNameBytesSpent != 0 &&
+              rejected.m_TypeNameBytesSpent == valid.m_TypeNameBytesSpent &&
+              rejected.m_TypeNameBytesFull == valid.m_TypeNameBytesFull,
           "invalid arity bypassed byte array interning");
 }
 

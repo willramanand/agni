@@ -24,7 +24,7 @@ E AstReader::ReadOptExpr() {
   if (!r.ReadBool()) {
     return nullptr;
   }
-  auto e = make_expr();
+  auto e = MakeExpr();
   ReadExpr(*e);
   if (r.failed_) {
     return nullptr;
@@ -33,10 +33,10 @@ E AstReader::ReadOptExpr() {
 }
 
 void AstReader::ReadMatchValuePattern(MatchValuePattern& vp) {
-  vp.low = ReadOptExpr();
-  vp.high = ReadOptExpr();
-  vp.span = r.ReadSpan();
-  vp.exclusive = r.ReadBool();
+  vp.m_Low = ReadOptExpr();
+  vp.m_High = ReadOptExpr();
+  vp.m_Span = r.ReadSpan();
+  vp.m_Exclusive = r.ReadBool();
 }
 
 std::shared_ptr<MatchPattern> AstReader::ReadMatchPattern() {
@@ -51,20 +51,20 @@ std::shared_ptr<MatchPattern> AstReader::ReadMatchPattern() {
     r.Fail();
     return nullptr;
   }
-  mp->kind = static_cast<MatchPattern::Kind>(k);
-  mp->span = r.ReadSpan();
-  mp->name = r.ReadString();
-  ReadOptType(mp->struct_type);
+  mp->m_Kind = static_cast<MatchPattern::Kind>(k);
+  mp->m_Span = r.ReadSpan();
+  mp->m_Name = r.ReadString();
+  ReadOptType(mp->m_StructType);
   const size_t en = r.Count(kMaxVecItems, 3);
   if (r.failed_) {
     return nullptr;
   }
-  mp->entries.resize(en);
+  mp->m_Entries.resize(en);
   for (size_t i = 0; i < en; ++i) {
-    mp->entries[i].key = r.ReadString();
-    mp->entries[i].span = r.ReadSpan();
+    mp->m_Entries[i].m_Key = r.ReadString();
+    mp->m_Entries[i].m_Span = r.ReadSpan();
     if (r.ReadBool()) {
-      mp->entries[i].sub = ReadMatchPattern();
+      mp->m_Entries[i].m_Sub = ReadMatchPattern();
       if (r.failed_) {
         return nullptr;
       }
@@ -74,16 +74,16 @@ std::shared_ptr<MatchPattern> AstReader::ReadMatchPattern() {
   if (r.failed_) {
     return nullptr;
   }
-  mp->values.resize(vn);
+  mp->m_Values.resize(vn);
   for (size_t i = 0; i < vn; ++i) {
-    ReadMatchValuePattern(mp->values[i]);
+    ReadMatchValuePattern(mp->m_Values[i]);
     if (r.failed_) {
       return nullptr;
     }
   }
-  mp->bool_val = r.ReadBool();
-  mp->arity = static_cast<size_t>(r.ReadVarUint());
-  mp->rest = r.ReadBool();
+  mp->m_BoolVal = r.ReadBool();
+  mp->m_Arity = static_cast<size_t>(r.ReadVarUint());
+  mp->m_Rest = r.ReadBool();
   return mp;
 }
 
@@ -92,8 +92,8 @@ void AstReader::ReadMatchArm(MatchArm& arm) {
   if (!dg.ok) {
     return;
   }
-  arm.span = r.ReadSpan();
-  arm.variant = r.ReadString();
+  arm.m_Span = r.ReadSpan();
+  arm.m_Variant = r.ReadString();
   auto read_strs = [&](std::vector<std::string>& v) {
     const size_t n = r.Count(kMaxVecItems, 1);
     if (r.failed_) {
@@ -104,16 +104,16 @@ void AstReader::ReadMatchArm(MatchArm& arm) {
       v[i] = r.ReadString();
     }
   };
-  read_strs(arm.fields);
-  read_strs(arm.bindings);
+  read_strs(arm.m_Fields);
+  read_strs(arm.m_Bindings);
   {
     const size_t n = r.Count(kMaxVecItems, 1);
     if (r.failed_) {
       return;
     }
-    arm.field_indices.resize(n);
+    arm.m_FieldIndices.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      arm.field_indices[i] = static_cast<size_t>(r.ReadVarUint());
+      arm.m_FieldIndices[i] = static_cast<size_t>(r.ReadVarUint());
     }
   }
   {
@@ -121,9 +121,9 @@ void AstReader::ReadMatchArm(MatchArm& arm) {
     if (r.failed_) {
       return;
     }
-    arm.symbols.resize(n);
+    arm.m_Symbols.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      arm.symbols[i] = static_cast<int>(r.ReadVarInt());
+      arm.m_Symbols[i] = static_cast<int>(r.ReadVarInt());
     }
   }
   {
@@ -131,29 +131,29 @@ void AstReader::ReadMatchArm(MatchArm& arm) {
     if (r.failed_) {
       return;
     }
-    arm.types.resize(n);
+    arm.m_Types.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      ReadType(arm.types[i], false);
+      ReadType(arm.m_Types[i], false);
     }
   }
-  arm.variant_index = static_cast<size_t>(r.ReadVarUint());
+  arm.m_VariantIndex = static_cast<size_t>(r.ReadVarUint());
   const uint8_t flags = r.ReadU8();
-  arm.wildcard = (flags & (1u << 0)) != 0;
-  arm.terminates = (flags & (1u << 1)) != 0;
-  arm.positional = (flags & (1u << 2)) != 0;
-  arm.is_struct_pattern = (flags & (1u << 3)) != 0;
+  arm.m_Wildcard = (flags & (1u << 0)) != 0;
+  arm.m_Terminates = (flags & (1u << 1)) != 0;
+  arm.m_Positional = (flags & (1u << 2)) != 0;
+  arm.m_IsStructPattern = (flags & (1u << 3)) != 0;
   {
     const size_t n = r.Count(kMaxVecItems, 3);
     if (r.failed_) {
       return;
     }
-    arm.values.resize(n);
+    arm.m_Values.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      ReadMatchValuePattern(arm.values[i]);
+      ReadMatchValuePattern(arm.m_Values[i]);
     }
   }
   if (r.ReadBool()) {
-    arm.pattern = ReadMatchPattern();
+    arm.m_Pattern = ReadMatchPattern();
     if (r.failed_) {
       return;
     }
@@ -163,43 +163,43 @@ void AstReader::ReadMatchArm(MatchArm& arm) {
     if (r.failed_) {
       return;
     }
-    arm.payload_patterns.resize(n);
+    arm.m_PayloadPatterns.resize(n);
     for (size_t i = 0; i < n; ++i) {
       if (r.ReadBool()) {
-        arm.payload_patterns[i] = ReadMatchPattern();
+        arm.m_PayloadPatterns[i] = ReadMatchPattern();
         if (r.failed_) {
           return;
         }
       }
     }
   }
-  arm.or_group = static_cast<uint32_t>(r.ReadVarUint());
+  arm.m_OrGroup = static_cast<uint32_t>(r.ReadVarUint());
   {
     const size_t altn = r.Count(kMaxVecItems, 4);
     if (r.failed_) {
       return;
     }
-    arm.alternatives.resize(altn);
+    arm.m_Alternatives.resize(altn);
     for (size_t i = 0; i < altn; ++i) {
-      auto& alt = arm.alternatives[i];
-      alt.span = r.ReadSpan();
-      alt.variant = r.ReadString();
-      read_strs(alt.fields);
-      read_strs(alt.bindings);
+      auto& alt = arm.m_Alternatives[i];
+      alt.m_Span = r.ReadSpan();
+      alt.m_Variant = r.ReadString();
+      read_strs(alt.m_Fields);
+      read_strs(alt.m_Bindings);
       const size_t apn = r.Count(kMaxVecItems, 1);
       if (r.failed_) {
         return;
       }
-      alt.payload_patterns.resize(apn);
+      alt.m_PayloadPatterns.resize(apn);
       for (size_t j = 0; j < apn; ++j) {
         if (r.ReadBool()) {
-          alt.payload_patterns[j] = ReadMatchPattern();
+          alt.m_PayloadPatterns[j] = ReadMatchPattern();
           if (r.failed_) {
             return;
           }
         }
       }
-      alt.positional = r.ReadBool();
+      alt.m_Positional = r.ReadBool();
       if (r.failed_) {
         return;
       }
@@ -210,15 +210,15 @@ void AstReader::ReadMatchArm(MatchArm& arm) {
     if (r.failed_) {
       return;
     }
-    arm.field_paths.resize(n);
+    arm.m_FieldPaths.resize(n);
     for (size_t i = 0; i < n; ++i) {
       const size_t pn = r.Count(kMaxVecItems, 1);
       if (r.failed_) {
         return;
       }
-      arm.field_paths[i].resize(pn);
+      arm.m_FieldPaths[i].resize(pn);
       for (size_t j = 0; j < pn; ++j) {
-        arm.field_paths[i][j] = static_cast<size_t>(r.ReadVarUint());
+        arm.m_FieldPaths[i][j] = static_cast<size_t>(r.ReadVarUint());
       }
     }
   }
@@ -227,32 +227,32 @@ void AstReader::ReadMatchArm(MatchArm& arm) {
     if (r.failed_) {
       return;
     }
-    arm.field_tests.resize(n);
+    arm.m_FieldTests.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      auto& ft = arm.field_tests[i];
+      auto& ft = arm.m_FieldTests[i];
       const size_t pn = r.Count(kMaxVecItems, 1);
       if (r.failed_) {
         return;
       }
-      ft.path.resize(pn);
+      ft.m_Path.resize(pn);
       for (size_t j = 0; j < pn; ++j) {
-        ft.path[j] = static_cast<size_t>(r.ReadVarUint());
+        ft.m_Path[j] = static_cast<size_t>(r.ReadVarUint());
       }
       const size_t rn = r.Count(kMaxVecItems, 2);
       if (r.failed_) {
         return;
       }
-      ft.ranges.resize(rn);
+      ft.m_Ranges.resize(rn);
       for (size_t j = 0; j < rn; ++j) {
-        ft.ranges[j].low = r.ReadWide();
-        ft.ranges[j].high = r.ReadWide();
+        ft.m_Ranges[j].m_Low = r.ReadWide();
+        ft.m_Ranges[j].m_High = r.ReadWide();
       }
-      ReadType(ft.type, false);
-      ft.is_bool = r.ReadBool();
-      ft.bool_val = r.ReadBool();
-      ft.span = r.ReadSpan();
-      ft.is_tag = r.ReadBool();
-      ft.tag = static_cast<size_t>(r.ReadVarUint());
+      ReadType(ft.m_Type, false);
+      ft.m_IsBool = r.ReadBool();
+      ft.m_BoolVal = r.ReadBool();
+      ft.m_Span = r.ReadSpan();
+      ft.m_IsTag = r.ReadBool();
+      ft.m_Tag = static_cast<size_t>(r.ReadVarUint());
     }
   }
   {
@@ -260,23 +260,23 @@ void AstReader::ReadMatchArm(MatchArm& arm) {
     if (r.failed_) {
       return;
     }
-    arm.drop_paths.resize(n);
+    arm.m_DropPaths.resize(n);
     for (size_t i = 0; i < n; ++i) {
       const size_t pn = r.Count(kMaxVecItems, 1);
       if (r.failed_) {
         return;
       }
-      arm.drop_paths[i].first.resize(pn);
+      arm.m_DropPaths[i].first.resize(pn);
       for (size_t j = 0; j < pn; ++j) {
-        arm.drop_paths[i].first[j] = static_cast<size_t>(r.ReadVarUint());
+        arm.m_DropPaths[i].first[j] = static_cast<size_t>(r.ReadVarUint());
       }
-      ReadType(arm.drop_paths[i].second, false);
+      ReadType(arm.m_DropPaths[i].second, false);
     }
   }
-  arm.guard = ReadOptExpr();
-  arm.expr = ReadOptExpr();
-  arm.body = ReadOptStmt();
-  ReadTargetPreds(arm.target_conditions);
+  arm.m_Guard = ReadOptExpr();
+  arm.m_Expr = ReadOptExpr();
+  arm.m_Body = ReadOptStmt();
+  ReadTargetPreds(arm.m_TargetConditions);
 }
 
 void AstReader::ReadExpr(Expr& e) {
@@ -291,51 +291,51 @@ void AstReader::ReadExpr(Expr& e) {
     r.Fail();
     return;
   }
-  e.kind = static_cast<Expr::Kind>(k);
-  e.literal = static_cast<Expr::Literal>(lit);
-  e.span = r.ReadSpan();
-  e.text = r.ReadString();
+  e.m_Kind = static_cast<Expr::Kind>(k);
+  e.m_Literal = static_cast<Expr::Literal>(lit);
+  e.m_Span = r.ReadSpan();
+  e.m_Text = r.ReadString();
   const uint32_t flags = static_cast<uint32_t>(r.ReadVarUint());
   const uint16_t ext = r.ReadU16();
   if (r.failed_) {
     return;
   }
-  e.parenthesized = (flags & (1u << 0)) != 0;
-  e.raw_value_read = (flags & (1u << 1)) != 0;
-  e.range_index = (flags & (1u << 2)) != 0;
-  e.rest_defaults = (flags & (1u << 3)) != 0;
-  e.type_args_on_type = (flags & (1u << 4)) != 0;
-  e.self_spelled = (flags & (1u << 5)) != 0;
-  e.params_pack = (flags & (1u << 6)) != 0;
-  e.borrow_carried = (flags & (1u << 7)) != 0;
-  e.is_place = (flags & (1u << 8)) != 0;
-  e.mutable_place = (flags & (1u << 9)) != 0;
-  e.redundant_cast = (flags & (1u << 11)) != 0;
-  e.union_member = (flags & (1u << 12)) != 0;
-  e.terminates = (flags & (1u << 13)) != 0;
-  e.statement_match = (flags & (1u << 14)) != 0;
-  e.operands_first = (flags & (1u << 15)) != 0;
-  e.fresh_loan = (flags & (1u << 16)) != 0;
-  e.carried_view = (flags & (1u << 17)) != 0;
-  e.store_result = (flags & (1u << 18)) != 0;
-  e.scoped_spawn = (flags & (1u << 19)) != 0;
-  e.interpolation = (flags & (1u << 20)) != 0;
-  e.prechecked = (flags & (1u << 21)) != 0;
-  e.result_constructor = (flags & (1u << 22)) != 0;
-  e.layout_query = (flags & (1u << 23)) != 0;
-  e.embed_pending = (flags & (1u << 24)) != 0;
-  e.moves_opaque_inputs = (flags & (1u << 25)) != 0;
-  e.autoref = (flags & (1u << 26)) != 0;
+  e.m_Parenthesized = (flags & (1u << 0)) != 0;
+  e.m_RawValueRead = (flags & (1u << 1)) != 0;
+  e.m_RangeIndex = (flags & (1u << 2)) != 0;
+  e.m_RestDefaults = (flags & (1u << 3)) != 0;
+  e.m_TypeArgsOnType = (flags & (1u << 4)) != 0;
+  e.m_SelfSpelled = (flags & (1u << 5)) != 0;
+  e.m_ParamsPack = (flags & (1u << 6)) != 0;
+  e.m_BorrowCarried = (flags & (1u << 7)) != 0;
+  e.m_IsPlace = (flags & (1u << 8)) != 0;
+  e.m_MutablePlace = (flags & (1u << 9)) != 0;
+  e.m_RedundantCast = (flags & (1u << 11)) != 0;
+  e.m_UnionMember = (flags & (1u << 12)) != 0;
+  e.m_Terminates = (flags & (1u << 13)) != 0;
+  e.m_StatementMatch = (flags & (1u << 14)) != 0;
+  e.m_OperandsFirst = (flags & (1u << 15)) != 0;
+  e.m_FreshLoan = (flags & (1u << 16)) != 0;
+  e.m_CarriedView = (flags & (1u << 17)) != 0;
+  e.m_StoreResult = (flags & (1u << 18)) != 0;
+  e.m_ScopedSpawn = (flags & (1u << 19)) != 0;
+  e.m_Interpolation = (flags & (1u << 20)) != 0;
+  e.m_Prechecked = (flags & (1u << 21)) != 0;
+  e.m_ResultConstructor = (flags & (1u << 22)) != 0;
+  e.m_LayoutQuery = (flags & (1u << 23)) != 0;
+  e.m_EmbedPending = (flags & (1u << 24)) != 0;
+  e.m_MovesOpaqueInputs = (flags & (1u << 25)) != 0;
+  e.m_Autoref = (flags & (1u << 26)) != 0;
 
-  ReadType(e.type, false);
+  ReadType(e.m_Type, false);
   if (ext & (1u << 0)) {
     const size_t n = r.Count(kMaxVecItems, 1);
     if (r.failed_) {
       return;
     }
-    e.args.resize(n);
+    e.m_Args.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      e.args[i] = ReadOptExpr();
+      e.m_Args[i] = ReadOptExpr();
       if (r.failed_) {
         return;
       }
@@ -346,11 +346,11 @@ void AstReader::ReadExpr(Expr& e) {
     if (r.failed_) {
       return;
     }
-    e.arms.resize(n);
+    e.m_Arms.resize(n);
     for (size_t i = 0; i < n; ++i) {
       if (r.ReadBool()) {
-        e.arms[i] = make_match_arm();
-        ReadMatchArm(*e.arms[i]);
+        e.m_Arms[i] = MakeMatchArm();
+        ReadMatchArm(*e.m_Arms[i]);
         if (r.failed_) {
           return;
         }
@@ -361,29 +361,29 @@ void AstReader::ReadExpr(Expr& e) {
     AstArenaPauseGuard pause;
     auto c = std::make_shared<Expr>();
     ReadExpr(*c);
-    e.count = std::move(c);
+    e.m_Count = std::move(c);
   }
   if (ext & (1u << 3)) {
     Type ct;
     ReadType(ct, false);
-    e.cast_type = std::move(ct);
+    e.m_CastType = std::move(ct);
   }
   if (ext & (1u << 4)) {
-    e.constant = r.ReadWide();
+    e.m_Constant = r.ReadWide();
   }
   if (ext & (1u << 5)) {
-    e.floating_constant = r.ReadF64();
+    e.m_FloatingConstant = r.ReadF64();
   }
   if (ext & (1u << 6)) {
-    e.symbol = static_cast<int>(r.ReadVarInt());
-    e.dyn_slot = static_cast<int>(r.ReadVarInt());
-    e.wrap = static_cast<int>(r.ReadVarInt());
+    e.m_Symbol = static_cast<int>(r.ReadVarInt());
+    e.m_DynSlot = static_cast<int>(r.ReadVarInt());
+    e.m_Wrap = static_cast<int>(r.ReadVarInt());
   }
   if (ext & (1u << 7)) {
-    e.link_name = r.ReadString();
+    e.m_LinkName = r.ReadString();
   }
   if (ext & (1u << 8)) {
-    e.type_args = ReadTypeArgs();
+    e.m_TypeArgs = ReadTypeArgs();
   }
 
   StdSnapshotUnitFixups::ExprPtrFixup efix;
@@ -396,13 +396,13 @@ void AstReader::ReadExpr(Expr& e) {
       need_efix = true;
     } else if (live_by_mod && live_program) {
       auto made = std::make_shared<InstanceCall>();
-      made->generic = ResolveFn(ic.first);
-      if (!made->generic) {
+      made->m_Generic = ResolveFn(ic.first);
+      if (!made->m_Generic) {
         r.Fail();
         return;
       }
-      made->args = std::move(ic.second);
-      e.instance_call = std::move(made);
+      made->m_Args = std::move(ic.second);
+      e.m_InstanceCall = std::move(made);
     }
   }
   if (ext & (1u << 10)) {
@@ -413,8 +413,8 @@ void AstReader::ReadExpr(Expr& e) {
         efix.bound_iface = std::move(bi);
         need_efix = true;
       } else {
-        e.bound_interface = ResolveIface(bi).second;
-        if (!e.bound_interface) {
+        e.m_BoundInterface = ResolveIface(bi).second;
+        if (!e.m_BoundInterface) {
           r.Fail();
           return;
         }
@@ -425,8 +425,8 @@ void AstReader::ReadExpr(Expr& e) {
         efix.dyn_iface = std::move(di);
         need_efix = true;
       } else {
-        e.dyn_interface = ResolveIface(di).second;
-        if (!e.dyn_interface) {
+        e.m_DynInterface = ResolveIface(di).second;
+        if (!e.m_DynInterface) {
           r.Fail();
           return;
         }
@@ -454,16 +454,16 @@ void AstReader::ReadExpr(Expr& e) {
           if (r.ReadBool()) {
             auto ic = ReadInstanceCallRaw();
             auto made = std::make_shared<InstanceCall>();
-            made->generic = ResolveFn(ic.first);
-            if (!made->generic) {
+            made->m_Generic = ResolveFn(ic.first);
+            if (!made->m_Generic) {
               r.Fail();
               return;
             }
-            made->args = std::move(ic.second);
+            made->m_Args = std::move(ic.second);
             (*vec)[i] = std::move(made);
           }
         }
-        e.dyn_slot_calls = std::move(vec);
+        e.m_DynSlotCalls = std::move(vec);
       }
     }
     if (r.ReadBool()) {
@@ -476,7 +476,7 @@ void AstReader::ReadExpr(Expr& e) {
       for (size_t i = 0; i < n; ++i) {
         ReadType((*ba)[i], false);
       }
-      e.bound_arguments = std::move(ba);
+      e.m_BoundArguments = std::move(ba);
     }
   }
   if (need_efix && fixups) {
@@ -484,15 +484,15 @@ void AstReader::ReadExpr(Expr& e) {
   }
   if (ext & (1u << 11)) {
     if (r.ReadBool()) {
-      e.borrow_source = static_cast<size_t>(r.ReadVarUint());
+      e.m_BorrowSource = static_cast<size_t>(r.ReadVarUint());
     }
     const size_t bfn = r.Count(kMaxVecItems, 1);
     if (r.failed_) {
       return;
     }
-    e.borrow_field.resize(bfn);
+    e.m_BorrowField.resize(bfn);
     for (size_t i = 0; i < bfn; ++i) {
-      e.borrow_field[i] = static_cast<size_t>(r.ReadVarUint());
+      e.m_BorrowField[i] = static_cast<size_t>(r.ReadVarUint());
     }
     if (r.ReadBool()) {
       const size_t bmn = r.Count(kMaxVecItems, 1);
@@ -504,32 +504,32 @@ void AstReader::ReadExpr(Expr& e) {
       for (size_t i = 0; i < bmn; ++i) {
         (*bm)[i] = static_cast<size_t>(r.ReadVarUint());
       }
-      e.borrow_sources_more = std::move(bm);
+      e.m_BorrowSourcesMore = std::move(bm);
     }
-    e.store_into = ReadStorePlan();
+    e.m_StoreInto = ReadStorePlan();
   }
   if (ext & (1u << 12)) {
-    e.packed_align = r.ReadVarUint();
-    e.bit_width = r.ReadVarUint();
-    e.tree_depth = static_cast<size_t>(r.ReadVarUint());
-    e.module_segments = static_cast<size_t>(r.ReadVarUint());
+    e.m_PackedAlign = r.ReadVarUint();
+    e.m_BitWidth = r.ReadVarUint();
+    e.m_TreeDepth = static_cast<size_t>(r.ReadVarUint());
+    e.m_ModuleSegments = static_cast<size_t>(r.ReadVarUint());
   }
   if (ext & (1u << 13)) {
     const size_t fnn = r.Count(kMaxVecItems, 1);
     if (r.failed_) {
       return;
     }
-    e.field_names.resize(fnn);
+    e.m_FieldNames.resize(fnn);
     for (size_t i = 0; i < fnn; ++i) {
-      e.field_names[i] = r.ReadString();
+      e.m_FieldNames[i] = r.ReadString();
     }
     const size_t fin = r.Count(kMaxVecItems, 1);
     if (r.failed_) {
       return;
     }
-    e.field_indices.resize(fin);
+    e.m_FieldIndices.resize(fin);
     for (size_t i = 0; i < fin; ++i) {
-      e.field_indices[i] = static_cast<size_t>(r.ReadVarUint());
+      e.m_FieldIndices[i] = static_cast<size_t>(r.ReadVarUint());
     }
   }
 }
@@ -538,7 +538,7 @@ S AstReader::ReadOptStmt() {
   if (!r.ReadBool()) {
     return nullptr;
   }
-  auto s = make_stmt();
+  auto s = MakeStmt();
   ReadStmt(*s);
   if (r.failed_) {
     return nullptr;
@@ -556,69 +556,69 @@ void AstReader::ReadStmt(Stmt& s) {
     r.Fail();
     return;
   }
-  s.kind = static_cast<Stmt::Kind>(k);
+  s.m_Kind = static_cast<Stmt::Kind>(k);
   const uint16_t flags = r.ReadU16();
   if (r.failed_) {
     return;
   }
-  s.mutable_binding = (flags & (1u << 0)) != 0;
-  s.value_first = (flags & (1u << 1)) != 0;
-  s.unsafe_block = (flags & (1u << 2)) != 0;
-  s.if_let_pattern = (flags & (1u << 3)) != 0;
-  s.range_for = (flags & (1u << 4)) != 0;
-  s.for_in = (flags & (1u << 5)) != 0;
-  s.for_exclusive = (flags & (1u << 6)) != 0;
-  s.for_enumerate = (flags & (1u << 7)) != 0;
-  s.destructure_part = (flags & (1u << 8)) != 0;
-  s.destructure_end = (flags & (1u << 9)) != 0;
-  s.span = r.ReadSpan();
-  s.symbol = static_cast<int>(r.ReadVarInt());
-  s.loop_depth = static_cast<int>(r.ReadVarInt());
-  s.name = r.ReadString();
+  s.m_MutableBinding = (flags & (1u << 0)) != 0;
+  s.m_ValueFirst = (flags & (1u << 1)) != 0;
+  s.m_UnsafeBlock = (flags & (1u << 2)) != 0;
+  s.m_IfLetPattern = (flags & (1u << 3)) != 0;
+  s.m_RangeFor = (flags & (1u << 4)) != 0;
+  s.m_ForIn = (flags & (1u << 5)) != 0;
+  s.m_ForExclusive = (flags & (1u << 6)) != 0;
+  s.m_ForEnumerate = (flags & (1u << 7)) != 0;
+  s.m_DestructurePart = (flags & (1u << 8)) != 0;
+  s.m_DestructureEnd = (flags & (1u << 9)) != 0;
+  s.m_Span = r.ReadSpan();
+  s.m_Symbol = static_cast<int>(r.ReadVarInt());
+  s.m_LoopDepth = static_cast<int>(r.ReadVarInt());
+  s.m_Name = r.ReadString();
   if (flags & (1u << 13)) {
-    s.op = r.ReadString();
-    s.label = r.ReadString();
+    s.m_Op = r.ReadString();
+    s.m_Label = r.ReadString();
   }
   if (flags & (1u << 10)) {
     auto d = std::make_shared<Stmt::Destructure>();
-    ReadType(d->type, false);
+    ReadType(d->m_Type, false);
     const size_t fn = r.Count(kMaxVecItems, 1);
     if (r.failed_) {
       return;
     }
-    d->fields.resize(fn);
+    d->m_Fields.resize(fn);
     for (size_t i = 0; i < fn; ++i) {
-      d->fields[i] = r.ReadString();
+      d->m_Fields[i] = r.ReadString();
     }
     const size_t nn = r.Count(kMaxVecItems, 1);
     if (r.failed_) {
       return;
     }
-    d->names.resize(nn);
+    d->m_Names.resize(nn);
     for (size_t i = 0; i < nn; ++i) {
-      d->names[i] = r.ReadString();
+      d->m_Names[i] = r.ReadString();
     }
     const size_t sn = r.Count(kMaxVecItems, 2);
     if (r.failed_) {
       return;
     }
-    d->spans.resize(sn);
+    d->m_Spans.resize(sn);
     for (size_t i = 0; i < sn; ++i) {
-      d->spans[i] = r.ReadSpan();
+      d->m_Spans[i] = r.ReadSpan();
     }
     const size_t in = r.Count(kMaxVecItems, 1);
     if (r.failed_) {
       return;
     }
-    d->indices.resize(in);
+    d->m_Indices.resize(in);
     for (size_t i = 0; i < in; ++i) {
-      d->indices[i] = static_cast<size_t>(r.ReadVarUint());
+      d->m_Indices[i] = static_cast<size_t>(r.ReadVarUint());
     }
-    d->arity = static_cast<size_t>(r.ReadVarUint());
-    d->rest = r.ReadBool();
-    d->tuple = r.ReadBool();
-    d->allow_ref = r.ReadBool();
-    s.destructure = std::move(d);
+    d->m_Arity = static_cast<size_t>(r.ReadVarUint());
+    d->m_Rest = r.ReadBool();
+    d->m_Tuple = r.ReadBool();
+    d->m_AllowRef = r.ReadBool();
+    s.m_Destructure = std::move(d);
   }
   if (flags & (1u << 11)) {
     auto cf = std::make_shared<Stmt::ConstForInfo>();
@@ -627,48 +627,48 @@ void AstReader::ReadStmt(Stmt& s) {
       r.Fail();
       return;
     }
-    cf->kind = static_cast<Stmt::ConstForInfo::Kind>(ck);
-    cf->var_name = r.ReadString();
-    cf->var_span = r.ReadSpan();
-    cf->param_name = r.ReadString();
-    ReadGenericParams(cf->bounds);
+    cf->m_Kind = static_cast<Stmt::ConstForInfo::Kind>(ck);
+    cf->m_VarName = r.ReadString();
+    cf->m_VarSpan = r.ReadSpan();
+    cf->m_ParamName = r.ReadString();
+    ReadGenericParams(cf->m_Bounds);
     const size_t pn = r.Count(kMaxVecItems, 3);
     if (r.failed_) {
       return;
     }
-    cf->prefix_types.resize(pn);
+    cf->m_PrefixTypes.resize(pn);
     for (size_t i = 0; i < pn; ++i) {
-      ReadType(cf->prefix_types[i], false);
+      ReadType(cf->m_PrefixTypes[i], false);
     }
-    ReadType(cf->target_type, false);
-    ReadType(cf->field_type, false);
-    cf->parent_variant_symbol = static_cast<int>(r.ReadVarInt());
-    s.const_for = std::move(cf);
+    ReadType(cf->m_TargetType, false);
+    ReadType(cf->m_FieldType, false);
+    cf->m_ParentVariantSymbol = static_cast<int>(r.ReadVarInt());
+    s.m_ConstFor = std::move(cf);
   }
   if (flags & (1u << 12)) {
     Type at;
     ReadType(at, false);
-    s.annotation = std::move(at);
+    s.m_Annotation = std::move(at);
   }
-  ReadType(s.type, false);
-  s.expr = ReadOptExpr();
-  s.condition = ReadOptExpr();
-  s.place = ReadOptExpr();
+  ReadType(s.m_Type, false);
+  s.m_Expr = ReadOptExpr();
+  s.m_Condition = ReadOptExpr();
+  s.m_Place = ReadOptExpr();
   const size_t stn = r.Count(kMaxVecItems, 1);
   if (r.failed_) {
     return;
   }
-  s.statements.resize(stn);
+  s.m_Statements.resize(stn);
   for (size_t i = 0; i < stn; ++i) {
-    s.statements[i] = ReadOptStmt();
+    s.m_Statements[i] = ReadOptStmt();
     if (r.failed_) {
       return;
     }
   }
-  s.body = ReadOptStmt();
-  s.otherwise = ReadOptStmt();
-  s.init = ReadOptStmt();
-  s.increment = ReadOptStmt();
+  s.m_Body = ReadOptStmt();
+  s.m_Otherwise = ReadOptStmt();
+  s.m_Init = ReadOptStmt();
+  s.m_Increment = ReadOptStmt();
 }
 
 }  // namespace Agni::snapshot_internal

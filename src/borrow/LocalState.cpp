@@ -25,269 +25,297 @@
 #include "source/Span.hpp"
 #include "syntax/Identifier.hpp"
 
-namespace Agni::borrow_internal {
+namespace Agni::BorrowInternal
+{
 
-bool BorrowChecker::match_arm_possible(const Expr& e, const MatchArm& arm,
-                                       const Value& value,
-                                       bool has_struct_pattern) const {
-  if (arm.is_struct_pattern || has_struct_pattern) {
+auto BorrowChecker::MatchArmPossible(const Expr& e, const MatchArm& arm, const Value& value,
+                                     bool hasStructPattern) const -> bool
+{
+    if (arm.m_IsStructPattern || hasStructPattern)
+    {
+        return true;
+    }
+    auto tags = TagsAt(value, {});
+    if (!tags)
+    {
+        return true;
+    }
+    if (!arm.m_Wildcard)
+    {
+        return tags->Contains(arm.m_VariantIndex);
+    }
+    // Linear in arms + tags (enums have no variant cap, so no arms x tags scan).
+    std::unordered_set<size_t> named;
+    for (const auto& candidate : e.m_Arms)
+    {
+        if (!candidate->m_Wildcard && !candidate->m_Guard && candidate->m_FieldTests.empty())
+        {
+            named.insert(candidate->m_VariantIndex);
+        }
+    }
+    return std::any_of(tags->begin(), tags->end(),
+                       [&](size_t variant)
+                       {
+                           return !named.contains(variant);
+                       });
+}
+
+void BorrowChecker::Discharge(const Value& scrutinee, State& state, Span span)
+{
+    const LoanSet k_ScrutineeRefs = scrutinee.m_References.Def();
+    for (const auto& reference : k_ScrutineeRefs)
+    {
+        const auto& path = m_Loans.at(static_cast<size_t>(reference.m_Loan)).m_Path;
+        if (!LocalFind(state, path))
+        {
+            continue; // a reference parameter's referent: the caller keeps its
+                      // obligation
+        }
+        if (k_ScrutineeRefs.Size() != 1 || ObligationPrefix(path.m_Fields) != path.m_Fields)
+        {
+            LostResult(span, "match-result");
+            return;
+        }
+        auto& pending = LocalAt(state, path)->m_PendingResults;
+        ExpandToward(pending, path.m_Fields, true);
+        pending.EraseIf(
+            [&](const Projection& at)
+            {
+                return at == path.m_Fields;
+            });
+    }
+}
+
+auto BorrowChecker::BorrowedReferent(const Expr& e, const Value& scrutinee, const State& state) const
+    -> std::optional<Path>
+{
+    if (!e.m_Args[0]->m_Type.Reference() || scrutinee.m_References.Def().Size() != 1)
+    {
+        return {};
+    }
+    const auto& path = m_Loans.at(static_cast<size_t>(scrutinee.m_References.Def().begin()->m_Loan)).m_Path;
+    const auto* local = LocalFind(state, path);
+    if (!local || local->m_PendingResults.Empty() || ObligationPrefix(path.m_Fields) != path.m_Fields)
+    {
+        return {};
+    }
+    return path;
+}
+
+void BorrowChecker::Narrow(const Expr& e, const MatchArm& arm, const Path& path, State& state) const
+{
+    if (arm.m_IsStructPattern || std::any_of(e.m_Arms.begin(), e.m_Arms.end(),
+                                             [](const auto& a)
+                                             {
+                                                 return a->is_struct_pattern;
+                                             }))
+    {
+        return;
+    }
+    std::unordered_set<size_t> named; // the catch-all holds none of these
+    for (const auto& candidate : e.m_Arms)
+    {
+        if (arm.m_Wildcard && !candidate->m_Wildcard && !candidate->m_Guard && candidate->m_FieldTests.empty())
+        {
+            named.insert(candidate->m_VariantIndex);
+        }
+    }
+    const size_t k_Depth = path.m_Fields.size();
+    auto& pending = LocalAt(state, path)->m_PendingResults;
+    ExpandToward(pending, path.m_Fields, true);
+    pending.EraseIf(
+        [&](const Projection& at)
+        {
+            if (at.size() <= k_Depth || !Within(at, path.m_Fields))
+            {
+                return false;
+            }
+            return arm.m_Wildcard ? named.contains(at[k_Depth]) : at[k_Depth] != arm.m_VariantIndex;
+        });
+}
+
+auto BorrowChecker::FreshTask(const Type& type, const Expr& init) const -> bool
+{
+    if (!m_ReceiverViews || m_ReceiverViews->TaskEffect(init) != TaskEffect::Create ||
+        !m_GenericResults.MayStoreResult(type) || type.ContainsLinear() || !m_Program.IsLangItem(LangItem::Task, type))
+    {
+        return false;
+    }
+    for (const auto& field : m_Program.m_Structures->at(type.m_Name)->m_Fields)
+    {
+        if (m_GenericResults.MayStoreResult(field.m_Type) &&
+            (field.m_Name != "output" || field.m_Type.m_Form != Type::Form::Optional))
+        {
+            return false;
+        }
+    }
     return true;
-  }
-  auto tags = tags_at(value, {});
-  if (!tags) {
-    return true;
-  }
-  if (!arm.wildcard) {
-    return tags->contains(arm.variant_index);
-  }
-  // Linear in arms + tags (enums have no variant cap, so no arms x tags scan).
-  std::unordered_set<size_t> named;
-  for (const auto& candidate : e.arms) {
-    if (!candidate->wildcard && !candidate->guard &&
-        candidate->field_tests.empty()) {
-      named.insert(candidate->variant_index);
-    }
-  }
-  return std::any_of(tags->begin(), tags->end(),
-                     [&](size_t variant) { return !named.contains(variant); });
 }
 
-void BorrowChecker::discharge(const Value& scrutinee, State& state, Span span) {
-  const LoanSet scrutinee_refs = scrutinee.references.def();
-  for (const auto& reference : scrutinee_refs) {
-    const auto& path = loans.at(static_cast<size_t>(reference.loan)).path;
-    if (!local_find(state, path)) {
-      continue;  // a reference parameter's referent: the caller keeps its
-                 // obligation
+void BorrowChecker::Reinstate(const Path& path, const Type& referent, State& state)
+{
+    // CX-688 anchors a raw reborrow to its pointer for loan conflicts.
+    // Its pointee is separate storage. A callee can change that storage
+    // without putting a result in the pointer or its enclosing local.
+    if (!LocalFind(state, path) || std::ranges::any_of(path.m_Fields, PointeeField))
+    {
+        return;
     }
-    if (scrutinee_refs.size() != 1 ||
-        obligation_prefix(path.fields) != path.fields) {
-      lost_result(span, "match-result");
-      return;
+    auto* local = LocalAt(state, path);
+    local->m_TaskExecutor = Local::k_UnknownExecutor;
+    auto prefix = ObligationPrefix(path.m_Fields);
+    const Type* type = &referent;
+    if (prefix.size() != path.m_Fields.size())
+    {
+        // Result summaries use type addresses as identities. A flow-state local
+        // can be copied or retired at a loop join. Keep one type per binding for
+        // the whole body, including when the projection widens to its root.
+        const auto& rootType = m_WidenedTypes.try_emplace(path.m_Root.Symbol(), local->m_Type).first->second;
+        type = TypeAt(rootType, prefix, 0);
+        if (!type)
+        {
+            prefix.clear();
+            type = &rootType;
+        }
     }
-    auto& pending = local_at(state, path)->pending_results;
-    expand_toward(pending, path.fields, true);
-    pending.erase_if([&](const Projection& at) { return at == path.fields; });
-  }
+    auto fresh = Unknown(*type);
+    Embed(local->m_Value, prefix, fresh);
+    RefreshPresence(local->m_Value, local->m_Type);
+    NoteHolder(local->m_Value.m_References, path.m_Root.Symbol(),
+               Agni::Borrow::NoteSite::Reinstate); // a narrower region
+    ReplaceResults(local->m_PendingResults, prefix, fresh.m_Results);
+    if (!local->m_PendingResults.Empty())
+    {
+        state.AddPending(path.m_Root.Symbol());
+    }
 }
 
-std::optional<Path> BorrowChecker::borrowed_referent(const Expr& e,
-                                                     const Value& scrutinee,
-                                                     const State& state) const {
-  if (!e.args[0]->type.reference() || scrutinee.references.def().size() != 1) {
+auto BorrowChecker::WholeParameter(const Path& path, const Type& type) const -> std::optional<size_t>
+{
+    auto found = m_ParameterRoots.find(path.m_Root);
+    if (found != m_ParameterRoots.end() && (path.m_Fields.empty() || ReturnedOrigin(path.m_Fields.front())))
+    {
+        const Type* input = &m_Function.m_Parameters[found->second].m_Type;
+        while (input->m_Form == Type::Form::Optional)
+        {
+            input = input->m_Element.get();
+        }
+        if (input->Reference())
+        {
+            return *input->m_Element == type ? std::optional<size_t>{found->second} : std::optional<size_t>{};
+        }
+        std::vector<std::pair<Projection, Type::Form>> paths;
+        BorrowPaths(*input, {}, paths);
+        for (const auto& [k_At, k_Kind] : paths)
+        {
+            // A `ref T` path (DF.3a) has no referent type: it never names `type`.
+            const auto& carried = ReferenceType(*input, k_At);
+            if (k_Kind == Type::Form::MutableReference && carried.m_Element && *carried.m_Element == type)
+            {
+                return found->second;
+            }
+        }
+    }
     return {};
-  }
-  const auto& path =
-      loans.at(static_cast<size_t>(scrutinee.references.def().begin()->loan))
-          .path;
-  const auto* local = local_find(state, path);
-  if (!local || local->pending_results.empty() ||
-      obligation_prefix(path.fields) != path.fields) {
-    return {};
-  }
-  return path;
 }
 
-void BorrowChecker::narrow(const Expr& e, const MatchArm& arm, const Path& path,
-                           State& state) const {
-  if (arm.is_struct_pattern ||
-      std::any_of(e.arms.begin(), e.arms.end(),
-                  [](const auto& a) { return a->is_struct_pattern; })) {
-    return;
-  }
-  std::unordered_set<size_t> named;  // the catch-all holds none of these
-  for (const auto& candidate : e.arms) {
-    if (arm.wildcard && !candidate->wildcard && !candidate->guard &&
-        candidate->field_tests.empty()) {
-      named.insert(candidate->variant_index);
+void BorrowChecker::PathMove(Span span, Span moved, const std::string& message, bool field, bool overwrite) const
+{
+    auto diagnostic =
+        diagnostic_rules::error(m_Source, field ? diagnostic_rules::path_field_move : diagnostic_rules::path_move, span,
+                                message, overwrite ? "write-field" : "use",
+                                overwrite ? "Reinitialize the whole moved field before writing one of its "
+                                            "parts."
+                                          : "The value must be available on every incoming path. Return from "
+                                            "the "
+                                            "branch that moves it or move it once after the branches join.");
+    if (span.m_Start < span.m_End && span.m_End <= m_Source.m_Text.size())
+    {
+        const auto k_Place = std::string_view(m_Source.m_Text).substr(span.m_Start, span.m_End - span.m_Start);
+        auto part = k_Place;
+        while (ValidIdentifier(part.substr(0, part.find('.'))))
+        {
+            const auto k_Dot = part.find('.');
+            if (k_Dot == std::string_view::npos)
+            {
+                diagnostic.m_Facts->m_Place = k_Place;
+                break;
+            }
+            part.remove_prefix(k_Dot + 1);
+        }
     }
-  }
-  const size_t depth = path.fields.size();
-  auto& pending = local_at(state, path)->pending_results;
-  expand_toward(pending, path.fields, true);
-  pending.erase_if([&](const Projection& at) {
-    if (at.size() <= depth || !within(at, path.fields)) {
-      return false;
+    if (moved.m_End > 0)
+    {
+        const auto& [k_At, k_Note] =
+            diagnostic.m_Related.emplace_back(m_Source.Locate(moved), field ? "field moved here" : "moved here");
+        diagnostic.m_Facts->m_Origin.push_back({"move", k_At, k_Note});
     }
-    return arm.wildcard ? named.contains(at[depth])
-                        : at[depth] != arm.variant_index;
-  });
+    FailBorrow(m_Source, std::move(diagnostic));
 }
 
-bool BorrowChecker::fresh_task(const Type& type, const Expr& init) const {
-  if (!receiver_views ||
-      receiver_views->task_effect(init) != TaskEffect::Create ||
-      !generic_results.may_store_result(type) || type.contains_linear() ||
-      !program.is_lang_item(LangItem::Task, type)) {
-    return false;
-  }
-  for (const auto& field : program.structures->at(type.name)->fields) {
-    if (generic_results.may_store_result(field.type) &&
-        (field.name != "output" || field.type.form != Type::Optional)) {
-      return false;
+void BorrowChecker::FailLocalMoved(const Local& local, const std::string& message, Span span) const
+{
+    if (local.m_Status != Local::Moved)
+    {
+        PathMove(span, local.m_MoveSite.m_Span, message, false);
+        return;
     }
-  }
-  return true;
+    Diagnostic diagnostic{"E0201", message, span, m_Source.Locate(span)};
+    if (local.m_MoveSite.m_Span.m_End > 0)
+    {
+        diagnostic.m_Related.push_back(
+            {m_Source.Locate(local.m_MoveSite.m_Span),
+             local.m_MoveSite.m_InferredCapture ? "moved here (inferred move capture)" : "moved here"});
+    }
+    FailBorrow(m_Source, std::move(diagnostic));
 }
 
-void BorrowChecker::reinstate(const Path& path, const Type& referent,
-                              State& state) {
-  // CX-688 anchors a raw reborrow to its pointer for loan conflicts.
-  // Its pointee is separate storage. A callee can change that storage
-  // without putting a result in the pointer or its enclosing local.
-  if (!local_find(state, path) ||
-      std::ranges::any_of(path.fields, pointee_field)) {
-    return;
-  }
-  auto* local = local_at(state, path);
-  local->task_executor = Local::unknown_executor;
-  auto prefix = obligation_prefix(path.fields);
-  const Type* type = &referent;
-  if (prefix.size() != path.fields.size()) {
-    // Result summaries use type addresses as identities. A flow-state local
-    // can be copied or retired at a loop join. Keep one type per binding for
-    // the whole body, including when the projection widens to its root.
-    const auto& root_type =
-        widened_types.try_emplace(path.root.symbol(), local->type)
-            .first->second;
-    type = type_at(root_type, prefix, 0);
-    if (!type) {
-      prefix.clear();
-      type = &root_type;
+void BorrowChecker::RequireReady(const Local& local, Span span)
+{
+    if (local.m_Status != Local::Ready)
+    {
+        FailLocalMoved(local, "noncopyable value was moved on an incoming control-flow path", span);
+        return;
     }
-  }
-  auto fresh = unknown(*type);
-  embed(local->value, prefix, fresh);
-  refresh_presence(local->value, local->type);
-  note_holder(local->value.references, path.root.symbol(),
-              Agni::Borrow::NoteSite::Reinstate);  // a narrower region
-  replace_results(local->pending_results, prefix, fresh.results);
-  if (!local->pending_results.empty()) {
-    state.add_pending(path.root.symbol());
-  }
+    const Type* type = &local.m_Type;
+    while (type->m_Form == Type::Form::Optional)
+    {
+        type = type->m_Element.get();
+    }
+    if (type->Reference() && local.m_Value.m_Terminal && local.m_Value.m_References.Empty())
+    {
+        FailBorrowRule(m_Source, diagnostic_rules::reference_liveness, span,
+                       "reference liveness could not be established", "use-reference",
+                       "Borrow the source again at the point of use.", DiagnosticPlace(nullptr, span),
+                       {{"expression", span, "this use has no known live loan"}});
+    }
 }
 
-std::optional<size_t> BorrowChecker::whole_parameter(const Path& path,
-                                                     const Type& type) const {
-  auto found = parameter_roots.find(path.root);
-  if (found != parameter_roots.end() &&
-      (path.fields.empty() || returned_origin(path.fields.front()))) {
-    const Type* input = &function.parameters[found->second].type;
-    while (input->form == Type::Optional) {
-      input = input->element.get();
+void BorrowChecker::Retain(State& state, const Value& value)
+{
+    SiteScope siteScope(Site::Version);
+    if (m_Engine == Agni::Borrow::Engine::Sparse)
+    {
+        if (value.m_References.Empty())
+        {
+            return;
+        }
+        Charge(1);
+        Value kept;
+        kept.m_References = value.m_References;
+        kept.m_Absences = value.m_Absences;
+        kept.m_Tags = value.m_Tags;
+        kept.m_Terminal = value.m_Terminal;
+        NoteHolder(kept.m_References, RefRegions::k_Held, Agni::Borrow::NoteSite::Retain);
+        state.Hold({Reference{}, true, std::move(kept)});
+        return;
     }
-    if (input->reference()) {
-      return *input->element == type ? std::optional<size_t>{found->second}
-                                     : std::optional<size_t>{};
+    const LoanSet k_ValueRefs = value.m_References.Def();
+    Charge(k_ValueRefs.Size());
+    for (const auto& reference : k_ValueRefs)
+    {
+        state.Hold({reference, CertainReference(value, reference)});
     }
-    std::vector<std::pair<Projection, Type::Form>> paths;
-    borrow_paths(*input, {}, paths);
-    for (const auto& [at, kind] : paths) {
-      // A `ref T` path (DF.3a) has no referent type: it never names `type`.
-      const auto& carried = reference_type(*input, at);
-      if (kind == Type::MutableReference && carried.element &&
-          *carried.element == type) {
-        return found->second;
-      }
-    }
-  }
-  return {};
 }
 
-void BorrowChecker::path_move(Span span, Span moved, const std::string& message,
-                              bool field, bool overwrite) const {
-  auto diagnostic = diagnostic_rules::error(
-      source,
-      field ? diagnostic_rules::path_field_move : diagnostic_rules::path_move,
-      span, message, overwrite ? "write-field" : "use",
-      overwrite
-          ? "Reinitialize the whole moved field before writing one of its "
-            "parts."
-          : "The value must be available on every incoming path. Return from "
-            "the "
-            "branch that moves it or move it once after the branches join.");
-  if (span.m_Start < span.m_End && span.m_End <= source.m_Text.size()) {
-    const auto place =
-        std::string_view(source.m_Text).substr(span.m_Start, span.m_End - span.m_Start);
-    auto part = place;
-    while (ValidIdentifier(part.substr(0, part.find('.')))) {
-      const auto dot = part.find('.');
-      if (dot == std::string_view::npos) {
-        diagnostic.m_Facts->m_Place = place;
-        break;
-      }
-      part.remove_prefix(dot + 1);
-    }
-  }
-  if (moved.m_End > 0) {
-    const auto& [at, note] = diagnostic.m_Related.emplace_back(
-        source.Locate(moved), field ? "field moved here" : "moved here");
-    diagnostic.m_Facts->m_Origin.push_back({"move", at, note});
-  }
-  fail_borrow(source, std::move(diagnostic));
-}
-
-void BorrowChecker::fail_local_moved(const Local& local,
-                                     const std::string& message,
-                                     Span span) const {
-  if (local.status != Local::Moved) {
-    path_move(span, local.move_site.span, message, false);
-    return;
-  }
-  Diagnostic diagnostic{"E0201", message, span, source.Locate(span)};
-  if (local.move_site.span.m_End > 0) {
-    diagnostic.m_Related.push_back({source.Locate(local.move_site.span),
-                                  local.move_site.inferred_capture
-                                      ? "moved here (inferred move capture)"
-                                      : "moved here"});
-  }
-  fail_borrow(source, std::move(diagnostic));
-}
-
-void BorrowChecker::require_ready(const Local& local, Span span) {
-  if (local.status != Local::Ready) {
-    fail_local_moved(
-        local, "noncopyable value was moved on an incoming control-flow path",
-        span);
-    return;
-  }
-  const Type* type = &local.type;
-  while (type->form == Type::Optional) {
-    type = type->element.get();
-  }
-  if (type->reference() && local.value.terminal &&
-      local.value.references.empty()) {
-    fail_borrow_rule(
-        source, diagnostic_rules::reference_liveness, span,
-        "reference liveness could not be established", "use-reference",
-        "Borrow the source again at the point of use.",
-        diagnostic_place(nullptr, span),
-        {{"expression", span, "this use has no known live loan"}});
-  }
-}
-
-void BorrowChecker::retain(State& state, const Value& value) {
-  SiteScope site_scope(Site::version);
-  if (engine == Agni::Borrow::Engine::Sparse) {
-    if (value.references.empty()) {
-      return;
-    }
-    charge(1);
-    Value kept;
-    kept.references = value.references;
-    kept.absences = value.absences;
-    kept.tags = value.tags;
-    kept.terminal = value.terminal;
-    note_holder(kept.references, RefRegions::kHeld,
-                Agni::Borrow::NoteSite::Retain);
-    state.hold({Reference{}, true, std::move(kept)});
-    return;
-  }
-  const LoanSet value_refs = value.references.def();
-  charge(value_refs.size());
-  for (const auto& reference : value_refs) {
-    state.hold({reference, certain_reference(value, reference)});
-  }
-}
-
-}  // namespace Agni::borrow_internal
+} // namespace Agni::BorrowInternal

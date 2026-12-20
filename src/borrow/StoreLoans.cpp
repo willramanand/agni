@@ -16,525 +16,586 @@
 #include "model/Type.hpp"
 #include "source/Span.hpp"
 
-namespace Agni::borrow_internal {
+namespace Agni::BorrowInternal
+{
 
-std::optional<std::vector<Reference>> BorrowChecker::recorded_carried(
-    const Root& root, const Projection& fields) const {
-  for (const auto& [key, references] : deref_carried) {
-    if (key.root != root || !within(fields, key.fields)) {
-      continue;
-    }
-    const Projection below(
-        fields.begin() + static_cast<std::ptrdiff_t>(key.fields.size()),
-        fields.end());
-    std::vector<Reference> result;
-    for (const auto& reference : references) {
-      if (within(reference.at, below)) {
-        auto inner = reference;
-        inner.at.erase(
-            inner.at.begin(),
-            inner.at.begin() + static_cast<std::ptrdiff_t>(below.size()));
-        result.push_back(std::move(inner));
-      }
-    }
-    return result;
-  }
-  return std::nullopt;
-}
-
-std::optional<std::vector<Reference>> BorrowChecker::carried_references(
-    const State& state, const Path& path, const Projection& extra,
-    const Type& type) const {
-  Projection fields = path.fields;
-  fields.insert(fields.end(), extra.begin(), extra.end());
-  const auto special = [](size_t field) {
-    return field == carried_loans || field == owner_deref ||
-           returned_origin(field);
-  };
-  std::vector<Reference> result;
-  if (auto recorded = recorded_carried(path.root, fields)) {
-    return recorded;
-  }
-  if (!fields.empty() && fields[0] == carried_loans &&
-      path.root.is_parameter() &&
-      std::none_of(fields.begin() + 1, fields.end(), special)) {
-    // DF.3b slice 5 (D767): inside a `&R` parameter's referent, below a
-    // reference field (`(*$env).f` of `f: &F`): that field's referent's loans
-    // (second level).
-    const auto found = carried_nested.find(path.root.symbol());
-    if (found == carried_nested.end()) {
-      return std::nullopt;
-    }
-    const Projection rest(fields.begin() + 1, fields.end());
-    bool matched = false;
-    for (const auto& [first, reference] : found->second) {
-      if (!within(rest, first)) {
-        continue;
-      }
-      matched = true;
-      const Projection below(
-          rest.begin() + static_cast<std::ptrdiff_t>(first.size()), rest.end());
-      if (within(reference.at, below)) {
-        auto inner = reference;
-        inner.at.erase(
-            inner.at.begin(),
-            inner.at.begin() + static_cast<std::ptrdiff_t>(below.size()));
-        result.push_back(std::move(inner));
-      }
-    }
-    if (!matched) {
-      return std::nullopt;
-    }
-    return result;
-  }
-  if (std::any_of(fields.begin(), fields.end(), special)) {
-    return std::nullopt;
-  }
-  if (std::any_of(fields.begin(), fields.end(), fresh_field)) {
-    return std::nullopt;  // D1031: no recorded dereference reached it
-  }
-  if (const auto* local = local_find(state, path)) {
-    for (const auto& reference :
-         projection(local->value, fields, type).references.def()) {
-      result.push_back(reference);
-    }
-    return result;
-  }
-  if (!path.root.is_parameter()) {
-    return std::nullopt;
-  }
-  const auto found = carried_parameters.find(path.root.symbol());
-  if (found == carried_parameters.end()) {
-    return std::nullopt;
-  }
-  for (auto reference : found->second) {
-    if (within(reference.at, fields)) {
-      reference.at.erase(
-          reference.at.begin(),
-          reference.at.begin() + static_cast<std::ptrdiff_t>(fields.size()));
-      result.push_back(std::move(reference));
-    }
-  }
-  return result;
-}
-
-void BorrowChecker::same_loan_store(const Expr& place,
-                                    const std::vector<Access>& targets,
-                                    const Value& value, const State& state,
-                                    Span span) const {
-  if (!region_checks || !place.type.contains_borrow()) {
-    return;
-  }
-  // The field path below the innermost reference to borrow-carrying storage.
-  Projection extra;
-  bool through = false;
-  bool indexed = false;
-  for (const Expr* at = &place;
-       at->kind == Expr::Member || at->kind == Expr::Index ||
-       at->kind == Expr::Dereference;
-       at = at->args[0].get()) {
-    if (at->kind == Expr::Member) {
-      extra.insert(extra.begin(), at->field_indices[0]);
-    } else if (at->kind == Expr::Index) {
-      indexed = true;
-    }
-    const auto& base = at->args[0]->type;
-    if (base.reference() && base.element->contains_borrow()) {
-      through = true;
-      break;
-    }
-  }
-  if (!through) {
-    return;
-  }
-  constexpr const char* rule =
-      "a borrow stored through a reference may carry only the loans that field "
-      "already "
-      "holds (same-loan store: `self.v = self.v.slice(i, j)`; move an "
-      "exclusive view out "
-      "first)";
-  if (indexed) {
-    fail_borrow_rule(
-        source, diagnostic_rules::borrow_indexed_store, span, rule,
-        "store-through-reference",
-        "Update the owning collection directly instead of retaining a "
-        "new borrow through an index.");
-    return;
-  }
-  const LoanSet stored = value.references.check();
-  for (const auto& target : targets) {
-    // The reference the place was reached through: the permit whose loan path
-    // the target extends by exactly `extra`.
-    if (target.path.fields.size() < extra.size()) {
-      fail_borrow_rule(source, diagnostic_rules::borrow_same_loan_store, span,
-                       rule, "store-through-reference",
-                       "Keep the original borrow in this field or update "
-                       "the owner directly.");
-      return;
-    }
-    const Projection base(
-        target.path.fields.begin(),
-        target.path.fields.end() - static_cast<std::ptrdiff_t>(extra.size()));
-    std::optional<std::vector<Reference>> carried;
-    std::optional<Span> destination_loan;
-    for (const int id : target.permits) {
-      const auto& loan = loans.at(static_cast<size_t>(id));
-      if (loan.path.root != target.path.root || loan.path.fields != base) {
-        continue;
-      }
-      destination_loan = loan.span;
-      if (auto found = borrowed_carried.find(id);
-          found != borrowed_carried.end()) {
-        carried.emplace();
-        for (auto inner : found->second) {
-          if (within(inner.at, extra)) {
-            inner.at.erase(
-                inner.at.begin(),
-                inner.at.begin() + static_cast<std::ptrdiff_t>(extra.size()));
-            carried->push_back(std::move(inner));
-          }
+std::optional<std::vector<Reference>> BorrowChecker::RecordedCarried(const Root& root, const Projection& fields) const
+{
+    for (const auto& [k_Key, k_References] : m_DerefCarried)
+    {
+        if (k_Key.m_Root != root || !Within(fields, k_Key.m_Fields))
+        {
+            continue;
         }
-      } else if (loan.path.root.is_parameter()) {
-        carried = carried_references(state, loan.path, extra, place.type);
-      }
-      break;
+        const Projection k_Below(fields.begin() + static_cast<std::ptrdiff_t>(k_Key.m_Fields.size()), fields.end());
+        std::vector<Reference> result;
+        for (const auto& reference : k_References)
+        {
+            if (Within(reference.m_At, k_Below))
+            {
+                auto inner = reference;
+                inner.m_At.erase(inner.m_At.begin(), inner.m_At.begin() + static_cast<std::ptrdiff_t>(k_Below.size()));
+                result.push_back(std::move(inner));
+            }
+        }
+        return result;
     }
-    // R4-5 (D1025): a container store's own by-value sources may go anywhere in
-    // `*self`.
-    const auto parameter = direct_parameter(target.path);
-    const auto relaxed = [&](const Reference& reference) {
-      return parameter && relaxed_store(*parameter, reference.loan);
+    return std::nullopt;
+}
+
+std::optional<std::vector<Reference>> BorrowChecker::CarriedReferences(const State& state, const Path& path,
+                                                                       const Projection& extra, const Type& type) const
+{
+    Projection fields = path.m_Fields;
+    fields.insert(fields.end(), extra.begin(), extra.end());
+    const auto k_Special = [](size_t field)
+    {
+        return field == k_CarriedLoans || field == k_OwnerDeref || ReturnedOrigin(field);
     };
-    if (!carried && std::all_of(stored.begin(), stored.end(), relaxed)) {
-      continue;
+    std::vector<Reference> result;
+    if (auto recorded = RecordedCarried(path.m_Root, fields))
+    {
+        return recorded;
     }
-    if (!carried) {
-      if (destination_loan) {
-        fail_borrow_rule(
-            source, diagnostic_rules::borrow_same_loan_store, span, rule,
-            "store-through-reference",
-            "Keep the original borrow in this field or update the owner "
-            "directly.",
-            {},
-            {{"loan", *destination_loan, "the destination is borrowed here"}});
+    if (!fields.empty() && fields[0] == k_CarriedLoans && path.m_Root.IsParameter() &&
+        std::none_of(fields.begin() + 1, fields.end(), k_Special))
+    {
+        // DF.3b slice 5 (D767): inside a `&R` parameter's referent, below a
+        // reference field (`(*$env).f` of `f: &F`): that field's referent's loans
+        // (second level).
+        const auto k_Found = m_CarriedNested.find(path.m_Root.Symbol());
+        if (k_Found == m_CarriedNested.end())
+        {
+            return std::nullopt;
+        }
+        const Projection k_Rest(fields.begin() + 1, fields.end());
+        bool matched = false;
+        for (const auto& [k_First, k_Reference] : k_Found->second)
+        {
+            if (!Within(k_Rest, k_First))
+            {
+                continue;
+            }
+            matched = true;
+            const Projection k_Below(k_Rest.begin() + static_cast<std::ptrdiff_t>(k_First.size()), k_Rest.end());
+            if (Within(k_Reference.m_At, k_Below))
+            {
+                auto inner = k_Reference;
+                inner.m_At.erase(inner.m_At.begin(), inner.m_At.begin() + static_cast<std::ptrdiff_t>(k_Below.size()));
+                result.push_back(std::move(inner));
+            }
+        }
+        if (!matched)
+        {
+            return std::nullopt;
+        }
+        return result;
+    }
+    if (std::any_of(fields.begin(), fields.end(), k_Special))
+    {
+        return std::nullopt;
+    }
+    if (std::any_of(fields.begin(), fields.end(), FreshField))
+    {
+        return std::nullopt; // D1031: no recorded dereference reached it
+    }
+    if (const auto* local = LocalFind(state, path))
+    {
+        for (const auto& reference : Projection(local->m_Value, fields, type).m_References.Def())
+        {
+            result.push_back(reference);
+        }
+        return result;
+    }
+    if (!path.m_Root.IsParameter())
+    {
+        return std::nullopt;
+    }
+    const auto k_Found = m_CarriedParameters.find(path.m_Root.Symbol());
+    if (k_Found == m_CarriedParameters.end())
+    {
+        return std::nullopt;
+    }
+    for (auto reference : k_Found->second)
+    {
+        if (Within(reference.m_At, fields))
+        {
+            reference.m_At.erase(reference.m_At.begin(),
+                                 reference.m_At.begin() + static_cast<std::ptrdiff_t>(fields.size()));
+            result.push_back(std::move(reference));
+        }
+    }
+    return result;
+}
+
+void BorrowChecker::SameLoanStore(const Expr& place, const std::vector<Access>& targets, const Value& value,
+                                  const State& state, Span span) const
+{
+    if (!m_RegionChecks || !place.m_Type.ContainsBorrow())
+    {
         return;
-      }
-      fail_borrow_rule(source, diagnostic_rules::borrow_same_loan_store, span,
-                       rule, "store-through-reference",
-                       "Keep the original borrow in this field or update "
-                       "the owner directly.");
-      return;
     }
-    for (const auto& reference : stored) {
-      const bool held =
-          relaxed(reference) ||
-          std::any_of(carried->begin(), carried->end(),
-                      [&](const Reference& inner) {
-                        return inner.at == reference.at &&
-                               (inner.loan == reference.loan ||
-                                returned_below(reference.loan, inner.loan));
-                      });
-      if (!held) {
-        fail_borrow_rule(
-            source, diagnostic_rules::borrow_same_loan_store, span, rule,
-            "store-through-reference",
-            "Keep the original borrow in this field or update the owner "
-            "directly.",
-            {},
-            {{"loan", loans.at(static_cast<size_t>(reference.loan)).span,
-              "the borrowed value originates here"}});
+    // The field path below the innermost reference to borrow-carrying storage.
+    Projection extra;
+    bool through = false;
+    bool indexed = false;
+    for (const Expr* at = &place;
+         at->m_Kind == Expr::Member || at->m_Kind == Expr::Index || at->m_Kind == Expr::Dereference;
+         at = at->m_Args[0].Get())
+    {
+        if (at->m_Kind == Expr::Member)
+        {
+            extra.insert(extra.begin(), at->m_FieldIndices[0]);
+        }
+        else if (at->m_Kind == Expr::Index)
+        {
+            indexed = true;
+        }
+        const auto& base = at->m_Args[0]->m_Type;
+        if (base.Reference() && base.m_Element->ContainsBorrow())
+        {
+            through = true;
+            break;
+        }
+    }
+    if (!through)
+    {
         return;
-      }
     }
-  }
-}
-
-void BorrowChecker::same_loan_call_store(const Expr& e, const Reference& target,
-                                         const Type& referent,
-                                         const LoanSet& stored, Span span,
-                                         const State& state) const {
-  if (!region_checks || stored.empty()) {
-    return;
-  }
-  constexpr const char* rule =
-      "a call that may store into `*dest` (a `&mut T` parameter) may store "
-      "only the loans "
-      "`*dest` already holds (same-loan store); pass a local's `&mut` (or "
-      "assign it "
-      "directly) to give it new loans";
-  const auto& loan = loans.at(static_cast<size_t>(target.loan));
-  std::optional<std::vector<Reference>> carried;
-  if (auto found = borrowed_carried.find(target.loan);
-      found != borrowed_carried.end()) {
-    carried = found->second;
-  } else if (loan.path.root.is_parameter()) {
-    carried = carried_references(state, loan.path, {}, referent);
-  }
-  if (!carried) {
-    fail_borrow_rule(
-        source, diagnostic_rules::borrow_same_loan_call, e.span, rule,
-        "pass-destination",
-        "Pass a mutable reference to a whole local when the call needs "
-        "to store a new borrow.",
-        {}, {{"loan", loan.span, "the destination is borrowed here"}});
-    return;
-  }
-  for (const auto& reference : stored) {
-    const bool held = std::any_of(
-        carried->begin(), carried->end(), [&](const Reference& inner) {
-          return inner.at == reference.at &&
-                 (inner.loan == reference.loan ||
-                  returned_below(reference.loan, inner.loan));
-        });
-    if (!held) {
-      fail_borrow_rule(
-          source, diagnostic_rules::borrow_same_loan_call, span, rule,
-          "pass-destination",
-          "Pass a mutable reference to a whole local when the call "
-          "needs to store a new borrow.",
-          {},
-          {{"loan", loans.at(static_cast<size_t>(reference.loan)).span,
-            "the borrowed value originates here"}});
-      return;
+    constexpr const char* k_Rule = "a borrow stored through a reference may carry only the loans that field "
+                                   "already "
+                                   "holds (same-loan store: `self.v = self.v.slice(i, j)`; move an "
+                                   "exclusive view out "
+                                   "first)";
+    if (indexed)
+    {
+        FailBorrowRule(m_Source, diagnostic_rules::borrow_indexed_store, span, k_Rule, "store-through-reference",
+                       "Update the owning collection directly instead of retaining a "
+                       "new borrow through an index.");
+        return;
     }
-  }
+    const LoanSet k_Stored = value.m_References.Check();
+    for (const auto& target : targets)
+    {
+        // The reference the place was reached through: the permit whose loan path
+        // the target extends by exactly `extra`.
+        if (target.m_Path.m_Fields.size() < extra.size())
+        {
+            FailBorrowRule(m_Source, diagnostic_rules::borrow_same_loan_store, span, k_Rule, "store-through-reference",
+                           "Keep the original borrow in this field or update "
+                           "the owner directly.");
+            return;
+        }
+        const Projection k_Base(target.m_Path.m_Fields.begin(),
+                                target.m_Path.m_Fields.end() - static_cast<std::ptrdiff_t>(extra.size()));
+        std::optional<std::vector<Reference>> carried;
+        std::optional<Span> destinationLoan;
+        for (const int k_Id : target.m_Permits)
+        {
+            const auto& loan = m_Loans.at(static_cast<size_t>(k_Id));
+            if (loan.m_Path.m_Root != target.m_Path.m_Root || loan.m_Path.m_Fields != k_Base)
+            {
+                continue;
+            }
+            destinationLoan = loan.m_Span;
+            if (auto found = m_BorrowedCarried.find(k_Id); found != m_BorrowedCarried.end())
+            {
+                carried.emplace();
+                for (auto inner : found->second)
+                {
+                    if (Within(inner.m_At, extra))
+                    {
+                        inner.m_At.erase(inner.m_At.begin(),
+                                         inner.m_At.begin() + static_cast<std::ptrdiff_t>(extra.size()));
+                        carried->push_back(std::move(inner));
+                    }
+                }
+            }
+            else if (loan.m_Path.m_Root.IsParameter())
+            {
+                carried = CarriedReferences(state, loan.m_Path, extra, place.m_Type);
+            }
+            break;
+        }
+        // R4-5 (D1025): a container store's own by-value sources may go anywhere in
+        // `*self`.
+        const auto k_Parameter = DirectParameter(target.m_Path);
+        const auto k_Relaxed = [&](const Reference& reference)
+        {
+            return k_Parameter && RelaxedStore(*k_Parameter, reference.m_Loan);
+        };
+        if (!carried && std::all_of(k_Stored.begin(), k_Stored.end(), k_Relaxed))
+        {
+            continue;
+        }
+        if (!carried)
+        {
+            if (destinationLoan)
+            {
+                FailBorrowRule(m_Source, diagnostic_rules::borrow_same_loan_store, span, k_Rule,
+                               "store-through-reference",
+                               "Keep the original borrow in this field or update the owner "
+                               "directly.",
+                               {}, {{"loan", *destinationLoan, "the destination is borrowed here"}});
+                return;
+            }
+            FailBorrowRule(m_Source, diagnostic_rules::borrow_same_loan_store, span, k_Rule, "store-through-reference",
+                           "Keep the original borrow in this field or update "
+                           "the owner directly.");
+            return;
+        }
+        for (const auto& reference : k_Stored)
+        {
+            const bool k_Held =
+                k_Relaxed(reference) ||
+                std::any_of(carried->begin(), carried->end(),
+                            [&](const Reference& inner)
+                            {
+                                return inner.m_At == reference.m_At && (inner.m_Loan == reference.m_Loan ||
+                                                                        ReturnedBelow(reference.m_Loan, inner.m_Loan));
+                            });
+            if (!k_Held)
+            {
+                FailBorrowRule(m_Source, diagnostic_rules::borrow_same_loan_store, span, k_Rule,
+                               "store-through-reference",
+                               "Keep the original borrow in this field or update the owner "
+                               "directly.",
+                               {},
+                               {{"loan", m_Loans.at(static_cast<size_t>(reference.m_Loan)).m_Span,
+                                 "the borrowed value originates here"}});
+                return;
+            }
+        }
+    }
 }
 
-void BorrowChecker::store_into_local(const Path& path, const LoanSet& stored,
-                                     State& state) {
-  auto* local = local_at(state, path);
-  for (auto reference : stored) {
-    reference.at.insert(reference.at.begin(), path.fields.begin(),
-                        path.fields.end());
-    local->value.references.add(reference);
-  }
-  std::erase_if(local->value.tags, [&](const auto& fact) {
-    return within(fact.first, path.fields);
-  });
-  refresh_presence(local->value, local->type);
-  if (!local->value.references.empty()) {
-    state.add_borrower(path.root.symbol());
-    state.touch(path.root.symbol());
-    note_holder(local->value.references, path.root.symbol(),
-                Agni::Borrow::NoteSite::Field);
-  }
-}
-
-LoanSet BorrowChecker::store_source_loans(const Expr& arg, StoreInto::Kind kind,
-                                          const Value& argument,
-                                          const State& state) const {
-  if (kind != StoreInto::Referent) {
-    return argument.references.check();
-  }
-  LoanSet result;
-  for (const auto& reference : argument.references.def()) {
-    const auto& loan = loans.at(static_cast<size_t>(reference.loan));
+void BorrowChecker::SameLoanCallStore(const Expr& e, const Reference& target, const Type& referent,
+                                      const LoanSet& stored, Span span, const State& state) const
+{
+    if (!m_RegionChecks || stored.Empty())
+    {
+        return;
+    }
+    constexpr const char* k_Rule = "a call that may store into `*dest` (a `&mut T` parameter) may store "
+                                   "only the loans "
+                                   "`*dest` already holds (same-loan store); pass a local's `&mut` (or "
+                                   "assign it "
+                                   "directly) to give it new loans";
+    const auto& loan = m_Loans.at(static_cast<size_t>(target.m_Loan));
     std::optional<std::vector<Reference>> carried;
-    if (loan.shared_record) {
-      carried = shared_fields(reference, *arg.type.element);
-    } else if (auto found = borrowed_carried.find(reference.loan);
-               found != borrowed_carried.end()) {
-      carried = found->second;
-    } else if (loan.path.root.is_parameter()) {
-      carried = carried_references(state, loan.path, {}, *arg.type.element);
+    if (auto found = m_BorrowedCarried.find(target.m_Loan); found != m_BorrowedCarried.end())
+    {
+        carried = found->second;
     }
-    if (!carried) {
-      lost_carried(
-          arg.span,
-          "the loans this argument's referent carries could not be identified",
-          "pass-argument", loan.span);
-      return result;
+    else if (loan.m_Path.m_Root.IsParameter())
+    {
+        carried = CarriedReferences(state, loan.m_Path, {}, referent);
     }
-    for (const auto& inner : *carried) {
-      result.insert(inner);
-    }
-  }
-  return result;
-}
-
-std::optional<size_t> BorrowChecker::direct_parameter(const Path& path) const {
-  if (!path.root.is_parameter()) {
-    return std::nullopt;
-  }
-  for (const size_t field : path.fields) {
-    if (field == carried_loans || field == owner_deref ||
-        returned_origin(field) || detached_field(field)) {
-      return std::nullopt;
-    }
-  }
-  const auto found = parameter_roots.find(path.root);
-  if (found == parameter_roots.end()) {
-    return std::nullopt;
-  }
-  return found->second;
-}
-
-bool BorrowChecker::relaxed_store(size_t dest, int loan) const {
-  if (!function.store_into) {
-    return false;
-  }
-  for (const auto& entry : *function.store_into) {
-    if (!entry.whole || entry.dest != dest) {
-      continue;
-    }
-    for (const auto& from : entry.sources) {
-      if (from.kind != StoreInto::Value) {
-        continue;
-      }
-      for (const auto& [id, index] : value_loan_parameter) {
-        if (index == from.index && id == loan) {
-          return true;
-        }
-      }
-    }
-  }
-  return false;
-}
-
-void BorrowChecker::whole_store_call(const Expr& e, const StoreInto& entry,
-                                     const Type& referent,
-                                     const LoanSet& loans_in,
-                                     const LoanSet& targets, State& state) {
-  const Span span = e.args[entry.sources[0].index]->span;
-  LoanSet placed;
-  if (entry.opaque) {
-    for (auto reference : loans_in) {
-      reference.at.clear();
-      placed.insert(reference);
-    }
-  } else {
-    std::vector<std::pair<Projection, Type::Form>> leaves;
-    borrow_paths(referent, {}, leaves);
-    if (borrow_aborted()) {
-      return;
-    }
-    for (const auto& [at, kind] : leaves) {
-      for (auto reference : loans_in) {
-        reference.at = at;
-        placed.insert(reference);
-      }
-    }
-  }
-  for (const auto& target : targets) {
-    const auto& loan = loans.at(static_cast<size_t>(target.loan));
-    if (loan.path.root.is_local() && loan.path.fields.empty() &&
-        borrowed_carried.contains(target.loan) &&
-        local_find(state, loan.path)) {
-      const Path path = loan.path;
-      store_into_local(path, placed, state);
-      continue;
-    }
-    if (!region_checks) {
-      continue;
-    }
-    const auto parameter = direct_parameter(loan.path);
-    LoanSet rest;
-    for (const auto& reference : loans_in) {
-      if (!parameter || !relaxed_store(*parameter, reference.loan)) {
-        rest.insert(reference);
-      }
-    }
-    if (rest.empty()) {
-      continue;
-    }
-    if (parameter && !entry.opaque) {
-      same_loan_call_store(e, target, referent, rest, span, state);
-      if (borrow_aborted()) {
+    if (!carried)
+    {
+        FailBorrowRule(m_Source, diagnostic_rules::borrow_same_loan_call, e.m_Span, k_Rule, "pass-destination",
+                       "Pass a mutable reference to a whole local when the call needs "
+                       "to store a new borrow.",
+                       {}, {{"loan", loan.m_Span, "the destination is borrowed here"}});
         return;
-      }
-      continue;
     }
-    if (parameter) {
-      const auto carried = carried_references(state, loan.path, {}, referent);
-      const bool held =
-          carried &&
-          std::all_of(rest.begin(), rest.end(), [&](const Reference& r) {
-            return std::any_of(carried->begin(), carried->end(),
-                               [&](const Reference& inner) {
-                                 return inner.loan == r.loan ||
-                                        returned_below(r.loan, inner.loan);
-                               });
-          });
-      if (held) {
-        continue;
-      }
-    }
-    fail_borrow_rule(
-        source, diagnostic_rules::borrow_indirect_store, span,
-        entry.opaque
-            ? "`ArenaList.push` of a borrowed value needs the list itself as a "
-              "local (`list.push(v)` on a `var list`), or `self` of a function "
-              "whose signature may store a by-value `<ref T>` parameter into "
-              "it "
-              "(`fn G.pass<ref F>(self: &mut G, f: F)`); a list behind another "
-              "reference or inside another value cannot take new loans"
-            : "this call may store a borrowed value anywhere into a `&mut` "
-              "argument; pass a whole local's `&mut`, or `self` of a function "
-              "whose signature may store the same by-value `<ref T>` parameter",
-        "pass-destination",
-        "Pass a whole local as the destination of the store.");
-    return;
-  }
-}
-
-LoanSet BorrowChecker::store_call(const Expr& e,
-                                  const std::vector<LoanSet>& stored,
-                                  const std::vector<LoanSet>& dests,
-                                  State& state) {
-  LoanSet result_stored;
-  for (const auto& entry : *e.store_into) {
-    const Type& referent = *e.args[entry.dest]->type.element;
-    if (!referent.contains_borrow()) {
-      continue;
-    }
-    LoanSet loans_in;
-    for (const auto& source_entry : entry.sources) {
-      const auto& from = stored[source_entry.index];
-      if (source_entry.kind == StoreInto::Other && !from.empty() &&
-          region_checks) {
-        fail_borrow_rule(
-            source, diagnostic_rules::borrow_store_argument,
-            e.args[source_entry.index]->span,
-            "this call may store a borrow from an argument whose type only "
-            "mentions `T` into a `&mut` parameter; only `T`, `&T` and `&mut "
-            "T` arguments are tracked (pass the value itself)",
-            "pass-argument",
-            "Pass the borrowed value directly so the call can track its loans.",
-            {});
-        return result_stored;
-      }
-      loans_in.merge(from);
-    }
-    if (loans_in.empty()) {
-      continue;
-    }
-    if (entry.whole) {
-      whole_store_call(e, entry, referent, loans_in, dests[entry.dest], state);
-      if (borrow_aborted()) {
-        return result_stored;
-      }
-      continue;
-    }
-    if (e.store_result && e.borrow_source && entry.exact &&
-        entry.dest == *e.borrow_source) {
-      result_stored.merge(loans_in);
-    }
-    for (const auto& target : dests[entry.dest]) {
-      const auto& loan = loans.at(static_cast<size_t>(target.loan));
-      if (loan.path.root.is_local() && borrowed_carried.contains(target.loan) &&
-          local_find(state, loan.path)) {
-        const Path path = loan.path;
-        store_into_local(path, loans_in, state);
-      } else {
-        same_loan_call_store(e, target, referent, loans_in,
-                             e.args[entry.sources[0].index]->span, state);
-        if (borrow_aborted()) {
-          return result_stored;
+    for (const auto& reference : stored)
+    {
+        const bool k_Held =
+            std::any_of(carried->begin(), carried->end(),
+                        [&](const Reference& inner)
+                        {
+                            return inner.m_At == reference.m_At &&
+                                   (inner.m_Loan == reference.m_Loan || ReturnedBelow(reference.m_Loan, inner.m_Loan));
+                        });
+        if (!k_Held)
+        {
+            FailBorrowRule(m_Source, diagnostic_rules::borrow_same_loan_call, span, k_Rule, "pass-destination",
+                           "Pass a mutable reference to a whole local when the call "
+                           "needs to store a new borrow.",
+                           {},
+                           {{"loan", m_Loans.at(static_cast<size_t>(reference.m_Loan)).m_Span,
+                             "the borrowed value originates here"}});
+            return;
         }
-      }
     }
-  }
-  return result_stored;
 }
 
-}  // namespace Agni::borrow_internal
+void BorrowChecker::StoreIntoLocal(const Path& path, const LoanSet& stored, State& state)
+{
+    auto* local = LocalAt(state, path);
+    for (auto reference : stored)
+    {
+        reference.m_At.insert(reference.m_At.begin(), path.m_Fields.begin(), path.m_Fields.end());
+        local->m_Value.m_References.Add(reference);
+    }
+    std::erase_if(local->m_Value.m_Tags,
+                  [&](const auto& fact)
+                  {
+                      return within(fact.first, path.m_Fields);
+                  });
+    RefreshPresence(local->m_Value, local->m_Type);
+    if (!local->m_Value.m_References.Empty())
+    {
+        state.AddBorrower(path.m_Root.Symbol());
+        state.Touch(path.m_Root.Symbol());
+        NoteHolder(local->m_Value.m_References, path.m_Root.Symbol(), Agni::Borrow::NoteSite::Field);
+    }
+}
+
+auto BorrowChecker::StoreSourceLoans(const Expr& arg, StoreInto::Kind kind, const Value& argument,
+                                     const State& state) const -> LoanSet
+{
+    if (kind != StoreInto::Referent)
+    {
+        return argument.m_References.Check();
+    }
+    LoanSet result;
+    for (const auto& reference : argument.m_References.Def())
+    {
+        const auto& loan = m_Loans.at(static_cast<size_t>(reference.m_Loan));
+        std::optional<std::vector<Reference>> carried;
+        if (loan.m_SharedRecord)
+        {
+            carried = SharedFields(reference, *arg.m_Type.m_Element);
+        }
+        else if (auto found = m_BorrowedCarried.find(reference.m_Loan); found != m_BorrowedCarried.end())
+        {
+            carried = found->second;
+        }
+        else if (loan.m_Path.m_Root.IsParameter())
+        {
+            carried = CarriedReferences(state, loan.m_Path, {}, *arg.m_Type.m_Element);
+        }
+        if (!carried)
+        {
+            LostCarried(arg.m_Span, "the loans this argument's referent carries could not be identified",
+                        "pass-argument", loan.m_Span);
+            return result;
+        }
+        for (const auto& inner : *carried)
+        {
+            result.Insert(inner);
+        }
+    }
+    return result;
+}
+
+auto BorrowChecker::DirectParameter(const Path& path) const -> std::optional<size_t>
+{
+    if (!path.m_Root.IsParameter())
+    {
+        return std::nullopt;
+    }
+    for (const size_t k_Field : path.m_Fields)
+    {
+        if (k_Field == k_CarriedLoans || k_Field == k_OwnerDeref || ReturnedOrigin(k_Field) || DetachedField(k_Field))
+        {
+            return std::nullopt;
+        }
+    }
+    const auto k_Found = m_ParameterRoots.find(path.m_Root);
+    if (k_Found == m_ParameterRoots.end())
+    {
+        return std::nullopt;
+    }
+    return k_Found->second;
+}
+
+auto BorrowChecker::RelaxedStore(size_t dest, int loan) const -> bool
+{
+    if (!m_Function.m_StoreInto)
+    {
+        return false;
+    }
+    for (const auto& entry : *m_Function.m_StoreInto)
+    {
+        if (!entry.m_Whole || entry.m_Dest != dest)
+        {
+            continue;
+        }
+        for (const auto& from : entry.m_Sources)
+        {
+            if (from.m_Kind != StoreInto::Value)
+            {
+                continue;
+            }
+            for (const auto& [k_Id, k_Index] : m_ValueLoanParameter)
+            {
+                if (k_Index == from.m_Index && k_Id == loan)
+                {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+void BorrowChecker::WholeStoreCall(const Expr& e, const StoreInto& entry, const Type& referent, const LoanSet& loansIn,
+                                   const LoanSet& targets, State& state)
+{
+    const Span k_Span = e.m_Args[entry.m_Sources[0].m_Index]->m_Span;
+    LoanSet placed;
+    if (entry.m_Opaque)
+    {
+        for (auto reference : loansIn)
+        {
+            reference.m_At.clear();
+            placed.Insert(reference);
+        }
+    }
+    else
+    {
+        std::vector<std::pair<Projection, Type::Form>> leaves;
+        BorrowPaths(referent, {}, leaves);
+        if (BorrowAborted())
+        {
+            return;
+        }
+        for (const auto& [k_At, k_Kind] : leaves)
+        {
+            for (auto reference : loansIn)
+            {
+                reference.m_At = k_At;
+                placed.Insert(reference);
+            }
+        }
+    }
+    for (const auto& target : targets)
+    {
+        const auto& loan = m_Loans.at(static_cast<size_t>(target.m_Loan));
+        if (loan.m_Path.m_Root.IsLocal() && loan.m_Path.m_Fields.empty() && m_BorrowedCarried.contains(target.m_Loan) &&
+            LocalFind(state, loan.m_Path))
+        {
+            const Path k_Path = loan.m_Path;
+            StoreIntoLocal(k_Path, placed, state);
+            continue;
+        }
+        if (!m_RegionChecks)
+        {
+            continue;
+        }
+        const auto k_Parameter = DirectParameter(loan.m_Path);
+        LoanSet rest;
+        for (const auto& reference : loansIn)
+        {
+            if (!k_Parameter || !RelaxedStore(*k_Parameter, reference.m_Loan))
+            {
+                rest.Insert(reference);
+            }
+        }
+        if (rest.Empty())
+        {
+            continue;
+        }
+        if (k_Parameter && !entry.m_Opaque)
+        {
+            SameLoanCallStore(e, target, referent, rest, k_Span, state);
+            if (BorrowAborted())
+            {
+                return;
+            }
+            continue;
+        }
+        if (k_Parameter)
+        {
+            const auto k_Carried = CarriedReferences(state, loan.m_Path, {}, referent);
+            const bool k_Held =
+                k_Carried && std::all_of(rest.begin(), rest.end(),
+                                         [&](const Reference& r)
+                                         {
+                                             return std::any_of(k_Carried->begin(), k_Carried->end(),
+                                                                [&](const Reference& inner)
+                                                                {
+                                                                    return inner.m_Loan == r.m_Loan ||
+                                                                           ReturnedBelow(r.m_Loan, inner.m_Loan);
+                                                                });
+                                         });
+            if (k_Held)
+            {
+                continue;
+            }
+        }
+        FailBorrowRule(m_Source, diagnostic_rules::borrow_indirect_store, k_Span,
+                       entry.m_Opaque ? "`ArenaList.push` of a borrowed value needs the list itself as a "
+                                        "local (`list.push(v)` on a `var list`), or `self` of a function "
+                                        "whose signature may store a by-value `<ref T>` parameter into "
+                                        "it "
+                                        "(`fn G.pass<ref F>(self: &mut G, f: F)`); a list behind another "
+                                        "reference or inside another value cannot take new loans"
+                                      : "this call may store a borrowed value anywhere into a `&mut` "
+                                        "argument; pass a whole local's `&mut`, or `self` of a function "
+                                        "whose signature may store the same by-value `<ref T>` parameter",
+                       "pass-destination", "Pass a whole local as the destination of the store.");
+        return;
+    }
+}
+
+auto BorrowChecker::StoreCall(const Expr& e, const std::vector<LoanSet>& stored, const std::vector<LoanSet>& dests,
+                              State& state) -> LoanSet
+{
+    LoanSet resultStored;
+    for (const auto& entry : *e.m_StoreInto)
+    {
+        const Type& referent = *e.m_Args[entry.m_Dest]->m_Type.m_Element;
+        if (!referent.ContainsBorrow())
+        {
+            continue;
+        }
+        LoanSet loansIn;
+        for (const auto& sourceEntry : entry.m_Sources)
+        {
+            const auto& from = stored[sourceEntry.m_Index];
+            if (sourceEntry.m_Kind == StoreInto::Other && !from.Empty() && m_RegionChecks)
+            {
+                FailBorrowRule(m_Source, diagnostic_rules::borrow_store_argument, e.m_Args[sourceEntry.m_Index]->m_Span,
+                               "this call may store a borrow from an argument whose type only "
+                               "mentions `T` into a `&mut` parameter; only `T`, `&T` and `&mut "
+                               "T` arguments are tracked (pass the value itself)",
+                               "pass-argument", "Pass the borrowed value directly so the call can track its loans.",
+                               {});
+                return resultStored;
+            }
+            loansIn.Merge(from);
+        }
+        if (loansIn.Empty())
+        {
+            continue;
+        }
+        if (entry.m_Whole)
+        {
+            WholeStoreCall(e, entry, referent, loansIn, dests[entry.m_Dest], state);
+            if (BorrowAborted())
+            {
+                return resultStored;
+            }
+            continue;
+        }
+        if (e.m_StoreResult && e.m_BorrowSource && entry.m_Exact && entry.m_Dest == *e.m_BorrowSource)
+        {
+            resultStored.Merge(loansIn);
+        }
+        for (const auto& target : dests[entry.m_Dest])
+        {
+            const auto& loan = m_Loans.at(static_cast<size_t>(target.m_Loan));
+            if (loan.m_Path.m_Root.IsLocal() && m_BorrowedCarried.contains(target.m_Loan) &&
+                LocalFind(state, loan.m_Path))
+            {
+                const Path k_Path = loan.m_Path;
+                StoreIntoLocal(k_Path, loansIn, state);
+            }
+            else
+            {
+                SameLoanCallStore(e, target, referent, loansIn, e.m_Args[entry.m_Sources[0].m_Index]->m_Span, state);
+                if (BorrowAborted())
+                {
+                    return resultStored;
+                }
+            }
+        }
+    }
+    return resultStored;
+}
+
+} // namespace Agni::BorrowInternal

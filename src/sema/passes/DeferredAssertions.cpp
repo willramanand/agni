@@ -69,9 +69,9 @@ auto CheckDeferredAssertsForFn(Program& program, lowering::IrTypes& assertTypes,
     }
     for (const ProgramStaticAssertReq* req : found->second)
     {
-        const auto hooks = ConstGenericsOf(program, assertTypes, req->site_module);
+        const auto hooks = ConstGenericsOf(program, assertTypes, req->m_SiteModule);
         const auto outcome = const_eval::expression_in(
-            *req->condition, [&](const Expr& call) { return const_callee_of(program, call, false); }, hooks, fn, args);
+            *req->m_Condition, [&](const Expr& call) { return const_callee_of(program, call, false); }, hooks, fn, args);
         if (openArgs && (!outcome.error.empty() || !outcome.value))
         {
             continue;
@@ -79,11 +79,11 @@ auto CheckDeferredAssertsForFn(Program& program, lowering::IrTypes& assertTypes,
         if (!outcome.error.empty() || !outcome.value)
         {
             return FailNonThrowing(source, "E0835",
-                                   where + ": static_assert condition is not a constant: " + req->message, span);
+                                   where + ": static_assert condition is not a constant: " + req->m_Message, span);
         }
         if (*outcome.value == 0)
         {
-            return FailNonThrowing(source, "E0835", where + ": static_assert failed: " + req->message, span);
+            return FailNonThrowing(source, "E0835", where + ": static_assert failed: " + req->m_Message, span);
         }
     }
     return SemaBailKind::None;
@@ -119,7 +119,7 @@ auto CheckConcreteStaticAsserts(Program& program, const StaticAssertMap& asserts
             }
             for (const auto& edge : edges)
             {
-                if (reachesAssert.count(edge.callee) != 0)
+                if (reachesAssert.count(edge.m_Callee) != 0)
                 {
                     reachesAssert.insert(caller);
                     grew = true;
@@ -148,19 +148,19 @@ auto CheckConcreteStaticAsserts(Program& program, const StaticAssertMap& asserts
                 {
                     if (bypass->CachedPass(*call.fn, call.args, edgesByFn))
                     {
-                        ++program.instance_verdict_checker_hits;
+                        ++program.m_InstanceVerdictCheckerHits;
                         continue;
                     }
-                    if (!program.verified_instance_verdicts.empty())
+                    if (!program.m_VerifiedInstanceVerdicts.empty())
                     {
-                        ++program.instance_verdict_checker_misses;
+                        ++program.m_InstanceVerdictCheckerMisses;
                     }
                 }
                 // UA2: through the generic calls the instance makes (`outer<U>` calling
                 // `needs_open<U>`), each substituted, as instantiation would.
                 std::vector<std::pair<const Function*, std::vector<Type>>> worklist{{call.fn, call.args}};
                 const auto outcome = RecoverNonThrowing(
-                    *call.unit->source,
+                    *call.unit->m_Source,
                     [&]() -> SemaBailKind
                     {
                         for (size_t pos = 0; pos < worklist.size(); ++pos)
@@ -169,16 +169,16 @@ auto CheckConcreteStaticAsserts(Program& program, const StaticAssertMap& asserts
                             std::string argsKey;
                             for (const auto& a : curArgs)
                             {
-                                argsKey += display_type(a) + ',';
+                                argsKey += DisplayType(a) + ',';
                             }
                             if (!visited.emplace(fn, argsKey).second)
                             {
                                 continue;
                             }
                             if (const auto bail = CheckDeferredAssertsForFn(
-                                    program, assertTypes, assertsByFn, *fn, curArgs, *call.unit->source, call.call_span,
-                                    "in call to '" + call.fn->name + "'" +
-                                        (fn == call.fn ? std::string() : " (through '" + fn->name + "')"),
+                                    program, assertTypes, assertsByFn, *fn, curArgs, *call.unit->m_Source, call.call_span,
+                                    "in call to '" + call.fn->m_Name + "'" +
+                                        (fn == call.fn ? std::string() : " (through '" + fn->m_Name + "')"),
                                     false);
                                 bail != SemaBailKind::None)
                             {
@@ -192,17 +192,17 @@ auto CheckConcreteStaticAsserts(Program& program, const StaticAssertMap& asserts
                                 std::vector<std::optional<Type>> bound(curArgs.begin(), curArgs.end());
                                 for (const auto& edge : foundEdges->second)
                                 {
-                                    if (reachesAssert.count(edge.callee) == 0)
+                                    if (reachesAssert.count(edge.m_Callee) == 0)
                                     {
                                         continue;
                                     }
                                     std::vector<Type> nextArgs;
-                                    nextArgs.reserve(edge.args.size());
-                                    for (const auto& a : edge.args)
+                                    nextArgs.reserve(edge.m_Args.size());
+                                    for (const auto& a : edge.m_Args)
                                     {
                                         nextArgs.push_back(SubstituteGeneric(program, *fn, a, bound));
                                     }
-                                    worklist.emplace_back(edge.callee, std::move(nextArgs));
+                                    worklist.emplace_back(edge.m_Callee, std::move(nextArgs));
                                 }
                             }
                             return SemaBailKind::None;
@@ -242,198 +242,198 @@ void SpecializeDualKindDefaults(Program& program, const std::vector<DefaultConfo
             return nullptr;
         }
         auto out = std::make_shared<MatchPattern>();
-        out->kind = src->kind;
-        out->span = src->span;
-        out->name = src->name;
-        out->struct_type = src->struct_type;
-        out->entries.reserve(src->entries.size());
-        for (const auto& entry : src->entries)
+        out->m_Kind = src->m_Kind;
+        out->m_Span = src->m_Span;
+        out->m_Name = src->m_Name;
+        out->m_StructType = src->m_StructType;
+        out->m_Entries.reserve(src->m_Entries.size());
+        for (const auto& entry : src->m_Entries)
         {
-            out->entries.push_back(MatchPattern::Entry{entry.key, entry.span, clonePat(entry.sub.get())});
+            out->m_Entries.push_back(MatchPattern::Entry{entry.m_Key, entry.m_Span, clonePat(entry.m_Sub.get())});
         }
-        out->bool_val = src->bool_val;
-        out->arity = src->arity;
-        out->rest = src->rest;
+        out->m_BoolVal = src->m_BoolVal;
+        out->m_Arity = src->m_Arity;
+        out->m_Rest = src->m_Rest;
         return out;
     };
     std::function<E(const Expr&, bool)> cloneExpr = [&](const Expr& src, bool keepRecord) -> E
     {
-        auto out = make_expr();
-        out->kind = src.kind;
-        out->span = src.span;
-        out->text = src.text;
-        out->args.reserve(src.args.size());
-        for (const auto& a : src.args)
+        auto out = MakeExpr();
+        out->m_Kind = src.m_Kind;
+        out->m_Span = src.m_Span;
+        out->m_Text = src.m_Text;
+        out->m_Args.reserve(src.m_Args.size());
+        for (const auto& a : src.m_Args)
         {
-            out->args.push_back(a ? cloneExpr(*a, keepRecord) : nullptr);
+            out->m_Args.push_back(a ? cloneExpr(*a, keepRecord) : nullptr);
         }
-        out->arms.reserve(src.arms.size());
-        for (const auto& arm : src.arms)
+        out->m_Arms.reserve(src.m_Arms.size());
+        for (const auto& arm : src.m_Arms)
         {
             if (!arm)
             {
-                out->arms.push_back(nullptr);
+                out->m_Arms.push_back(nullptr);
                 continue;
             }
-            auto a = make_match_arm();
-            a->span = arm->span;
-            a->variant = arm->variant;
-            a->fields = arm->fields;
-            a->bindings = arm->bindings;
-            a->field_indices = arm->field_indices;
-            a->symbols = arm->symbols;
-            a->types = arm->types;
-            a->variant_index = arm->variant_index;
-            a->wildcard = arm->wildcard;
-            a->terminates = arm->terminates;
-            a->positional = arm->positional;
-            a->is_struct_pattern = arm->is_struct_pattern;
-            a->or_group = arm->or_group;
-            a->alternatives.reserve(arm->alternatives.size());
-            for (const auto& alt : arm->alternatives)
+            auto a = MakeMatchArm();
+            a->m_Span = arm->m_Span;
+            a->m_Variant = arm->m_Variant;
+            a->m_Fields = arm->m_Fields;
+            a->m_Bindings = arm->m_Bindings;
+            a->m_FieldIndices = arm->m_FieldIndices;
+            a->m_Symbols = arm->m_Symbols;
+            a->m_Types = arm->m_Types;
+            a->m_VariantIndex = arm->m_VariantIndex;
+            a->m_Wildcard = arm->m_Wildcard;
+            a->m_Terminates = arm->m_Terminates;
+            a->m_Positional = arm->m_Positional;
+            a->m_IsStructPattern = arm->m_IsStructPattern;
+            a->m_OrGroup = arm->m_OrGroup;
+            a->m_Alternatives.reserve(arm->m_Alternatives.size());
+            for (const auto& alt : arm->m_Alternatives)
             {
                 MatchArm::PatternAlternative copy;
-                copy.span = alt.span;
-                copy.variant = alt.variant;
-                copy.fields = alt.fields;
-                copy.bindings = alt.bindings;
-                copy.positional = alt.positional;
-                copy.payload_patterns.reserve(alt.payload_patterns.size());
-                for (const auto& pp : alt.payload_patterns)
+                copy.m_Span = alt.m_Span;
+                copy.m_Variant = alt.m_Variant;
+                copy.m_Fields = alt.m_Fields;
+                copy.m_Bindings = alt.m_Bindings;
+                copy.m_Positional = alt.m_Positional;
+                copy.m_PayloadPatterns.reserve(alt.m_PayloadPatterns.size());
+                for (const auto& pp : alt.m_PayloadPatterns)
                 {
-                    copy.payload_patterns.push_back(clonePat(pp.get()));
+                    copy.m_PayloadPatterns.push_back(clonePat(pp.get()));
                 }
-                a->alternatives.push_back(std::move(copy));
+                a->m_Alternatives.push_back(std::move(copy));
             }
-            a->values.reserve(arm->values.size());
-            for (const auto& vp : arm->values)
+            a->m_Values.reserve(arm->m_Values.size());
+            for (const auto& vp : arm->m_Values)
             {
                 MatchValuePattern copy;
-                copy.low = vp.low ? cloneExpr(*vp.low, keepRecord) : nullptr;
-                copy.high = vp.high ? cloneExpr(*vp.high, keepRecord) : nullptr;
-                copy.span = vp.span;
-                copy.exclusive = vp.exclusive;
-                a->values.push_back(std::move(copy));
+                copy.m_Low = vp.m_Low ? cloneExpr(*vp.m_Low, keepRecord) : nullptr;
+                copy.m_High = vp.m_High ? cloneExpr(*vp.m_High, keepRecord) : nullptr;
+                copy.m_Span = vp.m_Span;
+                copy.m_Exclusive = vp.m_Exclusive;
+                a->m_Values.push_back(std::move(copy));
             }
-            a->pattern = clonePat(arm->pattern.get());
-            a->payload_patterns.reserve(arm->payload_patterns.size());
-            for (const auto& pp : arm->payload_patterns)
+            a->m_Pattern = clonePat(arm->m_Pattern.get());
+            a->m_PayloadPatterns.reserve(arm->m_PayloadPatterns.size());
+            for (const auto& pp : arm->m_PayloadPatterns)
             {
-                a->payload_patterns.push_back(clonePat(pp.get()));
+                a->m_PayloadPatterns.push_back(clonePat(pp.get()));
             }
-            a->field_paths = arm->field_paths;
-            a->field_tests = arm->field_tests;
-            a->drop_paths = arm->drop_paths;
-            a->target_conditions = arm->target_conditions;
-            a->guard = arm->guard ? cloneExpr(*arm->guard, keepRecord) : nullptr;
-            a->expr = arm->expr ? cloneExpr(*arm->expr, keepRecord) : nullptr;
-            out->arms.push_back(std::move(a));
+            a->m_FieldPaths = arm->m_FieldPaths;
+            a->m_FieldTests = arm->m_FieldTests;
+            a->m_DropPaths = arm->m_DropPaths;
+            a->m_TargetConditions = arm->m_TargetConditions;
+            a->m_Guard = arm->m_Guard ? cloneExpr(*arm->m_Guard, keepRecord) : nullptr;
+            a->m_Expr = arm->m_Expr ? cloneExpr(*arm->m_Expr, keepRecord) : nullptr;
+            out->m_Arms.push_back(std::move(a));
         }
-        out->count = src.count;
-        out->type = src.type;
-        out->cast_type = src.cast_type;
-        out->constant = src.constant;
-        out->floating_constant = src.floating_constant;
-        out->symbol = src.symbol;
-        out->dyn_slot = src.dyn_slot;
-        out->parenthesized = src.parenthesized;
-        out->raw_value_read = src.raw_value_read;
-        out->range_index = src.range_index;
-        out->rest_defaults = src.rest_defaults;
-        out->literal = src.literal;
-        out->type_args_on_type = src.type_args_on_type;
-        out->self_spelled = src.self_spelled;
-        out->params_pack = src.params_pack;
-        out->tree_depth = src.tree_depth;
-        out->module_segments = src.module_segments;
-        out->type_args = src.type_args;
-        out->instance_call = src.instance_call;
-        out->link_name = src.link_name;
-        out->bound_interface = src.bound_interface;
-        out->dyn_interface = src.dyn_interface;
-        out->dyn_slot_calls = src.dyn_slot_calls;
-        out->bound_arguments = src.bound_arguments;
-        out->borrow_source = src.borrow_source;
-        out->borrow_field = src.borrow_field;
-        out->borrow_sources_more = src.borrow_sources_more;
-        out->packed_align = src.packed_align;
-        out->bit_width = src.bit_width;
-        out->store_into = src.store_into;
-        out->wrap = src.wrap;
-        out->borrow_carried = src.borrow_carried;
-        out->is_place = src.is_place;
-        out->mutable_place = src.mutable_place;
-        out->redundant_cast = src.redundant_cast;
-        out->union_member = src.union_member;
-        out->terminates = src.terminates;
-        out->statement_match = src.statement_match;
-        out->operands_first = src.operands_first;
-        out->fresh_loan = src.fresh_loan;
-        out->carried_view = src.carried_view;
-        out->store_result = src.store_result;
-        out->moves_opaque_inputs = src.moves_opaque_inputs;
-        out->scoped_spawn = src.scoped_spawn;
-        out->interpolation = src.interpolation;
-        out->prechecked = src.prechecked;
-        out->result_constructor = src.result_constructor;
-        out->layout_query = src.layout_query;
-        out->embed_pending = src.embed_pending;
-        out->field_names = src.field_names;
-        out->field_indices = src.field_indices;
+        out->m_Count = src.m_Count;
+        out->m_Type = src.m_Type;
+        out->m_CastType = src.m_CastType;
+        out->m_Constant = src.m_Constant;
+        out->m_FloatingConstant = src.m_FloatingConstant;
+        out->m_Symbol = src.m_Symbol;
+        out->m_DynSlot = src.m_DynSlot;
+        out->m_Parenthesized = src.m_Parenthesized;
+        out->m_RawValueRead = src.m_RawValueRead;
+        out->m_RangeIndex = src.m_RangeIndex;
+        out->m_RestDefaults = src.m_RestDefaults;
+        out->m_Literal = src.m_Literal;
+        out->m_TypeArgsOnType = src.m_TypeArgsOnType;
+        out->m_SelfSpelled = src.m_SelfSpelled;
+        out->m_ParamsPack = src.m_ParamsPack;
+        out->m_TreeDepth = src.m_TreeDepth;
+        out->m_ModuleSegments = src.m_ModuleSegments;
+        out->m_TypeArgs = src.m_TypeArgs;
+        out->m_InstanceCall = src.m_InstanceCall;
+        out->m_LinkName = src.m_LinkName;
+        out->m_BoundInterface = src.m_BoundInterface;
+        out->m_DynInterface = src.m_DynInterface;
+        out->m_DynSlotCalls = src.m_DynSlotCalls;
+        out->m_BoundArguments = src.m_BoundArguments;
+        out->m_BorrowSource = src.m_BorrowSource;
+        out->m_BorrowField = src.m_BorrowField;
+        out->m_BorrowSourcesMore = src.m_BorrowSourcesMore;
+        out->m_PackedAlign = src.m_PackedAlign;
+        out->m_BitWidth = src.m_BitWidth;
+        out->m_StoreInto = src.m_StoreInto;
+        out->m_Wrap = src.m_Wrap;
+        out->m_BorrowCarried = src.m_BorrowCarried;
+        out->m_IsPlace = src.m_IsPlace;
+        out->m_MutablePlace = src.m_MutablePlace;
+        out->m_RedundantCast = src.m_RedundantCast;
+        out->m_UnionMember = src.m_UnionMember;
+        out->m_Terminates = src.m_Terminates;
+        out->m_StatementMatch = src.m_StatementMatch;
+        out->m_OperandsFirst = src.m_OperandsFirst;
+        out->m_FreshLoan = src.m_FreshLoan;
+        out->m_CarriedView = src.m_CarriedView;
+        out->m_StoreResult = src.m_StoreResult;
+        out->m_MovesOpaqueInputs = src.m_MovesOpaqueInputs;
+        out->m_ScopedSpawn = src.m_ScopedSpawn;
+        out->m_Interpolation = src.m_Interpolation;
+        out->m_Prechecked = src.m_Prechecked;
+        out->m_ResultConstructor = src.m_ResultConstructor;
+        out->m_LayoutQuery = src.m_LayoutQuery;
+        out->m_EmbedPending = src.m_EmbedPending;
+        out->m_FieldNames = src.m_FieldNames;
+        out->m_FieldIndices = src.m_FieldIndices;
         return out;
     };
     std::function<S(const Stmt&, bool)> cloneStmt = [&](const Stmt& src, bool keepRecord) -> S
     {
-        auto out = make_stmt();
-        out->kind = src.kind;
-        out->mutable_binding = src.mutable_binding;
-        out->value_first = src.value_first;
-        out->unsafe_block = src.unsafe_block;
-        out->if_let_pattern = src.if_let_pattern;
-        out->range_for = src.range_for;
-        out->for_in = src.for_in;
-        out->for_exclusive = src.for_exclusive;
-        out->for_enumerate = src.for_enumerate;
-        out->destructure_part = src.destructure_part;
-        out->destructure_end = src.destructure_end;
-        out->consume_self = src.consume_self;
-        out->async_let = src.async_let;
-        out->symbol = src.symbol;
-        out->loop_depth = src.loop_depth;
-        out->span = src.span;
-        out->name = src.name;
-        out->op = src.op;
-        out->label = src.label;
-        out->destructure = src.destructure;
-        out->const_for = src.const_for;
-        out->annotation = src.annotation;
-        out->type = src.type;
-        out->expr = src.expr ? cloneExpr(*src.expr, keepRecord) : nullptr;
-        out->condition = src.condition ? cloneExpr(*src.condition, keepRecord) : nullptr;
-        out->place = src.place ? cloneExpr(*src.place, keepRecord) : nullptr;
-        if (out->expr && !src.expr->arms.empty())
+        auto out = MakeStmt();
+        out->m_Kind = src.m_Kind;
+        out->m_MutableBinding = src.m_MutableBinding;
+        out->m_ValueFirst = src.m_ValueFirst;
+        out->m_UnsafeBlock = src.m_UnsafeBlock;
+        out->m_IfLetPattern = src.m_IfLetPattern;
+        out->m_RangeFor = src.m_RangeFor;
+        out->m_ForIn = src.m_ForIn;
+        out->m_ForExclusive = src.m_ForExclusive;
+        out->m_ForEnumerate = src.m_ForEnumerate;
+        out->m_DestructurePart = src.m_DestructurePart;
+        out->m_DestructureEnd = src.m_DestructureEnd;
+        out->m_ConsumeSelf = src.m_ConsumeSelf;
+        out->m_AsyncLet = src.m_AsyncLet;
+        out->m_Symbol = src.m_Symbol;
+        out->m_LoopDepth = src.m_LoopDepth;
+        out->m_Span = src.m_Span;
+        out->m_Name = src.m_Name;
+        out->m_Op = src.m_Op;
+        out->m_Label = src.m_Label;
+        out->m_Destructure = src.m_Destructure;
+        out->m_ConstFor = src.m_ConstFor;
+        out->m_Annotation = src.m_Annotation;
+        out->m_Type = src.m_Type;
+        out->m_Expr = src.m_Expr ? cloneExpr(*src.m_Expr, keepRecord) : nullptr;
+        out->m_Condition = src.m_Condition ? cloneExpr(*src.m_Condition, keepRecord) : nullptr;
+        out->m_Place = src.m_Place ? cloneExpr(*src.m_Place, keepRecord) : nullptr;
+        if (out->m_Expr && !src.m_Expr->m_Arms.empty())
         {
-            for (size_t i = 0; i < src.expr->arms.size(); ++i)
+            for (size_t i = 0; i < src.m_Expr->m_Arms.size(); ++i)
             {
-                if (src.expr->arms[i] && src.expr->arms[i]->body && out->expr->arms[i])
+                if (src.m_Expr->m_Arms[i] && src.m_Expr->m_Arms[i]->m_Body && out->m_Expr->m_Arms[i])
                 {
-                    out->expr->arms[i]->body = cloneStmt(*src.expr->arms[i]->body, keepRecord);
+                    out->m_Expr->m_Arms[i]->m_Body = cloneStmt(*src.m_Expr->m_Arms[i]->m_Body, keepRecord);
                 }
             }
         }
-        out->statements.reserve(src.statements.size());
-        for (const auto& sub : src.statements)
+        out->m_Statements.reserve(src.m_Statements.size());
+        for (const auto& sub : src.m_Statements)
         {
             if (!sub)
             {
                 continue;
             }
-            if (sub->kind == Stmt::ConstFor && sub->const_for &&
-                !matchesTargetKind(sub->const_for->kind, keepRecord))
+            if (sub->m_Kind == Stmt::ConstFor && sub->m_ConstFor &&
+                !matchesTargetKind(sub->m_ConstFor->m_Kind, keepRecord))
             {
                 continue;
             }
-            out->statements.push_back(cloneStmt(*sub, keepRecord));
+            out->m_Statements.push_back(cloneStmt(*sub, keepRecord));
         }
         auto cloneSub = [&](const S& child) -> S
         {
@@ -441,92 +441,92 @@ void SpecializeDualKindDefaults(Program& program, const std::vector<DefaultConfo
             {
                 return nullptr;
             }
-            if (child->kind == Stmt::ConstFor && child->const_for &&
-                !matchesTargetKind(child->const_for->kind, keepRecord))
+            if (child->m_Kind == Stmt::ConstFor && child->m_ConstFor &&
+                !matchesTargetKind(child->m_ConstFor->m_Kind, keepRecord))
             {
-                auto empty = make_stmt();
-                empty->kind = Stmt::Block;
-                empty->span = child->span;
-                empty->type = Type{"void"};
+                auto empty = MakeStmt();
+                empty->m_Kind = Stmt::Block;
+                empty->m_Span = child->m_Span;
+                empty->m_Type = Type{"void"};
                 return empty;
             }
             return cloneStmt(*child, keepRecord);
         };
-        out->body = cloneSub(src.body);
-        out->otherwise = cloneSub(src.otherwise);
-        out->init = cloneSub(src.init);
-        out->increment = cloneSub(src.increment);
+        out->m_Body = cloneSub(src.m_Body);
+        out->m_Otherwise = cloneSub(src.m_Otherwise);
+        out->m_Init = cloneSub(src.m_Init);
+        out->m_Increment = cloneSub(src.m_Increment);
         return out;
     };
     // Fix MatchArm::body cloning for MatchPattern value lists and nested expressions if
     // MatchArm appears inside expr->arms of any statement's expr/condition/place:
     std::function<void(Expr&, const Expr&, bool)> fixMatchBodies = [&](Expr& dst, const Expr& src, bool keepRecord)
     {
-        for (size_t i = 0; i < src.args.size() && i < dst.args.size(); ++i)
+        for (size_t i = 0; i < src.m_Args.size() && i < dst.m_Args.size(); ++i)
         {
-            if (src.args[i] && dst.args[i])
+            if (src.m_Args[i] && dst.m_Args[i])
             {
-                fixMatchBodies(*dst.args[i], *src.args[i], keepRecord);
+                fixMatchBodies(*dst.m_Args[i], *src.m_Args[i], keepRecord);
             }
         }
-        for (size_t i = 0; i < src.arms.size() && i < dst.arms.size(); ++i)
+        for (size_t i = 0; i < src.m_Arms.size() && i < dst.m_Arms.size(); ++i)
         {
-            if (src.arms[i] && dst.arms[i])
+            if (src.m_Arms[i] && dst.m_Arms[i])
             {
-                if (src.arms[i]->guard && dst.arms[i]->guard)
+                if (src.m_Arms[i]->m_Guard && dst.m_Arms[i]->m_Guard)
                 {
-                    fixMatchBodies(*dst.arms[i]->guard, *src.arms[i]->guard, keepRecord);
+                    fixMatchBodies(*dst.m_Arms[i]->m_Guard, *src.m_Arms[i]->m_Guard, keepRecord);
                 }
-                if (src.arms[i]->expr && dst.arms[i]->expr)
+                if (src.m_Arms[i]->m_Expr && dst.m_Arms[i]->m_Expr)
                 {
-                    fixMatchBodies(*dst.arms[i]->expr, *src.arms[i]->expr, keepRecord);
+                    fixMatchBodies(*dst.m_Arms[i]->m_Expr, *src.m_Arms[i]->m_Expr, keepRecord);
                 }
-                if (src.arms[i]->body && !dst.arms[i]->body)
+                if (src.m_Arms[i]->m_Body && !dst.m_Arms[i]->m_Body)
                 {
-                    dst.arms[i]->body = cloneStmt(*src.arms[i]->body, keepRecord);
+                    dst.m_Arms[i]->m_Body = cloneStmt(*src.m_Arms[i]->m_Body, keepRecord);
                 }
             }
         }
     };
     std::function<void(Stmt&, const Stmt&, bool)> fixStmtMatches = [&](Stmt& dst, const Stmt& src, bool keepRecord)
     {
-        if (src.expr && dst.expr)
+        if (src.m_Expr && dst.m_Expr)
         {
-            fixMatchBodies(*dst.expr, *src.expr, keepRecord);
+            fixMatchBodies(*dst.m_Expr, *src.m_Expr, keepRecord);
         }
-        if (src.condition && dst.condition)
+        if (src.m_Condition && dst.m_Condition)
         {
-            fixMatchBodies(*dst.condition, *src.condition, keepRecord);
+            fixMatchBodies(*dst.m_Condition, *src.m_Condition, keepRecord);
         }
-        if (src.place && dst.place)
+        if (src.m_Place && dst.m_Place)
         {
-            fixMatchBodies(*dst.place, *src.place, keepRecord);
+            fixMatchBodies(*dst.m_Place, *src.m_Place, keepRecord);
         }
         size_t di = 0;
-        for (const auto& sub : src.statements)
+        for (const auto& sub : src.m_Statements)
         {
-            if (!sub || (sub->kind == Stmt::ConstFor && sub->const_for &&
-                         !matchesTargetKind(sub->const_for->kind, keepRecord)))
+            if (!sub || (sub->m_Kind == Stmt::ConstFor && sub->m_ConstFor &&
+                         !matchesTargetKind(sub->m_ConstFor->m_Kind, keepRecord)))
             {
                 continue;
             }
-            if (di < dst.statements.size() && dst.statements[di])
+            if (di < dst.m_Statements.size() && dst.m_Statements[di])
             {
-                fixStmtMatches(*dst.statements[di], *sub, keepRecord);
+                fixStmtMatches(*dst.m_Statements[di], *sub, keepRecord);
             }
             ++di;
         }
-        if (src.body && dst.body &&
-            !(src.body->kind == Stmt::ConstFor && src.body->const_for &&
-              !matchesTargetKind(src.body->const_for->kind, keepRecord)))
+        if (src.m_Body && dst.m_Body &&
+            !(src.m_Body->m_Kind == Stmt::ConstFor && src.m_Body->m_ConstFor &&
+              !matchesTargetKind(src.m_Body->m_ConstFor->m_Kind, keepRecord)))
         {
-            fixStmtMatches(*dst.body, *src.body, keepRecord);
+            fixStmtMatches(*dst.m_Body, *src.m_Body, keepRecord);
         }
-        if (src.otherwise && dst.otherwise &&
-            !(src.otherwise->kind == Stmt::ConstFor && src.otherwise->const_for &&
-              !matchesTargetKind(src.otherwise->const_for->kind, keepRecord)))
+        if (src.m_Otherwise && dst.m_Otherwise &&
+            !(src.m_Otherwise->m_Kind == Stmt::ConstFor && src.m_Otherwise->m_ConstFor &&
+              !matchesTargetKind(src.m_Otherwise->m_ConstFor->m_Kind, keepRecord)))
         {
-            fixStmtMatches(*dst.otherwise, *src.otherwise, keepRecord);
+            fixStmtMatches(*dst.m_Otherwise, *src.m_Otherwise, keepRecord);
         }
     };
     struct SpecKey
@@ -553,7 +553,7 @@ void SpecializeDualKindDefaults(Program& program, const std::vector<DefaultConfo
             continue;
         }
         Function* tmpl = use.m_DefaultTemplate;
-        if (tmpl && tmpl->body && tmpl->default_needs_record && tmpl->default_needs_enum)
+        if (tmpl && tmpl->m_Body && tmpl->m_DefaultNeedsRecord && tmpl->m_DefaultNeedsEnum)
         {
             const bool rec = is_meta_record(program, use.m_Target);
             const bool en = is_meta_enum(program, use.m_Target);
@@ -563,57 +563,57 @@ void SpecializeDualKindDefaults(Program& program, const std::vector<DefaultConfo
                 auto& specSlot = specialized[{use.m_Unit, tmpl, keepRecord}];
                 if (!specSlot)
                 {
-                    AstArenaScope arenaScope(ensure_arena(use.m_Unit->module).get());
+                    AstArenaScope arenaScope(EnsureArena(use.m_Unit->m_Module).get());
                     auto spec = std::make_unique<Function>();
-                    spec->name = tmpl->name + (keepRecord ? "$rec" : "$enum");
-                    spec->link_name = "crux_fn_" + use.m_Unit->module.name + "$$spec$" +
-                                      (use.m_Interface ? use.m_Interface->module_name : std::string{}) + '$' +
-                                      (use.m_Interface ? use.m_Interface->name : std::string{}) + '.' + use.m_Method +
+                    spec->m_Name = tmpl->m_Name + (keepRecord ? "$rec" : "$enum");
+                    spec->m_LinkName = "crux_fn_" + use.m_Unit->m_Module.m_Name + "$$spec$" +
+                                      (use.m_Interface ? use.m_Interface->m_ModuleName : std::string{}) + '$' +
+                                      (use.m_Interface ? use.m_Interface->m_Name : std::string{}) + '.' + use.m_Method +
                                       (keepRecord ? "$rec" : "$enum");
-                    spec->public_symbol = true;
-                    spec->unsafe_function = tmpl->unsafe_function;
-                    spec->receiver = tmpl->receiver;
-                    spec->default_needs_record = keepRecord;
-                    spec->default_needs_enum = !keepRecord;
-                    spec->generics = tmpl->generics;
-                    spec->parameters = tmpl->parameters;
-                    spec->result = tmpl->result;
-                    spec->never_result = tmpl->never_result;
-                    spec->borrow_from = tmpl->borrow_from;
-                    spec->borrow_from_more = tmpl->borrow_from_more;
-                    spec->borrow_from_fields = tmpl->borrow_from_fields;
-                    spec->borrow_source = tmpl->borrow_source;
-                    spec->borrow_sources_more = tmpl->borrow_sources_more;
-                    spec->borrow_field = tmpl->borrow_field;
-                    spec->borrow_carried = tmpl->borrow_carried;
-                    spec->store_into = tmpl->store_into;
-                    spec->body = cloneStmt(*tmpl->body, keepRecord);
-                    fixStmtMatches(*spec->body, *tmpl->body, keepRecord);
-                    spec->span = {};
-                    spec->body->span = {};
+                    spec->m_PublicSymbol = true;
+                    spec->m_UnsafeFunction = tmpl->m_UnsafeFunction;
+                    spec->m_Receiver = tmpl->m_Receiver;
+                    spec->m_DefaultNeedsRecord = keepRecord;
+                    spec->m_DefaultNeedsEnum = !keepRecord;
+                    spec->m_Generics = tmpl->m_Generics;
+                    spec->m_Parameters = tmpl->m_Parameters;
+                    spec->m_Result = tmpl->m_Result;
+                    spec->m_NeverResult = tmpl->m_NeverResult;
+                    spec->m_BorrowFrom = tmpl->m_BorrowFrom;
+                    spec->m_BorrowFromMore = tmpl->m_BorrowFromMore;
+                    spec->m_BorrowFromFields = tmpl->m_BorrowFromFields;
+                    spec->m_BorrowSource = tmpl->m_BorrowSource;
+                    spec->m_BorrowSourcesMore = tmpl->m_BorrowSourcesMore;
+                    spec->m_BorrowField = tmpl->m_BorrowField;
+                    spec->m_BorrowCarried = tmpl->m_BorrowCarried;
+                    spec->m_StoreInto = tmpl->m_StoreInto;
+                    spec->m_Body = cloneStmt(*tmpl->m_Body, keepRecord);
+                    fixStmtMatches(*spec->m_Body, *tmpl->m_Body, keepRecord);
+                    spec->m_Span = {};
+                    spec->m_Body->m_Span = {};
                     specSlot = spec.get();
-                    use.m_Unit->module.synthesized_methods.push_back(std::move(spec));
+                    use.m_Unit->m_Module.m_SynthesizedMethods.push_back(std::move(spec));
                     const bool saveNr = retainChecks(use.m_Unit);
                     if (const auto it = reqsByFn.find(tmpl); it != reqsByFn.end())
                     {
                         auto origReqs = it->second;
                         for (const auto& req : origReqs)
                         {
-                            if (req.target.form == Type::Parameter && req.target.name == "Self" &&
-                                req.is_enum != !keepRecord)
+                            if (req.m_Target.m_Form == Type::Form::Parameter && req.m_Target.m_Name == "Self" &&
+                                req.m_IsEnum != !keepRecord)
                             {
                                 continue;
                             }
                             ProgramConstForReq sreq = req;
-                            sreq.fn = specSlot;
-                            if (req.target.form == Type::Parameter && req.target.name == "Self")
+                            sreq.m_Fn = specSlot;
+                            if (req.m_Target.m_Form == Type::Form::Parameter && req.m_Target.m_Name == "Self")
                             {
-                                sreq.site_module = use.m_Unit->module.name;
+                                sreq.m_SiteModule = use.m_Unit->m_Module.m_Name;
                             }
                             reqsByFn[specSlot].push_back(sreq);
                             if (saveNr)
                             {
-                                savedNonRoot->const_for_reqs.push_back(std::move(sreq));
+                                savedNonRoot->m_ConstForReqs.push_back(std::move(sreq));
                             }
                         }
                     }
@@ -623,11 +623,11 @@ void SpecializeDualKindDefaults(Program& program, const std::vector<DefaultConfo
                         for (const auto& edge : origEdges)
                         {
                             ProgramGenericCallEdge sedge = edge;
-                            sedge.caller = specSlot;
+                            sedge.m_Caller = specSlot;
                             edgesByFn[specSlot].push_back(sedge);
                             if (saveNr)
                             {
-                                savedNonRoot->generic_edges.push_back(std::move(sedge));
+                                savedNonRoot->m_GenericEdges.push_back(std::move(sedge));
                             }
                         }
                     }
@@ -637,7 +637,7 @@ void SpecializeDualKindDefaults(Program& program, const std::vector<DefaultConfo
                         for (const ProgramStaticAssertReq* sa : origAsserts)
                         {
                             ProgramStaticAssertReq ssa = *sa;
-                            ssa.fn = specSlot;
+                            ssa.m_Fn = specSlot;
                             specStaticAsserts.push_back(std::make_unique<ProgramStaticAssertReq>(ssa));
                             assertsByFn[specSlot].push_back(specStaticAsserts.back().get());
                             if (saveNr)
@@ -647,47 +647,47 @@ void SpecializeDualKindDefaults(Program& program, const std::vector<DefaultConfo
                         }
                     }
                 }
-                if (use.m_Synthesized->body && !use.m_Synthesized->body->statements.empty() &&
-                    use.m_Synthesized->body->statements[0]->expr)
+                if (use.m_Synthesized->m_Body && !use.m_Synthesized->m_Body->m_Statements.empty() &&
+                    use.m_Synthesized->m_Body->m_Statements[0]->m_Expr)
                 {
-                    auto& top = use.m_Synthesized->body->statements[0]->expr;
-                    Expr& call = top->kind == Expr::Await && !top->args.empty() ? *top->args[0] : *top;
-                    call.text = specSlot->name;
-                    if (call.instance_call)
+                    auto& top = use.m_Synthesized->m_Body->m_Statements[0]->m_Expr;
+                    Expr& call = top->m_Kind == Expr::Await && !top->m_Args.empty() ? *top->m_Args[0] : *top;
+                    call.m_Text = specSlot->m_Name;
+                    if (call.m_InstanceCall)
                     {
-                        auto nextIc = std::make_shared<InstanceCall>(*call.instance_call);
-                        nextIc->generic = specSlot;
+                        auto nextIc = std::make_shared<InstanceCall>(*call.m_InstanceCall);
+                        nextIc->m_Generic = specSlot;
                         if (!TypeMentionsParameter(use.m_Target))
                         {
-                            call.link_name = instance_link_name(specSlot->link_name, nextIc->args);
+                            call.m_LinkName = InstanceLinkName(specSlot->m_LinkName, nextIc->m_Args);
                         }
-                        call.instance_call = std::move(nextIc);
+                        call.m_InstanceCall = std::move(nextIc);
                     }
-                    if (top->kind == Expr::Await && specSlot->async_poll && top->instance_call)
+                    if (top->m_Kind == Expr::Await && specSlot->m_AsyncPoll && top->m_InstanceCall)
                     {
-                        auto pollIc = std::make_shared<InstanceCall>(*top->instance_call);
-                        pollIc->generic = specSlot->async_poll;
+                        auto pollIc = std::make_shared<InstanceCall>(*top->m_InstanceCall);
+                        pollIc->m_Generic = specSlot->m_AsyncPoll;
                         if (!TypeMentionsParameter(use.m_Target))
                         {
-                            top->link_name = instance_link_name(specSlot->async_poll->link_name, pollIc->args);
+                            top->m_LinkName = InstanceLinkName(specSlot->m_AsyncPoll->m_LinkName, pollIc->m_Args);
                         }
-                        top->instance_call = std::move(pollIc);
+                        top->m_InstanceCall = std::move(pollIc);
                     }
                 }
             }
         }
-        if (!use.m_Synthesized->generics.empty() && use.m_Synthesized->body &&
-            !use.m_Synthesized->body->statements.empty() && use.m_Synthesized->body->statements[0]->expr)
+        if (!use.m_Synthesized->m_Generics.empty() && use.m_Synthesized->m_Body &&
+            !use.m_Synthesized->m_Body->m_Statements.empty() && use.m_Synthesized->m_Body->m_Statements[0]->m_Expr)
         {
-            const auto& top = use.m_Synthesized->body->statements[0]->expr;
-            Expr& call = top->kind == Expr::Await && !top->args.empty() ? *top->args[0] : *top;
-            if (call.instance_call && call.instance_call->generic)
+            const auto& top = use.m_Synthesized->m_Body->m_Statements[0]->m_Expr;
+            Expr& call = top->m_Kind == Expr::Await && !top->m_Args.empty() ? *top->m_Args[0] : *top;
+            if (call.m_InstanceCall && call.m_InstanceCall->m_Generic)
             {
-                ProgramGenericCallEdge edge{use.m_Synthesized, call.instance_call->generic, call.instance_call->args};
+                ProgramGenericCallEdge edge{use.m_Synthesized, call.m_InstanceCall->m_Generic, call.m_InstanceCall->m_Args};
                 edgesByFn[use.m_Synthesized].push_back(edge);
                 if (retainChecks(use.m_Unit))
                 {
-                    savedNonRoot->generic_edges.push_back(std::move(edge));
+                    savedNonRoot->m_GenericEdges.push_back(std::move(edge));
                 }
             }
         }
@@ -705,27 +705,27 @@ auto CheckDefaultConformanceUses(Program& program, const std::vector<DefaultConf
     lowering::IrTypes assertTypes;
     auto exprMentionsParam = [](const auto& selfT, const Type& t, std::string_view pname) -> bool
     {
-        if (t.form == Type::Parameter && t.name == pname)
+        if (t.m_Form == Type::Form::Parameter && t.m_Name == pname)
         {
             return true;
         }
-        if ((t.element && selfT(selfT, *t.element, pname)) || (t.error && selfT(selfT, *t.error, pname)))
+        if ((t.m_Element && selfT(selfT, *t.m_Element, pname)) || (t.m_Error && selfT(selfT, *t.m_Error, pname)))
         {
             return true;
         }
-        if (t.args)
+        if (t.m_Args)
         {
-            for (const auto& a : *t.args)
+            for (const auto& a : *t.m_Args)
             {
-                if (selfT(selfT, a.type, pname))
+                if (selfT(selfT, a.m_Type, pname))
                 {
                     return true;
                 }
             }
         }
-        if (t.params)
+        if (t.m_Params)
         {
-            for (const auto& p : *t.params)
+            for (const auto& p : *t.m_Params)
             {
                 if (selfT(selfT, p, pname))
                 {
@@ -754,24 +754,24 @@ auto CheckDefaultConformanceUses(Program& program, const std::vector<DefaultConf
         if (!fnByLinkNameBuilt)
         {
             fnByLinkNameBuilt = true;
-            for (const auto& uptr : program.units)
+            for (const auto& uptr : program.m_Units)
             {
                 if (!uptr)
                 {
                     continue;
                 }
-                for (const auto& f : uptr->module.functions)
+                for (const auto& f : uptr->m_Module.m_Functions)
                 {
-                    if (!f.link_name.empty())
+                    if (!f.m_LinkName.empty())
                     {
-                        fnByLinkName.emplace(f.link_name, &f);
+                        fnByLinkName.emplace(f.m_LinkName, &f);
                     }
                 }
-                for (const auto& f : uptr->module.synthesized_methods)
+                for (const auto& f : uptr->m_Module.m_SynthesizedMethods)
                 {
-                    if (f && !f->link_name.empty())
+                    if (f && !f->m_LinkName.empty())
                     {
-                        fnByLinkName.emplace(f->link_name, f.get());
+                        fnByLinkName.emplace(f->m_LinkName, f.get());
                     }
                 }
             }
@@ -785,7 +785,7 @@ auto CheckDefaultConformanceUses(Program& program, const std::vector<DefaultConf
         {
             return true;
         }
-        if (!tmpl.body)
+        if (!tmpl.m_Body)
         {
             return false;
         }
@@ -803,25 +803,25 @@ auto CheckDefaultConformanceUses(Program& program, const std::vector<DefaultConf
             {
                 return;
             }
-            if ((e.kind == Expr::Call || e.kind == Expr::MethodCall) && e.instance_call && e.instance_call->generic)
+            if ((e.m_Kind == Expr::Call || e.m_Kind == Expr::MethodCall) && e.m_InstanceCall && e.m_InstanceCall->m_Generic)
             {
-                const Function& callee = *e.instance_call->generic;
+                const Function& callee = *e.m_InstanceCall->m_Generic;
                 const size_t offset =
-                    (e.kind == Expr::MethodCall && e.args.size() == callee.parameters.size() + 1) ? 1 : 0;
-                for (size_t i = 0; i + offset < e.args.size() && i < callee.parameters.size(); ++i)
+                    (e.m_Kind == Expr::MethodCall && e.m_Args.size() == callee.m_Parameters.size() + 1) ? 1 : 0;
+                for (size_t i = 0; i + offset < e.m_Args.size() && i < callee.m_Parameters.size(); ++i)
                 {
-                    if (!e.args[i + offset])
+                    if (!e.m_Args[i + offset])
                     {
                         continue;
                     }
-                    if (isPurePname(e.args[i + offset]->type))
+                    if (isPurePname(e.m_Args[i + offset]->m_Type))
                     {
-                        const Type expected = SubstituteGeneric(program, callee, callee.parameters[i].type,
+                        const Type expected = SubstituteGeneric(program, callee, callee.m_Parameters[i].m_Type,
                                                                 [&]
                                                                 {
                                                                     std::vector<std::optional<Type>> b;
-                                                                    b.reserve(e.instance_call->args.size());
-                                                                    for (const auto& a : e.instance_call->args)
+                                                                    b.reserve(e.m_InstanceCall->m_Args.size());
+                                                                    for (const auto& a : e.m_InstanceCall->m_Args)
                                                                     {
                                                                         b.push_back(a);
                                                                     }
@@ -835,15 +835,15 @@ auto CheckDefaultConformanceUses(Program& program, const std::vector<DefaultConf
                     }
                 }
             }
-            else if (e.kind == Expr::Call || e.kind == Expr::MethodCall)
+            else if (e.m_Kind == Expr::Call || e.m_Kind == Expr::MethodCall)
             {
-                if (const Function* callee = findFnByLink(e.link_name.Str()))
+                if (const Function* callee = findFnByLink(e.m_LinkName.Str()))
                 {
                     const size_t offset =
-                        (e.kind == Expr::MethodCall && e.args.size() == callee->parameters.size() + 1) ? 1 : 0;
-                    for (size_t i = 0; i + offset < e.args.size() && i < callee->parameters.size(); ++i)
+                        (e.m_Kind == Expr::MethodCall && e.m_Args.size() == callee->m_Parameters.size() + 1) ? 1 : 0;
+                    for (size_t i = 0; i + offset < e.m_Args.size() && i < callee->m_Parameters.size(); ++i)
                     {
-                        if (e.args[i + offset] && typesEquate(e.args[i + offset]->type, callee->parameters[i].type))
+                        if (e.m_Args[i + offset] && typesEquate(e.m_Args[i + offset]->m_Type, callee->m_Parameters[i].m_Type))
                         {
                             found = true;
                             return;
@@ -851,51 +851,51 @@ auto CheckDefaultConformanceUses(Program& program, const std::vector<DefaultConf
                     }
                 }
             }
-            if (e.kind == Expr::Binary && e.args.size() == 2 && e.args[0] && e.args[1] &&
-                typesEquate(e.args[0]->type, e.args[1]->type))
+            if (e.m_Kind == Expr::Binary && e.m_Args.size() == 2 && e.m_Args[0] && e.m_Args[1] &&
+                typesEquate(e.m_Args[0]->m_Type, e.m_Args[1]->m_Type))
             {
                 found = true;
                 return;
             }
-            if (e.kind == Expr::ArrayLiteral || e.kind == Expr::ArrayRepeat)
+            if (e.m_Kind == Expr::ArrayLiteral || e.m_Kind == Expr::ArrayRepeat)
             {
-                const Type elem = e.type.element ? *e.type.element : e.type;
-                for (const auto& a : e.args)
+                const Type elem = e.m_Type.m_Element ? *e.m_Type.m_Element : e.m_Type;
+                for (const auto& a : e.m_Args)
                 {
-                    if (a && typesEquate(elem, a->type))
+                    if (a && typesEquate(elem, a->m_Type))
                     {
                         found = true;
                         return;
                     }
                 }
             }
-            if (e.kind == Expr::Match)
+            if (e.m_Kind == Expr::Match)
             {
-                for (const auto& arm : e.arms)
+                for (const auto& arm : e.m_Arms)
                 {
-                    if (arm && arm->expr && typesEquate(e.type, arm->expr->type))
+                    if (arm && arm->m_Expr && typesEquate(e.m_Type, arm->m_Expr->m_Type))
                     {
                         found = true;
                         return;
                     }
                 }
             }
-            for (const auto& a : e.args)
+            for (const auto& a : e.m_Args)
             {
                 if (a)
                 {
                     visitEx(*a);
                 }
             }
-            for (const auto& arm : e.arms)
+            for (const auto& arm : e.m_Arms)
             {
-                if (arm && arm->guard)
+                if (arm && arm->m_Guard)
                 {
-                    visitEx(*arm->guard);
+                    visitEx(*arm->m_Guard);
                 }
-                if (arm && arm->expr)
+                if (arm && arm->m_Expr)
                 {
-                    visitEx(*arm->expr);
+                    visitEx(*arm->m_Expr);
                 }
             }
         };
@@ -905,46 +905,46 @@ auto CheckDefaultConformanceUses(Program& program, const std::vector<DefaultConf
             {
                 return;
             }
-            if (st.kind == Stmt::Binding && st.expr && typesEquate(st.type, st.expr->type))
+            if (st.m_Kind == Stmt::Binding && st.m_Expr && typesEquate(st.m_Type, st.m_Expr->m_Type))
             {
                 found = true;
                 return;
             }
-            if (st.kind == Stmt::Assign && st.place && st.expr && typesEquate(st.place->type, st.expr->type))
+            if (st.m_Kind == Stmt::Assign && st.m_Place && st.m_Expr && typesEquate(st.m_Place->m_Type, st.m_Expr->m_Type))
             {
                 found = true;
                 return;
             }
-            if (st.kind == Stmt::Return && st.expr && typesEquate(tmpl.result, st.expr->type))
+            if (st.m_Kind == Stmt::Return && st.m_Expr && typesEquate(tmpl.m_Result, st.m_Expr->m_Type))
             {
                 found = true;
                 return;
             }
-            for (const E* ep : {&st.expr, &st.condition, &st.place})
+            for (const E* ep : {&st.m_Expr, &st.m_Condition, &st.m_Place})
             {
                 if (*ep)
                 {
                     visitEx(**ep);
                 }
             }
-            if (st.expr)
+            if (st.m_Expr)
             {
-                for (const auto& arm : st.expr->arms)
+                for (const auto& arm : st.m_Expr->m_Arms)
                 {
-                    if (arm && arm->body)
+                    if (arm && arm->m_Body)
                     {
-                        visitSt(*arm->body);
+                        visitSt(*arm->m_Body);
                     }
                 }
             }
-            for (const auto& sub : st.statements)
+            for (const auto& sub : st.m_Statements)
             {
                 if (sub)
                 {
                     visitSt(*sub);
                 }
             }
-            for (const S* sp : {&st.body, &st.otherwise, &st.init, &st.increment})
+            for (const S* sp : {&st.m_Body, &st.m_Otherwise, &st.m_Init, &st.m_Increment})
             {
                 if (*sp)
                 {
@@ -952,7 +952,7 @@ auto CheckDefaultConformanceUses(Program& program, const std::vector<DefaultConf
                 }
             }
         };
-        visitSt(*tmpl.body);
+        visitSt(*tmpl.m_Body);
         return found;
     };
     for (const auto& use : defaultConformanceUses)
@@ -961,23 +961,23 @@ auto CheckDefaultConformanceUses(Program& program, const std::vector<DefaultConf
         {
             bool failedRhsSelf = false;
             const auto outcome = RecoverNonThrowing(
-                *use.m_Unit->source,
+                *use.m_Unit->m_Source,
                 [&]() -> SemaBailKind
                 {
-                    for (size_t k = 0; k < use.m_Interface->generics.size() && k < use.m_InterfaceArgs.size(); ++k)
+                    for (size_t k = 0; k < use.m_Interface->m_Generics.size() && k < use.m_InterfaceArgs.size(); ++k)
                     {
-                        const auto& gp = use.m_Interface->generics[k];
-                        if (gp.default_type && gp.default_type->name == "Self" &&
+                        const auto& gp = use.m_Interface->m_Generics[k];
+                        if (gp.m_DefaultType && gp.m_DefaultType->m_Name == "Self" &&
                             use.m_InterfaceArgs[k] != use.m_Target &&
-                            defaultParamEquatesSelf(*use.m_DefaultTemplate, gp.name))
+                            defaultParamEquatesSelf(*use.m_DefaultTemplate, gp.m_Name))
                         {
                             failedRhsSelf = true;
-                            return FailNonThrowing(*use.m_Unit->source, "E0413",
-                                                   display_type(use.m_Target) + " impl " + use.m_Interface->name +
-                                                       "<" + display_type(use.m_InterfaceArgs[k]) +
+                            return FailNonThrowing(*use.m_Unit->m_Source, "E0413",
+                                                   DisplayType(use.m_Target) + " impl " + use.m_Interface->m_Name +
+                                                       "<" + DisplayType(use.m_InterfaceArgs[k]) +
                                                        "> cannot inherit default '" + use.m_Method +
-                                                       "' (requires " + gp.name + " == Self); define `fn " +
-                                                       display_type(use.m_Target) + '.' + use.m_Method +
+                                                       "' (requires " + gp.m_Name + " == Self); define `fn " +
+                                                       DisplayType(use.m_Target) + '.' + use.m_Method +
                                                        "` explicitly",
                                                    use.m_Span);
                         }
@@ -999,13 +999,13 @@ auto CheckDefaultConformanceUses(Program& program, const std::vector<DefaultConf
             std::vector<Type> openArgs{use.m_Target};
             openArgs.insert(openArgs.end(), use.m_InterfaceArgs.begin(), use.m_InterfaceArgs.end());
             const auto outcome = RecoverNonThrowing(
-                *use.m_Unit->source,
+                *use.m_Unit->m_Source,
                 [&]() -> SemaBailKind
                 {
                     return CheckDeferredAssertsForFn(program, assertTypes, assertsByFn, *use.m_DefaultTemplate,
-                                                     openArgs, *use.m_Unit->source, use.m_Span,
-                                                     "in conformance " + display_type(use.m_Target) + " impl " +
-                                                         use.m_Interface->name,
+                                                     openArgs, *use.m_Unit->m_Source, use.m_Span,
+                                                     "in conformance " + DisplayType(use.m_Target) + " impl " +
+                                                         use.m_Interface->m_Name,
                                                      true);
                 });
             if (outcome.bail != SemaBailKind::None)
@@ -1025,7 +1025,7 @@ auto CheckDefaultConformanceUses(Program& program, const std::vector<DefaultConf
             {use.m_DefaultTemplate, std::move(startArgs)}};
         std::set<std::pair<const Function*, std::string>> visited;
         const auto outcome = RecoverNonThrowing(
-            *use.m_Unit->source,
+            *use.m_Unit->m_Source,
             [&]() -> SemaBailKind
             {
                 for (size_t pos = 0; pos < worklist.size(); ++pos)
@@ -1034,21 +1034,21 @@ auto CheckDefaultConformanceUses(Program& program, const std::vector<DefaultConf
                     std::string argsKey;
                     for (const auto& a : curArgs)
                     {
-                        argsKey += display_type(a) + ',';
+                        argsKey += DisplayType(a) + ',';
                     }
                     if (!visited.emplace(fn, argsKey).second)
                     {
                         continue;
                     }
-                    const bool bothKinds = fn->default_needs_record && fn->default_needs_enum;
+                    const bool bothKinds = fn->m_DefaultNeedsRecord && fn->m_DefaultNeedsEnum;
                     if (bothKinds)
                     {
                         if (!curArgs.empty() && !is_meta_record(program, curArgs[0]) &&
                             !is_meta_enum(program, curArgs[0]) && !TypeMentionsParameter(curArgs[0]))
                         {
-                            return FailNonThrowing(*use.m_Unit->source, "E0102",
-                                                   "in conformance " + display_type(use.m_Target) + " impl " +
-                                                       use.m_Interface->name + ": type " + display_type(curArgs[0]) +
+                            return FailNonThrowing(*use.m_Unit->m_Source, "E0102",
+                                                   "in conformance " + DisplayType(use.m_Target) + " impl " +
+                                                       use.m_Interface->m_Name + ": type " + DisplayType(curArgs[0]) +
                                                        " does not implement meta::Record or meta::Enum (expected "
                                                        "a `struct`, `c struct`, or `enum`)",
                                                    use.m_Span);
@@ -1056,22 +1056,22 @@ auto CheckDefaultConformanceUses(Program& program, const std::vector<DefaultConf
                     }
                     else
                     {
-                        if (fn->default_needs_record && !curArgs.empty() && !TypeMentionsParameter(curArgs[0]) &&
+                        if (fn->m_DefaultNeedsRecord && !curArgs.empty() && !TypeMentionsParameter(curArgs[0]) &&
                             !is_meta_record(program, curArgs[0]))
                         {
-                            return FailNonThrowing(*use.m_Unit->source, "E0102",
-                                                   "in conformance " + display_type(use.m_Target) + " impl " +
-                                                       use.m_Interface->name + ": type " + display_type(curArgs[0]) +
+                            return FailNonThrowing(*use.m_Unit->m_Source, "E0102",
+                                                   "in conformance " + DisplayType(use.m_Target) + " impl " +
+                                                       use.m_Interface->m_Name + ": type " + DisplayType(curArgs[0]) +
                                                        " does not implement meta::Record "
                                                        "(expected a `struct` or `c struct`)",
                                                    use.m_Span);
                         }
-                        if (fn->default_needs_enum && !curArgs.empty() && !TypeMentionsParameter(curArgs[0]) &&
+                        if (fn->m_DefaultNeedsEnum && !curArgs.empty() && !TypeMentionsParameter(curArgs[0]) &&
                             !is_meta_enum(program, curArgs[0]))
                         {
-                            return FailNonThrowing(*use.m_Unit->source, "E0102",
-                                                   "in conformance " + display_type(use.m_Target) + " impl " +
-                                                       use.m_Interface->name + ": type " + display_type(curArgs[0]) +
+                            return FailNonThrowing(*use.m_Unit->m_Source, "E0102",
+                                                   "in conformance " + DisplayType(use.m_Target) + " impl " +
+                                                       use.m_Interface->m_Name + ": type " + DisplayType(curArgs[0]) +
                                                        " does not implement meta::Enum "
                                                        "(expected an `enum`)",
                                                    use.m_Span);
@@ -1087,68 +1087,68 @@ auto CheckDefaultConformanceUses(Program& program, const std::vector<DefaultConf
                     {
                         for (const auto& req : foundReqs->second)
                         {
-                            const Type subTarget = SubstituteGeneric(program, *fn, req.target, bound);
+                            const Type subTarget = SubstituteGeneric(program, *fn, req.m_Target, bound);
                             if (TypeMentionsParameter(subTarget))
                             {
                                 continue;
                             }
-                            if (bothKinds && fn == use.m_DefaultTemplate && req.target.form == Type::Parameter &&
-                                req.target.name == "Self")
+                            if (bothKinds && fn == use.m_DefaultTemplate && req.m_Target.m_Form == Type::Form::Parameter &&
+                                req.m_Target.m_Name == "Self")
                             {
-                                if (req.is_enum && is_meta_record(program, subTarget))
+                                if (req.m_IsEnum && is_meta_record(program, subTarget))
                                 {
                                     continue;
                                 }
-                                if (!req.is_enum && is_meta_enum(program, subTarget))
+                                if (!req.m_IsEnum && is_meta_enum(program, subTarget))
                                 {
                                     continue;
                                 }
                             }
-                            if (req.is_enum)
+                            if (req.m_IsEnum)
                             {
                                 if (!is_meta_enum(program, subTarget))
                                 {
-                                    return FailNonThrowing(*use.m_Unit->source, "E0102",
-                                                           "in conformance " + display_type(use.m_Target) + " impl " +
-                                                               use.m_Interface->name + ": type " +
-                                                               display_type(subTarget) +
+                                    return FailNonThrowing(*use.m_Unit->m_Source, "E0102",
+                                                           "in conformance " + DisplayType(use.m_Target) + " impl " +
+                                                               use.m_Interface->m_Name + ": type " +
+                                                               DisplayType(subTarget) +
                                                                " does not implement meta::Enum (expected an "
                                                                "`enum`)",
                                                            use.m_Span);
                                 }
-                                CheckConstForTarget(program, req, subTarget, *use.m_Unit->source, use.m_Span,
+                                CheckConstForTarget(program, req, subTarget, *use.m_Unit->m_Source, use.m_Span,
                                                     [&] {
-                                                        return "in conformance " + display_type(use.m_Target) +
-                                                               " impl " + use.m_Interface->name;
+                                                        return "in conformance " + DisplayType(use.m_Target) +
+                                                               " impl " + use.m_Interface->m_Name;
                                                     });
                                 continue;
                             }
                             if (!is_meta_record(program, subTarget))
                             {
-                                return FailNonThrowing(*use.m_Unit->source, "E0102",
-                                                       "in conformance " + display_type(use.m_Target) + " impl " +
-                                                           use.m_Interface->name + ": type " +
-                                                           display_type(subTarget) +
+                                return FailNonThrowing(*use.m_Unit->m_Source, "E0102",
+                                                       "in conformance " + DisplayType(use.m_Target) + " impl " +
+                                                           use.m_Interface->m_Name + ": type " +
+                                                           DisplayType(subTarget) +
                                                            " does not implement meta::Record (expected a "
                                                            "`struct` or `c struct`)",
                                                        use.m_Span);
                             }
                             const std::string& siteMod =
-                                (fn->default_body_template && bothKinds && use.m_Unit) ? use.m_Unit->module.name
-                                                                                       : req.site_module;
+                                (fn->m_DefaultBodyTemplate && bothKinds && use.m_Unit) ? use.m_Unit->m_Module.m_Name
+                                                                                       : req.m_SiteModule;
                             CheckConstForTarget(
-                                program, req, subTarget, *use.m_Unit->source, use.m_Span,
+                                program, req, subTarget, *use.m_Unit->m_Source, use.m_Span,
                                 [&]
                                 {
-                                    return "in conformance " + display_type(use.m_Target) + " impl " +
-                                           use.m_Interface->name;
+                                    return "in conformance " + DisplayType(use.m_Target) + " impl " +
+                                           use.m_Interface->m_Name;
                                 },
                                 siteMod);
                         }
                     }
                     if (const auto bail = CheckDeferredAssertsForFn(
-                            program, assertTypes, assertsByFn, *fn, curArgs, *use.m_Unit->source, use.m_Span,
-                            "in conformance " + display_type(use.m_Target) + " impl " + use.m_Interface->name, false);
+                            program, assertTypes, assertsByFn, *fn, curArgs, *use.m_Unit->m_Source, use.m_Span,
+                            "in conformance " + DisplayType(use.m_Target) + " impl " + use.m_Interface->m_Name, false);
                         bail != SemaBailKind::None)
                     {
                         return bail;
@@ -1158,37 +1158,37 @@ auto CheckDefaultConformanceUses(Program& program, const std::vector<DefaultConf
                         for (const auto& edge : foundEdges->second)
                         {
                             std::vector<Type> nextArgs;
-                            nextArgs.reserve(edge.args.size());
-                            for (const auto& a : edge.args)
+                            nextArgs.reserve(edge.m_Args.size());
+                            for (const auto& a : edge.m_Args)
                             {
                                 nextArgs.push_back(SubstituteGeneric(program, *fn, a, bound));
                             }
-                            for (size_t k = 0; k < nextArgs.size() && k < edge.callee->generics.size(); ++k)
+                            for (size_t k = 0; k < nextArgs.size() && k < edge.m_Callee->m_Generics.size(); ++k)
                             {
-                                if (edge.callee->generics[k].record_bound && !TypeMentionsParameter(nextArgs[k]) &&
+                                if (edge.m_Callee->m_Generics[k].m_RecordBound && !TypeMentionsParameter(nextArgs[k]) &&
                                     !is_meta_record(program, nextArgs[k]))
                                 {
-                                    return FailNonThrowing(*use.m_Unit->source, "E0102",
-                                                           "in conformance " + display_type(use.m_Target) + " impl " +
-                                                               use.m_Interface->name + ": type " +
-                                                               display_type(nextArgs[k]) +
+                                    return FailNonThrowing(*use.m_Unit->m_Source, "E0102",
+                                                           "in conformance " + DisplayType(use.m_Target) + " impl " +
+                                                               use.m_Interface->m_Name + ": type " +
+                                                               DisplayType(nextArgs[k]) +
                                                                " does not implement meta::Record (expected a "
                                                                "`struct` or `c struct`)",
                                                            use.m_Span);
                                 }
-                                if (edge.callee->generics[k].enum_bound && !TypeMentionsParameter(nextArgs[k]) &&
+                                if (edge.m_Callee->m_Generics[k].m_EnumBound && !TypeMentionsParameter(nextArgs[k]) &&
                                     !is_meta_enum(program, nextArgs[k]))
                                 {
-                                    return FailNonThrowing(*use.m_Unit->source, "E0102",
-                                                           "in conformance " + display_type(use.m_Target) + " impl " +
-                                                               use.m_Interface->name + ": type " +
-                                                               display_type(nextArgs[k]) +
+                                    return FailNonThrowing(*use.m_Unit->m_Source, "E0102",
+                                                           "in conformance " + DisplayType(use.m_Target) + " impl " +
+                                                               use.m_Interface->m_Name + ": type " +
+                                                               DisplayType(nextArgs[k]) +
                                                                " does not implement meta::Enum (expected an "
                                                                "`enum`)",
                                                            use.m_Span);
                                 }
                             }
-                            worklist.emplace_back(edge.callee, std::move(nextArgs));
+                            worklist.emplace_back(edge.m_Callee, std::move(nextArgs));
                         }
                     }
                 }
@@ -1210,9 +1210,9 @@ auto CheckGenericCExports(Program& program, const PhaseUnits& units, std::span<c
     std::unordered_set<const Function*> genericCExports;
     for (size_t index : units.DependencyOrder())
     {
-        for (const auto& f : program.units[index]->module.functions)
+        for (const auto& f : program.m_Units[index]->m_Module.m_Functions)
         {
-            if (f.c_abi == Function::CAbi::Export && !f.generics.empty() && !f.poisoned)
+            if (f.m_CAbi == Function::CAbi::Export && !f.m_Generics.empty() && !f.m_Poisoned)
             {
                 genericCExports.insert(&f);
             }
@@ -1235,7 +1235,7 @@ auto CheckGenericCExports(Program& program, const PhaseUnits& units, std::span<c
             }
             for (const auto& edge : edges)
             {
-                if (reachesCExport.contains(edge.callee))
+                if (reachesCExport.contains(edge.m_Callee))
                 {
                     reachesCExport.insert(caller);
                     grew = true;
@@ -1254,7 +1254,7 @@ auto CheckGenericCExports(Program& program, const PhaseUnits& units, std::span<c
                 continue;
             }
             const auto outcome = RecoverNonThrowing(
-                *call.unit->source,
+                *call.unit->m_Source,
                 [&]() -> SemaBailKind
                 {
                     std::vector<std::pair<const Function*, std::vector<Type>>> worklist{{call.fn, call.args}};
@@ -1265,7 +1265,7 @@ auto CheckGenericCExports(Program& program, const PhaseUnits& units, std::span<c
                         std::string argsKey;
                         for (const auto& a : curArgs)
                         {
-                            argsKey += display_type(a) + ',';
+                            argsKey += DisplayType(a) + ',';
                         }
                         if (!visited.emplace(fn, argsKey).second)
                         {
@@ -1281,26 +1281,26 @@ auto CheckGenericCExports(Program& program, const PhaseUnits& units, std::span<c
                         {
                             seenCExports.insert(fn);
                             bool allConcrete = true;
-                            for (const auto& p : fn->parameters)
+                            for (const auto& p : fn->m_Parameters)
                             {
-                                Type sub = SubstituteGeneric(program, *fn, p.type, bound);
+                                Type sub = SubstituteGeneric(program, *fn, p.m_Type, bound);
                                 if (TypeMentionsParameter(sub))
                                 {
                                     allConcrete = false;
                                 }
-                                else if (const auto bail = CheckCSignatureType(program, *call.unit, fn->abi, sub, sub,
+                                else if (const auto bail = CheckCSignatureType(program, *call.unit, fn->m_Abi, sub, sub,
                                                                                call.call_span, false);
                                          bail != SemaBailKind::None)
                                 {
                                     return bail;
                                 }
                             }
-                            const Type subRes = SubstituteGeneric(program, *fn, fn->result, bound);
+                            const Type subRes = SubstituteGeneric(program, *fn, fn->m_Result, bound);
                             if (TypeMentionsParameter(subRes))
                             {
                                 allConcrete = false;
                             }
-                            else if (const auto bail = CheckCSignatureType(program, *call.unit, fn->abi, subRes, subRes,
+                            else if (const auto bail = CheckCSignatureType(program, *call.unit, fn->m_Abi, subRes, subRes,
                                                                            call.call_span, true);
                                      bail != SemaBailKind::None)
                             {
@@ -1308,8 +1308,8 @@ auto CheckGenericCExports(Program& program, const PhaseUnits& units, std::span<c
                             }
                             if (allConcrete)
                             {
-                                if (const auto bail = CheckCallingConventionNonThrowing(program, *call.unit->source,
-                                                                                        fn->abi, call.call_span);
+                                if (const auto bail = CheckCallingConventionNonThrowing(program, *call.unit->m_Source,
+                                                                                        fn->m_Abi, call.call_span);
                                     bail != SemaBailKind::None)
                                 {
                                     return bail;
@@ -1320,17 +1320,17 @@ auto CheckGenericCExports(Program& program, const PhaseUnits& units, std::span<c
                         {
                             for (const auto& edge : foundEdges->second)
                             {
-                                if (!reachesCExport.contains(edge.callee))
+                                if (!reachesCExport.contains(edge.m_Callee))
                                 {
                                     continue;
                                 }
                                 std::vector<Type> nextArgs;
-                                nextArgs.reserve(edge.args.size());
-                                for (const auto& a : edge.args)
+                                nextArgs.reserve(edge.m_Args.size());
+                                for (const auto& a : edge.m_Args)
                                 {
                                     nextArgs.push_back(SubstituteGeneric(program, *fn, a, bound));
                                 }
-                                worklist.emplace_back(edge.callee, std::move(nextArgs));
+                                worklist.emplace_back(edge.m_Callee, std::move(nextArgs));
                             }
                         }
                     }
@@ -1349,19 +1349,19 @@ auto CheckGenericCExports(Program& program, const PhaseUnits& units, std::span<c
             continue;
         }
         auto& unit = *entry.unit;
-        for (const auto& f : unit.module.functions)
+        for (const auto& f : unit.m_Module.m_Functions)
         {
             if (genericCExports.contains(&f) && !seenCExports.contains(&f))
             {
                 const auto outcome = RecoverNonThrowing(
-                    *unit.source,
+                    *unit.m_Source,
                     [&]() -> SemaBailKind
                     {
-                        return FailNonThrowing(*unit.source, "E0609",
-                                               "uninstantiated generic `export C fn` '" + f.name +
+                        return FailNonThrowing(*unit.m_Source, "E0609",
+                                               "uninstantiated generic `export C fn` '" + f.m_Name +
                                                    "' cannot be exported; call or take a specialization or "
                                                    "remove `export C`",
-                                               f.span);
+                                               f.m_Span);
                     });
                 if (outcome.bail != SemaBailKind::None)
                 {
@@ -1390,65 +1390,65 @@ void CheckDeferredBodyObligations(Program& program, const PhaseUnits& units,
     if (!units.RootOnly())
     {
         savedNonRoot = std::make_shared<ProgramBodyChecks>();
-        if (units.HasHydrated() && program.non_root_body_checks)
+        if (units.HasHydrated() && program.m_NonRootBodyChecks)
         {
-            *savedNonRoot = *program.non_root_body_checks;
-            for (const auto& req : savedNonRoot->const_for_reqs)
+            *savedNonRoot = *program.m_NonRootBodyChecks;
+            for (const auto& req : savedNonRoot->m_ConstForReqs)
             {
-                reqsByFn[req.fn].push_back(req);
+                reqsByFn[req.m_Fn].push_back(req);
             }
-            for (const auto& edge : savedNonRoot->generic_edges)
+            for (const auto& edge : savedNonRoot->m_GenericEdges)
             {
-                edgesByFn[edge.caller].push_back(edge);
+                edgesByFn[edge.m_Caller].push_back(edge);
             }
         }
     }
-    else if (program.non_root_body_checks)
+    else if (program.m_NonRootBodyChecks)
     {
-        savedNonRoot = program.non_root_body_checks;
-        for (const auto& req : savedNonRoot->const_for_reqs)
+        savedNonRoot = program.m_NonRootBodyChecks;
+        for (const auto& req : savedNonRoot->m_ConstForReqs)
         {
-            reqsByFn[req.fn].push_back(req);
+            reqsByFn[req.m_Fn].push_back(req);
         }
-        for (const auto& edge : savedNonRoot->generic_edges)
+        for (const auto& edge : savedNonRoot->m_GenericEdges)
         {
-            edgesByFn[edge.caller].push_back(edge);
+            edgesByFn[edge.m_Caller].push_back(edge);
         }
-        for (const auto& req : savedNonRoot->static_assert_reqs)
+        for (const auto& req : savedNonRoot->m_StaticAssertReqs)
         {
-            assertsByFn[req.fn].push_back(&req);
+            assertsByFn[req.m_Fn].push_back(&req);
         }
     }
     const auto retainChecks = [&](const Unit* unit)
-    { return !units.RootOnly() && savedNonRoot && (units.RetainEntryChecks() || unit != program.units.front().get()); };
+    { return !units.RootOnly() && savedNonRoot && (units.RetainEntryChecks() || unit != program.m_Units.front().get()); };
     for (const auto& entry : unitChecks)
     {
         const bool retain = retainChecks(entry.unit);
         for (const auto& req : entry.constForReqs)
         {
-            reqsByFn[req.fn].push_back(req);
+            reqsByFn[req.m_Fn].push_back(req);
             if (retain)
             {
-                savedNonRoot->const_for_reqs.push_back(req);
+                savedNonRoot->m_ConstForReqs.push_back(req);
             }
         }
         for (const auto& edge : entry.genericEdges)
         {
-            edgesByFn[edge.caller].push_back(edge);
+            edgesByFn[edge.m_Caller].push_back(edge);
             if (retain)
             {
-                savedNonRoot->generic_edges.push_back(edge);
+                savedNonRoot->m_GenericEdges.push_back(edge);
             }
         }
         for (const auto& req : entry.staticAssertReqs)
         {
             if (retain)
             {
-                savedNonRoot->static_assert_reqs.push_back(req);
+                savedNonRoot->m_StaticAssertReqs.push_back(req);
             }
             else
             {
-                assertsByFn[req.fn].push_back(&req);
+                assertsByFn[req.m_Fn].push_back(&req);
             }
         }
     }
@@ -1456,9 +1456,9 @@ void CheckDeferredBodyObligations(Program& program, const PhaseUnits& units,
     {
         // Populate `assertsByFn` from `savedNonRoot->static_assert_reqs` ONLY after the
         // append loop completes so vector reallocation never invalidates pointers.
-        for (const auto& req : savedNonRoot->static_assert_reqs)
+        for (const auto& req : savedNonRoot->m_StaticAssertReqs)
         {
-            assertsByFn[req.fn].push_back(&req);
+            assertsByFn[req.m_Fn].push_back(&req);
         }
     }
     // Specialize any dual-kind (`Record` + `Enum`) default body per conformance unit into
@@ -1468,7 +1468,7 @@ void CheckDeferredBodyObligations(Program& program, const PhaseUnits& units,
                                assertsByFn, specStaticAsserts, pendingSpecStaticAsserts);
     if (!units.RootOnly() && savedNonRoot)
     {
-        program.non_root_body_checks = savedNonRoot;
+        program.m_NonRootBodyChecks = savedNonRoot;
     }
     const auto check_bail = [](SemaBailKind bail)
     {
@@ -1521,7 +1521,7 @@ void CheckDeferredBodyObligations(Program& program, const PhaseUnits& units,
     }
     if (!units.RootOnly() && savedNonRoot && !pendingSpecStaticAsserts.empty())
     {
-        savedNonRoot->static_assert_reqs.insert(savedNonRoot->static_assert_reqs.end(),
+        savedNonRoot->m_StaticAssertReqs.insert(savedNonRoot->m_StaticAssertReqs.end(),
                                                 std::make_move_iterator(pendingSpecStaticAsserts.begin()),
                                                 std::make_move_iterator(pendingSpecStaticAsserts.end()));
     }
@@ -1531,25 +1531,25 @@ auto CheckDirtyDeferredObligations(Program& program,
                                    std::span<const std::span<const ConcreteGenericCall>> concreteCallLists)
     -> SemaBailKind
 {
-    if (!program.non_root_body_checks)
+    if (!program.m_NonRootBodyChecks)
     {
         return SemaBailKind::None;
     }
-    const auto& savedNr = program.non_root_body_checks;
+    const auto& savedNr = program.m_NonRootBodyChecks;
     ConstForRequirements reqsByFn;
     GenericCallEdges edgesByFn;
     StaticAssertMap assertsByFn;
-    for (const auto& req : savedNr->const_for_reqs)
+    for (const auto& req : savedNr->m_ConstForReqs)
     {
-        reqsByFn[req.fn].push_back(req);
+        reqsByFn[req.m_Fn].push_back(req);
     }
-    for (const auto& edge : savedNr->generic_edges)
+    for (const auto& edge : savedNr->m_GenericEdges)
     {
-        edgesByFn[edge.caller].push_back(edge);
+        edgesByFn[edge.m_Caller].push_back(edge);
     }
-    for (const auto& req : savedNr->static_assert_reqs)
+    for (const auto& req : savedNr->m_StaticAssertReqs)
     {
-        assertsByFn[req.fn].push_back(&req);
+        assertsByFn[req.m_Fn].push_back(&req);
     }
     if (const auto bail = CheckConcreteStaticAsserts(program, assertsByFn, edgesByFn, nullptr,
                                                      [&](const auto& checkCalls)

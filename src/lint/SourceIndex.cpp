@@ -32,15 +32,15 @@ size_t index_interpolation(Source& source, SourceIndex& index, size_t start) {
   const auto holes = InterpolationHoles(source, start);
   for (const auto& hole : holes) {
     for (const auto& token :
-         LexInterpolationHole(source, hole.open + 1, hole.split)) {
-      if (token.kind == Token::kWord) {
-        index.code_words[text_of(source, token.span)].push_back(token.span);
-      } else if (token.kind == Token::kText && token.text.starts_with('$')) {
-        index_interpolation(source, index, token.span.m_Start);
+         LexInterpolationHole(source, hole.m_Open + 1, hole.m_Split)) {
+      if (token.m_Kind == Token::Word) {
+        index.code_words[text_of(source, token.m_Span)].push_back(token.m_Span);
+      } else if (token.m_Kind == Token::Text && token.m_Text.starts_with('$')) {
+        index_interpolation(source, index, token.m_Span.m_Start);
       }
     }
   }
-  return holes.empty() ? start + 2 : holes.back().close + 1;
+  return holes.empty() ? start + 2 : holes.back().m_Close + 1;
 }
 
 bool only_ws_or_statement_delim(std::string_view slice) {

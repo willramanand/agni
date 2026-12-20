@@ -23,57 +23,57 @@ namespace Agni::lowering
 // program with P0009 (a linear value must never be dropped silently).
 void Backend::CheckLinearFields(const Structure& structure, const Addr& object)
 {
-    const Function* destructor = structure.destructor;
+    const Function* destructor = structure.m_Destructor;
     const Structure* owner = &structure;
-    if (!destructor && structure.instance_of)
+    if (!destructor && structure.m_InstanceOf)
     {
-        destructor = structure.instance_of->destructor;
-        owner = structure.instance_of;
+        destructor = structure.m_InstanceOf->m_Destructor;
+        owner = structure.m_InstanceOf;
     }
     if (!destructor)
     {
         return;
     }
-    for (size_t field = 0; field < structure.fields.size(); ++field)
+    for (size_t field = 0; field < structure.m_Fields.size(); ++field)
     {
-        const auto& member = structure.fields[field];
-        if (member.type.form != Type::Optional || member.type.null_niche() || !member.type.contains_linear())
+        const auto& member = structure.m_Fields[field];
+        if (member.m_Type.m_Form != Type::Form::Optional || member.m_Type.NullNiche() || !member.m_Type.ContainsLinear())
         {
             continue;
         }
         // The panic names the drop fn's site in its own unit.
-        size_t index = program.units.size();
-        for (size_t u = 0; u < program.units.size(); ++u)
+        size_t index = program.m_Units.size();
+        for (size_t u = 0; u < program.m_Units.size(); ++u)
         {
-            if (program.units[u].get() == owner->generic_unit ||
-                (!owner->generic_unit && program.units[u]->module.name == owner->module_name))
+            if (program.m_Units[u].get() == owner->m_GenericUnit ||
+                (!owner->m_GenericUnit && program.m_Units[u]->m_Module.m_Name == owner->m_ModuleName))
             {
                 index = u;
                 break;
             }
         }
-        if (index == program.units.size())
+        if (index == program.m_Units.size())
         {
             continue; // no unit to name (never for a checked program)
         }
-        const auto& unit = *program.units[index];
+        const auto& unit = *program.m_Units[index];
         auto& file = drop_sources[index];
         if (!file)
         {
             const auto k_Path =
-                RemapSourcePath(unit.runtime_path.empty() ? unit.source->m_Path : unit.runtime_path, options.remap);
-            const std::string k_SourceSymbol = (cgu.std_instances || unit.shipped_std)
-                                                   ? "@.source.drop." + unit.module.name
+                RemapSourcePath(unit.m_RuntimePath.empty() ? unit.m_Source->m_Path : unit.m_RuntimePath, options.remap);
+            const std::string k_SourceSymbol = (cgu.std_instances || unit.m_ShippedStd)
+                                                   ? "@.source.drop." + unit.m_Module.m_Name
                                                    : "@.source.drop." + std::to_string(index);
             file = module.global(k_SourceSymbol, "private unnamed_addr constant",
                                  types.array(k_Path.size() + 1, types.i8()), Init::bytes(k_Path));
         }
         const std::string k_Message =
-            "P0009: linear field '" + owner->name + "." + member.name + "' still set after its drop fn";
+            "P0009: linear field '" + owner->m_Name + "." + member.m_Name + "' still set after its drop fn";
         const auto k_Text =
             module.global("@.panic.linear." + std::to_string(linear_checks++), "private unnamed_addr constant",
                           types.array(k_Message.size() + 1, types.i8()), Init::bytes(k_Message));
-        const auto [line, column] = unit.source->Position(destructor->span.m_Start);
+        const auto [line, column] = unit.m_Source->Position(destructor->m_Span.m_Start);
         const auto k_Active = fn.load(fn.field(fn.field(object, field), 0));
         fn.guard(k_Active, k_Text, file, line, column);
     }
@@ -81,7 +81,7 @@ void Backend::CheckLinearFields(const Structure& structure, const Addr& object)
 
 void Backend::EmitDrop(const Type& type)
 {
-    const auto& name = drop_names.at(type.name);
+    const auto& name = drop_names.at(type.m_Name);
     fn.define(cgu.whole_program ? "internal" : "linkonce_odr hidden", module.callee(name), {{{}, "%object"}}, {});
     if (debug())
     {
@@ -94,55 +94,55 @@ void Backend::EmitDrop(const Type& type)
         auto labelText = type_label(type).value(types);
         fn.call(module.callee("crux_note_drop"), {labelText});
     };
-    if (type.owned_closure())
+    if (type.OwnedClosure())
     {
         release_owned_closure(fn.load(k_Object));
     }
-    else if (type.form == Type::Owner && type.element && type.element->form == Type::Interface)
+    else if (type.m_Form == Type::Form::Owner && type.m_Element && type.m_Element->m_Form == Type::Form::Interface)
     {
         std::size_t slots = 0;
-        for (const auto& u : program.units)
+        for (const auto& u : program.m_Units)
         {
-            for (const auto& iface : u->module.interfaces)
+            for (const auto& iface : u->m_Module.m_Interfaces)
             {
-                if (u->module.name + '.' + iface.name == type.element->name)
+                if (u->m_Module.m_Name + '.' + iface.m_Name == type.m_Element->m_Name)
                 {
-                    slots = iface.requirements.size();
+                    slots = iface.m_Requirements.size();
                     break;
                 }
             }
         }
         release_owned_closure(fn.load(k_Object), true, slots, &type);
     }
-    else if ((type.form == Type::Array && type.length == 0) || type.null_niche())
+    else if ((type.m_Form == Type::Form::Array && type.m_Length == 0) || type.NullNiche())
     {
         // Nothing to drop (H4.2c: a niche `T*?` is a plain word).
     }
-    else if (type.form == Type::Array)
+    else if (type.m_Form == Type::Form::Array)
     {
         // DF.1a: elements drop in reverse index order (spec section 10 arrays), one loop
         // whatever N is.
         const auto k_I64 = types.i64();
-        const auto k_Last = fn.integer(k_I64, std::to_string(type.length - 1));
-        fn.counter_loop(fn.integer(k_I64, std::to_string(type.length)),
+        const auto k_Last = fn.integer(k_I64, std::to_string(type.m_Length - 1));
+        fn.counter_loop(fn.integer(k_I64, std::to_string(type.m_Length)),
                         [&](const Value& step)
                         {
                             const auto k_Index = fn.binary(BinOp::Sub, k_Last, step);
-                            drop_at(*type.element, fn.element(k_Object, k_Index, true));
+                            drop_at(*type.m_Element, fn.element(k_Object, k_Index, true));
                         });
     }
-    else if (type.form == Type::Owner)
+    else if (type.m_Form == Type::Form::Owner)
     {
         auto payload = fn.load(k_Object);
-        drop_at(*type.element, Addr::assume(types, payload, ir(*type.element)));
-        auto labelText = box_label(*type.element).value(types);
+        drop_at(*type.m_Element, Addr::assume(types, payload, ir(*type.m_Element)));
+        auto labelText = box_label(*type.m_Element).value(types);
         // R5.1a: the block's size + align pick the matching free (_aligned_free above 16).
-        const auto k_Held = ir(*type.element);
+        const auto k_Held = ir(*type.m_Element);
         fn.call(
             module.callee("crux_deallocate"),
             {payload, fn.size_of(k_Held), fn.integer(types.i64(), std::to_string(types.alignment(k_Held))), labelText});
     }
-    else if (type.form == Type::Optional)
+    else if (type.m_Form == Type::Form::Optional)
     {
         auto tag = fn.field(k_Object, 0);
         auto active = fn.load(tag);
@@ -150,50 +150,50 @@ void Backend::EmitDrop(const Type& type)
         fn.br(active, yes, end);
         begin(yes);
         auto payload = fn.field(k_Object, 1);
-        drop_at(*type.element, payload);
+        drop_at(*type.m_Element, payload);
         jump(end);
         begin(end);
     }
-    else if (type.traits && type.traits->enumeration)
+    else if (type.m_Traits && type.m_Traits->m_Enumeration)
     {
-        if (options.trace_resources && type.form != Type::Result)
+        if (options.trace_resources && type.m_Form != Type::Form::Result)
         {
             note();
         }
-        const auto& enumeration = *program.enumerations->at(type.name);
+        const auto& enumeration = *program.m_Enumerations->at(type.m_Name);
         // c5 slice 7 (D486): an enum's destructor runs before its payload drops.
-        if (enumeration.destructor)
+        if (enumeration.m_Destructor)
         {
-            fn.call(module.callee(enumeration.destructor->link_name), {Arg(k_Object, types)});
+            fn.call(module.callee(enumeration.m_Destructor->m_LinkName), {Arg(k_Object, types)});
         }
-        else if (enumeration.instance_of && enumeration.instance_of->destructor)
+        else if (enumeration.m_InstanceOf && enumeration.m_InstanceOf->m_Destructor)
         {
             const auto k_Link =
-                instance_link_name(enumeration.instance_of->destructor->link_name, enumeration.instance_args);
+                InstanceLinkName(enumeration.m_InstanceOf->m_Destructor->m_LinkName, enumeration.m_InstanceArgs);
             fn.call(module.callee(k_Link), {Arg(k_Object, types)});
         }
         auto tagPointer = fn.field(k_Object, 0);
         auto tag = fn.load(tagPointer);
         auto end = label(), invalid = label();
         std::vector<std::pair<Value, std::string>> variants;
-        variants.reserve(enumeration.variants.size());
-        for (size_t v = 0; v < enumeration.variants.size(); ++v)
+        variants.reserve(enumeration.m_Variants.size());
+        for (size_t v = 0; v < enumeration.m_Variants.size(); ++v)
         {
             variants.emplace_back(fn.integer(types.i32(), std::to_string(v)), label());
         }
         fn.switch_(tag, invalid, variants);
         begin(invalid);
         fn.unreachable();
-        for (size_t v = 0; v < enumeration.variants.size(); ++v)
+        for (size_t v = 0; v < enumeration.m_Variants.size(); ++v)
         {
             begin(variants[v].second);
-            const auto& fields = enumeration.variants[v].fields;
+            const auto& fields = enumeration.m_Variants[v].m_Fields;
             for (size_t f = fields.size(); f > 0; --f)
             {
-                if (fields[f - 1].type.needs_cleanup())
+                if (fields[f - 1].m_Type.NeedsCleanup())
                 {
                     auto pointer = fn.field(k_Object, v + 1, f - 1);
-                    drop_at(fields[f - 1].type, pointer);
+                    drop_at(fields[f - 1].m_Type, pointer);
                 }
             }
             jump(end);
@@ -202,38 +202,38 @@ void Backend::EmitDrop(const Type& type)
     }
     else
     {
-        const auto& structure = *program.structures->at(type.name);
-        if (options.trace_resources && !structure.tuple)
+        const auto& structure = *program.m_Structures->at(type.m_Name);
+        if (options.trace_resources && !structure.m_Tuple)
         {
             note();
         }
-        if (structure.destructor)
+        if (structure.m_Destructor)
         {
-            const auto& link = structure.destructor->link_name;
+            const auto& link = structure.m_Destructor->m_LinkName;
             fn.call(module.callee(link), {Arg(k_Object, types)});
         }
-        else if (structure.instance_of && structure.instance_of->destructor)
+        else if (structure.m_InstanceOf && structure.m_InstanceOf->m_Destructor)
         {
             // c5 slice 5: a generic struct's destructor, instantiated with the instance's args
             // (place_instances puts that instance in every CGU).
             const auto k_Link =
-                instance_link_name(structure.instance_of->destructor->link_name, structure.instance_args);
+                InstanceLinkName(structure.m_InstanceOf->m_Destructor->m_LinkName, structure.m_InstanceArgs);
             fn.call(module.callee(k_Link), {Arg(k_Object, types)});
         }
         CheckLinearFields(structure, k_Object);
-        if (structure.async_fn)
+        if (structure.m_AsyncFn)
         {
             // R9 step 6 (D1061): cancellation = drop at any state: each frame slot drops only
             // while its flag says it holds a live value (zeroed frame = nothing live).
             drop_async_frame(structure, k_Object);
         }
-        for (size_t field = structure.fields.size(); field > 0 && !structure.async_fn; --field)
+        for (size_t field = structure.m_Fields.size(); field > 0 && !structure.m_AsyncFn; --field)
         {
-            const auto& member = structure.fields[field - 1];
-            if (member.type.needs_cleanup())
+            const auto& member = structure.m_Fields[field - 1];
+            if (member.m_Type.NeedsCleanup())
             {
                 auto pointer = fn.field(k_Object, field - 1);
-                drop_at(member.type, pointer);
+                drop_at(member.m_Type, pointer);
             }
         }
     }

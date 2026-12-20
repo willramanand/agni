@@ -57,17 +57,17 @@ size_t SurfaceDepSizeBound(size_t entries) {
 uint8_t SplitSurfaceChangedMask(const SplitSurfaceHash& prev,
                                 const SplitSurfaceHash& next) {
   uint8_t changed = 0;
-  if (!DigestEqual(prev.decl, next.decl)) {
-    changed |= surface_facet_mask(SurfaceFacet::Decl);
+  if (!DigestEqual(prev.m_Decl, next.m_Decl)) {
+    changed |= SurfaceFacetMask(SurfaceFacet::Decl);
   }
-  if (!DigestEqual(prev.layout, next.layout)) {
-    changed |= surface_facet_mask(SurfaceFacet::Layout);
+  if (!DigestEqual(prev.m_Layout, next.m_Layout)) {
+    changed |= SurfaceFacetMask(SurfaceFacet::Layout);
   }
-  if (!DigestEqual(prev.borrow_export, next.borrow_export)) {
-    changed |= surface_facet_mask(SurfaceFacet::BorrowExport);
+  if (!DigestEqual(prev.m_BorrowExport, next.m_BorrowExport)) {
+    changed |= SurfaceFacetMask(SurfaceFacet::BorrowExport);
   }
-  if (!DigestEqual(prev.inline_body, next.inline_body)) {
-    changed |= surface_facet_mask(SurfaceFacet::Inline);
+  if (!DigestEqual(prev.m_InlineBody, next.m_InlineBody)) {
+    changed |= SurfaceFacetMask(SurfaceFacet::Inline);
   }
   return changed;
 }
@@ -75,12 +75,12 @@ uint8_t SplitSurfaceChangedMask(const SplitSurfaceHash& prev,
 bool SurfaceDependencyMatches(const SurfaceDependency& recorded,
                               const SplitSurfaceHash& upstream,
                               bool current_replace_bit) {
-  if (!valid_surface_mask(recorded.consumed_mask) ||
-      recorded.replace_bit != current_replace_bit) {
+  if (!ValidSurfaceMask(recorded.m_ConsumedMask) ||
+      recorded.m_ReplaceBit != current_replace_bit) {
     return false;
   }
-  return (SplitSurfaceChangedMask(recorded.surface, upstream) &
-          recorded.consumed_mask) == 0;
+  return (SplitSurfaceChangedMask(recorded.m_Surface, upstream) &
+          recorded.m_ConsumedMask) == 0;
 }
 
 Digest ConsumedSurfaceDigest(const Digest& secret, const Digest& unit_key,
@@ -91,21 +91,21 @@ Digest ConsumedSurfaceDigest(const Digest& secret, const Digest& unit_key,
   HashField(hasher, unit_key);
   HashField(hasher, std::to_string(consumed_mask));
   HashField(hasher, replace_bit ? "1" : "0");
-  if ((consumed_mask & surface_facet_mask(SurfaceFacet::Decl)) != 0) {
+  if ((consumed_mask & SurfaceFacetMask(SurfaceFacet::Decl)) != 0) {
     HashField(hasher, "decl");
-    HashField(hasher, upstream.decl);
+    HashField(hasher, upstream.m_Decl);
   }
-  if ((consumed_mask & surface_facet_mask(SurfaceFacet::Layout)) != 0) {
+  if ((consumed_mask & SurfaceFacetMask(SurfaceFacet::Layout)) != 0) {
     HashField(hasher, "layout");
-    HashField(hasher, upstream.layout);
+    HashField(hasher, upstream.m_Layout);
   }
-  if ((consumed_mask & surface_facet_mask(SurfaceFacet::BorrowExport)) != 0) {
+  if ((consumed_mask & SurfaceFacetMask(SurfaceFacet::BorrowExport)) != 0) {
     HashField(hasher, "borrow");
-    HashField(hasher, upstream.borrow_export);
+    HashField(hasher, upstream.m_BorrowExport);
   }
-  if ((consumed_mask & surface_facet_mask(SurfaceFacet::Inline)) != 0) {
+  if ((consumed_mask & SurfaceFacetMask(SurfaceFacet::Inline)) != 0) {
     HashField(hasher, "inline");
-    HashField(hasher, upstream.inline_body);
+    HashField(hasher, upstream.m_InlineBody);
   }
   return hasher.GetDigest();
 }
@@ -116,16 +116,16 @@ Digest CombineConsumedSurfaceKey(const Digest& secret,
   std::sort(sorted.begin(), sorted.end(),
             [](const SurfaceDependency& a, const SurfaceDependency& b) {
               return std::lexicographical_compare(
-                  a.unit_key.begin(), a.unit_key.end(), b.unit_key.begin(),
-                  b.unit_key.end());
+                  a.m_UnitKey.begin(), a.m_UnitKey.end(), b.m_UnitKey.begin(),
+                  b.m_UnitKey.end());
             });
   Hasher hasher(secret);
   hasher.Update("crux-importer-surface-key-1\n");
   HashField(hasher, std::to_string(sorted.size()));
   for (const auto& dep : sorted) {
     HashField(hasher,
-              ConsumedSurfaceDigest(secret, dep.unit_key, dep.consumed_mask,
-                                    dep.replace_bit, dep.surface));
+              ConsumedSurfaceDigest(secret, dep.m_UnitKey, dep.m_ConsumedMask,
+                                    dep.m_ReplaceBit, dep.m_Surface));
   }
   return hasher.GetDigest();
 }
@@ -142,18 +142,18 @@ std::optional<std::string> FormatSurfaceDeps(
   body += "slot " + ToHex(manifest.slot_key) + '\n';
   body += "deps " + std::to_string(manifest.deps.size()) + '\n';
   for (const auto& dep : manifest.deps) {
-    if (!valid_surface_mask(dep.consumed_mask) ||
-        !seen.emplace(reinterpret_cast<const char*>(dep.unit_key.data()),
-                      dep.unit_key.size())
+    if (!ValidSurfaceMask(dep.m_ConsumedMask) ||
+        !seen.emplace(reinterpret_cast<const char*>(dep.m_UnitKey.data()),
+                      dep.m_UnitKey.size())
              .second) {
       return std::nullopt;
     }
-    body += "sdep " + ToHex(dep.unit_key) + ' ' +
-            std::to_string(static_cast<unsigned>(dep.consumed_mask)) + ' ' +
-            (dep.replace_bit ? '1' : '0') + ' ' + ToHex(dep.surface.decl) +
-            ' ' + ToHex(dep.surface.layout) + ' ' +
-            ToHex(dep.surface.borrow_export) + ' ' +
-            ToHex(dep.surface.inline_body) + '\n';
+    body += "sdep " + ToHex(dep.m_UnitKey) + ' ' +
+            std::to_string(static_cast<unsigned>(dep.m_ConsumedMask)) + ' ' +
+            (dep.m_ReplaceBit ? '1' : '0') + ' ' + ToHex(dep.m_Surface.m_Decl) +
+            ' ' + ToHex(dep.m_Surface.m_Layout) + ' ' +
+            ToHex(dep.m_Surface.m_BorrowExport) + ' ' +
+            ToHex(dep.m_Surface.m_InlineBody) + '\n';
   }
   if (kSurfaceDepsHeader.size() + 69 + body.size() > kSurfaceDepMaxBytes) {
     return std::nullopt;
@@ -257,8 +257,8 @@ std::optional<SurfaceDepManifest> ParseSurfaceDeps(const Digest& secret,
       return std::nullopt;
     }
     const auto mask =
-        ParseStrictDecimal(*mask_tok, 1, surface_facet_mask(SurfaceFacet::All));
-    if (!mask || !valid_surface_mask(static_cast<uint8_t>(*mask)) ||
+        ParseStrictDecimal(*mask_tok, 1, SurfaceFacetMask(SurfaceFacet::All));
+    if (!mask || !ValidSurfaceMask(static_cast<uint8_t>(*mask)) ||
         (*rep_tok != "0" && *rep_tok != "1")) {
       return std::nullopt;
     }
@@ -268,10 +268,10 @@ std::optional<SurfaceDepManifest> ParseSurfaceDeps(const Digest& secret,
       return std::nullopt;
     }
     SurfaceDependency dep;
-    dep.unit_key = *unit_key;
-    dep.consumed_mask = static_cast<uint8_t>(*mask);
-    dep.replace_bit = (*rep_tok == "1");
-    dep.surface = {*decl, *layout, *borrow_export, *inline_body};
+    dep.m_UnitKey = *unit_key;
+    dep.m_ConsumedMask = static_cast<uint8_t>(*mask);
+    dep.m_ReplaceBit = (*rep_tok == "1");
+    dep.m_Surface = {*decl, *layout, *borrow_export, *inline_body};
     out.deps.push_back(dep);
   }
   if (!bytes.empty()) {

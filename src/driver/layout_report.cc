@@ -17,23 +17,23 @@ namespace Agni {
 
 std::string LayoutReport(const Program& program) {
   std::map<std::string, std::string> records;
-  for (const auto& unit : program.units) {
-    const auto& module = unit->module;
-    if (module.name == "std" || module.name.starts_with("std::") ||
-        module.name.starts_with("std.")) {
+  for (const auto& unit : program.m_Units) {
+    const auto& module = unit->m_Module;
+    if (module.m_Name == "std" || module.m_Name.starts_with("std::") ||
+        module.m_Name.starts_with("std.")) {
       continue;
     }
-    for (const auto& structure : module.structures) {
-      const std::string key = structure.type.name.str();
-      if (!structure.generics.empty() || structure.poisoned ||
-          !program.nominal_layouts || !program.nominal_layouts->contains(key)) {
+    for (const auto& structure : module.m_Structures) {
+      const std::string key = structure.m_Type.m_Name.Str();
+      if (!structure.m_Generics.empty() || structure.m_Poisoned ||
+          !program.m_NominalLayouts || !program.m_NominalLayouts->contains(key)) {
         continue;
       }
       const auto laid = record_layout(program, structure);
       const auto whole = laid.whole;
       std::string fields;
-      for (size_t i = 0; i < structure.fields.size(); ++i) {
-        const auto& field = structure.fields[i];
+      for (size_t i = 0; i < structure.m_Fields.size(); ++i) {
+        const auto& field = structure.m_Fields[i];
         const auto& place = laid.fields[i];
         std::string bits;
         if (place.bit_width != 0) {
@@ -41,18 +41,18 @@ std::string LayoutReport(const Program& program) {
                  ",\"bit_width\":" + std::to_string(place.bit_width);
         }
         fields += std::string(fields.empty() ? "" : ",") +
-                  "{\"name\":" + Agni::Support::JsonString(field.name) +
+                  "{\"name\":" + Agni::Support::JsonString(field.m_Name) +
                   ",\"offset\":" + std::to_string(place.offset) + bits +
-                  ",\"size\":" + std::to_string(place.storage.size) +
-                  ",\"align\":" + std::to_string(place.storage.align) + "}";
+                  ",\"size\":" + std::to_string(place.storage.m_Size) +
+                  ",\"align\":" + std::to_string(place.storage.m_Align) + "}";
       }
-      const char* kind = structure.c_union    ? "c union"
-                         : structure.c_layout ? "c struct"
-                         : structure.distinct ? "distinct"
+      const char* kind = structure.m_CUnion    ? "c union"
+                         : structure.m_CLayout ? "c struct"
+                         : structure.m_Distinct ? "distinct"
                                               : "struct";
       records[key] = "{\"name\":" + Agni::Support::JsonString(key) + ",\"kind\":\"" + kind +
-                     "\",\"size\":" + std::to_string(whole.size) +
-                     ",\"align\":" + std::to_string(whole.align) +
+                     "\",\"size\":" + std::to_string(whole.m_Size) +
+                     ",\"align\":" + std::to_string(whole.m_Align) +
                      ",\"fields\":[" + fields + "]}";
     }
   }

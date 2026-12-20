@@ -24,25 +24,25 @@ uint64_t align_up(uint64_t value, uint64_t align) {
 } // namespace
 
 std::shared_ptr<const DebugType> Backend::debug_type(const Type& type) {
-    if (!type.spelling.Empty() && type.form == Type::Named) {
+    if (!type.m_Spelling.Empty() && type.m_Form == Type::Form::Named) {
         // An alias: a typedef named as written, over the aliased type.
         Type target = type;
-        target.spelling.Clear();
-        auto key = "alias " + type.spelling + " = " + display_type(target);
+        target.m_Spelling.Clear();
+        auto key = "alias " + type.m_Spelling + " = " + DisplayType(target);
         if (auto found = debug_types.find(key); found != debug_types.end()) {
             return found->second;
         }
         auto made = std::make_shared<DebugType>();
         made->kind = DebugType::Typedef;
         made->key = key;
-        made->name = DisplayName(type.spelling);
+        made->name = DisplayName(type.m_Spelling);
         made->target = debug_type(target);
         made->size_bits = made->target->size_bits;
         made->align_bits = made->target->align_bits;
         debug_types.emplace(key, made);
         return made;
     }
-    auto key = display_type(type);
+    auto key = DisplayType(type);
     if (auto found = debug_types.find(key); found != debug_types.end()) {
         return found->second;
     }
@@ -50,16 +50,16 @@ std::shared_ptr<const DebugType> Backend::debug_type(const Type& type) {
     auto made = std::make_shared<DebugType>();
     made->key = key;
     made->name = key;
-    made->size_bits = layout.size * 8;
-    made->align_bits = static_cast<uint32_t>(layout.align * 8);
+    made->size_bits = layout.m_Size * 8;
+    made->align_bits = static_cast<uint32_t>(layout.m_Align * 8);
     // The target of `&T` / `own T`: a struct / enum still being described is a Forward to it
     // (recursive types; the sink forward-declares it and replaces the declaration once done).
     const auto pointee = [&](const Type& element) -> std::shared_ptr<const DebugType> {
-        if (element.form == Type::Named) {
+        if (element.m_Form == Type::Form::Named) {
             // An alias of an open struct / enum is the open type too (`type Link = Node`).
             Type stripped = element;
-            stripped.spelling.Clear();
-            if (auto open = debug_types_open.find(display_type(stripped));
+            stripped.m_Spelling.Clear();
+            if (auto open = debug_types_open.find(DisplayType(stripped));
                 open != debug_types_open.end()) {
                 auto forward = std::make_shared<DebugType>();
                 forward->kind = DebugType::Forward;
@@ -99,14 +99,14 @@ std::shared_ptr<const DebugType> Backend::debug_type(const Type& type) {
             std::vector<StorageLayout> own;
             own.reserve(fields.size());
             for (const auto& field : fields) {
-                own.push_back(layout::FieldLayout(storage_layout(program, field.type), *owner,
-                                                   field, *program.target));
+                own.push_back(layout::FieldLayout(storage_layout(program, field.m_Type), *owner,
+                                                   field, *program.m_Target));
             }
-            const auto places = layout::CStructPlaces(*owner, own, *program.target);
+            const auto places = layout::CStructPlaces(*owner, own, *program.m_Target);
             for (size_t i = 0; i < fields.size(); ++i) {
                 const auto& at = places.fields[i];
                 const uint64_t bit = at.byte_offset * 8 + at.bit_offset;
-                auto member_type = debug_type(fields[i].type);
+                auto member_type = debug_type(fields[i].m_Type);
                 uint64_t storage = 0;
                 if (at.bit_width != 0) {
                     // Itanium + MSVC never straddle an aligned unit of the declared type.
@@ -114,45 +114,45 @@ std::shared_ptr<const DebugType> Backend::debug_type(const Type& type) {
                     storage = bit / unit * unit;
                 }
                 into.members.push_back(
-                    {fields[i].name, bit, std::move(member_type), at.bit_width, storage});
+                    {fields[i].m_Name, bit, std::move(member_type), at.bit_width, storage});
             }
             const auto whole =
-                layout::Aligned(places.whole, layout::RecordAlignment(owner->annotations));
-            into.size_bits = whole.size * 8;
-            into.align_bits = static_cast<uint32_t>(whole.align * 8);
+                layout::Aligned(places.whole, layout::RecordAlignment(owner->m_Annotations));
+            into.size_bits = whole.m_Size * 8;
+            into.align_bits = static_cast<uint32_t>(whole.m_Align * 8);
             return;
         }
         for (size_t i = 0; i < fields.size(); ++i) {
-            const auto natural = storage_layout(program, fields[i].type);
+            const auto natural = storage_layout(program, fields[i].m_Type);
             const auto field_layout =
-                owner ? layout::FieldLayout(natural, *owner, fields[i], *program.target)
+                owner ? layout::FieldLayout(natural, *owner, fields[i], *program.m_Target)
                       : layout::FieldAligned(natural,
-                                              layout::RecordAlignment(fields[i].annotations));
-            offset = align_up(offset, field_layout.align);
-            align = std::max<uint64_t>(align, field_layout.align);
-            auto name = fields[i].name.empty() ? "_" + std::to_string(i) : fields[i].name;
-            into.members.push_back({std::move(name), offset * 8, debug_type(fields[i].type)});
-            offset += field_layout.size;
+                                              layout::RecordAlignment(fields[i].m_Annotations));
+            offset = align_up(offset, field_layout.m_Align);
+            align = std::max<uint64_t>(align, field_layout.m_Align);
+            auto name = fields[i].m_Name.empty() ? "_" + std::to_string(i) : fields[i].m_Name;
+            into.members.push_back({std::move(name), offset * 8, debug_type(fields[i].m_Type)});
+            offset += field_layout.m_Size;
         }
         into.size_bits = align_up(offset, align) * 8;
         into.align_bits = static_cast<uint32_t>(align * 8);
     };
-    if (type.slice()) {
+    if (type.Slice()) {
         // H1.2c: a view `Slice<T>` / `SliceMut<T>` is `{ptr: *T, len: usize}` as stored; a
         // debugger reads the elements through `ptr` (`view.ptr[0]`).
         made->kind = DebugType::Struct;
-        const Type element = *type.element->element;
+        const Type element = *type.m_Element->m_Element;
         auto pointer = std::make_shared<DebugType>();
         pointer->kind = DebugType::Pointer;
-        pointer->key = "crux.view.ptr " + display_type(element);
-        pointer->name = "*" + display_type(element);
+        pointer->key = "crux.view.ptr " + DisplayType(element);
+        pointer->name = "*" + DisplayType(element);
         pointer->target = debug_type(element);
         pointer->size_bits = 64;
         pointer->align_bits = 64;
         made->members.push_back({"ptr", 0, pointer});
         made->members.push_back({"len", 64, debug_type(Type("usize"))});
-    } else if (type.interface_reference() || (type.form == Type::Owner && type.element &&
-                                              type.element->form == Type::Interface)) {
+    } else if (type.InterfaceReference() || (type.m_Form == Type::Form::Owner && type.m_Element &&
+                                              type.m_Element->m_Form == Type::Form::Interface)) {
         // R4d d1: `&I` = `{data: *u8, vtable: *u8}` (the referent's type is erased).
         made->kind = DebugType::Struct;
         for (const char* part : {"data", "vtable"}) {
@@ -165,97 +165,97 @@ std::shared_ptr<const DebugType> Backend::debug_type(const Type& type) {
             pointer->align_bits = 64;
             made->members.push_back({part, made->members.empty() ? 0u : 64u, pointer});
         }
-    } else if (type.form == Type::Array && type.length != Type::unsized) {
+    } else if (type.m_Form == Type::Form::Array && type.m_Length != Type::k_Unsized) {
         // H1.2c: `T[N]` = N elements of T (DW_TAG_array_type / LF_ARRAY with one subrange).
         made->kind = DebugType::Array;
-        made->target = debug_type(*type.element);
-        made->count = type.length;
-    } else if (type.reference()) {
+        made->target = debug_type(*type.m_Element);
+        made->count = type.m_Length;
+    } else if (type.Reference()) {
         made->kind = DebugType::Reference;
-        made->mutable_reference = type.form == Type::MutableReference;
-        made->target = pointee(*type.element);
+        made->mutable_reference = type.m_Form == Type::Form::MutableReference;
+        made->target = pointee(*type.m_Element);
         made->size_bits = 64;
         made->align_bits = 64;
-    } else if (type.fn_pointer()) {
+    } else if (type.FnPointer()) {
         // R4d d2: a code pointer, shown as `void*` (no subroutine debug type yet).
         made->kind = DebugType::Pointer;
         made->target = pointee(Type{"void"});
         made->size_bits = 64;
         made->align_bits = 64;
-    } else if (type.form == Type::Owner || type.pointer()) {
+    } else if (type.m_Form == Type::Form::Owner || type.Pointer()) {
         made->kind = DebugType::Pointer;
-        made->target = pointee(*type.element);
+        made->target = pointee(*type.m_Element);
         made->size_bits = 64;
         made->align_bits = 64;
-    } else if (type.null_niche()) {
+    } else if (type.NullNiche()) {
         // H4.2c (D889): one pointer word, None = null; shown as the pointer (0x0 = none).
         made->kind = DebugType::Pointer;
         made->target =
-            type.element->pointer() ? pointee(*type.element->element) : pointee(Type{"void"});
+            type.m_Element->Pointer() ? pointee(*type.m_Element->m_Element) : pointee(Type{"void"});
         made->size_bits = 64;
         made->align_bits = 64;
-    } else if (type.form == Type::Optional) {
+    } else if (type.m_Form == Type::Form::Optional) {
         // D296: `{tag: none | some (u8), value: T}` as stored (i1 tag, natural layout).
         made->kind = DebugType::Struct;
         // D501: named `Optional<T>` (not `T?`) so one natvis wildcard entry and the lldb / gdb
         // name regexes match every optional, like `Result<T, E>` / `Slice<T>`.
         // A nested optional names the inner one the same way: `Optional<Optional<i32>>`.
-        const Type* innermost = type.element.get();
+        const Type* innermost = type.m_Element.get();
         size_t depth = 1;
-        while (innermost->form == Type::Optional) {
+        while (innermost->m_Form == Type::Form::Optional) {
             ++depth;
-            innermost = innermost->element.get();
+            innermost = innermost->m_Element.get();
         }
         made->name.clear();
         for (size_t i = 0; i < depth; ++i) {
             made->name += "Optional<";
         }
-        made->name += display_type(*innermost) + std::string(depth, '>');
+        made->name += DisplayType(*innermost) + std::string(depth, '>');
         made->members.push_back(
             {"tag", 0, tag("crux.optional.tag", "OptionalTag", 8, {{"none", 0}, {"some", 1}})});
-        const auto element = storage_layout(program, *type.element);
+        const auto element = storage_layout(program, *type.m_Element);
         made->members.push_back(
-            {"value", align_up(1, element.align) * 8, debug_type(*type.element)});
-    } else if (type.form == Type::Result) {
+            {"value", align_up(1, element.m_Align) * 8, debug_type(*type.m_Element)});
+    } else if (type.m_Form == Type::Form::Result) {
         // D296: `{tag: ok | err (u32), ok: T, err: E}`; both payloads have their own storage.
         made->kind = DebugType::Struct;
         made->members.push_back(
             {"tag", 0, tag("crux.result.tag", "ResultTag", 32, {{"ok", 0}, {"err", 1}})});
         uint64_t offset = 4;
-        const auto element = storage_layout(program, *type.element);
-        offset = align_up(offset, element.align);
-        if (type.element->name != "void") {
-            made->members.push_back({"ok", offset * 8, debug_type(*type.element)});
+        const auto element = storage_layout(program, *type.m_Element);
+        offset = align_up(offset, element.m_Align);
+        if (type.m_Element->m_Name != "void") {
+            made->members.push_back({"ok", offset * 8, debug_type(*type.m_Element)});
         }
-        offset += element.size;
-        const auto error = storage_layout(program, *type.error);
-        offset = align_up(offset, error.align);
-        made->members.push_back({"err", offset * 8, debug_type(*type.error)});
-    } else if (type.form == Type::Named && type.floating()) {
+        offset += element.m_Size;
+        const auto error = storage_layout(program, *type.m_Error);
+        offset = align_up(offset, error.m_Align);
+        made->members.push_back({"err", offset * 8, debug_type(*type.m_Error)});
+    } else if (type.m_Form == Type::Form::Named && type.Floating()) {
         made->kind = DebugType::Float;
-    } else if (type.form == Type::Named && type.name == "bool") {
+    } else if (type.m_Form == Type::Form::Named && type.m_Name == "bool") {
         made->kind = DebugType::Boolean;
-    } else if (type.form == Type::Named && type.name == "char") {
+    } else if (type.m_Form == Type::Form::Named && type.m_Name == "char") {
         made->kind = DebugType::Character;
-    } else if (type.form == Type::Named && type.integer()) {
-        made->kind = type.signed_int() ? DebugType::Signed : DebugType::Unsigned;
-    } else if (type.form == Type::Named && program.enumerations &&
-               program.enumerations->count(type.name.str()) != 0) {
-        const auto& enumeration = *program.enumerations->at(type.name.str());
+    } else if (type.m_Form == Type::Form::Named && type.Integer()) {
+        made->kind = type.SignedInt() ? DebugType::Signed : DebugType::Unsigned;
+    } else if (type.m_Form == Type::Form::Named && program.m_Enumerations &&
+               program.m_Enumerations->count(type.m_Name.Str()) != 0) {
+        const auto& enumeration = *program.m_Enumerations->at(type.m_Name.Str());
         std::vector<std::pair<std::string, int64_t>> enumerators;
         bool payload = false;
-        for (size_t i = 0; i < enumeration.variants.size(); ++i) {
+        for (size_t i = 0; i < enumeration.m_Variants.size(); ++i) {
             const int64_t disc =
-                enumeration.variants[i].has_discriminant
-                    ? static_cast<int64_t>(enumeration.variants[i].discriminant_value)
+                enumeration.m_Variants[i].m_HasDiscriminant
+                    ? static_cast<int64_t>(enumeration.m_Variants[i].m_DiscriminantValue)
                     : static_cast<int64_t>(i);
-            enumerators.emplace_back(enumeration.variants[i].name, disc);
-            payload = payload || !enumeration.variants[i].fields.empty();
+            enumerators.emplace_back(enumeration.m_Variants[i].m_Name, disc);
+            payload = payload || !enumeration.m_Variants[i].m_Fields.empty();
         }
         if (!payload) {
             // A C-like enum or integer-backed fieldless enum.
             made->kind = DebugType::Enumeration;
-            made->enum_signed = enumeration.repr_type && enumeration.repr_type->signed_int();
+            made->enum_signed = enumeration.m_ReprType && enumeration.m_ReprType->SignedInt();
             made->enumerators = std::move(enumerators);
         } else {
             // D296: `{tag, <Variant>: {fields}...}` with each payload at its own offset (the
@@ -265,33 +265,33 @@ std::shared_ptr<const DebugType> Backend::debug_type(const Type& type) {
             made->members.push_back(
                 {"tag", 0, tag(key + "::tag", made->name + "::tag", 32, std::move(enumerators))});
             uint64_t offset = 4;
-            for (const auto& variant : enumeration.variants) {
+            for (const auto& variant : enumeration.m_Variants) {
                 auto body = std::make_shared<DebugType>();
                 body->kind = DebugType::Struct;
-                body->key = key + "::" + variant.name;
+                body->key = key + "::" + variant.m_Name;
                 body->name = body->key;
-                record(*body, variant.fields, nullptr);
+                record(*body, variant.m_Fields, nullptr);
                 offset = align_up(offset, body->align_bits / 8);
-                if (!variant.fields.empty()) {
-                    made->members.push_back({variant.name, offset * 8, body});
+                if (!variant.m_Fields.empty()) {
+                    made->members.push_back({variant.m_Name, offset * 8, body});
                 }
                 offset += body->size_bits / 8;
             }
             debug_types_open.erase(key);
         }
-    } else if (type.form == Type::Named && program.structures &&
-               program.structures->count(type.name.str()) != 0) {
+    } else if (type.m_Form == Type::Form::Named && program.m_Structures &&
+               program.m_Structures->count(type.m_Name.Str()) != 0) {
         made->kind = DebugType::Struct;
-        const auto& structure = *program.structures->at(type.name.str());
+        const auto& structure = *program.m_Structures->at(type.m_Name.Str());
         debug_types_open.emplace(key, made.get());
-        record(*made, structure.fields, &structure);
-        if (structure.c_union) {
+        record(*made, structure.m_Fields, &structure);
+        if (structure.m_CUnion) {
             for (auto& member : made->members) {
                 member.offset_bits = 0; // H3.1b3: overlapping members (DWARF union kind: debt)
             }
         }
-        made->size_bits = layout.size * 8;
-        made->align_bits = static_cast<uint32_t>(layout.align * 8);
+        made->size_bits = layout.m_Size * 8;
+        made->align_bits = static_cast<uint32_t>(layout.m_Align * 8);
         debug_types_open.erase(key);
     }
     // Everything else stays Opaque (an unsized `T[]` referent only reached through a view).

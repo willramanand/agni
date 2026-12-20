@@ -51,16 +51,16 @@ int BodySymbols::FreshId(Span span) {
 // external global).
 void BodySymbols::BindForeign(const GlobalDeclaration& g) {
   auto& scope = scopes_.ModuleScope();
-  if (scope.contains(g.name)) {
-    RecordThreadStop(source_, "E0101", "duplicate module item '" + g.name + "'",
-                     g.span);
+  if (scope.contains(g.m_Name)) {
+    RecordThreadStop(source_, "E0101", "duplicate module item '" + g.m_Name + "'",
+                     g.m_Span);
     return;
   }
-  const int id = FreshId(g.span);
+  const int id = FreshId(g.m_Span);
   if (HasThreadBail() || id < 0) {
     return;
   }
-  scope[g.name] = {g.type, id,  g.mutable_binding, {}, {}, g.link_name,
+  scope[g.m_Name] = {g.m_Type, id,  g.m_MutableBinding, {}, {}, g.m_LinkName,
                    false,  true};
   foreign_symbols_.insert(id);
   global_decls_by_symbol_[id] = &g;
@@ -81,7 +81,7 @@ void BodySymbols::BindStatic(const GlobalDeclaration& g,
   if (HasThreadBail() || id < 0) {
     return;
   }
-  scope[name] = {g.type, id, false, {}, {}, g.link_name};
+  scope[name] = {g.m_Type, id, false, {}, {}, g.m_LinkName};
   static_symbols_.insert(id);
   global_decls_by_symbol_[id] = &g;
 }
@@ -89,7 +89,7 @@ void BodySymbols::BindStatic(const GlobalDeclaration& g,
 int BodySymbols::Bind(const std::string& name, const Type& type, bool mut,
                       Span span, WideConstant constant,
                       std::optional<double> floating_constant) {
-  if (type.name == "void") {
+  if (type.m_Name == "void") {
     RecordThreadStop(source_, "E0102", "void cannot be used as a value type",
                      span);
     return -1;
@@ -114,13 +114,13 @@ int BodySymbols::Bind(const std::string& name, const Type& type, bool mut,
 }
 void BodySymbols::IndexBinding(const std::string& name, const Type& type,
                                bool mut, Span span, int id) {
-  if (!program_.resolutions) {
+  if (!program_.m_Resolutions) {
     return;
   }
   if (scopes_.Size() == 1) {
-    for (const auto& constant : unit_.module.constants) {
-      if (constant.name == name) {
-        binding_declarations_[id] = describe(unit_, constant);
+    for (const auto& constant : unit_.m_Module.m_Constants) {
+      if (constant.m_Name == name) {
+        binding_declarations_[id] = Describe(unit_, constant);
       }
     }
     return;
@@ -130,11 +130,11 @@ void BodySymbols::IndexBinding(const std::string& name, const Type& type,
     return;
   }
   SymbolReference declaration;
-  declaration.kind = SymbolReference::Local;
-  declaration.target = source_.m_Path;
-  declaration.declaration = at;
-  declaration.detail = std::string(mut ? "var " : "let ") + name + ": " +
-                       display_diagnostic_type(program_, type);
+  declaration.m_Kind = SymbolReference::Local;
+  declaration.m_Target = source_.m_Path;
+  declaration.m_Declaration = at;
+  declaration.m_Detail = std::string(mut ? "var " : "let ") + name + ": " +
+                       DisplayDiagnosticType(program_, type);
   IndexLink(program_, source_, at, declaration);
   binding_declarations_[id] = std::move(declaration);
 }
@@ -147,7 +147,7 @@ void BodySymbols::InitializeWorkerFrom(const BodySymbols& parent) {
   next_id_ = parent.next_id_;
 }
 void BodySymbols::RecordConstant(const Constant& constant) {
-  constant_decls_by_symbol_[constant.symbol] = &constant;
+  constant_decls_by_symbol_[constant.m_Symbol] = &constant;
 }
 const Constant* BodySymbols::ConstantFor(int id) const {
   const auto found = constant_decls_by_symbol_.find(id);

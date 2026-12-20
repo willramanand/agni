@@ -25,519 +25,568 @@
 #include "syntax/Identifier.hpp"
 #include "typed_walk.hpp"
 
-namespace Agni::borrow_internal {
+namespace Agni::BorrowInternal
+{
 
-void BorrowChecker::suggest_argument_move(const Expr& e, const State& state,
-                                          const char* message) const {
-  if (!current_call || !state.reachable()) {
-    return;
-  }
-  const auto& args = current_call->args;
-  const auto argument = std::ranges::find_if(
-      args, [&](const auto& arg) { return arg.get() == &e; });
-  if (argument == args.end()) {
-    return;
-  }
-  const Expr* root = &e;
-  bool deref_root = false;
-  const bool direct_field =
-      e.kind == Expr::Member && e.is_place && e.args.size() == 1;
-  if (direct_field) {
-    root = e.args.front().get();
-    if (root->kind == Expr::Dereference && root->is_place &&
-        root->args.size() == 1 &&
-        (root->args.front()->type.reference() ||
-         root->args.front()->type.form == Type::Owner)) {
-      root = root->args.front().get();
-      deref_root = true;
+void BorrowChecker::SuggestArgumentMove(const Expr& e, const State& state, const char* message) const
+{
+    if (!m_CurrentCall || !state.Reachable())
+    {
+        return;
     }
-  }
-  if (root->kind != Expr::Name || !root->link_name.Empty() ||
-      root->symbol < 0 || !ValidIdentifier(root->text) ||
-      (direct_field && !ValidIdentifier(e.text))) {
-    return;
-  }
-  const auto place = direct_field ? root->text + "." + e.text : root->text;
-  const bool valid_span =
-      e.span.m_Start < e.span.m_End && e.span.m_End <= source.m_Text.size();
-  const std::string_view written =
-      valid_span ? std::string_view(source.m_Text)
-                       .substr(e.span.m_Start, e.span.m_End - e.span.m_Start)
-                 : std::string_view{};
-  if (deref_root && written != place) {
-    return;
-  }
-  auto diagnostic = diagnostic_rules::error(
-      source, diagnostic_rules::consume_argument, e.span, message,
-      "pass-by-value", "Use `move` only if the caller can give up this value.");
-  auto& facts = *diagnostic.m_Facts;
-  facts.m_Place = place;
-  if (receiver_views && current_call->dyn_slot == -1) {
-    const auto [unit, callee] = receiver_views->callee(*current_call);
-    const auto index = static_cast<size_t>(argument - args.begin());
-    if (callee && unit < program.units.size() &&
-        index < callee->parameters.size()) {
-      const auto* declaration = program.units[unit]->source;
-      const auto span = callee->parameters[index].span;
-      if (declaration && span.m_Start < span.m_End &&
-          span.m_End <= declaration->m_Text.size()) {
-        facts.m_Origin.push_back({"contract", declaration->Locate(span),
-                                "this parameter takes its argument by value"});
-      }
+    const auto& args = m_CurrentCall->m_Args;
+    const auto k_Argument = std::ranges::find_if(args,
+                                                 [&](const auto& arg)
+                                                 {
+                                                     return arg.get() == &e;
+                                                 });
+    if (k_Argument == args.end())
+    {
+        return;
     }
-  }
-  bool can_suggest = receiver_views && !checking_guard &&
-                     current_call->dyn_slot == -1 &&
-                     !current_call->operands_first && !registering_defer &&
-                     e.span.m_Start > current_call->span.m_Start &&
-                     e.span.m_End <= current_call->span.m_End && valid_span &&
-                     !e.type.contains_borrow() && !deref_root;
-  if (can_suggest && direct_field) {
-    const auto owner = program.structures->find(root->type.name);
-    can_suggest = !root->type.reference() && root->type.form != Type::Owner &&
-                  owner != program.structures->end() &&
-                  !owner->second->has_destructor();
-  }
-  if (can_suggest) {
-    const auto* local = state.local(root->symbol);
-    can_suggest = written == place && local && local->status == Local::Ready &&
-                  local->moved_fields.empty() &&
-                  !place_index.loaned(local_root(root->symbol)) &&
-                  isolated_move(e, *root, current_call->span.m_Start);
-  }
-  if (can_suggest) {
-    facts.m_Reviews.push_back(move_edit(e));
-  }
-  fail_borrow(source, std::move(diagnostic));
-}
-
-bool BorrowChecker::isolated_move(const Expr& e, const Expr& root,
-                                  size_t start) const {
-  // Liveness tracks holders of loans, not every owner. A second use in
-  // this call, a later use, a loop or a write back to the same binding
-  // can make a move invalid even when the argument itself is ready.
-  const auto encloses = [&](Span span) {
-    return span.m_Start <= e.span.m_Start && e.span.m_End <= span.m_End;
-  };
-  for (const auto& instruction : cfg.instructions) {
-    const auto* use = instruction.expr;
-    // The receiver of a lowered indexing call can be evaluated after
-    // its operands, and an indexed store can evaluate its RHS first.
-    // In either case an earlier spelling may be a later read.
-    if (use && encloses(use->span) &&
-        (use->operands_first ||
-         (use->kind == Expr::Index && use->type.contains_borrow()))) {
-      return false;
+    const Expr* root = &e;
+    bool derefRoot = false;
+    const bool k_DirectField = e.m_Kind == Expr::Member && e.m_IsPlace && e.m_Args.size() == 1;
+    if (k_DirectField)
+    {
+        root = e.m_Args.front().Get();
+        if (root->m_Kind == Expr::Dereference && root->m_IsPlace && root->m_Args.size() == 1 &&
+            (root->m_Args.front()->m_Type.Reference() || root->m_Args.front()->m_Type.m_Form == Type::Form::Owner))
+        {
+            root = root->m_Args.front().Get();
+            derefRoot = true;
+        }
     }
-    if (use && use != &root && use->kind == Expr::Name &&
-        use->symbol == root.symbol && use->span.m_Start >= start) {
-      return false;
+    if (root->m_Kind != Expr::Name || !root->m_LinkName.Empty() || root->m_Symbol < 0 ||
+        !ValidIdentifier(root->m_Text) || (k_DirectField && !ValidIdentifier(e.m_Text)))
+    {
+        return;
     }
-    const auto* st = instruction.stmt;
-    // Lazy defers run in reverse order at exit. The liveness graph omits owner
-    // reads, so inspect the deferred body before offering a move at any earlier
-    // use.
-    if (st && st->kind == Stmt::Defer &&
-        instruction.kind == borrow_cfg::Instruction::Before) {
-      bool deferred = false;
-      typed_walk::walk_reach_stmt_impl(
-          *st,
-          [&](const Expr& x) {
-            if (x.kind == Expr::Name && x.link_name.Empty() &&
-                x.symbol == root.symbol) {
-              deferred = true;
-            }
-          },
-          [](const Type&) {});
-      if (deferred) {
-        return false;
-      }
+    const auto k_Place = k_DirectField ? root->m_Text + "." + e.m_Text : root->m_Text;
+    const bool k_ValidSpan = e.m_Span.m_Start < e.m_Span.m_End && e.m_Span.m_End <= m_Source.m_Text.size();
+    const std::string_view k_Written =
+        k_ValidSpan ? std::string_view(m_Source.m_Text).substr(e.m_Span.m_Start, e.m_Span.m_End - e.m_Span.m_Start)
+                    : std::string_view{};
+    if (derefRoot && k_Written != k_Place)
+    {
+        return;
     }
-    if (st && encloses(st->span) &&
-        (st->value_first || st->kind == Stmt::While || st->kind == Stmt::For ||
-         st->kind == Stmt::ConstFor ||
-         (st->kind == Stmt::Assign && st->place &&
-          borrow_cfg::chain_root(*st->place) == root.symbol))) {
-      return false;
-    }
-  }
-  return true;
-}
-
-void BorrowChecker::reject_discard(const Expr& e, const Local& local,
-                                   const char* message) const {
-  if (e.symbol < 0 || !e.link_name.Empty() || !ValidIdentifier(e.text)) {
-    return;
-  }
-  for (const auto& step : cfg.instructions) {
-    const auto* st = step.stmt;
-    if (!st || st->kind != Stmt::Discard || st->destructure_end ||
-        st->expr.get() != &e) {
-      continue;
-    }
-    auto diagnostic = diagnostic_rules::error(
-        source, diagnostic_rules::discard_owner, e.span, message, "discard",
-        "Discard consumes the owner. Keep the value if it is still needed or "
-        "borrowed.");
+    auto diagnostic = diagnostic_rules::error(m_Source, diagnostic_rules::consume_argument, e.m_Span, message,
+                                              "pass-by-value", "Use `move` only if the caller can give up this value.");
     auto& facts = *diagnostic.m_Facts;
-    binding_origin(facts, e.symbol, "owner '");
-    const std::string_view text = source.m_Text;
-    if (receiver_views && !checking_guard && !registering_defer &&
-        !current_call && !facts.m_Origin.empty() && facts.m_Place == e.text &&
-        local.status == Local::Ready && local.moved_fields.empty() &&
-        !e.type.contains_borrow() &&
-        !place_index.loaned(local_root(e.symbol)) &&
-        st->span.m_Start < e.span.m_Start && e.span.m_Start < e.span.m_End &&
-        e.span.m_End <= text.size() &&
-        text.substr(st->span.m_Start).starts_with("discard") &&
-        text.substr(e.span.m_Start, e.span.m_End - e.span.m_Start) == e.text &&
-        isolated_move(e, e, st->span.m_Start)) {
-      facts.m_Notes.push_back("Write `discard move " + facts.m_Place +
-                            "` only if its lifetime should end here.");
-      facts.m_Reviews.push_back(move_edit(e));
-    }
-    fail_borrow(source, std::move(diagnostic));
-    return;
-  }
-}
-
-Value BorrowChecker::evaluate_borrow(const Expr& e, State& state) {
-  Value value;
-  const bool mut = e.type.form == Type::MutableReference;
-  if (const Expr* pointer = raw_deref_pointer(*e.args[0])) {
-    // H2.2c (D662): `&*p` / `&(*p).f` (unsafe) has no loan path of its own:
-    // the reference borrows the pointer's place instead (scoped like `&p`,
-    // D660), so it never outlives the pointer and the pointer is not
-    // reassigned meanwhile. RF1.j (F-017): the pointer place is read once,
-    // so `&(*self.ptr).f` (the receiver of `(*self.ptr).f.m()`) does not
-    // read `self` after its last use.
-    const auto pointer_places = places(*pointer, state);
-    if (borrow_aborted()) {
-      return value;
-    }
-    for (const Expr* at = e.args[0].get(); at->kind != Expr::Dereference;
-         at = at->args[0].get()) {
-      if (at->kind == Expr::Index) {
-        expression(*at->args[1], state);
-        if (borrow_aborted()) {
-          return value;
-        }
-      }
-    }
-    if (state.reachable()) {
-      // A shared loan on the pointer, even for `&mut *p`: the pointee's
-      // exclusivity is the unsafe block's contract, not the pointer
-      // binding's. CX-688: the loan anchors the pointee place a deref
-      // through the reference reaches (referent_path), exclusive for `&mut
-      // *p`.
-      for (const auto& place : pointer_places) {
-        const auto reference = borrow(e, place, false, state);
-        if (borrow_aborted()) {
-          return value;
-        }
-        auto& loan = loans.at(static_cast<size_t>(reference.loan));
-        loan.anchor = true;
-        loan.anchor_mut = mut;
-        value.references.add(reference);
-      }
-    }
-    return value;
-  }
-  deref_carried.clear();
-  auto paths = places(*e.args[0], state);
-  if (borrow_aborted()) {
-    deref_carried.clear();
-    return value;
-  }
-  value = borrow_places(e, e.args[0]->type, paths, mut, state);
-  deref_carried.clear();
-  return value;
-}
-
-Value BorrowChecker::evaluate_move(const Expr& e, State& state) {
-  const auto& operand = *e.args[0];
-  const bool projected =
-      generic_results.tracks(e.type) && operand.is_place &&
-      (operand.kind == Expr::Dereference || operand.kind == Expr::Member);
-  consume_next = projected;
-  auto value = expression(operand, state, true);
-  consume_next = false;
-  if (borrow_aborted()) {
-    return value;
-  }
-  if (generic_results.tracks(e.type) && !projected) {
-    consume(places(operand, state), state);
-    if (borrow_aborted()) {
-      return value;
-    }
-  }
-  if (!e.type.copyable()) {
-    if (e.args[0]->kind == Expr::Member) {
-      move_field(e, value, state);
-      return value;
-    }
-    if (e.args[0]->kind == Expr::Index) {
-      // DF.1a (D-DF8): an element is borrowed or replaced, never moved out.
-      fail_borrow(
-          source, "E0206",
-          "cannot move out of an array or view element; borrow it "
-          "(`&a[i]`) or take it with `memory::replace(&mut a[i], v)` "
-          "(`view.swap(i, j)` exchanges two elements)",
-          e.span);
-      return value;
-    }
-    if (e.args[0]->kind == Expr::Name && !e.args[0]->link_name.Empty()) {
-      fail_borrow(source, "E0205",
-                  "a static is never moved out; borrow it with `&`", e.span);
-      return value;
-    }
-    if (e.args[0]->kind != Expr::Name) {
-      fail_borrow(source, "E0901",
-                  "partial moves of noncopyable places are not implemented",
-                  e.span);
-      return value;
-    }
-    int id = e.args[0]->symbol;
-    // DF.3b slice 6: a move conflicts with every live loan on the place,
-    // whatever its type. Gating on `needs_cleanup()` let a generic body
-    // move a borrowed `T` (T may be a drop type) and a ref struct carry
-    // `&mut` loans past the move.
-    for (const auto& place : places(*e.args[0], state)) {
-      if (borrow_aborted()) {
-        return value;
-      }
-      access(place, true, state, e.span);
-      if (borrow_aborted()) {
-        return value;
-      }
-    }
-    if (borrow_aborted()) {
-      return value;
-    }
-    state.local_mut(id).status = Local::Moved;
-    state.local_mut(id).move_site = {e.span, e.inferred_capture};
-    record_move(source, e.span,
-                e.args[0]->span);  // R3d.5 facts hook (D260)
-    state.local_mut(id).value.references.clear();
-    value.moves.insert(id);
-  }
-  return value;
-}
-
-Value BorrowChecker::evaluate_place(const Expr& e, State& state,
-                                    bool inspect) {
-  if (e.kind == Expr::Index) {
-    if (!inspect && !e.type.copyable()) {
-      fail_borrow(
-          source, "E0205",
-          "a noncopyable array or view element cannot be copied out; borrow "
-          "it (`&a[i]`) or take it with `memory::replace(&mut a[i], v)`",
-          e.span);
-      return unknown(e.type);
-    }
-    if (!e.type.contains_borrow()) {
-      for (const auto& place : places(e, state)) {
-        access(place, false, state, e.span);
-        if (borrow_aborted()) {
-          return unknown(e.type);
-        }
-      }
-      return unknown(e.type);
-    }
-    if (!e.is_place) {
-      // PF1.b (D1036): an element of an array value holds all of the array's
-      // loans.
-      auto base = expression(*e.args[0], state);
-      if (borrow_aborted()) {
-        return unknown(e.type);
-      }
-      if (state.reachable()) {
-        expression(*e.args[1], state);
-        if (borrow_aborted()) {
-          return unknown(e.type);
-        }
-      }
-      return projection(base, {}, e.type);
-    }
-  }
-  if (!inspect && !e.type.copyable()) {
-    constexpr auto message =
-        "noncopyable field requires explicit `move` (`move x.field`), "
-        "borrow "
-        "(`&x.field`), or struct destructuring";
-    suggest_argument_move(e, state, message);
-    if (borrow_aborted()) {
-      return unknown(e.type);
-    }
-    if (!e.is_place) {
-      fail_borrow_rule(
-          source, diagnostic_rules::temporary_field, e.span, message,
-          "consume-field",
-          "The checker needs a named owner to track the move. Bind the "
-          "record first, then explicitly move the field from that binding.",
-          {},
-          {{"expression", e.args[0]->span,
-            "this field has no stable owner"}});
-      return unknown(e.type);
-    }
-    fail_borrow(source, "E0205", message, e.span);
-    return unknown(e.type);
-  }
-  if (e.is_place) {
-    // Consumed (a copy, or the operand of `move`): its obligations go with
-    // the value. Evaluated once: a second walk would see a pruned reference
-    // (R4a.7).
-    const bool take = std::exchange(consume_next, false) || !inspect;
-    deref_carried.clear();
-    const auto accessed = places(e, state);
-    if (borrow_aborted()) {
-      return unknown(e.type);
-    }
-    if (take && e.type.contains_obligation() && accessed.size() > 1) {
-      // Which referent the copy came from is unknown, so no obligation can
-      // be cleared: the same rule as `discharge` (D148).
-      for (const auto& place : accessed) {
-        const auto* local = local_find(state, place.path);
-        if (local &&
-            !project_results(local->pending_results, place.path.fields)
-                 .empty()) {
-          lost_result(e.span, "read-result");
-          return unknown(e.type);
-        }
-      }
-    }
-    std::optional<Value> result;
-    for (const auto& place : accessed) {
-      if (reborrow_holders) {
-        Access holder = place;
-        holder.mut = true;
-        holder.held_limit = reborrow_holders->held_limit;
-        access(holder, true, state, reborrow_holders->span,
-               reborrow_holders->site);
-        if (borrow_aborted()) {
-          return unknown(e.type);
-        }
-        reborrow_holders->places.push_back(std::move(holder));
-      } else {
-        access(place, false, state, e.span);
-        if (borrow_aborted()) {
-          return unknown(e.type);
-        }
-      }
-      if (generic_results.tracks(e.type) || e.type.contains_borrow()) {
-        // A copy out of a reference parameter's referent starts fresh
-        // obligations; the referent's stay with the caller (D148).
-        // R4b b6: a borrowed field of a ref struct local copies its loans.
-        // D1031: a fresh arena place is no local's storage.
-        const bool fresh =
-            recorded_carried(place.path.root, place.path.fields) ||
-            std::any_of(place.path.fields.begin(), place.path.fields.end(),
-                        fresh_field);
-        const auto* local = fresh ? nullptr : local_find(state, place.path);
-        // R4b b7: through a `&R` parameter, the field's carried loans
-        // (D745).
-        std::optional<std::vector<Reference>> carried;
-        if (e.type.contains_borrow() && !local) {
-          if (static_text_root(place.path.root)) {
-            std::vector<std::pair<Projection, Type::Form>> paths;
-            borrow_paths(e.type, {}, paths);
-            if (borrow_aborted()) {
-              return unknown(e.type);
+    facts.m_Place = k_Place;
+    if (m_ReceiverViews && m_CurrentCall->m_DynSlot == -1)
+    {
+        const auto [k_Unit, k_Callee] = m_ReceiverViews->Callee(*m_CurrentCall);
+        const auto k_Index = static_cast<size_t>(k_Argument - args.begin());
+        if (k_Callee && k_Unit < m_Program.m_Units.size() && k_Index < k_Callee->m_Parameters.size())
+        {
+            const auto* declaration = m_Program.m_Units[k_Unit]->m_Source;
+            const auto k_Span = k_Callee->m_Parameters[k_Index].m_Span;
+            if (declaration && k_Span.m_Start < k_Span.m_End && k_Span.m_End <= declaration->m_Text.size())
+            {
+                facts.m_Origin.push_back(
+                    {"contract", declaration->Locate(k_Span), "this parameter takes its argument by value"});
             }
-            const Access text{
-                {global_root(static_text_name), {}}, {}, false, true};
-            std::vector<Reference> static_refs;
-            for (const auto& [at, kind] : paths) {
-              if (kind == Type::MutableReference) {
-                continue;
-              }
-              auto r = borrow(e, text, false, state);
-              if (borrow_aborted()) {
-                return unknown(e.type);
-              }
-              r.at = at;
-              static_refs.push_back(std::move(r));
-            }
-            carried = std::move(static_refs);
-          } else {
-            carried = carried_references(state, place.path, {}, e.type);
-          }
         }
-        if (e.type.contains_borrow() && !carried &&
-            (!local ||
-             obligation_prefix(place.path.fields) != place.path.fields)) {
-          fail_borrow_rule(
-              source, diagnostic_rules::indirect_field, e.span,
-              "a borrowed field read through a reference is not supported "
-              "yet",
-              "read-field",
-              "The checker cannot trace the field's loans through this "
-              "reference. Pass the borrowed field directly instead.",
-              {},
-              {{"expression", e.span,
-                "this read needs the field's inner loans"}});
-          return unknown(e.type);
-        }
-        auto projected =
-            local && obligation_prefix(place.path.fields) ==
-                         place.path.fields
-                ? projection(local->value, place.path.fields, e.type)
-                : unknown(e.type);
-        if (carried) {
-          for (const auto& reference : *carried) {
-            projected.references.add(reference);
-          }
-        }
-        result = result ? unite(std::move(*result), projected)
-                        : std::move(projected);
-      }
     }
-    if (result) {
-      if (take && generic_results.tracks(e.type)) {
-        consume(accessed, state);
-      }
-      return std::move(*result);
+    bool canSuggest =
+        m_ReceiverViews && !m_CheckingGuard && m_CurrentCall->m_DynSlot == -1 && !m_CurrentCall->m_OperandsFirst &&
+        !m_RegisteringDefer && e.m_Span.m_Start > m_CurrentCall->m_Span.m_Start &&
+        e.m_Span.m_End <= m_CurrentCall->m_Span.m_End && k_ValidSpan && !e.m_Type.ContainsBorrow() && !derefRoot;
+    if (canSuggest && k_DirectField)
+    {
+        const auto k_Owner = m_Program.m_Structures->find(root->m_Type.m_Name);
+        canSuggest = !root->m_Type.Reference() && root->m_Type.m_Form != Type::Form::Owner &&
+                     k_Owner != m_Program.m_Structures->end() && !k_Owner->second->HasDestructor();
     }
-  } else {
-    auto base = expression(*e.args[0], state);
-    if (borrow_aborted()) {
-      return unknown(e.type);
+    if (canSuggest)
+    {
+        const auto* local = state.Local(root->m_Symbol);
+        canSuggest = k_Written == k_Place && local && local->m_Status == Local::Ready && local->m_MovedFields.empty() &&
+                     !m_PlaceIndex.Loaned(LocalRoot(root->m_Symbol)) &&
+                     IsolatedMove(e, *root, m_CurrentCall->m_Span.m_Start);
     }
-    if (e.kind != Expr::Member) {
-      return unknown(e.type);
+    if (canSuggest)
+    {
+        facts.m_Reviews.push_back(MoveEdit(e));
     }
-    const Projection prefix{e.field_indices[0]};
-    expand_toward(base.results, prefix, false);
-    if (borrow_aborted()) {
-      return unknown(e.type);
-    }
-    for (const auto& path : base.results) {
-      if (!within(path, prefix) && result_position(e.args[0]->type, path)) {
-        fail_borrow(source, "E0301",
-                    "field selection would discard an unhandled result in "
-                    "another field",
-                    e.span);
-        return unknown(e.type);
-      }
-    }
-    for (const auto& path : base.results) {
-      if (!within(path, prefix) && abandon_path(e.args[0]->type, path)) {
-        std::string what =
-            "field selection would drop a linear value in another "
-            "field or the value itself";
-        what += LinearConsumeHint(program, e.args[0]->type);
-        fail_borrow_rule(
-            source, diagnostic_rules::linear_projection, e.span,
-            std::move(what), "select-field",
-            "Bind the aggregate and consume all its linear values.", {},
-            {{"expression", e.args[0]->span,
-              "this aggregate contains a linear value"}});
-        return unknown(e.type);
-      }
-    }
-    return projection(base, prefix, e.type);
-  }
-  return unknown(e.type);
+    FailBorrow(m_Source, std::move(diagnostic));
 }
 
-}  // namespace Agni::borrow_internal
+auto BorrowChecker::IsolatedMove(const Expr& e, const Expr& root, size_t start) const -> bool
+{
+    // Liveness tracks holders of loans, not every owner. A second use in
+    // this call, a later use, a loop or a write back to the same binding
+    // can make a move invalid even when the argument itself is ready.
+    const auto k_Encloses = [&](Span span)
+    {
+        return span.m_Start <= e.m_Span.m_Start && e.m_Span.m_End <= span.m_End;
+    };
+    for (const auto& instruction : m_Cfg.m_Instructions)
+    {
+        const auto* use = instruction.m_Expr;
+        // The receiver of a lowered indexing call can be evaluated after
+        // its operands, and an indexed store can evaluate its RHS first.
+        // In either case an earlier spelling may be a later read.
+        if (use && k_Encloses(use->m_Span) &&
+            (use->m_OperandsFirst || (use->m_Kind == Expr::Index && use->m_Type.ContainsBorrow())))
+        {
+            return false;
+        }
+        if (use && use != &root && use->m_Kind == Expr::Name && use->m_Symbol == root.m_Symbol &&
+            use->m_Span.m_Start >= start)
+        {
+            return false;
+        }
+        const auto* st = instruction.m_Stmt;
+        // Lazy defers run in reverse order at exit. The liveness graph omits owner
+        // reads, so inspect the deferred body before offering a move at any earlier
+        // use.
+        if (st && st->m_Kind == Stmt::Defer && instruction.m_Kind == BorrowCfg::Instruction::Before)
+        {
+            bool deferred = false;
+            typed_walk::walk_reach_stmt_impl(
+                *st,
+                [&](const Expr& x)
+                {
+                    if (x.m_Kind == Expr::Name && x.m_LinkName.Empty() && x.m_Symbol == root.m_Symbol)
+                    {
+                        deferred = true;
+                    }
+                },
+                [](const Type&)
+                {
+                });
+            if (deferred)
+            {
+                return false;
+            }
+        }
+        if (st && k_Encloses(st->m_Span) &&
+            (st->m_ValueFirst || st->m_Kind == Stmt::While || st->m_Kind == Stmt::For || st->m_Kind == Stmt::ConstFor ||
+             (st->m_Kind == Stmt::Assign && st->m_Place && BorrowCfg::ChainRoot(*st->m_Place) == root.m_Symbol)))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+void BorrowChecker::RejectDiscard(const Expr& e, const Local& local, const char* message) const
+{
+    if (e.m_Symbol < 0 || !e.m_LinkName.Empty() || !ValidIdentifier(e.m_Text))
+    {
+        return;
+    }
+    for (const auto& step : m_Cfg.m_Instructions)
+    {
+        const auto* st = step.m_Stmt;
+        if (!st || st->m_Kind != Stmt::Discard || st->m_DestructureEnd || st->m_Expr.Get() != &e)
+        {
+            continue;
+        }
+        auto diagnostic =
+            diagnostic_rules::error(m_Source, diagnostic_rules::discard_owner, e.m_Span, message, "discard",
+                                    "Discard consumes the owner. Keep the value if it is still needed or "
+                                    "borrowed.");
+        auto& facts = *diagnostic.m_Facts;
+        BindingOrigin(facts, e.m_Symbol, "owner '");
+        const std::string_view k_Text = m_Source.m_Text;
+        if (m_ReceiverViews && !m_CheckingGuard && !m_RegisteringDefer && !m_CurrentCall && !facts.m_Origin.empty() &&
+            facts.m_Place == e.m_Text && local.m_Status == Local::Ready && local.m_MovedFields.empty() &&
+            !e.m_Type.ContainsBorrow() && !m_PlaceIndex.Loaned(LocalRoot(e.m_Symbol)) &&
+            st->m_Span.m_Start < e.m_Span.m_Start && e.m_Span.m_Start < e.m_Span.m_End &&
+            e.m_Span.m_End <= k_Text.size() && k_Text.substr(st->m_Span.m_Start).starts_with("discard") &&
+            k_Text.substr(e.m_Span.m_Start, e.m_Span.m_End - e.m_Span.m_Start) == e.m_Text &&
+            IsolatedMove(e, e, st->m_Span.m_Start))
+        {
+            facts.m_Notes.push_back("Write `discard move " + facts.m_Place + "` only if its lifetime should end here.");
+            facts.m_Reviews.push_back(MoveEdit(e));
+        }
+        FailBorrow(m_Source, std::move(diagnostic));
+        return;
+    }
+}
+
+auto BorrowChecker::EvaluateBorrow(const Expr& e, State& state) -> Value
+{
+    Value value;
+    const bool k_Mut = e.m_Type.m_Form == Type::Form::MutableReference;
+    if (const Expr* pointer = RawDerefPointer(*e.m_Args[0]))
+    {
+        // H2.2c (D662): `&*p` / `&(*p).f` (unsafe) has no loan path of its own:
+        // the reference borrows the pointer's place instead (scoped like `&p`,
+        // D660), so it never outlives the pointer and the pointer is not
+        // reassigned meanwhile. RF1.j (F-017): the pointer place is read once,
+        // so `&(*self.ptr).f` (the receiver of `(*self.ptr).f.m()`) does not
+        // read `self` after its last use.
+        const auto k_PointerPlaces = Places(*pointer, state);
+        if (BorrowAborted())
+        {
+            return value;
+        }
+        for (const Expr* at = e.m_Args[0].Get(); at->m_Kind != Expr::Dereference; at = at->m_Args[0].Get())
+        {
+            if (at->m_Kind == Expr::Index)
+            {
+                Expression(*at->m_Args[1], state);
+                if (BorrowAborted())
+                {
+                    return value;
+                }
+            }
+        }
+        if (state.Reachable())
+        {
+            // A shared loan on the pointer, even for `&mut *p`: the pointee's
+            // exclusivity is the unsafe block's contract, not the pointer
+            // binding's. CX-688: the loan anchors the pointee place a deref
+            // through the reference reaches (referent_path), exclusive for `&mut
+            // *p`.
+            for (const auto& place : k_PointerPlaces)
+            {
+                const auto k_Reference = Borrow(e, place, false, state);
+                if (BorrowAborted())
+                {
+                    return value;
+                }
+                auto& loan = m_Loans.at(static_cast<size_t>(k_Reference.m_Loan));
+                loan.m_Anchor = true;
+                loan.m_AnchorMut = k_Mut;
+                value.m_References.Add(k_Reference);
+            }
+        }
+        return value;
+    }
+    m_DerefCarried.clear();
+    auto paths = Places(*e.m_Args[0], state);
+    if (BorrowAborted())
+    {
+        m_DerefCarried.clear();
+        return value;
+    }
+    value = BorrowPlaces(e, e.m_Args[0]->m_Type, paths, k_Mut, state);
+    m_DerefCarried.clear();
+    return value;
+}
+
+auto BorrowChecker::EvaluateMove(const Expr& e, State& state) -> Value
+{
+    const auto& operand = *e.m_Args[0];
+    const bool k_Projected = m_GenericResults.Tracks(e.m_Type) && operand.m_IsPlace &&
+                             (operand.m_Kind == Expr::Dereference || operand.m_Kind == Expr::Member);
+    m_ConsumeNext = k_Projected;
+    auto value = Expression(operand, state, true);
+    m_ConsumeNext = false;
+    if (BorrowAborted())
+    {
+        return value;
+    }
+    if (m_GenericResults.Tracks(e.m_Type) && !k_Projected)
+    {
+        Consume(Places(operand, state), state);
+        if (BorrowAborted())
+        {
+            return value;
+        }
+    }
+    if (!e.m_Type.Copyable())
+    {
+        if (e.m_Args[0]->m_Kind == Expr::Member)
+        {
+            MoveField(e, value, state);
+            return value;
+        }
+        if (e.m_Args[0]->m_Kind == Expr::Index)
+        {
+            // DF.1a (D-DF8): an element is borrowed or replaced, never moved out.
+            FailBorrow(m_Source, "E0206",
+                       "cannot move out of an array or view element; borrow it "
+                       "(`&a[i]`) or take it with `memory::replace(&mut a[i], v)` "
+                       "(`view.swap(i, j)` exchanges two elements)",
+                       e.m_Span);
+            return value;
+        }
+        if (e.m_Args[0]->m_Kind == Expr::Name && !e.m_Args[0]->m_LinkName.Empty())
+        {
+            FailBorrow(m_Source, "E0205", "a static is never moved out; borrow it with `&`", e.m_Span);
+            return value;
+        }
+        if (e.m_Args[0]->m_Kind != Expr::Name)
+        {
+            FailBorrow(m_Source, "E0901", "partial moves of noncopyable places are not implemented", e.m_Span);
+            return value;
+        }
+        int id = e.m_Args[0]->m_Symbol;
+        // DF.3b slice 6: a move conflicts with every live loan on the place,
+        // whatever its type. Gating on `needs_cleanup()` let a generic body
+        // move a borrowed `T` (T may be a drop type) and a ref struct carry
+        // `&mut` loans past the move.
+        for (const auto& place : Places(*e.m_Args[0], state))
+        {
+            if (BorrowAborted())
+            {
+                return value;
+            }
+            Access(place, true, state, e.m_Span);
+            if (BorrowAborted())
+            {
+                return value;
+            }
+        }
+        if (BorrowAborted())
+        {
+            return value;
+        }
+        state.LocalMut(id).m_Status = Local::Moved;
+        state.LocalMut(id).m_MoveSite = {e.m_Span, e.m_InferredCapture};
+        RecordMove(m_Source, e.m_Span,
+                   e.m_Args[0]->m_Span); // R3d.5 facts hook (D260)
+        state.LocalMut(id).m_Value.m_References.Clear();
+        value.m_Moves.Insert(id);
+    }
+    return value;
+}
+
+auto BorrowChecker::EvaluatePlace(const Expr& e, State& state, bool inspect) -> Value
+{
+    if (e.m_Kind == Expr::Index)
+    {
+        if (!inspect && !e.m_Type.Copyable())
+        {
+            FailBorrow(m_Source, "E0205",
+                       "a noncopyable array or view element cannot be copied out; borrow "
+                       "it (`&a[i]`) or take it with `memory::replace(&mut a[i], v)`",
+                       e.m_Span);
+            return Unknown(e.m_Type);
+        }
+        if (!e.m_Type.ContainsBorrow())
+        {
+            for (const auto& place : Places(e, state))
+            {
+                Access(place, false, state, e.m_Span);
+                if (BorrowAborted())
+                {
+                    return Unknown(e.m_Type);
+                }
+            }
+            return Unknown(e.m_Type);
+        }
+        if (!e.m_IsPlace)
+        {
+            // PF1.b (D1036): an element of an array value holds all of the array's
+            // loans.
+            auto base = Expression(*e.m_Args[0], state);
+            if (BorrowAborted())
+            {
+                return Unknown(e.m_Type);
+            }
+            if (state.Reachable())
+            {
+                Expression(*e.m_Args[1], state);
+                if (BorrowAborted())
+                {
+                    return Unknown(e.m_Type);
+                }
+            }
+            return Projection(base, {}, e.m_Type);
+        }
+    }
+    if (!inspect && !e.m_Type.Copyable())
+    {
+        constexpr auto k_Message = "noncopyable field requires explicit `move` (`move x.field`), "
+                                   "borrow "
+                                   "(`&x.field`), or struct destructuring";
+        SuggestArgumentMove(e, state, k_Message);
+        if (BorrowAborted())
+        {
+            return Unknown(e.m_Type);
+        }
+        if (!e.m_IsPlace)
+        {
+            FailBorrowRule(m_Source, diagnostic_rules::temporary_field, e.m_Span, k_Message, "consume-field",
+                           "The checker needs a named owner to track the move. Bind the "
+                           "record first, then explicitly move the field from that binding.",
+                           {}, {{"expression", e.m_Args[0]->m_Span, "this field has no stable owner"}});
+            return Unknown(e.m_Type);
+        }
+        FailBorrow(m_Source, "E0205", k_Message, e.m_Span);
+        return Unknown(e.m_Type);
+    }
+    if (e.m_IsPlace)
+    {
+        // Consumed (a copy, or the operand of `move`): its obligations go with
+        // the value. Evaluated once: a second walk would see a pruned reference
+        // (R4a.7).
+        const bool k_Take = std::exchange(m_ConsumeNext, false) || !inspect;
+        m_DerefCarried.clear();
+        const auto k_Accessed = Places(e, state);
+        if (BorrowAborted())
+        {
+            return Unknown(e.m_Type);
+        }
+        if (k_Take && e.m_Type.ContainsObligation() && k_Accessed.size() > 1)
+        {
+            // Which referent the copy came from is unknown, so no obligation can
+            // be cleared: the same rule as `discharge` (D148).
+            for (const auto& place : k_Accessed)
+            {
+                const auto* local = LocalFind(state, place.m_Path);
+                if (local && !ProjectResults(local->m_PendingResults, place.m_Path.m_Fields).Empty())
+                {
+                    LostResult(e.m_Span, "read-result");
+                    return Unknown(e.m_Type);
+                }
+            }
+        }
+        std::optional<Value> result;
+        for (const auto& place : k_Accessed)
+        {
+            if (m_ReborrowHolders)
+            {
+                Access holder = place;
+                holder.m_Mut = true;
+                holder.m_HeldLimit = m_ReborrowHolders->m_HeldLimit;
+                Access(holder, true, state, m_ReborrowHolders->m_Span, m_ReborrowHolders->m_Site);
+                if (BorrowAborted())
+                {
+                    return Unknown(e.m_Type);
+                }
+                m_ReborrowHolders->m_Places.push_back(std::move(holder));
+            }
+            else
+            {
+                Access(place, false, state, e.m_Span);
+                if (BorrowAborted())
+                {
+                    return Unknown(e.m_Type);
+                }
+            }
+            if (m_GenericResults.Tracks(e.m_Type) || e.m_Type.ContainsBorrow())
+            {
+                // A copy out of a reference parameter's referent starts fresh
+                // obligations; the referent's stay with the caller (D148).
+                // R4b b6: a borrowed field of a ref struct local copies its loans.
+                // D1031: a fresh arena place is no local's storage.
+                const bool k_Fresh =
+                    RecordedCarried(place.m_Path.m_Root, place.m_Path.m_Fields) ||
+                    std::any_of(place.m_Path.m_Fields.begin(), place.m_Path.m_Fields.end(), FreshField);
+                const auto* local = k_Fresh ? nullptr : LocalFind(state, place.m_Path);
+                // R4b b7: through a `&R` parameter, the field's carried loans
+                // (D745).
+                std::optional<std::vector<Reference>> carried;
+                if (e.m_Type.ContainsBorrow() && !local)
+                {
+                    if (StaticTextRoot(place.m_Path.m_Root))
+                    {
+                        std::vector<std::pair<Projection, Type::Form>> paths;
+                        BorrowPaths(e.m_Type, {}, paths);
+                        if (BorrowAborted())
+                        {
+                            return Unknown(e.m_Type);
+                        }
+                        const Access k_Text{{GlobalRoot(k_StaticTextName), {}}, {}, false, true};
+                        std::vector<Reference> staticRefs;
+                        for (const auto& [k_At, k_Kind] : paths)
+                        {
+                            if (k_Kind == Type::Form::MutableReference)
+                            {
+                                continue;
+                            }
+                            auto r = Borrow(e, k_Text, false, state);
+                            if (BorrowAborted())
+                            {
+                                return Unknown(e.m_Type);
+                            }
+                            r.m_At = k_At;
+                            staticRefs.push_back(std::move(r));
+                        }
+                        carried = std::move(staticRefs);
+                    }
+                    else
+                    {
+                        carried = CarriedReferences(state, place.m_Path, {}, e.m_Type);
+                    }
+                }
+                if (e.m_Type.ContainsBorrow() && !carried &&
+                    (!local || ObligationPrefix(place.m_Path.m_Fields) != place.m_Path.m_Fields))
+                {
+                    FailBorrowRule(m_Source, diagnostic_rules::indirect_field, e.m_Span,
+                                   "a borrowed field read through a reference is not supported "
+                                   "yet",
+                                   "read-field",
+                                   "The checker cannot trace the field's loans through this "
+                                   "reference. Pass the borrowed field directly instead.",
+                                   {}, {{"expression", e.m_Span, "this read needs the field's inner loans"}});
+                    return Unknown(e.m_Type);
+                }
+                auto projected = local && ObligationPrefix(place.m_Path.m_Fields) == place.m_Path.m_Fields
+                                     ? Projection(local->m_Value, place.m_Path.m_Fields, e.m_Type)
+                                     : Unknown(e.m_Type);
+                if (carried)
+                {
+                    for (const auto& reference : *carried)
+                    {
+                        projected.m_References.Add(reference);
+                    }
+                }
+                result = result ? Unite(std::move(*result), projected) : std::move(projected);
+            }
+        }
+        if (result)
+        {
+            if (k_Take && m_GenericResults.Tracks(e.m_Type))
+            {
+                Consume(k_Accessed, state);
+            }
+            return std::move(*result);
+        }
+    }
+    else
+    {
+        auto base = Expression(*e.m_Args[0], state);
+        if (BorrowAborted())
+        {
+            return Unknown(e.m_Type);
+        }
+        if (e.m_Kind != Expr::Member)
+        {
+            return Unknown(e.m_Type);
+        }
+        const Projection k_Prefix{e.m_FieldIndices[0]};
+        ExpandToward(base.m_Results, k_Prefix, false);
+        if (BorrowAborted())
+        {
+            return Unknown(e.m_Type);
+        }
+        for (const auto& path : base.m_Results)
+        {
+            if (!Within(path, k_Prefix) && ResultPosition(e.m_Args[0]->m_Type, path))
+            {
+                FailBorrow(m_Source, "E0301",
+                           "field selection would discard an unhandled result in "
+                           "another field",
+                           e.m_Span);
+                return Unknown(e.m_Type);
+            }
+        }
+        for (const auto& path : base.m_Results)
+        {
+            if (!Within(path, k_Prefix) && AbandonPath(e.m_Args[0]->m_Type, path))
+            {
+                std::string what = "field selection would drop a linear value in another "
+                                   "field or the value itself";
+                what += LinearConsumeHint(m_Program, e.m_Args[0]->m_Type);
+                FailBorrowRule(m_Source, diagnostic_rules::linear_projection, e.m_Span, std::move(what), "select-field",
+                               "Bind the aggregate and consume all its linear values.", {},
+                               {{"expression", e.m_Args[0]->m_Span, "this aggregate contains a linear value"}});
+                return Unknown(e.m_Type);
+            }
+        }
+        return Projection(base, k_Prefix, e.m_Type);
+    }
+    return Unknown(e.m_Type);
+}
+
+} // namespace Agni::BorrowInternal

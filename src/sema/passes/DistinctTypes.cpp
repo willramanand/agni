@@ -21,37 +21,37 @@ void CheckDistinctTypesAndEnums(Unit& unit, DeclarationRecovery& recovery,
 {
     // H3.1c slice 1: a distinct carries a Copy representation (handles, ids, scalars);
     // moves / drops through `from_repr` / `repr` land later (history.md#hardening-debt H3.1c).
-    for (auto& structure : unit.module.structures)
+    for (auto& structure : unit.m_Module.m_Structures)
     {
-        if (!structure.distinct)
+        if (!structure.m_Distinct)
         {
             continue;
         }
         recovery.Check(
-            *unit.source, structure,
+            *unit.m_Source, structure,
             [&]() -> SemaBailKind
             {
-                if (structure.c_enum)
+                if (structure.m_CEnum)
                 {
                     // R6a.7 slice 3 (spec 14): an integer representation, each constant
                     // in its range (E0501 from the literal check).
-                    const auto& repr = structure.fields[0].type;
-                    if (repr.form != Type::Named || !repr.integer() || repr.bits() > 64)
+                    const auto& repr = structure.m_Fields[0].m_Type;
+                    if (repr.m_Form != Type::Form::Named || !repr.Integer() || repr.Bits() > 64)
                     {
-                        return FailNonThrowing(*unit.source, "E0609",
-                                               "c enum '" + structure.name +
+                        return FailNonThrowing(*unit.m_Source, "E0609",
+                                               "c enum '" + structure.m_Name +
                                                    "' needs an integer representation of at "
                                                    "most 64 bits, not " +
-                                                   display_type(repr),
-                                               structure.fields[0].span);
+                                                   DisplayType(repr),
+                                               structure.m_Fields[0].m_Span);
                     }
                     std::set<std::string> names;
-                    for (const auto& member : structure.c_enum_members)
+                    for (const auto& member : structure.m_CEnumMembers)
                     {
-                        if (!names.insert(member.name).second)
+                        if (!names.insert(member.m_Name).second)
                         {
-                            return FailNonThrowing(*unit.source, "E0101",
-                                                   "duplicate c enum constant '" + member.name + "'", member.span);
+                            return FailNonThrowing(*unit.m_Source, "E0101",
+                                                   "duplicate c enum constant '" + member.m_Name + "'", member.m_Span);
                         }
                     }
                     if (rangeChecks.cEnumRanges)
@@ -62,73 +62,73 @@ void CheckDistinctTypesAndEnums(Unit& unit, DeclarationRecovery& recovery,
                 // HX1.5 (L1505): `D.from_repr` (and a c enum's `from_raw`) is built in; a
                 // user method of that name would never be called (`repr` collides with
                 // the representation field already, E0101).
-                for (const auto& f : unit.module.functions)
+                for (const auto& f : unit.m_Module.m_Functions)
                 {
-                    const auto dot = f.name.rfind('.');
-                    if (dot == std::string::npos || f.name.substr(0, dot) != structure.name)
+                    const auto dot = f.m_Name.rfind('.');
+                    if (dot == std::string::npos || f.m_Name.substr(0, dot) != structure.m_Name)
                     {
                         continue;
                     }
-                    const auto method = f.name.substr(dot + 1);
-                    if (method == "from_repr" || (structure.c_enum && method == "from_raw"))
+                    const auto method = f.m_Name.substr(dot + 1);
+                    if (method == "from_repr" || (structure.m_CEnum && method == "from_raw"))
                     {
-                        return FailNonThrowing(*unit.source, "E0101",
-                                               "'" + f.name + "' is the built-in conversion of " +
-                                                   (structure.c_enum ? "c enum '" : "distinct type '") +
-                                                   structure.name + "'; a method of that name would never be called",
-                                               f.span);
+                        return FailNonThrowing(*unit.m_Source, "E0101",
+                                               "'" + f.m_Name + "' is the built-in conversion of " +
+                                                   (structure.m_CEnum ? "c enum '" : "distinct type '") +
+                                                   structure.m_Name + "'; a method of that name would never be called",
+                                               f.m_Span);
                     }
                 }
-                if (structure.destructor)
+                if (structure.m_Destructor)
                 {
-                    return FailNonThrowing(*unit.source, "E0901",
-                                           "a destructor on distinct type '" + structure.name + "' is not implemented",
-                                           structure.span);
+                    return FailNonThrowing(*unit.m_Source, "E0901",
+                                           "a destructor on distinct type '" + structure.m_Name + "' is not implemented",
+                                           structure.m_Span);
                 }
-                if (!structure.fields[0].type.copyable())
+                if (!structure.m_Fields[0].m_Type.Copyable())
                 {
-                    return FailNonThrowing(*unit.source, "E0901",
-                                           "distinct type '" + structure.name + "' over " +
-                                               display_type(structure.fields[0].type) +
+                    return FailNonThrowing(*unit.m_Source, "E0901",
+                                           "distinct type '" + structure.m_Name + "' over " +
+                                               DisplayType(structure.m_Fields[0].m_Type) +
                                                ": a non-Copy representation is not implemented",
-                                           structure.fields[0].span);
+                                           structure.m_Fields[0].m_Span);
                 }
                 return SemaBailKind::None;
             });
     }
-    for (auto& enumeration : unit.module.enumerations)
+    for (auto& enumeration : unit.m_Module.m_Enumerations)
     {
-        if (enumeration.poisoned)
+        if (enumeration.m_Poisoned)
         {
             continue;
         }
-        if (!enumeration.has_backing_int())
+        if (!enumeration.HasBackingInt())
         {
-            for (size_t i = 0; i < enumeration.variants.size(); ++i)
+            for (size_t i = 0; i < enumeration.m_Variants.size(); ++i)
             {
-                enumeration.variants[i].discriminant_value = Wide{i};
-                enumeration.variants[i].has_discriminant = true;
+                enumeration.m_Variants[i].m_DiscriminantValue = Wide{i};
+                enumeration.m_Variants[i].m_HasDiscriminant = true;
             }
             continue;
         }
-        recovery.Check(*unit.source, enumeration,
+        recovery.Check(*unit.m_Source, enumeration,
                        [&]() -> SemaBailKind
                        {
-                           for (const auto& f : unit.module.functions)
+                           for (const auto& f : unit.m_Module.m_Functions)
                            {
-                               const auto dot = f.name.rfind('.');
-                               if (dot == std::string::npos || f.name.substr(0, dot) != enumeration.name)
+                               const auto dot = f.m_Name.rfind('.');
+                               if (dot == std::string::npos || f.m_Name.substr(0, dot) != enumeration.m_Name)
                                {
                                    continue;
                                }
-                               const auto method = f.name.substr(dot + 1);
+                               const auto method = f.m_Name.substr(dot + 1);
                                if (method == "raw" || method == "from_raw")
                                {
-                                   return FailNonThrowing(*unit.source, "E0101",
-                                                          "'" + f.name + "' is the built-in conversion of " +
-                                                              "integer-backed enum '" + enumeration.name +
+                                   return FailNonThrowing(*unit.m_Source, "E0101",
+                                                          "'" + f.m_Name + "' is the built-in conversion of " +
+                                                              "integer-backed enum '" + enumeration.m_Name +
                                                               "'; a method of that name would never be called",
-                                                          f.span);
+                                                          f.m_Span);
                                }
                            }
                            if (rangeChecks.backedEnumRanges)

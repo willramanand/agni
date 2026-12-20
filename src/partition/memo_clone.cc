@@ -59,9 +59,9 @@ void Instantiator::PrewarmMemoTypes(
       generic_ = &g;
       arguments_ = &args;
       current_ = 0;
-      request_span_ = g.span;
+      request_span_ = g.m_Span;
       request_unit_ = owner_unit;
-      root_request_ = {g.span, owner_unit};
+      root_request_ = {g.m_Span, owner_unit};
       current_depth_ = 1;
       current_unit_ = owner_unit;
       ctx_set = true;
@@ -71,49 +71,49 @@ void Instantiator::PrewarmMemoTypes(
 }
 
 const Structure* Instantiator::FindStructure(const TypeName& name) const {
-  if (!program_.structures) {
+  if (!program_.m_Structures) {
     return nullptr;
   }
-  const auto it = program_.structures->find(name);
-  return it != program_.structures->end() ? it->second : nullptr;
+  const auto it = program_.m_Structures->find(name);
+  return it != program_.m_Structures->end() ? it->second : nullptr;
 }
 
 const Structure* Instantiator::FindStructureSv(std::string_view name) const {
-  if (!program_.structures) {
+  if (!program_.m_Structures) {
     return nullptr;
   }
-  const auto it = program_.structures->find(name);
-  return it != program_.structures->end() ? it->second : nullptr;
+  const auto it = program_.m_Structures->find(name);
+  return it != program_.m_Structures->end() ? it->second : nullptr;
 }
 
 const Enumeration* Instantiator::FindEnumeration(const TypeName& name) const {
-  if (!program_.enumerations) {
+  if (!program_.m_Enumerations) {
     return nullptr;
   }
-  const auto it = program_.enumerations->find(name);
-  return it != program_.enumerations->end() ? it->second : nullptr;
+  const auto it = program_.m_Enumerations->find(name);
+  return it != program_.m_Enumerations->end() ? it->second : nullptr;
 }
 
 const Enumeration* Instantiator::FindEnumerationSv(
     std::string_view name) const {
-  if (!program_.enumerations) {
+  if (!program_.m_Enumerations) {
     return nullptr;
   }
-  const auto it = program_.enumerations->find(name);
-  return it != program_.enumerations->end() ? it->second : nullptr;
+  const auto it = program_.m_Enumerations->find(name);
+  return it != program_.m_Enumerations->end() ? it->second : nullptr;
 }
 
 std::optional<size_t> Instantiator::CreateMemoized(
     const Function* tmpl, std::vector<Type> args, size_t owner_unit,
     std::string_view expected_link) {
   auto call = std::make_shared<InstanceCall>();
-  call->generic = tmpl;
-  call->args = std::move(args);
+  call->m_Generic = tmpl;
+  call->m_Args = std::move(args);
   unit_of_[tmpl] = owner_unit;
-  const size_t idx = Create({call, tmpl->span, owner_unit, 1});
+  const size_t idx = Create({call, tmpl->m_Span, owner_unit, 1});
   if (Bailed() || idx >= result_.instances.size() ||
       !result_.instances[idx] ||
-      result_.instances[idx]->link_name != expected_link) {
+      result_.instances[idx]->m_LinkName != expected_link) {
     return std::nullopt;
   }
   return idx;
@@ -125,73 +125,73 @@ std::unique_ptr<Function> Instantiator::CreateMemoShell(
   generic_ = &g;
   arguments_ = &args;
   current_ = 0;
-  request_span_ = g.span;
+  request_span_ = g.m_Span;
   request_unit_ = owner_unit;
-  root_request_ = {g.span, owner_unit};
+  root_request_ = {g.m_Span, owner_unit};
   current_depth_ = 1;
   current_unit_ = owner_unit;
   auto f = std::make_unique<Function>();
-  f->name = g.name;
-  f->link_name = std::string(link_name);
-  f->inline_hint = g.inline_hint;
-  f->borrow_from = g.borrow_from;
-  f->borrow_source = g.borrow_source;
-  f->borrow_from_fields = g.borrow_from_fields;
-  f->borrow_from_more = g.borrow_from_more;
-  f->borrow_sources_more = g.borrow_sources_more;
-  f->borrow_field = g.borrow_field;
-  f->borrow_carried = g.borrow_carried;
-  f->store_into = g.store_into;
-  f->store_result = g.store_result;
-  f->receiver_view_written = g.receiver_view_written;
-  f->receiver_view_span = g.receiver_view_span;
-  f->receiver_view_entries = g.receiver_view_entries;
-  f->exported_receiver_view = g.exported_receiver_view;
-  f->inferred_receiver_view = g.inferred_receiver_view;
-  f->span = g.span;
-  f->receiver = g.receiver;
-  f->unsafe_function = g.unsafe_function;
-  f->user_annotations = g.user_annotations;
-  f->target_features = g.target_features;
-  f->c_abi = g.c_abi;
-  f->abi = g.abi;
-  f->never_result = g.never_result;
-  f->fresh_loan = g.fresh_loan;
-  f->carried_view = g.carried_view;
-  f->linear_consumer = g.linear_consumer;
-  f->scope_body = g.scope_body;
-  f->instance = true;
-  f->result = Substitute(g.result);
-  f->parameters.reserve(g.parameters.size());
-  for (const auto& p : g.parameters) {
+  f->m_Name = g.m_Name;
+  f->m_LinkName = std::string(link_name);
+  f->m_InlineHint = g.m_InlineHint;
+  f->m_BorrowFrom = g.m_BorrowFrom;
+  f->m_BorrowSource = g.m_BorrowSource;
+  f->m_BorrowFromFields = g.m_BorrowFromFields;
+  f->m_BorrowFromMore = g.m_BorrowFromMore;
+  f->m_BorrowSourcesMore = g.m_BorrowSourcesMore;
+  f->m_BorrowField = g.m_BorrowField;
+  f->m_BorrowCarried = g.m_BorrowCarried;
+  f->m_StoreInto = g.m_StoreInto;
+  f->m_StoreResult = g.m_StoreResult;
+  f->m_ReceiverViewWritten = g.m_ReceiverViewWritten;
+  f->m_ReceiverViewSpan = g.m_ReceiverViewSpan;
+  f->m_ReceiverViewEntries = g.m_ReceiverViewEntries;
+  f->m_ExportedReceiverView = g.m_ExportedReceiverView;
+  f->m_InferredReceiverView = g.m_InferredReceiverView;
+  f->m_Span = g.m_Span;
+  f->m_Receiver = g.m_Receiver;
+  f->m_UnsafeFunction = g.m_UnsafeFunction;
+  f->m_UserAnnotations = g.m_UserAnnotations;
+  f->m_TargetFeatures = g.m_TargetFeatures;
+  f->m_CAbi = g.m_CAbi;
+  f->m_Abi = g.m_Abi;
+  f->m_NeverResult = g.m_NeverResult;
+  f->m_FreshLoan = g.m_FreshLoan;
+  f->m_CarriedView = g.m_CarriedView;
+  f->m_LinearConsumer = g.m_LinearConsumer;
+  f->m_ScopeBody = g.m_ScopeBody;
+  f->m_Instance = true;
+  f->m_Result = Substitute(g.m_Result);
+  f->m_Parameters.reserve(g.m_Parameters.size());
+  for (const auto& p : g.m_Parameters) {
     auto copy = p;
-    copy.type = Substitute(p.type);
-    f->parameters.push_back(std::move(copy));
+    copy.m_Type = Substitute(p.m_Type);
+    f->m_Parameters.push_back(std::move(copy));
   }
-  if (!f->linear_consumer && g.receiver && g.owner_generics &&
-      !f->parameters.empty()) {
-    const auto& self = f->parameters.front().type;
-    if (self.form == Type::Named && self.traits && self.traits->linear_root) {
-      if (const Structure* owner = FindStructure(self.name);
-          owner && owner->instance_of) {
-        const auto& decl = *owner->instance_of;
-        f->linear_consumer =
-            !decl.linear && !decl.ref_struct &&
-            decl.module_name == program_.units[current_unit_]->module.name;
+  if (!f->m_LinearConsumer && g.m_Receiver && g.m_OwnerGenerics &&
+      !f->m_Parameters.empty()) {
+    const auto& self = f->m_Parameters.front().m_Type;
+    if (self.m_Form == Type::Form::Named && self.m_Traits && self.m_Traits->m_LinearRoot) {
+      if (const Structure* owner = FindStructure(self.m_Name);
+          owner && owner->m_InstanceOf) {
+        const auto& decl = *owner->m_InstanceOf;
+        f->m_LinearConsumer =
+            !decl.m_Linear && !decl.m_RefStruct &&
+            decl.m_ModuleName == program_.m_Units[current_unit_]->m_Module.m_Name;
       }
     }
   }
-  if (f->receiver_view_written) {
+  if (f->m_ReceiverViewWritten) {
     if (!writable_program_) {
       RequestSerialBail("rcv");
       return f;
     }
-    resolve_receiver_view(*program_.units[current_unit_]->source, program_, *f);
+    resolve_receiver_view(*program_.m_Units[current_unit_]->m_Source, program_, *f);
   }
-  f->replaces_parameters = g.replaces_parameters;
-  f->replacement_spans = g.replacement_spans;
-  f->replacement_calls = g.replacement_calls;
-  f->partial_moves = g.partial_moves;
+  f->m_ReplacesParameters = g.m_ReplacesParameters;
+  f->m_ReplacementSpans = g.m_ReplacementSpans;
+  f->m_ReplacementCalls = g.m_ReplacementCalls;
+  f->m_PartialMoves = g.m_PartialMoves;
   return f;
 }
 
@@ -201,17 +201,17 @@ void Instantiator::CloneMemoBody(Function& f, const Function& g,
   generic_ = &g;
   arguments_ = &args;
   current_ = 0;
-  request_span_ = g.span;
+  request_span_ = g.m_Span;
   request_unit_ = owner_unit;
-  root_request_ = {g.span, owner_unit};
+  root_request_ = {g.m_Span, owner_unit};
   current_depth_ = 1;
   current_unit_ = owner_unit;
   next_symbol_ = next_sym_val;
-  if (Bailed() || !g.body) {
+  if (Bailed() || !g.m_Body) {
     return;
   }
-  active_partial_moves_ = &f.partial_moves;
-  f.body = Clone(*g.body);
+  active_partial_moves_ = &f.m_PartialMoves;
+  f.m_Body = Clone(*g.m_Body);
   active_partial_moves_ = nullptr;
 }
 

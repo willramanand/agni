@@ -15,674 +15,835 @@
 #include "model/Program.hpp"
 #include "model/Type.hpp"
 
-namespace Agni::borrow_internal {
+namespace Agni::BorrowInternal
+{
 
-MayDefs::MayDefs(const Function& function, const Program& program)
-    : program(program) {
-  for (const auto& parameter : function.parameters) {
-    node(parameter.symbol);
-    if (parameter.symbol >= 0 && parameter.type.contains_borrow()) {
-      parameters.push_back(parameter.symbol);
-    }
-  }
-  if (function.body) {
-    statement(*function.body);
-  }
-}
-
-void MayDefs::slot_members(const Stmt& st, std::vector<int>& out) {
-  // A place through a value no reference reached (`*c_call() = 0`: class -1)
-  // names no local's storage.
-  if (auto slot = slots.find(&st); slot != slots.end() && slot->second >= 0) {
-    const uint32_t root = find(static_cast<uint32_t>(slot->second));
-    append_members(root, out);
-    // A parameter's referent is no local: its facts live on the parameter's own
-    // local, so a write through a reborrow of it (`let c = &mut s.n; *c = 1`, a
-    // `&mut` match payload) defines the parameter too (DF.4a debt: CROSSCHECK
-    // E9000 otherwise).
-    for (const int parameter : parameters) {
-      std::unordered_set<uint32_t> seen;
-      for (uint32_t c = find(nodes.at(parameter)); seen.insert(c).second;) {
-        if (pointee[c] < 0) {
-          break;
+MayDefs::MayDefs(const Function& function, const Program& program) : m_Program(program)
+{
+    for (const auto& parameter : function.m_Parameters)
+    {
+        Node(parameter.m_Symbol);
+        if (parameter.m_Symbol >= 0 && parameter.m_Type.ContainsBorrow())
+        {
+            m_Parameters.push_back(parameter.m_Symbol);
         }
-        c = find(static_cast<uint32_t>(pointee[c]));
-        if (c == root) {
-          out.push_back(parameter);
-          break;
+    }
+    if (function.m_Body)
+    {
+        Statement(*function.m_Body);
+    }
+}
+
+void MayDefs::SlotMembers(const Stmt& st, std::vector<int>& out)
+{
+    // A place through a value no reference reached (`*c_call() = 0`: class -1)
+    // names no local's storage.
+    if (auto slot = m_Slots.find(&st); slot != m_Slots.end() && slot->second >= 0)
+    {
+        const uint32_t k_Root = Find(static_cast<uint32_t>(slot->second));
+        AppendMembers(k_Root, out);
+        // A parameter's referent is no local: its facts live on the parameter's own
+        // local, so a write through a reborrow of it (`let c = &mut s.n; *c = 1`, a
+        // `&mut` match payload) defines the parameter too (DF.4a debt: CROSSCHECK
+        // E9000 otherwise).
+        for (const int k_Parameter : m_Parameters)
+        {
+            std::unordered_set<uint32_t> seen;
+            for (uint32_t c = Find(m_Nodes.at(k_Parameter)); seen.insert(c).second;)
+            {
+                if (m_Pointee[c] < 0)
+                {
+                    break;
+                }
+                c = Find(static_cast<uint32_t>(m_Pointee[c]));
+                if (c == k_Root)
+                {
+                    out.push_back(k_Parameter);
+                    break;
+                }
+            }
         }
-      }
     }
-  }
 }
 
-void MayDefs::reach_members(int symbol, std::vector<int>& out) {
-  auto at = nodes.find(symbol);
-  if (at == nodes.end()) {
-    return;
-  }
-  std::unordered_set<uint32_t> seen;
-  for (uint32_t c = find(at->second); seen.insert(c).second;) {
-    append_members(c, out);
-    if (pointee[c] < 0) {
-      break;
+void MayDefs::ReachMembers(int symbol, std::vector<int>& out)
+{
+    auto at = m_Nodes.find(symbol);
+    if (at == m_Nodes.end())
+    {
+        return;
     }
-    c = find(static_cast<uint32_t>(pointee[c]));
-  }
-}
-
-void MayDefs::named(const Expr& e, std::vector<int>& out) {
-  // A checker temporary (rvalue receiver / scrutinee / array base) is defined
-  // here too.
-  if ((e.kind == Expr::Name || e.kind == Expr::Temporary) && e.symbol >= 0) {
-    out.push_back(e.symbol);
-  }
-  for (const auto& arg : e.args) {
-    if (arg) {
-      named(*arg, out);
-    }
-  }
-  for (const auto& arm : e.arms) {
-    for (int symbol : arm->symbols) {
-      if (symbol >= 0) {
-        out.push_back(symbol);
-      }
-    }
-    if (arm->guard) {
-      named(*arm->guard, out);
-    }
-    if (arm->expr) {
-      named(*arm->expr, out);
-    }
-    if (arm->body) {  // RF2.d.2 (D1068): a value match's leaving block arm
-      for (const auto& st : arm->body->statements) {
-        if (!st) {
-          continue;
+    std::unordered_set<uint32_t> seen;
+    for (uint32_t c = Find(at->second); seen.insert(c).second;)
+    {
+        AppendMembers(c, out);
+        if (m_Pointee[c] < 0)
+        {
+            break;
         }
-        if (st->symbol >= 0) {
-          out.push_back(st->symbol);
+        c = Find(static_cast<uint32_t>(m_Pointee[c]));
+    }
+}
+
+void MayDefs::Named(const Expr& e, std::vector<int>& out)
+{
+    // A checker temporary (rvalue receiver / scrutinee / array base) is defined
+    // here too.
+    if ((e.m_Kind == Expr::Name || e.m_Kind == Expr::Temporary) && e.m_Symbol >= 0)
+    {
+        out.push_back(e.m_Symbol);
+    }
+    for (const auto& arg : e.m_Args)
+    {
+        if (arg)
+        {
+            Named(*arg, out);
         }
-        for (const E* inner : {&st->place, &st->expr, &st->condition}) {
-          if (*inner) {
-            named(**inner, out);
-          }
+    }
+    for (const auto& arm : e.m_Arms)
+    {
+        for (int symbol : arm->m_Symbols)
+        {
+            if (symbol >= 0)
+            {
+                out.push_back(symbol);
+            }
         }
-      }
+        if (arm->m_Guard)
+        {
+            Named(*arm->m_Guard, out);
+        }
+        if (arm->m_Expr)
+        {
+            Named(*arm->m_Expr, out);
+        }
+        if (arm->m_Body)
+        { // RF2.d.2 (D1068): a value match's leaving block arm
+            for (const auto& st : arm->m_Body->m_Statements)
+            {
+                if (!st)
+                {
+                    continue;
+                }
+                if (st->m_Symbol >= 0)
+                {
+                    out.push_back(st->m_Symbol);
+                }
+                for (const E* inner : {&st->m_Place, &st->m_Expr, &st->m_Condition})
+                {
+                    if (*inner)
+                    {
+                        Named(**inner, out);
+                    }
+                }
+            }
+        }
     }
-  }
 }
 
-void MayDefs::append_members(uint32_t root, std::vector<int>& out) {
-  if (members_
-          .empty()) {  // classes are final once built: group the locals once
-    for (const auto& [symbol, at] : nodes) {
-      members_[find(at)].push_back(symbol);
+void MayDefs::AppendMembers(uint32_t root, std::vector<int>& out)
+{
+    if (m_Members.empty())
+    { // classes are final once built: group the locals once
+        for (const auto& [k_Symbol, k_At] : m_Nodes)
+        {
+            m_Members[Find(k_At)].push_back(k_Symbol);
+        }
     }
-  }
-  if (auto found = members_.find(root); found != members_.end()) {
-    out.insert(out.end(), found->second.begin(), found->second.end());
-  }
-}
-
-uint32_t MayDefs::find(uint32_t x) {
-  while (parent[x] != x) {
-    parent[x] = parent[parent[x]];
-    x = parent[x];
-  }
-  return x;
-}
-
-int32_t MayDefs::fresh() {
-  const auto id = static_cast<uint32_t>(parent.size());
-  parent.push_back(id);
-  size.push_back(1);
-  pointee.push_back(-1);
-  return static_cast<int32_t>(id);
-}
-
-int32_t MayDefs::node(int symbol) {
-  if (symbol < 0) {
-    return fresh();
-  }
-  if (auto at = nodes.find(symbol); at != nodes.end()) {
-    return static_cast<int32_t>(find(at->second));
-  }
-  const int32_t id = fresh();
-  nodes.emplace(symbol, static_cast<uint32_t>(id));
-  return id;
-}
-
-int32_t MayDefs::unify(int32_t a, int32_t b) {
-  if (a < 0) {
-    return b;
-  }
-  if (b < 0) {
-    return a;
-  }
-  std::vector<std::pair<uint32_t, uint32_t>> todo{
-      {static_cast<uint32_t>(a), static_cast<uint32_t>(b)}};
-  while (!todo.empty()) {
-    auto [x, y] = todo.back();
-    todo.pop_back();
-    x = find(x);
-    y = find(y);
-    if (x == y) {
-      continue;
+    if (auto found = m_Members.find(root); found != m_Members.end())
+    {
+        out.insert(out.end(), found->second.begin(), found->second.end());
     }
-    if (size[x] < size[y]) {
-      std::swap(x, y);
-    }
-    parent[y] = x;
-    size[x] += size[y];
-    if (pointee[x] < 0) {
-      pointee[x] = pointee[y];
-    } else if (pointee[y] >= 0) {
-      todo.emplace_back(static_cast<uint32_t>(pointee[x]),
-                        static_cast<uint32_t>(pointee[y]));
-    }
-  }
-  return static_cast<int32_t>(find(static_cast<uint32_t>(a)));
 }
 
-int32_t MayDefs::deref(int32_t c) {
-  if (c < 0) {
-    return -1;
-  }
-  const uint32_t at = find(static_cast<uint32_t>(c));
-  if (pointee[at] < 0) {
-    const int32_t next = fresh();
-    pointee[find(static_cast<uint32_t>(c))] = next;
-    return next;
-  }
-  return static_cast<int32_t>(find(static_cast<uint32_t>(pointee[at])));
+auto MayDefs::Find(uint32_t x) -> uint32_t
+{
+    while (m_Parent[x] != x)
+    {
+        m_Parent[x] = m_Parent[m_Parent[x]];
+        x = m_Parent[x];
+    }
+    return x;
 }
 
-bool MayDefs::owner(const Expr& e) { return e.type.form == Type::Owner; }
+auto MayDefs::Fresh() -> int32_t
+{
+    const auto k_Id = static_cast<uint32_t>(m_Parent.size());
+    m_Parent.push_back(k_Id);
+    m_Size.push_back(1);
+    m_Pointee.push_back(-1);
+    return static_cast<int32_t>(k_Id);
+}
 
-int32_t MayDefs::address(const Expr& e) {
-  switch (e.kind) {
+auto MayDefs::Node(int symbol) -> int32_t
+{
+    if (symbol < 0)
+    {
+        return Fresh();
+    }
+    if (auto at = m_Nodes.find(symbol); at != m_Nodes.end())
+    {
+        return static_cast<int32_t>(Find(at->second));
+    }
+    const int32_t k_Id = Fresh();
+    m_Nodes.emplace(symbol, static_cast<uint32_t>(k_Id));
+    return k_Id;
+}
+
+auto MayDefs::Unify(int32_t a, int32_t b) -> int32_t
+{
+    if (a < 0)
+    {
+        return b;
+    }
+    if (b < 0)
+    {
+        return a;
+    }
+    std::vector<std::pair<uint32_t, uint32_t>> todo{{static_cast<uint32_t>(a), static_cast<uint32_t>(b)}};
+    while (!todo.empty())
+    {
+        auto [x, y] = todo.back();
+        todo.pop_back();
+        x = Find(x);
+        y = Find(y);
+        if (x == y)
+        {
+            continue;
+        }
+        if (m_Size[x] < m_Size[y])
+        {
+            std::swap(x, y);
+        }
+        m_Parent[y] = x;
+        m_Size[x] += m_Size[y];
+        if (m_Pointee[x] < 0)
+        {
+            m_Pointee[x] = m_Pointee[y];
+        }
+        else if (m_Pointee[y] >= 0)
+        {
+            todo.emplace_back(static_cast<uint32_t>(m_Pointee[x]), static_cast<uint32_t>(m_Pointee[y]));
+        }
+    }
+    return static_cast<int32_t>(Find(static_cast<uint32_t>(a)));
+}
+
+auto MayDefs::Deref(int32_t c) -> int32_t
+{
+    if (c < 0)
+    {
+        return -1;
+    }
+    const uint32_t k_At = Find(static_cast<uint32_t>(c));
+    if (m_Pointee[k_At] < 0)
+    {
+        const int32_t k_Next = Fresh();
+        m_Pointee[Find(static_cast<uint32_t>(c))] = k_Next;
+        return k_Next;
+    }
+    return static_cast<int32_t>(Find(static_cast<uint32_t>(m_Pointee[k_At])));
+}
+
+auto MayDefs::Owner(const Expr& e) -> bool
+{
+    return e.m_Type.m_Form == Type::Form::Owner;
+}
+
+auto MayDefs::Address(const Expr& e) -> int32_t
+{
+    switch (e.m_Kind)
+    {
     case Expr::Name:
-      return node(e.symbol);
+        return Node(e.m_Symbol);
     case Expr::Member:
     case Expr::Index:
     case Expr::Subslice:
-    case Expr::Length: {
-      for (size_t i = 1; i < e.args.size(); ++i) {
-        value(*e.args[i]);
-      }
-      const auto& base = *e.args[0];
-      return base.type.reference() ? value(base) : address(base);
+    case Expr::Length:
+    {
+        for (size_t i = 1; i < e.m_Args.size(); ++i)
+        {
+            Value(*e.m_Args[i]);
+        }
+        const auto& base = *e.m_Args[0];
+        return base.m_Type.Reference() ? Value(base) : Address(base);
     }
     case Expr::Dereference:
-      return owner(*e.args[0]) ? address(*e.args[0]) : value(*e.args[0]);
+        return Owner(*e.m_Args[0]) ? Address(*e.m_Args[0]) : Value(*e.m_Args[0]);
     case Expr::Temporary:
-      value(e);
-      return node(e.symbol);
-    default: {
-      const int32_t contents = value(e);
-      const int32_t slot = fresh();
-      pointee[static_cast<size_t>(slot)] = contents;
-      return slot;
+        Value(e);
+        return Node(e.m_Symbol);
+    default:
+    {
+        const int32_t k_Contents = Value(e);
+        const int32_t k_Slot = Fresh();
+        m_Pointee[static_cast<size_t>(k_Slot)] = k_Contents;
+        return k_Slot;
     }
-  }
+    }
 }
 
-int32_t MayDefs::value(const Expr& e) {
-  switch (e.kind) {
+auto MayDefs::Value(const Expr& e) -> int32_t
+{
+    switch (e.m_Kind)
+    {
     case Expr::Name:
-      return e.symbol >= 0 ? deref(node(e.symbol)) : -1;
+        return e.m_Symbol >= 0 ? Deref(Node(e.m_Symbol)) : -1;
     case Expr::Borrow:
-      return address(*e.args[0]);
-    case Expr::Subslice:  // HX1.2: a view points into its base's storage (like
-                          // a borrow)
-      return address(e);
-    case Expr::RawAddress:  // HX1.2: `&raw mut v` points to v's storage
-      return address(*e.args[0]);
-    case Expr::Temporary: {
-      const int32_t v = value(*e.args[0]);
-      bind(e.symbol, v, false);
-      return v;
+        return Address(*e.m_Args[0]);
+    case Expr::Subslice: // HX1.2: a view points into its base's storage (like
+                         // a borrow)
+        return Address(e);
+    case Expr::RawAddress: // HX1.2: `&raw mut v` points to v's storage
+        return Address(*e.m_Args[0]);
+    case Expr::Temporary:
+    {
+        const int32_t k_V = Value(*e.m_Args[0]);
+        Bind(e.m_Symbol, k_V, false);
+        return k_V;
     }
     case Expr::Dereference:
-      return owner(*e.args[0]) ? value(*e.args[0]) : deref(value(*e.args[0]));
+        return Owner(*e.m_Args[0]) ? Value(*e.m_Args[0]) : Deref(Value(*e.m_Args[0]));
     case Expr::Member:
     case Expr::Index:
     case Expr::Length:
-      return deref(address(e));
-    case Expr::Match: {
-      const int32_t scrutinee = value(*e.args[0]);
-      int32_t joined = -1;
-      for (const auto& arm : e.arms) {
-        for (int symbol : arm->symbols) {
-          bind(symbol, scrutinee, e.args[0]->type.reference());
+        return Deref(Address(e));
+    case Expr::Match:
+    {
+        const int32_t k_Scrutinee = Value(*e.m_Args[0]);
+        int32_t joined = -1;
+        for (const auto& arm : e.m_Arms)
+        {
+            for (int symbol : arm->m_Symbols)
+            {
+                Bind(symbol, k_Scrutinee, e.m_Args[0]->m_Type.Reference());
+            }
+            if (arm->m_Guard)
+            {
+                Value(*arm->m_Guard);
+            }
+            if (arm->m_Body)
+            { // D1107: an `if` arm's statements run before its
+              // value
+                Statement(*arm->m_Body);
+            }
+            if (arm->m_Expr)
+            {
+                joined = Unify(joined, Value(*arm->m_Expr));
+            }
         }
-        if (arm->guard) {
-          value(*arm->guard);
-        }
-        if (arm->body) {  // D1107: an `if` arm's statements run before its
-                          // value
-          statement(*arm->body);
-        }
-        if (arm->expr) {
-          joined = unify(joined, value(*arm->expr));
-        }
-      }
-      return joined;
+        return joined;
     }
-    default: {
-      if (e.kind == Expr::Integer) {
-        return -1;
-      }
-      const bool call = e.kind == Expr::Call || e.kind == Expr::MethodCall;
-      int32_t joined = -1;
-      for (const auto& arg : e.args) {
-        if (!arg) {
-          continue;
+    default:
+    {
+        if (e.m_Kind == Expr::Integer)
+        {
+            return -1;
         }
-        const int32_t v = value(*arg);
-        joined = unify(joined, v);
-        if (call && v >= 0) {
-          joined = unify(joined, deref(joined));
+        const bool k_Call = e.m_Kind == Expr::Call || e.m_Kind == Expr::MethodCall;
+        int32_t joined = -1;
+        for (const auto& arg : e.m_Args)
+        {
+            if (!arg)
+            {
+                continue;
+            }
+            const int32_t k_V = Value(*arg);
+            joined = Unify(joined, k_V);
+            if (k_Call && k_V >= 0)
+            {
+                joined = Unify(joined, Deref(joined));
+            }
         }
-      }
-      return joined;
+        return joined;
     }
-  }
+    }
 }
 
-void MayDefs::bind(int symbol, int32_t source, bool borrowed) {
-  if (symbol < 0) {
-    return;
-  }
-  const int32_t mine = deref(node(symbol));
-  unify(mine, source);
-  if (borrowed) {
-    unify(mine, deref(source));
-  }
+void MayDefs::Bind(int symbol, int32_t source, bool borrowed)
+{
+    if (symbol < 0)
+    {
+        return;
+    }
+    const int32_t k_Mine = Deref(Node(symbol));
+    Unify(k_Mine, source);
+    if (borrowed)
+    {
+        Unify(k_Mine, Deref(source));
+    }
 }
 
-bool MayDefs::indirect(const Expr& e) {
-  switch (e.kind) {
+auto MayDefs::Indirect(const Expr& e) -> bool
+{
+    switch (e.m_Kind)
+    {
     case Expr::Dereference:
-      return !owner(*e.args[0]) || indirect(*e.args[0]);
+        return !Owner(*e.m_Args[0]) || Indirect(*e.m_Args[0]);
     case Expr::Member:
     case Expr::Index:
     case Expr::Subslice:
-      return e.args[0]->type.reference() || indirect(*e.args[0]);
+        return e.m_Args[0]->m_Type.Reference() || Indirect(*e.m_Args[0]);
     default:
-      return false;
-  }
+        return false;
+    }
 }
 
-void MayDefs::statement(const Stmt& st) {
-  switch (st.kind) {
+void MayDefs::Statement(const Stmt& st)
+{
+    switch (st.m_Kind)
+    {
     case Stmt::Binding:
-      if (st.expr) {
-        bind(st.symbol, value(*st.expr), false);
-      }
-      if (st.symbol >= 0 && st.type.pointer()) {
-        // HX1.2: a place through a raw pointer roots at the pointer, like a
-        // parameter's referent at the parameter (`let m = &mut *p; m.x = 1`
-        // defines p).
-        parameters.push_back(st.symbol);
-      }
-      break;
-    case Stmt::Assign: {
-      const int32_t v = st.expr ? value(*st.expr) : -1;
-      const int32_t slot = address(*st.place);
-      unify(deref(slot), v);
-      // Replacing an executor also invalidates the registrations of its
-      // tasks. spawn_in has unified their storage classes with its own.
-      if (indirect(*st.place) ||
-          program.is_lang_item(LangItem::LocalExecutor, st.place->type)) {
-        slots[&st] = slot;
-      }
-      break;
+        if (st.m_Expr)
+        {
+            Bind(st.m_Symbol, Value(*st.m_Expr), false);
+        }
+        if (st.m_Symbol >= 0 && st.m_Type.Pointer())
+        {
+            // HX1.2: a place through a raw pointer roots at the pointer, like a
+            // parameter's referent at the parameter (`let m = &mut *p; m.x = 1`
+            // defines p).
+            m_Parameters.push_back(st.m_Symbol);
+        }
+        break;
+    case Stmt::Assign:
+    {
+        const int32_t k_V = st.m_Expr ? Value(*st.m_Expr) : -1;
+        const int32_t k_Slot = Address(*st.m_Place);
+        Unify(Deref(k_Slot), k_V);
+        // Replacing an executor also invalidates the registrations of its
+        // tasks. spawn_in has unified their storage classes with its own.
+        if (Indirect(*st.m_Place) || m_Program.IsLangItem(LangItem::LocalExecutor, st.m_Place->m_Type))
+        {
+            m_Slots[&st] = k_Slot;
+        }
+        break;
     }
-    case Stmt::IfLet: {
-      const int32_t v = value(*st.condition);
-      bind(st.symbol, v, false);
-      break;
+    case Stmt::IfLet:
+    {
+        const int32_t k_V = Value(*st.m_Condition);
+        Bind(st.m_Symbol, k_V, false);
+        break;
     }
     default:
-      for (const E* e : {&st.expr, &st.condition, &st.place}) {
-        if (*e) {
-          value(**e);
+        for (const E* e : {&st.m_Expr, &st.m_Condition, &st.m_Place})
+        {
+            if (*e)
+            {
+                Value(**e);
+            }
         }
-      }
-      break;
-  }
-  for (const auto& child : st.statements) {
-    statement(*child);
-  }
-  for (const Stmt* child :
-       {st.init.get(), st.body.get(), st.otherwise.get(), st.increment.get()}) {
-    if (child) {
-      statement(*child);
+        break;
     }
-  }
-}
-
-StaticDefs::StaticDefs(MayDefs& classes, const borrow_cfg::Forward& graph,
-                       bool skip_m) {
-  using borrow_cfg::Step;
-  std::vector<int> row;
-  for (uint32_t bi = 0; bi < graph.blocks.size(); ++bi) {
-    first_row.push_back(static_cast<uint32_t>(offsets.size()));
-    for (const auto& step : graph.block_steps(bi)) {
-      row.clear();
-      switch (step.kind) {
-        case Step::Simple:
-          statement(classes, *step.stmt, row, skip_m);
-          break;
-        case Step::Close: {
-          const auto scope = graph.scope_symbols(step.scope);
-          row.insert(row.end(), scope.begin(), scope.begin() + step.count);
-          break;
+    for (const auto& child : st.m_Statements)
+    {
+        Statement(*child);
+    }
+    for (const Stmt* child : {st.m_Init.Get(), st.m_Body.Get(), st.m_Otherwise.Get(), st.m_Increment.Get()})
+    {
+        if (child)
+        {
+            Statement(*child);
         }
-        case Step::ArmExpr:
-          expression(classes, *step.arm->expr, row, skip_m);
-          break;
-        case Step::ArmGuard:
-          expression(classes, *step.arm->guard, row, skip_m);
-          break;
-        case Step::Return:
-        case Step::ReturnEval:
-          if (step.stmt->expr) {
-            expression(classes, *step.stmt->expr, row, skip_m);
-          }
-          break;
-        case Step::ReturnFinish:
-        default:  // Enter / Prune / ClearHeld / End: deaths only
-          break;
-      }
-      add(row);
     }
-    row.clear();
-    if (graph.blocks[bi].stmt &&
-        graph.blocks[bi].branch != borrow_cfg::ForwardBlock::Goto) {
-      statement(classes, *graph.blocks[bi].stmt, row, skip_m);
-    }
-    add(row);
-  }
-  offsets.push_back(static_cast<uint32_t>(defs.size()));
 }
 
-void StaticDefs::statement(MayDefs& classes, const Stmt& st,
-                           std::vector<int>& row, bool skip_m) {
-  if (st.symbol >= 0) {
-    row.push_back(st.symbol);
-  }
-  for (const E* e : {&st.place, &st.expr, &st.condition}) {
-    if (*e) {
-      expression(classes, **e, row, skip_m);
-    }
-  }
-  if (!skip_m && st.kind == Stmt::Assign) {
-    classes.slot_members(st, row);
-  }
-  // D419: `if let v = &opt` / `= r` binds into the referent (as a borrowed
-  // match).
-  if (!skip_m && st.kind == Stmt::IfLet && st.condition &&
-      st.condition->type.reference()) {
-    std::vector<int> scrutinee;
-    MayDefs::named(*st.condition, scrutinee);
-    for (const int symbol : scrutinee) {
-      classes.reach_members(symbol, row);
-    }
-  }
-}
-
-void StaticDefs::calls(MayDefs& classes, const Expr& e, std::vector<int>& row) {
-  // D419: a borrowed `match` scrutinee's payload bindings write the referent's
-  // local (the classes its references reach), like a call's `&mut` argument.
-  // sp6j slice 2: a read through a reference (`*q` of a Result) may write the
-  // referent (its result obligation is observed), so a dereference reaches like
-  // one too.
-  const bool borrowed =
-      (e.kind == Expr::Match || e.kind == Expr::Dereference) &&
-      !e.args.empty() && e.args[0] && e.args[0]->type.reference();
-  if (e.kind == Expr::Call || e.kind == Expr::MethodCall || borrowed) {
-    std::vector<int> args;
-    for (const auto& arg : e.args) {
-      if (arg) {
-        MayDefs::named(*arg, args);
-      }
-    }
-    for (const int symbol : args) {
-      classes.reach_members(symbol, row);
-    }
-  }
-  for (const auto& arg : e.args) {
-    if (arg) {
-      calls(classes, *arg, row);
-    }
-  }
-  for (const auto& arm : e.arms) {
-    if (arm->guard) {
-      calls(classes, *arm->guard, row);
-    }
-    if (arm->expr) {
-      calls(classes, *arm->expr, row);
-    }
-    if (arm->body) {  // RF2.d.2 (D1068): a value match's leaving block arm
-      for (const auto& st : arm->body->statements) {
-        if (!st) {
-          continue;
+StaticDefs::StaticDefs(MayDefs& classes, const BorrowCfg::Forward& graph, bool skipM)
+{
+    using BorrowCfg::Step;
+    std::vector<int> row;
+    for (uint32_t bi = 0; bi < graph.m_Blocks.size(); ++bi)
+    {
+        m_FirstRow.push_back(static_cast<uint32_t>(m_Offsets.size()));
+        for (const auto& step : graph.BlockSteps(bi))
+        {
+            row.clear();
+            switch (step.m_Kind)
+            {
+            case Step::Simple:
+                Statement(classes, *step.m_Stmt, row, skipM);
+                break;
+            case Step::Close:
+            {
+                const auto k_Scope = graph.ScopeSymbols(step.m_Scope);
+                row.insert(row.end(), k_Scope.begin(), k_Scope.begin() + step.m_Count);
+                break;
+            }
+            case Step::ArmExpr:
+                Expression(classes, *step.m_Arm->m_Expr, row, skipM);
+                break;
+            case Step::ArmGuard:
+                Expression(classes, *step.m_Arm->m_Guard, row, skipM);
+                break;
+            case Step::Return:
+            case Step::ReturnEval:
+                if (step.m_Stmt->m_Expr)
+                {
+                    Expression(classes, *step.m_Stmt->m_Expr, row, skipM);
+                }
+                break;
+            case Step::ReturnFinish:
+            default: // Enter / Prune / ClearHeld / End: deaths only
+                break;
+            }
+            Add(row);
         }
-        for (const E* inner : {&st->place, &st->expr, &st->condition}) {
-          if (*inner) {
-            calls(classes, **inner, row);
-          }
+        row.clear();
+        if (graph.m_Blocks[bi].m_Stmt && graph.m_Blocks[bi].m_Branch != BorrowCfg::ForwardBlock::Goto)
+        {
+            Statement(classes, *graph.m_Blocks[bi].m_Stmt, row, skipM);
         }
-        if (st->kind == Stmt::Assign) {
-          classes.slot_members(*st, row);
+        Add(row);
+    }
+    m_Offsets.push_back(static_cast<uint32_t>(m_Defs.size()));
+}
+
+void StaticDefs::Statement(MayDefs& classes, const Stmt& st, std::vector<int>& row, bool skipM)
+{
+    if (st.m_Symbol >= 0)
+    {
+        row.push_back(st.m_Symbol);
+    }
+    for (const E* e : {&st.m_Place, &st.m_Expr, &st.m_Condition})
+    {
+        if (*e)
+        {
+            Expression(classes, **e, row, skipM);
         }
-      }
     }
-  }
-}
-
-ShareForest::ShareForest(const borrow_cfg::Forward& graph,
-                         const StaticDefs& defs) {
-  const auto& blocks = graph.blocks;
-  const auto count = static_cast<uint32_t>(blocks.size());
-  std::vector<uint32_t> innermost(count, none), rep(count), stamp(count, none),
-      stack;
-  parent_.assign(count, none);
-  head_.assign(count, false);
-  for (uint32_t b = 0; b < count; ++b) {
-    rep[b] = b;
-  }
-  auto find = [&](uint32_t b) {
-    uint32_t root = b;
-    while (rep[root] != root) {
-      root = rep[root];
+    if (!skipM && st.m_Kind == Stmt::Assign)
+    {
+        classes.SlotMembers(st, row);
     }
-    while (rep[b] != root) {
-      b = std::exchange(rep[b], root);
-    }
-    return root;
-  };
-  for (uint32_t h = count; h-- > 0;) {
-    const auto preds = graph.block_predecessors(h);
-    if (!blocks[h].loop_head || preds.empty()) {
-      continue;
-    }
-    head_[h] = true;
-    innermost[h] = h;
-    stamp[h] = h;
-    for (size_t i = 1; i < preds.size(); ++i) {
-      const uint32_t x = find(preds[i].from);
-      if (stamp[x] != h) {
-        stamp[x] = h;
-        stack.push_back(x);
-      }
-    }
-    while (!stack.empty()) {
-      const uint32_t x = stack.back();
-      stack.pop_back();
-      if (head_[x]) {
-        parent_[x] = h;
-      } else {
-        innermost[x] = h;
-      }
-      rep[x] = h;
-      const auto x_preds = graph.block_predecessors(x);
-      units += 1 + x_preds.size();
-      for (const auto& edge : x_preds) {
-        const uint32_t y = find(edge.from);
-        if (stamp[y] != h) {
-          stamp[y] = h;
-          stack.push_back(y);
+    // D419: `if let v = &opt` / `= r` binds into the referent (as a borrowed
+    // match).
+    if (!skipM && st.m_Kind == Stmt::IfLet && st.m_Condition && st.m_Condition->m_Type.Reference())
+    {
+        std::vector<int> scrutinee;
+        MayDefs::Named(*st.m_Condition, scrutinee);
+        for (const int k_Symbol : scrutinee)
+        {
+            classes.ReachMembers(k_Symbol, row);
         }
-      }
     }
-    if (find(preds[0].from) == h) {  // irreducible: no sharing anywhere
-      head_.assign(count, false);
-      return;
-    }
-  }
-  // Layout (borrow/ssa.cc): each loop's blocks and inner loops in block order.
-  const uint32_t root = count;
-  std::vector<std::vector<uint32_t>> children(count + 1);
-  for (uint32_t b = 0; b < count; ++b) {
-    if (head_[b]) {
-      children[parent_[b] == none ? root : parent_[b]].push_back(count + 1 + b);
-      children[b].push_back(b);
-    } else {
-      children[innermost[b] == none ? root : innermost[b]].push_back(b);
-    }
-  }
-  position_.assign(count, none);
-  low_.assign(count, none);
-  high_.assign(count, 0);
-  uint32_t next_position = 0;
-  std::vector<std::pair<uint32_t, size_t>> walk{{root, 0}};
-  while (!walk.empty()) {
-    auto& [node, next] = walk.back();
-    if (next == children[node].size()) {
-      if (node != root && low_[node] != none) {
-        high_[node] = next_position - 1;
-      }
-      walk.pop_back();
-      continue;
-    }
-    const uint32_t item = children[node][next++];
-    if (item > count) {
-      low_[item - count - 1] = next_position;
-      walk.emplace_back(item - count - 1, 0);
-    } else {
-      position_[item] = next_position++;
-    }
-  }
-  units += count;
-  // Def positions per symbol, in layout order (sorted).
-  std::vector<uint32_t> order(count, none);
-  for (uint32_t b = 0; b < count; ++b) {
-    if (position_[b] != none) {
-      order[position_[b]] = b;
-    }
-  }
-  for (const uint32_t b : order) {
-    if (b == none) {
-      continue;
-    }
-    defs.each_symbol(b, [&](int symbol) {
-      ++units;
-      auto& at = positions_[symbol];
-      if (at.empty() || at.back() != position_[b]) {
-        at.push_back(position_[b]);
-      }
-    });
-  }
-  // top = outermost loop; link_top = the outermost head reached through linked
-  // loops.
-  top_.assign(count, none);
-  link_top_.assign(count, none);
-  for (uint32_t h = 0; h < count; ++h) {
-    if (!head_[h]) {
-      continue;
-    }
-    const uint32_t p = parent_[h];
-    top_[h] = p == none ? h : top_[p];
-    link_top_[h] =
-        p != none && linked(graph, innermost, h, p) ? link_top_[p] : h;
-  }
-  // Anticipated phis: per symbol and top-level loop T holding defs of it, the
-  // innermost loop L holding all of them (ranges nest: the first loop up from
-  // the first def's that spans the last); L's owner o != L -> o anticipates the
-  // symbol's phi on its first run, so the handle the loop nest copies never
-  // changes (inner heads then join into it).
-  auto loop_of = [&](uint32_t at) {
-    const uint32_t b = order[at];
-    return head_[b] ? b : innermost[b];
-  };
-  for (const auto& [symbol, at] : positions_) {
-    for (size_t i = 0; i < at.size();) {
-      const uint32_t first = loop_of(at[i]);
-      if (first == none) {
-        ++i;
-        continue;
-      }
-      const uint32_t top = top_[first];
-      size_t j = i;
-      while (j + 1 < at.size() && at[j + 1] <= high_[top]) {
-        ++j;
-      }
-      uint32_t loop = first;
-      while (high_[loop] < at[j]) {
-        ++units;
-        loop = parent_[loop];
-      }
-      owned_[link_top_[loop]].push_back(symbol);
-      i = j + 1;
-    }
-  }
-  for (auto& [head, symbols] : owned_) {
-    std::sort(symbols.begin(), symbols.end());
-  }
 }
 
-uint32_t ShareForest::owner(uint32_t h, int symbol) const {
-  if (h >= head_.size() || !head_[h] || link_top_[h] == h) {
-    return h;
-  }
-  const auto found = positions_.find(symbol);
-  if (found == positions_.end()) {
-    return h;
-  }
-  const uint32_t inner = defs_in(found->second, h);
-  if (inner == 0 || inner != defs_in(found->second, top_[h])) {
-    return h;
-  }
-  return link_top_[h];
+void StaticDefs::Calls(MayDefs& classes, const Expr& e, std::vector<int>& row)
+{
+    // D419: a borrowed `match` scrutinee's payload bindings write the referent's
+    // local (the classes its references reach), like a call's `&mut` argument.
+    // sp6j slice 2: a read through a reference (`*q` of a Result) may write the
+    // referent (its result obligation is observed), so a dereference reaches like
+    // one too.
+    const bool k_Borrowed = (e.m_Kind == Expr::Match || e.m_Kind == Expr::Dereference) && !e.m_Args.empty() &&
+                            e.m_Args[0] && e.m_Args[0]->m_Type.Reference();
+    if (e.m_Kind == Expr::Call || e.m_Kind == Expr::MethodCall || k_Borrowed)
+    {
+        std::vector<int> args;
+        for (const auto& arg : e.m_Args)
+        {
+            if (arg)
+            {
+                MayDefs::Named(*arg, args);
+            }
+        }
+        for (const int k_Symbol : args)
+        {
+            classes.ReachMembers(k_Symbol, row);
+        }
+    }
+    for (const auto& arg : e.m_Args)
+    {
+        if (arg)
+        {
+            Calls(classes, *arg, row);
+        }
+    }
+    for (const auto& arm : e.m_Arms)
+    {
+        if (arm->m_Guard)
+        {
+            Calls(classes, *arm->m_Guard, row);
+        }
+        if (arm->m_Expr)
+        {
+            Calls(classes, *arm->m_Expr, row);
+        }
+        if (arm->m_Body)
+        { // RF2.d.2 (D1068): a value match's leaving block arm
+            for (const auto& st : arm->m_Body->m_Statements)
+            {
+                if (!st)
+                {
+                    continue;
+                }
+                for (const E* inner : {&st->m_Place, &st->m_Expr, &st->m_Condition})
+                {
+                    if (*inner)
+                    {
+                        Calls(classes, **inner, row);
+                    }
+                }
+                if (st->m_Kind == Stmt::Assign)
+                {
+                    classes.SlotMembers(*st, row);
+                }
+            }
+        }
+    }
 }
 
-bool ShareForest::linked(const borrow_cfg::Forward& graph,
-                         const std::vector<uint32_t>& innermost, uint32_t h,
-                         uint32_t p) {
-  const auto head_succs = graph.block_successors(h);
-  const auto outer_preds = graph.block_predecessors(p);
-  if (outer_preds.size() != 2 || head_succs.size() != 2) {
-    return false;
-  }
-  const uint32_t latch = outer_preds[1].from;
-  uint32_t at = head_succs[1];
-  for (;;) {
-    ++units;
-    if (at >= innermost.size() || innermost[at] != p || head_[at]) {
-      return false;
+ShareForest::ShareForest(const BorrowCfg::Forward& graph, const StaticDefs& defs)
+{
+    const auto& blocks = graph.m_Blocks;
+    const auto k_Count = static_cast<uint32_t>(blocks.size());
+    std::vector<uint32_t> innermost(k_Count, k_None);
+    std::vector<uint32_t> rep(k_Count);
+    std::vector<uint32_t> stamp(k_Count, k_None);
+    std::vector<uint32_t> stack;
+    m_Parent.assign(k_Count, k_None);
+    m_Head.assign(k_Count, false);
+    for (uint32_t b = 0; b < k_Count; ++b)
+    {
+        rep[b] = b;
     }
-    if (at == latch) {
-      return true;
+    auto find = [&](uint32_t b)
+    {
+        uint32_t root = b;
+        while (rep[root] != root)
+        {
+            root = rep[root];
+        }
+        while (rep[b] != root)
+        {
+            b = std::exchange(rep[b], root);
+        }
+        return root;
+    };
+    for (uint32_t h = k_Count; h-- > 0;)
+    {
+        const auto k_Preds = graph.BlockPredecessors(h);
+        if (!blocks[h].m_LoopHead || k_Preds.empty())
+        {
+            continue;
+        }
+        m_Head[h] = true;
+        innermost[h] = h;
+        stamp[h] = h;
+        for (size_t i = 1; i < k_Preds.size(); ++i)
+        {
+            const uint32_t k_X = find(k_Preds[i].m_From);
+            if (stamp[k_X] != h)
+            {
+                stamp[k_X] = h;
+                stack.push_back(k_X);
+            }
+        }
+        while (!stack.empty())
+        {
+            const uint32_t k_X = stack.back();
+            stack.pop_back();
+            if (m_Head[k_X])
+            {
+                m_Parent[k_X] = h;
+            }
+            else
+            {
+                innermost[k_X] = h;
+            }
+            rep[k_X] = h;
+            const auto k_XPreds = graph.BlockPredecessors(k_X);
+            m_Units += 1 + k_XPreds.size();
+            for (const auto& edge : k_XPreds)
+            {
+                const uint32_t k_Y = find(edge.m_From);
+                if (stamp[k_Y] != h)
+                {
+                    stamp[k_Y] = h;
+                    stack.push_back(k_Y);
+                }
+            }
+        }
+        if (find(k_Preds[0].m_From) == h)
+        { // irreducible: no sharing anywhere
+            m_Head.assign(k_Count, false);
+            return;
+        }
     }
-    const auto succs = graph.block_successors(at);
-    if (succs.size() != 1) {
-      return false;
+    // Layout (borrow/ssa.cc): each loop's blocks and inner loops in block order.
+    const uint32_t k_Root = k_Count;
+    std::vector<std::vector<uint32_t>> children(k_Count + 1);
+    for (uint32_t b = 0; b < k_Count; ++b)
+    {
+        if (m_Head[b])
+        {
+            children[m_Parent[b] == k_None ? k_Root : m_Parent[b]].push_back(k_Count + 1 + b);
+            children[b].push_back(b);
+        }
+        else
+        {
+            children[innermost[b] == k_None ? k_Root : innermost[b]].push_back(b);
+        }
     }
-    at = succs[0];
-  }
+    m_Position.assign(k_Count, k_None);
+    m_Low.assign(k_Count, k_None);
+    m_High.assign(k_Count, 0);
+    uint32_t nextPosition = 0;
+    std::vector<std::pair<uint32_t, size_t>> walk{{k_Root, 0}};
+    while (!walk.empty())
+    {
+        auto& [node, next] = walk.back();
+        if (next == children[node].size())
+        {
+            if (node != k_Root && m_Low[node] != k_None)
+            {
+                m_High[node] = nextPosition - 1;
+            }
+            walk.pop_back();
+            continue;
+        }
+        const uint32_t k_Item = children[node][next++];
+        if (k_Item > k_Count)
+        {
+            m_Low[k_Item - k_Count - 1] = nextPosition;
+            walk.emplace_back(k_Item - k_Count - 1, 0);
+        }
+        else
+        {
+            m_Position[k_Item] = nextPosition++;
+        }
+    }
+    m_Units += k_Count;
+    // Def positions per symbol, in layout order (sorted).
+    std::vector<uint32_t> order(k_Count, k_None);
+    for (uint32_t b = 0; b < k_Count; ++b)
+    {
+        if (m_Position[b] != k_None)
+        {
+            order[m_Position[b]] = b;
+        }
+    }
+    for (const uint32_t k_B : order)
+    {
+        if (k_B == k_None)
+        {
+            continue;
+        }
+        defs.EachSymbol(k_B,
+                        [&](int symbol)
+                        {
+                            ++m_Units;
+                            auto& at = m_Positions[symbol];
+                            if (at.empty() || at.back() != m_Position[k_B])
+                            {
+                                at.push_back(m_Position[k_B]);
+                            }
+                        });
+    }
+    // top = outermost loop; link_top = the outermost head reached through linked
+    // loops.
+    m_Top.assign(k_Count, k_None);
+    m_LinkTop.assign(k_Count, k_None);
+    for (uint32_t h = 0; h < k_Count; ++h)
+    {
+        if (!m_Head[h])
+        {
+            continue;
+        }
+        const uint32_t k_P = m_Parent[h];
+        m_Top[h] = k_P == k_None ? h : m_Top[k_P];
+        m_LinkTop[h] = k_P != k_None && Linked(graph, innermost, h, k_P) ? m_LinkTop[k_P] : h;
+    }
+    // Anticipated phis: per symbol and top-level loop T holding defs of it, the
+    // innermost loop L holding all of them (ranges nest: the first loop up from
+    // the first def's that spans the last); L's owner o != L -> o anticipates the
+    // symbol's phi on its first run, so the handle the loop nest copies never
+    // changes (inner heads then join into it).
+    auto loopOf = [&](uint32_t at)
+    {
+        const uint32_t k_B = order[at];
+        return m_Head[k_B] ? k_B : innermost[k_B];
+    };
+    for (const auto& [k_Symbol, k_At] : m_Positions)
+    {
+        for (size_t i = 0; i < k_At.size();)
+        {
+            const uint32_t k_First = loopOf(k_At[i]);
+            if (k_First == k_None)
+            {
+                ++i;
+                continue;
+            }
+            const uint32_t k_Top = m_Top[k_First];
+            size_t j = i;
+            while (j + 1 < k_At.size() && k_At[j + 1] <= m_High[k_Top])
+            {
+                ++j;
+            }
+            uint32_t loop = k_First;
+            while (m_High[loop] < k_At[j])
+            {
+                ++m_Units;
+                loop = m_Parent[loop];
+            }
+            m_Owned[m_LinkTop[loop]].push_back(k_Symbol);
+            i = j + 1;
+        }
+    }
+    for (auto& [k_Head, symbols] : m_Owned)
+    {
+        std::sort(symbols.begin(), symbols.end());
+    }
 }
 
-}  // namespace Agni::borrow_internal
+auto ShareForest::Owner(uint32_t h, int symbol) const -> uint32_t
+{
+    if (h >= m_Head.size() || !m_Head[h] || m_LinkTop[h] == h)
+    {
+        return h;
+    }
+    const auto k_Found = m_Positions.find(symbol);
+    if (k_Found == m_Positions.end())
+    {
+        return h;
+    }
+    const uint32_t k_Inner = DefsIn(k_Found->second, h);
+    if (k_Inner == 0 || k_Inner != DefsIn(k_Found->second, m_Top[h]))
+    {
+        return h;
+    }
+    return m_LinkTop[h];
+}
+
+auto ShareForest::Linked(const BorrowCfg::Forward& graph, const std::vector<uint32_t>& innermost, uint32_t h,
+                         uint32_t p) -> bool
+{
+    const auto k_HeadSuccs = graph.BlockSuccessors(h);
+    const auto k_OuterPreds = graph.BlockPredecessors(p);
+    if (k_OuterPreds.size() != 2 || k_HeadSuccs.size() != 2)
+    {
+        return false;
+    }
+    const uint32_t k_Latch = k_OuterPreds[1].m_From;
+    uint32_t at = k_HeadSuccs[1];
+    for (;;)
+    {
+        ++m_Units;
+        if (at >= innermost.size() || innermost[at] != p || m_Head[at])
+        {
+            return false;
+        }
+        if (at == k_Latch)
+        {
+            return true;
+        }
+        const auto k_Succs = graph.BlockSuccessors(at);
+        if (k_Succs.size() != 1)
+        {
+            return false;
+        }
+        at = k_Succs[0];
+    }
+}
+
+} // namespace Agni::BorrowInternal

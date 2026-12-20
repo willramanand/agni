@@ -68,8 +68,8 @@ std::string EncodeProgramTables(const ProgramTablesBlob& pt) {
   w.WriteVarUint(pt.nominal_layouts.size());
   for (const auto& [k, lay] : pt.nominal_layouts) {
     w.WriteRawString(k);
-    w.WriteVarUint(lay.size);
-    w.WriteVarUint(lay.align);
+    w.WriteVarUint(lay.m_Size);
+    w.WriteVarUint(lay.m_Align);
   }
   w.WriteVarUint(pt.nominal_depths.size());
   for (const auto& [k, d] : pt.nominal_depths) {
@@ -108,8 +108,8 @@ bool DecodeProgramTables(std::string_view bytes, ProgramTablesBlob& pt) {
     for (size_t i = 0; i < n; ++i) {
       std::string k = r.ReadRawString();
       StorageLayout lay;
-      lay.size = r.ReadVarUint();
-      lay.align = r.ReadVarUint();
+      lay.m_Size = r.ReadVarUint();
+      lay.m_Align = r.ReadVarUint();
       if (r.failed_) {
         return false;
       }

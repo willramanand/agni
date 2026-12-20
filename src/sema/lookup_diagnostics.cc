@@ -63,19 +63,19 @@ std::string_view ImportFacade(std::string_view name, bool type) {
 std::optional<ReviewedFix> FacadeImport(Program& program, const Unit& unit,
                                         const std::string& name,
                                         std::string_view facade, Span span) {
-  const auto& source = *unit.source;
-  if (!program.check_index || !can_import_name(unit, name)) {
+  const auto& source = *unit.m_Source;
+  if (!program.m_CheckIndex || !can_import_name(unit, name)) {
     return std::nullopt;
   }
   std::string path(facade);
   path += "::" + name;
   size_t last = 0;
-  for (const auto& item : unit.module.imports) {
-    if (item.alias == name ||
-        (item.path.starts_with("std.") && item.path.ends_with("." + name))) {
+  for (const auto& item : unit.m_Module.m_Imports) {
+    if (item.m_Alias == name ||
+        (item.m_Path.starts_with("std.") && item.m_Path.ends_with("." + name))) {
       return std::nullopt;
     }
-    last = std::max(last, item.span.m_End);
+    last = std::max(last, item.m_Span.m_End);
   }
   const auto where = import_position(source.m_Text, last);
   if (where.top || where.at > span.m_Start) {
@@ -84,7 +84,7 @@ std::optional<ReviewedFix> FacadeImport(Program& program, const Unit& unit,
   return ReviewedFix{
       "Import " + path,
       source.m_Path,
-      program.check_index->EditHash(source),
+      program.m_CheckIndex->EditHash(source),
       {{{where.at, where.at}, where.line("import " + path + ';')}}};
 }
 
@@ -111,10 +111,10 @@ Diagnostic MissingName(const Source& source, diagnostic_rules::Rule rule,
 // argument anchors the written name, even for nested or qualified types.
 Span GenericNameSpan(const Source& source, const std::string& path,
                      const TypeArguments& args, Span fallback) {
-  if (args.empty() || args.front().resolved) {
+  if (args.empty() || args.front().m_Resolved) {
     return fallback;
   }
-  const auto before = args.front().span.m_Start;
+  const auto before = args.front().m_Span.m_Start;
   const auto name = path.substr(path.rfind('.') + 1);
   auto at = IdentifierBefore(source.m_Text, before, '<');
   if (!at.m_End || source.m_Text.compare(at.m_Start, at.m_End - at.m_Start, name) != 0) {
@@ -125,10 +125,10 @@ Span GenericNameSpan(const Source& source, const std::string& path,
   return at.m_End ? at : fallback;
 }
 std::string GenericPath(const Expr& e) {
-  return e.type_args_on_type ? e.text.substr(0, e.text.rfind('.')) : e.text;
+  return e.m_TypeArgsOnType ? e.m_Text.substr(0, e.m_Text.rfind('.')) : e.m_Text;
 }
 Span GenericNameSpan(const Source& source, const Expr& e) {
-  return GenericNameSpan(source, GenericPath(e), *e.type_args, e.span);
+  return GenericNameSpan(source, GenericPath(e), *e.m_TypeArgs, e.m_Span);
 }
 // After lookup fails, spelling can suggest an import but cannot establish a
 // lang item.

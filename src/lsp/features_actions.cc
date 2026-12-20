@@ -92,8 +92,8 @@ Json Server::CodeActions(Document& document, const Json& params) {
   std::optional<TextScan> scan;  // lazily, once per request
   const Unit* root = nullptr;
   if (analysis->program) {
-    for (const auto& unit : analysis->program->units) {
-      if (unit->source->m_Path == source.m_Path) {
+    for (const auto& unit : analysis->program->m_Units) {
+      if (unit->m_Source->m_Path == source.m_Path) {
         root = unit.get();
       }
     }

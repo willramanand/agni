@@ -13,7 +13,8 @@
 #include "source/Span.hpp"
 #include "target.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 struct SnapshotProvider;
 struct BodySkips;
@@ -24,40 +25,38 @@ struct SourceProvider;
 
 // All callbacks can run on worker threads. A hit returns validated source,
 // while a miss can still return bytes requiring source validation.
-struct ModuleReuse {
-  bool (*lookup)(const std::filesystem::path&, size_t, ModuleAstLookup&);
-  bool (*decode)(const BodySkips*, const std::filesystem::path&,
-                 const ModuleAstLookup&, const Source&, Module&);
-  void (*store)(const std::filesystem::path&, const FileStatMeta&,
-                const Source&, const std::vector<Span>&, const Module&);
+struct ModuleReuse
+{
+    bool (*m_Lookup)(const std::filesystem::path&, size_t, ModuleAstLookup&);
+    bool (*m_Decode)(const BodySkips*, const std::filesystem::path&, const ModuleAstLookup&, const Source&, Module&);
+    void (*m_Store)(const std::filesystem::path&, const FileStatMeta&, const Source&, const std::vector<Span>&,
+                    const Module&);
 };
 
 // Borrowed through the synchronous walk, including its prefetch workers.
-struct DiscoveryInputs {
-  const SourceProvider* sources = nullptr;
-  const BodySkips* skips = nullptr;
-  bool keep_partial = false;
-  bool decl_only_std = false;
-  std::string_view label_override = {};
+struct DiscoveryInputs
+{
+    const SourceProvider* m_Sources = nullptr;
+    const BodySkips* m_Skips = nullptr;
+    bool m_KeepPartial = false;
+    bool m_DeclOnlyStd = false;
+    std::string_view m_LabelOverride = {};
 };
 
-enum class LoadOutcome {
-  kOk,
-  kStopped,
-  kCancelled,
+enum class LoadOutcome
+{
+    Ok,
+    Stopped,
+    Cancelled,
 };
 
-[[nodiscard]] LoadOutcome TryDiscoverModules(
-    Source& entry, Module module, const std::filesystem::path& root,
-    const SourcePlan* plan, const BuildConfig& build, const ModuleReuse& reuse,
-    LoadObserver& observer, SnapshotProvider& snapshots,
-    const DiscoveryInputs& inputs, Program& out);
+[[nodiscard]]
+auto TryDiscoverModules(Source& entry, Module module, const std::filesystem::path& root, const SourcePlan* plan,
+                        const BuildConfig& build, const ModuleReuse& reuse, LoadObserver& observer,
+                        SnapshotProvider& snapshots, const DiscoveryInputs& inputs, Program& out) -> LoadOutcome;
 
-Program DiscoverModules(Source& entry, Module module,
-                        const std::filesystem::path& root,
-                        const SourcePlan* plan, const BuildConfig& build,
-                        const ModuleReuse& reuse, LoadObserver& observer,
-                        SnapshotProvider& snapshots,
-                        const DiscoveryInputs& inputs);
+auto DiscoverModules(Source& entry, Module module, const std::filesystem::path& root, const SourcePlan* plan,
+                     const BuildConfig& build, const ModuleReuse& reuse, LoadObserver& observer,
+                     SnapshotProvider& snapshots, const DiscoveryInputs& inputs) -> Program;
 
-}  // namespace Agni
+} // namespace Agni

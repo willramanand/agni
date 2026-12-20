@@ -34,27 +34,27 @@ void CheckInputs() {
   Agni::Program program;
   for (auto* source : {&root, &imported}) {
     auto unit = std::make_unique<Agni::Unit>();
-    unit->source = source;
-    program.units.push_back(std::move(unit));
+    unit->m_Source = source;
+    program.m_Units.push_back(std::move(unit));
   }
-  auto& module = program.units.back()->module;
-  module.name = "imported";
-  auto& system = module.globals.emplace_back();
-  system.c_extern = true;
-  auto& names = system.annotations.emplace_back();
-  names.space = "link";
-  names.name = "library";
-  names.text = "pthread";
-  names.more_texts = {"dl", "pthread"};
-  auto& vendor = module.functions.emplace_back();
-  vendor.c_abi = Agni::Function::CAbi::Extern;
-  auto& library = vendor.annotations.emplace_back();
-  library.space = "link";
-  library.name = "library";
-  library.text = "sqlite";
-  auto& marker = vendor.annotations.emplace_back();
-  marker.space = "link";
-  marker.name = "vendor";
+  auto& module = program.m_Units.back()->m_Module;
+  module.m_Name = "imported";
+  auto& system = module.m_Globals.emplace_back();
+  system.m_CExtern = true;
+  auto& names = system.m_Annotations.emplace_back();
+  names.m_Space = "link";
+  names.m_Name = "library";
+  names.m_Text = "pthread";
+  names.m_MoreTexts = {"dl", "pthread"};
+  auto& vendor = module.m_Functions.emplace_back();
+  vendor.m_CAbi = Agni::Function::CAbi::Extern;
+  auto& library = vendor.m_Annotations.emplace_back();
+  library.m_Space = "link";
+  library.m_Name = "library";
+  library.m_Text = "sqlite";
+  auto& marker = vendor.m_Annotations.emplace_back();
+  marker.m_Space = "link";
+  marker.m_Name = "vendor";
   Require(Agni::ValidateDeclaredLinkLibraries(program),
           "valid library rejected");
   Agni::Partition partition;
@@ -73,7 +73,7 @@ void CheckInputs() {
   Require(lookups == 1 && selected->system_links ==
                               std::vector<std::string>{"pthread", "dl"},
           "system link order, uniqueness and lazy lookup");
-  names.text = "../invalid";
+  names.m_Text = "../invalid";
   Require(!Agni::ValidateDeclaredLinkLibraries(program),
           "invalid library accepted");
   Require(root.m_Diagnostics.size() == 1 && imported.m_Diagnostics.size() == 1 &&

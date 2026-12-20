@@ -24,14 +24,14 @@ namespace
 auto PointerShape(const Type& pointer, std::string_view linkName) -> Function
 {
     Function shape;
-    shape.result = *pointer.element;
-    for (const auto& param : *pointer.params)
+    shape.m_Result = *pointer.m_Element;
+    for (const auto& param : *pointer.m_Params)
     {
         Agni::Parameter p{};
-        p.type = param;
-        shape.parameters.push_back(std::move(p));
+        p.m_Type = param;
+        shape.m_Parameters.push_back(std::move(p));
     }
-    shape.link_name = std::string(linkName);
+    shape.m_LinkName = std::string(linkName);
     return shape;
 }
 
@@ -174,7 +174,7 @@ auto Backend::GetOnceThunk(const Type& env, const std::string& closure) -> std::
         }
         return k_Name;
     }
-    if (env.fn_pointer())
+    if (env.FnPointer())
     {
         const Callee k_Target = closure.empty() ? signature(PointerShape(env, "fnptr")) : module.callee(closure);
         const std::string k_Name =
@@ -195,8 +195,8 @@ auto Backend::GetOnceThunk(const Type& env, const std::string& closure) -> std::
         // by value (body-FnOnce: one Scalar / Indirect parameter or its Direct leaves).
         Callee thunk = module.callee(realClosure);
         size_t lead = 1;
-        const auto k_Found = program.structures->find(env.name.str());
-        if (k_Found != program.structures->end() && k_Found->second->closure_once && passing(env) == Passing::Direct)
+        const auto k_Found = program.m_Structures->find(env.m_Name.Str());
+        if (k_Found != program.m_Structures->end() && k_Found->second->m_ClosureOnce && passing(env) == Passing::Direct)
         {
             lead = types.leaves(ir(env)).size();
         }
@@ -214,7 +214,7 @@ auto Backend::GetOnceThunk(const Type& env, const std::string& closure) -> std::
         thunk.param_attributes.insert(thunk.param_attributes.begin(), Attributes{});
         thunk.foreign = false;
         module.declare(thunk);
-        if (env.needs_cleanup())
+        if (env.NeedsCleanup())
         {
             drop_name(env); // queued before the drop glue loop ends
         }
@@ -275,7 +275,7 @@ void Backend::EmitOnceThunk(const OnceThunk& thunk)
         close_function();
         return;
     }
-    if (thunk.env.fn_pointer())
+    if (thunk.env.FnPointer())
     {
         const Callee k_Target =
             thunk.closure.empty() ? signature(PointerShape(thunk.env, "fnptr")) : module.callee(thunk.closure);
@@ -352,8 +352,8 @@ void Backend::EmitOnceThunk(const OnceThunk& thunk)
         begin(callBlock);
     }
     const Addr k_Env{pointer.ref, ir(thunk.env), pointer.ref}; // the box or caller slot holding the env
-    const auto k_Found = program.structures->find(thunk.env.name.str());
-    const bool k_Once = k_Found != program.structures->end() && k_Found->second->closure_once;
+    const auto k_Found = program.m_Structures->find(thunk.env.m_Name.Str());
+    const bool k_Once = k_Found != program.m_Structures->end() && k_Found->second->m_ClosureOnce;
     std::vector<Arg> arguments;
     if (!k_Once)
     {
@@ -386,7 +386,7 @@ void Backend::EmitOnceThunk(const OnceThunk& thunk)
     {
         result = fn.call(k_Target, arguments);
     }
-    if (!k_Once && thunk.env.needs_cleanup())
+    if (!k_Once && thunk.env.NeedsCleanup())
     {
         drop_at(thunk.env, k_Env);
     }

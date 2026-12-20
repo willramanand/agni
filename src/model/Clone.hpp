@@ -2,10 +2,11 @@
 
 #include "model/Ast.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
-S clone_editor_body(const Stmt& body);
-E clone_ast_expr(const Expr& e);
-S clone_ast_stmt(const Stmt& s);
+auto CloneEditorBody(const Stmt& body) -> S;
+auto CloneAstExpr(const Expr& e) -> E;
+auto CloneAstStmt(const Stmt& s) -> S;
 
-}  // namespace Agni
+} // namespace Agni

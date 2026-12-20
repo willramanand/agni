@@ -21,410 +21,493 @@
 #include "source/Span.hpp"
 #include "target.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
-bool EvaluateTarget(const TargetPredicate& condition,
-                    const BuildConfig& build) {
-  const auto& target = *build.target;
-  switch (condition.kind) {
+auto EvaluateTarget(const TargetPredicate& condition, const BuildConfig& build) -> bool
+{
+    const auto& target = *build.target;
+    switch (condition.m_Kind)
+    {
     case TargetPredicate::Any:
-      return std::any_of(condition.children.begin(), condition.children.end(),
-                         [&](const TargetPredicate& child) {
-                           return EvaluateTarget(child, build);
-                         });
+        return std::any_of(condition.m_Children.begin(), condition.m_Children.end(),
+                           [&](const TargetPredicate& child)
+                           {
+                               return EvaluateTarget(child, build);
+                           });
     case TargetPredicate::All:
-      return EvaluateTarget(condition.children, build);
+        return EvaluateTarget(condition.m_Children, build);
     case TargetPredicate::Not:
-      return !condition.children.empty() &&
-             !EvaluateTarget(condition.children.front(), build);
+        return !condition.m_Children.empty() && !EvaluateTarget(condition.m_Children.front(), build);
     case TargetPredicate::Leaf:
-      break;
-  }
-  const std::string_view predicate = condition.predicate,
-                         value = condition.value;
-  if (predicate == "os") {
-    return value == target.os;
-  }
-  if (predicate == "arch") {
-    return value == target.arch;
-  }
-  if (predicate == "family") {
-    return target.family(value);
-  }
-  if (predicate == "abi") {
-    return value == target.abi;
-  }
-  if (predicate == "env") {
-    return value == target.environment;
-  }
-  if (predicate == "endian") {
-    return value == "little";  // every configured profile is little-endian
-  }
-  if (predicate == "pointer_width") {
-    return value == std::to_string(target.pointer_bits);
-  }
-  if (predicate == "build::profile") {
-    return build.profile(value);
-  }
-  if (predicate == "build::feature") {
-    return build.feature(value);
-  }
-  if (predicate == "build::test") {
-    return build.test_build;
-  }
-  if (predicate == "feature") {
-    return build.target_feature(value);
-  }
-  return false;
-}
-bool EvaluateTarget(const std::vector<TargetPredicate>& conditions,
-                    const BuildConfig& build) {
-  return std::all_of(conditions.begin(), conditions.end(),
-                     [&](const TargetPredicate& condition) {
-                       return EvaluateTarget(condition, build);
-                     });
-}
-std::string TargetConditionText(const TargetPredicate& condition) {
-  if (condition.kind == TargetPredicate::Leaf) {
-    if (condition.predicate == "build::test") {
-      return "build::test";
+        break;
     }
-    return condition.predicate + "(" + Agni::Support::JsonString(condition.value) + ")";
-  }
-  std::string text = condition.kind == TargetPredicate::Any   ? "any("
-                     : condition.kind == TargetPredicate::All ? "all("
-                                                              : "not(";
-  for (size_t i = 0; i < condition.children.size(); ++i) {
-    text += (i ? ", " : "") + TargetConditionText(condition.children[i]);
-  }
-  return text + ")";
-}
-std::string TargetAnnotationText(const TargetPredicate& condition) {
-  return (condition.predicate.starts_with("build::") ? "@" : "@target::") +
-         TargetConditionText(condition);
-}
-bool TrySelectTarget(Source& source, Module& module,
-                     const TargetDescription& target,
-                     std::vector<Span>& inactive_spans) {
-  return TrySelectTarget(source, module, BuildConfig{&target}, inactive_spans);
-}
-void SelectTarget(Source& source, Module& module,
-                  const TargetDescription& target,
-                  std::vector<Span>& inactive_spans) {
-  if (!TrySelectTarget(source, module, target, inactive_spans)) {
-    SetThreadBail(ThreadBailKind::Stop);
-  }
-}
-void SelectTarget(Source& source, Module& module, const BuildConfig& build,
-                  std::vector<Span>& inactive_spans) {
-  if (!TrySelectTarget(source, module, build, inactive_spans)) {
-    SetThreadBail(ThreadBailKind::Stop);
-  }
-}
-bool TrySelectTarget(Source& source, Module& module, const BuildConfig& build,
-                     std::vector<Span>& inactive_spans) {
-  const auto& target = *build.target;
-  bool failed = false;
-  // H5.3b E0804 (spec 16 rule 4): an undeclared feature name; a `pub` item a
-  // feature can switch off (feature under an odd number of `not`s: features are
-  // additive). Checked on every item, active or not, so the verdict is the same
-  // in every configuration. H5.3a slice 2: the same walk records each build
-  // leaf's value (condition_inputs).
-  std::set<std::string> inputs;
-  auto features = [&](const auto& self, const TargetPredicate& condition,
-                      bool negated, bool visible) -> void {
-    if (failed) {
-      return;
+    const std::string_view k_Predicate = condition.m_Predicate;
+    const std::string_view k_Value = condition.m_Value;
+    if (k_Predicate == "os")
+    {
+        return k_Value == target.os;
     }
-    if (condition.kind != TargetPredicate::Leaf) {
-      for (const auto& child : condition.children) {
-        self(self, child, negated != (condition.kind == TargetPredicate::Not),
-             visible);
-        if (failed) {
-          return;
+    if (k_Predicate == "arch")
+    {
+        return k_Value == target.arch;
+    }
+    if (k_Predicate == "family")
+    {
+        return target.family(k_Value);
+    }
+    if (k_Predicate == "abi")
+    {
+        return k_Value == target.abi;
+    }
+    if (k_Predicate == "env")
+    {
+        return k_Value == target.environment;
+    }
+    if (k_Predicate == "endian")
+    {
+        return k_Value == "little"; // every configured profile is little-endian
+    }
+    if (k_Predicate == "pointer_width")
+    {
+        return k_Value == std::to_string(target.pointer_bits);
+    }
+    if (k_Predicate == "build::profile")
+    {
+        return build.profile(k_Value);
+    }
+    if (k_Predicate == "build::feature")
+    {
+        return build.feature(k_Value);
+    }
+    if (k_Predicate == "build::test")
+    {
+        return build.test_build;
+    }
+    if (k_Predicate == "feature")
+    {
+        return build.target_feature(k_Value);
+    }
+    return false;
+}
+auto EvaluateTarget(const std::vector<TargetPredicate>& conditions, const BuildConfig& build) -> bool
+{
+    return std::all_of(conditions.begin(), conditions.end(),
+                       [&](const TargetPredicate& condition)
+                       {
+                           return EvaluateTarget(condition, build);
+                       });
+}
+auto TargetConditionText(const TargetPredicate& condition) -> std::string
+{
+    if (condition.m_Kind == TargetPredicate::Leaf)
+    {
+        if (condition.m_Predicate == "build::test")
+        {
+            return "build::test";
         }
-      }
-      return;
+        return condition.m_Predicate + "(" + Agni::Support::JsonString(condition.m_Value) + ")";
     }
-    if (condition.predicate == "build::profile") {
-      inputs.insert("profile:" + condition.value +
-                    (build.profile(condition.value) ? "=1" : "=0"));
-      return;
+    std::string text = condition.m_Kind == TargetPredicate::Any   ? "any("
+                       : condition.m_Kind == TargetPredicate::All ? "all("
+                                                                  : "not(";
+    for (size_t i = 0; i < condition.m_Children.size(); ++i)
+    {
+        text += (i ? ", " : "") + TargetConditionText(condition.m_Children[i]);
     }
-    if (condition.predicate == "build::test") {
-      inputs.insert(build.test_build ? "test=1" : "test=0");
-      return;
+    return text + ")";
+}
+auto TargetAnnotationText(const TargetPredicate& condition) -> std::string
+{
+    return (condition.m_Predicate.starts_with("build::") ? "@" : "@target::") + TargetConditionText(condition);
+}
+auto TrySelectTarget(Source& source, Module& module, const TargetDescription& target, std::vector<Span>& inactiveSpans)
+    -> bool
+{
+    return TrySelectTarget(source, module, BuildConfig{&target}, inactiveSpans);
+}
+void SelectTarget(Source& source, Module& module, const TargetDescription& target, std::vector<Span>& inactiveSpans)
+{
+    if (!TrySelectTarget(source, module, target, inactiveSpans))
+    {
+        SetThreadBail(ThreadBailKind::Stop);
     }
-    if (condition.predicate != "build::feature") {
-      return;
+}
+void SelectTarget(Source& source, Module& module, const BuildConfig& build, std::vector<Span>& inactiveSpans)
+{
+    if (!TrySelectTarget(source, module, build, inactiveSpans))
+    {
+        SetThreadBail(ThreadBailKind::Stop);
     }
-    inputs.insert("feature:" + condition.value +
-                  (build.feature(condition.value) ? "=1" : "=0"));
-    if (build.features_declared &&
-        std::find(build.declared_features.begin(),
-                  build.declared_features.end(),
-                  condition.value) == build.declared_features.end()) {
-      RecordFailure(
-          source, Diagnostic{"E0804",
-                             "feature '" + condition.value +
-                                 "' is not declared by this package",
-                             condition.span, source.Locate(condition.span)});
-      failed = true;
-      return;
-    }
-    if (negated && visible) {
-      RecordFailure(
-          source, Diagnostic{"E0804",
-                             "a `pub` item may not be removed by enabling "
-                             "feature '" +
-                                 condition.value + "' (features are additive)",
-                             condition.span, source.Locate(condition.span)});
-      failed = true;
-      return;
-    }
-  };
-  auto matches = [&](const auto& declaration) {
-    bool visible = false;
-    if constexpr (requires { declaration.public_symbol; }) {
-      visible = declaration.public_symbol;
-    }
-    for (const auto& condition : declaration.target_conditions) {
-      features(features, condition, false, visible);
-      if (failed) {
-        return false;
-      }
-    }
-    return EvaluateTarget(declaration.target_conditions, build);
-  };
-  if (!module.target_conditions.empty()) {
-    for (const auto& condition : module.target_conditions) {
-      features(features, condition, false, false);
-      if (failed) {
-        return false;
-      }
-    }
-    if (!EvaluateTarget(module.target_conditions, build)) {
-      // RF1.b (D1030): the whole module is inactive: loaded but empty (no
-      // declarations, no imports opened, no embeds read).
-      Module gated;
-      gated.name = std::move(module.name);
-      gated.declared_std_root = module.declared_std_root;
-      gated.doc = module.doc;
-      gated.target_conditions = std::move(module.target_conditions);
-      gated.inactive = true;
-      gated.condition_inputs.assign(inputs.begin(), inputs.end());
-      module = std::move(gated);
-      inactive_spans.push_back({0, source.m_Text.size()});
-      return true;
-    }
-  }
-  std::vector<Span> removed;
-  // H5.4: inner blocks come first, so a block is emptied only after the blocks
-  // inside it were visited (their pointers stay valid); declarations are
-  // filtered after this.
-  for (auto& site : module.condition_blocks) {
-    const auto& conditions =
-        site.arm ? site.arm->target_conditions : site.conditions;
-    for (const auto& condition : conditions) {
-      features(features, condition, false, false);
-      if (failed) {
-        return false;
-      }
-    }
-    if (EvaluateTarget(conditions, build)) {
-      continue;
-    }
-    const Span span = site.arm ? site.arm->span : site.block->span;
-    inactive_spans.push_back(span);
-    removed.push_back(span);
-    if (site.arm) {
-      std::erase_if(site.match->arms,
-                    [&](const auto& arm) { return arm.get() == site.arm; });
-    } else {
-      site.block->statements.clear();
-    }
-  }
-  module.condition_blocks.clear();
-  auto filter = [&](auto& declarations) {
-    if (failed) {
-      return;
-    }
-    std::erase_if(declarations, [&](const auto& declaration) {
-      if (failed) {
-        return false;
-      }
-      if (matches(declaration)) {
-        return false;
-      }
-      if (failed) {
-        return false;
-      }
-      inactive_spans.push_back(declaration.span);
-      removed.push_back(declaration.span);
-      return true;
-    });
-  };
-  auto filter_indexed = [&](auto& declarations) {
-    std::vector<std::optional<size_t>> remap(declarations.size());
-    if (failed) {
-      return remap;
-    }
-    size_t write = 0;
-    for (size_t read = 0; read < declarations.size(); ++read) {
-      if (matches(declarations[read])) {
-        remap[read] = write;
-        if (write != read) {
-          declarations[write] = std::move(declarations[read]);
+}
+auto TrySelectTarget(Source& source, Module& module, const BuildConfig& build, std::vector<Span>& inactiveSpans) -> bool
+{
+    const auto& target = *build.target;
+    bool failed = false;
+    // H5.3b E0804 (spec 16 rule 4): an undeclared feature name; a `pub` item a
+    // feature can switch off (feature under an odd number of `not`s: features are
+    // additive). Checked on every item, active or not, so the verdict is the same
+    // in every configuration. H5.3a slice 2: the same walk records each build
+    // leaf's value (condition_inputs).
+    std::set<std::string> inputs;
+    auto features = [&](const auto& self, const TargetPredicate& condition, bool negated, bool visible) -> void
+    {
+        if (failed)
+        {
+            return;
         }
-        ++write;
-      } else if (failed) {
+        if (condition.m_Kind != TargetPredicate::Leaf)
+        {
+            for (const auto& child : condition.m_Children)
+            {
+                self(self, child, negated != (condition.m_Kind == TargetPredicate::Not), visible);
+                if (failed)
+                {
+                    return;
+                }
+            }
+            return;
+        }
+        if (condition.m_Predicate == "build::profile")
+        {
+            inputs.insert("profile:" + condition.m_Value + (build.profile(condition.m_Value) ? "=1" : "=0"));
+            return;
+        }
+        if (condition.m_Predicate == "build::test")
+        {
+            inputs.insert(build.test_build ? "test=1" : "test=0");
+            return;
+        }
+        if (condition.m_Predicate != "build::feature")
+        {
+            return;
+        }
+        inputs.insert("feature:" + condition.m_Value + (build.feature(condition.m_Value) ? "=1" : "=0"));
+        if (build.features_declared && std::find(build.declared_features.begin(), build.declared_features.end(),
+                                                 condition.m_Value) == build.declared_features.end())
+        {
+            RecordFailure(source,
+                          Diagnostic{"E0804", "feature '" + condition.m_Value + "' is not declared by this package",
+                                     condition.m_Span, source.Locate(condition.m_Span)});
+            failed = true;
+            return;
+        }
+        if (negated && visible)
+        {
+            RecordFailure(source, Diagnostic{"E0804",
+                                             "a `pub` item may not be removed by enabling "
+                                             "feature '" +
+                                                 condition.m_Value + "' (features are additive)",
+                                             condition.m_Span, source.Locate(condition.m_Span)});
+            failed = true;
+            return;
+        }
+    };
+    auto matches = [&](const auto& declaration)
+    {
+        bool visible = false;
+        if constexpr (requires { declaration.public_symbol; })
+        {
+            visible = declaration.public_symbol;
+        }
+        for (const auto& condition : declaration.target_conditions)
+        {
+            features(features, condition, false, visible);
+            if (failed)
+            {
+                return false;
+            }
+        }
+        return EvaluateTarget(declaration.target_conditions, build);
+    };
+    if (!module.m_TargetConditions.empty())
+    {
+        for (const auto& condition : module.m_TargetConditions)
+        {
+            features(features, condition, false, false);
+            if (failed)
+            {
+                return false;
+            }
+        }
+        if (!EvaluateTarget(module.m_TargetConditions, build))
+        {
+            // RF1.b (D1030): the whole module is inactive: loaded but empty (no
+            // declarations, no imports opened, no embeds read).
+            Module gated;
+            gated.m_Name = std::move(module.m_Name);
+            gated.m_DeclaredStdRoot = module.m_DeclaredStdRoot;
+            gated.m_Doc = module.m_Doc;
+            gated.m_TargetConditions = std::move(module.m_TargetConditions);
+            gated.m_Inactive = true;
+            gated.m_ConditionInputs.assign(inputs.begin(), inputs.end());
+            module = std::move(gated);
+            inactiveSpans.push_back({0, source.m_Text.size()});
+            return true;
+        }
+    }
+    std::vector<Span> removed;
+    // H5.4: inner blocks come first, so a block is emptied only after the blocks
+    // inside it were visited (their pointers stay valid); declarations are
+    // filtered after this.
+    for (auto& site : module.m_ConditionBlocks)
+    {
+        const auto& conditions = site.m_Arm ? site.m_Arm->m_TargetConditions : site.m_Conditions;
+        for (const auto& condition : conditions)
+        {
+            features(features, condition, false, false);
+            if (failed)
+            {
+                return false;
+            }
+        }
+        if (EvaluateTarget(conditions, build))
+        {
+            continue;
+        }
+        const Span k_Span = site.m_Arm ? site.m_Arm->m_Span : site.m_Block->m_Span;
+        inactiveSpans.push_back(k_Span);
+        removed.push_back(k_Span);
+        if (site.m_Arm)
+        {
+            std::erase_if(site.m_Match->m_Arms,
+                          [&](const auto& arm)
+                          {
+                              return arm.get() == site.m_Arm;
+                          });
+        }
+        else
+        {
+            site.m_Block->m_Statements.clear();
+        }
+    }
+    module.m_ConditionBlocks.clear();
+    auto filter = [&](auto& declarations)
+    {
+        if (failed)
+        {
+            return;
+        }
+        std::erase_if(declarations,
+                      [&](const auto& declaration)
+                      {
+                          if (failed)
+                          {
+                              return false;
+                          }
+                          if (matches(declaration))
+                          {
+                              return false;
+                          }
+                          if (failed)
+                          {
+                              return false;
+                          }
+                          inactiveSpans.push_back(declaration.span);
+                          removed.push_back(declaration.span);
+                          return true;
+                      });
+    };
+    auto filterIndexed = [&](auto& declarations)
+    {
+        std::vector<std::optional<size_t>> remap(declarations.size());
+        if (failed)
+        {
+            return remap;
+        }
+        size_t write = 0;
+        for (size_t read = 0; read < declarations.size(); ++read)
+        {
+            if (matches(declarations[read]))
+            {
+                remap[read] = write;
+                if (write != read)
+                {
+                    declarations[write] = std::move(declarations[read]);
+                }
+                ++write;
+            }
+            else if (failed)
+            {
+                return remap;
+            }
+            else
+            {
+                inactiveSpans.push_back(declarations[read].span);
+                removed.push_back(declarations[read].span);
+            }
+        }
+        declarations.erase(declarations.begin() + static_cast<ptrdiff_t>(write), declarations.end());
         return remap;
-      } else {
-        inactive_spans.push_back(declarations[read].span);
-        removed.push_back(declarations[read].span);
-      }
-    }
-    declarations.erase(declarations.begin() + static_cast<ptrdiff_t>(write),
-                       declarations.end());
-    return remap;
-  };
-  filter(module.imports);
-  filter(module.functions);
-  const auto structure_remap = filter_indexed(module.structures);
-  const auto enumeration_remap = filter_indexed(module.enumerations);
-  filter(module.constants);
-  filter(module.globals);
-  filter(module.aliases);
-  filter(module.interfaces);
-  filter(module.associated_definitions);
-  if (failed) {
-    return false;
-  }
-  std::erase_if(module.conformances, [&](ConformanceDecl& decl) {
-    if (failed) {
-      return false;
-    }
-    if (!matches(decl)) {
-      if (failed) {
+    };
+    filter(module.m_Imports);
+    filter(module.m_Functions);
+    const auto k_StructureRemap = filterIndexed(module.m_Structures);
+    const auto k_EnumerationRemap = filterIndexed(module.m_Enumerations);
+    filter(module.m_Constants);
+    filter(module.m_Globals);
+    filter(module.m_Aliases);
+    filter(module.m_Interfaces);
+    filter(module.m_AssociatedDefinitions);
+    if (failed)
+    {
         return false;
-      }
-      if (!decl.owner) {
-        inactive_spans.push_back(decl.span);
-        removed.push_back(decl.span);
-      }
-      return true;
     }
-    if (decl.owner) {
-      const auto& remap =
-          decl.owner_enumeration ? enumeration_remap : structure_remap;
-      if (*decl.owner >= remap.size() || !remap[*decl.owner]) {
-        return true;
-      }
-      decl.owner = remap[*decl.owner];
+    std::erase_if(module.m_Conformances,
+                  [&](ConformanceDecl& decl)
+                  {
+                      if (failed)
+                      {
+                          return false;
+                      }
+                      if (!matches(decl))
+                      {
+                          if (failed)
+                          {
+                              return false;
+                          }
+                          if (!decl.m_Owner)
+                          {
+                              inactiveSpans.push_back(decl.m_Span);
+                              removed.push_back(decl.m_Span);
+                          }
+                          return true;
+                      }
+                      if (decl.m_Owner)
+                      {
+                          const auto& remap = decl.m_OwnerEnumeration ? k_EnumerationRemap : k_StructureRemap;
+                          if (*decl.m_Owner >= remap.size() || !remap[*decl.m_Owner])
+                          {
+                              return true;
+                          }
+                          decl.m_Owner = remap[*decl.m_Owner];
+                      }
+                      return false;
+                  });
+    filter(module.m_StaticAsserts);
+    if (failed)
+    {
+        return false;
     }
-    return false;
-  });
-  filter(module.static_asserts);
-  if (failed) {
-    return false;
-  }
-  // A closure literal is lifted to a module fn (`$closure<N>`) with no
-  // conditions of its own; it goes with the inactive fn or block that holds it
-  // (its captures are that body's locals).
-  if (!removed.empty()) {
-    std::erase_if(module.functions, [&](const Function& function) {
-      return function.closure &&
-             std::any_of(removed.begin(), removed.end(), [&](Span span) {
-               return function.span.m_Start >= span.m_Start &&
-                      function.span.m_Start < span.m_End;
-             });
-    });
-  }
-  // H5.4b: an inactive variant keeps its place (discriminant, D-H5.10) without
-  // a payload (its types may be inactive too); uses of it fail to resolve
-  // (checker, D-H5.11).
-  for (auto& enumeration : module.enumerations) {
-    for (auto& variant : enumeration.variants) {
-      for (const auto& condition : variant.target_conditions) {
-        features(features, condition, false, enumeration.public_symbol);
-        if (failed) {
-          return false;
+    // A closure literal is lifted to a module fn (`$closure<N>`) with no
+    // conditions of its own; it goes with the inactive fn or block that holds it
+    // (its captures are that body's locals).
+    if (!removed.empty())
+    {
+        std::erase_if(module.m_Functions,
+                      [&](const Function& function)
+                      {
+                          return function.m_Closure && std::any_of(removed.begin(), removed.end(),
+                                                                   [&](Span span)
+                                                                   {
+                                                                       return function.m_Span.m_Start >= span.m_Start &&
+                                                                              function.m_Span.m_Start < span.m_End;
+                                                                   });
+                      });
+    }
+    // H5.4b: an inactive variant keeps its place (discriminant, D-H5.10) without
+    // a payload (its types may be inactive too); uses of it fail to resolve
+    // (checker, D-H5.11).
+    for (auto& enumeration : module.m_Enumerations)
+    {
+        for (auto& variant : enumeration.m_Variants)
+        {
+            for (const auto& condition : variant.m_TargetConditions)
+            {
+                features(features, condition, false, enumeration.m_PublicSymbol);
+                if (failed)
+                {
+                    return false;
+                }
+            }
+            if (!variant.m_TargetConditions.empty() && !EvaluateTarget(variant.m_TargetConditions, build))
+            {
+                variant.m_Inactive = true;
+                variant.m_Fields.clear();
+                inactiveSpans.push_back(variant.m_Span);
+            }
         }
-      }
-      if (!variant.target_conditions.empty() &&
-          !EvaluateTarget(variant.target_conditions, build)) {
-        variant.inactive = true;
-        variant.fields.clear();
-        inactive_spans.push_back(variant.span);
-      }
     }
-  }
-  module.condition_inputs.assign(inputs.begin(), inputs.end());
-  // L4: an inactive declaration's `@build::embed` is freed with it and never
-  // read (a file for another target need not exist here).
-  if (!removed.empty()) {
-    std::erase_if(module.embeds, [&](const Module::EmbedSite& site) {
-      return std::any_of(removed.begin(), removed.end(), [&](Span span) {
-        return site.start >= span.m_Start && site.start < span.m_End;
-      });
-    });
-  }
-  struct Definition {
-    Span span;
-    bool conditional;
-  };
-  std::map<std::string, Definition> names;
-  auto declare = [&](const std::string& name, Span span, bool conditional) {
-    if (failed) {
-      return;
+    module.m_ConditionInputs.assign(inputs.begin(), inputs.end());
+    // L4: an inactive declaration's `@build::embed` is freed with it and never
+    // read (a file for another target need not exist here).
+    if (!removed.empty())
+    {
+        std::erase_if(module.m_Embeds,
+                      [&](const Module::EmbedSite& site)
+                      {
+                          return std::any_of(removed.begin(), removed.end(),
+                                             [&](Span span)
+                                             {
+                                                 return site.m_Start >= span.m_Start && site.m_Start < span.m_End;
+                                             });
+                      });
     }
-    auto [previous, inserted] =
-        names.emplace(name, Definition{span, conditional});
-    if (!inserted && (conditional || previous->second.conditional)) {
-      Diagnostic diagnostic{"E0123",
-                            "multiple active definitions of '" + name +
-                                "' for target '" + target.name +
-                                "'; target conditions have no precedence",
-                            span, source.Locate(span)};
-      diagnostic.m_Related.push_back(
-          {source.Locate(previous->second.span), "other active definition"});
-      RecordFailure(source, std::move(diagnostic));
-      failed = true;
+    struct Definition
+    {
+        Span m_Span;
+        bool m_Conditional;
+    };
+    std::map<std::string, Definition> names;
+    auto declare = [&](const std::string& name, Span span, bool conditional)
+    {
+        if (failed)
+        {
+            return;
+        }
+        auto [previous, inserted] = names.emplace(name, Definition{span, conditional});
+        if (!inserted && (conditional || previous->second.m_Conditional))
+        {
+            Diagnostic diagnostic{"E0123",
+                                  "multiple active definitions of '" + name + "' for target '" + target.name +
+                                      "'; target conditions have no precedence",
+                                  span, source.Locate(span)};
+            diagnostic.m_Related.push_back({source.Locate(previous->second.m_Span), "other active definition"});
+            RecordFailure(source, std::move(diagnostic));
+            failed = true;
+        }
+    };
+    for (const auto& import : module.m_Imports)
+    {
+        declare(import.m_Alias, import.m_Span, !import.m_TargetConditions.empty());
     }
-  };
-  for (const auto& import : module.imports) {
-    declare(import.alias, import.span, !import.target_conditions.empty());
-  }
-  auto declarations = [&](const auto& records) {
-    for (const auto& record : records) {
-      declare(record.name, record.span, !record.target_conditions.empty());
+    auto declarations = [&](const auto& records)
+    {
+        for (const auto& record : records)
+        {
+            declare(record.name, record.span, !record.target_conditions.empty());
+        }
+    };
+    declarations(module.m_Functions);
+    declarations(module.m_Structures);
+    declarations(module.m_Enumerations);
+    declarations(module.m_Constants);
+    declarations(module.m_Globals);
+    declarations(module.m_Aliases);
+    if (failed)
+    {
+        return false;
     }
-  };
-  declarations(module.functions);
-  declarations(module.structures);
-  declarations(module.enumerations);
-  declarations(module.constants);
-  declarations(module.globals);
-  declarations(module.aliases);
-  if (failed) {
-    return false;
-  }
-  // R6a.7 slice 4 + H4.3: `extern C let / var` (foreign storage) and `static`
-  // are the global storage forms; a plain module `let` / `var` stays refused
-  // (spec 4: no `static mut`).
-  for (const auto& global : module.globals) {
-    if (!global.c_extern && !global.is_static) {
-      RecordFailure(
-          source, Diagnostic{"E0901",
-                             "active global variable storage is not implemented; "
-                             "use const or explicit local state",
-                             global.span, source.Locate(global.span)});
-      return false;
+    // R6a.7 slice 4 + H4.3: `extern C let / var` (foreign storage) and `static`
+    // are the global storage forms; a plain module `let` / `var` stays refused
+    // (spec 4: no `static mut`).
+    for (const auto& global : module.m_Globals)
+    {
+        if (!global.m_CExtern && !global.m_IsStatic)
+        {
+            RecordFailure(source, Diagnostic{"E0901",
+                                             "active global variable storage is not implemented; "
+                                             "use const or explicit local state",
+                                             global.m_Span, source.Locate(global.m_Span)});
+            return false;
+        }
     }
-  }
-  std::sort(inactive_spans.begin(), inactive_spans.end(),
-            [](auto left, auto right) { return left.m_Start < right.m_Start; });
-  return true;
+    std::sort(inactiveSpans.begin(), inactiveSpans.end(),
+              [](auto left, auto right)
+              {
+                  return left.m_Start < right.m_Start;
+              });
+    return true;
 }
 
-}  // namespace Agni
+} // namespace Agni

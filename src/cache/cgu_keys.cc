@@ -39,43 +39,43 @@ using cache_internal::LayoutText;
 
 std::string UnitInputDigest(const Program& program, size_t index,
                             uint64_t* source_bytes_hashed) {
-  const auto& unit = *program.units.at(index);
-  const auto& text = unit.source->m_Text;
+  const auto& unit = *program.m_Units.at(index);
+  const auto& text = unit.m_Source->m_Text;
   if (source_bytes_hashed) {
     *source_bytes_hashed += text.size();
   }
   Hasher hasher;
   hasher.Update("crux-cgu-unit-4\n");  // 4: import surfaces (P2 b5), 3: R5.3d
-  HashField(hasher, unit.source->m_Path);
-  HashField(hasher, unit.package_id);
-  HashField(hasher, unit.runtime_path);
-  HashField(hasher, unit.module.name);
+  HashField(hasher, unit.m_Source->m_Path);
+  HashField(hasher, unit.m_PackageId);
+  HashField(hasher, unit.m_RuntimePath);
+  HashField(hasher, unit.m_Module.m_Name);
   HashField(hasher, HashBytes(text));
   // L4 (D642): each embedded file's path and bytes, so an edit rebuilds the
   // unit. Only units that embed add fields, so every other key stays as before.
-  if (!unit.embedded.empty()) {
-    HashField(hasher, "embeds=" + std::to_string(unit.embedded.size()));
-    for (const auto& file : unit.embedded) {
+  if (!unit.m_Embedded.empty()) {
+    HashField(hasher, "embeds=" + std::to_string(unit.m_Embedded.size()));
+    for (const auto& file : unit.m_Embedded) {
       if (source_bytes_hashed) {
-        *source_bytes_hashed += file.bytes.size();
+        *source_bytes_hashed += file.m_Bytes.size();
       }
-      HashField(hasher, file.path);
-      HashField(hasher, HashBytes(file.bytes));
+      HashField(hasher, file.m_Path);
+      HashField(hasher, HashBytes(file.m_Bytes));
     }
   }
   // H5.3a slice 2 (D-H5.8): the build evaluations its selection read, so a
   // profile / feature toggle misses exactly the units whose selection it can
   // change.
-  if (!unit.module.condition_inputs.empty()) {
+  if (!unit.m_Module.m_ConditionInputs.empty()) {
     HashField(hasher, "conditions=" +
-                          std::to_string(unit.module.condition_inputs.size()));
-    for (const auto& input : unit.module.condition_inputs) {
+                          std::to_string(unit.m_Module.m_ConditionInputs.size()));
+    for (const auto& input : unit.m_Module.m_ConditionInputs) {
       HashField(hasher, input);
     }
   }
   // R5.3d: what each symbol import resolves to (a facade rebinding changes it
   // while the importer's text and every imported interface stay the same).
-  const auto identities_res = imported_symbol_identities(program, index, false);
+  const auto identities_res = ImportedSymbolIdentities(program, index, false);
   if (!identities_res) {
     std::fprintf(stderr, "internal error: %s\n",
                  identities_res.error().c_str());
@@ -93,7 +93,7 @@ UnitInputs::UnitInputs(const Program& program, uint64_t* source_bytes_hashed,
     : program_(program),
       source_bytes_hashed_(source_bytes_hashed),
       precomputed_(precomputed),
-      inputs_(program.units.size()) {}
+      inputs_(program.m_Units.size()) {}
 const std::string& UnitInputs::operator()(size_t unit) {
   auto& slot = inputs_.at(unit);
   if (!slot) {
@@ -109,11 +109,11 @@ const std::string& UnitInputs::operator()(size_t unit) {
 std::vector<std::string> UnitInputDigests(const Program& program,
                                          size_t workers,
                                          uint64_t* source_bytes_hashed) {
-  const size_t count = program.units.size();
+  const size_t count = program.m_Units.size();
   // Phase 5B: compute per-unit interface_text + fingerprint + prefix hash in
   // parallel, then fold surface hashes in the exact serial post-order before
   // concurrent unit_input_digest reads.
-  if (const auto precomputed = precompute_interface_surfaces(program, workers);
+  if (const auto precomputed = PrecomputeInterfaceSurfaces(program, workers);
       !precomputed) {
     std::fprintf(stderr, "internal error: %s\n", precomputed.error().c_str());
     std::fflush(stderr);
@@ -142,38 +142,38 @@ namespace {
 std::string GenericTemplateDigest(const Program& program, size_t unit_index,
                                   const Function& tmpl,
                                   UnitInputs& unit_input) {
-  const auto& unit = *program.units.at(unit_index);
-  const auto& text = unit.source->m_Text;
+  const auto& unit = *program.m_Units.at(unit_index);
+  const auto& text = unit.m_Source->m_Text;
   const bool has_span =
-      tmpl.span.m_Start < tmpl.span.m_End && tmpl.span.m_End <= text.size();
-  const bool has_body = tmpl.body &&
-                        tmpl.body->span.m_Start < tmpl.body->span.m_End &&
-                        tmpl.body->span.m_End <= text.size();
+      tmpl.m_Span.m_Start < tmpl.m_Span.m_End && tmpl.m_Span.m_End <= text.size();
+  const bool has_body = tmpl.m_Body &&
+                        tmpl.m_Body->m_Span.m_Start < tmpl.m_Body->m_Span.m_End &&
+                        tmpl.m_Body->m_Span.m_End <= text.size();
   Hasher hasher;
   hasher.Update("crux-cgu-generic-tmpl-1\n");
-  HashField(hasher, tmpl.link_name);
+  HashField(hasher, tmpl.m_LinkName);
   if (!has_span || !has_body) {
     HashField(hasher, "full-unit");
     HashField(hasher, unit_input(unit_index));
   } else {
-    const auto [fn_line, fn_col] = unit.source->Position(tmpl.span.m_Start);
+    const auto [fn_line, fn_col] = unit.m_Source->Position(tmpl.m_Span.m_Start);
     const auto [body_line, body_col] =
-        unit.source->Position(tmpl.body->span.m_Start);
+        unit.m_Source->Position(tmpl.m_Body->m_Span.m_Start);
     HashField(hasher, std::to_string(fn_line) + ':' + std::to_string(fn_col));
     HashField(hasher,
               std::to_string(body_line) + ':' + std::to_string(body_col));
-    const size_t slice_start = std::min(tmpl.span.m_Start, tmpl.body->span.m_Start);
-    const size_t slice_end = std::max(tmpl.span.m_End, tmpl.body->span.m_End);
+    const size_t slice_start = std::min(tmpl.m_Span.m_Start, tmpl.m_Body->m_Span.m_Start);
+    const size_t slice_end = std::max(tmpl.m_Span.m_End, tmpl.m_Body->m_Span.m_End);
     HashField(hasher, std::string_view(text.data() + slice_start,
                                        slice_end - slice_start));
-    HashField(hasher, tmpl.inline_hint);
+    HashField(hasher, tmpl.m_InlineHint);
     std::string rep;
-    rep.reserve(tmpl.replaces_parameters.size());
-    for (const bool bit : tmpl.replaces_parameters) {
+    rep.reserve(tmpl.m_ReplacesParameters.size());
+    for (const bool bit : tmpl.m_ReplacesParameters) {
       rep.push_back(bit ? '1' : '0');
     }
     HashField(hasher, rep);
-    for (const auto& tf : tmpl.target_features) {
+    for (const auto& tf : tmpl.m_TargetFeatures) {
       HashField(hasher, tf);
     }
   }
@@ -238,7 +238,7 @@ std::vector<Digest> CguKeys(const Digest& secret, const CguKeyContext& context,
   HashField(base, cgus.cross_unit_inline ? "cross_unit=1" : "cross_unit=0");
   HashField(base, cgus.reachability_pruned ? "reach=1" : "reach=0");
   std::vector<std::optional<std::string>> provider_ctx_memo(
-      program.units.size());
+      program.m_Units.size());
   std::unordered_map<const Function*, std::string> generic_tmpl_memo;
   std::unordered_map<std::string, std::pair<Digest, uint64_t>>
       layout_digest_memo;
@@ -291,26 +291,26 @@ std::vector<Digest> CguKeys(const Digest& secret, const CguKeyContext& context,
     Hasher hasher = base;
     if (cgu.whole_program) {
       HashField(hasher, "whole_program");
-      HashField(hasher, std::to_string(program.order.size()));
-      for (auto index : program.order) {
+      HashField(hasher, std::to_string(program.m_Order.size()));
+      for (auto index : program.m_Order) {
         HashField(hasher, unit_input(index));
       }
       HashField(hasher, cgu.statics ? "statics=1" : "statics=0");
       HashField(hasher, "fns=" + std::to_string(cgu.fns.size()));
       for (const auto& f : cgu.fns) {
-        HashField(hasher, f.function->link_name);
+        HashField(hasher, f.function->m_LinkName);
       }
     } else {
       auto canonical_unit_less = [&](size_t a, size_t b) {
-        const auto& ua = *program.units[a];
-        const auto& ub = *program.units[b];
-        if (ua.module.name != ub.module.name) {
-          return ua.module.name < ub.module.name;
+        const auto& ua = *program.m_Units[a];
+        const auto& ub = *program.m_Units[b];
+        if (ua.m_Module.m_Name != ub.m_Module.m_Name) {
+          return ua.m_Module.m_Name < ub.m_Module.m_Name;
         }
-        if (ua.package_id != ub.package_id) {
-          return ua.package_id < ub.package_id;
+        if (ua.m_PackageId != ub.m_PackageId) {
+          return ua.m_PackageId < ub.m_PackageId;
         }
-        return ua.source->m_Path < ub.source->m_Path;
+        return ua.m_Source->m_Path < ub.m_Source->m_Path;
       };
       auto canonical_generic_less =
           [&](const std::pair<size_t, const Function*>& a,
@@ -318,7 +318,7 @@ std::vector<Digest> CguKeys(const Digest& secret, const CguKeyContext& context,
             if (a.first != b.first) {
               return canonical_unit_less(a.first, b.first);
             }
-            return a.second->link_name < b.second->link_name;
+            return a.second->m_LinkName < b.second->m_LinkName;
           };
       if (cgu.instances) {
         // Phase 3A / 7B: an instance shard depends on its provider units'
@@ -332,14 +332,14 @@ std::vector<Digest> CguKeys(const Digest& secret, const CguKeyContext& context,
         HashField(hasher,
                   cgu.std_instances ? "std_instance_shard" : "instance_shard");
         if (cgus.cross_unit_inline && !cgu.std_instances &&
-            !program.units.empty()) {
+            !program.m_Units.empty()) {
           // G0.3 A3: instances may call into any package; which one is the root
           // decides their callees' copy class. A pure-std shard only calls std.
-          HashField(hasher, "root=" + program.units[0]->package_id);
+          HashField(hasher, "root=" + program.m_Units[0]->m_PackageId);
         }
         HashField(hasher, "instances=" + std::to_string(cgu.fns.size()));
         for (const auto& f : cgu.fns) {
-          HashField(hasher, f.function->link_name);
+          HashField(hasher, f.function->m_LinkName);
         }
         std::vector<size_t> ctx_units = cgu.providers;
         ctx_units.push_back(cgu.unit);
@@ -373,7 +373,7 @@ std::vector<Digest> CguKeys(const Digest& secret, const CguKeyContext& context,
         HashField(hasher, cgu.statics ? "statics=1" : "statics=0");
         HashField(hasher, "fns=" + std::to_string(cgu.fns.size()));
         for (const auto& f : cgu.fns) {
-          HashField(hasher, f.function->link_name);
+          HashField(hasher, f.function->m_LinkName);
         }
         auto providers = cgu.providers;
         std::sort(providers.begin(), providers.end(), canonical_unit_less);
@@ -390,57 +390,57 @@ std::vector<Digest> CguKeys(const Digest& secret, const CguKeyContext& context,
       }
       // PF1.a (P-008): the transitive layout of the instances' type arguments.
       hash_layout_types(hasher, cgu.layout_types);
-      if (cgu.entry && !program.units.empty()) {
+      if (cgu.entry && !program.m_Units.empty()) {
         if (context.test_build || context.bench_build) {
-          const auto& root = *program.units[0];
+          const auto& root = *program.m_Units[0];
           HashField(hasher,
                     context.bench_build ? "entry-benches" : "entry-tests");
-          for (const auto& unit : program.units) {
-            if (unit->shipped_std || unit->package_id != root.package_id) {
+          for (const auto& unit : program.m_Units) {
+            if (unit->m_ShippedStd || unit->m_PackageId != root.m_PackageId) {
               continue;
             }
-            for (const auto& f : unit->module.functions) {
-              if (context.test_build && f.test) {
+            for (const auto& f : unit->m_Module.m_Functions) {
+              if (context.test_build && f.m_Test) {
                 HashField(hasher, "t");
-                HashField(hasher, unit->module.name);
-                HashField(hasher, f.link_name);
-                HashField(hasher, f.test_panics);
-                HashField(hasher, f.test_name);
-                HashField(hasher, f.test_serial ? "1" : "0");
-                for (const auto& tag : f.test_tags) {
+                HashField(hasher, unit->m_Module.m_Name);
+                HashField(hasher, f.m_LinkName);
+                HashField(hasher, f.m_TestPanics);
+                HashField(hasher, f.m_TestName);
+                HashField(hasher, f.m_TestSerial ? "1" : "0");
+                for (const auto& tag : f.m_TestTags) {
                   HashField(hasher, "tag");
                   HashField(hasher, tag);
                 }
               } else if ((context.test_build || context.bench_build) &&
-                         f.bench) {
+                         f.m_Bench) {
                 HashField(hasher, "b");
-                HashField(hasher, unit->module.name);
-                HashField(hasher, f.link_name);
-                HashField(hasher, f.test_name);
+                HashField(hasher, unit->m_Module.m_Name);
+                HashField(hasher, f.m_LinkName);
+                HashField(hasher, f.m_TestName);
               }
             }
           }
         } else if (context.library.empty()) {
-          const bool posix = program.target &&
-                             std::string_view{program.target->os} != "windows";
+          const bool posix = program.m_Target &&
+                             std::string_view{program.m_Target->os} != "windows";
           bool args = false, ignore_sigpipe = false, main_thread = false,
                executable = false;
-          for (const auto& unit : program.units) {
-            if (!unit->shipped_std) {
+          for (const auto& unit : program.m_Units) {
+            if (!unit->m_ShippedStd) {
               continue;
             }
-            for (const auto& f : unit->module.functions) {
-              for (const auto& a : f.annotations) {
-                if (a.space != "runtime" || a.name != "hook" || !a.text) {
+            for (const auto& f : unit->m_Module.m_Functions) {
+              for (const auto& a : f.m_Annotations) {
+                if (a.m_Space != "runtime" || a.m_Name != "hook" || !a.m_Text) {
                   continue;
                 }
-                if (*a.text == "args") {
+                if (*a.m_Text == "args") {
                   args = args || posix;
-                } else if (*a.text == "ignore_sigpipe") {
+                } else if (*a.m_Text == "ignore_sigpipe") {
                   ignore_sigpipe = ignore_sigpipe || posix;
-                } else if (*a.text == "main_thread") {
+                } else if (*a.m_Text == "main_thread") {
                   main_thread = true;
-                } else if (*a.text == "executable") {
+                } else if (*a.m_Text == "executable") {
                   executable = true;
                 }
               }
@@ -448,10 +448,10 @@ std::vector<Digest> CguKeys(const Digest& secret, const CguKeyContext& context,
           }
           std::string panic_hook;
           bool panic_hook_external = false;
-          for (const auto& unit : program.units) {
-            for (const auto& f : unit->module.functions) {
-              if (f.panic_hook) {
-                panic_hook = f.link_name;
+          for (const auto& unit : program.m_Units) {
+            for (const auto& f : unit->m_Module.m_Functions) {
+              if (f.m_PanicHook) {
+                panic_hook = f.m_LinkName;
                 panic_hook_external = std::none_of(
                     cgu.fns.begin(), cgu.fns.end(),
                     [&](const auto& entry) { return entry.function == &f; });
@@ -489,7 +489,7 @@ std::vector<Digest> CguKeys(const Digest& secret, const CguKeyContext& context,
       // module.
       const bool standard = cgu.instances
                                 ? cgu.std_instances
-                                : program.units[cgu.unit]->shipped_std;
+                                : program.m_Units[cgu.unit]->m_ShippedStd;
       ++active_work->for_unit(standard).m_PartitionKeysRecomputed;
     }
   }
@@ -508,8 +508,8 @@ std::string CopiedFunctionDigest(
   if (ctx.empty()) {
     ctx = UnitProviderContextDigest(program, unit_idx);
   }
-  const auto& unit = *program.units.at(unit_idx);
-  const auto& text = unit.source->m_Text;
+  const auto& unit = *program.m_Units.at(unit_idx);
+  const auto& text = unit.m_Source->m_Text;
   Hasher hasher;
   hasher.Update("crux-cgu-copied-fn-1\n");
   HashField(hasher, ctx);
@@ -520,44 +520,44 @@ std::string CopiedFunctionDigest(
       unit_idx < cgus.unit_buckets.size() ? cgus.unit_buckets[unit_idx] : 1;
   for (size_t wi = 0; wi < worklist.size(); ++wi) {
     const Function& cur = *worklist[wi];
-    HashField(hasher, cur.link_name);
+    HashField(hasher, cur.m_LinkName);
     const bool has_span =
-        cur.span.m_Start < cur.span.m_End && cur.span.m_End <= text.size();
-    const bool has_body = cur.body &&
-                          cur.body->span.m_Start < cur.body->span.m_End &&
-                          cur.body->span.m_End <= text.size();
+        cur.m_Span.m_Start < cur.m_Span.m_End && cur.m_Span.m_End <= text.size();
+    const bool has_body = cur.m_Body &&
+                          cur.m_Body->m_Span.m_Start < cur.m_Body->m_Span.m_End &&
+                          cur.m_Body->m_Span.m_End <= text.size();
     if (!has_span || !has_body) {
       HashField(hasher, "full-unit");
       HashField(hasher, inputs(unit_idx));
     } else {
-      const auto [fn_line, fn_col] = unit.source->Position(cur.span.m_Start);
+      const auto [fn_line, fn_col] = unit.m_Source->Position(cur.m_Span.m_Start);
       const auto [body_line, body_col] =
-          unit.source->Position(cur.body->span.m_Start);
+          unit.m_Source->Position(cur.m_Body->m_Span.m_Start);
       HashField(hasher, std::to_string(fn_line) + ':' + std::to_string(fn_col));
       HashField(hasher,
                 std::to_string(body_line) + ':' + std::to_string(body_col));
-      const size_t slice_start = std::min(cur.span.m_Start, cur.body->span.m_Start);
-      const size_t slice_end = std::max(cur.span.m_End, cur.body->span.m_End);
+      const size_t slice_start = std::min(cur.m_Span.m_Start, cur.m_Body->m_Span.m_Start);
+      const size_t slice_end = std::max(cur.m_Span.m_End, cur.m_Body->m_Span.m_End);
       const std::string_view slice(text.data() + slice_start,
                                    slice_end - slice_start);
       if (auto* counter = inputs.BytesHashed()) {
         *counter += slice.size();
       }
       HashField(hasher, slice);
-      HashField(hasher, cur.inline_hint);
+      HashField(hasher, cur.m_InlineHint);
       std::string rep;
-      rep.reserve(cur.replaces_parameters.size());
-      for (const bool bit : cur.replaces_parameters) {
+      rep.reserve(cur.m_ReplacesParameters.size());
+      for (const bool bit : cur.m_ReplacesParameters) {
         rep.push_back(bit ? '1' : '0');
       }
       HashField(hasher, rep);
-      for (const auto& tf : cur.target_features) {
+      for (const auto& tf : cur.m_TargetFeatures) {
         HashField(hasher, tf);
       }
     }
-    if (cur.body) {
+    if (cur.m_Body) {
       std::vector<std::string_view> called;
-      CollectBodyCallsStmt(*cur.body, called);
+      CollectBodyCallsStmt(*cur.m_Body, called);
       for (const auto callee_name : called) {
         const auto it = cgus.functions.find(callee_name);
         if (it == cgus.functions.end() || !it->second) {
@@ -571,11 +571,11 @@ std::string CopiedFunctionDigest(
         }
       }
     }
-    if (cur.default_template) {
-      const auto nu = cgus.function_units.find(cur.default_template);
+    if (cur.m_DefaultTemplate) {
+      const auto nu = cgus.function_units.find(cur.m_DefaultTemplate);
       if (nu != cgus.function_units.end() && nu->second == unit_idx &&
-          visited.insert(cur.default_template).second) {
-        worklist.push_back(cur.default_template);
+          visited.insert(cur.m_DefaultTemplate).second) {
+        worklist.push_back(cur.m_DefaultTemplate);
       }
     }
   }
@@ -612,17 +612,17 @@ Digest CopyKey(const Digest& secret, const Digest& base, const Program& program,
       // flags the call reads) is lowered here, masked by the consumer's split
       // surface facets when known.
       HashField(hasher, "call");
-      if (cgu_unit < program.units.size() && program.units[cgu_unit] &&
-          !program.units[cgu_unit]->shipped_std &&
-          cgu_unit < program.consumed_surfaces.size() &&
-          !program.consumed_surfaces[cgu_unit].empty()) {
-        const auto mit = program.consumed_surfaces[cgu_unit].find(unit->second);
+      if (cgu_unit < program.m_Units.size() && program.m_Units[cgu_unit] &&
+          !program.m_Units[cgu_unit]->m_ShippedStd &&
+          cgu_unit < program.m_ConsumedSurfaces.size() &&
+          !program.m_ConsumedSurfaces[cgu_unit].empty()) {
+        const auto mit = program.m_ConsumedSurfaces[cgu_unit].find(unit->second);
         const uint8_t mask =
-            (mit != program.consumed_surfaces[cgu_unit].end() &&
-             valid_surface_mask(mit->second))
+            (mit != program.m_ConsumedSurfaces[cgu_unit].end() &&
+             ValidSurfaceMask(mit->second))
                 ? mit->second
-                : surface_facet_mask(SurfaceFacet::Decl);
-        const auto split_res = unit_split_surface_hash(program, unit->second);
+                : SurfaceFacetMask(SurfaceFacet::Decl);
+        const auto split_res = UnitSplitSurfaceHash(program, unit->second);
         if (!split_res) {
           std::fprintf(stderr, "internal error: %s\n",
                        split_res.error().c_str());
@@ -630,11 +630,11 @@ Digest CopyKey(const Digest& secret, const Digest& base, const Program& program,
           std::abort();
         }
         HashField(hasher, ConsumedSurfaceDigest(
-                              {}, unit_surface_key(program, unit->second), mask,
-                              unit_has_replace_bit(program, unit->second),
+                              {}, UnitSurfaceKey(program, unit->second), mask,
+                              UnitHasReplaceBit(program, unit->second),
                               *split_res));
       } else {
-        const auto hash_res = interface_surface_hash(program, unit->second);
+        const auto hash_res = InterfaceSurfaceHash(program, unit->second);
         if (!hash_res) {
           std::fprintf(stderr, "internal error: %s\n",
                        hash_res.error().c_str());
@@ -650,7 +650,7 @@ Digest CopyKey(const Digest& secret, const Digest& base, const Program& program,
     HashField(hasher, "copy");
     HashField(hasher, CopiedFunctionDigest(program, cgus, *from, f, inputs,
                                            provider_ctx_memo));
-    if (f.instance) {
+    if (f.m_Instance) {
       // PF1.a: the clone's code depends on its type arguments' layouts.
       const auto index = cgus.instance_indices.find(&f);
       const auto layouts =

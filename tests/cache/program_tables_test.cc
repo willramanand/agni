@@ -46,8 +46,8 @@ bool CheckWireBytes() {
   tables.type_name_bytes_spent = 7;
   tables.struct_instances.push_back({"S", {"m"}, std::string("\x00\xff", 2)});
   auto& layout = tables.nominal_layouts["S"];
-  layout.size = 8;
-  layout.align = 4;
+  layout.m_Size = 8;
+  layout.m_Align = 4;
   tables.nominal_depths["S"] = 2;
   tables.static_assert_reqs.push_back({"a", {}, "b"});
   if (!Require(EncodeProgramTables(tables) == wire,
@@ -64,7 +64,7 @@ bool CheckWireBytes() {
                    decoded.struct_instances[0].payload ==
                        tables.struct_instances[0].payload &&
                    layout_it != decoded.nominal_layouts.end() &&
-                   layout_it->second.align == 4 &&
+                   layout_it->second.m_Align == 4 &&
                    decoded.static_assert_reqs.size() == 1 &&
                    EncodeProgramTables(decoded) == wire,
                "re-encode existing bytes")) {

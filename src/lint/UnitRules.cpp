@@ -223,35 +223,35 @@ void UnitRules::report(Diagnostic d, const Rule& rule, LintLevel level, Span sit
 }
 
 const LintTargets::Target* LintTargets::find(const Program& program, const Expr& call) {
-    if (call.kind != Expr::Call || (call.link_name.Empty() && !call.instance_call)) {
+    if (call.m_Kind != Expr::Call || (call.m_LinkName.Empty() && !call.m_InstanceCall)) {
         return nullptr;
     }
     if (!indexed) {
-        for (const auto& u : program.units) {
-            for (const auto& f : u->module.functions) {
-                if (f.poisoned || f.partial_body || f.placeholder || f.instance || f.closure ||
-                    f.c_abi != Function::CAbi::None) {
+        for (const auto& u : program.m_Units) {
+            for (const auto& f : u->m_Module.m_Functions) {
+                if (f.m_Poisoned || f.m_PartialBody || f.m_Placeholder || f.m_Instance || f.m_Closure ||
+                    f.m_CAbi != Function::CAbi::None) {
                     continue;
                 }
                 Target target{u.get(), &f};
-                if (!f.link_name.empty()) {
-                    auto [it, fresh] = direct.emplace(f.link_name, target);
+                if (!f.m_LinkName.empty()) {
+                    auto [it, fresh] = direct.emplace(f.m_LinkName, target);
                     if (!fresh) {
                         it->second.function = nullptr;
                     }
                 }
-                if (!f.generics.empty()) {
+                if (!f.m_Generics.empty()) {
                     templates.emplace(&f, target);
                 }
             }
         }
         indexed = true;
     }
-    if (call.instance_call) {
-        auto it = templates.find(call.instance_call->generic);
+    if (call.m_InstanceCall) {
+        auto it = templates.find(call.m_InstanceCall->m_Generic);
         return it == templates.end() ? nullptr : &it->second;
     }
-    auto it = direct.find(call.link_name.Str());
+    auto it = direct.find(call.m_LinkName.Str());
     return it == direct.end() || !it->second.function ? nullptr : &it->second;
 }
 

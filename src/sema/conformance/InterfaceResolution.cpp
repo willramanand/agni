@@ -36,28 +36,28 @@ namespace Agni
 // quiet (one diagnostic per mistake).
 void CheckConformanceSafety(Source& source, bool unsafeMarker, const Interface& interface, Span span)
 {
-    if (interface.unsafe_interface == unsafeMarker)
+    if (interface.m_UnsafeInterface == unsafeMarker)
     {
         return;
     }
     std::string message;
-    if (interface.unsafe_interface)
+    if (interface.m_UnsafeInterface)
     {
         message = "interface ";
-        message += interface.name;
+        message += interface.m_Name;
         message += " is an unsafe interface; write `impl unsafe ";
-        message += interface.name;
+        message += interface.m_Name;
         message += "` and keep its documented contract";
     }
     else
     {
         message = "'unsafe' marks only a conformance to an unsafe interface or ";
         message += "Share / Transfer; interface ";
-        message += interface.name;
+        message += interface.m_Name;
         message += " is safe";
     }
     RecordFailure(source,
-                  Diagnostic{interface.unsafe_interface ? "E0422" : "E0102", message, span, source.Locate(span)});
+                  Diagnostic{interface.m_UnsafeInterface ? "E0422" : "E0102", message, span, source.Locate(span)});
 }
 auto ResolveInterface(Program& program, Unit& unit, const Type& written, Span span,
                       const std::function<std::expected<Type, SemaBailKind>()>& selfType) -> ResolvedInterface
@@ -68,10 +68,10 @@ auto ResolveInterface(Program& program, Unit& unit, const Type& written, Span sp
         out.m_Bail = bail;
         return out;
     };
-    auto& module = unit.module;
-    auto& source = *unit.source;
-    const std::string path = written.name;
-    if (written.form != Type::Named)
+    auto& module = unit.m_Module;
+    auto& source = *unit.m_Source;
+    const std::string path = written.m_Name;
+    if (written.m_Form != Type::Form::Named)
     {
         return bail_out(FailNonThrowing(source, "E0102", "an impl names an interface", span));
     }
@@ -90,9 +90,9 @@ auto ResolveInterface(Program& program, Unit& unit, const Type& written, Span sp
         home = imported;
     }
     Interface* interface = nullptr;
-    for (auto& candidate : home->interfaces)
+    for (auto& candidate : home->m_Interfaces)
     {
-        if (candidate.name == name)
+        if (candidate.m_Name == name)
         {
             interface = &candidate;
         }
@@ -109,15 +109,15 @@ auto ResolveInterface(Program& program, Unit& unit, const Type& written, Span sp
     {
         return bail_out(FailNonThrowing(source, "E0102", "unknown interface '" + path + "'", span));
     }
-    if (interface->poisoned)
+    if (interface->m_Poisoned)
     {
         return bail_out(SemaBailKind::Poisoned);
     }
-    if (const auto info = FindDeprecation(interface->annotations))
+    if (const auto info = FindDeprecation(interface->m_Annotations))
     {
-        EmitDeprecationWarning(program, unit, source, span, interface->name, *info, interface);
+        EmitDeprecationWarning(program, unit, source, span, interface->m_Name, *info, interface);
     }
-    if (program.is_lang_item(LangItem::Record, interface))
+    if (program.IsLangItem(LangItem::Record, interface))
     {
         return bail_out(FailNonThrowing(source, "E0102",
                                         "'meta::Record' is inferred for struct and c struct types and "
@@ -125,7 +125,7 @@ auto ResolveInterface(Program& program, Unit& unit, const Type& written, Span sp
                                         "implemented manually",
                                         span));
     }
-    if (program.is_lang_item(LangItem::Enum, interface))
+    if (program.IsLangItem(LangItem::Enum, interface))
     {
         return bail_out(FailNonThrowing(source, "E0102",
                                         "'meta::Enum' is inferred for enum types and cannot be implemented "
@@ -135,53 +135,53 @@ auto ResolveInterface(Program& program, Unit& unit, const Type& written, Span sp
     // D571: `impl I<A, B> for T` binds each interface parameter to a resolved
     // type.
     std::map<std::string, Type> arguments;
-    const std::string instance = home->name + '.' + interface->name;
+    const std::string instance = home->m_Name + '.' + interface->m_Name;
     // Resolved types compare structurally, so `I<i32?>` and `I<u8?>` stay apart.
     std::vector<Type> instanceArguments;
     bool localArgument = false;
-    const size_t given = written.args ? written.args->size() : 0;
+    const size_t given = written.m_Args ? written.m_Args->size() : 0;
     // R4c c7: trailing parameters with a default (`Rhs = Self`) may be left out.
-    size_t required = interface->generics.size();
-    while (required > 0 && interface->generics[required - 1].default_type)
+    size_t required = interface->m_Generics.size();
+    while (required > 0 && interface->m_Generics[required - 1].m_DefaultType)
     {
         --required;
     }
-    if (given < required || given > interface->generics.size())
+    if (given < required || given > interface->m_Generics.size())
     {
         return bail_out(FailNonThrowing(source, "E0102",
                                         "interface " + path + " takes " +
-                                            std::to_string(interface->generics.size()) + " type argument(s), " +
+                                            std::to_string(interface->m_Generics.size()) + " type argument(s), " +
                                             std::to_string(given) + " given",
                                         span));
     }
     for (size_t i = 0; i < given; ++i)
     {
-        const auto& argument = (*written.args)[i];
-        if (argument.value)
+        const auto& argument = (*written.m_Args)[i];
+        if (argument.m_Value)
         {
             return bail_out(FailNonThrowing(source, "E0102", "interface type arguments are types", span));
         }
-        auto resolved = ResolveType(program, unit, argument.type, span);
+        auto resolved = ResolveType(program, unit, argument.m_Type, span);
         if (HasThreadBail())
         {
             return bail_out(CurrentThreadBail());
         }
         instanceArguments.push_back(resolved);
-        if (auto s = program.structures->find(resolved.name); s != program.structures->end())
+        if (auto s = program.m_Structures->find(resolved.m_Name); s != program.m_Structures->end())
         {
-            localArgument = localArgument || s->second->module_name == module.name;
+            localArgument = localArgument || s->second->m_ModuleName == module.m_Name;
         }
-        if (auto e = program.enumerations->find(resolved.name); e != program.enumerations->end())
+        if (auto e = program.m_Enumerations->find(resolved.m_Name); e != program.m_Enumerations->end())
         {
-            localArgument = localArgument || e->second->module_name == module.name;
+            localArgument = localArgument || e->second->m_ModuleName == module.m_Name;
         }
-        arguments.emplace(interface->generics[i].name, std::move(resolved));
+        arguments.emplace(interface->m_Generics[i].m_Name, std::move(resolved));
     }
-    for (size_t i = given; i < interface->generics.size(); ++i)
+    for (size_t i = given; i < interface->m_Generics.size(); ++i)
     {
-        const auto& fallback = *interface->generics[i].default_type;
+        const auto& fallback = *interface->m_Generics[i].m_DefaultType;
         Type resolved;
-        if (fallback.form == Type::Named && fallback.name == "Self" && !fallback.args)
+        if (fallback.m_Form == Type::Form::Named && fallback.m_Name == "Self" && !fallback.m_Args)
         {
             if (!selfType)
             {
@@ -200,9 +200,9 @@ auto ResolveInterface(Program& program, Unit& unit, const Type& written, Span sp
         {
             // A concrete default resolves where the interface is declared.
             Unit* declaring = &unit;
-            for (auto& u : program.units)
+            for (auto& u : program.m_Units)
             {
-                if (&u->module == home)
+                if (&u->m_Module == home)
                 {
                     declaring = u.get();
                 }
@@ -214,17 +214,17 @@ auto ResolveInterface(Program& program, Unit& unit, const Type& written, Span sp
             }
         }
         instanceArguments.push_back(resolved);
-        arguments.emplace(interface->generics[i].name, std::move(resolved));
+        arguments.emplace(interface->m_Generics[i].m_Name, std::move(resolved));
     }
-    if (home != &module && !interface->public_symbol)
+    if (home != &module && !interface->m_PublicSymbol)
     {
         return bail_out(FailNonThrowing(source, "E0111",
-                                        "interface '" + path + "' is private to module " + home->name, span));
+                                        "interface '" + path + "' is private to module " + home->m_Name, span));
     }
     Unit* owner = nullptr;
-    for (auto& u : program.units)
+    for (auto& u : program.m_Units)
     {
-        if (&u->module == home)
+        if (&u->m_Module == home)
         {
             owner = u.get();
         }
@@ -241,15 +241,15 @@ auto ClaimConformance(Program& program, Source& source, const Interface* interfa
     std::string text;
     for (const auto& a : arguments)
     {
-        text += display_type(a) + ',';
+        text += DisplayType(a) + ',';
     }
-    auto [found, fresh] = program.conformance_homes.emplace(
+    auto [found, fresh] = program.m_ConformanceHomes.emplace(
         std::tuple<const Interface*, std::string, std::string>{interface, key, text}, &module);
     if (!fresh && found->second != &module)
     {
         return FailNonThrowing(source, "E0418",
-                               "interface " + path + " is already declared for " + display_type(target) +
-                                   " in module " + found->second->name,
+                               "interface " + path + " is already declared for " + DisplayType(target) +
+                                   " in module " + found->second->m_Name,
                                span);
     }
     return SemaBailKind::None;

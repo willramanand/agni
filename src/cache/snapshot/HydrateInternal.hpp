@@ -29,8 +29,8 @@ struct HydrateContext {
 
   bool is_target_unit(size_t idx, const Unit& u) const {
     return !pkg_id_filter.empty()
-               ? (!u.shipped_std && u.package_id == pkg_id_filter)
-               : (u.shipped_std && idx > 0);
+               ? (!u.m_ShippedStd && u.m_PackageId == pkg_id_filter)
+               : (u.m_ShippedStd && idx > 0);
   }
 
   Unit* resolve_unit(const SnapUnitRef& ref) const {
@@ -38,7 +38,7 @@ struct HydrateContext {
       return nullptr;
     }
     const auto it = live_by_mod.find(ref.module_name);
-    return it == live_by_mod.end() ? nullptr : program.units[it->second].get();
+    return it == live_by_mod.end() ? nullptr : program.m_Units[it->second].get();
   }
 
   std::pair<Unit*, const Interface*> resolve_iface(
@@ -50,11 +50,11 @@ struct HydrateContext {
     if (it == live_by_mod.end()) {
       return {nullptr, nullptr};
     }
-    Unit* u = program.units[it->second].get();
-    if (ref.iface_idx >= u->module.interfaces.size()) {
+    Unit* u = program.m_Units[it->second].get();
+    if (ref.iface_idx >= u->m_Module.m_Interfaces.size()) {
       return {nullptr, nullptr};
     }
-    return {u, &u->module.interfaces[ref.iface_idx]};
+    return {u, &u->m_Module.m_Interfaces[ref.iface_idx]};
   }
 
   Function* resolve_fn(const SnapFnRef& ref) const {
@@ -65,7 +65,7 @@ struct HydrateContext {
     if (it == live_by_mod.end()) {
       return nullptr;
     }
-    Unit* u = program.units[it->second].get();
+    Unit* u = program.m_Units[it->second].get();
     return ResolveUnitFn(*u, ref);
   }
 
@@ -77,9 +77,9 @@ struct HydrateContext {
     if (it == live_by_mod.end()) {
       return nullptr;
     }
-    const Unit& u = *program.units[it->second];
-    return ref.const_idx < u.module.constants.size()
-               ? &u.module.constants[ref.const_idx]
+    const Unit& u = *program.m_Units[it->second];
+    return ref.const_idx < u.m_Module.m_Constants.size()
+               ? &u.m_Module.m_Constants[ref.const_idx]
                : nullptr;
   }
 

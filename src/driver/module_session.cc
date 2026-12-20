@@ -106,7 +106,7 @@ Program LoadProgram(Source& entry, Module module, const fs::path& root,
   SessionSnapshots snapshots(std_snapshot, nullptr, nullptr);
   return DiscoverModules(entry, std::move(module), root, source_plan, build,
                          kReuse, observer, snapshots,
-                         {.skips = skips, .decl_only_std = decl_only_std});
+                         {.m_Skips = skips, .m_DeclOnlyStd = decl_only_std});
 }
 Program LoadProgramWithPkgSnapshots(
     Source& entry, Module module, const fs::path& root,
@@ -120,9 +120,9 @@ Program LoadProgramWithPkgSnapshots(
   SessionSnapshots snapshots(std_snapshot, pkg_snapshots, pkg_roots);
   return DiscoverModules(entry, std::move(module), root, source_plan, build,
                          kReuse, observer, snapshots,
-                         {.skips = skips,
-                          .decl_only_std = decl_only_std,
-                          .label_override = root_pkg_label_override});
+                         {.m_Skips = skips,
+                          .m_DeclOnlyStd = decl_only_std,
+                          .m_LabelOverride = root_pkg_label_override});
 }
 Program LoadProgramDeclOnlyStd(Source& entry, Module module,
                                const fs::path& root,
@@ -145,7 +145,7 @@ Program LoadProgram(Source& entry, Module module, const fs::path& root,
   SessionObserver observer;
   SessionSnapshots snapshots(nullptr, nullptr, nullptr);
   return DiscoverModules(entry, std::move(module), root, source_plan, build,
-                         kReuse, observer, snapshots, {.sources = &sources});
+                         kReuse, observer, snapshots, {.m_Sources = &sources});
 }
 Program LoadProgramPartial(Source& entry, Module module, const fs::path& root,
                            const SourcePlan* source_plan,
@@ -162,7 +162,7 @@ Program LoadProgramPartial(Source& entry, Module module, const fs::path& root,
   SessionSnapshots snapshots(nullptr, nullptr, nullptr);
   return DiscoverModules(entry, std::move(module), root, source_plan, build,
                          kReuse, observer, snapshots,
-                         {.sources = &sources, .keep_partial = true});
+                         {.m_Sources = &sources, .m_KeepPartial = true});
 }
 
 }  // namespace Agni

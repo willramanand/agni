@@ -20,21 +20,21 @@ namespace Agni {
 namespace {
 void CollectParameters(const Function& f, const Type& t,
                        std::set<size_t>& out) {
-  if (t.form == Type::Parameter) {
-    for (size_t i = 0; i < f.generics.size(); ++i) {
-      if (f.generics[i].name == t.name) {
+  if (t.m_Form == Type::Form::Parameter) {
+    for (size_t i = 0; i < f.m_Generics.size(); ++i) {
+      if (f.m_Generics[i].m_Name == t.m_Name) {
         out.insert(i);
       }
     }
   }
-  if (t.element) {
-    CollectParameters(f, *t.element, out);
+  if (t.m_Element) {
+    CollectParameters(f, *t.m_Element, out);
   }
-  if (t.error) {
-    CollectParameters(f, *t.error, out);
+  if (t.m_Error) {
+    CollectParameters(f, *t.m_Error, out);
   }
-  if (t.params) {
-    for (const auto& p : *t.params) {
+  if (t.m_Params) {
+    for (const auto& p : *t.m_Params) {
       CollectParameters(f, p, out);
     }
   }
@@ -49,31 +49,31 @@ void CollectParameters(const Function& f, const Type& t,
 std::unordered_set<const Function*> ExpandingGenerics(const Program& program) {
   using Node = std::pair<const Function*, size_t>;
   std::map<Node, std::vector<std::pair<Node, bool>>> edges;
-  for (const auto& unit : program.units) {
+  for (const auto& unit : program.m_Units) {
     auto add_edges = [&](const Function& f) {
-      if (f.generics.empty() || !f.body) {
+      if (f.m_Generics.empty() || !f.m_Body) {
         return;
       }
       auto visit = [&](const Expr& e) {
-        if (!e.instance_call) {
+        if (!e.m_InstanceCall) {
           return;
         }
-        const auto& call = *e.instance_call;
-        for (size_t j = 0; j < call.args.size(); ++j) {
+        const auto& call = *e.m_InstanceCall;
+        for (size_t j = 0; j < call.m_Args.size(); ++j) {
           std::set<size_t> mentioned;
-          CollectParameters(f, call.args[j], mentioned);
+          CollectParameters(f, call.m_Args[j], mentioned);
           for (size_t i : mentioned) {
             edges[{&f, i}].push_back(
-                {{call.generic, j}, call.args[j].form != Type::Parameter});
+                {{call.m_Generic, j}, call.m_Args[j].m_Form != Type::Form::Parameter});
           }
         }
       };
-      WalkStmt(*f.body, visit);
+      WalkStmt(*f.m_Body, visit);
     };
-    for (const auto& f : unit->module.functions) {
+    for (const auto& f : unit->m_Module.m_Functions) {
       add_edges(f);
     }
-    for (const auto& fp : unit->module.synthesized_methods) {
+    for (const auto& fp : unit->m_Module.m_SynthesizedMethods) {
       add_edges(*fp);
     }
   }

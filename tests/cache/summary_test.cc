@@ -19,104 +19,104 @@
 namespace {
 bool CheckEffectCommit() {
   Agni::BodySummaries summaries;
-  summaries.recorded.resize(1);
-  summaries.recorded_keys.resize(1);
+  summaries.m_Recorded.resize(1);
+  summaries.m_RecordedKeys.resize(1);
   const Agni::RecordedEffect first{
-      Agni::SummaryEffect::kGenericCall, "fn", "", {"ab", "c"}};
+      Agni::SummaryEffect::GenericCall, "fn", "", {"ab", "c"}};
   const Agni::RecordedEffect other{
-      Agni::SummaryEffect::kGenericCall, "fn", "", {"a", "bc"}};
-  summaries.pending_effects = {first, first, other};
+      Agni::SummaryEffect::GenericCall, "fn", "", {"a", "bc"}};
+  summaries.m_PendingEffects = {first, first, other};
   if (!summaries.CommitPendingEffects(0) ||
-      !summaries.pending_effects.empty() || summaries.recorded[0].size() != 2 ||
-      summaries.recorded[0][0] != first || summaries.recorded[0][1] != other) {
+      !summaries.m_PendingEffects.empty() || summaries.m_Recorded[0].size() != 2 ||
+      summaries.m_Recorded[0][0] != first || summaries.m_Recorded[0][1] != other) {
     return false;
   }
-  summaries.pending_effects.push_back(first);
-  if (!summaries.CommitPendingEffects(0) || summaries.recorded[0].size() != 2) {
+  summaries.m_PendingEffects.push_back(first);
+  if (!summaries.CommitPendingEffects(0) || summaries.m_Recorded[0].size() != 2) {
     return false;
   }
   auto invalid = first;
-  invalid.kind = Agni::SummaryEffect::kDiagnostic;
-  summaries.pending_effects.push_back(invalid);
-  if (summaries.CommitPendingEffects(0) || !summaries.pending_effects.empty() ||
-      summaries.recorded[0].size() != 2) {
+  invalid.m_Kind = Agni::SummaryEffect::Diagnostic;
+  summaries.m_PendingEffects.push_back(invalid);
+  if (summaries.CommitPendingEffects(0) || !summaries.m_PendingEffects.empty() ||
+      summaries.m_Recorded[0].size() != 2) {
     return false;
   }
-  summaries.pending_effects.push_back(first);
+  summaries.m_PendingEffects.push_back(first);
   return !summaries.CommitPendingEffects(1) &&
-         summaries.pending_effects.empty();
+         summaries.m_PendingEffects.empty();
 }
 
 bool CheckBorrowReplay() {
   Agni::UnitSummary saved;
   Agni::BodySummaries summaries;
   Agni::Program program;
-  auto& unit = *program.units.emplace_back(std::make_unique<Agni::Unit>());
-  auto& function = unit.module.functions.emplace_back();
-  function.link_name = "f";
-  function.parameters.resize(2);
-  function.replacement_calls.emplace_back();
-  auto& record = saved.functions.emplace_back();
-  record.replaces = {false, true};
-  auto& view = saved.inferred_views.emplace_back();
-  view.link_name = "wrong";
-  view.view.active = true;
-  program.body_summaries = &summaries;
-  summaries.used = {nullptr};
+  auto& unit = *program.m_Units.emplace_back(std::make_unique<Agni::Unit>());
+  auto& function = unit.m_Module.m_Functions.emplace_back();
+  function.m_LinkName = "f";
+  function.m_Parameters.resize(2);
+  function.m_ReplacementCalls.emplace_back();
+  auto& record = saved.m_Functions.emplace_back();
+  record.m_Replaces = {false, true};
+  auto& view = saved.m_InferredViews.emplace_back();
+  view.m_LinkName = "wrong";
+  view.m_View.m_Active = true;
+  program.m_BodySummaries = &summaries;
+  summaries.m_Used = {nullptr};
   Agni::ApplySummaryBits(program);
-  if (!function.replaces_parameters.empty() ||
-      function.replacement_calls.empty()) {
+  if (!function.m_ReplacesParameters.empty() ||
+      function.m_ReplacementCalls.empty()) {
     return false;
   }
-  summaries.used[0] = &saved;
+  summaries.m_Used[0] = &saved;
   Agni::ApplySummaryBits(program);
-  if (function.replaces_parameters != record.replaces ||
-      function.replacement_spans.size() != 2 ||
-      !function.replacement_calls.empty() ||
-      function.inferred_receiver_view.active) {
+  if (function.m_ReplacesParameters != record.m_Replaces ||
+      function.m_ReplacementSpans.size() != 2 ||
+      !function.m_ReplacementCalls.empty() ||
+      function.m_InferredReceiverView.m_Active) {
     return false;
   }
-  record.replaces.clear();
-  view.link_name = function.link_name;
+  record.m_Replaces.clear();
+  view.m_LinkName = function.m_LinkName;
   Agni::ApplySummaryBits(program);
-  return function.inferred_receiver_view.active &&
-         function.replaces_parameters.size() == 2 &&
-         !function.replaces_parameters[0] && !function.replaces_parameters[1];
+  return function.m_InferredReceiverView.m_Active &&
+         function.m_ReplacesParameters.size() == 2 &&
+         !function.m_ReplacesParameters[0] && !function.m_ReplacesParameters[1];
 }
 
 bool CheckSourceReuse() {
   Agni::Source source{"m.agni", "abcdefg", {}};
   Agni::BodySummaries summaries;
-  summaries.context = "project";
-  summaries.std_context = "shared";
-  auto& local = summaries.loaded.units.emplace_back();
-  local.source =
-      Agni::SummarySourceKey(summaries.secret, summaries.context, source);
-  local.functions.resize(3);
-  local.functions[0].body_start = 5;
-  local.functions[0].body_end = 7;
-  local.functions[2].body_start = 1;
-  local.functions[2].body_end = 4;
-  auto& shared = summaries.std_loaded.units.emplace_back();
-  shared.source =
-      Agni::SummarySourceKey(summaries.secret, summaries.std_context, source);
-  shared.functions.resize(1);
-  shared.functions[0].body_start = 2;
-  shared.functions[0].body_end = 3;
+  summaries.m_Context = "project";
+  summaries.m_StdContext = "shared";
+  auto& local = summaries.m_Loaded.m_Units.emplace_back();
+  local.m_Source =
+      Agni::SummarySourceKey(summaries.m_Secret, summaries.m_Context, source);
+  local.m_Functions.resize(3);
+  local.m_Functions[0].m_BodyStart = 5;
+  local.m_Functions[0].m_BodyEnd = 7;
+  local.m_Functions[2].m_BodyStart = 1;
+  local.m_Functions[2].m_BodyEnd = 4;
+  auto& shared = summaries.m_StdLoaded.m_Units.emplace_back();
+  shared.m_Source =
+      Agni::SummarySourceKey(summaries.m_Secret, summaries.m_StdContext, source);
+  shared.m_Functions.resize(1);
+  shared.m_Functions[0].m_BodyStart = 2;
+  shared.m_Functions[0].m_BodyEnd = 3;
   summaries.Index();
   const Agni::BodySkips& loader = summaries;
   const auto spans = loader.SkippedBodies(source);
   if (spans.size() != 2 || spans[0].m_Start != 1 || spans[0].m_End != 4 ||
       spans[1].m_Start != 5 || spans[1].m_End != 7)
     return false;
-  summaries.loaded.units.clear();
+  summaries.m_Loaded.m_Units.clear();
   summaries.Index();
   const auto fallback = loader.SkippedBodies(source);
   if (fallback.size() != 1 || fallback.front().m_Start != 2 ||
       fallback.front().m_End != 3)
     return false;
   loader.ForgetSource(source);
-  if (!summaries.source_keys.empty() || !summaries.std_source_keys.empty())
+  if (!summaries.m_SourceKeys.empty() || !summaries.m_StdSourceKeys.empty())
     return false;
   source.m_Text[0] = 'A';
   return loader.SkippedBodies(source).empty();
@@ -128,29 +128,29 @@ bool CheckLazyBodies() {
       "module demo; pub fn calc(x: i32): i32 { return x + 2 * 3; }",
       {}};
   Agni::Program program;
-  auto& unit = *program.units.emplace_back(std::make_unique<Agni::Unit>());
-  unit.source = &source;
-  unit.module = Agni::ParseDeclOnly(source, Agni::Lex(source));
-  auto& fn = unit.module.functions.at(0);
+  auto& unit = *program.m_Units.emplace_back(std::make_unique<Agni::Unit>());
+  unit.m_Source = &source;
+  unit.m_Module = Agni::ParseDeclOnly(source, Agni::Lex(source));
+  auto& fn = unit.m_Module.m_Functions.at(0);
   Agni::BodySummaries summaries;
-  const auto* outer = Agni::current_ast_arena;
-  fn.summary_skipped = true;
+  const auto* outer = Agni::g_CurrentAstArena;
+  fn.m_SummarySkipped = true;
   if (!summaries.EnterUnit(program, 0, Agni::ParseLazyBody)) return false;
-  if (!fn.lazy_body.m_End || summaries.lazy_parsed != 0 ||
-      Agni::current_ast_arena != outer)
+  if (!fn.m_LazyBody.m_End || summaries.m_LazyParsed != 0 ||
+      Agni::g_CurrentAstArena != outer)
     return false;
-  fn.summary_skipped = false;
+  fn.m_SummarySkipped = false;
   source.m_Text[47] = ')';
   if (summaries.EnterUnit(program, 0, Agni::ParseLazyBody)) return false;
-  if (!fn.lazy_body.m_End || summaries.lazy_parsed ||
+  if (!fn.m_LazyBody.m_End || summaries.m_LazyParsed ||
       !source.m_Diagnostics.empty() || !source.m_Warnings.empty() ||
-      Agni::current_ast_arena != outer)
+      Agni::g_CurrentAstArena != outer)
     return false;
   source.m_Text[47] = 'x';
   if (!summaries.EnterUnit(program, 0, Agni::ParseLazyBody)) return false;
   if (!summaries.EnterUnit(program, 0, Agni::ParseLazyBody)) return false;
-  return !fn.lazy_body.m_End && summaries.lazy_parsed == 1 &&
-         Agni::current_ast_arena == outer;
+  return !fn.m_LazyBody.m_End && summaries.m_LazyParsed == 1 &&
+         Agni::g_CurrentAstArena == outer;
 }
 }  // namespace
 

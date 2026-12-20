@@ -9,32 +9,36 @@
 #include "model/Type.hpp"
 #include "source/Span.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 struct Unit;
 // A storage check on a resolved type that waits for the layouts of the
 // instances being made (Program::deferred_storage).
-struct DeferredStorageCheck {
-  Type type;
-  Span span;
-  Unit* unit;
-  bool allow_uninit = false;
+struct DeferredStorageCheck
+{
+    Type m_Type;
+    Span m_Span;
+    Unit* m_Unit;
+    bool m_AllowUninit = false;
 };
 // One successful bound check can have several provisional Copy arguments.
 // Preserve their order and the original use, including for a generic alias.
-struct DeferredCopyCheck {
-  Unit* unit;
-  Span span;
-  std::string owner;
-  std::vector<std::pair<std::string, Type>> arguments;
+struct DeferredCopyCheck
+{
+    Unit* m_Unit;
+    Span m_Span;
+    std::string m_Owner;
+    std::vector<std::pair<std::string, Type>> m_Arguments;
 };
-struct DeferredBoundCheck {
-  Unit* unit;
-  Span span;
-  std::string owner;
-  const std::vector<GenericParam>* generics = nullptr;
-  std::vector<Type> args;
-  std::vector<size_t> param_indices;
+struct DeferredBoundCheck
+{
+    Unit* m_Unit;
+    Span m_Span;
+    std::string m_Owner;
+    const std::vector<GenericParam>* m_Generics = nullptr;
+    std::vector<Type> m_Args;
+    std::vector<size_t> m_ParamIndices;
 };
 
-}  // namespace Agni
+} // namespace Agni

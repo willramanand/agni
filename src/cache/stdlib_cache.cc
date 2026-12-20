@@ -431,7 +431,7 @@ std::optional<SummaryReachMap> StdlibCache::LoadReach(
 void StdlibCache::PublishSummaries(
     const Digest& ctx_key, const SummaryFile& fresh_std_units,
     const SummaryReachMap& fresh_std_reach) const {
-  if (!enabled_ || fresh_std_units.units.empty()) {
+  if (!enabled_ || fresh_std_units.m_Units.empty()) {
     return;
   }
   if (!CheckDirSafe("summary")) {
@@ -448,33 +448,33 @@ void StdlibCache::PublishSummaries(
     }
     SummaryFile merged;
     std::unordered_set<std::string> seen_predict, seen_source;
-    for (const auto& u : fresh_std_units.units) {
-      if (merged.units.size() >= kStdCacheMaxSummaryUnits) {
+    for (const auto& u : fresh_std_units.m_Units) {
+      if (merged.m_Units.size() >= kStdCacheMaxSummaryUnits) {
         break;
       }
-      const std::string p = DigestBytes(u.predict);
-      const std::string s = DigestBytes(u.source);
+      const std::string p = DigestBytes(u.m_Predict);
+      const std::string s = DigestBytes(u.m_Source);
       if (seen_predict.insert(p).second && seen_source.insert(s).second) {
-        merged.units.push_back(u);
+        merged.m_Units.push_back(u);
       }
     }
     if (auto existing = LoadSummaries(ctx_key)) {
-      for (const auto& u : existing->units) {
-        if (merged.units.size() >= kStdCacheMaxSummaryUnits) {
+      for (const auto& u : existing->m_Units) {
+        if (merged.m_Units.size() >= kStdCacheMaxSummaryUnits) {
           break;
         }
-        const std::string p = DigestBytes(u.predict);
-        const std::string s = DigestBytes(u.source);
+        const std::string p = DigestBytes(u.m_Predict);
+        const std::string s = DigestBytes(u.m_Source);
         if (!seen_predict.contains(p) && !seen_source.contains(s)) {
           seen_predict.insert(p);
           seen_source.insert(s);
-          merged.units.push_back(u);
+          merged.m_Units.push_back(u);
         }
       }
     }
-    std::sort(merged.units.begin(), merged.units.end(),
+    std::sort(merged.m_Units.begin(), merged.m_Units.end(),
               [](const UnitSummary& a, const UnitSummary& b) {
-                return a.predict < b.predict;
+                return a.m_Predict < b.m_Predict;
               });
 
     SummaryReachMap merged_reach;

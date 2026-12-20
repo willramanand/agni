@@ -60,7 +60,7 @@ bool WriteProgramConformanceTables(
       std_homes_exact;
   std::map<std::pair<const Interface*, std::string>, std::set<std::string>>
       std_homes_pair;
-  for (const auto& [key, home] : program.conformance_homes) {
+  for (const auto& [key, home] : program.m_ConformanceHomes) {
     const auto& [iface, target, args_text] = key;
     const auto iit = ptrs.iface_to_ref.find(iface);
     const auto mit = ptrs.mod_to_name.find(home);
@@ -135,7 +135,7 @@ bool WriteProgramConformanceTables(
     return homes;
   };
 
-  for (const auto& [iface, target] : program.conformances) {
+  for (const auto& [iface, target] : program.m_Conformances) {
     const auto iit = ptrs.iface_to_ref.find(iface);
     if (iit == ptrs.iface_to_ref.end()) {
       continue;
@@ -165,18 +165,18 @@ bool WriteProgramConformanceTables(
       bw.WriteString(target);
       // Keep a conformance and its head in one entry. A partial hydration
       // must never restore a conditional implementation without its bounds.
-      const auto heads = program.conformance_conditions.find({iface, target});
+      const auto heads = program.m_ConformanceConditions.find({iface, target});
       std::vector<const Program::ConformanceHeads::value_type*> local_heads;
-      if (heads != program.conformance_conditions.end()) {
+      if (heads != program.m_ConformanceConditions.end()) {
         for (const auto& head : heads->second) {
           const auto owner = std_homes_exact.find({iface, target, head.first});
           if (owner == std_homes_exact.end()) {
             // Coherence permits a user module to add a specialization
             // for its own operand even when target and interface ship.
             const auto registered =
-                program.conformance_homes.find({iface, target, head.first});
-            if (registered != program.conformance_homes.end() &&
-                std::ranges::any_of(program.units, [&](const auto& unit) {
+                program.m_ConformanceHomes.find({iface, target, head.first});
+            if (registered != program.m_ConformanceHomes.end() &&
+                std::ranges::any_of(program.m_Units, [&](const auto& unit) {
                   return !ptrs.std_modules.contains(unit->module.name) &&
                          &unit->module == registered->second;
                 })) {
@@ -244,12 +244,12 @@ bool WriteProgramConformanceTables(
             {k, ToSortedVec(deps), bw.FinishWithStrings()});
       }
       if (!has_args && std_async_ops.contains(base_target)) {
-        op_tables_written.insert(base_target + "|" + iface->name);
+        op_tables_written.insert(base_target + "|" + iface->m_Name);
       }
     }
   }
 
-  for (const auto& [key, mp] : program.associated_types) {
+  for (const auto& [key, mp] : program.m_AssociatedTypes) {
     const auto& [iface, target] = key;
     const auto iit = ptrs.iface_to_ref.find(iface);
     if (iit == ptrs.iface_to_ref.end()) {
@@ -315,7 +315,7 @@ bool WriteProgramConformanceTables(
         for (const auto& [aname, _] : mp) {
           std::string table_key = base_target;
           table_key += '|';
-          table_key += iface->name;
+          table_key += iface->m_Name;
           table_key += '.';
           table_key += aname;
           op_tables_written.insert(std::move(table_key));
@@ -329,10 +329,10 @@ bool WriteProgramConformanceTables(
   if (strict_std_audit) {
     std::vector<std::string> gaps;
     for (const Structure* s : selection.keep_closures) {
-      if (!s->async_fn || !written_envs.contains(s)) {
+      if (!s->m_AsyncFn || !written_envs.contains(s)) {
         continue;
       }
-      const std::string name = s->type.name.str();
+      const std::string name = s->m_Type.m_Name.Str();
       const std::string conformance_key = name + "|Operation";
       const std::string assoc_key = conformance_key + ".Output";
       if (!op_tables_written.contains(conformance_key)) {
@@ -357,7 +357,7 @@ bool WriteProgramConformanceTables(
     }
   }
 
-  for (const auto& [key, mp] : program.associated_consts) {
+  for (const auto& [key, mp] : program.m_AssociatedConsts) {
     const auto& [iface, target] = key;
     const auto iit = ptrs.iface_to_ref.find(iface);
     if (iit == ptrs.iface_to_ref.end()) {
@@ -417,7 +417,7 @@ bool WriteProgramConformanceTables(
     }
   }
 
-  for (const auto& [key, val] : program.conformance_methods) {
+  for (const auto& [key, val] : program.m_ConformanceMethods) {
     const auto& [iface, target, args_text, req] = key;
     const auto& [fn, home] = val;
     const auto iit = ptrs.iface_to_ref.find(iface);
@@ -464,11 +464,11 @@ bool WriteProgramConformanceTables(
   // structures and pure-stdlib instantiated structures/tuples/closures.
   auto emit_struct_iface_methods =
       [&](const Structure& st, const std::set<std::string>& struct_deps) {
-        if (!st.interface_methods || st.type.name.empty()) {
+        if (!st.m_InterfaceMethods || st.m_Type.m_Name.Empty()) {
           return;
         }
-        const std::string struct_name = st.type.name.str();
-        for (const auto& [mname, pair] : *st.interface_methods) {
+        const std::string struct_name = st.m_Type.m_Name.Str();
+        for (const auto& [mname, pair] : *st.m_InterfaceMethods) {
           const auto fit = pair.first ? ptrs.fn_to_ref.find(pair.first)
                                       : ptrs.fn_to_ref.end();
           const auto mit = pair.second ? ptrs.mod_to_name.find(pair.second)
@@ -498,49 +498,49 @@ bool WriteProgramConformanceTables(
         }
       };
   for (const size_t idx : valid_unit_indices) {
-    const auto& u = *program.units[idx];
-    const std::set<std::string> u_deps{u.module.name};
-    for (const auto& st : u.module.structures) {
+    const auto& u = *program.m_Units[idx];
+    const std::set<std::string> u_deps{u.m_Module.m_Name};
+    for (const auto& st : u.m_Module.m_Structures) {
       emit_struct_iface_methods(st, u_deps);
     }
   }
   for (const Structure* s : selection.keep_struct_insts) {
-    const auto& deps = instance_deps.at(s->type.name.str());
+    const auto& deps = instance_deps.at(s->m_Type.m_Name.Str());
     if (!is_pkg_mode ||
-        (owned_nominals.contains(s->type.name.str()) && touches_owned(deps))) {
+        (owned_nominals.contains(s->m_Type.m_Name.Str()) && touches_owned(deps))) {
       emit_struct_iface_methods(*s, deps);
     }
   }
   for (const Structure* s : selection.keep_tuples) {
-    const auto& deps = instance_deps.at(s->type.name.str());
+    const auto& deps = instance_deps.at(s->m_Type.m_Name.Str());
     if (!is_pkg_mode ||
-        (owned_nominals.contains(s->type.name.str()) && touches_owned(deps))) {
+        (owned_nominals.contains(s->m_Type.m_Name.Str()) && touches_owned(deps))) {
       emit_struct_iface_methods(*s, deps);
     }
   }
   for (const Structure* s : selection.keep_closures) {
-    const auto& deps = instance_deps.at(s->type.name.str());
+    const auto& deps = instance_deps.at(s->m_Type.m_Name.Str());
     if (!is_pkg_mode ||
-        (owned_nominals.contains(s->type.name.str()) && touches_owned(deps))) {
+        (owned_nominals.contains(s->m_Type.m_Name.Str()) && touches_owned(deps))) {
       emit_struct_iface_methods(*s, deps);
     }
   }
 
-  if (program.non_root_body_checks) {
-    const auto& checks = *program.non_root_body_checks;
-    for (size_t idx = 0; idx < checks.const_for_reqs.size(); ++idx) {
-      const auto& req = checks.const_for_reqs[idx];
-      const auto fit = ptrs.fn_to_ref.find(req.fn);
+  if (program.m_NonRootBodyChecks) {
+    const auto& checks = *program.m_NonRootBodyChecks;
+    for (size_t idx = 0; idx < checks.m_ConstForReqs.size(); ++idx) {
+      const auto& req = checks.m_ConstForReqs[idx];
+      const auto fit = ptrs.fn_to_ref.find(req.m_Fn);
       if (fit == ptrs.fn_to_ref.end() ||
-          !ptrs.std_modules.contains(req.site_module)) {
+          !ptrs.std_modules.contains(req.m_SiteModule)) {
         continue;
       }
-      std::set<std::string> deps{fit->second.module_name, req.site_module};
-      if (!CollectTypeStdModules(req.target, program, ptrs, pure_nominals,
+      std::set<std::string> deps{fit->second.module_name, req.m_SiteModule};
+      if (!CollectTypeStdModules(req.m_Target, program, ptrs, pure_nominals,
                                  instance_deps, deps)) {
         continue;
       }
-      for (const auto& [_, bi] : req.bound.interfaces) {
+      for (const auto& [_, bi] : req.m_Bound.m_Interfaces) {
         if (const auto bit = ptrs.iface_to_ref.find(bi);
             bit != ptrs.iface_to_ref.end()) {
           deps.insert(bit->second.module_name);
@@ -548,26 +548,26 @@ bool WriteProgramConformanceTables(
       }
       BinWriter bw;
       AstWriter aw{bw, ptrs, true, &deps};
-      aw.WriteFnRef(req.fn);
-      aw.WriteType(req.target);
-      aw.WriteGenericParam(req.bound);
-      bw.WriteSpan(req.loop_span);
-      bw.WriteString(req.site_module);
-      bw.WriteBool(req.is_enum);
+      aw.WriteFnRef(req.m_Fn);
+      aw.WriteType(req.m_Target);
+      aw.WriteGenericParam(req.m_Bound);
+      bw.WriteSpan(req.m_LoopSpan);
+      bw.WriteString(req.m_SiteModule);
+      bw.WriteBool(req.m_IsEnum);
       if (!aw.ok || bw.failed_) {
         continue;
       }
       const std::string k =
           fit->second.module_name + ":" + std::to_string(fit->second.kind) +
           ":" + std::to_string(fit->second.fn_idx) + ":" +
-          std::to_string(req.loop_span.m_Start) + ":" + req.bound.name;
+          std::to_string(req.m_LoopSpan.m_Start) + ":" + req.m_Bound.m_Name;
       pt.const_for_reqs.push_back(
           {k, ToSortedVec(deps), bw.FinishWithStrings()});
     }
-    for (size_t idx = 0; idx < checks.generic_edges.size(); ++idx) {
-      const auto& edge = checks.generic_edges[idx];
-      const auto caller_it = ptrs.fn_to_ref.find(edge.caller);
-      const auto callee_it = ptrs.fn_to_ref.find(edge.callee);
+    for (size_t idx = 0; idx < checks.m_GenericEdges.size(); ++idx) {
+      const auto& edge = checks.m_GenericEdges[idx];
+      const auto caller_it = ptrs.fn_to_ref.find(edge.m_Caller);
+      const auto callee_it = ptrs.fn_to_ref.find(edge.m_Callee);
       if (caller_it == ptrs.fn_to_ref.end() ||
           callee_it == ptrs.fn_to_ref.end()) {
         continue;
@@ -575,7 +575,7 @@ bool WriteProgramConformanceTables(
       std::set<std::string> deps{caller_it->second.module_name,
                                  callee_it->second.module_name};
       bool ok = touches_owned(deps);
-      for (const auto& a : edge.args) {
+      for (const auto& a : edge.m_Args) {
         if (!CollectTypeStdModules(a, program, ptrs, pure_nominals,
                                    instance_deps, deps)) {
           ok = false;
@@ -587,10 +587,10 @@ bool WriteProgramConformanceTables(
       }
       BinWriter bw;
       AstWriter aw{bw, ptrs, true, &deps};
-      aw.WriteFnRef(edge.caller);
-      aw.WriteFnRef(edge.callee);
-      bw.WriteVarUint(edge.args.size());
-      for (const auto& a : edge.args) {
+      aw.WriteFnRef(edge.m_Caller);
+      aw.WriteFnRef(edge.m_Callee);
+      bw.WriteVarUint(edge.m_Args.size());
+      for (const auto& a : edge.m_Args) {
         aw.WriteType(a);
       }
       if (!aw.ok || bw.failed_) {
@@ -608,27 +608,27 @@ bool WriteProgramConformanceTables(
                             kh.GetHexDigest();
       pt.generic_edges.push_back({k, ToSortedVec(deps), payload});
     }
-    for (size_t idx = 0; idx < checks.static_assert_reqs.size(); ++idx) {
-      const auto& req = checks.static_assert_reqs[idx];
-      const auto fit = ptrs.fn_to_ref.find(req.fn);
-      if (fit == ptrs.fn_to_ref.end() || !req.condition ||
-          !ptrs.std_modules.contains(req.site_module)) {
+    for (size_t idx = 0; idx < checks.m_StaticAssertReqs.size(); ++idx) {
+      const auto& req = checks.m_StaticAssertReqs[idx];
+      const auto fit = ptrs.fn_to_ref.find(req.m_Fn);
+      if (fit == ptrs.fn_to_ref.end() || !req.m_Condition ||
+          !ptrs.std_modules.contains(req.m_SiteModule)) {
         continue;
       }
-      std::set<std::string> deps{fit->second.module_name, req.site_module};
+      std::set<std::string> deps{fit->second.module_name, req.m_SiteModule};
       BinWriter bw;
       AstWriter aw{bw, ptrs, true, &deps};
-      aw.WriteFnRef(req.fn);
-      aw.WriteOptExpr(req.condition);
-      bw.WriteString(req.message);
-      bw.WriteString(req.site_module);
+      aw.WriteFnRef(req.m_Fn);
+      aw.WriteOptExpr(req.m_Condition);
+      bw.WriteString(req.m_Message);
+      bw.WriteString(req.m_SiteModule);
       if (!aw.ok || bw.failed_) {
         continue;
       }
       const std::string k =
           fit->second.module_name + ":" + std::to_string(fit->second.kind) +
           ":" + std::to_string(fit->second.fn_idx) + ":" +
-          std::to_string(req.condition->span.m_Start) + ":" + req.message;
+          std::to_string(req.m_Condition->m_Span.m_Start) + ":" + req.m_Message;
       pt.static_assert_reqs.push_back(
           {k, ToSortedVec(deps), bw.FinishWithStrings()});
     }

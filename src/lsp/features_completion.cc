@@ -61,22 +61,22 @@ Json Server::Completion(Document& document, const Json& params) {
     if (interrupted_) {
       return empty;
     }
-    if ((!base || !base->program || base->program->units.empty()) &&
+    if ((!base || !base->program || base->program->m_Units.empty()) &&
         document.base && document.base->program &&
-        !document.base->program->units.empty()) {
+        !document.base->program->m_Units.empty()) {
       base = document.base.get();
     }
-    if ((!base || !base->program || base->program->units.empty()) &&
+    if ((!base || !base->program || base->program->m_Units.empty()) &&
         document.probe_base && document.probe_base->program &&
-        !document.probe_base->program->units.empty()) {
+        !document.probe_base->program->m_Units.empty()) {
       base = document.probe_base.get();
     }
-    if (!base || !base->program || base->program->units.empty()) {
+    if (!base || !base->program || base->program->m_Units.empty()) {
       return empty;
     }
     auto items = Json::Array();
     for (auto& candidate :
-         AnnotationCandidates(*base->program, *base->program->units.front(),
+         AnnotationCandidates(*base->program, *base->program->m_Units.front(),
                               ann->first, ann->second)) {
       auto item =
           Json::Object()
@@ -106,7 +106,7 @@ Json Server::Completion(Document& document, const Json& params) {
                             : ConformanceSlot::kNone;
       slot != ConformanceSlot::kNone) {
     auto* base = Current(document);
-    if (!base || !base->program || base->program->units.empty()) {
+    if (!base || !base->program || base->program->m_Units.empty()) {
       return empty;
     }
     auto items = Json::Array();
@@ -135,7 +135,7 @@ Json Server::Completion(Document& document, const Json& params) {
   }
   if (has_current && ModuleNameSlot(text, start)) {
     analyzed = document.analysis;
-  } else if (text.find(probe_identifier) == std::string::npos) {
+  } else if (text.find(k_ProbeIdentifier) == std::string::npos) {
     // Each probe text with its probe identifier's offset (the recheck's focus,
     // D270): every in-place variant spells it at `start`.
     std::vector<std::pair<std::string, size_t>> texts;
@@ -165,7 +165,7 @@ Json Server::Completion(Document& document, const Json& params) {
       if (!result) {
         continue;  // failed (logged)
       }
-      const bool hit = result->index.probe.kind != CompletionProbe::None;
+      const bool hit = result->index.m_Probe.m_Kind != CompletionProbe::None;
       if (!analyzed || hit) {
         analyzed = std::move(result);
       }
@@ -175,8 +175,8 @@ Json Server::Completion(Document& document, const Json& params) {
       }
     }
   }
-  if (!analyzed || !analyzed->program || analyzed->program->units.empty() ||
-      !analyzed->program->structures) {
+  if (!analyzed || !analyzed->program || analyzed->program->m_Units.empty() ||
+      !analyzed->program->m_Structures) {
     analyzed = Current(document) ? document.analysis : nullptr;
     if (interrupted_) {
       return empty;
@@ -193,10 +193,10 @@ Json Server::Completion(Document& document, const Json& params) {
       return;
     }
     std::string root_module;
-    for (const auto& unit : chosen.program->units) {
-      if (PathKey(fs::path(unit->source->m_Path)) ==
+    for (const auto& unit : chosen.program->m_Units) {
+      if (PathKey(fs::path(unit->m_Source->m_Path)) ==
           PathKey(fs::path(chosen.source->m_Path))) {
-        root_module = unit->module.name;
+        root_module = unit->m_Module.m_Name;
       }
     }
     // Import lines go into the document's own text: its current analysis's
@@ -313,9 +313,9 @@ Json Server::Completion(Document& document, const Json& params) {
       ++added;
     }
   };
-  if (analyzed && analyzed->program && !analyzed->program->units.empty() &&
-      analyzed->program->structures) {
-    const auto& probe = analyzed->index.probe;
+  if (analyzed && analyzed->program && !analyzed->program->m_Units.empty() &&
+      analyzed->program->m_Structures) {
+    const auto& probe = analyzed->index.m_Probe;
     candidates = CollectCandidates(*analyzed->program, probe, snippets_,
                                    after >= text.size() || text[after] != '(',
                                    lexical.open.empty());
@@ -323,8 +323,8 @@ Json Server::Completion(Document& document, const Json& params) {
     // modules that the scope does not already offer, each adding its `import`
     // line. Unqualified scope and type slots only, once a prefix is typed.
     const bool types_only =
-        probe.kind == CompletionProbe::Type && probe.module.empty();
-    if ((probe.kind == CompletionProbe::Scope || types_only) &&
+        probe.m_Kind == CompletionProbe::Type && probe.m_Module.empty();
+    if ((probe.m_Kind == CompletionProbe::Scope || types_only) &&
         !prefix.empty()) {
       auto_imports(*analyzed, types_only);
       if (interrupted_) {

@@ -55,7 +55,7 @@ struct MergeDiagnosticsGuard {
       : root(root_in), root_start(root_in.m_Diagnostics.size()) {
     starts.reserve(units.size());
     for (const auto& unit : units) {
-      starts.emplace_back(unit->source, unit->source->m_Diagnostics.size());
+      starts.emplace_back(unit->m_Source, unit->m_Source->m_Diagnostics.size());
     }
   }
 
@@ -83,24 +83,24 @@ void PlaceInstancesIn(Program& program, Partition& result,
                       InstanceCounters counters, InstanceCheck& check);
 
 void MarkGenericUnitExports(const Program& program, Partition& result) {
-  for (size_t u = 0; u < program.units.size(); ++u) {
-    for (const auto& f : program.units[u]->module.functions) {
-      if (!f.generics.empty()) {
+  for (size_t u = 0; u < program.m_Units.size(); ++u) {
+    for (const auto& f : program.m_Units[u]->m_Module.m_Functions) {
+      if (!f.m_Generics.empty()) {
         // D116: an instance in another CGU may call this unit's private
         // functions.
-        for (const auto& g : program.units[u]->module.functions) {
-          if (g.generics.empty()) {
+        for (const auto& g : program.m_Units[u]->m_Module.m_Functions) {
+          if (g.m_Generics.empty()) {
             result.exported.insert(&g);
-            if (g.async_poll) {
-              result.exported.insert(g.async_poll);
+            if (g.m_AsyncPoll) {
+              result.exported.insert(g.m_AsyncPoll);
             }
           }
         }
-        for (const auto& gp : program.units[u]->module.synthesized_methods) {
-          if (gp->generics.empty()) {
+        for (const auto& gp : program.m_Units[u]->m_Module.m_SynthesizedMethods) {
+          if (gp->m_Generics.empty()) {
             result.exported.insert(gp.get());
-            if (gp->async_poll) {
-              result.exported.insert(gp->async_poll);
+            if (gp->m_AsyncPoll) {
+              result.exported.insert(gp->m_AsyncPoll);
             }
           }
         }
@@ -119,11 +119,11 @@ void MarkGenericUnitExports(const Program& program, Partition& result) {
 // check_borrows, so a diagnostic recorded without a Stop is not dropped.
 void PlaceInstances(Program& program, Partition& result,
                     InstanceCounters counters, InstanceCheck& check) {
-  if (program.units.empty()) {
+  if (program.m_Units.empty()) {
     PlaceInstancesIn(program, result, counters, check);
     return;
   }
-  MergeDiagnosticsGuard guard(*program.units[0]->source, program.units);
+  MergeDiagnosticsGuard guard(*program.m_Units[0]->m_Source, program.m_Units);
   PlaceInstancesIn(program, result, counters, check);
 }
 
@@ -203,24 +203,24 @@ void FinishPlacement(Program& program, Instantiator& instantiator,
     AssignInstanceShards(program, instantiator, result);
   }
   for (const auto& f : result.instances) {
-    result.functions.emplace(f->link_name, f.get());
+    result.functions.emplace(f->m_LinkName, f.get());
   }
   check(program, instantiator, result, borrow_work);
 }
 
 void PlaceInstancesIn(Program& program, Partition& result,
                       InstanceCounters counters, InstanceCheck& check) {
-  AstArenaScope arena_scope(ensure_arena(result).get());
+  AstArenaScope arena_scope(EnsureArena(result).get());
   bool any = false;
-  for (size_t u = 0; u < program.units.size(); ++u) {
-    for (const auto& f : program.units[u]->module.functions) {
-      if (!f.generics.empty() || (f.body && ContainsConstFor(*f.body))) {
+  for (size_t u = 0; u < program.m_Units.size(); ++u) {
+    for (const auto& f : program.m_Units[u]->m_Module.m_Functions) {
+      if (!f.m_Generics.empty() || (f.m_Body && ContainsConstFor(*f.m_Body))) {
         any = true;
         break;
       }
     }
-    for (const auto& fp : program.units[u]->module.synthesized_methods) {
-      if (!fp->generics.empty() || (fp->body && ContainsConstFor(*fp->body))) {
+    for (const auto& fp : program.m_Units[u]->m_Module.m_SynthesizedMethods) {
+      if (!fp->m_Generics.empty() || (fp->m_Body && ContainsConstFor(*fp->m_Body))) {
         any = true;
         break;
       }
@@ -241,8 +241,8 @@ void PlaceInstancesIn(Program& program, Partition& result,
   for (auto& cgu : result.cgus) {
     for (auto& entry : cgu.fns) {
       const Function* orig = entry.function;
-      if (!orig->generics.empty() || !orig->body ||
-          !ContainsConstFor(*orig->body)) {
+      if (!orig->m_Generics.empty() || !orig->m_Body ||
+          !ContainsConstFor(*orig->m_Body)) {
         continue;
       }
       const Function*& exp = expanded_non_generic[orig];
@@ -254,7 +254,7 @@ void PlaceInstancesIn(Program& program, Partition& result,
         if (result.exported.contains(orig)) {
           result.exported.insert(exp);
         }
-        result.functions[exp->link_name] = exp;
+        result.functions[exp->m_LinkName] = exp;
       }
       entry.function = exp;
     }
@@ -283,17 +283,17 @@ void PlaceInstancesIn(Program& program, Partition& result,
         if (instantiator.Bailed()) {
           return;
         }
-        if (e.instance_call) {
+        if (e.m_InstanceCall) {
           roots.push_back(
-              instantiator.Instantiate(e.instance_call, e.span, unit));
+              instantiator.Instantiate(e.m_InstanceCall, e.m_Span, unit));
           if (instantiator.Bailed()) {
             return;
           }
         }
-        if (e.dyn_slot_calls) {  // d1b: a generic instance's vtable slots
-          for (const auto& call : *e.dyn_slot_calls) {
+        if (e.m_DynSlotCalls) {  // d1b: a generic instance's vtable slots
+          for (const auto& call : *e.m_DynSlotCalls) {
             if (call) {
-              roots.push_back(instantiator.Instantiate(call, e.span, unit));
+              roots.push_back(instantiator.Instantiate(call, e.m_Span, unit));
               if (instantiator.Bailed()) {
                 return;
               }
@@ -301,8 +301,8 @@ void PlaceInstancesIn(Program& program, Partition& result,
           }
         }
       };
-      if (function->body) {
-        WalkStmt(*function->body, visit);
+      if (function->m_Body) {
+        WalkStmt(*function->m_Body, visit);
         if (instantiator.Bailed()) {
           return;
         }
@@ -311,12 +311,12 @@ void PlaceInstancesIn(Program& program, Partition& result,
   };
   for (bool grew = true; grew;) {
     std::vector<std::pair<std::string, std::shared_ptr<InstanceCall>>> fresh;
-    for (const auto& [name, s] : *program.structures) {
-      if (!s->instance_of || !s->instance_of->destructor || s->poisoned) {
+    for (const auto& [name, s] : *program.m_Structures) {
+      if (!s->m_InstanceOf || !s->m_InstanceOf->m_Destructor || s->m_Poisoned) {
         continue;
       }
       if (std::any_of(
-              s->instance_args.begin(), s->instance_args.end(),
+              s->m_InstanceArgs.begin(), s->m_InstanceArgs.end(),
               [](const Type& t) { return TypeMentionsAnyParameter(t); })) {
         continue;
       }
@@ -324,22 +324,22 @@ void PlaceInstancesIn(Program& program, Partition& result,
         continue;
       }
       auto call = std::make_shared<InstanceCall>();
-      call->generic = s->instance_of->destructor;
-      call->args = s->instance_args;
+      call->m_Generic = s->m_InstanceOf->m_Destructor;
+      call->m_Args = s->m_InstanceArgs;
       fresh.emplace_back(name, std::move(call));
     }
     // c5 slice 7 (D486): generic enum destructors root the same way.
-    for (const auto& [name, en] : *program.enumerations) {
-      if (!en->instance_of || !en->instance_of->destructor || en->poisoned ||
+    for (const auto& [name, en] : *program.m_Enumerations) {
+      if (!en->m_InstanceOf || !en->m_InstanceOf->m_Destructor || en->m_Poisoned ||
           destructors.contains(name) ||
           std::any_of(
-              en->instance_args.begin(), en->instance_args.end(),
+              en->m_InstanceArgs.begin(), en->m_InstanceArgs.end(),
               [](const Type& t) { return TypeMentionsAnyParameter(t); })) {
         continue;
       }
       auto call = std::make_shared<InstanceCall>();
-      call->generic = en->instance_of->destructor;
-      call->args = en->instance_args;
+      call->m_Generic = en->m_InstanceOf->m_Destructor;
+      call->m_Args = en->m_InstanceArgs;
       fresh.emplace_back(name, std::move(call));
     }
     // Collected first: instantiating below inserts into program.structures /
@@ -347,10 +347,10 @@ void PlaceInstancesIn(Program& program, Partition& result,
     std::ranges::sort(
         fresh, [](const auto& a, const auto& b) { return a.first < b.first; });
     const size_t before =
-        program.structures->size() + program.enumerations->size();
+        program.m_Structures->size() + program.m_Enumerations->size();
     for (auto& [name, call] : fresh) {
-      instantiator.Instantiate(call, call->generic->span,
-                               instantiator.UnitDeclaring(call->generic));
+      instantiator.Instantiate(call, call->m_Generic->m_Span,
+                               instantiator.UnitDeclaring(call->m_Generic));
       if (instantiator.Bailed()) {
         return;
       }
@@ -365,7 +365,7 @@ void PlaceInstancesIn(Program& program, Partition& result,
       }
     }
     grew = !fresh.empty() ||
-           program.structures->size() + program.enumerations->size() != before;
+           program.m_Structures->size() + program.m_Enumerations->size() != before;
   }
   for (size_t c = 0; c < result.cgus.size(); ++c) {
     auto& cgu = result.cgus[c];
@@ -373,8 +373,8 @@ void PlaceInstancesIn(Program& program, Partition& result,
     roots.reserve(destructors.size());
     for (const auto& [name, call] : destructors) {
       roots.push_back(
-          instantiator.Instantiate(call, call->generic->span,
-                                   instantiator.UnitDeclaring(call->generic)));
+          instantiator.Instantiate(call, call->m_Generic->m_Span,
+                                   instantiator.UnitDeclaring(call->m_Generic)));
       if (instantiator.Bailed()) {
         return;
       }
@@ -399,7 +399,7 @@ ReachablePlan& ReachablePlan::operator=(ReachablePlan&&) noexcept = default;
 std::expected<ReachablePlan, ReachabilityError> PlanReachableInstances(
     Program& program, Partition& result, const ReachabilityOptions& opts,
     const ReachabilityReplay& replay, InstanceCounters counters) {
-  AstArenaScope arena_scope(ensure_arena(result).get());
+  AstArenaScope arena_scope(EnsureArena(result).get());
   ReachablePlan plan;
   std::optional<ReachabilityError> reach_error;
   MarkGenericUnitExports(program, result);
@@ -422,10 +422,10 @@ std::expected<ReachablePlan, ReachabilityError> PlanReachableInstances(
     }
     plan.reach = std::move(*reach);
   };
-  if (program.units.empty()) {
+  if (program.m_Units.empty()) {
     run();
   } else {
-    MergeDiagnosticsGuard guard(*program.units[0]->source, program.units);
+    MergeDiagnosticsGuard guard(*program.m_Units[0]->m_Source, program.m_Units);
     run();
   }
   if (reach_error) {
@@ -454,75 +454,75 @@ void CollectGenericDestructorsForFn(
   auto push_type = [&](const Type& root_type) {
     CollectConcreteNominals(root_type, push_nominal);
   };
-  push_type(f.result);
-  for (const auto& p : f.parameters) {
-    push_type(p.type);
+  push_type(f.m_Result);
+  for (const auto& p : f.m_Parameters) {
+    push_type(p.m_Type);
   }
-  if (f.async_op) {
-    push_type(f.async_op->type);
+  if (f.m_AsyncOp) {
+    push_type(f.m_AsyncOp->m_Type);
   }
-  if (f.summary_skipped) {
+  if (f.m_SummarySkipped) {
     if (const auto* outgoing = replay.Outgoing(fn_unit, f)) {
       for (const auto& nom : outgoing->nominal_types) {
         push_nominal(nom);
       }
     }
-  } else if (f.body) {
-    WalkReachStmt(*f.body, [](const Expr&) {}, push_type);
+  } else if (f.m_Body) {
+    WalkReachStmt(*f.m_Body, [](const Expr&) {}, push_type);
   }
   while (!pending_nominals.empty()) {
     const std::string name = std::move(pending_nominals.back());
     pending_nominals.pop_back();
-    if (program.structures) {
-      if (const auto s_it = program.structures->find(name);
-          s_it != program.structures->end()) {
+    if (program.m_Structures) {
+      if (const auto s_it = program.m_Structures->find(name);
+          s_it != program.m_Structures->end()) {
         const Structure* s = s_it->second;
-        if (s->instance_of && s->instance_of->destructor && !s->poisoned &&
+        if (s->m_InstanceOf && s->m_InstanceOf->m_Destructor && !s->m_Poisoned &&
             reach.reachable_generic_destructors.contains(name)) {
           auto call = std::make_shared<InstanceCall>();
-          call->generic = s->instance_of->destructor;
-          call->args = s->instance_args;
+          call->m_Generic = s->m_InstanceOf->m_Destructor;
+          call->m_Args = s->m_InstanceArgs;
           roots.push_back(instantiator.Instantiate(
-              call, call->generic->span,
-              instantiator.UnitDeclaring(call->generic)));
+              call, call->m_Generic->m_Span,
+              instantiator.UnitDeclaring(call->m_Generic)));
           if (instantiator.Bailed()) {
             return;
           }
         }
-        for (const auto& field : s->fields) {
-          push_type(field.type);
+        for (const auto& field : s->m_Fields) {
+          push_type(field.m_Type);
         }
-        for (const auto& arg : s->instance_args) {
+        for (const auto& arg : s->m_InstanceArgs) {
           push_type(arg);
         }
         continue;
       }
     }
-    if (program.enumerations) {
-      if (const auto e_it = program.enumerations->find(name);
-          e_it != program.enumerations->end()) {
+    if (program.m_Enumerations) {
+      if (const auto e_it = program.m_Enumerations->find(name);
+          e_it != program.m_Enumerations->end()) {
         const Enumeration* en = e_it->second;
-        if (en->instance_of && en->instance_of->destructor && !en->poisoned &&
+        if (en->m_InstanceOf && en->m_InstanceOf->m_Destructor && !en->m_Poisoned &&
             reach.reachable_generic_destructors.contains(name)) {
           auto call = std::make_shared<InstanceCall>();
-          call->generic = en->instance_of->destructor;
-          call->args = en->instance_args;
+          call->m_Generic = en->m_InstanceOf->m_Destructor;
+          call->m_Args = en->m_InstanceArgs;
           roots.push_back(instantiator.Instantiate(
-              call, call->generic->span,
-              instantiator.UnitDeclaring(call->generic)));
+              call, call->m_Generic->m_Span,
+              instantiator.UnitDeclaring(call->m_Generic)));
           if (instantiator.Bailed()) {
             return;
           }
         }
-        if (en->repr_type) {
-          push_type(*en->repr_type);
+        if (en->m_ReprType) {
+          push_type(*en->m_ReprType);
         }
-        for (const auto& variant : en->variants) {
-          for (const auto& field : variant.fields) {
-            push_type(field.type);
+        for (const auto& variant : en->m_Variants) {
+          for (const auto& field : variant.m_Fields) {
+            push_type(field.m_Type);
           }
         }
-        for (const auto& arg : en->instance_args) {
+        for (const auto& arg : en->m_InstanceArgs) {
           push_type(arg);
         }
       }
@@ -538,7 +538,7 @@ void FinalizeReachableInstances(Program& program, Partition& result,
   if (!plan.instantiator) {
     return;
   }
-  AstArenaScope arena_scope(ensure_arena(result).get());
+  AstArenaScope arena_scope(EnsureArena(result).get());
   auto finalize = [&] {
     auto& instantiator = *plan.instantiator;
     const size_t n_inst = result.instances.size();
@@ -566,13 +566,13 @@ void FinalizeReachableInstances(Program& program, Partition& result,
         if (instantiator.Bailed()) {
           return;
         }
-        if (function->summary_skipped) {
+        if (function->m_SummarySkipped) {
           auto place_calls =
               [&](std::span<const ReachabilityReplay::Call> calls) {
                 for (const auto& call : calls) {
-                  if (call && call->generic && !call->generic->builtin) {
+                  if (call && call->m_Generic && !call->m_Generic->m_Builtin) {
                     roots.push_back(instantiator.Instantiate(
-                        call, call->generic->span, unit));
+                        call, call->m_Generic->m_Span, unit));
                     if (instantiator.Bailed()) {
                       return;
                     }
@@ -590,22 +590,22 @@ void FinalizeReachableInstances(Program& program, Partition& result,
               return;
             }
           }
-        } else if (function->body) {
+        } else if (function->m_Body) {
           auto visit = [&](const Expr& e) {
             if (instantiator.Bailed()) {
               return;
             }
-            if (e.instance_call && !e.instance_call->generic->builtin) {
+            if (e.m_InstanceCall && !e.m_InstanceCall->m_Generic->m_Builtin) {
               roots.push_back(
-                  instantiator.Instantiate(e.instance_call, e.span, unit));
+                  instantiator.Instantiate(e.m_InstanceCall, e.m_Span, unit));
               if (instantiator.Bailed()) {
                 return;
               }
             }
-            if (e.dyn_slot_calls) {
-              for (const auto& call : *e.dyn_slot_calls) {
+            if (e.m_DynSlotCalls) {
+              for (const auto& call : *e.m_DynSlotCalls) {
                 if (call) {
-                  roots.push_back(instantiator.Instantiate(call, e.span, unit));
+                  roots.push_back(instantiator.Instantiate(call, e.m_Span, unit));
                   if (instantiator.Bailed()) {
                     return;
                   }
@@ -613,7 +613,7 @@ void FinalizeReachableInstances(Program& program, Partition& result,
               }
             }
           };
-          WalkStmt(*function->body, visit);
+          WalkStmt(*function->m_Body, visit);
           if (instantiator.Bailed()) {
             return;
           }
@@ -634,10 +634,10 @@ void FinalizeReachableInstances(Program& program, Partition& result,
     }
     FinishPlacement(program, instantiator, result, check, borrow_work);
   };
-  if (program.units.empty()) {
+  if (program.m_Units.empty()) {
     finalize();
   } else {
-    MergeDiagnosticsGuard guard(*program.units[0]->source, program.units);
+    MergeDiagnosticsGuard guard(*program.m_Units[0]->m_Source, program.m_Units);
     finalize();
   }
 }

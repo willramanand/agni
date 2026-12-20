@@ -18,80 +18,80 @@ namespace Agni {
 
 namespace {
 bool FieldHoldsBorrow(const Field& field) {
-  return field.type.contains_borrow() || field.type.contains_ref_struct() ||
-         stores_borrow(field.type);
+  return field.m_Type.ContainsBorrow() || field.m_Type.ContainsRefStruct() ||
+         StoresBorrow(field.m_Type);
 }
 
 }  // namespace
 
 void ComputeInstanceBorrows(Structure& instance) {
-  if (instance.ref_struct) {
+  if (instance.m_RefStruct) {
     return;
   }
   bool borrows = false;
-  bool mut_borrows = instance.type.traits->mutable_borrows;
-  for (const auto& field : instance.fields) {
+  bool mut_borrows = instance.m_Type.m_Traits->m_MutableBorrows;
+  for (const auto& field : instance.m_Fields) {
     if (FieldHoldsBorrow(field)) {
       borrows = true;
-      mut_borrows = mut_borrows || field.type.contains_mutable_borrow();
+      mut_borrows = mut_borrows || field.m_Type.ContainsMutableBorrow();
     }
   }
   if (borrows) {
-    instance.ref_struct = true;
-    instance.type.traits->borrows = true;
-    instance.type.traits->mutable_borrows = mut_borrows;
+    instance.m_RefStruct = true;
+    instance.m_Type.m_Traits->m_Borrows = true;
+    instance.m_Type.m_Traits->m_MutableBorrows = mut_borrows;
   }
 }
 
 void ComputeInstanceBorrows(Enumeration& instance) {
-  if (instance.ref_enum) {
+  if (instance.m_RefEnum) {
     return;
   }
   bool borrows = false;
-  bool mut_borrows = instance.type.traits->mutable_borrows;
-  for (const auto& variant : instance.variants) {
-    for (const auto& field : variant.fields) {
+  bool mut_borrows = instance.m_Type.m_Traits->m_MutableBorrows;
+  for (const auto& variant : instance.m_Variants) {
+    for (const auto& field : variant.m_Fields) {
       if (FieldHoldsBorrow(field)) {
         borrows = true;
-        mut_borrows = mut_borrows || field.type.contains_mutable_borrow();
+        mut_borrows = mut_borrows || field.m_Type.ContainsMutableBorrow();
       }
     }
   }
   if (borrows) {
-    instance.ref_enum = true;
-    instance.type.traits->borrows = true;
-    instance.type.traits->mutable_borrows = mut_borrows;
+    instance.m_RefEnum = true;
+    instance.m_Type.m_Traits->m_Borrows = true;
+    instance.m_Type.m_Traits->m_MutableBorrows = mut_borrows;
   }
 }
 
 namespace {
 bool TypeStoresRefParam(const std::vector<GenericParam>& generics,
                         const Type& t) {
-  if (t.pointer() || t.fn_pointer()) {
+  if (t.Pointer() || t.FnPointer()) {
     return false;
   }
-  if ((t.form == Type::Parameter || t.form == Type::Named) &&
+  if ((t.m_Form == Type::Form::Parameter || t.m_Form == Type::Form::Named) &&
       std::ranges::any_of(generics, [&](const GenericParam& gp) {
-        return gp.ref && gp.name == t.name.str();
+        return gp.m_Ref && gp.m_Name == t.m_Name.Str();
       })) {
     return true;
   }
-  if (t.element && TypeStoresRefParam(generics, *t.element)) {
+  if (t.m_Element && TypeStoresRefParam(generics, *t.m_Element)) {
     return true;
   }
-  if (t.error && TypeStoresRefParam(generics, *t.error)) {
+  if (t.m_Error && TypeStoresRefParam(generics, *t.m_Error)) {
     return true;
   }
-  if (t.params) {
-    for (const auto& p : *t.params) {
+  if (t.m_Params) {
+    for (const auto& p : *t.m_Params) {
       if (TypeStoresRefParam(generics, p)) {
         return true;
       }
     }
   }
-  if (t.args) {
-    for (const auto& a : *t.args) {
-      if (TypeStoresRefParam(generics, a.type)) {
+  if (t.m_Args) {
+    for (const auto& a : *t.m_Args) {
+      if (TypeStoresRefParam(generics, a.m_Type)) {
         return true;
       }
     }
@@ -100,24 +100,24 @@ bool TypeStoresRefParam(const std::vector<GenericParam>& generics,
 }
 
 bool TypeHasRawPointer(const Type& t) {
-  if (t.fn_pointer()) {
+  if (t.FnPointer()) {
     return false;
   }
-  if (t.pointer()) {
+  if (t.Pointer()) {
     return true;
   }
-  if (t.element && TypeHasRawPointer(*t.element)) {
+  if (t.m_Element && TypeHasRawPointer(*t.m_Element)) {
     return true;
   }
-  if (t.error && TypeHasRawPointer(*t.error)) {
+  if (t.m_Error && TypeHasRawPointer(*t.m_Error)) {
     return true;
   }
-  if (t.params && std::ranges::any_of(*t.params, TypeHasRawPointer)) {
+  if (t.m_Params && std::ranges::any_of(*t.m_Params, TypeHasRawPointer)) {
     return true;
   }
-  if (t.args) {
-    for (const auto& a : *t.args) {
-      if (TypeHasRawPointer(a.type)) {
+  if (t.m_Args) {
+    for (const auto& a : *t.m_Args) {
+      if (TypeHasRawPointer(a.m_Type)) {
         return true;
       }
     }
@@ -128,44 +128,44 @@ bool TypeHasRawPointer(const Type& t) {
 }  // namespace
 
 bool TemplateStoresRefParam(const Structure& s) {
-  if (!s.written_fields.empty()) {
-    return std::ranges::any_of(s.written_fields,
+  if (!s.m_WrittenFields.empty()) {
+    return std::ranges::any_of(s.m_WrittenFields,
                                [&](const Type& wt) {
-                                 return TypeStoresRefParam(s.generics, wt);
+                                 return TypeStoresRefParam(s.m_Generics, wt);
                                }) &&
-           !std::ranges::any_of(s.written_fields, TypeHasRawPointer);
+           !std::ranges::any_of(s.m_WrittenFields, TypeHasRawPointer);
   }
-  return std::ranges::any_of(s.fields,
+  return std::ranges::any_of(s.m_Fields,
                              [&](const Field& f) {
-                               return TypeStoresRefParam(s.generics, f.type);
+                               return TypeStoresRefParam(s.m_Generics, f.m_Type);
                              }) &&
-         !std::ranges::any_of(s.fields, [&](const Field& f) {
-           return TypeHasRawPointer(f.type);
+         !std::ranges::any_of(s.m_Fields, [&](const Field& f) {
+           return TypeHasRawPointer(f.m_Type);
          });
 }
 
 bool TemplateStoresRefParam(const Enumeration& e) {
-  if (!e.written_fields.empty()) {
+  if (!e.m_WrittenFields.empty()) {
     const bool has_ref = std::ranges::any_of(
-        e.written_fields, [&](const std::vector<Type>& variant) {
+        e.m_WrittenFields, [&](const std::vector<Type>& variant) {
           return std::ranges::any_of(variant, [&](const Type& wt) {
-            return TypeStoresRefParam(e.generics, wt);
+            return TypeStoresRefParam(e.m_Generics, wt);
           });
         });
     const bool has_ptr = std::ranges::any_of(
-        e.written_fields, [](const std::vector<Type>& variant) {
+        e.m_WrittenFields, [](const std::vector<Type>& variant) {
           return std::ranges::any_of(variant, TypeHasRawPointer);
         });
     return has_ref && !has_ptr;
   }
-  const bool has_ref = std::ranges::any_of(e.variants, [&](const Variant& v) {
-    return std::ranges::any_of(v.fields, [&](const Field& f) {
-      return TypeStoresRefParam(e.generics, f.type);
+  const bool has_ref = std::ranges::any_of(e.m_Variants, [&](const Variant& v) {
+    return std::ranges::any_of(v.m_Fields, [&](const Field& f) {
+      return TypeStoresRefParam(e.m_Generics, f.m_Type);
     });
   });
-  const bool has_ptr = std::ranges::any_of(e.variants, [](const Variant& v) {
+  const bool has_ptr = std::ranges::any_of(e.m_Variants, [](const Variant& v) {
     return std::ranges::any_of(
-        v.fields, [](const Field& f) { return TypeHasRawPointer(f.type); });
+        v.m_Fields, [](const Field& f) { return TypeHasRawPointer(f.m_Type); });
   });
   return has_ref && !has_ptr;
 }
@@ -173,51 +173,51 @@ bool TemplateStoresRefParam(const Enumeration& e) {
 namespace {
 bool FieldLiterallyBorrowsRec(const Program& program, const Type& type,
                               std::unordered_set<std::string_view>& seen) {
-  if (type.pointer() || type.fn_pointer() || type.form == Type::Parameter) {
+  if (type.Pointer() || type.FnPointer() || type.m_Form == Type::Form::Parameter) {
     return false;
   }
-  if (type.reference()) {
+  if (type.Reference()) {
     return true;
   }
-  if (type.element) {
-    if (FieldLiterallyBorrowsRec(program, *type.element, seen)) {
+  if (type.m_Element) {
+    if (FieldLiterallyBorrowsRec(program, *type.m_Element, seen)) {
       return true;
     }
-    return type.error && FieldLiterallyBorrowsRec(program, *type.error, seen);
+    return type.m_Error && FieldLiterallyBorrowsRec(program, *type.m_Error, seen);
   }
-  if (type.form != Type::Named || !seen.insert(type.name.str()).second) {
+  if (type.m_Form != Type::Form::Named || !seen.insert(type.m_Name.Str()).second) {
     return false;
   }
-  if (program.structures) {
-    if (const auto s_it = program.structures->find(type.name);
-        s_it != program.structures->end()) {
+  if (program.m_Structures) {
+    if (const auto s_it = program.m_Structures->find(type.m_Name);
+        s_it != program.m_Structures->end()) {
       const Structure* s = s_it->second;
-      if (!s->tuple && !s->instance_of) {
-        return s->ref_struct;
+      if (!s->m_Tuple && !s->m_InstanceOf) {
+        return s->m_RefStruct;
       }
-      if (s->instance_of && s->instance_of->ref_struct &&
-          !TemplateStoresRefParam(*s->instance_of)) {
+      if (s->m_InstanceOf && s->m_InstanceOf->m_RefStruct &&
+          !TemplateStoresRefParam(*s->m_InstanceOf)) {
         return true;
       }
-      return std::ranges::any_of(s->fields, [&](const Field& f) {
-        return FieldLiterallyBorrowsRec(program, f.type, seen);
+      return std::ranges::any_of(s->m_Fields, [&](const Field& f) {
+        return FieldLiterallyBorrowsRec(program, f.m_Type, seen);
       });
     }
   }
-  if (program.enumerations) {
-    if (const auto e_it = program.enumerations->find(type.name);
-        e_it != program.enumerations->end()) {
+  if (program.m_Enumerations) {
+    if (const auto e_it = program.m_Enumerations->find(type.m_Name);
+        e_it != program.m_Enumerations->end()) {
       const Enumeration* e = e_it->second;
-      if (!e->instance_of) {
-        return e->ref_enum;
+      if (!e->m_InstanceOf) {
+        return e->m_RefEnum;
       }
-      if (e->instance_of->ref_enum &&
-          !TemplateStoresRefParam(*e->instance_of)) {
+      if (e->m_InstanceOf->m_RefEnum &&
+          !TemplateStoresRefParam(*e->m_InstanceOf)) {
         return true;
       }
-      return std::ranges::any_of(e->variants, [&](const Variant& v) {
-        return std::ranges::any_of(v.fields, [&](const Field& f) {
-          return FieldLiterallyBorrowsRec(program, f.type, seen);
+      return std::ranges::any_of(e->m_Variants, [&](const Variant& v) {
+        return std::ranges::any_of(v.m_Fields, [&](const Field& f) {
+          return FieldLiterallyBorrowsRec(program, f.m_Type, seen);
         });
       });
     }
@@ -236,41 +236,41 @@ namespace {
 const Type* UnwrapBorrowedInstance(const Program& program, const Type& type) {
   const Type* cur = &type;
   while (cur) {
-    if (cur->form == Type::Named) {
-      if (program.structures) {
-        if (const auto it = program.structures->find(cur->name);
-            it != program.structures->end()) {
+    if (cur->m_Form == Type::Form::Named) {
+      if (program.m_Structures) {
+        if (const auto it = program.m_Structures->find(cur->m_Name);
+            it != program.m_Structures->end()) {
           const Structure* s = it->second;
-          if (s->tuple) {
-            for (const auto& f : s->fields) {
-              if (f.type.contains_ref_struct() || f.type.contains_borrow()) {
+          if (s->m_Tuple) {
+            for (const auto& f : s->m_Fields) {
+              if (f.m_Type.ContainsRefStruct() || f.m_Type.ContainsBorrow()) {
                 if (const Type* nested =
-                        UnwrapBorrowedInstance(program, f.type)) {
+                        UnwrapBorrowedInstance(program, f.m_Type)) {
                   return nested;
                 }
               }
             }
             return nullptr;
           }
-          return (s->instance_of && s->ref_struct) ? cur : nullptr;
+          return (s->m_InstanceOf && s->m_RefStruct) ? cur : nullptr;
         }
       }
-      if (program.enumerations) {
-        if (const auto it = program.enumerations->find(cur->name);
-            it != program.enumerations->end()) {
+      if (program.m_Enumerations) {
+        if (const auto it = program.m_Enumerations->find(cur->m_Name);
+            it != program.m_Enumerations->end()) {
           const Enumeration* e = it->second;
-          return (e->instance_of && e->ref_enum) ? cur : nullptr;
+          return (e->m_InstanceOf && e->m_RefEnum) ? cur : nullptr;
         }
       }
       return nullptr;
     }
-    if (cur->pointer() || cur->fn_pointer() || !cur->element) {
+    if (cur->Pointer() || cur->FnPointer() || !cur->m_Element) {
       return nullptr;
     }
-    cur = cur->error && (cur->error->contains_ref_struct() ||
-                         cur->error->contains_borrow())
-              ? cur->error.get()
-              : cur->element.get();
+    cur = cur->m_Error && (cur->m_Error->ContainsRefStruct() ||
+                         cur->m_Error->ContainsBorrow())
+              ? cur->m_Error.get()
+              : cur->m_Element.get();
   }
   return nullptr;
 }
@@ -286,30 +286,30 @@ std::string BorrowedInstanceNote(const Program& program, const Type& type) {
   const Type* field_type = nullptr;
   const std::vector<GenericParam>* generics = nullptr;
   const std::vector<Type>* args = nullptr;
-  if (program.structures) {
-    if (const auto it = program.structures->find(leaf->name);
-        it != program.structures->end()) {
+  if (program.m_Structures) {
+    if (const auto it = program.m_Structures->find(leaf->m_Name);
+        it != program.m_Structures->end()) {
       const Structure* s = it->second;
-      for (const auto& f : s->fields) {
+      for (const auto& f : s->m_Fields) {
         if (FieldHoldsBorrow(f)) {
-          field_name = f.name;
-          field_type = &f.type;
+          field_name = f.m_Name;
+          field_type = &f.m_Type;
           break;
         }
       }
-      generics = &s->instance_of->generics;
-      args = &s->instance_args;
+      generics = &s->m_InstanceOf->m_Generics;
+      args = &s->m_InstanceArgs;
     }
   }
-  if (!field_type && program.enumerations) {
-    if (const auto it = program.enumerations->find(leaf->name);
-        it != program.enumerations->end()) {
+  if (!field_type && program.m_Enumerations) {
+    if (const auto it = program.m_Enumerations->find(leaf->m_Name);
+        it != program.m_Enumerations->end()) {
       const Enumeration* e = it->second;
-      for (const auto& v : e->variants) {
-        for (const auto& f : v.fields) {
+      for (const auto& v : e->m_Variants) {
+        for (const auto& f : v.m_Fields) {
           if (FieldHoldsBorrow(f)) {
-            field_name = v.name + "." + f.name;
-            field_type = &f.type;
+            field_name = v.m_Name + "." + f.m_Name;
+            field_type = &f.m_Type;
             break;
           }
         }
@@ -317,23 +317,23 @@ std::string BorrowedInstanceNote(const Program& program, const Type& type) {
           break;
         }
       }
-      generics = &e->instance_of->generics;
-      args = &e->instance_args;
+      generics = &e->m_InstanceOf->m_Generics;
+      args = &e->m_InstanceArgs;
     }
   }
   if (!field_type) {
     return {};
   }
-  std::string note = " (" + display_diagnostic_type(program, *leaf) +
+  std::string note = " (" + DisplayDiagnosticType(program, *leaf) +
                      " borrows via field '" + field_name + "' of type " +
-                     display_diagnostic_type(program, *field_type);
+                     DisplayDiagnosticType(program, *field_type);
   if (generics && args) {
     for (size_t i = 0; i < generics->size() && i < args->size(); ++i) {
       const auto& arg = (*args)[i];
-      if (arg.contains_borrow() || arg.contains_ref_struct() ||
-          stores_borrow(arg)) {
-        note += "; generic type argument '" + (*generics)[i].name + "' is " +
-                display_diagnostic_type(program, arg);
+      if (arg.ContainsBorrow() || arg.ContainsRefStruct() ||
+          StoresBorrow(arg)) {
+        note += "; generic type argument '" + (*generics)[i].m_Name + "' is " +
+                DisplayDiagnosticType(program, arg);
         break;
       }
     }

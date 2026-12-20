@@ -27,34 +27,34 @@ void AppendLenPrefixed(std::string& out, std::string_view text) {
 
 bool EncodeSummaryTypeInto(const Program& program, const Type& type,
                            std::string& out, size_t depth) {
-  if (depth > kSummaryEffectDepthLimit) {
+  if (depth > k_SummaryEffectDepthLimit) {
     return false;
   }
-  switch (type.form) {
-    case Type::Named: {
-      if (type.is_tuple_type()) {
+  switch (type.m_Form) {
+    case Type::Form::Named: {
+      if (type.IsTupleType()) {
         out.push_back('T');
-        AppendLenPrefixed(out, std::to_string(type.params->size()));
-        for (const auto& elem : *type.params) {
+        AppendLenPrefixed(out, std::to_string(type.m_Params->size()));
+        for (const auto& elem : *type.m_Params) {
           if (!EncodeSummaryTypeInto(program, elem, out, depth + 1)) {
             return false;
           }
         }
         return true;
       }
-      if (type.simd()) {
+      if (type.Simd()) {
         out.push_back('S');
-        AppendLenPrefixed(out, std::to_string(type.length));
-        return EncodeSummaryTypeInto(program, *type.element, out, depth + 1);
+        AppendLenPrefixed(out, std::to_string(type.m_Length));
+        return EncodeSummaryTypeInto(program, *type.m_Element, out, depth + 1);
       }
-      if (program.structures) {
-        if (const auto s = program.structures->find(type.name);
-            s != program.structures->end() && s->second->instance_of) {
+      if (program.m_Structures) {
+        if (const auto s = program.m_Structures->find(type.m_Name);
+            s != program.m_Structures->end() && s->second->m_InstanceOf) {
           out.append("GS");
-          AppendLenPrefixed(out, s->second->instance_of->type.name.str());
+          AppendLenPrefixed(out, s->second->m_InstanceOf->m_Type.m_Name.Str());
           AppendLenPrefixed(out,
-                            std::to_string(s->second->instance_args.size()));
-          for (const auto& arg : s->second->instance_args) {
+                            std::to_string(s->second->m_InstanceArgs.size()));
+          for (const auto& arg : s->second->m_InstanceArgs) {
             if (!EncodeSummaryTypeInto(program, arg, out, depth + 1)) {
               return false;
             }
@@ -62,14 +62,14 @@ bool EncodeSummaryTypeInto(const Program& program, const Type& type,
           return true;
         }
       }
-      if (program.enumerations) {
-        if (const auto e = program.enumerations->find(type.name);
-            e != program.enumerations->end() && e->second->instance_of) {
+      if (program.m_Enumerations) {
+        if (const auto e = program.m_Enumerations->find(type.m_Name);
+            e != program.m_Enumerations->end() && e->second->m_InstanceOf) {
           out.append("GE");
-          AppendLenPrefixed(out, e->second->instance_of->type.name.str());
+          AppendLenPrefixed(out, e->second->m_InstanceOf->m_Type.m_Name.Str());
           AppendLenPrefixed(out,
-                            std::to_string(e->second->instance_args.size()));
-          for (const auto& arg : e->second->instance_args) {
+                            std::to_string(e->second->m_InstanceArgs.size()));
+          for (const auto& arg : e->second->m_InstanceArgs) {
             if (!EncodeSummaryTypeInto(program, arg, out, depth + 1)) {
               return false;
             }
@@ -78,93 +78,93 @@ bool EncodeSummaryTypeInto(const Program& program, const Type& type,
         }
       }
       out.push_back('N');
-      AppendLenPrefixed(out, type.name.str());
+      AppendLenPrefixed(out, type.m_Name.Str());
       return true;
     }
-    case Type::Tuple:
-      if (!type.params) {
+    case Type::Form::Tuple:
+      if (!type.m_Params) {
         return false;
       }
       out.push_back('u');
-      AppendLenPrefixed(out, std::to_string(type.params->size()));
-      for (const auto& elem : *type.params) {
+      AppendLenPrefixed(out, std::to_string(type.m_Params->size()));
+      for (const auto& elem : *type.m_Params) {
         if (!EncodeSummaryTypeInto(program, elem, out, depth + 1)) {
           return false;
         }
       }
       return true;
-    case Type::Optional:
+    case Type::Form::Optional:
       out.push_back('?');
-      return type.element &&
-             EncodeSummaryTypeInto(program, *type.element, out, depth + 1);
-    case Type::SharedReference:
+      return type.m_Element &&
+             EncodeSummaryTypeInto(program, *type.m_Element, out, depth + 1);
+    case Type::Form::SharedReference:
       out.push_back('&');
-      return type.element &&
-             EncodeSummaryTypeInto(program, *type.element, out, depth + 1);
-    case Type::MutableReference:
+      return type.m_Element &&
+             EncodeSummaryTypeInto(program, *type.m_Element, out, depth + 1);
+    case Type::Form::MutableReference:
       out.push_back('M');
-      return type.element &&
-             EncodeSummaryTypeInto(program, *type.element, out, depth + 1);
-    case Type::Owner:
+      return type.m_Element &&
+             EncodeSummaryTypeInto(program, *type.m_Element, out, depth + 1);
+    case Type::Form::Owner:
       out.push_back('O');
-      return type.element &&
-             EncodeSummaryTypeInto(program, *type.element, out, depth + 1);
-    case Type::Pointer:
+      return type.m_Element &&
+             EncodeSummaryTypeInto(program, *type.m_Element, out, depth + 1);
+    case Type::Form::Pointer:
       out.push_back('P');
-      return type.element &&
-             EncodeSummaryTypeInto(program, *type.element, out, depth + 1);
-    case Type::ConstPointer:
+      return type.m_Element &&
+             EncodeSummaryTypeInto(program, *type.m_Element, out, depth + 1);
+    case Type::Form::ConstPointer:
       out.push_back('C');
-      return type.element &&
-             EncodeSummaryTypeInto(program, *type.element, out, depth + 1);
-    case Type::Result:
+      return type.m_Element &&
+             EncodeSummaryTypeInto(program, *type.m_Element, out, depth + 1);
+    case Type::Form::Result:
       out.push_back('R');
-      return type.element && type.error &&
-             EncodeSummaryTypeInto(program, *type.element, out, depth + 1) &&
-             EncodeSummaryTypeInto(program, *type.error, out, depth + 1);
-    case Type::Array:
+      return type.m_Element && type.m_Error &&
+             EncodeSummaryTypeInto(program, *type.m_Element, out, depth + 1) &&
+             EncodeSummaryTypeInto(program, *type.m_Error, out, depth + 1);
+    case Type::Form::Array:
       out.push_back('A');
-      AppendLenPrefixed(out, std::to_string(type.length));
-      return type.element &&
-             EncodeSummaryTypeInto(program, *type.element, out, depth + 1);
-    case Type::FnPointer: {
-      if (!type.params || !type.element) {
+      AppendLenPrefixed(out, std::to_string(type.m_Length));
+      return type.m_Element &&
+             EncodeSummaryTypeInto(program, *type.m_Element, out, depth + 1);
+    case Type::Form::FnPointer: {
+      if (!type.m_Params || !type.m_Element) {
         return false;
       }
       out.push_back('F');
-      out.push_back(type.c_fn_pointer() ? '1' : '0');
-      out.push_back(type.c_variadic() ? '1' : '0');
-      AppendLenPrefixed(out, Agni::AbiName(type.fn_abi()));
-      AppendLenPrefixed(out, std::to_string(type.params->size()));
-      for (const auto& p : *type.params) {
+      out.push_back(type.CFnPointer() ? '1' : '0');
+      out.push_back(type.CVariadic() ? '1' : '0');
+      AppendLenPrefixed(out, Agni::AbiName(type.FnAbi()));
+      AppendLenPrefixed(out, std::to_string(type.m_Params->size()));
+      for (const auto& p : *type.m_Params) {
         if (!EncodeSummaryTypeInto(program, p, out, depth + 1)) {
           return false;
         }
       }
-      return EncodeSummaryTypeInto(program, *type.element, out, depth + 1);
+      return EncodeSummaryTypeInto(program, *type.m_Element, out, depth + 1);
     }
-    case Type::Interface: {
-      if (type.params && type.element) {
-        const std::string_view full = type.name.str();
+    case Type::Form::Interface: {
+      if (type.m_Params && type.m_Element) {
+        const std::string_view full = type.m_Name.Str();
         const size_t paren = full.find('(');
         if (paren == std::string_view::npos) {
           return false;
         }
         out.push_back('f');
         AppendLenPrefixed(out, full.substr(0, paren));
-        AppendLenPrefixed(out, std::to_string(type.params->size()));
-        for (const auto& p : *type.params) {
+        AppendLenPrefixed(out, std::to_string(type.m_Params->size()));
+        for (const auto& p : *type.m_Params) {
           if (!EncodeSummaryTypeInto(program, p, out, depth + 1)) {
             return false;
           }
         }
-        return EncodeSummaryTypeInto(program, *type.element, out, depth + 1);
+        return EncodeSummaryTypeInto(program, *type.m_Element, out, depth + 1);
       }
       out.push_back('I');
-      AppendLenPrefixed(out, type.name.str());
+      AppendLenPrefixed(out, type.m_Name.Str());
       return true;
     }
-    case Type::Parameter:
+    case Type::Form::Parameter:
       return false;
   }
   return false;
@@ -174,7 +174,7 @@ std::optional<std::string> EncodeSummaryType(const Program& program,
                                              const Type& type) {
   std::string out;
   if (!EncodeSummaryTypeInto(program, type, out, 0) || out.empty() ||
-      out.size() > kSummaryEffectStrLimit) {
+      out.size() > k_SummaryEffectStrLimit) {
     return std::nullopt;
   }
   return out;
@@ -187,10 +187,10 @@ void EffectRecorder::Push(RecordedEffect effect) {
     return;
   }
   if (trace_) {
-    trace_->Add(effect.kind);
+    trace_->Add(effect.m_Kind);
   }
   if (!ValidateRecordedEffect(effect) ||
-      pending_->size() >= kSummaryEffectLimit) {
+      pending_->size() >= k_SummaryEffectLimit) {
     failed_ = true;
     return;
   }
@@ -200,60 +200,60 @@ void EffectRecorder::Push(RecordedEffect effect) {
 void EffectRecorder::TypeInstance(const Structure* structure,
                                   const Enumeration* enumeration,
                                   const std::vector<Type>& args) {
-  if ((!structure && !enumeration) || args.size() > kSummaryEffectArgLimit) {
+  if ((!structure && !enumeration) || args.size() > k_SummaryEffectArgLimit) {
     failed_ = true;
     return;
   }
   RecordedEffect fx;
-  fx.kind = SummaryEffect::kTypeInstance;
-  fx.primary = structure ? "S" : "E";
-  fx.member = (structure ? structure->type.name : enumeration->type.name).str();
-  fx.args.reserve(args.size());
+  fx.m_Kind = SummaryEffect::TypeInstance;
+  fx.m_Primary = structure ? "S" : "E";
+  fx.m_Member = (structure ? structure->m_Type.m_Name : enumeration->m_Type.m_Name).Str();
+  fx.m_Args.reserve(args.size());
   for (const auto& arg : args) {
     auto enc = EncodeSummaryType(program_, arg);
     if (!enc) {
       failed_ = true;
       return;
     }
-    fx.args.push_back(std::move(*enc));
+    fx.m_Args.push_back(std::move(*enc));
   }
   Push(std::move(fx));
 }
 
 void EffectRecorder::Tuple(const std::vector<Type>& elements) {
-  if (elements.size() > kSummaryEffectArgLimit) {
+  if (elements.size() > k_SummaryEffectArgLimit) {
     failed_ = true;
     return;
   }
   RecordedEffect fx;
-  fx.kind = SummaryEffect::kTuple;
-  fx.args.reserve(elements.size());
+  fx.m_Kind = SummaryEffect::Tuple;
+  fx.m_Args.reserve(elements.size());
   for (const auto& elem : elements) {
     auto enc = EncodeSummaryType(program_, elem);
     if (!enc) {
       failed_ = true;
       return;
     }
-    fx.args.push_back(std::move(*enc));
+    fx.m_Args.push_back(std::move(*enc));
   }
   Push(std::move(fx));
 }
 
 void EffectRecorder::ResultShape(const Type& result) {
-  if (!result.element || !result.error) {
+  if (!result.m_Element || !result.m_Error) {
     failed_ = true;
     return;
   }
-  auto ok = EncodeSummaryType(program_, *result.element);
-  auto err = EncodeSummaryType(program_, *result.error);
+  auto ok = EncodeSummaryType(program_, *result.m_Element);
+  auto err = EncodeSummaryType(program_, *result.m_Error);
   if (!ok || !err) {
     failed_ = true;
     return;
   }
   RecordedEffect fx;
-  fx.kind = SummaryEffect::kResultShape;
-  fx.args.push_back(std::move(*ok));
-  fx.args.push_back(std::move(*err));
+  fx.m_Kind = SummaryEffect::ResultShape;
+  fx.m_Args.push_back(std::move(*ok));
+  fx.m_Args.push_back(std::move(*err));
   Push(std::move(fx));
 }
 
@@ -274,63 +274,63 @@ void EffectRecorder::DynamicCall(
   AppendLenPrefixed(slots_enc, plain_fn);
   bool any_slot = false;
   for (const auto& c : slot_calls) {
-    if (!c || !c->generic || c->generic->link_name.empty()) {
+    if (!c || !c->m_Generic || c->m_Generic->m_LinkName.empty()) {
       continue;
     }
-    AppendLenPrefixed(slots_enc, c->generic->link_name);
+    AppendLenPrefixed(slots_enc, c->m_Generic->m_LinkName);
     any_slot = true;
   }
-  if (!any_slot || slots_enc.size() > kSummaryEffectStrLimit) {
+  if (!any_slot || slots_enc.size() > k_SummaryEffectStrLimit) {
     failed_ = true;
     return;
   }
   RecordedEffect fx;
-  fx.kind = SummaryEffect::kDynamicCall;
-  fx.primary = iface.module_name + '.' + iface.name;
-  fx.member = std::move(slots_enc);
-  fx.args.push_back(std::move(*enc));
+  fx.m_Kind = SummaryEffect::DynamicCall;
+  fx.m_Primary = iface.m_ModuleName + '.' + iface.m_Name;
+  fx.m_Member = std::move(slots_enc);
+  fx.m_Args.push_back(std::move(*enc));
   Push(std::move(fx));
 }
 
 void EffectRecorder::FunctionArgs(SummaryEffect kind, const Function& fn,
                                   const std::vector<Type>& args,
                                   bool concrete) {
-  if (kind == SummaryEffect::kGenericCall && fn.builtin) {
+  if (kind == SummaryEffect::GenericCall && fn.m_Builtin) {
     if (trace_) {
       trace_->Add(kind);
     }
     return;
   }
   const auto& plain_fn = function_;
-  if (!concrete || fn.link_name.empty() || plain_fn.empty() ||
-      args.size() > kSummaryEffectArgLimit) {
+  if (!concrete || fn.m_LinkName.empty() || plain_fn.empty() ||
+      args.size() > k_SummaryEffectArgLimit) {
     failed_ = true;
     return;
   }
   RecordedEffect fx;
-  fx.kind = kind;
-  fx.primary = fn.link_name;
-  fx.member = plain_fn;
-  fx.args.reserve(args.size());
+  fx.m_Kind = kind;
+  fx.m_Primary = fn.m_LinkName;
+  fx.m_Member = plain_fn;
+  fx.m_Args.reserve(args.size());
   for (const auto& arg : args) {
     auto enc = EncodeSummaryType(program_, arg);
     if (!enc) {
       failed_ = true;
       return;
     }
-    fx.args.push_back(std::move(*enc));
+    fx.m_Args.push_back(std::move(*enc));
   }
   Push(std::move(fx));
 }
 
 void EffectRecorder::AsyncOperation(const Function& fn) {
-  if (fn.link_name.empty()) {
+  if (fn.m_LinkName.empty()) {
     failed_ = true;
     return;
   }
   RecordedEffect fx;
-  fx.kind = SummaryEffect::kAsyncOperation;
-  fx.primary = fn.link_name;
+  fx.m_Kind = SummaryEffect::AsyncOperation;
+  fx.m_Primary = fn.m_LinkName;
   Push(std::move(fx));
 }
 

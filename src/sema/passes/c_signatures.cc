@@ -29,14 +29,14 @@ namespace Agni {
 SemaBailKind CheckCallingConventionNonThrowing(const Program& program,
                                                Source& source, Agni::Abi abi,
                                                Span span) {
-  if (!program.target || abi == Agni::Abi::C) {
+  if (!program.m_Target || abi == Agni::Abi::C) {
     return SemaBailKind::None;
   }
-  if (const char* why = abi_unsupported(*program.target, abi)) {
+  if (const char* why = abi_unsupported(*program.m_Target, abi)) {
     return FailNonThrowing(
         source, "E0608",
         std::string("calling convention '") + Agni::AbiName(abi) +
-            "' is not available on target " + program.target->name + ": " + why,
+            "' is not available on target " + program.m_Target->name + ": " + why,
         span);
   }
   return SemaBailKind::None;
@@ -48,21 +48,21 @@ void CheckCallingConvention(const Program& program, Source& source, Agni::Abi ab
 
 bool CStorageFits(Program& program, Unit& unit, const Type& resolved,
                   const Type& written) {
-  if (resolved.form == Type::Array) {
+  if (resolved.m_Form == Type::Form::Array) {
     // An alias of an array (`type BA = bool[2];`) is expanded first, in its own
     // unit, so the element is the one the alias writes.
     const auto [expanded, scope] = ExpandWrittenAlias(program, unit, written);
-    return resolved.length != Type::unsized && resolved.element &&
-           CStorageFits(program, *scope, *resolved.element,
-                        expanded->form == Type::Array && expanded->element
-                            ? *expanded->element
+    return resolved.m_Length != Type::k_Unsized && resolved.m_Element &&
+           CStorageFits(program, *scope, *resolved.m_Element,
+                        expanded->m_Form == Type::Form::Array && expanded->m_Element
+                            ? *expanded->m_Element
                             : *expanded);
   }
   const bool native_bool = SpellsNativeBool(program, unit, written);
-  const bool scalar = resolved.form == Type::Named && !resolved.character() &&
-                      resolved.bits() != 0 && resolved.bits() <= 128;
-  if ((scalar && !native_bool) || resolved.pointer() ||
-      resolved.c_fn_pointer() || resolved.null_niche() ||
+  const bool scalar = resolved.m_Form == Type::Form::Named && !resolved.Character() &&
+                      resolved.Bits() != 0 && resolved.Bits() <= 128;
+  if ((scalar && !native_bool) || resolved.Pointer() ||
+      resolved.CFnPointer() || resolved.NullNiche() ||
       IsCDistinctValue(program, resolved)) {
     return true;
   }
@@ -82,28 +82,28 @@ SemaBailKind CheckCSignatureType(Program& program, Unit& unit, Agni::Abi abi,
                                  const Type& resolved, const Type& spelled,
                                  Span span, bool result) {
   const bool native_bool = SpellsNativeBool(program, unit, spelled);
-  const bool scalar = resolved.form == Type::Named && !resolved.character() &&
-                      resolved.bits() != 0 && resolved.bits() <= 64;
-  if ((scalar && !native_bool) || resolved.pointer() ||
-      resolved.c_fn_pointer() || resolved.null_niche() ||
-      (result && resolved.form == Type::Named && resolved.name == "void")) {
+  const bool scalar = resolved.m_Form == Type::Form::Named && !resolved.Character() &&
+                      resolved.Bits() != 0 && resolved.Bits() <= 64;
+  if ((scalar && !native_bool) || resolved.Pointer() ||
+      resolved.CFnPointer() || resolved.NullNiche() ||
+      (result && resolved.m_Form == Type::Form::Named && resolved.m_Name == "void")) {
     return SemaBailKind::None;
   }
   if (IsCDistinctValue(program, resolved)) {
     return SemaBailKind::None;  // R6a.7 slice 3 / R6a.9b: a c enum / distinct crosses as its
                                  // integer
   }
-  const auto rule = c_aggregate_rule(*program.target, abi);
-  const std::string target_name = program.target->name;
+  const auto rule = c_aggregate_rule(*program.m_Target, abi);
+  const std::string target_name = program.m_Target->name;
   if (const auto* record = CRecord(program, resolved)) {
     lowering::IrTypes types;
     std::set<std::string> open;
     const auto laid = CheckedIrShape(types, program, resolved, open);
     if (laid && types.alloc_size(*laid) == 0) {
       return FailNonThrowing(
-          *unit.source, "E0609",
-          std::string(record->c_union ? "c union" : "c struct") + " '" +
-              DisplayName(resolved.name.str()) +
+          *unit.m_Source, "E0609",
+          std::string(record->m_CUnion ? "c union" : "c struct") + " '" +
+              DisplayName(resolved.m_Name.Str()) +
               "' has size zero and cannot pass by value in a C "
               "signature; pass a pointer",
           span);
@@ -114,9 +114,9 @@ SemaBailKind CheckCSignatureType(Program& program, Unit& unit, Agni::Abi abi,
             : CRecordHolds(program, resolved, rule == CAggregateRule::SysV);
     if (held) {
       return FailNonThrowing(
-          *unit.source, "E0609",
-          std::string(record->c_union ? "c union" : "c struct") + " '" +
-              DisplayName(resolved.name.str()) + "' holds " + held +
+          *unit.m_Source, "E0609",
+          std::string(record->m_CUnion ? "c union" : "c struct") + " '" +
+              DisplayName(resolved.m_Name.Str()) + "' holds " + held +
               " field and cannot pass by value in a C signature on "
               "target " +
               target_name + " yet; pass a pointer",
@@ -126,65 +126,65 @@ SemaBailKind CheckCSignatureType(Program& program, Unit& unit, Agni::Abi abi,
       return SemaBailKind::None;
     }
     return FailNonThrowing(
-        *unit.source, "E0609",
-        std::string(record->c_union ? "c union" : "c struct") + " '" +
-            DisplayName(resolved.name.str()) +
+        *unit.m_Source, "E0609",
+        std::string(record->m_CUnion ? "c union" : "c struct") + " '" +
+            DisplayName(resolved.m_Name.Str()) +
             "' cannot pass by value in a C signature on target " + target_name +
             " yet (only x86_64 and aarch64 so far); pass a pointer",
         span);
   }
-  if (resolved.form == Type::Named && resolved.integer() &&
-      resolved.bits() == 128) {
+  if (resolved.m_Form == Type::Form::Named && resolved.Integer() &&
+      resolved.Bits() == 128) {
     return SemaBailKind::None;  // Win64 result: XMM0 `<2 x i64>`; elsewhere the plain scalar
                                  // (c_abi.cpp)
   }
-  if (resolved.is_tuple_type()) {
+  if (resolved.IsTupleType()) {
     return FailNonThrowing(
-        *unit.source, "E0609",
-        "tuple type '" + display_type(resolved) +
+        *unit.m_Source, "E0609",
+        "tuple type '" + DisplayType(resolved) +
             "' cannot be exposed in a C signature; use a `c struct`",
         span);
   }
   std::string why =
       native_bool ? "; use `c_bool`"
-      : resolved.form == Type::Optional
+      : resolved.m_Form == Type::Form::Optional
           ? "; only a nullable raw or C fn pointer (`T*?`) crosses the C "
             "boundary"
-      : resolved.form == Type::Result
+      : resolved.m_Form == Type::Form::Result
           ? "; wrap it: status result plus an out pointer"
           : "; use C scalars (`c_int`, ..), fixed-width numbers or raw "
             "pointers";
-  return FailNonThrowing(*unit.source, "E0609",
+  return FailNonThrowing(*unit.m_Source, "E0609",
                          std::string("native type '") +
-                             DisplayName(resolved.name.str()) +
+                             DisplayName(resolved.m_Name.Str()) +
                              "' cannot be exposed in a C signature" + why,
                          span);
 }
 SemaBailKind CheckCSignature(Program& program, Unit& unit, const Function& f,
                              const std::vector<Type>& written) {
   const bool defer_parametric =
-      f.c_abi == Function::CAbi::Export && !f.generics.empty();
-  for (size_t i = 0; i < f.parameters.size(); ++i) {
-    if (defer_parametric && TypeMentionsParameter(f.parameters[i].type)) {
+      f.m_CAbi == Function::CAbi::Export && !f.m_Generics.empty();
+  for (size_t i = 0; i < f.m_Parameters.size(); ++i) {
+    if (defer_parametric && TypeMentionsParameter(f.m_Parameters[i].m_Type)) {
       continue;
     }
     if (const auto bail =
-            CheckCSignatureType(program, unit, f.abi, f.parameters[i].type,
-                                written[i], f.parameters[i].span, false);
+            CheckCSignatureType(program, unit, f.m_Abi, f.m_Parameters[i].m_Type,
+                                written[i], f.m_Parameters[i].m_Span, false);
         bail != SemaBailKind::None) {
       return bail;
     }
   }
-  if (!defer_parametric || !TypeMentionsParameter(f.result)) {
+  if (!defer_parametric || !TypeMentionsParameter(f.m_Result)) {
     if (const auto bail = CheckCSignatureType(
-            program, unit, f.abi, f.result, written.back(), f.span, true);
+            program, unit, f.m_Abi, f.m_Result, written.back(), f.m_Span, true);
         bail != SemaBailKind::None) {
       return bail;
     }
   }
   if (!defer_parametric) {
-    return CheckCallingConventionNonThrowing(program, *unit.source, f.abi,
-                                             f.span);
+    return CheckCallingConventionNonThrowing(program, *unit.m_Source, f.m_Abi,
+                                             f.m_Span);
   }
   return SemaBailKind::None;
 }

@@ -83,19 +83,19 @@ uint32_t TypeOf(SymbolReference::Kind kind) {
 }
 uint32_t ModifiersOf(const SymbolReference& reference) {
   uint32_t bits = 0;
-  if (reference.file == reference.target &&
-      reference.span.m_Start == reference.declaration.m_Start &&
-      reference.span.m_End == reference.declaration.m_End) {
+  if (reference.m_File == reference.m_Target &&
+      reference.m_Span.m_Start == reference.m_Declaration.m_Start &&
+      reference.m_Span.m_End == reference.m_Declaration.m_End) {
     bits |= kDeclaration;
   }
-  if (reference.kind == SymbolReference::Constant) {
+  if (reference.m_Kind == SymbolReference::Constant) {
     bits |= kReadonly;
   }
-  if (reference.kind == SymbolReference::Local &&
-      reference.detail.rfind("var ", 0) == 0) {
+  if (reference.m_Kind == SymbolReference::Local &&
+      reference.m_Detail.rfind("var ", 0) == 0) {
     bits |= kMutable;
   }
-  if (reference.kind != SymbolReference::Local && reference.public_symbol) {
+  if (reference.m_Kind != SymbolReference::Local && reference.m_PublicSymbol) {
     bits |= kPublic;
   }
   return bits;
@@ -131,31 +131,31 @@ std::optional<std::vector<uint32_t>> Server::SemanticData(Document& document,
   }
   const auto& text = analysis->source->m_Text;
   std::vector<Token> tokens;
-  for (const auto& reference : analysis->index.references) {
-    if (reference.file != analysis->source->m_Path ||
-        reference.span.m_End <= reference.span.m_Start ||
-        reference.span.m_End > text.size()) {
+  for (const auto& reference : analysis->index.m_References) {
+    if (reference.m_File != analysis->source->m_Path ||
+        reference.m_Span.m_End <= reference.m_Span.m_Start ||
+        reference.m_Span.m_End > text.size()) {
       continue;
     }
-    tokens.push_back({reference.span.m_Start, reference.span.m_End,
-                      TypeOf(reference.kind), ModifiersOf(reference)});
+    tokens.push_back({reference.m_Span.m_Start, reference.m_Span.m_End,
+                      TypeOf(reference.m_Kind), ModifiersOf(reference)});
     // D369: the receiver type of a method declaration (`fn Point.sum`) before
     // the name.
     const bool declaration = (ModifiersOf(reference) & kDeclaration) != 0;
-    if (reference.kind == SymbolReference::Method && declaration &&
-        analysis->program && reference.span.m_Start > 1 &&
-        text[reference.span.m_Start - 1] == '.') {
-      auto start = reference.span.m_Start - 1;
+    if (reference.m_Kind == SymbolReference::Method && declaration &&
+        analysis->program && reference.m_Span.m_Start > 1 &&
+        text[reference.m_Span.m_Start - 1] == '.') {
+      auto start = reference.m_Span.m_Start - 1;
       while (start > 0 &&
              (std::isalnum(static_cast<unsigned char>(text[start - 1])) ||
               text[start - 1] == '_')) {
         --start;
       }
-      const auto type = text.substr(start, reference.span.m_Start - 1 - start);
+      const auto type = text.substr(start, reference.m_Span.m_Start - 1 - start);
       if (const auto found = type.empty() ? std::nullopt
-                                          : resolve_type_reference(
+                                          : ResolveTypeReference(
                                                 *analysis->program, 0, type)) {
-        tokens.push_back({start, reference.span.m_Start - 1, TypeOf(found->kind),
+        tokens.push_back({start, reference.m_Span.m_Start - 1, TypeOf(found->m_Kind),
                           ModifiersOf(*found) & ~uint32_t{kDeclaration}});
       }
     }
@@ -172,29 +172,29 @@ std::optional<std::vector<uint32_t>> Server::SemanticData(Document& document,
     // so a comment holding `import` (or sitting between path segments) misleads
     // nothing. The keyword is the first word `import` in the span; each word
     // followed by `::` is a module prefix.
-    const auto& lexed = analysis->layout.tokens;
+    const auto& lexed = analysis->layout.m_Tokens;
     auto at = std::partition_point(
         lexed.begin(), lexed.end(),
-        [&](const Agni::Token& t) { return t.span.m_Start < span.m_Start; });
-    while (at != lexed.end() && at->span.m_Start < span.m_End &&
-           !(at->kind == Agni::Token::kWord && at->text == "import")) {
+        [&](const Agni::Token& t) { return t.m_Span.m_Start < span.m_Start; });
+    while (at != lexed.end() && at->m_Span.m_Start < span.m_End &&
+           !(at->m_Kind == Agni::Token::Word && at->m_Text == "import")) {
       ++at;
     }
-    if (at == lexed.end() || at->span.m_Start >= span.m_End) {
+    if (at == lexed.end() || at->m_Span.m_Start >= span.m_End) {
       continue;
     }
     for (++at; at != lexed.end() && at + 1 != lexed.end() &&
-               at->span.m_End <= span.m_End && at->kind == Agni::Token::kWord &&
-               (at + 1)->text == "::";
+               at->m_Span.m_End <= span.m_End && at->m_Kind == Agni::Token::Word &&
+               (at + 1)->m_Text == "::";
          at += 2) {
-      tokens.push_back({at->span.m_Start, at->span.m_End, kNamespace, 0});
+      tokens.push_back({at->m_Span.m_Start, at->m_Span.m_End, kNamespace, 0});
     }
   }
   // Type paths the checker resolved (signatures, annotations): module segments
   // + the type.
-  if (analysis->program && !analysis->program->units.empty()) {
-    const auto& unit = *analysis->program->units[0];
-    for (const auto& type_path : analysis->layout.type_paths) {
+  if (analysis->program && !analysis->program->m_Units.empty()) {
+    const auto& unit = *analysis->program->m_Units[0];
+    for (const auto& type_path : analysis->layout.m_TypePaths) {
       const auto segments = PathSpans(text, type_path.m_Start, type_path.m_End);
       std::string name;
       for (size_t i = 0; i < segments.size(); ++i) {
@@ -210,15 +210,15 @@ std::optional<std::vector<uint32_t>> Server::SemanticData(Document& document,
           continue;
         }
         if (i + 1 == segments.size()) {
-          found = resolve_type_reference(*analysis->program, 0, name);
-        } else if (unit.imports.contains(name)) {
+          found = ResolveTypeReference(*analysis->program, 0, name);
+        } else if (unit.m_Imports.contains(name)) {
           found.emplace();
-          found->kind = SymbolReference::Module;
+          found->m_Kind = SymbolReference::Module;
         }
         if (found) {
           tokens.push_back(
-              {segments[i].m_Start, segments[i].m_End, TypeOf(found->kind),
-               found->kind == SymbolReference::Module
+              {segments[i].m_Start, segments[i].m_End, TypeOf(found->m_Kind),
+               found->m_Kind == SymbolReference::Module
                    ? 0
                    : ModifiersOf(*found) & ~uint32_t{kDeclaration}});
         }
@@ -227,20 +227,20 @@ std::optional<std::vector<uint32_t>> Server::SemanticData(Document& document,
   }
   // Generic parameter names (D559): parsed only, so no checker references;
   // `const N` reads as a readonly type parameter.
-  if (analysis->program && !analysis->program->units.empty()) {
-    for (const auto& site : GenericSites(analysis->program->units[0]->module,
-                                         analysis->layout.tokens)) {
-      const auto& span = site.param->span;
+  if (analysis->program && !analysis->program->m_Units.empty()) {
+    for (const auto& site : GenericSites(analysis->program->m_Units[0]->m_Module,
+                                         analysis->layout.m_Tokens)) {
+      const auto& span = site.param->m_Span;
       if (span.m_End <= span.m_Start || span.m_End > text.size()) {
         continue;
       }
       tokens.push_back(
           {span.m_Start, span.m_End, kTypeParameter,
-           kDeclaration | (site.param->const_type ? kReadonly : 0u)});
-      for (const auto& use : GenericUses(analysis->layout.tokens, site)) {
+           kDeclaration | (site.param->m_ConstType ? kReadonly : 0u)});
+      for (const auto& use : GenericUses(analysis->layout.m_Tokens, site)) {
         if (use.m_End <= text.size()) {
           tokens.push_back({use.m_Start, use.m_End, kTypeParameter,
-                            site.param->const_type ? kReadonly : 0u});
+                            site.param->m_ConstType ? kReadonly : 0u});
         }
       }
     }
@@ -269,13 +269,13 @@ std::optional<std::vector<uint32_t>> Server::SemanticData(Document& document,
   // only by the parser's stack-derived limit).
   std::unique_ptr<Source> scratch;
   std::vector<Span> literals;
-  for (const auto& token : analysis->layout.tokens) {
-    if (token.kind != Agni::Token::kText || token.span.m_End > text.size()) {
+  for (const auto& token : analysis->layout.m_Tokens) {
+    if (token.m_Kind != Agni::Token::Text || token.m_Span.m_End > text.size()) {
       continue;
     }
-    if (!token.text.starts_with('$')) {
-      if (token.text.starts_with("\"\"\"")) {
-        string_lines(token.span.m_Start, token.span.m_End);  // raw text (D561)
+    if (!token.m_Text.starts_with('$')) {
+      if (token.m_Text.starts_with("\"\"\"")) {
+        string_lines(token.m_Span.m_Start, token.m_Span.m_End);  // raw text (D561)
       }
       continue;
     }
@@ -284,7 +284,7 @@ std::optional<std::vector<uint32_t>> Server::SemanticData(Document& document,
       scratch->m_Text =
           text;  // scans report into a Source: never the analysis' own
     }
-    literals.push_back(token.span);
+    literals.push_back(token.m_Span);
     while (!literals.empty()) {
       const auto literal = literals.back();
       literals.pop_back();
@@ -296,24 +296,24 @@ std::optional<std::vector<uint32_t>> Server::SemanticData(Document& document,
       }
       auto hole_from = literal.m_Start;
       for (const auto& hole : holes) {
-        string_lines(hole_from, hole.open);
+        string_lines(hole_from, hole.m_Open);
         std::vector<Agni::Token> inner;
-        if (!TryLexInterpolationHole(*scratch, hole.open + 1, hole.split,
+        if (!TryLexInterpolationHole(*scratch, hole.m_Open + 1, hole.m_Split,
                                      inner)) {
           inner.clear();
           scratch->m_Diagnostics.clear();
         }
         for (const auto& part : inner) {
-          if (part.kind != Agni::Token::kText || part.span.m_End > hole.split) {
+          if (part.m_Kind != Agni::Token::Text || part.m_Span.m_End > hole.m_Split) {
             continue;
           }
-          if (part.text.starts_with('$')) {
-            literals.push_back(part.span);
+          if (part.m_Text.starts_with('$')) {
+            literals.push_back(part.m_Span);
           } else {
-            string_lines(part.span.m_Start, part.span.m_End);
+            string_lines(part.m_Span.m_Start, part.m_Span.m_End);
           }
         }
-        hole_from = hole.close + 1;
+        hole_from = hole.m_Close + 1;
       }
       string_lines(hole_from, literal.m_End);
     }

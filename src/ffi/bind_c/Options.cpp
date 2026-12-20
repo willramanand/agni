@@ -34,7 +34,7 @@ bool AsciiCIdentifier(std::string_view name) {
 // reserved declaration name"): scalars (`u8`, `c_int`, `bool`, ..) and the
 // std-less generics.
 bool ReservedTypeName(const std::string& name) {
-  return Type{name}.bits() || name == "void" || name == "Result" ||
+  return Type{name}.Bits() || name == "void" || name == "Result" ||
          name == "Slice" || name == "SliceMut";
 }
 

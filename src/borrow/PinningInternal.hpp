@@ -22,166 +22,156 @@
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"
 
-namespace Agni::pinning::detail {
+namespace Agni::Pinning::Detail
+{
 
-bool has_task_fixed_ann(const std::vector<BuiltinAnnotation>& annotations);
+auto HasTaskFixedAnn(const std::vector<BuiltinAnnotation>& annotations) -> bool;
 
-bool is_fixed_step(const Program& program,
-                   const std::unordered_set<const Structure*>& fixed_structs,
-                   const std::unordered_set<const Enumeration*>& fixed_enums,
-                   const Type& t, size_t depth = 0);
+auto IsFixedStep(const Program& program, const std::unordered_set<const Structure*>& fixedStructs,
+                 const std::unordered_set<const Enumeration*>& fixedEnums, const Type& t, size_t depth = 0) -> bool;
 
-const GenericParam* find_generic_param(const Program& program,
-                                       const Function* fn,
-                                       std::string_view name);
+auto FindGenericParam(const Program& program, const Function* fn, std::string_view name) -> const GenericParam*;
 
-bool contains_maybe_fixed_param(
-    const Program& program, const FixedIndex& index, const Type& t,
-    const Function* current_fn, const std::vector<GenericParam>* decl_generics,
-    const std::unordered_map<std::string, Type>* subst,
-    std::unordered_set<const void*>& visiting, size_t depth,
-    bool operation_only = false);
+auto ContainsMaybeFixedParam(const Program& program, const FixedIndex& index, const Type& t, const Function* currentFn,
+                             const std::vector<GenericParam>* declGenerics,
+                             const std::unordered_map<std::string, Type>* subst,
+                             std::unordered_set<const void*>& visiting, size_t depth, bool operationOnly = false)
+    -> bool;
 
-bool is_pin_kind_unsafe_for_move(PinKind kind);
+auto IsPinKindUnsafeForMove(PinKind kind) -> bool;
 
-struct PlaceStep {
-  enum class Kind : uint8_t { Field, DerefOwn, DerefPinRef, ArrayElem };
-  Kind kind;
-  std::string name;
+struct PlaceStep
+{
+    enum class Kind : uint8_t
+    {
+        Field,
+        DerefOwn,
+        DerefPinRef,
+        ArrayElem
+    };
+    Kind m_Kind;
+    std::string m_Name;
 
-  bool operator==(const PlaceStep& other) const = default;
+    auto operator==(const PlaceStep& other) const -> bool = default;
 };
 
-struct TrackedPlace {
-  int symbol = -1;
-  std::vector<PlaceStep> steps;
-  Span pinned_at{};
+struct TrackedPlace
+{
+    int m_Symbol = -1;
+    std::vector<PlaceStep> m_Steps;
+    Span m_PinnedAt{};
 };
 
-bool places_overlap(const TrackedPlace& a, const TrackedPlace& b);
+auto PlacesOverlap(const TrackedPlace& a, const TrackedPlace& b) -> bool;
 
-bool place_within_or_equal(const TrackedPlace& parent,
-                           const TrackedPlace& candidate);
+auto PlaceWithinOrEqual(const TrackedPlace& parent, const TrackedPlace& candidate) -> bool;
 
-struct PinRefInfo {
-  Span pinned_at{};
+struct PinRefInfo
+{
+    Span m_PinnedAt{};
 };
 
-struct FlowState {
-  std::vector<TrackedPlace> pinned_places;
-  std::unordered_map<int, PinRefInfo> pin_refs;
-  std::unordered_set<int> must_pin_refs;
-  std::unordered_map<int, std::vector<TrackedPlace>> ref_origins;
-  int unsafe_depth = 0;
+struct FlowState
+{
+    std::vector<TrackedPlace> m_PinnedPlaces;
+    std::unordered_map<int, PinRefInfo> m_PinRefs;
+    std::unordered_set<int> m_MustPinRefs;
+    std::unordered_map<int, std::vector<TrackedPlace>> m_RefOrigins;
+    int m_UnsafeDepth = 0;
 
-  static bool origin_less(const TrackedPlace& a, const TrackedPlace& b);
-  static bool origin_list_eq(const std::vector<TrackedPlace>& a,
-                             const std::vector<TrackedPlace>& b);
-  static void merge_origins(std::vector<TrackedPlace>& dst,
-                            const std::vector<TrackedPlace>& src);
+    static auto OriginLess(const TrackedPlace& a, const TrackedPlace& b) -> bool;
+    static auto OriginListEq(const std::vector<TrackedPlace>& a, const std::vector<TrackedPlace>& b) -> bool;
+    static void MergeOrigins(std::vector<TrackedPlace>& dst, const std::vector<TrackedPlace>& src);
 
-  void set_origins(int sym, const std::vector<TrackedPlace>& origins);
-  bool operator==(const FlowState& other) const;
-  void add_pinned(TrackedPlace p);
-  void join_from(const FlowState& incoming);
-  const TrackedPlace* find_overlap(const TrackedPlace& p) const;
-  void clear_place(const TrackedPlace& overwritten);
-  void erase_symbol(int sym);
+    void SetOrigins(int sym, const std::vector<TrackedPlace>& origins);
+    auto operator==(const FlowState& other) const -> bool;
+    void AddPinned(TrackedPlace p);
+    void JoinFrom(const FlowState& incoming);
+    [[nodiscard]]
+    auto FindOverlap(const TrackedPlace& p) const -> const TrackedPlace*;
+    void ClearPlace(const TrackedPlace& overwritten);
+    void EraseSymbol(int sym);
 };
 
 // NOLINTNEXTLINE(bugprone-exception-escape): std::unordered_map/set move
 // allocates on MSVC
-struct FnLookup {
-  std::unordered_map<std::string_view, const Function*> by_link;
-  std::unordered_map<std::string_view, const Function*> by_name;
-  const Interface* op_iface = nullptr;
-  std::unordered_set<const Function*> op_poll_fns;
-  std::unordered_map<const Function*, std::vector<const Function*>>
-      conformance_impl_to_req;
-  std::unordered_set<std::string> copy_or_plain_nominals;
+struct FnLookup
+{
+    std::unordered_map<std::string_view, const Function*> m_ByLink;
+    std::unordered_map<std::string_view, const Function*> m_ByName;
+    const Interface* m_OpIface = nullptr;
+    std::unordered_set<const Function*> m_OpPollFns;
+    std::unordered_map<const Function*, std::vector<const Function*>> m_ConformanceImplToReq;
+    std::unordered_set<std::string> m_CopyOrPlainNominals;
 };
 
-const Function* find_iface_requirement(const Interface* iface,
-                                       std::string_view name);
+auto FindIfaceRequirement(const Interface* iface, std::string_view name) -> const Function*;
 
-FnLookup build_fn_lookup(const Program& program);
+auto BuildFnLookup(const Program& program) -> FnLookup;
 
-bool is_operation_poll_fn(const Program& program, const FnLookup& lookup,
-                          const Function* f);
+auto IsOperationPollFn(const Program& program, const FnLookup& lookup, const Function* f) -> bool;
 
-bool is_pin_parameter(const Program& program, const FnLookup& lookup,
-                      const PinParamOverride* overrides, const Function* callee,
-                      size_t idx, const Expr* call_expr = nullptr);
+auto IsPinParameter(const Program& program, const FnLookup& lookup, const PinParamOverride* overrides,
+                    const Function* callee, size_t idx, const Expr* callExpr = nullptr) -> bool;
 
-class FunctionPinChecker {
- public:
-  FunctionPinChecker(const Program& program, const FixedIndex& fixed,
-                     const FnLookup& lookup, const PinParamOverride* overrides,
-                     Source& source, const Function& fn);
+class FunctionPinChecker
+{
+public:
+    FunctionPinChecker(const Program& program, const FixedIndex& fixed, const FnLookup& lookup,
+                       const PinParamOverride* overrides, Source& source, const Function& fn);
 
-  void run();
+    void Run();
 
- private:
-  struct ExprValue {
-    bool is_pin_ref = false;
-    bool must_pin_ref = false;
-    std::vector<TrackedPlace> ref_origins;
-  };
+private:
+    struct ExprValue
+    {
+        bool m_IsPinRef = false;
+        bool m_MustPinRef = false;
+        std::vector<TrackedPlace> m_RefOrigins;
+    };
 
-  const Program& program;
-  const FixedIndex& fixed;
-  const FnLookup& lookup;
-  const PinParamOverride* overrides;
-  Source& source;
-  const Function& fn;
+    const Program& m_Program;
+    const FixedIndex& m_Fixed;
+    const FnLookup& m_Lookup;
+    const PinParamOverride* m_Overrides;
+    Source& m_Source;
+    const Function& m_Fn;
 
-  std::unordered_map<int, Type> symbol_types;
-  std::unordered_map<int, std::string> symbol_names;
-  std::unordered_map<int, PinRefInfo> entry_pin_refs;
-  std::unordered_set<int> entry_must_pin_refs;
-  bool in_unsafe_block = false;
-  bool last_match_scrutinee_pin = false;
-  bool last_match_scrutinee_must_pin = false;
-  std::vector<TrackedPlace> last_match_scrutinee_places;
-  std::unordered_set<uint64_t> emitted_keys;
+    std::unordered_map<int, Type> m_SymbolTypes;
+    std::unordered_map<int, std::string> m_SymbolNames;
+    std::unordered_map<int, PinRefInfo> m_EntryPinRefs;
+    std::unordered_set<int> m_EntryMustPinRefs;
+    bool m_InUnsafeBlock = false;
+    bool m_LastMatchScrutineePin = false;
+    bool m_LastMatchScrutineeMustPin = false;
+    std::vector<TrackedPlace> m_LastMatchScrutineePlaces;
+    std::unordered_set<uint64_t> m_EmittedKeys;
 
-  void emit(const diagnostic_rules::Rule& rule, Span span, std::string msg,
-            std::string op, std::string note, std::string place,
-            Span origin_span = {}, std::string origin_msg = {});
-  const Function* resolve_callee(const Expr& e) const;
-  bool extract_tracked_place(const Expr& e, const FlowState& state,
-                             TrackedPlace& out,
-                             bool allow_unpinned_raw_in_unsafe,
-                             bool allow_ref_origin = false) const;
-  static std::vector<TrackedPlace> project_origins(
-      const std::vector<TrackedPlace>& bases,
-      const std::vector<PlaceStep>& tail);
-  void record_pinning_place(TrackedPlace place, Span pinned_at,
-                            FlowState& state) const;
-  void check_tracked_place_move(const Expr& target, const TrackedPlace& p,
-                                Span diag_span, const FlowState& state,
-                                bool emit_diags);
-  bool rooted_inside_own(const Expr& e) const;
-  bool eval_expr(const Expr& e, FlowState& state, bool emit_diags);
-  ExprValue eval_expr_ext(const Expr& e, FlowState& state, bool emit_diags);
-  void resolve_match_scrutinee(const Expr& scrutinee, const FlowState& state,
-                               const ExprValue& scrut_val, bool& scrut_pin,
-                               bool& scrut_must_pin,
-                               std::vector<TrackedPlace>& scrut_places) const;
-  void apply_if_let_binding(const Stmt& st, bool scrutinee_pin,
-                            bool scrutinee_must_pin,
-                            const std::vector<TrackedPlace>& scrutinee_places,
-                            FlowState& state);
-  void bind_arm_patterns(const MatchArm& arm, bool scrutinee_pin,
-                         bool scrutinee_must_pin,
-                         const std::vector<TrackedPlace>& scrutinee_places,
-                         FlowState& arm_state);
-  void walk_stmt(const Stmt& st, FlowState& state, bool emit_diags);
-  void run_block(const borrow_cfg::Forward& cfg,
-                 const borrow_cfg::ForwardBlock& blk, FlowState& state,
-                 bool emit_diags);
+    void Emit(const diagnostic_rules::Rule& rule, Span span, std::string msg, std::string op, std::string note,
+              std::string place, Span originSpan = {}, std::string originMsg = {});
+    [[nodiscard]]
+    auto ResolveCallee(const Expr& e) const -> const Function*;
+    auto ExtractTrackedPlace(const Expr& e, const FlowState& state, TrackedPlace& out, bool allowUnpinnedRawInUnsafe,
+                             bool allowRefOrigin = false) const -> bool;
+    static auto ProjectOrigins(const std::vector<TrackedPlace>& bases, const std::vector<PlaceStep>& tail)
+        -> std::vector<TrackedPlace>;
+    void RecordPinningPlace(TrackedPlace place, Span pinnedAt, FlowState& state) const;
+    void CheckTrackedPlaceMove(const Expr& target, const TrackedPlace& p, Span diagSpan, const FlowState& state,
+                               bool emitDiags);
+    [[nodiscard]]
+    auto RootedInsideOwn(const Expr& e) const -> bool;
+    auto EvalExpr(const Expr& e, FlowState& state, bool emitDiags) -> bool;
+    auto EvalExprExt(const Expr& e, FlowState& state, bool emitDiags) -> ExprValue;
+    void ResolveMatchScrutinee(const Expr& scrutinee, const FlowState& state, const ExprValue& scrutVal, bool& scrutPin,
+                               bool& scrutMustPin, std::vector<TrackedPlace>& scrutPlaces) const;
+    void ApplyIfLetBinding(const Stmt& st, bool scrutineePin, bool scrutineeMustPin,
+                           const std::vector<TrackedPlace>& scrutineePlaces, FlowState& state);
+    void BindArmPatterns(const MatchArm& arm, bool scrutineePin, bool scrutineeMustPin,
+                         const std::vector<TrackedPlace>& scrutineePlaces, FlowState& armState);
+    void WalkStmt(const Stmt& st, FlowState& state, bool emitDiags);
+    void RunBlock(const BorrowCfg::Forward& cfg, const BorrowCfg::ForwardBlock& blk, FlowState& state, bool emitDiags);
 };
 
-}  // namespace Agni::pinning::detail
+} // namespace Agni::Pinning::Detail
 
-#endif  // AGNI_SRC_BORROW_PINNING_INTERNAL_H_
+#endif // AGNI_SRC_BORROW_PINNING_INTERNAL_H_

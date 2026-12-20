@@ -117,10 +117,10 @@ Digest ComputePartitionSlotKey(const Digest& secret, const Program& program,
   HashField(hasher, reach_opts.whole_program ? "whole=1" : "whole=0");
   HashField(hasher, reach_opts.fuzz_target);
   HashField(hasher,
-            program.target ? target_description_json(*program.target) : "");
-  if (!program.units.empty()) {
-    HashField(hasher, program.units[0]->source->m_Path);
-    HashField(hasher, program.units[0]->package_id);
+            program.m_Target ? target_description_json(*program.m_Target) : "");
+  if (!program.m_Units.empty()) {
+    HashField(hasher, program.m_Units[0]->m_Source->m_Path);
+    HashField(hasher, program.m_Units[0]->m_PackageId);
   }
   return hasher.GetDigest();
 }
@@ -132,7 +132,7 @@ std::optional<PartitionMemoKeyInfo> ComputePartitionMemoKey(
   PartitionMemoKeyInfo info;
   info.slot_key =
       ComputePartitionSlotKey(secret, program, opt_level, reach_opts);
-  const size_t n = program.units.size();
+  const size_t n = program.m_Units.size();
   info.unit_placements.resize(n);
 
   std::vector<size_t> missing_units;
@@ -142,9 +142,9 @@ std::optional<PartitionMemoKeyInfo> ComputePartitionMemoKey(
       candidate->unit_placements.size() == n &&
       DigestEqual(candidate->slot_key, info.slot_key);
   for (size_t u = 0; u < n; ++u) {
-    if (can_reuse_placements && program.body_summaries &&
-        program.body_summaries->Skips(u) && program.body_summaries->used[u] &&
-        DigestEqual(program.body_summaries->used[u]->input,
+    if (can_reuse_placements && program.m_BodySummaries &&
+        program.m_BodySummaries->Skips(u) && program.m_BodySummaries->m_Used[u] &&
+        DigestEqual(program.m_BodySummaries->m_Used[u]->m_Input,
                     candidate->unit_inputs[u])) {
       info.unit_placements[u] = candidate->unit_placements[u];
     } else {
@@ -152,7 +152,7 @@ std::optional<PartitionMemoKeyInfo> ComputePartitionMemoKey(
     }
   }
   if (!missing_units.empty()) {
-    if (const auto precomputed = precompute_interface_surfaces(
+    if (const auto precomputed = PrecomputeInterfaceSurfaces(
             program, DefaultWorkers(missing_units.size()));
         !precomputed) {
       std::fprintf(stderr, "internal error: %s\n", precomputed.error().c_str());
@@ -181,14 +181,14 @@ std::optional<PartitionMemoKeyInfo> ComputePartitionMemoKey(
   Hasher prog_hasher(secret);
   prog_hasher.Update("crux-partition-program-1\n");
   HashField(prog_hasher, info.slot_key);
-  HashField(prog_hasher, std::to_string(program.order.size()));
-  for (const size_t u : program.order) {
-    const auto& unit = *program.units[u];
+  HashField(prog_hasher, std::to_string(program.m_Order.size()));
+  for (const size_t u : program.m_Order) {
+    const auto& unit = *program.m_Units[u];
     HashField(prog_hasher, std::to_string(u));
-    HashField(prog_hasher, unit.module.name);
-    HashField(prog_hasher, unit.package_id);
-    HashField(prog_hasher, unit.source->m_Path);
-    HashField(prog_hasher, unit.shipped_std ? "std=1" : "std=0");
+    HashField(prog_hasher, unit.m_Module.m_Name);
+    HashField(prog_hasher, unit.m_PackageId);
+    HashField(prog_hasher, unit.m_Source->m_Path);
+    HashField(prog_hasher, unit.m_ShippedStd ? "std=1" : "std=0");
     HashField(prog_hasher, info.unit_placements[u]);
   }
   info.program_digest = prog_hasher.GetDigest();
@@ -373,7 +373,7 @@ std::optional<PartitionMemo> ParsePartitionMemo(const Digest& secret,
     while (!line.empty() && line.front() == ' ') {
       line.remove_prefix(1);
     }
-    const auto sv = TakeLengthPrefixed(line, kSummaryEffectStrLimit);
+    const auto sv = TakeLengthPrefixed(line, k_SummaryEffectStrLimit);
     if (!sv) {
       return false;
     }
@@ -520,7 +520,7 @@ std::optional<PartitionMemo> ParsePartitionMemo(const Digest& secret,
     auto ac_tok = next_token(sv);
     uint64_t argc = 0;
     if (!ac_tok || !ParseU64Decimal(*ac_tok, argc) ||
-        argc > kSummaryEffectArgLimit) {
+        argc > k_SummaryEffectArgLimit) {
       return std::nullopt;
     }
     spec.encoded_args.resize(static_cast<size_t>(argc));

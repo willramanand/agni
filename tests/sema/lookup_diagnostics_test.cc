@@ -24,8 +24,8 @@ namespace {
 using testing::Require;
 void TestLookup() {
   auto program = testing::CheckModule("");
-  auto& unit = *program.units.front();
-  auto& source = *unit.source;
+  auto& unit = *program.m_Units.front();
+  auto& source = *unit.m_Source;
   source.m_Text = "module test;\r\nArrayList String Vec";
   const CheckIndex index(program);
   const auto diagnose = [&](const std::string& name,
@@ -65,22 +65,22 @@ void TestPath() {
   Source source;
   source.m_Text = "m::Box<u32>.make";
   Expr call;
-  call.text = "m.Box.make";
-  call.span = {0, source.m_Text.size()};
-  call.type_args_on_type = true;
+  call.m_Text = "m.Box.make";
+  call.m_Span = {0, source.m_Text.size()};
+  call.m_TypeArgsOnType = true;
   auto arguments = std::make_shared<TypeArguments>(1);
-  arguments->front().span = {7, 10};
-  call.type_args = arguments;
+  arguments->front().m_Span = {7, 10};
+  call.m_TypeArgs = arguments;
   const Span name = GenericNameSpan(source, call);
   Require(GenericPath(call) == "m.Box" && name.m_Start == 3 && name.m_End == 6,
           "generic call diagnostic did not isolate the type identifier");
-  arguments->front().resolved = true;
+  arguments->front().m_Resolved = true;
   Require(GenericNameSpan(source, call).m_End == source.m_Text.size(),
           "synthesized argument used a written span");
   Require(!BuiltinArgumentError(call, 1, 0) &&
               std::string(BuiltinArgumentError(call, 2)) == "E0127",
           "builtin arity changed");
-  arguments->front().value = std::make_shared<Expr>();
+  arguments->front().m_Value = std::make_shared<Expr>();
   Require(std::string(BuiltinArgumentError(call, 1)) == "E0102",
           "a value in a type slot was accepted");
 }
@@ -88,29 +88,29 @@ void TestLayout() {
   auto program = testing::CheckModule(
       "struct Inner{a:u32;b:u32;} struct Outer{pad:u32;inner:Inner;} fn "
       "size_of(){}");
-  auto& unit = *program.units.front();
+  auto& unit = *program.m_Units.front();
   Expr call;
-  call.kind = Expr::Call;
-  call.text = "size_of";
-  Require(ModuleShadowsName(unit, call.text) &&
+  call.m_Kind = Expr::Call;
+  call.m_Text = "size_of";
+  Require(ModuleShadowsName(unit, call.m_Text) &&
               !LayoutQueryName(program, unit, call),
           "local function was interpreted as an implicit builtin");
-  auto first = make_expr();
-  first->kind = Expr::Variant;
-  first->text = ".inner";
-  auto step = make_expr();
-  step->kind = Expr::Member;
-  step->text = "b";
-  step->args.push_back(std::move(first));
-  call.args.push_back(std::move(step));
+  auto first = MakeExpr();
+  first->m_Kind = Expr::Variant;
+  first->m_Text = ".inner";
+  auto step = MakeExpr();
+  step->m_Kind = Expr::Member;
+  step->m_Text = "b";
+  step->m_Args.push_back(std::move(first));
+  call.m_Args.push_back(std::move(step));
   Require(OffsetPath(program, unit, Type{"test.Outer"}, call) == 8,
           "nested layout lost one record offset");
-  call.args.front()->text = "missing";
+  call.m_Args.front()->m_Text = "missing";
   ClearThreadBail();
   OffsetPath(program, unit, Type{"test.Outer"}, call);
   const bool rejected = CurrentThreadBail() == ThreadBailKind::Stop;
   ClearThreadBail();
-  Require(rejected && unit.source->m_Diagnostics.back().m_Code == "E0834",
+  Require(rejected && unit.m_Source->m_Diagnostics.back().m_Code == "E0834",
           "unknown field accepted in layout query");
 }
 }  // namespace

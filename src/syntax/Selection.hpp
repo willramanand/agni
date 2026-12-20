@@ -5,34 +5,31 @@
 
 #include "source/Span.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 struct Source;
 struct Module;
 struct BuildConfig;
 struct TargetDescription;
 struct TargetPredicate;
-bool EvaluateTarget(const TargetPredicate& condition, const BuildConfig& build);
-bool EvaluateTarget(const std::vector<TargetPredicate>& conditions,
-                    const BuildConfig& build);
+auto EvaluateTarget(const TargetPredicate& condition, const BuildConfig& build) -> bool;
+auto EvaluateTarget(const std::vector<TargetPredicate>& conditions, const BuildConfig& build) -> bool;
 // `any(os("linux"), build::feature("x"))`: a condition as written inside a
 // combinator.
-std::string TargetConditionText(const TargetPredicate& condition);
+auto TargetConditionText(const TargetPredicate& condition) -> std::string;
 // `@target::os("linux")` / `@build::feature("x")`: one stacked annotation.
-std::string TargetAnnotationText(const TargetPredicate& condition);
+auto TargetAnnotationText(const TargetPredicate& condition) -> std::string;
 
-[[nodiscard]] bool TrySelectTarget(Source& source, Module& module,
-                                   const BuildConfig& build,
-                                   std::vector<Span>& inactive_spans);
-[[nodiscard]] bool TrySelectTarget(Source& source, Module& module,
-                                   const TargetDescription& target,
-                                   std::vector<Span>& inactive_spans);
-void SelectTarget(Source& source, Module& module, const BuildConfig& build,
-                  std::vector<Span>& inactive_spans);
+[[nodiscard]]
+auto TrySelectTarget(Source& source, Module& module, const BuildConfig& build, std::vector<Span>& inactiveSpans)
+    -> bool;
+[[nodiscard]]
+auto TrySelectTarget(Source& source, Module& module, const TargetDescription& target, std::vector<Span>& inactiveSpans)
+    -> bool;
+void SelectTarget(Source& source, Module& module, const BuildConfig& build, std::vector<Span>& inactiveSpans);
 // The default configuration of `target`: profile `dev`, no features, names
 // unchecked.
-void SelectTarget(Source& source, Module& module,
-                  const TargetDescription& target,
-                  std::vector<Span>& inactive_spans);
+void SelectTarget(Source& source, Module& module, const TargetDescription& target, std::vector<Span>& inactiveSpans);
 
-}  // namespace Agni
+} // namespace Agni

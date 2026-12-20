@@ -20,13 +20,13 @@ struct Source;
 struct Structure;
 struct Unit;
 
-std::optional<annotations::DeprecationInfo> FindDeprecation(
+std::optional<Annotations::DeprecationInfo> FindDeprecation(
     const std::vector<BuiltinAnnotation>& annotations);
 // The use site belongs to the active source buffer, which may be private
 // to a body worker. Read declaration annotations from their defining unit.
 void EmitDeprecationWarning(const Program& program, const Unit& unit,
                             Source& src, Span span, std::string_view item_name,
-                            const annotations::DeprecationInfo& info,
+                            const Annotations::DeprecationInfo& info,
                             const void* decl_ptr);
 void WarnVariantDeprecated(const Program& program, const Unit& unit, Source& s,
                            const Enumeration& enumeration, size_t variant_idx,

@@ -126,9 +126,9 @@ struct Checker {
     // so a local enum wins over a same-named one elsewhere; bare = an
     // already-qualified type name.
     for (const auto& name :
-         {module_name + "." + error.name.str(), error.name.str()}) {
-      if (auto found = program.enumerations->find(name);
-          found != program.enumerations->end()) {
+         {module_name + "." + error.m_Name.Str(), error.m_Name.Str()}) {
+      if (auto found = program.m_Enumerations->find(name);
+          found != program.m_Enumerations->end()) {
         return found->second;
       }
     }
@@ -149,11 +149,11 @@ struct Checker {
       const auto comma = tag.argument.find(',', start);
       const auto name = tag.argument.substr(start, comma - start);
       const bool known =
-          std::any_of(errors.variants.begin(), errors.variants.end(),
-                      [&](const Variant& v) { return v.name == name; });
+          std::any_of(errors.m_Variants.begin(), errors.m_Variants.end(),
+                      [&](const Variant& v) { return v.m_Name == name; });
       if (!known) {
         Report("E0704",
-               "@fails '" + name + "' is not a case of '" + errors.name + "'",
+               "@fails '" + name + "' is not a case of '" + errors.m_Name + "'",
                tag.span);
       } else if (!covered.insert(name).second) {
         Report("E0704", "@fails '" + name + "' repeated", tag.span);
@@ -166,18 +166,18 @@ struct Checker {
   }
 
   void Function(const Function& function, const std::string& module_name) {
-    if (function.doc.m_End == 0) {
+    if (function.m_Doc.m_End == 0) {
       return;
     }
-    auto comment = ParseDocComment(source.m_Text, function.doc);
-    const bool fallible = function.result.form == Type::Result;
-    const Type& value = fallible && function.result.element
-                            ? *function.result.element
-                            : function.result;
-    const bool unit = value.form == Type::Named && value.name == "void";
+    auto comment = ParseDocComment(source.m_Text, function.m_Doc);
+    const bool fallible = function.m_Result.m_Form == Type::Form::Result;
+    const Type& value = fallible && function.m_Result.m_Element
+                            ? *function.m_Result.m_Element
+                            : function.m_Result;
+    const bool unit = value.m_Form == Type::Form::Named && value.m_Name == "void";
     const Enumeration* errors =
-        fallible && function.result.error
-            ? ErrorEnum(*function.result.error, module_name)
+        fallible && function.m_Result.m_Error
+            ? ErrorEnum(*function.m_Result.m_Error, module_name)
             : nullptr;
     std::set<std::string, std::less<>> params, variants;
     size_t unnamed_fails = 0;
@@ -189,8 +189,8 @@ struct Checker {
         bool known =
             tag.argument != "self" &&
             std::any_of(
-                function.parameters.begin(), function.parameters.end(),
-                [&](const Parameter& p) { return p.name == tag.argument; });
+                function.m_Parameters.begin(), function.m_Parameters.end(),
+                [&](const Parameter& p) { return p.m_Name == tag.argument; });
         if (!known) {
           Report("E0702", "@param '" + tag.argument + "' names no parameter",
                  tag.span);
@@ -213,11 +213,11 @@ struct Checker {
                tag.span);
       }
     }
-    Span at{function.doc.m_Start, function.doc.m_Start + 3};
+    Span at{function.m_Doc.m_Start, function.m_Doc.m_Start + 3};
     if (errors) {
-      for (const auto& variant : errors->variants) {
-        if (!variants.contains(variant.name)) {
-          Report("W0706", "'fails' case '" + variant.name + "' has no @fails",
+      for (const auto& variant : errors->m_Variants) {
+        if (!variants.contains(variant.m_Name)) {
+          Report("W0706", "'fails' case '" + variant.m_Name + "' has no @fails",
                  at);
         }
       }
@@ -227,68 +227,68 @@ struct Checker {
   }
 
   void Unit(Unit& unit) {
-    const auto& module = unit.module;
-    for (const auto& function : module.functions) {
-      if (function.test) {
+    const auto& module = unit.m_Module;
+    for (const auto& function : module.m_Functions) {
+      if (function.m_Test) {
         continue;  // L3: tests are not API
       }
-      if (function.destructor_target.empty()) {
-        Missing(function.public_symbol, function.doc, function.span, "fn",
-                function.name);
+      if (function.m_DestructorTarget.empty()) {
+        Missing(function.m_PublicSymbol, function.m_Doc, function.m_Span, "fn",
+                function.m_Name);
       }
-      this->Function(function, module.name);
+      this->Function(function, module.m_Name);
     }
-    for (const auto& constant : module.constants) {
-      Missing(constant.public_symbol, constant.doc, constant.span, "const",
-              constant.name);
-      Item(constant.doc);
+    for (const auto& constant : module.m_Constants) {
+      Missing(constant.m_PublicSymbol, constant.m_Doc, constant.m_Span, "const",
+              constant.m_Name);
+      Item(constant.m_Doc);
     }
-    for (const auto& alias : module.aliases) {
-      Missing(alias.public_symbol, alias.doc, alias.span, "type", alias.name);
-      Item(alias.doc);
+    for (const auto& alias : module.m_Aliases) {
+      Missing(alias.m_PublicSymbol, alias.m_Doc, alias.m_Span, "type", alias.m_Name);
+      Item(alias.m_Doc);
     }
-    for (const auto& global : module.globals) {
-      Missing(global.public_symbol, global.doc, global.span, "global",
-              global.name);
-      Item(global.doc);
+    for (const auto& global : module.m_Globals) {
+      Missing(global.m_PublicSymbol, global.m_Doc, global.m_Span, "global",
+              global.m_Name);
+      Item(global.m_Doc);
     }
-    for (const auto& structure : module.structures) {
-      Missing(structure.public_symbol, structure.doc, structure.span, "struct",
-              structure.name);
-      Item(structure.doc);
-      for (const auto& field : structure.fields) {
-        Missing(structure.public_symbol && field.public_symbol, field.doc,
-                field.span, "field", structure.name + "." + field.name);
-        Item(field.doc);
+    for (const auto& structure : module.m_Structures) {
+      Missing(structure.m_PublicSymbol, structure.m_Doc, structure.m_Span, "struct",
+              structure.m_Name);
+      Item(structure.m_Doc);
+      for (const auto& field : structure.m_Fields) {
+        Missing(structure.m_PublicSymbol && field.m_PublicSymbol, field.m_Doc,
+                field.m_Span, "field", structure.m_Name + "." + field.m_Name);
+        Item(field.m_Doc);
       }
     }
-    for (const auto& enumeration : module.enumerations) {
-      Missing(enumeration.public_symbol, enumeration.doc, enumeration.span,
-              "enum", enumeration.name);
-      Item(enumeration.doc);
-      for (const auto& variant : enumeration.variants) {
-        Item(variant.doc);  // variants: no W0700 (D317)
-        for (const auto& field : variant.fields) {
-          Item(field.doc);
+    for (const auto& enumeration : module.m_Enumerations) {
+      Missing(enumeration.m_PublicSymbol, enumeration.m_Doc, enumeration.m_Span,
+              "enum", enumeration.m_Name);
+      Item(enumeration.m_Doc);
+      for (const auto& variant : enumeration.m_Variants) {
+        Item(variant.m_Doc);  // variants: no W0700 (D317)
+        for (const auto& field : variant.m_Fields) {
+          Item(field.m_Doc);
         }
       }
     }
-    for (const auto& interface : module.interfaces) {
-      Item(interface.doc);  // no W0700 yet: std has undocumented pub interfaces
-      for (const auto& requirement : interface.requirements) {
-        Function(requirement, module.name);
+    for (const auto& interface : module.m_Interfaces) {
+      Item(interface.m_Doc);  // no W0700 yet: std has undocumented pub interfaces
+      for (const auto& requirement : interface.m_Requirements) {
+        Function(requirement, module.m_Name);
       }
-      for (const auto& type : interface.types) {
-        Item(type.doc);
+      for (const auto& type : interface.m_Types) {
+        Item(type.m_Doc);
       }
     }
   }
 };
 
 bool Inactive(const Unit& unit, Span block) {
-  const std::string& text = unit.source->m_Text;
+  const std::string& text = unit.m_Source->m_Text;
   return std::any_of(
-      unit.inactive_spans.begin(), unit.inactive_spans.end(), [&](Span span) {
+      unit.m_InactiveSpans.begin(), unit.m_InactiveSpans.end(), [&](Span span) {
         bool inside = block.m_Start >= span.m_Start && block.m_End <= span.m_End;
         if (inside || block.m_End > span.m_Start || span.m_Start > text.size()) {
           return inside;
@@ -305,41 +305,41 @@ bool Inactive(const Unit& unit, Span block) {
 // E0705 (D308: all code): every `{@link}` / `@see` of the unit's blocks
 // resolves in its module.
 void Links(const Program& program, size_t index, std::vector<Diagnostic>& out) {
-  const Unit& unit = *program.units[index];
-  const Module& module = unit.module;
-  std::vector<Span> docs{module.doc};
+  const Unit& unit = *program.m_Units[index];
+  const Module& module = unit.m_Module;
+  std::vector<Span> docs{module.m_Doc};
   auto add = [&](const auto& items) {
     for (const auto& item : items) {
       docs.push_back(item.doc);
     }
   };
-  add(module.functions);
-  add(module.constants);
-  add(module.aliases);
-  add(module.globals);
-  add(module.structures);
-  add(module.enumerations);
-  for (const auto& structure : module.structures) {
-    add(structure.fields);
+  add(module.m_Functions);
+  add(module.m_Constants);
+  add(module.m_Aliases);
+  add(module.m_Globals);
+  add(module.m_Structures);
+  add(module.m_Enumerations);
+  for (const auto& structure : module.m_Structures) {
+    add(structure.m_Fields);
   }
-  for (const auto& enumeration : module.enumerations) {
-    add(enumeration.variants);
-    for (const auto& variant : enumeration.variants) {
-      add(variant.fields);
+  for (const auto& enumeration : module.m_Enumerations) {
+    add(enumeration.m_Variants);
+    for (const auto& variant : enumeration.m_Variants) {
+      add(variant.m_Fields);
     }
   }
   for (Span doc : docs) {
     if (doc.m_End == 0) {
       continue;
     }
-    for (const auto& link : DocLinks(unit.source->m_Text, doc)) {
+    for (const auto& link : DocLinks(unit.m_Source->m_Text, doc)) {
       if (!ResolveLink(program, index, link.path)) {
         out.push_back(
             {"E0705",
              link.path.empty()
                  ? std::string("empty doc link")
                  : "doc link '" + link.path + "' names nothing in module scope",
-             link.span, unit.source->Locate(link.span)});
+             link.span, unit.m_Source->Locate(link.span)});
       }
     }
   }
@@ -387,36 +387,36 @@ std::vector<Diagnostic> CheckDocs(Program& program,
                                   const std::filesystem::path& std_root,
                                   const Source* only) {
   std::vector<Diagnostic> out;
-  if (program.units.empty()) {
+  if (program.m_Units.empty()) {
     return out;
   }
-  const auto& package = program.units[0]->package_id;
-  for (auto& unit : program.units) {
-    if (unit->package_id != package || (only && unit->source != only)) {
+  const auto& package = program.m_Units[0]->m_PackageId;
+  for (auto& unit : program.m_Units) {
+    if (unit->m_PackageId != package || (only && unit->m_Source != only)) {
       continue;
     }
     const size_t first = out.size();
     std::vector<Trivia> trivia;
     std::vector<Token> tokens;
-    if (!TryLex(*unit->source, tokens, &trivia)) {
+    if (!TryLex(*unit->m_Source, tokens, &trivia)) {
       continue;
     }
     for (auto& orphan :
-         AttachDocComments(*unit->source, tokens, trivia, unit->module)) {
+         AttachDocComments(*unit->m_Source, tokens, trivia, unit->m_Module)) {
       // A block above an item `@target` dropped is not an orphan.
       if (!Inactive(*unit, orphan.m_Span)) {
         out.push_back(std::move(orphan));
       }
     }
-    Checker{program, *unit->source, out}.Unit(*unit);
-    Links(program, static_cast<size_t>(&unit - program.units.data()), out);
+    Checker{program, *unit->m_Source, out}.Unit(*unit);
+    Links(program, static_cast<size_t>(&unit - program.m_Units.data()), out);
     // Source order within the unit (orphans, item checks and links are found in
     // separate passes).
     std::stable_sort(out.begin() + static_cast<std::ptrdiff_t>(first),
                      out.end(), [](const Diagnostic& a, const Diagnostic& b) {
                        return a.m_Span.m_Start < b.m_Span.m_Start;
                      });
-    if (IsStd(std_root, unit->source->m_Path)) {
+    if (IsStd(std_root, unit->m_Source->m_Path)) {
       PromoteStd(out, first);
     }
   }
@@ -452,14 +452,14 @@ bool IsAllocatorBoundName(std::string_view text) {
 }
 
 bool GenericParamIsAllocator(const GenericParam& gp) {
-  for (const auto& iface : gp.interfaces) {
-    if (iface.second && (iface.second->name == "Allocator" ||
-                         iface.second->name.ends_with(".Allocator") ||
-                         iface.second->name.ends_with("::Allocator"))) {
+  for (const auto& iface : gp.m_Interfaces) {
+    if (iface.second && (iface.second->m_Name == "Allocator" ||
+                         iface.second->m_Name.ends_with(".Allocator") ||
+                         iface.second->m_Name.ends_with("::Allocator"))) {
       return true;
     }
   }
-  for (const auto& bound : gp.bounds) {
+  for (const auto& bound : gp.m_Bounds) {
     if (IsAllocatorBoundName(bound)) {
       return true;
     }
@@ -469,37 +469,37 @@ bool GenericParamIsAllocator(const GenericParam& gp) {
 
 bool IsAllocatorType(const Function& fn, const Type& raw) {
   const Type* cur = &raw;
-  while (cur && (cur->reference() || cur->form == Type::Optional ||
-                 cur->form == Type::Owner)) {
-    cur = cur->element.get();
+  while (cur && (cur->Reference() || cur->m_Form == Type::Form::Optional ||
+                 cur->m_Form == Type::Form::Owner)) {
+    cur = cur->m_Element.get();
   }
   if (!cur) {
     return false;
   }
-  if (cur->form == Type::Named) {
-    const auto name = cur->name.str();
+  if (cur->m_Form == Type::Form::Named) {
+    const auto name = cur->m_Name.Str();
     if (name == "AllocRef" || name == "std.memory.alloc_ref.AllocRef" ||
         name == "Allocator" || name == "std.memory.Allocator" ||
         name.ends_with("Allocator")) {
       return true;
     }
   }
-  if (cur->form == Type::Parameter || cur->form == Type::Named) {
-    const auto param_name = cur->name.str();
-    for (const auto& gp : fn.generics) {
-      if (gp.name == param_name && GenericParamIsAllocator(gp)) {
+  if (cur->m_Form == Type::Form::Parameter || cur->m_Form == Type::Form::Named) {
+    const auto param_name = cur->m_Name.Str();
+    for (const auto& gp : fn.m_Generics) {
+      if (gp.m_Name == param_name && GenericParamIsAllocator(gp)) {
         return true;
       }
     }
-    for (const auto& gp : fn.owner_bounds) {
-      if (gp.name == param_name && GenericParamIsAllocator(gp)) {
+    for (const auto& gp : fn.m_OwnerBounds) {
+      if (gp.m_Name == param_name && GenericParamIsAllocator(gp)) {
         return true;
       }
     }
   }
-  if (cur->args) {
-    for (const auto& arg : *cur->args) {
-      if (!arg.value && IsAllocatorType(fn, arg.type)) {
+  if (cur->m_Args) {
+    for (const auto& arg : *cur->m_Args) {
+      if (!arg.m_Value && IsAllocatorType(fn, arg.m_Type)) {
         return true;
       }
     }
@@ -509,12 +509,12 @@ bool IsAllocatorType(const Function& fn, const Type& raw) {
 
 bool HasAllocatorParam(const Function& fn) {
   if (std::any_of(
-          fn.parameters.begin(), fn.parameters.end(),
-          [&](const Parameter& p) { return IsAllocatorType(fn, p.type); })) {
+          fn.m_Parameters.begin(), fn.m_Parameters.end(),
+          [&](const Parameter& p) { return IsAllocatorType(fn, p.m_Type); })) {
     return true;
   }
-  for (size_t i = fn.owner_generics; i < fn.generics.size(); ++i) {
-    if (GenericParamIsAllocator(fn.generics[i])) {
+  for (size_t i = fn.m_OwnerGenerics; i < fn.m_Generics.size(); ++i) {
+    if (GenericParamIsAllocator(fn.m_Generics[i])) {
       return true;
     }
   }
@@ -541,40 +541,40 @@ bool IsConstructorName(std::string_view full_name) {
 std::vector<Diagnostic> CheckConventions(
     const Program& program, const std::filesystem::path& /*std_root*/) {
   std::vector<Diagnostic> out;
-  if (program.units.empty()) {
+  if (program.m_Units.empty()) {
     return out;
   }
   ContractIndex contracts = BuildContractIndex(program);
-  const auto& package = program.units[0]->package_id;
-  const bool entry_is_std = program.units[0]->shipped_std;
-  for (const auto& unit : program.units) {
-    if (!unit || unit->package_id != package ||
-        (unit->shipped_std && !entry_is_std)) {
+  const auto& package = program.m_Units[0]->m_PackageId;
+  const bool entry_is_std = program.m_Units[0]->m_ShippedStd;
+  for (const auto& unit : program.m_Units) {
+    if (!unit || unit->m_PackageId != package ||
+        (unit->m_ShippedStd && !entry_is_std)) {
       continue;
     }
-    for (const auto& fn : unit->module.functions) {
-      if (fn.test || !fn.destructor_target.empty() || fn.closure ||
-          fn.instance || fn.placeholder || fn.receiver) {
+    for (const auto& fn : unit->m_Module.m_Functions) {
+      if (fn.m_Test || !fn.m_DestructorTarget.empty() || fn.m_Closure ||
+          fn.m_Instance || fn.m_Placeholder || fn.m_Receiver) {
         continue;
       }
-      if (!IsConstructorName(fn.name) || HasAllocatorParam(fn)) {
+      if (!IsConstructorName(fn.m_Name) || HasAllocatorParam(fn)) {
         continue;
       }
       const auto card = DeriveContract(program, *unit, fn, &contracts);
       if (card.alloc != ContractLevel::kNo) {
-        const auto loc = unit->source->Locate(fn.span);
+        const auto loc = unit->m_Source->Locate(fn.m_Span);
         out.push_back(Diagnostic{
             "LD040",
-            unit->source->m_Path + ":" + std::to_string(loc.m_Start.first) + ":" +
+            unit->m_Source->m_Path + ":" + std::to_string(loc.m_Start.first) + ":" +
                 std::to_string(loc.m_Start.second) +
-                ": hidden heap allocation in constructor '" + fn.name +
+                ": hidden heap allocation in constructor '" + fn.m_Name +
                 "' (alloc=" + std::string(ContractLevelName(card.alloc)) +
                 "): `T.new()` should not hide allocation; use explicit `new "
                 "T`, pass an "
                 "`AllocRef`/`Allocator` parameter (`_in`), or initialize "
                 "without "
                 "allocating",
-            fn.span, loc});
+            fn.m_Span, loc});
       }
     }
   }

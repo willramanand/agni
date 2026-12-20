@@ -19,7 +19,7 @@ std::optional<Wide> FoldIntegerMethod(const Program& program, Source& source,
                                       std::string_view op, Wide v, Wide n,
                                       const Type& t, Span span) {
   using Bits = unsigned _BitInt(256);
-  const int w = t.bits();
+  const int w = t.Bits();
   if (w <= 0) {
     return std::nullopt;  // int_method only admits integer types (bits > 0)
   }
@@ -28,7 +28,7 @@ std::optional<Wide> FoldIntegerMethod(const Program& program, Source& source,
   const auto bit = [&](int i) { return ((x >> i) & 1) != 0; };
   const auto signed_back = [&](Bits r) -> Wide {
     r &= mask;
-    return t.signed_int() && ((r >> (w - 1)) & 1)
+    return t.SignedInt() && ((r >> (w - 1)) & 1)
                ? static_cast<Wide>(r) - (Wide{1} << w)
                : static_cast<Wide>(r);
   };
@@ -83,7 +83,7 @@ std::optional<Wide> FoldIntegerMethod(const Program& program, Source& source,
       RecordThreadStop(
           source, "E0501",
           "invalid constant arithmetic: next_power_of_two overflows " +
-              display_diagnostic_type(program, t),
+              DisplayDiagnosticType(program, t),
           span);
       return std::nullopt;
     }
@@ -95,20 +95,20 @@ std::optional<Wide> FoldIntegerMethod(const Program& program, Source& source,
 std::optional<Wide> FoldIntegerBytes(std::string_view op, const Expr& bytes,
                                      const Type& t) {
   using Bits = unsigned _BitInt(256);
-  const int w = t.bits();
-  if (w <= 0 || bytes.args.size() != static_cast<size_t>(w / 8)) {
+  const int w = t.Bits();
+  if (w <= 0 || bytes.m_Args.size() != static_cast<size_t>(w / 8)) {
     return std::nullopt;
   }
   Bits r = 0;
   const bool big = op == "from_be_bytes";
-  for (size_t i = 0; i < bytes.args.size(); ++i) {
-    const auto& b = bytes.args[big ? bytes.args.size() - 1 - i : i];
-    if (!b || !b->constant) {
+  for (size_t i = 0; i < bytes.m_Args.size(); ++i) {
+    const auto& b = bytes.m_Args[big ? bytes.m_Args.size() - 1 - i : i];
+    if (!b || !b->m_Constant) {
       return std::nullopt;
     }
-    r |= (static_cast<Bits>(*b->constant) & 0xff) << (8 * i);
+    r |= (static_cast<Bits>(*b->m_Constant) & 0xff) << (8 * i);
   }
-  return t.signed_int() && ((r >> (w - 1)) & 1)
+  return t.SignedInt() && ((r >> (w - 1)) & 1)
              ? static_cast<Wide>(r) - (Wide{1} << w)
              : static_cast<Wide>(r);
 }

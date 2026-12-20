@@ -44,14 +44,14 @@ SealedOwner ClassifySealedOwner(const Program& program, const Unit& unit,
   if (owner == "Result") {
     return SealedOwner::kResult;
   }
-  const auto builtin = unit.builtin_types.find(owner);
-  if (builtin != unit.builtin_types.end() &&
+  const auto builtin = unit.m_BuiltinTypes.find(owner);
+  if (builtin != unit.m_BuiltinTypes.end() &&
       builtin->second == LangItem::StringView &&
-      program.lang_struct(builtin->second)) {
+      program.LangStruct(builtin->second)) {
     return SealedOwner::kScalar;
   }
   const Type named{owner};
-  return named.numeric() || named.name == "bool" || named.character()
+  return named.Numeric() || named.m_Name == "bool" || named.Character()
              ? SealedOwner::kScalar
              : SealedOwner::kNone;
 }
@@ -60,7 +60,7 @@ namespace {
 const std::vector<GenericParam>& SealedViewParams() {
   static const std::vector<GenericParam> kParams = [] {
     GenericParam t;
-    t.name = "T";
+    t.m_Name = "T";
     return std::vector<GenericParam>{t};
   }();
   return kParams;
@@ -68,22 +68,22 @@ const std::vector<GenericParam>& SealedViewParams() {
 const std::vector<GenericParam>& SealedResultParams() {
   static const std::vector<GenericParam> kParams = [] {
     GenericParam t;
-    t.name = "T";
+    t.m_Name = "T";
     GenericParam e;
-    e.name = "E";
+    e.m_Name = "E";
     return std::vector<GenericParam>{t, e};
   }();
   return kParams;
 }
 bool MentionsSelf(const Type& t, const std::string& name) {
-  if (t.form == Type::Named && !t.args && t.name.str() == "Self." + name) {
+  if (t.m_Form == Type::Form::Named && !t.m_Args && t.m_Name.Str() == "Self." + name) {
     return true;
   }
-  if ((t.element && MentionsSelf(*t.element, name)) ||
-      (t.error && MentionsSelf(*t.error, name))) {
+  if ((t.m_Element && MentionsSelf(*t.m_Element, name)) ||
+      (t.m_Error && MentionsSelf(*t.m_Error, name))) {
     return true;
   }
-  return t.args && std::ranges::any_of(*t.args, [&](const auto& a) {
+  return t.m_Args && std::ranges::any_of(*t.m_Args, [&](const auto& a) {
            return MentionsSelf(a.type, name);
          });
 }
@@ -97,12 +97,12 @@ class SelfRewriter {
       : owner_(owner), with_(with), associated_(associated) {}
 
   void Rewrite(Function& function) const {
-    for (auto& parameter : function.parameters) {
-      Rewrite(parameter.type);
+    for (auto& parameter : function.m_Parameters) {
+      Rewrite(parameter.m_Type);
     }
-    Rewrite(function.result);
-    if (function.body) {
-      Rewrite(*function.body);
+    Rewrite(function.m_Result);
+    if (function.m_Body) {
+      Rewrite(*function.m_Body);
     }
   }
 
@@ -111,34 +111,34 @@ class SelfRewriter {
   const Type& with_;
   const std::map<std::string, Type>& associated_;
   void Rewrite(Type& t) const {
-    if (t.form == Type::Named && t.name.starts_with("Self.") && !t.args) {
-      if (auto found = associated_.find(t.name.str().substr(5));
+    if (t.m_Form == Type::Form::Named && t.m_Name.StartsWith("Self.") && !t.m_Args) {
+      if (auto found = associated_.find(t.m_Name.Str().substr(5));
           found != associated_.end()) {
         t = found->second;
         return;
       }
     }
-    if (t.form == Type::Named && (t.name == "Self" || t.self_spelled) &&
-        !t.args) {
+    if (t.m_Form == Type::Form::Named && (t.m_Name == "Self" || t.m_SelfSpelled) &&
+        !t.m_Args) {
       t = with_;
       return;
     }
-    if (t.element) {
-      Type element = *t.element;
+    if (t.m_Element) {
+      Type element = *t.m_Element;
       Rewrite(element);
-      t.element = std::make_shared<const Type>(std::move(element));
+      t.m_Element = std::make_shared<const Type>(std::move(element));
     }
-    if (t.error) {
-      Type error = *t.error;
+    if (t.m_Error) {
+      Type error = *t.m_Error;
       Rewrite(error);
-      t.error = std::make_shared<const Type>(std::move(error));
+      t.m_Error = std::make_shared<const Type>(std::move(error));
     }
-    if (t.args) {
-      auto args = *t.args;
+    if (t.m_Args) {
+      auto args = *t.m_Args;
       for (auto& a : args) {
-        Rewrite(a.type);
+        Rewrite(a.m_Type);
       }
-      t.args =
+      t.m_Args =
           std::make_shared<const std::vector<TypeArgument>>(std::move(args));
     }
   }
@@ -148,85 +148,85 @@ class SelfRewriter {
   // static calls and variant paths (`Self.make(..)`, `Self.some { .. }`) are
   // rewritten to the owner with its params.
   void Rewrite(Stmt& s) const {
-    Rewrite(s.type);
-    if (s.annotation) {
-      Rewrite(*s.annotation);
+    Rewrite(s.m_Type);
+    if (s.m_Annotation) {
+      Rewrite(*s.m_Annotation);
     }
-    for (E* e : {&s.expr, &s.condition, &s.place}) {
+    for (E* e : {&s.m_Expr, &s.m_Condition, &s.m_Place}) {
       if (*e) {
         Rewrite(**e);
       }
     }
-    for (auto& child : s.statements) {
+    for (auto& child : s.m_Statements) {
       Rewrite(*child);
     }
-    for (S* child : {&s.body, &s.otherwise, &s.init, &s.increment}) {
+    for (S* child : {&s.m_Body, &s.m_Otherwise, &s.m_Init, &s.m_Increment}) {
       if (*child) {
         Rewrite(**child);
       }
     }
   }
   void Rewrite(Expr& e) const {
-    if (e.cast_type.present()) {
-      Type ct = e.cast_type.get();
+    if (e.m_CastType.Present()) {
+      Type ct = e.m_CastType.Get();
       Rewrite(ct);
-      e.cast_type = std::move(ct);
+      e.m_CastType = std::move(ct);
     }
-    if (e.type_args) {
-      auto args = *e.type_args;
+    if (e.m_TypeArgs) {
+      auto args = *e.m_TypeArgs;
       for (auto& a : args) {
-        Rewrite(a.type);
+        Rewrite(a.m_Type);
       }
-      e.type_args = std::make_shared<const TypeArguments>(std::move(args));
+      e.m_TypeArgs = std::make_shared<const TypeArguments>(std::move(args));
     }
     // c5 slice 7: in an impl method the parser already wrote the target for
     // `Self`
     // (`self_spelled`), so `Holder { .. }` / `Holder.make()` there means the
     // instance too.
     const std::string_view head =
-        e.self_spelled ? std::string_view(owner_) : "Self";
-    const bool bare = e.text == head && e.kind == Expr::Initializer;
-    const bool path = e.text.size() > head.size() && e.text.starts_with(head) &&
-                      e.text[head.size()] == '.' &&
-                      (e.kind == Expr::Call || e.kind == Expr::Name ||
-                       e.kind == Expr::Initializer || e.kind == Expr::Variant);
+        e.m_SelfSpelled ? std::string_view(owner_) : "Self";
+    const bool bare = e.m_Text == head && e.m_Kind == Expr::Initializer;
+    const bool path = e.m_Text.size() > head.size() && e.m_Text.starts_with(head) &&
+                      e.m_Text[head.size()] == '.' &&
+                      (e.m_Kind == Expr::Call || e.m_Kind == Expr::Name ||
+                       e.m_Kind == Expr::Initializer || e.m_Kind == Expr::Variant);
     // A non-generic owner (`fn Sq.m`, IS1 A2) rewrites with no args; only a
     // composed stand-in (`T?` for Option, `&T[]` for a view) keeps the written
     // `Self`.
-    if ((bare || path) && !e.type_args &&
-        (with_.args || with_.form == Type::Named)) {
-      e.text = owner_ + e.text.substr(head.size());
-      e.type_args = with_.args;
-      e.type_args_on_type = path;
+    if ((bare || path) && !e.m_TypeArgs &&
+        (with_.m_Args || with_.m_Form == Type::Form::Named)) {
+      e.m_Text = owner_ + e.m_Text.substr(head.size());
+      e.m_TypeArgs = with_.m_Args;
+      e.m_TypeArgsOnType = path;
     }
-    if (e.count) {
+    if (e.m_Count) {
       // Declare time: the parser's tree is not shared yet (instance clones come
       // later).
-      Rewrite(const_cast<Expr&>(*e.count));
+      Rewrite(const_cast<Expr&>(*e.m_Count));
     }
-    for (auto& a : e.args) {
+    for (auto& a : e.m_Args) {
       Rewrite(*a);
     }
-    for (auto& arm : e.arms) {
-      for (auto& t : arm->types) {
+    for (auto& arm : e.m_Arms) {
+      for (auto& t : arm->m_Types) {
         Rewrite(t);
       }
-      for (auto& v : arm->values) {
-        if (v.low) {
-          Rewrite(*v.low);
+      for (auto& v : arm->m_Values) {
+        if (v.m_Low) {
+          Rewrite(*v.m_Low);
         }
-        if (v.high) {
-          Rewrite(*v.high);
+        if (v.m_High) {
+          Rewrite(*v.m_High);
         }
       }
-      if (arm->guard) {
-        Rewrite(*arm->guard);
+      if (arm->m_Guard) {
+        Rewrite(*arm->m_Guard);
       }
-      if (arm->expr) {
-        Rewrite(*arm->expr);
+      if (arm->m_Expr) {
+        Rewrite(*arm->m_Expr);
       }
-      if (arm->body) {
-        Rewrite(*arm->body);
+      if (arm->m_Body) {
+        Rewrite(*arm->m_Body);
       }
     }
   }
@@ -240,38 +240,38 @@ class SelfRewriter {
 // bare written `Holder` stays bare (E0102 needs type args).
 void AdoptOwnerGenerics(const Program& program, Unit& unit, Function& f,
                         Source* source) {
-  Module& module = unit.module;
+  Module& module = unit.m_Module;
   const auto dot =
-      f.conformance_statement ? f.name.rfind('.') : f.name.find('.');
+      f.m_ConformanceStatement ? f.m_Name.rfind('.') : f.m_Name.find('.');
   // c5 slice 5: `drop fn Holder(self: &mut Self)` on a generic struct takes its
   // params too.
-  if (dot == std::string::npos && f.destructor_target.empty()) {
+  if (dot == std::string::npos && f.m_DestructorTarget.empty()) {
     return;
   }
   const auto owner =
-      f.destructor_target.empty() ? f.name.substr(0, dot) : f.destructor_target;
+      f.m_DestructorTarget.empty() ? f.m_Name.substr(0, dot) : f.m_DestructorTarget;
   const std::vector<GenericParam>* owner_params = nullptr;
   bool local_owner = false;
   bool owner_ref_struct = false;
-  for (const auto& s : module.structures) {
-    local_owner = local_owner || s.name == owner;
-    if (s.name == owner && !s.generics.empty()) {
-      owner_params = &s.generics;
-      owner_ref_struct = s.ref_struct;
+  for (const auto& s : module.m_Structures) {
+    local_owner = local_owner || s.m_Name == owner;
+    if (s.m_Name == owner && !s.m_Generics.empty()) {
+      owner_params = &s.m_Generics;
+      owner_ref_struct = s.m_RefStruct;
     }
   }
-  for (const auto& e : module.enumerations) {
-    local_owner = local_owner || e.name == owner;
-    if (e.name == owner && !e.generics.empty()) {
-      owner_params = &e.generics;  // c5 slice 4: methods on `enum Opt<T>`
+  for (const auto& e : module.m_Enumerations) {
+    local_owner = local_owner || e.m_Name == owner;
+    if (e.m_Name == owner && !e.m_Generics.empty()) {
+      owner_params = &e.m_Generics;  // c5 slice 4: methods on `enum Opt<T>`
     }
   }
   // R5c.1 (D-R5c.10): `fn Slice.m` takes the view's element param `T`; `Self`
   // in `fn u32.m` is u32. Only shipped std may define them (E0415 in the
   // signature pass).
-  const SealedOwner sealed = local_owner || !f.destructor_target.empty() ||
-                                     f.conformance_statement ||
-                                     f.conformance_qualifier
+  const SealedOwner sealed = local_owner || !f.m_DestructorTarget.empty() ||
+                                     f.m_ConformanceStatement ||
+                                     f.m_ConformanceQualifier
                                  ? SealedOwner::kNone
                                  : ClassifySealedOwner(program, unit, owner);
   if (sealed == SealedOwner::kView || sealed == SealedOwner::kOptional) {
@@ -290,22 +290,22 @@ void AdoptOwnerGenerics(const Program& program, Unit& unit, Function& f,
   // more interfaces, is ambiguous in any other method -> E0416.
   std::map<std::string, Type> own;
   std::map<std::string, std::set<std::string>> qualified_defs;
-  const auto qualifier = f.conformance_qualifier
-                             ? qualifier_text(*f.conformance_qualifier)
+  const auto qualifier = f.m_ConformanceQualifier
+                             ? QualifierText(*f.m_ConformanceQualifier)
                              : std::string();
-  for (const auto& d : module.associated_definitions) {
-    if (d.owner.name != owner) {
+  for (const auto& d : module.m_AssociatedDefinitions) {
+    if (d.m_Owner.m_Name != owner) {
       continue;
     }
-    if (d.interface) {
-      if (f.conformance_qualifier &&
-          qualifier_text(*d.interface) == qualifier) {
-        own.emplace(d.name, d.type);
+    if (d.m_Interface) {
+      if (f.m_ConformanceQualifier &&
+          QualifierText(*d.m_Interface) == qualifier) {
+        own.emplace(d.m_Name, d.m_Type);
       } else {
-        qualified_defs[d.name].insert(qualifier_text(*d.interface));
+        qualified_defs[d.m_Name].insert(QualifierText(*d.m_Interface));
       }
-    } else if (!associated.emplace(d.name, d.type).second) {
-      ambiguous.insert(d.name);
+    } else if (!associated.emplace(d.m_Name, d.m_Type).second) {
+      ambiguous.insert(d.m_Name);
     }
   }
   for (const auto& name : ambiguous) {
@@ -317,9 +317,9 @@ void AdoptOwnerGenerics(const Program& program, Unit& unit, Function& f,
   for (const auto& [name, interfaces] : qualified_defs) {
     if (source && interfaces.size() > 1 && !associated.contains(name) &&
         (std::ranges::any_of(
-             f.parameters,
+             f.m_Parameters,
              [&](const auto& p) { return MentionsSelf(p.type, name); }) ||
-         MentionsSelf(f.result, name))) {
+         MentionsSelf(f.m_Result, name))) {
       std::string options;
       for (const auto& i : interfaces) {
         options += (options.empty() ? "" : ", ") + i;
@@ -330,7 +330,7 @@ void AdoptOwnerGenerics(const Program& program, Unit& unit, Function& f,
       message += owner;
       message += " (defined for ";
       message += options;
-      if (f.conformance_qualifier) {
+      if (f.m_ConformanceQualifier) {
         // is1-a6c review nit: a qualified member is already the suggested form;
         // what it lacks is its own `type T.I<A>.Name`.
         message += "); define 'type ";
@@ -346,30 +346,30 @@ void AdoptOwnerGenerics(const Program& program, Unit& unit, Function& f,
             "'fn ";
         message += owner;
         message += ".I<A>.";
-        message += f.name.substr(f.name.rfind('.') + 1);
+        message += f.m_Name.substr(f.m_Name.rfind('.') + 1);
         message += '\'';
       }
-      RecordThreadStop(*source, "E0416", std::move(message), f.span);
+      RecordThreadStop(*source, "E0416", std::move(message), f.m_Span);
       return;
     }
   }
   std::vector<GenericParam> stmt_owner_params;
   std::optional<Type> stmt_owner_target;
-  if (!owner_params && f.conformance_statement &&
-      *f.conformance_statement < module.statement_records.size()) {
-    const auto& rec = module.statement_records[*f.conformance_statement];
-    if (!rec.statement_generics.empty()) {
-      for (const auto& p : rec.statement_generics) {
+  if (!owner_params && f.m_ConformanceStatement &&
+      *f.m_ConformanceStatement < module.m_StatementRecords.size()) {
+    const auto& rec = module.m_StatementRecords[*f.m_ConformanceStatement];
+    if (!rec.m_StatementGenerics.empty()) {
+      for (const auto& p : rec.m_StatementGenerics) {
         GenericParam stripped;
-        stripped.name = p.name;
-        stripped.span = p.span;
-        stripped.const_type = p.const_type;
-        stripped.linear = p.linear;
-        stripped.ref = p.ref;
+        stripped.m_Name = p.m_Name;
+        stripped.m_Span = p.m_Span;
+        stripped.m_ConstType = p.m_ConstType;
+        stripped.m_Linear = p.m_Linear;
+        stripped.m_Ref = p.m_Ref;
         stmt_owner_params.push_back(std::move(stripped));
       }
       owner_params = &stmt_owner_params;
-      stmt_owner_target = rec.target;
+      stmt_owner_target = rec.m_Target;
     }
   }
   // D1071: a bare re-spell (no bounds, no const type) reports through
@@ -377,104 +377,104 @@ void AdoptOwnerGenerics(const Program& program, Unit& unit, Function& f,
   // InlineList<T, const N: usize>.m`) narrows `linear` if the owner has a
   // `linear` parameter, else fails E0419 below.
   const bool any_bounds = std::ranges::any_of(
-      f.owner_bounds, [](const auto& p) { return !p.bounds.empty(); });
+      f.m_OwnerBounds, [](const auto& p) { return !p.bounds.empty(); });
   const bool any_const = std::ranges::any_of(
-      f.owner_bounds, [](const auto& p) { return p.const_type.has_value(); });
+      f.m_OwnerBounds, [](const auto& p) { return p.const_type.has_value(); });
   const bool any_linear =
       owner_params && std::ranges::any_of(*owner_params, [](const auto& p) {
         return p.linear;
       });
-  const bool respell = !f.owner_bounds.empty() && !any_bounds && !any_const;
-  if (!f.owner_bounds.empty() && !any_bounds && any_const && !any_linear &&
+  const bool respell = !f.m_OwnerBounds.empty() && !any_bounds && !any_const;
+  if (!f.m_OwnerBounds.empty() && !any_bounds && any_const && !any_linear &&
       source) {
     RecordThreadStop(*source, "E0419",
                      "parameters come from `" + owner + "`; write `fn " +
-                         owner + "." + f.name.substr(f.name.find('.') + 1) +
+                         owner + "." + f.m_Name.substr(f.m_Name.find('.') + 1) +
                          "`",
-                     f.owner_bounds_span);
+                     f.m_OwnerBoundsSpan);
     return;
   }
-  if (!owner_params && !f.owner_bounds.empty() && source && !respell) {
+  if (!owner_params && !f.m_OwnerBounds.empty() && source && !respell) {
     std::string message = "`";
     message += owner;
     message +=
         "` takes no parameters here; a bounded member needs a generic owner";
-    RecordThreadStop(*source, "E0419", std::move(message), f.owner_bounds_span);
+    RecordThreadStop(*source, "E0419", std::move(message), f.m_OwnerBoundsSpan);
     return;
   }
   if (!owner_params) {
     // IS1 A2: `Self` in a non-generic `fn T.m` names T. A statement's method
     // names a foreign or primitive owner: `Self` is the statement's written
     // target.
-    if ((f.conformance_statement || local_owner) &&
-        f.destructor_target.empty()) {
+    if ((f.m_ConformanceStatement || local_owner) &&
+        f.m_DestructorTarget.empty()) {
       const Type with =
-          f.conformance_statement
-              ? module.statement_records[*f.conformance_statement].target
+          f.m_ConformanceStatement
+              ? module.m_StatementRecords[*f.m_ConformanceStatement].m_Target
               : Type{owner};
       SelfRewriter(owner, with, associated).Rewrite(f);
     }
     return;
   }
-  if (f.owner_generics) {
-    f.generics.erase(
-        f.generics.begin(),
-        f.generics.begin() + static_cast<ptrdiff_t>(f.owner_generics));
+  if (f.m_OwnerGenerics) {
+    f.m_Generics.erase(
+        f.m_Generics.begin(),
+        f.m_Generics.begin() + static_cast<ptrdiff_t>(f.m_OwnerGenerics));
   }
   std::vector<GenericParam> generics;
   auto self = std::make_shared<std::vector<TypeArgument>>();
   for (const auto& p : *owner_params) {
     GenericParam copy;
-    copy.name = p.name;
-    copy.span = p.span;
-    copy.bounds = p.bounds;
-    copy.bound_args = p.bound_args;
+    copy.m_Name = p.m_Name;
+    copy.m_Span = p.m_Span;
+    copy.m_Bounds = p.m_Bounds;
+    copy.m_BoundArgs = p.m_BoundArgs;
     if (owner_ref_struct) {
-      copy.fn_bound = p.fn_bound;
+      copy.m_FnBound = p.m_FnBound;
     }
-    copy.const_type = p.const_type;
-    copy.linear =
-        p.linear;      // D824: `struct S<linear T>` methods admit linear T too
-    copy.ref = p.ref;  // DF.3a: and `struct S<ref T>` methods borrowed T
+    copy.m_ConstType = p.m_ConstType;
+    copy.m_Linear =
+        p.m_Linear;      // D824: `struct S<linear T>` methods admit linear T too
+    copy.m_Ref = p.m_Ref;  // DF.3a: and `struct S<ref T>` methods borrowed T
     generics.push_back(std::move(copy));
-    self->push_back(TypeArgument{Type{p.name}, nullptr, p.span});
+    self->push_back(TypeArgument{Type{p.m_Name}, nullptr, p.m_Span});
   }
-  if (!f.owner_bounds.empty()) {
+  if (!f.m_OwnerBounds.empty()) {
     MergeOwnerBounds(f, owner, generics, respell ? nullptr : source);
     if (HasThreadBail()) {
       return;
     }
   }
-  f.owner_generics = generics.size();
-  for (auto& p : f.generics) {
+  f.m_OwnerGenerics = generics.size();
+  for (auto& p : f.m_Generics) {
     generics.push_back(std::move(p));
   }
-  f.generics = std::move(generics);
+  f.m_Generics = std::move(generics);
   Type with{owner};
   if (sealed == SealedOwner::kView) {
     // The parser's spelling of `Slice<T>` / `SliceMut<T>`: a reference to
     // `T[]`.
-    with = Type::compose(
-        owner == "Slice" ? Type::SharedReference : Type::MutableReference,
-        Type::array(Type{"T"}, Type::unsized));
+    with = Type::Compose(
+        owner == "Slice" ? Type::Form::SharedReference : Type::Form::MutableReference,
+        Type::Array(Type{"T"}, Type::k_Unsized));
   } else if (sealed == SealedOwner::kOptional) {
     with =
-        Type::compose(Type::Optional, Type{"T"});  // `fn Option.m`: Self = `T?`
+        Type::Compose(Type::Form::Optional, Type{"T"});  // `fn Option.m`: Self = `T?`
   } else if (sealed == SealedOwner::kResult) {
-    with = Type::result(Type{"T"},
+    with = Type::Result(Type{"T"},
                         Type{"E"});  // `fn Result.m`: Self = `T fails E`
-  } else if (stmt_owner_target && stmt_owner_target->name == "Option" &&
+  } else if (stmt_owner_target && stmt_owner_target->m_Name == "Option" &&
              stmt_owner_params.size() == 1 && !HasScopeItem(unit, "Option")) {
-    with = Type::compose(Type::Optional, Type{stmt_owner_params[0].name});
-  } else if (stmt_owner_target && stmt_owner_target->name == "Result" &&
+    with = Type::Compose(Type::Form::Optional, Type{stmt_owner_params[0].m_Name});
+  } else if (stmt_owner_target && stmt_owner_target->m_Name == "Result" &&
              stmt_owner_params.size() == 2 && !HasScopeItem(unit, "Result")) {
-    with = Type::result(Type{stmt_owner_params[0].name},
-                        Type{stmt_owner_params[1].name});
+    with = Type::Result(Type{stmt_owner_params[0].m_Name},
+                        Type{stmt_owner_params[1].m_Name});
   } else if (stmt_owner_target) {
     with = *stmt_owner_target;
-    with.args = std::move(self);
+    with.m_Args = std::move(self);
   } else {
-    with.args = std::move(self);
+    with.m_Args = std::move(self);
   }
   SelfRewriter(owner, with, associated).Rewrite(f);
 }

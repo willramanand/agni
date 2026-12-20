@@ -30,8 +30,8 @@ bool CapturePartitionMemo(const Program& program, const Partition& result,
   memo.exported_fns.clear();
   memo.exported_fns.reserve(result.exported.size());
   for (const Function* fn : result.exported) {
-    if (fn && !fn->link_name.empty()) {
-      memo.exported_fns.emplace_back(fn->link_name);
+    if (fn && !fn->m_LinkName.empty()) {
+      memo.exported_fns.emplace_back(fn->m_LinkName);
     }
   }
   std::sort(memo.exported_fns.begin(), memo.exported_fns.end());
@@ -39,20 +39,20 @@ bool CapturePartitionMemo(const Program& program, const Partition& result,
   memo.reached_extern_functions.clear();
   memo.reached_extern_functions.reserve(result.reached_extern_functions.size());
   for (const auto& [u, fn] : result.reached_extern_functions) {
-    if (!fn || fn->link_name.empty() || u >= program.units.size()) {
+    if (!fn || fn->m_LinkName.empty() || u >= program.m_Units.size()) {
       return false;
     }
     memo.reached_extern_functions.push_back(
-        {static_cast<uint32_t>(u), fn->link_name});
+        {static_cast<uint32_t>(u), fn->m_LinkName});
   }
 
   memo.reached_extern_globals.clear();
   memo.reached_extern_globals.reserve(result.reached_extern_globals.size());
   for (const auto& [u, g] : result.reached_extern_globals) {
-    if (!g || u >= program.units.size()) {
+    if (!g || u >= program.m_Units.size()) {
       return false;
     }
-    const std::string name = g->link_name.empty() ? g->name : g->link_name;
+    const std::string name = g->m_LinkName.empty() ? g->m_Name : g->m_LinkName;
     if (name.empty()) {
       return false;
     }
@@ -69,7 +69,7 @@ bool CapturePartitionMemo(const Program& program, const Partition& result,
       }
     }
     for (const auto& [orig, exp] : plan.reach.expanded_non_generic) {
-      if (!orig || !exp || orig->link_name.empty()) {
+      if (!orig || !exp || orig->m_LinkName.empty()) {
         continue;
       }
       const auto uit = expanded_unit_of.find(exp);
@@ -77,7 +77,7 @@ bool CapturePartitionMemo(const Program& program, const Partition& result,
         continue;
       }
       memo.const_for_fns.push_back(
-          {static_cast<uint32_t>(uit->second), orig->link_name});
+          {static_cast<uint32_t>(uit->second), orig->m_LinkName});
     }
     std::sort(memo.const_for_fns.begin(), memo.const_for_fns.end(),
               [](const MemoFnRef& a, const MemoFnRef& b) {
@@ -107,12 +107,12 @@ bool CapturePartitionMemo(const Program& program, const Partition& result,
     inst_index_of.emplace(fn.get(), static_cast<uint32_t>(i));
     MemoInstanceSpec spec;
     spec.unit = static_cast<uint32_t>(result.instance_units[i]);
-    spec.is_async_poll = fn->async_body != nullptr;
-    spec.template_link_name = inst->templates_[i]->link_name;
-    spec.link_name = fn->link_name;
+    spec.is_async_poll = fn->m_AsyncBody != nullptr;
+    spec.template_link_name = inst->templates_[i]->m_LinkName;
+    spec.link_name = fn->m_LinkName;
     spec.encoded_args.reserve(inst->args_of_[i].size());
     for (const auto& arg : inst->args_of_[i]) {
-      auto enc = encode_memo_type(program, arg);
+      auto enc = EncodeMemoType(program, arg);
       if (enc.empty()) {
         return false;
       }
@@ -137,10 +137,10 @@ bool CapturePartitionMemo(const Program& program, const Partition& result,
     mc.instances = cgu.instances;
     mc.std_instances = cgu.std_instances;
     for (const auto& cf : cgu.fns) {
-      if (!cf.function || cf.function->link_name.empty()) {
+      if (!cf.function || cf.function->m_LinkName.empty()) {
         return false;
       }
-      if (cf.function->instance) {
+      if (cf.function->m_Instance) {
         const auto it = inst_index_of.find(cf.function);
         if (it == inst_index_of.end()) {
           return false;
@@ -148,7 +148,7 @@ bool CapturePartitionMemo(const Program& program, const Partition& result,
         mc.placed_instances.push_back(it->second);
       } else {
         mc.non_generic_fns.push_back(
-            {static_cast<uint32_t>(cf.unit), cf.function->link_name});
+            {static_cast<uint32_t>(cf.unit), cf.function->m_LinkName});
       }
     }
     mc.providers.reserve(cgu.providers.size());
@@ -157,11 +157,11 @@ bool CapturePartitionMemo(const Program& program, const Partition& result,
     }
     mc.generic_providers.reserve(cgu.generic_providers.size());
     for (const auto& [gu, tmpl] : cgu.generic_providers) {
-      if (!tmpl || tmpl->link_name.empty()) {
+      if (!tmpl || tmpl->m_LinkName.empty()) {
         return false;
       }
       mc.generic_providers.push_back(
-          {static_cast<uint32_t>(gu), tmpl->link_name});
+          {static_cast<uint32_t>(gu), tmpl->m_LinkName});
     }
     mc.layout_types = cgu.layout_types;
     memo.cgus.push_back(std::move(mc));

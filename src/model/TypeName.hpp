@@ -12,7 +12,8 @@
 
 #include "base/Interner.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 // Hybrid 8-byte immutable spelling of a type.
 // - Bit 0 == 1: interned SymbolId ((id << 1) | 1) in StringInterner for names
@@ -22,217 +23,327 @@ namespace Agni {
 // bytes (e.g. from
 //   doubling aliases) so long temporary/alias spellings never accumulate in the
 //   global interner and are freed deterministically when Types / memos drop.
-class TypeName {
-  struct LongTypeName {
-    std::atomic<uint32_t> refs{1};
-    std::string text;
-  };
-  static_assert(alignof(LongTypeName) >= 8,
-                "LongTypeName alignment must leave TypeName tag bit 0 clear");
+class TypeName
+{
+    struct LongTypeName
+    {
+        std::atomic<uint32_t> m_Refs{1};
+        std::string m_Text;
+    };
+    static_assert(alignof(LongTypeName) >= 8, "LongTypeName alignment must leave TypeName tag bit 0 clear");
 
-  static constexpr size_t kMaxInternedBytes = 512;
-  static constexpr uintptr_t kInternedTag = uintptr_t{1};
-  static constexpr uintptr_t kEmptyBits =
-      (static_cast<uintptr_t>(k_EmptySymbolId) << 1) | kInternedTag;
+    static constexpr size_t k_MaxInternedBytes = 512;
+    static constexpr uintptr_t k_InternedTag = uintptr_t{1};
+    static constexpr uintptr_t k_EmptyBits = (static_cast<uintptr_t>(k_EmptySymbolId) << 1) | k_InternedTag;
 
-  uintptr_t bits_ = kEmptyBits;
+    uintptr_t m_Bits = k_EmptyBits;
 
-  struct RawTag {};
-  TypeName(RawTag, uintptr_t bits) noexcept : bits_(bits) {}
+    struct RawTag
+    {
+    };
+    TypeName(RawTag, uintptr_t bits) noexcept : m_Bits(bits)
+    {
+    }
 
-  LongTypeName* long_ptr() const noexcept {
-    // Only the untagged representation contains a LongTypeName pointer.
-    // NOLINTNEXTLINE(performance-no-int-to-ptr)
-    return reinterpret_cast<LongTypeName*>(bits_);
-  }
+    [[nodiscard]]
+    auto LongPtr() const noexcept -> LongTypeName*
+    {
+        // Only the untagged representation contains a LongTypeName pointer.
+        // NOLINTNEXTLINE(performance-no-int-to-ptr)
+        return reinterpret_cast<LongTypeName*>(m_Bits);
+    }
 
-  static uintptr_t make_bits(std::string_view value) {
-    if (value.empty()) {
-      return kEmptyBits;
+    static auto MakeBits(std::string_view value) -> uintptr_t
+    {
+        if (value.empty())
+        {
+            return k_EmptyBits;
+        }
+        if (value.size() <= k_MaxInternedBytes)
+        {
+            return (static_cast<uintptr_t>(StringInterner::Instance().Intern(value)) << 1) | k_InternedTag;
+        }
+        auto* p = new LongTypeName{1, std::string(value)};
+        assert((reinterpret_cast<uintptr_t>(p) & k_InternedTag) == 0);
+        return reinterpret_cast<uintptr_t>(p);
     }
-    if (value.size() <= kMaxInternedBytes) {
-      return (static_cast<uintptr_t>(StringInterner::Instance().Intern(value))
-              << 1) |
-             kInternedTag;
-    }
-    auto* p = new LongTypeName{1, std::string(value)};
-    assert((reinterpret_cast<uintptr_t>(p) & kInternedTag) == 0);
-    return reinterpret_cast<uintptr_t>(p);
-  }
 
-  void release() noexcept {
-    if (!is_interned()) {
-      LongTypeName* p = long_ptr();
-      if (p && p->refs.fetch_sub(1, std::memory_order_acq_rel) == 1) {
-        delete p;
-      }
+    void Release() noexcept
+    {
+        if (!IsInterned())
+        {
+            LongTypeName* p = LongPtr();
+            if (p && p->m_Refs.fetch_sub(1, std::memory_order_acq_rel) == 1)
+            {
+                delete p;
+            }
+        }
     }
-  }
 
- public:
-  TypeName() noexcept = default;
-  TypeName(std::string_view value) : bits_(make_bits(value)) {}
-  TypeName(const std::string& value)
-      : bits_(make_bits(std::string_view(value))) {}
-  TypeName(const char* value)
-      : bits_(value ? make_bits(std::string_view(value)) : kEmptyBits) {}
-  TypeName(const TypeName& other) noexcept : bits_(other.bits_) {
-    if (!is_interned()) {
-      long_ptr()->refs.fetch_add(1, std::memory_order_relaxed);
+public:
+    TypeName() noexcept = default;
+    // NOLINTNEXTLINE(google-explicit-constructor) -- Intentional implicit value handle conversion.
+    TypeName(std::string_view value) : m_Bits(MakeBits(value))
+    {
     }
-  }
-  TypeName(TypeName&& other) noexcept : bits_(other.bits_) {
-    other.bits_ = kEmptyBits;
-  }
-  TypeName& operator=(const TypeName& other) noexcept {
-    if (this != &other) {
-      if (!other.is_interned()) {
-        other.long_ptr()->refs.fetch_add(1, std::memory_order_relaxed);
-      }
-      release();
-      bits_ = other.bits_;
+    // NOLINTNEXTLINE(google-explicit-constructor) -- Intentional implicit value handle conversion.
+    TypeName(const std::string& value) : m_Bits(MakeBits(std::string_view(value)))
+    {
     }
-    return *this;
-  }
-  TypeName& operator=(TypeName&& other) noexcept {
-    if (this != &other) {
-      release();
-      bits_ = other.bits_;
-      other.bits_ = kEmptyBits;
+    // NOLINTNEXTLINE(google-explicit-constructor) -- Intentional implicit value handle conversion.
+    TypeName(const char* value) : m_Bits(value ? MakeBits(std::string_view(value)) : k_EmptyBits)
+    {
     }
-    return *this;
-  }
-  ~TypeName() { release(); }
+    TypeName(const TypeName& other) noexcept : m_Bits(other.m_Bits)
+    {
+        if (!IsInterned())
+        {
+            LongPtr()->m_Refs.fetch_add(1, std::memory_order_relaxed);
+        }
+    }
+    TypeName(TypeName&& other) noexcept : m_Bits(other.m_Bits)
+    {
+        other.m_Bits = k_EmptyBits;
+    }
+    auto operator=(const TypeName& other) noexcept -> TypeName&
+    {
+        if (this != &other)
+        {
+            if (!other.IsInterned())
+            {
+                other.LongPtr()->m_Refs.fetch_add(1, std::memory_order_relaxed);
+            }
+            Release();
+            m_Bits = other.m_Bits;
+        }
+        return *this;
+    }
+    auto operator=(TypeName&& other) noexcept -> TypeName&
+    {
+        if (this != &other)
+        {
+            Release();
+            m_Bits = other.m_Bits;
+            other.m_Bits = k_EmptyBits;
+        }
+        return *this;
+    }
+    ~TypeName()
+    {
+        Release();
+    }
 
-  static TypeName from_symbol_id(SymbolId id) noexcept {
-    return TypeName(RawTag{}, (static_cast<uintptr_t>(id) << 1) | kInternedTag);
-  }
-  static const TypeName& void_name() noexcept {
-    static const TypeName v = from_symbol_id(k_VoidSymbolId);
-    return v;
-  }
-  constexpr bool is_interned() const noexcept {
-    return (bits_ & kInternedTag) != 0;
-  }
-  constexpr std::optional<SymbolId> symbol_id() const noexcept {
-    return is_interned()
-               ? std::optional<SymbolId>(static_cast<SymbolId>(bits_ >> 1))
-               : std::nullopt;
-  }
-  // Disjoint 64-bit identity key for caches/memos: odd for interned SymbolId,
-  // even aligned pointer for LongTypeName* (callers must keep TypeName alive in
-  // the memo to prevent ABA).
-  uint64_t memo_key() const noexcept { return static_cast<uint64_t>(bits_); }
-  operator const std::string&() const noexcept { return str(); }
-  const std::string& str() const noexcept {
-    if (is_interned()) {
-      return StringInterner::Instance().Str(static_cast<SymbolId>(bits_ >> 1));
+    static auto FromSymbolId(SymbolId id) noexcept -> TypeName
+    {
+        return TypeName(RawTag{}, (static_cast<uintptr_t>(id) << 1) | k_InternedTag);
     }
-    return long_ptr()->text;
-  }
-  // Same interned id or shared LongTypeName allocation: O(1) without comparing
-  // text.
-  constexpr bool shares(const TypeName& other) const noexcept {
-    return bits_ == other.bits_;
-  }
-  const std::string* identity() const noexcept { return &str(); }
-  void swap(TypeName& other) noexcept { std::swap(bits_, other.bits_); }
-  size_t size() const noexcept { return str().size(); }
-  constexpr bool empty() const noexcept { return bits_ == kEmptyBits; }
-  char operator[](size_t index) const noexcept { return str()[index]; }
-  const char* c_str() const noexcept { return str().c_str(); }
-  bool starts_with(std::string_view prefix) const noexcept {
-    return str().starts_with(prefix);
-  }
-  bool starts_with(char prefix) const noexcept {
-    return str().starts_with(prefix);
-  }
-  bool ends_with(std::string_view suffix) const noexcept {
-    return str().ends_with(suffix);
-  }
-  bool ends_with(char suffix) const noexcept { return str().ends_with(suffix); }
-  size_t find(std::string_view needle, size_t from = 0) const noexcept {
-    return str().find(needle, from);
-  }
-  size_t find(char needle, size_t from = 0) const noexcept {
-    return str().find(needle, from);
-  }
-  size_t rfind(char needle, size_t from = std::string::npos) const noexcept {
-    return str().rfind(needle, from);
-  }
-  std::string substr(size_t from, size_t count = std::string::npos) const {
-    return str().substr(from, count);
-  }
-  auto begin() const noexcept { return str().begin(); }
-  auto end() const noexcept { return str().end(); }
-  friend bool operator==(const TypeName& a, const TypeName& b) noexcept {
-    if (a.bits_ == b.bits_) {
-      return true;
+    static auto VoidName() noexcept -> const TypeName&
+    {
+        static const TypeName k_V = FromSymbolId(k_VoidSymbolId);
+        return k_V;
     }
-    if (a.is_interned() != b.is_interned() || a.is_interned()) {
-      return false;
+    [[nodiscard]]
+    constexpr auto IsInterned() const noexcept -> bool
+    {
+        return (m_Bits & k_InternedTag) != 0;
     }
-    return a.long_ptr()->text == b.long_ptr()->text;
-  }
-  friend bool operator==(const TypeName& a, InternedString b) noexcept {
-    if (a.is_interned()) {
-      return static_cast<SymbolId>(a.bits_ >> 1) == b.Id();
+    [[nodiscard]]
+    constexpr auto SymbolId() const noexcept -> std::optional<Agni::SymbolId>
+    {
+        return IsInterned() ? std::optional<Agni::SymbolId>(static_cast<Agni::SymbolId>(m_Bits >> 1)) : std::nullopt;
     }
-    return a.long_ptr()->text == b.Str();
-  }
-  friend bool operator==(const TypeName& a, std::string_view b) noexcept {
-    return std::string_view(a.str()) == b;
-  }
-  friend bool operator==(const TypeName& a, const char* b) noexcept {
-    return b ? a.str() == b : a.empty();
-  }
-  friend bool operator==(const TypeName& a, const std::string& b) noexcept {
-    return a.str() == b;
-  }
-  friend auto operator<=>(const TypeName& a, const TypeName& b) noexcept {
-    return a.bits_ == b.bits_
-               ? std::strong_ordering::equal
-               : (std::string_view(a.str()) <=> std::string_view(b.str()));
-  }
-  friend auto operator<=>(const TypeName& a, const std::string& b) noexcept {
-    return std::string_view(a.str()) <=> std::string_view(b);
-  }
-  friend auto operator<=>(const TypeName& a, std::string_view b) noexcept {
-    return std::string_view(a.str()) <=> b;
-  }
-  friend auto operator<=>(const TypeName& a, const char* b) noexcept {
-    return std::string_view(a.str()) <=>
-           (b ? std::string_view(b) : std::string_view{});
-  }
-  friend std::string operator+(const TypeName& a, const std::string& b) {
-    return a.str() + b;
-  }
-  friend std::string operator+(const std::string& a, const TypeName& b) {
-    return a + b.str();
-  }
-  friend std::string operator+(const TypeName& a, const char* b) {
-    return a.str() + (b ? b : "");
-  }
-  friend std::string operator+(const char* a, const TypeName& b) {
-    return std::string(a ? a : "") + b.str();
-  }
-  friend std::string operator+(const TypeName& a, char b) {
-    return a.str() + b;
-  }
-  friend std::string operator+(char a, const TypeName& b) {
-    return a + b.str();
-  }
-  friend std::string operator+(const TypeName& a, const TypeName& b) {
-    return a.str() + b.str();
-  }
-  friend std::ostream& operator<<(std::ostream& out, const TypeName& name) {
-    return out << name.str();
-  }
+    // Disjoint 64-bit identity key for caches/memos: odd for interned SymbolId,
+    // even aligned pointer for LongTypeName* (callers must keep TypeName alive in
+    // the memo to prevent ABA).
+    [[nodiscard]]
+    auto MemoKey() const noexcept -> uint64_t
+    {
+        return static_cast<uint64_t>(m_Bits);
+    }
+    // NOLINTNEXTLINE(google-explicit-constructor) -- Intentional implicit string borrow conversion.
+    operator const std::string&() const noexcept
+    {
+        return Str();
+    }
+    [[nodiscard]]
+    auto Str() const noexcept -> const std::string&
+    {
+        if (IsInterned())
+        {
+            return StringInterner::Instance().Str(static_cast<::Agni::SymbolId>(m_Bits >> 1));
+        }
+        return LongPtr()->m_Text;
+    }
+    // Same interned id or shared LongTypeName allocation: O(1) without comparing
+    // text.
+    [[nodiscard]]
+    constexpr auto Shares(const TypeName& other) const noexcept -> bool
+    {
+        return m_Bits == other.m_Bits;
+    }
+    [[nodiscard]]
+    auto Identity() const noexcept -> const std::string*
+    {
+        return &Str();
+    }
+    void Swap(TypeName& other) noexcept
+    {
+        std::swap(m_Bits, other.m_Bits);
+    }
+    [[nodiscard]]
+    auto Size() const noexcept -> size_t
+    {
+        return Str().size();
+    }
+    [[nodiscard]]
+    constexpr auto Empty() const noexcept -> bool
+    {
+        return m_Bits == k_EmptyBits;
+    }
+    auto operator[](size_t index) const noexcept -> char
+    {
+        return Str()[index];
+    }
+    [[nodiscard]]
+    auto CStr() const noexcept -> const char*
+    {
+        return Str().c_str();
+    }
+    [[nodiscard]]
+    auto StartsWith(std::string_view prefix) const noexcept -> bool
+    {
+        return Str().starts_with(prefix);
+    }
+    [[nodiscard]]
+    auto StartsWith(char prefix) const noexcept -> bool
+    {
+        return Str().starts_with(prefix);
+    }
+    [[nodiscard]]
+    auto EndsWith(std::string_view suffix) const noexcept -> bool
+    {
+        return Str().ends_with(suffix);
+    }
+    [[nodiscard]]
+    auto EndsWith(char suffix) const noexcept -> bool
+    {
+        return Str().ends_with(suffix);
+    }
+    [[nodiscard]]
+    auto Find(std::string_view needle, size_t from = 0) const noexcept -> size_t
+    {
+        return Str().find(needle, from);
+    }
+    [[nodiscard]]
+    auto Find(char needle, size_t from = 0) const noexcept -> size_t
+    {
+        return Str().find(needle, from);
+    }
+    [[nodiscard]]
+    auto Rfind(char needle, size_t from = std::string::npos) const noexcept -> size_t
+    {
+        return Str().rfind(needle, from);
+    }
+    [[nodiscard]]
+    auto Substr(size_t from, size_t count = std::string::npos) const -> std::string
+    {
+        return Str().substr(from, count);
+    }
+    [[nodiscard]]
+    auto begin() const noexcept
+    {
+        return Str().begin();
+    }
+    [[nodiscard]]
+    auto end() const noexcept
+    {
+        return Str().end();
+    }
+    friend auto operator==(const TypeName& a, const TypeName& b) noexcept -> bool
+    {
+        if (a.m_Bits == b.m_Bits)
+        {
+            return true;
+        }
+        if (a.IsInterned() != b.IsInterned() || a.IsInterned())
+        {
+            return false;
+        }
+        return a.LongPtr()->m_Text == b.LongPtr()->m_Text;
+    }
+    friend auto operator==(const TypeName& a, InternedString b) noexcept -> bool
+    {
+        if (a.IsInterned())
+        {
+            return static_cast<::Agni::SymbolId>(a.m_Bits >> 1) == b.Id();
+        }
+        return a.LongPtr()->m_Text == b.Str();
+    }
+    friend auto operator==(const TypeName& a, std::string_view b) noexcept -> bool
+    {
+        return std::string_view(a.Str()) == b;
+    }
+    friend auto operator==(const TypeName& a, const char* b) noexcept -> bool
+    {
+        return b ? a.Str() == b : a.Empty();
+    }
+    friend auto operator==(const TypeName& a, const std::string& b) noexcept -> bool
+    {
+        return a.Str() == b;
+    }
+    friend auto operator<=>(const TypeName& a, const TypeName& b) noexcept
+    {
+        return a.m_Bits == b.m_Bits ? std::strong_ordering::equal
+                                    : (std::string_view(a.Str()) <=> std::string_view(b.Str()));
+    }
+    friend auto operator<=>(const TypeName& a, const std::string& b) noexcept
+    {
+        return std::string_view(a.Str()) <=> std::string_view(b);
+    }
+    friend auto operator<=>(const TypeName& a, std::string_view b) noexcept
+    {
+        return std::string_view(a.Str()) <=> b;
+    }
+    friend auto operator<=>(const TypeName& a, const char* b) noexcept
+    {
+        return std::string_view(a.Str()) <=> (b ? std::string_view(b) : std::string_view{});
+    }
+    friend auto operator+(const TypeName& a, const std::string& b) -> std::string
+    {
+        return a.Str() + b;
+    }
+    friend auto operator+(const std::string& a, const TypeName& b) -> std::string
+    {
+        return a + b.Str();
+    }
+    friend auto operator+(const TypeName& a, const char* b) -> std::string
+    {
+        return a.Str() + (b ? b : "");
+    }
+    friend auto operator+(const char* a, const TypeName& b) -> std::string
+    {
+        return std::string(a ? a : "") + b.Str();
+    }
+    friend auto operator+(const TypeName& a, char b) -> std::string
+    {
+        return a.Str() + b;
+    }
+    friend auto operator+(char a, const TypeName& b) -> std::string
+    {
+        return a + b.Str();
+    }
+    friend auto operator+(const TypeName& a, const TypeName& b) -> std::string
+    {
+        return a.Str() + b.Str();
+    }
+    friend auto operator<<(std::ostream& out, const TypeName& name) -> std::ostream&
+    {
+        return out << name.Str();
+    }
 };
-static_assert(sizeof(TypeName) == sizeof(uintptr_t),
-              "TypeName must remain 8 bytes");
+static_assert(sizeof(TypeName) == sizeof(uintptr_t), "TypeName must remain 8 bytes");
 // 4-byte interned string replacing cold heap strings in Type and Stmt while
 // remaining drop-in compatible with read/assign/compare operations.
 using CompactString = InternedString;
 
-}  // namespace Agni
+} // namespace Agni

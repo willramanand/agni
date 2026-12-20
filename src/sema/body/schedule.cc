@@ -16,25 +16,25 @@ namespace Agni {
 std::vector<std::vector<size_t>> PlanBodyBatches(
     const Program& program, const std::vector<size_t>& order) {
   std::vector<std::vector<size_t>> batches;
-  if (program.body_summaries) {
-    std::vector<uint8_t> in_order(program.units.size(), 0);
+  if (program.m_BodySummaries) {
+    std::vector<uint8_t> in_order(program.m_Units.size(), 0);
     for (size_t idx : order) {
       in_order[idx] = 1;
     }
-    std::vector<size_t> level(program.units.size(), 0);
+    std::vector<size_t> level(program.m_Units.size(), 0);
     size_t max_level = 0;
     for (size_t idx : order) {
       size_t lvl = 0;
-      const auto& u = *program.units[idx];
-      for (const auto& [_, dep] : u.imports) {
+      const auto& u = *program.m_Units[idx];
+      for (const auto& [_, dep] : u.m_Imports) {
         if (dep != idx && dep < in_order.size() && in_order[dep]) {
           lvl = std::max(lvl, level[dep] + 1);
         }
       }
-      for (const auto& [_, sym] : u.imported_symbols) {
-        if (sym.unit != idx && sym.unit < in_order.size() &&
-            in_order[sym.unit]) {
-          lvl = std::max(lvl, level[sym.unit] + 1);
+      for (const auto& [_, sym] : u.m_ImportedSymbols) {
+        if (sym.m_Unit != idx && sym.m_Unit < in_order.size() &&
+            in_order[sym.m_Unit]) {
+          lvl = std::max(lvl, level[sym.m_Unit] + 1);
         }
       }
       level[idx] = lvl;

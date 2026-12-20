@@ -21,11 +21,11 @@ namespace Agni::doc {
 namespace {
 
 bool IsDocLine(const std::string& text, const Trivia& trivia) {
-  if (trivia.kind != Trivia::kLineComment) {
+  if (trivia.m_Kind != Trivia::LineComment) {
     return false;
   }
-  std::string_view line(text.data() + trivia.span.m_Start,
-                        trivia.span.m_End - trivia.span.m_Start);
+  std::string_view line(text.data() + trivia.m_Span.m_Start,
+                        trivia.m_Span.m_End - trivia.m_Span.m_Start);
   return line.starts_with("///") && !line.starts_with("////");
 }
 
@@ -95,30 +95,30 @@ std::vector<DocBlock> DocBlocks(const std::string& text,
       ++i;
       continue;
     }
-    DocBlock block{trivia[i].span, std::string::npos};
+    DocBlock block{trivia[i].m_Span, std::string::npos};
     size_t next = i + 1;
-    if (!StartsLine(text, trivia[i].span.m_Start)) {
+    if (!StartsLine(text, trivia[i].m_Span.m_Start)) {
       blocks.push_back(block);  // trailing `///`: documents nothing (W0701)
       i = next;
       continue;
     }
     // Extend over `///` lines one newline apart.
     while (next + 1 < trivia.size() &&
-           trivia[next].kind == Trivia::kWhitespace &&
-           Newlines(text, trivia[next].span) == 1 &&
-           trivia[next + 1].span.m_Start == trivia[next].span.m_End &&
+           trivia[next].m_Kind == Trivia::Whitespace &&
+           Newlines(text, trivia[next].m_Span) == 1 &&
+           trivia[next + 1].m_Span.m_Start == trivia[next].m_Span.m_End &&
            IsDocLine(text, trivia[next + 1])) {
-      block.span.m_End = trivia[next + 1].span.m_End;
+      block.span.m_End = trivia[next + 1].m_Span.m_End;
       next += 2;
     }
     // Directly above a token: at most one newline of whitespace, then no
     // further trivia.
-    if (next < trivia.size() && trivia[next].kind == Trivia::kWhitespace &&
-        trivia[next].span.m_Start == block.span.m_End &&
-        Newlines(text, trivia[next].span) <= 1) {
-      auto end = trivia[next].span.m_End;
+    if (next < trivia.size() && trivia[next].m_Kind == Trivia::Whitespace &&
+        trivia[next].m_Span.m_Start == block.span.m_End &&
+        Newlines(text, trivia[next].m_Span) <= 1) {
+      auto end = trivia[next].m_Span.m_End;
       bool trivia_follows =
-          next + 1 < trivia.size() && trivia[next + 1].span.m_Start == end;
+          next + 1 < trivia.size() && trivia[next + 1].m_Span.m_Start == end;
       if (!trivia_follows && end < text.size()) {
         block.target = end;
       }
@@ -139,80 +139,80 @@ std::vector<Diagnostic> AttachDocComments(const Source& source,
     // The parser stores a field span from its name. Annotations precede
     // visibility, and the two kinds of annotations are stored separately in
     // source order.
-    const auto name = field.span;
+    const auto name = field.m_Span;
     auto first = name.m_Start;
-    if (!field.annotations.empty()) {
-      first = std::min(first, field.annotations.front().span.m_Start);
+    if (!field.m_Annotations.empty()) {
+      first = std::min(first, field.m_Annotations.front().m_Span.m_Start);
     }
-    if (!field.user_annotations.empty()) {
-      first = std::min(first, field.user_annotations.front().span.m_Start);
+    if (!field.m_UserAnnotations.empty()) {
+      first = std::min(first, field.m_UserAnnotations.front().m_Span.m_Start);
     }
     // A comment immediately before visibility was also valid before annotations
     // became documentation targets. Keep both spellings tied to one doc slot.
     if (first != name.m_Start) {
-      items[first] = &field.doc;
+      items[first] = &field.m_Doc;
     }
     auto it = std::lower_bound(
         tokens.begin(), tokens.end(), name.m_Start,
-        [](const Token& t, size_t at) { return t.span.m_Start < at; });
-    const auto prefix = field.package_only ? 4 : 1;  // pub(pkg) or pub
-    if (it != tokens.end() && it->span.m_Start == name.m_Start &&
-        it - tokens.begin() >= prefix && std::prev(it, prefix)->text == "pub") {
-      items[std::prev(it, prefix)->span.m_Start] = &field.doc;
+        [](const Token& t, size_t at) { return t.m_Span.m_Start < at; });
+    const auto prefix = field.m_PackageOnly ? 4 : 1;  // pub(pkg) or pub
+    if (it != tokens.end() && it->m_Span.m_Start == name.m_Start &&
+        it - tokens.begin() >= prefix && std::prev(it, prefix)->m_Text == "pub") {
+      items[std::prev(it, prefix)->m_Span.m_Start] = &field.m_Doc;
     } else {
-      items[name.m_Start] = &field.doc;
+      items[name.m_Start] = &field.m_Doc;
     }
   };
   if (!tokens.empty() &&
-      (tokens.front().text == "module" || !module.target_conditions.empty())) {
-    items[tokens.front().span.m_Start] = &module.doc;
+      (tokens.front().m_Text == "module" || !module.m_TargetConditions.empty())) {
+    items[tokens.front().m_Span.m_Start] = &module.m_Doc;
   }
-  for (auto& function : module.functions) {
-    items[function.span.m_Start] = &function.doc;
+  for (auto& function : module.m_Functions) {
+    items[function.m_Span.m_Start] = &function.m_Doc;
   }
-  for (auto& constant : module.constants) {
-    items[constant.span.m_Start] = &constant.doc;
+  for (auto& constant : module.m_Constants) {
+    items[constant.m_Span.m_Start] = &constant.m_Doc;
   }
-  for (auto& alias : module.aliases) {
-    items[alias.span.m_Start] = &alias.doc;
+  for (auto& alias : module.m_Aliases) {
+    items[alias.m_Span.m_Start] = &alias.m_Doc;
   }
-  for (auto& global : module.globals) {
-    items[global.span.m_Start] = &global.doc;
+  for (auto& global : module.m_Globals) {
+    items[global.m_Span.m_Start] = &global.m_Doc;
   }
-  for (auto& structure : module.structures) {
-    items[structure.span.m_Start] = &structure.doc;
-    for (auto& field : structure.fields) {
+  for (auto& structure : module.m_Structures) {
+    items[structure.m_Span.m_Start] = &structure.m_Doc;
+    for (auto& field : structure.m_Fields) {
       register_field(field);
     }
   }
-  for (auto& enumeration : module.enumerations) {
-    items[enumeration.span.m_Start] = &enumeration.doc;
-    for (auto& variant : enumeration.variants) {
-      items[variant.span.m_Start] = &variant.doc;
-      for (auto& field : variant.fields) {
+  for (auto& enumeration : module.m_Enumerations) {
+    items[enumeration.m_Span.m_Start] = &enumeration.m_Doc;
+    for (auto& variant : enumeration.m_Variants) {
+      items[variant.m_Span.m_Start] = &variant.m_Doc;
+      for (auto& field : variant.m_Fields) {
         register_field(field);
       }
     }
   }
   // An interface, its requirements and its associated types (W0701 false
   // positive fix).
-  for (auto& interface : module.interfaces) {
-    items[interface.span.m_Start] = &interface.doc;
-    for (auto& requirement : interface.requirements) {
-      items[requirement.span.m_Start] = &requirement.doc;
+  for (auto& interface : module.m_Interfaces) {
+    items[interface.m_Span.m_Start] = &interface.m_Doc;
+    for (auto& requirement : interface.m_Requirements) {
+      items[requirement.m_Span.m_Start] = &requirement.m_Doc;
     }
-    for (auto& type : interface.types) {
+    for (auto& type : interface.m_Types) {
       // An associated type starts at `[ref] type` (AssociatedType::head); its
       // span is the name onward.
-      items[type.head == std::string::npos ? type.span.m_Start : type.head] =
-          &type.doc;
+      items[type.m_Head == std::string::npos ? type.m_Span.m_Start : type.m_Head] =
+          &type.m_Doc;
     }
   }
   // H4.1b: a conformance statement (`ArrayList<T: Share> impl unsafe Share;`
   // states its invariant in the `///` above it, spec 12 rule 7).
-  for (auto& conformance : module.conformances) {
-    if (conformance.statement) {
-      items[conformance.target_span.m_Start] = &conformance.doc;
+  for (auto& conformance : module.m_Conformances) {
+    if (conformance.m_Statement) {
+      items[conformance.m_TargetSpan.m_Start] = &conformance.m_Doc;
     }
   }
   std::vector<Diagnostic> warnings;
@@ -229,10 +229,10 @@ std::vector<Diagnostic> AttachDocComments(const Source& source,
           TrimLeft(comment).starts_with("SAFETY(")) {
         auto it = std::lower_bound(
             tokens.begin(), tokens.end(), block.target,
-            [](const Token& t, size_t at) { return t.span.m_Start < at; });
-        if (it != tokens.end() && it->span.m_Start == block.target &&
-            it->text == "unsafe" && std::next(it) != tokens.end() &&
-            std::next(it)->text == "{") {
+            [](const Token& t, size_t at) { return t.m_Span.m_Start < at; });
+        if (it != tokens.end() && it->m_Span.m_Start == block.target &&
+            it->m_Text == "unsafe" && std::next(it) != tokens.end() &&
+            std::next(it)->m_Text == "{") {
           continue;
         }
       }

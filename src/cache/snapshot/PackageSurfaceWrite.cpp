@@ -15,129 +15,129 @@
 namespace Agni::snapshot_internal {
 
 void WriteFnDeclSignature(BinWriter& w, AstWriter& aw, const Function& f) {
-  w.WriteString(f.name);
-  w.WriteString(f.link_name);
-  aw.WriteBuiltinAnns(f.annotations);
-  aw.WriteUserAnns(f.user_annotations);
-  w.WriteString(f.inline_hint);
-  w.WriteString(f.destructor_target);
-  w.WriteU8(static_cast<uint8_t>(f.abi));
-  w.WriteVarInt(f.dyn_slot);
+  w.WriteString(f.m_Name);
+  w.WriteString(f.m_LinkName);
+  aw.WriteBuiltinAnns(f.m_Annotations);
+  aw.WriteUserAnns(f.m_UserAnnotations);
+  w.WriteString(f.m_InlineHint);
+  w.WriteString(f.m_DestructorTarget);
+  w.WriteU8(static_cast<uint8_t>(f.m_Abi));
+  w.WriteVarInt(f.m_DynSlot);
   uint64_t flags = 0;
   auto set_bit = [&](unsigned bit, bool v) {
     if (v) {
       flags |= (uint64_t{1} << bit);
     }
   };
-  set_bit(0, f.c_variadic);
-  set_bit(1, f.public_symbol);
-  set_bit(2, f.receiver);
-  set_bit(3, f.unsafe_function);
-  set_bit(4, f.const_fn);
-  set_bit(5, f.const_ready);
-  set_bit(6, f.never_result);
-  set_bit(7, f.async_function);
-  set_bit(9, f.default_body_template);
-  set_bit(10, f.has_default_body);
-  w.WriteU8(static_cast<uint8_t>(f.c_abi));
+  set_bit(0, f.m_CVariadic);
+  set_bit(1, f.m_PublicSymbol);
+  set_bit(2, f.m_Receiver);
+  set_bit(3, f.m_UnsafeFunction);
+  set_bit(4, f.m_ConstFn);
+  set_bit(5, f.m_ConstReady);
+  set_bit(6, f.m_NeverResult);
+  set_bit(7, f.m_AsyncFunction);
+  set_bit(9, f.m_DefaultBodyTemplate);
+  set_bit(10, f.m_HasDefaultBody);
+  w.WriteU8(static_cast<uint8_t>(f.m_CAbi));
   w.WriteVarUint(flags);
-  aw.WriteGenericParams(f.generics);
-  aw.WriteGenericParams(f.owner_bounds);
-  w.WriteVarUint(f.owner_generics);
-  aw.WriteOptType(f.method_type);
-  w.WriteBool(f.conformance_statement.has_value());
-  if (f.conformance_statement) {
-    w.WriteVarUint(*f.conformance_statement);
+  aw.WriteGenericParams(f.m_Generics);
+  aw.WriteGenericParams(f.m_OwnerBounds);
+  w.WriteVarUint(f.m_OwnerGenerics);
+  aw.WriteOptType(f.m_MethodType);
+  w.WriteBool(f.m_ConformanceStatement.has_value());
+  if (f.m_ConformanceStatement) {
+    w.WriteVarUint(*f.m_ConformanceStatement);
   }
-  aw.WriteOptType(f.receiver_path);
-  aw.WriteOptType(f.conformance_qualifier);
-  aw.WriteIfaceRef(f.bound_interface);
-  aw.WriteIfaceRef(f.dyn_interface);
-  aw.WriteType(f.result);
-  w.WriteVarUint(f.parameters.size());
-  for (const auto& p : f.parameters) {
-    w.WriteString(p.name);
-    aw.WriteType(p.type);
-    w.WriteBool(p.mutable_binding);
-    w.WriteBool(p.raw_address);
-    w.WriteBool(p.params);
-    w.WriteBool(p.pinning);
+  aw.WriteOptType(f.m_ReceiverPath);
+  aw.WriteOptType(f.m_ConformanceQualifier);
+  aw.WriteIfaceRef(f.m_BoundInterface);
+  aw.WriteIfaceRef(f.m_DynInterface);
+  aw.WriteType(f.m_Result);
+  w.WriteVarUint(f.m_Parameters.size());
+  for (const auto& p : f.m_Parameters) {
+    w.WriteString(p.m_Name);
+    aw.WriteType(p.m_Type);
+    w.WriteBool(p.m_MutableBinding);
+    w.WriteBool(p.m_RawAddress);
+    w.WriteBool(p.m_Params);
+    w.WriteBool(p.m_Pinning);
   }
-  aw.WriteTargetPreds(f.target_conditions);
+  aw.WriteTargetPreds(f.m_TargetConditions);
 }
 
 void WriteFnBorrowSurface(BinWriter& w, AstWriter& aw, const Function& f) {
-  w.WriteString(f.name);
-  w.WriteString(f.borrow_from);
-  w.WriteVarUint(f.borrow_from_fields.size());
-  for (const auto& s : f.borrow_from_fields) {
+  w.WriteString(f.m_Name);
+  w.WriteString(f.m_BorrowFrom);
+  w.WriteVarUint(f.m_BorrowFromFields.size());
+  for (const auto& s : f.m_BorrowFromFields) {
     w.WriteString(s);
   }
-  w.WriteVarUint(f.borrow_field.size());
-  for (const size_t x : f.borrow_field) {
+  w.WriteVarUint(f.m_BorrowField.size());
+  for (const size_t x : f.m_BorrowField) {
     w.WriteVarUint(x);
   }
-  w.WriteBool(f.borrow_source.has_value());
-  if (f.borrow_source) {
-    w.WriteVarUint(*f.borrow_source);
+  w.WriteBool(f.m_BorrowSource.has_value());
+  if (f.m_BorrowSource) {
+    w.WriteVarUint(*f.m_BorrowSource);
   }
-  w.WriteVarUint(f.borrow_from_more.size());
-  for (const auto& s : f.borrow_from_more) {
+  w.WriteVarUint(f.m_BorrowFromMore.size());
+  for (const auto& s : f.m_BorrowFromMore) {
     w.WriteString(s);
   }
-  w.WriteBool(f.borrow_sources_more != nullptr);
-  if (f.borrow_sources_more) {
-    w.WriteVarUint(f.borrow_sources_more->size());
-    for (const size_t x : *f.borrow_sources_more) {
+  w.WriteBool(f.m_BorrowSourcesMore != nullptr);
+  if (f.m_BorrowSourcesMore) {
+    w.WriteVarUint(f.m_BorrowSourcesMore->size());
+    for (const size_t x : *f.m_BorrowSourcesMore) {
       w.WriteVarUint(x);
     }
   }
-  w.WriteVarUint(f.receiver_view_entries.size());
-  for (const auto& s : f.receiver_view_entries) {
+  w.WriteVarUint(f.m_ReceiverViewEntries.size());
+  for (const auto& s : f.m_ReceiverViewEntries) {
     w.WriteString(s);
   }
-  aw.WriteReceiverView(f.exported_receiver_view);
-  aw.WriteReceiverView(f.inferred_receiver_view);
-  aw.WriteStorePlan(f.store_into);
+  aw.WriteReceiverView(f.m_ExportedReceiverView);
+  aw.WriteReceiverView(f.m_InferredReceiverView);
+  aw.WriteStorePlan(f.m_StoreInto);
   uint16_t bflags = 0;
-  if (f.borrow_carried) {
+  if (f.m_BorrowCarried) {
     bflags |= (1u << 0);
   }
-  if (f.linear_consumer) {
+  if (f.m_LinearConsumer) {
     bflags |= (1u << 1);
   }
-  if (f.fresh_loan) {
+  if (f.m_FreshLoan) {
     bflags |= (1u << 2);
   }
-  if (f.carried_view) {
+  if (f.m_CarriedView) {
     bflags |= (1u << 3);
   }
-  if (f.store_result) {
+  if (f.m_StoreResult) {
     bflags |= (1u << 4);
   }
-  if (f.scoped_spawn) {
+  if (f.m_ScopedSpawn) {
     bflags |= (1u << 5);
   }
-  if (f.scope_entry) {
+  if (f.m_ScopeEntry) {
     bflags |= (1u << 6);
   }
   w.WriteU16(bflags);
-  w.WriteVarUint(f.replaces_parameters.size());
-  for (const bool bit : f.replaces_parameters) {
+  w.WriteVarUint(f.m_ReplacesParameters.size());
+  for (const bool bit : f.m_ReplacesParameters) {
     w.WriteBool(bit);
   }
 }
 
 void WriteStructLayoutSurface(BinWriter& w, AstWriter& aw,
                               const Program& program, const Structure& s) {
-  w.WriteString(s.name);
-  w.WriteString(s.module_name);
-  aw.WriteType(s.type);
-  aw.WriteGenericParams(s.generics);
-  w.WriteVarUint(s.fields.size());
-  for (const auto& fld : s.fields) {
-    aw.WriteType(fld.type);
-    aw.WriteBuiltinAnns(fld.annotations);
+  w.WriteString(s.m_Name);
+  w.WriteString(s.m_ModuleName);
+  aw.WriteType(s.m_Type);
+  aw.WriteGenericParams(s.m_Generics);
+  w.WriteVarUint(s.m_Fields.size());
+  for (const auto& fld : s.m_Fields) {
+    aw.WriteType(fld.m_Type);
+    aw.WriteBuiltinAnns(fld.m_Annotations);
   }
   uint32_t lflags = 0;
   auto set_bit = [&](unsigned bit, bool v) {
@@ -145,31 +145,31 @@ void WriteStructLayoutSurface(BinWriter& w, AstWriter& aw,
       lflags |= (uint32_t{1} << bit);
     }
   };
-  set_bit(0, s.c_layout);
-  set_bit(1, s.c_union);
-  set_bit(2, s.c_enum);
-  set_bit(3, s.c_opaque);
-  set_bit(4, s.ref_struct);
-  set_bit(5, s.linear);
-  set_bit(6, s.distinct);
-  set_bit(7, s.not_copy);
-  set_bit(8, s.promised_copy);
-  set_bit(9, s.promised_plain);
+  set_bit(0, s.m_CLayout);
+  set_bit(1, s.m_CUnion);
+  set_bit(2, s.m_CEnum);
+  set_bit(3, s.m_COpaque);
+  set_bit(4, s.m_RefStruct);
+  set_bit(5, s.m_Linear);
+  set_bit(6, s.m_Distinct);
+  set_bit(7, s.m_NotCopy);
+  set_bit(8, s.m_PromisedCopy);
+  set_bit(9, s.m_PromisedPlain);
   w.WriteVarUint(lflags);
-  aw.WriteBuiltinAnns(s.annotations);
-  if (program.nominal_layouts) {
-    if (const auto it = program.nominal_layouts->find(s.type.name.str());
-        it != program.nominal_layouts->end()) {
+  aw.WriteBuiltinAnns(s.m_Annotations);
+  if (program.m_NominalLayouts) {
+    if (const auto it = program.m_NominalLayouts->find(s.m_Type.m_Name.Str());
+        it != program.m_NominalLayouts->end()) {
       w.WriteBool(true);
-      w.WriteVarUint(it->second.size);
-      w.WriteVarUint(it->second.align);
+      w.WriteVarUint(it->second.m_Size);
+      w.WriteVarUint(it->second.m_Align);
     } else {
       w.WriteBool(false);
     }
   }
-  if (program.nominal_depths) {
-    if (const auto it = program.nominal_depths->find(s.type.name.str());
-        it != program.nominal_depths->end()) {
+  if (program.m_NominalDepths) {
+    if (const auto it = program.m_NominalDepths->find(s.m_Type.m_Name.Str());
+        it != program.m_NominalDepths->end()) {
       w.WriteBool(true);
       w.WriteVarUint(it->second);
     } else {
@@ -180,41 +180,41 @@ void WriteStructLayoutSurface(BinWriter& w, AstWriter& aw,
 
 void WriteEnumLayoutSurface(BinWriter& w, AstWriter& aw, const Program& program,
                             const Enumeration& e) {
-  w.WriteString(e.name);
-  w.WriteString(e.module_name);
-  aw.WriteType(e.type);
-  aw.WriteGenericParams(e.generics);
-  aw.WriteOptType(e.repr_type);
-  w.WriteBool(e.ref_enum);
-  w.WriteBool(e.linear);
-  w.WriteBool(e.not_copy);
-  w.WriteBool(e.promised_copy);
-  w.WriteBool(e.promised_plain);
-  w.WriteVarUint(e.variants.size());
-  for (const auto& v : e.variants) {
-    w.WriteString(v.name);
-    w.WriteBool(v.inactive);
-    w.WriteBool(v.wraps);
-    w.WriteBool(v.has_discriminant);
-    w.WriteWide(v.discriminant_value);
-    w.WriteVarUint(v.fields.size());
-    for (const auto& f : v.fields) {
-      aw.WriteType(f.type);
+  w.WriteString(e.m_Name);
+  w.WriteString(e.m_ModuleName);
+  aw.WriteType(e.m_Type);
+  aw.WriteGenericParams(e.m_Generics);
+  aw.WriteOptType(e.m_ReprType);
+  w.WriteBool(e.m_RefEnum);
+  w.WriteBool(e.m_Linear);
+  w.WriteBool(e.m_NotCopy);
+  w.WriteBool(e.m_PromisedCopy);
+  w.WriteBool(e.m_PromisedPlain);
+  w.WriteVarUint(e.m_Variants.size());
+  for (const auto& v : e.m_Variants) {
+    w.WriteString(v.m_Name);
+    w.WriteBool(v.m_Inactive);
+    w.WriteBool(v.m_Wraps);
+    w.WriteBool(v.m_HasDiscriminant);
+    w.WriteWide(v.m_DiscriminantValue);
+    w.WriteVarUint(v.m_Fields.size());
+    for (const auto& f : v.m_Fields) {
+      aw.WriteType(f.m_Type);
     }
   }
-  if (program.nominal_layouts) {
-    if (const auto it = program.nominal_layouts->find(e.type.name.str());
-        it != program.nominal_layouts->end()) {
+  if (program.m_NominalLayouts) {
+    if (const auto it = program.m_NominalLayouts->find(e.m_Type.m_Name.Str());
+        it != program.m_NominalLayouts->end()) {
       w.WriteBool(true);
-      w.WriteVarUint(it->second.size);
-      w.WriteVarUint(it->second.align);
+      w.WriteVarUint(it->second.m_Size);
+      w.WriteVarUint(it->second.m_Align);
     } else {
       w.WriteBool(false);
     }
   }
-  if (program.nominal_depths) {
-    if (const auto it = program.nominal_depths->find(e.type.name.str());
-        it != program.nominal_depths->end()) {
+  if (program.m_NominalDepths) {
+    if (const auto it = program.m_NominalDepths->find(e.m_Type.m_Name.Str());
+        it != program.m_NominalDepths->end()) {
       w.WriteBool(true);
       w.WriteVarUint(it->second);
     } else {
@@ -228,12 +228,12 @@ void PkgReachState::MarkStruct(const Structure* s, const Module* m) {
     return;
   }
   const bool exported =
-      m ? IsPkgExportedName(*m, s->public_symbol, s->name) : s->public_symbol;
+      m ? IsPkgExportedName(*m, s->m_PublicSymbol, s->m_Name) : s->m_PublicSymbol;
   if (!exported) {
     extra_private_structs.push_back(s);
   }
-  for (const auto& f : s->fields) {
-    MarkType(f.type);
+  for (const auto& f : s->m_Fields) {
+    MarkType(f.m_Type);
   }
 }
 
@@ -242,16 +242,16 @@ void PkgReachState::MarkEnum(const Enumeration* e, const Module* m) {
     return;
   }
   const bool exported =
-      m ? IsPkgExportedName(*m, e->public_symbol, e->name) : e->public_symbol;
+      m ? IsPkgExportedName(*m, e->m_PublicSymbol, e->m_Name) : e->m_PublicSymbol;
   if (!exported) {
     extra_private_enums.push_back(e);
   }
-  if (e->repr_type) {
-    MarkType(*e->repr_type);
+  if (e->m_ReprType) {
+    MarkType(*e->m_ReprType);
   }
-  for (const auto& v : e->variants) {
-    for (const auto& f : v.fields) {
-      MarkType(f.type);
+  for (const auto& v : e->m_Variants) {
+    for (const auto& f : v.m_Fields) {
+      MarkType(f.m_Type);
     }
   }
 }
@@ -261,48 +261,48 @@ void PkgReachState::MarkConst(const Constant* c, const Module* m) {
     return;
   }
   const bool exported =
-      m ? IsPkgExportedName(*m, c->public_symbol, c->name) : c->public_symbol;
-  if (!exported && !c->name.starts_with("$default$")) {
+      m ? IsPkgExportedName(*m, c->m_PublicSymbol, c->m_Name) : c->m_PublicSymbol;
+  if (!exported && !c->m_Name.starts_with("$default$")) {
     extra_private_consts.push_back(c);
   }
-  MarkType(c->type);
-  if (c->expr) {
-    MarkExpr(*c->expr);
+  MarkType(c->m_Type);
+  if (c->m_Expr) {
+    MarkExpr(*c->m_Expr);
   }
 }
 
 void PkgReachState::MarkType(const Type& t) {
-  if (!t.name.empty()) {
-    if (const auto sit = structs_by_name.find(t.name.str());
+  if (!t.m_Name.Empty()) {
+    if (const auto sit = structs_by_name.find(t.m_Name.Str());
         sit != structs_by_name.end()) {
       MarkStruct(sit->second.first, sit->second.second);
     }
-    if (const auto eit = enums_by_name.find(t.name.str());
+    if (const auto eit = enums_by_name.find(t.m_Name.Str());
         eit != enums_by_name.end()) {
       MarkEnum(eit->second.first, eit->second.second);
     }
   }
-  if (t.element) {
-    MarkType(*t.element);
+  if (t.m_Element) {
+    MarkType(*t.m_Element);
   }
-  if (t.error) {
-    MarkType(*t.error);
+  if (t.m_Error) {
+    MarkType(*t.m_Error);
   }
-  if (t.args) {
-    for (const auto& a : *t.args) {
-      MarkType(a.type);
-      if (a.value) {
-        MarkExpr(*a.value);
+  if (t.m_Args) {
+    for (const auto& a : *t.m_Args) {
+      MarkType(a.m_Type);
+      if (a.m_Value) {
+        MarkExpr(*a.m_Value);
       }
     }
   }
-  if (t.params) {
-    for (const auto& p : *t.params) {
+  if (t.m_Params) {
+    for (const auto& p : *t.m_Params) {
       MarkType(p);
     }
   }
-  if (t.length_expr) {
-    MarkExpr(*t.length_expr);
+  if (t.m_LengthExpr) {
+    MarkExpr(*t.m_LengthExpr);
   }
 }
 
@@ -312,49 +312,49 @@ void PkgReachState::MarkFn(const Function* f, const Module* m) {
   }
   const bool exported =
       m ? IsPkgExportedFn(*m, *f)
-        : (f->public_symbol || f->conformance_statement.has_value());
+        : (f->m_PublicSymbol || f->m_ConformanceStatement.has_value());
   if (!exported) {
     extra_private_fns.push_back(f);
   }
-  MarkType(f->result);
-  for (const auto& p : f->parameters) {
-    MarkType(p.type);
+  MarkType(f->m_Result);
+  for (const auto& p : f->m_Parameters) {
+    MarkType(p.m_Type);
   }
-  if (f->body) {
-    MarkStmt(*f->body);
+  if (f->m_Body) {
+    MarkStmt(*f->m_Body);
   }
-  if (f->async_function && f->async_poll && f->async_poll->body) {
-    MarkStmt(*f->async_poll->body);
+  if (f->m_AsyncFunction && f->m_AsyncPoll && f->m_AsyncPoll->m_Body) {
+    MarkStmt(*f->m_AsyncPoll->m_Body);
   }
 }
 
 void PkgReachState::MarkExpr(const Expr& e) {
-  MarkType(e.type);
-  if (e.cast_type.present()) {
-    MarkType(e.cast_type.get());
+  MarkType(e.m_Type);
+  if (e.m_CastType.Present()) {
+    MarkType(e.m_CastType.Get());
   }
-  if (e.type_args) {
-    for (const auto& a : *e.type_args) {
-      MarkType(a.type);
-      if (a.value) {
-        MarkExpr(*a.value);
+  if (e.m_TypeArgs) {
+    for (const auto& a : *e.m_TypeArgs) {
+      MarkType(a.m_Type);
+      if (a.m_Value) {
+        MarkExpr(*a.m_Value);
       }
     }
   }
-  if (!e.link_name.Empty()) {
-    if (const auto fit = fns_by_link.find(e.link_name);
+  if (!e.m_LinkName.Empty()) {
+    if (const auto fit = fns_by_link.find(e.m_LinkName);
         fit != fns_by_link.end()) {
       MarkFn(fit->second.first, fit->second.second);
     }
-    if (const auto cit = consts_by_link.find(e.link_name);
+    if (const auto cit = consts_by_link.find(e.m_LinkName);
         cit != consts_by_link.end()) {
       MarkConst(cit->second.first, cit->second.second);
     }
   }
-  if (e.instance_call && e.instance_call->generic) {
-    const Function* gen = e.instance_call->generic;
-    if (!gen->link_name.empty()) {
-      if (const auto fit = fns_by_link.find(gen->link_name);
+  if (e.m_InstanceCall && e.m_InstanceCall->m_Generic) {
+    const Function* gen = e.m_InstanceCall->m_Generic;
+    if (!gen->m_LinkName.empty()) {
+      if (const auto fit = fns_by_link.find(gen->m_LinkName);
           fit != fns_by_link.end()) {
         MarkFn(fit->second.first, fit->second.second);
       }
@@ -363,71 +363,71 @@ void PkgReachState::MarkExpr(const Expr& e) {
       MarkFn(gen, oit->second);
     }
   }
-  for (const auto& a : e.args) {
+  for (const auto& a : e.m_Args) {
     if (a) {
       MarkExpr(*a);
     }
   }
-  if (e.count) {
-    MarkExpr(*e.count);
+  if (e.m_Count) {
+    MarkExpr(*e.m_Count);
   }
-  for (const auto& arm : e.arms) {
+  for (const auto& arm : e.m_Arms) {
     if (!arm) {
       continue;
     }
-    for (const auto& t : arm->types) {
+    for (const auto& t : arm->m_Types) {
       MarkType(t);
     }
-    for (const auto& vp : arm->values) {
-      if (vp.low) {
-        MarkExpr(*vp.low);
+    for (const auto& vp : arm->m_Values) {
+      if (vp.m_Low) {
+        MarkExpr(*vp.m_Low);
       }
-      if (vp.high) {
-        MarkExpr(*vp.high);
+      if (vp.m_High) {
+        MarkExpr(*vp.m_High);
       }
     }
-    if (arm->guard) {
-      MarkExpr(*arm->guard);
+    if (arm->m_Guard) {
+      MarkExpr(*arm->m_Guard);
     }
-    if (arm->expr) {
-      MarkExpr(*arm->expr);
+    if (arm->m_Expr) {
+      MarkExpr(*arm->m_Expr);
     }
-    if (arm->body) {
-      MarkStmt(*arm->body);
+    if (arm->m_Body) {
+      MarkStmt(*arm->m_Body);
     }
   }
 }
 
 void PkgReachState::MarkStmt(const Stmt& s) {
-  if (s.annotation) {
-    MarkType(*s.annotation);
+  if (s.m_Annotation) {
+    MarkType(*s.m_Annotation);
   }
-  MarkType(s.type);
-  if (s.expr) {
-    MarkExpr(*s.expr);
+  MarkType(s.m_Type);
+  if (s.m_Expr) {
+    MarkExpr(*s.m_Expr);
   }
-  if (s.condition) {
-    MarkExpr(*s.condition);
+  if (s.m_Condition) {
+    MarkExpr(*s.m_Condition);
   }
-  if (s.place) {
-    MarkExpr(*s.place);
+  if (s.m_Place) {
+    MarkExpr(*s.m_Place);
   }
-  for (const auto& st : s.statements) {
+  for (const auto& st : s.m_Statements) {
     if (st) {
       MarkStmt(*st);
     }
   }
-  if (s.body) {
-    MarkStmt(*s.body);
+  if (s.m_Body) {
+    MarkStmt(*s.m_Body);
   }
-  if (s.otherwise) {
-    MarkStmt(*s.otherwise);
+  if (s.m_Otherwise) {
+    MarkStmt(*s.m_Otherwise);
   }
-  if (s.init) {
-    MarkStmt(*s.init);
+  if (s.m_Init) {
+    MarkStmt(*s.m_Init);
   }
-  if (s.increment) {
-    MarkStmt(*s.increment);
+  if (s.m_Increment) {
+    MarkStmt(*s.m_Increment);
   }
 }
 

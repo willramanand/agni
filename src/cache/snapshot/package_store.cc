@@ -126,8 +126,8 @@ std::optional<std::string> SerializePackageSnapshot(
     const SplitSurfaceHash& package_surface,
     const std::vector<PackageSnapshotDep>& upstream_deps,
     const Program& program) {
-  if (!program.phases_complete || !program.borrows_checked ||
-      program.units.empty() || package_id.empty() || package_root.empty() ||
+  if (!program.m_PhasesComplete || !program.m_BorrowsChecked ||
+      program.m_Units.empty() || package_id.empty() || package_root.empty() ||
       upstream_deps.size() > kPkgSnapshotMaxDeps) {
     return std::nullopt;
   }
@@ -138,7 +138,7 @@ std::optional<std::string> SerializePackageSnapshot(
             });
   for (size_t i = 0; i < sorted_deps.size(); ++i) {
     if (sorted_deps[i].package_id.empty() ||
-        !valid_surface_mask(sorted_deps[i].consumed_mask) ||
+        !ValidSurfaceMask(sorted_deps[i].consumed_mask) ||
         sorted_deps[i].package_id == package_id ||
         (i > 0 && sorted_deps[i - 1].package_id == sorted_deps[i].package_id)) {
       return std::nullopt;
@@ -147,9 +147,9 @@ std::optional<std::string> SerializePackageSnapshot(
 
   std::unordered_set<size_t> owned_set;
   std::vector<size_t> owned_indices;
-  for (size_t i = 0; i < program.units.size(); ++i) {
-    const auto& u = *program.units[i];
-    if (!u.shipped_std && u.package_id == package_id) {
+  for (size_t i = 0; i < program.m_Units.size(); ++i) {
+    const auto& u = *program.m_Units[i];
+    if (!u.m_ShippedStd && u.m_PackageId == package_id) {
       owned_set.insert(i);
       owned_indices.push_back(i);
     }
@@ -209,21 +209,21 @@ std::optional<std::string> SerializePackageSnapshot(
     inputs.emplace(rel, PackageSourceInput{rel, digest, *stat, stamp_time});
     return inputs.size() <= kStdSnapshotMaxUnits;
   };
-  for (const auto& u : program.units) {
-    if (u->shipped_std &&
-        (!u->source || !add_input(std_inputs, std_root, u->source->m_Path,
-                                  u->source->m_Text, u->origin.m_ReadStat))) {
+  for (const auto& u : program.m_Units) {
+    if (u->m_ShippedStd &&
+        (!u->m_Source || !add_input(std_inputs, std_root, u->m_Source->m_Path,
+                                  u->m_Source->m_Text, u->m_Origin.m_ReadStat))) {
       return std::nullopt;
     }
-    for (const auto& file : u->embedded) {
-      const auto rel = fs::path(file.path).lexically_relative(std_root);
+    for (const auto& file : u->m_Embedded) {
+      const auto rel = fs::path(file.m_Path).lexically_relative(std_root);
       if (!rel.empty() && *rel.begin() != "..") {
-        if (!add_input(std_inputs, std_root, file.path, file.bytes,
+        if (!add_input(std_inputs, std_root, file.m_Path, file.m_Bytes,
                        std::nullopt)) {
           return std::nullopt;
         }
-      } else if (u->package_id == package_id &&
-                 !add_input(facade_inputs, package_root, file.path, file.bytes,
+      } else if (u->m_PackageId == package_id &&
+                 !add_input(facade_inputs, package_root, file.m_Path, file.m_Bytes,
                             std::nullopt)) {
         // Never publish a package with an unbound re-export.
         return std::nullopt;
@@ -233,20 +233,20 @@ std::optional<std::string> SerializePackageSnapshot(
 
   BinWriter pw;
   pw.WriteRawString(package_id);
-  pw.Bytes(package_surface.decl.data(), k_HashSize);
-  pw.Bytes(package_surface.layout.data(), k_HashSize);
-  pw.Bytes(package_surface.borrow_export.data(), k_HashSize);
-  pw.Bytes(package_surface.inline_body.data(), k_HashSize);
+  pw.Bytes(package_surface.m_Decl.data(), k_HashSize);
+  pw.Bytes(package_surface.m_Layout.data(), k_HashSize);
+  pw.Bytes(package_surface.m_BorrowExport.data(), k_HashSize);
+  pw.Bytes(package_surface.m_InlineBody.data(), k_HashSize);
   pw.WriteVarUint(sorted_deps.size());
   for (const auto& dep : sorted_deps) {
     pw.WriteRawString(dep.package_id);
     pw.Bytes(dep.surface_key.data(), k_HashSize);
     pw.WriteU8(dep.consumed_mask);
     pw.WriteU8(dep.replace_bit ? 1u : 0u);
-    pw.Bytes(dep.surface.decl.data(), k_HashSize);
-    pw.Bytes(dep.surface.layout.data(), k_HashSize);
-    pw.Bytes(dep.surface.borrow_export.data(), k_HashSize);
-    pw.Bytes(dep.surface.inline_body.data(), k_HashSize);
+    pw.Bytes(dep.surface.m_Decl.data(), k_HashSize);
+    pw.Bytes(dep.surface.m_Layout.data(), k_HashSize);
+    pw.Bytes(dep.surface.m_BorrowExport.data(), k_HashSize);
+    pw.Bytes(dep.surface.m_InlineBody.data(), k_HashSize);
   }
   for (const auto* inputs : {&std_inputs, &facade_inputs}) {
     pw.WriteVarUint(inputs->size());
@@ -313,10 +313,10 @@ std::optional<PackageSnapshot> ParsePackageSnapshot(
        snap.package_id != expected_package_id)) {
     return std::nullopt;
   }
-  if (!r.ReadBytes(snap.package_surface.decl.data(), k_HashSize) ||
-      !r.ReadBytes(snap.package_surface.layout.data(), k_HashSize) ||
-      !r.ReadBytes(snap.package_surface.borrow_export.data(), k_HashSize) ||
-      !r.ReadBytes(snap.package_surface.inline_body.data(), k_HashSize)) {
+  if (!r.ReadBytes(snap.package_surface.m_Decl.data(), k_HashSize) ||
+      !r.ReadBytes(snap.package_surface.m_Layout.data(), k_HashSize) ||
+      !r.ReadBytes(snap.package_surface.m_BorrowExport.data(), k_HashSize) ||
+      !r.ReadBytes(snap.package_surface.m_InlineBody.data(), k_HashSize)) {
     return std::nullopt;
   }
   const size_t dep_count = r.Count(kPkgSnapshotMaxDeps, 130);
@@ -332,15 +332,15 @@ std::optional<PackageSnapshot> ParsePackageSnapshot(
     }
     dep.consumed_mask = r.ReadU8();
     const uint8_t rep_byte = r.ReadU8();
-    if (!r.ReadBytes(dep.surface.decl.data(), k_HashSize) ||
-        !r.ReadBytes(dep.surface.layout.data(), k_HashSize) ||
-        !r.ReadBytes(dep.surface.borrow_export.data(), k_HashSize) ||
-        !r.ReadBytes(dep.surface.inline_body.data(), k_HashSize)) {
+    if (!r.ReadBytes(dep.surface.m_Decl.data(), k_HashSize) ||
+        !r.ReadBytes(dep.surface.m_Layout.data(), k_HashSize) ||
+        !r.ReadBytes(dep.surface.m_BorrowExport.data(), k_HashSize) ||
+        !r.ReadBytes(dep.surface.m_InlineBody.data(), k_HashSize)) {
       return std::nullopt;
     }
     if (r.failed_ || dep.package_id.empty() ||
         dep.package_id == snap.package_id ||
-        !valid_surface_mask(dep.consumed_mask) ||
+        !ValidSurfaceMask(dep.consumed_mask) ||
         (rep_byte != 0 && rep_byte != 1) ||
         (i > 0 && !(snap.upstream_deps[i - 1].package_id < dep.package_id))) {
       return std::nullopt;

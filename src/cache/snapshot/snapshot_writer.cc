@@ -74,34 +74,34 @@ std::optional<std::string> SerializeSnapshotImpl(
   std::vector<size_t> valid_unit_indices;
   valid_unit_indices.reserve(owned_unit_indices.size());
   for (const size_t i : owned_unit_indices) {
-    const auto& u = *program.units[i];
-    if (!u.source || !u.source->m_Diagnostics.empty() ||
-        !u.source->m_Warnings.empty() || (!is_pkg_mode && !u.embedded.empty()) ||
-        !u.module.embeds.empty() || !u.module.condition_blocks.empty()) {
+    const auto& u = *program.m_Units[i];
+    if (!u.m_Source || !u.m_Source->m_Diagnostics.empty() ||
+        !u.m_Source->m_Warnings.empty() || (!is_pkg_mode && !u.m_Embedded.empty()) ||
+        !u.m_Module.m_Embeds.empty() || !u.m_Module.m_ConditionBlocks.empty()) {
       return fail_snap("unit_not_clean_or_embeds");
     }
     const auto refuse_async = [&](const Function& f, const char* why) {
       if (strict_std_audit) {
         std::fprintf(stderr, "internal: std.cxmod refuses %s: %s `%s`\n",
-                     u.module.name.c_str(), why, f.name.c_str());
+                     u.m_Module.m_Name.c_str(), why, f.m_Name.c_str());
         std::fflush(stderr);
         std::_Exit(70);
       }
       return std::nullopt;
     };
-    for (const auto& f : u.module.functions) {
-      if (f.summary_skipped || f.lazy_body.m_End != 0) {
+    for (const auto& f : u.m_Module.m_Functions) {
+      if (f.m_SummarySkipped || f.m_LazyBody.m_End != 0) {
         return fail_snap("lazy_or_skipped_fn");
       }
-      if (f.async_body || (f.async_function != (f.async_op && f.async_poll))) {
+      if (f.m_AsyncBody || (f.m_AsyncFunction != (f.m_AsyncOp && f.m_AsyncPoll))) {
         return refuse_async(f, "async fn with incomplete wiring");
       }
     }
-    for (const auto& fp : u.module.synthesized_methods) {
-      if (fp && (fp->summary_skipped || fp->lazy_body.m_End != 0)) {
+    for (const auto& fp : u.m_Module.m_SynthesizedMethods) {
+      if (fp && (fp->m_SummarySkipped || fp->m_LazyBody.m_End != 0)) {
         return fail_snap("lazy_synth");
       }
-      if (fp && fp->async_function) {
+      if (fp && fp->m_AsyncFunction) {
         return refuse_async(*fp, "synthesized async method");
       }
     }
@@ -125,21 +125,21 @@ std::optional<std::string> SerializeSnapshotImpl(
   const int64_t now_ns = StdSnapshotNowNs();
 
   for (const size_t idx : valid_unit_indices) {
-    const auto& u = *program.units[idx];
+    const auto& u = *program.m_Units[idx];
     std::error_code ec;
-    const fs::path rel = fs::path(u.source->m_Path).lexically_relative(root_dir);
+    const fs::path rel = fs::path(u.m_Source->m_Path).lexically_relative(root_dir);
     if (rel.empty() || *rel.begin() == "..") {
       return fail_snap("bad_rel_path");
     }
     FileStatMeta st{};
-    if (u.origin.m_ReadStat) {
-      st = *u.origin.m_ReadStat;
-    } else if (auto q = QueryFileStat(fs::path(u.source->m_Path))) {
+    if (u.m_Origin.m_ReadStat) {
+      st = *u.m_Origin.m_ReadStat;
+    } else if (auto q = QueryFileStat(fs::path(u.m_Source->m_Path))) {
       st = *q;
     } else {
       return fail_snap("no_stat");
     }
-    if (st.m_Size != u.source->m_Text.size()) {
+    if (st.m_Size != u.m_Source->m_Text.size()) {
       return fail_snap("stat_size_mismatch");
     }
 
@@ -151,35 +151,35 @@ std::optional<std::string> SerializeSnapshotImpl(
               TryEnvironmentValue("AGNI_INTERNAL_TRACE_PKG_SNAP");
           trace && *trace == "1") {
         std::fprintf(stderr, "[pkg-snap] drop unit blob: %s\n",
-                     u.module.name.c_str());
+                     u.m_Module.m_Name.c_str());
       }
       return std::nullopt;
     }
 
     SnapshotUnitRecord rec;
-    rec.index.module_name = u.module.name;
+    rec.index.module_name = u.m_Module.m_Name;
     rec.index.rel_path = rel.generic_string();
-    rec.index.runtime_path = u.runtime_path;
+    rec.index.runtime_path = u.m_RuntimePath;
     Hasher sh;
-    sh.Update(u.source->m_Text);
+    sh.Update(u.m_Source->m_Text);
     rec.index.source_blake3 = sh.GetDigest();
     rec.index.stat = st;
     rec.index.stored_at_ns = now_ns;
     std::set<std::string> deps;
-    for (const auto& [_, dep_idx] : u.imports) {
-      if (dep_idx < program.units.size() &&
-          ptrs.std_modules.contains(program.units[dep_idx]->module.name)) {
-        deps.insert(program.units[dep_idx]->module.name);
+    for (const auto& [_, dep_idx] : u.m_Imports) {
+      if (dep_idx < program.m_Units.size() &&
+          ptrs.std_modules.contains(program.m_Units[dep_idx]->m_Module.m_Name)) {
+        deps.insert(program.m_Units[dep_idx]->m_Module.m_Name);
       }
     }
-    for (const auto& [_, sym] : u.imported_symbols) {
-      if (sym.unit < program.units.size() &&
-          ptrs.std_modules.contains(program.units[sym.unit]->module.name)) {
-        deps.insert(program.units[sym.unit]->module.name);
+    for (const auto& [_, sym] : u.m_ImportedSymbols) {
+      if (sym.m_Unit < program.m_Units.size() &&
+          ptrs.std_modules.contains(program.m_Units[sym.m_Unit]->m_Module.m_Name)) {
+        deps.insert(program.m_Units[sym.m_Unit]->m_Module.m_Name);
       }
     }
     rec.index.dep_modules = ToSortedVec(deps);
-    rec.source_bytes = u.source->m_Text;
+    rec.source_bytes = u.m_Source->m_Text;
     rec.blob_bytes = bw.FinishWithStrings();
     merged_units.emplace(rec.index.module_name, std::move(rec));
   }
@@ -193,44 +193,44 @@ std::optional<std::string> SerializeSnapshotImpl(
 
   // 3. Serialize Program-level tables into `ProgramTablesBlob`.
   ProgramTablesBlob pt;
-  pt.has_const_for = program.has_const_for;
+  pt.has_const_for = program.m_HasConstFor;
   // Persist strictly `shipped_std` budget spend so union-merged snapshots never
   // accumulate user/root `alias_result_positions` or `type_name_bytes_spent`
   // across projects.
-  pt.alias_result_positions = is_pkg_mode ? 0 : program.std_result_positions;
+  pt.alias_result_positions = is_pkg_mode ? 0 : program.m_StdResultPositions;
   uint64_t std_type_name_bytes = 0;
   std::unordered_set<std::string> owned_nominals;
   for (const size_t idx : valid_unit_indices) {
-    const auto& u = *program.units[idx];
+    const auto& u = *program.m_Units[idx];
     if (is_pkg_mode) {
-      if (u.package_result_positions > SIZE_MAX - pt.alias_result_positions) {
+      if (u.m_PackageResultPositions > SIZE_MAX - pt.alias_result_positions) {
         return fail_snap("result_budget_overflow");
       }
-      pt.alias_result_positions += u.package_result_positions;
+      pt.alias_result_positions += u.m_PackageResultPositions;
     }
-    for (const auto& st : u.module.structures) {
-      std_type_name_bytes += st.type.name.str().size();
-      owned_nominals.insert(st.type.name.str());
+    for (const auto& st : u.m_Module.m_Structures) {
+      std_type_name_bytes += st.m_Type.m_Name.Str().size();
+      owned_nominals.insert(st.m_Type.m_Name.Str());
     }
-    for (const auto& en : u.module.enumerations) {
-      std_type_name_bytes += en.type.name.str().size();
-      owned_nominals.insert(en.type.name.str());
+    for (const auto& en : u.m_Module.m_Enumerations) {
+      std_type_name_bytes += en.m_Type.m_Name.Str().size();
+      owned_nominals.insert(en.m_Type.m_Name.Str());
     }
   }
   for (const Structure* s : selection.keep_struct_insts) {
-    std_type_name_bytes += s->type.name.str().size();
+    std_type_name_bytes += s->m_Type.m_Name.Str().size();
   }
   for (const Enumeration* e : selection.keep_enum_insts) {
-    std_type_name_bytes += e->type.name.str().size();
+    std_type_name_bytes += e->m_Type.m_Name.Str().size();
   }
   for (const Structure* s : selection.keep_tuples) {
-    std_type_name_bytes += s->type.name.str().size();
+    std_type_name_bytes += s->m_Type.m_Name.Str().size();
   }
   for (const Structure* s : selection.keep_closures) {
-    std_type_name_bytes += s->type.name.str().size();
+    std_type_name_bytes += s->m_Type.m_Name.Str().size();
   }
   for (const Enumeration* rs : selection.keep_results) {
-    std_type_name_bytes += rs->name.size();
+    std_type_name_bytes += rs->m_Name.size();
   }
   pt.type_name_bytes_spent = std_type_name_bytes;
 
@@ -239,7 +239,7 @@ std::optional<std::string> SerializeSnapshotImpl(
   // abort_all).
   std::unordered_set<const Structure*> written_envs;
   for (const Structure* s : selection.keep_closures) {
-    std::set<std::string> deps = instance_deps.at(s->type.name.str());
+    std::set<std::string> deps = instance_deps.at(s->m_Type.m_Name.Str());
     if (!touches_owned(deps)) {
       continue;
     }
@@ -250,9 +250,9 @@ std::optional<std::string> SerializeSnapshotImpl(
       continue;
     }
     written_envs.insert(s);
-    owned_nominals.insert(s->type.name.str());
+    owned_nominals.insert(s->m_Type.m_Name.Str());
     pt.closure_environments.push_back(
-        {s->type.name.str(), ToSortedVec(deps), bw.FinishWithStrings()});
+        {s->m_Type.m_Name.Str(), ToSortedVec(deps), bw.FinishWithStrings()});
   }
   // G5.0: a std async fn's unit blob names its operation type by name; without
   // that entry every hydrate of the unit aborts (a permanent warm miss). Refuse
@@ -262,8 +262,8 @@ std::optional<std::string> SerializeSnapshotImpl(
   // keep_closures (a vector) drives the walk, not the pointer-keyed
   // written_envs: iteration order never depends on allocation addresses.
   for (const Structure* s : selection.keep_closures) {
-    if (s->async_fn && written_envs.contains(s)) {
-      std_async_ops.insert(s->type.name.str());
+    if (s->m_AsyncFn && written_envs.contains(s)) {
+      std_async_ops.insert(s->m_Type.m_Name.Str());
     }
   }
   {
@@ -271,9 +271,9 @@ std::optional<std::string> SerializeSnapshotImpl(
     // (Synthesized methods are never async: the unit refusal above rejects one
     // that is.)
     for (const size_t idx : valid_unit_indices) {
-      for (const auto& f : program.units[idx]->module.functions) {
-        if (f.async_function && !written_envs.contains(f.async_op)) {
-          dropped_ops.push_back(f.async_op->type.name.str());
+      for (const auto& f : program.m_Units[idx]->m_Module.m_Functions) {
+        if (f.m_AsyncFunction && !written_envs.contains(f.m_AsyncOp)) {
+          dropped_ops.push_back(f.m_AsyncOp->m_Type.m_Name.Str());
         }
       }
     }
@@ -300,62 +300,62 @@ std::optional<std::string> SerializeSnapshotImpl(
   // their destructors. The loader coalesces by name after upstream hydration.
   // Parametric instances still belong to the modules defining their parameters.
   for (const Structure* s : selection.keep_struct_insts) {
-    if (ptrs.closure_env_to_mod.contains(s->instance_of) &&
-        !written_envs.contains(s->instance_of)) {
-      selection.unwritable.push_back(s->type.name.str());
+    if (ptrs.closure_env_to_mod.contains(s->m_InstanceOf) &&
+        !written_envs.contains(s->m_InstanceOf)) {
+      selection.unwritable.push_back(s->m_Type.m_Name.Str());
       continue;
     }
-    std::set<std::string> deps = instance_deps.at(s->type.name.str());
-    const bool parametric = s->type.traits && s->type.traits->parametric;
+    std::set<std::string> deps = instance_deps.at(s->m_Type.m_Name.Str());
+    const bool parametric = s->m_Type.m_Traits && s->m_Type.m_Traits->m_Parametric;
     if (is_pkg_mode && parametric &&
-        (s->snapshot_hydrated || !touches_owned(deps))) {
+        (s->m_SnapshotHydrated || !touches_owned(deps))) {
       continue;
     }
     BinWriter bw;
     AstWriter aw{bw, ptrs, true, &deps};
     aw.WriteStructure(*s, true);
     if (!aw.ok || bw.failed_) {
-      selection.unwritable.push_back(s->type.name.str());
+      selection.unwritable.push_back(s->m_Type.m_Name.Str());
       continue;
     }
-    owned_nominals.insert(s->type.name.str());
+    owned_nominals.insert(s->m_Type.m_Name.Str());
     pt.struct_instances.push_back(
-        {s->type.name.str(), ToSortedVec(deps), bw.FinishWithStrings()});
+        {s->m_Type.m_Name.Str(), ToSortedVec(deps), bw.FinishWithStrings()});
   }
   for (const Enumeration* e : selection.keep_enum_insts) {
-    std::set<std::string> deps = instance_deps.at(e->type.name.str());
-    const bool parametric = e->type.traits && e->type.traits->parametric;
+    std::set<std::string> deps = instance_deps.at(e->m_Type.m_Name.Str());
+    const bool parametric = e->m_Type.m_Traits && e->m_Type.m_Traits->m_Parametric;
     if (is_pkg_mode && parametric &&
-        (e->snapshot_hydrated || !touches_owned(deps))) {
+        (e->m_SnapshotHydrated || !touches_owned(deps))) {
       continue;
     }
     BinWriter bw;
     AstWriter aw{bw, ptrs, true, &deps};
     aw.WriteEnumeration(*e, true);
     if (!aw.ok || bw.failed_) {
-      selection.unwritable.push_back(e->type.name.str());
+      selection.unwritable.push_back(e->m_Type.m_Name.Str());
       continue;
     }
-    owned_nominals.insert(e->type.name.str());
+    owned_nominals.insert(e->m_Type.m_Name.Str());
     pt.enum_instances.push_back(
-        {e->type.name.str(), ToSortedVec(deps), bw.FinishWithStrings()});
+        {e->m_Type.m_Name.Str(), ToSortedVec(deps), bw.FinishWithStrings()});
   }
   for (const Structure* s : selection.keep_tuples) {
-    std::set<std::string> deps = instance_deps.at(s->type.name.str());
+    std::set<std::string> deps = instance_deps.at(s->m_Type.m_Name.Str());
     // A reused tuple's fallback unit can be std even if the tuple occurs in
     // this package's API. Fresh tuples retain their real creator below:
     // pulling in tuples from a fresh std check would preempt its trait pass.
-    const bool parametric = s->type.traits && s->type.traits->parametric;
-    bool pkg_keep_tuple = (s->snapshot_hydrated && !parametric) ||
+    const bool parametric = s->m_Type.m_Traits && s->m_Type.m_Traits->m_Parametric;
+    bool pkg_keep_tuple = (s->m_SnapshotHydrated && !parametric) ||
                           touches_owned(deps) || deps.empty();
-    if (!pkg_keep_tuple && s->generic_unit) {
-      if (const auto uit = ptrs.unit_to_mod.find(s->generic_unit);
+    if (!pkg_keep_tuple && s->m_GenericUnit) {
+      if (const auto uit = ptrs.unit_to_mod.find(s->m_GenericUnit);
           uit != ptrs.unit_to_mod.end()) {
         pkg_keep_tuple = ptrs.std_modules.contains(uit->second);
       }
     }
     if (is_pkg_mode &&
-        (!pkg_keep_tuple || (s->snapshot_hydrated && parametric))) {
+        (!pkg_keep_tuple || (s->m_SnapshotHydrated && parametric))) {
       continue;
     }
     BinWriter bw;
@@ -364,9 +364,9 @@ std::optional<std::string> SerializeSnapshotImpl(
     if (!aw.ok || bw.failed_) {
       continue;
     }
-    owned_nominals.insert(s->type.name.str());
+    owned_nominals.insert(s->m_Type.m_Name.Str());
     pt.tuple_structures.push_back(
-        {s->type.name.str(), ToSortedVec(deps), bw.FinishWithStrings()});
+        {s->m_Type.m_Name.Str(), ToSortedVec(deps), bw.FinishWithStrings()});
   }
   // Debug assert (lanes / tests): a std-pure instance the snapshot cannot carry
   // is a warm-build miss waiting to happen; fail loudly instead of publishing
@@ -384,15 +384,15 @@ std::optional<std::string> SerializeSnapshotImpl(
     std::_Exit(70);
   }
   for (const Enumeration* rs : selection.keep_results) {
-    std::set<std::string> deps = instance_deps.at(rs->name);
-    const bool parametric = rs->type.traits && rs->type.traits->parametric;
+    std::set<std::string> deps = instance_deps.at(rs->m_Name);
+    const bool parametric = rs->m_Type.m_Traits && rs->m_Type.m_Traits->m_Parametric;
     if (is_pkg_mode && parametric &&
-        (rs->snapshot_hydrated || !touches_owned(deps))) {
+        (rs->m_SnapshotHydrated || !touches_owned(deps))) {
       continue;
     }
     const std::string norm_mod =
-        ptrs.std_modules.contains(rs->module_name)
-            ? rs->module_name
+        ptrs.std_modules.contains(rs->m_ModuleName)
+            ? rs->m_ModuleName
             : (deps.empty() ? (is_pkg_mode ? *ptrs.std_modules.begin()
                                            : std::string("std"))
                             : *deps.begin());
@@ -402,21 +402,21 @@ std::optional<std::string> SerializeSnapshotImpl(
     if (!aw.ok || bw.failed_) {
       continue;
     }
-    owned_nominals.insert(rs->name);
+    owned_nominals.insert(rs->m_Name);
     pt.result_shapes.push_back(
-        {rs->name, ToSortedVec(deps), bw.FinishWithStrings()});
+        {rs->m_Name, ToSortedVec(deps), bw.FinishWithStrings()});
   }
 
-  if (program.nominal_layouts) {
-    for (const auto& [k, lay] : *program.nominal_layouts) {
+  if (program.m_NominalLayouts) {
+    for (const auto& [k, lay] : *program.m_NominalLayouts) {
       if (is_pkg_mode ? owned_nominals.contains(k)
                       : pure_nominals.contains(k)) {
         pt.nominal_layouts.emplace(k, lay);
       }
     }
   }
-  if (program.nominal_depths) {
-    for (const auto& [k, d] : *program.nominal_depths) {
+  if (program.m_NominalDepths) {
+    for (const auto& [k, d] : *program.m_NominalDepths) {
       if (is_pkg_mode ? owned_nominals.contains(k)
                       : pure_nominals.contains(k)) {
         pt.nominal_depths.emplace(k, d);
@@ -449,15 +449,15 @@ using snapshot_internal::SerializeSnapshotImpl;
 std::optional<std::string> SerializeStdSnapshot(
     const Digest& secret, const Digest& context_digest, const Program& program,
     const fs::path& std_root, const StdSnapshot* existing_to_merge) {
-  if (!program.phases_complete || !program.borrows_checked ||
-      program.units.empty() || program.units[0]->shipped_std ||
+  if (!program.m_PhasesComplete || !program.m_BorrowsChecked ||
+      program.m_Units.empty() || program.m_Units[0]->m_ShippedStd ||
       std_root.empty()) {
     return std::nullopt;
   }
   const PtrLookup ptrs = PtrLookup::Build(program);
   std::vector<size_t> std_unit_indices;
-  for (size_t i = 1; i < program.units.size(); ++i) {
-    if (program.units[i]->shipped_std) {
+  for (size_t i = 1; i < program.m_Units.size(); ++i) {
+    if (program.m_Units[i]->m_ShippedStd) {
       std_unit_indices.push_back(i);
     }
   }

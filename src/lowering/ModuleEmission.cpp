@@ -45,9 +45,9 @@ Backend::Backend(const Program& program, const Partition& partition, size_t cgu,
     }
     // H5.2: a non-default CPU / feature set marks every function (clang's shape), so the
     // per-function slot H7.4 reuses exists; the default configuration adds nothing.
-    if (auto features = llvm_target_features(program.build); !features.empty())
+    if (auto features = llvm_target_features(program.m_Build); !features.empty())
     {
-        module.every_function.strings.emplace_back("target-cpu", llvm_target_cpu(program.build));
+        module.every_function.strings.emplace_back("target-cpu", llvm_target_cpu(program.m_Build));
         module.every_function.strings.emplace_back("target-features", std::move(features));
     }
     // A call into another CGU declares the callee from its signature (fast-builds-p1c 12a).

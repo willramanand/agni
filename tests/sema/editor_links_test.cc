@@ -27,14 +27,14 @@ namespace {
 using testing::Require;
 void TestDeclarationOwner() {
   Program program;
-  program.units.push_back(testing::ParseModule("fn f(){}", "first", false));
-  program.units.push_back(testing::ParseModule("fn f(){}", "second", false));
-  auto& first = *program.units.front();
-  auto& second = *program.units.back();
-  auto& function = second.module.functions.front();
-  auto& constant = first.module.constants.emplace_back();
+  program.m_Units.push_back(testing::ParseModule("fn f(){}", "first", false));
+  program.m_Units.push_back(testing::ParseModule("fn f(){}", "second", false));
+  auto& first = *program.m_Units.front();
+  auto& second = *program.m_Units.back();
+  auto& function = second.m_Module.m_Functions.front();
+  auto& constant = first.m_Module.m_Constants.emplace_back();
   Function outside;
-  outside.name = function.name;
+  outside.m_Name = function.m_Name;
   Require(FindDeclarationOwner(program, function) == &second &&
               FindDeclarationOwner(program, constant) == &first &&
               !FindDeclarationOwner(program, outside),
@@ -48,7 +48,7 @@ void TestDeclarationOwner() {
 void TestSourceLinks() {
   ResolutionIndex index;
   auto program = testing::CheckModule("");
-  auto& unit = *program.units.front();
+  auto& unit = *program.m_Units.front();
   Source source;
   source.m_Text = "root root.leaf Pair<Item<u8>>.make()";
   source.m_Path = "edit.agni";
@@ -56,22 +56,22 @@ void TestSourceLinks() {
   BodySymbols symbols(program, unit, source, scopes);
   EditorLinks links(program, unit, source, scopes, symbols);
   Expr root;
-  root.text = "root";
-  root.span = {5, 14};
+  root.m_Text = "root";
+  root.m_Span = {5, 14};
   links.IndexName(root);
-  Require(index.references.empty(), "ordinary checking generated a use site");
-  program.resolutions = &index;
+  Require(index.m_References.empty(), "ordinary checking generated a use site");
+  program.m_Resolutions = &index;
   scopes.Push();
   symbols.Bind("root", Type{"u32"}, false, {0, 4});
   Require(
       scopes.HasLocalRoot("root.leaf") && !scopes.HasLocalRoot("roots.leaf"),
       "wrong root lookup");
   links.IndexName(root);
-  Require(index.references.size() == 2 &&
-              index.references.back().file == source.m_Path &&
-              index.references.back().span.m_Start == 5 &&
-              index.references.back().span.m_End == 9 &&
-              index.references.back().declaration.m_Start == 0,
+  Require(index.m_References.size() == 2 &&
+              index.m_References.back().m_File == source.m_Path &&
+              index.m_References.back().m_Span.m_Start == 5 &&
+              index.m_References.back().m_Span.m_End == 9 &&
+              index.m_References.back().m_Declaration.m_Start == 0,
           "expanded path linked the wrong local token");
   const auto at = links.OnTypeMember({15, source.m_Text.size()}, "make");
   Require(at.m_Start == source.m_Text.find("make") && at.m_End == at.m_Start + 4 &&
@@ -84,53 +84,53 @@ void TestSourceLinks() {
 void TestDerefLink() {
   ResolutionIndex index;
   auto program = testing::CheckModule("fn method(){}");
-  auto& unit = *program.units.front();
+  auto& unit = *program.m_Units.front();
   Source source;
   source.m_Text = "x.method()";
   source.m_Path = "edit.agni";
   BindingScopes scopes;
   BodySymbols symbols(program, unit, source, scopes);
   EditorLinks links(program, unit, source, scopes, symbols);
-  program.resolutions = &index;
+  program.m_Resolutions = &index;
   Interface read;
-  read.name = "Read";
+  read.m_Name = "Read";
   Interface write;
-  write.name = "Write";
-  program.lang_interfaces[static_cast<size_t>(LangItem::Deref)] = &read;
-  program.lang_interfaces[static_cast<size_t>(LangItem::DerefMut)] = &write;
+  write.m_Name = "Write";
+  program.m_LangInterfaces[static_cast<size_t>(LangItem::Deref)] = &read;
+  program.m_LangInterfaces[static_cast<size_t>(LangItem::DerefMut)] = &write;
   Expr use;
-  use.text = "method";
-  use.span = {0, source.m_Text.size()};
-  auto receiver = make_expr();
-  receiver->span = {0, 1};
-  receiver->type = Type{"u32"};
-  auto call = make_expr();
-  call->text = "deref";
-  auto* hop = call.get();
-  receiver->args.push_back(std::move(call));
+  use.m_Text = "method";
+  use.m_Span = {0, source.m_Text.size()};
+  auto receiver = MakeExpr();
+  receiver->m_Span = {0, 1};
+  receiver->m_Type = Type{"u32"};
+  auto call = MakeExpr();
+  call->m_Text = "deref";
+  auto* hop = call.Get();
+  receiver->m_Args.push_back(std::move(call));
   links.RecordSyntheticCall(hop);
   links.RecordDeref(*receiver, hop, Type{"i32"});
-  use.args.push_back(std::move(receiver));
+  use.m_Args.push_back(std::move(receiver));
   Function bound;
-  const auto& method = unit.module.functions.front();
+  const auto& method = unit.m_Module.m_Functions.front();
   links.RecordRequirement(&bound, &unit, &method);
   links.IndexCall(*hop, method, false);
-  Require(index.references.empty(), "synthetic dereference recorded a call");
+  Require(index.m_References.empty(), "synthetic dereference recorded a call");
   links.IndexCall(use, bound, true);
-  Require(index.references.size() == 1 &&
-              index.references[0].target == unit.source->m_Path &&
-              index.references[0].span.m_Start == 2 &&
-              index.references[0].deref_note.find("Read::deref") !=
+  Require(index.m_References.size() == 1 &&
+              index.m_References[0].m_Target == unit.m_Source->m_Path &&
+              index.m_References[0].m_Span.m_Start == 2 &&
+              index.m_References[0].m_DerefNote.find("Read::deref") !=
                   std::string::npos,
           "bound method lost its target or implicit deref chain");
-  hop->text = "deref_mut";
+  hop->m_Text = "deref_mut";
   links.RefreshDerefNotes(hop);
-  Require(index.references[0].deref_note.find("Write::deref_mut") !=
+  Require(index.m_References[0].m_DerefNote.find("Write::deref_mut") !=
               std::string::npos,
           "mutability upgrade left stale hover text");
-  index.references.clear();
+  index.m_References.clear();
   links.RefreshDerefNotes(hop);
-  Require(index.references.empty(),
+  Require(index.m_References.empty(),
           "discarded reference restored during refresh");
 }
 }  // namespace

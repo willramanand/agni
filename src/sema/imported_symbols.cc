@@ -11,12 +11,12 @@ namespace Agni {
 
 const Unit::ImportedSymbol* FindImportedSymbol(const Unit& unit,
                                                const std::string& name) {
-  if (auto found = unit.imported_symbols.find(name);
-      found != unit.imported_symbols.end()) {
+  if (auto found = unit.m_ImportedSymbols.find(name);
+      found != unit.m_ImportedSymbols.end()) {
     return &found->second;
   }
-  if (auto found = unit.symbol_paths.find(name);
-      found != unit.symbol_paths.end()) {
+  if (auto found = unit.m_SymbolPaths.find(name);
+      found != unit.m_SymbolPaths.end()) {
     return &found->second;
   }
   return nullptr;
@@ -27,34 +27,34 @@ const Unit::ImportedSymbol* FindImportedSymbol(const Unit& unit,
 // + real name.
 Module* FindImportedInterface(const Program& program, const Unit& unit,
                               std::string& name) {
-  for (const auto& i : unit.module.interfaces) {
-    if (i.name == name) {
+  for (const auto& i : unit.m_Module.m_Interfaces) {
+    if (i.m_Name == name) {
       return nullptr;
     }
   }
   const auto* symbol = FindImportedSymbol(unit, name);
-  if (!symbol || symbol->kind != Unit::ImportedSymbol::Interface) {
+  if (!symbol || symbol->m_Kind != Unit::ImportedSymbol::Interface) {
     return nullptr;
   }
-  name = symbol->name;
-  return &program.units[symbol->unit]->module;
+  name = symbol->m_Name;
+  return &program.m_Units[symbol->m_Unit]->m_Module;
 }
 bool IsImportedType(const Unit& unit, const std::string& name) {
   const auto* symbol = FindImportedSymbol(unit, name);
-  return symbol && (symbol->kind == Unit::ImportedSymbol::Structure ||
-                    symbol->kind == Unit::ImportedSymbol::Enumeration ||
-                    symbol->kind == Unit::ImportedSymbol::Alias);
+  return symbol && (symbol->m_Kind == Unit::ImportedSymbol::Structure ||
+                    symbol->m_Kind == Unit::ImportedSymbol::Enumeration ||
+                    symbol->m_Kind == Unit::ImportedSymbol::Alias);
 }
 
 // A module-scope item `name` the unit declares or imports (shadows a builtin
 // bound name).
 bool HasScopeItem(const Unit& unit, const std::string& name) {
-  const auto& m = unit.module;
+  const auto& m = unit.m_Module;
   const auto named = [&](const auto& item) { return item.name == name; };
   return FindImportedSymbol(unit, name) ||
-         std::ranges::any_of(m.interfaces, named) ||
-         std::ranges::any_of(m.structures, named) ||
-         std::ranges::any_of(m.enumerations, named);
+         std::ranges::any_of(m.m_Interfaces, named) ||
+         std::ranges::any_of(m.m_Structures, named) ||
+         std::ranges::any_of(m.m_Enumerations, named);
 }
 
 }  // namespace Agni

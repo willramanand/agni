@@ -157,7 +157,7 @@ void exercise(std::string_view bytes) {
     guarded("source plan", [&] {
         Agni::Source diagnostics{(s.root / "plan.toml").string(), {}, {}};
         const std::string text(bytes);
-        if (!Agni::try_read_source_plan(diagnostics, s.root / "plan.toml", &text)) {
+        if (!Agni::TryReadSourcePlan(diagnostics, s.root / "plan.toml", &text)) {
             // A refusal is one E0005 diagnostic.
             if (diagnostics.m_Diagnostics.size() != 1 || diagnostics.m_Diagnostics[0].m_Code != "E0005") {
                 fail("source plan", "refused without its E0005 diagnostic");

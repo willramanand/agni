@@ -36,10 +36,10 @@ std::string LocateDeclSpan(const Program& program, const std::string& module,
   if (span.m_Start >= span.m_End) {
     return {};
   }
-  for (const auto& unit : program.units) {
-    if (unit && unit->module.name == module &&
-        span.m_End <= unit->source->m_Text.size()) {
-      const Location loc = unit->source->Locate(span);
+  for (const auto& unit : program.m_Units) {
+    if (unit && unit->m_Module.m_Name == module &&
+        span.m_End <= unit->m_Source->m_Text.size()) {
+      const Location loc = unit->m_Source->Locate(span);
       return loc.m_File + ":" + std::to_string(loc.m_Start.first) + ":" +
              std::to_string(loc.m_Start.second);
     }
@@ -68,72 +68,72 @@ bool PlainRule(const Program& program, const Type& t,
     return false;
   };
   const auto shown = [&] {
-    return "`" + display_diagnostic_type(program, t) + "`";
+    return "`" + DisplayDiagnosticType(program, t) + "`";
   };
-  switch (t.form) {
-    case Type::Parameter:
+  switch (t.m_Form) {
+    case Type::Form::Parameter:
       if (const auto* q =
               projection_parts(t) ? ScopeTypeParameter(program, t) : nullptr;
-          q && q->plain_bound) {
+          q && q->m_PlainBound) {
         return true;
       }
       return fail([&] {
-        return shown() + " has no `" + display_diagnostic_type(program, t) +
+        return shown() + " has no `" + DisplayDiagnosticType(program, t) +
                ": Plain` bound";
       });
-    case Type::Array: {
-      if (t.length == Type::unsized) {
+    case Type::Form::Array: {
+      if (t.m_Length == Type::k_Unsized) {
         return fail([&] { return "an unsized array view"; });
       }
       std::string inner;
-      if (PlainRule(program, *t.element, open, why ? &inner : nullptr)) {
+      if (PlainRule(program, *t.m_Element, open, why ? &inner : nullptr)) {
         return true;
       }
       return fail([&] { return "its element " + inner; });
     }
-    case Type::Pointer:
-    case Type::ConstPointer:
+    case Type::Form::Pointer:
+    case Type::Form::ConstPointer:
       return fail([&] {
         return shown() + " is a pointer (not every address is valid)";
       });
-    case Type::SharedReference:
-    case Type::MutableReference:
+    case Type::Form::SharedReference:
+    case Type::Form::MutableReference:
       return fail([&] { return shown() + " is a reference"; });
-    case Type::Interface:
+    case Type::Form::Interface:
       // R4d d1: only ever behind a reference, never a value of its own.
       return fail([&] { return shown() + " is an interface"; });
-    case Type::FnPointer:
+    case Type::Form::FnPointer:
       // R4d d2: not every address is a function (as for raw pointers).
       return fail([&] { return shown() + " is a function pointer"; });
-    case Type::Owner:
+    case Type::Form::Owner:
       return fail([&] { return shown() + " is an owner"; });
-    case Type::Optional:
+    case Type::Form::Optional:
       return fail([&] {
         return shown() + " is an optional (its tag has invalid bit patterns)";
       });
-    case Type::Result:
+    case Type::Form::Result:
       return fail([&] { return shown() + " is a result"; });
-    case Type::Tuple:
+    case Type::Form::Tuple:
       return fail([&] { return shown() + " is unresolved"; });
-    case Type::Named:
+    case Type::Form::Named:
       break;
   }
-  if (t.integer() || t.floating()) {
+  if (t.Integer() || t.Floating()) {
     return true;
   }
-  if (t.simd()) {
+  if (t.Simd()) {
     // H7.3 (D-H7.2): Plain iff no tail padding (`Simd<f32, 3>` is 16 bytes, 12
     // of data).
-    if (simd_layout(t).size * 8 ==
-        t.length * static_cast<uint64_t>(t.element->bits())) {
+    if (SimdLayout(t).m_Size * 8 ==
+        t.m_Length * static_cast<uint64_t>(t.m_Element->Bits())) {
       return true;
     }
     return fail([&] {
-      return shown() + " has tail padding (" + std::to_string(t.length) +
-             " lanes in " + std::to_string(simd_layout(t).size) + " bytes)";
+      return shown() + " has tail padding (" + std::to_string(t.m_Length) +
+             " lanes in " + std::to_string(SimdLayout(t).m_Size) + " bytes)";
     });
   }
-  const std::string name = t.name.str();
+  const std::string name = t.m_Name.Str();
   if (name == "bool") {
     return fail([&] { return "`bool` has only 2 valid bit patterns"; });
   }
@@ -148,20 +148,20 @@ bool PlainRule(const Program& program, const Type& t,
   }
   // D680: a never-dropped `Uninit<T>` holds poison until assume_init: never
   // Plain, so safe bitcast / bytes_of cannot read it.
-  if (t.traits && t.traits->never_drops) {
+  if (t.m_Traits && t.m_Traits->m_NeverDrops) {
     return fail([&] {
       return shown() + " may hold uninitialized bytes until assume_init";
     });
   }
-  if (t.traits && t.traits->parametric) {
+  if (t.m_Traits && t.m_Traits->m_Parametric) {
     return fail([&] {
       return shown() +
              " depends on a type parameter (only concrete instances can be "
              "Plain)";
     });
   }
-  if (!program.structures ||
-      program.structures->find(name) == program.structures->end()) {
+  if (!program.m_Structures ||
+      program.m_Structures->find(name) == program.m_Structures->end()) {
     return fail([&] {
       return shown() +
              " is not a struct of Plain fields (enums, views and interfaces "
@@ -169,25 +169,25 @@ bool PlainRule(const Program& program, const Type& t,
              "invalid bit patterns)";
     });
   }
-  const auto& structure = *program.structures->find(name)->second;
-  const auto* root = structure.instance_of ? structure.instance_of : &structure;
-  if (root->not_copy) {
+  const auto& structure = *program.m_Structures->find(name)->second;
+  const auto* root = structure.m_InstanceOf ? structure.m_InstanceOf : &structure;
+  if (root->m_NotCopy) {
     return fail([&] {
       const std::string at =
-          LocateDeclSpan(program, root->module_name, root->not_copy_span);
+          LocateDeclSpan(program, root->m_ModuleName, root->m_NotCopySpan);
       return shown() + " opted out of Copy" +
              (at.empty() ? std::string() : " at " + at);
     });
   }
-  if (program.strict_capability_promises && root->public_symbol &&
-      !root->tuple && !root->promised_plain) {
+  if (program.m_StrictCapabilityPromises && root->m_PublicSymbol &&
+      !root->m_Tuple && !root->m_PromisedPlain) {
     return fail(
         [&] { return shown() + " is a public type without `impl Plain`"; });
   }
-  if (structure.destructor) {
+  if (structure.m_Destructor) {
     return fail([&] { return shown() + " has a destructor"; });
   }
-  if (structure.c_union) {
+  if (structure.m_CUnion) {
     // H3.1b3: bytes past the written member are undefined (no padding-free
     // proof).
     return fail([&] { return shown() + " is a c union (members overlap)"; });
@@ -198,15 +198,15 @@ bool PlainRule(const Program& program, const Type& t,
   lowering::IrTypes types;
   uint64_t packed = 0;
   std::vector<uint64_t> sizes;
-  for (const auto& field : structure.fields) {
+  for (const auto& field : structure.m_Fields) {
     const auto named = [&] {
-      return "field `" + field.name + ": " +
-             display_diagnostic_type(program, field.type) + "`";
+      return "field `" + field.m_Name + ": " +
+             DisplayDiagnosticType(program, field.m_Type) + "`";
     };
     std::set<std::string> layout_open;
-    const auto laid = CheckedIrShape(types, program, field.type, layout_open);
+    const auto laid = CheckedIrShape(types, program, field.m_Type, layout_open);
     std::string inner;
-    if (!PlainRule(program, field.type, open, why ? &inner : nullptr)) {
+    if (!PlainRule(program, field.m_Type, open, why ? &inner : nullptr)) {
       open.erase(name);
       return fail([&] {
         return named() +
@@ -232,8 +232,8 @@ bool PlainRule(const Program& program, const Type& t,
   if (layout::HasBitfields(structure)) {
     // H3.3a: a bitfield record is Plain when its fields cover every bit.
     uint64_t bits = 0;
-    for (size_t i = 0; i < structure.fields.size(); ++i) {
-      const auto width = layout::BitWidth(structure.fields[i]);
+    for (size_t i = 0; i < structure.m_Fields.size(); ++i) {
+      const auto width = layout::BitWidth(structure.m_Fields[i]);
       bits += width != 0 ? width : sizes[i] * 8;
     }
     if (bits == size * 8) {
@@ -252,8 +252,8 @@ bool PlainRule(const Program& program, const Type& t,
   }
   // Walk the fields in offset order; the first gap is the reported one.
   std::vector<std::pair<uint64_t, size_t>> placed;
-  placed.reserve(structure.fields.size());
-  for (size_t i = 0; i < structure.fields.size(); ++i) {
+  placed.reserve(structure.m_Fields.size());
+  for (size_t i = 0; i < structure.m_Fields.size(); ++i) {
     const auto field_offset = lowering::FieldOffset(types, *whole, {i});
     if (!field_offset) {
       std::fprintf(stderr, "internal error: %.*s\n",
@@ -271,7 +271,7 @@ bool PlainRule(const Program& program, const Type& t,
       return fail([&] {
         return "padding at offset " + std::to_string(end) + " (" +
                std::to_string(offset - end) + " bytes before field `" +
-               structure.fields[index].name + "`)";
+               structure.m_Fields[index].m_Name + "`)";
       });
     }
     end = std::max(end, offset + sizes[index]);
@@ -312,67 +312,67 @@ std::string ZeroValidFailure(const Program& program, const Type& t,
     return {};
   }
   const auto shown = [&] {
-    return "`" + display_diagnostic_type(program, t) + "`";
+    return "`" + DisplayDiagnosticType(program, t) + "`";
   };
-  switch (t.form) {
-    case Type::Array:
-      if (t.length == Type::unsized) {
+  switch (t.m_Form) {
+    case Type::Form::Array:
+      if (t.m_Length == Type::k_Unsized) {
         return "an unsized array view";
       }
-      if (auto inner = ZeroValidFailure(program, *t.element, open);
+      if (auto inner = ZeroValidFailure(program, *t.m_Element, open);
           !inner.empty()) {
         return "its element " + inner;
       }
       return {};
-    case Type::Optional:
-      if (t.null_niche()) {
+    case Type::Form::Optional:
+      if (t.NullNiche()) {
         return {};  // `T*?` / `(extern C fn ..)?`: zero = None
       }
       return shown() + " is an optional (its tag has invalid bit patterns)";
-    case Type::Pointer:
-    case Type::ConstPointer:
-    case Type::FnPointer:
+    case Type::Form::Pointer:
+    case Type::Form::ConstPointer:
+    case Type::Form::FnPointer:
       return shown() + " is non-null (zero is not a valid value; use `" +
-             display_diagnostic_type(program, t) + "?`)";
-    case Type::Named:
+             DisplayDiagnosticType(program, t) + "?`)";
+    case Type::Form::Named:
       break;
     default:
       return shown() + " has no all-zero value";
   }
-  if (t.integer() || t.floating() || t.simd()) {
+  if (t.Integer() || t.Floating() || t.Simd()) {
     return {};
   }
-  const std::string name = t.name.str();
+  const std::string name = t.m_Name.Str();
   if (name == "bool" || name == "char") {
     return {};
   }
-  if (t.traits && (t.traits->never_drops || t.traits->parametric)) {
+  if (t.m_Traits && (t.m_Traits->m_NeverDrops || t.m_Traits->m_Parametric)) {
     return shown() +
            " depends on a type parameter or holds uninitialized bytes";
   }
-  if (!program.structures ||
-      program.structures->find(name) == program.structures->end()) {
+  if (!program.m_Structures ||
+      program.m_Structures->find(name) == program.m_Structures->end()) {
     return shown() +
            " has no all-zero value (enums, views and interfaces have invalid "
            "bit "
            "patterns)";
   }
-  const auto& structure = *program.structures->find(name)->second;
-  if (structure.c_enum) {
+  const auto& structure = *program.m_Structures->find(name)->second;
+  if (structure.m_CEnum) {
     return {};
   }
-  if (structure.destructor) {
+  if (structure.m_Destructor) {
     return shown() + " has a destructor";
   }
   if (!open.insert(name).second) {
     return shown() + " contains itself by value";
   }
-  for (const auto& field : structure.fields) {
-    if (auto inner = ZeroValidFailure(program, field.type, open);
+  for (const auto& field : structure.m_Fields) {
+    if (auto inner = ZeroValidFailure(program, field.m_Type, open);
         !inner.empty()) {
       open.erase(name);
-      return "field `" + field.name + ": " +
-             display_diagnostic_type(program, field.type) + "`: " + inner;
+      return "field `" + field.m_Name + ": " +
+             DisplayDiagnosticType(program, field.m_Type) + "`: " + inner;
     }
   }
   open.erase(name);

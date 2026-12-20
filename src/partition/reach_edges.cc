@@ -22,11 +22,11 @@ using reach_internal::ForEachDynConformanceMethod;
 using typed_walk::walk_reach_stmt_impl;
 
 bool TypeMentionsAnyParameter(const Type& t) {
-  return t.form == Type::Parameter || (t.traits && t.traits->parametric) ||
-         (t.form == Type::Array && t.length_expr != nullptr) ||
-         (t.element && TypeMentionsAnyParameter(*t.element)) ||
-         (t.error && TypeMentionsAnyParameter(*t.error)) ||
-         (t.params && std::ranges::any_of(*t.params, [](const Type& p) {
+  return t.m_Form == Type::Form::Parameter || (t.m_Traits && t.m_Traits->m_Parametric) ||
+         (t.m_Form == Type::Form::Array && t.m_LengthExpr != nullptr) ||
+         (t.m_Element && TypeMentionsAnyParameter(*t.m_Element)) ||
+         (t.m_Error && TypeMentionsAnyParameter(*t.m_Error)) ||
+         (t.m_Params && std::ranges::any_of(*t.m_Params, [](const Type& p) {
             return TypeMentionsAnyParameter(p);
           }));
 }
@@ -45,7 +45,7 @@ void WalkReachStmt(const Stmt& s,
 SummaryFunctionReach ExtractFunctionReach(const Program& program,
                                           const Function& f) {
   SummaryFunctionReach out;
-  out.link_name = f.link_name;
+  out.link_name = f.m_LinkName;
   std::set<std::string> callees;
   std::set<std::string, std::less<>> nominals;
   auto record_type = [&](const Type& root_type) {
@@ -60,35 +60,35 @@ SummaryFunctionReach ExtractFunctionReach(const Program& program,
       callees.emplace(link);
     }
   };
-  record_type(f.result);
-  for (const auto& p : f.parameters) {
-    record_type(p.type);
+  record_type(f.m_Result);
+  for (const auto& p : f.m_Parameters) {
+    record_type(p.m_Type);
   }
-  if (f.async_op) {
-    record_type(f.async_op->type);
+  if (f.m_AsyncOp) {
+    record_type(f.m_AsyncOp->m_Type);
   }
-  if (f.async_poll) {
-    record_link(f.async_poll->link_name);
+  if (f.m_AsyncPoll) {
+    record_link(f.m_AsyncPoll->m_LinkName);
   }
-  if (f.async_body) {
-    record_link(f.async_body->link_name);
+  if (f.m_AsyncBody) {
+    record_link(f.m_AsyncBody->m_LinkName);
   }
   auto on_expr = [&](const Expr& e) {
-    if (!e.link_name.Empty() && e.kind != Expr::Cast) {
-      record_link(e.link_name);
+    if (!e.m_LinkName.Empty() && e.m_Kind != Expr::Cast) {
+      record_link(e.m_LinkName);
     }
-    if (e.kind == Expr::Cast &&
-        (e.dyn_interface || e.type.interface_reference() ||
-         e.type.owned_closure())) {
-      for (const auto& slot : e.field_names) {
+    if (e.m_Kind == Expr::Cast &&
+        (e.m_DynInterface || e.m_Type.InterfaceReference() ||
+         e.m_Type.OwnedClosure())) {
+      for (const auto& slot : e.m_FieldNames) {
         record_link(slot);
       }
       ForEachDynConformanceMethod(
-          program, e, [&](const Function* m) { record_link(m->link_name); });
+          program, e, [&](const Function* m) { record_link(m->m_LinkName); });
     }
   };
-  if (f.body) {
-    walk_reach_stmt_impl(*f.body, on_expr, record_type);
+  if (f.m_Body) {
+    walk_reach_stmt_impl(*f.m_Body, on_expr, record_type);
   }
   out.callees.assign(callees.begin(), callees.end());
   out.nominal_types.assign(nominals.begin(), nominals.end());
@@ -107,7 +107,7 @@ const SummaryFunctionReach* ReachabilityReplay::Outgoing(
   if (found == edges->units.end()) {
     return nullptr;
   }
-  const auto entry = found->second.find(fn.link_name);
+  const auto entry = found->second.find(fn.m_LinkName);
   return entry == found->second.end() ? nullptr : &entry->second;
 }
 

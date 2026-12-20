@@ -23,10 +23,10 @@ std::optional<lowering::IrType> CheckedIrShape(lowering::IrTypes& types,
                                                std::set<std::string>& open) {
   const lowering::NamedShape named =
       [&](const Type& user) -> std::optional<lowering::IrType> {
-    if (user.name == "void") {
+    if (user.m_Name == "void") {
       return std::nullopt;
     }
-    const std::string name = user.name.str();
+    const std::string name = user.m_Name.Str();
     if (!open.insert(name).second) {
       return std::nullopt;  // a by-value cycle is refused where the type is
                             // declared

@@ -65,7 +65,7 @@ void PrintCapabilities(const TargetDescription& selected) {
                "builds_unsupported\","
                "\"target_model\":"
             << target_description_json(selected)
-            << ",\"builtin_annotations\":" << annotations::CapabilitiesJson()
+            << ",\"builtin_annotations\":" << Annotations::CapabilitiesJson()
             << ",\"targets\":"
             << TargetCapabilities()
             // H1.5 slice 5c: the --sanitize= sets this compiler builds for the

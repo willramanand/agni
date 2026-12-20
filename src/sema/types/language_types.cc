@@ -16,9 +16,9 @@ namespace Agni {
 // missing role at its use before constructing a concrete type or an instance.
 const Structure* RequireLangStruct(const Program& program, LangItem id,
                                    Source& source, Span span) {
-  const auto* declaration = program.lang_struct(id);
+  const auto* declaration = program.LangStruct(id);
   const auto& spec = LangItemSpec(id);
-  if (!declaration || declaration->type.literal_role() != spec.m_Literal) {
+  if (!declaration || declaration->m_Type.LiteralRole() != spec.m_Literal) {
     RecordThreadStop(
         source, "E0801",
         "missing shipped lang item '" + std::string(spec.Name()) + "'", span);
@@ -32,7 +32,7 @@ Type LangItemType(const Program& program, LangItem id, Source& source,
   if (HasThreadBail() || !declaration) {
     return {};
   }
-  return declaration->type;
+  return declaration->m_Type;
 }
 Type StringViewType(const Program& program, Source& source, Span span) {
   return LangItemType(program, LangItem::StringView, source, span);

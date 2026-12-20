@@ -33,61 +33,61 @@ namespace Agni {
 E Instantiator::RewriteMetaFieldCall(const Expr& e, const std::string& method,
                                      const MetaScope& scope) {
   const Field& fld = scope.kind == MetaScope::Kind::kVariantField
-                         ? scope.enumeration->variants[scope.variant_index]
-                               .fields[scope.field_index]
-                         : scope.structure->fields[scope.field_index];
+                         ? scope.enumeration->m_Variants[scope.variant_index]
+                               .m_Fields[scope.field_index]
+                         : scope.structure->m_Fields[scope.field_index];
   auto make_bool = [&](bool val) {
-    auto b = make_expr();
-    b->kind = Expr::Boolean;
-    b->span = e.span;
-    b->text = val ? "true" : "false";
-    b->constant = Wide{val ? 1 : 0};
-    b->type = Type{"bool"};
+    auto b = MakeExpr();
+    b->m_Kind = Expr::Boolean;
+    b->m_Span = e.m_Span;
+    b->m_Text = val ? "true" : "false";
+    b->m_Constant = Wide{val ? 1 : 0};
+    b->m_Type = Type{"bool"};
     return b;
   };
   auto make_usize = [&](uint64_t val) {
-    auto u = make_expr();
-    u->kind = Expr::Integer;
-    u->literal = Expr::Literal::Number;
-    u->span = e.span;
-    u->text = std::to_string(val);
-    u->constant = Wide{val};
-    u->type = Type{"usize"};
+    auto u = MakeExpr();
+    u->m_Kind = Expr::Integer;
+    u->m_Literal = Expr::Literal::Number;
+    u->m_Span = e.m_Span;
+    u->m_Text = std::to_string(val);
+    u->m_Constant = Wide{val};
+    u->m_Type = Type{"usize"};
     return u;
   };
   auto make_borrow = [&](bool is_mut, const Type& ref_type) {
-    auto deref = make_expr();
-    deref->kind = Expr::Dereference;
-    deref->span = e.span;
-    deref->type = scope.target_type;
-    deref->is_place = true;
-    deref->mutable_place = is_mut;
-    deref->args.push_back(Clone(*e.args[1]));
-    auto mem = make_expr();
-    mem->kind = Expr::Member;
-    mem->span = e.span;
-    mem->text = fld.name;
-    mem->type = scope.field_type;
-    mem->field_indices = {scope.field_index};
-    mem->is_place = true;
-    mem->mutable_place = is_mut;
-    mem->args.push_back(std::move(deref));
-    auto brw = make_expr();
-    brw->kind = Expr::Borrow;
-    brw->span = e.span;
-    brw->text = is_mut ? "&mut" : "&";
-    brw->type = ref_type;
-    brw->mutable_place = is_mut;
-    brw->args.push_back(std::move(mem));
+    auto deref = MakeExpr();
+    deref->m_Kind = Expr::Dereference;
+    deref->m_Span = e.m_Span;
+    deref->m_Type = scope.target_type;
+    deref->m_IsPlace = true;
+    deref->m_MutablePlace = is_mut;
+    deref->m_Args.push_back(Clone(*e.m_Args[1]));
+    auto mem = MakeExpr();
+    mem->m_Kind = Expr::Member;
+    mem->m_Span = e.m_Span;
+    mem->m_Text = fld.m_Name;
+    mem->m_Type = scope.field_type;
+    mem->m_FieldIndices = {scope.field_index};
+    mem->m_IsPlace = true;
+    mem->m_MutablePlace = is_mut;
+    mem->m_Args.push_back(std::move(deref));
+    auto brw = MakeExpr();
+    brw->m_Kind = Expr::Borrow;
+    brw->m_Span = e.m_Span;
+    brw->m_Text = is_mut ? "&mut" : "&";
+    brw->m_Type = ref_type;
+    brw->m_MutablePlace = is_mut;
+    brw->m_Args.push_back(std::move(mem));
     return brw;
   };
   if (method == "Field.name") {
-    auto s = make_expr();
-    s->kind = Expr::Integer;
-    s->literal = Expr::Literal::Text;
-    s->span = e.span;
-    s->text = fld.name;
-    s->type = Substitute(e.type);
+    auto s = MakeExpr();
+    s->m_Kind = Expr::Integer;
+    s->m_Literal = Expr::Literal::Text;
+    s->m_Span = e.m_Span;
+    s->m_Text = fld.m_Name;
+    s->m_Type = Substitute(e.m_Type);
     return s;
   }
   if (method == "Field.index") {
@@ -98,128 +98,128 @@ E Instantiator::RewriteMetaFieldCall(const Expr& e, const std::string& method,
         meta_field_offset(program_, scope.target_type, scope.field_index));
   }
   if (method == "Field.has") {
-    const Type ann = Substitute(e.instance_call->args[2]);
+    const Type ann = Substitute(e.m_InstanceCall->m_Args[2]);
     const bool found = std::ranges::any_of(
-        fld.user_annotations, [&](const UserAnnotation& ua) {
-          return ua.resolved_struct == ann.name.str();
+        fld.m_UserAnnotations, [&](const UserAnnotation& ua) {
+          return ua.m_ResolvedStruct == ann.m_Name.Str();
         });
     return make_bool(found);
   }
   if (method == "Field.annotation") {
-    const Type ann = Substitute(e.instance_call->args[2]);
-    const Type opt_type = Substitute(e.type);
-    for (const auto& ua : fld.user_annotations) {
-      if (ua.resolved_struct == ann.name.str() && ua.evaluated) {
-        auto p = make_expr();
-        p->kind = Expr::Present;
-        p->span = e.span;
-        p->type = opt_type;
-        p->args.push_back(clone_constant_expr(*ua.evaluated, e.span));
+    const Type ann = Substitute(e.m_InstanceCall->m_Args[2]);
+    const Type opt_type = Substitute(e.m_Type);
+    for (const auto& ua : fld.m_UserAnnotations) {
+      if (ua.m_ResolvedStruct == ann.m_Name.Str() && ua.m_Evaluated) {
+        auto p = MakeExpr();
+        p->m_Kind = Expr::Present;
+        p->m_Span = e.m_Span;
+        p->m_Type = opt_type;
+        p->m_Args.push_back(clone_constant_expr(*ua.m_Evaluated, e.m_Span));
         return p;
       }
     }
-    auto n = make_expr();
-    n->kind = Expr::Null;
-    n->span = e.span;
-    n->type = opt_type;
+    auto n = MakeExpr();
+    n->m_Kind = Expr::Null;
+    n->m_Span = e.m_Span;
+    n->m_Type = opt_type;
     return n;
   }
   if (method == "Field.is") {
-    const Type want = Substitute(e.instance_call->args[2]);
+    const Type want = Substitute(e.m_InstanceCall->m_Args[2]);
     return make_bool(scope.field_type == want);
   }
   if (method == "Field.has_default" || method == "Field.default") {
-    const Structure* own = scope.structure ? (scope.structure->instance_of
-                                                  ? scope.structure->instance_of
+    const Structure* own = scope.structure ? (scope.structure->m_InstanceOf
+                                                  ? scope.structure->m_InstanceOf
                                                   : scope.structure)
                                            : nullptr;
     const bool has_def = scope.kind == MetaScope::Kind::kStructField &&
                          own != nullptr &&
-                         scope.field_index < own->fields.size() &&
-                         own->fields[scope.field_index].has_default;
+                         scope.field_index < own->m_Fields.size() &&
+                         own->m_Fields[scope.field_index].m_HasDefault;
     if (method == "Field.has_default") {
       return make_bool(has_def);
     }
     if (!has_def) {
       Fail(current_unit_, "E0102",
-           "`meta::Field.default` called on field '" + fld.name +
+           "`meta::Field.default` called on field '" + fld.m_Name +
                "' which has no default value",
-           e.span);
-      return make_expr();
+           e.m_Span);
+      return MakeExpr();
     }
-    const std::string cname = default_constant_name(own->name, fld.name);
-    for (const auto& u : program_.units) {
-      if (u->module.name != own->module_name) {
+    const std::string cname = DefaultConstantName(own->m_Name, fld.m_Name);
+    for (const auto& u : program_.m_Units) {
+      if (u->m_Module.m_Name != own->m_ModuleName) {
         continue;
       }
-      for (const auto& c : u->module.constants) {
-        if (c.name == cname && c.expr) {
-          auto out = clone_constant_expr(*c.expr, e.span);
-          out->type = Substitute(e.type);
+      for (const auto& c : u->m_Module.m_Constants) {
+        if (c.m_Name == cname && c.m_Expr) {
+          auto out = clone_constant_expr(*c.m_Expr, e.m_Span);
+          out->m_Type = Substitute(e.m_Type);
           return out;
         }
       }
     }
     Fail(current_unit_, "E0102",
          "`meta::Field.default` could not resolve default value for field '" +
-             fld.name + "'",
-         e.span);
-    return make_expr();
+             fld.m_Name + "'",
+         e.m_Span);
+    return MakeExpr();
   }
   if (method == "Field.get" || method == "Field.get_mut") {
     const bool is_mut = method == "Field.get_mut";
-    return make_borrow(is_mut, Substitute(e.type));
+    return make_borrow(is_mut, Substitute(e.m_Type));
   }
   if (method == "Field.get_in" || method == "Field.get_mut_in") {
-    auto pm = make_expr();
-    pm->kind = Expr::PointerMethod;
-    pm->span = e.span;
-    pm->text = method == "Field.get_mut_in" ? "meta_variant_field_mut"
+    auto pm = MakeExpr();
+    pm->m_Kind = Expr::PointerMethod;
+    pm->m_Span = e.m_Span;
+    pm->m_Text = method == "Field.get_mut_in" ? "meta_variant_field_mut"
                                             : "meta_variant_field";
-    pm->type = Substitute(e.type);
-    pm->symbol = static_cast<int>(scope.variant_index);
-    pm->field_indices = {scope.field_index};
-    pm->cast_type = scope.target_type;
-    pm->args.push_back(Clone(*e.args[1]));
+    pm->m_Type = Substitute(e.m_Type);
+    pm->m_Symbol = static_cast<int>(scope.variant_index);
+    pm->m_FieldIndices = {scope.field_index};
+    pm->m_CastType = scope.target_type;
+    pm->m_Args.push_back(Clone(*e.m_Args[1]));
     return pm;
   }
   if (method == "Field.get_if_in" || method == "Field.get_mut_if_in") {
-    const Type want = Substitute(e.instance_call->args[2]);
-    const Type opt_type = Substitute(e.type);
+    const Type want = Substitute(e.m_InstanceCall->m_Args[2]);
+    const Type opt_type = Substitute(e.m_Type);
     if (scope.field_type == want) {
-      auto pm = make_expr();
-      pm->kind = Expr::PointerMethod;
-      pm->span = e.span;
-      pm->text = method == "Field.get_mut_if_in" ? "meta_variant_field_mut"
+      auto pm = MakeExpr();
+      pm->m_Kind = Expr::PointerMethod;
+      pm->m_Span = e.m_Span;
+      pm->m_Text = method == "Field.get_mut_if_in" ? "meta_variant_field_mut"
                                                  : "meta_variant_field";
-      pm->type = opt_type;
-      pm->symbol = static_cast<int>(scope.variant_index);
-      pm->field_indices = {scope.field_index};
-      pm->cast_type = scope.target_type;
-      pm->args.push_back(Clone(*e.args[1]));
+      pm->m_Type = opt_type;
+      pm->m_Symbol = static_cast<int>(scope.variant_index);
+      pm->m_FieldIndices = {scope.field_index};
+      pm->m_CastType = scope.target_type;
+      pm->m_Args.push_back(Clone(*e.m_Args[1]));
       return pm;
     }
-    auto n = make_expr();
-    n->kind = Expr::Null;
-    n->span = e.span;
-    n->type = opt_type;
+    auto n = MakeExpr();
+    n->m_Kind = Expr::Null;
+    n->m_Span = e.m_Span;
+    n->m_Type = opt_type;
     return n;
   }
   const bool is_mut = method == "Field.get_mut_if";
-  const Type want = Substitute(e.instance_call->args[2]);
-  const Type opt_type = Substitute(e.type);
+  const Type want = Substitute(e.m_InstanceCall->m_Args[2]);
+  const Type opt_type = Substitute(e.m_Type);
   if (scope.field_type == want) {
-    auto p = make_expr();
-    p->kind = Expr::Present;
-    p->span = e.span;
-    p->type = opt_type;
-    p->args.push_back(make_borrow(is_mut, *opt_type.element));
+    auto p = MakeExpr();
+    p->m_Kind = Expr::Present;
+    p->m_Span = e.m_Span;
+    p->m_Type = opt_type;
+    p->m_Args.push_back(make_borrow(is_mut, *opt_type.m_Element));
     return p;
   }
-  auto n = make_expr();
-  n->kind = Expr::Null;
-  n->span = e.span;
-  n->type = opt_type;
+  auto n = MakeExpr();
+  n->m_Kind = Expr::Null;
+  n->m_Span = e.m_Span;
+  n->m_Type = opt_type;
   return n;
 }
 

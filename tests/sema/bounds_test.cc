@@ -28,10 +28,10 @@ std::vector<GenericParam> Parameters(const Unit& unit,
                                      std::vector<std::string> bounds) {
   std::vector<GenericParam> params(1);
   auto& p = params.front();
-  p.span = {0, 1};
-  p.name = "T";
-  p.type = ScopedParameter(unit, p.span, p.name);
-  p.bounds = std::move(bounds);
+  p.m_Span = {0, 1};
+  p.m_Name = "T";
+  p.m_Type = ScopedParameter(unit, p.m_Span, p.m_Name);
+  p.m_Bounds = std::move(bounds);
   return params;
 }
 bool Rejects(Program& program, Unit& unit, std::vector<GenericParam>& params,
@@ -44,7 +44,7 @@ bool Rejects(Program& program, Unit& unit, std::vector<GenericParam>& params,
 }
 void TestLocalBounds() {
   auto program = testing::CheckModule("");
-  auto& unit = *program.units.front();
+  auto& unit = *program.m_Units.front();
   Source local;
   local.m_Text = "T";
   BodyCheckContext context;
@@ -52,27 +52,27 @@ void TestLocalBounds() {
   context.unit = &unit;
   context.task_source = &local;
   AssociatedType associated;
-  associated.bound = Parameters(unit, {"Plain"});
+  associated.m_Bound = Parameters(unit, {"Plain"});
   {
     const ScopedWorkerContext worker(context);
     auto params = Parameters(unit, {"Copy", "Copy"});
     Require(Rejects(program, unit, params, BoundSite::kLocal) &&
                 local.m_Diagnostics.at(0).m_Code == "E0101" &&
                 local.m_Diagnostics[0].m_Message == "duplicate bound 'Copy'" &&
-                unit.source->m_Diagnostics.empty(),
+                unit.m_Source->m_Diagnostics.empty(),
             "worker wrote a bound diagnostic to the shared source");
     ClearThreadBail();
     (void)AssociatedTypeBound(program, unit, associated);
     const bool deferred = CurrentThreadBail() == ThreadBailKind::Deferred;
     ClearThreadBail();
     Require(
-        deferred && context.defer_non_instance && !associated.bound_resolved,
+        deferred && context.defer_non_instance && !associated.m_BoundResolved,
         "worker mutated the associated bound cache");
   }
   auto outer = Parameters(unit, {});
   const TypeParameters scope(program, outer);
   const auto* resolved = AssociatedTypeBound(program, unit, associated);
-  Require(resolved && resolved->plain_bound && associated.bound_resolved &&
+  Require(resolved && resolved->m_PlainBound && associated.m_BoundResolved &&
               ActiveTypeParameters(program) == &outer,
           "serial replay lost parameter context or resolved bound");
   {
@@ -81,7 +81,7 @@ void TestLocalBounds() {
             "worker did not reuse resolved associated bound");
   }
   AssociatedType invalid;
-  invalid.bound = Parameters(unit, {"Linear"});
+  invalid.m_Bound = Parameters(unit, {"Linear"});
   ClearThreadBail();
   AssociatedTypeBound(program, unit, invalid);
   const bool rejected = CurrentThreadBail() == ThreadBailKind::Stop;
@@ -91,72 +91,72 @@ void TestLocalBounds() {
 }
 void TestDeclaredBounds() {
   auto program = testing::CheckModule("");
-  auto& unit = *program.units.front();
-  auto& iface = unit.module.interfaces.emplace_back();
-  iface.name = "Old";
-  iface.module_name = unit.module.name;
-  auto& annotation = iface.annotations.emplace_back();
-  annotation.space = "lint";
-  annotation.name = "deprecated";
+  auto& unit = *program.m_Units.front();
+  auto& iface = unit.m_Module.m_Interfaces.emplace_back();
+  iface.m_Name = "Old";
+  iface.m_ModuleName = unit.m_Module.m_Name;
+  auto& annotation = iface.m_Annotations.emplace_back();
+  annotation.m_Space = "lint";
+  annotation.m_Name = "deprecated";
   auto params = Parameters(unit, {"Old"});
   ResolveBounds(program, unit, params, BoundSite::kLocal);
-  Require(params[0].interfaces.size() == 1 && unit.source->m_Warnings.empty(),
+  Require(params[0].m_Interfaces.size() == 1 && unit.m_Source->m_Warnings.empty(),
           "local interface resolution changed");
   ResolveBounds(program, unit, params, BoundSite::kType);
-  Require(params[0].interfaces.size() == 1 &&
-              unit.source->m_Warnings.at(0).m_Code == "W0937",
+  Require(params[0].m_Interfaces.size() == 1 &&
+              unit.m_Source->m_Warnings.at(0).m_Code == "W0937",
           "declaration lost interface deprecation");
-  params[0].bounds.clear();
-  params[0].copy_bound = true;
-  params[0].type.traits.reset();
+  params[0].m_Bounds.clear();
+  params[0].m_CopyBound = true;
+  params[0].m_Type.m_Traits.reset();
   ResolveBounds(program, unit, params, BoundSite::kLocal);
-  Require(!params[0].type.traits,
+  Require(!params[0].m_Type.m_Traits,
           "local projection reset its precomputed traits");
   ResolveBounds(program, unit, params, BoundSite::kFunction);
-  Require(params[0].type.traits && params[0].type.traits->copyable,
+  Require(params[0].m_Type.m_Traits && params[0].m_Type.m_Traits->m_Copyable,
           "declaration did not synchronize the inherited projection");
 }
 void TestClosureBounds() {
   auto program = testing::CheckModule("");
-  auto& unit = *program.units.front();
+  auto& unit = *program.m_Units.front();
   auto params = Parameters(unit, {"FnOnce"});
-  params[0].fn_bound = Type::function_pointer({}, Type{"u32"});
+  params[0].m_FnBound = Type::FunctionPointer({}, Type{"u32"});
   ResolveBounds(program, unit, params, BoundSite::kFunction);
-  Require(params[0].fn_bound_once && params[0].fn_signature &&
-              params[0].type.borrow_parameter(),
+  Require(params[0].m_FnBoundOnce && params[0].m_FnSignature &&
+              params[0].m_Type.BorrowParameter(),
           "function lost its closure signature");
-  params[0].bounds.push_back("Transfer");
+  params[0].m_Bounds.push_back("Transfer");
   ResolveBounds(program, unit, params, BoundSite::kRefStruct);
-  Require(params[0].fn_bound_once && params[0].transfer_bound &&
-              !params[0].type.borrow_parameter(),
+  Require(params[0].m_FnBoundOnce && params[0].m_TransferBound &&
+              !params[0].m_Type.BorrowParameter(),
           "transfer closure implied a borrow");
   Require(Rejects(program, unit, params, BoundSite::kLocal) &&
-              unit.source->m_Diagnostics.back().m_Code == "E0901",
+              unit.m_Source->m_Diagnostics.back().m_Code == "E0901",
           "local bound accepted a closure");
   Require(Rejects(program, unit, params, BoundSite::kType) &&
-              unit.source->m_Diagnostics.back().m_Code == "E0901",
+              unit.m_Source->m_Diagnostics.back().m_Code == "E0901",
           "ordinary structure accepted a closure");
 }
 void TestAsyncProjections() {
   auto program = testing::CheckModule("");
-  auto& unit = *program.units.front();
+  auto& unit = *program.m_Units.front();
   auto params = Parameters(unit, {});
   Interface iface;
-  auto& associated = iface.types.emplace_back();
-  associated.name = "Item";
-  associated.ref = true;
-  auto& method = iface.requirements.emplace_back();
-  method.name = "get";
-  method.async_function = true;
-  method.parameters.emplace_back().type = Type{"Self.Item"};
+  auto& associated = iface.m_Types.emplace_back();
+  associated.m_Name = "Item";
+  associated.m_Ref = true;
+  auto& method = iface.m_Requirements.emplace_back();
+  method.m_Name = "get";
+  method.m_AsyncFunction = true;
+  method.m_Parameters.emplace_back().m_Type = Type{"Self.Item"};
   const TypeParameters scope(program, params);
-  AppendAsyncOpProjections(program, params[0], params[0].type, &unit, iface, {},
+  AppendAsyncOpProjections(program, params[0], params[0].m_Type, &unit, iface, {},
                            "T.");
-  const auto& projected = params[0].projections.at(0);
-  Require(projected.name == "T.get.Op" && projected.type.borrow_parameter() &&
+  const auto& projected = params[0].m_Projections.at(0);
+  Require(projected.m_Name == "T.get.Op" && projected.m_Type.BorrowParameter() &&
               ActiveTypeParameters(program) == &params,
           "async projection lost associated borrows or scope");
-  iface.poisoned = true;
+  iface.m_Poisoned = true;
   Require(!AsyncRequirementBorrows(program, &unit, iface, method),
           "poisoned async requirement reported borrows");
 }

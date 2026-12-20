@@ -25,21 +25,21 @@ namespace {
 using testing::Require;
 void TestFacts() {
   Program program;
-  program.type_facts =
+  program.m_TypeFacts =
       std::make_unique<std::unordered_map<uint64_t, TypeFacts>>();
   TypeFacts scratch;
   Type value{"i32"};
   Require(&LookupTypeFacts(program, value, scratch) == &scratch &&
-              program.type_facts->empty(),
+              program.m_TypeFacts->empty(),
           "published facts before traits settled");
-  program.traits_final = true;
-  program.instance_nesting = 1;
+  program.m_TraitsFinal = true;
+  program.m_InstanceNesting = 1;
   Require(&LookupTypeFacts(program, value, scratch) == &scratch &&
-              program.type_facts->empty(),
+              program.m_TypeFacts->empty(),
           "published facts for an unfinished instance");
-  program.instance_nesting = 0;
+  program.m_InstanceNesting = 0;
   auto& serial = LookupTypeFacts(program, value, scratch);
-  Require(&serial != &scratch && serial.parameter_free && !serial.layout,
+  Require(&serial != &scratch && serial.m_ParameterFree && !serial.m_Layout,
           "missing serial memo");
   BodyCheckContext context;
   {
@@ -48,18 +48,18 @@ void TestFacts() {
     Require(&local != &serial && &local != &scratch &&
                 context.local_type_facts.size() == 1,
             "incomplete shared entry escaped into worker");
-    Require(MemoizedLayout(program, value).size == 4 && local.layout &&
-                !serial.layout,
+    Require(MemoizedLayout(program, value).m_Size == 4 && local.m_Layout &&
+                !serial.m_Layout,
             "worker wrote shared layout");
     Type nominal{"test.Named"};
-    context.layout_cache.layouts.emplace(nominal.name, StorageLayout{16, 8});
-    Require(MemoizedLayout(program, nominal).size == 16 &&
-                program.type_facts->size() == 1,
+    context.layout_cache.layouts.emplace(nominal.m_Name, StorageLayout{16, 8});
+    Require(MemoizedLayout(program, nominal).m_Size == 16 &&
+                program.m_TypeFacts->size() == 1,
             "worker layout did not remain local");
   }
-  serial.layout = StorageLayout{4, 4};
-  serial.storage_valid = true;
-  serial.nominal_results = 0;
+  serial.m_Layout = StorageLayout{4, 4};
+  serial.m_StorageValid = true;
+  serial.m_NominalResults = 0;
   {
     BodyCheckContext reader;
     const ScopedWorkerContext worker(reader);
@@ -70,11 +70,11 @@ void TestFacts() {
 }
 void TestAccounting() {
   Program program;
-  program.units.push_back(testing::ParseModule("", "test", false));
-  auto& root = *program.units.front();
-  program.checking_unit = &root;
-  const Type inner = Type::result(Type{"i32"}, Type{"u64"});
-  const Type outer = Type::result(inner, inner);
+  program.m_Units.push_back(testing::ParseModule("", "test", false));
+  auto& root = *program.m_Units.front();
+  program.m_CheckingUnit = &root;
+  const Type inner = Type::Result(Type{"i32"}, Type{"u64"});
+  const Type outer = Type::Result(inner, inner);
   Source worker_source;
   BodyCheckContext context;
   context.unit = &root;
@@ -83,41 +83,41 @@ void TestAccounting() {
   {
     const ScopedWorkerContext worker(context);
     Require(ResultPositions(program, outer) == 3 &&
-                !program.result_position_memo &&
+                !program.m_ResultPositionMemo &&
                 context.local_result_position_memo.size() == 2,
             "worker missed multiplicity or retained result memo");
     SpendResultPositions(program, worker_source, 3);
     Require(context.delta_alias_result_positions == 3 &&
                 context.delta_root_result_positions == 3 &&
-                !program.alias_result_positions &&
-                !root.package_result_positions,
+                !program.m_AliasResultPositions &&
+                !root.m_PackageResultPositions,
             "worker charge escaped");
   }
   Require(ResultPositions(program, outer) == 3 &&
-              program.result_position_memo->size() == 2,
+              program.m_ResultPositionMemo->size() == 2,
           "serial count changed");
-  SpendResultPositions(program, *root.source, 3);
-  Require(program.root_result_positions == 3 &&
-              root.package_result_positions == 3 &&
-              program.alias_result_positions == 3,
+  SpendResultPositions(program, *root.m_Source, 3);
+  Require(program.m_RootResultPositions == 3 &&
+              root.m_PackageResultPositions == 3 &&
+              program.m_AliasResultPositions == 3,
           "root package charged incorrectly");
-  root.shipped_std = true;
-  SpendResultPositions(program, *root.source, SIZE_MAX);
-  Require(program.root_result_positions == SIZE_MAX &&
-              root.package_result_positions == 3 &&
-              program.std_result_positions == SIZE_MAX &&
-              program.alias_result_positions == SIZE_MAX,
+  root.m_ShippedStd = true;
+  SpendResultPositions(program, *root.m_Source, SIZE_MAX);
+  Require(program.m_RootResultPositions == SIZE_MAX &&
+              root.m_PackageResultPositions == 3 &&
+              program.m_StdResultPositions == SIZE_MAX &&
+              program.m_AliasResultPositions == SIZE_MAX,
           "standard unit accounting failed to saturate");
 }
 void TestLinearScope() {
   Program program;
   Source source;
   Type param{"T"};
-  param.form = Type::Parameter;
-  const Type array = Type::array(param, 2);
+  param.m_Form = Type::Form::Parameter;
+  const Type array = Type::Array(param, 2);
   std::vector<GenericParam> parameters(1);
-  parameters.front().type = param;
-  parameters.front().linear = true;
+  parameters.front().m_Type = param;
+  parameters.front().m_Linear = true;
   ClearThreadBail();
   {
     const TypeParameters scope(program, parameters);
@@ -136,7 +136,7 @@ void TestLinearScope() {
   Require(rejected && source.m_Diagnostics.size() == 1 &&
               source.m_Diagnostics[0].m_Code == "E0901",
           "lost linear array diagnostic");
-  Require(!program.type_parameters && !UninitLinearArrayScope::Enabled() &&
+  Require(!program.m_TypeParameters && !UninitLinearArrayScope::Enabled() &&
               !HoldsLinearParameter(program, array),
           "scope leaked into following check");
 }

@@ -32,21 +32,21 @@ using daemon_internal::WallNowNs;
 bool DaemonCaptureSingleWarmStamp(const Unit& u, size_t source_limit,
                                   WarmUnitStamp& stamp) {
   stamp = WarmUnitStamp{};
-  if (!u.source) {
+  if (!u.m_Source) {
     return false;
   }
   const int64_t now_ns = WallNowNs();
-  const fs::path upath(u.source->m_Path);
+  const fs::path upath(u.m_Source->m_Path);
   const auto st = QueryFileStat(upath);
-  if (!st || st->m_Size != u.source->m_Text.size()) {
+  if (!st || st->m_Size != u.m_Source->m_Text.size()) {
     return false;
   }
-  const Digest compiled_digest = HashBytes(u.source->m_Text);
+  const Digest compiled_digest = HashBytes(u.m_Source->m_Text);
   // Reject mid-build edits (B1): unless we captured `read_stat` before reading
   // AND it still matches `st` AND `st` is safely outside the 2s mtime/ctime
   // racy window, re-read disk bytes right now and confirm both content digest
   // and post-read stat match!
-  const bool fast_verified = u.origin.m_ReadStat && *u.origin.m_ReadStat == *st &&
+  const bool fast_verified = u.m_Origin.m_ReadStat && *u.m_Origin.m_ReadStat == *st &&
                              StatOutsideRacyWindow(*st, now_ns);
   if (!fast_verified) {
     const auto disk = ReadBounded(upath, source_limit);
@@ -56,24 +56,24 @@ bool DaemonCaptureSingleWarmStamp(const Unit& u, size_t source_limit,
       return false;
     }
   }
-  stamp.canonical_path = u.source->m_Path;
+  stamp.canonical_path = u.m_Source->m_Path;
   stamp.stat = *st;
   stamp.stored_at_ns = now_ns;
   stamp.compiled_raw_digest = compiled_digest;
-  for (const auto& emb : u.embedded) {
-    const fs::path epath(emb.path);
+  for (const auto& emb : u.m_Embedded) {
+    const fs::path epath(emb.m_Path);
     const auto est = QueryFileStat(epath);
-    if (!est || est->m_Size != emb.bytes.size()) {
+    if (!est || est->m_Size != emb.m_Bytes.size()) {
       return false;
     }
-    const Digest emb_digest = HashBytes(emb.bytes);
+    const Digest emb_digest = HashBytes(emb.m_Bytes);
     const auto disk = ReadBounded(epath, EmbedSizeLimit());
     const auto est_after = QueryFileStat(epath);
     if (disk.m_Status != BoundedRead::Status::Ok || !est_after || *est_after != *est ||
         HashBytes(disk.m_Text) != emb_digest) {
       return false;
     }
-    stamp.embedded_stats.emplace_back(emb.path, *est, emb_digest);
+    stamp.embedded_stats.emplace_back(emb.m_Path, *est, emb_digest);
   }
   return true;
 }
@@ -81,13 +81,13 @@ bool DaemonCaptureSingleWarmStamp(const Unit& u, size_t source_limit,
 bool DaemonCaptureWarmNonRootStamps(const Program& program, size_t source_limit,
                                     std::vector<WarmUnitStamp>& out) {
   out.clear();
-  if (program.units.size() < 2) {
+  if (program.m_Units.size() < 2) {
     return false;
   }
-  out.reserve(program.units.size() - 1);
-  for (size_t i = 1; i < program.units.size(); ++i) {
+  out.reserve(program.m_Units.size() - 1);
+  for (size_t i = 1; i < program.m_Units.size(); ++i) {
     WarmUnitStamp stamp;
-    if (!DaemonCaptureSingleWarmStamp(*program.units[i], source_limit, stamp)) {
+    if (!DaemonCaptureSingleWarmStamp(*program.m_Units[i], source_limit, stamp)) {
       out.clear();
       return false;
     }
@@ -100,25 +100,25 @@ bool DaemonDiffWarmProgram(const WarmProgramEntry& entry,
                            const Source& root_source, size_t source_limit,
                            size_t workers, WarmProgramDiff& diff) {
   diff = WarmProgramDiff{};
-  if (!entry.program || entry.program->units.size() < 2 ||
-      entry.non_root_stamps.size() + 1 != entry.program->units.size()) {
+  if (!entry.program || entry.program->m_Units.size() < 2 ||
+      entry.non_root_stamps.size() + 1 != entry.program->m_Units.size()) {
     return false;
   }
-  const auto& root = *entry.program->units[0];
-  if (!root.module.embeds.empty()) {
+  const auto& root = *entry.program->m_Units[0];
+  if (!root.m_Module.m_Embeds.empty()) {
     return false;
   }
   // The loader also records bypassed re-export modules as embedded inputs.
   // A root with explicit embeds is ineligible, but unchanged re-exports are
   // safe to reuse. Validate their actual bytes on every edit (no root stamp).
-  for (const auto& hop : root.embedded) {
-    const fs::path path(hop.path);
+  for (const auto& hop : root.m_Embedded) {
+    const fs::path path(hop.m_Path);
     const auto before = QueryFileStat(path);
-    if (!before || before->m_Size != hop.bytes.size()) {
+    if (!before || before->m_Size != hop.m_Bytes.size()) {
       return false;
     }
     const auto disk = ReadBounded(path, source_limit);
-    if (disk.m_Status != BoundedRead::Status::Ok || disk.m_Text != hop.bytes ||
+    if (disk.m_Status != BoundedRead::Status::Ok || disk.m_Text != hop.m_Bytes ||
         QueryFileStat(path) != before) {
       return false;
     }
@@ -143,13 +143,13 @@ bool DaemonDiffWarmProgram(const WarmProgramEntry& entry,
       return false;
     }
     const auto& stamp = entry.non_root_stamps[idx];
-    const auto& unit = *entry.program->units[idx + 1];
-    if (!unit.source) {
+    const auto& unit = *entry.program->m_Units[idx + 1];
+    if (!unit.m_Source) {
       ok.store(false, std::memory_order_relaxed);
       return false;
     }
     // Embedded files must all remain identical; any change forces a full miss.
-    if (stamp.embedded_stats.size() != unit.embedded.size()) {
+    if (stamp.embedded_stats.size() != unit.m_Embedded.size()) {
       ok.store(false, std::memory_order_relaxed);
       return false;
     }
@@ -165,7 +165,7 @@ bool DaemonDiffWarmProgram(const WarmProgramEntry& entry,
         const auto read = ReadBounded(fs::path(epath), EmbedSizeLimit());
         if (read.m_Status != BoundedRead::Status::Ok ||
             HashBytes(read.m_Text) != edigest ||
-            read.m_Text != unit.embedded[e].bytes) {
+            read.m_Text != unit.m_Embedded[e].m_Bytes) {
           ok.store(false, std::memory_order_relaxed);
           return false;
         }
@@ -195,7 +195,7 @@ bool DaemonDiffWarmProgram(const WarmProgramEntry& entry,
     }
     const Digest raw_digest = HashBytes(read.m_Text);
     if (raw_digest == stamp.compiled_raw_digest &&
-        read.m_Text == unit.source->m_Text) {
+        read.m_Text == unit.m_Source->m_Text) {
       // Bytes unchanged (touch or racily-clean match): refresh stat +
       // stored_at_ns so this clean file can re-enter the zero-read stat fast
       // path once outside the 2s window.
@@ -208,7 +208,7 @@ bool DaemonDiffWarmProgram(const WarmProgramEntry& entry,
       return true;
     }
     // Content changed! Shipped stdlib edits always force a full miss.
-    if (unit.shipped_std) {
+    if (unit.m_ShippedStd) {
       ok.store(false, std::memory_order_relaxed);
       return false;
     }

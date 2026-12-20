@@ -16,14 +16,14 @@ using testing::Require;
 void TestAnnotationTargets() {
   const auto program = CheckModule(
       R"(enum Color {red,blue,} struct Inner{a:u8;} @meta::annotation("struct","enum","field","variant","fn") struct Tag {flags:u8[3];inner:Inner;color:Color;})");
-  const auto& records = program.units[0]->module.structures;
-  Require(records.at(0).meta_annotation_targets == 0 &&
-              records.at(1).meta_annotation_targets == 31 &&
-              !records.at(1).poisoned,
+  const auto& records = program.m_Units[0]->m_Module.m_Structures;
+  Require(records.at(0).m_MetaAnnotationTargets == 0 &&
+              records.at(1).m_MetaAnnotationTargets == 31 &&
+              !records.at(1).m_Poisoned,
           "annotation target mask or nested field representation changed");
   const auto field =
       CheckModule(R"(@meta::annotation("field") struct Tag {bits:u8;})");
-  Require(field.units[0]->module.structures.at(0).meta_annotation_targets == 4,
+  Require(field.m_Units[0]->m_Module.m_Structures.at(0).m_MetaAnnotationTargets == 4,
           "field annotation target changed");
 }
 
@@ -31,13 +31,13 @@ void Reject(std::string_view body, std::string_view code,
             std::string_view message, size_t start, size_t end,
             uint8_t targets) {
   const auto program = CheckModule(body, true);
-  const auto& unit = *program.units[0];
-  const auto& error = unit.source->m_Diagnostics.at(0);
+  const auto& unit = *program.m_Units[0];
+  const auto& error = unit.m_Source->m_Diagnostics.at(0);
   Require(error.m_Code == code && error.m_Message == message &&
               error.m_Span.m_Start == start && error.m_Span.m_End == end,
           "annotation diagnostic changed");
-  const auto& tag = unit.module.structures.at(0);
-  Require(tag.poisoned && tag.meta_annotation_targets == targets,
+  const auto& tag = unit.m_Module.m_Structures.at(0);
+  Require(tag.m_Poisoned && tag.m_MetaAnnotationTargets == targets,
           "target registration moved across declaration failure");
 }
 

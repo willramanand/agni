@@ -10,12 +10,12 @@ namespace Agni
 {
 struct Unit;
 struct SourcePlan;
-namespace modules_internal
+namespace ModulesInternal
 {
 // Resolve active file and directory literals in source order. Each failed
 // literal reports its own diagnostic and leaves an empty recovered node.
-[[nodiscard]] LoadOutcome ResolveEmbeds(Unit& unit, const std::filesystem::path& moduleRoot,
-                                        const SourcePlan* sourcePlan,
-                                        std::vector<InputProbe>& inputLog);
-} // namespace modules_internal
+[[nodiscard]]
+auto ResolveEmbeds(Unit& unit, const std::filesystem::path& moduleRoot, const SourcePlan* sourcePlan,
+                   std::vector<InputProbe>& inputLog) -> LoadOutcome;
+} // namespace ModulesInternal
 } // namespace Agni

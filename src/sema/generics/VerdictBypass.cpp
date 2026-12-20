@@ -37,17 +37,17 @@ namespace
 auto BuildFunctionUnitMap(const Program& program) -> std::unordered_map<const Function*, size_t>
 {
     std::unordered_map<const Function*, size_t> map;
-    for (size_t u = 0; u < program.units.size(); ++u)
+    for (size_t u = 0; u < program.m_Units.size(); ++u)
     {
-        if (!program.units[u])
+        if (!program.m_Units[u])
         {
             continue;
         }
-        for (const auto& f : program.units[u]->module.functions)
+        for (const auto& f : program.m_Units[u]->m_Module.m_Functions)
         {
             map.emplace(&f, u);
         }
-        for (const auto& fp : program.units[u]->module.synthesized_methods)
+        for (const auto& fp : program.m_Units[u]->m_Module.m_SynthesizedMethods)
         {
             if (fp)
             {
@@ -61,41 +61,41 @@ auto BuildFunctionUnitMap(const Program& program) -> std::unordered_map<const Fu
 } // namespace
 VerdictBypassContext::VerdictBypassContext(Program& owner) : m_Program(owner)
 {
-    if (m_Program.verified_instance_verdicts.empty())
+    if (m_Program.m_VerifiedInstanceVerdicts.empty())
     {
         return;
     }
     m_FunctionUnits = BuildFunctionUnitMap(m_Program);
-    for (size_t u = 0; u < m_Program.units.size(); ++u)
+    for (size_t u = 0; u < m_Program.m_Units.size(); ++u)
     {
-        if (!m_Program.units[u])
+        if (!m_Program.m_Units[u])
         {
             continue;
         }
-        const auto& mod = m_Program.units[u]->module;
+        const auto& mod = m_Program.m_Units[u]->m_Module;
         m_ModuleUnits.emplace(&mod, u);
-        for (const auto& s : mod.structures)
+        for (const auto& s : mod.m_Structures)
         {
-            if (!s.type.name.empty())
+            if (!s.m_Type.m_Name.Empty())
             {
-                m_NominalUnits.emplace(s.type.name.str(), u);
+                m_NominalUnits.emplace(s.m_Type.m_Name.Str(), u);
             }
         }
-        for (const auto& e : mod.enumerations)
+        for (const auto& e : mod.m_Enumerations)
         {
-            if (!e.type.name.empty())
+            if (!e.m_Type.m_Name.Empty())
             {
-                m_NominalUnits.emplace(e.type.name.str(), u);
+                m_NominalUnits.emplace(e.m_Type.m_Name.Str(), u);
             }
         }
-        for (const auto& iface : mod.interfaces)
+        for (const auto& iface : mod.m_Interfaces)
         {
             m_InterfaceUnits.emplace(&iface, u);
         }
     }
     auto addImplementation = [&](const std::string& target_name, size_t u)
     {
-        if (target_name.empty() || u >= m_Program.units.size())
+        if (target_name.empty() || u >= m_Program.m_Units.size())
         {
             return;
         }
@@ -105,35 +105,35 @@ VerdictBypassContext::VerdictBypassContext(Program& owner) : m_Program(owner)
             list.push_back(u);
         }
     };
-    for (const auto& [key, mod] : m_Program.conformance_homes)
+    for (const auto& [key, mod] : m_Program.m_ConformanceHomes)
     {
         if (const auto mit = m_ModuleUnits.find(mod); mit != m_ModuleUnits.end())
         {
             addImplementation(std::get<1>(key), mit->second);
         }
     }
-    for (const auto& [key, entry] : m_Program.conformance_methods)
+    for (const auto& [key, entry] : m_Program.m_ConformanceMethods)
     {
         if (const auto mit = m_ModuleUnits.find(entry.second); mit != m_ModuleUnits.end())
         {
             addImplementation(std::get<1>(key), mit->second);
         }
     }
-    for (size_t u = 0; u < m_Program.units.size(); ++u)
+    for (size_t u = 0; u < m_Program.m_Units.size(); ++u)
     {
-        if (!m_Program.units[u])
+        if (!m_Program.m_Units[u])
         {
             continue;
         }
-        for (const auto& sr : m_Program.units[u]->module.statement_records)
+        for (const auto& sr : m_Program.m_Units[u]->m_Module.m_StatementRecords)
         {
-            if (sr.resolved_target && !sr.resolved_target->name.empty())
+            if (sr.m_ResolvedTarget && !sr.m_ResolvedTarget->m_Name.Empty())
             {
-                addImplementation(sr.resolved_target->name.str(), u);
+                addImplementation(sr.m_ResolvedTarget->m_Name.Str(), u);
             }
-            else if (!sr.target.name.empty())
+            else if (!sr.m_Target.m_Name.Empty())
             {
-                addImplementation(sr.target.name.str(), u);
+                addImplementation(sr.m_Target.m_Name.Str(), u);
             }
         }
     }
@@ -141,24 +141,24 @@ VerdictBypassContext::VerdictBypassContext(Program& owner) : m_Program(owner)
 
 auto VerdictBypassContext::UnitUnchanged(size_t unit) const -> bool
 {
-    if (unit >= m_Program.units.size() || !m_Program.units[unit])
+    if (unit >= m_Program.m_Units.size() || !m_Program.m_Units[unit])
     {
         return false;
     }
-    if (m_Program.units[unit]->snapshot_hydrated)
+    if (m_Program.m_Units[unit]->m_SnapshotHydrated)
     {
         return true;
     }
-    if (!m_Program.body_summaries || !m_Program.body_summaries->Skips(unit) ||
-        unit >= m_Program.body_summaries->predict.size() || unit >= m_Program.body_summaries->used.size() ||
-        !m_Program.body_summaries->used[unit])
+    if (!m_Program.m_BodySummaries || !m_Program.m_BodySummaries->Skips(unit) ||
+        unit >= m_Program.m_BodySummaries->m_Predict.size() || unit >= m_Program.m_BodySummaries->m_Used.size() ||
+        !m_Program.m_BodySummaries->m_Used[unit])
     {
         return false;
     }
     // Only treat the unit unchanged for generic verdicts when its full upstream
     // surface prediction matches (`by_predict`), never on a partial `by_source`
     // facet cutoff.
-    return DigestEqual(m_Program.body_summaries->used[unit]->predict, m_Program.body_summaries->predict[unit]);
+    return DigestEqual(m_Program.m_BodySummaries->m_Used[unit]->m_Predict, m_Program.m_BodySummaries->m_Predict[unit]);
 }
 
 auto VerdictBypassContext::NominalOwnerUnit(const Type& t, const Structure*& outStructure,
@@ -166,40 +166,40 @@ auto VerdictBypassContext::NominalOwnerUnit(const Type& t, const Structure*& out
 {
     outStructure = nullptr;
     outEnumeration = nullptr;
-    if (m_Program.structures)
+    if (m_Program.m_Structures)
     {
-        if (const auto sit = m_Program.structures->find(t.name.str());
-            sit != m_Program.structures->end() && sit->second)
+        if (const auto sit = m_Program.m_Structures->find(t.m_Name.Str());
+            sit != m_Program.m_Structures->end() && sit->second)
         {
-            outStructure = sit->second->instance_of ? sit->second->instance_of : sit->second;
+            outStructure = sit->second->m_InstanceOf ? sit->second->m_InstanceOf : sit->second;
         }
     }
-    if (m_Program.enumerations)
+    if (m_Program.m_Enumerations)
     {
-        if (const auto eit = m_Program.enumerations->find(t.name.str());
-            eit != m_Program.enumerations->end() && eit->second)
+        if (const auto eit = m_Program.m_Enumerations->find(t.m_Name.Str());
+            eit != m_Program.m_Enumerations->end() && eit->second)
         {
-            outEnumeration = eit->second->instance_of ? eit->second->instance_of : eit->second;
+            outEnumeration = eit->second->m_InstanceOf ? eit->second->m_InstanceOf : eit->second;
         }
     }
-    if (const auto nit = m_NominalUnits.find(t.name.str()); nit != m_NominalUnits.end())
+    if (const auto nit = m_NominalUnits.find(t.m_Name.Str()); nit != m_NominalUnits.end())
     {
         return nit->second;
     }
     if (outStructure)
     {
-        if (!outStructure->type.name.empty())
+        if (!outStructure->m_Type.m_Name.Empty())
         {
-            if (const auto nit = m_NominalUnits.find(outStructure->type.name.str()); nit != m_NominalUnits.end())
+            if (const auto nit = m_NominalUnits.find(outStructure->m_Type.m_Name.Str()); nit != m_NominalUnits.end())
             {
                 return nit->second;
             }
         }
-        if (outStructure->generic_unit)
+        if (outStructure->m_GenericUnit)
         {
-            for (size_t u = 0; u < m_Program.units.size(); ++u)
+            for (size_t u = 0; u < m_Program.m_Units.size(); ++u)
             {
-                if (m_Program.units[u].get() == outStructure->generic_unit)
+                if (m_Program.m_Units[u].get() == outStructure->m_GenericUnit)
                 {
                     return u;
                 }
@@ -208,18 +208,18 @@ auto VerdictBypassContext::NominalOwnerUnit(const Type& t, const Structure*& out
     }
     if (outEnumeration)
     {
-        if (!outEnumeration->type.name.empty())
+        if (!outEnumeration->m_Type.m_Name.Empty())
         {
-            if (const auto nit = m_NominalUnits.find(outEnumeration->type.name.str()); nit != m_NominalUnits.end())
+            if (const auto nit = m_NominalUnits.find(outEnumeration->m_Type.m_Name.Str()); nit != m_NominalUnits.end())
             {
                 return nit->second;
             }
         }
-        if (outEnumeration->generic_unit)
+        if (outEnumeration->m_GenericUnit)
         {
-            for (size_t u = 0; u < m_Program.units.size(); ++u)
+            for (size_t u = 0; u < m_Program.m_Units.size(); ++u)
             {
-                if (m_Program.units[u].get() == outEnumeration->generic_unit)
+                if (m_Program.m_Units[u].get() == outEnumeration->m_GenericUnit)
                 {
                     return u;
                 }
@@ -249,30 +249,30 @@ auto VerdictBypassContext::TypeUnchanged(const Type& t, std::unordered_set<std::
     {
         return false;
     }
-    if (t.form == Type::Named)
+    if (t.m_Form == Type::Form::Named)
     {
         const Structure* st = nullptr;
         const Enumeration* en = nullptr;
         const size_t owner = NominalOwnerUnit(t, st, en);
-        if (owner == SIZE_MAX || !UnitUnchanged(owner) || !ImplUnitsUnchanged(t.name.str()))
+        if (owner == SIZE_MAX || !UnitUnchanged(owner) || !ImplUnitsUnchanged(t.m_Name.Str()))
         {
             return false;
         }
-        if (st && !st->type.name.empty() && !ImplUnitsUnchanged(st->type.name.str()))
+        if (st && !st->m_Type.m_Name.Empty() && !ImplUnitsUnchanged(st->m_Type.m_Name.Str()))
         {
             return false;
         }
-        if (en && !en->type.name.empty() && !ImplUnitsUnchanged(en->type.name.str()))
+        if (en && !en->m_Type.m_Name.Empty() && !ImplUnitsUnchanged(en->m_Type.m_Name.Str()))
         {
             return false;
         }
-        if (visitedNominals.insert(t.name.str()).second)
+        if (visitedNominals.insert(t.m_Name.Str()).second)
         {
             if (st)
             {
-                for (const auto& fld : st->fields)
+                for (const auto& fld : st->m_Fields)
                 {
-                    if (!TypeUnchanged(fld.type, visitedNominals))
+                    if (!TypeUnchanged(fld.m_Type, visitedNominals))
                     {
                         return false;
                     }
@@ -280,11 +280,11 @@ auto VerdictBypassContext::TypeUnchanged(const Type& t, std::unordered_set<std::
             }
             if (en)
             {
-                for (const auto& var : en->variants)
+                for (const auto& var : en->m_Variants)
                 {
-                    for (const auto& fld : var.fields)
+                    for (const auto& fld : var.m_Fields)
                     {
-                        if (!TypeUnchanged(fld.type, visitedNominals))
+                        if (!TypeUnchanged(fld.m_Type, visitedNominals))
                         {
                             return false;
                         }
@@ -293,27 +293,27 @@ auto VerdictBypassContext::TypeUnchanged(const Type& t, std::unordered_set<std::
             }
         }
     }
-    if (t.element && !TypeUnchanged(*t.element, visitedNominals))
+    if (t.m_Element && !TypeUnchanged(*t.m_Element, visitedNominals))
     {
         return false;
     }
-    if (t.error && !TypeUnchanged(*t.error, visitedNominals))
+    if (t.m_Error && !TypeUnchanged(*t.m_Error, visitedNominals))
     {
         return false;
     }
-    if (t.args)
+    if (t.m_Args)
     {
-        for (const auto& a : *t.args)
+        for (const auto& a : *t.m_Args)
         {
-            if (!TypeUnchanged(a.type, visitedNominals))
+            if (!TypeUnchanged(a.m_Type, visitedNominals))
             {
                 return false;
             }
         }
     }
-    if (t.params)
+    if (t.m_Params)
     {
-        for (const auto& p : *t.params)
+        for (const auto& p : *t.m_Params)
         {
             if (!TypeUnchanged(p, visitedNominals))
             {
@@ -327,18 +327,18 @@ auto VerdictBypassContext::TypeUnchanged(const Type& t, std::unordered_set<std::
 auto VerdictBypassContext::CachedPass(const Function& rootFunction, const std::vector<Type>& rootArgs,
                                       const GenericCallEdges& edgesByFunction) const -> bool
 {
-    if (m_Program.verified_instance_verdicts.empty() || rootFunction.link_name.empty())
+    if (m_Program.m_VerifiedInstanceVerdicts.empty() || rootFunction.m_LinkName.empty())
     {
         return false;
     }
-    std::string id = rootFunction.link_name + "(";
+    std::string id = rootFunction.m_LinkName + "(";
     for (size_t i = 0; i < rootArgs.size(); ++i)
     {
         if (i > 0)
         {
             id.push_back(',');
         }
-        const std::string enc = encode_memo_type(m_Program, rootArgs[i]);
+        const std::string enc = EncodeMemoType(m_Program, rootArgs[i]);
         if (enc.empty())
         {
             return false;
@@ -346,14 +346,14 @@ auto VerdictBypassContext::CachedPass(const Function& rootFunction, const std::v
         id += enc;
     }
     id.push_back(')');
-    const auto vit = m_Program.verified_instance_verdicts.find(id);
-    if (vit == m_Program.verified_instance_verdicts.end())
+    const auto vit = m_Program.m_VerifiedInstanceVerdicts.find(id);
+    if (vit == m_Program.m_VerifiedInstanceVerdicts.end())
     {
         return false;
     }
     const auto& v = vit->second;
-    if (!v.passed || v.verdict_key == Digest{} || v.template_digest == Digest{} || v.layout_digest == Digest{} ||
-        v.impl_digest == Digest{} || v.const_digest == Digest{})
+    if (!v.m_Passed || v.m_VerdictKey == Digest{} || v.m_TemplateDigest == Digest{} || v.m_LayoutDigest == Digest{} ||
+        v.m_ImplDigest == Digest{} || v.m_ConstDigest == Digest{})
     {
         return false;
     }
@@ -370,7 +370,7 @@ auto VerdictBypassContext::CachedPass(const Function& rootFunction, const std::v
         std::string args_key;
         for (const auto& a : currentArgs)
         {
-            args_key += display_type(a) + ',';
+            args_key += DisplayType(a) + ',';
         }
         if (!visitedCalls.emplace(fn, args_key).second)
         {
@@ -381,9 +381,9 @@ auto VerdictBypassContext::CachedPass(const Function& rootFunction, const std::v
         {
             return false;
         }
-        for (const auto& gp : fn->generics)
+        for (const auto& gp : fn->m_Generics)
         {
-            for (const auto& [iu, iface] : gp.interfaces)
+            for (const auto& [iu, iface] : gp.m_Interfaces)
             {
                 (void)iu;
                 if (iface)
@@ -414,8 +414,8 @@ auto VerdictBypassContext::CachedPass(const Function& rootFunction, const std::v
             for (const auto& edge : edge_it->second)
             {
                 std::vector<Type> nextArgs;
-                nextArgs.reserve(edge.args.size());
-                for (const auto& ea : edge.args)
+                nextArgs.reserve(edge.m_Args.size());
+                for (const auto& ea : edge.m_Args)
                 {
                     nextArgs.push_back(SubstituteGeneric(m_Program, *fn, ea, bound));
                     if (HasThreadBail())
@@ -423,7 +423,7 @@ auto VerdictBypassContext::CachedPass(const Function& rootFunction, const std::v
                         return false;
                     }
                 }
-                worklist.emplace_back(edge.callee, std::move(nextArgs));
+                worklist.emplace_back(edge.m_Callee, std::move(nextArgs));
             }
         }
     }

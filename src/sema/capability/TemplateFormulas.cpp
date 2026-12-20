@@ -76,7 +76,7 @@ void build_template_formulas(const std::vector<std::variant<Structure*, Enumerat
     }
 
     auto find_param_index = [](const auto& generics, const Type& t) -> std::optional<uint16_t> {
-        if (t.form != Type::Parameter) {
+        if (t.m_Form != Type::Form::Parameter) {
             return std::nullopt;
         }
         for (size_t i = 0; i < generics.size(); ++i) {
@@ -104,11 +104,11 @@ void build_template_formulas(const std::vector<std::variant<Structure*, Enumerat
         while (!stack.empty()) {
             const Type* cur = stack.back();
             stack.pop_back();
-            if (!cur || !seen.insert(cur).second || cur->pointer() || cur->fn_pointer()) {
+            if (!cur || !seen.insert(cur).second || cur->Pointer() || cur->FnPointer()) {
                 continue;
             }
-            if (cur->form == Type::Named && cur->traits) {
-                if (const auto wit = writers.find(cur->traits.get()); wit != writers.end()) {
+            if (cur->m_Form == Type::Form::Named && cur->m_Traits) {
+                if (const auto wit = writers.find(cur->m_Traits.get()); wit != writers.end()) {
                     std::visit(
                         [&](auto* target) {
                             if (target->instance_of) {
@@ -124,14 +124,14 @@ void build_template_formulas(const std::vector<std::variant<Structure*, Enumerat
                         items[wit->second]);
                 }
             }
-            if (cur->element) {
-                stack.push_back(cur->element.get());
+            if (cur->m_Element) {
+                stack.push_back(cur->m_Element.get());
             }
-            if (cur->error) {
-                stack.push_back(cur->error.get());
+            if (cur->m_Error) {
+                stack.push_back(cur->m_Error.get());
             }
-            if (cur->params) {
-                for (const auto& p : *cur->params) {
+            if (cur->m_Params) {
+                for (const auto& p : *cur->m_Params) {
                     stack.push_back(&p);
                 }
             }
@@ -208,8 +208,8 @@ void build_template_formulas(const std::vector<std::variant<Structure*, Enumerat
                             if (!cur || !seen.insert(cur).second) {
                                 continue;
                             }
-                            if (cur->form == Type::Named && cur->traits) {
-                                if (const auto wit = writers.find(cur->traits.get());
+                            if (cur->m_Form == Type::Form::Named && cur->m_Traits) {
+                                if (const auto wit = writers.find(cur->m_Traits.get());
                                     wit != writers.end()) {
                                     std::visit(
                                         [&](auto* target) {
@@ -226,7 +226,7 @@ void build_template_formulas(const std::vector<std::variant<Structure*, Enumerat
                                                     for (size_t k = 0;
                                                          k < target->instance_args.size(); ++k) {
                                                         if (target->instance_args[k].form !=
-                                                                Type::Parameter ||
+                                                                Type::Form::Parameter ||
                                                             !(target->instance_args[k] ==
                                                               item->generics[k].type)) {
                                                             ok = false;
@@ -242,14 +242,14 @@ void build_template_formulas(const std::vector<std::variant<Structure*, Enumerat
                                         items[wit->second]);
                                 }
                             }
-                            if (cur->element) {
-                                stack.push_back(cur->element.get());
+                            if (cur->m_Element) {
+                                stack.push_back(cur->m_Element.get());
                             }
-                            if (cur->error) {
-                                stack.push_back(cur->error.get());
+                            if (cur->m_Error) {
+                                stack.push_back(cur->m_Error.get());
                             }
-                            if (cur->params) {
-                                for (const auto& p : *cur->params) {
+                            if (cur->m_Params) {
+                                for (const auto& p : *cur->m_Params) {
                                     stack.push_back(&p);
                                 }
                             }
@@ -274,23 +274,23 @@ void build_template_formulas(const std::vector<std::variant<Structure*, Enumerat
             if (!cur || !seen.insert(cur).second) {
                 continue;
             }
-            if (cur->form == Type::Parameter || (cur->traits && cur->traits->parametric)) {
+            if (cur->m_Form == Type::Form::Parameter || (cur->m_Traits && cur->m_Traits->m_Parametric)) {
                 return true;
             }
-            if (cur->element) {
-                stack.push_back(cur->element.get());
+            if (cur->m_Element) {
+                stack.push_back(cur->m_Element.get());
             }
-            if (cur->error) {
-                stack.push_back(cur->error.get());
+            if (cur->m_Error) {
+                stack.push_back(cur->m_Error.get());
             }
-            if (cur->params) {
-                for (const auto& p : *cur->params) {
+            if (cur->m_Params) {
+                for (const auto& p : *cur->m_Params) {
                     stack.push_back(&p);
                 }
             }
-            if (cur->args) {
-                for (const auto& a : *cur->args) {
-                    stack.push_back(&a.type);
+            if (cur->m_Args) {
+                for (const auto& a : *cur->m_Args) {
+                    stack.push_back(&a.m_Type);
                 }
             }
         }
@@ -302,7 +302,7 @@ void build_template_formulas(const std::vector<std::variant<Structure*, Enumerat
     auto build_type_formula =
         [&](auto&& self, const auto& enclosing_item, const Type& type, CapProp prop,
             const std::unordered_map<const void*, const CapFormulas*>& scc_overrides) -> uint32_t {
-        switch (cap_leaf_rule(type.form)) {
+        switch (CapLeafRule(type.m_Form)) {
         case CapLeafRule::Parameter:
             if (const auto idx = find_param_index(enclosing_item.generics, type)) {
                 if (prop == CapProp::NullableZeroValid) {
@@ -320,23 +320,23 @@ void build_template_formulas(const std::vector<std::variant<Structure*, Enumerat
                 return CapFormulaGraph::k_True;
             }
             if (prop == CapProp::NullableZeroValid) {
-                return type.c_fn_pointer() ? CapFormulaGraph::k_True : CapFormulaGraph::k_False;
+                return type.CFnPointer() ? CapFormulaGraph::k_True : CapFormulaGraph::k_False;
             }
             return CapFormulaGraph::k_False;
         case CapLeafRule::Interface:
             return prop == CapProp::Copyable ? CapFormulaGraph::k_True : CapFormulaGraph::k_False;
         case CapLeafRule::SharedRef:
-            if (type.element && prop == CapProp::MutableBorrows) {
-                return self(self, enclosing_item, *type.element, prop, scc_overrides);
+            if (type.m_Element && prop == CapProp::MutableBorrows) {
+                return self(self, enclosing_item, *type.m_Element, prop, scc_overrides);
             }
             if (prop == CapProp::Copyable || prop == CapProp::Borrows) {
                 return CapFormulaGraph::k_True;
             }
             if (prop == CapProp::Share || prop == CapProp::Transfer) {
-                if (!type.element || type.element->form == Type::Interface) {
+                if (!type.m_Element || type.m_Element->m_Form == Type::Form::Interface) {
                     return CapFormulaGraph::k_False;
                 }
-                return self(self, enclosing_item, *type.element, CapProp::Share, scc_overrides);
+                return self(self, enclosing_item, *type.m_Element, CapProp::Share, scc_overrides);
             }
             return CapFormulaGraph::k_False;
         case CapLeafRule::MutRef:
@@ -344,15 +344,15 @@ void build_template_formulas(const std::vector<std::variant<Structure*, Enumerat
                 return CapFormulaGraph::k_True;
             }
             if (prop == CapProp::Share || prop == CapProp::Transfer) {
-                if (!type.element) {
+                if (!type.m_Element) {
                     return CapFormulaGraph::k_False;
                 }
-                if (type.element->form == Type::Interface) {
-                    return (prop == CapProp::Transfer && type.element->fn_interface_transfer())
+                if (type.m_Element->m_Form == Type::Form::Interface) {
+                    return (prop == CapProp::Transfer && type.m_Element->FnInterfaceTransfer())
                                ? CapFormulaGraph::k_True
                                : CapFormulaGraph::k_False;
                 }
-                return self(self, enclosing_item, *type.element, prop, scc_overrides);
+                return self(self, enclosing_item, *type.m_Element, prop, scc_overrides);
             }
             return CapFormulaGraph::k_False;
         case CapLeafRule::Owner:
@@ -363,36 +363,36 @@ void build_template_formulas(const std::vector<std::variant<Structure*, Enumerat
                 prop == CapProp::NullableZeroValid) {
                 return CapFormulaGraph::k_False;
             }
-            if (prop == CapProp::ReleasedLinear && type.owned_closure()) {
+            if (prop == CapProp::ReleasedLinear && type.OwnedClosure()) {
                 return CapFormulaGraph::k_True;
             }
-            if (!type.element) {
+            if (!type.m_Element) {
                 return CapFormulaGraph::k_False;
             }
-            if (type.element->form == Type::Interface &&
+            if (type.m_Element->m_Form == Type::Form::Interface &&
                 (prop == CapProp::Share || prop == CapProp::Transfer ||
                  prop == CapProp::ReloadSafe)) {
-                return (prop == CapProp::Transfer && type.element->fn_interface_transfer())
+                return (prop == CapProp::Transfer && type.m_Element->FnInterfaceTransfer())
                            ? CapFormulaGraph::k_True
                            : CapFormulaGraph::k_False;
             }
-            return self(self, enclosing_item, *type.element, prop, scc_overrides);
+            return self(self, enclosing_item, *type.m_Element, prop, scc_overrides);
         case CapLeafRule::Optional:
-            if (prop == CapProp::Plain || prop == CapProp::NullableZeroValid || !type.element) {
+            if (prop == CapProp::Plain || prop == CapProp::NullableZeroValid || !type.m_Element) {
                 return CapFormulaGraph::k_False;
             }
-            return self(self, enclosing_item, *type.element,
+            return self(self, enclosing_item, *type.m_Element,
                         prop == CapProp::ZeroValid ? CapProp::NullableZeroValid : prop,
                         scc_overrides);
         case CapLeafRule::Array:
-            if (prop == CapProp::NullableZeroValid || !type.element) {
+            if (prop == CapProp::NullableZeroValid || !type.m_Element) {
                 return CapFormulaGraph::k_False;
             }
             if ((prop == CapProp::Plain || prop == CapProp::ZeroValid) &&
-                type.length == Type::unsized) {
+                type.m_Length == Type::k_Unsized) {
                 return CapFormulaGraph::k_False;
             }
-            return self(self, enclosing_item, *type.element, prop, scc_overrides);
+            return self(self, enclosing_item, *type.m_Element, prop, scc_overrides);
         case CapLeafRule::Result:
             if (prop == CapProp::Results) {
                 return CapFormulaGraph::k_True;
@@ -403,10 +403,10 @@ void build_template_formulas(const std::vector<std::variant<Structure*, Enumerat
             }
             if (is_universal_prop(prop)) {
                 const uint32_t l =
-                    type.element ? self(self, enclosing_item, *type.element, prop, scc_overrides)
+                    type.m_Element ? self(self, enclosing_item, *type.m_Element, prop, scc_overrides)
                                  : CapFormulaGraph::k_True;
                 const uint32_t r =
-                    type.error ? self(self, enclosing_item, *type.error, prop, scc_overrides)
+                    type.m_Error ? self(self, enclosing_item, *type.m_Error, prop, scc_overrides)
                                : CapFormulaGraph::k_True;
                 if (l == UINT32_MAX || r == UINT32_MAX) {
                     return UINT32_MAX;
@@ -414,10 +414,10 @@ void build_template_formulas(const std::vector<std::variant<Structure*, Enumerat
                 return graph->MakeAnd(l, r);
             } else {
                 const uint32_t l =
-                    type.element ? self(self, enclosing_item, *type.element, prop, scc_overrides)
+                    type.m_Element ? self(self, enclosing_item, *type.m_Element, prop, scc_overrides)
                                  : CapFormulaGraph::k_False;
                 const uint32_t r =
-                    type.error ? self(self, enclosing_item, *type.error, prop, scc_overrides)
+                    type.m_Error ? self(self, enclosing_item, *type.m_Error, prop, scc_overrides)
                                : CapFormulaGraph::k_False;
                 if (l == UINT32_MAX || r == UINT32_MAX) {
                     return UINT32_MAX;
@@ -426,12 +426,12 @@ void build_template_formulas(const std::vector<std::variant<Structure*, Enumerat
             }
         case CapLeafRule::Tuple:
             if (prop == CapProp::Plain || prop == CapProp::ZeroValid ||
-                prop == CapProp::NullableZeroValid || prop == CapProp::LoanDrop || !type.params) {
+                prop == CapProp::NullableZeroValid || prop == CapProp::LoanDrop || !type.m_Params) {
                 return CapFormulaGraph::k_False;
             }
             if (is_universal_prop(prop)) {
                 uint32_t acc = CapFormulaGraph::k_True;
-                for (const auto& p : *type.params) {
+                for (const auto& p : *type.m_Params) {
                     const uint32_t sub = self(self, enclosing_item, p, prop, scc_overrides);
                     if (sub == UINT32_MAX) {
                         return UINT32_MAX;
@@ -441,7 +441,7 @@ void build_template_formulas(const std::vector<std::variant<Structure*, Enumerat
                 return acc;
             } else {
                 uint32_t acc = CapFormulaGraph::k_False;
-                for (const auto& p : *type.params) {
+                for (const auto& p : *type.m_Params) {
                     const uint32_t sub = self(self, enclosing_item, p, prop, scc_overrides);
                     if (sub == UINT32_MAX) {
                         return UINT32_MAX;
@@ -454,8 +454,8 @@ void build_template_formulas(const std::vector<std::variant<Structure*, Enumerat
             if (prop == CapProp::NullableZeroValid) {
                 return CapFormulaGraph::k_False;
             }
-            if (type.traits) {
-                if (const auto wit = writers.find(type.traits.get()); wit != writers.end()) {
+            if (type.m_Traits) {
+                if (const auto wit = writers.find(type.m_Traits.get()); wit != writers.end()) {
                     uint32_t out = CapFormulaGraph::k_False;
                     bool handled = false;
                     bool aborted = false;
@@ -489,7 +489,7 @@ void build_template_formulas(const std::vector<std::variant<Structure*, Enumerat
                                             }
                                             arg_f[i][cp] = sub;
                                         }
-                                        if (arg.form == Type::Optional) {
+                                        if (arg.form == Type::Form::Optional) {
                                             arg_is_opt[i] = CapFormulaGraph::k_True;
                                             arg_not_opt[i] = CapFormulaGraph::k_False;
                                         } else if (const auto pidx = find_param_index(
@@ -569,11 +569,11 @@ void build_template_formulas(const std::vector<std::variant<Structure*, Enumerat
         };
         const auto override_formula = [&](const std::vector<uint8_t>& needs) -> uint32_t {
             static constexpr std::pair<CapProp, uint8_t> table[] = {
-                {CapProp::Share, marker_need_share},
-                {CapProp::Transfer, marker_need_transfer},
-                {CapProp::ReloadSafe, marker_need_reload_safe},
-                {CapProp::Copyable, marker_need_copy},
-                {CapProp::Plain, marker_need_plain},
+                {CapProp::Share, MarkerNeedShare},
+                {CapProp::Transfer, MarkerNeedTransfer},
+                {CapProp::ReloadSafe, MarkerNeedReloadSafe},
+                {CapProp::Copyable, MarkerNeedCopy},
+                {CapProp::Plain, MarkerNeedPlain},
             };
             uint32_t acc = CapFormulaGraph::k_True;
             for (size_t i = 0; i < needs.size() && i < item.generics.size(); ++i) {

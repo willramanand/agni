@@ -12,11 +12,11 @@ namespace {
 bool EligibleUnits() {
   Agni::Program program;
   for (int i = 0; i < 4; ++i)
-    program.units.push_back(std::make_unique<Agni::Unit>());
+    program.m_Units.push_back(std::make_unique<Agni::Unit>());
   // The root cannot be shared even if it carries the shipped flag.
-  program.units[0]->shipped_std = true;
-  program.units[1]->shipped_std = true;
-  program.units[2]->shipped_std = true;
+  program.m_Units[0]->m_ShippedStd = true;
+  program.m_Units[1]->m_ShippedStd = true;
+  program.m_Units[2]->m_ShippedStd = true;
   Agni::Partition partition;
   auto& cgu = partition.cgus.emplace_back();
   auto eligible = [&] {

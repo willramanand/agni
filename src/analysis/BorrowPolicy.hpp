@@ -2,9 +2,10 @@
 
 #include "borrow/options/BorrowOptions.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 // Resolve test overrides on the initiating thread, before worker dispatch.
-Agni::Borrow::BorrowOptions ReadBorrowOptions();
+auto ReadBorrowOptions() -> Agni::Borrow::BorrowOptions;
 
-}  // namespace Agni
+} // namespace Agni

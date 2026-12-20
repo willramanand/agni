@@ -26,29 +26,29 @@ void AstEncoder::WriteMatchPattern(const MatchPattern& p) {
   if (!dg.ok || !w.CountNode()) {
     return;
   }
-  w.WriteU8(static_cast<uint8_t>(p.kind));
-  w.WriteSpan(p.span);
-  w.WriteString(p.name);
-  WriteOptType(p.struct_type);
-  w.VecSize(p.entries.size());
-  for (const auto& e : p.entries) {
-    w.WriteString(e.key);
-    w.WriteSpan(e.span);
-    w.WriteBool(e.sub != nullptr);
-    if (e.sub) {
-      WriteMatchPattern(*e.sub);
+  w.WriteU8(static_cast<uint8_t>(p.m_Kind));
+  w.WriteSpan(p.m_Span);
+  w.WriteString(p.m_Name);
+  WriteOptType(p.m_StructType);
+  w.VecSize(p.m_Entries.size());
+  for (const auto& e : p.m_Entries) {
+    w.WriteString(e.m_Key);
+    w.WriteSpan(e.m_Span);
+    w.WriteBool(e.m_Sub != nullptr);
+    if (e.m_Sub) {
+      WriteMatchPattern(*e.m_Sub);
     }
   }
-  w.VecSize(p.values.size());
-  for (const auto& vp : p.values) {
-    WriteOptExpr(vp.low.get());
-    WriteOptExpr(vp.high.get());
-    w.WriteSpan(vp.span);
-    w.WriteBool(vp.exclusive);
+  w.VecSize(p.m_Values.size());
+  for (const auto& vp : p.m_Values) {
+    WriteOptExpr(vp.m_Low.Get());
+    WriteOptExpr(vp.m_High.Get());
+    w.WriteSpan(vp.m_Span);
+    w.WriteBool(vp.m_Exclusive);
   }
-  w.WriteBool(p.bool_val);
-  w.WriteVarUint(p.arity);
-  w.WriteBool(p.rest);
+  w.WriteBool(p.m_BoolVal);
+  w.WriteVarUint(p.m_Arity);
+  w.WriteBool(p.m_Rest);
 }
 
 void AstEncoder::WriteMatchArm(const MatchArm& arm) {
@@ -57,87 +57,87 @@ void AstEncoder::WriteMatchArm(const MatchArm& arm) {
     return;
   }
   w.RegisterArm(&arm);
-  w.WriteSpan(arm.span);
-  w.WriteString(arm.variant);
-  w.VecSize(arm.fields.size());
-  for (const auto& s : arm.fields) {
+  w.WriteSpan(arm.m_Span);
+  w.WriteString(arm.m_Variant);
+  w.VecSize(arm.m_Fields.size());
+  for (const auto& s : arm.m_Fields) {
     w.WriteString(s);
   }
-  w.VecSize(arm.bindings.size());
-  for (const auto& s : arm.bindings) {
+  w.VecSize(arm.m_Bindings.size());
+  for (const auto& s : arm.m_Bindings) {
     w.WriteString(s);
   }
-  w.VecSize(arm.field_indices.size());
-  for (const size_t x : arm.field_indices) {
+  w.VecSize(arm.m_FieldIndices.size());
+  for (const size_t x : arm.m_FieldIndices) {
     w.WriteVarUint(x);
   }
-  w.VecSize(arm.symbols.size());
-  for (const int x : arm.symbols) {
+  w.VecSize(arm.m_Symbols.size());
+  for (const int x : arm.m_Symbols) {
     w.WriteVarInt(x);
   }
-  w.VecSize(arm.types.size());
-  for (const auto& t : arm.types) {
+  w.VecSize(arm.m_Types.size());
+  for (const auto& t : arm.m_Types) {
     WriteType(t);
   }
-  w.WriteVarUint(arm.variant_index);
+  w.WriteVarUint(arm.m_VariantIndex);
   uint8_t flags = 0;
-  if (arm.wildcard) {
+  if (arm.m_Wildcard) {
     flags |= (1u << 0);
   }
-  if (arm.terminates) {
+  if (arm.m_Terminates) {
     flags |= (1u << 1);
   }
-  if (arm.positional) {
+  if (arm.m_Positional) {
     flags |= (1u << 2);
   }
-  if (arm.is_struct_pattern) {
+  if (arm.m_IsStructPattern) {
     flags |= (1u << 3);
   }
   w.WriteU8(flags);
-  w.VecSize(arm.values.size());
-  for (const auto& vp : arm.values) {
-    WriteOptExpr(vp.low.get());
-    WriteOptExpr(vp.high.get());
-    w.WriteSpan(vp.span);
-    w.WriteBool(vp.exclusive);
+  w.VecSize(arm.m_Values.size());
+  for (const auto& vp : arm.m_Values) {
+    WriteOptExpr(vp.m_Low.Get());
+    WriteOptExpr(vp.m_High.Get());
+    w.WriteSpan(vp.m_Span);
+    w.WriteBool(vp.m_Exclusive);
   }
-  w.WriteBool(arm.pattern != nullptr);
-  if (arm.pattern) {
-    WriteMatchPattern(*arm.pattern);
+  w.WriteBool(arm.m_Pattern != nullptr);
+  if (arm.m_Pattern) {
+    WriteMatchPattern(*arm.m_Pattern);
   }
-  w.VecSize(arm.payload_patterns.size());
-  for (const auto& pp : arm.payload_patterns) {
+  w.VecSize(arm.m_PayloadPatterns.size());
+  for (const auto& pp : arm.m_PayloadPatterns) {
     w.WriteBool(pp != nullptr);
     if (pp) {
       WriteMatchPattern(*pp);
     }
   }
-  w.WriteVarUint(arm.or_group);
-  w.VecSize(arm.alternatives.size());
-  for (const auto& alt : arm.alternatives) {
-    w.WriteSpan(alt.span);
-    w.WriteString(alt.variant);
-    w.VecSize(alt.fields.size());
-    for (const auto& f : alt.fields) {
+  w.WriteVarUint(arm.m_OrGroup);
+  w.VecSize(arm.m_Alternatives.size());
+  for (const auto& alt : arm.m_Alternatives) {
+    w.WriteSpan(alt.m_Span);
+    w.WriteString(alt.m_Variant);
+    w.VecSize(alt.m_Fields.size());
+    for (const auto& f : alt.m_Fields) {
       w.WriteString(f);
     }
-    w.VecSize(alt.bindings.size());
-    for (const auto& b : alt.bindings) {
+    w.VecSize(alt.m_Bindings.size());
+    for (const auto& b : alt.m_Bindings) {
       w.WriteString(b);
     }
-    w.VecSize(alt.payload_patterns.size());
-    for (const auto& pp : alt.payload_patterns) {
+    w.VecSize(alt.m_PayloadPatterns.size());
+    for (const auto& pp : alt.m_PayloadPatterns) {
       w.WriteBool(pp != nullptr);
       if (pp) {
         WriteMatchPattern(*pp);
       }
     }
-    w.WriteBool(alt.positional);
+    w.WriteBool(alt.m_Positional);
   }
-  WriteOptExpr(arm.guard.get());
-  WriteOptExpr(arm.expr.get());
-  WriteOptStmt(arm.body.get());
-  WriteTargetPreds(arm.target_conditions);
+  WriteOptExpr(arm.m_Guard.Get());
+  WriteOptExpr(arm.m_Expr.Get());
+  WriteOptStmt(arm.m_Body.Get());
+  WriteTargetPreds(arm.m_TargetConditions);
 }
 
 void AstEncoder::WriteExpr(const Expr& e) {
@@ -146,97 +146,97 @@ void AstEncoder::WriteExpr(const Expr& e) {
     return;
   }
   w.RegisterExpr(&e);
-  w.WriteU8(static_cast<uint8_t>(e.kind));
-  w.WriteU8(static_cast<uint8_t>(e.literal));
-  w.WriteSpan(e.span);
-  w.WriteString(e.text);
+  w.WriteU8(static_cast<uint8_t>(e.m_Kind));
+  w.WriteU8(static_cast<uint8_t>(e.m_Literal));
+  w.WriteSpan(e.m_Span);
+  w.WriteString(e.m_Text);
   uint32_t flags = 0;
   auto set_bit = [&](unsigned bit, bool v) {
     if (v) {
       flags |= (uint32_t{1} << bit);
     }
   };
-  set_bit(0, e.parenthesized);
-  set_bit(1, e.raw_value_read);
-  set_bit(2, e.range_index);
-  set_bit(3, e.rest_defaults);
-  set_bit(4, e.type_args_on_type);
-  set_bit(5, e.self_spelled);
-  set_bit(6, e.params_pack);
-  set_bit(7, e.borrow_carried);
-  set_bit(8, e.is_place);
-  set_bit(9, e.mutable_place);
-  set_bit(11, e.redundant_cast);
-  set_bit(12, e.union_member);
-  set_bit(13, e.terminates);
-  set_bit(14, e.statement_match);
-  set_bit(15, e.operands_first);
-  set_bit(16, e.fresh_loan);
-  set_bit(17, e.carried_view);
-  set_bit(18, e.store_result);
-  set_bit(19, e.moves_opaque_inputs);
-  set_bit(20, e.scoped_spawn);
-  set_bit(21, e.interpolation);
-  set_bit(22, e.prechecked);
-  set_bit(23, e.result_constructor);
-  set_bit(24, e.layout_query);
-  set_bit(25, e.embed_pending);
-  set_bit(26, e.autoref);
+  set_bit(0, e.m_Parenthesized);
+  set_bit(1, e.m_RawValueRead);
+  set_bit(2, e.m_RangeIndex);
+  set_bit(3, e.m_RestDefaults);
+  set_bit(4, e.m_TypeArgsOnType);
+  set_bit(5, e.m_SelfSpelled);
+  set_bit(6, e.m_ParamsPack);
+  set_bit(7, e.m_BorrowCarried);
+  set_bit(8, e.m_IsPlace);
+  set_bit(9, e.m_MutablePlace);
+  set_bit(11, e.m_RedundantCast);
+  set_bit(12, e.m_UnionMember);
+  set_bit(13, e.m_Terminates);
+  set_bit(14, e.m_StatementMatch);
+  set_bit(15, e.m_OperandsFirst);
+  set_bit(16, e.m_FreshLoan);
+  set_bit(17, e.m_CarriedView);
+  set_bit(18, e.m_StoreResult);
+  set_bit(19, e.m_MovesOpaqueInputs);
+  set_bit(20, e.m_ScopedSpawn);
+  set_bit(21, e.m_Interpolation);
+  set_bit(22, e.m_Prechecked);
+  set_bit(23, e.m_ResultConstructor);
+  set_bit(24, e.m_LayoutQuery);
+  set_bit(25, e.m_EmbedPending);
+  set_bit(26, e.m_Autoref);
   w.WriteU32(flags);
 
   uint16_t ext = 0;
-  if (!e.args.empty()) {
+  if (!e.m_Args.empty()) {
     ext |= (1u << 0);
   }
-  if (!e.arms.empty()) {
+  if (!e.m_Arms.empty()) {
     ext |= (1u << 1);
   }
-  if (e.count) {
+  if (e.m_Count) {
     ext |= (1u << 2);
   }
-  if (e.cast_type.present()) {
+  if (e.m_CastType.Present()) {
     ext |= (1u << 3);
   }
-  if (e.constant) {
+  if (e.m_Constant) {
     ext |= (1u << 4);
   }
-  if (e.floating_constant) {
+  if (e.m_FloatingConstant) {
     ext |= (1u << 5);
   }
-  if (e.symbol != -1 || e.dyn_slot != -1 || e.wrap != -1) {
+  if (e.m_Symbol != -1 || e.m_DynSlot != -1 || e.m_Wrap != -1) {
     ext |= (1u << 6);
   }
-  if (!e.link_name.Empty()) {
+  if (!e.m_LinkName.Empty()) {
     ext |= (1u << 7);
   }
-  if (e.type_args) {
+  if (e.m_TypeArgs) {
     ext |= (1u << 8);
   }
-  if (e.bound_arguments) {
+  if (e.m_BoundArguments) {
     ext |= (1u << 9);
   }
-  if (e.borrow_source || !e.borrow_field.empty() || e.borrow_sources_more) {
+  if (e.m_BorrowSource || !e.m_BorrowField.empty() || e.m_BorrowSourcesMore) {
     ext |= (1u << 10);
   }
-  if (e.packed_align != 0 || e.bit_width != 0 || e.tree_depth != 1 ||
-      e.module_segments != 0) {
+  if (e.m_PackedAlign != 0 || e.m_BitWidth != 0 || e.m_TreeDepth != 1 ||
+      e.m_ModuleSegments != 0) {
     ext |= (1u << 11);
   }
-  if (!e.field_names.empty() || !e.field_indices.empty()) {
+  if (!e.m_FieldNames.empty() || !e.m_FieldIndices.empty()) {
     ext |= (1u << 12);
   }
   w.WriteU16(ext);
-  WriteType(e.type);
+  WriteType(e.m_Type);
 
   if (ext & (1u << 0)) {
-    w.VecSize(e.args.size());
-    for (const auto& a : e.args) {
-      WriteOptExpr(a.get());
+    w.VecSize(e.m_Args.size());
+    for (const auto& a : e.m_Args) {
+      WriteOptExpr(a.Get());
     }
   }
   if (ext & (1u << 1)) {
-    w.VecSize(e.arms.size());
-    for (const auto& arm : e.arms) {
+    w.VecSize(e.m_Arms.size());
+    for (const auto& arm : e.m_Arms) {
       w.WriteBool(arm != nullptr);
       if (arm) {
         WriteMatchArm(*arm);
@@ -244,64 +244,64 @@ void AstEncoder::WriteExpr(const Expr& e) {
     }
   }
   if (ext & (1u << 2)) {
-    WriteExpr(*e.count);
+    WriteExpr(*e.m_Count);
   }
   if (ext & (1u << 3)) {
-    WriteType(e.cast_type.get());
+    WriteType(e.m_CastType.Get());
   }
   if (ext & (1u << 4)) {
-    w.WriteWideConst(e.constant);
+    w.WriteWideConst(e.m_Constant);
   }
   if (ext & (1u << 5)) {
-    w.WriteF64(*e.floating_constant);
+    w.WriteF64(*e.m_FloatingConstant);
   }
   if (ext & (1u << 6)) {
-    w.WriteVarInt(e.symbol);
-    w.WriteVarInt(e.dyn_slot);
-    w.WriteVarInt(e.wrap);
+    w.WriteVarInt(e.m_Symbol);
+    w.WriteVarInt(e.m_DynSlot);
+    w.WriteVarInt(e.m_Wrap);
   }
   if (ext & (1u << 7)) {
-    w.WriteString(e.link_name);
+    w.WriteString(e.m_LinkName);
   }
   if (ext & (1u << 8)) {
-    WriteTypeArgs(*e.type_args);
+    WriteTypeArgs(*e.m_TypeArgs);
   }
   if (ext & (1u << 9)) {
-    w.VecSize(e.bound_arguments->size());
-    for (const auto& t : *e.bound_arguments) {
+    w.VecSize(e.m_BoundArguments->size());
+    for (const auto& t : *e.m_BoundArguments) {
       WriteType(t);
     }
   }
   if (ext & (1u << 10)) {
-    w.WriteBool(e.borrow_source.has_value());
-    if (e.borrow_source) {
-      w.WriteVarUint(*e.borrow_source);
+    w.WriteBool(e.m_BorrowSource.has_value());
+    if (e.m_BorrowSource) {
+      w.WriteVarUint(*e.m_BorrowSource);
     }
-    w.VecSize(e.borrow_field.size());
-    for (const size_t idx : e.borrow_field) {
+    w.VecSize(e.m_BorrowField.size());
+    for (const size_t idx : e.m_BorrowField) {
       w.WriteVarUint(idx);
     }
-    w.WriteBool(e.borrow_sources_more != nullptr);
-    if (e.borrow_sources_more) {
-      w.VecSize(e.borrow_sources_more->size());
-      for (const size_t idx : *e.borrow_sources_more) {
+    w.WriteBool(e.m_BorrowSourcesMore != nullptr);
+    if (e.m_BorrowSourcesMore) {
+      w.VecSize(e.m_BorrowSourcesMore->size());
+      for (const size_t idx : *e.m_BorrowSourcesMore) {
         w.WriteVarUint(idx);
       }
     }
   }
   if (ext & (1u << 11)) {
-    w.WriteVarUint(e.packed_align);
-    w.WriteVarUint(e.bit_width);
-    w.WriteVarUint(e.tree_depth);
-    w.WriteVarUint(e.module_segments);
+    w.WriteVarUint(e.m_PackedAlign);
+    w.WriteVarUint(e.m_BitWidth);
+    w.WriteVarUint(e.m_TreeDepth);
+    w.WriteVarUint(e.m_ModuleSegments);
   }
   if (ext & (1u << 12)) {
-    w.VecSize(e.field_names.size());
-    for (const auto& fn : e.field_names) {
+    w.VecSize(e.m_FieldNames.size());
+    for (const auto& fn : e.m_FieldNames) {
       w.WriteString(fn);
     }
-    w.VecSize(e.field_indices.size());
-    for (const size_t fi : e.field_indices) {
+    w.VecSize(e.m_FieldIndices.size());
+    for (const size_t fi : e.m_FieldIndices) {
       w.WriteVarUint(fi);
     }
   }
@@ -313,119 +313,119 @@ void AstEncoder::WriteStmt(const Stmt& s) {
     return;
   }
   w.RegisterStmt(&s);
-  w.WriteU8(static_cast<uint8_t>(s.kind));
+  w.WriteU8(static_cast<uint8_t>(s.m_Kind));
   uint16_t flags = 0;
-  if (s.mutable_binding) {
+  if (s.m_MutableBinding) {
     flags |= (1u << 0);
   }
-  if (s.value_first) {
+  if (s.m_ValueFirst) {
     flags |= (1u << 1);
   }
-  if (s.unsafe_block) {
+  if (s.m_UnsafeBlock) {
     flags |= (1u << 2);
   }
-  if (s.if_let_pattern) {
+  if (s.m_IfLetPattern) {
     flags |= (1u << 3);
   }
-  if (s.range_for) {
+  if (s.m_RangeFor) {
     flags |= (1u << 4);
   }
-  if (s.for_in) {
+  if (s.m_ForIn) {
     flags |= (1u << 5);
   }
-  if (s.for_exclusive) {
+  if (s.m_ForExclusive) {
     flags |= (1u << 6);
   }
-  if (s.for_enumerate) {
+  if (s.m_ForEnumerate) {
     flags |= (1u << 7);
   }
-  if (s.destructure_part) {
+  if (s.m_DestructurePart) {
     flags |= (1u << 8);
   }
-  if (s.destructure_end) {
+  if (s.m_DestructureEnd) {
     flags |= (1u << 9);
   }
-  if (s.destructure) {
+  if (s.m_Destructure) {
     flags |= (1u << 10);
   }
-  if (s.const_for) {
+  if (s.m_ConstFor) {
     flags |= (1u << 11);
   }
-  if (s.annotation) {
+  if (s.m_Annotation) {
     flags |= (1u << 12);
   }
-  if (!s.op.Empty() || !s.label.Empty()) {
+  if (!s.m_Op.Empty() || !s.m_Label.Empty()) {
     flags |= (1u << 13);
   }
-  if (s.async_let) {
+  if (s.m_AsyncLet) {
     flags |= (1u << 14);
   }
-  if (s.consume_self) {
+  if (s.m_ConsumeSelf) {
     flags |= (1u << 15);
   }
   w.WriteU16(flags);
-  w.WriteSpan(s.span);
-  w.WriteVarInt(s.symbol);
-  w.WriteVarInt(s.loop_depth);
-  w.WriteString(s.name);
+  w.WriteSpan(s.m_Span);
+  w.WriteVarInt(s.m_Symbol);
+  w.WriteVarInt(s.m_LoopDepth);
+  w.WriteString(s.m_Name);
   if (flags & (1u << 13)) {
-    w.WriteString(s.op);
-    w.WriteString(s.label);
+    w.WriteString(s.m_Op);
+    w.WriteString(s.m_Label);
   }
-  if (s.destructure) {
-    const auto& d = *s.destructure;
-    WriteType(d.type);
-    w.VecSize(d.fields.size());
-    for (const auto& x : d.fields) {
+  if (s.m_Destructure) {
+    const auto& d = *s.m_Destructure;
+    WriteType(d.m_Type);
+    w.VecSize(d.m_Fields.size());
+    for (const auto& x : d.m_Fields) {
       w.WriteString(x);
     }
-    w.VecSize(d.names.size());
-    for (const auto& x : d.names) {
+    w.VecSize(d.m_Names.size());
+    for (const auto& x : d.m_Names) {
       w.WriteString(x);
     }
-    w.VecSize(d.spans.size());
-    for (const auto& x : d.spans) {
+    w.VecSize(d.m_Spans.size());
+    for (const auto& x : d.m_Spans) {
       w.WriteSpan(x);
     }
-    w.VecSize(d.indices.size());
-    for (const size_t x : d.indices) {
+    w.VecSize(d.m_Indices.size());
+    for (const size_t x : d.m_Indices) {
       w.WriteVarUint(x);
     }
-    w.WriteVarUint(d.arity);
-    w.WriteBool(d.rest);
-    w.WriteBool(d.tuple);
-    w.WriteBool(d.allow_ref);
+    w.WriteVarUint(d.m_Arity);
+    w.WriteBool(d.m_Rest);
+    w.WriteBool(d.m_Tuple);
+    w.WriteBool(d.m_AllowRef);
   }
-  if (s.const_for) {
-    const auto& cf = *s.const_for;
-    w.WriteU8(static_cast<uint8_t>(cf.kind));
-    w.WriteString(cf.var_name);
-    w.WriteSpan(cf.var_span);
-    w.WriteString(cf.param_name);
-    WriteGenericParams(cf.bounds);
-    w.VecSize(cf.prefix_types.size());
-    for (const auto& pt : cf.prefix_types) {
+  if (s.m_ConstFor) {
+    const auto& cf = *s.m_ConstFor;
+    w.WriteU8(static_cast<uint8_t>(cf.m_Kind));
+    w.WriteString(cf.m_VarName);
+    w.WriteSpan(cf.m_VarSpan);
+    w.WriteString(cf.m_ParamName);
+    WriteGenericParams(cf.m_Bounds);
+    w.VecSize(cf.m_PrefixTypes.size());
+    for (const auto& pt : cf.m_PrefixTypes) {
       WriteType(pt);
     }
-    WriteType(cf.target_type);
-    WriteType(cf.field_type);
-    w.WriteVarInt(cf.parent_variant_symbol);
+    WriteType(cf.m_TargetType);
+    WriteType(cf.m_FieldType);
+    w.WriteVarInt(cf.m_ParentVariantSymbol);
   }
-  if (s.annotation) {
-    WriteType(*s.annotation);
+  if (s.m_Annotation) {
+    WriteType(*s.m_Annotation);
   }
-  WriteType(s.type);
-  WriteOptExpr(s.expr.get());
-  WriteOptExpr(s.condition.get());
-  WriteOptExpr(s.place.get());
-  w.VecSize(s.statements.size());
-  for (const auto& st : s.statements) {
-    WriteOptStmt(st.get());
+  WriteType(s.m_Type);
+  WriteOptExpr(s.m_Expr.Get());
+  WriteOptExpr(s.m_Condition.Get());
+  WriteOptExpr(s.m_Place.Get());
+  w.VecSize(s.m_Statements.size());
+  for (const auto& st : s.m_Statements) {
+    WriteOptStmt(st.Get());
   }
-  WriteOptStmt(s.body.get());
-  WriteOptStmt(s.otherwise.get());
-  WriteOptStmt(s.init.get());
-  WriteOptStmt(s.increment.get());
+  WriteOptStmt(s.m_Body.Get());
+  WriteOptStmt(s.m_Otherwise.Get());
+  WriteOptStmt(s.m_Init.Get());
+  WriteOptStmt(s.m_Increment.Get());
 }
 
 }  // namespace Agni::syntax_codec_internal

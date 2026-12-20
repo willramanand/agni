@@ -21,8 +21,8 @@ class TypeParameters {
  public:
   TypeParameters(Program& owner, const Function& f)
       : slot_(ActiveTypeParameterSlot(owner)), outer_(slot_) {
-    if (!f.generics.empty()) {
-      slot_ = &f.generics;
+    if (!f.m_Generics.empty()) {
+      slot_ = &f.m_Generics;
     }
   }
   TypeParameters(Program& owner, const std::vector<GenericParam>& generics)

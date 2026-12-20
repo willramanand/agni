@@ -53,14 +53,14 @@ BodyMergeStats MergeBodyResults(
 
   uint64_t next_diag_seq = 0;
   uint64_t next_warn_seq = 0;
-  for (const auto& u : program.units) {
-    if (!u || !u->source) {
+  for (const auto& u : program.m_Units) {
+    if (!u || !u->m_Source) {
       continue;
     }
-    for (const auto& d : u->source->m_Diagnostics) {
+    for (const auto& d : u->m_Source->m_Diagnostics) {
       next_diag_seq = std::max(next_diag_seq, d.m_Sequence);
     }
-    for (const auto& w : u->source->m_Warnings) {
+    for (const auto& w : u->m_Source->m_Warnings) {
       next_warn_seq = std::max(next_warn_seq, w.m_Sequence);
     }
   }
@@ -82,9 +82,9 @@ BodyMergeStats MergeBodyResults(
     stats.telemetry.instances_requested += r.telemetry.instances_requested;
     stats.effects_merged += r.effects.size();
 
-    Source* unit_source = (r.key.unit_index < program.units.size() &&
-                           program.units[r.key.unit_index])
-                              ? program.units[r.key.unit_index]->source
+    Source* unit_source = (r.key.unit_index < program.m_Units.size() &&
+                           program.m_Units[r.key.unit_index])
+                              ? program.m_Units[r.key.unit_index]->m_Source
                               : nullptr;
     if (unit_source) {
       for (auto& d : r.diagnostics) {
@@ -99,21 +99,21 @@ BodyMergeStats MergeBodyResults(
       }
     }
 
-    if (r.loans && r.key.unit_index < program.units.size() &&
-        program.units[r.key.unit_index]) {
-      auto& u = *program.units[r.key.unit_index];
+    if (r.loans && r.key.unit_index < program.m_Units.size() &&
+        program.m_Units[r.key.unit_index]) {
+      auto& u = *program.m_Units[r.key.unit_index];
       Function* fn = nullptr;
       if (!r.key.is_synthesized &&
-          r.key.decl_index < u.module.functions.size()) {
-        fn = &u.module.functions[r.key.decl_index];
+          r.key.decl_index < u.m_Module.m_Functions.size()) {
+        fn = &u.m_Module.m_Functions[r.key.decl_index];
       } else if (r.key.is_synthesized &&
-                 r.key.decl_index < u.module.synthesized_methods.size()) {
-        fn = u.module.synthesized_methods[r.key.decl_index].get();
+                 r.key.decl_index < u.m_Module.m_SynthesizedMethods.size()) {
+        fn = u.m_Module.m_SynthesizedMethods[r.key.decl_index].get();
       }
       if (fn) {
-        fn->replaces_parameters = std::move(r.loans->replaces_parameters);
-        fn->inferred_receiver_view = std::move(r.loans->inferred_receiver_view);
-        fn->replacement_calls = std::move(r.loans->replacement_calls);
+        fn->m_ReplacesParameters = std::move(r.loans->replaces_parameters);
+        fn->m_InferredReceiverView = std::move(r.loans->inferred_receiver_view);
+        fn->m_ReplacementCalls = std::move(r.loans->replacement_calls);
       }
     }
 
@@ -131,31 +131,31 @@ BodyMergeStats MergeBodyResults(
 
     for (auto& env : r.closure_environments) {
       if (env) {
-        program.closure_environments.push_back(std::move(env));
+        program.m_ClosureEnvironments.push_back(std::move(env));
         ++stats.closures_committed;
       }
     }
     for (auto& poll : r.async_polls) {
       if (poll) {
-        program.async_polls.push_back(std::move(poll));
+        program.m_AsyncPolls.push_back(std::move(poll));
         ++stats.async_polls_committed;
       }
     }
 
     if (!r.const_for_reqs.empty() || !r.generic_edges.empty() ||
         !r.static_assert_reqs.empty()) {
-      if (!program.non_root_body_checks) {
-        program.non_root_body_checks = std::make_shared<ProgramBodyChecks>();
+      if (!program.m_NonRootBodyChecks) {
+        program.m_NonRootBodyChecks = std::make_shared<ProgramBodyChecks>();
       }
-      auto& dst = *program.non_root_body_checks;
+      auto& dst = *program.m_NonRootBodyChecks;
       for (auto& req : r.const_for_reqs) {
-        dst.const_for_reqs.push_back(std::move(req));
+        dst.m_ConstForReqs.push_back(std::move(req));
       }
       for (auto& edge : r.generic_edges) {
-        dst.generic_edges.push_back(std::move(edge));
+        dst.m_GenericEdges.push_back(std::move(edge));
       }
       for (auto& req : r.static_assert_reqs) {
-        dst.static_assert_reqs.push_back(std::move(req));
+        dst.m_StaticAssertReqs.push_back(std::move(req));
       }
     }
 

@@ -25,7 +25,7 @@ using testing::Require;
 void TestBindings() {
   ResolutionIndex index;
   Program program;
-  program.resolutions = &index;
+  program.m_Resolutions = &index;
   auto unit = testing::ParseModule("", "test", false);
   FunctionContext local;
   Source source;
@@ -33,13 +33,13 @@ void TestBindings() {
   source.m_Text = "var value: u32";
   BodySymbols symbols(program, *unit, source, local.scopes);
   GlobalDeclaration foreign;
-  foreign.name = "imported";
-  foreign.mutable_binding = true;
-  foreign.type = Type{"u32"};
-  foreign.link_name = "external";
+  foreign.m_Name = "imported";
+  foreign.m_MutableBinding = true;
+  foreign.m_Type = Type{"u32"};
+  foreign.m_LinkName = "external";
   symbols.BindForeign(foreign);
   GlobalDeclaration global;
-  global.type = Type{"bool"};
+  global.m_Type = Type{"bool"};
   symbols.BindStatic(global, "alias", {});
   Require(symbols.IsForeign(0) && !symbols.IsForeign(1) &&
               symbols.GlobalFor(0) == &foreign &&
@@ -51,13 +51,13 @@ void TestBindings() {
   local.scopes.Push();
   const int id = symbols.Bind("value", Type{"u32"}, true, {0, 14});
   const auto* declaration = symbols.DeclarationFor(id);
-  Require(id == 2 && declaration && declaration->target == source.m_Path &&
-              declaration->declaration.m_Start == 4 &&
-              declaration->detail == "var value: u32",
+  Require(id == 2 && declaration && declaration->m_Target == source.m_Path &&
+              declaration->m_Declaration.m_Start == 4 &&
+              declaration->m_Detail == "var value: u32",
           "local symbol had wrong span or hover detail");
-  Require(index.references.size() == 1 &&
-              index.references[0].file == source.m_Path &&
-              index.references[0].span.m_Start == 4,
+  Require(index.m_References.size() == 1 &&
+              index.m_References[0].m_File == source.m_Path &&
+              index.m_References[0].m_Span.m_Start == 4,
           "reference did not use override buffer");
   ClearThreadBail();
   symbols.Bind("value", Type{"u32"}, false, {4, 9});

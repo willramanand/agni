@@ -204,7 +204,7 @@ class CodecReader {
     const uint64_t idx = ReadVarUint();
     if (failed_ || idx >= strings_.size()) {
       failed_ = true;
-      return TypeName::void_name();
+      return TypeName::VoidName();
     }
     auto& slot = type_names_[static_cast<size_t>(idx)];
     if (!slot) {

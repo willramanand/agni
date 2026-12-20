@@ -202,25 +202,25 @@ pub async fn main(): i32 {
     auto l10_tokens = Agni::Lex(l10_source);
     Agni::SyntaxLayout l10_layout;
     Agni::Module l10_parsed =
-        Agni::Parse(l10_source, l10_tokens, {.layout = &l10_layout});
+        Agni::Parse(l10_source, l10_tokens, {.m_Layout = &l10_layout});
     if (!l10_source.m_Diagnostics.empty()) {
       std::cerr << "FAIL: l10_10 parse had " << l10_source.m_Diagnostics.size()
                 << " diagnostics: " << l10_source.m_Diagnostics.front().m_Message
                 << "\n";
       return false;
     }
-    if (l10_parsed.interfaces.size() != 1 ||
-        !l10_parsed.interfaces[0].has_async_requirement()) {
+    if (l10_parsed.m_Interfaces.size() != 1 ||
+        !l10_parsed.m_Interfaces[0].HasAsyncRequirement()) {
       std::cerr << "FAIL: interface async requirement flag missing in AST\n";
       return false;
     }
     bool saw_async_closure = false;
     bool saw_async_main = false;
-    for (const auto& fn : l10_parsed.functions) {
-      if (fn.is_async_closure()) {
+    for (const auto& fn : l10_parsed.m_Functions) {
+      if (fn.IsAsyncClosure()) {
         saw_async_closure = true;
       }
-      if (fn.name == "main" && fn.async_function) {
+      if (fn.m_Name == "main" && fn.m_AsyncFunction) {
         saw_async_main = true;
       }
     }
@@ -367,23 +367,23 @@ bool TestRejectMalformedAndBounds() {
   // AND decode
   {
     Agni::Module deep;
-    Agni::ensure_arena(deep);
-    Agni::AstArenaScope scope(deep.arena.get());
-    auto e = Agni::make_expr<Agni::Expr>();
-    e->kind = Agni::Expr::Integer;
-    e->text = "1";
+    Agni::EnsureArena(deep);
+    Agni::AstArenaScope scope(deep.m_Arena.get());
+    auto e = Agni::MakeExpr<Agni::Expr>();
+    e->m_Kind = Agni::Expr::Integer;
+    e->m_Text = "1";
     for (size_t i = 0; i < Agni::kAstCodecMaxDepth + 8; ++i) {
-      auto wrap = Agni::make_expr<Agni::Expr>();
-      wrap->kind = Agni::Expr::Unary;
-      wrap->text = "-";
-      wrap->args.push_back(std::move(e));
+      auto wrap = Agni::MakeExpr<Agni::Expr>();
+      wrap->m_Kind = Agni::Expr::Unary;
+      wrap->m_Text = "-";
+      wrap->m_Args.push_back(std::move(e));
       e = std::move(wrap);
     }
     Agni::Constant c;
-    c.name = "DEEP";
-    c.expr = std::move(e);
-    c.public_symbol = false;
-    deep.constants.push_back(std::move(c));
+    c.m_Name = "DEEP";
+    c.m_Expr = std::move(e);
+    c.m_PublicSymbol = false;
+    deep.m_Constants.push_back(std::move(c));
     if (Agni::EncodeModuleAst(deep).has_value()) {
       std::cerr << "FAIL: encoder accepted depth > ast_codec_max_depth\n";
       return false;

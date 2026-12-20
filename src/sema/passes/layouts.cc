@@ -22,17 +22,17 @@ void CheckLayouts(Program& program, const PhaseUnits& phase_units,
                   DeclarationRecovery& recovery, WorkerLayouts* worker) {
   std::set<std::string> active;
 
-  program.checking_phase = Program::phase_other;
+  program.m_CheckingPhase = Program::k_PhaseOther;
   if ((!phase_units.RootOnly() && !phase_units.HasHydrated()) ||
-      !program.nominal_layouts || !program.nominal_depths) {
-    program.nominal_layouts =
+      !program.m_NominalLayouts || !program.m_NominalDepths) {
+    program.m_NominalLayouts =
         std::make_unique<StringUnorderedMap<StorageLayout>>();
-    program.nominal_depths = std::make_unique<StringUnorderedMap<size_t>>();
-    if (program.structures && program.enumerations) {
+    program.m_NominalDepths = std::make_unique<StringUnorderedMap<size_t>>();
+    if (program.m_Structures && program.m_Enumerations) {
       const size_t total =
-          program.structures->size() + program.enumerations->size();
-      program.nominal_layouts->reserve(total);
-      program.nominal_depths->reserve(total);
+          program.m_Structures->size() + program.m_Enumerations->size();
+      program.m_NominalLayouts->reserve(total);
+      program.m_NominalDepths->reserve(total);
     }
   }
   const auto measure = [&](Source& source, auto& declaration) {
@@ -58,24 +58,24 @@ void CheckLayouts(Program& program, const PhaseUnits& phase_units,
     });
   };
   for (size_t index : phase_units.DependencyOrder()) {
-    const ScopedUnitVisit visiting(program, program.units[index].get());
-    auto& unit = *program.units[index];
-    for (auto& structure : unit.module.structures) {
-      measure(*unit.source, structure);
+    const ScopedUnitVisit visiting(program, program.m_Units[index].get());
+    auto& unit = *program.m_Units[index];
+    for (auto& structure : unit.m_Module.m_Structures) {
+      measure(*unit.m_Source, structure);
     }
-    for (auto& enumeration : unit.module.enumerations) {
-      measure(*unit.source, enumeration);
+    for (auto& enumeration : unit.m_Module.m_Enumerations) {
+      measure(*unit.m_Source, enumeration);
     }
   }
   // H3.4a: `@layout::gpu` checks the measured layout (E0841,
   // src/ir/record_layout.cc gpu_check).
   for (size_t index : phase_units.DependencyOrder()) {
-    const ScopedUnitVisit visiting(program, program.units[index].get());
-    auto& unit = *program.units[index];
-    for (auto& structure : unit.module.structures) {
-      if (structure.c_layout && !structure.poisoned) {
-        recovery.Check(*unit.source, structure, [&] {
-          layout::GpuCheck(program, *unit.source, structure);
+    const ScopedUnitVisit visiting(program, program.m_Units[index].get());
+    auto& unit = *program.m_Units[index];
+    for (auto& structure : unit.m_Module.m_Structures) {
+      if (structure.m_CLayout && !structure.m_Poisoned) {
+        recovery.Check(*unit.m_Source, structure, [&] {
+          layout::GpuCheck(program, *unit.m_Source, structure);
         });
       }
     }
@@ -84,7 +84,7 @@ void CheckLayouts(Program& program, const PhaseUnits& phase_units,
   // next).
   const auto instance = [&](const auto& made) {
     if (phase_units.HasHydrated() &&
-        program.nominal_layouts->contains(made->type.name.str())) {
+        program.m_NominalLayouts->contains(made->type.name.str())) {
       return;
     }
     auto& source = *(made->instance_of ? made->instance_of->generic_unit
@@ -98,19 +98,19 @@ void CheckLayouts(Program& program, const PhaseUnits& phase_units,
       recovery.Stop(outcome.bail);
     }
   };
-  for (const auto& made : program.structure_instances) {
+  for (const auto& made : program.m_StructureInstances) {
     if (recovery.stopped()) {
       return;
     }
     instance(made);
   }
-  for (const auto& made : program.enumeration_instances) {
+  for (const auto& made : program.m_EnumerationInstances) {
     if (recovery.stopped()) {
       return;
     }
     instance(made);
   }
-  for (const auto& made : program.tuple_structures) {
+  for (const auto& made : program.m_TupleStructures) {
     if (recovery.stopped()) {
       return;
     }
@@ -119,12 +119,12 @@ void CheckLayouts(Program& program, const PhaseUnits& phase_units,
 }
 void CheckResultLayouts(Program& program, Unit& unit, WorkerLayouts* worker) {
   std::set<std::string> active;
-  for (const auto& shape : program.result_shapes) {
-    const auto outcome = RecoverNonThrowing(*unit.source, [&] {
+  for (const auto& shape : program.m_ResultShapes) {
+    const auto outcome = RecoverNonThrowing(*unit.m_Source, [&] {
       active.clear();
-      if (shape->module_name == unit.module.name) {
-        MeasureLayout(program, worker, active, shape->type, *unit.source,
-                      shape->span);
+      if (shape->m_ModuleName == unit.m_Module.m_Name) {
+        MeasureLayout(program, worker, active, shape->m_Type, *unit.m_Source,
+                      shape->m_Span);
       }
     });
     if (outcome.bail != SemaBailKind::None) {

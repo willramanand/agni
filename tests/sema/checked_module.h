@@ -29,36 +29,36 @@ inline std::unique_ptr<Unit> ParseModule(std::string_view body,
                                          bool shipped_std) {
   auto parsed = std::make_unique<Unit>();
   auto& unit = *parsed;
-  unit.shipped_std = shipped_std;
-  unit.storage = std::make_unique<Source>();
-  unit.source = unit.storage.get();
-  unit.source->m_Path = std::string(module_name) + ".agni";
-  unit.source->m_Text =
+  unit.m_ShippedStd = shipped_std;
+  unit.m_Storage = std::make_unique<Source>();
+  unit.m_Source = unit.m_Storage.get();
+  unit.m_Source->m_Path = std::string(module_name) + ".agni";
+  unit.m_Source->m_Text =
       "module " + std::string(module_name) + "; " + std::string(body);
-  const auto tokens = Lex(*unit.source);
-  unit.module = Parse(*unit.source, tokens);
-  Require(unit.source->m_Diagnostics.empty(), "fixture failed to parse");
+  const auto tokens = Lex(*unit.m_Source);
+  unit.m_Module = Parse(*unit.m_Source, tokens);
+  Require(unit.m_Source->m_Diagnostics.empty(), "fixture failed to parse");
   return parsed;
 }
 inline Program CheckModule(std::string_view body, bool expect_error = false,
                            std::string_view module_name = "test",
                            bool shipped_std = false) {
   Program program;
-  program.units.push_back(ParseModule(body, module_name, shipped_std));
-  program.order = {0};
-  auto& unit = *program.units[0];
+  program.m_Units.push_back(ParseModule(body, module_name, shipped_std));
+  program.m_Order = {0};
+  auto& unit = *program.m_Units[0];
   ClearThreadBail();
   check(program, false);
-  const bool stopped = !unit.source->m_Diagnostics.empty();
+  const bool stopped = !unit.m_Source->m_Diagnostics.empty();
   ClearThreadBail();
   Require(stopped == expect_error &&
-              unit.source->m_Diagnostics.size() == (expect_error ? 1u : 0u),
+              unit.m_Source->m_Diagnostics.size() == (expect_error ? 1u : 0u),
           "unexpected diagnostic count");
   return program;
 }
 
 inline const Expr& Returned(const Program& program) {
-  return *program.units[0]->module.functions.at(0).body->statements.at(0)->expr;
+  return *program.m_Units[0]->m_Module.m_Functions.at(0).m_Body->m_Statements.at(0)->m_Expr;
 }
 
 }  // namespace testing

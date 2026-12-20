@@ -33,9 +33,9 @@ std::string InstanceBoundMessage(const Program& program, const Type& argument,
                                  const std::string& bound,
                                  const std::string& parameter,
                                  const std::string& owner) {
-  return "type " + display_diagnostic_type(program, argument) +
+  return "type " + DisplayDiagnosticType(program, argument) +
          " does not implement " + bound + ", required by the bound of '" +
-         parameter + "' in " + display_diagnostic_type(program, Type{owner});
+         parameter + "' in " + DisplayDiagnosticType(program, Type{owner});
 }
 
 void CheckInstanceBoundParam(Program& program,
@@ -46,7 +46,7 @@ void CheckInstanceBoundParam(Program& program,
   const auto& p = generics[i];
   const auto& argument = args[i];
   const GenericParam* declared = nullptr;
-  if (argument.form == Type::Parameter) {
+  if (argument.m_Form == Type::Form::Parameter) {
     declared = ScopeTypeParameter(program, argument);
     if (!declared) {
       return;  // a projection `T.Name` or a parameter outside any scope: not
@@ -64,7 +64,7 @@ void CheckInstanceBoundParam(Program& program,
     }
     auto& err_src = *err_src_ptr;
     auto message =
-        InstanceBoundMessage(program, argument, bound_name, p.name, name);
+        InstanceBoundMessage(program, argument, bound_name, p.m_Name, name);
     if (std::string_view(code) == "E0863" ||
         std::string_view(code) == "E0864") {
       RejectMarkerBound(program, err_src, span, argument, p,
@@ -77,28 +77,28 @@ void CheckInstanceBoundParam(Program& program,
     RecordThreadStop(err_src, code, std::move(message), span);
   };
   const bool defer_copy =
-      allow_defer && p.copy_bound && !declared && ReadsNominalCopy(argument);
+      allow_defer && p.m_CopyBound && !declared && ReadsNominalCopy(argument);
   const bool defer_plain =
-      allow_defer && p.plain_bound && !declared && ReadsNominalPlain(argument);
+      allow_defer && p.m_PlainBound && !declared && ReadsNominalPlain(argument);
   const bool defer_share =
-      allow_defer && p.share_bound && !declared && ReadsNominalMarker(argument);
-  const bool defer_transfer = allow_defer && p.transfer_bound && !declared &&
+      allow_defer && p.m_ShareBound && !declared && ReadsNominalMarker(argument);
+  const bool defer_transfer = allow_defer && p.m_TransferBound && !declared &&
                               ReadsNominalMarker(argument);
-  const bool defer_reload = allow_defer && p.reload_safe_bound && !declared &&
+  const bool defer_reload = allow_defer && p.m_ReloadSafeBound && !declared &&
                             ReadsNominalReloadSafe(argument);
   if (defer_copy || defer_plain || defer_share || defer_transfer ||
       defer_reload) {
     deferred_out = true;
     return;
   }
-  if (p.copy_bound && !(declared ? declared->copy_bound || declared->plain_bound
-                                 : argument.copyable())) {
+  if (p.m_CopyBound && !(declared ? declared->m_CopyBound || declared->m_PlainBound
+                                 : argument.Copyable())) {
     unmet("Copy", "E0102");
     return;
   }
-  if (p.fn_signature) {
+  if (p.m_FnSignature) {
     const Type expected =
-        substitute_type_params(program, generics, args, *p.fn_signature);
+        substitute_type_params(program, generics, args, *p.m_FnSignature);
     if (HasThreadBail()) {
       return;
     }
@@ -108,52 +108,52 @@ void CheckInstanceBoundParam(Program& program,
       return;
     }
     if (!satisfies) {
-      unmet(std::string(p.fn_bound_once      ? "FnOnce"
-                        : p.fn_bound_mutable ? "FnMut"
+      unmet(std::string(p.m_FnBoundOnce      ? "FnOnce"
+                        : p.m_FnBoundMutable ? "FnMut"
                                              : "Fn") +
-                display_diagnostic_type(program, expected).substr(2),
+                DisplayDiagnosticType(program, expected).substr(2),
             "E0414");
       return;
     }
   }
-  if (p.plain_bound &&
-      !(declared ? declared->plain_bound : PlainType(program, argument))) {
+  if (p.m_PlainBound &&
+      !(declared ? declared->m_PlainBound : PlainType(program, argument))) {
     unmet("Plain", "E0832");
     return;
   }
-  if (p.share_bound && !MarkerType(program, argument, true)) {
+  if (p.m_ShareBound && !MarkerType(program, argument, true)) {
     unmet("Share", "E0863");
     return;
   }
-  if (p.transfer_bound && !MarkerType(program, argument, false)) {
+  if (p.m_TransferBound && !MarkerType(program, argument, false)) {
     unmet("Transfer", "E0863");
     return;
   }
-  if (p.reload_safe_bound &&
+  if (p.m_ReloadSafeBound &&
       !MarkerType(program, argument, MarkerKind::kReloadSafe)) {
     unmet("ReloadSafe", "E0864");
     return;
   }
-  if (p.record_bound && !is_meta_record(program, argument)) {
+  if (p.m_RecordBound && !is_meta_record(program, argument)) {
     unmet("meta::Record", "E0102");
     return;
   }
-  if (p.enum_bound && !is_meta_enum(program, argument)) {
+  if (p.m_EnumBound && !is_meta_enum(program, argument)) {
     unmet("meta::Enum", "E0102");
     return;
   }
-  if (p.no_drop_bound && !SatisfiesNoDrop(argument, declared)) {
+  if (p.m_NoDropBound && !SatisfiesNoDrop(argument, declared)) {
     unmet("NoDrop", "E0102");
     return;
   }
-  if (p.owned_bound && !SatisfiesOwned(argument, declared)) {
+  if (p.m_OwnedBound && !SatisfiesOwned(argument, declared)) {
     unmet("Owned", "E0102");
     return;
   }
-  for (size_t j = 0; j < p.interfaces.size(); ++j) {
-    const auto* interface = p.interfaces[j].second;
+  for (size_t j = 0; j < p.m_Interfaces.size(); ++j) {
+    const auto* interface = p.m_Interfaces[j].second;
     const auto& written =
-        j < p.interface_args.size() ? p.interface_args[j] : std::vector<Type>{};
+        j < p.m_InterfaceArgs.size() ? p.m_InterfaceArgs[j] : std::vector<Type>{};
     const bool satisfies = SatisfiesBound(program, argument, interface, written);
     if (HasThreadBail()) {
       return;
@@ -168,7 +168,7 @@ void CheckInstanceBoundParam(Program& program,
       return;
     }
     CheckOutputIsSelf(program, p, j, argument,
-                      display_diagnostic_type(program, Type{name}), *use_src,
+                      DisplayDiagnosticType(program, Type{name}), *use_src,
                       span);
     if (HasThreadBail()) {
       return;
@@ -179,13 +179,13 @@ void CheckInstanceBoundParam(Program& program,
 }  // namespace
 
 void RecheckBounds(Program& program, const DeferredBoundCheck& check) {
-  if (!check.generics) {
+  if (!check.m_Generics) {
     return;
   }
-  for (const size_t i : check.param_indices) {
+  for (const size_t i : check.m_ParamIndices) {
     bool dummy = false;
-    CheckInstanceBoundParam(program, *check.generics, i, check.args,
-                            check.owner, *check.unit, check.span, false, dummy);
+    CheckInstanceBoundParam(program, *check.m_Generics, i, check.m_Args,
+                            check.m_Owner, *check.m_Unit, check.m_Span, false, dummy);
     if (HasThreadBail()) {
       return;
     }
@@ -202,7 +202,7 @@ void CheckInstanceBounds(Program& program,
                          const std::vector<Type>& args, const std::string& name,
                          Unit& use, Span span) {
   const bool allow_defer =
-      !program.traits_final || ActiveInstanceNesting(program) > 0;
+      !program.m_TraitsFinal || ActiveInstanceNesting(program) > 0;
   std::vector<size_t> deferred_indices;
   for (size_t i = 0; i < generics.size() && i < args.size(); ++i) {
     bool deferred = false;

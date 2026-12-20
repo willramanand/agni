@@ -15,9 +15,9 @@ namespace {
 // P2 a3 (D-P2.30): a body another CGU can lower as its own `internal` copy
 // (ImportBody).
 bool IsCopyable(const Function& f) {
-  return f.body && !f.builtin && !f.test && !f.bench &&
-         f.c_abi == Function::CAbi::None && !f.async_op && !f.async_body &&
-         !f.async_poll;
+  return f.m_Body && !f.m_Builtin && !f.m_Test && !f.m_Bench &&
+         f.m_CAbi == Function::CAbi::None && !f.m_AsyncOp && !f.m_AsyncBody &&
+         !f.m_AsyncPoll;
 }
 // Worth copying for inlining: `inline` (up to explicit_inline_max_bytes), (not
 // `noinline`) at most the source byte threshold of its origin class
@@ -27,10 +27,10 @@ bool IsSmall(const Partition& partition, const Function& f, CopyOrigin origin,
              bool loop_hot = false, size_t depth = 1) {
   const auto& budget = partition.cross_unit_budget;
   const size_t bytes = FunctionSourceBytes(f);
-  if (f.inline_hint == "inline") {
+  if (f.m_InlineHint == "inline") {
     return bytes <= budget.explicit_inline_max_bytes;
   }
-  if (f.inline_hint == "noinline") {
+  if (f.m_InlineHint == "noinline") {
     return false;
   }
   if (bytes <= budget.CalleeMaxBytes(origin)) {
@@ -44,26 +44,26 @@ void WalkStmtLoopCalls(const Stmt& st, bool in_loop,
 
 void WalkExprLoopCalls(const Expr& e, bool in_loop,
                        std::unordered_set<std::string>& out) {
-  if (in_loop && e.kind == Expr::Call && !e.link_name.Empty()) {
-    out.insert(e.link_name.Str());
+  if (in_loop && e.m_Kind == Expr::Call && !e.m_LinkName.Empty()) {
+    out.insert(e.m_LinkName.Str());
   }
-  for (const auto& arg : e.args) {
+  for (const auto& arg : e.m_Args) {
     if (arg) {
       WalkExprLoopCalls(*arg, in_loop, out);
     }
   }
-  for (const auto& arm : e.arms) {
+  for (const auto& arm : e.m_Arms) {
     if (!arm) {
       continue;
     }
-    if (arm->guard) {
-      WalkExprLoopCalls(*arm->guard, in_loop, out);
+    if (arm->m_Guard) {
+      WalkExprLoopCalls(*arm->m_Guard, in_loop, out);
     }
-    if (arm->expr) {
-      WalkExprLoopCalls(*arm->expr, in_loop, out);
+    if (arm->m_Expr) {
+      WalkExprLoopCalls(*arm->m_Expr, in_loop, out);
     }
-    if (arm->body) {
-      WalkStmtLoopCalls(*arm->body, in_loop, out);
+    if (arm->m_Body) {
+      WalkStmtLoopCalls(*arm->m_Body, in_loop, out);
     }
   }
 }
@@ -71,32 +71,32 @@ void WalkExprLoopCalls(const Expr& e, bool in_loop,
 void WalkStmtLoopCalls(const Stmt& st, bool in_loop,
                        std::unordered_set<std::string>& out) {
   const bool body_loop =
-      in_loop || st.kind == Stmt::While || st.kind == Stmt::For;
-  if (st.init) {
-    WalkStmtLoopCalls(*st.init, in_loop, out);
+      in_loop || st.m_Kind == Stmt::While || st.m_Kind == Stmt::For;
+  if (st.m_Init) {
+    WalkStmtLoopCalls(*st.m_Init, in_loop, out);
   }
-  if (st.condition) {
-    WalkExprLoopCalls(*st.condition, body_loop, out);
+  if (st.m_Condition) {
+    WalkExprLoopCalls(*st.m_Condition, body_loop, out);
   }
-  if (st.place) {
-    WalkExprLoopCalls(*st.place, in_loop, out);
+  if (st.m_Place) {
+    WalkExprLoopCalls(*st.m_Place, in_loop, out);
   }
-  if (st.expr) {
-    WalkExprLoopCalls(*st.expr, in_loop, out);
+  if (st.m_Expr) {
+    WalkExprLoopCalls(*st.m_Expr, in_loop, out);
   }
-  if (st.increment) {
-    WalkStmtLoopCalls(*st.increment, body_loop, out);
+  if (st.m_Increment) {
+    WalkStmtLoopCalls(*st.m_Increment, body_loop, out);
   }
-  for (const auto& child : st.statements) {
+  for (const auto& child : st.m_Statements) {
     if (child) {
       WalkStmtLoopCalls(*child, in_loop, out);
     }
   }
-  if (st.body) {
-    WalkStmtLoopCalls(*st.body, body_loop, out);
+  if (st.m_Body) {
+    WalkStmtLoopCalls(*st.m_Body, body_loop, out);
   }
-  if (st.otherwise) {
-    WalkStmtLoopCalls(*st.otherwise, in_loop, out);
+  if (st.m_Otherwise) {
+    WalkStmtLoopCalls(*st.m_Otherwise, in_loop, out);
   }
 }
 }  // namespace
@@ -104,14 +104,14 @@ void WalkStmtLoopCalls(const Stmt& st, bool in_loop,
 std::unordered_set<std::string> CollectLoopCalled(const Cgu& cgu) {
   std::unordered_set<std::string> out;
   for (const auto& entry : cgu.fns) {
-    if (entry.function && entry.function->body) {
-      WalkStmtLoopCalls(*entry.function->body, false, out);
+    if (entry.function && entry.function->m_Body) {
+      WalkStmtLoopCalls(*entry.function->m_Body, false, out);
     }
   }
   return out;
 }
 size_t FunctionSourceBytes(const Function& f) {
-  return f.span.m_End > f.span.m_Start ? f.span.m_End - f.span.m_Start : 0;
+  return f.m_Span.m_End > f.m_Span.m_Start ? f.m_Span.m_End - f.m_Span.m_Start : 0;
 }
 // A bucketed unit's functions call across its own buckets (D36); a unit
 // declaring generics has its functions called by instances other CGUs place
@@ -124,9 +124,9 @@ bool CguVisible(const Partition& partition, const Function& f, size_t buckets) {
   // cached object never depends on which instances exist). Never with
   // cross_unit_inline (O2 keeps instance copies).
   const bool type_argument_callee =
-      partition.instances_owned && (f.closure || f.async_body != nullptr);
-  return buckets > 1 || f.public_symbol || f.test || f.bench || f.panic_hook ||
-         type_argument_callee || !f.destructor_target.empty() ||
+      partition.instances_owned && (f.m_Closure || f.m_AsyncBody != nullptr);
+  return buckets > 1 || f.m_PublicSymbol || f.m_Test || f.m_Bench || f.m_PanicHook ||
+         type_argument_callee || !f.m_DestructorTarget.empty() ||
          partition.exported.contains(&f) ||
          (partition.cross_unit_inline && !IsCopyable(f));
 }
@@ -149,9 +149,9 @@ std::optional<size_t> CopiedFrom(const Partition& partition, const Function& f,
   // `internal` function of another unit (reached from a copy) is copied
   // whatever its size so private functions keep internal linkage. A visible
   // function is copied only when small or loop-hot at depth 0.
-  const bool must_copy_instance = f.instance && !partition.instances_owned;
+  const bool must_copy_instance = f.m_Instance && !partition.instances_owned;
   const bool must_copy_internal =
-      !f.instance &&
+      !f.m_Instance &&
       !CguVisible(partition, f, partition.unit_buckets[unit->second]);
   const CopyOrigin origin = unit->second < partition.unit_origins.size()
                                 ? partition.unit_origins[unit->second]

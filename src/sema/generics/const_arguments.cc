@@ -18,16 +18,16 @@ namespace Agni {
 
 Type ConstArgRangeCheck(Source& source, const GenericParam& param,
                         const std::string& owner, Wide value, Span span) {
-  const Type& want = *param.const_type;
-  const auto bits = static_cast<int>(want.bits());
-  const Wide low = want.signed_int() ? -(Wide{1} << (bits - 1)) : Wide{0};
+  const Type& want = *param.m_ConstType;
+  const auto bits = static_cast<int>(want.Bits());
+  const Wide low = want.SignedInt() ? -(Wide{1} << (bits - 1)) : Wide{0};
   const Wide high =
-      want.signed_int() ? (Wide{1} << (bits - 1)) - 1 : (Wide{1} << bits) - 1;
+      want.SignedInt() ? (Wide{1} << (bits - 1)) - 1 : (Wide{1} << bits) - 1;
   if (value < low || value > high) {
     RecordThreadStop(source, "E0102",
                      "const argument " + const_argument_text(value) +
-                         " is out of range for '" + param.name + ": " +
-                         want.name + "' of '" + owner + "'",
+                         " is out of range for '" + param.m_Name + ": " +
+                         want.m_Name + "' of '" + owner + "'",
                      span);
     return Type{};
   }
@@ -45,44 +45,44 @@ Type ConstTypeArgument(Program& program, Unit& unit, const GenericParam& param,
     return Type{};
   }
   auto& source = *source_ptr;
-  if (!written.value) {
-    const auto& t = written.type;
-    if (t.form == Type::Named && !t.args) {
-      if (const auto* enclosing = ConstParameter(program, t.name.str())) {
-        if (enclosing->const_type->name != param.const_type->name) {
+  if (!written.m_Value) {
+    const auto& t = written.m_Type;
+    if (t.m_Form == Type::Form::Named && !t.m_Args) {
+      if (const auto* enclosing = ConstParameter(program, t.m_Name.Str())) {
+        if (enclosing->m_ConstType->m_Name != param.m_ConstType->m_Name) {
           RecordThreadStop(
               source, "E0102",
-              "const parameter '" + param.name + "' of '" + owner +
-                  "' has type " + param.const_type->name + ", got '" +
-                  enclosing->name + "' of type " +
-                  enclosing->const_type->name,
-              written.span);
+              "const parameter '" + param.m_Name + "' of '" + owner +
+                  "' has type " + param.m_ConstType->m_Name + ", got '" +
+                  enclosing->m_Name + "' of type " +
+                  enclosing->m_ConstType->m_Name,
+              written.m_Span);
           return Type{};
         }
-        return enclosing->type;
+        return enclosing->m_Type;
       }
       const auto found =
-          FindCheckedIntConstant(program, unit, t.name.str(), written.span,
+          FindCheckedIntConstant(program, unit, t.m_Name.Str(), written.m_Span,
                                  locals, "const generic argument", false);
       if (HasThreadBail()) {
         return Type{};
       }
       if (found) {
-        return ConstArgRangeCheck(source, param, owner, *found, written.span);
+        return ConstArgRangeCheck(source, param, owner, *found, written.m_Span);
       }
     }
     RecordThreadStop(source, "E0102",
-                     "const parameter '" + param.name + "' of '" + owner +
+                     "const parameter '" + param.m_Name + "' of '" + owner +
                          "' takes an integer constant, not a type",
-                     written.span);
+                     written.m_Span);
     return Type{};
   }
-  const Expr& e = *written.value;
-  const bool negative = e.kind == Expr::Unary && e.text == "-";
+  const Expr& e = *written.m_Value;
+  const bool negative = e.m_Kind == Expr::Unary && e.m_Text == "-";
   LengthFold folded;
   {
     const PlaceholderScope placeholder_scope;
-    folded = FoldLengthNode(program, unit, negative ? *e.args[0] : e, locals);
+    folded = FoldLengthNode(program, unit, negative ? *e.m_Args[0] : e, locals);
   }
   if (HasThreadBail()) {
     return Type{};
@@ -92,11 +92,11 @@ Type ConstTypeArgument(Program& program, Unit& unit, const GenericParam& param,
         source, "E0901",
         "const generic arguments cannot compute arithmetic on enclosing const "
         "parameters yet; pass the const parameter directly",
-        written.span);
+        written.m_Span);
     return Type{};
   }
   const Wide value = negative ? -folded.value : folded.value;
-  return ConstArgRangeCheck(source, param, owner, value, written.span);
+  return ConstArgRangeCheck(source, param, owner, value, written.m_Span);
 }
 
 }  // namespace Agni

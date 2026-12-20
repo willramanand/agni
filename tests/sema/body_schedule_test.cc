@@ -18,21 +18,21 @@ void TestBatches() {
   BodySummaries summaries;
   Program program;
   for (size_t i = 0; i < 6; ++i) {
-    program.units.push_back(std::make_unique<Unit>());
+    program.m_Units.push_back(std::make_unique<Unit>());
   }
-  program.units[1]->imports["a"] = 3;
-  program.units[4]->imports["b"] = 2;
-  program.units[0]->imports["c"] = 3;
-  program.units[0]->imported_symbols["f"].unit = 4;
-  program.units[3]->imports["self"] = 3;
-  program.units[3]->imports["absent"] = 5;
-  program.units[2]->imported_symbols["omitted"].unit = 5;
-  program.units[2]->imported_symbols["missing"].unit = 6;
+  program.m_Units[1]->m_Imports["a"] = 3;
+  program.m_Units[4]->m_Imports["b"] = 2;
+  program.m_Units[0]->m_Imports["c"] = 3;
+  program.m_Units[0]->m_ImportedSymbols["f"].m_Unit = 4;
+  program.m_Units[3]->m_Imports["self"] = 3;
+  program.m_Units[3]->m_Imports["absent"] = 5;
+  program.m_Units[2]->m_ImportedSymbols["omitted"].m_Unit = 5;
+  program.m_Units[2]->m_ImportedSymbols["missing"].m_Unit = 6;
   const std::vector<size_t> order{3, 2, 4, 1, 0};
   using Batches = std::vector<std::vector<size_t>>;
   Require(PlanBodyBatches(program, order) == Batches{order},
           "no-summary pass changed loader order");
-  program.body_summaries = &summaries;
+  program.m_BodySummaries = &summaries;
   Require(PlanBodyBatches(program, order) == Batches{{3, 2}, {4, 1}, {0}},
           "wrong level or unstable import order");
   Require(PlanBodyBatches(program, {}) == Batches{{}},

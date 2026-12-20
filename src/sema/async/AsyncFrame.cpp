@@ -69,7 +69,7 @@ void Transform::check_suspension_site(Span span, const Type& op_type, const std:
         const auto& g = guard_bindings.front();
         std::string shown = g.name.starts_with('$') ? "temporary" : g.name;
         const std::string help_name = g.name.starts_with('$') ? "this value" : g.name;
-        shown += ": " + display_diagnostic_type(program, g.type);
+        shown += ": " + DisplayDiagnosticType(program, g.type);
         record_stop(diagnostic_rules::error(
             source, diagnostic_rules::not_across_await, span,
             "`" + shown + "` cannot be held across `" + construct + "` (`" + g.guard_type +
@@ -79,7 +79,7 @@ void Transform::check_suspension_site(Span span, const Type& op_type, const std:
         return;
     }
     if (auto guard = not_across_await_type(program, op_type); !guard.empty()) {
-        const std::string shown = "temporary: " + display_diagnostic_type(program, op_type);
+        const std::string shown = "temporary: " + DisplayDiagnosticType(program, op_type);
         record_stop(diagnostic_rules::error(
             source, diagnostic_rules::not_across_await, span,
             "`" + shown + "` cannot be held across `" + construct + "` (`" + guard +
@@ -93,7 +93,7 @@ void Transform::check_suspension_site(Span span, const Type& op_type, const std:
     if (conflict) {
         const auto& [name, type, marker] = *conflict;
         std::string shown = name.starts_with('$') ? "temporary" : name;
-        shown += ": " + display_diagnostic_type(program, *type);
+        shown += ": " + DisplayDiagnosticType(program, *type);
         const auto promise = marker == ThreadMarker::Transfer ? "Transfer" : "Share";
         const auto policy =
             marker == ThreadMarker::Transfer ? "@task::local" : "@task::no_share";
@@ -106,7 +106,7 @@ void Transform::check_suspension_site(Span span, const Type& op_type, const std:
     }
 }
 void Transform::check_child(const Expr& e) {
-    check_suspension_site(e.span, e.args[0]->type, "awaited operation", "await");
+    check_suspension_site(e.m_Span, e.m_Args[0]->m_Type, "awaited operation", "await");
 }
 void Transform::collect(const Stmt& st, bool arm_scope) {
     if (aborted()) {
@@ -115,89 +115,89 @@ void Transform::collect(const Stmt& st, bool arm_scope) {
     const auto outer = conflict;
     const size_t outer_scope = guard_scope_depth;
     const int outer_branch = guard_branch_depth;
-    if (!arm_scope && st.kind != Stmt::Binding) {
+    if (!arm_scope && st.m_Kind != Stmt::Binding) {
         ++guard_scope_depth;
     }
-    if ((st.kind == Stmt::Binding || st.kind == Stmt::IfLet) && st.symbol >= 0) {
-        slot(st.symbol, st.name, st.type);
+    if ((st.m_Kind == Stmt::Binding || st.m_Kind == Stmt::IfLet) && st.m_Symbol >= 0) {
+        slot(st.m_Symbol, st.m_Name, st.m_Type);
     }
-    if (st.kind == Stmt::IfLet) {
-        if (st.condition) {
-            collect(*st.condition);
+    if (st.m_Kind == Stmt::IfLet) {
+        if (st.m_Condition) {
+            collect(*st.m_Condition);
         }
         ++guard_branch_depth;
         ++guard_scope_depth;
-        if (st.symbol >= 0) {
-            retain(st.name, st.type, st.symbol);
+        if (st.m_Symbol >= 0) {
+            retain(st.m_Name, st.m_Type, st.m_Symbol);
         }
-        if (st.body) {
-            collect(*st.body);
+        if (st.m_Body) {
+            collect(*st.m_Body);
         }
         conflict = outer;
         pop_guards(outer_scope + 1);
         guard_scope_depth = outer_scope + 1;
-        if (st.otherwise) {
-            collect(*st.otherwise);
+        if (st.m_Otherwise) {
+            collect(*st.m_Otherwise);
         }
         pop_guards(outer_scope);
         guard_scope_depth = outer_scope;
         guard_branch_depth = outer_branch;
         return;
     }
-    if (st.kind == Stmt::Binding) {
-        if (st.async_let) {
-            if (st.expr) {
-                collect(*st.expr);
+    if (st.m_Kind == Stmt::Binding) {
+        if (st.m_AsyncLet) {
+            if (st.m_Expr) {
+                collect(*st.m_Expr);
                 if (aborted()) {
                     return;
                 }
             }
-            check_suspension_site(st.span, st.type, st.name, "async let");
+            check_suspension_site(st.m_Span, st.m_Type, st.m_Name, "async let");
             if (aborted()) {
                 return;
             }
-            if (st.symbol >= 0) {
-                async_let_stmts.emplace(st.symbol, &st);
+            if (st.m_Symbol >= 0) {
+                async_let_stmts.emplace(st.m_Symbol, &st);
                 async_let_order.push_back(&st);
-                retain(st.name, st.type, st.symbol);
+                retain(st.m_Name, st.m_Type, st.m_Symbol);
             }
             return;
         }
-        for (const E* e : {&st.expr, &st.condition, &st.place}) {
+        for (const E* e : {&st.m_Expr, &st.m_Condition, &st.m_Place}) {
             if (*e) {
                 collect(**e);
             }
         }
-        if (st.symbol >= 0) {
-            retain(st.name, st.type, st.symbol);
+        if (st.m_Symbol >= 0) {
+            retain(st.m_Name, st.m_Type, st.m_Symbol);
         }
         return;
     }
-    if (st.kind == Stmt::If || st.kind == Stmt::While || st.kind == Stmt::For) {
-        if (st.init) {
-            collect(*st.init);
+    if (st.m_Kind == Stmt::If || st.m_Kind == Stmt::While || st.m_Kind == Stmt::For) {
+        if (st.m_Init) {
+            collect(*st.m_Init);
         }
-        if (st.kind == Stmt::If && st.condition) {
-            collect(*st.condition);
+        if (st.m_Kind == Stmt::If && st.m_Condition) {
+            collect(*st.m_Condition);
         }
         ++guard_branch_depth;
-        if (st.kind != Stmt::If) {
-            for (const E* e : {&st.expr, &st.condition, &st.place}) {
+        if (st.m_Kind != Stmt::If) {
+            for (const E* e : {&st.m_Expr, &st.m_Condition, &st.m_Place}) {
                 if (*e) {
                     collect(**e);
                 }
             }
         }
-        if (st.body) {
-            collect(*st.body);
+        if (st.m_Body) {
+            collect(*st.m_Body);
         }
-        if (st.otherwise) {
+        if (st.m_Otherwise) {
             conflict = outer;
             pop_guards(outer_scope + 1);
-            collect(*st.otherwise);
+            collect(*st.m_Otherwise);
         }
-        if (st.increment) {
-            collect(*st.increment);
+        if (st.m_Increment) {
+            collect(*st.m_Increment);
         }
         conflict = outer;
         pop_guards(outer_scope);
@@ -205,26 +205,26 @@ void Transform::collect(const Stmt& st, bool arm_scope) {
         guard_branch_depth = outer_branch;
         return;
     }
-    if (st.kind == Stmt::Assign) {
-        for (const E* e : {&st.expr, &st.place}) {
+    if (st.m_Kind == Stmt::Assign) {
+        for (const E* e : {&st.m_Expr, &st.m_Place}) {
             if (*e) {
                 collect(**e);
             }
         }
-        const Expr* root = st.place.get();
-        while (root && (root->kind == Expr::Member || root->kind == Expr::Index) &&
-               !root->args.empty() && root->args[0] && !root->args[0]->type.reference()) {
-            root = root->args[0].get();
+        const Expr* root = st.m_Place.Get();
+        while (root && (root->m_Kind == Expr::Member || root->m_Kind == Expr::Index) &&
+               !root->m_Args.empty() && root->m_Args[0] && !root->m_Args[0]->m_Type.Reference()) {
+            root = root->m_Args[0].Get();
         }
-        if (root && root->kind == Expr::Name && root->symbol >= 0 &&
-            !not_across_await_type(program, root->type).empty()) {
+        if (root && root->m_Kind == Expr::Name && root->m_Symbol >= 0 &&
+            !not_across_await_type(program, root->m_Type).empty()) {
             const bool active = std::ranges::any_of(guard_bindings, [&](const GuardBinding& b) {
-                return b.symbol == root->symbol;
+                return b.symbol == root->m_Symbol;
             });
             if (!active) {
                 const std::string vname =
-                    root->text.empty() ? std::string("value") : root->text;
-                retain(vname, root->type, root->symbol);
+                    root->m_Text.empty() ? std::string("value") : root->m_Text;
+                retain(vname, root->m_Type, root->m_Symbol);
             }
         }
         conflict = outer;
@@ -232,13 +232,13 @@ void Transform::collect(const Stmt& st, bool arm_scope) {
         guard_scope_depth = outer_scope;
         return;
     }
-    if (st.kind == Stmt::Defer) {
+    if (st.m_Kind == Stmt::Defer) {
         if (defer_depth == 0) {
             slot(-2 - static_cast<int>(next_defer++), "$defer", Type{"u8"});
         }
-        if (st.body) {
+        if (st.m_Body) {
             ++defer_depth;
-            collect(*st.body);
+            collect(*st.m_Body);
             --defer_depth;
         }
         if (!arm_scope) {
@@ -248,17 +248,17 @@ void Transform::collect(const Stmt& st, bool arm_scope) {
         }
         return;
     }
-    for (const E* e : {&st.expr, &st.condition, &st.place}) {
+    for (const E* e : {&st.m_Expr, &st.m_Condition, &st.m_Place}) {
         if (*e) {
             collect(**e);
         }
     }
-    for (const auto& inner : st.statements) {
+    for (const auto& inner : st.m_Statements) {
         if (inner) {
             collect(*inner);
         }
     }
-    for (const S* branch : {&st.init, &st.body, &st.otherwise, &st.increment}) {
+    for (const S* branch : {&st.m_Init, &st.m_Body, &st.m_Otherwise, &st.m_Increment}) {
         if (*branch) {
             collect(**branch);
         }
@@ -273,70 +273,70 @@ void Transform::collect(const Expr& e) {
     if (aborted()) {
         return;
     }
-    if (e.kind == Expr::Binary && (e.text == "&&" || e.text == "||" || e.text == "??") &&
-        e.args.size() == 2) {
-        if (e.args[0]) {
-            collect(*e.args[0]);
+    if (e.m_Kind == Expr::Binary && (e.m_Text == "&&" || e.m_Text == "||" || e.m_Text == "??") &&
+        e.m_Args.size() == 2) {
+        if (e.m_Args[0]) {
+            collect(*e.m_Args[0]);
         }
-        if (e.args[1]) {
+        if (e.m_Args[1]) {
             const int outer_branch = guard_branch_depth;
             ++guard_branch_depth;
-            collect(*e.args[1]);
+            collect(*e.m_Args[1]);
             guard_branch_depth = outer_branch;
         }
     } else {
-        for (const auto& a : e.args) {
+        for (const auto& a : e.m_Args) {
             if (a) {
                 collect(*a);
             }
         }
     }
-    if (e.kind == Expr::Move && !e.args.empty() && e.args[0] && e.args[0]->kind == Expr::Name &&
-        e.args[0]->symbol >= 0) {
-        const int moved_sym = e.args[0]->symbol;
+    if (e.m_Kind == Expr::Move && !e.m_Args.empty() && e.m_Args[0] && e.m_Args[0]->m_Kind == Expr::Name &&
+        e.m_Args[0]->m_Symbol >= 0) {
+        const int moved_sym = e.m_Args[0]->m_Symbol;
         std::erase_if(guard_bindings, [&](const GuardBinding& b) {
             return b.symbol == moved_sym && b.branch_depth == guard_branch_depth;
         });
     }
     // A checker temporary dies with its statement, which never spans a suspension.
-    if (e.kind == Expr::Await) {
+    if (e.m_Kind == Expr::Await) {
         check_child(e);
         if (aborted()) {
             return;
         }
     }
     const bool is_async_let_await =
-        e.kind == Expr::Await && !e.args.empty() && e.args[0] &&
-        ((e.args[0]->kind == Expr::Move && !e.args[0]->args.empty() && e.args[0]->args[0] &&
-          e.args[0]->args[0]->kind == Expr::Name &&
-          async_let_stmts.contains(e.args[0]->args[0]->symbol)) ||
-         (e.args[0]->kind == Expr::Name && async_let_stmts.contains(e.args[0]->symbol)));
-    if (e.kind == Expr::Await && !e.args[0]->is_place && !is_async_let_await) {
-        slot(e.symbol, "$awaiting", e.args[0]->type);
+        e.m_Kind == Expr::Await && !e.m_Args.empty() && e.m_Args[0] &&
+        ((e.m_Args[0]->m_Kind == Expr::Move && !e.m_Args[0]->m_Args.empty() && e.m_Args[0]->m_Args[0] &&
+          e.m_Args[0]->m_Args[0]->m_Kind == Expr::Name &&
+          async_let_stmts.contains(e.m_Args[0]->m_Args[0]->m_Symbol)) ||
+         (e.m_Args[0]->m_Kind == Expr::Name && async_let_stmts.contains(e.m_Args[0]->m_Symbol)));
+    if (e.m_Kind == Expr::Await && !e.m_Args[0]->m_IsPlace && !is_async_let_await) {
+        slot(e.m_Symbol, "$awaiting", e.m_Args[0]->m_Type);
     }
-    for (const auto& arm : e.arms) {
+    for (const auto& arm : e.m_Arms) {
         const auto outer = conflict;
         const size_t outer_scope = guard_scope_depth;
         const int outer_branch = guard_branch_depth;
         ++guard_scope_depth;
         ++guard_branch_depth;
-        for (size_t i = 0; i < arm->symbols.size() && i < arm->types.size(); ++i) {
-            const std::string arm_name = i < arm->bindings.size() ? arm->bindings[i] : "$arm";
-            slot(arm->symbols[i], arm_name, arm->types[i]);
-            if (arm->symbols[i] >= 0) {
-                retain(arm_name, arm->types[i], arm->symbols[i]);
+        for (size_t i = 0; i < arm->m_Symbols.size() && i < arm->m_Types.size(); ++i) {
+            const std::string arm_name = i < arm->m_Bindings.size() ? arm->m_Bindings[i] : "$arm";
+            slot(arm->m_Symbols[i], arm_name, arm->m_Types[i]);
+            if (arm->m_Symbols[i] >= 0) {
+                retain(arm_name, arm->m_Types[i], arm->m_Symbols[i]);
             }
         }
-        if (arm->guard) {
-            collect(*arm->guard);
+        if (arm->m_Guard) {
+            collect(*arm->m_Guard);
         }
-        if (arm->body) {
+        if (arm->m_Body) {
             // In an expression arm the final value remains in the scope of the arm's
             // statements, including an `if` value that can itself suspend.
-            collect(*arm->body, true);
+            collect(*arm->m_Body, true);
         }
-        if (arm->expr) {
-            collect(*arm->expr);
+        if (arm->m_Expr) {
+            collect(*arm->m_Expr);
         }
         conflict = outer;
         pop_guards(outer_scope);
@@ -347,31 +347,31 @@ void Transform::collect(const Expr& e) {
 void Transform::check_suspensions(OriginCounters counters) {
     int top = -1;
     const auto highest = [&](int s) { top = std::max(top, s); };
-    for (const auto& p : f.parameters) {
-        highest(p.symbol);
+    for (const auto& p : f.m_Parameters) {
+        highest(p.m_Symbol);
     }
-    each_symbol(*f.body, highest);
+    each_symbol(*f.m_Body, highest);
     next = top + 1;
     std::vector<S> before;
-    statement(f.body, before);
+    statement(f.m_Body, before);
     if (aborted()) {
         return;
     }
-    if (!f.partial_moves.empty() && awaits > 0) {
-        refuse("moving a field out of a local (a partial move)", f.span);
+    if (!f.m_PartialMoves.empty() && awaits > 0) {
+        refuse("moving a field out of a local (a partial move)", f.m_Span);
         return;
     }
     if (awaits) {
-        transfer = thread_marker(program, f.async_op->type, ThreadMarker::Transfer);
-        share = thread_marker(program, f.async_op->type, ThreadMarker::Share);
+        transfer = thread_marker(program, f.m_AsyncOp->m_Type, ThreadMarker::Transfer);
+        share = thread_marker(program, f.m_AsyncOp->m_Type, ThreadMarker::Share);
     }
-    for (const auto& p : f.parameters) {
-        slot(p.symbol, p.name, p.type);
-        if (p.symbol >= 0) {
-            retain(p.name, p.type, p.symbol);
+    for (const auto& p : f.m_Parameters) {
+        slot(p.m_Symbol, p.m_Name, p.m_Type);
+        if (p.m_Symbol >= 0) {
+            retain(p.m_Name, p.m_Type, p.m_Symbol);
         }
     }
-    collect(*f.body);
+    collect(*f.m_Body);
     if (aborted()) {
         return;
     }
@@ -381,7 +381,7 @@ void Transform::check_suspensions(OriginCounters counters) {
     if (std::ranges::any_of(frame, [](const auto& binding) {
             return binding.second.second.contains_linear();
         })) {
-        check_frame_cancellation(program, source, f, counters);
+        CheckFrameCancellation(program, source, f, counters);
     }
 }
 void Transform::run(OriginCounters counters) {
@@ -389,76 +389,76 @@ void Transform::run(OriginCounters counters) {
     if (aborted()) {
         return;
     }
-    auto& op = *f.async_op;
-    op.async_states = awaits;
-    op.fields.clear();
-    op.async_slots.clear();
-    op.fields.reserve(frame.size() * 2 + 1);
-    op.async_slots.reserve(frame.size());
+    auto& op = *f.m_AsyncOp;
+    op.m_AsyncStates = awaits;
+    op.m_Fields.clear();
+    op.m_AsyncSlots.clear();
+    op.m_Fields.reserve(frame.size() * 2 + 1);
+    op.m_AsyncSlots.reserve(frame.size());
     const auto field = [&](const std::string& name, const Type& type) {
         Field made;
-        made.name = name;
-        made.type = type;
-        made.span = f.span;
-        op.fields.push_back(std::move(made));
-        return op.fields.size() - 1;
+        made.m_Name = name;
+        made.m_Type = type;
+        made.m_Span = f.m_Span;
+        op.m_Fields.push_back(std::move(made));
+        return op.m_Fields.size() - 1;
     };
     field("$state", Type{"u32"});
     for (const auto& [symbol, named] : frame) {
         const auto& [name, type] = named;
         Structure::AsyncSlot entry;
-        entry.symbol = symbol;
+        entry.m_Symbol = symbol;
         if (symbol <= -2) {
-            entry.flag = field("$defer" + std::to_string(-2 - symbol), Type{"bool"});
-            entry.value = entry.flag;
+            entry.m_Flag = field("$defer" + std::to_string(-2 - symbol), Type{"bool"});
+            entry.m_Value = entry.m_Flag;
         } else {
-            const bool empty = type.form == Type::Named && type.name == "void";
-            entry.value = field(name + "$" + std::to_string(symbol), empty ? Type{"u8"} : type);
-            if (type.needs_cleanup()) {
-                entry.flag = field("$live" + std::to_string(symbol), Type{"bool"});
+            const bool empty = type.m_Form == Type::Form::Named && type.m_Name == "void";
+            entry.m_Value = field(name + "$" + std::to_string(symbol), empty ? Type{"u8"} : type);
+            if (type.NeedsCleanup()) {
+                entry.m_Flag = field("$live" + std::to_string(symbol), Type{"bool"});
             }
         }
-        op.async_slots.push_back(entry);
+        op.m_AsyncSlots.push_back(entry);
     }
     if (has_defer_await || has_async_let) {
         Structure::AsyncSlot cont;
-        cont.symbol = -1;
-        cont.value = field("$defer_cont", Type{"u32"});
-        cont.flag = SIZE_MAX;
-        op.async_slots.push_back(cont);
+        cont.m_Symbol = -1;
+        cont.m_Value = field("$defer_cont", Type{"u32"});
+        cont.m_Flag = SIZE_MAX;
+        op.m_AsyncSlots.push_back(cont);
     }
     if ((has_defer_await || has_async_let) &&
-        !(f.result.form == Type::Named && f.result.name == "void")) {
+        !(f.m_Result.m_Form == Type::Form::Named && f.m_Result.m_Name == "void")) {
         Structure::AsyncSlot res;
-        res.symbol = -1;
-        res.value = field("$result", f.result);
-        if (f.result.needs_cleanup()) {
-            res.flag = field("$result_live", Type{"bool"});
+        res.m_Symbol = -1;
+        res.m_Value = field("$result", f.m_Result);
+        if (f.m_Result.NeedsCleanup()) {
+            res.m_Flag = field("$result_live", Type{"bool"});
         }
-        op.async_slots.push_back(res);
+        op.m_AsyncSlots.push_back(res);
     }
     for (const Stmt* al : async_let_order) {
         Structure::AsyncSlot state_slot;
-        state_slot.symbol = -1;
-        state_slot.value = field("$al_state$" + std::to_string(al->symbol), Type{"u8"});
-        state_slot.flag = SIZE_MAX;
-        op.async_slots.push_back(state_slot);
-        if (al->condition &&
-            !(al->condition->type.form == Type::Named && al->condition->type.name == "void")) {
+        state_slot.m_Symbol = -1;
+        state_slot.m_Value = field("$al_state$" + std::to_string(al->m_Symbol), Type{"u8"});
+        state_slot.m_Flag = SIZE_MAX;
+        op.m_AsyncSlots.push_back(state_slot);
+        if (al->m_Condition &&
+            !(al->m_Condition->m_Type.m_Form == Type::Form::Named && al->m_Condition->m_Type.m_Name == "void")) {
             Structure::AsyncSlot res_slot;
-            res_slot.symbol = -1;
-            res_slot.value =
-                field("$al_res$" + std::to_string(al->symbol), al->condition->type);
-            if (al->condition->type.needs_cleanup()) {
-                res_slot.flag =
-                    field("$al_res_live$" + std::to_string(al->symbol), Type{"bool"});
+            res_slot.m_Symbol = -1;
+            res_slot.m_Value =
+                field("$al_res$" + std::to_string(al->m_Symbol), al->m_Condition->m_Type);
+            if (al->m_Condition->m_Type.NeedsCleanup()) {
+                res_slot.m_Flag =
+                    field("$al_res_live$" + std::to_string(al->m_Symbol), Type{"bool"});
             }
-            op.async_slots.push_back(res_slot);
+            op.m_AsyncSlots.push_back(res_slot);
         }
     }
-    auto& poll = *f.async_poll;
-    for (auto& parameter : poll.parameters) { // poll(self, cx); a gen fn's next(self)
-        parameter.symbol = next++;
+    auto& poll = *f.m_AsyncPoll;
+    for (auto& parameter : poll.m_Parameters) { // poll(self, cx); a gen fn's next(self)
+        parameter.m_Symbol = next++;
     }
 }
 

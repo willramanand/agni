@@ -46,7 +46,7 @@ struct MergeDiagnosticsGuard {
       : root(root_in), root_start(root_in.m_Diagnostics.size()) {
     starts.reserve(units.size());
     for (const auto& unit : units) {
-      starts.emplace_back(unit->source, unit->source->m_Diagnostics.size());
+      starts.emplace_back(unit->m_Source, unit->m_Source->m_Diagnostics.size());
     }
   }
 
@@ -75,7 +75,7 @@ struct MergeDiagnosticsGuard {
 class TemplateLookup {
  public:
   TemplateLookup(const Program& program, size_t count)
-      : program_(program), indexed_(program.units.size(), 0) {
+      : program_(program), indexed_(program.m_Units.size(), 0) {
     by_link_.reserve(count + 16);
   }
   const Function* Find(size_t u, std::string_view link_name) {
@@ -84,18 +84,18 @@ class TemplateLookup {
     }
     if (!indexed_[u]) {
       indexed_[u] = 1;
-      const auto& mod = program_.units[u]->module;
-      for (const auto& f : mod.functions) {
-        if (!f.generics.empty()) {
-          by_link_.emplace(f.link_name, std::pair{u, &f});
+      const auto& mod = program_.m_Units[u]->m_Module;
+      for (const auto& f : mod.m_Functions) {
+        if (!f.m_Generics.empty()) {
+          by_link_.emplace(f.m_LinkName, std::pair{u, &f});
         }
       }
-      for (const auto& fp : mod.synthesized_methods) {
-        if (!fp->generics.empty()) {
-          by_link_.emplace(fp->link_name, std::pair{u, fp.get()});
-          if (fp->async_poll) {
-            by_link_.emplace(fp->async_poll->link_name,
-                             std::pair{u, fp->async_poll});
+      for (const auto& fp : mod.m_SynthesizedMethods) {
+        if (!fp->m_Generics.empty()) {
+          by_link_.emplace(fp->m_LinkName, std::pair{u, fp.get()});
+          if (fp->m_AsyncPoll) {
+            by_link_.emplace(fp->m_AsyncPoll->m_LinkName,
+                             std::pair{u, fp->m_AsyncPoll});
           }
         }
       }
@@ -114,7 +114,7 @@ class TemplateLookup {
 
 bool RestoreDeclarations(const Program& program, const PartitionMemo& memo,
                          Partition& result) {
-  const size_t n_units = program.units.size();
+  const size_t n_units = program.m_Units.size();
   for (const auto& name : memo.exported_fns) {
     const auto fit = result.functions.find(name);
     if (fit == result.functions.end()) {
@@ -129,8 +129,8 @@ bool RestoreDeclarations(const Program& program, const PartitionMemo& memo,
       return false;
     }
     const Function* found = nullptr;
-    for (const auto& f : program.units[ref.unit]->module.functions) {
-      if (f.c_abi == Function::CAbi::Extern && f.link_name == ref.link_name) {
+    for (const auto& f : program.m_Units[ref.unit]->m_Module.m_Functions) {
+      if (f.m_CAbi == Function::CAbi::Extern && f.m_LinkName == ref.link_name) {
         found = &f;
         break;
       }
@@ -147,9 +147,9 @@ bool RestoreDeclarations(const Program& program, const PartitionMemo& memo,
       return false;
     }
     const GlobalDeclaration* found = nullptr;
-    for (const auto& g : program.units[ref.unit]->module.globals) {
-      if (g.c_extern &&
-          (g.link_name.empty() ? g.name : g.link_name) == ref.link_name) {
+    for (const auto& g : program.m_Units[ref.unit]->m_Module.m_Globals) {
+      if (g.m_CExtern &&
+          (g.m_LinkName.empty() ? g.m_Name : g.m_LinkName) == ref.link_name) {
         found = &g;
         break;
       }
@@ -165,14 +165,14 @@ bool RestoreDeclarations(const Program& program, const PartitionMemo& memo,
 
 bool RestoreUnits(const Program& program, const PartitionMemo& memo,
                   Partition& result, TemplateLookup& templates) {
-  const size_t n_units = program.units.size();
+  const size_t n_units = program.m_Units.size();
   if (result.cross_unit_inline) {
     result.unit_buckets.assign(n_units, 1);
     result.unit_origins.resize(n_units, CopyOrigin::kRoot);
     for (size_t u = 0; u < n_units; ++u) {
-      const auto& unit = *program.units[u];
-      result.unit_origins[u] = unit.shipped_std ? CopyOrigin::kStandard
-                               : same_package(unit, *program.units[0])
+      const auto& unit = *program.m_Units[u];
+      result.unit_origins[u] = unit.m_ShippedStd ? CopyOrigin::kStandard
+                               : SamePackage(unit, *program.m_Units[0])
                                    ? CopyOrigin::kRoot
                                    : CopyOrigin::kDependency;
     }
@@ -256,7 +256,7 @@ struct ReplayPreparation {
                TemplateLookup& templates, Instantiator& instantiator,
                InstanceCounters counters, MemoBodyJobs& jobs, bool trace_mat) {
     const size_t k = memo.instances.size();
-    const size_t n_units = program.units.size();
+    const size_t n_units = program.m_Units.size();
     auto get_tmpl_meta = [&](const Function& tmpl) -> const MemoTemplate& {
       if (const auto it = tmpl_meta.find(&tmpl); it != tmpl_meta.end()) {
         return it->second;
@@ -273,7 +273,7 @@ struct ReplayPreparation {
       result.instance_layout_types[i] = spec.layout_types;
       if (spec.is_async_poll) {
         if (result.instances.size() <= i || !result.instances[i] ||
-            result.instances[i]->link_name != spec.link_name) {
+            result.instances[i]->m_LinkName != spec.link_name) {
           return false;
         }
         continue;
@@ -281,7 +281,7 @@ struct ReplayPreparation {
       const auto dt0 = trace_mat ? std::chrono::steady_clock::now()
                                  : std::chrono::steady_clock::time_point{};
       const Function* tmpl = templates.Find(spec.unit, spec.template_link_name);
-      if (!tmpl || tmpl->generics.size() != spec.encoded_args.size()) {
+      if (!tmpl || tmpl->m_Generics.size() != spec.encoded_args.size()) {
         return false;
       }
       std::vector<Type> args;
@@ -301,14 +301,14 @@ struct ReplayPreparation {
       }
       const auto dt1 = trace_mat ? std::chrono::steady_clock::now()
                                  : std::chrono::steady_clock::time_point{};
-      if (tmpl->async_function) {
+      if (tmpl->m_AsyncFunction) {
         const auto created = instantiator.CreateMemoized(
             tmpl, std::move(args), spec.unit, spec.link_name);
         if (!created || *created != i) {
           return false;
         }
       } else {
-        if (program.units[spec.unit]->shipped_std) {
+        if (program.m_Units[spec.unit]->m_ShippedStd) {
           ++std_work;
         } else {
           ++user_work;
@@ -346,7 +346,7 @@ struct ReplayPreparation {
 
 bool MaterializePartitionMemo(Program& program, const PartitionMemo& memo,
                               Partition& result, InstanceCounters counters) {
-  const size_t n_units = program.units.size();
+  const size_t n_units = program.m_Units.size();
   if (memo.unit_placements.size() != n_units ||
       memo.instances_owned != result.instances_owned ||
       memo.cross_unit_inline != result.cross_unit_inline) {
@@ -359,7 +359,7 @@ bool MaterializePartitionMemo(Program& program, const PartitionMemo& memo,
   }
   bool materialized = false;
   auto run_materialize = [&] {
-    AstArenaScope arena_scope(ensure_arena(result).get());
+    AstArenaScope arena_scope(EnsureArena(result).get());
     Instantiator instantiator(program, result, counters,
                               Instantiator::Mode::kReplay);
     for (const auto& inst : memo.instances) {
@@ -374,7 +374,7 @@ bool MaterializePartitionMemo(Program& program, const PartitionMemo& memo,
         return;
       }
       const auto fit = result.functions.find(ref.link_name);
-      if (fit == result.functions.end() || !fit->second->body) {
+      if (fit == result.functions.end() || !fit->second->m_Body) {
         return;
       }
       const Function* orig = fit->second;
@@ -385,7 +385,7 @@ bool MaterializePartitionMemo(Program& program, const PartitionMemo& memo,
       if (result.exported.contains(orig)) {
         result.exported.insert(exp);
       }
-      result.functions[exp->link_name] = exp;
+      result.functions[exp->m_LinkName] = exp;
       if (result.cross_unit_inline) {
         result.function_units.emplace(exp, ref.unit);
       }
@@ -426,7 +426,7 @@ bool MaterializePartitionMemo(Program& program, const PartitionMemo& memo,
     instantiator.FinishFrameLayouts();
     result.functions.reserve(result.functions.size() + result.instances.size());
     for (const auto& f : result.instances) {
-      result.functions.emplace(f->link_name, f.get());
+      result.functions.emplace(f->m_LinkName, f.get());
     }
     const auto mt2 = trace_mat ? std::chrono::steady_clock::now()
                                : std::chrono::steady_clock::time_point{};
@@ -456,10 +456,10 @@ bool MaterializePartitionMemo(Program& program, const PartitionMemo& memo,
     materialized = true;
   };
 
-  if (program.units.empty()) {
+  if (program.m_Units.empty()) {
     run_materialize();
   } else {
-    MergeDiagnosticsGuard guard(*program.units[0]->source, program.units);
+    MergeDiagnosticsGuard guard(*program.m_Units[0]->m_Source, program.m_Units);
     run_materialize();
   }
   return materialized;

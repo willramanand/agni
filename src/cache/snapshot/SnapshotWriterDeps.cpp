@@ -23,7 +23,7 @@ bool IsBuiltinNominal(std::string_view name) {
   if (name == "void" || name == "bool" || name == "char" || name == "never") {
     return true;
   }
-  if (Type{std::string(name)}.bits() != 0) {
+  if (Type{std::string(name)}.Bits() != 0) {
     return true;
   }
   if (name.starts_with("Simd<")) {
@@ -114,12 +114,12 @@ bool CollectTypeStdModules(
     const std::unordered_set<std::string>& pure_nominals,
     const std::unordered_map<std::string, std::set<std::string>>& instance_deps,
     std::set<std::string>& out_mods) {
-  if (t.form == Type::Parameter) {
+  if (t.m_Form == Type::Form::Parameter) {
     // A checked parameter may have come from a non-root user module. Its scope
     // is persisted both on the leaf and in instance names, so only ship std
     // binders.
-    if (!t.parameter_scope.Empty()) {
-      const auto& scope = t.parameter_scope.Str();
+    if (!t.m_ParameterScope.Empty()) {
+      const auto& scope = t.m_ParameterScope.Str();
       const auto split = scope.rfind(':');
       if (split == std::string::npos) {
         return false;
@@ -132,13 +132,13 @@ bool CollectTypeStdModules(
     }
     return true;
   }
-  if (t.form == Type::Named) {
-    const std::string& n = t.name.str();
+  if (t.m_Form == Type::Form::Named) {
+    const std::string& n = t.m_Name.Str();
     // A checked const generic argument (e.g. the 8 in SmallList<T, 8>) is
     // encoded as a named type but contributes no module dependency.
     if (IsConstArgument(t) || IsBuiltinNominal(n)) {
-      if (t.element &&
-          !CollectTypeStdModules(*t.element, program, ptrs, pure_nominals,
+      if (t.m_Element &&
+          !CollectTypeStdModules(*t.m_Element, program, ptrs, pure_nominals,
                                  instance_deps, out_mods)) {
         return false;
       }
@@ -157,22 +157,22 @@ bool CollectTypeStdModules(
     }
     return false;
   }
-  if (t.form == Type::Interface) {
-    if (t.params) {
-      for (const auto& p : *t.params) {
+  if (t.m_Form == Type::Form::Interface) {
+    if (t.m_Params) {
+      for (const auto& p : *t.m_Params) {
         if (!CollectTypeStdModules(p, program, ptrs, pure_nominals,
                                    instance_deps, out_mods)) {
           return false;
         }
       }
-      if (t.element &&
-          !CollectTypeStdModules(*t.element, program, ptrs, pure_nominals,
+      if (t.m_Element &&
+          !CollectTypeStdModules(*t.m_Element, program, ptrs, pure_nominals,
                                  instance_deps, out_mods)) {
         return false;
       }
       return true;
     }
-    const std::string& n = t.name.str();
+    const std::string& n = t.m_Name.Str();
     const auto dot = n.rfind('.');
     if (dot != std::string::npos) {
       const std::string mod = n.substr(0, dot);
@@ -183,17 +183,17 @@ bool CollectTypeStdModules(
     }
     return false;
   }
-  if (t.element &&
-      !CollectTypeStdModules(*t.element, program, ptrs, pure_nominals,
+  if (t.m_Element &&
+      !CollectTypeStdModules(*t.m_Element, program, ptrs, pure_nominals,
                              instance_deps, out_mods)) {
     return false;
   }
-  if (t.error && !CollectTypeStdModules(*t.error, program, ptrs, pure_nominals,
+  if (t.m_Error && !CollectTypeStdModules(*t.m_Error, program, ptrs, pure_nominals,
                                         instance_deps, out_mods)) {
     return false;
   }
-  if (t.params) {
-    for (const auto& p : *t.params) {
+  if (t.m_Params) {
+    for (const auto& p : *t.m_Params) {
       if (!CollectTypeStdModules(p, program, ptrs, pure_nominals, instance_deps,
                                  out_mods)) {
         return false;
@@ -351,37 +351,37 @@ PureStdSelection ClassifyPureStdInstances(const Program& program,
   bool grew = true;
   while (grew) {
     grew = false;
-    for (const auto& s : program.structure_instances) {
-      if (!s || added.contains(s.get()) || s->poisoned) {
+    for (const auto& s : program.m_StructureInstances) {
+      if (!s || added.contains(s.get()) || s->m_Poisoned) {
         continue;
       }
-      if (!s->instance_of) {
+      if (!s->m_InstanceOf) {
         continue;
       }
       // A generic closure's env instance (`$closure0$env<R, F>`) needs its env
       // template kept first (its `instance_of` is written by name, resolved
       // after env decode).
-      const auto env = ptrs.closure_env_to_mod.find(s->instance_of);
+      const auto env = ptrs.closure_env_to_mod.find(s->m_InstanceOf);
       const bool of_env = env != ptrs.closure_env_to_mod.end();
-      if (of_env ? !added.contains(s->instance_of)
-                 : !ptrs.struct_to_ref.contains(s->instance_of)) {
+      if (of_env ? !added.contains(s->m_InstanceOf)
+                 : !ptrs.struct_to_ref.contains(s->m_InstanceOf)) {
         continue;
       }
-      const bool parametric = s->type.traits && s->type.traits->parametric;
+      const bool parametric = s->m_Type.m_Traits && s->m_Type.m_Traits->m_Parametric;
       // In package mode `units[0]` is the package's entry module, not an
       // ephemeral root.
-      if (!is_pkg_mode && parametric && s->root_made && !s->non_root_used) {
+      if (!is_pkg_mode && parametric && s->m_RootMade && !s->m_NonRootUsed) {
         continue;
       }
       std::set<std::string> deps;
       if (of_env) {
-        deps = out.instance_deps[s->instance_of->type.name.str()];
+        deps = out.instance_deps[s->m_InstanceOf->m_Type.m_Name.Str()];
         deps.insert(env->second);
       } else {
-        deps.insert(ptrs.struct_to_ref.at(s->instance_of).module_name);
+        deps.insert(ptrs.struct_to_ref.at(s->m_InstanceOf).module_name);
       }
       bool ok = true;
-      for (const auto& a : s->instance_args) {
+      for (const auto& a : s->m_InstanceArgs) {
         if (!CollectTypeStdModules(a, program, ptrs, out.pure_nominals,
                                    out.instance_deps, deps)) {
           ok = false;
@@ -390,27 +390,27 @@ PureStdSelection ClassifyPureStdInstances(const Program& program,
       }
       if (ok) {
         added.insert(s.get());
-        out.pure_nominals.insert(s->type.name.str());
-        out.instance_deps[s->type.name.str()] = std::move(deps);
+        out.pure_nominals.insert(s->m_Type.m_Name.Str());
+        out.instance_deps[s->m_Type.m_Name.Str()] = std::move(deps);
         out.keep_struct_insts.push_back(s.get());
         grew = true;
       }
     }
-    for (const auto& e : program.enumeration_instances) {
-      if (!e || added.contains(e.get()) || e->poisoned) {
+    for (const auto& e : program.m_EnumerationInstances) {
+      if (!e || added.contains(e.get()) || e->m_Poisoned) {
         continue;
       }
-      if (!e->instance_of || !ptrs.enum_to_ref.contains(e->instance_of)) {
+      if (!e->m_InstanceOf || !ptrs.enum_to_ref.contains(e->m_InstanceOf)) {
         continue;
       }
-      const bool parametric = e->type.traits && e->type.traits->parametric;
-      if (!is_pkg_mode && parametric && e->root_made && !e->non_root_used) {
+      const bool parametric = e->m_Type.m_Traits && e->m_Type.m_Traits->m_Parametric;
+      if (!is_pkg_mode && parametric && e->m_RootMade && !e->m_NonRootUsed) {
         continue;
       }
       std::set<std::string> deps;
-      deps.insert(ptrs.enum_to_ref.at(e->instance_of).module_name);
+      deps.insert(ptrs.enum_to_ref.at(e->m_InstanceOf).module_name);
       bool ok = true;
-      for (const auto& a : e->instance_args) {
+      for (const auto& a : e->m_InstanceArgs) {
         if (!CollectTypeStdModules(a, program, ptrs, out.pure_nominals,
                                    out.instance_deps, deps)) {
           ok = false;
@@ -419,24 +419,24 @@ PureStdSelection ClassifyPureStdInstances(const Program& program,
       }
       if (ok) {
         added.insert(e.get());
-        out.pure_nominals.insert(e->type.name.str());
-        out.instance_deps[e->type.name.str()] = std::move(deps);
+        out.pure_nominals.insert(e->m_Type.m_Name.Str());
+        out.instance_deps[e->m_Type.m_Name.Str()] = std::move(deps);
         out.keep_enum_insts.push_back(e.get());
         grew = true;
       }
     }
-    for (const auto& t : program.tuple_structures) {
-      if (!t || added.contains(t.get()) || t->poisoned) {
+    for (const auto& t : program.m_TupleStructures) {
+      if (!t || added.contains(t.get()) || t->m_Poisoned) {
         continue;
       }
-      const bool parametric = t->type.traits && t->type.traits->parametric;
-      if (!is_pkg_mode && parametric && t->root_made && !t->non_root_used) {
+      const bool parametric = t->m_Type.m_Traits && t->m_Type.m_Traits->m_Parametric;
+      if (!is_pkg_mode && parametric && t->m_RootMade && !t->m_NonRootUsed) {
         continue;
       }
       std::set<std::string> deps;
       bool ok = true;
-      for (const auto& fld : t->fields) {
-        if (!CollectTypeStdModules(fld.type, program, ptrs, out.pure_nominals,
+      for (const auto& fld : t->m_Fields) {
+        if (!CollectTypeStdModules(fld.m_Type, program, ptrs, out.pure_nominals,
                                    out.instance_deps, deps)) {
           ok = false;
           break;
@@ -444,26 +444,26 @@ PureStdSelection ClassifyPureStdInstances(const Program& program,
       }
       if (ok) {
         added.insert(t.get());
-        out.pure_nominals.insert(t->type.name.str());
-        out.instance_deps[t->type.name.str()] = std::move(deps);
+        out.pure_nominals.insert(t->m_Type.m_Name.Str());
+        out.instance_deps[t->m_Type.m_Name.Str()] = std::move(deps);
         out.keep_tuples.push_back(t.get());
         grew = true;
       }
     }
-    for (const auto& c : program.closure_environments) {
-      if (!c || added.contains(c.get()) || c->poisoned) {
+    for (const auto& c : program.m_ClosureEnvironments) {
+      if (!c || added.contains(c.get()) || c->m_Poisoned) {
         continue;
       }
       // A closure's env or, G5.0, an async fn's operation type.
-      const Function* owner = c->closure ? c->closure : c->async_fn;
+      const Function* owner = c->m_Closure ? c->m_Closure : c->m_AsyncFn;
       if (!owner || !ptrs.fn_to_ref.contains(owner)) {
         continue;
       }
       std::set<std::string> deps;
       deps.insert(ptrs.fn_to_ref.at(owner).module_name);
       bool ok = true;
-      for (const auto& fld : c->fields) {
-        if (!CollectTypeStdModules(fld.type, program, ptrs, out.pure_nominals,
+      for (const auto& fld : c->m_Fields) {
+        if (!CollectTypeStdModules(fld.m_Type, program, ptrs, out.pure_nominals,
                                    out.instance_deps, deps)) {
           ok = false;
           break;
@@ -471,29 +471,29 @@ PureStdSelection ClassifyPureStdInstances(const Program& program,
       }
       if (ok) {
         added.insert(c.get());
-        out.pure_nominals.insert(c->type.name.str());
-        out.instance_deps[c->type.name.str()] = std::move(deps);
+        out.pure_nominals.insert(c->m_Type.m_Name.Str());
+        out.instance_deps[c->m_Type.m_Name.Str()] = std::move(deps);
         out.keep_closures.push_back(c.get());
         grew = true;
       }
     }
-    for (const auto& rs : program.result_shapes) {
-      if (!rs || added.contains(rs.get()) || rs->poisoned ||
-          rs->post_check_only) {
+    for (const auto& rs : program.m_ResultShapes) {
+      if (!rs || added.contains(rs.get()) || rs->m_Poisoned ||
+          rs->m_PostCheckOnly) {
         continue;
       }
-      if (!ptrs.std_modules.contains(rs->module_name) &&
-          rs->import_phase == Program::phase_never) {
+      if (!ptrs.std_modules.contains(rs->m_ModuleName) &&
+          rs->m_ImportPhase == Program::k_PhaseNever) {
         continue;
       }
       std::set<std::string> deps;
-      if (!CollectTypeStdModules(rs->type, program, ptrs, out.pure_nominals,
+      if (!CollectTypeStdModules(rs->m_Type, program, ptrs, out.pure_nominals,
                                  out.instance_deps, deps)) {
         continue;
       }
       added.insert(rs.get());
-      out.pure_nominals.insert(rs->name);
-      out.instance_deps[rs->name] = std::move(deps);
+      out.pure_nominals.insert(rs->m_Name);
+      out.instance_deps[rs->m_Name] = std::move(deps);
       out.keep_results.push_back(rs.get());
       grew = true;
     }
@@ -520,18 +520,18 @@ PureStdSelection ClassifyPureStdInstances(const Program& program,
         }
         out.unwritable.push_back(name);
       };
-  for (const auto& s : program.structure_instances) {
-    if (s && !s->poisoned && s->instance_of) {
-      audit_instance(s.get(), s->type.name.str(), s->instance_of->module_name,
-                     s->type.traits && s->type.traits->parametric, s->root_made,
-                     s->non_root_used, s->instance_args);
+  for (const auto& s : program.m_StructureInstances) {
+    if (s && !s->m_Poisoned && s->m_InstanceOf) {
+      audit_instance(s.get(), s->m_Type.m_Name.Str(), s->m_InstanceOf->m_ModuleName,
+                     s->m_Type.m_Traits && s->m_Type.m_Traits->m_Parametric, s->m_RootMade,
+                     s->m_NonRootUsed, s->m_InstanceArgs);
     }
   }
-  for (const auto& e : program.enumeration_instances) {
-    if (e && !e->poisoned && e->instance_of) {
-      audit_instance(e.get(), e->type.name.str(), e->instance_of->module_name,
-                     e->type.traits && e->type.traits->parametric, e->root_made,
-                     e->non_root_used, e->instance_args);
+  for (const auto& e : program.m_EnumerationInstances) {
+    if (e && !e->m_Poisoned && e->m_InstanceOf) {
+      audit_instance(e.get(), e->m_Type.m_Name.Str(), e->m_InstanceOf->m_ModuleName,
+                     e->m_Type.m_Traits && e->m_Type.m_Traits->m_Parametric, e->m_RootMade,
+                     e->m_NonRootUsed, e->m_InstanceArgs);
     }
   }
   return out;

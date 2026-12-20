@@ -28,52 +28,52 @@ void AppendGenericNames(std::string& out,
     // DF.3a: the `linear` / `ref` prefixes change which instances exist
     // (crux-deep-9).
     out.push_back(gi == 0 ? '<' : ',');
-    if (g.linear) {
+    if (g.m_Linear) {
       out += "linear ";
     }
-    if (g.ref) {
+    if (g.m_Ref) {
       out += "ref ";
     }
-    if (g.const_type) {
+    if (g.m_ConstType) {
       out += "const ";
     }
-    out += g.name;
+    out += g.m_Name;
     // D-P2.20 audit: everything an importer's check of `S<X>` / `f<X>` / `I<X>`
     // reads: a const param's type, the bounds (with written interface args and
     // `Fn(A): R` signatures) and an interface param's default.
-    if (g.const_type) {
+    if (g.m_ConstType) {
       out.push_back(':');
-      out += g.const_type->name.str();
+      out += g.m_ConstType->m_Name.Str();
     }
-    for (size_t i = 0; i < g.bounds.size(); ++i) {
+    for (size_t i = 0; i < g.m_Bounds.size(); ++i) {
       out.push_back(i ? '+' : ':');
-      out += g.bounds[i];
-      if (i < g.bound_args.size() && g.bound_args[i]) {
+      out += g.m_Bounds[i];
+      if (i < g.m_BoundArgs.size() && g.m_BoundArgs[i]) {
         out.push_back('[');
-        for (const auto& a : *g.bound_args[i]) {
-          out += a.type.name.str();
+        for (const auto& a : *g.m_BoundArgs[i]) {
+          out += a.m_Type.m_Name.Str();
           out.push_back(';');
         }
         out.push_back(']');
       }
     }
-    if (g.fn_bound) {
+    if (g.m_FnBound) {
       out += " fn";
-      if (g.fn_bound_mutable) {
+      if (g.m_FnBoundMutable) {
         out += "mut";
       }
-      if (g.fn_bound_once) {
+      if (g.m_FnBoundOnce) {
         out += "once";
       }
-      if (g.fn_bound_lending) {
+      if (g.m_FnBoundLending) {
         out += "+lending";
       }
       out.push_back('=');
-      out += g.fn_bound->name.str();
+      out += g.m_FnBound->m_Name.Str();
     }
-    if (g.default_type) {
+    if (g.m_DefaultType) {
       out.push_back('=');
-      out += g.default_type->name.str();
+      out += g.m_DefaultType->m_Name.Str();
     }
   }
   out.push_back('>');
@@ -93,61 +93,61 @@ std::string generic_names(const std::vector<GenericParam>& generics) {
 // type, folded leaves (integers as four 64-bit words, floats as bits), children
 // in order.
 void CompositeConstantText(const Expr& e, std::string& out) {
-  if (e.kind == Expr::Integer && e.literal == Expr::Literal::Text) {
+  if (e.m_Kind == Expr::Integer && e.m_Literal == Expr::Literal::Text) {
     out += "(text ";
-    AppendSurfaceInt(out, e.text.size());
+    AppendSurfaceInt(out, e.m_Text.size());
     out.push_back(':');
-    out += e.text;
+    out += e.m_Text;
     out.push_back(')');
     return;
   }
   out.push_back('(');
-  AppendSurfaceInt(out, static_cast<int>(e.kind));
+  AppendSurfaceInt(out, static_cast<int>(e.m_Kind));
   out.push_back(' ');
-  out += display_type(e.type);
+  out += DisplayType(e.m_Type);
   out.push_back(' ');
-  out += e.text;
-  if (e.constant) {
-    const Wide value = *e.constant;
+  out += e.m_Text;
+  if (e.m_Constant) {
+    const Wide value = *e.m_Constant;
     for (int word = 0; word < 4; ++word) {
       out.push_back(' ');
       AppendSurfaceInt(out, static_cast<uint64_t>(value >> (64 * word)));
     }
-  } else if (e.floating_constant) {
+  } else if (e.m_FloatingConstant) {
     out += " f";
-    out += floating_bits(*e.floating_constant);
+    out += FloatingBits(*e.m_FloatingConstant);
   }
-  if (e.kind == Expr::Variant) {
+  if (e.m_Kind == Expr::Variant) {
     out += " v";  // RF2.d.1 (F-034): the tag; an importer copies it
-    AppendSurfaceInt(out, e.symbol);
+    AppendSurfaceInt(out, e.m_Symbol);
   }
-  for (const auto index : e.field_indices) {
+  for (const auto index : e.m_FieldIndices) {
     out += " #";
     AppendSurfaceInt(out, index);
   }
-  for (const auto& arg : e.args) {
+  for (const auto& arg : e.m_Args) {
     if (arg) {
       CompositeConstantText(*arg, out);
     }
   }
-  if (e.count && e.count->constant) {
+  if (e.m_Count && e.m_Count->m_Constant) {
     out += " x";
-    AppendSurfaceInt(out, static_cast<uint64_t>(*e.count->constant));
+    AppendSurfaceInt(out, static_cast<uint64_t>(*e.m_Count->m_Constant));
   }
   out.push_back(')');
 }
 
 void AppendConstantValueText(std::string& out, const Constant& c) {
-  if (static_view_literal(
+  if (StaticViewLiteral(
           c)) {  // RF1.c: the bytes enter the hash, not the text
-    if (c.expr->literal == Expr::Literal::DirEntries) {
-      out += display_type(c.type);
+    if (c.m_Expr->m_Literal == Expr::Literal::DirEntries) {
+      out += DisplayType(c.m_Type);
       out += "=dir";
-      AppendSurfaceInt(out, c.expr->args.size());
-      for (const auto& arg : c.expr->args) {
-        const auto [low, high] = FnvPair(arg->text);
+      AppendSurfaceInt(out, c.m_Expr->m_Args.size());
+      for (const auto& arg : c.m_Expr->m_Args) {
+        const auto [low, high] = FnvPair(arg->m_Text);
         out.push_back(':');
-        AppendSurfaceInt(out, arg->text.size());
+        AppendSurfaceInt(out, arg->m_Text.size());
         out.push_back(':');
         AppendSurfaceInt(out, low);
         out.push_back(':');
@@ -155,37 +155,37 @@ void AppendConstantValueText(std::string& out, const Constant& c) {
       }
       return;
     }
-    const auto [low, high] = FnvPair(c.expr->text);
-    out += display_type(c.type);
+    const auto [low, high] = FnvPair(c.m_Expr->m_Text);
+    out += DisplayType(c.m_Type);
     out += "=view";
-    AppendSurfaceInt(out, static_cast<int>(c.expr->literal));
+    AppendSurfaceInt(out, static_cast<int>(c.m_Expr->m_Literal));
     out.push_back(':');
-    AppendSurfaceInt(out, c.expr->text.size());
+    AppendSurfaceInt(out, c.m_Expr->m_Text.size());
     out.push_back(':');
     AppendSurfaceInt(out, low);
     out.push_back(':');
     AppendSurfaceInt(out, high);
     return;
   }
-  if (c.expr->floating_constant) {
-    out += c.type.name.str();
+  if (c.m_Expr->m_FloatingConstant) {
+    out += c.m_Type.m_Name.Str();
     out.push_back('=');
-    out += floating_bits(*c.expr->floating_constant);
+    out += FloatingBits(*c.m_Expr->m_FloatingConstant);
     return;
   }
-  if (composite_constant(
+  if (CompositeConstant(
           c)) {  // PF1.c: importers copy the tree, so all of it is interface
-    out += display_type(c.type);
+    out += DisplayType(c.m_Type);
     out.push_back('=');
-    CompositeConstantText(*c.expr, out);
+    CompositeConstantText(*c.m_Expr, out);
     return;
   }
-  if (!c.expr->constant) {
-    out += c.type.name.str();
+  if (!c.m_Expr->m_Constant) {
+    out += c.m_Type.m_Name.Str();
     out += "=unfolded";
     return;
   }
-  Wide value = *c.expr->constant;
+  Wide value = *c.m_Expr->m_Constant;
   const bool negative = value < 0;
   if (negative) {
     value = -value;
@@ -199,7 +199,7 @@ void AppendConstantValueText(std::string& out, const Constant& c) {
   if (negative) {
     digits[len++] = '-';
   }
-  out += c.type.name.str();
+  out += c.m_Type.m_Name.Str();
   out.push_back('=');
   for (size_t i = len; i > 0; --i) {
     out.push_back(digits[i - 1]);
@@ -217,61 +217,61 @@ void ConstFnSpeller::Symbol(int s) {
 
 void ConstFnSpeller::SpellExpr(const Expr& e) {
   out.push_back('(');
-  AppendSurfaceInt(out, static_cast<int>(e.kind));
+  AppendSurfaceInt(out, static_cast<int>(e.m_Kind));
   out.push_back(' ');
-  out += e.text;
+  out += e.m_Text;
   out.push_back(' ');
-  out += display_type(e.type);
-  if (e.constant) {
-    const Wide value = *e.constant;
+  out += DisplayType(e.m_Type);
+  if (e.m_Constant) {
+    const Wide value = *e.m_Constant;
     for (int word = 0; word < 4; ++word) {
       out.push_back(' ');
       AppendSurfaceInt(out, static_cast<uint64_t>(value >> (64 * word)));
     }
-  } else if (e.floating_constant) {
+  } else if (e.m_FloatingConstant) {
     out += " f";
-    out += floating_bits(*e.floating_constant);
+    out += FloatingBits(*e.m_FloatingConstant);
   } else {
-    if (e.kind == Expr::Cast) {
+    if (e.m_Kind == Expr::Cast) {
       out += " as ";
-      out += display_type(e.cast_type);
+      out += DisplayType(e.m_CastType);
     }
-    if (!e.link_name.Empty()) {
+    if (!e.m_LinkName.Empty()) {
       out += " @";
-      out += e.link_name;
+      out += e.m_LinkName;
     }
-    if (e.kind == Expr::Name) {
-      Symbol(e.symbol);
+    if (e.m_Kind == Expr::Name) {
+      Symbol(e.m_Symbol);
     }
-    for (const auto index : e.field_indices) {
+    for (const auto index : e.m_FieldIndices) {
       out += " #";
       AppendSurfaceInt(out, index);
     }
-    for (const auto& arg : e.args) {
+    for (const auto& arg : e.m_Args) {
       if (arg) {
         SpellExpr(*arg);
       }
     }
-    if (e.instance_call && e.instance_call->generic) {
+    if (e.m_InstanceCall && e.m_InstanceCall->m_Generic) {
       out += " $inst ";
-      out += e.instance_call->generic->link_name;
-      for (const auto& a : e.instance_call->args) {
+      out += e.m_InstanceCall->m_Generic->m_LinkName;
+      for (const auto& a : e.m_InstanceCall->m_Args) {
         out.push_back('<');
-        out += display_type(a);
+        out += DisplayType(a);
       }
     }
-    for (const auto& arm : e.arms) {
+    for (const auto& arm : e.m_Arms) {
       if (arm) {
         out += " arm:";
-        out += arm->variant;
-        if (arm->guard) {
-          SpellExpr(*arm->guard);
+        out += arm->m_Variant;
+        if (arm->m_Guard) {
+          SpellExpr(*arm->m_Guard);
         }
-        if (arm->expr) {
-          SpellExpr(*arm->expr);
+        if (arm->m_Expr) {
+          SpellExpr(*arm->m_Expr);
         }
-        if (arm->body) {
-          SpellStmt(*arm->body);
+        if (arm->m_Body) {
+          SpellStmt(*arm->m_Body);
         }
       }
     }
@@ -281,23 +281,23 @@ void ConstFnSpeller::SpellExpr(const Expr& e) {
 
 void ConstFnSpeller::SpellStmt(const Stmt& st) {
   out.push_back('{');
-  AppendSurfaceInt(out, static_cast<int>(st.kind));
+  AppendSurfaceInt(out, static_cast<int>(st.m_Kind));
   out.push_back(' ');
-  out += st.label;
-  if (st.kind == Stmt::Binding) {
-    Symbol(st.symbol);
+  out += st.m_Label;
+  if (st.m_Kind == Stmt::Binding) {
+    Symbol(st.m_Symbol);
   }
-  for (const auto* e : {&st.expr, &st.condition, &st.place}) {
+  for (const auto* e : {&st.m_Expr, &st.m_Condition, &st.m_Place}) {
     if (*e) {
       SpellExpr(**e);
     } else {
       out += " -";
     }
   }
-  for (const auto& child : st.statements) {
+  for (const auto& child : st.m_Statements) {
     SpellStmt(*child);
   }
-  for (const auto* child : {&st.body, &st.otherwise, &st.init, &st.increment}) {
+  for (const auto* child : {&st.m_Body, &st.m_Otherwise, &st.m_Init, &st.m_Increment}) {
     if (*child) {
       SpellStmt(**child);
     } else {
@@ -313,31 +313,31 @@ namespace {
 // allocates, checks or panics, so the value is the same wherever it is computed
 // and lowering needs no source position for it.
 bool ProjectionExpr(const Function& f, const Expr& e) {
-  if (e.constant || e.floating_constant) {
+  if (e.m_Constant || e.m_FloatingConstant) {
     return false;
   }
   const auto operand = [&](size_t count) {
-    return e.args.size() == count && e.args[0] && ProjectionExpr(f, *e.args[0]);
+    return e.m_Args.size() == count && e.m_Args[0] && ProjectionExpr(f, *e.m_Args[0]);
   };
-  switch (e.kind) {
+  switch (e.m_Kind) {
     case Expr::Name:
-      return e.link_name.Empty() && e.dyn_slot == -1 && e.args.empty() &&
-             std::ranges::any_of(f.parameters, [&](const Parameter& p) {
-               return p.symbol == e.symbol;
+      return e.m_LinkName.Empty() && e.m_DynSlot == -1 && e.m_Args.empty() &&
+             std::ranges::any_of(f.m_Parameters, [&](const Parameter& p) {
+               return p.m_Symbol == e.m_Symbol;
              });
     case Expr::Member:
-      return !e.field_indices.empty() && operand(1);
+      return !e.m_FieldIndices.empty() && operand(1);
     case Expr::Dereference:
-      return e.args.size() == 1 && e.args[0] && !e.args[0]->type.pointer() &&
+      return e.m_Args.size() == 1 && e.m_Args[0] && !e.m_Args[0]->m_Type.Pointer() &&
              operand(1);
     case Expr::Length:
       return operand(1);
     case Expr::PointerMethod:
-      return (e.text == "as_ptr" || e.text == "cast" ||
-              e.text == "cast_const") &&
+      return (e.m_Text == "as_ptr" || e.m_Text == "cast" ||
+              e.m_Text == "cast_const") &&
              operand(1);
     case Expr::Cast:
-      return e.args.size() == 1 && e.args[0] && e.args[0]->type.string_view() &&
+      return e.m_Args.size() == 1 && e.m_Args[0] && e.m_Args[0]->m_Type.StringView() &&
              operand(1);
     default:
       return false;
@@ -345,28 +345,28 @@ bool ProjectionExpr(const Function& f, const Expr& e) {
 }
 
 void ProjectionSpell(const Function& f, const Expr& e, std::string& out) {
-  out += std::to_string(static_cast<int>(e.kind));
+  out += std::to_string(static_cast<int>(e.m_Kind));
   out += ':';
   // A parameter read spells its index (below), not its name: renaming a
   // parameter is not an interface change and must not rekey importers.
-  if (e.kind != Expr::Name) {
-    out += e.text;
+  if (e.m_Kind != Expr::Name) {
+    out += e.m_Text;
   }
   out += ':';
-  out += e.type.name.str();
-  for (const size_t index : e.field_indices) {
+  out += e.m_Type.m_Name.Str();
+  for (const size_t index : e.m_FieldIndices) {
     out += '.';
     out += std::to_string(index);
   }
-  if (e.kind == Expr::Name) {
-    for (size_t i = 0; i < f.parameters.size(); ++i) {
-      if (f.parameters[i].symbol == e.symbol) {
+  if (e.m_Kind == Expr::Name) {
+    for (size_t i = 0; i < f.m_Parameters.size(); ++i) {
+      if (f.m_Parameters[i].m_Symbol == e.m_Symbol) {
         out += "#" + std::to_string(i);
       }
     }
   }
   out += '(';
-  for (const auto& arg : e.args) {
+  for (const auto& arg : e.m_Args) {
     ProjectionSpell(f, *arg, out);
     out += ',';
   }
@@ -374,29 +374,29 @@ void ProjectionSpell(const Function& f, const Expr& e, std::string& out) {
 }
 }  // namespace
 
-const Expr* inline_projection(const Function& f) {
-  if (f.test || f.bench || f.builtin || f.placeholder || f.poisoned ||
-      f.partial_body || f.closure || f.instance || f.never_result ||
-      f.unsafe_function || f.c_abi != Function::CAbi::None ||
-      !f.generics.empty() || f.owner_generics != 0 ||
-      f.inline_hint == "noinline" || !f.body || f.body->kind != Stmt::Block ||
-      f.body->statements.size() != 1 || f.result.needs_cleanup() ||
-      f.result.name == "void") {
+const Expr* InlineProjection(const Function& f) {
+  if (f.m_Test || f.m_Bench || f.m_Builtin || f.m_Placeholder || f.m_Poisoned ||
+      f.m_PartialBody || f.m_Closure || f.m_Instance || f.m_NeverResult ||
+      f.m_UnsafeFunction || f.m_CAbi != Function::CAbi::None ||
+      !f.m_Generics.empty() || f.m_OwnerGenerics != 0 ||
+      f.m_InlineHint == "noinline" || !f.m_Body || f.m_Body->m_Kind != Stmt::Block ||
+      f.m_Body->m_Statements.size() != 1 || f.m_Result.NeedsCleanup() ||
+      f.m_Result.m_Name == "void") {
     return nullptr;
   }
-  const auto& only = *f.body->statements[0];
-  if (only.kind != Stmt::Return || !only.expr) {
+  const auto& only = *f.m_Body->m_Statements[0];
+  if (only.m_Kind != Stmt::Return || !only.m_Expr) {
     return nullptr;
   }
-  for (const auto& p : f.parameters) {
-    if (p.symbol < 0 || p.raw_address || p.params || p.type.needs_cleanup()) {
+  for (const auto& p : f.m_Parameters) {
+    if (p.m_Symbol < 0 || p.m_RawAddress || p.m_Params || p.m_Type.NeedsCleanup()) {
       return nullptr;
     }
   }
-  return ProjectionExpr(f, *only.expr) ? only.expr.get() : nullptr;
+  return ProjectionExpr(f, *only.m_Expr) ? only.m_Expr.Get() : nullptr;
 }
 
-std::string projection_text(const Function& f, const Expr& body) {
+std::string ProjectionText(const Function& f, const Expr& body) {
   std::string text;
   ProjectionSpell(f, body, text);
   return text;

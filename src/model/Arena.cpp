@@ -8,420 +8,416 @@
 #include "model/Ast.hpp"
 #include "model/Clone.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
-static_assert(sizeof(AstPtr<Expr>) == sizeof(void*),
-              "AstPtr<Expr> must be 8 bytes");
-static_assert(sizeof(AstPtr<Stmt>) == sizeof(void*),
-              "AstPtr<Stmt> must be 8 bytes");
-static_assert(sizeof(AstPtr<MatchArm>) == sizeof(void*),
-              "AstPtr<MatchArm> must be 8 bytes");
-static_assert(alignof(Expr) >= 8,
-              "Expr alignment must leave AstPtr tag bit 0 clear");
-static_assert(alignof(Stmt) >= 8,
-              "Stmt alignment must leave AstPtr tag bit 0 clear");
-static_assert(alignof(MatchArm) >= 8,
-              "MatchArm alignment must leave AstPtr tag bit 0 clear");
+static_assert(sizeof(AstPtr<Expr>) == sizeof(void*), "AstPtr<Expr> must be 8 bytes");
+static_assert(sizeof(AstPtr<Stmt>) == sizeof(void*), "AstPtr<Stmt> must be 8 bytes");
+static_assert(sizeof(AstPtr<MatchArm>) == sizeof(void*), "AstPtr<MatchArm> must be 8 bytes");
+static_assert(alignof(Expr) >= 8, "Expr alignment must leave AstPtr tag bit 0 clear");
+static_assert(alignof(Stmt) >= 8, "Stmt alignment must leave AstPtr tag bit 0 clear");
+static_assert(alignof(MatchArm) >= 8, "MatchArm alignment must leave AstPtr tag bit 0 clear");
 #if defined(_MSVC_STL_VERSION) && defined(_WIN64) && _ITERATOR_DEBUG_LEVEL == 2
-static_assert(
-    sizeof(Expr) == 624,
-    "Expr changed: copy new fields in clone_expr_heap and update sizeof pins");
-static_assert(
-    sizeof(Stmt) == 312,
-    "Stmt changed: copy new fields in clone_stmt_heap and update sizeof pins");
-static_assert(sizeof(MatchArm) == 496,
-              "MatchArm changed: copy new fields in clone_arm_heap and update "
-              "sizeof pins");
+static_assert(sizeof(Expr) == 624, "Expr changed: copy new fields in clone_expr_heap and update sizeof pins");
+static_assert(sizeof(Stmt) == 312, "Stmt changed: copy new fields in clone_stmt_heap and update sizeof pins");
+static_assert(sizeof(MatchArm) == 496, "MatchArm changed: copy new fields in clone_arm_heap and update "
+                                       "sizeof pins");
 #endif
 
 AstArena::AstArena() = default;
 
-AstArena::~AstArena() {
-  arms.destroy_all();
-  stmts.destroy_all();
-  exprs.destroy_all();
+AstArena::~AstArena()
+{
+    m_Arms.DestroyAll();
+    m_Stmts.DestroyAll();
+    m_Exprs.DestroyAll();
 }
 
-size_t AstArena::allocated_bytes() const noexcept {
-  return exprs.allocated_bytes() + stmts.allocated_bytes() +
-         arms.allocated_bytes();
+auto AstArena::AllocatedBytes() const noexcept -> size_t
+{
+    return m_Exprs.AllocatedBytes() + m_Stmts.AllocatedBytes() + m_Arms.AllocatedBytes();
 }
 
-namespace {
+namespace
+{
 
-size_t max_clone_depth() {
-  const DepthLimits limits = GetDepthLimits();
-  return std::max<size_t>(256, std::max(limits.m_Expression, limits.m_Nesting) * 4);
+auto MaxCloneDepth() -> size_t
+{
+    const DepthLimits k_Limits = GetDepthLimits();
+    return std::max<size_t>(256, std::max(k_Limits.m_Expression, k_Limits.m_Nesting) * 4);
 }
 
-void check_depth(size_t depth, size_t max_depth) noexcept {
-  if (depth > max_depth) {
-    std::fputs(
-        "internal error: AST recursion depth limit exceeded in to_shared_expr\n",
-        stderr);
-    std::fflush(stderr);
-    std::abort();
-  }
+void CheckDepth(size_t depth, size_t maxDepth) noexcept
+{
+    if (depth > maxDepth)
+    {
+        std::fputs("internal error: AST recursion depth limit exceeded in to_shared_expr\n", stderr);
+        std::fflush(stderr);
+        std::abort();
+    }
 }
 
-bool pattern_has_arena_nodes(const MatchPattern* p, size_t depth,
-                             size_t max_depth);
+auto PatternHasArenaNodes(const MatchPattern* p, size_t depth, size_t maxDepth) -> bool;
 
-bool stmt_has_arena_nodes(const Stmt* s, size_t depth, size_t max_depth);
+auto StmtHasArenaNodes(const Stmt* s, size_t depth, size_t maxDepth) -> bool;
 
-bool expr_has_arena_nodes(const Expr* e, size_t depth, size_t max_depth) {
-  if (!e) {
-    return false;
-  }
-  check_depth(depth, max_depth);
-  for (const auto& arg : e->args) {
-    if (arg.is_arena() ||
-        expr_has_arena_nodes(arg.get(), depth + 1, max_depth)) {
-      return true;
+auto ExprHasArenaNodes(const Expr* e, size_t depth, size_t maxDepth) -> bool
+{
+    if (!e)
+    {
+        return false;
     }
-  }
-  for (const auto& arm : e->arms) {
-    if (!arm) {
-      continue;
-    }
-    if (arm.is_arena()) {
-      return true;
-    }
-    for (const auto& vp : arm->values) {
-      if (vp.low.is_arena() ||
-          expr_has_arena_nodes(vp.low.get(), depth + 1, max_depth) ||
-          vp.high.is_arena() ||
-          expr_has_arena_nodes(vp.high.get(), depth + 1, max_depth)) {
-        return true;
-      }
-    }
-    if (pattern_has_arena_nodes(arm->pattern.get(), depth + 1, max_depth)) {
-      return true;
-    }
-    for (const auto& pp : arm->payload_patterns) {
-      if (pattern_has_arena_nodes(pp.get(), depth + 1, max_depth)) {
-        return true;
-      }
-    }
-    for (const auto& alt : arm->alternatives) {
-      for (const auto& pp : alt.payload_patterns) {
-        if (pattern_has_arena_nodes(pp.get(), depth + 1, max_depth)) {
-          return true;
+    CheckDepth(depth, maxDepth);
+    for (const auto& arg : e->m_Args)
+    {
+        if (arg.IsArena() || ExprHasArenaNodes(arg.Get(), depth + 1, maxDepth))
+        {
+            return true;
         }
-      }
     }
-    if (arm->guard.is_arena() ||
-        expr_has_arena_nodes(arm->guard.get(), depth + 1, max_depth) ||
-        arm->expr.is_arena() ||
-        expr_has_arena_nodes(arm->expr.get(), depth + 1, max_depth) ||
-        arm->body.is_arena() ||
-        stmt_has_arena_nodes(arm->body.get(), depth + 1, max_depth)) {
-      return true;
+    for (const auto& arm : e->m_Arms)
+    {
+        if (!arm)
+        {
+            continue;
+        }
+        if (arm.IsArena())
+        {
+            return true;
+        }
+        for (const auto& vp : arm->m_Values)
+        {
+            if (vp.m_Low.IsArena() || ExprHasArenaNodes(vp.m_Low.Get(), depth + 1, maxDepth) || vp.m_High.IsArena() ||
+                ExprHasArenaNodes(vp.m_High.Get(), depth + 1, maxDepth))
+            {
+                return true;
+            }
+        }
+        if (PatternHasArenaNodes(arm->m_Pattern.get(), depth + 1, maxDepth))
+        {
+            return true;
+        }
+        for (const auto& pp : arm->m_PayloadPatterns)
+        {
+            if (PatternHasArenaNodes(pp.get(), depth + 1, maxDepth))
+            {
+                return true;
+            }
+        }
+        for (const auto& alt : arm->m_Alternatives)
+        {
+            for (const auto& pp : alt.m_PayloadPatterns)
+            {
+                if (PatternHasArenaNodes(pp.get(), depth + 1, maxDepth))
+                {
+                    return true;
+                }
+            }
+        }
+        if (arm->m_Guard.IsArena() || ExprHasArenaNodes(arm->m_Guard.Get(), depth + 1, maxDepth) ||
+            arm->m_Expr.IsArena() || ExprHasArenaNodes(arm->m_Expr.Get(), depth + 1, maxDepth) ||
+            arm->m_Body.IsArena() || StmtHasArenaNodes(arm->m_Body.Get(), depth + 1, maxDepth))
+        {
+            return true;
+        }
     }
-  }
-  return false;
-}
-
-bool pattern_has_arena_nodes(const MatchPattern* p, size_t depth,
-                             size_t max_depth) {
-  if (!p) {
     return false;
-  }
-  check_depth(depth, max_depth);
-  for (const auto& entry : p->entries) {
-    if (pattern_has_arena_nodes(entry.sub.get(), depth + 1, max_depth)) {
-      return true;
-    }
-  }
-  for (const auto& vp : p->values) {
-    if (vp.low.is_arena() ||
-        expr_has_arena_nodes(vp.low.get(), depth + 1, max_depth) ||
-        vp.high.is_arena() ||
-        expr_has_arena_nodes(vp.high.get(), depth + 1, max_depth)) {
-      return true;
-    }
-  }
-  return false;
 }
 
-bool stmt_has_arena_nodes(const Stmt* s, size_t depth, size_t max_depth) {
-  if (!s) {
+auto PatternHasArenaNodes(const MatchPattern* p, size_t depth, size_t maxDepth) -> bool
+{
+    if (!p)
+    {
+        return false;
+    }
+    CheckDepth(depth, maxDepth);
+    for (const auto& entry : p->m_Entries)
+    {
+        if (PatternHasArenaNodes(entry.m_Sub.get(), depth + 1, maxDepth))
+        {
+            return true;
+        }
+    }
+    for (const auto& vp : p->m_Values)
+    {
+        if (vp.m_Low.IsArena() || ExprHasArenaNodes(vp.m_Low.Get(), depth + 1, maxDepth) || vp.m_High.IsArena() ||
+            ExprHasArenaNodes(vp.m_High.Get(), depth + 1, maxDepth))
+        {
+            return true;
+        }
+    }
     return false;
-  }
-  check_depth(depth, max_depth);
-  if (s->expr.is_arena() ||
-      expr_has_arena_nodes(s->expr.get(), depth + 1, max_depth) ||
-      s->condition.is_arena() ||
-      expr_has_arena_nodes(s->condition.get(), depth + 1, max_depth) ||
-      s->place.is_arena() ||
-      expr_has_arena_nodes(s->place.get(), depth + 1, max_depth)) {
-    return true;
-  }
-  for (const auto& sub : s->statements) {
-    if (sub.is_arena() ||
-        stmt_has_arena_nodes(sub.get(), depth + 1, max_depth)) {
-      return true;
+}
+
+auto StmtHasArenaNodes(const Stmt* s, size_t depth, size_t maxDepth) -> bool
+{
+    if (!s)
+    {
+        return false;
     }
-  }
-  return s->body.is_arena() ||
-         stmt_has_arena_nodes(s->body.get(), depth + 1, max_depth) ||
-         s->otherwise.is_arena() ||
-         stmt_has_arena_nodes(s->otherwise.get(), depth + 1, max_depth) ||
-         s->init.is_arena() ||
-         stmt_has_arena_nodes(s->init.get(), depth + 1, max_depth) ||
-         s->increment.is_arena() ||
-         stmt_has_arena_nodes(s->increment.get(), depth + 1, max_depth);
-}
-
-E clone_expr_heap(const Expr& src, size_t depth, size_t max_depth);
-S clone_stmt_heap(const Stmt& src, size_t depth, size_t max_depth);
-
-std::shared_ptr<MatchPattern> clone_pattern_heap(const MatchPattern* src,
-                                                 size_t depth,
-                                                 size_t max_depth) {
-  if (!src) {
-    return nullptr;
-  }
-  check_depth(depth, max_depth);
-  auto out = std::make_shared<MatchPattern>();
-  out->kind = src->kind;
-  out->span = src->span;
-  out->name = src->name;
-  out->struct_type = src->struct_type;
-  out->entries.reserve(src->entries.size());
-  for (const auto& entry : src->entries) {
-    out->entries.push_back(MatchPattern::Entry{
-        entry.key, entry.span,
-        clone_pattern_heap(entry.sub.get(), depth + 1, max_depth)});
-  }
-  out->values.reserve(src->values.size());
-  for (const auto& vp : src->values) {
-    MatchValuePattern copy;
-    copy.low =
-        vp.low ? clone_expr_heap(*vp.low, depth + 1, max_depth) : nullptr;
-    copy.high =
-        vp.high ? clone_expr_heap(*vp.high, depth + 1, max_depth) : nullptr;
-    copy.span = vp.span;
-    copy.exclusive = vp.exclusive;
-    out->values.push_back(std::move(copy));
-  }
-  out->bool_val = src->bool_val;
-  out->arity = src->arity;
-  out->rest = src->rest;
-  return out;
-}
-
-AstPtr<MatchArm> clone_arm_heap(const MatchArm& src, size_t depth,
-                                size_t max_depth) {
-  check_depth(depth, max_depth);
-  auto out = AstPtr<MatchArm>::from_heap(new MatchArm{});
-  out->span = src.span;
-  out->variant = src.variant;
-  out->fields = src.fields;
-  out->bindings = src.bindings;
-  out->field_indices = src.field_indices;
-  out->symbols = src.symbols;
-  out->types = src.types;
-  out->variant_index = src.variant_index;
-  out->wildcard = src.wildcard;
-  out->terminates = src.terminates;
-  out->positional = src.positional;
-  out->is_struct_pattern = src.is_struct_pattern;
-  out->or_group = src.or_group;
-  out->alternatives.reserve(src.alternatives.size());
-  for (const auto& alt : src.alternatives) {
-    MatchArm::PatternAlternative copy;
-    copy.span = alt.span;
-    copy.variant = alt.variant;
-    copy.fields = alt.fields;
-    copy.bindings = alt.bindings;
-    copy.positional = alt.positional;
-    copy.payload_patterns.reserve(alt.payload_patterns.size());
-    for (const auto& pp : alt.payload_patterns) {
-      copy.payload_patterns.push_back(
-          clone_pattern_heap(pp.get(), depth + 1, max_depth));
+    CheckDepth(depth, maxDepth);
+    if (s->m_Expr.IsArena() || ExprHasArenaNodes(s->m_Expr.Get(), depth + 1, maxDepth) || s->m_Condition.IsArena() ||
+        ExprHasArenaNodes(s->m_Condition.Get(), depth + 1, maxDepth) || s->m_Place.IsArena() ||
+        ExprHasArenaNodes(s->m_Place.Get(), depth + 1, maxDepth))
+    {
+        return true;
     }
-    out->alternatives.push_back(std::move(copy));
-  }
-  out->values.reserve(src.values.size());
-  for (const auto& vp : src.values) {
-    MatchValuePattern copy;
-    copy.low =
-        vp.low ? clone_expr_heap(*vp.low, depth + 1, max_depth) : nullptr;
-    copy.high =
-        vp.high ? clone_expr_heap(*vp.high, depth + 1, max_depth) : nullptr;
-    copy.span = vp.span;
-    copy.exclusive = vp.exclusive;
-    out->values.push_back(std::move(copy));
-  }
-  out->pattern = clone_pattern_heap(src.pattern.get(), depth + 1, max_depth);
-  out->payload_patterns.reserve(src.payload_patterns.size());
-  for (const auto& pp : src.payload_patterns) {
-    out->payload_patterns.push_back(
-        clone_pattern_heap(pp.get(), depth + 1, max_depth));
-  }
-  out->field_paths = src.field_paths;
-  out->field_tests = src.field_tests;
-  out->drop_paths = src.drop_paths;
-  out->target_conditions = src.target_conditions;
-  out->guard =
-      src.guard ? clone_expr_heap(*src.guard, depth + 1, max_depth) : nullptr;
-  out->expr =
-      src.expr ? clone_expr_heap(*src.expr, depth + 1, max_depth) : nullptr;
-  out->body =
-      src.body ? clone_stmt_heap(*src.body, depth + 1, max_depth) : nullptr;
-  return out;
+    for (const auto& sub : s->m_Statements)
+    {
+        if (sub.IsArena() || StmtHasArenaNodes(sub.Get(), depth + 1, maxDepth))
+        {
+            return true;
+        }
+    }
+    return s->m_Body.IsArena() || StmtHasArenaNodes(s->m_Body.Get(), depth + 1, maxDepth) || s->m_Otherwise.IsArena() ||
+           StmtHasArenaNodes(s->m_Otherwise.Get(), depth + 1, maxDepth) || s->m_Init.IsArena() ||
+           StmtHasArenaNodes(s->m_Init.Get(), depth + 1, maxDepth) || s->m_Increment.IsArena() ||
+           StmtHasArenaNodes(s->m_Increment.Get(), depth + 1, maxDepth);
 }
 
-E clone_expr_heap(const Expr& src, size_t depth, size_t max_depth) {
-  check_depth(depth, max_depth);
-  auto out = AstPtr<Expr>::from_heap(new Expr{});
-  out->kind = src.kind;
-  out->span = src.span;
-  out->text = src.text;
-  out->args.reserve(src.args.size());
-  for (const auto& arg : src.args) {
-    out->args.push_back(arg ? clone_expr_heap(*arg, depth + 1, max_depth)
-                            : nullptr);
-  }
-  out->arms.reserve(src.arms.size());
-  for (const auto& arm : src.arms) {
-    out->arms.push_back(arm ? clone_arm_heap(*arm, depth + 1, max_depth)
-                            : nullptr);
-  }
-  out->count = src.count;
-  out->type = src.type;
-  out->cast_type = src.cast_type;
-  out->constant = src.constant;
-  out->floating_constant = src.floating_constant;
-  out->symbol = src.symbol;
-  out->dyn_slot = src.dyn_slot;
-  out->parenthesized = src.parenthesized;
-  out->raw_value_read = src.raw_value_read;
-  out->range_index = src.range_index;
-  out->rest_defaults = src.rest_defaults;
-  out->literal = src.literal;
-  out->type_args_on_type = src.type_args_on_type;
-  out->self_spelled = src.self_spelled;
-  out->params_pack = src.params_pack;
-  out->inferred_capture = src.inferred_capture;
-  out->autoref = src.autoref;
-  out->tree_depth = src.tree_depth;
-  out->module_segments = src.module_segments;
-  out->type_args = src.type_args;
-  out->instance_call = src.instance_call;
-  out->link_name = src.link_name;
-  out->bound_interface = src.bound_interface;
-  out->dyn_interface = src.dyn_interface;
-  out->dyn_slot_calls = src.dyn_slot_calls;
-  out->bound_arguments = src.bound_arguments;
-  out->borrow_source = src.borrow_source;
-  out->borrow_field = src.borrow_field;
-  out->borrow_sources_more = src.borrow_sources_more;
-  out->packed_align = src.packed_align;
-  out->bit_width = src.bit_width;
-  out->store_into = src.store_into;
-  out->wrap = src.wrap;
-  out->borrow_carried = src.borrow_carried;
-  out->is_place = src.is_place;
-  out->mutable_place = src.mutable_place;
-  out->redundant_cast = src.redundant_cast;
-  out->union_member = src.union_member;
-  out->terminates = src.terminates;
-  out->statement_match = src.statement_match;
-  out->operands_first = src.operands_first;
-  out->fresh_loan = src.fresh_loan;
-  out->carried_view = src.carried_view;
-  out->store_result = src.store_result;
-  out->moves_opaque_inputs = src.moves_opaque_inputs;
-  out->scoped_spawn = src.scoped_spawn;
-  out->interpolation = src.interpolation;
-  out->prechecked = src.prechecked;
-  out->result_constructor = src.result_constructor;
-  out->layout_query = src.layout_query;
-  out->embed_pending = src.embed_pending;
-  out->field_names = src.field_names;
-  out->field_indices = src.field_indices;
-  return out;
+auto CloneExprHeap(const Expr& src, size_t depth, size_t maxDepth) -> E;
+auto CloneStmtHeap(const Stmt& src, size_t depth, size_t maxDepth) -> S;
+
+auto ClonePatternHeap(const MatchPattern* src, size_t depth, size_t maxDepth) -> std::shared_ptr<MatchPattern>
+{
+    if (!src)
+    {
+        return nullptr;
+    }
+    CheckDepth(depth, maxDepth);
+    auto out = std::make_shared<MatchPattern>();
+    out->m_Kind = src->m_Kind;
+    out->m_Span = src->m_Span;
+    out->m_Name = src->m_Name;
+    out->m_StructType = src->m_StructType;
+    out->m_Entries.reserve(src->m_Entries.size());
+    for (const auto& entry : src->m_Entries)
+    {
+        out->m_Entries.push_back(
+            MatchPattern::Entry{entry.m_Key, entry.m_Span, ClonePatternHeap(entry.m_Sub.get(), depth + 1, maxDepth)});
+    }
+    out->m_Values.reserve(src->m_Values.size());
+    for (const auto& vp : src->m_Values)
+    {
+        MatchValuePattern copy;
+        copy.m_Low = vp.m_Low ? CloneExprHeap(*vp.m_Low, depth + 1, maxDepth) : nullptr;
+        copy.m_High = vp.m_High ? CloneExprHeap(*vp.m_High, depth + 1, maxDepth) : nullptr;
+        copy.m_Span = vp.m_Span;
+        copy.m_Exclusive = vp.m_Exclusive;
+        out->m_Values.push_back(std::move(copy));
+    }
+    out->m_BoolVal = src->m_BoolVal;
+    out->m_Arity = src->m_Arity;
+    out->m_Rest = src->m_Rest;
+    return out;
 }
 
-S clone_stmt_heap(const Stmt& src, size_t depth, size_t max_depth) {
-  check_depth(depth, max_depth);
-  auto out = AstPtr<Stmt>::from_heap(new Stmt{});
-  out->kind = src.kind;
-  out->mutable_binding = src.mutable_binding;
-  out->value_first = src.value_first;
-  out->unsafe_block = src.unsafe_block;
-  out->if_let_pattern = src.if_let_pattern;
-  out->range_for = src.range_for;
-  out->for_in = src.for_in;
-  out->for_exclusive = src.for_exclusive;
-  out->for_enumerate = src.for_enumerate;
-  out->destructure_part = src.destructure_part;
-  out->destructure_end = src.destructure_end;
-  out->consume_self = src.consume_self;
-  out->async_let = src.async_let;
-  out->symbol = src.symbol;
-  out->loop_depth = src.loop_depth;
-  out->span = src.span;
-  out->name = src.name;
-  out->op = src.op;
-  out->label = src.label;
-  out->destructure = src.destructure;
-  out->const_for = src.const_for;
-  out->annotation = src.annotation;
-  out->type = src.type;
-  out->expr =
-      src.expr ? clone_expr_heap(*src.expr, depth + 1, max_depth) : nullptr;
-  out->condition = src.condition
-                       ? clone_expr_heap(*src.condition, depth + 1, max_depth)
-                       : nullptr;
-  out->place =
-      src.place ? clone_expr_heap(*src.place, depth + 1, max_depth) : nullptr;
-  out->statements.reserve(src.statements.size());
-  for (const auto& sub : src.statements) {
-    out->statements.push_back(sub ? clone_stmt_heap(*sub, depth + 1, max_depth)
-                                  : nullptr);
-  }
-  out->body =
-      src.body ? clone_stmt_heap(*src.body, depth + 1, max_depth) : nullptr;
-  out->otherwise = src.otherwise
-                       ? clone_stmt_heap(*src.otherwise, depth + 1, max_depth)
-                       : nullptr;
-  out->init =
-      src.init ? clone_stmt_heap(*src.init, depth + 1, max_depth) : nullptr;
-  out->increment = src.increment
-                       ? clone_stmt_heap(*src.increment, depth + 1, max_depth)
-                       : nullptr;
-  return out;
+auto CloneArmHeap(const MatchArm& src, size_t depth, size_t maxDepth) -> AstPtr<MatchArm>
+{
+    CheckDepth(depth, maxDepth);
+    auto out = AstPtr<MatchArm>::FromHeap(new MatchArm{});
+    out->m_Span = src.m_Span;
+    out->m_Variant = src.m_Variant;
+    out->m_Fields = src.m_Fields;
+    out->m_Bindings = src.m_Bindings;
+    out->m_FieldIndices = src.m_FieldIndices;
+    out->m_Symbols = src.m_Symbols;
+    out->m_Types = src.m_Types;
+    out->m_VariantIndex = src.m_VariantIndex;
+    out->m_Wildcard = src.m_Wildcard;
+    out->m_Terminates = src.m_Terminates;
+    out->m_Positional = src.m_Positional;
+    out->m_IsStructPattern = src.m_IsStructPattern;
+    out->m_OrGroup = src.m_OrGroup;
+    out->m_Alternatives.reserve(src.m_Alternatives.size());
+    for (const auto& alt : src.m_Alternatives)
+    {
+        MatchArm::PatternAlternative copy;
+        copy.m_Span = alt.m_Span;
+        copy.m_Variant = alt.m_Variant;
+        copy.m_Fields = alt.m_Fields;
+        copy.m_Bindings = alt.m_Bindings;
+        copy.m_Positional = alt.m_Positional;
+        copy.m_PayloadPatterns.reserve(alt.m_PayloadPatterns.size());
+        for (const auto& pp : alt.m_PayloadPatterns)
+        {
+            copy.m_PayloadPatterns.push_back(ClonePatternHeap(pp.get(), depth + 1, maxDepth));
+        }
+        out->m_Alternatives.push_back(std::move(copy));
+    }
+    out->m_Values.reserve(src.m_Values.size());
+    for (const auto& vp : src.m_Values)
+    {
+        MatchValuePattern copy;
+        copy.m_Low = vp.m_Low ? CloneExprHeap(*vp.m_Low, depth + 1, maxDepth) : nullptr;
+        copy.m_High = vp.m_High ? CloneExprHeap(*vp.m_High, depth + 1, maxDepth) : nullptr;
+        copy.m_Span = vp.m_Span;
+        copy.m_Exclusive = vp.m_Exclusive;
+        out->m_Values.push_back(std::move(copy));
+    }
+    out->m_Pattern = ClonePatternHeap(src.m_Pattern.get(), depth + 1, maxDepth);
+    out->m_PayloadPatterns.reserve(src.m_PayloadPatterns.size());
+    for (const auto& pp : src.m_PayloadPatterns)
+    {
+        out->m_PayloadPatterns.push_back(ClonePatternHeap(pp.get(), depth + 1, maxDepth));
+    }
+    out->m_FieldPaths = src.m_FieldPaths;
+    out->m_FieldTests = src.m_FieldTests;
+    out->m_DropPaths = src.m_DropPaths;
+    out->m_TargetConditions = src.m_TargetConditions;
+    out->m_Guard = src.m_Guard ? CloneExprHeap(*src.m_Guard, depth + 1, maxDepth) : nullptr;
+    out->m_Expr = src.m_Expr ? CloneExprHeap(*src.m_Expr, depth + 1, maxDepth) : nullptr;
+    out->m_Body = src.m_Body ? CloneStmtHeap(*src.m_Body, depth + 1, maxDepth) : nullptr;
+    return out;
 }
 
-}  // namespace
-
-S clone_editor_body(const Stmt& body) {
-  return clone_stmt_heap(body, 0, max_clone_depth());
+auto CloneExprHeap(const Expr& src, size_t depth, size_t maxDepth) -> E
+{
+    CheckDepth(depth, maxDepth);
+    auto out = AstPtr<Expr>::FromHeap(new Expr{});
+    out->m_Kind = src.m_Kind;
+    out->m_Span = src.m_Span;
+    out->m_Text = src.m_Text;
+    out->m_Args.reserve(src.m_Args.size());
+    for (const auto& arg : src.m_Args)
+    {
+        out->m_Args.push_back(arg ? CloneExprHeap(*arg, depth + 1, maxDepth) : nullptr);
+    }
+    out->m_Arms.reserve(src.m_Arms.size());
+    for (const auto& arm : src.m_Arms)
+    {
+        out->m_Arms.push_back(arm ? CloneArmHeap(*arm, depth + 1, maxDepth) : nullptr);
+    }
+    out->m_Count = src.m_Count;
+    out->m_Type = src.m_Type;
+    out->m_CastType = src.m_CastType;
+    out->m_Constant = src.m_Constant;
+    out->m_FloatingConstant = src.m_FloatingConstant;
+    out->m_Symbol = src.m_Symbol;
+    out->m_DynSlot = src.m_DynSlot;
+    out->m_Parenthesized = src.m_Parenthesized;
+    out->m_RawValueRead = src.m_RawValueRead;
+    out->m_RangeIndex = src.m_RangeIndex;
+    out->m_RestDefaults = src.m_RestDefaults;
+    out->m_Literal = src.m_Literal;
+    out->m_TypeArgsOnType = src.m_TypeArgsOnType;
+    out->m_SelfSpelled = src.m_SelfSpelled;
+    out->m_ParamsPack = src.m_ParamsPack;
+    out->m_InferredCapture = src.m_InferredCapture;
+    out->m_Autoref = src.m_Autoref;
+    out->m_TreeDepth = src.m_TreeDepth;
+    out->m_ModuleSegments = src.m_ModuleSegments;
+    out->m_TypeArgs = src.m_TypeArgs;
+    out->m_InstanceCall = src.m_InstanceCall;
+    out->m_LinkName = src.m_LinkName;
+    out->m_BoundInterface = src.m_BoundInterface;
+    out->m_DynInterface = src.m_DynInterface;
+    out->m_DynSlotCalls = src.m_DynSlotCalls;
+    out->m_BoundArguments = src.m_BoundArguments;
+    out->m_BorrowSource = src.m_BorrowSource;
+    out->m_BorrowField = src.m_BorrowField;
+    out->m_BorrowSourcesMore = src.m_BorrowSourcesMore;
+    out->m_PackedAlign = src.m_PackedAlign;
+    out->m_BitWidth = src.m_BitWidth;
+    out->m_StoreInto = src.m_StoreInto;
+    out->m_Wrap = src.m_Wrap;
+    out->m_BorrowCarried = src.m_BorrowCarried;
+    out->m_IsPlace = src.m_IsPlace;
+    out->m_MutablePlace = src.m_MutablePlace;
+    out->m_RedundantCast = src.m_RedundantCast;
+    out->m_UnionMember = src.m_UnionMember;
+    out->m_Terminates = src.m_Terminates;
+    out->m_StatementMatch = src.m_StatementMatch;
+    out->m_OperandsFirst = src.m_OperandsFirst;
+    out->m_FreshLoan = src.m_FreshLoan;
+    out->m_CarriedView = src.m_CarriedView;
+    out->m_StoreResult = src.m_StoreResult;
+    out->m_MovesOpaqueInputs = src.m_MovesOpaqueInputs;
+    out->m_ScopedSpawn = src.m_ScopedSpawn;
+    out->m_Interpolation = src.m_Interpolation;
+    out->m_Prechecked = src.m_Prechecked;
+    out->m_ResultConstructor = src.m_ResultConstructor;
+    out->m_LayoutQuery = src.m_LayoutQuery;
+    out->m_EmbedPending = src.m_EmbedPending;
+    out->m_FieldNames = src.m_FieldNames;
+    out->m_FieldIndices = src.m_FieldIndices;
+    return out;
 }
 
-E clone_ast_expr(const Expr& e) {
-  return clone_expr_heap(e, 0, max_clone_depth());
+auto CloneStmtHeap(const Stmt& src, size_t depth, size_t maxDepth) -> S
+{
+    CheckDepth(depth, maxDepth);
+    auto out = AstPtr<Stmt>::FromHeap(new Stmt{});
+    out->m_Kind = src.m_Kind;
+    out->m_MutableBinding = src.m_MutableBinding;
+    out->m_ValueFirst = src.m_ValueFirst;
+    out->m_UnsafeBlock = src.m_UnsafeBlock;
+    out->m_IfLetPattern = src.m_IfLetPattern;
+    out->m_RangeFor = src.m_RangeFor;
+    out->m_ForIn = src.m_ForIn;
+    out->m_ForExclusive = src.m_ForExclusive;
+    out->m_ForEnumerate = src.m_ForEnumerate;
+    out->m_DestructurePart = src.m_DestructurePart;
+    out->m_DestructureEnd = src.m_DestructureEnd;
+    out->m_ConsumeSelf = src.m_ConsumeSelf;
+    out->m_AsyncLet = src.m_AsyncLet;
+    out->m_Symbol = src.m_Symbol;
+    out->m_LoopDepth = src.m_LoopDepth;
+    out->m_Span = src.m_Span;
+    out->m_Name = src.m_Name;
+    out->m_Op = src.m_Op;
+    out->m_Label = src.m_Label;
+    out->m_Destructure = src.m_Destructure;
+    out->m_ConstFor = src.m_ConstFor;
+    out->m_Annotation = src.m_Annotation;
+    out->m_Type = src.m_Type;
+    out->m_Expr = src.m_Expr ? CloneExprHeap(*src.m_Expr, depth + 1, maxDepth) : nullptr;
+    out->m_Condition = src.m_Condition ? CloneExprHeap(*src.m_Condition, depth + 1, maxDepth) : nullptr;
+    out->m_Place = src.m_Place ? CloneExprHeap(*src.m_Place, depth + 1, maxDepth) : nullptr;
+    out->m_Statements.reserve(src.m_Statements.size());
+    for (const auto& sub : src.m_Statements)
+    {
+        out->m_Statements.push_back(sub ? CloneStmtHeap(*sub, depth + 1, maxDepth) : nullptr);
+    }
+    out->m_Body = src.m_Body ? CloneStmtHeap(*src.m_Body, depth + 1, maxDepth) : nullptr;
+    out->m_Otherwise = src.m_Otherwise ? CloneStmtHeap(*src.m_Otherwise, depth + 1, maxDepth) : nullptr;
+    out->m_Init = src.m_Init ? CloneStmtHeap(*src.m_Init, depth + 1, maxDepth) : nullptr;
+    out->m_Increment = src.m_Increment ? CloneStmtHeap(*src.m_Increment, depth + 1, maxDepth) : nullptr;
+    return out;
 }
 
-S clone_ast_stmt(const Stmt& s) {
-  return clone_stmt_heap(s, 0, max_clone_depth());
+} // namespace
+
+auto CloneEditorBody(const Stmt& body) -> S
+{
+    return CloneStmtHeap(body, 0, MaxCloneDepth());
 }
 
-std::shared_ptr<Expr> to_shared_expr(AstPtr<Expr>&& root) {
-  if (!root) {
-    return nullptr;
-  }
-  const size_t max_depth = max_clone_depth();
-  if (!root.is_arena() && !expr_has_arena_nodes(root.get(), 0, max_depth)) {
-    return std::shared_ptr<Expr>(root.release_heap_raw());
-  }
-  AstArenaPauseGuard pause;
-  E cloned = clone_expr_heap(*root, 0, max_depth);
-  root.reset();
-  return std::shared_ptr<Expr>(cloned.release_heap_raw());
+auto CloneAstExpr(const Expr& e) -> E
+{
+    return CloneExprHeap(e, 0, MaxCloneDepth());
 }
 
-}  // namespace Agni
+auto CloneAstStmt(const Stmt& s) -> S
+{
+    return CloneStmtHeap(s, 0, MaxCloneDepth());
+}
+
+auto ToSharedExpr(AstPtr<Expr>&& root) -> std::shared_ptr<Expr>
+{
+    if (!root)
+    {
+        return nullptr;
+    }
+    const size_t k_MaxDepth = MaxCloneDepth();
+    if (!root.IsArena() && !ExprHasArenaNodes(root.Get(), 0, k_MaxDepth))
+    {
+        return std::shared_ptr<Expr>(root.ReleaseHeapRaw());
+    }
+    AstArenaPauseGuard pause;
+    E cloned = CloneExprHeap(*root, 0, k_MaxDepth);
+    root.Reset();
+    return std::shared_ptr<Expr>(cloned.ReleaseHeapRaw());
+}
+
+} // namespace Agni

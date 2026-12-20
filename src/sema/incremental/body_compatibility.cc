@@ -24,22 +24,22 @@ namespace {
 bool StmtHasConstFor(const Stmt& st);
 
 bool ExprHasConstFor(const Expr& ex) {
-  for (const auto& a : ex.args) {
+  for (const auto& a : ex.m_Args) {
     if (a && ExprHasConstFor(*a)) {
       return true;
     }
   }
-  for (const auto& arm : ex.arms) {
+  for (const auto& arm : ex.m_Arms) {
     if (!arm) {
       continue;
     }
-    if (arm->guard && ExprHasConstFor(*arm->guard)) {
+    if (arm->m_Guard && ExprHasConstFor(*arm->m_Guard)) {
       return true;
     }
-    if (arm->expr && ExprHasConstFor(*arm->expr)) {
+    if (arm->m_Expr && ExprHasConstFor(*arm->m_Expr)) {
       return true;
     }
-    if (arm->body && StmtHasConstFor(*arm->body)) {
+    if (arm->m_Body && StmtHasConstFor(*arm->m_Body)) {
       return true;
     }
   }
@@ -47,20 +47,20 @@ bool ExprHasConstFor(const Expr& ex) {
 }
 
 bool StmtHasConstFor(const Stmt& st) {
-  if (st.kind == Stmt::ConstFor) {
+  if (st.m_Kind == Stmt::ConstFor) {
     return true;
   }
-  for (const E* ex : {&st.expr, &st.condition, &st.place}) {
+  for (const E* ex : {&st.m_Expr, &st.m_Condition, &st.m_Place}) {
     if (*ex && ExprHasConstFor(**ex)) {
       return true;
     }
   }
-  for (const auto& child : st.statements) {
+  for (const auto& child : st.m_Statements) {
     if (child && StmtHasConstFor(*child)) {
       return true;
     }
   }
-  for (const S* child : {&st.body, &st.otherwise, &st.init, &st.increment}) {
+  for (const S* child : {&st.m_Body, &st.m_Otherwise, &st.m_Init, &st.m_Increment}) {
     if (*child && StmtHasConstFor(**child)) {
       return true;
     }
@@ -104,18 +104,18 @@ bool SameTokensOutsideBodies(const Source& old_src,
     bool saw_close = false;
     for (size_t ti = 0; ti < toks.size(); ++ti) {
       const auto& t = toks[ti];
-      if (t.kind == Token::kEnd) {
+      if (t.m_Kind == Token::End) {
         if (in_body) {
           return false;
         }
         seq.push_back(static_cast<int64_t>(ti));
         continue;
       }
-      if (bi < bodies.size() && t.span.m_Start >= bodies[bi].m_Start &&
-          t.span.m_End <= bodies[bi].m_End) {
+      if (bi < bodies.size() && t.m_Span.m_Start >= bodies[bi].m_Start &&
+          t.m_Span.m_End <= bodies[bi].m_End) {
         if (!in_body) {
-          if (t.span.m_Start != bodies[bi].m_Start || t.kind != Token::kSymbol ||
-              t.text != "{") {
+          if (t.m_Span.m_Start != bodies[bi].m_Start || t.m_Kind != Token::Symbol ||
+              t.m_Text != "{") {
             return false;
           }
           in_body = true;
@@ -123,8 +123,8 @@ bool SameTokensOutsideBodies(const Source& old_src,
           saw_close = false;
           seq.push_back(-1 - static_cast<int64_t>(bi));
         }
-        if (t.span.m_End == bodies[bi].m_End) {
-          if (t.kind != Token::kSymbol || t.text != "}") {
+        if (t.m_Span.m_End == bodies[bi].m_End) {
+          if (t.m_Kind != Token::Symbol || t.m_Text != "}") {
             return false;
           }
           saw_close = true;
@@ -136,7 +136,7 @@ bool SameTokensOutsideBodies(const Source& old_src,
       if (in_body) {
         return false;  // token straddled body boundary
       }
-      if (bi < bodies.size() && t.span.m_Start >= bodies[bi].m_Start) {
+      if (bi < bodies.size() && t.m_Span.m_Start >= bodies[bi].m_Start) {
         return false;  // missed or straddled body interval
       }
       seq.push_back(static_cast<int64_t>(ti));
@@ -161,18 +161,18 @@ bool SameTokensOutsideBodies(const Source& old_src,
     }
     const auto& ot = old_tokens[static_cast<size_t>(old_seq[i])];
     const auto& nt = new_tokens[static_cast<size_t>(new_seq[i])];
-    if (ot.kind != nt.kind || ot.text != nt.text) {
+    if (ot.m_Kind != nt.m_Kind || ot.m_Text != nt.m_Text) {
       return false;
     }
-    if (ot.kind == Token::kText || ot.kind == Token::kChar) {
-      if (ot.span.m_End > old_src.m_Text.size() ||
-          nt.span.m_End > new_src.m_Text.size()) {
+    if (ot.m_Kind == Token::Text || ot.m_Kind == Token::Char) {
+      if (ot.m_Span.m_End > old_src.m_Text.size() ||
+          nt.m_Span.m_End > new_src.m_Text.size()) {
         return false;
       }
-      const std::string_view os(old_src.m_Text.data() + ot.span.m_Start,
-                                ot.span.m_End - ot.span.m_Start);
-      const std::string_view ns(new_src.m_Text.data() + nt.span.m_Start,
-                                nt.span.m_End - nt.span.m_Start);
+      const std::string_view os(old_src.m_Text.data() + ot.m_Span.m_Start,
+                                ot.m_Span.m_End - ot.m_Span.m_Start);
+      const std::string_view ns(new_src.m_Text.data() + nt.m_Span.m_Start,
+                                nt.m_Span.m_End - nt.m_Span.m_Start);
       if (os != ns) {
         return false;
       }
@@ -188,58 +188,58 @@ bool IsBodyOnlyCompatible(const Unit& old_unit, const Source& new_source,
                           const std::vector<Token>& new_tokens,
                           std::vector<size_t>& replaceable_fn_indices) {
   replaceable_fn_indices.clear();
-  const auto& old_mod = old_unit.module;
-  if (!old_unit.source || old_unit.shipped_std || !old_unit.embedded.empty()) {
+  const auto& old_mod = old_unit.m_Module;
+  if (!old_unit.m_Source || old_unit.m_ShippedStd || !old_unit.m_Embedded.empty()) {
     return false;
   }
-  if (old_mod.inactive || new_mod.inactive || !old_mod.embeds.empty() ||
-      !new_mod.embeds.empty() || !old_mod.condition_blocks.empty() ||
-      !new_mod.condition_blocks.empty() || !old_mod.target_conditions.empty() ||
-      !new_mod.target_conditions.empty() ||
-      old_mod.condition_inputs != new_mod.condition_inputs) {
+  if (old_mod.m_Inactive || new_mod.m_Inactive || !old_mod.m_Embeds.empty() ||
+      !new_mod.m_Embeds.empty() || !old_mod.m_ConditionBlocks.empty() ||
+      !new_mod.m_ConditionBlocks.empty() || !old_mod.m_TargetConditions.empty() ||
+      !new_mod.m_TargetConditions.empty() ||
+      old_mod.m_ConditionInputs != new_mod.m_ConditionInputs) {
     return false;
   }
-  if (old_mod.name != new_mod.name ||
-      old_mod.imports.size() != new_mod.imports.size()) {
+  if (old_mod.m_Name != new_mod.m_Name ||
+      old_mod.m_Imports.size() != new_mod.m_Imports.size()) {
     return false;
   }
-  for (size_t i = 0; i < old_mod.imports.size(); ++i) {
-    const auto& oi = old_mod.imports[i];
-    const auto& ni = new_mod.imports[i];
-    if (oi.path != ni.path || oi.alias != ni.alias ||
-        oi.public_symbol != ni.public_symbol || !oi.target_conditions.empty() ||
-        !ni.target_conditions.empty()) {
+  for (size_t i = 0; i < old_mod.m_Imports.size(); ++i) {
+    const auto& oi = old_mod.m_Imports[i];
+    const auto& ni = new_mod.m_Imports[i];
+    if (oi.m_Path != ni.m_Path || oi.m_Alias != ni.m_Alias ||
+        oi.m_PublicSymbol != ni.m_PublicSymbol || !oi.m_TargetConditions.empty() ||
+        !ni.m_TargetConditions.empty()) {
       return false;
     }
   }
-  if (old_mod.functions.size() != new_mod.functions.size() ||
-      old_mod.structures.size() != new_mod.structures.size() ||
-      old_mod.enumerations.size() != new_mod.enumerations.size() ||
-      old_mod.constants.size() != new_mod.constants.size() ||
-      old_mod.aliases.size() != new_mod.aliases.size() ||
-      old_mod.globals.size() != new_mod.globals.size() ||
-      old_mod.interfaces.size() != new_mod.interfaces.size() ||
-      old_mod.conformances.size() != new_mod.conformances.size() ||
-      old_mod.associated_definitions.size() !=
-          new_mod.associated_definitions.size() ||
-      old_mod.statement_records.size() != new_mod.statement_records.size() ||
-      old_mod.explicit_owner_args.size() !=
-          new_mod.explicit_owner_args.size() ||
-      old_mod.static_asserts.size() != new_mod.static_asserts.size() ||
-      old_mod.std_only.size() != new_mod.std_only.size() ||
-      old_mod.pkg_only.size() != new_mod.pkg_only.size()) {
+  if (old_mod.m_Functions.size() != new_mod.m_Functions.size() ||
+      old_mod.m_Structures.size() != new_mod.m_Structures.size() ||
+      old_mod.m_Enumerations.size() != new_mod.m_Enumerations.size() ||
+      old_mod.m_Constants.size() != new_mod.m_Constants.size() ||
+      old_mod.m_Aliases.size() != new_mod.m_Aliases.size() ||
+      old_mod.m_Globals.size() != new_mod.m_Globals.size() ||
+      old_mod.m_Interfaces.size() != new_mod.m_Interfaces.size() ||
+      old_mod.m_Conformances.size() != new_mod.m_Conformances.size() ||
+      old_mod.m_AssociatedDefinitions.size() !=
+          new_mod.m_AssociatedDefinitions.size() ||
+      old_mod.m_StatementRecords.size() != new_mod.m_StatementRecords.size() ||
+      old_mod.m_ExplicitOwnerArgs.size() !=
+          new_mod.m_ExplicitOwnerArgs.size() ||
+      old_mod.m_StaticAsserts.size() != new_mod.m_StaticAsserts.size() ||
+      old_mod.m_StdOnly.size() != new_mod.m_StdOnly.size() ||
+      old_mod.m_PkgOnly.size() != new_mod.m_PkgOnly.size()) {
     return false;
   }
   const auto same_span_and_line = [&](Span a, Span b) {
     if (a.m_Start != b.m_Start || a.m_End != b.m_End ||
-        a.m_End > old_unit.source->m_Text.size() ||
+        a.m_End > old_unit.m_Source->m_Text.size() ||
         b.m_End > new_source.m_Text.size()) {
       return false;
     }
-    if (old_unit.source->Locate(a).m_Start != new_source.Locate(b).m_Start) {
+    if (old_unit.m_Source->Locate(a).m_Start != new_source.Locate(b).m_Start) {
       return false;
     }
-    const std::string_view os(old_unit.source->m_Text.data() + a.m_Start,
+    const std::string_view os(old_unit.m_Source->m_Text.data() + a.m_Start,
                               a.m_End - a.m_Start);
     const std::string_view ns(new_source.m_Text.data() + b.m_Start,
                               b.m_End - b.m_Start);
@@ -247,67 +247,67 @@ bool IsBodyOnlyCompatible(const Unit& old_unit, const Source& new_source,
   };
   // Constants, static globals, and static_asserts keep their checked ASTs from
   // old_unit: require their spans and lines to stay exact against new_source.
-  for (size_t i = 0; i < old_mod.constants.size(); ++i) {
-    if (!same_span_and_line(old_mod.constants[i].span,
-                            new_mod.constants[i].span)) {
+  for (size_t i = 0; i < old_mod.m_Constants.size(); ++i) {
+    if (!same_span_and_line(old_mod.m_Constants[i].m_Span,
+                            new_mod.m_Constants[i].m_Span)) {
       return false;
     }
   }
-  for (size_t i = 0; i < old_mod.globals.size(); ++i) {
-    if (!same_span_and_line(old_mod.globals[i].span, new_mod.globals[i].span)) {
+  for (size_t i = 0; i < old_mod.m_Globals.size(); ++i) {
+    if (!same_span_and_line(old_mod.m_Globals[i].m_Span, new_mod.m_Globals[i].m_Span)) {
       return false;
     }
   }
-  for (size_t i = 0; i < old_mod.static_asserts.size(); ++i) {
-    if (!same_span_and_line(old_mod.static_asserts[i].span,
-                            new_mod.static_asserts[i].span)) {
+  for (size_t i = 0; i < old_mod.m_StaticAsserts.size(); ++i) {
+    if (!same_span_and_line(old_mod.m_StaticAsserts[i].m_Span,
+                            new_mod.m_StaticAsserts[i].m_Span)) {
       return false;
     }
   }
-  if (!old_mod.synthesized_methods.empty()) {
-    for (size_t i = 0; i < old_mod.conformances.size(); ++i) {
-      if (!same_span_and_line(old_mod.conformances[i].span,
-                              new_mod.conformances[i].span)) {
+  if (!old_mod.m_SynthesizedMethods.empty()) {
+    for (size_t i = 0; i < old_mod.m_Conformances.size(); ++i) {
+      if (!same_span_and_line(old_mod.m_Conformances[i].m_Span,
+                              new_mod.m_Conformances[i].m_Span)) {
         return false;
       }
     }
-    for (size_t i = 0; i < old_mod.interfaces.size(); ++i) {
-      if (!same_span_and_line(old_mod.interfaces[i].span,
-                              new_mod.interfaces[i].span)) {
+    for (size_t i = 0; i < old_mod.m_Interfaces.size(); ++i) {
+      if (!same_span_and_line(old_mod.m_Interfaces[i].m_Span,
+                              new_mod.m_Interfaces[i].m_Span)) {
         return false;
       }
     }
   }
   std::vector<std::pair<Span, Span>> body_pairs;
-  body_pairs.reserve(old_mod.functions.size());
-  for (size_t i = 0; i < old_mod.functions.size(); ++i) {
-    const auto& of = old_mod.functions[i];
-    const auto& nf = new_mod.functions[i];
-    if (of.async_function || nf.async_function || of.closure || nf.closure ||
-        of.placeholder || nf.placeholder || of.partial_body ||
-        nf.partial_body || of.instance || nf.instance || of.poisoned) {
+  body_pairs.reserve(old_mod.m_Functions.size());
+  for (size_t i = 0; i < old_mod.m_Functions.size(); ++i) {
+    const auto& of = old_mod.m_Functions[i];
+    const auto& nf = new_mod.m_Functions[i];
+    if (of.m_AsyncFunction || nf.m_AsyncFunction || of.m_Closure || nf.m_Closure ||
+        of.m_Placeholder || nf.m_Placeholder || of.m_PartialBody ||
+        nf.m_PartialBody || of.m_Instance || nf.m_Instance || of.m_Poisoned) {
       return false;
     }
-    if (of.name != nf.name || of.parameters.size() != nf.parameters.size() ||
-        of.public_symbol != nf.public_symbol || of.const_fn != nf.const_fn ||
-        of.c_abi != nf.c_abi || of.unsafe_function != nf.unsafe_function ||
-        of.never_result != nf.never_result || of.test != nf.test ||
-        of.bench != nf.bench || of.panic_hook != nf.panic_hook ||
-        of.inline_hint != nf.inline_hint ||
-        of.target_features != nf.target_features || of.builtin != nf.builtin ||
-        of.expression_body != nf.expression_body) {
+    if (of.m_Name != nf.m_Name || of.m_Parameters.size() != nf.m_Parameters.size() ||
+        of.m_PublicSymbol != nf.m_PublicSymbol || of.m_ConstFn != nf.m_ConstFn ||
+        of.m_CAbi != nf.m_CAbi || of.m_UnsafeFunction != nf.m_UnsafeFunction ||
+        of.m_NeverResult != nf.m_NeverResult || of.m_Test != nf.m_Test ||
+        of.m_Bench != nf.m_Bench || of.m_PanicHook != nf.m_PanicHook ||
+        of.m_InlineHint != nf.m_InlineHint ||
+        of.m_TargetFeatures != nf.m_TargetFeatures || of.m_Builtin != nf.m_Builtin ||
+        of.m_ExpressionBody != nf.m_ExpressionBody) {
       return false;
     }
     const bool replaceable =
-        of.generics.empty() && nf.generics.empty() && of.owner_generics == 0 &&
-        !of.const_fn && !of.builtin && of.c_abi != Function::CAbi::Extern &&
-        of.body && nf.body && of.body->kind == Stmt::Block &&
-        nf.body->kind == Stmt::Block && !of.expression_body &&
-        !of.default_body_template && !of.has_default_body &&
-        !StmtHasConstFor(*nf.body);
+        of.m_Generics.empty() && nf.m_Generics.empty() && of.m_OwnerGenerics == 0 &&
+        !of.m_ConstFn && !of.m_Builtin && of.m_CAbi != Function::CAbi::Extern &&
+        of.m_Body && nf.m_Body && of.m_Body->m_Kind == Stmt::Block &&
+        nf.m_Body->m_Kind == Stmt::Block && !of.m_ExpressionBody &&
+        !of.m_DefaultBodyTemplate && !of.m_HasDefaultBody &&
+        !StmtHasConstFor(*nf.m_Body);
     if (replaceable) {
-      const Span old_sp = of.lazy_body.m_End != 0 ? of.lazy_body : of.body->span;
-      const Span new_sp = nf.body->span;
+      const Span old_sp = of.m_LazyBody.m_End != 0 ? of.m_LazyBody : of.m_Body->m_Span;
+      const Span new_sp = nf.m_Body->m_Span;
       if (old_sp.m_Start >= old_sp.m_End || new_sp.m_Start >= new_sp.m_End) {
         return false;
       }
@@ -318,8 +318,8 @@ bool IsBodyOnlyCompatible(const Unit& old_unit, const Source& new_source,
       // body): keeps checked AST from old_unit, so it must NOT have been
       // summary-skipped and its span, line, and exact source substring must
       // stay identical.
-      if (of.summary_skipped || of.lazy_body.m_End != 0 ||
-          !same_span_and_line(of.span, nf.span)) {
+      if (of.m_SummarySkipped || of.m_LazyBody.m_End != 0 ||
+          !same_span_and_line(of.m_Span, nf.m_Span)) {
         return false;
       }
     }
@@ -340,12 +340,12 @@ bool IsBodyOnlyCompatible(const Unit& old_unit, const Source& new_source,
   }
   // Lex old_unit's source into a scratch Source copy so we never touch
   // old_unit.source state.
-  Source old_lex_src{old_unit.source->m_Path, old_unit.source->m_Text, {}};
+  Source old_lex_src{old_unit.m_Source->m_Path, old_unit.m_Source->m_Text, {}};
   std::vector<Token> old_tokens;
   if (!TryLex(old_lex_src, old_tokens) || !old_lex_src.m_Diagnostics.empty()) {
     return false;
   }
-  return SameTokensOutsideBodies(*old_unit.source, old_tokens, old_bodies,
+  return SameTokensOutsideBodies(*old_unit.m_Source, old_tokens, old_bodies,
                                  new_source, new_tokens, new_bodies);
 }
 

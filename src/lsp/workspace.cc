@@ -309,7 +309,7 @@ class Builder {
     standalone.push_back(Root{root, nullptr, {std::move(module)}, {}, {file}});
   }
   uint32_t FileId(const Unit& unit) {
-    const auto& path = unit.source->m_Path;
+    const auto& path = unit.m_Source->m_Path;
     const auto& file_key = Key(path);
     if (auto found = file_ids_.find(file_key); found != file_ids_.end()) {
       return found->second;
@@ -317,7 +317,7 @@ class Builder {
     const auto id = static_cast<uint32_t>(index_->files.size());
     index_->files.push_back(
         {path, file_key,
-         std::make_shared<const std::string>(unit.source->m_Text)});
+         std::make_shared<const std::string>(unit.m_Source->m_Text)});
     file_ids_.emplace(file_key, id);
     return id;
   }
@@ -327,8 +327,8 @@ class Builder {
   // keep the unit indexed and are not listed.
   void Degraded(const Root& root, const std::optional<Program>& program) {
     for (size_t i = 0; i < root.modules.size() && i < root.files.size(); ++i) {
-      if (program && !program->units.empty() &&
-          program->units[0]->imports.contains("__agni_w" + std::to_string(i))) {
+      if (program && !program->m_Units.empty() &&
+          program->m_Units[0]->m_Imports.contains("__agni_w" + std::to_string(i))) {
         continue;
       }
       const auto& path = root.files[i];
@@ -353,15 +353,15 @@ class Builder {
     const auto entry_path = root.path / std::string(kWorkspaceEntryName);
     std::string text = "module __agni_workspace__;\n";
     Module module;
-    module.name = "__agni_workspace__";
+    module.m_Name = "__agni_workspace__";
     for (size_t i = 0; i < root.modules.size(); ++i) {
       Import import;
-      import.path = root.modules[i];
-      import.alias = "__agni_w" + std::to_string(i);
+      import.m_Path = root.modules[i];
+      import.m_Alias = "__agni_w" + std::to_string(i);
       const auto start = text.size();
-      text += "import " + import.path + " as " + import.alias + ";\n";
-      import.span = {start, text.size() - 1};
-      module.imports.push_back(std::move(import));
+      text += "import " + import.m_Path + " as " + import.m_Alias + ";\n";
+      import.m_Span = {start, text.size() - 1};
+      module.m_Imports.push_back(std::move(import));
     }
     struct Entry final : SourceProvider {
       const SourceProvider& base;
@@ -393,7 +393,7 @@ class Builder {
         ClearThreadBail();
         program.reset();
       } else {
-        program->resolutions = &resolution;
+        program->m_Resolutions = &resolution;
         check(*program, false);
         if (CurrentThreadBail() == ThreadBailKind::Cancelled) {
           return;
@@ -403,37 +403,37 @@ class Builder {
         }
       }
     Degraded(root, program);
-    if (!program || program->units.size() < 2) {
+    if (!program || program->m_Units.size() < 2) {
       return;
     }
     ++index_->programs;
-    if (program->structures) {
-      for (size_t i = 1; i < program->units.size(); ++i) {
-        index_declarations(*program, i, resolution);
+    if (program->m_Structures) {
+      for (size_t i = 1; i < program->m_Units.size(); ++i) {
+        IndexDeclarations(*program, i, resolution);
       }
     }
     std::unordered_map<std::string, const Unit*> units;
-    for (size_t i = 1; i < program->units.size(); ++i) {
-      units.emplace(program->units[i]->source->m_Path, program->units[i].get());
+    for (size_t i = 1; i < program->m_Units.size(); ++i) {
+      units.emplace(program->m_Units[i]->m_Source->m_Path, program->m_Units[i].get());
     }
-    for (const auto& reference : resolution.references) {
-      const auto unit = units.find(reference.file);
-      if (unit == units.end() || reference.target.empty() ||
-          reference.declaration.m_End <= reference.declaration.m_Start) {
+    for (const auto& reference : resolution.m_References) {
+      const auto unit = units.find(reference.m_File);
+      if (unit == units.end() || reference.m_Target.empty() ||
+          reference.m_Declaration.m_End <= reference.m_Declaration.m_Start) {
         continue;  // the synthetic entry's imports, or no declaration
       }
-      const auto& target_key = Key(reference.target);
+      const auto& target_key = Key(reference.m_Target);
       WorkspaceIndex::Site site;
       site.file = FileId(*unit->second);
-      site.span = reference.span;
+      site.span = reference.m_Span;
       site.declaration = index_->files[site.file].key == target_key &&
-                         reference.span.m_Start == reference.declaration.m_Start &&
-                         reference.span.m_End == reference.declaration.m_End;
-      index_->references[DeclarationIdentity(target_key, reference.declaration)]
+                         reference.m_Span.m_Start == reference.m_Declaration.m_Start &&
+                         reference.m_Span.m_End == reference.m_Declaration.m_End;
+      index_->references[DeclarationIdentity(target_key, reference.m_Declaration)]
           .push_back(site);
     }
-    for (size_t i = 1; i < program->units.size(); ++i) {
-      Declarations(*program->units[i], root.plan.get(), root.entry);
+    for (size_t i = 1; i < program->m_Units.size(); ++i) {
+      Declarations(*program->m_Units[i], root.plan.get(), root.entry);
     }
   }
   // Declarations of `unit` once, from its own package's program (spelled as
@@ -441,10 +441,10 @@ class Builder {
   // root.
   void Declarations(const Unit& unit, const SourcePlan* plan,
                     const fs::path& entry_file) {
-    if (plan && unit.package_id != plan->m_EntryPackage) {
+    if (plan && unit.m_PackageId != plan->m_EntryPackage) {
       return;
     }
-    const fs::path path(unit.source->m_Path);
+    const fs::path path(unit.m_Source->m_Path);
     if (!std::any_of(
             job_.folders.begin(), job_.folders.end(),
             [&](const fs::path& folder) { return Under(path, folder); })) {
@@ -454,7 +454,7 @@ class Builder {
     if (!symbols_done_.insert(file).second) {
       return;
     }
-    const auto container = DisplayName(unit.module.name);
+    const auto container = DisplayName(unit.m_Module.m_Name);
     const bool entry =
         !entry_file.empty() && PathKey(entry_file) == PathKey(path);
     const auto add =
@@ -463,51 +463,51 @@ class Builder {
           if (span.m_End > span.m_Start) {
             index_->symbols.push_back(
                 {std::move(name), std::move(owner), kind, file, span,
-                 top_level ? unit.module.name : std::string{},
+                 top_level ? unit.m_Module.m_Name : std::string{},
                  top_level.value_or(false), top_level && entry, extent});
           }
         };
-    for (const auto& function : unit.module.functions) {
-      if (!function.destructor_target.empty() || function.test) {
+    for (const auto& function : unit.m_Module.m_Functions) {
+      if (!function.m_DestructorTarget.empty() || function.m_Test) {
         continue;  // L3: a test has no name to look up
       }
-      const auto dot = function.name.find('.');
-      const auto span = describe(unit, function).declaration;
+      const auto dot = function.m_Name.find('.');
+      const auto span = Describe(unit, function).m_Declaration;
       if (dot == std::string::npos) {
-        add(function.name, container, 12, span, function.public_symbol,
-            function.span);
+        add(function.m_Name, container, 12, span, function.m_PublicSymbol,
+            function.m_Span);
       } else {
-        add(function.name.substr(dot + 1),
-            container + "::" + function.name.substr(0, dot), 6, span,
-            std::nullopt, function.span);
+        add(function.m_Name.substr(dot + 1),
+            container + "::" + function.m_Name.substr(0, dot), 6, span,
+            std::nullopt, function.m_Span);
       }
     }
-    for (const auto& structure : unit.module.structures) {
-      add(structure.name, container, 23, describe(unit, structure).declaration,
-          structure.public_symbol);
-      for (const auto& field : structure.fields) {
-        add(field.name, container + "::" + structure.name, 8,
-            describe(unit, structure, field).declaration);
+    for (const auto& structure : unit.m_Module.m_Structures) {
+      add(structure.m_Name, container, 23, Describe(unit, structure).m_Declaration,
+          structure.m_PublicSymbol);
+      for (const auto& field : structure.m_Fields) {
+        add(field.m_Name, container + "::" + structure.m_Name, 8,
+            Describe(unit, structure, field).m_Declaration);
       }
     }
-    for (const auto& enumeration : unit.module.enumerations) {
-      add(enumeration.name, container, 10,
-          describe(unit, enumeration).declaration, enumeration.public_symbol);
-      for (size_t i = 0; i < enumeration.variants.size(); ++i) {
-        add(enumeration.variants[i].name, container + "::" + enumeration.name,
-            22, describe(unit, enumeration, i).declaration);
+    for (const auto& enumeration : unit.m_Module.m_Enumerations) {
+      add(enumeration.m_Name, container, 10,
+          Describe(unit, enumeration).m_Declaration, enumeration.m_PublicSymbol);
+      for (size_t i = 0; i < enumeration.m_Variants.size(); ++i) {
+        add(enumeration.m_Variants[i].m_Name, container + "::" + enumeration.m_Name,
+            22, Describe(unit, enumeration, i).m_Declaration);
       }
     }
-    for (const auto& constant : unit.module.constants) {
-      if (constant.name.starts_with('$')) {
+    for (const auto& constant : unit.m_Module.m_Constants) {
+      if (constant.m_Name.starts_with('$')) {
         continue;  // RF1.a: a field default's hidden constant
       }
-      add(constant.name, container, 14, describe(unit, constant).declaration,
-          constant.public_symbol);
+      add(constant.m_Name, container, 14, Describe(unit, constant).m_Declaration,
+          constant.m_PublicSymbol);
     }
-    for (const auto& alias : unit.module.aliases) {
-      add(alias.name, container, 26, describe(unit, alias).declaration,
-          alias.public_symbol);
+    for (const auto& alias : unit.m_Module.m_Aliases) {
+      add(alias.m_Name, container, 26, Describe(unit, alias).m_Declaration,
+          alias.m_PublicSymbol);
     }
   }
   void Finish() {

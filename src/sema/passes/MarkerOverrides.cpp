@@ -17,14 +17,14 @@ namespace Agni
 
 void CheckRedundantMarkerOverrides(Unit& unit, DeclarationRecovery& recovery)
 {
-    if (!unit.shipped_std)
+    if (!unit.m_ShippedStd)
     {
         return;
     }
-    for (auto& decl : unit.module.conformances)
+    for (auto& decl : unit.m_Module.m_Conformances)
     {
-        const std::string& path = decl.interface_type.name;
-        if (decl.poisoned || decl.negated || !decl.unsafe_marker || decl.interface_type.args ||
+        const std::string& path = decl.m_InterfaceType.m_Name;
+        if (decl.m_Poisoned || decl.m_Negated || !decl.m_UnsafeMarker || decl.m_InterfaceType.m_Args ||
             (path != "Share" && path != "Transfer" && path != "ReloadSafe") || HasScopeItem(unit, path))
         {
             continue;
@@ -32,42 +32,42 @@ void CheckRedundantMarkerOverrides(Unit& unit, DeclarationRecovery& recovery)
         const CapProp prop = path == "Share"      ? CapProp::Share
                              : path == "Transfer" ? CapProp::Transfer
                                                   : CapProp::ReloadSafe;
-        const std::string target = decl.target.name.str();
+        const std::string target = decl.m_Target.m_Name.Str();
         bool redundant = false;
         bool hydrated = false;
-        if (decl.owner && !decl.statement)
+        if (decl.m_Owner && !decl.m_Statement)
         {
-            if (decl.owner_enumeration && *decl.owner < unit.module.enumerations.size())
+            if (decl.m_OwnerEnumeration && *decl.m_Owner < unit.m_Module.m_Enumerations.size())
             {
-                const auto& e = unit.module.enumerations[*decl.owner];
-                hydrated = e.snapshot_hydrated;
+                const auto& e = unit.m_Module.m_Enumerations[*decl.m_Owner];
+                hydrated = e.m_SnapshotHydrated;
                 redundant = !hydrated && marker_override_is_redundant(e, prop);
             }
-            else if (!decl.owner_enumeration && *decl.owner < unit.module.structures.size())
+            else if (!decl.m_OwnerEnumeration && *decl.m_Owner < unit.m_Module.m_Structures.size())
             {
-                const auto& s = unit.module.structures[*decl.owner];
-                hydrated = s.snapshot_hydrated;
+                const auto& s = unit.m_Module.m_Structures[*decl.m_Owner];
+                hydrated = s.m_SnapshotHydrated;
                 redundant = !hydrated && marker_override_is_redundant(s, prop);
             }
         }
         else
         {
-            for (const auto& s : unit.module.structures)
+            for (const auto& s : unit.m_Module.m_Structures)
             {
-                if (s.name == target)
+                if (s.m_Name == target)
                 {
-                    hydrated = s.snapshot_hydrated;
+                    hydrated = s.m_SnapshotHydrated;
                     redundant = !hydrated && marker_override_is_redundant(s, prop);
                     break;
                 }
             }
             if (!hydrated && !redundant)
             {
-                for (const auto& e : unit.module.enumerations)
+                for (const auto& e : unit.m_Module.m_Enumerations)
                 {
-                    if (e.name == target)
+                    if (e.m_Name == target)
                     {
-                        hydrated = e.snapshot_hydrated;
+                        hydrated = e.m_SnapshotHydrated;
                         redundant = !hydrated && marker_override_is_redundant(e, prop);
                         break;
                     }
@@ -83,11 +83,11 @@ void CheckRedundantMarkerOverrides(Unit& unit, DeclarationRecovery& recovery)
             msg += "' is redundant: the type already satisfies `";
             msg += path;
             msg += "` structurally";
-            recovery.Check(*unit.source, decl,
+            recovery.Check(*unit.m_Source, decl,
                            [&]() -> SemaBailKind
                            {
-                               return FailNonThrowing(*unit.source, path == "ReloadSafe" ? "E0864" : "E0863", msg,
-                                                      decl.span);
+                               return FailNonThrowing(*unit.m_Source, path == "ReloadSafe" ? "E0864" : "E0863", msg,
+                                                      decl.m_Span);
                            });
         }
     }

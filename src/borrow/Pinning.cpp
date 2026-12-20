@@ -20,485 +20,577 @@
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"
 
-namespace Agni::pinning {
-namespace detail {
+namespace Agni::Pinning
+{
+namespace Detail
+{
 
-const Function* find_iface_requirement(const Interface* iface,
-                                       std::string_view name) {
-  if (!iface) {
+auto FindIfaceRequirement(const Interface* iface, std::string_view name) -> const Function*
+{
+    if (!iface)
+    {
+        return nullptr;
+    }
+    for (const auto& req : iface->m_Requirements)
+    {
+        if (req.m_Name == name)
+        {
+            return &req;
+        }
+    }
     return nullptr;
-  }
-  for (const auto& req : iface->requirements) {
-    if (req.name == name) {
-      return &req;
-    }
-  }
-  return nullptr;
 }
 
-FnLookup build_fn_lookup(const Program& program) {
-  FnLookup out;
-  out.op_iface = program.lang_interface(LangItem::Operation);
-  for (const auto& [key, val] : program.conformance_methods) {
-    if (!val.first) {
-      continue;
-    }
-    const Interface* iface = std::get<0>(key);
-    const std::string& req_name = std::get<3>(key);
-    if (out.op_iface && iface == out.op_iface && req_name == "poll") {
-      out.op_poll_fns.insert(val.first);
-    }
-    if (const Function* req = find_iface_requirement(iface, req_name)) {
-      auto& reqs = out.conformance_impl_to_req[val.first];
-      if (std::ranges::find(reqs, req) == reqs.end()) {
-        reqs.push_back(req);
-      }
-    }
-  }
-  for (const auto& u : program.units) {
-    if (!u) {
-      continue;
-    }
-    for (const auto& f : u->module.functions) {
-      if (!f.link_name.empty()) {
-        out.by_link.try_emplace(f.link_name, &f);
-      }
-      if (!f.name.empty()) {
-        out.by_name.try_emplace(f.name, &f);
-      }
-    }
-    for (const auto& fp : u->module.synthesized_methods) {
-      if (!fp) {
-        continue;
-      }
-      if (!fp->link_name.empty()) {
-        out.by_link.try_emplace(fp->link_name, fp.get());
-      }
-    }
-  }
-  for (const auto& fp : program.async_polls) {
-    if (!fp) {
-      continue;
-    }
-    if (!fp->link_name.empty()) {
-      out.by_link.try_emplace(fp->link_name, fp.get());
-    }
-    if (fp->async_body) {
-      out.op_poll_fns.insert(fp.get());
-    }
-  }
-  for (const auto& [iface, target] : program.conformances) {
-    if (iface && (iface->name == "Copy" || iface->name == "Plain")) {
-      out.copy_or_plain_nominals.insert(target);
-    }
-  }
-  return out;
-}
-
-bool is_operation_poll_fn(const Program& program, const FnLookup& lookup,
-                          const Function* f) {
-  if (!f || !f->receiver || f->parameters.empty() ||
-      f->parameters[0].type.form != Type::MutableReference) {
-    return false;
-  }
-  if (f->conformance_qualifier && lookup.op_iface &&
-      f->conformance_qualifier->name == "Operation") {
-    return f->name.ends_with(".poll");
-  }
-  if (lookup.op_poll_fns.contains(f)) {
-    return true;
-  }
-  if (!lookup.op_iface) {
-    return false;
-  }
-  const bool name_is_poll = f->name == "poll" || f->name.ends_with(".poll") ||
-                            f->name.ends_with(".Operation.poll");
-  if (!name_is_poll) {
-    return false;
-  }
-  const Type* recv_elem = f->parameters[0].type.element.get();
-  if (!recv_elem) {
-    return false;
-  }
-  const std::string rname = recv_elem->name.str();
-  if (program.conformances.contains({lookup.op_iface, rname}) ||
-      program.conformance_conditions.contains({lookup.op_iface, rname})) {
-    return true;
-  }
-  const auto lt = rname.find('<');
-  if (lt != std::string::npos) {
-    const std::string base = rname.substr(0, lt);
-    return program.conformances.contains({lookup.op_iface, base}) ||
-           program.conformance_conditions.contains({lookup.op_iface, base});
-  }
-  return false;
-}
-
-bool is_pin_parameter(const Program& program, const FnLookup& lookup,
-                      const PinParamOverride* overrides, const Function* callee,
-                      size_t idx, const Expr* call_expr) {
-  if (callee && idx < callee->parameters.size() &&
-      callee->parameters[idx].pinning) {
-    return true;
-  }
-  if (callee) {
-    if (const auto it = lookup.conformance_impl_to_req.find(callee);
-        it != lookup.conformance_impl_to_req.end()) {
-      for (const Function* req : it->second) {
-        if (req && idx < req->parameters.size() &&
-            req->parameters[idx].pinning) {
-          return true;
+auto BuildFnLookup(const Program& program) -> FnLookup
+{
+    FnLookup out;
+    out.m_OpIface = program.LangInterface(LangItem::Operation);
+    for (const auto& [k_Key, k_Val] : program.m_ConformanceMethods)
+    {
+        if (!k_Val.first)
+        {
+            continue;
         }
-      }
+        const Interface* iface = std::get<0>(k_Key);
+        const std::string& reqName = std::get<3>(k_Key);
+        if (out.m_OpIface && iface == out.m_OpIface && reqName == "poll")
+        {
+            out.m_OpPollFns.insert(k_Val.first);
+        }
+        if (const Function* req = FindIfaceRequirement(iface, reqName))
+        {
+            auto& reqs = out.m_ConformanceImplToReq[k_Val.first];
+            if (std::ranges::find(reqs, req) == reqs.end())
+            {
+                reqs.push_back(req);
+            }
+        }
     }
-  }
-  if (overrides && callee) {
-    if (!callee->link_name.empty()) {
-      if (const auto it = overrides->pin_params.find(callee->link_name);
-          it != overrides->pin_params.end() &&
-          std::ranges::find(it->second, idx) != it->second.end()) {
+    for (const auto& u : program.m_Units)
+    {
+        if (!u)
+        {
+            continue;
+        }
+        for (const auto& f : u->m_Module.m_Functions)
+        {
+            if (!f.m_LinkName.empty())
+            {
+                out.m_ByLink.try_emplace(f.m_LinkName, &f);
+            }
+            if (!f.m_Name.empty())
+            {
+                out.m_ByName.try_emplace(f.m_Name, &f);
+            }
+        }
+        for (const auto& fp : u->m_Module.m_SynthesizedMethods)
+        {
+            if (!fp)
+            {
+                continue;
+            }
+            if (!fp->m_LinkName.empty())
+            {
+                out.m_ByLink.try_emplace(fp->m_LinkName, fp.get());
+            }
+        }
+    }
+    for (const auto& fp : program.m_AsyncPolls)
+    {
+        if (!fp)
+        {
+            continue;
+        }
+        if (!fp->m_LinkName.empty())
+        {
+            out.m_ByLink.try_emplace(fp->m_LinkName, fp.get());
+        }
+        if (fp->m_AsyncBody)
+        {
+            out.m_OpPollFns.insert(fp.get());
+        }
+    }
+    for (const auto& [k_Iface, k_Target] : program.m_Conformances)
+    {
+        if (k_Iface && (k_Iface->m_Name == "Copy" || k_Iface->m_Name == "Plain"))
+        {
+            out.m_CopyOrPlainNominals.insert(k_Target);
+        }
+    }
+    return out;
+}
+
+auto IsOperationPollFn(const Program& program, const FnLookup& lookup, const Function* f) -> bool
+{
+    if (!f || !f->m_Receiver || f->m_Parameters.empty() || f->m_Parameters[0].m_Type.m_Form != Type::Form::MutableReference)
+    {
+        return false;
+    }
+    if (f->m_ConformanceQualifier && lookup.m_OpIface && f->m_ConformanceQualifier->m_Name == "Operation")
+    {
+        return f->m_Name.ends_with(".poll");
+    }
+    if (lookup.m_OpPollFns.contains(f))
+    {
         return true;
-      }
     }
-    if (const auto it = overrides->pin_params.find(callee->name);
-        it != overrides->pin_params.end() &&
-        std::ranges::find(it->second, idx) != it->second.end()) {
-      return true;
+    if (!lookup.m_OpIface)
+    {
+        return false;
     }
-  }
-  if (call_expr && !call_expr->text.empty()) {
-    const Interface* iface = call_expr->bound_interface
-                                 ? call_expr->bound_interface
-                                 : call_expr->dyn_interface;
-    if (iface) {
-      if (const Function* req = find_iface_requirement(iface, call_expr->text);
-          req && idx < req->parameters.size() && req->parameters[idx].pinning) {
+    const bool k_NameIsPoll =
+        f->m_Name == "poll" || f->m_Name.ends_with(".poll") || f->m_Name.ends_with(".Operation.poll");
+    if (!k_NameIsPoll)
+    {
+        return false;
+    }
+    const Type* recvElem = f->m_Parameters[0].m_Type.m_Element.get();
+    if (!recvElem)
+    {
+        return false;
+    }
+    const std::string k_Rname = recvElem->m_Name.Str();
+    if (program.m_Conformances.contains({lookup.m_OpIface, k_Rname}) ||
+        program.m_ConformanceConditions.contains({lookup.m_OpIface, k_Rname}))
+    {
         return true;
-      }
     }
-    if (idx == 0 && lookup.op_iface && iface == lookup.op_iface &&
-        call_expr->text == "poll") {
-      return true;
+    const auto k_Lt = k_Rname.find('<');
+    if (k_Lt != std::string::npos)
+    {
+        const std::string k_Base = k_Rname.substr(0, k_Lt);
+        return program.m_Conformances.contains({lookup.m_OpIface, k_Base}) ||
+               program.m_ConformanceConditions.contains({lookup.m_OpIface, k_Base});
     }
-  }
-  if (idx == 0 && is_operation_poll_fn(program, lookup, callee)) {
-    return true;
-  }
-  return false;
+    return false;
 }
 
-}  // namespace detail
-
-FixedIndex compute_fixed_types(const Program& program) {
-  FixedIndex index;
-  std::vector<const Structure*> all_structs;
-  std::vector<const Enumeration*> all_enums;
-
-  auto note_struct = [&](const Structure* st) {
-    if (!st) {
-      return;
+auto IsPinParameter(const Program& program, const FnLookup& lookup, const PinParamOverride* overrides,
+                    const Function* callee, size_t idx, const Expr* callExpr) -> bool
+{
+    if (callee && idx < callee->m_Parameters.size() && callee->m_Parameters[idx].m_Pinning)
+    {
+        return true;
     }
-    all_structs.push_back(st);
-    const Function* async_src =
-        st->async_fn ? st->async_fn
-                     : (st->instance_of ? st->instance_of->async_fn : nullptr);
-    if (async_src || detail::has_task_fixed_ann(st->annotations) ||
-        (st->instance_of && detail::has_task_fixed_ann(st->instance_of->annotations))) {
-      index.fixed_structs.insert(st);
-    }
-  };
-  auto note_enum = [&](const Enumeration* en) {
-    if (!en) {
-      return;
-    }
-    all_enums.push_back(en);
-    if (detail::has_task_fixed_ann(en->annotations) ||
-        (en->instance_of && detail::has_task_fixed_ann(en->instance_of->annotations))) {
-      index.fixed_enums.insert(en);
-    }
-  };
-
-  for (const auto& u : program.units) {
-    if (!u) {
-      continue;
-    }
-    for (const auto& s : u->module.structures) {
-      note_struct(&s);
-    }
-    for (const auto& e : u->module.enumerations) {
-      note_enum(&e);
-    }
-  }
-  for (const auto& s : program.structure_instances) {
-    note_struct(s.get());
-  }
-  for (const auto& s : program.tuple_structures) {
-    note_struct(s.get());
-  }
-  for (const auto& s : program.closure_environments) {
-    note_struct(s.get());
-  }
-  for (const auto& e : program.enumeration_instances) {
-    note_enum(e.get());
-  }
-  for (const auto& e : program.result_shapes) {
-    note_enum(e.get());
-  }
-
-  bool changed = true;
-  while (changed) {
-    changed = false;
-    for (const Structure* st : all_structs) {
-      if (st->c_opaque || index.fixed_structs.contains(st)) {
-        continue;
-      }
-      for (const auto& f : st->fields) {
-        if (detail::is_fixed_step(program, index.fixed_structs, index.fixed_enums,
-                          f.type)) {
-          index.fixed_structs.insert(st);
-          changed = true;
-          break;
+    if (callee)
+    {
+        if (const auto k_It = lookup.m_ConformanceImplToReq.find(callee); k_It != lookup.m_ConformanceImplToReq.end())
+        {
+            for (const Function* req : k_It->second)
+            {
+                if (req && idx < req->m_Parameters.size() && req->m_Parameters[idx].m_Pinning)
+                {
+                    return true;
+                }
+            }
         }
-      }
     }
-    for (const Enumeration* en : all_enums) {
-      if (index.fixed_enums.contains(en)) {
-        continue;
-      }
-      for (const auto& v : en->variants) {
-        if (v.inactive) {
-          continue;
+    if (overrides && callee)
+    {
+        if (!callee->m_LinkName.empty())
+        {
+            if (const auto k_It = overrides->m_PinParams.find(callee->m_LinkName);
+                k_It != overrides->m_PinParams.end() && std::ranges::find(k_It->second, idx) != k_It->second.end())
+            {
+                return true;
+            }
         }
-        const bool hit = std::ranges::any_of(v.fields, [&](const Field& f) {
-          return detail::is_fixed_step(program, index.fixed_structs, index.fixed_enums,
-                               f.type);
-        });
-        if (hit) {
-          index.fixed_enums.insert(en);
-          changed = true;
-          break;
+        if (const auto k_It = overrides->m_PinParams.find(callee->m_Name);
+            k_It != overrides->m_PinParams.end() && std::ranges::find(k_It->second, idx) != k_It->second.end())
+        {
+            return true;
         }
-      }
     }
-  }
-  return index;
+    if (callExpr && !callExpr->m_Text.empty())
+    {
+        const Interface* iface = callExpr->m_BoundInterface ? callExpr->m_BoundInterface : callExpr->m_DynInterface;
+        if (iface)
+        {
+            if (const Function* req = FindIfaceRequirement(iface, callExpr->m_Text);
+                req && idx < req->m_Parameters.size() && req->m_Parameters[idx].m_Pinning)
+            {
+                return true;
+            }
+        }
+        if (idx == 0 && lookup.m_OpIface && iface == lookup.m_OpIface && callExpr->m_Text == "poll")
+        {
+            return true;
+        }
+    }
+    if (idx == 0 && IsOperationPollFn(program, lookup, callee))
+    {
+        return true;
+    }
+    return false;
 }
 
-bool is_fixed_type(const Program& program, const FixedIndex& index,
-                   const Type& type) {
-  return detail::is_fixed_step(program, index.fixed_structs, index.fixed_enums, type);
+} // namespace Detail
+
+auto ComputeFixedTypes(const Program& program) -> FixedIndex
+{
+    FixedIndex index;
+    std::vector<const Structure*> allStructs;
+    std::vector<const Enumeration*> allEnums;
+
+    auto noteStruct = [&](const Structure* st)
+    {
+        if (!st)
+        {
+            return;
+        }
+        allStructs.push_back(st);
+        const Function* asyncSrc =
+            st->m_AsyncFn ? st->m_AsyncFn : (st->m_InstanceOf ? st->m_InstanceOf->m_AsyncFn : nullptr);
+        if (asyncSrc || Detail::HasTaskFixedAnn(st->m_Annotations) ||
+            (st->m_InstanceOf && Detail::HasTaskFixedAnn(st->m_InstanceOf->m_Annotations)))
+        {
+            index.m_FixedStructs.insert(st);
+        }
+    };
+    auto noteEnum = [&](const Enumeration* en)
+    {
+        if (!en)
+        {
+            return;
+        }
+        allEnums.push_back(en);
+        if (Detail::HasTaskFixedAnn(en->m_Annotations) ||
+            (en->m_InstanceOf && Detail::HasTaskFixedAnn(en->m_InstanceOf->m_Annotations)))
+        {
+            index.m_FixedEnums.insert(en);
+        }
+    };
+
+    for (const auto& u : program.m_Units)
+    {
+        if (!u)
+        {
+            continue;
+        }
+        for (const auto& s : u->m_Module.m_Structures)
+        {
+            noteStruct(&s);
+        }
+        for (const auto& e : u->m_Module.m_Enumerations)
+        {
+            noteEnum(&e);
+        }
+    }
+    for (const auto& s : program.m_StructureInstances)
+    {
+        noteStruct(s.get());
+    }
+    for (const auto& s : program.m_TupleStructures)
+    {
+        noteStruct(s.get());
+    }
+    for (const auto& s : program.m_ClosureEnvironments)
+    {
+        noteStruct(s.get());
+    }
+    for (const auto& e : program.m_EnumerationInstances)
+    {
+        noteEnum(e.get());
+    }
+    for (const auto& e : program.m_ResultShapes)
+    {
+        noteEnum(e.get());
+    }
+
+    bool changed = true;
+    while (changed)
+    {
+        changed = false;
+        for (const Structure* st : allStructs)
+        {
+            if (st->m_COpaque || index.m_FixedStructs.contains(st))
+            {
+                continue;
+            }
+            for (const auto& f : st->m_Fields)
+            {
+                if (Detail::IsFixedStep(program, index.m_FixedStructs, index.m_FixedEnums, f.m_Type))
+                {
+                    index.m_FixedStructs.insert(st);
+                    changed = true;
+                    break;
+                }
+            }
+        }
+        for (const Enumeration* en : allEnums)
+        {
+            if (index.m_FixedEnums.contains(en))
+            {
+                continue;
+            }
+            for (const auto& v : en->m_Variants)
+            {
+                if (v.m_Inactive)
+                {
+                    continue;
+                }
+                const bool k_Hit = std::ranges::any_of(v.m_Fields,
+                                                       [&](const Field& f)
+                                                       {
+                                                           return Detail::IsFixedStep(program, index.m_FixedStructs,
+                                                                                      index.m_FixedEnums, f.m_Type);
+                                                       });
+                if (k_Hit)
+                {
+                    index.m_FixedEnums.insert(en);
+                    changed = true;
+                    break;
+                }
+            }
+        }
+    }
+    return index;
 }
 
-PinKind classify_type(const Program& program, const FixedIndex& index,
-                      const Type& type, const Function* current_fn) {
-  if (is_fixed_type(program, index, type)) {
-    return PinKind::Fixed;
-  }
-  if (current_fn) {
-    std::unordered_set<const void*> visiting;
-    if (detail::contains_maybe_fixed_param(program, index, type, current_fn, nullptr,
-                                   nullptr, visiting, 0)) {
-      return PinKind::MaybeFixed;
-    }
-  }
-  return PinKind::NonFixed;
+auto IsFixedType(const Program& program, const FixedIndex& index, const Type& type) -> bool
+{
+    return Detail::IsFixedStep(program, index.m_FixedStructs, index.m_FixedEnums, type);
 }
 
-std::vector<std::string> audit_fixed_mut_methods(
-    const Program& program, const PinParamOverride* overrides) {
-  const FixedIndex index = compute_fixed_types(program);
-  const detail::FnLookup lookup = detail::build_fn_lookup(program);
-  std::vector<std::string> out;
-  for (const auto& u : program.units) {
-    if (!u) {
-      continue;
+auto ClassifyType(const Program& program, const FixedIndex& index, const Type& type, const Function* currentFn)
+    -> PinKind
+{
+    if (IsFixedType(program, index, type))
+    {
+        return PinKind::Fixed;
     }
-    for (const auto& f : u->module.functions) {
-      if (!f.receiver || f.parameters.empty() ||
-          f.parameters[0].type.form != Type::MutableReference ||
-          !f.parameters[0].type.element) {
-        continue;
-      }
-      if (detail::is_pin_parameter(program, lookup, overrides, &f, 0)) {
-        continue;
-      }
-      const Type& recv = *f.parameters[0].type.element;
-      bool is_op_or_fixed = is_fixed_type(program, index, recv);
-      if (!is_op_or_fixed) {
+    if (currentFn)
+    {
         std::unordered_set<const void*> visiting;
-        is_op_or_fixed = detail::contains_maybe_fixed_param(
-            program, index, recv, &f, nullptr, nullptr, visiting, 0, true);
-      }
-      if (is_op_or_fixed) {
-        out.push_back(u->module.name + "::" + f.name);
-      }
-    }
-  }
-  std::sort(out.begin(), out.end());
-  return out;
-}
-
-namespace {
-
-void check_fn_pin_signature(Source& src, const detail::FnLookup& lookup,
-                            const Function& fn) {
-  for (const auto& p : fn.parameters) {
-    if (p.pinning && p.type.form != Type::MutableReference) {
-      auto d = diagnostic_rules::error(
-          src, diagnostic_rules::pin_non_pin_mut,
-          p.span.m_Start < p.span.m_End ? p.span : fn.span,
-          "pin parameter '" + p.name + "' must have '&mut' type",
-          "pin.signature", "Pin parameters accept '&mut T' references only.");
-      src.m_Diagnostics.push_back(std::move(d));
-    }
-  }
-  if (const auto it = lookup.conformance_impl_to_req.find(&fn);
-      it != lookup.conformance_impl_to_req.end()) {
-    for (const Function* req_ptr : it->second) {
-      if (!req_ptr) {
-        continue;
-      }
-      const Function& req = *req_ptr;
-      const size_t n = std::min(fn.parameters.size(), req.parameters.size());
-      for (size_t i = 0; i < n; ++i) {
-        if (fn.parameters[i].pinning && !req.parameters[i].pinning) {
-          const Parameter& p = fn.parameters[i];
-          auto d = diagnostic_rules::error(
-              src, diagnostic_rules::pin_non_pin_mut,
-              p.span.m_Start < p.span.m_End ? p.span : fn.span,
-              "conformance method parameter '" + p.name +
-                  "' cannot add 'pin' when interface requirement '" + req.name +
-                  "' does not mark it 'pin'",
-              "pin.signature",
-              "Interface conformance methods inherit 'pin' from their "
-              "requirement and "
-              "cannot add extra 'pin' constraints.");
-          src.m_Diagnostics.push_back(std::move(d));
+        if (Detail::ContainsMaybeFixedParam(program, index, type, currentFn, nullptr, nullptr, visiting, 0))
+        {
+            return PinKind::MaybeFixed;
         }
-      }
     }
-  }
+    return PinKind::NonFixed;
 }
 
-void check_pin_signatures_in_unit(Source& src, const Module& mod,
-                                  const detail::FnLookup& lookup) {
-  for (const auto& iface : mod.interfaces) {
-    for (const auto& req : iface.requirements) {
-      check_fn_pin_signature(src, lookup, req);
-    }
-  }
-  for (const auto& f : mod.functions) {
-    if (!f.poisoned) {
-      check_fn_pin_signature(src, lookup, f);
-    }
-  }
-  for (const auto& fp : mod.synthesized_methods) {
-    if (fp && !fp->poisoned) {
-      check_fn_pin_signature(src, lookup, *fp);
-    }
-  }
-}
-
-}  // namespace
-
-size_t check_pin_signatures(const Program& program) {
-  const detail::FnLookup lookup = detail::build_fn_lookup(program);
-  size_t total_emitted = 0;
-  for (const auto& unit : program.units) {
-    if (!unit || !unit->source || unit->snapshot_hydrated) {
-      continue;
-    }
-    Source& src = *unit->source;
-    const size_t before = src.m_Diagnostics.size();
-    check_pin_signatures_in_unit(src, unit->module, lookup);
-    total_emitted += src.m_Diagnostics.size() - before;
-  }
-  return total_emitted;
-}
-
-size_t check_pinning(Program& program, Source& root_source,
-                     const PinParamOverride* overrides) {
-  (void)root_source;
-  const FixedIndex index = compute_fixed_types(program);
-  const detail::FnLookup lookup = detail::build_fn_lookup(program);
-  size_t total_emitted = 0;
-
-  for (const auto& unit : program.units) {
-    if (!unit || !unit->source || unit->snapshot_hydrated) {
-      continue;
-    }
-    Source& src = *unit->source;
-    const size_t before = src.m_Diagnostics.size();
-    check_pin_signatures_in_unit(src, unit->module, lookup);
-
-    // P5: Fixed types cannot implement or promise Copy or Plain.
-    for (const auto& st : unit->module.structures) {
-      if (!index.fixed_structs.contains(&st)) {
-        continue;
-      }
-      const bool bad_copy = st.promised_copy || st.promised_plain ||
-                            !st.copy_needs.empty() || !st.plain_needs.empty() ||
-                            lookup.copy_or_plain_nominals.contains(st.name) ||
-                            lookup.copy_or_plain_nominals.contains(
-                                unit->module.name + "." + st.name);
-      if (bad_copy) {
-        auto d = diagnostic_rules::error(
-            src, diagnostic_rules::pin_copy_trait, st.span,
-            "fixed type '" + st.name + "' cannot implement 'Copy' or 'Plain'",
-            "pin.trait",
-            "Self-referential async frames and '@task::fixed' types must "
-            "remain at a "
-            "single address and cannot be bitwise copied.");
-        if (d.m_Facts) {
-          d.m_Facts->m_Place = st.name;
+auto AuditFixedMutMethods(const Program& program, const PinParamOverride* overrides) -> std::vector<std::string>
+{
+    const FixedIndex k_Index = ComputeFixedTypes(program);
+    const Detail::FnLookup k_Lookup = Detail::BuildFnLookup(program);
+    std::vector<std::string> out;
+    for (const auto& u : program.m_Units)
+    {
+        if (!u)
+        {
+            continue;
         }
-        src.m_Diagnostics.push_back(std::move(d));
-      }
-    }
-    for (const auto& en : unit->module.enumerations) {
-      if (!index.fixed_enums.contains(&en)) {
-        continue;
-      }
-      const bool bad_copy = en.promised_copy || en.promised_plain ||
-                            !en.copy_needs.empty() || !en.plain_needs.empty() ||
-                            lookup.copy_or_plain_nominals.contains(en.name) ||
-                            lookup.copy_or_plain_nominals.contains(
-                                unit->module.name + "." + en.name);
-      if (bad_copy) {
-        auto d = diagnostic_rules::error(
-            src, diagnostic_rules::pin_copy_trait, en.span,
-            "fixed enum '" + en.name + "' cannot implement 'Copy' or 'Plain'",
-            "pin.trait",
-            "Fixed enums holding immovable values cannot be bitwise copied.");
-        if (d.m_Facts) {
-          d.m_Facts->m_Place = en.name;
+        for (const auto& f : u->m_Module.m_Functions)
+        {
+            if (!f.m_Receiver || f.m_Parameters.empty() || f.m_Parameters[0].m_Type.m_Form != Type::Form::MutableReference ||
+                !f.m_Parameters[0].m_Type.m_Element)
+            {
+                continue;
+            }
+            if (Detail::IsPinParameter(program, k_Lookup, overrides, &f, 0))
+            {
+                continue;
+            }
+            const Type& recv = *f.m_Parameters[0].m_Type.m_Element;
+            bool isOpOrFixed = IsFixedType(program, k_Index, recv);
+            if (!isOpOrFixed)
+            {
+                std::unordered_set<const void*> visiting;
+                isOpOrFixed =
+                    Detail::ContainsMaybeFixedParam(program, k_Index, recv, &f, nullptr, nullptr, visiting, 0, true);
+            }
+            if (isOpOrFixed)
+            {
+                out.push_back(u->m_Module.m_Name + "::" + f.m_Name);
+            }
         }
-        src.m_Diagnostics.push_back(std::move(d));
-      }
     }
-
-    // Flow-sensitive per-function CFG verification (P1-P4 + base no-move).
-    for (const auto& f : unit->module.functions) {
-      if (f.poisoned || f.partial_body || f.summary_skipped ||
-          f.lazy_body.m_End != 0 || f.c_abi == Function::CAbi::Extern ||
-          f.builtin) {
-        continue;
-      }
-      detail::FunctionPinChecker checker(program, index, lookup, overrides, src, f);
-      checker.run();
-    }
-    for (const auto& fp : unit->module.synthesized_methods) {
-      if (!fp || fp->poisoned || fp->partial_body || fp->summary_skipped ||
-          fp->lazy_body.m_End != 0 || fp->c_abi == Function::CAbi::Extern ||
-          fp->builtin) {
-        continue;
-      }
-      detail::FunctionPinChecker checker(program, index, lookup, overrides, src, *fp);
-      checker.run();
-    }
-    total_emitted += src.m_Diagnostics.size() - before;
-  }
-  return total_emitted;
+    std::sort(out.begin(), out.end());
+    return out;
 }
 
-}  // namespace Agni::pinning
+namespace
+{
+
+void CheckFnPinSignature(Source& src, const Detail::FnLookup& lookup, const Function& fn)
+{
+    for (const auto& p : fn.m_Parameters)
+    {
+        if (p.m_Pinning && p.m_Type.m_Form != Type::Form::MutableReference)
+        {
+            auto d = diagnostic_rules::error(src, diagnostic_rules::pin_non_pin_mut,
+                                             p.m_Span.m_Start < p.m_Span.m_End ? p.m_Span : fn.m_Span,
+                                             "pin parameter '" + p.m_Name + "' must have '&mut' type", "pin.signature",
+                                             "Pin parameters accept '&mut T' references only.");
+            src.m_Diagnostics.push_back(std::move(d));
+        }
+    }
+    if (const auto k_It = lookup.m_ConformanceImplToReq.find(&fn); k_It != lookup.m_ConformanceImplToReq.end())
+    {
+        for (const Function* reqPtr : k_It->second)
+        {
+            if (!reqPtr)
+            {
+                continue;
+            }
+            const Function& req = *reqPtr;
+            const size_t k_N = std::min(fn.m_Parameters.size(), req.m_Parameters.size());
+            for (size_t i = 0; i < k_N; ++i)
+            {
+                if (fn.m_Parameters[i].m_Pinning && !req.m_Parameters[i].m_Pinning)
+                {
+                    const Parameter& p = fn.m_Parameters[i];
+                    auto d = diagnostic_rules::error(src, diagnostic_rules::pin_non_pin_mut,
+                                                     p.m_Span.m_Start < p.m_Span.m_End ? p.m_Span : fn.m_Span,
+                                                     "conformance method parameter '" + p.m_Name +
+                                                         "' cannot add 'pin' when interface requirement '" +
+                                                         req.m_Name + "' does not mark it 'pin'",
+                                                     "pin.signature",
+                                                     "Interface conformance methods inherit 'pin' from their "
+                                                     "requirement and "
+                                                     "cannot add extra 'pin' constraints.");
+                    src.m_Diagnostics.push_back(std::move(d));
+                }
+            }
+        }
+    }
+}
+
+void CheckPinSignaturesInUnit(Source& src, const Module& mod, const Detail::FnLookup& lookup)
+{
+    for (const auto& iface : mod.m_Interfaces)
+    {
+        for (const auto& req : iface.m_Requirements)
+        {
+            CheckFnPinSignature(src, lookup, req);
+        }
+    }
+    for (const auto& f : mod.m_Functions)
+    {
+        if (!f.m_Poisoned)
+        {
+            CheckFnPinSignature(src, lookup, f);
+        }
+    }
+    for (const auto& fp : mod.m_SynthesizedMethods)
+    {
+        if (fp && !fp->m_Poisoned)
+        {
+            CheckFnPinSignature(src, lookup, *fp);
+        }
+    }
+}
+
+} // namespace
+
+auto CheckPinSignatures(const Program& program) -> size_t
+{
+    const Detail::FnLookup k_Lookup = Detail::BuildFnLookup(program);
+    size_t totalEmitted = 0;
+    for (const auto& unit : program.m_Units)
+    {
+        if (!unit || !unit->m_Source || unit->m_SnapshotHydrated)
+        {
+            continue;
+        }
+        Source& src = *unit->m_Source;
+        const size_t k_Before = src.m_Diagnostics.size();
+        CheckPinSignaturesInUnit(src, unit->m_Module, k_Lookup);
+        totalEmitted += src.m_Diagnostics.size() - k_Before;
+    }
+    return totalEmitted;
+}
+
+auto CheckPinning(Program& program, Source& rootSource, const PinParamOverride* overrides) -> size_t
+{
+    (void)rootSource;
+    const FixedIndex k_Index = ComputeFixedTypes(program);
+    const Detail::FnLookup k_Lookup = Detail::BuildFnLookup(program);
+    size_t totalEmitted = 0;
+
+    for (const auto& unit : program.m_Units)
+    {
+        if (!unit || !unit->m_Source || unit->m_SnapshotHydrated)
+        {
+            continue;
+        }
+        Source& src = *unit->m_Source;
+        const size_t k_Before = src.m_Diagnostics.size();
+        CheckPinSignaturesInUnit(src, unit->m_Module, k_Lookup);
+
+        // P5: Fixed types cannot implement or promise Copy or Plain.
+        for (const auto& st : unit->m_Module.m_Structures)
+        {
+            if (!k_Index.m_FixedStructs.contains(&st))
+            {
+                continue;
+            }
+            const bool k_BadCopy = st.m_PromisedCopy || st.m_PromisedPlain || !st.m_CopyNeeds.empty() ||
+                                   !st.m_PlainNeeds.empty() || k_Lookup.m_CopyOrPlainNominals.contains(st.m_Name) ||
+                                   k_Lookup.m_CopyOrPlainNominals.contains(unit->m_Module.m_Name + "." + st.m_Name);
+            if (k_BadCopy)
+            {
+                auto d = diagnostic_rules::error(src, diagnostic_rules::pin_copy_trait, st.m_Span,
+                                                 "fixed type '" + st.m_Name + "' cannot implement 'Copy' or 'Plain'",
+                                                 "pin.trait",
+                                                 "Self-referential async frames and '@task::fixed' types must "
+                                                 "remain at a "
+                                                 "single address and cannot be bitwise copied.");
+                if (d.m_Facts)
+                {
+                    d.m_Facts->m_Place = st.m_Name;
+                }
+                src.m_Diagnostics.push_back(std::move(d));
+            }
+        }
+        for (const auto& en : unit->m_Module.m_Enumerations)
+        {
+            if (!k_Index.m_FixedEnums.contains(&en))
+            {
+                continue;
+            }
+            const bool k_BadCopy = en.m_PromisedCopy || en.m_PromisedPlain || !en.m_CopyNeeds.empty() ||
+                                   !en.m_PlainNeeds.empty() || k_Lookup.m_CopyOrPlainNominals.contains(en.m_Name) ||
+                                   k_Lookup.m_CopyOrPlainNominals.contains(unit->m_Module.m_Name + "." + en.m_Name);
+            if (k_BadCopy)
+            {
+                auto d = diagnostic_rules::error(src, diagnostic_rules::pin_copy_trait, en.m_Span,
+                                                 "fixed enum '" + en.m_Name + "' cannot implement 'Copy' or 'Plain'",
+                                                 "pin.trait",
+                                                 "Fixed enums holding immovable values cannot be bitwise copied.");
+                if (d.m_Facts)
+                {
+                    d.m_Facts->m_Place = en.m_Name;
+                }
+                src.m_Diagnostics.push_back(std::move(d));
+            }
+        }
+
+        // Flow-sensitive per-function CFG verification (P1-P4 + base no-move).
+        for (const auto& f : unit->m_Module.m_Functions)
+        {
+            if (f.m_Poisoned || f.m_PartialBody || f.m_SummarySkipped || f.m_LazyBody.m_End != 0 ||
+                f.m_CAbi == Function::CAbi::Extern || f.m_Builtin)
+            {
+                continue;
+            }
+            Detail::FunctionPinChecker checker(program, k_Index, k_Lookup, overrides, src, f);
+            checker.Run();
+        }
+        for (const auto& fp : unit->m_Module.m_SynthesizedMethods)
+        {
+            if (!fp || fp->m_Poisoned || fp->m_PartialBody || fp->m_SummarySkipped || fp->m_LazyBody.m_End != 0 ||
+                fp->m_CAbi == Function::CAbi::Extern || fp->m_Builtin)
+            {
+                continue;
+            }
+            Detail::FunctionPinChecker checker(program, k_Index, k_Lookup, overrides, src, *fp);
+            checker.Run();
+        }
+        totalEmitted += src.m_Diagnostics.size() - k_Before;
+    }
+    return totalEmitted;
+}
+
+} // namespace Agni::Pinning

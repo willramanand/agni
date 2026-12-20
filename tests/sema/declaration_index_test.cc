@@ -21,7 +21,7 @@ namespace Agni {
 namespace {
 
 static_assert(
-    std::is_same_v<decltype(Program::check_index), const CheckIndex*>);
+    std::is_same_v<decltype(Program::m_CheckIndex), const CheckIndex*>);
 static_assert(!std::is_copy_constructible_v<CheckIndex>);
 static_assert(!std::is_move_constructible_v<CheckIndex>);
 static_assert(!std::is_copy_constructible_v<DeclarationIndex>);
@@ -33,9 +33,9 @@ void Require(bool condition, const char* message) {
 }
 
 Unit& AddUnit(Program& program, std::string_view name, bool shipped = false) {
-  auto& unit = *program.units.emplace_back(std::make_unique<Unit>());
-  unit.module.name = name;
-  unit.shipped_std = shipped;
+  auto& unit = *program.m_Units.emplace_back(std::make_unique<Unit>());
+  unit.m_Module.m_Name = name;
+  unit.m_ShippedStd = shipped;
   return unit;
 }
 
@@ -47,40 +47,40 @@ void TestDeclarations() {
   AddUnit(program, arch_modules.front().path);
   auto& fast = AddUnit(program, k_FastMathModule, true);
   AddUnit(program, k_FastMathModule);
-  auto& module = first.module;
-  module.functions.resize(2);
-  auto& function = module.functions[0];
-  function.name = "Item.visit";
-  function.conformance_statement = 0;
-  module.functions[1].name = "visit";
-  auto& other = second.module.functions.emplace_back();
-  other.name = function.name;
+  auto& module = first.m_Module;
+  module.m_Functions.resize(2);
+  auto& function = module.m_Functions[0];
+  function.m_Name = "Item.visit";
+  function.m_ConformanceStatement = 0;
+  module.m_Functions[1].m_Name = "visit";
+  auto& other = second.m_Module.m_Functions.emplace_back();
+  other.m_Name = function.m_Name;
 
   CheckIndex scope(program);
   const DeclarationIndex& index = scope.Declarations();
-  Require(program.check_index == &scope && !scope.BodyDeclarations(),
+  Require(program.m_CheckIndex == &scope && !scope.BodyDeclarations(),
           "body tables published before conformance registration");
   const auto units = index.UnitsNamed("shared");
   Require(
       units.size() == 2 && units.front() == &first && units.back() == &second,
       "duplicate module order changed");
   Require(index.UnitsNamed("missing").empty(), "unknown module matched");
-  Require(index.ArchOwner(0) == &arch.module &&
-              index.FastMathOwner() == &fast.module,
+  Require(index.ArchOwner(0) == &arch.m_Module &&
+              index.FastMathOwner() == &fast.m_Module,
           "overlay acquired a shipped module role");
   Require(index.UnitFor(module) == &first && index.UnitFor(&other) == &second &&
-              index.UnitFor(&module.functions.back()) == &first,
+              index.UnitFor(&module.m_Functions.back()) == &first,
           "function range ownership mismatch");
   Require(!DeclarationIndex::IsDeclaredFunction(module, &other) &&
-              !DeclarationIndex::IsDeclaredFunction(fast.module, &function),
+              !DeclarationIndex::IsDeclaredFunction(fast.m_Module, &function),
           "unrelated function matched a declaration range");
 
   // Registration can synthesize methods between construction and body checking.
   auto& synthesized =
-      *module.synthesized_methods.emplace_back(std::make_unique<Function>());
-  synthesized.name = function.name;
-  synthesized.conformance_statement = 1;
-  program.conformance_methods[{nullptr, "Item", "impl", "visit"}] = {&function,
+      *module.m_SynthesizedMethods.emplace_back(std::make_unique<Function>());
+  synthesized.m_Name = function.m_Name;
+  synthesized.m_ConformanceStatement = 1;
+  program.m_ConformanceMethods[{nullptr, "Item", "impl", "visit"}] = {&function,
                                                                      &module};
   scope.PrepareBodies();
   Require(scope.BodyDeclarations() == &index, "body index missing");
@@ -91,7 +91,7 @@ void TestDeclarations() {
               methods.front() == &function && methods.back() == &synthesized,
           "method lookup changed declaration or synthesis order");
   Require(index.FunctionsNamed(&module, "visit").size() == 1 &&
-              index.ImplementationsNamed(&second.module, "visit").empty(),
+              index.ImplementationsNamed(&second.m_Module, "visit").empty(),
           "method and function lookup were conflated");
   Require(!index.UnitFor(&synthesized) &&
               !DeclarationIndex::IsDeclaredFunction(module, &synthesized),
@@ -112,16 +112,16 @@ void TestLifetime() {
     struct Interrupted : std::exception {};
     try {
       const CheckIndex inner(program, CheckIndex::Start::kBodies);
-      Require(program.check_index == &inner && inner.BodyDeclarations(),
+      Require(program.m_CheckIndex == &inner && inner.BodyDeclarations(),
               "body-only check did not install its own index");
       throw Interrupted{};
     } catch (const Interrupted&) {
-      Require(program.check_index == &outer && !outer.BodyDeclarations(),
+      Require(program.m_CheckIndex == &outer && !outer.BodyDeclarations(),
               "failed nested check did not restore the enclosing scope");
     }
     Require(original == outer.EditHash(source), "diagnostic memo changed");
   }
-  Require(!program.check_index, "dangling index after check");
+  Require(!program.m_CheckIndex, "dangling index after check");
   source.m_Text = "second";
   const CheckIndex next(program);
   Require(next.EditHash(source) != original,

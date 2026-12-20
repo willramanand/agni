@@ -7,17 +7,19 @@
 #include "model/StorageLayout.hpp"
 #include "model/TypeName.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 // Trait-dependent facts of one distinct type (LookupTypeFacts), memoized
 // per name identity; `name` keeps that identity alive.
-struct TypeFacts {
-  TypeName name;
-  std::optional<StorageLayout> layout;
-  Caps caps;
-  bool parameter_free = true;
-  bool storage_valid = false;             // passed ValidateArrayStorage
-  std::optional<size_t> nominal_results;  // nominal result count
+struct TypeFacts
+{
+    TypeName m_Name;
+    std::optional<StorageLayout> m_Layout;
+    Caps m_Caps;
+    bool m_ParameterFree = true;
+    bool m_StorageValid = false;            // passed ValidateArrayStorage
+    std::optional<size_t> m_NominalResults; // nominal result count
 };
 
-}  // namespace Agni
+} // namespace Agni

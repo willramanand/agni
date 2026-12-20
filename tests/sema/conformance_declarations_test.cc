@@ -18,7 +18,7 @@ void Reject(std::string_view body, std::string_view code,
             std::string_view message, size_t start, size_t end,
             std::string_view rule = {}) {
   const auto program = CheckModule(body, true);
-  const auto& error = program.units[0]->source->m_Diagnostics.at(0);
+  const auto& error = program.m_Units[0]->m_Source->m_Diagnostics.at(0);
   Require(error.m_Code == code && error.m_Message == message &&
               error.m_Span.m_Start == start && error.m_Span.m_End == end,
           "conformance diagnostic changed");
@@ -64,12 +64,12 @@ void TestRejections() {
 void TestConditionalMarker() {
   const auto guarded = CheckModule(
       "struct A<T>{p:T*?;}\n/// Invariant.\nA<T:Share> impl unsafe Share;");
-  const auto& record = guarded.units[0]->module.structures.at(0);
-  Require(record.unsafe_share && record.share_needs.size() == 1 &&
-              record.share_needs.at(0) == marker_need_share,
+  const auto& record = guarded.m_Units[0]->m_Module.m_Structures.at(0);
+  Require(record.m_UnsafeShare && record.m_ShareNeeds.size() == 1 &&
+              record.m_ShareNeeds.at(0) == MarkerNeedShare,
           "marker condition lost its parameter");
   const auto plain = CheckModule("pub struct P impl Plain {pub a:u32;}");
-  Require(plain.units[0]->module.structures.at(0).promised_plain,
+  Require(plain.m_Units[0]->m_Module.m_Structures.at(0).m_PromisedPlain,
           "Plain promise was lost");
 }
 void TestStatementMethods() {
@@ -77,28 +77,28 @@ void TestStatementMethods() {
       "interface Score {fn score(self:&Self):i32;} interface Other {fn "
       "score(self:&Self):i32;} bool impl Score; bool impl Other; fn "
       "bool.score(self:&bool):i32{return 1;}");
-  const auto& module = shared.units[0]->module;
-  const auto& method = module.functions.at(0);
-  Require(module.statement_records.size() == 2 &&
-              method.conformance_statement == 0 &&
-              method.also_implements.size() == 1 &&
-              method.also_implements.at(0) == 1,
+  const auto& module = shared.m_Units[0]->m_Module;
+  const auto& method = module.m_Functions.at(0);
+  Require(module.m_StatementRecords.size() == 2 &&
+              method.m_ConformanceStatement == 0 &&
+              method.m_AlsoImplements.size() == 1 &&
+              method.m_AlsoImplements.at(0) == 1,
           "unqualified method should meet both requirements");
   const auto explicit_methods = CheckModule(
       "interface Score {fn score(self:&Self):i32;} interface Other {fn "
       "score(self:&Self):i32;} bool impl Score; bool impl Other; fn "
       "bool.Score.score(self:&bool):i32{return 1;} fn "
       "bool.Other.score(self:&bool):i32{return 2;}");
-  const auto& functions = explicit_methods.units[0]->module.functions;
-  Require(functions.at(0).conformance_statement == 0 &&
-              functions.at(1).conformance_statement == 1 &&
-              functions.at(0).also_implements.empty() &&
-              functions.at(1).also_implements.empty(),
+  const auto& functions = explicit_methods.m_Units[0]->m_Module.m_Functions;
+  Require(functions.at(0).m_ConformanceStatement == 0 &&
+              functions.at(1).m_ConformanceStatement == 1 &&
+              functions.at(0).m_AlsoImplements.empty() &&
+              functions.at(1).m_AlsoImplements.empty(),
           "qualified methods claimed the same requirement");
   const auto alias = CheckModule(
       "interface Score {fn score(self:&Self):i32;} type X = bool; bool impl "
       "Score; fn X.Score.score(self:&bool):i32{return 2;}");
-  Require(alias.units[0]->module.functions.at(0).conformance_statement == 0,
+  Require(alias.m_Units[0]->m_Module.m_Functions.at(0).m_ConformanceStatement == 0,
           "alias owner did not match canonical target");
 }
 }  // namespace

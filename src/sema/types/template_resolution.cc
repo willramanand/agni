@@ -45,7 +45,7 @@ namespace Agni {
 std::pair<Structure*, Enumeration*> FindTemplate(Program& program, Unit& unit,
                                                  const std::string& name,
                                                  Module** owner) {
-  Module* target = &unit.module;
+  Module* target = &unit.m_Module;
   std::string member = name;
   if (auto selected = FindModuleMember(program, unit, member)) {
     target = selected->first;
@@ -54,13 +54,13 @@ std::pair<Structure*, Enumeration*> FindTemplate(Program& program, Unit& unit,
     return {};
   }
   *owner = target;
-  const auto key = target->name + "." + member;
-  if (auto s = program.structures->find(key);
-      s != program.structures->end() && !s->second->generics.empty()) {
+  const auto key = target->m_Name + "." + member;
+  if (auto s = program.m_Structures->find(key);
+      s != program.m_Structures->end() && !s->second->m_Generics.empty()) {
     return {s->second, nullptr};
   }
-  if (auto e = program.enumerations->find(key);
-      e != program.enumerations->end() && !e->second->generics.empty()) {
+  if (auto e = program.m_Enumerations->find(key);
+      e != program.m_Enumerations->end() && !e->second->m_Generics.empty()) {
     return {nullptr, e->second};
   }
   return {};
@@ -72,97 +72,97 @@ Type ResolveTemplateType(Program& program, Unit& unit, const Type& type,
     return Type{};
   }
   auto& src = *src_ptr;
-  const auto& written = *type.args;
+  const auto& written = *type.m_Args;
   Module* target = nullptr;
   auto [structure, enumeration] =
-      FindTemplate(program, unit, type.name.str(), &target);
+      FindTemplate(program, unit, type.m_Name.Str(), &target);
   TypeAlias* alias =
       structure || enumeration
           ? nullptr
-          : FindGenericAlias(program, unit, type.name.str(), &target);
+          : FindGenericAlias(program, unit, type.m_Name.Str(), &target);
   if (!structure && !enumeration && !alias) {
     // Resolve the bare name first so unknown names, private types and
     // unsupported interface values keep their ordinary diagnostics.
-    const auto at = GenericNameSpan(src, type.name.str(), written, span);
-    ResolveType(program, unit, Type{type.name}, at, locals);
+    const auto at = GenericNameSpan(src, type.m_Name.Str(), written, span);
+    ResolveType(program, unit, Type{type.m_Name}, at, locals);
     if (HasThreadBail()) {
       return Type{};
     }
     RecordThreadStop(
         src, "E0102",
-        "type '" + type.name + "' is not generic; drop the type arguments", at);
+        "type '" + type.m_Name + "' is not generic; drop the type arguments", at);
     return Type{};
   }
-  const bool is_public = structure     ? structure->public_symbol
-                         : enumeration ? enumeration->public_symbol
-                                       : alias->public_symbol;
-  if (target != &unit.module && !is_public) {
+  const bool is_public = structure     ? structure->m_PublicSymbol
+                         : enumeration ? enumeration->m_PublicSymbol
+                                       : alias->m_PublicSymbol;
+  if (target != &unit.m_Module && !is_public) {
     if (alias) {
       RecordThreadStop(
           src,
           diagnostic_rules::with_subject(
               src, "E0111",
-              "type alias '" + type.name + "' is private to module " +
-                  target->name,
-              span, PrivateDeclaration{target->name, alias->name, alias->span}));
+              "type alias '" + type.m_Name + "' is private to module " +
+                  target->m_Name,
+              span, PrivateDeclaration{target->m_Name, alias->m_Name, alias->m_Span}));
       return Type{};
     }
     RecordThreadStop(
         src, diagnostic_rules::with_subject(
                  src, "E0111",
-                 "type '" + type.name + "' is private to module " +
-                     target->name,
+                 "type '" + type.m_Name + "' is private to module " +
+                     target->m_Name,
                  span,
                  PrivateDeclaration{
-                     target->name,
-                     structure ? structure->name : enumeration->name,
-                     structure ? structure->span : enumeration->span}));
+                     target->m_Name,
+                     structure ? structure->m_Name : enumeration->m_Name,
+                     structure ? structure->m_Span : enumeration->m_Span}));
     return Type{};
   }
-  if (const auto selected = FindModuleMember(program, unit, type.name.str())) {
+  if (const auto selected = FindModuleMember(program, unit, type.m_Name.Str())) {
     RequireVisibleMember(program, unit, *target, selected->second,
-                         type.name.str(), span);
+                         type.m_Name.Str(), span);
     if (HasThreadBail()) {
       return Type{};
     }
   }
-  const bool poisoned = structure     ? structure->poisoned
-                        : enumeration ? enumeration->poisoned
-                                      : alias->poisoned;
-  if (poisoned && !program.navigating) {
+  const bool poisoned = structure     ? structure->m_Poisoned
+                        : enumeration ? enumeration->m_Poisoned
+                                      : alias->m_Poisoned;
+  if (poisoned && !program.m_Navigating) {
     RecordThreadPoisoned();
     return Type{};
   }
   if (alias) {
-    if (const auto& owner = OwnerUnit(program, *target); owner.source) {
-      annotations::DeprecationInfo info;
-      if (annotations::ParseLeadingDeprecation(
-              owner.source->m_Text, alias->span.m_Start, alias->span.m_End, info)) {
+    if (const auto& owner = OwnerUnit(program, *target); owner.m_Source) {
+      Annotations::DeprecationInfo info;
+      if (Annotations::ParseLeadingDeprecation(
+              owner.m_Source->m_Text, alias->m_Span.m_Start, alias->m_Span.m_End, info)) {
         EmitDeprecationWarning(
             program, unit, src,
-            GenericNameSpan(src, type.name.str(), written, span), alias->name,
+            GenericNameSpan(src, type.m_Name.Str(), written, span), alias->m_Name,
             info, alias);
       }
     }
   } else if (structure) {
-    if (const auto info = FindDeprecation(structure->annotations)) {
+    if (const auto info = FindDeprecation(structure->m_Annotations)) {
       EmitDeprecationWarning(
           program, unit, src,
-          GenericNameSpan(src, type.name.str(), written, span), structure->name,
+          GenericNameSpan(src, type.m_Name.Str(), written, span), structure->m_Name,
           *info, structure);
     }
   } else if (enumeration) {
-    if (const auto info = FindDeprecation(enumeration->annotations)) {
+    if (const auto info = FindDeprecation(enumeration->m_Annotations)) {
       EmitDeprecationWarning(
           program, unit, src,
-          GenericNameSpan(src, type.name.str(), written, span),
-          enumeration->name, *info, enumeration);
+          GenericNameSpan(src, type.m_Name.Str(), written, span),
+          enumeration->m_Name, *info, enumeration);
     }
   }
-  if (alias && !alias->resolved) {
+  if (alias && !alias->m_Resolved) {
     // The template check (cycles, unknown names) runs once, before any
     // expansion; navigation never resolves (see resolve_type's alias path).
-    if (program.navigating) {
+    if (program.m_Navigating) {
       RecordThreadPoisoned();
       return Type{};
     }
@@ -171,88 +171,88 @@ Type ResolveTemplateType(Program& program, Unit& unit, const Type& type,
       return Type{};
     }
   }
-  const auto& generics = structure     ? structure->generics
-                         : enumeration ? enumeration->generics
-                                       : alias->generics;
+  const auto& generics = structure     ? structure->m_Generics
+                         : enumeration ? enumeration->m_Generics
+                                       : alias->m_Generics;
   if (written.size() != generics.size()) {
     RecordThreadStop(
         src, "E0102",
-        "type '" + type.name + "' takes " + std::to_string(generics.size()) +
+        "type '" + type.m_Name + "' takes " + std::to_string(generics.size()) +
             " type argument(s), got " + std::to_string(written.size()),
-        GenericNameSpan(src, type.name.str(), written, span));
+        GenericNameSpan(src, type.m_Name.Str(), written, span));
     return Type{};
   }
   std::vector<Type> args;
   for (size_t i = 0; i < written.size(); ++i) {
     const auto& param = generics[i];
-    if (param.const_type) {
-      args.push_back(ConstTypeArgument(program, unit, param, type.name.str(),
+    if (param.m_ConstType) {
+      args.push_back(ConstTypeArgument(program, unit, param, type.m_Name.Str(),
                                        written[i], locals));
       if (HasThreadBail()) {
         return Type{};
       }
       continue;
     }
-    if (written[i].value) {
+    if (written[i].m_Value) {
       RecordThreadStop(src, "E0102",
-                       "type parameter '" + param.name + "' of '" + type.name +
+                       "type parameter '" + param.m_Name + "' of '" + type.m_Name +
                            "' takes a type, not a constant",
-                       written[i].span);
+                       written[i].m_Span);
       return Type{};
     }
-    const bool uninit_arg = program.is_lang_item(LangItem::Uninit, structure);
+    const bool uninit_arg = program.IsLangItem(LangItem::Uninit, structure);
     const UninitLinearArrayScope uninit_scope(uninit_arg);
-    auto arg = written[i].resolved ? written[i].type
-                                   : ResolveType(program, unit, written[i].type,
-                                                 written[i].span, locals);
+    auto arg = written[i].m_Resolved ? written[i].m_Type
+                                   : ResolveType(program, unit, written[i].m_Type,
+                                                 written[i].m_Span, locals);
     if (HasThreadBail()) {
       return Type{};
     }
-    if (arg.name == "void") {
-      VoidResultUse::Fail(program, src, written[i].span,
+    if (arg.m_Name == "void") {
+      VoidResultUse::Fail(program, src, written[i].m_Span,
                           ValueRequirement::TypeArgument);
       return Type{};
     }
-    if (!param.ref && !param.owned_bound && !param.fn_signature &&
-        stores_borrow(arg)) {
-      RejectBorrowedArgument(program, src, written[i].span, param, arg,
-                             type.name.str(), BoundOwner(program, generics),
+    if (!param.m_Ref && !param.m_OwnedBound && !param.m_FnSignature &&
+        StoresBorrow(arg)) {
+      RejectBorrowedArgument(program, src, written[i].m_Span, param, arg,
+                             type.m_Name.Str(), BoundOwner(program, generics),
                              false);
       if (HasThreadBail()) {
         return Type{};
       }
-    } else if (!param.ref && param.fn_signature && param.transfer_bound &&
-               stores_borrow(arg)) {
+    } else if (!param.m_Ref && param.m_FnSignature && param.m_TransferBound &&
+               StoresBorrow(arg)) {
       RecordThreadStop(
           src, diagnostic_rules::make_diagnostic(
                    src, diagnostic_rules::borrow_transfer_capture,
-                   written[i].span,
-                   "closure for '" + param.name + "' in '" + type.name.str() +
+                   written[i].m_Span,
+                   "closure for '" + param.m_Name + "' in '" + type.m_Name.Str() +
                        "' borrows its captures, but a Transfer closure may "
                        "outlive this frame (move them in with `fn [move x, "
                        "..]`)",
                    "pass-closure",
                    "Pass a closure whose captures own their data for the "
                    "lifetime of the task.",
-                   param.name));
+                   param.m_Name));
       return Type{};
     }
     // HX1.4 (L1418): a `<linear U>` parameter of the enclosing body counts too
     // (`let s: Shared<U>? = ..`, a `Box<U>` parameter), not only a linear
     // struct.
-    if (!param.linear &&
-        (arg.contains_linear() || HoldsLinearParameter(program, arg))) {
+    if (!param.m_Linear &&
+        (arg.ContainsLinear() || HoldsLinearParameter(program, arg))) {
       // DF.4a (D824 for types): a plain `T` may drop or leak a linear argument.
       std::string message = "type ";
-      message += display_diagnostic_type(program, arg);
+      message += DisplayDiagnosticType(program, arg);
       message += " is linear, but '";
-      message += param.name;
+      message += param.m_Name;
       message += "' in '";
-      message += type.name.str();
+      message += type.m_Name.Str();
       message += "' does not admit linear types (declare `<linear ";
-      message += param.name;
+      message += param.m_Name;
       message += ">`)";
-      RecordThreadStop(src, "E0126", message, written[i].span);
+      RecordThreadStop(src, "E0126", message, written[i].m_Span);
       return Type{};
     }
     args.push_back(std::move(arg));
@@ -263,16 +263,16 @@ Type ResolveTemplateType(Program& program, Unit& unit, const Type& type,
     // Program::alias_bound_checks.
     const bool bounded =
         std::ranges::any_of(generics, [](const GenericParam& p) {
-          return p.copy_bound || p.plain_bound || p.share_bound ||
-                 p.transfer_bound || p.reload_safe_bound || p.record_bound ||
-                 p.enum_bound || p.no_drop_bound || p.owned_bound ||
-                 p.fn_signature.has_value() || !p.interfaces.empty();
+          return p.m_CopyBound || p.m_PlainBound || p.m_ShareBound ||
+                 p.m_TransferBound || p.m_ReloadSafeBound || p.m_RecordBound ||
+                 p.m_EnumBound || p.m_NoDropBound || p.m_OwnedBound ||
+                 p.m_FnSignature.HasValue() || !p.m_Interfaces.empty();
         });
     const bool concrete = std::ranges::none_of(
         args, [](const Type& a) { return TypeMentionsParameter(a); });
-    if (bounded && !program.navigating) {
-      if (!concrete || program.instance_bounds_ready) {
-        CheckInstanceBounds(program, generics, args, alias->name, unit, span);
+    if (bounded && !program.m_Navigating) {
+      if (!concrete || program.m_InstanceBoundsReady) {
+        CheckInstanceBounds(program, generics, args, alias->m_Name, unit, span);
         if (HasThreadBail()) {
           return Type{};
         }
@@ -281,7 +281,7 @@ Type ResolveTemplateType(Program& program, Unit& unit, const Type& type,
           DeferNonInstanceTask();
           return Type{};
         }
-        program.alias_bound_checks.emplace_back(alias, args, &unit, span);
+        program.m_AliasBoundChecks.emplace_back(alias, args, &unit, span);
       }
     }
     return ExpandGenericAlias(program, OwnerUnit(program, *target), *alias,

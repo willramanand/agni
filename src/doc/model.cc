@@ -52,25 +52,25 @@ bool HasItem(const Module& module, std::string_view name) {
     return std::any_of(items.begin(), items.end(),
                        [&](const auto& item) { return item.name == name; });
   };
-  return named(module.functions) || named(module.structures) ||
-         named(module.enumerations) || named(module.constants) ||
-         named(module.aliases) || named(module.globals);
+  return named(module.m_Functions) || named(module.m_Structures) ||
+         named(module.m_Enumerations) || named(module.m_Constants) ||
+         named(module.m_Aliases) || named(module.m_Globals);
 }
 
 bool HasDataMember(const Module& module, const std::string& owner,
                    std::string_view member) {
-  for (const auto& structure : module.structures) {
-    if (structure.name == owner &&
-        std::any_of(structure.fields.begin(), structure.fields.end(),
-                    [&](const Field& field) { return field.name == member; })) {
+  for (const auto& structure : module.m_Structures) {
+    if (structure.m_Name == owner &&
+        std::any_of(structure.m_Fields.begin(), structure.m_Fields.end(),
+                    [&](const Field& field) { return field.m_Name == member; })) {
       return true;
     }
   }
-  for (const auto& enumeration : module.enumerations) {
-    if (enumeration.name == owner &&
+  for (const auto& enumeration : module.m_Enumerations) {
+    if (enumeration.m_Name == owner &&
         std::any_of(
-            enumeration.variants.begin(), enumeration.variants.end(),
-            [&](const Variant& variant) { return variant.name == member; })) {
+            enumeration.m_Variants.begin(), enumeration.m_Variants.end(),
+            [&](const Variant& variant) { return variant.m_Name == member; })) {
       return true;
     }
   }
@@ -96,17 +96,17 @@ std::optional<std::string> MemberName(const Module& module,
   }
   const Function* selected = nullptr;
   size_t matches = 0;
-  for (const auto& f : module.functions) {
-    if (f.name != method || !f.destructor_target.empty() || f.test) {
+  for (const auto& f : module.m_Functions) {
+    if (f.m_Name != method || !f.m_DestructorTarget.empty() || f.m_Test) {
       continue;
     }
     ++matches;
     if (qualified) {
-      if (f.conformance_qualifier &&
-          qualified_member_name(f) == owner + "." + std::string(member)) {
+      if (f.m_ConformanceQualifier &&
+          QualifiedMemberName(f) == owner + "." + std::string(member)) {
         selected = &f;
       }
-    } else if (!f.conformance_qualifier) {
+    } else if (!f.m_ConformanceQualifier) {
       return method.substr(owner.size() + 1) + (data ? "()" : "");
     }
   }
@@ -123,8 +123,8 @@ std::optional<std::string> MemberName(const Module& module,
 
 std::optional<size_t> UnitNamed(const Program& program,
                                 std::string_view dotted) {
-  for (size_t i = 0; i < program.units.size(); ++i) {
-    if (program.units[i]->module.name == dotted) {
+  for (size_t i = 0; i < program.m_Units.size(); ++i) {
+    if (program.m_Units[i]->m_Module.m_Name == dotted) {
       return i;
     }
   }
@@ -233,14 +233,14 @@ std::optional<std::string> ResolveLink(const Program& program, size_t from,
     }
     at = next + 2;
   }
-  const Unit& unit = *program.units[from];
+  const Unit& unit = *program.m_Units[from];
   // In package mode the loader names units `<package id>.<module>`
   // (modules/open_unit.cc), so a written `geo::shift` also looks for `<package
   // id>.geo` of the linking unit's package.
   auto module_unit = [&](std::string_view dotted) {
     auto found = UnitNamed(program, dotted);
-    if (!found && !unit.package_id.empty()) {
-      found = UnitNamed(program, unit.package_id + "." + std::string(dotted));
+    if (!found && !unit.m_PackageId.empty()) {
+      found = UnitNamed(program, unit.m_PackageId + "." + std::string(dotted));
     }
     return found;
   };
@@ -248,22 +248,22 @@ std::optional<std::string> ResolveLink(const Program& program, size_t from,
   std::string name;  // empty = the module itself
   if (segments.size() == 1) {
     const auto& only = segments[0];
-    if (HasItem(unit.module, only)) {
+    if (HasItem(unit.m_Module, only)) {
       found = from, name = only;
-    } else if (auto symbol = unit.imported_symbols.find(only);
-               symbol != unit.imported_symbols.end()) {
-      found = symbol->second.unit, name = symbol->second.name;
-    } else if (auto alias = unit.imports.find(only);
-               alias != unit.imports.end()) {
+    } else if (auto symbol = unit.m_ImportedSymbols.find(only);
+               symbol != unit.m_ImportedSymbols.end()) {
+      found = symbol->second.m_Unit, name = symbol->second.m_Name;
+    } else if (auto alias = unit.m_Imports.find(only);
+               alias != unit.m_Imports.end()) {
       found = alias->second;
     } else {
       found = module_unit(only);
     }
   } else {
     std::string full;
-    auto alias = unit.imports.find(segments[0]);
-    full = alias != unit.imports.end()
-               ? program.units[alias->second]->module.name
+    auto alias = unit.m_Imports.find(segments[0]);
+    full = alias != unit.m_Imports.end()
+               ? program.m_Units[alias->second]->m_Module.m_Name
                : segments[0];
     for (size_t i = 1; i < segments.size(); ++i) {
       full += "." + segments[i];
@@ -273,7 +273,7 @@ std::optional<std::string> ResolveLink(const Program& program, size_t from,
       auto dot = full.find_last_of('.');
       auto owner = module_unit(std::string_view(full).substr(0, dot));
       if (owner &&
-          HasItem(program.units[*owner]->module, full.substr(dot + 1))) {
+          HasItem(program.m_Units[*owner]->m_Module, full.substr(dot + 1))) {
         found = owner, name = full.substr(dot + 1);
       }
     }
@@ -281,8 +281,8 @@ std::optional<std::string> ResolveLink(const Program& program, size_t from,
   if (!found) {
     return std::nullopt;
   }
-  const Module& module = program.units[*found]->module;
-  std::string id = SpellModule(module.name);
+  const Module& module = program.m_Units[*found]->m_Module;
+  std::string id = SpellModule(module.m_Name);
   if (!name.empty()) {
     id += "::" + name;
   }
@@ -318,7 +318,7 @@ bool HasAnnotation(const std::vector<BuiltinAnnotation>& annotations,
                    std::string_view space, std::string_view name) {
   return std::any_of(annotations.begin(), annotations.end(),
                      [&](const BuiltinAnnotation& ann) {
-                       return ann.space == space && ann.name == name;
+                       return ann.m_Space == space && ann.m_Name == name;
                      });
 }
 
@@ -328,15 +328,15 @@ bool HasUserAnnotation(const std::vector<UserAnnotation>& annotations,
   const std::string scoped = std::string(space) + "::" + std::string(name);
   return std::any_of(annotations.begin(), annotations.end(),
                      [&](const UserAnnotation& ann) {
-                       return ann.path == dotted || ann.path == scoped;
+                       return ann.m_Path == dotted || ann.m_Path == scoped;
                      });
 }
 
 std::optional<int> IntegerBitWidth(const Type& t) {
-  if (t.form != Type::Named || t.args) {
+  if (t.m_Form != Type::Form::Named || t.m_Args) {
     return std::nullopt;
   }
-  const auto n = t.name.str();
+  const auto n = t.m_Name.Str();
   if (n == "i8" || n == "u8") {
     return 8;
   }
@@ -368,10 +368,10 @@ bool IsFloatName(std::string_view n) {
 }
 
 bool IsIntegerType(const Type& t) {
-  if (t.form != Type::Named || t.args) {
+  if (t.m_Form != Type::Form::Named || t.m_Args) {
     return false;
   }
-  const auto n = t.name.str();
+  const auto n = t.m_Name.Str();
   return IntegerBitWidth(t).has_value() || n == "c_short" || n == "c_ushort" ||
          n == "c_schar" || n == "c_uchar" || n == "c_char";
 }
@@ -386,44 +386,44 @@ bool IsPanickingBinaryOp(std::string_view op, const Type& operand_type) {
 }
 
 bool BinaryCannotPanic(const Expr& e) {
-  if (e.args.size() < 2) {
+  if (e.m_Args.size() < 2) {
     return false;
   }
-  const auto& lhs = *e.args[0];
-  const auto& rhs = *e.args[1];
-  if (e.text == "/" || e.text == "%") {
-    if (!rhs.constant || *rhs.constant == 0) {
+  const auto& lhs = *e.m_Args[0];
+  const auto& rhs = *e.m_Args[1];
+  if (e.m_Text == "/" || e.m_Text == "%") {
+    if (!rhs.m_Constant || *rhs.m_Constant == 0) {
       return false;
     }
     const bool signed_lhs =
-        lhs.type.form == Type::Named && IsSignedIntName(lhs.type.name.str());
-    if (signed_lhs && *rhs.constant == -1) {
-      return static_cast<bool>(lhs.constant);
+        lhs.m_Type.m_Form == Type::Form::Named && IsSignedIntName(lhs.m_Type.m_Name.Str());
+    if (signed_lhs && *rhs.m_Constant == -1) {
+      return static_cast<bool>(lhs.m_Constant);
     }
     return true;
   }
-  if (e.text == "<<" || e.text == ">>") {
-    const auto bits = IntegerBitWidth(lhs.type);
-    if (!bits || !rhs.constant) {
+  if (e.m_Text == "<<" || e.m_Text == ">>") {
+    const auto bits = IntegerBitWidth(lhs.m_Type);
+    if (!bits || !rhs.m_Constant) {
       return false;
     }
-    return *rhs.constant >= 0 && *rhs.constant < static_cast<Wide>(*bits);
+    return *rhs.m_Constant >= 0 && *rhs.m_Constant < static_cast<Wide>(*bits);
   }
   return false;
 }
 
 bool CastMayPanic(const Expr& e) {
-  if (e.args.empty()) {
+  if (e.m_Args.empty()) {
     return false;
   }
-  const Type& src = e.args[0]->type;
-  const Type& dst = e.type;
-  if (e.redundant_cast) {
+  const Type& src = e.m_Args[0]->m_Type;
+  const Type& dst = e.m_Type;
+  if (e.m_RedundantCast) {
     return false;
   }
-  if (src.form == Type::Named && dst.form == Type::Named) {
-    const auto sn = src.name.str();
-    const auto dn = dst.name.str();
+  if (src.m_Form == Type::Form::Named && dst.m_Form == Type::Form::Named) {
+    const auto sn = src.m_Name.Str();
+    const auto dn = dst.m_Name.Str();
     if (sn == dn) {
       return false;
     }
@@ -438,7 +438,7 @@ bool CastMayPanic(const Expr& e) {
       if (*db > *sb && (ss == ds || (!ss && ds))) {
         return false;
       }
-      if (e.args[0]->constant) {
+      if (e.m_Args[0]->m_Constant) {
         return false;
       }
       return true;
@@ -510,23 +510,23 @@ bool IsBlockingExternSymbol(std::string_view name) {
 }
 
 const Type* StripWrappers(const Type* type) {
-  while (type && (type->reference() || type->form == Type::Optional ||
-                  type->form == Type::Owner)) {
-    type = type->element.get();
+  while (type && (type->Reference() || type->m_Form == Type::Form::Optional ||
+                  type->m_Form == Type::Form::Owner)) {
+    type = type->m_Element.get();
   }
   return type;
 }
 
 ThreadContract ThreadFromSignature(const Function& fn) {
-  if (HasAnnotation(fn.annotations, "task", "local") ||
-      HasUserAnnotation(fn.user_annotations, "task", "local")) {
+  if (HasAnnotation(fn.m_Annotations, "task", "local") ||
+      HasUserAnnotation(fn.m_UserAnnotations, "task", "local")) {
     return ThreadContract::kLocal;
   }
   bool transfer_only =
-      HasAnnotation(fn.annotations, "task", "no_share") ||
-      HasUserAnnotation(fn.user_annotations, "task", "no_share");
-  if (fn.async_op) {
-    const auto op_caps = fn.async_op->type.caps();
+      HasAnnotation(fn.m_Annotations, "task", "no_share") ||
+      HasUserAnnotation(fn.m_UserAnnotations, "task", "no_share");
+  if (fn.m_AsyncOp) {
+    const auto op_caps = fn.m_AsyncOp->m_Type.Caps();
     if (!op_caps.m_Transfer) {
       return ThreadContract::kLocal;
     }
@@ -539,23 +539,23 @@ ThreadContract ThreadFromSignature(const Function& fn) {
     if (!unwrapped) {
       return false;
     }
-    const auto c = unwrapped->caps();
+    const auto c = unwrapped->Caps();
     if (!c.m_Transfer) {
       return true;
     }
-    if (raw.form == Type::SharedReference && !c.m_Share) {
+    if (raw.m_Form == Type::Form::SharedReference && !c.m_Share) {
       transfer_only = true;
     }
-    if (fn.async_function && !c.m_Share) {
+    if (fn.m_AsyncFunction && !c.m_Share) {
       transfer_only = true;
     }
     return false;
   };
-  if (inspect_type(fn.result)) {
+  if (inspect_type(fn.m_Result)) {
     return ThreadContract::kLocal;
   }
-  for (const auto& param : fn.parameters) {
-    if (inspect_type(param.type)) {
+  for (const auto& param : fn.m_Parameters) {
+    if (inspect_type(param.m_Type)) {
       return ThreadContract::kLocal;
     }
   }
@@ -628,8 +628,8 @@ class ContractAnalyzer {
     card.thread = ThreadFromSignature(fn);
 
     const std::string sym = NormalizeSymbolName(
-        fn.link_name.empty() ? std::string_view(fn.name)
-                             : std::string_view(fn.link_name));
+        fn.m_LinkName.empty() ? std::string_view(fn.m_Name)
+                             : std::string_view(fn.m_LinkName));
     if (IsAllocatingSymbol(sym)) {
       MergeLevel(card.alloc, ContractLevel::kYes, false);
     }
@@ -643,18 +643,18 @@ class ContractAnalyzer {
       MergeLevel(card.blocks, ContractLevel::kMay, false);
     }
 
-    if (fn.builtin) {
-      const auto family = program_.builtin_family(fn);
+    if (fn.m_Builtin) {
+      const auto family = program_.BuiltinFamily(fn);
       if (family == BuiltinFamily::Memory &&
-          (fn.name == "alloc" || fn.name == "realloc")) {
+          (fn.m_Name == "alloc" || fn.m_Name == "realloc")) {
         card.alloc = ContractLevel::kYes;
       }
-    } else if (fn.c_abi != Function::CAbi::Extern) {
-      if (fn.body) {
-        WalkStmt(*fn.body, card, false);
+    } else if (fn.m_CAbi != Function::CAbi::Extern) {
+      if (fn.m_Body) {
+        WalkStmt(*fn.m_Body, card, false);
       }
-      if (fn.async_poll && fn.async_poll->body) {
-        WalkStmt(*fn.async_poll->body, card, true);
+      if (fn.m_AsyncPoll && fn.m_AsyncPoll->m_Body) {
+        WalkStmt(*fn.m_AsyncPoll->m_Body, card, true);
       }
     }
 
@@ -673,20 +673,20 @@ class ContractAnalyzer {
   }
 
   void WalkExpr(const Expr& e, ContractCard& card, bool conditional) {
-    switch (e.kind) {
+    switch (e.m_Kind) {
       case Expr::New:
         MergeLevel(card.alloc, ContractLevel::kYes, conditional);
         break;
       case Expr::Binary:
-        if (IsPanickingBinaryOp(e.text,
-                                e.args.empty() ? e.type : e.args[0]->type) &&
+        if (IsPanickingBinaryOp(e.m_Text,
+                                e.m_Args.empty() ? e.m_Type : e.m_Args[0]->m_Type) &&
             !BinaryCannotPanic(e)) {
           MergeLevel(card.panics, ContractLevel::kMay, conditional);
         }
         break;
       case Expr::Unary:
-        if (e.text == "-" && e.type.form == Type::Named &&
-            IsSignedIntName(e.type.name.str())) {
+        if (e.m_Text == "-" && e.m_Type.m_Form == Type::Form::Named &&
+            IsSignedIntName(e.m_Type.m_Name.Str())) {
           MergeLevel(card.panics, ContractLevel::kMay, conditional);
         }
         break;
@@ -700,16 +700,16 @@ class ContractAnalyzer {
         MergeLevel(card.panics, ContractLevel::kMay, conditional);
         break;
       case Expr::PointerMethod:
-        if (e.text == "alloc" || e.text == "realloc") {
+        if (e.m_Text == "alloc" || e.m_Text == "realloc") {
           MergeLevel(card.alloc, ContractLevel::kYes, conditional);
-        } else if (e.text == "assert" || e.text == "debug_assert") {
+        } else if (e.m_Text == "assert" || e.m_Text == "debug_assert") {
           MergeLevel(card.panics, ContractLevel::kMay, conditional);
         }
         break;
       case Expr::Call:
       case Expr::MethodCall: {
         const std::string_view link =
-            e.link_name.Empty() ? std::string_view{} : e.link_name.Str();
+            e.m_LinkName.Empty() ? std::string_view{} : e.m_LinkName.Str();
         if (!link.empty()) {
           const std::string sym = NormalizeSymbolName(link);
           if (IsAllocatingSymbol(sym)) {
@@ -727,13 +727,13 @@ class ContractAnalyzer {
           }
         }
 
-        if (e.dyn_slot == Expr::fn_pointer_slot) {
+        if (e.m_DynSlot == Expr::k_FnPointerSlot) {
           MergeLevel(card.alloc, ContractLevel::kMay, conditional);
           MergeLevel(card.panics, ContractLevel::kMay, conditional);
-        } else if (e.bound_interface || e.dyn_interface) {
+        } else if (e.m_BoundInterface || e.m_DynInterface) {
           const Interface* iface =
-              e.bound_interface ? e.bound_interface : e.dyn_interface;
-          const std::string_view iname = iface->name;
+              e.m_BoundInterface ? e.m_BoundInterface : e.m_DynInterface;
+          const std::string_view iname = iface->m_Name;
           if (iname == "Allocator") {
             MergeLevel(card.alloc, ContractLevel::kMay, conditional);
           } else if (iname == "Read" || iname == "Write" || iname == "Flush" ||
@@ -748,8 +748,8 @@ class ContractAnalyzer {
         }
 
         const Function* target = nullptr;
-        if (e.instance_call && e.instance_call->generic) {
-          target = e.instance_call->generic;
+        if (e.m_InstanceCall && e.m_InstanceCall->m_Generic) {
+          target = e.m_InstanceCall->m_Generic;
         } else if (!link.empty()) {
           if (auto found = index_.by_link_name.find(link);
               found != index_.by_link_name.end()) {
@@ -760,10 +760,10 @@ class ContractAnalyzer {
           // Uninstantiated generic template bodies store the written callee on
           // `e.text` (MethodCall / synthetic Call) or `e.args[0]->text` (parsed
           // Call).
-          std::string_view call_text = e.text;
-          if (call_text.empty() && e.kind == Expr::Call && !e.args.empty() &&
-              e.args[0]) {
-            call_text = e.args[0]->text;
+          std::string_view call_text = e.m_Text;
+          if (call_text.empty() && e.m_Kind == Expr::Call && !e.m_Args.empty() &&
+              e.m_Args[0]) {
+            call_text = e.m_Args[0]->m_Text;
           }
           if (!call_text.empty()) {
             const bool is_alloc_fn =
@@ -812,28 +812,28 @@ class ContractAnalyzer {
         break;
       }
       case Expr::Match:
-        for (const auto& arg : e.args) {
+        for (const auto& arg : e.m_Args) {
           if (arg) {
             WalkExpr(*arg, card, conditional);
           }
         }
-        for (const auto& arm : e.arms) {
+        for (const auto& arm : e.m_Arms) {
           if (!arm) {
             continue;
           }
-          if (arm->guard) {
-            WalkExpr(*arm->guard, card, true);
+          if (arm->m_Guard) {
+            WalkExpr(*arm->m_Guard, card, true);
           }
-          if (arm->expr) {
-            WalkExpr(*arm->expr, card, true);
+          if (arm->m_Expr) {
+            WalkExpr(*arm->m_Expr, card, true);
           }
-          if (arm->body) {
-            WalkStmt(*arm->body, card, true);
+          if (arm->m_Body) {
+            WalkStmt(*arm->m_Body, card, true);
           }
         }
         return;
       case Expr::Try:
-        for (const auto& arg : e.args) {
+        for (const auto& arg : e.m_Args) {
           if (arg) {
             WalkExpr(*arg, card, conditional);
           }
@@ -842,53 +842,53 @@ class ContractAnalyzer {
       default:
         break;
     }
-    for (const auto& arg : e.args) {
+    for (const auto& arg : e.m_Args) {
       if (arg) {
         WalkExpr(*arg, card, conditional);
       }
     }
-    for (const auto& arm : e.arms) {
+    for (const auto& arm : e.m_Arms) {
       if (!arm) {
         continue;
       }
-      if (arm->guard) {
-        WalkExpr(*arm->guard, card, true);
+      if (arm->m_Guard) {
+        WalkExpr(*arm->m_Guard, card, true);
       }
-      if (arm->expr) {
-        WalkExpr(*arm->expr, card, true);
+      if (arm->m_Expr) {
+        WalkExpr(*arm->m_Expr, card, true);
       }
-      if (arm->body) {
-        WalkStmt(*arm->body, card, true);
+      if (arm->m_Body) {
+        WalkStmt(*arm->m_Body, card, true);
       }
     }
   }
 
   static bool HasTryOrEarlyReturn(const Stmt& st) {
-    if (st.kind == Stmt::Return || st.kind == Stmt::Break ||
-        st.kind == Stmt::Continue) {
+    if (st.m_Kind == Stmt::Return || st.m_Kind == Stmt::Break ||
+        st.m_Kind == Stmt::Continue) {
       return true;
     }
-    return st.expr && st.expr->kind == Expr::Try;
+    return st.m_Expr && st.m_Expr->m_Kind == Expr::Try;
   }
 
   void WalkStmt(const Stmt& st, ContractCard& card, bool conditional) {
-    if (st.place) {
-      WalkExpr(*st.place, card, conditional);
+    if (st.m_Place) {
+      WalkExpr(*st.m_Place, card, conditional);
     }
-    if (st.expr) {
-      WalkExpr(*st.expr, card, conditional);
+    if (st.m_Expr) {
+      WalkExpr(*st.m_Expr, card, conditional);
     }
-    if (st.condition) {
-      WalkExpr(*st.condition, card, conditional);
+    if (st.m_Condition) {
+      WalkExpr(*st.m_Condition, card, conditional);
     }
-    if (st.kind == Stmt::Assign && st.place &&
-        IsPanickingBinaryOp(st.op.Str(), st.place->type)) {
+    if (st.m_Kind == Stmt::Assign && st.m_Place &&
+        IsPanickingBinaryOp(st.m_Op.Str(), st.m_Place->m_Type)) {
       MergeLevel(card.panics, ContractLevel::kMay, conditional);
     }
-    switch (st.kind) {
+    switch (st.m_Kind) {
       case Stmt::Block: {
         bool saw_exit = conditional;
-        for (const auto& child : st.statements) {
+        for (const auto& child : st.m_Statements) {
           if (!child) {
             continue;
           }
@@ -901,39 +901,39 @@ class ContractAnalyzer {
       }
       case Stmt::If:
       case Stmt::IfLet:
-        if (st.body) {
-          WalkStmt(*st.body, card, true);
+        if (st.m_Body) {
+          WalkStmt(*st.m_Body, card, true);
         }
-        if (st.otherwise) {
-          WalkStmt(*st.otherwise, card, true);
+        if (st.m_Otherwise) {
+          WalkStmt(*st.m_Otherwise, card, true);
         }
         return;
       case Stmt::While:
       case Stmt::For:
       case Stmt::ConstFor:
-        if (st.init) {
-          WalkStmt(*st.init, card, conditional);
+        if (st.m_Init) {
+          WalkStmt(*st.m_Init, card, conditional);
         }
-        if (st.increment) {
-          WalkStmt(*st.increment, card, true);
+        if (st.m_Increment) {
+          WalkStmt(*st.m_Increment, card, true);
         }
-        if (st.body) {
-          WalkStmt(*st.body, card, true);
+        if (st.m_Body) {
+          WalkStmt(*st.m_Body, card, true);
         }
         return;
       case Stmt::Defer:
-        if (st.body) {
-          WalkStmt(*st.body, card, conditional);
+        if (st.m_Body) {
+          WalkStmt(*st.m_Body, card, conditional);
         }
         return;
       default:
-        if (st.body) {
-          WalkStmt(*st.body, card, conditional);
+        if (st.m_Body) {
+          WalkStmt(*st.m_Body, card, conditional);
         }
-        if (st.otherwise) {
-          WalkStmt(*st.otherwise, card, true);
+        if (st.m_Otherwise) {
+          WalkStmt(*st.m_Otherwise, card, true);
         }
-        for (const auto& child : st.statements) {
+        for (const auto& child : st.m_Statements) {
           if (child) {
             WalkStmt(*child, card, conditional);
           }
@@ -947,19 +947,19 @@ class ContractAnalyzer {
 
 ContractIndex BuildContractIndex(const Program& program) {
   ContractIndex index;
-  for (const auto& unit : program.units) {
+  for (const auto& unit : program.m_Units) {
     if (!unit) {
       continue;
     }
-    for (const auto& fn : unit->module.functions) {
-      if (!fn.link_name.empty()) {
-        index.by_link_name.try_emplace(fn.link_name, &fn);
+    for (const auto& fn : unit->m_Module.m_Functions) {
+      if (!fn.m_LinkName.empty()) {
+        index.by_link_name.try_emplace(fn.m_LinkName, &fn);
       }
     }
   }
-  for (const auto& poll : program.async_polls) {
-    if (poll && !poll->link_name.empty()) {
-      index.by_link_name.try_emplace(poll->link_name, poll.get());
+  for (const auto& poll : program.m_AsyncPolls) {
+    if (poll && !poll->m_LinkName.empty()) {
+      index.by_link_name.try_emplace(poll->m_LinkName, poll.get());
     }
   }
   return index;

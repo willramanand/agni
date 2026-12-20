@@ -45,7 +45,7 @@ void IncludeCallers(std::unordered_set<const Function*>& reachable, const Generi
             }
             for (const auto& edge : edges)
             {
-                if (reachable.contains(edge.callee))
+                if (reachable.contains(edge.m_Callee))
                 {
                     reachable.insert(caller);
                     grew = true;
@@ -90,15 +90,15 @@ void ConstForChecks::Check(std::span<const ConcreteGenericCall> calls) const
         }
         if (cached_pass)
         {
-            ++m_Program.instance_verdict_checker_hits;
+            ++m_Program.m_InstanceVerdictCheckerHits;
             continue;
         }
-        if (!m_Program.verified_instance_verdicts.empty())
+        if (!m_Program.m_VerifiedInstanceVerdicts.empty())
         {
-            ++m_Program.instance_verdict_checker_misses;
+            ++m_Program.m_InstanceVerdictCheckerMisses;
         }
         const auto outcome = RecoverNonThrowing(
-            *call.unit->source,
+            *call.unit->m_Source,
             [&]
             {
                 struct CallStep
@@ -116,7 +116,7 @@ void ConstForChecks::Check(std::span<const ConcreteGenericCall> calls) const
                     std::string argsKey;
                     for (const auto& a : currentArgs)
                     {
-                        argsKey += display_type(a) + ',';
+                        argsKey += DisplayType(a) + ',';
                     }
                     if (!visited.emplace(fn, argsKey).second)
                     {
@@ -133,7 +133,7 @@ void ConstForChecks::Check(std::span<const ConcreteGenericCall> calls) const
                     {
                         for (const auto& req : k_FoundRequirements->second)
                         {
-                            const Type target = SubstituteGeneric(m_Program, *fn, req.target, bound);
+                            const Type target = SubstituteGeneric(m_Program, *fn, req.m_Target, bound);
                             if (HasThreadBail())
                             {
                                 return;
@@ -145,7 +145,7 @@ void ConstForChecks::Check(std::span<const ConcreteGenericCall> calls) const
                             // Reconstruct the first path to this instance only on a bound miss.
                             const auto context = [&]
                             {
-                                std::string prefix = "in call to '" + call.fn->name + "'";
+                                std::string prefix = "in call to '" + call.fn->m_Name + "'";
                                 if (pos != 0)
                                 {
                                     std::vector<const Function*> chain;
@@ -153,16 +153,16 @@ void ConstForChecks::Check(std::span<const ConcreteGenericCall> calls) const
                                     {
                                         chain.push_back(worklist[i].fn);
                                     }
-                                    prefix += " (instantiation chain: " + call.fn->name;
+                                    prefix += " (instantiation chain: " + call.fn->m_Name;
                                     for (auto it = chain.rbegin(); it != chain.rend(); ++it)
                                     {
-                                        prefix += " -> " + (*it)->name;
+                                        prefix += " -> " + (*it)->m_Name;
                                     }
                                     prefix += ')';
                                 }
                                 return prefix;
                             };
-                            CheckConstForTarget(m_Program, req, target, *call.unit->source, call.call_span,
+                            CheckConstForTarget(m_Program, req, target, *call.unit->m_Source, call.call_span,
                                                 context);
                             if (HasThreadBail())
                             {
@@ -174,13 +174,13 @@ void ConstForChecks::Check(std::span<const ConcreteGenericCall> calls) const
                     {
                         for (const auto& edge : k_FoundEdges->second)
                         {
-                            if (!m_Reaches.contains(edge.callee))
+                            if (!m_Reaches.contains(edge.m_Callee))
                             {
                                 continue;
                             }
                             std::vector<Type> nextArgs;
-                            nextArgs.reserve(edge.args.size());
-                            for (const auto& a : edge.args)
+                            nextArgs.reserve(edge.m_Args.size());
+                            for (const auto& a : edge.m_Args)
                             {
                                 nextArgs.push_back(SubstituteGeneric(m_Program, *fn, a, bound));
                                 if (HasThreadBail())
@@ -188,7 +188,7 @@ void ConstForChecks::Check(std::span<const ConcreteGenericCall> calls) const
                                     return;
                                 }
                             }
-                            worklist.push_back({edge.callee, std::move(nextArgs), pos});
+                            worklist.push_back({edge.m_Callee, std::move(nextArgs), pos});
                         }
                     }
                 }
@@ -202,13 +202,13 @@ void ConstForChecks::Check(std::span<const ConcreteGenericCall> calls) const
 DeferredReferenceChecks::DeferredReferenceChecks(Program& program, const GenericCallEdges& edges)
     : m_Program(program), m_Edges(edges)
 {
-    for (const auto& unit : program.units)
+    for (const auto& unit : program.m_Units)
     {
         if (!unit)
         {
             continue;
         }
-        for (const auto& f : unit->module.functions)
+        for (const auto& f : unit->m_Module.m_Functions)
         {
             if (IsDeferredParamRefResult(f))
             {
@@ -232,7 +232,7 @@ void DeferredReferenceChecks::Check(std::span<const ConcreteGenericCall> calls) 
             continue;
         }
         const auto outcome = RecoverNonThrowing(
-            *call.unit->source,
+            *call.unit->m_Source,
             [&]
             {
                 std::vector<std::pair<const Function*, std::vector<Type>>> worklist{{call.fn, call.args}};
@@ -243,7 +243,7 @@ void DeferredReferenceChecks::Check(std::span<const ConcreteGenericCall> calls) 
                     std::string argsKey;
                     for (const auto& a : currentArgs)
                     {
-                        argsKey += display_type(a) + ',';
+                        argsKey += DisplayType(a) + ',';
                     }
                     if (!visited.emplace(fn, argsKey).second)
                     {
@@ -257,14 +257,14 @@ void DeferredReferenceChecks::Check(std::span<const ConcreteGenericCall> calls) 
                     }
                     if (pos > 0 && m_Deferred.contains(fn))
                     {
-                        const Type k_SubstitutedResult = SubstituteGeneric(m_Program, *fn, fn->result, bound);
+                        const Type k_SubstitutedResult = SubstituteGeneric(m_Program, *fn, fn->m_Result, bound);
                         if (HasThreadBail())
                         {
                             return;
                         }
                         if (!TypeMentionsParameter(k_SubstitutedResult))
                         {
-                            ValidateInstantiatedBorrowResult(m_Program, *call.unit->source, call.call_span, *fn,
+                            ValidateInstantiatedBorrowResult(m_Program, *call.unit->m_Source, call.call_span, *fn,
                                                              k_SubstitutedResult);
                             if (HasThreadBail())
                             {
@@ -276,13 +276,13 @@ void DeferredReferenceChecks::Check(std::span<const ConcreteGenericCall> calls) 
                     {
                         for (const auto& edge : k_FoundEdges->second)
                         {
-                            if (!m_Reaches.contains(edge.callee))
+                            if (!m_Reaches.contains(edge.m_Callee))
                             {
                                 continue;
                             }
                             std::vector<Type> nextArgs;
-                            nextArgs.reserve(edge.args.size());
-                            for (const auto& a : edge.args)
+                            nextArgs.reserve(edge.m_Args.size());
+                            for (const auto& a : edge.m_Args)
                             {
                                 nextArgs.push_back(SubstituteGeneric(m_Program, *fn, a, bound));
                                 if (HasThreadBail())
@@ -290,7 +290,7 @@ void DeferredReferenceChecks::Check(std::span<const ConcreteGenericCall> calls) 
                                     return;
                                 }
                             }
-                            worklist.emplace_back(edge.callee, std::move(nextArgs));
+                            worklist.emplace_back(edge.m_Callee, std::move(nextArgs));
                         }
                     }
                 }

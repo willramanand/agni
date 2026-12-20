@@ -49,38 +49,38 @@ void TestScalarBoundaries() {
 }
 void TestProduct() {
   const auto program = testing::CheckModule("struct Pair{a:bool;b:bool;}");
-  const auto& type = program.units[0]->module.structures[0].type;
+  const auto& type = program.m_Units[0]->m_Module.m_Structures[0].m_Type;
   const Space space(program);
   MatchPattern pattern;
-  pattern.kind = MatchPattern::Kind::Struct;
+  pattern.m_Kind = MatchPattern::Kind::Struct;
   auto flag = std::make_shared<MatchPattern>();
-  flag->kind = MatchPattern::Kind::Bool;
-  flag->bool_val = true;
-  pattern.entries.push_back({"b", {}, flag});
+  flag->m_Kind = MatchPattern::Kind::Bool;
+  flag->m_BoolVal = true;
+  pattern.m_Entries.push_back({"b", {}, flag});
   const Pat yes = space.Lower(pattern, type);
   const std::array columns = {type};
   const auto missing = space.Missing({{yes}}, columns);
   Require(missing && missing->at(0) == "Pair { b: false, .. }",
           "missing product fields rendered incorrectly");
-  flag->bool_val = false;
+  flag->m_BoolVal = false;
   const Pat no = space.Lower(pattern, type);
   Require(!space.Missing({{yes}, {no}}, columns),
           "two disjoint product rows did not cover");
 }
 void TestVariants() {
   auto program = testing::CheckModule("enum Mode{off,on,gone}");
-  auto& sum = program.units[0]->module.enumerations[0];
-  sum.variants[2].inactive = true;
+  auto& sum = program.m_Units[0]->m_Module.m_Enumerations[0];
+  sum.m_Variants[2].m_Inactive = true;
   const Space space(program);
-  const std::array columns = {sum.type};
+  const std::array columns = {sum.m_Type};
   MatchPattern pat;
-  pat.kind = MatchPattern::Kind::Variant;
-  pat.name = ".off";
-  const Pat off = space.Lower(pat, sum.type);
+  pat.m_Kind = MatchPattern::Kind::Variant;
+  pat.m_Name = ".off";
+  const Pat off = space.Lower(pat, sum.m_Type);
   const auto missing = space.Missing({{off}}, columns);
   Require(missing && missing->at(0) == ".on", "wrong missing variant");
-  pat.name = ".on";
-  Require(!space.Missing({{off}, {space.Lower(pat, sum.type)}}, columns),
+  pat.m_Name = ".on";
+  Require(!space.Missing({{off}, {space.Lower(pat, sum.m_Type)}}, columns),
           "inactive variant required");
   Require(!space.Missing({{Pat{}}}, columns), "wildcard did not cover");
 }

@@ -4,31 +4,40 @@
 
 #include "model/Ast.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
-bool ContainsConstFor(const Stmt& st) {
-  if (st.kind == Stmt::ConstFor) {
-    return true;
-  }
-  for (const auto& s : st.statements) {
-    if (s && ContainsConstFor(*s)) {
-      return true;
-    }
-  }
-  for (const Stmt* s :
-       {st.body.get(), st.otherwise.get(), st.init.get(), st.increment.get()}) {
-    if (s && ContainsConstFor(*s)) {
-      return true;
-    }
-  }
-  if (st.expr) {
-    for (const auto& arm : st.expr->arms) {
-      if (arm->body && ContainsConstFor(*arm->body)) {
+auto ContainsConstFor(const Stmt& st) -> bool
+{
+    if (st.m_Kind == Stmt::ConstFor)
+    {
         return true;
-      }
     }
-  }
-  return false;
+    for (const auto& s : st.m_Statements)
+    {
+        if (s && ContainsConstFor(*s))
+        {
+            return true;
+        }
+    }
+    for (const Stmt* s : {st.m_Body.Get(), st.m_Otherwise.Get(), st.m_Init.Get(), st.m_Increment.Get()})
+    {
+        if (s && ContainsConstFor(*s))
+        {
+            return true;
+        }
+    }
+    if (st.m_Expr)
+    {
+        for (const auto& arm : st.m_Expr->m_Arms)
+        {
+            if (arm->m_Body && ContainsConstFor(*arm->m_Body))
+            {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
-}  // namespace Agni
+} // namespace Agni

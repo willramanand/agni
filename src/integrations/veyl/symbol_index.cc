@@ -128,7 +128,7 @@ std::vector<Token> UixTokens(std::string_view text) {
           ++i;
         }
       }
-      result.push_back({"", {start, i}, Token::kText});
+      result.push_back({"", {start, i}, Token::Text});
       continue;
     }
     if (c == '<' && expr == 0 && !control &&
@@ -169,7 +169,7 @@ std::vector<Token> UixTokens(std::string_view text) {
     }
     result.push_back({std::string(text.substr(start, i - start)),
                       {start, i},
-                      Letter(c) ? Token::kWord : Token::kSymbol});
+                      Letter(c) ? Token::Word : Token::Symbol});
   }
   return result;
 }
@@ -179,10 +179,10 @@ struct File {
   std::vector<Token> tokens;
   const std::string& Word(size_t index) const {
     static const std::string kEmpty;
-    return index < tokens.size() ? tokens[index].text : kEmpty;
+    return index < tokens.size() ? tokens[index].m_Text : kEmpty;
   }
   Position At(size_t index, size_t offset = 0) const {
-    const auto span = tokens[index].span;
+    const auto span = tokens[index].m_Span;
     return {path, span.m_Start + offset, span.m_End};
   }
   std::string DeclaredUnit() const {
@@ -207,11 +207,11 @@ struct File {
     }
     auto token = std::lower_bound(
         tokens.begin(), tokens.end(), static_cast<size_t>(start),
-        [](const Token& item, size_t byte) { return item.span.m_Start < byte; });
-    for (; token != tokens.end() && token->span.m_End <= static_cast<size_t>(end);
+        [](const Token& item, size_t byte) { return item.m_Span.m_Start < byte; });
+    for (; token != tokens.end() && token->m_Span.m_End <= static_cast<size_t>(end);
          ++token) {
-      if (token->kind == Token::kWord && token->text == name) {
-        return Position{path, token->span.m_Start, token->span.m_End};
+      if (token->m_Kind == Token::Word && token->m_Text == name) {
+        return Position{path, token->m_Span.m_Start, token->m_Span.m_End};
       }
     }
     return {};
@@ -473,9 +473,9 @@ struct Index {
       if (name == "}" && --depth <= 0) {
         callable.clear();
       }
-      if (name == "<" && f.tokens[i].kind == Token::kSymbol &&
+      if (name == "<" && f.tokens[i].m_Kind == Token::Symbol &&
           (w(i + 1) == "/" ||
-           (i + 1 < f.tokens.size() && f.tokens[i + 1].kind == Token::kWord)) &&
+           (i + 1 < f.tokens.size() && f.tokens[i + 1].m_Kind == Token::Word)) &&
           w(i - 1) != "list" && w(i - 1) != "model") {
         in_tag = true;
         tag_depth = depth;
@@ -491,7 +491,7 @@ struct Index {
         }
         continue;
       }
-      if (f.tokens[i].kind != Token::kWord || w(i - 1) == "@") {
+      if (f.tokens[i].m_Kind != Token::Word || w(i - 1) == "@") {
         continue;
       }
       if (in_tag && depth == tag_depth && w(i + 1) == "=") {
@@ -643,7 +643,7 @@ struct Index {
         }
         continue;
       }
-      if (tokens[i].kind != Token::kWord) {
+      if (tokens[i].m_Kind != Token::Word) {
         continue;
       }
       if (name == "fn") {

@@ -2,11 +2,19 @@
 
 #include "source/Span.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
-struct Trivia {
-  enum Kind { kWhitespace, kLineComment, kBlockComment, kByteOrderMark } kind;
-  Span span;
+struct Trivia
+{
+    enum Kind
+    {
+        Whitespace,
+        LineComment,
+        BlockComment,
+        ByteOrderMark
+    } m_Kind;
+    Span m_Span;
 };
 
-}  // namespace Agni
+} // namespace Agni

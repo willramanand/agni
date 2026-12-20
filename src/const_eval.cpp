@@ -41,11 +41,11 @@ Outcome call(const Function& f, const std::vector<Wide>& args, const Resolve& re
              const Generics* generics, std::vector<Type> type_args) {
     internal::Machine machine{resolve};
     machine.generics = generics;
-    if (!f.generics.empty() && (!generics || type_args.size() != f.generics.size())) {
+    if (!f.m_Generics.empty() && (!generics || type_args.size() != f.m_Generics.size())) {
         return {std::nullopt, std::nullopt,
-                "a generic const fn call cannot run here at compile time", f.span};
+                "a generic const fn call cannot run here at compile time", f.m_Span};
     }
-    Value v = machine.invoke(f, {args.begin(), args.end()}, f.span, std::move(type_args));
+    Value v = machine.invoke(f, {args.begin(), args.end()}, f.m_Span, std::move(type_args));
     if (machine.failure) {
         return {std::nullopt, std::nullopt, std::move(machine.failure->why), machine.failure->at};
     }

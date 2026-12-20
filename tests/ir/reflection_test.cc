@@ -36,21 +36,21 @@ void CheckFailure(const Program& program, const Type& type,
 }
 
 void CheckFields(Program& program, Structure& record, const Type& type) {
-  record.fields.push_back({"private", Type("i32"), {}, false});
-  record.fields.push_back({"count", Type("u32"), {}, true});
-  record.fields.push_back(
+  record.m_Fields.push_back({"private", Type("i32"), {}, false});
+  record.m_Fields.push_back({"count", Type("u32"), {}, true});
+  record.m_Fields.push_back(
       {"address",
-       Type::compose(Type::Optional, Type::compose(Type::Pointer, Type("u8"))),
+       Type::Compose(Type::Form::Optional, Type::Compose(Type::Form::Pointer, Type("u8"))),
        {},
        true});
-  auto& link = record.fields.back().annotations.emplace_back();
-  link.space = "link";
-  link.name = "name";
-  link.text = "resolve_entry";
+  auto& link = record.m_Fields.back().m_Annotations.emplace_back();
+  link.m_Space = "link";
+  link.m_Name = "name";
+  link.m_Text = "resolve_entry";
 
   CheckFailure(program, type,
                "Table is not a reflect struct; declare `reflect struct`");
-  record.reflect = true;
+  record.m_Reflect = true;
   // Private fields affect offsets but do not appear in the wire descriptor.
   constexpr char kDescriptor[] =
       "Table\0"
@@ -72,11 +72,11 @@ void CheckFields(Program& program, Structure& record, const Type& type) {
   Check(Agni::ReflectDescriptor(program, type, why) ==
             std::string_view(kDescriptor, sizeof(kDescriptor) - 1),
         "descriptor wire spelling changed");
-  link.text = std::string("symbol\0extra", 12);
+  link.m_Text = std::string("symbol\0extra", 12);
   CheckFailure(program, type,
                "field `address` of reflect struct Table has `@link::name` text "
                "that is not a plain ASCII C identifier");
-  record.c_union = true;
+  record.m_CUnion = true;
   CheckFailure(program, type,
                "reflect struct Table has no byte offset per field (a `c union` "
                "or bitfields); v1 reflects plain fields");
@@ -84,7 +84,7 @@ void CheckFields(Program& program, Structure& record, const Type& type) {
 
 void CheckKinds(Program& program) {
   auto target = Agni::host_target();
-  program.target = &target;
+  program.m_Target = &target;
   target.pointer_bits = 32;
   Check(Agni::ReflectKind(program, Type("usize")) == 7 &&
             Agni::ReflectKind(program, Type("isize")) == 3,
@@ -93,9 +93,9 @@ void CheckKinds(Program& program) {
   Check(Agni::ReflectKind(program, Type("usize")) == 8 &&
             Agni::ReflectKind(program, Type("isize")) == 4,
         "64-bit integer reflection");
-  program.target = &Agni::host_target();
+  program.m_Target = &Agni::host_target();
   Check(Agni::ReflectKind(program, Type("Table")) == 11, "record reflection");
-  Check(Agni::ReflectTypeName(Type::array(Type("pkg.Widget"), 3)) ==
+  Check(Agni::ReflectTypeName(Type::Array(Type("pkg.Widget"), 3)) ==
             "pkg::Widget[3]",
         "qualified names in composed types");
 }
@@ -104,10 +104,10 @@ void CheckKinds(Program& program) {
 
 int main() try {
   Structure record;
-  record.name = "Table";
+  record.m_Name = "Table";
   Program program;
-  program.structures = std::make_unique<Agni::StringUnorderedMap<Structure*>>();
-  program.structures->emplace(record.name, &record);
+  program.m_Structures = std::make_unique<Agni::StringUnorderedMap<Structure*>>();
+  program.m_Structures->emplace(record.m_Name, &record);
   CheckFields(program, record, Type("Table"));
   CheckKinds(program);
 
@@ -115,11 +115,11 @@ int main() try {
   const Type tag("Tag");
   Check(!program.IsConcreteEnum(tag), "missing enumeration table");
   Agni::Enumeration enumeration;
-  program.enumerations =
+  program.m_Enumerations =
       std::make_unique<Agni::StringUnorderedMap<Agni::Enumeration*>>();
-  program.enumerations->emplace("Tag", &enumeration);
+  program.m_Enumerations->emplace("Tag", &enumeration);
   auto parameter = tag;
-  parameter.form = Type::Parameter;
+  parameter.m_Form = Type::Form::Parameter;
   Check(program.IsConcreteEnum(tag) && !program.IsConcreteEnum(parameter),
         "generic bound treated as a concrete declaration");
   return 0;

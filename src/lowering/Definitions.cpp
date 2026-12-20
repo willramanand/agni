@@ -52,14 +52,14 @@ void Backend::DeclareInputs(DefinitionState& state)
         const Function& f = *cgu.fns[i].function;
         // R6a.1: an `extern C fn` is declared on first call (ModuleBuilder::callee), so the
         // sink prints its foreign declaration only when the CGU uses it.
-        if ((f.test && !options.test) || (f.bench && !options.bench && !options.test) ||
-            f.c_abi == Function::CAbi::Extern || f.builtin)
+        if ((f.m_Test && !options.test) || (f.m_Bench && !options.bench && !options.test) ||
+            f.m_CAbi == Function::CAbi::Extern || f.m_Builtin)
         {
             continue;
         }
-        if (k_Lazy && f.c_abi != Function::CAbi::Export && !f.test && !f.bench && !f.panic_hook)
+        if (k_Lazy && f.m_CAbi != Function::CAbi::Export && !f.m_Test && !f.m_Bench && !f.m_PanicHook)
         {
-            lazy_pending.emplace(f.link_name, i);
+            lazy_pending.emplace(f.m_LinkName, i);
             continue;
         }
         module.declare(signature(f));
@@ -73,7 +73,7 @@ void Backend::DeclareInputs(DefinitionState& state)
         if (!state.m_UnitSources.contains(cgu.fns[i].unit))
         {
             state.m_UnitSources.emplace(cgu.fns[i].unit, Addr{});
-            declare_constants(*program.units[cgu.fns[i].unit]);
+            declare_constants(*program.m_Units[cgu.fns[i].unit]);
         }
     }
 }
@@ -88,7 +88,7 @@ auto Backend::ResolveImport(DefinitionState& state, const std::string& name) -> 
     if (partition.cross_unit_inline)
     {
         if (const auto k_Found = partition.functions.find(name);
-            k_Found != partition.functions.end() && !k_Found->second->builtin)
+            k_Found != partition.functions.end() && !k_Found->second->m_Builtin)
         {
             const Function& f = *k_Found->second;
             if (const auto k_From = CopiedFrom(partition, f, k_LoopHot, state.m_CurrentDepth);
@@ -96,7 +96,7 @@ auto Backend::ResolveImport(DefinitionState& state, const std::string& name) -> 
             {
                 if (cgu.instances || *k_From != cgu.unit)
                 {
-                    cross_unit_callees.push_back(k_LoopHot ? "*" + f.link_name : f.link_name);
+                    cross_unit_callees.push_back(k_LoopHot ? "*" + f.m_LinkName : f.m_LinkName);
                 }
                 return signature(f);
             }
@@ -122,10 +122,10 @@ void Backend::SelectSourceUnit(DefinitionState& state, size_t index)
         state.m_LoweredUnit = index;
         current_unit = index;
         projections.clear();
-        const auto& unit = *program.units[index];
-        source = unit.source;
+        const auto& unit = *program.m_Units[index];
+        source = unit.m_Source;
         const auto k_Path =
-            RemapSourcePath(unit.runtime_path.empty() ? source->m_Path : unit.runtime_path, options.remap);
+            RemapSourcePath(unit.m_RuntimePath.empty() ? source->m_Path : unit.m_RuntimePath, options.remap);
         if (debug())
         {
             // File per module (H1.1): directory + name, both after remapping.
@@ -139,8 +139,8 @@ void Backend::SelectSourceUnit(DefinitionState& state, size_t index)
         if (!known)
         {
             const std::string k_SourceSymbol =
-                (cgu.std_instances || (unit.shipped_std && (cgu.whole_program || index != cgu.unit)))
-                    ? "@.source." + unit.module.name
+                (cgu.std_instances || (unit.m_ShippedStd && (cgu.whole_program || index != cgu.unit)))
+                    ? "@.source." + unit.m_Module.m_Name
                 : cgu.whole_program || index != cgu.unit ? "@.source." + std::to_string(index)
                                                          : std::string("@.source");
             known = module.global(k_SourceSymbol, "private unnamed_addr constant",
@@ -171,8 +171,8 @@ void Backend::EmitDefinition(DefinitionState& state, size_t i)
         }
     } restoreLoweringFunction{lowering_fn, std::exchange(lowering_fn, function)};
     SelectSourceUnit(state, index);
-    current_result = f.result;
-    current_function_name = f.name.empty() ? f.link_name : f.name;
+    current_result = f.m_Result;
+    current_function_name = f.m_Name.empty() ? f.m_LinkName : f.m_Name;
     struct ClearFnName
     {
         std::string& m_Name;
@@ -201,19 +201,19 @@ void Backend::EmitDefinition(DefinitionState& state, size_t i)
             return;
         }
     }
-    if (f.async_op)
+    if (f.m_AsyncOp)
     {
         lower_async_constructor(f); // R9 step 4: the body lowers in `<f>$op.poll`
         close_function();
         return;
     }
-    if (f.async_body)
+    if (f.m_AsyncBody)
     {
         lower_async_poll(f);
         close_function();
         return;
     }
-    statement(*f.body);
+    statement(*f.m_Body);
     if (has_failure())
     {
         close_function();
@@ -222,7 +222,7 @@ void Backend::EmitDefinition(DefinitionState& state, size_t i)
     if (!fn.ended())
     {
         cleanup_from(0);
-        if (f.result.name == "void" && !f.never_result)
+        if (f.m_Result.m_Name == "void" && !f.m_NeverResult)
         {
             fn.ret();
         }

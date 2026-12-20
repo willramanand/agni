@@ -3,53 +3,62 @@
 #include "model/Ast.hpp"
 #include "model/Type.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
-inline bool is_owned_interface_type(const Type& t) {
-  return t.form == Type::Owner && t.element &&
-         t.element->form == Type::Interface;
+inline bool IsOwnedInterfaceType(const Type& t)
+{
+    return t.m_Form == Type::Form::Owner && t.m_Element && t.m_Element->m_Form == Type::Form::Interface;
 }
 
-inline bool return_move_place(const Expr& e) {
-  const Expr* root = &e;
-  while (root->kind == Expr::Member) {
-    if (root->args.empty() || !root->args[0]) {
-      return false;
+inline bool ReturnMovePlace(const Expr& e)
+{
+    const Expr* root = &e;
+    while (root->m_Kind == Expr::Member)
+    {
+        if (root->m_Args.empty() || !root->m_Args[0])
+        {
+            return false;
+        }
+        root = root->m_Args[0].Get();
+        if (root->m_Type.Reference() || root->m_Type.m_Form == Type::Form::Owner)
+        {
+            return false;
+        }
     }
-    root = root->args[0].get();
-    if (root->type.reference() || root->type.form == Type::Owner) {
-      return false;
-    }
-  }
-  return root->kind == Expr::Name && root->symbol >= 0 &&
-         root->link_name.Empty();
+    return root->m_Kind == Expr::Name && root->m_Symbol >= 0 && root->m_LinkName.Empty();
 }
 
 template <typename ExprPtr, typename Fn>
-inline void visit_return_move_targets(ExprPtr& e, Fn&& fn) {
-  if (!e) {
-    return;
-  }
-  if (e->kind == Expr::Match) {
-    for (auto& arm : e->arms) {
-      if (arm && arm->expr) {
-        visit_return_move_targets(arm->expr, fn);
-      }
+inline void VisitReturnMoveTargets(ExprPtr& e, Fn&& fn)
+{
+    if (!e)
+    {
+        return;
     }
-    return;
-  }
-  const bool interface_cast =
-      e->kind == Expr::Cast &&
-      (e->type.interface_reference() || is_owned_interface_type(e->type));
-  if (e->kind == Expr::Present || interface_cast ||
-      (e->kind == Expr::Variant && e->result_constructor) ||
-      (e->kind == Expr::Try && e->text == "$return")) {
-    if (!e->args.empty()) {
-      visit_return_move_targets(e->args[0], fn);
+    if (e->m_Kind == Expr::Match)
+    {
+        for (auto& arm : e->m_Arms)
+        {
+            if (arm && arm->m_Expr)
+            {
+                VisitReturnMoveTargets(arm->m_Expr, fn);
+            }
+        }
+        return;
     }
-    return;
-  }
-  fn(e);
+    const bool k_InterfaceCast =
+        e->m_Kind == Expr::Cast && (e->m_Type.InterfaceReference() || IsOwnedInterfaceType(e->m_Type));
+    if (e->m_Kind == Expr::Present || k_InterfaceCast || (e->m_Kind == Expr::Variant && e->m_ResultConstructor) ||
+        (e->m_Kind == Expr::Try && e->m_Text == "$return"))
+    {
+        if (!e->m_Args.empty())
+        {
+            VisitReturnMoveTargets(e->m_Args[0], fn);
+        }
+        return;
+    }
+    fn(e);
 }
 
-}  // namespace Agni
+} // namespace Agni

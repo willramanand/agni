@@ -2,18 +2,22 @@
 
 #include <filesystem>
 
-namespace Agni {
+namespace Agni
+{
 
 // Component comparison only. The caller chooses lexical or canonical paths.
-inline bool WithinRoot(const std::filesystem::path& path,
-                       const std::filesystem::path& allowed_root) {
-  auto r = allowed_root.begin(), p = path.begin();
-  for (; r != allowed_root.end(); ++r, ++p) {
-    if (p == path.end() || *r != *p) {
-      return false;
+inline auto WithinRoot(const std::filesystem::path& path, const std::filesystem::path& allowedRoot) -> bool
+{
+    auto r = allowedRoot.begin();
+    auto p = path.begin();
+    for (; r != allowedRoot.end(); ++r, ++p)
+    {
+        if (p == path.end() || *r != *p)
+        {
+            return false;
+        }
     }
-  }
-  return true;
+    return true;
 }
 
-}  // namespace Agni
+} // namespace Agni

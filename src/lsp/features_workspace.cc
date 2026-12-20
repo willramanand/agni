@@ -289,35 +289,35 @@ std::vector<Server::Site> Server::DeclarationSites(
     const Analysis& analysis, const SymbolReference& found,
     bool include_declaration, const WorkspaceIndex* index) const {
   Keys keys;
-  const auto target_key = keys(found.target);
+  const auto target_key = keys(found.m_Target);
   std::vector<Site> hits;
   std::unordered_map<std::string, const std::string*> texts;
-  for (const auto& reference : analysis.index.references) {
-    if (reference.declaration.m_Start != found.declaration.m_Start ||
-        reference.declaration.m_End != found.declaration.m_End ||
-        reference.target.empty() || keys(reference.target) != target_key) {
+  for (const auto& reference : analysis.index.m_References) {
+    if (reference.m_Declaration.m_Start != found.m_Declaration.m_Start ||
+        reference.m_Declaration.m_End != found.m_Declaration.m_End ||
+        reference.m_Target.empty() || keys(reference.m_Target) != target_key) {
       continue;
     }
-    const auto& file_key = keys(reference.file);
+    const auto& file_key = keys(reference.m_File);
     const bool declaration =
         file_key == target_key &&
-        reference.span.m_Start == reference.declaration.m_Start &&
-        reference.span.m_End == reference.declaration.m_End;
+        reference.m_Span.m_Start == reference.m_Declaration.m_Start &&
+        reference.m_Span.m_End == reference.m_Declaration.m_End;
     if (declaration && !include_declaration) {
       continue;
     }
-    auto text = texts.find(reference.file);
+    auto text = texts.find(reference.m_File);
     if (text == texts.end()) {
-      text = texts.emplace(reference.file, UnitText(analysis, reference.file))
+      text = texts.emplace(reference.m_File, UnitText(analysis, reference.m_File))
                  .first;
     }
     if (text->second) {
-      hits.push_back({file_key, reference.file, reference.span, text->second});
+      hits.push_back({file_key, reference.m_File, reference.m_Span, text->second});
     }
   }
   if (index) {
     if (const auto* sites =
-            index->Sites(DeclarationIdentity(target_key, found.declaration))) {
+            index->Sites(DeclarationIdentity(target_key, found.m_Declaration))) {
       for (const auto& site : *sites) {
         if (site.declaration && !include_declaration) {
           continue;
@@ -360,8 +360,8 @@ Json Server::References(Document& document, const Json& params) {
   const auto requirement =
       RequirementSites(*analysis, *offset, found ? &*found : nullptr);
   if (requirement.empty() &&
-      (!found || found->target.empty() ||
-       found->declaration.m_End <= found->declaration.m_Start)) {
+      (!found || found->m_Target.empty() ||
+       found->m_Declaration.m_End <= found->m_Declaration.m_Start)) {
     return {};
   }
   const auto* context = params.Get("context");
@@ -374,8 +374,8 @@ Json Server::References(Document& document, const Json& params) {
     return {};
   }
   std::vector<Site> hits;
-  if (found && !found->target.empty() &&
-      found->declaration.m_End > found->declaration.m_Start) {
+  if (found && !found->m_Target.empty() &&
+      found->m_Declaration.m_End > found->m_Declaration.m_Start) {
     hits =
         DeclarationSites(*analysis, *found, include_declaration, index.get());
   }
@@ -420,38 +420,38 @@ Json Server::References(Document& document, const Json& params) {
 std::optional<Json> Server::LoanRegion(const Analysis& analysis, size_t offset,
                                        const LineIndex& lines) {
   const auto& text = analysis.source->m_Text;
-  const auto& tokens = analysis.layout.tokens;
+  const auto& tokens = analysis.layout.m_Tokens;
   // The end of the borrow operator at `start`: `&`, or through the `mut` token
   // of `&mut` /
   // `& mut` (parser tokens, so spacing between them does not matter).
   const auto operator_end = [&](size_t start, bool exclusive) {
     auto at = std::partition_point(
         tokens.begin(), tokens.end(),
-        [&](const Token& token) { return token.span.m_Start < start; });
-    if (at == tokens.end() || at->span.m_Start != start) {
+        [&](const Token& token) { return token.m_Span.m_Start < start; });
+    if (at == tokens.end() || at->m_Span.m_Start != start) {
       return start + 1;
     }
-    if (exclusive && at + 1 != tokens.end() && at[1].kind == Token::kWord &&
-        at[1].text == "mut") {
-      return at[1].span.m_End;
+    if (exclusive && at + 1 != tokens.end() && at[1].m_Kind == Token::Word &&
+        at[1].m_Text == "mut") {
+      return at[1].m_Span.m_End;
     }
-    return at->span.m_End;
+    return at->m_Span.m_End;
   };
   std::vector<Span> spans;
   bool mut = false;
-  for (const auto& loan : analysis.facts.loans) {
-    const auto start = loan.taken.m_Start;
-    if (loan.source->m_Path != analysis.source->m_Path || start >= text.size() ||
+  for (const auto& loan : analysis.facts.m_Loans) {
+    const auto start = loan.m_Taken.m_Start;
+    if (loan.m_Source->m_Path != analysis.source->m_Path || start >= text.size() ||
         text[start] != '&') {
       continue;  // an implicit borrow of an argument has no `&` to point at
     }
     if (offset < start ||
-        offset >= operator_end(start, loan.mut)) {  // `&mut` / `&`
+        offset >= operator_end(start, loan.m_Mut)) {  // `&mut` / `&`
       continue;
     }
-    mut = mut || loan.mut;
-    spans.push_back(loan.taken);
-    spans.insert(spans.end(), loan.live.begin(), loan.live.end());
+    mut = mut || loan.m_Mut;
+    spans.push_back(loan.m_Taken);
+    spans.insert(spans.end(), loan.m_Live.begin(), loan.m_Live.end());
   }
   if (spans.empty()) {
     return std::nullopt;
@@ -491,19 +491,19 @@ Json Server::DocumentHighlight(Document& document, const Json& params) {
     return std::move(*region);
   }
   const auto found = ResolveAt(*analysis, *offset);
-  if (!found || found->target.empty() ||
-      found->declaration.m_End <= found->declaration.m_Start) {
+  if (!found || found->m_Target.empty() ||
+      found->m_Declaration.m_End <= found->m_Declaration.m_Start) {
     return {};
   }
   Keys keys;
-  const auto target_key = keys(found->target);
+  const auto target_key = keys(found->m_Target);
   std::vector<Span> spans;
-  for (const auto& reference : analysis->index.references) {
-    if (reference.file == analysis->source->m_Path &&
-        reference.declaration.m_Start == found->declaration.m_Start &&
-        reference.declaration.m_End == found->declaration.m_End &&
-        !reference.target.empty() && keys(reference.target) == target_key) {
-      spans.push_back(reference.span);
+  for (const auto& reference : analysis->index.m_References) {
+    if (reference.m_File == analysis->source->m_Path &&
+        reference.m_Declaration.m_Start == found->m_Declaration.m_Start &&
+        reference.m_Declaration.m_End == found->m_Declaration.m_End &&
+        !reference.m_Target.empty() && keys(reference.m_Target) == target_key) {
+      spans.push_back(reference.m_Span);
     }
   }
   std::sort(spans.begin(), spans.end(), [](Span a, Span b) {

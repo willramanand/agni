@@ -6,23 +6,22 @@
 
 #include "model/Type.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 // R4d d3 slice 2 (D747): the link-name marker of a call `f(a)` on a Fn-bounded
 // `f: F` in a generic body (args[0] = `&f` / `&mut f`); each instance rewrites
 // it to a direct call.
-inline constexpr std::string_view closure_bound_call = "crux_closure_bound$";
+inline constexpr std::string_view k_ClosureBoundCall = "crux_closure_bound$";
 // R4d d3 slice 6 (D754): the link-name marker of a `&p` (p: `fn(A): R`) ->
 // `&Fn(A): R` Cast; lowering names the real vtable + thunk after the pointer's
 // IR signature.
-inline constexpr std::string_view fn_pointer_vtable = "crux_vt$fnptr";
-inline constexpr std::string_view static_fn_vtable = "crux_vt$staticfn";
-inline constexpr std::string_view owned_fn_pointer_vtable =
-    "crux_vt$owned_fnptr";
-inline constexpr std::string_view ref_once_vtable = "crux_vt$refonce";
+inline constexpr std::string_view k_FnPointerVtable = "crux_vt$fnptr";
+inline constexpr std::string_view k_StaticFnVtable = "crux_vt$staticfn";
+inline constexpr std::string_view k_OwnedFnPointerVtable = "crux_vt$owned_fnptr";
+inline constexpr std::string_view k_RefOnceVtable = "crux_vt$refonce";
 // D116: link name of a generic fn's instance = base + `$g` + 32 hex of
 // BLAKE3(canonical args).
-std::string instance_link_name(const std::string& base,
-                               const std::vector<Type>& args);
+auto InstanceLinkName(const std::string& base, const std::vector<Type>& args) -> std::string;
 
-}  // namespace Agni
+} // namespace Agni

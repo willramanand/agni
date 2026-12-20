@@ -91,13 +91,13 @@ inline WorkerLayouts* ActiveWorkerLayouts() {
 
 inline const Unit* ActiveCheckingUnit(const Program& program) noexcept {
   return active_body_ctx ? active_body_ctx->checking_unit
-                         : program.checking_unit;
+                         : program.m_CheckingUnit;
 }
 
 inline const std::vector<GenericParam>* ActiveTypeParameters(
     const Program& program) noexcept {
   return active_body_ctx ? active_body_ctx->type_parameters
-                         : program.type_parameters;
+                         : program.m_TypeParameters;
 }
 
 // A scope guard pins this slot on entry. Its worker or program must outlive
@@ -105,7 +105,7 @@ inline const std::vector<GenericParam>* ActiveTypeParameters(
 inline const std::vector<GenericParam>*& ActiveTypeParameterSlot(
     Program& program) noexcept {
   return active_body_ctx ? active_body_ctx->type_parameters
-                         : program.type_parameters;
+                         : program.m_TypeParameters;
 }
 
 inline void SetActiveTypeParameters(
@@ -115,54 +115,54 @@ inline void SetActiveTypeParameters(
 
 inline bool& ActiveOpaquePointee(Program& program) noexcept {
   return active_body_ctx ? active_body_ctx->opaque_pointee
-                         : program.opaque_pointee;
+                         : program.m_OpaquePointee;
 }
 
 inline size_t& ActiveTypeNesting(Program& program) noexcept {
-  return active_body_ctx ? active_body_ctx->type_nesting : program.type_nesting;
+  return active_body_ctx ? active_body_ctx->type_nesting : program.m_TypeNesting;
 }
 
 inline size_t& ActiveAliasLevel(Program& program) noexcept {
-  return active_body_ctx ? active_body_ctx->alias_level : program.alias_level;
+  return active_body_ctx ? active_body_ctx->alias_level : program.m_AliasLevel;
 }
 
 inline size_t& ActiveAliasTargetsResolving(Program& program) noexcept {
   return active_body_ctx ? active_body_ctx->alias_targets_resolving
-                         : program.alias_targets_resolving;
+                         : program.m_AliasTargetsResolving;
 }
 
 inline int& ActiveInstanceNesting(Program& program) noexcept {
   return active_body_ctx ? active_body_ctx->instance_nesting
-                         : program.instance_nesting;
+                         : program.m_InstanceNesting;
 }
 
 inline std::vector<std::string>& ActiveUnsettledInstances(
     Program& program) noexcept {
   return active_body_ctx ? active_body_ctx->unsettled_instances
-                         : program.unsettled_instances;
+                         : program.m_UnsettledInstances;
 }
 
 inline std::vector<DeferredStorageCheck>& ActiveDeferredStorage(
     Program& program) noexcept {
   return active_body_ctx ? active_body_ctx->deferred_storage
-                         : program.deferred_storage;
+                         : program.m_DeferredStorage;
 }
 
 inline std::vector<DeferredCopyCheck>& ActiveDeferredCopy(
     Program& program) noexcept {
   return active_body_ctx ? active_body_ctx->deferred_copy
-                         : program.deferred_copy;
+                         : program.m_DeferredCopy;
 }
 
 inline std::vector<DeferredBoundCheck>& ActiveDeferredBounds(
     Program& program) noexcept {
   return active_body_ctx ? active_body_ctx->deferred_bounds
-                         : program.deferred_bounds;
+                         : program.m_DeferredBounds;
 }
 
 inline size_t ActiveAliasResultPositions(const Program& program) noexcept {
   if (!active_body_ctx) {
-    return program.alias_result_positions;
+    return program.m_AliasResultPositions;
   }
   const size_t base = active_body_ctx->base_alias_result_positions;
   const size_t delta = active_body_ctx->delta_alias_result_positions;
@@ -193,7 +193,7 @@ inline Source* ActiveUnitSource(const Unit& u) noexcept {
     DeferNonInstanceTask();
     return nullptr;
   }
-  return u.source;
+  return u.m_Source;
 }
 
 // Install only for the lifetime of this task. Exceptions and deferred misses

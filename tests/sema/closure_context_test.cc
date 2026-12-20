@@ -22,44 +22,44 @@ using testing::Require;
 void TestInference() {
   const Type value{"u32"};
   const Type result{"bool"};
-  const Type sig = Type::fn_interface_type("Fn", {value}, result);
-  const Type expected = Type::compose(Type::SharedReference, sig);
-  const Type other = Type::function_pointer({result}, value);
+  const Type sig = Type::FnInterfaceType("Fn", {value}, result);
+  const Type expected = Type::Compose(Type::Form::SharedReference, sig);
+  const Type other = Type::FunctionPointer({result}, value);
   const auto context = ClosureContextOf(&expected, &other);
   Require(context.params && context.params->at(0) == value &&
               context.result == result,
           "callback signature overrode expected type");
-  const auto partial = Type::function_pointer({value}, Type{""});
+  const auto partial = Type::FunctionPointer({value}, Type{""});
   const auto combined = ClosureContextOf(&partial, &other);
   Require(combined.params && combined.params->at(0) == value &&
               combined.result == value,
           "missing callback result");
   Function closure;
-  closure.closure = true;
-  closure.parameters.emplace_back();
-  closure.parameters[0].name = "arg";
-  closure.parameters[0].type = Type{""};
-  closure.result = result;
+  closure.m_Closure = true;
+  closure.m_Parameters.emplace_back();
+  closure.m_Parameters[0].m_Name = "arg";
+  closure.m_Parameters[0].m_Type = Type{""};
+  closure.m_Result = result;
   Require(ClosureNeedsInference(closure), "omitted parameter ignored");
   Function outer;
-  outer.generics.emplace_back();
-  outer.generics[0].name = "T";
+  outer.m_Generics.emplace_back();
+  outer.m_Generics[0].m_Name = "T";
   Type t{"T"};
-  t.form = Type::Parameter;
-  const Type generic = Type::function_pointer({t}, result);
+  t.m_Form = Type::Form::Parameter;
+  const Type generic = Type::FunctionPointer({t}, result);
   Source source;
   Require(FillClosureContext(source, &outer, closure,
                              ClosureContextOf(&generic, nullptr), {}) &&
-              closure.generics.at(0).name == "T" &&
-              closure.parameters[0].type == t &&
+              closure.m_Generics.at(0).m_Name == "T" &&
+              closure.m_Parameters[0].m_Type == t &&
               !ClosureNeedsInference(closure),
           "generic context lost");
   Require(!FillClosureContext(source, nullptr, closure, context, {}) &&
-              closure.parameters[0].type == t,
+              closure.m_Parameters[0].m_Type == t,
           "explicit type overwritten");
   Function mismatch;
-  mismatch.parameters.resize(2);
-  mismatch.parameters[0].type = Type{""};
+  mismatch.m_Parameters.resize(2);
+  mismatch.m_Parameters[0].m_Type = Type{""};
   ClearThreadBail();
   FillClosureContext(source, nullptr, mismatch, context, {1, 3});
   const bool stopped = CurrentThreadBail() == ThreadBailKind::Stop;
@@ -82,40 +82,40 @@ void ExpectRejected(Function& closure, const Type& result,
           "wrong closure result diagnostic");
 }
 void TestLoanSources() {
-  const Type shared = Type::compose(Type::SharedReference, Type{"u32"});
-  const Type exclusive = Type::compose(Type::MutableReference, Type{"u32"});
+  const Type shared = Type::Compose(Type::Form::SharedReference, Type{"u32"});
+  const Type exclusive = Type::Compose(Type::Form::MutableReference, Type{"u32"});
   Function closure;
-  closure.span = {0, 7};
-  closure.parameters.resize(3);
-  closure.parameters[0].name = "$env";
-  closure.parameters[0].type = shared;
-  closure.parameters[1].name = "left";
-  closure.parameters[1].type = shared;
-  closure.parameters[2].name = "right";
-  closure.parameters[2].type = exclusive;
+  closure.m_Span = {0, 7};
+  closure.m_Parameters.resize(3);
+  closure.m_Parameters[0].m_Name = "$env";
+  closure.m_Parameters[0].m_Type = shared;
+  closure.m_Parameters[1].m_Name = "left";
+  closure.m_Parameters[1].m_Type = shared;
+  closure.m_Parameters[2].m_Name = "right";
+  closure.m_Parameters[2].m_Type = exclusive;
   Source source;
   ValidateClosureBorrowResult(source, closure, exclusive);
   Require(
-      closure.borrow_source == 1 && closure.borrow_sources_more &&
-          *closure.borrow_sources_more == std::vector<size_t>{2},
+      closure.m_BorrowSource == 1 && closure.m_BorrowSourcesMore &&
+          *closure.m_BorrowSourcesMore == std::vector<size_t>{2},
       "inference counted environment or ignored additional exclusive source");
-  closure.borrow_source.reset();
-  closure.borrow_sources_more.reset();
-  closure.borrow_from = "self";
+  closure.m_BorrowSource.reset();
+  closure.m_BorrowSourcesMore.reset();
+  closure.m_BorrowFrom = "self";
   ValidateClosureBorrowResult(source, closure, shared);
-  Require(closure.borrow_source == 0,
+  Require(closure.m_BorrowSource == 0,
           "explicit self did not name the environment");
   ExpectRejected(closure, exclusive, "borrow.exclusive-input");
-  closure.borrow_source.reset();
-  closure.borrow_from_more = {"self"};
+  closure.m_BorrowSource.reset();
+  closure.m_BorrowFromMore = {"self"};
   ExpectRejected(closure, shared, "borrow.duplicate-input");
-  closure.borrow_source.reset();
-  closure.borrow_from = "missing";
+  closure.m_BorrowSource.reset();
+  closure.m_BorrowFrom = "missing";
   ExpectRejected(closure, shared, "borrow.invalid-input");
-  closure.borrow_source.reset();
-  closure.borrow_from.clear();
-  closure.borrow_from_more.clear();
-  closure.parameters.resize(1);
+  closure.m_BorrowSource.reset();
+  closure.m_BorrowFrom.clear();
+  closure.m_BorrowFromMore.clear();
+  closure.m_Parameters.resize(1);
   ExpectRejected(closure, exclusive, "borrow.missing-input");
 }
 }  // namespace

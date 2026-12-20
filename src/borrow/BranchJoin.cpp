@@ -29,824 +29,941 @@
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"
 
-namespace Agni::borrow_internal {
+namespace Agni::BorrowInternal
+{
 
-void BorrowChecker::branch_if(const Stmt& st, State state,
-                              std::vector<std::optional<State>>& outs) {
-  // Spec l.263: `if let v = &opt` / `&mut opt` binds `&T` / `&mut T` to the
-  // payload.
-  const bool borrowed =
-      st.kind == Stmt::IfLet && st.condition->type.reference();
-  Value value;
-  {
-    FullExprScope full_expr(*this);
-    value = borrowed ? scrutinee_value(*st.condition, state)
-                     : expression(*st.condition, state);
-  }
-  if (borrow_aborted() || !state.reachable()) {
-    return;
-  }
-  state.clear_held();
-  state.set_held_results({});
-  if (borrowed) {
-    // The referent's presence is not tracked: both edges stay possible.
-    auto branch = state;
-    auto payload = borrowed_payload(*st.condition, value, {optional_payload},
-                                    st.type, branch);
-    if (borrow_aborted()) {
-      return;
-    }
-    store(branch, st.symbol, st.type, std::move(payload), scope + 1, st.span);
-    if (borrow_aborted()) {
-      return;
-    }
-    prune_body(branch, st);
-    if (borrow_aborted()) {
-      return;
-    }
-    outs[0] = std::move(branch);
-    outs[1] = std::move(state);
-    return;
-  }
-  if (st.kind == Stmt::IfLet) {
-    if (value.present()) {
-      auto present = projection(value, {optional_payload}, st.type);
-      auto branch = state;
-      store(branch, st.symbol, st.type, std::move(present), scope + 1, st.span);
-      if (borrow_aborted()) {
-        return;
-      }
-      prune_body(branch, st);
-      if (borrow_aborted()) {
-        return;
-      }
-      outs[0] = std::move(branch);
-    }
-    if (value.absences.contains(0)) {
-      outs[1] = std::move(state);
-    }
-    return;
-  }
-  outs[0] = state;
-  outs[1] = std::move(state);
-}
-
-void BorrowChecker::branch_match(const Stmt& st, State state,
-                                 std::vector<std::optional<State>>& outs) {
-  const auto& e = *st.expr;
-  const auto outer = state.held_results();
-  Value scrutinee;
-  {
-    FullExprScope full_expr(*this);
-    scrutinee = match_scrutinee(e, state);
-  }
-  if (borrow_aborted() || !state.reachable()) {
-    return;
-  }
-  state.set_held_results(outer);
-  state.clear_held();
-  freeze_guards(e, scrutinee);
-  const bool has_struct_pattern =
-      std::any_of(e.arms.begin(), e.arms.end(),
-                  [](const auto& a) { return a->is_struct_pattern; });
-  for (size_t index = 0; index < e.arms.size(); ++index) {
-    if (borrow_aborted()) {
-      return;
-    }
-    const auto& arm = e.arms[index];
-    if (!match_arm_possible(e, *arm, scrutinee, has_struct_pattern)) {
-      continue;
-    }
-    auto branch = state;
-    ++scope;
-    for (size_t i = 0; i < arm->symbols.size(); ++i) {
-      if (arm->symbols[i] >= 0) {
-        auto payload = match_payload(e, *arm, i, scrutinee, branch);
-        if (borrow_aborted()) {
-          --scope;
-          return;
-        }
-        store(branch, arm->symbols[i], arm->types[i], std::move(payload), scope,
-              arm->span);
-        if (borrow_aborted()) {
-          --scope;
-          return;
-        }
-      }
-    }
-    --scope;
-    prune(branch, liveness->arm(arm.get()));
-    if (borrow_aborted()) {
-      return;
-    }
-    outs[index] = std::move(branch);
-  }
-}
-
-void BorrowChecker::forward(State start) {
-  struct ForwardCfgScope {
-    BorrowTables& t;
-    borrow_cfg::Forward owned;
-    bool pooled = false;
-    ForwardCfgScope(BorrowTables& tables, const Stmt& body) : t(tables) {
-      if (!tables.forward_cfg_in_use) {
-        borrow_cfg::build_forward_into(body, t.forward_cfg);
-        t.forward_cfg_in_use = true;
-        pooled = true;
-      } else {
-        borrow_cfg::build_forward_into(body, owned);
-      }
-    }
-    ForwardCfgScope(const ForwardCfgScope&) = delete;
-    ForwardCfgScope& operator=(const ForwardCfgScope&) = delete;
-    ~ForwardCfgScope() {
-      if (pooled) {
-        t.forward_cfg_in_use = false;
-      }
-    }
-    const borrow_cfg::Forward& get() const noexcept {
-      return pooled ? t.forward_cfg : owned;
-    }
-  } const forward_scope(tables, *function.body);
-  const auto& graph = forward_scope.get();
-  const auto rank = borrow_cfg::forward_rank(graph);
-  // sp6h: this pass's static-defs rows (CROSSCHECK; the oracle pass nests its
-  // own).
-  std::optional<MayDefs> def_classes;
-  std::optional<StaticDefs> defs;
-  if (sparse_crosscheck()) {
-    MeterPause pause;
-    def_classes.emplace(function, program);
-    defs.emplace(*def_classes, graph,
-                 policy.m_Fault == Agni::Borrow::Fault::StaticM);
-    static_def_count = defs->size();
-  }
-  struct DefsScope {
-    const StaticDefs*& slot;
-    const StaticDefs* outer;
-    DefsScope(const StaticDefs*& slot, const StaticDefs* mine)
-        : slot(slot), outer(std::exchange(slot, mine)) {}
-    DefsScope(const DefsScope&) = delete;
-    DefsScope& operator=(const DefsScope&) = delete;
-    ~DefsScope() { slot = outer; }
-  } defs_scope(step_defs, defs ? &*defs : nullptr);
-  const size_t count = graph.blocks.size();
-  std::vector<std::optional<State>> entry(count);
-  std::vector<std::vector<std::optional<State>>> outs(count);
-  std::vector<bool> queued(count, false);
-  std::priority_queue<std::pair<uint32_t, uint32_t>,
-                      std::vector<std::pair<uint32_t, uint32_t>>,
-                      std::greater<>>
-      work;
-  auto enqueue = [&](uint32_t block) {
-    if (!queued[block] && rank[block] != UINT32_MAX) {
-      queued[block] = true;
-      work.emplace(rank[block], block);
-    }
-  };
-  // sp6i slice 2 (D422): shared loop-head phis under the sparse engine. Guard:
-  // the head's entry edge brings the owner's phi (or the owner's entry handle,
-  // before its phi is made), else the head keeps its own phi (exact either way;
-  // sharing saves the per-(head, symbol) versions that made nloops3 quadratic).
-  // Declared before join_keys, which points at it, so it outlives the key.
-  std::optional<ShareForest> share;
-  const auto heads =
-      std::count_if(graph.blocks.begin(), graph.blocks.end(),
-                    [](const auto& block) { return block.loop_head; });
-  auto shared_owner = [&](const JoinKey& key, int slot) -> uint32_t {
-    const uint32_t h = key.block;
-    const uint32_t o = share->owner(h, slot);
-    if (o == h) {
-      return h;
-    }
-    const auto h_preds = graph.block_predecessors(h);
-    const auto& edge = h_preds[0];
-    if (edge.index >= outs[edge.from].size() || !outs[edge.from][edge.index]) {
-      return h;
-    }
-    const Local* in = outs[edge.from][edge.index]->local(slot);
-    const RefRegions::Handle x = in ? in->value.references.region() : nullptr;
-    if (!x) {
-      return h;
-    }
-    if (x == ref_regions()->find_phi({o, slot})) {
-      ++shared_joins;
-      return o;
-    }
-    const Local* at = entry[o] ? entry[o]->local(slot) : nullptr;
-    if (at && at->value.references.region() == x) {
-      ++shared_joins;
-      return o;
-    }
-    return h;
-  };
-  JoinKey join_keys;  // sp6e3: keyed join context (defer-argument slots
-                      // numbered per body)
-  if (ref_regions() && !share_disabled() &&
-      heads >= 2) {  // sharing needs a nest
+void BorrowChecker::BranchIf(const Stmt& st, State state, std::vector<std::optional<State>>& outs)
+{
+    // Spec l.263: `if let v = &opt` / `&mut opt` binds `&T` / `&mut T` to the
+    // payload.
+    const bool k_Borrowed = st.m_Kind == Stmt::IfLet && st.m_Condition->m_Type.Reference();
+    Value value;
     {
-      MeterPause pause;
-      MayDefs classes(function, program);
-      const StaticDefs rows(classes, graph, false);
-      share.emplace(graph, rows);
+        FullExprScope fullExpr(*this);
+        value = k_Borrowed ? ScrutineeValue(*st.m_Condition, state) : Expression(*st.m_Condition, state);
     }
+    if (BorrowAborted() || !state.Reachable())
     {
-      SiteScope site_scope(Site::region);
-      charge(share->units);
-    }
-    join_keys.owner_context = &shared_owner;
-    join_keys.owner = [](const void* context, const JoinKey& key, int slot) {
-      return (*static_cast<const decltype(shared_owner)*>(context))(key, slot);
-    };
-  }
-  // D410 (sp6e5 pulled into sp6e3): under the sparse engine the crosscheck is
-  // oracle-first (the dense pass runs first, its fixpoint entries are compared
-  // at this one's fixpoint).
-  std::vector<std::optional<State>> oracle;
-  const bool oracle_first =
-      engine == Agni::Borrow::Engine::Sparse && sparse_crosscheck();
-  if (oracle_first) {
-    ++oracle_runs;
-    oracle = oracle_pass(start);
-    if (borrow_aborted()) {
-      return;
-    }
-  }
-  std::optional<State> initial = std::move(start);
-  // Sparse engine (sp6 §4): the worklist below is phase 1, checks off; once it
-  // drains, phase 2 re-runs every reached block once in RPO on its fixpoint
-  // entry with the checks on. Outs equal to phase 1's -> done (accept needs a
-  // clean pass). Different (a stale region snapshot; never with eager sets) ->
-  // keep the new outs, enqueue the successors and resume phase 1, then validate
-  // again.
-  const bool phased = engine == Agni::Borrow::Engine::Sparse;
-  std::vector<uint32_t> order;
-  if (phased) {
-    region_checks = false;
-    for (uint32_t block = 0; block < count; ++block) {
-      if (rank[block] != UINT32_MAX) {
-        order.push_back(block);
-      }
-    }
-    std::sort(order.begin(), order.end(),
-              [&](uint32_t a, uint32_t b) { return rank[a] < rank[b]; });
-  }
-  auto validate = [&] {
-    if (!phased) {
-      return false;
-    }
-    region_checks = true;
-    bool stale = false;
-    std::vector<std::optional<State>> again;
-    for (const uint32_t at : order) {
-      if (borrow_aborted()) {
-        return false;
-      }
-      if (!entry[at]) {
-        continue;
-      }
-      ++phase2_runs;
-      transfer(graph, graph.blocks[at], *entry[at], again);
-      if (borrow_aborted()) {
-        return false;
-      }
-      if (again != outs[at]) {
-        stale = true;
-        outs[at] = std::move(again);
-        const auto succs = graph.block_successors(at);
-        for (size_t i = 0; i < succs.size(); ++i) {
-          if (outs[at][i]) {
-            enqueue(succs[i]);
-          }
-        }
-      }
-    }
-    if (!stale) {
-      return false;
-    }
-    ++validations;
-    region_checks = false;
-    return true;
-  };
-  enqueue(0);
-  while (!work.empty() || validate()) {
-    if (borrow_aborted()) {
-      return;
-    }
-    if (work.empty()) {
-      continue;  // stale outs that fed no successor: the next pass is clean
-    }
-    const uint32_t at = work.top().second;
-    work.pop();
-    queued[at] = false;
-    const auto& block = graph.blocks[at];
-    struct Keyed {  // sp6e3: this block's entry joins are keyed phis (sparse
-                    // only)
-      explicit Keyed(JoinKey* key, uint32_t at, bool head) {
-        if (key) {
-          key->block = at;
-          key->head = head;
-          join_key() = key;
-          ref_regions()->begin_join();  // D411: n-ary non-head phis
-        }
-      }
-      Keyed(const Keyed&) = delete;
-      Keyed& operator=(const Keyed&) = delete;
-      ~Keyed() {
-        if (join_key()) {  // a throw mid-join: drop what it gathered (end_join
-                           // charges)
-          ref_regions()->abandon_join();
-        }
-        join_key() = nullptr;
-      }
-    };
-    std::optional<Keyed> keyed;
-    keyed.emplace(ref_regions() ? &join_keys : nullptr, at, block.loop_head);
-    std::optional<State> joined;
-    if (at == 0) {
-      joined = std::move(initial);
-      initial.reset();
-    }
-    for (const auto& edge : graph.block_predecessors(at)) {
-      if (borrow_aborted()) {
-        break;
-      }
-      ++forward_scans;
-      if (edge.index >= outs[edge.from].size() ||
-          !outs[edge.from][edge.index]) {
-        continue;
-      }
-      const auto& out = *outs[edge.from][edge.index];
-      joined = joined ? unite(std::move(*joined), out) : out;
-    }
-    if (!borrow_aborted() && block.loop_head && entry[at] && joined) {
-      joined = unite(*entry[at], *joined);
-    }
-    if (join_key()) {
-      if (borrow_aborted()) {
-        ref_regions()->abandon_join();
-      } else {
-        ref_regions()->end_join();
-      }
-    }
-    keyed.reset();
-    if (borrow_aborted()) {
-      return;
-    }
-    if (!joined) {
-      continue;
-    }
-    if (share &&
-        !entry[at]) {  // sp6i (D422): the owner head's anticipated phis
-      if (const auto* owned = share->owned(at)) {
-        for (const int symbol : *owned) {
-          if (joined->local(symbol)) {
-            auto& references = joined->local_mut(symbol).value.references;
-            references.anticipate(at, symbol);
-            note_holder(references, symbol, Agni::Borrow::NoteSite::JoinLocal);
-          }
-        }
-      }
-    }
-    if (entry[at]) {
-      const SiteScope edge_scope(Site::edge);
-      if (*entry[at] == *joined) {
-        continue;
-      }
-    }
-    entry[at] = std::move(joined);
-    ++forward_runs;
-    const auto at_succs = graph.block_successors(at);
-    forward_steps += block.step_count;
-    transfer(graph, block, *entry[at], outs[at]);
-    if (borrow_aborted()) {
-      return;
-    }
-    for (size_t i = 0; i < at_succs.size(); ++i) {
-      if (outs[at][i]) {
-        enqueue(at_succs[i]);
-      }
-    }
-  }
-  if (!borrow_aborted() && oracle_first && !oracle.empty()) {
-    oracle_verify(graph, entry, oracle);
-  }
-  if (oracle_sink) {
-    *oracle_sink = std::move(entry);
-  }
-}
-
-std::vector<std::optional<State>> BorrowChecker::oracle_pass(
-    const State& start) {
-  // On the meter with the body's budget (unbounded otherwise on the E0002
-  // shapes); the units it spends are taken back after. Out of budget -> no
-  // oracle.
-  const uint64_t work = borrow_work();
-  const auto sites = site_units();
-  State eager = start;
-  std::vector<int> ids;
-  eager.for_each_local([&](int id, const Local&) { ids.push_back(id); });
-  for (const int id : ids) {
-    auto& references = eager.local_mut(id).value.references;
-    references = references.frozen();
-  }
-  BorrowFacts* facts = borrow_facts_sink();
-  const size_t moves = facts ? facts->moves.size() : 0;
-  const size_t uses = facts ? facts->uses.size() : 0;
-  const size_t diagnostics = source.m_Diagnostics.size();
-  const auto counters = std::tuple(
-      forward_runs, forward_steps, forward_scans, prune_scans, end_locals,
-      phase2_runs, validations, exit_hits, exit_misses, revive_count(), scope);
-  std::vector<std::optional<State>> entries;
-  bool missed = false;
-  auto index = place_index;
-  auto origins = returned_origins;
-  // exit_drop (the only exit_memo writer) is the sparse engine's: the dense
-  // pass leaves it
-  const size_t memo_size = exit_memo.size();
-  const uint64_t memo_ids = exit_memo_ids;
-  const size_t loan_mark = loans.size();
-  struct Dense {
-    BorrowChecker& self;
-    RefRegions* regions = std::exchange(ref_regions(), nullptr);
-    bool masked = std::exchange(stale_masked(), false);
-    explicit Dense(BorrowChecker& self, std::vector<std::optional<State>>& sink)
-        : self(self) {
-      self.engine = Agni::Borrow::Engine::Dense;
-      self.oracle_sink = &sink;
-    }
-    Dense(const Dense&) = delete;
-    Dense& operator=(const Dense&) = delete;
-    ~Dense() {
-      self.engine = Agni::Borrow::Engine::Sparse;
-      self.oracle_sink = nullptr;
-      ref_regions() = regions;
-      stale_masked() = masked;
-    }
-  };
-  {
-    // sp6h: its memo fills (set unions / differences) are taken back with its
-    // units.
-    const borrow_undo::MemoUndoScope undo;
-    const Dense scope_dense(*this, entries);
-    forward(std::move(eager));
-    if (borrow_abort() == BorrowAbort::work_budget) {
-      borrow_abort() = BorrowAbort::none;
-      entries.clear();
-    } else if (borrow_abort() == BorrowAbort::addressed_miss) {
-      borrow_abort() = BorrowAbort::none;
-      entries.clear();
-      missed = true;
-    } else if (borrow_abort() == BorrowAbort::stopped) {
-      entries.clear();
-      if (source.m_Diagnostics.size() > diagnostics &&
-          source.m_Diagnostics.back().m_Code == "E9000") {
-        // Internal error propagates with recorded diagnostics intact.
-        return entries;
-      }
-      borrow_abort() = BorrowAbort::none;
-    }
-  }
-  if (!missed) {
-    borrow_work() =
-        work;  // a miss keeps them: the partial before the rerun (D403)
-    site_units() = sites;
-  }
-  std::tie(forward_runs, forward_steps, forward_scans, prune_scans, end_locals,
-           phase2_runs, validations, exit_hits, exit_misses, revive_count(),
-           scope) = counters;
-  region_checks = true;
-  source.m_Diagnostics.erase(
-      source.m_Diagnostics.begin() + static_cast<std::ptrdiff_t>(diagnostics),
-      source.m_Diagnostics.end());
-  if (facts) {
-    facts->moves.erase(
-        facts->moves.begin() + static_cast<std::ptrdiff_t>(moves),
-        facts->moves.end());
-    facts->uses.erase(facts->uses.begin() + static_cast<std::ptrdiff_t>(uses),
-                      facts->uses.end());
-  }
-  if (missed) {
-    // D188: record addressed miss after restoring oracle state so check_body
-    // reruns the body dense now, not over the oracle's partial state.
-    borrow_abort() = BorrowAbort::addressed_miss;
-    return entries;
-  }
-  place_index = std::move(index);
-  returned_origins = std::move(origins);
-  if (exit_memo.size() != memo_size || exit_memo_ids != memo_ids) {
-    fail_borrow(
-        source, "E9000",
-        "internal error: the dense oracle pass wrote the exit memo",
-        function.span);
-    return entries;
-  }
-  oracle_loans =
-      std::min(oracle_loans, loan_mark);  // a later forward() keeps the marks
-  oracle_indexed.resize(loans.size() - oracle_loans, false);
-  return entries;
-}
-
-void BorrowChecker::oracle_verify(
-    const borrow_cfg::Forward& graph,
-    const std::vector<std::optional<State>>& entry,
-    const std::vector<std::optional<State>>& oracle) {
-  MeterPause pause;
-  auto fail = [&](uint32_t at, int id) {
-    fail_borrow(
-        source, "E9000",
-        "internal error: sparse engine differs from the dense oracle "
-        "at block " +
-            std::to_string(at) + " for symbol " + std::to_string(id),
-        function.span);
-  };
-  // Field by field (a Local copy per check cost more than the passes): every
-  // Local and Value field, references materialized.
-  auto same = [](const Local& a, const Local& b) {
-    const Value& x = a.value;
-    const Value& y = b.value;
-    return a.status == b.status && a.scope == b.scope &&
-           a.task_executor == b.task_executor &&
-           a.pending_results == b.pending_results &&
-           a.moved_fields == b.moved_fields && a.move_site == b.move_site &&
-           x.absences == y.absences && x.moves == y.moves &&
-           x.results == y.results && x.tags == y.tags &&
-           x.terminal == y.terminal &&
-           x.references.frozen() == y.references.frozen() && a.type == b.type;
-  };
-  for (uint32_t at = 0; at < graph.blocks.size() && at < oracle.size(); ++at) {
-    if (borrow_aborted()) {
-      return;
-    }
-    const bool mine = entry[at] && entry[at]->reachable();
-    const bool theirs = oracle[at] && oracle[at]->reachable();
-    if (mine != theirs) {
-      fail(at, -1);
-      return;
-    }
-    if (!mine) {
-      continue;
-    }
-    uint32_t point = borrow_ssa::none;
-    for (const auto& step : graph.block_steps(at)) {
-      point = record_point(step);
-      if (point != borrow_ssa::none) {
-        break;
-      }
-    }
-    if (point == borrow_ssa::none) {
-      continue;
-    }
-    auto compare = [&](const State& a, const State& b) {
-      a.for_each_local([&](int id, const Local& local) {
-        if (borrow_aborted() || !liveness->live(id, point)) {
-          return;
-        }
-        const Local* other = b.local(id);
-        if (!other || !same(local, *other) ||
-            policy.m_Fault == Agni::Borrow::Fault::Oracle) {
-          fail(at, id);
-        }
-      });
-    };
-    compare(*entry[at], *oracle[at]);
-    if (borrow_aborted()) {
-      return;
-    }
-    compare(*oracle[at], *entry[at]);
-  }
-}
-
-void BorrowChecker::compute_liveness() {
-  SiteScope site_scope(Site::edge);
-  borrow_cfg::build_into(*function.body, cfg);
-  // D401: a reference parameter's signature loans root at the parameter, so a
-  // reborrow through it takes a loan there; A holds those parameters too.
-  auto& addressed = cfg.addressed;
-  for (const auto& parameter : function.parameters) {
-    if (parameter.type.contains_borrow()) {
-      addressed.insert(std::lower_bound(addressed.begin(), addressed.end(),
-                                        parameter.symbol),
-                       parameter.symbol);
-    }
-  }
-  addressed.erase(std::unique(addressed.begin(), addressed.end()),
-                  addressed.end());
-  if (engine == Agni::Borrow::Engine::Sparse &&
-      policy.m_Fault == Agni::Borrow::Fault::Addressed) {
-    addressed.clear();  // test fault: A = {} (D188)
-  }
-  liveness.emplace(cfg, charge);
-  const auto& work = liveness->work;
-  if (liveness_work_report()) {
-    std::cerr << "liveness-work " << function.name << " blocks=" << work.blocks
-              << " instructions=" << work.instructions
-              << " loops=" << work.loops << " visits=" << work.visits
-              << " transfers=" << work.transfers
-              << " intervals=" << work.intervals << " deaths=" << work.deaths
-              << " versions=" << work.versions << " phis=" << work.phis
-              << " units=" << work.units << " exit_rows=" << work.exit_rows
-              << " exit_points=" << work.exit_points << "\n";
-  }
-  if (!borrow_aborted() && close_check()) {
-    liveness->check();
-  }
-}
-
-void BorrowChecker::analyse() {
-  // Sized before anything here can throw (liveness internal errors, the meter):
-  // the E0210 destructor pass indexes [0] of every body, a failed one too.
-  // Cancellation replay must preserve the transitive replacement facts
-  // computed from the original bodies.
-  if (!cancellation) {
-    function.replaces_parameters.assign(function.parameters.size(), false);
-    function.replacement_spans.resize(function.parameters.size());
-    function.replacement_calls.clear();
-  }
-  compute_liveness();
-  if (borrow_aborted()) {
-    return;
-  }
-  State state;
-  carried_parameters.clear();
-  carried_nested.clear();
-  value_loan_parameter.clear();
-  borrowed_carried.clear();
-  returned_input_of.clear();
-  generic_results.storage(function.result);
-  for (size_t index = 0; index < function.parameters.size(); ++index) {
-    if (borrow_aborted()) {
-      return;
-    }
-    const auto& parameter = function.parameters[index];
-    generic_results.storage(parameter.type);
-    if (borrow_aborted()) {
-      return;
-    }
-    parameter_roots[Root::parameter(parameter.symbol)] = index;
-    auto value = unknown(parameter.type);
-    if (borrow_aborted()) {
-      return;
-    }
-    if (cancellation) {
-      check_rollback(parameter.type, value.results, parameter.span, before_poll,
-                     parameter.symbol);
-      if (borrow_aborted()) {
         return;
-      }
     }
-    if (parameter.type.contains_borrow()) {
-      std::vector<std::pair<Projection, Type::Form>> paths;
-      borrow_paths(parameter.type, {}, paths);
-      if (borrow_aborted()) {
-        return;
-      }
-      // R4b b6: a ref struct's borrowed fields name distinct referents (the
-      // caller made them non-conflicting), so each loan roots at its own field
-      // path.
-      const bool fields = parameter.type.contains_ref_struct();
-      for (auto& [at, kind] : paths) {
-        Path path{Root::parameter(parameter.symbol),
-                  fields ? at : Projection{}};
-        int id = next_loan(parameter.span);
-        if (borrow_aborted()) {
-          return;
-        }
-        add_loan(
-            {std::move(path), kind == Type::MutableReference, parameter.span},
-            true);
-        if (borrow_aborted()) {
-          return;
-        }
-        value_loan_parameter[id] = index;
-        value.references.add({id, {id}, std::move(at)});
-      }
-    }
-    if (parameter.type.reference() &&
-        parameter.type.element->contains_borrow()) {
-      // R4b b7 (D745): `self: &mut Tokens` -- the referent's loans are distinct
-      // referents reached through the parameter's loan (their parent), so
-      // reading `self.p` yields them and the outer loan never conflicts with
-      // them.
-      if (value.references.empty()) {
-        return;
-      }
-      const int outer = value.references.def().begin()->loan;
-      std::vector<std::pair<Projection, Type::Form>> inner;
-      borrow_paths(*parameter.type.element, {}, inner);
-      if (borrow_aborted()) {
-        return;
-      }
-      auto& carried = carried_parameters[parameter.symbol];
-      const auto child = [&](int parent, int id) {
-        if (child_edges
-                .insert((static_cast<uint64_t>(static_cast<uint32_t>(parent))
-                         << 32) |
-                        static_cast<uint32_t>(id))
-                .second) {
-          loan_children[parent].push_back(id);
-        }
-      };
-      for (auto& [at, kind] : inner) {
-        Projection fields{carried_loans};
-        fields.insert(fields.end(), at.begin(), at.end());
-        const bool exclusive = kind == Type::MutableReference &&
-                               parameter.type.form == Type::MutableReference;
-        int id = next_loan(parameter.span);
-        if (borrow_aborted()) {
-          return;
-        }
-        add_loan({{Root::parameter(parameter.symbol), fields},
-                  exclusive,
-                  parameter.span},
-                 true);
-        if (borrow_aborted()) {
-          return;
-        }
-        child(outer, id);
-        // DF.3b slice 5 (D767): a reference field whose referent carries loans
-        // (`f: &F` / `f: &mut F` in a closure env) gets a second carried level.
-        const Type& held = reference_type(*parameter.type.element, at);
-        if (borrow_aborted()) {
-          return;
-        }
-        if (held.reference() && held.element->contains_borrow()) {
-          std::vector<std::pair<Projection, Type::Form>> nested;
-          borrow_paths(*held.element, {}, nested);
-          if (borrow_aborted()) {
+    state.ClearHeld();
+    state.SetHeldResults({});
+    if (k_Borrowed)
+    {
+        // The referent's presence is not tracked: both edges stay possible.
+        auto branch = state;
+        auto payload = BorrowedPayload(*st.m_Condition, value, {k_OptionalPayload}, st.m_Type, branch);
+        if (BorrowAborted())
+        {
             return;
-          }
-          for (auto& [below, form] : nested) {
-            Projection deeper = fields;
-            deeper.push_back(carried_loans);
-            deeper.insert(deeper.end(), below.begin(), below.end());
-            int inner_id = next_loan(parameter.span);
-            if (borrow_aborted()) {
-              return;
-            }
-            add_loan({{Root::parameter(parameter.symbol), std::move(deeper)},
-                      exclusive && form == Type::MutableReference,
-                      parameter.span},
-                     true);
-            if (borrow_aborted()) {
-              return;
-            }
-            child(id, inner_id);
-            carried_nested[parameter.symbol].push_back(
-                {at, {inner_id, {inner_id, id, outer}, std::move(below)}});
-          }
         }
-        carried.push_back({id, {id, outer}, std::move(at)});
-      }
+        Store(branch, st.m_Symbol, st.m_Type, std::move(payload), m_Scope + 1, st.m_Span);
+        if (BorrowAborted())
+        {
+            return;
+        }
+        PruneBody(branch, st);
+        if (BorrowAborted())
+        {
+            return;
+        }
+        outs[0] = std::move(branch);
+        outs[1] = std::move(state);
+        return;
     }
-    store(state, parameter.symbol, parameter.type, std::move(value), scope,
-          parameter.span);
-    if (borrow_aborted()) {
-      return;
+    if (st.m_Kind == Stmt::IfLet)
+    {
+        if (value.Present())
+        {
+            auto present = Projection(value, {k_OptionalPayload}, st.m_Type);
+            auto branch = state;
+            Store(branch, st.m_Symbol, st.m_Type, std::move(present), m_Scope + 1, st.m_Span);
+            if (BorrowAborted())
+            {
+                return;
+            }
+            PruneBody(branch, st);
+            if (BorrowAborted())
+            {
+                return;
+            }
+            outs[0] = std::move(branch);
+        }
+        if (value.m_Absences.Contains(0))
+        {
+            outs[1] = std::move(state);
+        }
+        return;
     }
-    if (index == 0 && function.linear_consumer) {
-      // DF.4a (D-DF2): a consumer ends `self` (its success exits drop it
-      // normally); obligations its fields hold stay.
-      auto& pending = state.local_mut(parameter.symbol).pending_results;
-      expand_toward(pending, {}, true);
-      pending.erase_if([](const Projection& at) { return at.empty(); });
-    }
-  }
-  forward(std::move(state));
-  if (borrow_aborted()) {
-    return;
-  }
-  if (liveness_work_report()) {
-    std::cerr
-        << "forward-work " << function.name << " runs=" << forward_runs
-        << " steps=" << forward_steps << " scans=" << forward_scans
-        << " prune_scans=" << prune_scans << " end_locals=" << end_locals
-        << " phase2=" << phase2_runs << " validations=" << validations
-        << " units=" << borrow_work() << " tables="
-        << id_table.footprint() + loan_table.footprint() +
-               place_index.footprint() + exit_memo_ids +
-               region_table.footprint() + permit_memo.size() +
-               escape_memo.size()
-        << " regions=" << region_table.footprint() << " exit_hits=" << exit_hits
-        << " exit_misses=" << exit_misses << " revives=" << revive_count()
-        << " addressed_misses=" << addressed_misses
-        << " static_defs=" << static_def_count << " pools="
-        << id_table.footprint() + loan_table.footprint() +
-               place_index.footprint()
-        << " dovetail_h=" << dovetail_counts().h
-        << " dovetail_c=" << dovetail_counts().c
-        << " dovetail_cut_units=" << dovetail_counts().cut_units
-        << " shared_joins=" << shared_joins << " oracle_runs=" << oracle_runs
-        << " site_other=" << site_units()[static_cast<size_t>(Site::other)]
-        << " site_version=" << site_units()[static_cast<size_t>(Site::version)]
-        << " site_edge=" << site_units()[static_cast<size_t>(Site::edge)]
-        << " site_interval="
-        << site_units()[static_cast<size_t>(Site::interval)]
-        << " site_region=" << site_units()[static_cast<size_t>(Site::region)]
-        << " site_hashcons_nodes="
-        << id_table.footprint() + loan_table.footprint() << "\n";
-    dovetail_counts() = {};
-  }
+    outs[0] = state;
+    outs[1] = std::move(state);
 }
 
-}  // namespace Agni::borrow_internal
+void BorrowChecker::BranchMatch(const Stmt& st, State state, std::vector<std::optional<State>>& outs)
+{
+    const auto& e = *st.m_Expr;
+    const auto k_Outer = state.HeldResults();
+    Value scrutinee;
+    {
+        FullExprScope fullExpr(*this);
+        scrutinee = MatchScrutinee(e, state);
+    }
+    if (BorrowAborted() || !state.Reachable())
+    {
+        return;
+    }
+    state.SetHeldResults(k_Outer);
+    state.ClearHeld();
+    FreezeGuards(e, scrutinee);
+    const bool k_HasStructPattern = std::any_of(e.m_Arms.begin(), e.m_Arms.end(),
+                                                [](const auto& a)
+                                                {
+                                                    return a->is_struct_pattern;
+                                                });
+    for (size_t index = 0; index < e.m_Arms.size(); ++index)
+    {
+        if (BorrowAborted())
+        {
+            return;
+        }
+        const auto& arm = e.m_Arms[index];
+        if (!MatchArmPossible(e, *arm, scrutinee, k_HasStructPattern))
+        {
+            continue;
+        }
+        auto branch = state;
+        ++m_Scope;
+        for (size_t i = 0; i < arm->m_Symbols.size(); ++i)
+        {
+            if (arm->m_Symbols[i] >= 0)
+            {
+                auto payload = MatchPayload(e, *arm, i, scrutinee, branch);
+                if (BorrowAborted())
+                {
+                    --m_Scope;
+                    return;
+                }
+                Store(branch, arm->m_Symbols[i], arm->m_Types[i], std::move(payload), m_Scope, arm->m_Span);
+                if (BorrowAborted())
+                {
+                    --m_Scope;
+                    return;
+                }
+            }
+        }
+        --m_Scope;
+        Prune(branch, m_Liveness->Arm(arm.Get()));
+        if (BorrowAborted())
+        {
+            return;
+        }
+        outs[index] = std::move(branch);
+    }
+}
+
+void BorrowChecker::Forward(State start)
+{
+    struct ForwardCfgScope
+    {
+        BorrowTables& m_T;
+        BorrowCfg::Forward m_Owned;
+        bool m_Pooled = false;
+        ForwardCfgScope(BorrowTables& tables, const Stmt& body) : m_T(tables)
+        {
+            if (!tables.m_ForwardCfgInUse)
+            {
+                BorrowCfg::BuildForwardInto(body, m_T.m_ForwardCfg);
+                m_T.m_ForwardCfgInUse = true;
+                m_Pooled = true;
+            }
+            else
+            {
+                BorrowCfg::BuildForwardInto(body, m_Owned);
+            }
+        }
+        ForwardCfgScope(const ForwardCfgScope&) = delete;
+        auto operator=(const ForwardCfgScope&) -> ForwardCfgScope& = delete;
+        ~ForwardCfgScope()
+        {
+            if (m_Pooled)
+            {
+                m_T.m_ForwardCfgInUse = false;
+            }
+        }
+        [[nodiscard]]
+        auto Get() const noexcept -> const BorrowCfg::Forward&
+        {
+            return m_Pooled ? m_T.m_ForwardCfg : m_Owned;
+        }
+    } const k_ForwardScope(m_Tables, *m_Function.m_Body);
+    const auto& graph = k_ForwardScope.Get();
+    const auto k_Rank = BorrowCfg::ForwardRank(graph);
+    // sp6h: this pass's static-defs rows (CROSSCHECK; the oracle pass nests its
+    // own).
+    std::optional<MayDefs> defClasses;
+    std::optional<StaticDefs> defs;
+    if (SparseCrosscheck())
+    {
+        MeterPause pause;
+        defClasses.emplace(m_Function, m_Program);
+        defs.emplace(*defClasses, graph, m_Policy.m_Fault == Agni::Borrow::Fault::StaticM);
+        m_StaticDefCount = defs->Size();
+    }
+    struct DefsScope
+    {
+        const StaticDefs*& m_Slot;
+        const StaticDefs* m_Outer;
+        DefsScope(const StaticDefs*& slot, const StaticDefs* mine) : m_Slot(slot), m_Outer(std::exchange(slot, mine))
+        {
+        }
+        DefsScope(const DefsScope&) = delete;
+        auto operator=(const DefsScope&) -> DefsScope& = delete;
+        ~DefsScope()
+        {
+            m_Slot = m_Outer;
+        }
+    } defsScope(m_StepDefs, defs ? &*defs : nullptr);
+    const size_t k_Count = graph.m_Blocks.size();
+    std::vector<std::optional<State>> entry(k_Count);
+    std::vector<std::vector<std::optional<State>>> outs(k_Count);
+    std::vector<bool> queued(k_Count, false);
+    std::priority_queue<std::pair<uint32_t, uint32_t>, std::vector<std::pair<uint32_t, uint32_t>>, std::greater<>> work;
+    auto enqueue = [&](uint32_t block)
+    {
+        if (!queued[block] && k_Rank[block] != UINT32_MAX)
+        {
+            queued[block] = true;
+            work.emplace(k_Rank[block], block);
+        }
+    };
+    // sp6i slice 2 (D422): shared loop-head phis under the sparse engine. Guard:
+    // the head's entry edge brings the owner's phi (or the owner's entry handle,
+    // before its phi is made), else the head keeps its own phi (exact either way;
+    // sharing saves the per-(head, symbol) versions that made nloops3 quadratic).
+    // Declared before join_keys, which points at it, so it outlives the key.
+    std::optional<ShareForest> share;
+    const auto k_Heads = std::count_if(graph.m_Blocks.begin(), graph.m_Blocks.end(),
+                                       [](const auto& block)
+                                       {
+                                           return block.loop_head;
+                                       });
+    auto sharedOwner = [&](const JoinKey& key, int slot) -> uint32_t
+    {
+        const uint32_t k_H = key.m_Block;
+        const uint32_t k_O = share->Owner(k_H, slot);
+        if (k_O == k_H)
+        {
+            return k_H;
+        }
+        const auto k_HPreds = graph.BlockPredecessors(k_H);
+        const auto& edge = k_HPreds[0];
+        if (edge.m_Index >= outs[edge.m_From].size() || !outs[edge.m_From][edge.m_Index])
+        {
+            return k_H;
+        }
+        const Local* in = outs[edge.m_From][edge.m_Index]->Local(slot);
+        const RefRegions::Handle k_X = in ? in->m_Value.m_References.Region() : nullptr;
+        if (!k_X)
+        {
+            return k_H;
+        }
+        if (k_X == RefRegions()->FindPhi({k_O, slot}))
+        {
+            ++m_SharedJoins;
+            return k_O;
+        }
+        const Local* at = entry[k_O] ? entry[k_O]->Local(slot) : nullptr;
+        if (at && at->m_Value.m_References.Region() == k_X)
+        {
+            ++m_SharedJoins;
+            return k_O;
+        }
+        return k_H;
+    };
+    JoinKey joinKeys; // sp6e3: keyed join context (defer-argument slots
+                      // numbered per body)
+    if (RefRegions() && !ShareDisabled() && k_Heads >= 2)
+    { // sharing needs a nest
+        {
+            MeterPause pause;
+            MayDefs classes(m_Function, m_Program);
+            const StaticDefs k_Rows(classes, graph, false);
+            share.emplace(graph, k_Rows);
+        }
+        {
+            SiteScope siteScope(Site::Region);
+            Charge(share->m_Units);
+        }
+        joinKeys.m_OwnerContext = &sharedOwner;
+        joinKeys.m_Owner = [](const void* context, const JoinKey& key, int slot)
+        {
+            return (*static_cast<const decltype(sharedOwner)*>(context))(key, slot);
+        };
+    }
+    // D410 (sp6e5 pulled into sp6e3): under the sparse engine the crosscheck is
+    // oracle-first (the dense pass runs first, its fixpoint entries are compared
+    // at this one's fixpoint).
+    std::vector<std::optional<State>> oracle;
+    const bool k_OracleFirst = m_Engine == Agni::Borrow::Engine::Sparse && SparseCrosscheck();
+    if (k_OracleFirst)
+    {
+        ++m_OracleRuns;
+        oracle = OraclePass(start);
+        if (BorrowAborted())
+        {
+            return;
+        }
+    }
+    std::optional<State> initial = std::move(start);
+    // Sparse engine (sp6 §4): the worklist below is phase 1, checks off; once it
+    // drains, phase 2 re-runs every reached block once in RPO on its fixpoint
+    // entry with the checks on. Outs equal to phase 1's -> done (accept needs a
+    // clean pass). Different (a stale region snapshot; never with eager sets) ->
+    // keep the new outs, enqueue the successors and resume phase 1, then validate
+    // again.
+    const bool k_Phased = m_Engine == Agni::Borrow::Engine::Sparse;
+    std::vector<uint32_t> order;
+    if (k_Phased)
+    {
+        m_RegionChecks = false;
+        for (uint32_t block = 0; block < k_Count; ++block)
+        {
+            if (k_Rank[block] != UINT32_MAX)
+            {
+                order.push_back(block);
+            }
+        }
+        std::sort(order.begin(), order.end(),
+                  [&](uint32_t a, uint32_t b)
+                  {
+                      return k_Rank[a] < k_Rank[b];
+                  });
+    }
+    auto validate = [&]
+    {
+        if (!k_Phased)
+        {
+            return false;
+        }
+        m_RegionChecks = true;
+        bool stale = false;
+        std::vector<std::optional<State>> again;
+        for (const uint32_t k_At : order)
+        {
+            if (BorrowAborted())
+            {
+                return false;
+            }
+            if (!entry[k_At])
+            {
+                continue;
+            }
+            ++m_Phase2Runs;
+            Transfer(graph, graph.m_Blocks[k_At], *entry[k_At], again);
+            if (BorrowAborted())
+            {
+                return false;
+            }
+            if (again != outs[k_At])
+            {
+                stale = true;
+                outs[k_At] = std::move(again);
+                const auto k_Succs = graph.BlockSuccessors(k_At);
+                for (size_t i = 0; i < k_Succs.size(); ++i)
+                {
+                    if (outs[k_At][i])
+                    {
+                        enqueue(k_Succs[i]);
+                    }
+                }
+            }
+        }
+        if (!stale)
+        {
+            return false;
+        }
+        ++m_Validations;
+        m_RegionChecks = false;
+        return true;
+    };
+    enqueue(0);
+    while (!work.empty() || validate())
+    {
+        if (BorrowAborted())
+        {
+            return;
+        }
+        if (work.empty())
+        {
+            continue; // stale outs that fed no successor: the next pass is clean
+        }
+        const uint32_t k_At = work.top().second;
+        work.pop();
+        queued[k_At] = false;
+        const auto& block = graph.m_Blocks[k_At];
+        struct Keyed
+        { // sp6e3: this block's entry joins are keyed phis (sparse
+          // only)
+            explicit Keyed(JoinKey* key, uint32_t at, bool head)
+            {
+                if (key)
+                {
+                    key->m_Block = at;
+                    key->m_Head = head;
+                    JoinKey() = key;
+                    RefRegions()->BeginJoin(); // D411: n-ary non-head phis
+                }
+            }
+            Keyed(const Keyed&) = delete;
+            auto operator=(const Keyed&) -> Keyed& = delete;
+            ~Keyed()
+            {
+                if (JoinKey())
+                { // a throw mid-join: drop what it gathered (end_join
+                  // charges)
+                    RefRegions()->AbandonJoin();
+                }
+                JoinKey() = nullptr;
+            }
+        };
+        std::optional<Keyed> keyed;
+        keyed.emplace(RefRegions() ? &joinKeys : nullptr, k_At, block.m_LoopHead);
+        std::optional<State> joined;
+        if (k_At == 0)
+        {
+            joined = std::move(initial);
+            initial.reset();
+        }
+        for (const auto& edge : graph.BlockPredecessors(k_At))
+        {
+            if (BorrowAborted())
+            {
+                break;
+            }
+            ++m_ForwardScans;
+            if (edge.m_Index >= outs[edge.m_From].size() || !outs[edge.m_From][edge.m_Index])
+            {
+                continue;
+            }
+            const auto& out = *outs[edge.m_From][edge.m_Index];
+            joined = joined ? Unite(std::move(*joined), out) : out;
+        }
+        if (!BorrowAborted() && block.m_LoopHead && entry[k_At] && joined)
+        {
+            joined = Unite(*entry[k_At], *joined);
+        }
+        if (JoinKey())
+        {
+            if (BorrowAborted())
+            {
+                RefRegions()->AbandonJoin();
+            }
+            else
+            {
+                RefRegions()->EndJoin();
+            }
+        }
+        keyed.reset();
+        if (BorrowAborted())
+        {
+            return;
+        }
+        if (!joined)
+        {
+            continue;
+        }
+        if (share && !entry[k_At])
+        { // sp6i (D422): the owner head's anticipated phis
+            if (const auto* owned = share->Owned(k_At))
+            {
+                for (const int k_Symbol : *owned)
+                {
+                    if (joined->Local(k_Symbol))
+                    {
+                        auto& references = joined->LocalMut(k_Symbol).m_Value.m_References;
+                        references.Anticipate(k_At, k_Symbol);
+                        NoteHolder(references, k_Symbol, Agni::Borrow::NoteSite::JoinLocal);
+                    }
+                }
+            }
+        }
+        if (entry[k_At])
+        {
+            const SiteScope k_EdgeScope(Site::Edge);
+            if (*entry[k_At] == *joined)
+            {
+                continue;
+            }
+        }
+        entry[k_At] = std::move(joined);
+        ++m_ForwardRuns;
+        const auto k_AtSuccs = graph.BlockSuccessors(k_At);
+        m_ForwardSteps += block.m_StepCount;
+        Transfer(graph, block, *entry[k_At], outs[k_At]);
+        if (BorrowAborted())
+        {
+            return;
+        }
+        for (size_t i = 0; i < k_AtSuccs.size(); ++i)
+        {
+            if (outs[k_At][i])
+            {
+                enqueue(k_AtSuccs[i]);
+            }
+        }
+    }
+    if (!BorrowAborted() && k_OracleFirst && !oracle.empty())
+    {
+        OracleVerify(graph, entry, oracle);
+    }
+    if (m_OracleSink)
+    {
+        *m_OracleSink = std::move(entry);
+    }
+}
+
+std::vector<std::optional<State>> BorrowChecker::OraclePass(const State& start)
+{
+    // On the meter with the body's budget (unbounded otherwise on the E0002
+    // shapes); the units it spends are taken back after. Out of budget -> no
+    // oracle.
+    const uint64_t k_Work = BorrowWork();
+    const auto k_Sites = SiteUnits();
+    State eager = start;
+    std::vector<int> ids;
+    eager.ForEachLocal(
+        [&](int id, const Local&)
+        {
+            ids.push_back(id);
+        });
+    for (const int k_Id : ids)
+    {
+        auto& references = eager.LocalMut(k_Id).m_Value.m_References;
+        references = references.Frozen();
+    }
+    BorrowFacts* facts = BorrowFactsSink();
+    const size_t k_Moves = facts ? facts->m_Moves.size() : 0;
+    const size_t k_Uses = facts ? facts->m_Uses.size() : 0;
+    const size_t k_Diagnostics = m_Source.m_Diagnostics.size();
+    const auto k_Counters = std::tuple(m_ForwardRuns, m_ForwardSteps, m_ForwardScans, m_PruneScans, m_EndLocals,
+                                       m_Phase2Runs, m_Validations, m_ExitHits, m_ExitMisses, ReviveCount(), m_Scope);
+    std::vector<std::optional<State>> entries;
+    bool missed = false;
+    auto index = m_PlaceIndex;
+    auto origins = m_ReturnedOrigins;
+    // exit_drop (the only exit_memo writer) is the sparse engine's: the dense
+    // pass leaves it
+    const size_t k_MemoSize = m_ExitMemo.size();
+    const uint64_t k_MemoIds = m_ExitMemoIds;
+    const size_t k_LoanMark = m_Loans.size();
+    struct Dense
+    {
+        BorrowChecker& m_Self;
+        RefRegions* m_Regions = std::exchange(RefRegions(), nullptr);
+        bool m_Masked = std::exchange(StaleMasked(), false);
+        explicit Dense(BorrowChecker& self, std::vector<std::optional<State>>& sink) : m_Self(self)
+        {
+            self.m_Engine = Agni::Borrow::Engine::Dense;
+            self.m_OracleSink = &sink;
+        }
+        Dense(const Dense&) = delete;
+        auto operator=(const Dense&) -> Dense& = delete;
+        ~Dense()
+        {
+            m_Self.m_Engine = Agni::Borrow::Engine::Sparse;
+            m_Self.m_OracleSink = nullptr;
+            RefRegions() = m_Regions;
+            StaleMasked() = m_Masked;
+        }
+    };
+    {
+        // sp6h: its memo fills (set unions / differences) are taken back with its
+        // units.
+        const BorrowUndo::MemoUndoScope k_Undo;
+        const Dense k_ScopeDense(*this, entries);
+        Forward(std::move(eager));
+        if (BorrowAbort() == BorrowAbort::WorkBudget)
+        {
+            BorrowAbort() = BorrowAbort::None;
+            entries.clear();
+        }
+        else if (BorrowAbort() == BorrowAbort::AddressedMiss)
+        {
+            BorrowAbort() = BorrowAbort::None;
+            entries.clear();
+            missed = true;
+        }
+        else if (BorrowAbort() == BorrowAbort::Stopped)
+        {
+            entries.clear();
+            if (m_Source.m_Diagnostics.size() > k_Diagnostics && m_Source.m_Diagnostics.back().m_Code == "E9000")
+            {
+                // Internal error propagates with recorded diagnostics intact.
+                return entries;
+            }
+            BorrowAbort() = BorrowAbort::None;
+        }
+    }
+    if (!missed)
+    {
+        BorrowWork() = k_Work; // a miss keeps them: the partial before the rerun (D403)
+        SiteUnits() = k_Sites;
+    }
+    std::tie(m_ForwardRuns, m_ForwardSteps, m_ForwardScans, m_PruneScans, m_EndLocals, m_Phase2Runs, m_Validations,
+             m_ExitHits, m_ExitMisses, ReviveCount(), m_Scope) = k_Counters;
+    m_RegionChecks = true;
+    m_Source.m_Diagnostics.erase(m_Source.m_Diagnostics.begin() + static_cast<std::ptrdiff_t>(k_Diagnostics),
+                                 m_Source.m_Diagnostics.end());
+    if (facts)
+    {
+        facts->m_Moves.erase(facts->m_Moves.begin() + static_cast<std::ptrdiff_t>(k_Moves), facts->m_Moves.end());
+        facts->m_Uses.erase(facts->m_Uses.begin() + static_cast<std::ptrdiff_t>(k_Uses), facts->m_Uses.end());
+    }
+    if (missed)
+    {
+        // D188: record addressed miss after restoring oracle state so check_body
+        // reruns the body dense now, not over the oracle's partial state.
+        BorrowAbort() = BorrowAbort::AddressedMiss;
+        return entries;
+    }
+    m_PlaceIndex = std::move(index);
+    m_ReturnedOrigins = std::move(origins);
+    if (m_ExitMemo.size() != k_MemoSize || m_ExitMemoIds != k_MemoIds)
+    {
+        FailBorrow(m_Source, "E9000", "internal error: the dense oracle pass wrote the exit memo", m_Function.m_Span);
+        return entries;
+    }
+    m_OracleLoans = std::min(m_OracleLoans, k_LoanMark); // a later forward() keeps the marks
+    m_OracleIndexed.resize(m_Loans.size() - m_OracleLoans, false);
+    return entries;
+}
+
+void BorrowChecker::OracleVerify(const BorrowCfg::Forward& graph, const std::vector<std::optional<State>>& entry,
+                                 const std::vector<std::optional<State>>& oracle)
+{
+    MeterPause pause;
+    auto fail = [&](uint32_t at, int id)
+    {
+        FailBorrow(m_Source, "E9000",
+                   "internal error: sparse engine differs from the dense oracle "
+                   "at block " +
+                       std::to_string(at) + " for symbol " + std::to_string(id),
+                   m_Function.m_Span);
+    };
+    // Field by field (a Local copy per check cost more than the passes): every
+    // Local and Value field, references materialized.
+    auto same = [](const Local& a, const Local& b)
+    {
+        const Value& x = a.m_Value;
+        const Value& y = b.m_Value;
+        return a.m_Status == b.m_Status && a.m_Scope == b.m_Scope && a.m_TaskExecutor == b.m_TaskExecutor &&
+               a.m_PendingResults == b.m_PendingResults && a.m_MovedFields == b.m_MovedFields &&
+               a.m_MoveSite == b.m_MoveSite && x.m_Absences == y.m_Absences && x.m_Moves == y.m_Moves &&
+               x.m_Results == y.m_Results && x.m_Tags == y.m_Tags && x.m_Terminal == y.m_Terminal &&
+               x.m_References.Frozen() == y.m_References.Frozen() && a.m_Type == b.m_Type;
+    };
+    for (uint32_t at = 0; at < graph.m_Blocks.size() && at < oracle.size(); ++at)
+    {
+        if (BorrowAborted())
+        {
+            return;
+        }
+        const bool k_Mine = entry[at] && entry[at]->Reachable();
+        const bool k_Theirs = oracle[at] && oracle[at]->Reachable();
+        if (k_Mine != k_Theirs)
+        {
+            fail(at, -1);
+            return;
+        }
+        if (!k_Mine)
+        {
+            continue;
+        }
+        uint32_t point = BorrowSsa::k_None;
+        for (const auto& step : graph.BlockSteps(at))
+        {
+            point = RecordPoint(step);
+            if (point != BorrowSsa::k_None)
+            {
+                break;
+            }
+        }
+        if (point == BorrowSsa::k_None)
+        {
+            continue;
+        }
+        auto compare = [&](const State& a, const State& b)
+        {
+            a.ForEachLocal(
+                [&](int id, const Local& local)
+                {
+                    if (BorrowAborted() || !m_Liveness->Live(id, point))
+                    {
+                        return;
+                    }
+                    const Local* other = b.Local(id);
+                    if (!other || !same(local, *other) || m_Policy.m_Fault == Agni::Borrow::Fault::Oracle)
+                    {
+                        fail(at, id);
+                    }
+                });
+        };
+        compare(*entry[at], *oracle[at]);
+        if (BorrowAborted())
+        {
+            return;
+        }
+        compare(*oracle[at], *entry[at]);
+    }
+}
+
+void BorrowChecker::ComputeLiveness()
+{
+    SiteScope siteScope(Site::Edge);
+    BorrowCfg::BuildInto(*m_Function.m_Body, m_Cfg);
+    // D401: a reference parameter's signature loans root at the parameter, so a
+    // reborrow through it takes a loan there; A holds those parameters too.
+    auto& addressed = m_Cfg.m_Addressed;
+    for (const auto& parameter : m_Function.m_Parameters)
+    {
+        if (parameter.m_Type.ContainsBorrow())
+        {
+            addressed.insert(std::lower_bound(addressed.begin(), addressed.end(), parameter.m_Symbol),
+                             parameter.m_Symbol);
+        }
+    }
+    addressed.erase(std::unique(addressed.begin(), addressed.end()), addressed.end());
+    if (m_Engine == Agni::Borrow::Engine::Sparse && m_Policy.m_Fault == Agni::Borrow::Fault::Addressed)
+    {
+        addressed.clear(); // test fault: A = {} (D188)
+    }
+    m_Liveness.emplace(m_Cfg, Charge);
+    const auto& work = m_Liveness->m_Work;
+    if (LivenessWorkReport())
+    {
+        std::cerr << "liveness-work " << m_Function.m_Name << " blocks=" << work.m_Blocks
+                  << " instructions=" << work.m_Instructions << " loops=" << work.m_Loops << " visits=" << work.m_Visits
+                  << " transfers=" << work.m_Transfers << " intervals=" << work.m_Intervals
+                  << " deaths=" << work.m_Deaths << " versions=" << work.m_Versions << " phis=" << work.m_Phis
+                  << " units=" << work.m_Units << " exit_rows=" << work.m_ExitRows
+                  << " exit_points=" << work.m_ExitPoints << "\n";
+    }
+    if (!BorrowAborted() && CloseCheck())
+    {
+        m_Liveness->Check();
+    }
+}
+
+void BorrowChecker::Analyse()
+{
+    // Sized before anything here can throw (liveness internal errors, the meter):
+    // the E0210 destructor pass indexes [0] of every body, a failed one too.
+    // Cancellation replay must preserve the transitive replacement facts
+    // computed from the original bodies.
+    if (!m_Cancellation)
+    {
+        m_Function.m_ReplacesParameters.assign(m_Function.m_Parameters.size(), false);
+        m_Function.m_ReplacementSpans.resize(m_Function.m_Parameters.size());
+        m_Function.m_ReplacementCalls.clear();
+    }
+    ComputeLiveness();
+    if (BorrowAborted())
+    {
+        return;
+    }
+    State state;
+    m_CarriedParameters.clear();
+    m_CarriedNested.clear();
+    m_ValueLoanParameter.clear();
+    m_BorrowedCarried.clear();
+    m_ReturnedInputOf.clear();
+    m_GenericResults.Storage(m_Function.m_Result);
+    for (size_t index = 0; index < m_Function.m_Parameters.size(); ++index)
+    {
+        if (BorrowAborted())
+        {
+            return;
+        }
+        const auto& parameter = m_Function.m_Parameters[index];
+        m_GenericResults.Storage(parameter.m_Type);
+        if (BorrowAborted())
+        {
+            return;
+        }
+        m_ParameterRoots[Root::Parameter(parameter.m_Symbol)] = index;
+        auto value = Unknown(parameter.m_Type);
+        if (BorrowAborted())
+        {
+            return;
+        }
+        if (m_Cancellation)
+        {
+            CheckRollback(parameter.m_Type, value.m_Results, parameter.m_Span, k_BeforePoll, parameter.m_Symbol);
+            if (BorrowAborted())
+            {
+                return;
+            }
+        }
+        if (parameter.m_Type.ContainsBorrow())
+        {
+            std::vector<std::pair<Projection, Type::Form>> paths;
+            BorrowPaths(parameter.m_Type, {}, paths);
+            if (BorrowAborted())
+            {
+                return;
+            }
+            // R4b b6: a ref struct's borrowed fields name distinct referents (the
+            // caller made them non-conflicting), so each loan roots at its own field
+            // path.
+            const bool k_Fields = parameter.m_Type.ContainsRefStruct();
+            for (auto& [at, kind] : paths)
+            {
+                Path path{Root::Parameter(parameter.m_Symbol), k_Fields ? at : Projection{}};
+                int id = NextLoan(parameter.m_Span);
+                if (BorrowAborted())
+                {
+                    return;
+                }
+                AddLoan({std::move(path), kind == Type::Form::MutableReference, parameter.m_Span}, true);
+                if (BorrowAborted())
+                {
+                    return;
+                }
+                m_ValueLoanParameter[id] = index;
+                value.m_References.Add({id, {id}, std::move(at)});
+            }
+        }
+        if (parameter.m_Type.Reference() && parameter.m_Type.m_Element->ContainsBorrow())
+        {
+            // R4b b7 (D745): `self: &mut Tokens` -- the referent's loans are distinct
+            // referents reached through the parameter's loan (their parent), so
+            // reading `self.p` yields them and the outer loan never conflicts with
+            // them.
+            if (value.m_References.Empty())
+            {
+                return;
+            }
+            const int k_Outer = value.m_References.Def().begin()->m_Loan;
+            std::vector<std::pair<Projection, Type::Form>> inner;
+            BorrowPaths(*parameter.m_Type.m_Element, {}, inner);
+            if (BorrowAborted())
+            {
+                return;
+            }
+            auto& carried = m_CarriedParameters[parameter.m_Symbol];
+            const auto k_Child = [&](int parent, int id)
+            {
+                if (m_ChildEdges
+                        .insert((static_cast<uint64_t>(static_cast<uint32_t>(parent)) << 32) |
+                                static_cast<uint32_t>(id))
+                        .second)
+                {
+                    m_LoanChildren[parent].push_back(id);
+                }
+            };
+            for (auto& [at, kind] : inner)
+            {
+                Projection fields{k_CarriedLoans};
+                fields.insert(fields.end(), at.begin(), at.end());
+                const bool k_Exclusive =
+                    kind == Type::Form::MutableReference && parameter.m_Type.m_Form == Type::Form::MutableReference;
+                int id = NextLoan(parameter.m_Span);
+                if (BorrowAborted())
+                {
+                    return;
+                }
+                AddLoan({{Root::Parameter(parameter.m_Symbol), fields}, k_Exclusive, parameter.m_Span}, true);
+                if (BorrowAborted())
+                {
+                    return;
+                }
+                k_Child(k_Outer, id);
+                // DF.3b slice 5 (D767): a reference field whose referent carries loans
+                // (`f: &F` / `f: &mut F` in a closure env) gets a second carried level.
+                const Type& held = ReferenceType(*parameter.m_Type.m_Element, at);
+                if (BorrowAborted())
+                {
+                    return;
+                }
+                if (held.Reference() && held.m_Element->ContainsBorrow())
+                {
+                    std::vector<std::pair<Projection, Type::Form>> nested;
+                    BorrowPaths(*held.m_Element, {}, nested);
+                    if (BorrowAborted())
+                    {
+                        return;
+                    }
+                    for (auto& [below, form] : nested)
+                    {
+                        Projection deeper = fields;
+                        deeper.push_back(k_CarriedLoans);
+                        deeper.insert(deeper.end(), below.begin(), below.end());
+                        int innerId = NextLoan(parameter.m_Span);
+                        if (BorrowAborted())
+                        {
+                            return;
+                        }
+                        AddLoan({{Root::Parameter(parameter.m_Symbol), std::move(deeper)},
+                                 k_Exclusive && form == Type::Form::MutableReference,
+                                 parameter.m_Span},
+                                true);
+                        if (BorrowAborted())
+                        {
+                            return;
+                        }
+                        k_Child(id, innerId);
+                        m_CarriedNested[parameter.m_Symbol].push_back(
+                            {at, {innerId, {innerId, id, k_Outer}, std::move(below)}});
+                    }
+                }
+                carried.push_back({id, {id, k_Outer}, std::move(at)});
+            }
+        }
+        Store(state, parameter.m_Symbol, parameter.m_Type, std::move(value), m_Scope, parameter.m_Span);
+        if (BorrowAborted())
+        {
+            return;
+        }
+        if (index == 0 && m_Function.m_LinearConsumer)
+        {
+            // DF.4a (D-DF2): a consumer ends `self` (its success exits drop it
+            // normally); obligations its fields hold stay.
+            auto& pending = state.LocalMut(parameter.m_Symbol).m_PendingResults;
+            ExpandToward(pending, {}, true);
+            pending.EraseIf(
+                [](const Projection& at)
+                {
+                    return at.empty();
+                });
+        }
+    }
+    Forward(std::move(state));
+    if (BorrowAborted())
+    {
+        return;
+    }
+    if (LivenessWorkReport())
+    {
+        std::cerr << "forward-work " << m_Function.m_Name << " runs=" << m_ForwardRuns << " steps=" << m_ForwardSteps
+                  << " scans=" << m_ForwardScans << " prune_scans=" << m_PruneScans << " end_locals=" << m_EndLocals
+                  << " phase2=" << m_Phase2Runs << " validations=" << m_Validations << " units=" << BorrowWork()
+                  << " tables="
+                  << m_IdTable.Footprint() + m_LoanTable.Footprint() + m_PlaceIndex.Footprint() + m_ExitMemoIds +
+                         m_RegionTable.Footprint() + m_PermitMemo.size() + m_EscapeMemo.size()
+                  << " regions=" << m_RegionTable.Footprint() << " exit_hits=" << m_ExitHits
+                  << " exit_misses=" << m_ExitMisses << " revives=" << ReviveCount()
+                  << " addressed_misses=" << m_AddressedMisses << " static_defs=" << m_StaticDefCount
+                  << " pools=" << m_IdTable.Footprint() + m_LoanTable.Footprint() + m_PlaceIndex.Footprint()
+                  << " dovetail_h=" << DovetailCounts().m_H << " dovetail_c=" << DovetailCounts().m_C
+                  << " dovetail_cut_units=" << DovetailCounts().m_CutUnits << " shared_joins=" << m_SharedJoins
+                  << " oracle_runs=" << m_OracleRuns << " site_other=" << SiteUnits()[static_cast<size_t>(Site::Other)]
+                  << " site_version=" << SiteUnits()[static_cast<size_t>(Site::Version)]
+                  << " site_edge=" << SiteUnits()[static_cast<size_t>(Site::Edge)]
+                  << " site_interval=" << SiteUnits()[static_cast<size_t>(Site::Interval)]
+                  << " site_region=" << SiteUnits()[static_cast<size_t>(Site::Region)]
+                  << " site_hashcons_nodes=" << m_IdTable.Footprint() + m_LoanTable.Footprint() << "\n";
+        DovetailCounts() = {};
+    }
+}
+
+} // namespace Agni::BorrowInternal

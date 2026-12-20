@@ -114,7 +114,7 @@ std::expected<bool, project::Error> EmitConventionViolations(
     if (!src.TryValidate()) {
       return std::unexpected(project::Error("PKG0002", "compilation stopped"));
     }
-    const auto sp = Agni::try_read_source_plan(src, fs::path(), &plan_text);
+    const auto sp = Agni::TryReadSourcePlan(src, fs::path(), &plan_text);
     if (!sp) {
       return std::unexpected(project::Error("PKG0002", "compilation stopped"));
     }

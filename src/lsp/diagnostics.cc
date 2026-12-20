@@ -33,9 +33,9 @@ using Agni::Protocol::Json;
 const std::string* Server::UnitText(const Analysis& analysis,
                                     const std::string& file) const {
   if (analysis.program) {
-    for (const auto& unit : analysis.program->units) {
-      if (unit->source->m_Path == file) {
-        return &unit->source->m_Text;
+    for (const auto& unit : analysis.program->m_Units) {
+      if (unit->m_Source->m_Path == file) {
+        return &unit->m_Source->m_Text;
       }
     }
   }

@@ -27,8 +27,8 @@
 namespace Agni {
 namespace {
 std::string display_field(const Field& field) {
-    return std::string(field.public_symbol ? "pub " : "") + field.name + ": " +
-           display_type(field.type);
+    return std::string(field.m_PublicSymbol ? "pub " : "") + field.m_Name + ": " +
+           DisplayType(field.m_Type);
 }
 std::string format_wide(Wide n) {
     if (n == 0) {
@@ -50,52 +50,52 @@ std::string format_wide(Wide n) {
     return out;
 }
 std::string display_variant(const Enumeration& enumeration, const Variant& variant) {
-    std::string result = enumeration.name + '.' + variant.name;
-    if (!variant.fields.empty()) {
+    std::string result = enumeration.m_Name + '.' + variant.m_Name;
+    if (!variant.m_Fields.empty()) {
         result += " { ";
-        for (size_t i = 0; i < variant.fields.size(); ++i) {
-            result += (i ? ", " : "") + display_field(variant.fields[i]);
+        for (size_t i = 0; i < variant.m_Fields.size(); ++i) {
+            result += (i ? ", " : "") + display_field(variant.m_Fields[i]);
         }
         result += " }";
-    } else if (enumeration.has_backing_int() && variant.has_discriminant) {
-        result += " = " + format_wide(variant.discriminant_value);
+    } else if (enumeration.HasBackingInt() && variant.m_HasDiscriminant) {
+        result += " = " + format_wide(variant.m_DiscriminantValue);
     }
     return result;
 }
 std::string module_line(const Module& module) {
-    return "module " + DisplayName(module.name) + '\n';
+    return "module " + DisplayName(module.m_Name) + '\n';
 }
 } // namespace
-std::string display_function(const Function& function) {
-    std::string result = function.public_symbol ? "pub " : "";
-    result += function.unsafe_function ? "unsafe fn " : "fn ";
+std::string DisplayFunction(const Function& function) {
+    std::string result = function.m_PublicSymbol ? "pub " : "";
+    result += function.m_UnsafeFunction ? "unsafe fn " : "fn ";
     result +=
-        function.destructor_target.empty() ? function.name : "drop " + function.destructor_target;
+        function.m_DestructorTarget.empty() ? function.m_Name : "drop " + function.m_DestructorTarget;
     result += '(';
-    for (size_t i = 0; i < function.parameters.size(); ++i) {
-        const auto& parameter = function.parameters[i];
-        result += (i ? ", " : "") + std::string(parameter.params ? "params " : "") +
-                  std::string(parameter.pinning ? "pin " : "") +
-                  std::string(parameter.mutable_binding ? "var " : "") + parameter.name + ": " +
-                  display_type(parameter.type);
+    for (size_t i = 0; i < function.m_Parameters.size(); ++i) {
+        const auto& parameter = function.m_Parameters[i];
+        result += (i ? ", " : "") + std::string(parameter.m_Params ? "params " : "") +
+                  std::string(parameter.m_Pinning ? "pin " : "") +
+                  std::string(parameter.m_MutableBinding ? "var " : "") + parameter.m_Name + ": " +
+                  DisplayType(parameter.m_Type);
     }
     result += ')';
-    if (function.never_result) {
+    if (function.m_NeverResult) {
         result += ": never"; // H2.1d rewrites the result to void; show the spelling
-    } else if (function.result.form == Type::Result) {
-        if (function.result.element->name != "void") {
-            result += ": " + display_type(*function.result.element);
+    } else if (function.m_Result.m_Form == Type::Form::Result) {
+        if (function.m_Result.m_Element->m_Name != "void") {
+            result += ": " + DisplayType(*function.m_Result.m_Element);
         }
-        result += " fails " + display_type(*function.result.error);
-    } else if (function.result.name != "void") {
-        result += ": " + display_type(function.result);
+        result += " fails " + DisplayType(*function.m_Result.m_Error);
+    } else if (function.m_Result.m_Name != "void") {
+        result += ": " + DisplayType(function.m_Result);
     }
-    if (!function.borrow_from.empty()) {
-        result += " from " + function.borrow_from;
-        for (const auto& field : function.borrow_from_fields) {
+    if (!function.m_BorrowFrom.empty()) {
+        result += " from " + function.m_BorrowFrom;
+        for (const auto& field : function.m_BorrowFromFields) {
             result += '.' + field;
         }
-        for (const auto& name : function.borrow_from_more) {
+        for (const auto& name : function.m_BorrowFromMore) {
             result += ", ";
             result += name;
         }
@@ -105,22 +105,22 @@ std::string display_function(const Function& function) {
 bool can_import_name(const Unit& unit, const std::string& name) {
     // Parser recovery can leave a partial import table. Never use that table
     // to decide that a new import is safe to insert.
-    if (!unit.source || unit.source->m_Path.empty() || unit.shipped_std ||
-        unit.imports.contains(name) || unit.imported_symbols.contains(name) ||
-        std::ranges::any_of(unit.source->m_Diagnostics, [](const Diagnostic& diagnostic) {
+    if (!unit.m_Source || unit.m_Source->m_Path.empty() || unit.m_ShippedStd ||
+        unit.m_Imports.contains(name) || unit.m_ImportedSymbols.contains(name) ||
+        std::ranges::any_of(unit.m_Source->m_Diagnostics, [](const Diagnostic& diagnostic) {
             return diagnostic.m_Code.starts_with("E000");
         })) {
         return false;
     }
-    const auto& module = unit.module;
+    const auto& module = unit.m_Module;
     const auto declares = [&](const auto& item) { return item.name == name; };
-    return !std::ranges::any_of(module.structures, declares) &&
-           !std::ranges::any_of(module.enumerations, declares) &&
-           !std::ranges::any_of(module.interfaces, declares) &&
-           !std::ranges::any_of(module.aliases, declares) &&
-           !std::ranges::any_of(module.constants, declares) &&
-           !std::ranges::any_of(module.globals, declares) &&
-           !std::ranges::any_of(module.functions, declares);
+    return !std::ranges::any_of(module.m_Structures, declares) &&
+           !std::ranges::any_of(module.m_Enumerations, declares) &&
+           !std::ranges::any_of(module.m_Interfaces, declares) &&
+           !std::ranges::any_of(module.m_Aliases, declares) &&
+           !std::ranges::any_of(module.m_Constants, declares) &&
+           !std::ranges::any_of(module.m_Globals, declares) &&
+           !std::ranges::any_of(module.m_Functions, declares);
 }
 ImportInsertion import_position(const std::string& text, size_t last_import_end) {
     const auto lf = text.find('\n');
@@ -153,11 +153,11 @@ namespace {
 SymbolReference described(const Unit& owner, SymbolReference::Kind kind, Span declaration,
                           std::string detail, bool public_symbol = false) {
     SymbolReference result;
-    result.kind = kind;
-    result.target = owner.source->m_Path;
-    result.declaration = declaration;
-    result.detail = std::move(detail);
-    result.public_symbol = public_symbol;
+    result.m_Kind = kind;
+    result.m_Target = owner.m_Source->m_Path;
+    result.m_Declaration = declaration;
+    result.m_Detail = std::move(detail);
+    result.m_PublicSymbol = public_symbol;
     return result;
 }
 Span first_or(const std::vector<Span>& names, Span fallback, bool last = false) {
@@ -167,168 +167,168 @@ Span first_or(const std::vector<Span>& names, Span fallback, bool last = false) 
     return last ? names.back() : names.front();
 }
 } // namespace
-SymbolReference describe(const Unit& owner, const Function& function) {
-    const auto names = KeywordPath(owner.source->m_Text, function.span, "fn");
-    const bool method = function.name.find('.') != std::string::npos;
+SymbolReference Describe(const Unit& owner, const Function& function) {
+    const auto names = KeywordPath(owner.m_Source->m_Text, function.m_Span, "fn");
+    const bool method = function.m_Name.find('.') != std::string::npos;
     return described(owner, method ? SymbolReference::Method : SymbolReference::Function,
-                     first_or(names, function.span, true),
-                     module_line(owner.module) + display_function(function),
-                     function.public_symbol);
+                     first_or(names, function.m_Span, true),
+                     module_line(owner.m_Module) + DisplayFunction(function),
+                     function.m_PublicSymbol);
 }
-SymbolReference describe(const Unit& owner, const Structure& structure) {
-    const auto names = KeywordPath(owner.source->m_Text, structure.span, "struct");
-    return described(owner, SymbolReference::Structure, first_or(names, structure.span),
-                     module_line(owner.module) + (structure.public_symbol ? "pub " : "") +
-                         (structure.linear ? "linear " : "") +
-                         (structure.ref_struct ? "ref struct " : "struct ") + structure.name,
-                     structure.public_symbol);
+SymbolReference Describe(const Unit& owner, const Structure& structure) {
+    const auto names = KeywordPath(owner.m_Source->m_Text, structure.m_Span, "struct");
+    return described(owner, SymbolReference::Structure, first_or(names, structure.m_Span),
+                     module_line(owner.m_Module) + (structure.m_PublicSymbol ? "pub " : "") +
+                         (structure.m_Linear ? "linear " : "") +
+                         (structure.m_RefStruct ? "ref struct " : "struct ") + structure.m_Name,
+                     structure.m_PublicSymbol);
 }
-SymbolReference describe(const Unit& owner, const Structure& structure, const Field& field) {
-    auto span = IdentifierSpan(owner.source->m_Text, field.span, field.name);
-    return described(owner, SymbolReference::Field, span.m_End ? span : field.span,
-                     structure.name + '.' + display_field(field), field.public_symbol);
+SymbolReference Describe(const Unit& owner, const Structure& structure, const Field& field) {
+    auto span = IdentifierSpan(owner.m_Source->m_Text, field.m_Span, field.m_Name);
+    return described(owner, SymbolReference::Field, span.m_End ? span : field.m_Span,
+                     structure.m_Name + '.' + display_field(field), field.m_PublicSymbol);
 }
-SymbolReference describe(const Unit& owner, const Enumeration& enumeration) {
-    const auto names = KeywordPath(owner.source->m_Text, enumeration.span, "enum");
-    std::string detail = module_line(owner.module) + (enumeration.public_symbol ? "pub " : "") +
-                         (enumeration.linear ? "linear " : "") +
-                         (enumeration.ref_enum ? "ref enum " : "enum ") + enumeration.name;
-    if (enumeration.has_backing_int()) {
-        detail += ": " + display_type(*enumeration.repr_type);
+SymbolReference Describe(const Unit& owner, const Enumeration& enumeration) {
+    const auto names = KeywordPath(owner.m_Source->m_Text, enumeration.m_Span, "enum");
+    std::string detail = module_line(owner.m_Module) + (enumeration.m_PublicSymbol ? "pub " : "") +
+                         (enumeration.m_Linear ? "linear " : "") +
+                         (enumeration.m_RefEnum ? "ref enum " : "enum ") + enumeration.m_Name;
+    if (enumeration.HasBackingInt()) {
+        detail += ": " + DisplayType(*enumeration.m_ReprType);
     }
-    return described(owner, SymbolReference::Enumeration, first_or(names, enumeration.span),
-                     std::move(detail), enumeration.public_symbol);
+    return described(owner, SymbolReference::Enumeration, first_or(names, enumeration.m_Span),
+                     std::move(detail), enumeration.m_PublicSymbol);
 }
-SymbolReference describe(const Unit& owner, const Enumeration& enumeration, size_t variant) {
-    const auto& selected = enumeration.variants.at(variant);
-    auto span = IdentifierSpan(owner.source->m_Text, selected.span, selected.name);
-    return described(owner, SymbolReference::Variant, span.m_End ? span : selected.span,
-                     module_line(owner.module) + display_variant(enumeration, selected));
+SymbolReference Describe(const Unit& owner, const Enumeration& enumeration, size_t variant) {
+    const auto& selected = enumeration.m_Variants.at(variant);
+    auto span = IdentifierSpan(owner.m_Source->m_Text, selected.m_Span, selected.m_Name);
+    return described(owner, SymbolReference::Variant, span.m_End ? span : selected.m_Span,
+                     module_line(owner.m_Module) + display_variant(enumeration, selected));
 }
-SymbolReference describe(const Unit& owner, const Constant& constant) {
-    const auto names = KeywordPath(owner.source->m_Text, constant.span, "const");
-    return described(owner, SymbolReference::Constant, first_or(names, constant.span),
-                     module_line(owner.module) + (constant.public_symbol ? "pub " : "") + "const " +
-                         constant.name + ": " + display_type(constant.type),
-                     constant.public_symbol);
+SymbolReference Describe(const Unit& owner, const Constant& constant) {
+    const auto names = KeywordPath(owner.m_Source->m_Text, constant.m_Span, "const");
+    return described(owner, SymbolReference::Constant, first_or(names, constant.m_Span),
+                     module_line(owner.m_Module) + (constant.m_PublicSymbol ? "pub " : "") + "const " +
+                         constant.m_Name + ": " + DisplayType(constant.m_Type),
+                     constant.m_PublicSymbol);
 }
-SymbolReference describe(const Unit& owner, const TypeAlias& alias) {
-    const auto names = KeywordPath(owner.source->m_Text, alias.span, "type");
+SymbolReference Describe(const Unit& owner, const TypeAlias& alias) {
+    const auto names = KeywordPath(owner.m_Source->m_Text, alias.m_Span, "type");
     auto detail =
-        module_line(owner.module) + (alias.public_symbol ? "pub " : "") + "type " + alias.name;
+        module_line(owner.m_Module) + (alias.m_PublicSymbol ? "pub " : "") + "type " + alias.m_Name;
     // A placeholder (D227) kept only the name: nothing was written to show.
-    if (!alias.placeholder) {
-        const auto written = display_type(alias.target);
+    if (!alias.m_Placeholder) {
+        const auto written = DisplayType(alias.m_Target);
         detail += " = " + written;
-        if (alias.resolved) {
-            const auto resolved = display_type(*alias.resolved);
+        if (alias.m_Resolved) {
+            const auto resolved = DisplayType(*alias.m_Resolved);
             if (resolved != written) {
                 detail += "\n// resolves to " + resolved;
             }
         }
     }
-    return described(owner, SymbolReference::Alias, first_or(names, alias.span), std::move(detail),
-                     alias.public_symbol);
+    return described(owner, SymbolReference::Alias, first_or(names, alias.m_Span), std::move(detail),
+                     alias.m_PublicSymbol);
 }
-SymbolReference describe_module(const Unit& owner) {
-    const auto& text = owner.source->m_Text;
+SymbolReference DescribeModule(const Unit& owner) {
+    const auto& text = owner.m_Source->m_Text;
     const auto names = KeywordPath(text, {0, text.size()}, "module");
     const Span declared = names.empty() ? Span{} : Span{names.front().m_Start, names.back().m_End};
     return described(owner, SymbolReference::Module, declared,
-                     "module " + DisplayName(owner.module.name));
+                     "module " + DisplayName(owner.m_Module.m_Name));
 }
-void index_declarations(const Program& program, size_t unit_index, ResolutionIndex& index) {
-    const auto& unit = *program.units.at(unit_index);
-    const auto& path = unit.source->m_Path;
-    const auto& module = unit.module;
+void IndexDeclarations(const Program& program, size_t unit_index, ResolutionIndex& index) {
+    const auto& unit = *program.m_Units.at(unit_index);
+    const auto& path = unit.m_Source->m_Path;
+    const auto& module = unit.m_Module;
     auto add = [&](SymbolReference reference) {
-        if (reference.declaration.m_End > reference.declaration.m_Start) {
-            reference.file = path;
-            reference.span = reference.declaration;
-            index.references.push_back(std::move(reference));
+        if (reference.m_Declaration.m_End > reference.m_Declaration.m_Start) {
+            reference.m_File = path;
+            reference.m_Span = reference.m_Declaration;
+            index.m_References.push_back(std::move(reference));
         }
     };
-    for (const auto& function : module.functions) {
-        if (function.destructor_target.empty()) {
-            add(describe(unit, function));
+    for (const auto& function : module.m_Functions) {
+        if (function.m_DestructorTarget.empty()) {
+            add(Describe(unit, function));
         }
-        for (const auto& parameter : function.parameters) {
-            add(described(unit, SymbolReference::Local, parameter.span,
-                          std::string(parameter.mutable_binding ? "var " : "let ") +
-                              parameter.name + ": " + display_type(parameter.type)));
-        }
-    }
-    for (const auto& structure : module.structures) {
-        add(describe(unit, structure));
-        for (const auto& field : structure.fields) {
-            add(describe(unit, structure, field));
+        for (const auto& parameter : function.m_Parameters) {
+            add(described(unit, SymbolReference::Local, parameter.m_Span,
+                          std::string(parameter.m_MutableBinding ? "var " : "let ") +
+                              parameter.m_Name + ": " + DisplayType(parameter.m_Type)));
         }
     }
-    for (const auto& enumeration : module.enumerations) {
-        add(describe(unit, enumeration));
-        for (size_t i = 0; i < enumeration.variants.size(); ++i) {
-            add(describe(unit, enumeration, i));
+    for (const auto& structure : module.m_Structures) {
+        add(Describe(unit, structure));
+        for (const auto& field : structure.m_Fields) {
+            add(Describe(unit, structure, field));
         }
     }
-    for (const auto& constant : module.constants) {
-        add(describe(unit, constant));
+    for (const auto& enumeration : module.m_Enumerations) {
+        add(Describe(unit, enumeration));
+        for (size_t i = 0; i < enumeration.m_Variants.size(); ++i) {
+            add(Describe(unit, enumeration, i));
+        }
     }
-    for (const auto& alias : module.aliases) {
-        add(describe(unit, alias));
+    for (const auto& constant : module.m_Constants) {
+        add(Describe(unit, constant));
+    }
+    for (const auto& alias : module.m_Aliases) {
+        add(Describe(unit, alias));
     }
     // Imports link each path segment to the identity selected by the module loader.
-    const auto& text = unit.source->m_Text;
-    for (const auto& import : module.imports) {
-        auto segments = KeywordPath(text, import.span, "import");
+    const auto& text = unit.m_Source->m_Text;
+    for (const auto& import : module.m_Imports) {
+        auto segments = KeywordPath(text, import.m_Span, "import");
         if (segments.empty()) {
             // D1104: a grouped item's span holds only its own path (`b::Y as Z` of
             // `import a::{X, b::Y as Z};`), no keyword.
-            segments = PathSpans(text, import.span.m_Start, import.span.m_End);
+            segments = PathSpans(text, import.m_Span.m_Start, import.m_Span.m_End);
         }
         if (segments.empty()) {
             continue;
         }
         std::optional<SymbolReference> target;
-        if (auto found = unit.imported_symbols.find(import.alias);
-            found != unit.imported_symbols.end()) {
+        if (auto found = unit.m_ImportedSymbols.find(import.m_Alias);
+            found != unit.m_ImportedSymbols.end()) {
             const auto& symbol = found->second;
-            const auto& defining = *program.units.at(symbol.unit);
-            for (const auto& function : defining.module.functions) {
-                if (function.name == symbol.name) {
-                    target = describe(defining, function);
+            const auto& defining = *program.m_Units.at(symbol.m_Unit);
+            for (const auto& function : defining.m_Module.m_Functions) {
+                if (function.m_Name == symbol.m_Name) {
+                    target = Describe(defining, function);
                 }
             }
-            for (const auto& structure : defining.module.structures) {
-                if (structure.name == symbol.name) {
-                    target = describe(defining, structure);
+            for (const auto& structure : defining.m_Module.m_Structures) {
+                if (structure.m_Name == symbol.m_Name) {
+                    target = Describe(defining, structure);
                 }
             }
-            for (const auto& enumeration : defining.module.enumerations) {
-                if (enumeration.name == symbol.name) {
-                    target = describe(defining, enumeration);
+            for (const auto& enumeration : defining.m_Module.m_Enumerations) {
+                if (enumeration.m_Name == symbol.m_Name) {
+                    target = Describe(defining, enumeration);
                 }
             }
-            for (const auto& constant : defining.module.constants) {
-                if (constant.name == symbol.name) {
-                    target = describe(defining, constant);
+            for (const auto& constant : defining.m_Module.m_Constants) {
+                if (constant.m_Name == symbol.m_Name) {
+                    target = Describe(defining, constant);
                 }
             }
-            for (const auto& alias : defining.module.aliases) {
-                if (alias.name == symbol.name) {
-                    target = describe(defining, alias);
+            for (const auto& alias : defining.m_Module.m_Aliases) {
+                if (alias.m_Name == symbol.m_Name) {
+                    target = Describe(defining, alias);
                 }
             }
-        } else if (auto module_found = unit.imports.find(import.alias);
-                   module_found != unit.imports.end()) {
-            target = describe_module(*program.units.at(module_found->second));
-        } else if (auto builtin = unit.builtin_types.find(import.alias);
-                   builtin != unit.builtin_types.end()) {
+        } else if (auto module_found = unit.m_Imports.find(import.m_Alias);
+                   module_found != unit.m_Imports.end()) {
+            target = DescribeModule(*program.m_Units.at(module_found->second));
+        } else if (auto builtin = unit.m_BuiltinTypes.find(import.m_Alias);
+                   builtin != unit.m_BuiltinTypes.end()) {
             // StringView slice 3: a type import the loader maps to a std lang item struct
             // (`std::string::StringView` -> std.string.view) links to its declaration.
-            if (const auto* declaration = program.lang_struct(builtin->second)) {
-                for (const auto& defining : program.units) {
-                    if (defining->module.name == declaration->module_name) {
-                        target = describe(*defining, *declaration);
+            if (const auto* declaration = program.LangStruct(builtin->second)) {
+                for (const auto& defining : program.m_Units) {
+                    if (defining->m_Module.m_Name == declaration->m_ModuleName) {
+                        target = Describe(*defining, *declaration);
                         break;
                     }
                 }
@@ -337,15 +337,15 @@ void index_declarations(const Program& program, size_t unit_index, ResolutionInd
         if (!target) {
             continue;
         }
-        target->file = path;
-        target->span = segments.back();
-        index.references.push_back(*target);
+        target->m_File = path;
+        target->m_Span = segments.back();
+        index.m_References.push_back(*target);
         const auto alias =
-            IdentifierSpan(text, {segments.back().m_End, import.span.m_End}, import.alias);
+            IdentifierSpan(text, {segments.back().m_End, import.m_Span.m_End}, import.m_Alias);
         if (alias.m_End > alias.m_Start) {
-            target->span = alias;
-            target->detail = "import alias " + import.alias + " =\n" + target->detail;
-            index.references.push_back(*target);
+            target->m_Span = alias;
+            target->m_Detail = "import alias " + import.m_Alias + " =\n" + target->m_Detail;
+            index.m_References.push_back(*target);
         }
     }
 }

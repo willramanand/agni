@@ -46,7 +46,7 @@ void TestRestoration() {
       {
         const TypeParameters nested(program, inner);
         Require(ActiveTypeParameters(program) == &inner &&
-                    program.type_parameters == &serial,
+                    program.m_TypeParameters == &serial,
                 "worker scope touched serial state");
         DeferNonInstanceTask();
       }
@@ -58,7 +58,7 @@ void TestRestoration() {
     Require(ActiveTypeParameters(program) == &serial,
             "worker exit lost serial parameters");
   }
-  Require(!program.type_parameters, "outer scope not restored");
+  Require(!program.m_TypeParameters, "outer scope not restored");
 }
 
 void TestNestedSlot() {

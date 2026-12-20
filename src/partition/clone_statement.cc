@@ -33,61 +33,61 @@ namespace Agni {
 
 namespace {
 static std::optional<bool> EvalMetaConstBool(const Expr& e) {
-  if (e.kind == Expr::Boolean && e.constant) {
-    return *e.constant != 0;
+  if (e.m_Kind == Expr::Boolean && e.m_Constant) {
+    return *e.m_Constant != 0;
   }
-  if (e.kind == Expr::Unary && e.text == "!" && e.args.size() == 1 &&
-      e.args[0]) {
-    if (const auto inner = EvalMetaConstBool(*e.args[0])) {
+  if (e.m_Kind == Expr::Unary && e.m_Text == "!" && e.m_Args.size() == 1 &&
+      e.m_Args[0]) {
+    if (const auto inner = EvalMetaConstBool(*e.m_Args[0])) {
       return !*inner;
     }
     return std::nullopt;
   }
-  if (e.kind == Expr::Binary && e.args.size() == 2 && e.args[0] && e.args[1]) {
-    if (e.text == "&&") {
-      const auto l = EvalMetaConstBool(*e.args[0]);
+  if (e.m_Kind == Expr::Binary && e.m_Args.size() == 2 && e.m_Args[0] && e.m_Args[1]) {
+    if (e.m_Text == "&&") {
+      const auto l = EvalMetaConstBool(*e.m_Args[0]);
       if (l && !*l) {
         return false;
       }
-      const auto r = EvalMetaConstBool(*e.args[1]);
+      const auto r = EvalMetaConstBool(*e.m_Args[1]);
       if (l && r) {
         return *l && *r;
       }
       return std::nullopt;
     }
-    if (e.text == "||") {
-      const auto l = EvalMetaConstBool(*e.args[0]);
+    if (e.m_Text == "||") {
+      const auto l = EvalMetaConstBool(*e.m_Args[0]);
       if (l && *l) {
         return true;
       }
-      const auto r = EvalMetaConstBool(*e.args[1]);
+      const auto r = EvalMetaConstBool(*e.m_Args[1]);
       if (l && r) {
         return *l || *r;
       }
       return std::nullopt;
     }
     const auto is_int_or_bool = [](const Expr& x) {
-      return (x.kind == Expr::Integer || x.kind == Expr::Boolean) && x.constant;
+      return (x.m_Kind == Expr::Integer || x.m_Kind == Expr::Boolean) && x.m_Constant;
     };
-    if (is_int_or_bool(*e.args[0]) && is_int_or_bool(*e.args[1])) {
-      const Wide& l = *e.args[0]->constant;
-      const Wide& r = *e.args[1]->constant;
-      if (e.text == "==") {
+    if (is_int_or_bool(*e.m_Args[0]) && is_int_or_bool(*e.m_Args[1])) {
+      const Wide& l = *e.m_Args[0]->m_Constant;
+      const Wide& r = *e.m_Args[1]->m_Constant;
+      if (e.m_Text == "==") {
         return l == r;
       }
-      if (e.text == "!=") {
+      if (e.m_Text == "!=") {
         return l != r;
       }
-      if (e.text == "<") {
+      if (e.m_Text == "<") {
         return l < r;
       }
-      if (e.text == "<=") {
+      if (e.m_Text == "<=") {
         return l <= r;
       }
-      if (e.text == ">") {
+      if (e.m_Text == ">") {
         return l > r;
       }
-      if (e.text == ">=") {
+      if (e.m_Text == ">=") {
         return l >= r;
       }
     }
@@ -97,76 +97,76 @@ static std::optional<bool> EvalMetaConstBool(const Expr& e) {
 }  // namespace
 S Instantiator::Clone(const Stmt& s) {
   if (Bailed()) {
-    return make_stmt();
+    return MakeStmt();
   }
-  if (s.kind == Stmt::ConstFor && s.const_for && s.body) {
-    const std::string& site_module = program_.units[current_unit_]->module.name;
-    auto out = make_stmt();
-    out->kind = Stmt::ConstFor;
-    out->span = s.span;
-    out->name = s.name;
-    out->label = s.label;
-    out->type = Type{"void"};
-    out->symbol = s.symbol;
-    if (s.const_for->kind == Stmt::ConstForInfo::Kind::Variants) {
-      const Type target = Substitute(s.const_for->target_type);
+  if (s.m_Kind == Stmt::ConstFor && s.m_ConstFor && s.m_Body) {
+    const std::string& site_module = program_.m_Units[current_unit_]->m_Module.m_Name;
+    auto out = MakeStmt();
+    out->m_Kind = Stmt::ConstFor;
+    out->m_Span = s.m_Span;
+    out->m_Name = s.m_Name;
+    out->m_Label = s.m_Label;
+    out->m_Type = Type{"void"};
+    out->m_Symbol = s.m_Symbol;
+    if (s.m_ConstFor->m_Kind == Stmt::ConstForInfo::Kind::Variants) {
+      const Type target = Substitute(s.m_ConstFor->m_TargetType);
       if (!is_meta_enum(program_, target)) {
         Fail(request_unit_, "E0102",
-             "type " + display_diagnostic_type(program_, target) +
+             "type " + DisplayDiagnosticType(program_, target) +
                  " does not implement meta::Enum (expected an `enum`)",
-             s.span);
+             s.m_Span);
         return out;
       }
-      const Enumeration* en = FindEnumeration(target.name);
+      const Enumeration* en = FindEnumeration(target.m_Name);
       if (!en) {
         Fail(request_unit_, "E0102",
-             "type " + display_diagnostic_type(program_, target) +
+             "type " + DisplayDiagnosticType(program_, target) +
                  " is not a concrete enum",
-             s.span);
+             s.m_Span);
         return out;
       }
-      for (size_t i = 0; i < en->variants.size(); ++i) {
-        if (en->variants[i].inactive) {
+      for (size_t i = 0; i < en->m_Variants.size(); ++i) {
+        if (en->m_Variants[i].m_Inactive) {
           continue;
         }
         MetaScope scope;
         scope.kind = MetaScope::Kind::kVariant;
-        scope.var_symbol = s.symbol;
+        scope.var_symbol = s.m_Symbol;
         scope.target_type = target;
         scope.enumeration = en;
         scope.variant_index = i;
         scope.site_module = site_module;
         meta_scopes_.push_back(std::move(scope));
         symbol_remaps_.emplace_back();
-        out->statements.push_back(Clone(*s.body));
+        out->m_Statements.push_back(Clone(*s.m_Body));
         symbol_remaps_.pop_back();
         meta_scopes_.pop_back();
       }
       return out;
     }
-    if (s.const_for->kind == Stmt::ConstForInfo::Kind::VariantFields) {
+    if (s.m_ConstFor->m_Kind == Stmt::ConstForInfo::Kind::VariantFields) {
       const MetaScope* parent =
-          FindMetaScope(s.const_for->parent_variant_symbol);
+          FindMetaScope(s.m_ConstFor->m_ParentVariantSymbol);
       if (!parent || parent->kind != MetaScope::Kind::kVariant ||
           !parent->enumeration) {
         Fail(request_unit_, "E0805",
              "`v.fields()` has no enclosing `meta::variants<E>()` iteration",
-             s.span);
+             s.m_Span);
         return out;
       }
       const Enumeration* parent_enum = parent->enumeration;
       const size_t parent_variant_index = parent->variant_index;
       const Type parent_target = parent->target_type;
-      const Variant& var = parent_enum->variants[parent_variant_index];
-      for (size_t i = 0; i < var.fields.size(); ++i) {
-        const Field& field = var.fields[i];
-        if (!s.const_for->bounds.empty()) {
+      const Variant& var = parent_enum->m_Variants[parent_variant_index];
+      for (size_t i = 0; i < var.m_Fields.size(); ++i) {
+        const Field& field = var.m_Fields[i];
+        if (!s.m_ConstFor->m_Bounds.empty()) {
           if (!writable_program_) {
             RequestSerialBail();
             return out;
           }
           if (const auto why = const_for_bound_miss(
-                  MutableProgram(), s.const_for->bounds[0], field.type);
+                  MutableProgram(), s.m_ConstFor->m_Bounds[0], field.m_Type);
               !why.empty()) {
             std::string chain;
             for (const auto& step : instantiation_stack_) {
@@ -176,11 +176,11 @@ S Instantiator::Clone(const Stmt& s) {
             if (!chain.empty()) {
               chain += ')';
             }
-            std::string message = "variant '" + var.name;
-            message.append("' field '").append(field.name).append("' of ");
-            message.append(display_diagnostic_type(program_, parent_target));
+            std::string message = "variant '" + var.m_Name;
+            message.append("' field '").append(field.m_Name).append("' of ");
+            message.append(DisplayDiagnosticType(program_, parent_target));
             message.append(" does not satisfy `const for` bound '");
-            message.append(s.const_for->bounds[0].name).append("': ");
+            message.append(s.m_ConstFor->m_Bounds[0].m_Name).append("': ");
             message.append(why).append(chain);
             Fail(request_unit_, "E0806", message, request_span_);
             return out;
@@ -188,34 +188,34 @@ S Instantiator::Clone(const Stmt& s) {
         }
         MetaScope scope;
         scope.kind = MetaScope::Kind::kVariantField;
-        scope.var_symbol = s.symbol;
-        scope.param_name = s.const_for->param_name;
+        scope.var_symbol = s.m_Symbol;
+        scope.param_name = s.m_ConstFor->m_ParamName;
         scope.target_type = parent_target;
         scope.enumeration = parent_enum;
         scope.variant_index = parent_variant_index;
         scope.field_index = i;
-        scope.field_type = field.type;
+        scope.field_type = field.m_Type;
         scope.site_module = site_module;
-        if (!s.const_for->bounds.empty()) {
-          scope.bound_param = s.const_for->bounds[0];
+        if (!s.m_ConstFor->m_Bounds.empty()) {
+          scope.bound_param = s.m_ConstFor->m_Bounds[0];
         }
         meta_scopes_.push_back(std::move(scope));
         symbol_remaps_.emplace_back();
-        out->statements.push_back(Clone(*s.body));
+        out->m_Statements.push_back(Clone(*s.m_Body));
         symbol_remaps_.pop_back();
         meta_scopes_.pop_back();
       }
       return out;
     }
-    if (s.const_for->kind == Stmt::ConstForInfo::Kind::MethodSig) {
-      out->symbol = -1;
+    if (s.m_ConstFor->m_Kind == Stmt::ConstForInfo::Kind::MethodSig) {
+      out->m_Symbol = -1;
       const MetaScope* parent =
-          FindMetaScope(s.const_for->parent_variant_symbol);
+          FindMetaScope(s.m_ConstFor->m_ParentVariantSymbol);
       if (!parent || parent->kind != MetaScope::Kind::kMethod ||
           !parent->method) {
         Fail(request_unit_, "E0805",
              "`m.match_fn*()` has no enclosing `meta::methods<T>()` iteration",
-             s.span);
+             s.m_Span);
         return out;
       }
       const MetaScope parent_copy = *parent;
@@ -223,8 +223,8 @@ S Instantiator::Clone(const Stmt& s) {
       Type m_ret;
       std::shared_ptr<const InstanceCall> m_call;
       ResolveMetaMethodSig(parent_copy, m_params, m_ret, m_call);
-      const size_t prefix_n = s.const_for->prefix_types.size();
-      const size_t bounds_n = s.const_for->bounds.size();
+      const size_t prefix_n = s.m_ConstFor->m_PrefixTypes.size();
+      const size_t bounds_n = s.m_ConstFor->m_Bounds.size();
       if (bounds_n == 0) {
         return out;
       }
@@ -233,7 +233,7 @@ S Instantiator::Clone(const Stmt& s) {
         return out;
       }
       for (size_t k = 0; k < prefix_n; ++k) {
-        if (Substitute(s.const_for->prefix_types[k]) != m_params[k]) {
+        if (Substitute(s.m_ConstFor->m_PrefixTypes[k]) != m_params[k]) {
           return out;
         }
       }
@@ -241,7 +241,7 @@ S Instantiator::Clone(const Stmt& s) {
         Fail(request_unit_, "E0901",
              "method '" + parent_copy.method_short_name +
                  "' cannot become a function pointer",
-             s.span);
+             s.m_Span);
         return out;
       }
       auto build_chain = [&]() {
@@ -260,15 +260,15 @@ S Instantiator::Clone(const Stmt& s) {
           return out;
         }
         if (const auto why =
-                const_for_bound_miss(MutableProgram(), s.const_for->bounds[j],
+                const_for_bound_miss(MutableProgram(), s.m_ConstFor->m_Bounds[j],
                                      m_params[prefix_n + j]);
             !why.empty()) {
           std::string message =
               "method '" + parent_copy.method_short_name + "' parameter " +
               std::to_string(prefix_n + j) + " of " +
-              display_diagnostic_type(program_, parent_copy.target_type) +
+              DisplayDiagnosticType(program_, parent_copy.target_type) +
               " does not satisfy `const for` bound '" +
-              s.const_for->bounds[j].name + "': " + why + build_chain();
+              s.m_ConstFor->m_Bounds[j].m_Name + "': " + why + build_chain();
           Fail(request_unit_, "E0806", message, request_span_);
           return out;
         }
@@ -278,19 +278,19 @@ S Instantiator::Clone(const Stmt& s) {
         return out;
       }
       if (const auto why = const_for_bound_miss(
-              MutableProgram(), s.const_for->bounds.back(), m_ret);
+              MutableProgram(), s.m_ConstFor->m_Bounds.back(), m_ret);
           !why.empty()) {
         std::string message =
             "method '" + parent_copy.method_short_name + "' return type of " +
-            display_diagnostic_type(program_, parent_copy.target_type) +
+            DisplayDiagnosticType(program_, parent_copy.target_type) +
             " does not satisfy `const for` bound '" +
-            s.const_for->bounds.back().name + "': " + why + build_chain();
+            s.m_ConstFor->m_Bounds.back().m_Name + "': " + why + build_chain();
         Fail(request_unit_, "E0806", message, request_span_);
         return out;
       }
       MetaScope scope;
       scope.kind = MetaScope::Kind::kMethodSig;
-      scope.var_symbol = s.symbol;
+      scope.var_symbol = s.m_Symbol;
       scope.target_type = parent_copy.target_type;
       scope.structure = parent_copy.structure;
       scope.method = parent_copy.method;
@@ -299,59 +299,59 @@ S Instantiator::Clone(const Stmt& s) {
       scope.method_unit = parent_copy.method_unit;
       scope.site_module = site_module;
       for (size_t j = 0; j < trailing_n; ++j) {
-        scope.type_bindings.emplace_back(s.const_for->bounds[j].name,
+        scope.type_bindings.emplace_back(s.m_ConstFor->m_Bounds[j].m_Name,
                                          m_params[prefix_n + j]);
-        scope.bound_params.push_back(s.const_for->bounds[j]);
+        scope.bound_params.push_back(s.m_ConstFor->m_Bounds[j]);
       }
-      scope.type_bindings.emplace_back(s.const_for->bounds.back().name, m_ret);
-      scope.bound_params.push_back(s.const_for->bounds.back());
+      scope.type_bindings.emplace_back(s.m_ConstFor->m_Bounds.back().m_Name, m_ret);
+      scope.bound_params.push_back(s.m_ConstFor->m_Bounds.back());
       meta_scopes_.push_back(std::move(scope));
       symbol_remaps_.emplace_back();
       const Type concrete_fn =
-          Type::function_pointer(std::move(m_params), m_ret);
-      const int f_sym = DeclareRemappedSymbol(s.symbol);
-      auto bind_stmt = make_stmt();
-      bind_stmt->kind = Stmt::Binding;
-      bind_stmt->span = s.span;
-      bind_stmt->name = s.name;
-      bind_stmt->type = concrete_fn;
-      bind_stmt->symbol = f_sym;
-      bind_stmt->expr =
-          MakeFunctionPointer(parent_copy, concrete_fn, m_call, s.span);
-      auto iter_block = make_stmt();
-      iter_block->kind = Stmt::Block;
-      iter_block->span = s.span;
-      iter_block->type = Type{"void"};
-      iter_block->statements.push_back(std::move(bind_stmt));
-      iter_block->statements.push_back(Clone(*s.body));
-      out->statements.push_back(std::move(iter_block));
+          Type::FunctionPointer(std::move(m_params), m_ret);
+      const int f_sym = DeclareRemappedSymbol(s.m_Symbol);
+      auto bind_stmt = MakeStmt();
+      bind_stmt->m_Kind = Stmt::Binding;
+      bind_stmt->m_Span = s.m_Span;
+      bind_stmt->m_Name = s.m_Name;
+      bind_stmt->m_Type = concrete_fn;
+      bind_stmt->m_Symbol = f_sym;
+      bind_stmt->m_Expr =
+          MakeFunctionPointer(parent_copy, concrete_fn, m_call, s.m_Span);
+      auto iter_block = MakeStmt();
+      iter_block->m_Kind = Stmt::Block;
+      iter_block->m_Span = s.m_Span;
+      iter_block->m_Type = Type{"void"};
+      iter_block->m_Statements.push_back(std::move(bind_stmt));
+      iter_block->m_Statements.push_back(Clone(*s.m_Body));
+      out->m_Statements.push_back(std::move(iter_block));
       symbol_remaps_.pop_back();
       meta_scopes_.pop_back();
       return out;
     }
-    const Type target = Substitute(s.const_for->target_type);
+    const Type target = Substitute(s.m_ConstFor->m_TargetType);
     if (!is_meta_record(program_, target)) {
       Fail(request_unit_, "E0102",
-           "type " + display_diagnostic_type(program_, target) +
+           "type " + DisplayDiagnosticType(program_, target) +
                " does not implement meta::Record (expected a `struct` or `c "
                "struct`)",
-           s.span);
+           s.m_Span);
       return out;
     }
-    const Structure* st = FindStructure(target.name);
+    const Structure* st = FindStructure(target.m_Name);
     if (!st) {
       Fail(request_unit_, "E0102",
-           "type " + display_diagnostic_type(program_, target) +
+           "type " + DisplayDiagnosticType(program_, target) +
                " is not a concrete struct",
-           s.span);
+           s.m_Span);
       return out;
     }
-    if (s.const_for->kind == Stmt::ConstForInfo::Kind::Methods) {
+    if (s.m_ConstFor->m_Kind == Stmt::ConstForInfo::Kind::Methods) {
       const auto methods = meta_collect_methods(program_, *st, site_module);
       for (size_t i = 0; i < methods.size(); ++i) {
         MetaScope scope;
         scope.kind = MetaScope::Kind::kMethod;
-        scope.var_symbol = s.symbol;
+        scope.var_symbol = s.m_Symbol;
         scope.target_type = target;
         scope.structure = st;
         scope.method = methods[i].fn;
@@ -361,24 +361,24 @@ S Instantiator::Clone(const Stmt& s) {
         scope.site_module = site_module;
         meta_scopes_.push_back(std::move(scope));
         symbol_remaps_.emplace_back();
-        out->statements.push_back(Clone(*s.body));
+        out->m_Statements.push_back(Clone(*s.m_Body));
         symbol_remaps_.pop_back();
         meta_scopes_.pop_back();
       }
       return out;
     }
-    for (size_t i = 0; i < st->fields.size(); ++i) {
-      const Field& field = st->fields[i];
+    for (size_t i = 0; i < st->m_Fields.size(); ++i) {
+      const Field& field = st->m_Fields[i];
       if (!meta_field_visible(*st, field, site_module)) {
         continue;
       }
-      if (!s.const_for->bounds.empty()) {
+      if (!s.m_ConstFor->m_Bounds.empty()) {
         if (!writable_program_) {
           RequestSerialBail();
           return out;
         }
         if (const auto why = const_for_bound_miss(
-                MutableProgram(), s.const_for->bounds[0], field.type);
+                MutableProgram(), s.m_ConstFor->m_Bounds[0], field.m_Type);
             !why.empty()) {
           std::string chain;
           for (const auto& step : instantiation_stack_) {
@@ -388,11 +388,11 @@ S Instantiator::Clone(const Stmt& s) {
           if (!chain.empty()) {
             chain += ')';
           }
-          std::string message = "field '" + field.name;
+          std::string message = "field '" + field.m_Name;
           message.append("' of ").append(
-              display_diagnostic_type(program_, target));
+              DisplayDiagnosticType(program_, target));
           message.append(" does not satisfy `const for` bound '");
-          message.append(s.const_for->bounds[0].name).append("': ");
+          message.append(s.m_ConstFor->m_Bounds[0].m_Name).append("': ");
           message.append(why).append(chain);
           Fail(request_unit_, "E0806", message, request_span_);
           return out;
@@ -400,127 +400,127 @@ S Instantiator::Clone(const Stmt& s) {
       }
       MetaScope scope;
       scope.kind = MetaScope::Kind::kStructField;
-      scope.var_symbol = s.symbol;
-      scope.param_name = s.const_for->param_name;
+      scope.var_symbol = s.m_Symbol;
+      scope.param_name = s.m_ConstFor->m_ParamName;
       scope.target_type = target;
       scope.structure = st;
       scope.field_index = i;
-      scope.field_type = field.type;
+      scope.field_type = field.m_Type;
       scope.site_module = site_module;
-      if (!s.const_for->bounds.empty()) {
-        scope.bound_param = s.const_for->bounds[0];
+      if (!s.m_ConstFor->m_Bounds.empty()) {
+        scope.bound_param = s.m_ConstFor->m_Bounds[0];
       }
       meta_scopes_.push_back(std::move(scope));
       symbol_remaps_.emplace_back();
-      out->statements.push_back(Clone(*s.body));
+      out->m_Statements.push_back(Clone(*s.m_Body));
       symbol_remaps_.pop_back();
       meta_scopes_.pop_back();
     }
     return out;
   }
   E precloned_cond;
-  if (!meta_scopes_.empty() && (s.kind == Stmt::If || s.kind == Stmt::IfLet) &&
-      s.condition) {
-    precloned_cond = Clone(*s.condition);
-    if (s.kind == Stmt::If && precloned_cond) {
+  if (!meta_scopes_.empty() && (s.m_Kind == Stmt::If || s.m_Kind == Stmt::IfLet) &&
+      s.m_Condition) {
+    precloned_cond = Clone(*s.m_Condition);
+    if (s.m_Kind == Stmt::If && precloned_cond) {
       if (const auto b = EvalMetaConstBool(*precloned_cond)) {
         if (!*b) {
-          if (s.otherwise) {
-            return Clone(*s.otherwise);
+          if (s.m_Otherwise) {
+            return Clone(*s.m_Otherwise);
           }
-        } else if (s.body) {
-          return Clone(*s.body);
+        } else if (s.m_Body) {
+          return Clone(*s.m_Body);
         }
-        auto empty = make_stmt();
-        empty->kind = Stmt::Block;
-        empty->span = s.span;
-        empty->type = Type{"void"};
+        auto empty = MakeStmt();
+        empty->m_Kind = Stmt::Block;
+        empty->m_Span = s.m_Span;
+        empty->m_Type = Type{"void"};
         return empty;
       }
     }
-    if (s.kind == Stmt::IfLet && precloned_cond &&
-        precloned_cond->kind == Expr::Null) {
-      if (s.otherwise) {
-        return Clone(*s.otherwise);
+    if (s.m_Kind == Stmt::IfLet && precloned_cond &&
+        precloned_cond->m_Kind == Expr::Null) {
+      if (s.m_Otherwise) {
+        return Clone(*s.m_Otherwise);
       }
-      auto empty = make_stmt();
-      empty->kind = Stmt::Block;
-      empty->span = s.span;
-      empty->type = Type{"void"};
+      auto empty = MakeStmt();
+      empty->m_Kind = Stmt::Block;
+      empty->m_Span = s.m_Span;
+      empty->m_Type = Type{"void"};
       return empty;
     }
   }
-  auto c = make_stmt();
-  c->kind = s.kind;
-  c->span = s.span;
-  c->name = s.name;
-  c->op = s.op;
-  c->label = s.label;
-  c->loop_depth = s.loop_depth;
-  c->mutable_binding = s.mutable_binding;
-  c->unsafe_block = s.unsafe_block;
-  c->range_for = s.range_for;
-  c->for_in = s.for_in;
-  c->for_exclusive = s.for_exclusive;
-  c->for_enumerate = s.for_enumerate;
-  c->destructure_part = s.destructure_part;
-  c->destructure_end = s.destructure_end;
-  c->consume_self = s.consume_self;
-  c->async_let = s.async_let;
-  if (s.destructure) {
-    auto pat = std::make_shared<Stmt::Destructure>(*s.destructure);
-    pat->type = Substitute(pat->type);
-    c->destructure = std::move(pat);
+  auto c = MakeStmt();
+  c->m_Kind = s.m_Kind;
+  c->m_Span = s.m_Span;
+  c->m_Name = s.m_Name;
+  c->m_Op = s.m_Op;
+  c->m_Label = s.m_Label;
+  c->m_LoopDepth = s.m_LoopDepth;
+  c->m_MutableBinding = s.m_MutableBinding;
+  c->m_UnsafeBlock = s.m_UnsafeBlock;
+  c->m_RangeFor = s.m_RangeFor;
+  c->m_ForIn = s.m_ForIn;
+  c->m_ForExclusive = s.m_ForExclusive;
+  c->m_ForEnumerate = s.m_ForEnumerate;
+  c->m_DestructurePart = s.m_DestructurePart;
+  c->m_DestructureEnd = s.m_DestructureEnd;
+  c->m_ConsumeSelf = s.m_ConsumeSelf;
+  c->m_AsyncLet = s.m_AsyncLet;
+  if (s.m_Destructure) {
+    auto pat = std::make_shared<Stmt::Destructure>(*s.m_Destructure);
+    pat->m_Type = Substitute(pat->m_Type);
+    c->m_Destructure = std::move(pat);
   }
-  c->const_for = s.const_for;
-  c->value_first = s.value_first;
-  if (s.annotation) {
-    c->annotation = Substitute(*s.annotation);
+  c->m_ConstFor = s.m_ConstFor;
+  c->m_ValueFirst = s.m_ValueFirst;
+  if (s.m_Annotation) {
+    c->m_Annotation = Substitute(*s.m_Annotation);
   }
-  c->type = Substitute(s.type);
-  c->symbol = (s.kind == Stmt::Binding || s.kind == Stmt::IfLet)
-                  ? DeclareRemappedSymbol(s.symbol)
-                  : s.symbol;
-  c->expr = s.expr ? Clone(*s.expr) : nullptr;
-  c->condition = precloned_cond ? std::move(precloned_cond)
-                                : (s.condition ? Clone(*s.condition) : nullptr);
-  if (s.place) {
-    preserve_place_ = (s.kind == Stmt::Assign);
-    c->place = Clone(*s.place);
+  c->m_Type = Substitute(s.m_Type);
+  c->m_Symbol = (s.m_Kind == Stmt::Binding || s.m_Kind == Stmt::IfLet)
+                  ? DeclareRemappedSymbol(s.m_Symbol)
+                  : s.m_Symbol;
+  c->m_Expr = s.m_Expr ? Clone(*s.m_Expr) : nullptr;
+  c->m_Condition = precloned_cond ? std::move(precloned_cond)
+                                : (s.m_Condition ? Clone(*s.m_Condition) : nullptr);
+  if (s.m_Place) {
+    preserve_place_ = (s.m_Kind == Stmt::Assign);
+    c->m_Place = Clone(*s.m_Place);
     preserve_place_ = false;
   }
   const bool surrounding_unsafe = in_unsafe_block_;
-  in_unsafe_block_ = in_unsafe_block_ || s.unsafe_block;
-  for (const auto& child : s.statements) {
-    c->statements.push_back(Clone(*child));
+  in_unsafe_block_ = in_unsafe_block_ || s.m_UnsafeBlock;
+  for (const auto& child : s.m_Statements) {
+    c->m_Statements.push_back(Clone(*child));
   }
   in_unsafe_block_ = surrounding_unsafe;
-  if (s.body) {
+  if (s.m_Body) {
     bool bound_const_struct = false;
     std::optional<const Expr*> prev_binding;
-    if (s.kind == Stmt::IfLet && !s.mutable_binding && c->condition &&
-        c->condition->kind == Expr::Present &&
-        !c->condition->type.reference() && c->condition->args.size() == 1 &&
-        c->condition->args[0]->kind == Expr::Initializer) {
-      if (const auto prev = const_struct_bindings_.find(c->symbol);
+    if (s.m_Kind == Stmt::IfLet && !s.m_MutableBinding && c->m_Condition &&
+        c->m_Condition->m_Kind == Expr::Present &&
+        !c->m_Condition->m_Type.Reference() && c->m_Condition->m_Args.size() == 1 &&
+        c->m_Condition->m_Args[0]->m_Kind == Expr::Initializer) {
+      if (const auto prev = const_struct_bindings_.find(c->m_Symbol);
           prev != const_struct_bindings_.end()) {
         prev_binding = prev->second;
       }
-      const_struct_bindings_[c->symbol] = c->condition->args[0].get();
+      const_struct_bindings_[c->m_Symbol] = c->m_Condition->m_Args[0].Get();
       bound_const_struct = true;
     }
-    c->body = Clone(*s.body);
+    c->m_Body = Clone(*s.m_Body);
     if (bound_const_struct) {
       if (prev_binding) {
-        const_struct_bindings_[c->symbol] = *prev_binding;
+        const_struct_bindings_[c->m_Symbol] = *prev_binding;
       } else {
-        const_struct_bindings_.erase(c->symbol);
+        const_struct_bindings_.erase(c->m_Symbol);
       }
     }
   }
-  c->otherwise = s.otherwise ? Clone(*s.otherwise) : nullptr;
-  c->init = s.init ? Clone(*s.init) : nullptr;
-  c->increment = s.increment ? Clone(*s.increment) : nullptr;
+  c->m_Otherwise = s.m_Otherwise ? Clone(*s.m_Otherwise) : nullptr;
+  c->m_Init = s.m_Init ? Clone(*s.m_Init) : nullptr;
+  c->m_Increment = s.m_Increment ? Clone(*s.m_Increment) : nullptr;
   return c;
 }
 

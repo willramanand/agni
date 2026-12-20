@@ -7,18 +7,18 @@
 namespace Agni {
 
 bool IsBackingInteger(const Type& t) {
-  return t.form == Type::Named &&
-         (t.name == "u8" || t.name == "i8" || t.name == "u16" ||
-          t.name == "i16" || t.name == "u32" || t.name == "i32" ||
-          t.name == "u64" || t.name == "i64");
+  return t.m_Form == Type::Form::Named &&
+         (t.m_Name == "u8" || t.m_Name == "i8" || t.m_Name == "u16" ||
+          t.m_Name == "i16" || t.m_Name == "u32" || t.m_Name == "i32" ||
+          t.m_Name == "u64" || t.m_Name == "i64");
 }
 const Enumeration* BackedEnumeration(const Program& program, const Type& t) {
-  if (t.form != Type::Named || !program.enumerations || t.bits()) {
+  if (t.m_Form != Type::Form::Named || !program.m_Enumerations || t.Bits()) {
     return nullptr;
   }
-  const auto found = program.enumerations->find(t.name.str());
-  return found != program.enumerations->end() &&
-                 found->second->has_backing_int()
+  const auto found = program.m_Enumerations->find(t.m_Name.Str());
+  return found != program.m_Enumerations->end() &&
+                 found->second->HasBackingInt()
              ? found->second
              : nullptr;
 }

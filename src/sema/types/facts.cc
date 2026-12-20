@@ -22,12 +22,12 @@ namespace Agni {
 TypeFacts& LookupTypeFacts(const Program& program, const Type& type,
                            TypeFacts& ephemeral) {
   if (auto* ctx = active_body_ctx) {
-    const uint64_t key = type.name.memo_key();
-    if (program.type_facts) {
-      if (auto found = program.type_facts->find(key);
-          found != program.type_facts->end()) {
-        if (found->second.layout.has_value() && found->second.storage_valid &&
-            found->second.nominal_results.has_value()) {
+    const uint64_t key = type.m_Name.MemoKey();
+    if (program.m_TypeFacts) {
+      if (auto found = program.m_TypeFacts->find(key);
+          found != program.m_TypeFacts->end()) {
+        if (found->second.m_Layout.has_value() && found->second.m_StorageValid &&
+            found->second.m_NominalResults.has_value()) {
           return found->second;
         }
         return ctx->local_type_facts.emplace(key, found->second).first->second;
@@ -40,97 +40,97 @@ TypeFacts& LookupTypeFacts(const Program& program, const Type& type,
     TypeFacts elem_ephemeral;
     TypeFacts err_ephemeral;
     const TypeFacts* element =
-        type.element && type.form != Type::Named
-            ? &LookupTypeFacts(program, *type.element, elem_ephemeral)
+        type.m_Element && type.m_Form != Type::Form::Named
+            ? &LookupTypeFacts(program, *type.m_Element, elem_ephemeral)
             : nullptr;
     const TypeFacts* error =
-        type.error && type.form == Type::Result
-            ? &LookupTypeFacts(program, *type.error, err_ephemeral)
+        type.m_Error && type.m_Form == Type::Form::Result
+            ? &LookupTypeFacts(program, *type.m_Error, err_ephemeral)
             : nullptr;
     TypeFacts facts;
-    facts.name = type.name;
-    facts.caps = Caps::Combine(type, element ? &element->caps : nullptr,
-                               error ? &error->caps : nullptr);
-    facts.parameter_free =
-        type.form != Type::Parameter && (!element || element->parameter_free) &&
-        (!error || error->parameter_free) &&
-        !(type.form == Type::Named && type.traits && type.traits->parametric);
-    if (!facts.parameter_free || ctx->instance_nesting > 0 ||
-        !program.traits_final) {
+    facts.m_Name = type.m_Name;
+    facts.m_Caps = Caps::Combine(type, element ? &element->m_Caps : nullptr,
+                               error ? &error->m_Caps : nullptr);
+    facts.m_ParameterFree =
+        type.m_Form != Type::Form::Parameter && (!element || element->m_ParameterFree) &&
+        (!error || error->m_ParameterFree) &&
+        !(type.m_Form == Type::Form::Named && type.m_Traits && type.m_Traits->m_Parametric);
+    if (!facts.m_ParameterFree || ctx->instance_nesting > 0 ||
+        !program.m_TraitsFinal) {
       ephemeral = std::move(facts);
       return ephemeral;
     }
     return ctx->local_type_facts.emplace(key, std::move(facts)).first->second;
   }
-  auto& memo = *program.type_facts;
-  if (auto found = memo.find(type.name.memo_key()); found != memo.end()) {
+  auto& memo = *program.m_TypeFacts;
+  if (auto found = memo.find(type.m_Name.MemoKey()); found != memo.end()) {
     return found->second;
   }
   TypeFacts elem_ephemeral;
   TypeFacts err_ephemeral;
   const TypeFacts* element =
-      type.element && type.form != Type::Named
-          ? &LookupTypeFacts(program, *type.element, elem_ephemeral)
+      type.m_Element && type.m_Form != Type::Form::Named
+          ? &LookupTypeFacts(program, *type.m_Element, elem_ephemeral)
           : nullptr;
   const TypeFacts* error =
-      type.error && type.form == Type::Result
-          ? &LookupTypeFacts(program, *type.error, err_ephemeral)
+      type.m_Error && type.m_Form == Type::Form::Result
+          ? &LookupTypeFacts(program, *type.m_Error, err_ephemeral)
           : nullptr;
   TypeFacts facts;
-  facts.name = type.name;
-  facts.caps = Caps::Combine(type, element ? &element->caps : nullptr,
-                             error ? &error->caps : nullptr);
-  facts.parameter_free =
-      type.form != Type::Parameter && (!element || element->parameter_free) &&
-      (!error || error->parameter_free) &&
-      !(type.form == Type::Named && type.traits && type.traits->parametric);
+  facts.m_Name = type.m_Name;
+  facts.m_Caps = Caps::Combine(type, element ? &element->m_Caps : nullptr,
+                             error ? &error->m_Caps : nullptr);
+  facts.m_ParameterFree =
+      type.m_Form != Type::Form::Parameter && (!element || element->m_ParameterFree) &&
+      (!error || error->m_ParameterFree) &&
+      !(type.m_Form == Type::Form::Named && type.m_Traits && type.m_Traits->m_Parametric);
   // A nested argument check can ask about an unfinished sibling or a
   // wrapper containing it. Existing hits predate this group. Publish
   // new entries only after the outer instance has finished resolving.
-  if (!facts.parameter_free || program.instance_nesting > 0 ||
-      !program.traits_final) {
+  if (!facts.m_ParameterFree || program.m_InstanceNesting > 0 ||
+      !program.m_TraitsFinal) {
     ephemeral = std::move(facts);
     return ephemeral;
   }
-  return memo.emplace(type.name.memo_key(), std::move(facts)).first->second;
+  return memo.emplace(type.m_Name.MemoKey(), std::move(facts)).first->second;
 }
 Caps TypeCapabilities(const Program& program, const Type& type) {
-  if (program.type_facts && program.traits_final &&
+  if (program.m_TypeFacts && program.m_TraitsFinal &&
       (active_body_ctx ? active_body_ctx->instance_nesting
-                       : program.instance_nesting) == 0) {
+                       : program.m_InstanceNesting) == 0) {
     TypeFacts ephemeral;
-    return LookupTypeFacts(program, type, ephemeral).caps;
+    return LookupTypeFacts(program, type, ephemeral).m_Caps;
   }
-  return type.caps();
+  return type.Caps();
 }
 // Storage layout through the memo: computed on first need (a reference's
 // referent is never laid out for the reference), then O(1).
 StorageLayout MemoizedLayout(const Program& program, const Type& type) {
   TypeFacts ephemeral;
   auto& facts = LookupTypeFacts(program, type, ephemeral);
-  if (!facts.layout) {
-    facts.layout = layout::LayoutStep(
+  if (!facts.m_Layout) {
+    facts.m_Layout = layout::LayoutStep(
         type, [&](const Type& child) { return MemoizedLayout(program, child); },
         [&](const Type& named) {
           if (auto* ctx = active_body_ctx) {
-            if (auto hit = ctx->layout_cache.layouts.find(named.name);
+            if (auto hit = ctx->layout_cache.layouts.find(named.m_Name);
                 hit != ctx->layout_cache.layouts.end()) {
               return hit->second;
             }
           }
-          return program.nominal_layouts->at(named.name);
+          return program.m_NominalLayouts->at(named.m_Name);
         });
   }
-  return *facts.layout;
+  return *facts.m_Layout;
 }
 
 // L2.1 (D633): the canonical anonymous tuple structure `t` names, else null.
 const Structure* TupleStructure(const Program& program, const Type& t) {
-  if (t.form != Type::Named || !program.structures || !t.params) {
+  if (t.m_Form != Type::Form::Named || !program.m_Structures || !t.m_Params) {
     return nullptr;
   }
-  const auto found = program.structures->find(t.name.str());
-  return found != program.structures->end() && found->second->tuple
+  const auto found = program.m_Structures->find(t.m_Name.Str());
+  return found != program.m_Structures->end() && found->second->m_Tuple
              ? found->second
              : nullptr;
 }

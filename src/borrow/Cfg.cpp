@@ -11,207 +11,246 @@
 #include "model/Ast.hpp"
 #include "model/Type.hpp"
 
-namespace Agni::borrow_cfg {
+namespace Agni::BorrowCfg
+{
 // A generic body is checked once for every instance: a type parameter (not
 // `Copy`) or a generic struct / enum over one may need cleanup in some instance
 // (`Box<own Item>`), while `needs_cleanup` is false for it here. References
 // never need cleanup.
-bool may_need_cleanup(const Type& t) {
-  if (t.needs_cleanup()) {
-    return true;
-  }
-  switch (t.form) {
-    case Type::Parameter:
-      return !(t.traits && t.traits->copyable);
-    case Type::Named:
-      return t.traits && t.traits->parametric;
-    case Type::Optional:
-    case Type::Array:
-      return t.element && may_need_cleanup(*t.element);
-    case Type::Result:
-      return (t.element && may_need_cleanup(*t.element)) ||
-             (t.error && may_need_cleanup(*t.error));
+auto MayNeedCleanup(const Type& t) -> bool
+{
+    if (t.NeedsCleanup())
+    {
+        return true;
+    }
+    switch (t.m_Form)
+    {
+    case Type::Form::Parameter:
+        return !(t.m_Traits && t.m_Traits->m_Copyable);
+    case Type::Form::Named:
+        return t.m_Traits && t.m_Traits->m_Parametric;
+    case Type::Form::Optional:
+    case Type::Form::Array:
+        return t.m_Element && MayNeedCleanup(*t.m_Element);
+    case Type::Form::Result:
+        return (t.m_Element && MayNeedCleanup(*t.m_Element)) || (t.m_Error && MayNeedCleanup(*t.m_Error));
     default:
-      return false;
-  }
+        return false;
+    }
 }
 
-int chain_root(const Expr& e) {
-  const Expr* at = &e;
-  while ((at->kind == Expr::Member || at->kind == Expr::Index ||
-          at->kind == Expr::Dereference) &&
-         !at->args.empty() && at->args[0]) {
-    at = at->args[0].get();
-  }
-  return at->kind == Expr::Name && at->link_name.Empty() ? at->symbol : -1;
+auto ChainRoot(const Expr& e) -> int
+{
+    const Expr* at = &e;
+    while ((at->m_Kind == Expr::Member || at->m_Kind == Expr::Index || at->m_Kind == Expr::Dereference) &&
+           !at->m_Args.empty() && at->m_Args[0])
+    {
+        at = at->m_Args[0].Get();
+    }
+    return at->m_Kind == Expr::Name && at->m_LinkName.Empty() ? at->m_Symbol : -1;
 }
 
-namespace {
+namespace
+{
 // Adds to `out` the locals a value of `e` may refer to: the borrow-carrying
 // roots of its `&` operands and the referents of every local it reads.
-void referent_roots(const Expr& e, const std::vector<std::vector<int>>& referents, std::vector<int>& out) {
-  const auto add = [&out](int symbol) {
-    if (std::find(out.begin(), out.end(), symbol) == out.end()) {
-      out.push_back(symbol);
+void ReferentRoots(const Expr& e, const std::vector<std::vector<int>>& referents, std::vector<int>& out)
+{
+    const auto k_Add = [&out](int symbol)
+    {
+        if (std::find(out.begin(), out.end(), symbol) == out.end())
+        {
+            out.push_back(symbol);
+        }
+    };
+    // A view of a place (`xs[a..b]`, `&xs[..]`, the `for (x in xs)` view)
+    // borrows its base like `&xs` does: without it, reads through the view
+    // never kept xs's loans live.
+    if ((e.m_Kind == Expr::Borrow || e.m_Kind == Expr::Subslice) && !e.m_Args.empty() && e.m_Args[0])
+    {
+        const Expr* root = e.m_Args[0].Get();
+        while ((root->m_Kind == Expr::Member || root->m_Kind == Expr::Index || root->m_Kind == Expr::Subslice) &&
+               !root->m_Args.empty() && root->m_Args[0])
+        {
+            root = root->m_Args[0].Get();
+        }
+        if (root->m_Kind == Expr::Name && root->m_LinkName.Empty() && root->m_Symbol >= 0 &&
+            root->m_Type.ContainsBorrow())
+        {
+            k_Add(root->m_Symbol);
+        }
     }
-  };
-  // A view of a place (`xs[a..b]`, `&xs[..]`, the `for (x in xs)` view)
-  // borrows its base like `&xs` does: without it, reads through the view
-  // never kept xs's loans live.
-  if ((e.kind == Expr::Borrow || e.kind == Expr::Subslice) &&
-      !e.args.empty() && e.args[0]) {
-    const Expr* root = e.args[0].get();
-    while ((root->kind == Expr::Member || root->kind == Expr::Index ||
-            root->kind == Expr::Subslice) &&
-           !root->args.empty() && root->args[0]) {
-      root = root->args[0].get();
+    if (e.m_Kind == Expr::Name && e.m_LinkName.Empty() && e.m_Symbol >= 0 &&
+        static_cast<size_t>(e.m_Symbol) < referents.size())
+    {
+        for (const int k_Symbol : referents[static_cast<size_t>(e.m_Symbol)])
+        {
+            k_Add(k_Symbol);
+        }
     }
-    if (root->kind == Expr::Name && root->link_name.Empty() &&
-        root->symbol >= 0 && root->type.contains_borrow()) {
-      add(root->symbol);
+    if (e.m_Kind == Expr::Integer)
+    {
+        return;
     }
-  }
-  if (e.kind == Expr::Name && e.link_name.Empty() && e.symbol >= 0 &&
-      static_cast<size_t>(e.symbol) < referents.size()) {
-    for (const int symbol : referents[static_cast<size_t>(e.symbol)]) {
-      add(symbol);
+    for (const auto& arg : e.m_Args)
+    {
+        if (arg)
+        {
+            ReferentRoots(*arg, referents, out);
+        }
     }
-  }
-  if (e.kind == Expr::Integer) {
-    return;
-  }
-  for (const auto& arg : e.args) {
-    if (arg) {
-      referent_roots(*arg, referents, out);
+    for (const auto& arm : e.m_Arms)
+    {
+        if (arm && arm->m_Expr)
+        {
+            ReferentRoots(*arm->m_Expr, referents, out);
+        }
     }
-  }
-  for (const auto& arm : e.arms) {
-    if (arm && arm->expr) {
-      referent_roots(*arm->expr, referents, out);
-    }
-  }
 }
 // The (target, value) pairs of borrow-carrying bindings and assignments to a
 // local, in `st`.
-void arm_sources(Expr& e, std::vector<std::pair<int, const Expr*>>& out);
-void referent_sources(Stmt& st,
-                             std::vector<std::pair<int, const Expr*>>& out) {
-  if (st.kind == Stmt::Binding && st.symbol >= 0 && st.expr &&
-      st.type.contains_borrow()) {
-    out.emplace_back(st.symbol, st.expr.get());
-  } else if (st.kind == Stmt::Assign && st.place &&
-             st.place->kind == Expr::Name && st.place->symbol >= 0 &&
-             st.expr && st.place->type.contains_borrow()) {
-    out.emplace_back(st.place->symbol, st.expr.get());
-  }
-  for (auto& inner : st.statements) {
-    referent_sources(*inner, out);
-  }
-  for (Stmt* child : {st.body.get(), st.otherwise.get(), st.init.get(),
-                      st.increment.get()}) {
-    if (child) {
-      referent_sources(*child, out);
+void ArmSources(Expr& e, std::vector<std::pair<int, const Expr*>>& out);
+void ReferentSources(Stmt& st, std::vector<std::pair<int, const Expr*>>& out)
+{
+    if (st.m_Kind == Stmt::Binding && st.m_Symbol >= 0 && st.m_Expr && st.m_Type.ContainsBorrow())
+    {
+        out.emplace_back(st.m_Symbol, st.m_Expr.Get());
     }
-  }
-  // Arm bodies of every `match` in the statement's expressions (RF2.d.2,
-  // D1068: a value match's leaving block arm may bind or assign a local too).
-  for (Expr* e : {st.expr.get(), st.condition.get(), st.place.get()}) {
-    if (e) {
-      arm_sources(*e, out);
+    else if (st.m_Kind == Stmt::Assign && st.m_Place && st.m_Place->m_Kind == Expr::Name && st.m_Place->m_Symbol >= 0 &&
+             st.m_Expr && st.m_Place->m_Type.ContainsBorrow())
+    {
+        out.emplace_back(st.m_Place->m_Symbol, st.m_Expr.Get());
     }
-  }
-}
-void arm_sources(Expr& e,
-                        std::vector<std::pair<int, const Expr*>>& out) {
-  for (auto& arg : e.args) {
-    if (arg) {
-      arm_sources(*arg, out);
+    for (auto& inner : st.m_Statements)
+    {
+        ReferentSources(*inner, out);
     }
-  }
-  for (auto& arm : e.arms) {
-    if (!arm) {
-      continue;
-    }
-    if (arm->body) {
-      referent_sources(*arm->body, out);
-    }
-    if (arm->guard) {
-      arm_sources(*arm->guard, out);
-    }
-    if (arm->expr) {
-      arm_sources(*arm->expr, out);
-    }
-  }
-}
-}  // namespace
-
-std::vector<std::vector<int>> collect_referents(Stmt& body, Graph& graph) {
-  std::vector<std::vector<int>> referents;
-  std::vector<std::pair<int, const Expr*>> sources;
-  referent_sources(body, sources);
-  bool changed = !sources.empty();
-  while (changed) {  // a fixpoint: a loop body may copy rr before its later
-                     // `rr = &r`
-    changed = false;
-    for (const auto& [target, value] : sources) {
-      std::vector<int> found;
-      referent_roots(*value, referents, found);
-      if (referents.size() <= static_cast<size_t>(target)) {
-        referents.resize(static_cast<size_t>(target) + 1);
-      }
-      auto& slot = referents[static_cast<size_t>(target)];
-      for (const int symbol : found) {
-        if (symbol != target &&
-            std::find(slot.begin(), slot.end(), symbol) == slot.end()) {
-          slot.push_back(symbol);
-          changed = true;
+    for (Stmt* child : {st.m_Body.Get(), st.m_Otherwise.Get(), st.m_Init.Get(), st.m_Increment.Get()})
+    {
+        if (child)
+        {
+            ReferentSources(*child, out);
         }
-      }
     }
-  }
-  const size_t ref_count = referents.size();
-  graph.referent_offsets.resize(ref_count);
-  graph.referent_counts.resize(ref_count);
-  uint32_t total_refs = 0;
-  for (size_t i = 0; i < ref_count; ++i) {
-    graph.referent_offsets[i] = total_refs;
-    const auto sz = static_cast<uint32_t>(referents[i].size());
-    graph.referent_counts[i] = sz;
-    total_refs += sz;
-  }
-  graph.referent_data.reserve(total_refs);
-  for (const auto& row : referents) {
-    graph.referent_data.insert(graph.referent_data.end(), row.begin(),
-                               row.end());
-  }
-  return referents;
+    // Arm bodies of every `match` in the statement's expressions (RF2.d.2,
+    // D1068: a value match's leaving block arm may bind or assign a local too).
+    for (Expr* e : {st.m_Expr.Get(), st.m_Condition.Get(), st.m_Place.Get()})
+    {
+        if (e)
+        {
+            ArmSources(*e, out);
+        }
+    }
+}
+void ArmSources(Expr& e, std::vector<std::pair<int, const Expr*>>& out)
+{
+    for (auto& arg : e.m_Args)
+    {
+        if (arg)
+        {
+            ArmSources(*arg, out);
+        }
+    }
+    for (auto& arm : e.m_Arms)
+    {
+        if (!arm)
+        {
+            continue;
+        }
+        if (arm->m_Body)
+        {
+            ReferentSources(*arm->m_Body, out);
+        }
+        if (arm->m_Guard)
+        {
+            ArmSources(*arm->m_Guard, out);
+        }
+        if (arm->m_Expr)
+        {
+            ArmSources(*arm->m_Expr, out);
+        }
+    }
+}
+} // namespace
+
+auto CollectReferents(Stmt& body, Graph& graph) -> std::vector<std::vector<int>>
+{
+    std::vector<std::vector<int>> referents;
+    std::vector<std::pair<int, const Expr*>> sources;
+    ReferentSources(body, sources);
+    bool changed = !sources.empty();
+    while (changed)
+    { // a fixpoint: a loop body may copy rr before its later
+      // `rr = &r`
+        changed = false;
+        for (const auto& [k_Target, k_Value] : sources)
+        {
+            std::vector<int> found;
+            ReferentRoots(*k_Value, referents, found);
+            if (referents.size() <= static_cast<size_t>(k_Target))
+            {
+                referents.resize(static_cast<size_t>(k_Target) + 1);
+            }
+            auto& slot = referents[static_cast<size_t>(k_Target)];
+            for (const int k_Symbol : found)
+            {
+                if (k_Symbol != k_Target && std::find(slot.begin(), slot.end(), k_Symbol) == slot.end())
+                {
+                    slot.push_back(k_Symbol);
+                    changed = true;
+                }
+            }
+        }
+    }
+    const size_t k_RefCount = referents.size();
+    graph.m_ReferentOffsets.resize(k_RefCount);
+    graph.m_ReferentCounts.resize(k_RefCount);
+    uint32_t totalRefs = 0;
+    for (size_t i = 0; i < k_RefCount; ++i)
+    {
+        graph.m_ReferentOffsets[i] = totalRefs;
+        const auto k_Sz = static_cast<uint32_t>(referents[i].size());
+        graph.m_ReferentCounts[i] = k_Sz;
+        totalRefs += k_Sz;
+    }
+    graph.m_ReferentData.reserve(totalRefs);
+    for (const auto& row : referents)
+    {
+        graph.m_ReferentData.insert(graph.m_ReferentData.end(), row.begin(), row.end());
+    }
+    return referents;
 }
 
-std::vector<uint32_t> forward_rank(const Forward& graph) {
-  const auto count = static_cast<uint32_t>(graph.blocks.size());
-  std::vector<uint32_t> order;
-  std::vector<bool> seen(count, false);
-  std::vector<std::pair<uint32_t, size_t>> stack{{0, 0}};
-  seen[0] = true;
-  while (!stack.empty()) {
-    auto& [at, child] = stack.back();
-    const auto successors = graph.block_successors(at);
-    if (child < successors.size()) {
-      const uint32_t to = successors[successors.size() - 1 - child++];
-      if (!seen[to]) {
-        seen[to] = true;
-        stack.emplace_back(to, 0);
-      }
-      continue;
+auto ForwardRank(const Forward& graph) -> std::vector<uint32_t>
+{
+    const auto k_Count = static_cast<uint32_t>(graph.m_Blocks.size());
+    std::vector<uint32_t> order;
+    std::vector<bool> seen(k_Count, false);
+    std::vector<std::pair<uint32_t, size_t>> stack{{0, 0}};
+    seen[0] = true;
+    while (!stack.empty())
+    {
+        auto& [at, child] = stack.back();
+        const auto k_Successors = graph.BlockSuccessors(at);
+        if (child < k_Successors.size())
+        {
+            const uint32_t k_To = k_Successors[k_Successors.size() - 1 - child++];
+            if (!seen[k_To])
+            {
+                seen[k_To] = true;
+                stack.emplace_back(k_To, 0);
+            }
+            continue;
+        }
+        order.push_back(at);
+        stack.pop_back();
     }
-    order.push_back(at);
-    stack.pop_back();
-  }
-  std::vector<uint32_t> rank(count, UINT32_MAX);
-  for (size_t i = 0; i < order.size(); ++i) {
-    rank[order[i]] = static_cast<uint32_t>(order.size() - 1 - i);
-  }
-  return rank;
+    std::vector<uint32_t> rank(k_Count, UINT32_MAX);
+    for (size_t i = 0; i < order.size(); ++i)
+    {
+        rank[order[i]] = static_cast<uint32_t>(order.size() - 1 - i);
+    }
+    return rank;
 }
 
-}  // namespace Agni::borrow_cfg
+} // namespace Agni::BorrowCfg

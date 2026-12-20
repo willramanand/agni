@@ -175,15 +175,15 @@ std::optional<Server::RenameTarget> Server::FindRenameTarget(
     return refuse("the position is outside the document");
   }
   const auto found = ResolveAt(*renamed.analysis, *offset);
-  if (!found || found->target.empty() ||
-      found->declaration.m_End <= found->declaration.m_Start) {
+  if (!found || found->m_Target.empty() ||
+      found->m_Declaration.m_End <= found->m_Declaration.m_Start) {
     return refuse("no symbol at this position");
   }
   renamed.found = *found;
-  renamed.name = Spelled(analysis.source->m_Text, found->span);
+  renamed.name = Spelled(analysis.source->m_Text, found->m_Span);
   std::string declared;
-  if (const auto* text = UnitText(analysis, found->target)) {
-    declared = Spelled(*text, found->declaration);
+  if (const auto* text = UnitText(analysis, found->m_Target)) {
+    declared = Spelled(*text, found->m_Declaration);
   }
   if (declared.empty()) {
     return refuse("the declaration's source is not loaded");
@@ -194,7 +194,7 @@ std::optional<Server::RenameTarget> Server::FindRenameTarget(
   // should be exactly the name bytes; when it is not (a resolver fallback to
   // the whole item), the spelling comparison says nothing, so refuse rather
   // than edit the wrong set of sites.
-  const auto kind = found->kind;
+  const auto kind = found->m_Kind;
   const bool aliasable =
       kind != SymbolReference::Local && kind != SymbolReference::Field &&
       kind != SymbolReference::Variant && kind != SymbolReference::Method;
@@ -212,7 +212,7 @@ std::optional<Server::RenameTarget> Server::FindRenameTarget(
   if (!ValidIdentifier(renamed.name)) {
     return refuse("'" + renamed.name + "' is not an identifier");
   }
-  if (!renamed.alias && !Editable(PathKey(fs::path(found->target)))) {
+  if (!renamed.alias && !Editable(PathKey(fs::path(found->m_Target)))) {
     return refuse("'" + declared +
                   "' is declared outside the workspace folders");
   }
@@ -229,7 +229,7 @@ Json Server::PrepareRename(Document& document, const Json& params) {
   }
   const LineIndex lines(renamed->analysis->source->m_Text);
   return Json::Object()
-      .Set("range", lines.Range(renamed->found.span, utf8_))
+      .Set("range", lines.Range(renamed->found.m_Span, utf8_))
       .Set("placeholder", Json::String(renamed->name));
 }
 // D214 / D250: every site spelled like the renamed name, after the collision
@@ -271,7 +271,7 @@ Json Server::Rename(Document& document, const Json& params) {
   // block a rename.
   if (index) {
     const bool everywhere =
-        found.kind != SymbolReference::Local && !renamed->alias;
+        found.m_Kind != SymbolReference::Local && !renamed->alias;
     for (const auto& file : index->degraded) {
       const bool mentions =
           !file.text || file.text->find(renamed->name) != std::string::npos;
@@ -315,45 +315,45 @@ Json Server::Rename(Document& document, const Json& params) {
   }
   std::optional<Span> scope;
   const Unit* own_unit = nullptr;
-  if (found.kind == SymbolReference::Local && analysis.program) {
+  if (found.m_Kind == SymbolReference::Local && analysis.program) {
     // The document's own unit (not necessarily units[0], e.g. under a package
     // entry).
-    for (const auto& unit : analysis.program->units) {
-      if (unit->source->m_Path == analysis.source->m_Path) {
+    for (const auto& unit : analysis.program->m_Units) {
+      if (unit->m_Source->m_Path == analysis.source->m_Path) {
         own_unit = unit.get();
         break;
       }
     }
   }
-  if (found.kind == SymbolReference::Local) {
+  if (found.m_Kind == SymbolReference::Local) {
     static const Module
         kNone;  // unit not found: the whole document is the item
-    const auto& module = own_unit ? own_unit->module : kNone;
+    const auto& module = own_unit ? own_unit->m_Module : kNone;
     std::vector<size_t> starts;
-    starts.reserve(module.functions.size());
+    starts.reserve(module.m_Functions.size());
     for (const auto& function :
-         module.functions) {  // methods `fn T.m` included
-      starts.push_back(function.span.m_Start);
+         module.m_Functions) {  // methods `fn T.m` included
+      starts.push_back(function.m_Span.m_Start);
     }
-    for (const auto& structure : module.structures) {
-      starts.push_back(structure.span.m_Start);
+    for (const auto& structure : module.m_Structures) {
+      starts.push_back(structure.m_Span.m_Start);
     }
-    for (const auto& enumeration : module.enumerations) {
-      starts.push_back(enumeration.span.m_Start);
+    for (const auto& enumeration : module.m_Enumerations) {
+      starts.push_back(enumeration.m_Span.m_Start);
     }
-    for (const auto& constant : module.constants) {
-      starts.push_back(constant.span.m_Start);
+    for (const auto& constant : module.m_Constants) {
+      starts.push_back(constant.m_Span.m_Start);
     }
-    for (const auto& alias : module.aliases) {
-      starts.push_back(alias.span.m_Start);
+    for (const auto& alias : module.m_Aliases) {
+      starts.push_back(alias.m_Span.m_Start);
     }
-    for (const auto& global : module.globals) {
-      starts.push_back(global.span.m_Start);
+    for (const auto& global : module.m_Globals) {
+      starts.push_back(global.m_Span.m_Start);
     }
     std::sort(starts.begin(), starts.end());
     Span item{0, analysis.source->m_Text.size()};
     for (const auto start : starts) {
-      if (start <= found.declaration.m_Start) {
+      if (start <= found.m_Declaration.m_Start) {
         item.m_Start = start;
       } else {
         item.m_End = start;
@@ -363,8 +363,8 @@ Json Server::Rename(Document& document, const Json& params) {
     scope = item;
     affected = {own_key};
   }
-  const auto target_key = PathKey(fs::path(found.target));
-  const auto identity = DeclarationIdentity(target_key, found.declaration);
+  const auto target_key = PathKey(fs::path(found.m_Target));
+  const auto identity = DeclarationIdentity(target_key, found.m_Declaration);
   std::unordered_map<std::string, std::string> keys;
   const auto key_of = [&](const std::string& path) -> const std::string& {
     auto known = keys.find(path);
@@ -392,24 +392,24 @@ Json Server::Rename(Document& document, const Json& params) {
     // qualified, so the site counts as a collision and the rename refuses.
     return !found->second.truncated && Qualified(text, found->second, span);
   };
-  for (const auto& reference : analysis.index.references) {
-    const auto& key = key_of(reference.file);
-    if (!in_scope(key, reference.span) || reference.target.empty()) {
+  for (const auto& reference : analysis.index.m_References) {
+    const auto& key = key_of(reference.m_File);
+    if (!in_scope(key, reference.m_Span) || reference.m_Target.empty()) {
       continue;
     }
-    if (key_of(reference.target) == target_key &&
-        reference.declaration.m_Start == found.declaration.m_Start &&
-        reference.declaration.m_End == found.declaration.m_End) {
+    if (key_of(reference.m_Target) == target_key &&
+        reference.m_Declaration.m_Start == found.m_Declaration.m_Start &&
+        reference.m_Declaration.m_End == found.m_Declaration.m_End) {
       continue;  // the renamed symbol itself
     }
-    const auto* text = UnitText(analysis, reference.file);
+    const auto* text = UnitText(analysis, reference.m_File);
     // D374: a qualified site resolving into another file than the renamed
     // symbol's keeps its meaning after the rename; same-file targets still
     // collide (two decls one module).
-    if (text && Spelled(*text, reference.span) == name &&
-        !(key_of(reference.target) != target_key &&
-          qualified_site(*text, reference.span))) {
-      return collides(reference.file);
+    if (text && Spelled(*text, reference.m_Span) == name &&
+        !(key_of(reference.m_Target) != target_key &&
+          qualified_site(*text, reference.m_Span))) {
+      return collides(reference.m_File);
     }
   }
   if (index && !scope) {

@@ -23,49 +23,49 @@ void ResolveTemplateBounds(Program& program, const PhaseUnits& units, Declaratio
     // instance.
     for (size_t index : units.DeclarationOrder())
     {
-        const ScopedUnitVisit visiting(program, program.units[index].get());
-        auto& unit = program.units[index];
-        for (auto& structure : unit->module.structures)
+        const ScopedUnitVisit visiting(program, program.m_Units[index].get());
+        auto& unit = program.m_Units[index];
+        for (auto& structure : unit->m_Module.m_Structures)
         {
-            if (!structure.generics.empty())
+            if (!structure.m_Generics.empty())
             {
-                recovery.Check(*unit->source, structure,
+                recovery.Check(*unit->m_Source, structure,
                                [&]
                                {
-                                   if (structure.ref_struct)
+                                   if (structure.m_RefStruct)
                                    {
-                                       const TypeParameters scope(program, structure.generics);
-                                       ResolveBounds(program, *unit, structure.generics, BoundSite::kRefStruct);
+                                       const TypeParameters scope(program, structure.m_Generics);
+                                       ResolveBounds(program, *unit, structure.m_Generics, BoundSite::kRefStruct);
                                    }
                                    else
                                    {
-                                       ResolveBounds(program, *unit, structure.generics, BoundSite::kType);
+                                       ResolveBounds(program, *unit, structure.m_Generics, BoundSite::kType);
                                    }
                                });
             }
         }
-        for (auto& enumeration : unit->module.enumerations)
+        for (auto& enumeration : unit->m_Module.m_Enumerations)
         {
-            if (!enumeration.generics.empty())
+            if (!enumeration.m_Generics.empty())
             {
-                recovery.Check(*unit->source, enumeration,
+                recovery.Check(*unit->m_Source, enumeration,
                                [&]
                                {
-                                   ResolveBounds(program, *unit, enumeration.generics, BoundSite::kType);
+                                   ResolveBounds(program, *unit, enumeration.m_Generics, BoundSite::kType);
                                });
             }
         }
         // RF2.d.6 (F-035): `type PassFn<B: Backend> = &Fn(&mut Pass<B>);` — the
         // target's instances see B's bounds, and each use checks its arguments
         // (instantiate_type).
-        for (auto& alias : unit->module.aliases)
+        for (auto& alias : unit->m_Module.m_Aliases)
         {
-            if (!alias.generics.empty())
+            if (!alias.m_Generics.empty())
             {
-                recovery.Check(*unit->source, alias,
+                recovery.Check(*unit->m_Source, alias,
                                [&]
                                {
-                                   ResolveBounds(program, *unit, alias.generics, BoundSite::kType);
+                                   ResolveBounds(program, *unit, alias.m_Generics, BoundSite::kType);
                                });
             }
         }
@@ -77,11 +77,11 @@ void ResolveTemplateBounds(Program& program, const PhaseUnits& units, Declaratio
 // target instantiating `Pass<B>` whose field is `B.Item` sees B's bounds.
 auto ResolveModuleAliases(Program& program, Unit& unit) -> SemaBailKind
 {
-    for (auto& alias : unit.module.aliases)
+    for (auto& alias : unit.m_Module.m_Aliases)
     {
-        if (!alias.poisoned)
+        if (!alias.m_Poisoned)
         {
-            const auto outcome = RecoverNonThrowing(*unit.source,
+            const auto outcome = RecoverNonThrowing(*unit.m_Source,
                                                     [&]
                                                     {
                                                         ResolveAlias(program, unit, alias);

@@ -8,7 +8,8 @@
 
 #include "base/FileMetadata.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 struct PassReport;
 struct Program;
@@ -22,29 +23,26 @@ struct Program;
 // rules, analysis_session.hpp). Same diagnostics contract as check();
 // `needs_full` is set when the result may differ from a full check's (a
 // reclaimed shape, D242).
-void forget_root_checking(Program& program);
-void recheck_root(Program& program, bool executable, bool& needs_full,
-                  const PassReport* report = nullptr);
+void ForgetRootChecking(Program& program);
+void RecheckRoot(Program& program, bool executable, bool& needsFull, const PassReport* report = nullptr);
 // Phase 7A: Generalized any-module plain-body incremental recheck for
 // WarmProgramCache.
-struct DirtyUnitInput {
-  size_t unit_index = 0;
-  std::string source_text;
-  std::optional<FileStatMeta> read_stat;
+struct DirtyUnitInput
+{
+    size_t m_UnitIndex = 0;
+    std::string m_SourceText;
+    std::optional<FileStatMeta> m_ReadStat;
 };
-struct UnitBodyRecheckOutcome {
-  bool applied = false;  // dirty units' plain bodies checked & committed
-  bool syntax_or_check_error =
-      false;  // compile error merged into units[0]->source; rolled back
-  bool fallback_full =
-      false;  // declaration/interface/side-effect change; rolled back
-  bool failed_in_borrow =
-      false;  // true if syntax_or_check_error came from borrow check
-  std::vector<size_t> checked_units;
+struct UnitBodyRecheckOutcome
+{
+    bool m_Applied = false;            // dirty units' plain bodies checked & committed
+    bool m_SyntaxOrCheckError = false; // compile error merged into units[0]->source; rolled back
+    bool m_FallbackFull = false;       // declaration/interface/side-effect change; rolled back
+    bool m_FailedInBorrow = false;     // true if syntax_or_check_error came from borrow check
+    std::vector<size_t> m_CheckedUnits;
 };
-UnitBodyRecheckOutcome recheck_non_root_bodies(
-    Program& program, const std::vector<DirtyUnitInput>& dirty_units,
-    bool executable, uint64_t& borrow_work, double* resolve_ms_out = nullptr,
-    double* borrow_ms_out = nullptr, const PassReport* report = nullptr);
+auto RecheckNonRootBodies(Program& program, const std::vector<DirtyUnitInput>& dirtyUnits, bool executable,
+                          uint64_t& borrowWork, double* resolveMsOut = nullptr, double* borrowMsOut = nullptr,
+                          const PassReport* report = nullptr) -> UnitBodyRecheckOutcome;
 
-}  // namespace Agni
+} // namespace Agni

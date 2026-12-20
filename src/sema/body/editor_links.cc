@@ -42,10 +42,10 @@ void EditorLinks::RecordDeref(const Expr& deref, const Expr* call_ptr,
                               const Type& base) {
   deref_hops_by_node_[&deref] = {
       call_ptr,
-      program_.lang_interface(LangItem::Deref),
-      program_.lang_interface(LangItem::DerefMut),
+      program_.LangInterface(LangItem::Deref),
+      program_.LangInterface(LangItem::DerefMut),
       base,
-      deref.type,
+      deref.m_Type,
   };
 }
 std::string EditorLinks::FormatDerefNote(
@@ -54,26 +54,26 @@ std::string EditorLinks::FormatDerefNote(
     return {};
   }
   std::string note = "Via deref: `" +
-                     display_diagnostic_type(program_, hops.front().from) + "`";
+                     DisplayDiagnosticType(program_, hops.front().from) + "`";
   for (const auto& hop : hops) {
-    const bool is_mut = hop.call && hop.call->text == "deref_mut";
+    const bool is_mut = hop.call && hop.call->m_Text == "deref_mut";
     const Interface* iface =
         is_mut && hop.write_iface ? hop.write_iface : hop.read_iface;
     note += " -> `";
     if (iface) {
-      note += iface->name;
+      note += iface->m_Name;
       note += "::";
     }
-    note += hop.call ? hop.call->text : std::string("deref");
+    note += hop.call ? hop.call->m_Text : std::string("deref");
     note += "` -> `";
-    note += display_diagnostic_type(program_, hop.to);
+    note += DisplayDiagnosticType(program_, hop.to);
     note += '`';
   }
   return note;
 }
 
 void EditorLinks::RefreshDerefNotes(const Expr* call) {
-  if (!program_.resolutions) {
+  if (!program_.m_Resolutions) {
     return;
   }
   const auto found = deref_traces_by_call_.find(call);
@@ -81,8 +81,8 @@ void EditorLinks::RefreshDerefNotes(const Expr* call) {
     return;
   }
   for (const auto& trace : found->second) {
-    if (trace.ref_index < program_.resolutions->references.size()) {
-      program_.resolutions->references[trace.ref_index].deref_note =
+    if (trace.ref_index < program_.m_Resolutions->m_References.size()) {
+      program_.m_Resolutions->m_References[trace.ref_index].m_DerefNote =
           FormatDerefNote(trace.hops);
     }
   }
@@ -95,7 +95,7 @@ void EditorLinks::AttachDerefTrace(std::optional<size_t> ref_index,
   }
   std::vector<DerefHop> hops;
   for (const Expr* cur = receiver_expr; cur;
-       cur = cur->args.empty() ? nullptr : cur->args[0].get()) {
+       cur = cur->m_Args.empty() ? nullptr : cur->m_Args[0].Get()) {
     if (const auto it = deref_hops_by_node_.find(cur);
         it != deref_hops_by_node_.end()) {
       hops.push_back(it->second);
@@ -105,7 +105,7 @@ void EditorLinks::AttachDerefTrace(std::optional<size_t> ref_index,
     return;
   }
   std::reverse(hops.begin(), hops.end());
-  program_.resolutions->references[*ref_index].deref_note =
+  program_.m_Resolutions->m_References[*ref_index].m_DerefNote =
       FormatDerefNote(hops);
   for (const auto& hop : hops) {
     if (hop.call) {
@@ -130,7 +130,7 @@ std::vector<std::string> PathParts(const std::string& name) {
 }  // namespace
 std::optional<SymbolReference> EditorLinks::IndexNominal(
     const std::string& name) {
-  Module* target = &unit_.module;
+  Module* target = &unit_.m_Module;
   auto member = name;
   if (auto selected = FindModuleMember(program_, unit_, name)) {
     target = selected->first;
@@ -139,22 +139,22 @@ std::optional<SymbolReference> EditorLinks::IndexNominal(
     return {};
   }
   if (const auto alias = FindVisibleAlias(program_, unit_, name);
-      alias && alias->alias.resolved) {
-    return describe(alias->owner, alias->alias);
+      alias && alias->alias.m_Resolved) {
+    return Describe(alias->owner, alias->alias);
   }
-  const auto key = target->name + '.' + member;
-  if (auto found = program_.structures->find(key);
-      found != program_.structures->end()) {
+  const auto key = target->m_Name + '.' + member;
+  if (auto found = program_.m_Structures->find(key);
+      found != program_.m_Structures->end()) {
     if (const auto* owner =
-            FindUnitByModule(program_, found->second->module_name)) {
-      return describe(*owner, *found->second);
+            FindUnitByModule(program_, found->second->m_ModuleName)) {
+      return Describe(*owner, *found->second);
     }
   }
-  if (auto found = program_.enumerations->find(key);
-      found != program_.enumerations->end()) {
+  if (auto found = program_.m_Enumerations->find(key);
+      found != program_.m_Enumerations->end()) {
     if (const auto* owner =
-            FindUnitByModule(program_, found->second->module_name)) {
-      return describe(*owner, *found->second);
+            FindUnitByModule(program_, found->second->m_ModuleName)) {
+      return Describe(*owner, *found->second);
     }
   }
   return {};
@@ -206,8 +206,8 @@ std::vector<Span> EditorLinks::IndexQualifiers(const std::string& name,
       break;
     }
     if (auto* target = ExactModule(program_, unit_, prefix)) {
-      if (const auto* owner = FindUnitByModule(program_, target->name)) {
-        IndexLink(program_, source_, segments[i], describe_module(*owner));
+      if (const auto* owner = FindUnitByModule(program_, target->m_Name)) {
+        IndexLink(program_, source_, segments[i], DescribeModule(*owner));
       }
     } else if (auto nominal = IndexNominal(prefix)) {
       IndexLink(program_, source_, segments[i], std::move(*nominal));
@@ -216,17 +216,17 @@ std::vector<Span> EditorLinks::IndexQualifiers(const std::string& name,
   return segments;
 }
 void EditorLinks::IndexName(const Expr& e) {
-  if (!program_.resolutions) {
+  if (!program_.m_Resolutions) {
     return;
   }
-  const auto segments = IndexQualifiers(e.text, e.span);
+  const auto segments = IndexQualifiers(e.m_Text, e.m_Span);
   if (segments.empty()) {
     return;
   }
-  if (e.text.find('.') == std::string::npos) {
+  if (e.m_Text.find('.') == std::string::npos) {
     for (auto scope = scopes_.ReverseBegin(); scope != scopes_.ReverseEnd();
          ++scope) {
-      if (auto found = scope->find(e.text); found != scope->end()) {
+      if (auto found = scope->find(e.m_Text); found != scope->end()) {
         if (const auto* declared = symbols_.DeclarationFor(found->second.id)) {
           IndexLink(program_, source_, segments.back(), *declared);
         }
@@ -234,63 +234,63 @@ void EditorLinks::IndexName(const Expr& e) {
       }
     }
   }
-  if (auto selected = FindModuleMember(program_, unit_, e.text)) {
-    for (const auto& constant : selected->first->constants) {
-      if (constant.name == selected->second) {
+  if (auto selected = FindModuleMember(program_, unit_, e.m_Text)) {
+    for (const auto& constant : selected->first->m_Constants) {
+      if (constant.m_Name == selected->second) {
         if (const auto* owner = FindDeclarationOwner(program_, constant)) {
           IndexLink(program_, source_, segments.back(),
-                    describe(*owner, constant));
+                    Describe(*owner, constant));
         }
       }
     }
   }
 }
 void EditorLinks::IndexMember(const Expr& e, const Field& f) {
-  if (!program_.resolutions || e.args.empty()) {
+  if (!program_.m_Resolutions || e.m_Args.empty()) {
     return;
   }
-  Span at = MemberAfter(source_.m_Text, e.args[0]->span.m_End);
-  if (e.args[0]->span.m_Start == e.span.m_Start &&
-      e.args[0]->span.m_End == e.span.m_End) {
+  Span at = MemberAfter(source_.m_Text, e.m_Args[0]->m_Span.m_End);
+  if (e.m_Args[0]->m_Span.m_Start == e.m_Span.m_Start &&
+      e.m_Args[0]->m_Span.m_End == e.m_Span.m_End) {
     // Expanded `local.field.field` path: every node shares the whole path span.
     size_t depth = 0;
     for (const Expr* node = &e; node;
-         node = node->args.empty() ? nullptr : node->args[0].get()) {
-      if (node->kind == Expr::Member) {
+         node = node->m_Args.empty() ? nullptr : node->m_Args[0].Get()) {
+      if (node->m_Kind == Expr::Member) {
         ++depth;
-      } else if (node->kind == Expr::Name) {
+      } else if (node->m_Kind == Expr::Name) {
         break;
       }
     }
-    const auto segments = PathSpans(source_.m_Text, e.span.m_Start, e.span.m_End);
+    const auto segments = PathSpans(source_.m_Text, e.m_Span.m_Start, e.m_Span.m_End);
     at = depth < segments.size() ? segments[depth] : Span{};
   }
-  auto found = program_.structures->find(e.args[0]->type.name);
-  if (found == program_.structures->end()) {
+  auto found = program_.m_Structures->find(e.m_Args[0]->m_Type.m_Name);
+  if (found == program_.m_Structures->end()) {
     return;
   }
-  if (found->second->tuple) {
-    if (e.span.m_End >= e.span.m_Start + f.name.size()) {
-      const Span field_span{e.span.m_End - f.name.size(), e.span.m_End};
-      if (source_.m_Text.compare(field_span.m_Start, f.name.size(), f.name) == 0) {
+  if (found->second->m_Tuple) {
+    if (e.m_Span.m_End >= e.m_Span.m_Start + f.m_Name.size()) {
+      const Span field_span{e.m_Span.m_End - f.m_Name.size(), e.m_Span.m_End};
+      if (source_.m_Text.compare(field_span.m_Start, f.m_Name.size(), f.m_Name) == 0) {
         SymbolReference ref;
-        ref.kind = SymbolReference::Field;
-        ref.detail = display_diagnostic_type(program_, e.args[0]->type) + "." +
-                     f.name + ": " + display_diagnostic_type(program_, f.type);
+        ref.m_Kind = SymbolReference::Field;
+        ref.m_Detail = DisplayDiagnosticType(program_, e.m_Args[0]->m_Type) + "." +
+                     f.m_Name + ": " + DisplayDiagnosticType(program_, f.m_Type);
         IndexLink(program_, source_, field_span, std::move(ref));
       }
     }
     return;
   }
   if (const auto* owner =
-          FindUnitByModule(program_, found->second->module_name)) {
+          FindUnitByModule(program_, found->second->m_ModuleName)) {
     AttachDerefTrace(
-        IndexLink(program_, source_, at, describe(*owner, *found->second, f)),
-        e.args[0].get());
+        IndexLink(program_, source_, at, Describe(*owner, *found->second, f)),
+        e.m_Args[0].Get());
   }
 }
 void EditorLinks::IndexCall(const Expr& e, const Function& f, bool instance) {
-  if (!program_.resolutions || synthetic_deref_calls_.contains(&e)) {
+  if (!program_.m_Resolutions || synthetic_deref_calls_.contains(&e)) {
     return;
   }
   if (const auto bound = bound_requirements_.find(&f);
@@ -298,22 +298,22 @@ void EditorLinks::IndexCall(const Expr& e, const Function& f, bool instance) {
     // A bound call links to the interface requirement (the LSP adds the impls);
     // a static `T.make(..)` / `T.I.make(..)` (R4-1 slice 3) on its last path
     // segment.
-    const auto segments = PathSpans(source_.m_Text, e.span.m_Start, e.span.m_End);
+    const auto segments = PathSpans(source_.m_Text, e.m_Span.m_Start, e.m_Span.m_End);
     const auto at =
-        instance && !e.args.empty() && e.args[0]->span.m_End < e.span.m_End
-            ? MemberAfter(source_.m_Text, e.args[0]->span.m_End)
+        instance && !e.m_Args.empty() && e.m_Args[0]->m_Span.m_End < e.m_Span.m_End
+            ? MemberAfter(source_.m_Text, e.m_Args[0]->m_Span.m_End)
         : segments.empty() ? Span{}
                            : segments.back();
     AttachDerefTrace(
         IndexLink(program_, source_, at,
-                  describe(*bound->second.first, *bound->second.second)),
-        instance && !e.args.empty() ? e.args[0].get() : nullptr);
+                  Describe(*bound->second.first, *bound->second.second)),
+        instance && !e.m_Args.empty() ? e.m_Args[0].Get() : nullptr);
     return;
   }
   const auto* owner = FindDeclarationOwner(program_, f);
   if (!owner) {
-    for (const auto& cand : program_.units) {
-      for (const auto& sm : cand->module.synthesized_methods) {
+    for (const auto& cand : program_.m_Units) {
+      for (const auto& sm : cand->m_Module.m_SynthesizedMethods) {
         if (sm.get() == &f) {
           owner = cand.get();
           break;
@@ -327,27 +327,27 @@ void EditorLinks::IndexCall(const Expr& e, const Function& f, bool instance) {
   if (!owner) {
     return;
   }
-  if (instance && !e.args.empty() && e.args[0]->span.m_End < e.span.m_End) {
+  if (instance && !e.m_Args.empty() && e.m_Args[0]->m_Span.m_End < e.m_Span.m_End) {
     AttachDerefTrace(IndexLink(program_, source_,
-                               MemberAfter(source_.m_Text, e.args[0]->span.m_End),
-                               describe(*owner, f)),
-                     e.args[0].get());
+                               MemberAfter(source_.m_Text, e.m_Args[0]->m_Span.m_End),
+                               Describe(*owner, f)),
+                     e.m_Args[0].Get());
     return;
   }
   const auto segments = instance
-                            ? PathSpans(source_.m_Text, e.span.m_Start, e.span.m_End)
-                            : IndexQualifiers(e.text, e.span);
+                            ? PathSpans(source_.m_Text, e.m_Span.m_Start, e.m_Span.m_End)
+                            : IndexQualifiers(e.m_Text, e.m_Span);
   if (!segments.empty()) {
     const auto ref_idx =
-        IndexLink(program_, source_, segments.back(), describe(*owner, f));
-    if (instance && !e.args.empty()) {
-      AttachDerefTrace(ref_idx, e.args[0].get());
+        IndexLink(program_, source_, segments.back(), Describe(*owner, f));
+    if (instance && !e.m_Args.empty()) {
+      AttachDerefTrace(ref_idx, e.m_Args[0].Get());
     }
-  } else if (!instance && f.method_type) {
+  } else if (!instance && f.m_MethodType) {
     if (const auto at =
-            OnTypeMember(e.span, f.name.substr(f.name.rfind('.') + 1));
+            OnTypeMember(e.m_Span, f.m_Name.substr(f.m_Name.rfind('.') + 1));
         at.m_End > at.m_Start) {
-      IndexLink(program_, source_, at, describe(*owner, f));
+      IndexLink(program_, source_, at, Describe(*owner, f));
       IndexGenericTypePath(e);
     }
   }
@@ -356,8 +356,8 @@ void EditorLinks::IndexCall(const Expr& e, const Function& f, bool instance) {
 // matched; link the module and type segments before the type args
 // (c-raw-mem-ed2, `memory::Uninit<u32>.new()`).
 void EditorLinks::IndexGenericTypePath(const Expr& e) {
-  const auto segments = PathSpans(source_.m_Text, e.span.m_Start, e.span.m_End);
-  const auto parts = PathParts(e.text);
+  const auto segments = PathSpans(source_.m_Text, e.m_Span.m_Start, e.m_Span.m_End);
+  const auto parts = PathParts(e.m_Text);
   if (segments.empty() || segments.size() + 1 != parts.size()) {
     return;
   }
@@ -379,8 +379,8 @@ void EditorLinks::IndexGenericTypePath(const Expr& e) {
       return;
     }
     if (auto* target = ExactModule(program_, unit_, prefix)) {
-      if (const auto* owner = FindUnitByModule(program_, target->name)) {
-        IndexLink(program_, source_, segments[i], describe_module(*owner));
+      if (const auto* owner = FindUnitByModule(program_, target->m_Name)) {
+        IndexLink(program_, source_, segments[i], DescribeModule(*owner));
       }
     } else if (auto nominal = IndexNominal(prefix)) {
       IndexLink(program_, source_, segments[i], std::move(*nominal));
@@ -432,65 +432,65 @@ Span EditorLinks::OnTypeMember(Span span, const std::string& name) const {
   return {};
 }
 void EditorLinks::IndexInitializer(const Expr& e) {
-  if (!program_.resolutions) {
+  if (!program_.m_Resolutions) {
     return;
   }
-  auto found = program_.structures->find(e.type.name);
-  if (found == program_.structures->end()) {
+  auto found = program_.m_Structures->find(e.m_Type.m_Name);
+  if (found == program_.m_Structures->end()) {
     return;
   }
-  const auto* owner = FindUnitByModule(program_, found->second->module_name);
+  const auto* owner = FindUnitByModule(program_, found->second->m_ModuleName);
   if (!owner) {
     return;
   }
-  if (!e.text.empty()) {
-    const auto segments = IndexQualifiers(e.text, e.span);
+  if (!e.m_Text.empty()) {
+    const auto segments = IndexQualifiers(e.m_Text, e.m_Span);
     if (!segments.empty()) {
       // `P { .. }` with `type P = Point;` names the alias, as a type position
       // does.
-      const auto alias = FindVisibleAlias(program_, unit_, e.text);
-      auto target = alias && alias->alias.resolved
-                        ? describe(alias->owner, alias->alias)
-                        : describe(*owner, *found->second);
+      const auto alias = FindVisibleAlias(program_, unit_, e.m_Text);
+      auto target = alias && alias->alias.m_Resolved
+                        ? Describe(alias->owner, alias->alias)
+                        : Describe(*owner, *found->second);
       // c-c5g-ed (D485, D-C101): a bare generic literal `Pair { a: 1 as u8, b:
       // 2 }` hovers the instance its fields inferred (`struct Pair<u8, i32>`),
       // built from the instance's own args (c-unsafe-ed: nested
       // `Pair<Holder<u8>, i32>` too).
-      const auto& args = found->second->instance_args;
-      if (!alias && found->second->instance_of && !args.empty() &&
-          e.text.find('<') == std::string::npos &&
-          target.detail.find('<') == std::string::npos) {
+      const auto& args = found->second->m_InstanceArgs;
+      if (!alias && found->second->m_InstanceOf && !args.empty() &&
+          e.m_Text.find('<') == std::string::npos &&
+          target.m_Detail.find('<') == std::string::npos) {
         std::string shown = "<";
         for (size_t i = 0; i < args.size(); ++i) {
-          shown += (i ? ", " : "") + display_diagnostic_type(program_, args[i]);
+          shown += (i ? ", " : "") + DisplayDiagnosticType(program_, args[i]);
         }
-        target.detail += shown + '>';
+        target.m_Detail += shown + '>';
       }
       IndexLink(program_, source_, segments.back(), std::move(target));
     }
   }
-  for (size_t i = 0; i < e.args.size() && i < e.field_names.size(); ++i) {
-    const auto at = IdentifierBefore(source_.m_Text, e.args[i]->span.m_Start, ':');
-    for (const auto& field : found->second->fields) {
-      if (field.name == e.field_names[i] &&
-          at.m_End - at.m_Start == field.name.size() &&
-          source_.m_Text.compare(at.m_Start, at.m_End - at.m_Start, field.name) == 0) {
+  for (size_t i = 0; i < e.m_Args.size() && i < e.m_FieldNames.size(); ++i) {
+    const auto at = IdentifierBefore(source_.m_Text, e.m_Args[i]->m_Span.m_Start, ':');
+    for (const auto& field : found->second->m_Fields) {
+      if (field.m_Name == e.m_FieldNames[i] &&
+          at.m_End - at.m_Start == field.m_Name.size() &&
+          source_.m_Text.compare(at.m_Start, at.m_End - at.m_Start, field.m_Name) == 0) {
         IndexLink(program_, source_, at,
-                  describe(*owner, *found->second, field));
+                  Describe(*owner, *found->second, field));
       }
     }
   }
 }
 void EditorLinks::IndexVariant(const std::string& text, Span span,
                                const Enumeration& enumeration, size_t variant) {
-  if (!program_.resolutions || enumeration.type.form == Type::Result) {
+  if (!program_.m_Resolutions || enumeration.m_Type.m_Form == Type::Form::Result) {
     return;
   }
-  const auto* owner = FindUnitByModule(program_, enumeration.module_name);
+  const auto* owner = FindUnitByModule(program_, enumeration.m_ModuleName);
   const auto segments = IndexQualifiers(text, span);
   if (owner && !segments.empty()) {
     IndexLink(program_, source_, segments.back(),
-              describe(*owner, enumeration, variant));
+              Describe(*owner, enumeration, variant));
   }
 }
 

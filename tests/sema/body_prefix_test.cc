@@ -19,16 +19,16 @@ constexpr std::string_view kBodies =
 void CheckPrefix(std::string_view fragment, std::string_view code = {},
                  size_t start = 0) {
   Program program;
-  program.units.push_back(testing::ParseModule(
+  program.m_Units.push_back(testing::ParseModule(
       std::string(fragment) + std::string(kBodies), "test", false));
-  program.order = {0};
+  program.m_Order = {0};
   ClearThreadBail();
   check(program, false);
-  const auto& source = *program.units.at(0)->source;
+  const auto& source = *program.m_Units.at(0)->m_Source;
   const bool stopped = !source.m_Diagnostics.empty();
   ClearThreadBail();
   Require(
-      program.type_parameters == nullptr && program.checking_unit == nullptr,
+      program.m_TypeParameters == nullptr && program.m_CheckingUnit == nullptr,
       "leaked declaration or unit scope");
   Require(source.m_Warnings.empty(), "unexpected prefix warning");
   Require(stopped == !code.empty() &&

@@ -22,7 +22,7 @@ namespace Agni {
 namespace {
 bool HasLinkVendor(const std::vector<BuiltinAnnotation>& annotations) {
   return std::ranges::any_of(annotations, [](const BuiltinAnnotation& a) {
-    return a.space == "link" && a.name == "vendor";
+    return a.m_Space == "link" && a.m_Name == "vendor";
   });
 }
 std::string NormalizeVendorPrefix(const std::string& library) {
@@ -43,21 +43,21 @@ std::string CSymbolTable::LinkName(
     const std::vector<BuiltinAnnotation>& annotations,
     const std::string& name) {
   for (const auto& a : annotations) {
-    if (a.space == "link" && a.name == "name" && a.text) {
-      return *a.text;
+    if (a.m_Space == "link" && a.m_Name == "name" && a.m_Text) {
+      return *a.m_Text;
     }
   }
   return name;
 }
 SemaBailKind CSymbolTable::CheckLocalAbi(Unit& unit, const Function& f) {
-  for (const auto& a : f.annotations) {
-    if (a.space == "link") {
+  for (const auto& a : f.m_Annotations) {
+    if (a.m_Space == "link") {
       return FailNonThrowing(
-          *unit.source, "E0603",
-          "a body-form `extern " + std::string(Agni::AbiName(f.abi)) +
+          *unit.m_Source, "E0603",
+          "a body-form `extern " + std::string(Agni::AbiName(f.m_Abi)) +
               " fn` is local to Agni and has no C symbol; use `export " +
-              Agni::AbiName(f.abi) + " fn` to name one",
-          a.span);
+              Agni::AbiName(f.m_Abi) + " fn` to name one",
+          a.m_Span);
     }
   }
   return SemaBailKind::None;
@@ -69,13 +69,13 @@ SemaBailKind CSymbolTable::CheckLocalAbi(Unit& unit, const Function& f) {
 // L7.9 Part 2: generic `export C fn` uses mangled per-instance C-ABI
 // trampolines rather than an unmangled header symbol; forbid `@link::name`.
 SemaBailKind CSymbolTable::CheckGenericExport(Unit& unit, const Function& f) {
-  for (const auto& a : f.annotations) {
-    if (a.space == "link") {
+  for (const auto& a : f.m_Annotations) {
+    if (a.m_Space == "link") {
       return FailNonThrowing(
-          *unit.source, "E0603",
-          "a generic `export C fn` cannot use `@link::" + a.name +
+          *unit.m_Source, "E0603",
+          "a generic `export C fn` cannot use `@link::" + a.m_Name +
               "`; each specialization gets a mangled symbol",
-          a.span);
+          a.m_Span);
     }
   }
   return SemaBailKind::None;
@@ -87,32 +87,32 @@ SemaBailKind CSymbolTable::CheckGenericExport(Unit& unit, const Function& f) {
 // the symbol (same rules); the Agni name is then any plain identifier, still no
 // method.
 SemaBailKind CSymbolTable::RegisterFunction(Unit& unit, const Function& f) {
-  const bool plain = f.destructor_target.empty() &&
-                     f.name.find_first_of(".$") == std::string::npos;
+  const bool plain = f.m_DestructorTarget.empty() &&
+                     f.m_Name.find_first_of(".$") == std::string::npos;
   if (const auto bail = Register(
-          unit, f.link_name, f.span, plain, "function",
-          f.c_abi == Function::CAbi::Extern,
-          static_cast<size_t>(&f - unit.module.functions.data()),
-          f.annotations);
+          unit, f.m_LinkName, f.m_Span, plain, "function",
+          f.m_CAbi == Function::CAbi::Extern,
+          static_cast<size_t>(&f - unit.m_Module.m_Functions.data()),
+          f.m_Annotations);
       bail != SemaBailKind::None) {
     return bail;
   }
-  if (f.c_abi != Function::CAbi::Export && !f.generics.empty()) {
-    return FailNonThrowing(*unit.source, "E0609",
-                           "a C function cannot be generic", f.span);
+  if (f.m_CAbi != Function::CAbi::Export && !f.m_Generics.empty()) {
+    return FailNonThrowing(*unit.m_Source, "E0609",
+                           "a C function cannot be generic", f.m_Span);
   }
   return SemaBailKind::None;
 }
 
 SemaBailKind CSymbolTable::RegisterHydratedFunction(Unit& unit, size_t index) {
-  const auto& f = unit.module.functions[index];
-  return Register(unit, f.link_name, f.span, true, "function",
-                  f.c_abi == Function::CAbi::Extern, index, f.annotations);
+  const auto& f = unit.m_Module.m_Functions[index];
+  return Register(unit, f.m_LinkName, f.m_Span, true, "function",
+                  f.m_CAbi == Function::CAbi::Extern, index, f.m_Annotations);
 }
 SemaBailKind CSymbolTable::RegisterGlobal(Unit& unit,
                                           const GlobalDeclaration& global) {
-  return Register(unit, global.link_name, global.span, true, "global",
-                  global.c_extern, 0, global.annotations);
+  return Register(unit, global.m_LinkName, global.m_Span, true, "global",
+                  global.m_CExtern, 0, global.m_Annotations);
 }
 
 SemaBailKind CSymbolTable::Register(
@@ -127,7 +127,7 @@ SemaBailKind CSymbolTable::Register(
                           });
   if (!identifier || !plain) {
     return FailNonThrowing(
-        *unit.source, "E0603",
+        *unit.m_Source, "E0603",
         "a C " + what + " needs a plain ASCII C identifier as its name; '" +
             name + "' is not one (no methods, `$`, `.` or non-ASCII)",
         span);
@@ -143,10 +143,10 @@ SemaBailKind CSymbolTable::Register(
   bool vendor_prefix_match = false;
   if (marked_vendor) {
     for (const auto& a : annotations) {
-      if (a.space == "link" && a.name == "library" && a.text &&
-          !a.text->empty()) {
+      if (a.m_Space == "link" && a.m_Name == "library" && a.m_Text &&
+          !a.m_Text->empty()) {
         has_library = true;
-        const std::string prefix = NormalizeVendorPrefix(*a.text);
+        const std::string prefix = NormalizeVendorPrefix(*a.m_Text);
         if (name.starts_with(prefix) && name.size() > prefix.size()) {
           vendor_prefix_match = true;
           break;
@@ -154,7 +154,7 @@ SemaBailKind CSymbolTable::Register(
       }
     }
   }
-  const bool runtime_hook = unit.shipped_std && name.starts_with("crux_rt_");
+  const bool runtime_hook = unit.m_ShippedStd && name.starts_with("crux_rt_");
   const bool vendor_hook = marked_vendor && imported && has_library &&
                            vendor_prefix_match && name.starts_with("crux_") &&
                            !name.starts_with("crux_fn_") &&
@@ -162,14 +162,14 @@ SemaBailKind CSymbolTable::Register(
   if (name == "main" ||
       (name.starts_with("crux_") && !runtime_hook && !vendor_hook)) {
     return FailNonThrowing(
-        *unit.source, "E0611",
+        *unit.m_Source, "E0611",
         "C symbol '" + name +
             "' conflicts with the Agni runtime (`main`, `crux_*` reserved)",
         span);
   }
   Unit* const twin_unit = (imported && what == "function") ? &unit : nullptr;
   const auto [found, fresh] =
-      symbols_.emplace(name, Symbol{unit.module.name, twin_unit, function});
+      symbols_.emplace(name, Symbol{unit.m_Module.m_Name, twin_unit, function});
   if (!fresh) {
     // RF1.g (F-006): two `extern C fn` imports of one symbol in different
     // modules are one C function when their resolved signatures match
@@ -179,7 +179,7 @@ SemaBailKind CSymbolTable::Register(
       twins_.push_back({&unit, function, found->second});
       return SemaBailKind::None;
     }
-    return FailNonThrowing(*unit.source, "E0611",
+    return FailNonThrowing(*unit.m_Source, "E0611",
                            "duplicate C symbol '" + name +
                                "' (also declared in module " +
                                found->second.module + ")",
@@ -192,35 +192,35 @@ SemaBailKind CSymbolTable::Register(
 // calls would disagree on the ABI of one symbol (E0611).
 SemaBailKind CSymbolTable::CheckSignatures() const {
   for (const auto& twin : twins_) {
-    const Function& f = twin.unit->module.functions[twin.function];
-    const Function& g = twin.first.unit->module.functions[twin.first.function];
+    const Function& f = twin.unit->m_Module.m_Functions[twin.function];
+    const Function& g = twin.first.unit->m_Module.m_Functions[twin.first.function];
     // D-C371: raw / nullable / C fn pointers are one C pointer each (`free(p:
     // u8*)` in std::sys::posix and `free(p: void*?)` are the same import); all
     // else exact.
     const auto word = [](const Type& t) {
-      return t.pointer() || t.c_fn_pointer() || t.null_niche();
+      return t.Pointer() || t.CFnPointer() || t.NullNiche();
     };
     const auto same_type = [&](const Type& a, const Type& b) {
       return a == b || (word(a) && word(b));
     };
-    bool same = f.abi == g.abi && f.c_variadic == g.c_variadic &&
-                f.never_result == g.never_result &&
-                same_type(f.result, g.result) &&
-                f.parameters.size() == g.parameters.size();
-    for (size_t i = 0; same && i < f.parameters.size(); ++i) {
-      same = same_type(f.parameters[i].type, g.parameters[i].type);
+    bool same = f.m_Abi == g.m_Abi && f.m_CVariadic == g.m_CVariadic &&
+                f.m_NeverResult == g.m_NeverResult &&
+                same_type(f.m_Result, g.m_Result) &&
+                f.m_Parameters.size() == g.m_Parameters.size();
+    for (size_t i = 0; same && i < f.m_Parameters.size(); ++i) {
+      same = same_type(f.m_Parameters[i].m_Type, g.m_Parameters[i].m_Type);
     }
-    if (!same && !f.poisoned && !g.poisoned) {
+    if (!same && !f.m_Poisoned && !g.m_Poisoned) {
       const auto outcome =
-          RecoverNonThrowing(*twin.unit->source, [&]() -> SemaBailKind {
+          RecoverNonThrowing(*twin.unit->m_Source, [&]() -> SemaBailKind {
             return FailNonThrowing(
-                *twin.unit->source, "E0611",
-                "C symbol '" + f.link_name +
+                *twin.unit->m_Source, "E0611",
+                "C symbol '" + f.m_LinkName +
                     "' is declared with a different signature in "
                     "module " +
                     twin.first.module +
                     " (identical `extern C fn` declarations share one symbol)",
-                f.span);
+                f.m_Span);
           });
       if (outcome.bail != SemaBailKind::None) {
         return outcome.bail;

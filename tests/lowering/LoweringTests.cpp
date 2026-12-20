@@ -25,23 +25,23 @@ namespace
 {
 auto AddFunction(Agni::Program& program, Agni::Partition& partition, const std::string& name) -> Agni::Function&
 {
-    if (!program.structures)
+    if (!program.m_Structures)
     {
-        program.structures = std::make_unique<Agni::StringUnorderedMap<Agni::Structure*>>();
+        program.m_Structures = std::make_unique<Agni::StringUnorderedMap<Agni::Structure*>>();
     }
-    const auto k_Index = program.units.size();
-    auto& unit = *program.units.emplace_back(std::make_unique<Agni::Unit>());
-    unit.storage = std::make_unique<Agni::Source>();
-    unit.source = unit.storage.get();
-    unit.source->m_Path = "src/" + name + ".agni";
-    auto& function = unit.module.functions.emplace_back();
-    function.name = name;
-    function.link_name = name;
-    function.body = Agni::make_stmt();
-    function.body->kind = Agni::Stmt::Block;
-    function.result = Agni::Type("void");
-    function.span = {0, 128};
-    partition.functions.emplace(function.link_name, &function);
+    const auto k_Index = program.m_Units.size();
+    auto& unit = *program.m_Units.emplace_back(std::make_unique<Agni::Unit>());
+    unit.m_Storage = std::make_unique<Agni::Source>();
+    unit.m_Source = unit.m_Storage.get();
+    unit.m_Source->m_Path = "src/" + name + ".agni";
+    auto& function = unit.m_Module.m_Functions.emplace_back();
+    function.m_Name = name;
+    function.m_LinkName = name;
+    function.m_Body = Agni::MakeStmt();
+    function.m_Body->m_Kind = Agni::Stmt::Block;
+    function.m_Result = Agni::Type("void");
+    function.m_Span = {0, 128};
+    partition.functions.emplace(function.m_LinkName, &function);
     partition.function_units.emplace(&function, k_Index);
     partition.unit_buckets.push_back(1);
     return function;
@@ -49,12 +49,12 @@ auto AddFunction(Agni::Program& program, Agni::Partition& partition, const std::
 
 void Call(Agni::Function& caller, const Agni::Function& callee)
 {
-    auto& statement = *caller.body->statements.emplace_back(Agni::make_stmt());
-    statement.kind = Agni::Stmt::Expression;
-    statement.expr = Agni::make_expr();
-    statement.expr->kind = Agni::Expr::Call;
-    statement.expr->link_name = callee.link_name;
-    statement.expr->type = callee.result;
+    auto& statement = *caller.m_Body->m_Statements.emplace_back(Agni::MakeStmt());
+    statement.m_Kind = Agni::Stmt::Expression;
+    statement.m_Expr = Agni::MakeExpr();
+    statement.m_Expr->m_Kind = Agni::Expr::Call;
+    statement.m_Expr->m_LinkName = callee.m_LinkName;
+    statement.m_Expr->m_Type = callee.m_Result;
 }
 
 [[nodiscard]]
@@ -68,7 +68,7 @@ auto CheckLowering() -> bool
 
     Agni::LoweringOptions options;
     options.remap.emplace_back("src", "mapped");
-    const auto& target = *program.target;
+    const auto& target = *program.m_Target;
     Agni::lowering::IrTypes types;
     Agni::lowering::TextSink sink(types, target.llvm_datalayout, target.llvm_triple);
     const auto k_Outcome = Agni::lowering::Lower(program, partition, 0, options, types, sink);
@@ -102,14 +102,14 @@ auto CheckImports() -> bool
     auto& root = AddFunction(program, partition, "root");
     auto& outer = AddFunction(program, partition, "outer");
     auto& inner = AddFunction(program, partition, "inner");
-    outer.public_symbol = true;
-    inner.public_symbol = true;
+    outer.m_PublicSymbol = true;
+    inner.m_PublicSymbol = true;
     partition.cgus.emplace_back().fns.push_back({0, &root});
     Call(root, outer);
     Call(root, outer);
     Call(outer, inner);
 
-    const auto& target = *program.target;
+    const auto& target = *program.m_Target;
     const auto k_Check = [&](const std::vector<std::string>& expected, const std::string& declaration)
     {
         Agni::lowering::IrTypes types;
@@ -160,7 +160,7 @@ auto CheckImports() -> bool
     {
         return false;
     }
-    outer.inline_hint = "inline";
+    outer.m_InlineHint = "inline";
     if (!k_Check({"inner", "outer"}, "define internal void @outer.copy()"))
     {
         return false;
@@ -184,20 +184,20 @@ auto CheckImports() -> bool
 
     // Tiny copies consume neither pool. Required private definitions must
     // still be copied even when both budgets are exhausted.
-    outer.span.m_End = budget.tiny_callee_max_bytes;
-    inner.public_symbol = false;
+    outer.m_Span.m_End = budget.tiny_callee_max_bytes;
+    inner.m_PublicSymbol = false;
     if (!k_Check({"inner", "outer"}, "define internal void @inner()"))
     {
         return false;
     }
     // Loop eligibility is local to direct calls. The cache marker must
     // survive a refused copy as well as an admitted one.
-    auto loop = Agni::make_stmt();
-    loop->kind = Agni::Stmt::For;
-    loop->body = std::move(root.body);
-    root.body = std::move(loop);
-    outer.inline_hint.clear();
-    outer.span.m_End = budget.root_callee_max_bytes + 1;
+    auto loop = Agni::MakeStmt();
+    loop->m_Kind = Agni::Stmt::For;
+    loop->m_Body = std::move(root.m_Body);
+    root.m_Body = std::move(loop);
+    outer.m_InlineHint.clear();
+    outer.m_Span.m_End = budget.root_callee_max_bytes + 1;
     if (!k_Check({"*outer"}, "declare hidden void @outer()"))
     {
         return false;
@@ -208,7 +208,7 @@ auto CheckImports() -> bool
         return false;
     }
 
-    inner.summary_skipped = true;
+    inner.m_SummarySkipped = true;
     Agni::lowering::IrTypes types;
     Agni::lowering::TextSink sink(types, target.llvm_datalayout, target.llvm_triple);
     const auto k_Stale = Agni::lowering::Lower(program, partition, 0, {}, types, sink);
@@ -224,12 +224,12 @@ auto CheckDropQueue() -> bool
     partition.cgus.emplace_back().fns.push_back({0, &root});
     // The array helper creates another drop request while the queue is
     // being drained. Its element helper owns the erased payload pointer.
-    auto& parameter = root.parameters.emplace_back();
-    parameter.symbol = 0;
-    parameter.name = "items";
-    parameter.type = Agni::Type::array(Agni::Type::compose(Agni::Type::Owner, Agni::Type("i32")), 2);
+    auto& parameter = root.m_Parameters.emplace_back();
+    parameter.m_Symbol = 0;
+    parameter.m_Name = "items";
+    parameter.m_Type = Agni::Type::Array(Agni::Type::Compose(Agni::Type::Form::Owner, Agni::Type("i32")), 2);
 
-    const auto& target = *program.target;
+    const auto& target = *program.m_Target;
     Agni::lowering::IrTypes types;
     Agni::lowering::TextSink sink(types, target.llvm_datalayout, target.llvm_triple);
     const auto k_Outcome = Agni::lowering::Lower(program, partition, 0, {}, types, sink);
@@ -255,28 +255,28 @@ auto CheckPointerThunk() -> bool
     partition.cgus.emplace_back().fns.push_back({0, &root});
     // Coercing the same pointer twice must register one thunk. Its
     // signature forwards both the scalar and the indirectly passed array.
-    const std::vector<Type> k_Parameters{Type("i32"), Type::array(Type("u8"), 36)};
-    auto& parameter = root.parameters.emplace_back();
-    parameter.symbol = 0;
-    parameter.name = "callback";
-    parameter.type = Type::compose(Type::SharedReference, Type::function_pointer(k_Parameters, Type("i32")));
+    const std::vector<Type> k_Parameters{Type("i32"), Type::Array(Type("u8"), 36)};
+    auto& parameter = root.m_Parameters.emplace_back();
+    parameter.m_Symbol = 0;
+    parameter.m_Name = "callback";
+    parameter.m_Type = Type::Compose(Type::Form::SharedReference, Type::FunctionPointer(k_Parameters, Type("i32")));
     for (int i = 0; i < 2; ++i)
     {
-        auto& statement = *root.body->statements.emplace_back(Agni::make_stmt());
-        statement.kind = Agni::Stmt::Discard;
-        statement.expr = Agni::make_expr();
-        auto& cast = *statement.expr;
-        cast.kind = Agni::Expr::Cast;
-        cast.type = Type::compose(Type::SharedReference, Type::fn_interface_type("Fn", k_Parameters, Type("i32")));
-        cast.link_name = std::string(Agni::fn_pointer_vtable);
-        auto& local = *cast.args.emplace_back(Agni::make_expr());
-        local.kind = Agni::Expr::Name;
-        local.type = parameter.type;
-        local.symbol = parameter.symbol;
-        local.is_place = true;
+        auto& statement = *root.m_Body->m_Statements.emplace_back(Agni::MakeStmt());
+        statement.m_Kind = Agni::Stmt::Discard;
+        statement.m_Expr = Agni::MakeExpr();
+        auto& cast = *statement.m_Expr;
+        cast.m_Kind = Agni::Expr::Cast;
+        cast.m_Type = Type::Compose(Type::Form::SharedReference, Type::FnInterfaceType("Fn", k_Parameters, Type("i32")));
+        cast.m_LinkName = std::string(Agni::k_FnPointerVtable);
+        auto& local = *cast.m_Args.emplace_back(Agni::MakeExpr());
+        local.m_Kind = Agni::Expr::Name;
+        local.m_Type = parameter.m_Type;
+        local.m_Symbol = parameter.m_Symbol;
+        local.m_IsPlace = true;
     }
 
-    const auto& target = *program.target;
+    const auto& target = *program.m_Target;
     Agni::lowering::IrTypes types;
     Agni::lowering::TextSink sink(types, target.llvm_datalayout, target.llvm_triple);
     const auto k_Outcome = Agni::lowering::Lower(program, partition, 0, {}, types, sink);

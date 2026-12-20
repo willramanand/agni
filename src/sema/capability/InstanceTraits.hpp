@@ -28,31 +28,31 @@ constexpr bool is_universal_prop(CapProp prop) noexcept {
 }
 
 template <typename Item, typename Visit> void each_field(const Item& item, const Visit& visit) {
-    if constexpr (requires { item.fields; }) {
-        for (const auto& field : item.fields) {
-            visit(field.type);
+    if constexpr (requires { item.m_Fields; }) {
+        for (const auto& field : item.m_Fields) {
+            visit(field.m_Type);
         }
     } else {
-        for (const auto& variant : item.variants) {
-            for (const auto& field : variant.fields) {
-                visit(field.type);
+        for (const auto& variant : item.m_Variants) {
+            for (const auto& field : variant.m_Fields) {
+                visit(field.m_Type);
             }
         }
     }
 }
 
 template <typename Item> bool is_view_type(const Item& item) {
-    if constexpr (requires { item.ref_struct; }) {
-        return item.ref_struct;
+    if constexpr (requires { item.m_RefStruct; }) {
+        return item.m_RefStruct;
     } else {
-        return item.ref_enum;
+        return item.m_RefEnum;
     }
 }
 
 template <typename Item> bool is_meta_descriptor(const Item& item) {
-    if constexpr (requires { item.fields; }) {
-        const auto* root = item.instance_of ? item.instance_of : &item;
-        const std::string_view n = root->type.name.str();
+    if constexpr (requires { item.m_Fields; }) {
+        const auto* root = item.m_InstanceOf ? item.m_InstanceOf : &item;
+        const std::string_view n = root->m_Type.m_Name.Str();
         return n == "std.meta.Field" || n == "std.meta.Variant" || n == "std.meta.Type" ||
                n == "std.meta.Method";
     }
@@ -60,12 +60,12 @@ template <typename Item> bool is_meta_descriptor(const Item& item) {
 }
 
 template <typename Item> const Item* root_decl(const Item& item) {
-    return item.instance_of ? item.instance_of : &item;
+    return item.m_InstanceOf ? item.m_InstanceOf : &item;
 }
 
 template <typename Decl> bool is_tuple_decl(const Decl& decl) {
-    if constexpr (requires { decl.tuple; }) {
-        return decl.tuple;
+    if constexpr (requires { decl.m_Tuple; }) {
+        return decl.m_Tuple;
     }
     return false;
 }
@@ -74,7 +74,7 @@ template <typename Decl> bool is_tuple_decl(const Decl& decl) {
 // Leaf rules match Caps::combine in model/type.h.
 template <typename OnNominal, typename OnParam>
 void walk_type_prop(const Type& type, CapProp prop, OnNominal&& on_nominal, OnParam&& on_param) {
-    switch (cap_leaf_rule(type.form)) {
+    switch (CapLeafRule(type.m_Form)) {
     case CapLeafRule::Nominal:
         on_nominal(type, prop);
         return;
@@ -86,62 +86,62 @@ void walk_type_prop(const Type& type, CapProp prop, OnNominal&& on_nominal, OnPa
     case CapLeafRule::Interface:
         return;
     case CapLeafRule::SharedRef:
-        if (type.element && prop == CapProp::MutableBorrows) {
-            walk_type_prop(*type.element, prop, on_nominal, on_param);
+        if (type.m_Element && prop == CapProp::MutableBorrows) {
+            walk_type_prop(*type.m_Element, prop, on_nominal, on_param);
         }
-        if (type.element && type.element->form != Type::Interface &&
+        if (type.m_Element && type.m_Element->m_Form != Type::Form::Interface &&
             (prop == CapProp::Share || prop == CapProp::Transfer)) {
-            walk_type_prop(*type.element, CapProp::Share, on_nominal, on_param);
+            walk_type_prop(*type.m_Element, CapProp::Share, on_nominal, on_param);
         }
         return;
     case CapLeafRule::MutRef:
-        if (type.element && type.element->form != Type::Interface &&
+        if (type.m_Element && type.m_Element->m_Form != Type::Form::Interface &&
             (prop == CapProp::Share || prop == CapProp::Transfer)) {
-            walk_type_prop(*type.element, prop, on_nominal, on_param);
+            walk_type_prop(*type.m_Element, prop, on_nominal, on_param);
         }
         return;
     case CapLeafRule::Owner:
-        if (!type.element) {
+        if (!type.m_Element) {
             return;
         }
         if (prop == CapProp::Copyable || prop == CapProp::Cleanup || prop == CapProp::Plain ||
             prop == CapProp::ZeroValid || prop == CapProp::NullableZeroValid) {
             return;
         }
-        if (type.element->form == Type::Interface &&
+        if (type.m_Element->m_Form == Type::Form::Interface &&
             (prop == CapProp::Share || prop == CapProp::Transfer || prop == CapProp::ReloadSafe)) {
             return;
         }
-        walk_type_prop(*type.element, prop, on_nominal, on_param);
+        walk_type_prop(*type.m_Element, prop, on_nominal, on_param);
         return;
     case CapLeafRule::Optional:
-        if (!type.element || prop == CapProp::Plain || prop == CapProp::NullableZeroValid) {
+        if (!type.m_Element || prop == CapProp::Plain || prop == CapProp::NullableZeroValid) {
             return;
         }
-        walk_type_prop(*type.element,
+        walk_type_prop(*type.m_Element,
                        prop == CapProp::ZeroValid ? CapProp::NullableZeroValid : prop, on_nominal,
                        on_param);
         return;
     case CapLeafRule::Array:
-        if (!type.element || prop == CapProp::NullableZeroValid) {
+        if (!type.m_Element || prop == CapProp::NullableZeroValid) {
             return;
         }
         if ((prop == CapProp::Plain || prop == CapProp::ZeroValid) &&
-            type.length == Type::unsized) {
+            type.m_Length == Type::k_Unsized) {
             return;
         }
-        walk_type_prop(*type.element, prop, on_nominal, on_param);
+        walk_type_prop(*type.m_Element, prop, on_nominal, on_param);
         return;
     case CapLeafRule::Result:
         if (prop == CapProp::Results || prop == CapProp::Plain || prop == CapProp::ZeroValid ||
             prop == CapProp::NullableZeroValid) {
             return;
         }
-        if (type.element) {
-            walk_type_prop(*type.element, prop, on_nominal, on_param);
+        if (type.m_Element) {
+            walk_type_prop(*type.m_Element, prop, on_nominal, on_param);
         }
-        if (type.error) {
-            walk_type_prop(*type.error, prop, on_nominal, on_param);
+        if (type.m_Error) {
+            walk_type_prop(*type.m_Error, prop, on_nominal, on_param);
         }
         return;
     case CapLeafRule::Tuple:
@@ -149,8 +149,8 @@ void walk_type_prop(const Type& type, CapProp prop, OnNominal&& on_nominal, OnPa
             prop == CapProp::NullableZeroValid || prop == CapProp::LoanDrop) {
             return;
         }
-        if (type.params) {
-            for (const auto& elem : *type.params) {
+        if (type.m_Params) {
+            for (const auto& elem : *type.m_Params) {
                 walk_type_prop(elem, prop, on_nominal, on_param);
             }
         }

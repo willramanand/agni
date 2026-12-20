@@ -58,13 +58,13 @@ std::optional<uint64_t> EffectReplay::TakeLenU64(std::string_view& cur) {
 
 std::optional<Type> EffectReplay::DecodeType(std::string_view& cur,
                                              size_t depth) {
-  if (depth > kSummaryEffectDepthLimit || cur.empty()) {
+  if (depth > k_SummaryEffectDepthLimit || cur.empty()) {
     return std::nullopt;
   }
   const char tag = cur.front();
   cur.remove_prefix(1);
   auto decode_list = [&](size_t n) -> std::optional<std::vector<Type>> {
-    if (n > kSummaryEffectArgLimit) {
+    if (n > k_SummaryEffectArgLimit) {
       return std::nullopt;
     }
     std::vector<Type> items;
@@ -85,8 +85,8 @@ std::optional<Type> EffectReplay::DecodeType(std::string_view& cur,
         return std::nullopt;
       }
       const TypeName tn{std::string(*sv)};
-      if (Type{tn}.bits() > 0 || *sv == "void" || *sv == "never") {
-        return canonical_type(tn);
+      if (Type{tn}.Bits() > 0 || *sv == "void" || *sv == "never") {
+        return CanonicalType(tn);
       }
       if (Type cand{tn}; IsConstArgument(cand)) {
         const bool negative = sv->front() == '-';
@@ -111,22 +111,22 @@ std::optional<Type> EffectReplay::DecodeType(std::string_view& cur,
         }
         return cand;
       }
-      if (program_.structures) {
-        if (const auto s = program_.structures->find(*sv);
-            s != program_.structures->end()) {
-          if (s->second->poisoned || !s->second->generics.empty()) {
+      if (program_.m_Structures) {
+        if (const auto s = program_.m_Structures->find(*sv);
+            s != program_.m_Structures->end()) {
+          if (s->second->m_Poisoned || !s->second->m_Generics.empty()) {
             return std::nullopt;
           }
-          return s->second->type;
+          return s->second->m_Type;
         }
       }
-      if (program_.enumerations) {
-        if (const auto e = program_.enumerations->find(*sv);
-            e != program_.enumerations->end()) {
-          if (e->second->poisoned || !e->second->generics.empty()) {
+      if (program_.m_Enumerations) {
+        if (const auto e = program_.m_Enumerations->find(*sv);
+            e != program_.m_Enumerations->end()) {
+          if (e->second->m_Poisoned || !e->second->m_Generics.empty()) {
             return std::nullopt;
           }
-          return e->second->type;
+          return e->second->m_Type;
         }
       }
       return std::nullopt;
@@ -137,7 +137,7 @@ std::optional<Type> EffectReplay::DecodeType(std::string_view& cur,
       if (!lanes || *lanes == 0 || !lane) {
         return std::nullopt;
       }
-      return Type::simd_of(*lane, *lanes);
+      return Type::SimdOf(*lane, *lanes);
     }
     case 'T': {
       const auto count = TakeLenU64(cur);
@@ -159,7 +159,7 @@ std::optional<Type> EffectReplay::DecodeType(std::string_view& cur,
       if (!elems || elems->size() < 2) {
         return std::nullopt;
       }
-      return Type::tuple(std::move(*elems));
+      return Type::Tuple(std::move(*elems));
     }
     case 'G': {
       if (cur.empty()) {
@@ -176,23 +176,23 @@ std::optional<Type> EffectReplay::DecodeType(std::string_view& cur,
       if (!args) {
         return std::nullopt;
       }
-      if (kind == 'S' && program_.structures) {
-        const auto s = program_.structures->find(*tpl_name);
-        if (s == program_.structures->end() || s->second->poisoned ||
-            s->second->generics.size() != args->size()) {
+      if (kind == 'S' && program_.m_Structures) {
+        const auto s = program_.m_Structures->find(*tpl_name);
+        if (s == program_.m_Structures->end() || s->second->m_Poisoned ||
+            s->second->m_Generics.size() != args->size()) {
           return std::nullopt;
         }
         return InstantiateType(program_, s->second, nullptr, std::move(*args),
-                               nullptr, s->second->span);
+                               nullptr, s->second->m_Span);
       }
-      if (kind == 'E' && program_.enumerations) {
-        const auto e = program_.enumerations->find(*tpl_name);
-        if (e == program_.enumerations->end() || e->second->poisoned ||
-            e->second->generics.size() != args->size()) {
+      if (kind == 'E' && program_.m_Enumerations) {
+        const auto e = program_.m_Enumerations->find(*tpl_name);
+        if (e == program_.m_Enumerations->end() || e->second->m_Poisoned ||
+            e->second->m_Generics.size() != args->size()) {
           return std::nullopt;
         }
         return InstantiateType(program_, nullptr, e->second, std::move(*args),
-                               nullptr, e->second->span);
+                               nullptr, e->second->m_Span);
       }
       return std::nullopt;
     }
@@ -206,13 +206,13 @@ std::optional<Type> EffectReplay::DecodeType(std::string_view& cur,
       if (!elem) {
         return std::nullopt;
       }
-      const Type::Form form = tag == '?'   ? Type::Optional
-                              : tag == '&' ? Type::SharedReference
-                              : tag == 'M' ? Type::MutableReference
-                              : tag == 'O' ? Type::Owner
-                              : tag == 'P' ? Type::Pointer
-                                           : Type::ConstPointer;
-      return Type::compose(form, std::move(*elem));
+      const Type::Form form = tag == '?'   ? Type::Form::Optional
+                              : tag == '&' ? Type::Form::SharedReference
+                              : tag == 'M' ? Type::Form::MutableReference
+                              : tag == 'O' ? Type::Form::Owner
+                              : tag == 'P' ? Type::Form::Pointer
+                                           : Type::Form::ConstPointer;
+      return Type::Compose(form, std::move(*elem));
     }
     case 'R': {
       auto ok = DecodeType(cur, depth + 1);
@@ -220,7 +220,7 @@ std::optional<Type> EffectReplay::DecodeType(std::string_view& cur,
       if (!ok || !err) {
         return std::nullopt;
       }
-      return Type::result(std::move(*ok), std::move(*err));
+      return Type::Result(std::move(*ok), std::move(*err));
     }
     case 'A': {
       const auto len = TakeLenU64(cur);
@@ -228,7 +228,7 @@ std::optional<Type> EffectReplay::DecodeType(std::string_view& cur,
       if (!len || !elem) {
         return std::nullopt;
       }
-      return Type::array(std::move(*elem), *len);
+      return Type::Array(std::move(*elem), *len);
     }
     case 'F': {
       if (cur.size() < 2) {
@@ -252,7 +252,7 @@ std::optional<Type> EffectReplay::DecodeType(std::string_view& cur,
       if (!params || !result) {
         return std::nullopt;
       }
-      return Type::function_pointer(std::move(*params), std::move(*result),
+      return Type::FunctionPointer(std::move(*params), std::move(*result),
                                     c_abi_ch == '1', var_ch == '1', *abi);
     }
     case 'f': {
@@ -267,7 +267,7 @@ std::optional<Type> EffectReplay::DecodeType(std::string_view& cur,
       if (!params || !result) {
         return std::nullopt;
       }
-      return Type::fn_interface_type(std::string(*kind_sv), std::move(*params),
+      return Type::FnInterfaceType(std::string(*kind_sv), std::move(*params),
                                      std::move(*result));
     }
     case 'I': {
@@ -276,7 +276,7 @@ std::optional<Type> EffectReplay::DecodeType(std::string_view& cur,
         return std::nullopt;
       }
       Type referent{TypeName(std::string(*iface_name))};
-      referent.form = Type::Interface;
+      referent.m_Form = Type::Form::Interface;
       return referent;
     }
     default:

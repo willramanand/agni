@@ -21,21 +21,21 @@ using testing::Returned;
 void Integer(std::string_view body, Wide value) {
   const auto program = CheckModule(body);
   const auto& returned = Returned(program);
-  Require(returned.constant && *returned.constant == value,
+  Require(returned.m_Constant && *returned.m_Constant == value,
           "integer value changed");
 }
 
 void Floating(std::string_view body, double value) {
   const auto program = CheckModule(body);
   const auto& returned = Returned(program);
-  Require(returned.floating_constant == value,
+  Require(returned.m_FloatingConstant == value,
           "literal was not rounded to its destination format");
 }
 
 void OutOfRange(std::string_view body, std::string_view message, size_t start,
                 size_t end) {
   const auto program = CheckModule(body, true);
-  const auto& error = program.units[0]->source->m_Diagnostics.at(0);
+  const auto& error = program.m_Units[0]->m_Source->m_Diagnostics.at(0);
   Require(error.m_Code == "E0501" && error.m_Message == message &&
               error.m_Span.m_Start == start && error.m_Span.m_End == end,
           "out-of-range diagnostic changed");
@@ -47,7 +47,7 @@ void Alternatives(std::string_view literal,
       "enum A {t{v:f16}} enum B {t{v:f64}} fn f():A fails B{return .t{v:" +
           std::string(literal) + "};} fn main(){}",
       true);
-  const Diagnostic& error = program.units[0]->source->m_Diagnostics.at(0);
+  const Diagnostic& error = program.m_Units[0]->m_Source->m_Diagnostics.at(0);
   Require(error.m_Code == "E0102" && error.m_Facts &&
               error.m_Facts->m_Rule == "result.constructor" &&
               error.m_Facts->m_Reviews.size() == expected.size(),

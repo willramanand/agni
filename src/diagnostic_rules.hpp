@@ -168,10 +168,10 @@ inline constexpr Rule indirect_field{"E0902", "conservative", "borrow.indirect-f
 inline constexpr Rule deferred_result{"E0902", "conservative", "borrow.deferred-result"};
 
 inline Span signature(const Function& f) {
-    return {f.span.m_Start,
-            f.body && f.span.m_Start < f.body->span.m_Start && f.body->span.m_Start <= f.span.m_End
-                ? f.body->span.m_Start
-                : f.span.m_End};
+    return {f.m_Span.m_Start,
+            f.m_Body && f.m_Span.m_Start < f.m_Body->m_Span.m_Start && f.m_Body->m_Span.m_Start <= f.m_Span.m_End
+                ? f.m_Body->m_Span.m_Start
+                : f.m_Span.m_End};
 }
 
 // Keep the legacy wording for short text and 1.1. Structured views describe the

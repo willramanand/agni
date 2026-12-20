@@ -29,29 +29,29 @@ namespace
 // with the module's bodies (Checker::static_value), once traits settle.
 auto ResolveStatic(Program& program, Unit& unit, GlobalDeclaration& g, size_t index) -> SemaBailKind
 {
-    const DeprecatedSuppressGuard dep_guard(FindDeprecation(g.annotations).has_value());
-    g.unit = index;
-    g.type = ResolveType(program, unit, *g.annotation, g.span);
+    const DeprecatedSuppressGuard dep_guard(FindDeprecation(g.m_Annotations).has_value());
+    g.m_Unit = index;
+    g.m_Type = ResolveType(program, unit, *g.m_Annotation, g.m_Span);
     if (HasThreadBail())
     {
         return CurrentThreadBail();
     }
-    if (g.type.contains_ref_struct())
+    if (g.m_Type.ContainsRefStruct())
     {
-        auto d = diagnostic_rules::error(*unit.source, diagnostic_rules::storage_static_ref_struct, g.span,
+        auto d = diagnostic_rules::error(*unit.m_Source, diagnostic_rules::storage_static_ref_struct, g.m_Span,
                                          "a ref struct cannot be stored in a static" +
-                                             BorrowedInstanceNote(program, g.type),
+                                             BorrowedInstanceNote(program, g.m_Type),
                                          "declare-static", "Store an owned value and borrow it locally when needed.");
-        d.m_Facts->m_Place = g.name;
-        return RecordStop(*unit.source, std::move(d));
+        d.m_Facts->m_Place = g.m_Name;
+        return RecordStop(*unit.m_Source, std::move(d));
     }
-    else if (g.type.contains_borrow())
+    else if (g.m_Type.ContainsBorrow())
     {
-        auto d = diagnostic_rules::error(*unit.source, diagnostic_rules::storage_static_borrow, g.span,
+        auto d = diagnostic_rules::error(*unit.m_Source, diagnostic_rules::storage_static_borrow, g.m_Span,
                                          "borrowed references cannot be stored in a static", "declare-static",
                                          "Store an owned value and borrow it locally when needed.");
-        d.m_Facts->m_Place = g.name;
-        return RecordStop(*unit.source, std::move(d));
+        d.m_Facts->m_Place = g.m_Name;
+        return RecordStop(*unit.m_Source, std::move(d));
     }
     return SemaBailKind::None;
 }
@@ -62,36 +62,36 @@ auto ResolveStatic(Program& program, Unit& unit, GlobalDeclaration& g, size_t in
 // for functions).
 auto ResolveForeignStorage(Program& program, CSymbolTable& cSymbols, Unit& unit, GlobalDeclaration& g) -> SemaBailKind
 {
-    const DeprecatedSuppressGuard dep_guard(FindDeprecation(g.annotations).has_value());
-    g.link_name = CSymbolTable::LinkName(g.annotations, g.name);
+    const DeprecatedSuppressGuard dep_guard(FindDeprecation(g.m_Annotations).has_value());
+    g.m_LinkName = CSymbolTable::LinkName(g.m_Annotations, g.m_Name);
     if (const auto bail = cSymbols.RegisterGlobal(unit, g); bail != SemaBailKind::None)
     {
         return bail;
     }
-    const Type& spelled = *g.annotation;
-    g.type = ResolveType(program, unit, spelled, g.span);
+    const Type& spelled = *g.m_Annotation;
+    g.m_Type = ResolveType(program, unit, spelled, g.m_Span);
     if (HasThreadBail())
     {
         return CurrentThreadBail();
     }
-    if (!CStorageFits(program, unit, g.type, spelled))
+    if (!CStorageFits(program, unit, g.m_Type, spelled))
     {
-        if (g.type.is_tuple_type())
+        if (g.m_Type.IsTupleType())
         {
             return FailNonThrowing(
-                *unit.source, "E0609",
-                "tuple type '" + display_type(g.type) + "' cannot be C storage; use a `c struct`", g.span);
+                *unit.m_Source, "E0609",
+                "tuple type '" + DisplayType(g.m_Type) + "' cannot be C storage; use a `c struct`", g.m_Span);
         }
-        return FailNonThrowing(*unit.source, "E0609",
-                               "type '" + DisplayWithAlias(program, g.type) +
+        return FailNonThrowing(*unit.m_Source, "E0609",
+                               "type '" + DisplayWithAlias(program, g.m_Type) +
                                    "' cannot be the type of C storage; use C scalars (`c_int`, "
                                    "..), `c_bool`, raw pointers, c enum / c struct / c union or "
                                    "fixed arrays of them",
-                               g.span);
+                               g.m_Span);
     }
-    for (const auto& annotation : g.annotations)
+    for (const auto& annotation : g.m_Annotations)
     {
-        g.dllimport = g.dllimport || (annotation.space == "link" && annotation.name == "dllimport");
+        g.m_Dllimport = g.m_Dllimport || (annotation.m_Space == "link" && annotation.m_Name == "dllimport");
     }
     return SemaBailKind::None;
 }
@@ -99,11 +99,11 @@ auto ResolveForeignStorage(Program& program, CSymbolTable& cSymbols, Unit& unit,
 void ResolveGlobalSignatures(Program& program, Unit& unit, size_t index, DeclarationRecovery& recovery,
                              CSymbolTable& cSymbols, BodySymbols& symbols)
 {
-    for (auto& global : unit.module.globals)
+    for (auto& global : unit.m_Module.m_Globals)
     {
-        if (global.c_extern)
+        if (global.m_CExtern)
         {
-            recovery.Check(*unit.source, global,
+            recovery.Check(*unit.m_Source, global,
                            [&]() -> SemaBailKind
                            {
                                if (const auto bail = ResolveForeignStorage(program, cSymbols, unit, global);
@@ -115,9 +115,9 @@ void ResolveGlobalSignatures(Program& program, Unit& unit, size_t index, Declara
                                return SemaBailKind::None;
                            });
         }
-        if (global.is_static)
+        if (global.m_IsStatic)
         {
-            recovery.Check(*unit.source, global,
+            recovery.Check(*unit.m_Source, global,
                            [&]() -> SemaBailKind
                            {
                                if (const auto bail = ResolveStatic(program, unit, global, index);
@@ -125,7 +125,7 @@ void ResolveGlobalSignatures(Program& program, Unit& unit, size_t index, Declara
                                {
                                    return bail;
                                }
-                               symbols.BindStatic(global, global.name, global.span);
+                               symbols.BindStatic(global, global.m_Name, global.m_Span);
                                return SemaBailKind::None;
                            });
         }
@@ -133,20 +133,20 @@ void ResolveGlobalSignatures(Program& program, Unit& unit, size_t index, Declara
 }
 auto BindImportedStatics(const Program& program, const Unit& unit, BodySymbols& symbols) -> SemaBailKind
 {
-    for (const auto& [name, symbol] : unit.imported_symbols)
+    for (const auto& [name, symbol] : unit.m_ImportedSymbols)
     {
-        if (symbol.kind != Unit::ImportedSymbol::Static)
+        if (symbol.m_Kind != Unit::ImportedSymbol::Static)
         {
             continue;
         }
-        for (const auto& global : program.units[symbol.unit]->module.globals)
+        for (const auto& global : program.m_Units[symbol.m_Unit]->m_Module.m_Globals)
         {
-            if (global.is_static && global.name == symbol.name && !global.poisoned)
+            if (global.m_IsStatic && global.m_Name == symbol.m_Name && !global.m_Poisoned)
             {
-                const auto outcome = RecoverNonThrowing(*unit.source,
+                const auto outcome = RecoverNonThrowing(*unit.m_Source,
                                                         [&]
                                                         {
-                                                            symbols.BindStatic(global, name, symbol.import_span);
+                                                            symbols.BindStatic(global, name, symbol.m_ImportSpan);
                                                         });
                 if (outcome.bail != SemaBailKind::None)
                 {

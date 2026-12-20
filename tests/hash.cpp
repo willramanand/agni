@@ -582,12 +582,12 @@ int refused(const fs::path& key_file) {
 }
 
 std::map<std::string, std::string> deep_by_name(const Program& program) {
-    program.deep_interface_hashes.reset();
+    program.m_DeepInterfaceHashes.reset();
     std::map<std::string, std::string> hashes;
-    for (size_t i = 0; i < program.units.size(); ++i) {
-        const auto hashed = deep_interface_hash(program, i);
+    for (size_t i = 0; i < program.m_Units.size(); ++i) {
+        const auto hashed = DeepInterfaceHash(program, i);
         require(hashed.has_value(), "deep_interface_hash failed");
-        hashes[program.units[i]->module.name] = hashed->get();
+        hashes[program.m_Units[i]->m_Module.m_Name] = hashed->get();
     }
     return hashes;
 }
@@ -596,27 +596,27 @@ std::map<std::string, std::string> deep_by_name(const Program& program) {
 // fold in module order, not index order).
 void index_independent(Program& program) {
     const auto before = deep_by_name(program);
-    size_t importer = program.units.size();
-    for (size_t i = 0; i < program.units.size() && importer == program.units.size(); ++i) {
-        const auto order = deep_import_order(program, i);
+    size_t importer = program.m_Units.size();
+    for (size_t i = 0; i < program.m_Units.size() && importer == program.m_Units.size(); ++i) {
+        const auto order = DeepImportOrder(program, i);
         require(order.has_value(), "deep_import_order failed");
         if (order->size() >= 2) {
             importer = i;
         }
     }
-    require(importer < program.units.size(), "index: no unit with two imports");
-    const auto imports_res = deep_import_order(program, importer);
+    require(importer < program.m_Units.size(), "index: no unit with two imports");
+    const auto imports_res = DeepImportOrder(program, importer);
     require(imports_res.has_value(), "deep_import_order failed");
     const auto& imports = *imports_res;
     const size_t a = std::min(imports[0], imports[1]), b = std::max(imports[0], imports[1]);
-    std::swap(program.units[a], program.units[b]);
+    std::swap(program.m_Units[a], program.m_Units[b]);
     const auto remap = [&](size_t index) { return index == a ? b : index == b ? a : index; };
-    for (auto& unit : program.units) {
-        for (auto& [name, index] : unit->imports) {
+    for (auto& unit : program.m_Units) {
+        for (auto& [name, index] : unit->m_Imports) {
             (void)name;
             index = remap(index);
         }
-        for (auto& [name, index] : unit->import_paths) {
+        for (auto& [name, index] : unit->m_ImportPaths) {
             (void)name;
             index = remap(index);
         }
@@ -627,21 +627,21 @@ void index_independent(Program& program) {
 }
 // A cycle (LoadProgram rejects them before any hash) throws instead of looping forever.
 void cycle_refused(Program& program) {
-    for (size_t i = 0; i < program.units.size(); ++i) {
-        const auto imports_res = deep_import_order(program, i);
+    for (size_t i = 0; i < program.m_Units.size(); ++i) {
+        const auto imports_res = DeepImportOrder(program, i);
         require(imports_res.has_value(), "deep_import_order failed");
         const auto& imports = *imports_res;
         if (imports.empty()) {
             continue;
         }
-        program.units[imports[0]]->imports["crux_cycle_test"] = i;
-        program.deep_interface_hashes.reset();
-        const auto cycle_res = deep_interface_hash(program, i);
+        program.m_Units[imports[0]]->m_Imports["crux_cycle_test"] = i;
+        program.m_DeepInterfaceHashes.reset();
+        const auto cycle_res = DeepInterfaceHash(program, i);
         const bool refused =
             !cycle_res.has_value() && cycle_res.error().find("import cycle") != std::string::npos;
         require(refused, "an import cycle must return an error");
-        program.units[imports[0]]->imports.erase("crux_cycle_test");
-        program.deep_interface_hashes.reset();
+        program.m_Units[imports[0]]->m_Imports.erase("crux_cycle_test");
+        program.m_DeepInterfaceHashes.reset();
         std::cout << "ok deep cycle refused\n";
         return;
     }
@@ -1112,7 +1112,7 @@ void summary_size_format(const Digest& secret, const fs::path& directory) {
     fs::remove_all(directory);
     fs::create_directories(directory);
     SummaryFile one;
-    one.units.push_back({test_key(1), test_key(2), test_key(3), {}, {}, {}, {}, {}});
+    one.m_Units.push_back({test_key(1), test_key(2), test_key(3), {}, {}, {}, {}, {}});
     const auto body = FormatSummaries(secret, one);
     const auto write = [&](const fs::path& path, const std::string& bytes) {
         std::ofstream(path, std::ios::binary) << bytes;
@@ -1134,24 +1134,24 @@ void summary_size_format(const Digest& secret, const fs::path& directory) {
 void summary_format(const Digest& secret) {
     SummaryFile written;
     SummaryFunction lazy{3, "b c:d", {true, false}};
-    lazy.body_start = 7;
-    lazy.body_end = 19;
-    written.units.push_back(
+    lazy.m_BodyStart = 7;
+    lazy.m_BodyEnd = 19;
+    written.m_Units.push_back(
         {test_key(1), test_key(2), test_key(8), {{0, "a", {}}, lazy}, {}, {}, {}, {}});
-    written.units.push_back(
+    written.m_Units.push_back(
         {test_key(3), test_key(4), test_key(9), {}, {test_key(1), test_key(5)}, {}, {}, {}});
     const auto text = FormatSummaries(secret, written);
     const auto read = ParseSummaries(secret, text, text.size());
-    require(read && read->units.size() == 2 && read->units[0].predict == test_key(1) &&
-                read->units[0].input == test_key(2) && read->units[0].source == test_key(8) &&
-                read->units[0].functions.size() == 2 && read->units[0].functions[0].body_end == 0 &&
-                read->units[0].functions[1].index == 3 &&
-                read->units[0].functions[1].name == "b c:d" &&
-                read->units[0].functions[1].replaces == std::vector<bool>{true, false} &&
-                read->units[0].functions[1].body_start == 7 &&
-                read->units[0].functions[1].body_end == 19 && read->units[1].functions.empty() &&
-                read->units[0].deps.empty() &&
-                read->units[1].deps == std::vector<Digest>{test_key(1), test_key(5)},
+    require(read && read->m_Units.size() == 2 && read->m_Units[0].m_Predict == test_key(1) &&
+                read->m_Units[0].m_Input == test_key(2) && read->m_Units[0].m_Source == test_key(8) &&
+                read->m_Units[0].m_Functions.size() == 2 && read->m_Units[0].m_Functions[0].m_BodyEnd == 0 &&
+                read->m_Units[0].m_Functions[1].m_Index == 3 &&
+                read->m_Units[0].m_Functions[1].m_Name == "b c:d" &&
+                read->m_Units[0].m_Functions[1].m_Replaces == std::vector<bool>{true, false} &&
+                read->m_Units[0].m_Functions[1].m_BodyStart == 7 &&
+                read->m_Units[0].m_Functions[1].m_BodyEnd == 19 && read->m_Units[1].m_Functions.empty() &&
+                read->m_Units[0].m_Deps.empty() &&
+                read->m_Units[1].m_Deps == std::vector<Digest>{test_key(1), test_key(5)},
             "summary round trip");
     require(!ParseSummaries(test_key(77), text, text.size()), "foreign secret's summary refused");
     for (size_t at = 0; at < text.size(); ++at) {
@@ -1258,32 +1258,32 @@ void summary_fx_format(const Digest& secret, const fs::path& directory) {
 
     SummaryFile written;
     UnitSummary u;
-    u.predict = test_key(21);
-    u.input = test_key(22);
-    u.source = test_key(23);
-    u.functions.push_back({0, "mod::plain", {true, false}, 10, 42});
-    u.deps.push_back(test_key(20));
-    u.effects = {
-        {SummaryEffect::kTypeInstance,
+    u.m_Predict = test_key(21);
+    u.m_Input = test_key(22);
+    u.m_Source = test_key(23);
+    u.m_Functions.push_back({0, "mod::plain", {true, false}, 10, 42});
+    u.m_Deps.push_back(test_key(20));
+    u.m_Effects = {
+        {SummaryEffect::TypeInstance,
          "std::vec",
          "Vec",
          {"Result<ArrayList<Option<i32>>, io::Error>"}},
-        {SummaryEffect::kTuple, "", "", {"i32", "fn(i32, &mut StringView) -> bool"}},
-        {SummaryEffect::kResultShape, "", "", {"String", "io::Error"}},
-        {SummaryEffect::kDynamicCall, "pkg::Logger", "log", {"pkg::FileSink"}},
-        {SummaryEffect::kGenericCall, "mod::helper", "", {"u64", "StringView"}},
-        {SummaryEffect::kClosure, "mod::caller#0", "cap:a,b", {"i32", "&u8"}},
-        {SummaryEffect::kAsyncOperation, "mod::fetch", "", {"String"}},
-        {SummaryEffect::kAsyncPoll, "mod::fetch#op", "", {}},
-        {SummaryEffect::kOperationPoll, "mod::fetch#poll", "", {}},
-        {SummaryEffect::kWriteInstance, "std::fmt::write", "", {"pkg::Buf"}},
+        {SummaryEffect::Tuple, "", "", {"i32", "fn(i32, &mut StringView) -> bool"}},
+        {SummaryEffect::ResultShape, "", "", {"String", "io::Error"}},
+        {SummaryEffect::DynamicCall, "pkg::Logger", "log", {"pkg::FileSink"}},
+        {SummaryEffect::GenericCall, "mod::helper", "", {"u64", "StringView"}},
+        {SummaryEffect::Closure, "mod::caller#0", "cap:a,b", {"i32", "&u8"}},
+        {SummaryEffect::AsyncOperation, "mod::fetch", "", {"String"}},
+        {SummaryEffect::AsyncPoll, "mod::fetch#op", "", {}},
+        {SummaryEffect::OperationPoll, "mod::fetch#poll", "", {}},
+        {SummaryEffect::WriteInstance, "std::fmt::write", "", {"pkg::Buf"}},
     };
-    written.units.push_back(u);
+    written.m_Units.push_back(u);
     const auto text = FormatSummaries(secret, written);
     require(text.starts_with("crux-summary-4\n"), "v4 header written");
 
     const auto read = parse_checked(secret, text, text.size());
-    require(read.units.size() == 1 && read.units[0].effects == u.effects, "v4 fx round trip");
+    require(read.m_Units.size() == 1 && read.m_Units[0].m_Effects == u.m_Effects, "v4 fx round trip");
 
     fs::remove_all(directory);
     fs::create_directories(directory);
@@ -1293,7 +1293,7 @@ void summary_fx_format(const Digest& secret, const fs::path& directory) {
             << FormatSummarySize(secret, text.size());
     }
     const auto disk_read = read_checked(secret, directory / "s4", directory / "s4.size");
-    require(disk_read.units.size() == 1 && disk_read.units[0].effects == u.effects,
+    require(disk_read.m_Units.size() == 1 && disk_read.m_Units[0].m_Effects == u.m_Effects,
             "v4 fx checked disk read");
     {
         std::ofstream(directory / "s4.size", std::ios::binary)
@@ -1327,12 +1327,12 @@ void summary_fx_format(const Digest& secret, const fs::path& directory) {
     const auto i = ToHex(test_key(31)) + ' ' + ToHex(test_key(32));
     const auto v3_ok = parse_checked(
         secret, signed_summary(secret, "unit " + p + ' ' + i + " 0\n"), 1 << 20);
-    require(v3_ok.units.size() == 1 && v3_ok.units[0].effects.empty(), "v3 compat without fx");
+    require(v3_ok.m_Units.size() == 1 && v3_ok.m_Units[0].m_Effects.empty(), "v3 compat without fx");
     const auto v4_ok = parse_checked(
         secret, signed_summary_v4(secret, "unit " + p + ' ' + i + " 0\nfx tuple 0: 0: 0\n"),
         1 << 20);
-    require(v4_ok.units.size() == 1 && v4_ok.units[0].effects.size() == 1 &&
-                v4_ok.units[0].surface_deps.empty(),
+    require(v4_ok.m_Units.size() == 1 && v4_ok.m_Units[0].m_Effects.size() == 1 &&
+                v4_ok.m_Units[0].m_SurfaceDeps.empty(),
             "v4 compat without sdep");
     expect_stale("v3 with fx rejected", [&] {
         (void)parse_checked(
@@ -1370,19 +1370,19 @@ void summary_fx_format(const Digest& secret, const fs::path& directory) {
     });
 
     // Authenticated malformed, oversized, unbalanced, and misordered fx lines -> SummaryStale.
-    const std::string deep_ok(kSummaryEffectDepthLimit, '<');
-    const std::string deep_ok_close(kSummaryEffectDepthLimit, '>');
+    const std::string deep_ok(k_SummaryEffectDepthLimit, '<');
+    const std::string deep_ok_close(k_SummaryEffectDepthLimit, '>');
     require(
-        ValidateRecordedEffect({SummaryEffect::kTuple, "", "", {deep_ok + "T" + deep_ok_close}}),
+        ValidateRecordedEffect({SummaryEffect::Tuple, "", "", {deep_ok + "T" + deep_ok_close}}),
         "depth at exact limit allowed");
-    const std::string over_deep = std::string(kSummaryEffectDepthLimit + 1, '<') + "T" +
-                                  std::string(kSummaryEffectDepthLimit + 1, '>');
-    require(!ValidateRecordedEffect({SummaryEffect::kTuple, "", "", {over_deep}}),
+    const std::string over_deep = std::string(k_SummaryEffectDepthLimit + 1, '<') + "T" +
+                                  std::string(k_SummaryEffectDepthLimit + 1, '>');
+    require(!ValidateRecordedEffect({SummaryEffect::Tuple, "", "", {over_deep}}),
             "over-deep nesting rejected");
-    require(!ValidateRecordedEffect({SummaryEffect::kDiagnostic, "x", "", {}}),
+    require(!ValidateRecordedEffect({SummaryEffect::Diagnostic, "x", "", {}}),
             "non-replayable effect rejected");
-    const std::string over_str(kSummaryEffectStrLimit + 1, 'a');
-    require(!ValidateRecordedEffect({SummaryEffect::kGenericCall, over_str, "", {}}),
+    const std::string over_str(k_SummaryEffectStrLimit + 1, 'a');
+    require(!ValidateRecordedEffect({SummaryEffect::GenericCall, over_str, "", {}}),
             "oversized primary rejected");
 
     const std::string base_u = "unit " + p + ' ' + i + " 0\n";
@@ -1402,7 +1402,7 @@ void summary_fx_format(const Digest& secret, const fs::path& directory) {
          base_u + "fx tuple " + std::to_string(over_str.size()) + ':' + over_str + " 0: 0\n"},
         {"embedded nul", base_u + "fx tuple 0: 0: 1 3:" + std::string("a\0b", 3) + '\n'},
         {"too many args",
-         base_u + "fx tuple 0: 0: " + std::to_string(kSummaryEffectArgLimit + 1) + '\n'},
+         base_u + "fx tuple 0: 0: " + std::to_string(k_SummaryEffectArgLimit + 1) + '\n'},
         {"fx before fn", "unit " + p + ' ' + i + " 1\nfx tuple 0: 0: 0\nfn 0 - - 1:a\n"},
         {"dep after fx", base_u + "fx tuple 0: 0: 0\ndep " + ToHex(test_key(33)) + '\n'},
         {"fx without unit", "fx tuple 0: 0: 0\n"},
@@ -1418,27 +1418,27 @@ void summary_fx_format(const Digest& secret, const fs::path& directory) {
     {
         SummaryFile partial;
         UnitSummary bad_kind = u;
-        bad_kind.predict = test_key(40);
-        bad_kind.source = test_key(41);
-        bad_kind.effects.push_back({SummaryEffect::kDiagnostic, "x", "", {}});
+        bad_kind.m_Predict = test_key(40);
+        bad_kind.m_Source = test_key(41);
+        bad_kind.m_Effects.push_back({SummaryEffect::Diagnostic, "x", "", {}});
         UnitSummary bad_size = u;
-        bad_size.predict = test_key(42);
-        bad_size.source = test_key(43);
-        bad_size.effects = {{SummaryEffect::kGenericCall, over_str, "", {}}};
+        bad_size.m_Predict = test_key(42);
+        bad_size.m_Source = test_key(43);
+        bad_size.m_Effects = {{SummaryEffect::GenericCall, over_str, "", {}}};
         UnitSummary good_unit;
-        good_unit.predict = test_key(44);
-        good_unit.input = test_key(45);
-        good_unit.source = test_key(46);
-        good_unit.effects = {{SummaryEffect::kTuple, "", "", {"bool"}}};
-        partial.units.push_back(bad_kind);
-        partial.units.push_back(bad_size);
-        partial.units.push_back(good_unit);
+        good_unit.m_Predict = test_key(44);
+        good_unit.m_Input = test_key(45);
+        good_unit.m_Source = test_key(46);
+        good_unit.m_Effects = {{SummaryEffect::Tuple, "", "", {"bool"}}};
+        partial.m_Units.push_back(bad_kind);
+        partial.m_Units.push_back(bad_size);
+        partial.m_Units.push_back(good_unit);
         const auto partial_bytes = FormatSummaries(secret, partial);
         const auto partial_parsed =
             parse_checked(secret, partial_bytes, partial_bytes.size());
-        require(partial_parsed.units.size() == 1 &&
-                    partial_parsed.units[0].predict == good_unit.predict &&
-                    partial_parsed.units[0].effects == good_unit.effects,
+        require(partial_parsed.m_Units.size() == 1 &&
+                    partial_parsed.m_Units[0].m_Predict == good_unit.m_Predict &&
+                    partial_parsed.m_Units[0].m_Effects == good_unit.m_Effects,
                 "format_summaries drops whole unit on invalid/oversized effect");
     }
 
@@ -1447,10 +1447,10 @@ void summary_fx_format(const Digest& secret, const fs::path& directory) {
     {
         Program prog;
         auto unit_ptr = std::make_unique<Unit>();
-        unit_ptr->storage = std::make_unique<Source>(Source{"m.agni", "module m;\n", {}});
-        unit_ptr->source = unit_ptr->storage.get();
-        unit_ptr->module.name = "m";
-        prog.units.push_back(std::move(unit_ptr));
+        unit_ptr->m_Storage = std::make_unique<Source>(Source{"m.agni", "module m;\n", {}});
+        unit_ptr->m_Source = unit_ptr->m_Storage.get();
+        unit_ptr->m_Module.m_Name = "m";
+        prog.m_Units.push_back(std::move(unit_ptr));
 
         const std::string ctx = "test-ctx";
         const std::string udigest = UnitInputDigest(prog, 0);
@@ -1461,33 +1461,33 @@ void summary_fx_format(const Digest& secret, const fs::path& directory) {
         const Digest pred = ph.GetDigest();
 
         BodySummaries bs;
-        bs.secret = secret;
-        bs.context = ctx;
+        bs.m_Secret = secret;
+        bs.m_Context = ctx;
         UnitSummary recorded;
-        recorded.predict = pred;
-        std::copy(udigest.begin(), udigest.end(), recorded.input.begin());
-        recorded.source = SummarySourceKey(secret, ctx, *prog.units[0]->source);
-        recorded.effects = {{SummaryEffect::kTuple, "", "", {"i32"}}};
-        bs.loaded.units.push_back(recorded);
+        recorded.m_Predict = pred;
+        std::copy(udigest.begin(), udigest.end(), recorded.m_Input.begin());
+        recorded.m_Source = SummarySourceKey(secret, ctx, *prog.m_Units[0]->m_Source);
+        recorded.m_Effects = {{SummaryEffect::Tuple, "", "", {"i32"}}};
+        bs.m_Loaded.m_Units.push_back(recorded);
         bs.Index();
 
         bs.Begin(prog);
         expect_stale("null replay_effect on non-empty effects", [&] { enter_unit_checked(bs, prog, 0); });
         require(!bs.Skips(0), "null replay_effect must not mark unit skipped");
 
-        bs.replay_effect = [](const RecordedEffect&) { return false; };
+        bs.m_ReplayEffect = [](const RecordedEffect&) { return false; };
         bs.Begin(prog);
         expect_stale("failing replay_effect", [&] { enter_unit_checked(bs, prog, 0); });
         require(!bs.Skips(0), "failing replay_effect must not mark unit skipped");
 
         std::vector<RecordedEffect> replayed;
-        bs.replay_effect = [&](const RecordedEffect& fx) {
+        bs.m_ReplayEffect = [&](const RecordedEffect& fx) {
             replayed.push_back(fx);
             return true;
         };
         bs.Begin(prog);
         enter_unit_checked(bs, prog, 0);
-        require(bs.Skips(0) && replayed == recorded.effects, "valid replay_effect skips & replays");
+        require(bs.Skips(0) && replayed == recorded.m_Effects, "valid replay_effect skips & replays");
     }
 
     std::printf("ok summary fx format: %zu bytes, %zu tamper/grammar cases\n", text.size(),
@@ -1561,14 +1561,14 @@ void split_surface_format(const Digest& secret, const fs::path& directory) {
         require(caught, "split-surface expected SummaryStale for " + label);
     };
 
-    const auto base = compute_split_surface_hash("decl v1", "layout v1", "borrow v1", "inline v1");
+    const auto base = ComputeSplitSurfaceHash("decl v1", "layout v1", "borrow v1", "inline v1");
     const Digest upstream_key = test_key(50);
     const Source imp_src{"importer.agni", "module importer;\nimport up;\n", {}};
 
-    const uint8_t m_decl = surface_facet_mask(SurfaceFacet::Decl);
-    const uint8_t m_layout = surface_facet_mask(SurfaceFacet::Layout);
-    const uint8_t m_borrow = surface_facet_mask(SurfaceFacet::BorrowExport);
-    const uint8_t m_inline = surface_facet_mask(SurfaceFacet::Inline);
+    const uint8_t m_decl = SurfaceFacetMask(SurfaceFacet::Decl);
+    const uint8_t m_layout = SurfaceFacetMask(SurfaceFacet::Layout);
+    const uint8_t m_borrow = SurfaceFacetMask(SurfaceFacet::BorrowExport);
+    const uint8_t m_inline = SurfaceFacetMask(SurfaceFacet::Inline);
 
     auto make_key = [&](uint8_t mask, bool replace_bit, const SplitSurfaceHash& s) {
         std::vector<SurfaceDependency> deps{{upstream_key, mask, replace_bit, s}};
@@ -1594,14 +1594,14 @@ void split_surface_format(const Digest& secret, const fs::path& directory) {
         bool expect_inline;
     };
     const std::vector<FacetProbe> probes = {
-        {"decl", compute_split_surface_hash("decl v2", "layout v1", "borrow v1", "inline v1"),
+        {"decl", ComputeSplitSurfaceHash("decl v2", "layout v1", "borrow v1", "inline v1"),
          m_decl, false, false, false, true},
-        {"layout", compute_split_surface_hash("decl v1", "layout v2", "borrow v1", "inline v1"),
+        {"layout", ComputeSplitSurfaceHash("decl v1", "layout v2", "borrow v1", "inline v1"),
          m_layout, true, false, true, true},
         {"borrow_export",
-         compute_split_surface_hash("decl v1", "layout v1", "borrow v2", "inline v1"), m_borrow,
+         ComputeSplitSurfaceHash("decl v1", "layout v1", "borrow v2", "inline v1"), m_borrow,
          true, true, false, true},
-        {"inline", compute_split_surface_hash("decl v1", "layout v1", "borrow v1", "inline v2"),
+        {"inline", ComputeSplitSurfaceHash("decl v1", "layout v1", "borrow v1", "inline v2"),
          m_inline, true, true, true, false},
     };
     for (const auto& probe : probes) {
@@ -1641,19 +1641,19 @@ void split_surface_format(const Digest& secret, const fs::path& directory) {
     // 2. crux-summary-5 sdep round-trip, tamper/bounded rejection -> SummaryStale.
     SummaryFile sf;
     UnitSummary u;
-    u.predict = test_key(60);
-    u.input = test_key(61);
-    u.source = test_key(62);
-    u.functions.push_back({0, "importer::use_up", {false, true}, 0, 0});
-    u.surface_deps = {
+    u.m_Predict = test_key(60);
+    u.m_Input = test_key(61);
+    u.m_Source = test_key(62);
+    u.m_Functions.push_back({0, "importer::use_up", {false, true}, 0, 0});
+    u.m_SurfaceDeps = {
         {test_key(63), static_cast<uint8_t>(m_decl | m_layout), false, base},
         {test_key(64), static_cast<uint8_t>(m_borrow | m_inline), true, probes[2].edited},
     };
-    sf.units.push_back(u);
+    sf.m_Units.push_back(u);
     const std::string s5 = FormatSummaries(secret, sf);
     require(s5.starts_with("crux-summary-5\n"), "format_summaries emits v5");
     const auto s5_parsed = ParseSummariesChecked(secret, s5, s5.size());
-    require(s5_parsed && s5_parsed->units.size() == 1 && s5_parsed->units[0].surface_deps == u.surface_deps,
+    require(s5_parsed && s5_parsed->m_Units.size() == 1 && s5_parsed->m_Units[0].m_SurfaceDeps == u.m_SurfaceDeps,
             "sdep round trip");
 
     fs::remove_all(directory);
@@ -1664,7 +1664,7 @@ void split_surface_format(const Digest& secret, const fs::path& directory) {
             << FormatSummarySize(secret, s5.size());
     }
     const auto s5_disk = ReadSummariesChecked(secret, directory / "s5", directory / "s5.size");
-    require(s5_disk && s5_disk->units.size() == 1 && s5_disk->units[0].surface_deps == u.surface_deps,
+    require(s5_disk && s5_disk->m_Units.size() == 1 && s5_disk->m_Units[0].m_SurfaceDeps == u.m_SurfaceDeps,
             "v5 checked disk read");
     expect_stale("v5 wrong secret",
                  [&] { require(!ParseSummariesChecked(test_key(77), s5, s5.size()), "expected stale"); throw SummaryStale{}; });
@@ -1717,21 +1717,21 @@ void split_surface_format(const Digest& secret, const fs::path& directory) {
     {
         SummaryFile invalid_sf;
         UnitSummary bad_u = u;
-        bad_u.surface_deps = {{test_key(63), 0, false, base}};
-        invalid_sf.units.push_back(bad_u);
+        bad_u.m_SurfaceDeps = {{test_key(63), 0, false, base}};
+        invalid_sf.m_Units.push_back(bad_u);
         const auto clean_bytes = FormatSummaries(secret, invalid_sf);
         const auto clean_parsed = ParseSummariesChecked(secret, clean_bytes, clean_bytes.size());
-        require(clean_parsed && clean_parsed->units.empty(), "format_summaries drops invalid sdep mask=0");
+        require(clean_parsed && clean_parsed->m_Units.empty(), "format_summaries drops invalid sdep mask=0");
     }
 
     // 3. BodySummaries::take_summary honors sdep early cutoff vs invalidation.
     {
         Program prog;
         auto unit_ptr = std::make_unique<Unit>();
-        unit_ptr->storage = std::make_unique<Source>(imp_src);
-        unit_ptr->source = unit_ptr->storage.get();
-        unit_ptr->module.name = "importer";
-        prog.units.push_back(std::move(unit_ptr));
+        unit_ptr->m_Storage = std::make_unique<Source>(imp_src);
+        unit_ptr->m_Source = unit_ptr->m_Storage.get();
+        unit_ptr->m_Module.m_Name = "importer";
+        prog.m_Units.push_back(std::move(unit_ptr));
 
         const std::string ctx = "sdep-live";
         const std::string udigest = UnitInputDigest(prog, 0);
@@ -1742,39 +1742,39 @@ void split_surface_format(const Digest& secret, const fs::path& directory) {
         const Digest pred = ph.GetDigest();
 
         UnitSummary rec;
-        rec.predict = pred;
-        std::copy(udigest.begin(), udigest.end(), rec.input.begin());
-        rec.source = SummarySourceKey(secret, ctx, *prog.units[0]->source);
-        rec.surface_deps = {{upstream_key, static_cast<uint8_t>(m_decl | m_layout), false, base}};
+        rec.m_Predict = pred;
+        std::copy(udigest.begin(), udigest.end(), rec.m_Input.begin());
+        rec.m_Source = SummarySourceKey(secret, ctx, *prog.m_Units[0]->m_Source);
+        rec.m_SurfaceDeps = {{upstream_key, static_cast<uint8_t>(m_decl | m_layout), false, base}};
 
         auto run_take = [&](const SplitSurfaceHash& cur_surf, bool cur_rep) -> bool {
             BodySummaries bs;
-            bs.secret = secret;
-            bs.context = ctx;
-            bs.loaded.units = {rec};
+            bs.m_Secret = secret;
+            bs.m_Context = ctx;
+            bs.m_Loaded.m_Units = {rec};
             bs.Index();
             bs.Begin(prog);
-            bs.current_surface_states.emplace(
+            bs.m_CurrentSurfaceStates.emplace(
                 std::string(reinterpret_cast<const char*>(upstream_key.data()),
                             upstream_key.size()),
                 std::make_pair(cur_surf, cur_rep));
             require(bs.EnterUnit(prog, 0, ParseLazyBody).has_value(), "EnterUnit succeeded");
 
             // A one-unit recheck clears stale edges. A summary hit retains its cached masks.
-            prog.consumed_surfaces.resize(1);
-            prog.consumed_surfaces[0][1] = m_decl;
-            prog.body_summaries = &bs;
-            require(collect_consumed_surfaces(prog).has_value(),
+            prog.m_ConsumedSurfaces.resize(1);
+            prog.m_ConsumedSurfaces[0][1] = m_decl;
+            prog.m_BodySummaries = &bs;
+            require(CollectConsumedSurfaces(prog).has_value(),
                     "single-unit surface collection failed");
-            prog.body_summaries = nullptr;
-            require(prog.consumed_surfaces[0].contains(1) == bs.Skips(0),
+            prog.m_BodySummaries = nullptr;
+            require(prog.m_ConsumedSurfaces[0].contains(1) == bs.Skips(0),
                     "single-unit surface mask follows summary reuse");
             return bs.Skips(0);
         };
 
         // Unconsumed facets (`borrow_export`, `inline`) edited -> early cutoff HIT!
         const auto only_unconsumed =
-            compute_split_surface_hash("decl v1", "layout v1", "borrow v9", "inline v9");
+            ComputeSplitSurfaceHash("decl v1", "layout v1", "borrow v9", "inline v9");
         require(run_take(only_unconsumed, false), "take_summary early cutoff on unconsumed facets");
         // Consumed facet (`layout`) edited -> MISS!
         require(!run_take(probes[1].edited, false), "take_summary miss on consumed layout facet");
@@ -1782,57 +1782,57 @@ void split_surface_format(const Digest& secret, const fs::path& directory) {
         require(!run_take(base, true), "take_summary miss on replace_bit change");
 
         // Even a single-unit program must validate import indices.
-        prog.units[0]->imports.emplace("up", 1);
-        require(!collect_consumed_surfaces(prog).has_value(),
+        prog.m_Units[0]->m_Imports.emplace("up", 1);
+        require(!CollectConsumedSurfaces(prog).has_value(),
                 "single-unit surface collection accepted an invalid import index");
 
         // Each candidate names a different dependency. A local hit must not materialize the
         // deferred std candidate's upstream state. A later miss must still refresh that state.
-        prog.units[0]->imports.clear();
-        prog.units[0]->shipped_std = true;
+        prog.m_Units[0]->m_Imports.clear();
+        prog.m_Units[0]->m_ShippedStd = true;
         for (const std::string name : {"predicted", "fallback", "shared"}) {
             auto dep = std::make_unique<Unit>();
-            dep->storage = std::make_unique<Source>();
-            dep->source = dep->storage.get();
-            dep->source->m_Path = name + ".agni";
-            dep->module.name = name;
-            prog.units.push_back(std::move(dep));
+            dep->m_Storage = std::make_unique<Source>();
+            dep->m_Source = dep->m_Storage.get();
+            dep->m_Source->m_Path = name + ".agni";
+            dep->m_Module.m_Name = name;
+            prog.m_Units.push_back(std::move(dep));
         }
         auto candidate = [&](size_t dep, bool replace) {
             UnitSummary summary = rec;
-            const auto dep_split = unit_split_surface_hash(prog, dep);
+            const auto dep_split = UnitSplitSurfaceHash(prog, dep);
             require(dep_split.has_value(), "unit_split_surface_hash failed");
-            summary.surface_deps = {
-                {unit_surface_key(prog, dep), m_decl, replace, *dep_split}};
+            summary.m_SurfaceDeps = {
+                {UnitSurfaceKey(prog, dep), m_decl, replace, *dep_split}};
             return summary;
         };
         BodySummaries bs;
-        bs.secret = secret;
-        bs.context = bs.std_context = ctx;
-        bs.loaded.units = {candidate(1, true), candidate(2, false)};
-        bs.loaded.units[0].source = test_key(71);  // prediction only
-        bs.loaded.units[1].predict = test_key(72); // source fallback only
-        bs.std_loaded.units = {candidate(3, false)};
+        bs.m_Secret = secret;
+        bs.m_Context = bs.m_StdContext = ctx;
+        bs.m_Loaded.m_Units = {candidate(1, true), candidate(2, false)};
+        bs.m_Loaded.m_Units[0].m_Source = test_key(71);  // prediction only
+        bs.m_Loaded.m_Units[1].m_Predict = test_key(72); // source fallback only
+        bs.m_StdLoaded.m_Units = {candidate(3, false)};
         bs.Index();
-        const Digest shared = unit_surface_key(prog, 3);
+        const Digest shared = UnitSurfaceKey(prog, 3);
         const std::string key(reinterpret_cast<const char*>(shared.data()), shared.size());
         bs.Begin(prog);
         require(bs.EnterUnit(prog, 0, ParseLazyBody).has_value(), "EnterUnit succeeded");
-        require(bs.used[0] == &bs.loaded.units[1] && bs.split_surface_cutoffs == 1,
+        require(bs.m_Used[0] == &bs.m_Loaded.m_Units[1] && bs.m_SplitSurfaceCutoffs == 1,
                 "source fallback refreshes its own dependency");
-        require(!bs.current_surface_states.contains(key),
+        require(!bs.m_CurrentSurfaceStates.contains(key),
                 "unrelated split surface computed during local lookup");
 
-        bs.loaded.units[1].surface_deps[0].replace_bit = true;
+        bs.m_Loaded.m_Units[1].m_SurfaceDeps[0].m_ReplaceBit = true;
         bs.Begin(prog);
         require(bs.EnterUnit(prog, 0, ParseLazyBody).has_value(), "EnterUnit succeeded");
-        require(bs.used[0] == &bs.std_loaded.units[0] && bs.current_surface_states.contains(key),
+        require(bs.m_Used[0] == &bs.m_StdLoaded.m_Units[0] && bs.m_CurrentSurfaceStates.contains(key),
                 "std fallback refreshes its own dependency");
 
-        prog.units.pop_back();
-        prog.consumed_surfaces.clear();
+        prog.m_Units.pop_back();
+        prog.m_ConsumedSurfaces.clear();
         bs.Begin(prog);
-        require(bs.current_surface_states.empty() && bs.unit_by_skey.empty(),
+        require(bs.m_CurrentSurfaceStates.empty() && bs.m_UnitBySkey.empty(),
                 "begin retained the previous graph's surface state");
         require(bs.EnterUnit(prog, 0, ParseLazyBody).has_value(), "EnterUnit succeeded");
         require(!bs.Skips(0), "removed dependency satisfied a stale std summary");
@@ -1841,7 +1841,7 @@ void split_surface_format(const Digest& secret, const fs::path& directory) {
     // 4. SurfaceDepManifest build_cache store persistence, MAC, and bounds.
     SurfaceDepManifest sdm;
     sdm.slot_key = test_key(80);
-    sdm.deps = u.surface_deps;
+    sdm.deps = u.m_SurfaceDeps;
     require(WriteSurfaceDeps(secret, directory, sdm), "write_surface_deps");
     const fs::path sdep_file = directory / (ToHex(sdm.slot_key) + ".sdep");
     const auto sdm_read = ReadSurfaceDeps(secret, sdep_file, SurfaceDepSizeBound(16));
@@ -1917,15 +1917,15 @@ int deep(const fs::path& entry_path) {
     if (HasThreadBail()) {
         return report_bail();
     }
-    for (size_t i = 0; i < program.units.size(); ++i) {
-        const auto& unit = *program.units[i];
-        const auto deep_res = deep_interface_hash(program, i);
+    for (size_t i = 0; i < program.m_Units.size(); ++i) {
+        const auto& unit = *program.m_Units[i];
+        const auto deep_res = DeepInterfaceHash(program, i);
         require(deep_res.has_value(), "deep_interface_hash failed");
-        std::cout << unit.module.name << ' ' << deep_res->get() << ' ';
+        std::cout << unit.m_Module.m_Name << ' ' << deep_res->get() << ' ';
         std::set<std::string> names;
-        for (const auto& [name, index] : unit.imports) {
+        for (const auto& [name, index] : unit.m_Imports) {
             (void)name;
-            names.insert(program.units[index]->module.name);
+            names.insert(program.m_Units[index]->m_Module.m_Name);
         }
         bool first = true;
         for (const auto& name : names) {
@@ -1935,8 +1935,8 @@ int deep(const fs::path& entry_path) {
         std::cout << '\n';
     }
     // Memoized: the same reference, unchanged.
-    const auto first_deep = deep_interface_hash(program, 0);
-    const auto second_deep = deep_interface_hash(program, 0);
+    const auto first_deep = DeepInterfaceHash(program, 0);
+    const auto second_deep = DeepInterfaceHash(program, 0);
     require(first_deep.has_value() && second_deep.has_value() &&
                 &first_deep->get() == &second_deep->get(),
             "deep hash must be memoized");
@@ -3369,18 +3369,18 @@ int daemon_tests(const fs::path& scratch) {
         Source root_src;
         root_src.m_Path = (scratch / "midbuild_main.agni").string();
         auto root = std::make_unique<Unit>();
-        root->source = &root_src;
-        root->module.name = "app";
-        prog.units.push_back(std::move(root));
+        root->m_Source = &root_src;
+        root->m_Module.m_Name = "app";
+        prog.m_Units.push_back(std::move(root));
 
         Source dep_src;
         dep_src.m_Path = dep_path.string();
         dep_src.m_Text = orig_text;
         auto dep = std::make_unique<Unit>();
-        dep->source = &dep_src;
-        dep->module.name = "dep";
-        dep->origin.m_ReadStat = stat_at_read;
-        prog.units.push_back(std::move(dep));
+        dep->m_Source = &dep_src;
+        dep->m_Module.m_Name = "dep";
+        dep->m_Origin.m_ReadStat = stat_at_read;
+        prog.m_Units.push_back(std::move(dep));
 
         std::vector<WarmUnitStamp> stamps;
         // Before any mid-build edit: capture AND warm-program validation must both succeed.
@@ -3426,13 +3426,13 @@ int daemon_tests(const fs::path& scratch) {
                     "daemon-p7a: must classify unit 1 as dirty with freshly read text");
 
             // Shipped std edit must force full miss (`usable == false`).
-            entry.program->units[1]->shipped_std = true;
+            entry.program->m_Units[1]->m_ShippedStd = true;
             WarmProgramDiff std_diff;
             require(
                 !DaemonDiffWarmProgram(entry, root_check, size_t{1024} * 1024, 1, std_diff) &&
                     !std_diff.usable,
                 "daemon-p7a: shipped_std edit must force full miss");
-            entry.program->units[1]->shipped_std = false;
+            entry.program->m_Units[1]->m_ShippedStd = false;
 
             // Root stubbed flag forces root_dirty = true even when root text matches.
             entry.root_stubbed = true;
@@ -4015,30 +4015,30 @@ int std_snapshot_tests(const fs::path& scratch) {
     Program prog;
     {
         auto root_u = std::make_unique<Unit>();
-        root_u->storage = std::make_unique<Source>(Source{canon_main.string(), main_text, {}});
-        root_u->source = root_u->storage.get();
-        auto root_toks = Lex(*root_u->source);
-        root_u->module = Parse(*root_u->source, root_toks);
-        root_u->module.name = "main";
-        root_u->shipped_std = false;
-        prog.units.push_back(std::move(root_u));
+        root_u->m_Storage = std::make_unique<Source>(Source{canon_main.string(), main_text, {}});
+        root_u->m_Source = root_u->m_Storage.get();
+        auto root_toks = Lex(*root_u->m_Source);
+        root_u->m_Module = Parse(*root_u->m_Source, root_toks);
+        root_u->m_Module.m_Name = "main";
+        root_u->m_ShippedStd = false;
+        prog.m_Units.push_back(std::move(root_u));
     }
     {
         auto std_u = std::make_unique<Unit>();
-        std_u->storage = std::make_unique<Source>(Source{canon_file.string(), src_text, {}});
-        std_u->source = std_u->storage.get();
-        auto tokens = Lex(*std_u->source);
-        std_u->module = Parse(*std_u->source, tokens);
-        std_u->module.name = "std.sample";
-        std_u->shipped_std = true;
-        std_u->origin.m_ReadStat = QueryFileStat(canon_file);
-        prog.units.push_back(std::move(std_u));
+        std_u->m_Storage = std::make_unique<Source>(Source{canon_file.string(), src_text, {}});
+        std_u->m_Source = std_u->m_Storage.get();
+        auto tokens = Lex(*std_u->m_Source);
+        std_u->m_Module = Parse(*std_u->m_Source, tokens);
+        std_u->m_Module.m_Name = "std.sample";
+        std_u->m_ShippedStd = true;
+        std_u->m_Origin.m_ReadStat = QueryFileStat(canon_file);
+        prog.m_Units.push_back(std::move(std_u));
     }
-    prog.order.push_back(1);
-    prog.order.push_back(0);
+    prog.m_Order.push_back(1);
+    prog.m_Order.push_back(0);
     check(prog, false);
     uint64_t borrow_work = 0;
-    check_borrows(prog, borrow_work);
+    CheckBorrows(prog, borrow_work);
 
     const Digest ctx_digest = StdSnapshotContextDigest("test-std-summary-ctx-v1", canon_std);
     const auto bytes_a = SerializeStdSnapshot(secret, ctx_digest, prog, canon_std);
@@ -4067,25 +4067,25 @@ int std_snapshot_tests(const fs::path& scratch) {
         require(snap_a->DecodeUnit(0, canon_file, out_src, out_mod, out_inactive, out_fixups),
                 "std-snapshot: decode_unit failed");
         require(out_src.m_Text == src_text, "std-snapshot: decoded source text mismatch");
-        require(out_mod.name == "std.sample" && out_mod.functions.size() == 6 &&
-                    out_mod.functions[0].name == "add",
+        require(out_mod.m_Name == "std.sample" && out_mod.m_Functions.size() == 6 &&
+                    out_mod.m_Functions[0].m_Name == "add",
                 "std-snapshot: decoded module AST mismatch");
         for (size_t i : {1U, 2U}) {
-            const auto& params = out_mod.functions[i].generics;
-            require(params.size() == 1 && params[0].requires_shared_borrows,
+            const auto& params = out_mod.m_Functions[i].m_Generics;
+            require(params.size() == 1 && params[0].m_RequiresSharedBorrows,
                     "std-snapshot: lost shared borrow requirement");
         }
         for (size_t i : {3U, 4U, 5U}) {
-            const auto& params = out_mod.functions[i].generics;
+            const auto& params = out_mod.m_Functions[i].m_Generics;
             const auto kind = i == 5 ? ValueRequirement::OptionalPayload : ValueRequirement::Field;
             const auto offset = src_text.find(i == 5 ? "value: T?;" : "val: T;");
-            require(params.size() == 1 && params[0].requires_value &&
-                        params[0].requires_value->kind == kind &&
-                        params[0].requires_value->span.m_Start == offset,
+            require(params.size() == 1 && params[0].m_RequiresValue &&
+                        params[0].m_RequiresValue->m_Kind == kind &&
+                        params[0].m_RequiresValue->m_Span.m_Start == offset,
                     "std-snapshot: lost value requirement or field location");
             require(std::ranges::any_of(out_fixups.value_requirements,
                                         [&](const auto& ref) {
-                                            return ref.requirement == params[0].requires_value &&
+                                            return ref.requirement == params[0].m_RequiresValue &&
                                                    ref.unit.module_name == "std.sample";
                                         }),
                     "std-snapshot: missing value requirement unit reference");
@@ -4266,47 +4266,47 @@ int std_snapshot_tests(const fs::path& scratch) {
     // EVERY unit (returning 0) and leave `alias_result_positions` / `type_name_bytes_full` at 0.
     {
         Program partial_prog;
-        partial_prog.snapshot_hydration = std::make_shared<StdSnapshotHydration>();
+        partial_prog.m_SnapshotHydration = std::make_shared<StdSnapshotHydration>();
         // unit 0: root
         auto u0 = std::make_unique<Unit>();
-        u0->storage = std::make_unique<Source>(Source{canon_main.string(), main_text, {}});
-        u0->source = u0->storage.get();
-        u0->module.name = "main";
-        u0->shipped_std = false;
+        u0->m_Storage = std::make_unique<Source>(Source{canon_main.string(), main_text, {}});
+        u0->m_Source = u0->m_Storage.get();
+        u0->m_Module.m_Name = "main";
+        u0->m_ShippedStd = false;
         // unit 1: decoded from snapshot, imports unit 2
         auto u1 = std::make_unique<Unit>();
-        u1->storage = std::make_unique<Source>();
-        u1->source = u1->storage.get();
+        u1->m_Storage = std::make_unique<Source>();
+        u1->m_Source = u1->m_Storage.get();
         std::vector<Span> inactive;
         StdSnapshotUnitFixups fx1;
-        require(snap_a->DecodeUnit(0, canon_file, *u1->source, u1->module, inactive, fx1),
+        require(snap_a->DecodeUnit(0, canon_file, *u1->m_Source, u1->m_Module, inactive, fx1),
                 "std-snapshot: decode_unit for M1 partial test failed");
-        u1->shipped_std = true;
-        u1->snapshot_hydrated = true;
-        u1->imports["dep"] = 2;
+        u1->m_ShippedStd = true;
+        u1->m_SnapshotHydrated = true;
+        u1->m_Imports["dep"] = 2;
         // unit 2: unhydrated stdlib dependency (e.g. missing from snapshot or stale on disk)
         auto u2 = std::make_unique<Unit>();
-        u2->storage = std::make_unique<Source>(Source{"std/dep.agni", "module std::dep;\n", {}});
-        u2->source = u2->storage.get();
-        u2->module.name = "std.dep";
-        u2->shipped_std = true;
-        u2->snapshot_hydrated = false;
+        u2->m_Storage = std::make_unique<Source>(Source{"std/dep.agni", "module std::dep;\n", {}});
+        u2->m_Source = u2->m_Storage.get();
+        u2->m_Module.m_Name = "std.dep";
+        u2->m_ShippedStd = true;
+        u2->m_SnapshotHydrated = false;
 
-        partial_prog.units.push_back(std::move(u0));
-        partial_prog.units.push_back(std::move(u1));
-        partial_prog.units.push_back(std::move(u2));
-        partial_prog.order = {2, 1, 0};
-        partial_prog.snapshot_hydration->unit_fixups.resize(3);
-        partial_prog.snapshot_hydration->unit_fixups[1] = std::move(fx1);
+        partial_prog.m_Units.push_back(std::move(u0));
+        partial_prog.m_Units.push_back(std::move(u1));
+        partial_prog.m_Units.push_back(std::move(u2));
+        partial_prog.m_Order = {2, 1, 0};
+        partial_prog.m_SnapshotHydration->unit_fixups.resize(3);
+        partial_prog.m_SnapshotHydration->unit_fixups[1] = std::move(fx1);
 
         const size_t hydrated = HydrateStdSnapshotProgram(partial_prog, *snap_a);
         require(hydrated == 0,
                 "std-snapshot: partial/unhydrated dep MUST cancel all hydration atomically");
-        require(!partial_prog.units[0]->snapshot_hydrated &&
-                    !partial_prog.units[1]->snapshot_hydrated &&
-                    !partial_prog.units[2]->snapshot_hydrated,
+        require(!partial_prog.m_Units[0]->m_SnapshotHydrated &&
+                    !partial_prog.m_Units[1]->m_SnapshotHydrated &&
+                    !partial_prog.m_Units[2]->m_SnapshotHydrated,
                 "std-snapshot: atomic abort must clear snapshot_hydrated on every unit");
-        require(partial_prog.alias_result_positions == 0 && partial_prog.type_name_bytes_full == 0,
+        require(partial_prog.m_AliasResultPositions == 0 && partial_prog.m_TypeNameBytesFull == 0,
                 "std-snapshot: atomic abort must not mutate budget counters");
     }
 
@@ -4351,23 +4351,23 @@ int std_snapshot_async_tests(const fs::path& scratch) {
     auto check_all = [&](Program& p) {
         check(p, true);
         // A hydrated role must point into this Program, just like a fresh declaration.
-        require(p.lang_enum(LangItem::Poll) ==
-                        p.enumerations->at(LangItemSpec(LangItem::Poll).m_Path) &&
-                    p.lang_struct(LangItem::Context) ==
-                        p.structures->at(LangItemSpec(LangItem::Context).m_Path),
+        require(p.LangEnum(LangItem::Poll) ==
+                        p.m_Enumerations->at(LangItemSpec(LangItem::Poll).m_Path) &&
+                    p.LangStruct(LangItem::Context) ==
+                        p.m_Structures->at(LangItemSpec(LangItem::Context).m_Path),
                 "std-snapshot-async: task roles lost their declaration identity");
         bool saw_builtin = false;
-        for (const auto& unit : p.units) {
-            for (const auto& f : unit->module.functions) {
-                if (f.builtin) {
+        for (const auto& unit : p.m_Units) {
+            for (const auto& f : unit->m_Module.m_Functions) {
+                if (f.m_Builtin) {
                     saw_builtin = true;
-                    require(p.builtin_family(f) != BuiltinFamily::None,
-                            "std-snapshot-async: unbound builtin " + f.name);
+                    require(p.BuiltinFamily(f) != BuiltinFamily::None,
+                            "std-snapshot-async: unbound builtin " + f.m_Name);
                     Function twin;
-                    twin.name = f.name;
-                    twin.builtin = true;
-                    twin.builtin_slot = f.builtin_slot;
-                    require(p.builtin_family(twin) == BuiltinFamily::None,
+                    twin.m_Name = f.m_Name;
+                    twin.m_Builtin = true;
+                    twin.m_BuiltinSlot = f.m_BuiltinSlot;
+                    require(p.BuiltinFamily(twin) == BuiltinFamily::None,
                             "std-snapshot-async: copied slot granted builtin identity");
                 }
             }
@@ -4376,25 +4376,25 @@ int std_snapshot_async_tests(const fs::path& scratch) {
         for (const auto id : {LangItem::StringView, LangItem::CStr, LangItem::WStr}) {
             const auto& spec = LangItemSpec(id);
             Type bare{spec.m_Path};
-            require(!bare.string_view() && !bare.c_string(),
+            require(!bare.StringView() && !bare.CString(),
                     "literal roles: unresolved path conferred a role");
-            bare.traits = std::make_shared<TypeTraits>();
-            require(!bare.string_view() && !bare.c_string(),
+            bare.m_Traits = std::make_shared<TypeTraits>();
+            require(!bare.StringView() && !bare.CString(),
                     "literal roles: unrelated traits conferred a role");
-            const auto* declaration = p.lang_struct(id);
-            require(declaration && declaration->type.literal_role() == spec.m_Literal &&
-                        declaration->type.string_view() == (id == LangItem::StringView) &&
-                        declaration->type.c_string() == (id != LangItem::StringView),
+            const auto* declaration = p.LangStruct(id);
+            require(declaration && declaration->m_Type.LiteralRole() == spec.m_Literal &&
+                        declaration->m_Type.StringView() == (id == LangItem::StringView) &&
+                        declaration->m_Type.CString() == (id != LangItem::StringView),
                     "literal roles: declaration lost its role");
         }
         uint64_t work = 0;
-        check_borrows(p, work);
-        async_transform(p);
-        for (const auto& u : p.units) {
-            require(u->source->m_Diagnostics.empty(),
-                    "std-snapshot-async: diagnostics in " + u->module.name + ": " +
-                        (u->source->m_Diagnostics.empty() ? std::string()
-                                                        : u->source->m_Diagnostics[0].m_Message));
+        CheckBorrows(p, work);
+        AsyncTransform(p);
+        for (const auto& u : p.m_Units) {
+            require(u->m_Source->m_Diagnostics.empty(),
+                    "std-snapshot-async: diagnostics in " + u->m_Module.m_Name + ": " +
+                        (u->m_Source->m_Diagnostics.empty() ? std::string()
+                                                        : u->m_Source->m_Diagnostics[0].m_Message));
         }
     };
     Program prog = load(nullptr);
@@ -4404,11 +4404,11 @@ int std_snapshot_async_tests(const fs::path& scratch) {
         // Give Reverse<T: Eq> two different conditional specializations for this round
         // trip only. Inspect the hydrated table before checking can rebuild it.
         auto reverse_eq = [](Program& p) -> Program::ConformanceHeads& {
-            for (auto& [key, heads] : p.conformance_conditions) {
-                if (key.second == "std.ops.Reverse" && key.first->name == "Eq") {
+            for (auto& [key, heads] : p.m_ConformanceConditions) {
+                if (key.second == "std.ops.Reverse" && key.first->m_Name == "Eq") {
                     for (const auto& [_, conditions] : heads) {
                         require(conditions.size() == 1 && conditions[0].size() == 1 &&
-                                    conditions[0][0].iface == key.first,
+                                    conditions[0][0].m_Iface == key.first,
                                 "std-snapshot: missing Reverse equality bound");
                     }
                     return heads;
@@ -4419,17 +4419,17 @@ int std_snapshot_async_tests(const fs::path& scratch) {
         auto& heads = reverse_eq(prog);
         require(heads.size() == 1, "std-snapshot: expected one Reverse head");
         const auto original = heads.begin()->first;
-        const auto* eq = prog.lang_interface(LangItem::Eq);
-        const auto* owner = prog.conformance_homes.at({eq, "std.ops.Reverse", original});
+        const auto* eq = prog.LangInterface(LangItem::Eq);
+        const auto* owner = prog.m_ConformanceHomes.at({eq, "std.ops.Reverse", original});
         const auto extra = std::tuple{eq, std::string("std.ops.Reverse"), std::string("i32,")};
-        auto& arguments = heads.at(original)[0][0].arguments;
+        auto& arguments = heads.at(original)[0][0].m_Arguments;
         require(arguments.empty(), "std-snapshot: expected default Eq operand");
-        const auto& context = prog.lang_struct(LangItem::Context)->type;
+        const auto& context = prog.LangStruct(LangItem::Context)->m_Type;
         arguments.push_back(context);
         heads["i32,"] = {{{eq, {Type{"i32"}}}}};
-        prog.conformance_homes.emplace(extra, owner);
+        prog.m_ConformanceHomes.emplace(extra, owner);
         const auto typed = SerializeStdSnapshot(secret, ctx, prog, std_root);
-        prog.conformance_homes.erase(extra);
+        prog.m_ConformanceHomes.erase(extra);
         heads.erase("i32,");
         arguments.clear();
         require(typed.has_value(), "std-snapshot: typed head refused");
@@ -4440,8 +4440,8 @@ int std_snapshot_async_tests(const fs::path& scratch) {
                 "std-snapshot: typed head failed to hydrate");
         const auto& loaded = reverse_eq(restored);
         require(loaded.size() == 2 &&
-                    loaded.at(original)[0][0].arguments == std::vector<Type>{context} &&
-                    loaded.at("i32,")[0][0].arguments == std::vector<Type>{Type{"i32"}},
+                    loaded.at(original)[0][0].m_Arguments == std::vector<Type>{context} &&
+                    loaded.at("i32,")[0][0].m_Arguments == std::vector<Type>{Type{"i32"}},
                 "std-snapshot: specialization lost its equality operand");
     }
     const auto bytes = SerializeStdSnapshot(secret, ctx, prog, std_root);
@@ -4462,7 +4462,7 @@ int std_snapshot_async_tests(const fs::path& scratch) {
                 "std-snapshot-async: decode async_tcp failed");
         require(!fx.async_fns.empty(), "std-snapshot-async: no async fn carried");
         for (const auto& a : fx.async_fns) {
-            require(a.fn && a.fn->async_function && a.poll && a.poll->parameters.size() == 2 &&
+            require(a.fn && a.fn->m_AsyncFunction && a.poll && a.poll->m_Parameters.size() == 2 &&
                         !a.op.env_name.empty(),
                     "std-snapshot-async: async fn decoded without its op / poll");
         }
@@ -4474,19 +4474,19 @@ int std_snapshot_async_tests(const fs::path& scratch) {
         const size_t hydrated = HydrateStdSnapshotProgram(warm, *snap);
         require(hydrated > 0, "std-snapshot-async: warm load did not hydrate");
         size_t linked = 0;
-        for (const auto& u : warm.units) {
-            if (!u->snapshot_hydrated) {
+        for (const auto& u : warm.m_Units) {
+            if (!u->m_SnapshotHydrated) {
                 continue;
             }
-            for (const auto& f : u->module.functions) {
-                if (!f.async_function) {
+            for (const auto& f : u->m_Module.m_Functions) {
+                if (!f.m_AsyncFunction) {
                     continue;
                 }
-                require(f.async_op && f.async_poll && f.async_poll->async_body == &f &&
-                            f.async_op->async_fn == &f,
-                        "std-snapshot-async: hydrated async fn not linked: " + f.name);
-                require(!f.generics.empty() || !f.async_op->async_slots.empty(),
-                        "std-snapshot-async: hydrated frame has no slots: " + f.name);
+                require(f.m_AsyncOp && f.m_AsyncPoll && f.m_AsyncPoll->m_AsyncBody == &f &&
+                            f.m_AsyncOp->m_AsyncFn == &f,
+                        "std-snapshot-async: hydrated async fn not linked: " + f.m_Name);
+                require(!f.m_Generics.empty() || !f.m_AsyncOp->m_AsyncSlots.empty(),
+                        "std-snapshot-async: hydrated frame has no slots: " + f.m_Name);
                 ++linked;
             }
         }
@@ -4495,8 +4495,8 @@ int std_snapshot_async_tests(const fs::path& scratch) {
         // runs. Cold, operation instances are made later (in bodies); warm, std.cxmod brings
         // them in first, so the fixpoint must keep their noncopyable + cleanup overrides.
         size_t early_ops = 0;
-        for (const auto& s : warm.structure_instances) {
-            early_ops += s->instance_of && s->instance_of->async_fn ? 1 : 0;
+        for (const auto& s : warm.m_StructureInstances) {
+            early_ops += s->m_InstanceOf && s->m_InstanceOf->m_AsyncFn ? 1 : 0;
         }
         require(early_ops > 0, "std-snapshot-async: no operation instance before the fixpoint");
         check_all(warm);
@@ -4504,38 +4504,38 @@ int std_snapshot_async_tests(const fs::path& scratch) {
         const auto traits_of = [](const Program& p) {
             std::map<std::string, std::string> out;
             const auto add = [&](const std::string& name, const Type& type, bool ref) {
-                const TypeTraits* t = type.traits.get();
+                const TypeTraits* t = type.m_Traits.get();
                 if (!t) {
                     return;
                 }
                 std::string bits;
-                for (const bool b : {t->copyable, t->cleanup, t->destructor, t->enumeration,
-                                     t->results, t->parametric, t->never_drops, t->interior_root,
-                                     t->interior, t->borrows, t->mutable_borrows, t->loan_drop,
-                                     t->linear_root, t->linear, t->released_linear, ref}) {
+                for (const bool b : {t->m_Copyable, t->m_Cleanup, t->m_Destructor, t->m_Enumeration,
+                                     t->m_Results, t->m_Parametric, t->m_NeverDrops, t->m_InteriorRoot,
+                                     t->m_Interior, t->m_Borrows, t->m_MutableBorrows, t->m_LoanDrop,
+                                     t->m_LinearRoot, t->m_Linear, t->m_ReleasedLinear, ref}) {
                     bits += b ? '1' : '0';
                 }
                 out[name] = bits;
             };
             const auto add_struct = [&](const Structure& s) {
-                add(s.type.name.str(), s.type, s.ref_struct);
+                add(s.m_Type.m_Name.Str(), s.m_Type, s.m_RefStruct);
             };
             const auto add_enum = [&](const Enumeration& e) {
-                add(e.type.name.str(), e.type, e.ref_enum);
+                add(e.m_Type.m_Name.Str(), e.m_Type, e.m_RefEnum);
             };
-            for (const auto& [_, s] : *p.structures) {
+            for (const auto& [_, s] : *p.m_Structures) {
                 add_struct(*s);
             }
-            for (const auto& [_, e] : *p.enumerations) {
+            for (const auto& [_, e] : *p.m_Enumerations) {
                 add_enum(*e);
             }
             for (const auto* v :
-                 {&p.structure_instances, &p.closure_environments, &p.tuple_structures}) {
+                 {&p.m_StructureInstances, &p.m_ClosureEnvironments, &p.m_TupleStructures}) {
                 for (const auto& s : *v) {
                     add_struct(*s);
                 }
             }
-            for (const auto& e : p.enumeration_instances) {
+            for (const auto& e : p.m_EnumerationInstances) {
                 add_enum(*e);
             }
             return out;
@@ -4569,24 +4569,24 @@ int std_snapshot_async_tests(const fs::path& scratch) {
     Function* other_fn = nullptr; // another async fn of the unit
     Function* plain_fn = nullptr; // a non-async fn of the unit
     Module* tcp_module = nullptr;
-    for (const auto& u : prog.units) {
-        if (u->module.name != "std.net.async_tcp") {
+    for (const auto& u : prog.m_Units) {
+        if (u->m_Module.m_Name != "std.net.async_tcp") {
             continue;
         }
-        tcp_module = &u->module;
-        for (auto& f : u->module.functions) {
-            if (!op && f.async_function && f.generics.empty() && f.async_op &&
-                !f.async_op->async_slots.empty()) {
-                op = f.async_op;
+        tcp_module = &u->m_Module;
+        for (auto& f : u->m_Module.m_Functions) {
+            if (!op && f.m_AsyncFunction && f.m_Generics.empty() && f.m_AsyncOp &&
+                !f.m_AsyncOp->m_AsyncSlots.empty()) {
+                op = f.m_AsyncOp;
                 op_fn = &f;
-            } else if (!other_fn && f.async_function) {
+            } else if (!other_fn && f.m_AsyncFunction) {
                 other_fn = &f;
-            } else if (!plain_fn && !f.async_function && !f.async_body) {
+            } else if (!plain_fn && !f.m_AsyncFunction && !f.m_AsyncBody) {
                 plain_fn = &f;
             }
         }
     }
-    require(op && op_fn && other_fn && plain_fn && tcp_module && !tcp_module->structures.empty(),
+    require(op && op_fn && other_fn && plain_fn && tcp_module && !tcp_module->m_Structures.empty(),
             "std-snapshot-async: no concrete std async op / sibling fns");
     // `unit_decodes`: false when the corruption sits in the unit blob itself (DecodeUnit
     // refuses it); program-table corruption only shows at hydrate.
@@ -4611,60 +4611,60 @@ int std_snapshot_async_tests(const fs::path& scratch) {
                 std::string("std-snapshot-async: corrupt frame hydrated: ") + what);
     };
     {
-        const auto saved = op->async_slots[0];
-        op->async_slots[0].value = op->fields.size(); // one past the last field
+        const auto saved = op->m_AsyncSlots[0];
+        op->m_AsyncSlots[0].m_Value = op->m_Fields.size(); // one past the last field
         expect_rejected("slot value out of range");
-        op->async_slots[0] = saved;
-        op->async_slots[0].flag = op->fields.size() + 7;
+        op->m_AsyncSlots[0] = saved;
+        op->m_AsyncSlots[0].m_Flag = op->m_Fields.size() + 7;
         expect_rejected("slot flag out of range");
-        op->async_slots[0] = saved;
-        const size_t saved_states = op->async_states;
-        op->async_states = (size_t{1} << 20) + 1; // > the reader's per-count cap
+        op->m_AsyncSlots[0] = saved;
+        const size_t saved_states = op->m_AsyncStates;
+        op->m_AsyncStates = (size_t{1} << 20) + 1; // > the reader's per-count cap
         expect_rejected("oversized async_states");
-        op->async_states = saved_states;
+        op->m_AsyncStates = saved_states;
         // Many more slots than fields: each must still name a field.
-        op->async_slots.resize(op->async_slots.size() + 4096, saved);
-        op->async_slots.back().value = op->fields.size() + 4096;
+        op->m_AsyncSlots.resize(op->m_AsyncSlots.size() + 4096, saved);
+        op->m_AsyncSlots.back().m_Value = op->m_Fields.size() + 4096;
         expect_rejected("oversized slot list");
-        op->async_slots.resize(op->async_slots.size() - 4096);
+        op->m_AsyncSlots.resize(op->m_AsyncSlots.size() - 4096);
         // N6 frame shape: a laid-out frame starts with its `$state`; a drop flag is a bool.
-        const std::string saved_state = op->fields[0].name;
-        op->fields[0].name = "$not_state";
+        const std::string saved_state = op->m_Fields[0].m_Name;
+        op->m_Fields[0].m_Name = "$not_state";
         expect_rejected("frame without $state first");
-        op->fields[0].name = saved_state;
-        op->async_slots[0].flag = 0;
+        op->m_Fields[0].m_Name = saved_state;
+        op->m_AsyncSlots[0].m_Flag = 0;
         expect_rejected("$state as a drop flag");
         size_t not_bool = 1;
-        while (not_bool < op->fields.size() && op->fields[not_bool].type.form == Type::Named &&
-               op->fields[not_bool].type.name == "bool") {
+        while (not_bool < op->m_Fields.size() && op->m_Fields[not_bool].m_Type.m_Form == Type::Form::Named &&
+               op->m_Fields[not_bool].m_Type.m_Name == "bool") {
             ++not_bool;
         }
-        require(not_bool < op->fields.size(), "std-snapshot-async: frame has only bool fields");
-        op->async_slots[0].flag = not_bool;
+        require(not_bool < op->m_Fields.size(), "std-snapshot-async: frame has only bool fields");
+        op->m_AsyncSlots[0].m_Flag = not_bool;
         expect_rejected("drop flag not a bool");
-        op->async_slots[0] = saved;
+        op->m_AsyncSlots[0] = saved;
     }
     // Linkage refusals (review S4): every pairing the hydrate links must agree both ways.
     {
-        const Function* saved_fn = op->async_fn;
-        op->async_fn = other_fn; // op_fn's operation type claims another async fn
+        const Function* saved_fn = op->m_AsyncFn;
+        op->m_AsyncFn = other_fn; // op_fn's operation type claims another async fn
         expect_rejected("op names another async fn");
-        op->async_fn = op_fn->async_poll; // a poll ref (kind 3), not a module fn (kind 1)
+        op->m_AsyncFn = op_fn->m_AsyncPoll; // a poll ref (kind 3), not a module fn (kind 1)
         expect_rejected("op names a poll");
-        op->async_fn = saved_fn;
-        Structure& unit_struct = tcp_module->structures[0];
-        unit_struct.async_fn = op_fn; // only program-table entries are operation types
+        op->m_AsyncFn = saved_fn;
+        Structure& unit_struct = tcp_module->m_Structures[0];
+        unit_struct.m_AsyncFn = op_fn; // only program-table entries are operation types
         expect_rejected("unit structure names an async fn", false);
-        unit_struct.async_fn = nullptr;
+        unit_struct.m_AsyncFn = nullptr;
     }
     // Flag bits the writer never emits (poll marked async; retired generator bit 41): build the
     // blob with `panic_hook` (bit 39) set on the target, find its flags varint by diffing with
     // the clean blob, then move the bit to 40 / 41 in place (same varint length).
     const auto expect_flag_rejected = [&](Function& target, uint8_t bit_mask, const char* what) {
-        const bool saved_hook = target.panic_hook;
-        target.panic_hook = true;
+        const bool saved_hook = target.m_PanicHook;
+        target.m_PanicHook = true;
         const auto marked = SerializeStdSnapshot(secret, ctx, prog, std_root);
-        target.panic_hook = saved_hook;
+        target.m_PanicHook = saved_hook;
         require(marked.has_value(), std::string("std-snapshot-async: writer refused: ") + what);
         auto msnap = ParseStdSnapshot(secret, ctx, *marked);
         require(msnap.has_value(), std::string("std-snapshot-async: parse failed: ") + what);
@@ -4694,13 +4694,13 @@ int std_snapshot_async_tests(const fs::path& scratch) {
         byte = static_cast<char>((static_cast<uint8_t>(byte) & ~0x10u) | bit_mask);
         require(!decodes(*msnap), std::string("std-snapshot-async: decoded ") + what);
     };
-    expect_flag_rejected(*op_fn->async_poll, 0x20u, "poll with the async bit");
+    expect_flag_rejected(*op_fn->m_AsyncPoll, 0x20u, "poll with the async bit");
     expect_flag_rejected(*plain_fn, 0x40u, "retired generator bit");
     // A second entry for an already-linked fn (or one not async / without a poll) is refused.
     {
         Function fn;
-        fn.async_function = true;
-        const size_t polls = prog.async_polls.size();
+        fn.m_AsyncFunction = true;
+        const size_t polls = prog.m_AsyncPolls.size();
         StdSnapshotUnitFixups::AsyncFnFixup first{&fn, {}, std::make_unique<Function>()};
         StdSnapshotUnitFixups::AsyncFnFixup dup{&fn, {}, std::make_unique<Function>()};
         StdSnapshotUnitFixups::AsyncFnFixup no_poll{&fn, {}, nullptr};
@@ -4711,7 +4711,7 @@ int std_snapshot_async_tests(const fs::path& scratch) {
         require(!AttachStdAsyncPoll(prog, no_poll), "std-snapshot-async: missing poll attached");
         require(!AttachStdAsyncPoll(prog, not_async),
                 "std-snapshot-async: poll attached to a sync fn");
-        prog.async_polls.resize(polls);
+        prog.m_AsyncPolls.resize(polls);
     }
     // The restored program publishes a hydrating snapshot again (the corruptions were undone).
     {

@@ -29,17 +29,17 @@ void AstDecoder::ReadTargetPred(TargetPredicate& p) {
     r.Fail();
     return;
   }
-  p.kind = static_cast<TargetPredicate::Kind>(kind_raw);
-  p.predicate = r.ReadString();
-  p.value = r.ReadString();
-  p.span = r.ReadSpan();
+  p.m_Kind = static_cast<TargetPredicate::Kind>(kind_raw);
+  p.m_Predicate = r.ReadString();
+  p.m_Value = r.ReadString();
+  p.m_Span = r.ReadSpan();
   const size_t n = r.Count(kAstCodecMaxVecItems, 4);
   if (r.failed_) {
     return;
   }
-  p.children.resize(n);
+  p.m_Children.resize(n);
   for (size_t i = 0; i < n; ++i) {
-    ReadTargetPred(p.children[i]);
+    ReadTargetPred(p.m_Children[i]);
     if (r.failed_) {
       return;
     }
@@ -61,33 +61,33 @@ void AstDecoder::ReadTargetPreds(std::vector<TargetPredicate>& out) {
 }
 
 void AstDecoder::ReadBuiltinAnn(BuiltinAnnotation& a) {
-  a.space = r.ReadString();
-  a.name = r.ReadString();
+  a.m_Space = r.ReadString();
+  a.m_Name = r.ReadString();
   if (r.ReadBool()) {
-    a.number = r.ReadVarUint();
+    a.m_Number = r.ReadVarUint();
   } else {
-    a.number.reset();
+    a.m_Number.reset();
   }
   if (r.ReadBool()) {
-    a.text = r.ReadString();
+    a.m_Text = r.ReadString();
   } else {
-    a.text.reset();
+    a.m_Text.reset();
   }
-  a.span = r.ReadSpan();
+  a.m_Span = r.ReadSpan();
   const size_t mn = r.Count(kAstCodecMaxVecItems, 1);
   if (r.failed_) {
     return;
   }
-  a.more_texts.resize(mn);
+  a.m_MoreTexts.resize(mn);
   for (size_t i = 0; i < mn; ++i) {
-    a.more_texts[i] = r.ReadString();
+    a.m_MoreTexts[i] = r.ReadString();
   }
   if (r.ReadBool()) {
-    a.constant = r.ReadString();
+    a.m_Constant = r.ReadString();
   } else {
-    a.constant.reset();
+    a.m_Constant.reset();
   }
-  a.constant_span = r.ReadSpan();
+  a.m_ConstantSpan = r.ReadSpan();
 }
 
 void AstDecoder::ReadBuiltinAnns(std::vector<BuiltinAnnotation>& out) {
@@ -115,29 +115,29 @@ std::shared_ptr<Expr> AstDecoder::ReadSharedExpr() {
 }
 
 void AstDecoder::ReadUserAnn(UserAnnotation& u) {
-  u.path = r.ReadString();
+  u.m_Path = r.ReadString();
   const size_t sn = r.Count(kAstCodecMaxVecItems, 2);
   if (r.failed_) {
     return;
   }
-  u.segment_spans.resize(sn);
+  u.m_SegmentSpans.resize(sn);
   for (size_t i = 0; i < sn; ++i) {
-    u.segment_spans[i] = r.ReadSpan();
+    u.m_SegmentSpans[i] = r.ReadSpan();
   }
-  u.path_span = r.ReadSpan();
-  u.span = r.ReadSpan();
+  u.m_PathSpan = r.ReadSpan();
+  u.m_Span = r.ReadSpan();
   if (r.ReadBool()) {
-    u.init = ReadSharedExpr();
+    u.m_Init = ReadSharedExpr();
   } else {
-    u.init.reset();
+    u.m_Init.reset();
   }
-  u.resolved_struct = r.ReadString();
-  u.canonical_value = r.ReadString();
-  u.display_value = r.ReadString();
+  u.m_ResolvedStruct = r.ReadString();
+  u.m_CanonicalValue = r.ReadString();
+  u.m_DisplayValue = r.ReadString();
   if (r.ReadBool()) {
-    u.evaluated = ReadSharedExpr();
+    u.m_Evaluated = ReadSharedExpr();
   } else {
-    u.evaluated.reset();
+    u.m_Evaluated.reset();
   }
 }
 
@@ -163,12 +163,12 @@ std::shared_ptr<const TypeArguments> AstDecoder::ReadTypeArgs() {
   auto out = std::make_shared<TypeArguments>(n);
   for (size_t i = 0; i < n; ++i) {
     auto& a = (*out)[i];
-    ReadType(a.type);
+    ReadType(a.m_Type);
     if (r.ReadBool()) {
-      a.value = ReadSharedExpr();
+      a.m_Value = ReadSharedExpr();
     }
-    a.span = r.ReadSpan();
-    a.resolved = r.ReadBool();
+    a.m_Span = r.ReadSpan();
+    a.m_Resolved = r.ReadBool();
     if (r.failed_) {
       return nullptr;
     }
@@ -186,35 +186,35 @@ void AstDecoder::ReadType(Type& t) {
     return;
   }
   const uint8_t form_raw = static_cast<uint8_t>(flags & 0x0Fu);
-  if (form_raw > static_cast<uint8_t>(Type::Tuple)) {
+  if (form_raw > static_cast<uint8_t>(Type::Form::Tuple)) {
     r.Fail();
     return;
   }
-  t.form = static_cast<Type::Form>(form_raw);
-  t.self_spelled = (flags & (1u << 4)) != 0;
-  t.name = r.ReadTypeName();
+  t.m_Form = static_cast<Type::Form>(form_raw);
+  t.m_SelfSpelled = (flags & (1u << 4)) != 0;
+  t.m_Name = r.ReadTypeName();
   if (flags & (1u << 14)) {
-    t.parameter_scope = r.ReadString();
+    t.m_ParameterScope = r.ReadString();
   }
-  t.length = (flags & (1u << 5)) != 0 ? r.ReadVarUint() : 0;
+  t.m_Length = (flags & (1u << 5)) != 0 ? r.ReadVarUint() : 0;
   if (flags & (1u << 6)) {
-    t.length_text = r.ReadString();
+    t.m_LengthText = r.ReadString();
   }
   if (flags & (1u << 7)) {
-    t.spelling = r.ReadString();
+    t.m_Spelling = r.ReadString();
   }
   if (flags & (1u << 8)) {
-    t.length_expr = ReadSharedExpr();
+    t.m_LengthExpr = ReadSharedExpr();
   }
   if (flags & (1u << 9)) {
     auto el = std::make_shared<Type>();
     ReadType(*el);
-    t.element = std::move(el);
+    t.m_Element = std::move(el);
   }
   if (flags & (1u << 10)) {
     auto er = std::make_shared<Type>();
     ReadType(*er);
-    t.error = std::move(er);
+    t.m_Error = std::move(er);
   }
   if (flags & (1u << 11)) {
     const uint64_t packed = r.ReadVarUint();
@@ -223,11 +223,11 @@ void AstDecoder::ReadType(Type& t) {
       r.Fail();
       return;
     }
-    t.traits = std::make_shared<TypeTraits>(
+    t.m_Traits = std::make_shared<TypeTraits>(
         UnpackTraits(static_cast<uint32_t>(packed)));
   }
   if (flags & (1u << 12)) {
-    t.args = ReadTypeArgs();
+    t.m_Args = ReadTypeArgs();
   }
   if (flags & (1u << 13)) {
     const size_t pn = r.Count(kAstCodecMaxVecItems, 3);
@@ -241,7 +241,7 @@ void AstDecoder::ReadType(Type& t) {
         return;
       }
     }
-    t.params = std::move(ps);
+    t.m_Params = std::move(ps);
   }
 }
 
@@ -251,7 +251,7 @@ void AstDecoder::ReadOptType(OptionalType& ot) {
     ReadType(t);
     ot = std::move(t);
   } else {
-    ot.reset();
+    ot.Reset();
   }
 }
 
@@ -260,71 +260,71 @@ void AstDecoder::ReadGenericParam(GenericParam& g) {
   if (!dg.ok || !r.CountNode()) {
     return;
   }
-  g.name = r.ReadString();
-  g.span = r.ReadSpan();
+  g.m_Name = r.ReadString();
+  g.m_Span = r.ReadSpan();
   const size_t bn = r.Count(kAstCodecMaxVecItems, 1);
   if (r.failed_) {
     return;
   }
-  g.bounds.resize(bn);
+  g.m_Bounds.resize(bn);
   for (size_t i = 0; i < bn; ++i) {
-    g.bounds[i] = r.ReadString();
+    g.m_Bounds[i] = r.ReadString();
   }
-  ReadOptType(g.const_type);
+  ReadOptType(g.m_ConstType);
   const uint32_t flags = r.ReadU32();
-  g.linear = (flags & (1u << 0)) != 0;
-  g.ref = (flags & (1u << 1)) != 0;
-  g.copy_bound = (flags & (1u << 2)) != 0;
-  g.linear_bound = (flags & (1u << 3)) != 0;
-  g.plain_bound = (flags & (1u << 4)) != 0;
-  g.share_bound = (flags & (1u << 5)) != 0;
-  g.transfer_bound = (flags & (1u << 6)) != 0;
-  g.reload_safe_bound = (flags & (1u << 7)) != 0;
-  g.record_bound = (flags & (1u << 8)) != 0;
-  g.enum_bound = (flags & (1u << 9)) != 0;
-  g.fn_bound_mutable = (flags & (1u << 10)) != 0;
-  g.fn_bound_once = (flags & (1u << 11)) != 0;
-  g.requires_result_free = (flags & (1u << 12)) != 0;
-  g.requires_shared_borrows = (flags & (1u << 13)) != 0;
-  g.no_drop_bound = (flags & (1u << 14)) != 0;
-  g.owned_bound = (flags & (1u << 15)) != 0;
-  g.fn_bound_lending = (flags & (1u << 16)) != 0;
-  ReadOptType(g.default_type);
-  ReadType(g.type);
+  g.m_Linear = (flags & (1u << 0)) != 0;
+  g.m_Ref = (flags & (1u << 1)) != 0;
+  g.m_CopyBound = (flags & (1u << 2)) != 0;
+  g.m_LinearBound = (flags & (1u << 3)) != 0;
+  g.m_PlainBound = (flags & (1u << 4)) != 0;
+  g.m_ShareBound = (flags & (1u << 5)) != 0;
+  g.m_TransferBound = (flags & (1u << 6)) != 0;
+  g.m_ReloadSafeBound = (flags & (1u << 7)) != 0;
+  g.m_RecordBound = (flags & (1u << 8)) != 0;
+  g.m_EnumBound = (flags & (1u << 9)) != 0;
+  g.m_FnBoundMutable = (flags & (1u << 10)) != 0;
+  g.m_FnBoundOnce = (flags & (1u << 11)) != 0;
+  g.m_RequiresResultFree = (flags & (1u << 12)) != 0;
+  g.m_RequiresSharedBorrows = (flags & (1u << 13)) != 0;
+  g.m_NoDropBound = (flags & (1u << 14)) != 0;
+  g.m_OwnedBound = (flags & (1u << 15)) != 0;
+  g.m_FnBoundLending = (flags & (1u << 16)) != 0;
+  ReadOptType(g.m_DefaultType);
+  ReadType(g.m_Type);
   const size_t ban = r.Count(kAstCodecMaxVecItems, 1);
   if (r.failed_) {
     return;
   }
-  g.bound_args.resize(ban);
+  g.m_BoundArgs.resize(ban);
   for (size_t i = 0; i < ban; ++i) {
     if (r.ReadBool()) {
-      g.bound_args[i] = ReadTypeArgs();
+      g.m_BoundArgs[i] = ReadTypeArgs();
     }
   }
   const size_t ian = r.Count(kAstCodecMaxVecItems, 1);
   if (r.failed_) {
     return;
   }
-  g.interface_args.resize(ian);
+  g.m_InterfaceArgs.resize(ian);
   for (size_t i = 0; i < ian; ++i) {
     const size_t tn = r.Count(kAstCodecMaxVecItems, 3);
     if (r.failed_) {
       return;
     }
-    g.interface_args[i].resize(tn);
+    g.m_InterfaceArgs[i].resize(tn);
     for (size_t j = 0; j < tn; ++j) {
-      ReadType(g.interface_args[i][j]);
+      ReadType(g.m_InterfaceArgs[i][j]);
     }
   }
-  ReadOptType(g.fn_bound);
-  ReadOptType(g.fn_signature);
+  ReadOptType(g.m_FnBound);
+  ReadOptType(g.m_FnSignature);
   const size_t pn = r.Count(kAstCodecMaxVecItems, 4);
   if (r.failed_) {
     return;
   }
-  g.projections.resize(pn);
+  g.m_Projections.resize(pn);
   for (size_t i = 0; i < pn; ++i) {
-    ReadGenericParam(g.projections[i]);
+    ReadGenericParam(g.m_Projections[i]);
     if (r.failed_) {
       return;
     }

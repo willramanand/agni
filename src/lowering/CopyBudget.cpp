@@ -23,7 +23,7 @@ struct CopyCost
 auto OptionalCost(const Partition& partition, const Function& function, std::size_t unit, bool loopHot,
                   std::size_t depth) -> std::optional<CopyCost>
 {
-    if (function.instance
+    if (function.m_Instance
             ? !partition.instances_owned
             : unit < partition.unit_buckets.size() && !CguVisible(partition, function, partition.unit_buckets[unit]))
     {
@@ -32,7 +32,7 @@ auto OptionalCost(const Partition& partition, const Function& function, std::siz
     const auto& budget = partition.cross_unit_budget;
     const auto k_Origin = unit < partition.unit_origins.size() ? partition.unit_origins[unit] : CopyOrigin::kRoot;
     const auto k_Bytes = FunctionSourceBytes(function);
-    const bool k_Explicit = function.inline_hint == "inline";
+    const bool k_Explicit = function.m_InlineHint == "inline";
     const bool k_Hot = k_Explicit || (loopHot && depth == 0 && k_Bytes > budget.CalleeMaxBytes(k_Origin));
     return CopyCost{k_Bytes, budget.MaxDepth(k_Origin), k_Explicit, k_Hot};
 }

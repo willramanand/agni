@@ -27,16 +27,16 @@ bool instance_linear_root(const Structure& instance, bool declared_linear) {
 }
 
 void settle_instance_traits(Structure& instance, bool no_padding, bool strict_promises) {
-    settle_instance_traits_impl(instance, *instance.type.traits, no_padding, strict_promises);
+    settle_instance_traits_impl(instance, *instance.m_Type.m_Traits, no_padding, strict_promises);
 }
 
 void settle_instance_traits(Enumeration& instance, bool strict_promises) {
-    settle_instance_traits_impl(instance, *instance.type.traits, false, strict_promises);
+    settle_instance_traits_impl(instance, *instance.m_Type.m_Traits, false, strict_promises);
 }
 
 void settle_fields(Structure& structure, bool no_padding, bool strict_promises) {
-    settle_traits_direct(*structure.type.traits, structure, false, no_padding, strict_promises);
-    apply_instance_overrides(*structure.type.traits, structure);
+    settle_traits_direct(*structure.m_Type.m_Traits, structure, false, no_padding, strict_promises);
+    apply_instance_overrides(*structure.m_Type.m_Traits, structure);
 }
 
 bool marker_override_is_redundant(const Structure& item, CapProp prop) {
@@ -110,10 +110,10 @@ CapabilityGraph::Work CapabilityGraph::settle() const {
         walk_type_prop(
             type, query_prop,
             [&](const Type& nominal, CapProp target_prop) {
-                if (!nominal.traits) {
+                if (!nominal.m_Traits) {
                     return;
                 }
-                const auto wit = writers.find(nominal.traits.get());
+                const auto wit = writers.find(nominal.m_Traits.get());
                 if (wit == writers.end()) {
                     return;
                 }
@@ -187,11 +187,11 @@ CapabilityGraph::Work CapabilityGraph::settle() const {
                 auto add_override_edges = [&](CapProp reader_prop,
                                               const std::vector<uint8_t>& needs) {
                     static constexpr std::pair<CapProp, uint8_t> table[] = {
-                        {CapProp::Share, marker_need_share},
-                        {CapProp::Transfer, marker_need_transfer},
-                        {CapProp::ReloadSafe, marker_need_reload_safe},
-                        {CapProp::Copyable, marker_need_copy},
-                        {CapProp::Plain, marker_need_plain},
+                        {CapProp::Share, MarkerNeedShare},
+                        {CapProp::Transfer, MarkerNeedTransfer},
+                        {CapProp::ReloadSafe, MarkerNeedReloadSafe},
+                        {CapProp::Copyable, MarkerNeedCopy},
+                        {CapProp::Plain, MarkerNeedPlain},
                     };
                     for (size_t i = 0; i < needs.size() && i < item->instance_args.size(); ++i) {
                         for (const auto& [req_prop, bit] : table) {

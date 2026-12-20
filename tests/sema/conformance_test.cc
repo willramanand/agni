@@ -21,35 +21,35 @@ namespace {
 using testing::Require;
 void TestConditionalConformance() {
   Interface order;
-  order.name = "Order";
+  order.m_Name = "Order";
   Interface conditional;
-  conditional.name = "Conditional";
+  conditional.m_Name = "Conditional";
   auto program = testing::CheckModule("");
-  program.lang_interfaces[static_cast<size_t>(LangItem::Order)] = &order;
+  program.m_LangInterfaces[static_cast<size_t>(LangItem::Order)] = &order;
   const Type integer{"u32"};
   const Type real{"f32"};
-  const Type ordered = Type::compose(Type::Optional, integer);
-  const Type unordered = Type::compose(Type::Optional, real);
+  const Type ordered = Type::Compose(Type::Form::Optional, integer);
+  const Type unordered = Type::Compose(Type::Form::Optional, real);
   Require(IsBackingInteger(integer) && !IsBackingInteger(real) &&
               !BackedEnumeration(program, integer),
           "invalid backing rules");
   Require(ConformanceKey(program, ordered) == "Option" &&
               ConformanceKey(program, unordered) == "Option",
           "instance did not use template key");
-  program.conformances.emplace(&conditional, "Option");
-  auto& heads = program.conformance_conditions[{&conditional, "Option"}];
+  program.m_Conformances.emplace(&conditional, "Option");
+  auto& heads = program.m_ConformanceConditions[{&conditional, "Option"}];
   heads[""] = {{{&order, {}}}};
   Require(SatisfiesBound(program, ordered, &conditional, {}) &&
               !SatisfiesBound(program, unordered, &conditional, {}),
           "conditional head did not inspect argument");
-  conditional.generics.emplace_back();
-  conditional.generics[0].default_type = Type{"Self"};
-  const auto self = bound_arguments_text(conditional, {}, ordered);
-  const auto other = bound_arguments_text(conditional, {real}, ordered);
+  conditional.m_Generics.emplace_back();
+  conditional.m_Generics[0].m_DefaultType = Type{"Self"};
+  const auto self = BoundArgumentsText(conditional, {}, ordered);
+  const auto other = BoundArgumentsText(conditional, {real}, ordered);
   Require(!self.empty() && self != other &&
-              self == bound_arguments_text(conditional, {ordered}, ordered),
+              self == BoundArgumentsText(conditional, {ordered}, ordered),
           "omitted Self substitution changed identity");
-  program.conformance_homes[{&conditional, "Option", self}] = nullptr;
+  program.m_ConformanceHomes[{&conditional, "Option", self}] = nullptr;
   Require(SatisfiesBound(program, ordered, &conditional, {}) &&
               !SatisfiesBound(program, ordered, &conditional, {real}),
           "specialization key did not select exact operand");
@@ -57,49 +57,49 @@ void TestConditionalConformance() {
 void TestCallableKind() {
   auto program = testing::CheckModule("");
   const Type value{"u32"};
-  const Type signature = Type::function_pointer({value}, value);
+  const Type signature = Type::FunctionPointer({value}, value);
   GenericParam p;
   Require(SatisfiesFnBound(program, p, signature, signature) &&
               !SatisfiesFnBound(program, p, signature,
-                                Type::function_pointer({value}, value, true)) &&
+                                Type::FunctionPointer({value}, value, true)) &&
               !SatisfiesFnBound(program, p, signature,
-                                Type::function_pointer({}, value)),
+                                Type::FunctionPointer({}, value)),
           "callable ABI or arity mismatch");
-  const Type fn = Type::fn_interface_type("FnMut", {value}, value);
-  const Type shared = Type::compose(Type::SharedReference, fn);
-  const Type exclusive = Type::compose(Type::MutableReference, fn);
-  p.fn_bound_mutable = true;
+  const Type fn = Type::FnInterfaceType("FnMut", {value}, value);
+  const Type shared = Type::Compose(Type::Form::SharedReference, fn);
+  const Type exclusive = Type::Compose(Type::Form::MutableReference, fn);
+  p.m_FnBoundMutable = true;
   Require(!SatisfiesFnBound(program, p, signature, shared) &&
               SatisfiesFnBound(program, p, signature, exclusive),
           "shared view acquired exclusive access");
-  p.fn_bound_lending = true;
+  p.m_FnBoundLending = true;
   Require(!SatisfiesFnBound(program, p, signature, exclusive),
           "interface view admitted as lending");
 }
 void TestClosure() {
   Function closure;
   auto program = testing::CheckModule("struct Environment{value:u32;}");
-  auto& env = program.units[0]->module.structures[0];
+  auto& env = program.m_Units[0]->m_Module.m_Structures[0];
   const Type value{"u32"};
-  const Type signature = Type::function_pointer({}, value);
-  closure.parameters.emplace_back();
-  closure.parameters[0].name = "$env";
-  closure.parameters[0].type = Type::compose(Type::SharedReference, env.type);
-  closure.borrow_source = 0;
-  closure.result = value;
-  env.closure = &closure;
-  env.closure_once = true;
+  const Type signature = Type::FunctionPointer({}, value);
+  closure.m_Parameters.emplace_back();
+  closure.m_Parameters[0].m_Name = "$env";
+  closure.m_Parameters[0].m_Type = Type::Compose(Type::Form::SharedReference, env.m_Type);
+  closure.m_BorrowSource = 0;
+  closure.m_Result = value;
+  env.m_Closure = &closure;
+  env.m_ClosureOnce = true;
   GenericParam p;
-  p.fn_bound_once = true;
-  Require(!SatisfiesFnBound(program, p, signature, env.type),
+  p.m_FnBoundOnce = true;
+  Require(!SatisfiesFnBound(program, p, signature, env.m_Type),
           "non-lending callback admitted environment borrow");
-  p.fn_bound_lending = true;
-  Require(SatisfiesFnBound(program, p, signature, env.type),
+  p.m_FnBoundLending = true;
+  Require(SatisfiesFnBound(program, p, signature, env.m_Type),
           "lending once callback rejected");
-  p.fn_bound_once = false;
-  Require(!SatisfiesFnBound(program, p, signature, env.type),
+  p.m_FnBoundOnce = false;
+  Require(!SatisfiesFnBound(program, p, signature, env.m_Type),
           "once closure admitted repeated calls");
-  const auto result = ClosureFnConformance(program, env.type);
+  const auto result = ClosureFnConformance(program, env.m_Type);
   Require(result && result->signature == signature &&
               result->literal == &closure && result->once_body,
           "closure signature leaked environment");

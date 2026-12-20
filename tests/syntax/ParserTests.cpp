@@ -23,328 +23,282 @@
 #include "syntax/Token.hpp"
 #include "syntax/Trivia.hpp"
 
-namespace {
+namespace
+{
 
-void Require(bool condition, const char* message) {
-  if (!condition) {
-    std::fprintf(stderr, "%s\n", message);
-    std::exit(1);
-  }
+void Require(bool condition, const char* message)
+{
+    if (!condition)
+    {
+        std::fprintf(stderr, "%s\n", message);
+        std::exit(1);
+    }
 }
 
-bool At(Agni::Span span, std::size_t start, std::size_t end) {
-  return span.m_Start == start && span.m_End == end;
+auto At(Agni::Span span, std::size_t start, std::size_t end) -> bool
+{
+    return span.m_Start == start && span.m_End == end;
 }
 
-void CheckScanReport() {
-  Agni::Source source{"scan.agni", "module demo; fn main() {}", {}};
-  std::vector<Agni::Token> tokens;
-  Require(Agni::TryLex(source, tokens), "lex scan fixture");
-  std::ostringstream report;
-  Agni::Module parsed;
-  Require(Agni::TryParse(source, tokens, parsed, {.scan_report = &report}),
-          "parse scan fixture with report");
-  Require(Agni::TryParse(source, tokens, parsed, {.scan_report = nullptr}),
-          "parse scan fixture without report");
-  Require(
-      Agni::TryParseDeclOnly(source, tokens, parsed, {.scan_report = &report}),
-      "parse decl-only scan fixture");
-  Require(report.str() ==
-              "type-scan 0\nstatement-scan 0\n"
-              "type-scan 0\nstatement-scan 0\n",
-          "parse scan sink or count changed");
+void CheckScanReport()
+{
+    Agni::Source source{"scan.agni", "module demo; fn main() {}", {}};
+    std::vector<Agni::Token> tokens;
+    Require(Agni::TryLex(source, tokens), "lex scan fixture");
+    std::ostringstream report;
+    Agni::Module parsed;
+    Require(Agni::TryParse(source, tokens, parsed, {.m_ScanReport = &report}), "parse scan fixture with report");
+    Require(Agni::TryParse(source, tokens, parsed, {.m_ScanReport = nullptr}), "parse scan fixture without report");
+    Require(Agni::TryParseDeclOnly(source, tokens, parsed, {.m_ScanReport = &report}), "parse decl-only scan fixture");
+    Require(report.str() == "type-scan 0\nstatement-scan 0\n"
+                            "type-scan 0\nstatement-scan 0\n",
+            "parse scan sink or count changed");
 }
 
-void CheckInterpolation() {
-  Agni::Source source{"format.agni", "// note\n$\"a {x + 2:04} b\"", {}};
-  std::vector<Agni::Trivia> trivia;
-  const auto tokens = Agni::Lex(source, &trivia);
-  Require(trivia.size() == 2 && trivia[0].kind == Agni::Trivia::kLineComment &&
-              At(trivia[0].span, 0, 7) &&
-              trivia[1].kind == Agni::Trivia::kWhitespace &&
-              At(trivia[1].span, 7, 8),
-          "comment and newline spans");
-  Require(tokens.size() == 2 && tokens.front().kind == Agni::Token::kText &&
-              tokens.front().text == source.m_Text.substr(8) &&
-              At(tokens.front().span, 8, 25) &&
-              tokens.back().kind == Agni::Token::kEnd &&
-              At(tokens.back().span, 25, 25),
-          "interpolation token and EOF spans");
-  const auto holes = Agni::InterpolationHoles(source, 8);
-  Require(holes.size() == 1 && holes[0].open == 12 && holes[0].split == 18 &&
-              holes[0].close == 21,
-          "interpolation format boundary");
-  const auto inner = Agni::LexInterpolationHole(source, 13, 18);
-  Require(inner.size() == 4 && inner[0].text == "x" && inner[1].text == "+" &&
-              inner[2].text == "2" && At(inner[1].span, 15, 16) &&
-              At(inner.back().span, 18, 18),
-          "interpolation absolute offsets");
+void CheckInterpolation()
+{
+    Agni::Source source{"format.agni", "// note\n$\"a {x + 2:04} b\"", {}};
+    std::vector<Agni::Trivia> trivia;
+    const auto k_Tokens = Agni::Lex(source, &trivia);
+    Require(trivia.size() == 2 && trivia[0].m_Kind == Agni::Trivia::LineComment && At(trivia[0].m_Span, 0, 7) &&
+                trivia[1].m_Kind == Agni::Trivia::Whitespace && At(trivia[1].m_Span, 7, 8),
+            "comment and newline spans");
+    Require(k_Tokens.size() == 2 && k_Tokens.front().m_Kind == Agni::Token::Text &&
+                k_Tokens.front().m_Text == source.m_Text.substr(8) && At(k_Tokens.front().m_Span, 8, 25) &&
+                k_Tokens.back().m_Kind == Agni::Token::End && At(k_Tokens.back().m_Span, 25, 25),
+            "interpolation token and EOF spans");
+    const auto k_Holes = Agni::InterpolationHoles(source, 8);
+    Require(k_Holes.size() == 1 && k_Holes[0].m_Open == 12 && k_Holes[0].m_Split == 18 && k_Holes[0].m_Close == 21,
+            "interpolation format boundary");
+    const auto k_Inner = Agni::LexInterpolationHole(source, 13, 18);
+    Require(k_Inner.size() == 4 && k_Inner[0].m_Text == "x" && k_Inner[1].m_Text == "+" && k_Inner[2].m_Text == "2" &&
+                At(k_Inner[1].m_Span, 15, 16) && At(k_Inner.back().m_Span, 18, 18),
+            "interpolation absolute offsets");
 }
 
-void CheckFunction(const Agni::Function& fn) {
-  Require(fn.name == "calc" && At(fn.span, 13, 59) &&
-              fn.parameters.size() == 1 && fn.parameters[0].name == "x" &&
-              fn.parameters[0].type.name == "i32" && fn.result.name == "i32",
-          "declaration and signature");
-  Require(fn.body && At(fn.body->span, 38, 59) &&
-              fn.body->statements.size() == 1 &&
-              fn.body->statements[0]->kind == Agni::Stmt::Return,
-          "function body");
-  const auto& expr = fn.body->statements[0]->expr;
-  Require(expr && expr->kind == Agni::Expr::Binary && expr->text == "+" &&
-              At(expr->span, 47, 56) && expr->args.size() == 2 &&
-              expr->args[0]->text == "x" &&
-              expr->args[1]->kind == Agni::Expr::Binary &&
-              expr->args[1]->text == "*" && expr->args[1]->args.size() == 2 &&
-              expr->args[1]->args[0]->text == "2" &&
-              expr->args[1]->args[1]->text == "3",
-          "arithmetic precedence and expression span");
+void CheckFunction(const Agni::Function& fn)
+{
+    Require(fn.m_Name == "calc" && At(fn.m_Span, 13, 59) && fn.m_Parameters.size() == 1 &&
+                fn.m_Parameters[0].m_Name == "x" && fn.m_Parameters[0].m_Type.m_Name == "i32" &&
+                fn.m_Result.m_Name == "i32",
+            "declaration and signature");
+    Require(fn.m_Body && At(fn.m_Body->m_Span, 38, 59) && fn.m_Body->m_Statements.size() == 1 &&
+                fn.m_Body->m_Statements[0]->m_Kind == Agni::Stmt::Return,
+            "function body");
+    const auto& expr = fn.m_Body->m_Statements[0]->m_Expr;
+    Require(expr && expr->m_Kind == Agni::Expr::Binary && expr->m_Text == "+" && At(expr->m_Span, 47, 56) &&
+                expr->m_Args.size() == 2 && expr->m_Args[0]->m_Text == "x" &&
+                expr->m_Args[1]->m_Kind == Agni::Expr::Binary && expr->m_Args[1]->m_Text == "*" &&
+                expr->m_Args[1]->m_Args.size() == 2 && expr->m_Args[1]->m_Args[0]->m_Text == "2" &&
+                expr->m_Args[1]->m_Args[1]->m_Text == "3",
+            "arithmetic precedence and expression span");
 }
 
-void CheckLazyBodies() {
-  Agni::Source source{
-      "unit.agni",
-      "module demo; pub fn calc(x: i32): i32 { return x + 2 * 3; }",
-      {}};
-  std::vector<Agni::Token> tokens;
-  Require(Agni::TryLex(source, tokens), "lex lazy fixture");
-  Agni::Module full;
-  Require(Agni::TryParse(source, tokens, full), "parse lazy fixture");
-  Require(full.name == "demo" && full.functions.size() == 1 &&
-              full.functions.front().body_portable,
-          "portable free function");
-  CheckFunction(full.functions.front());
-  Agni::Module declaration;
-  Require(Agni::TryParseDeclOnly(source, tokens, declaration),
-          "parse decl-only lazy fixture");
-  auto& fn = declaration.functions.at(0);
-  Require(At(fn.lazy_body, 38, 59) && fn.body && fn.body->statements.empty(),
-          "skipped declaration body");
-  const auto skipped = Agni::LexSkipping(source, {fn.lazy_body});
-  Require(skipped && skipped->size() >= 2 &&
-              (*skipped)[skipped->size() - 2].text == Agni::kLazyBodyText &&
-              !Agni::LexSkipping(source, {{38, 60}}),
-          "lazy lexer range and invalid end");
-  Agni::Module replay;
-  Require(Agni::TryParse(source, *skipped, replay), "parse lazy replay");
-  auto& pending = replay.functions.at(0);
-  const auto* original = pending.body.get();
-  source.m_Text[47] = ')';
-  {
-    Agni::AstArenaScope scope(replay.arena.get());
-    Require(!Agni::ParseLazyBody(source, pending) &&
-                pending.body.get() == original &&
-                At(pending.lazy_body, 38, 59) && source.m_Diagnostics.empty() &&
-                source.m_Warnings.empty(),
-            "failed lazy parse rolls back");
-    source.m_Text[47] = 'x';
-    Require(Agni::ParseLazyBody(source, pending) && At(pending.lazy_body, 0, 0),
-            "lazy body materialization");
-  }
-  CheckFunction(pending);
+void CheckLazyBodies()
+{
+    Agni::Source source{"unit.agni", "module demo; pub fn calc(x: i32): i32 { return x + 2 * 3; }", {}};
+    std::vector<Agni::Token> tokens;
+    Require(Agni::TryLex(source, tokens), "lex lazy fixture");
+    Agni::Module full;
+    Require(Agni::TryParse(source, tokens, full), "parse lazy fixture");
+    Require(full.m_Name == "demo" && full.m_Functions.size() == 1 && full.m_Functions.front().m_BodyPortable,
+            "portable free function");
+    CheckFunction(full.m_Functions.front());
+    Agni::Module declaration;
+    Require(Agni::TryParseDeclOnly(source, tokens, declaration), "parse decl-only lazy fixture");
+    auto& fn = declaration.m_Functions.at(0);
+    Require(At(fn.m_LazyBody, 38, 59) && fn.m_Body && fn.m_Body->m_Statements.empty(), "skipped declaration body");
+    const auto k_Skipped = Agni::LexSkipping(source, {fn.m_LazyBody});
+    Require(k_Skipped && k_Skipped->size() >= 2 && (*k_Skipped)[k_Skipped->size() - 2].m_Text == Agni::k_LazyBodyText &&
+                !Agni::LexSkipping(source, {{38, 60}}),
+            "lazy lexer range and invalid end");
+    Agni::Module replay;
+    Require(Agni::TryParse(source, *k_Skipped, replay), "parse lazy replay");
+    auto& pending = replay.m_Functions.at(0);
+    const auto* original = pending.m_Body.Get();
+    source.m_Text[47] = ')';
+    {
+        Agni::AstArenaScope scope(replay.m_Arena.get());
+        Require(!Agni::ParseLazyBody(source, pending) && pending.m_Body.Get() == original &&
+                    At(pending.m_LazyBody, 38, 59) && source.m_Diagnostics.empty() && source.m_Warnings.empty(),
+                "failed lazy parse rolls back");
+        source.m_Text[47] = 'x';
+        Require(Agni::ParseLazyBody(source, pending) && At(pending.m_LazyBody, 0, 0), "lazy body materialization");
+    }
+    CheckFunction(pending);
 }
 
-void CheckEntry() {
-  Agni::Source source{"entry.agni", "module demo; async fn main() {}", {}};
-  std::vector<Agni::Token> tokens;
-  Require(Agni::TryLex(source, tokens), "lex entry fixture");
-  Agni::Module module;
-  Require(Agni::TryParse(source, tokens, module), "parse entry fixture");
-  Require(module.functions.size() == 2 &&
-              module.functions[0].name == "$main_op" &&
-              module.functions[1].name == "main" && module.functions[1].body &&
-              At(module.functions[1].body->span, 13, 31) &&
-              module.imports.size() == 1 && module.imports[0].alias == "$task",
-          "async entry synthesis");
-  Agni::SyntaxLayout layout;
-  Agni::Module written;
-  Require(Agni::TryParse(source, tokens, written, {.layout = &layout}),
-          "parse entry layout fixture");
-  Require(source.m_Diagnostics.empty() && written.functions.size() == 1 &&
-              written.functions.front().name == "main" &&
-              written.imports.empty() && layout.tokens.size() == 10,
-          "formatter sees only written entry");
+void CheckEntry()
+{
+    Agni::Source source{"entry.agni", "module demo; async fn main() {}", {}};
+    std::vector<Agni::Token> tokens;
+    Require(Agni::TryLex(source, tokens), "lex entry fixture");
+    Agni::Module module;
+    Require(Agni::TryParse(source, tokens, module), "parse entry fixture");
+    Require(module.m_Functions.size() == 2 && module.m_Functions[0].m_Name == "$main_op" &&
+                module.m_Functions[1].m_Name == "main" && module.m_Functions[1].m_Body &&
+                At(module.m_Functions[1].m_Body->m_Span, 13, 31) && module.m_Imports.size() == 1 &&
+                module.m_Imports[0].m_Alias == "$task",
+            "async entry synthesis");
+    Agni::SyntaxLayout layout;
+    Agni::Module written;
+    Require(Agni::TryParse(source, tokens, written, {.m_Layout = &layout}), "parse entry layout fixture");
+    Require(source.m_Diagnostics.empty() && written.m_Functions.size() == 1 &&
+                written.m_Functions.front().m_Name == "main" && written.m_Imports.empty() &&
+                layout.m_Tokens.size() == 10,
+            "formatter sees only written entry");
 }
 
-void CheckRecovery() {
-  Agni::Source source{"recover.agni",
-                      "module demo; fn broken() { let x = ; } fn also() { let "
-                      "y = ; } fn next() {}",
-                      {}};
-  std::vector<Agni::Token> tokens;
-  Agni::Module module;
-  Require(Agni::TryLex(source, tokens) &&
-              Agni::TryParse(source, tokens, module),
-          "parse recovery fixture");
-  Require(module.functions.size() == 3 &&
-              module.functions.back().name == "next" &&
-              At(module.functions.back().span, 63, 75) &&
-              source.m_Diagnostics.size() == 2,
-          "resume after malformed statements");
-  for (std::size_t i = 0; i < 2; ++i) {
-    const auto& error = source.m_Diagnostics[i];
-    Require(error.m_Code == "E0003" && error.m_Message == "expected expression" &&
-                At(error.m_Span, 35 + i * 24, 36 + i * 24),
-            "recovered error code, message and span");
-  }
-  Agni::Source unterminated{
-      "text.agni", "module demo; fn bad() { let x = \"unfinished; }", {}};
-  std::vector<Agni::Token> bad_tokens;
-  Require(!Agni::TryLex(unterminated, bad_tokens),
-          "accepted unterminated string");
-  const auto& error = unterminated.m_Diagnostics.at(0);
-  Require(error.m_Code == "E0007" && At(error.m_Span, 32, 46) &&
-              error.m_Message == "unterminated text literal",
-          "lexer error code, message and span");
-}
-
-void CheckRecoverySites() {
-  Agni::Source members{"members.agni",
-                       "module demo; interface I { fn bad(:i32); fn "
-                       "other(:i32); fn good(); } fn next() {}",
-                       {}};
-  std::vector<Agni::Token> member_tokens;
-  Agni::Module module;
-  Require(Agni::TryLex(members, member_tokens) &&
-              Agni::TryParse(members, member_tokens, module),
-          "parse member recovery fixture");
-  const auto& interface = module.interfaces.at(0);
-  Require(interface.poisoned && interface.placeholder &&
-              interface.requirements.size() == 1 &&
-              interface.requirements.front().name == "good" &&
-              module.functions.size() == 1 &&
-              module.functions.front().name == "next",
-          "resume inside a poisoned interface");
-  Require(members.m_Diagnostics.size() == 2 &&
-              members.m_Diagnostics[0].m_Code == "E0003" &&
-              At(members.m_Diagnostics[0].m_Span, 34, 35) &&
-              members.m_Diagnostics[1].m_Code == "E0003" &&
-              At(members.m_Diagnostics[1].m_Span, 50, 51),
-          "member diagnostic order");
-
-  Agni::Source declarations{
-      "declarations.agni", "module demo; fn broken(:i32) {} fn next() {}", {}};
-  std::vector<Agni::Token> decl_tokens;
-  Agni::Module partial;
-  Require(Agni::TryLex(declarations, decl_tokens) &&
-              Agni::TryParse(declarations, decl_tokens, partial),
-          "parse declaration recovery fixture");
-  Require(partial.functions.size() == 2 && partial.functions[0].poisoned &&
-              partial.functions[0].name == "broken" &&
-              partial.functions[1].name == "next" &&
-              declarations.m_Diagnostics.size() == 1 &&
-              At(declarations.m_Diagnostics.front().m_Span, 23, 24),
-          "retain failed declaration");
-
-  Agni::Source statements{"statements.agni",
-                          "module demo; fn first() { let x = 1 < 2 < 3; 1 = 2; "
-                          "return; } fn next() {}",
-                          {}};
-  std::vector<Agni::Token> stmt_tokens;
-  Agni::Module body;
-  Require(Agni::TryLex(statements, stmt_tokens) &&
-              Agni::TryParse(statements, stmt_tokens, body),
-          "parse statement recovery fixture");
-  Require(body.functions.at(0).partial_body && body.functions[0].body &&
-              body.functions[0].body->statements.size() == 1 &&
-              body.functions[0].body->statements.front()->kind ==
-                  Agni::Stmt::Return &&
-              statements.m_Diagnostics.size() == 2 &&
-              statements.m_Diagnostics[0].m_Code == "E0004" &&
-              At(statements.m_Diagnostics[0].m_Span, 40, 41) &&
-              statements.m_Diagnostics[1].m_Code == "E0106" &&
-              At(statements.m_Diagnostics[1].m_Span, 45, 46),
-          "continue after comparison and assignment errors");
-
-  Agni::Source nested{"nested.agni",
-                      "module demo; fn first() { return if a { let x = ; 1 } "
-                      "else { 2 }; } fn next() {}",
-                      {}};
-  std::vector<Agni::Token> nested_tokens;
-  Agni::Module arms;
-  Require(Agni::TryLex(nested, nested_tokens) &&
-              Agni::TryParse(nested, nested_tokens, arms),
-          "parse nested recovery fixture");
-  const auto& statement = arms.functions.at(0).body->statements.at(0);
-  Require(statement->expr && At(statement->expr->span, 33, 64) &&
-              arms.functions.at(1).name == "next" &&
-              nested.m_Diagnostics.size() == 1 &&
-              At(nested.m_Diagnostics.front().m_Span, 48, 49),
-          "retain tail expression after if-arm recovery");
-}
-
-void CheckRecoveryLimit() {
-  struct RestoreLimit {
-    std::size_t saved = Agni::ErrorLimit();
-    ~RestoreLimit() { Agni::SetErrorLimit(saved); }
-  } restore;
-  Agni::SetErrorLimit(1);
-  auto stopped = [](Agni::Source& source) {
+void CheckRecovery()
+{
+    Agni::Source source{"recover.agni",
+                        "module demo; fn broken() { let x = ; } fn also() { let "
+                        "y = ; } fn next() {}",
+                        {}};
     std::vector<Agni::Token> tokens;
     Agni::Module module;
-    Require(Agni::TryLex(source, tokens) &&
-                !Agni::TryParse(source, tokens, module),
-            "fatal parse resumed");
-  };
-  Agni::Source statement{
-      "limit.agni", "module demo; fn broken() { let x = ; } fn next() {}", {}};
-  stopped(statement);
-  Require(statement.m_Diagnostics.size() == 2 &&
-              statement.m_Diagnostics[0].m_Code == "E0003" &&
-              At(statement.m_Diagnostics[0].m_Span, 35, 36) &&
-              statement.m_Diagnostics[1].m_Code == "E0002" &&
-              At(statement.m_Diagnostics[1].m_Span, 37, 38),
-          "statement cutoff reports at next token");
-  Agni::Source member{
-      "limit.agni",
-      "module demo; interface I { fn bad(:i32); fn good(); } fn next() {}",
-      {}};
-  stopped(member);
-  Require(member.m_Diagnostics.size() == 2 &&
-              member.m_Diagnostics[0].m_Code == "E0003" &&
-              At(member.m_Diagnostics[0].m_Span, 34, 35) &&
-              member.m_Diagnostics[1].m_Code == "E0002" &&
-              At(member.m_Diagnostics[1].m_Span, 34, 35),
-          "member cutoff precedes resynchronization");
-  Agni::Source fatal{
-      "fatal.agni",
-      R"(module demo; bench "probe"(b: &mut test::Bencher) { yield 1; } fn next() {})",
-      {}};
-  stopped(fatal);
-  Require(fatal.m_Diagnostics.size() == 1 &&
-              fatal.m_Diagnostics[0].m_Code == "E0901" &&
-              At(fatal.m_Diagnostics[0].m_Span, 52, 57),
-          "fatal diagnostics take precedence over the cutoff");
+    Require(Agni::TryLex(source, tokens) && Agni::TryParse(source, tokens, module), "parse recovery fixture");
+    Require(module.m_Functions.size() == 3 && module.m_Functions.back().m_Name == "next" &&
+                At(module.m_Functions.back().m_Span, 63, 75) && source.m_Diagnostics.size() == 2,
+            "resume after malformed statements");
+    for (std::size_t i = 0; i < 2; ++i)
+    {
+        const auto& error = source.m_Diagnostics[i];
+        Require(error.m_Code == "E0003" && error.m_Message == "expected expression" &&
+                    At(error.m_Span, 35 + i * 24, 36 + i * 24),
+                "recovered error code, message and span");
+    }
+    Agni::Source unterminated{"text.agni", "module demo; fn bad() { let x = \"unfinished; }", {}};
+    std::vector<Agni::Token> badTokens;
+    Require(!Agni::TryLex(unterminated, badTokens), "accepted unterminated string");
+    const auto& error = unterminated.m_Diagnostics.at(0);
+    Require(error.m_Code == "E0007" && At(error.m_Span, 32, 46) && error.m_Message == "unterminated text literal",
+            "lexer error code, message and span");
 }
 
-void CheckNesting() {
-  const auto limit = Agni::GetDepthLimits().m_Nesting;
-  Agni::Source source{
-      "depth.agni",
-      "module demo; fn f() { let x = " + std::string(limit + 5, '(') + "1" +
-          std::string(limit + 5, ')') + "; }",
-      {}};
-  std::vector<Agni::Token> tokens;
-  Agni::Module module;
-  Require(Agni::TryLex(source, tokens) &&
-              !Agni::TryParse(source, tokens, module),
-          "accepted excessive nesting");
-  const auto& error = source.m_Diagnostics.at(0);
-  Require(error.m_Code == "E0002" && At(error.m_Span, limit + 28, limit + 29) &&
-              error.m_Message ==
-                  "nesting exceeds the compiler's stack-derived limit of " +
-                      std::to_string(limit) + " levels",
-          "stack-derived rejection boundary");
-}
-}  // namespace
+void CheckRecoverySites()
+{
+    Agni::Source members{"members.agni",
+                         "module demo; interface I { fn bad(:i32); fn "
+                         "other(:i32); fn good(); } fn next() {}",
+                         {}};
+    std::vector<Agni::Token> memberTokens;
+    Agni::Module module;
+    Require(Agni::TryLex(members, memberTokens) && Agni::TryParse(members, memberTokens, module),
+            "parse member recovery fixture");
+    const auto& interface = module.m_Interfaces.at(0);
+    Require(interface.m_Poisoned && interface.m_Placeholder && interface.m_Requirements.size() == 1 &&
+                interface.m_Requirements.front().m_Name == "good" && module.m_Functions.size() == 1 &&
+                module.m_Functions.front().m_Name == "next",
+            "resume inside a poisoned interface");
+    Require(members.m_Diagnostics.size() == 2 && members.m_Diagnostics[0].m_Code == "E0003" &&
+                At(members.m_Diagnostics[0].m_Span, 34, 35) && members.m_Diagnostics[1].m_Code == "E0003" &&
+                At(members.m_Diagnostics[1].m_Span, 50, 51),
+            "member diagnostic order");
 
-void CheckParserContracts() {
-  CheckScanReport();
-  CheckInterpolation();
-  CheckLazyBodies();
-  CheckEntry();
-  CheckRecovery();
-  CheckRecoverySites();
-  CheckRecoveryLimit();
-  CheckNesting();
+    Agni::Source declarations{"declarations.agni", "module demo; fn broken(:i32) {} fn next() {}", {}};
+    std::vector<Agni::Token> declTokens;
+    Agni::Module partial;
+    Require(Agni::TryLex(declarations, declTokens) && Agni::TryParse(declarations, declTokens, partial),
+            "parse declaration recovery fixture");
+    Require(partial.m_Functions.size() == 2 && partial.m_Functions[0].m_Poisoned &&
+                partial.m_Functions[0].m_Name == "broken" && partial.m_Functions[1].m_Name == "next" &&
+                declarations.m_Diagnostics.size() == 1 && At(declarations.m_Diagnostics.front().m_Span, 23, 24),
+            "retain failed declaration");
+
+    Agni::Source statements{"statements.agni",
+                            "module demo; fn first() { let x = 1 < 2 < 3; 1 = 2; "
+                            "return; } fn next() {}",
+                            {}};
+    std::vector<Agni::Token> stmtTokens;
+    Agni::Module body;
+    Require(Agni::TryLex(statements, stmtTokens) && Agni::TryParse(statements, stmtTokens, body),
+            "parse statement recovery fixture");
+    Require(body.m_Functions.at(0).m_PartialBody && body.m_Functions[0].m_Body &&
+                body.m_Functions[0].m_Body->m_Statements.size() == 1 &&
+                body.m_Functions[0].m_Body->m_Statements.front()->m_Kind == Agni::Stmt::Return &&
+                statements.m_Diagnostics.size() == 2 && statements.m_Diagnostics[0].m_Code == "E0004" &&
+                At(statements.m_Diagnostics[0].m_Span, 40, 41) && statements.m_Diagnostics[1].m_Code == "E0106" &&
+                At(statements.m_Diagnostics[1].m_Span, 45, 46),
+            "continue after comparison and assignment errors");
+
+    Agni::Source nested{"nested.agni",
+                        "module demo; fn first() { return if a { let x = ; 1 } "
+                        "else { 2 }; } fn next() {}",
+                        {}};
+    std::vector<Agni::Token> nestedTokens;
+    Agni::Module arms;
+    Require(Agni::TryLex(nested, nestedTokens) && Agni::TryParse(nested, nestedTokens, arms),
+            "parse nested recovery fixture");
+    const auto& statement = arms.m_Functions.at(0).m_Body->m_Statements.at(0);
+    Require(statement->m_Expr && At(statement->m_Expr->m_Span, 33, 64) && arms.m_Functions.at(1).m_Name == "next" &&
+                nested.m_Diagnostics.size() == 1 && At(nested.m_Diagnostics.front().m_Span, 48, 49),
+            "retain tail expression after if-arm recovery");
+}
+
+void CheckRecoveryLimit()
+{
+    struct RestoreLimit
+    {
+        std::size_t m_Saved = Agni::ErrorLimit();
+        ~RestoreLimit()
+        {
+            Agni::SetErrorLimit(m_Saved);
+        }
+    } restore;
+    Agni::SetErrorLimit(1);
+    auto stopped = [](Agni::Source& source)
+    {
+        std::vector<Agni::Token> tokens;
+        Agni::Module module;
+        Require(Agni::TryLex(source, tokens) && !Agni::TryParse(source, tokens, module), "fatal parse resumed");
+    };
+    Agni::Source statement{"limit.agni", "module demo; fn broken() { let x = ; } fn next() {}", {}};
+    stopped(statement);
+    Require(statement.m_Diagnostics.size() == 2 && statement.m_Diagnostics[0].m_Code == "E0003" &&
+                At(statement.m_Diagnostics[0].m_Span, 35, 36) && statement.m_Diagnostics[1].m_Code == "E0002" &&
+                At(statement.m_Diagnostics[1].m_Span, 37, 38),
+            "statement cutoff reports at next token");
+    Agni::Source member{"limit.agni", "module demo; interface I { fn bad(:i32); fn good(); } fn next() {}", {}};
+    stopped(member);
+    Require(member.m_Diagnostics.size() == 2 && member.m_Diagnostics[0].m_Code == "E0003" &&
+                At(member.m_Diagnostics[0].m_Span, 34, 35) && member.m_Diagnostics[1].m_Code == "E0002" &&
+                At(member.m_Diagnostics[1].m_Span, 34, 35),
+            "member cutoff precedes resynchronization");
+    Agni::Source fatal{
+        "fatal.agni", R"(module demo; bench "probe"(b: &mut test::Bencher) { yield 1; } fn next() {})", {}};
+    stopped(fatal);
+    Require(fatal.m_Diagnostics.size() == 1 && fatal.m_Diagnostics[0].m_Code == "E0901" &&
+                At(fatal.m_Diagnostics[0].m_Span, 52, 57),
+            "fatal diagnostics take precedence over the cutoff");
+}
+
+void CheckNesting()
+{
+    const auto k_Limit = Agni::GetDepthLimits().m_Nesting;
+    Agni::Source source{"depth.agni",
+                        "module demo; fn f() { let x = " + std::string(k_Limit + 5, '(') + "1" +
+                            std::string(k_Limit + 5, ')') + "; }",
+                        {}};
+    std::vector<Agni::Token> tokens;
+    Agni::Module module;
+    Require(Agni::TryLex(source, tokens) && !Agni::TryParse(source, tokens, module), "accepted excessive nesting");
+    const auto& error = source.m_Diagnostics.at(0);
+    Require(error.m_Code == "E0002" && At(error.m_Span, k_Limit + 28, k_Limit + 29) &&
+                error.m_Message ==
+                    "nesting exceeds the compiler's stack-derived limit of " + std::to_string(k_Limit) + " levels",
+            "stack-derived rejection boundary");
+}
+} // namespace
+
+void CheckParserContracts()
+{
+    CheckScanReport();
+    CheckInterpolation();
+    CheckLazyBodies();
+    CheckEntry();
+    CheckRecovery();
+    CheckRecoverySites();
+    CheckRecoveryLimit();
+    CheckNesting();
 }

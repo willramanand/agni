@@ -51,57 +51,57 @@ Json Server::DocumentSymbols(Document& document) const {
   std::map<std::string, Json> structures;
   std::vector<std::string> structure_order;
   auto symbols = Json::Array();
-  for (const auto& structure : module.structures) {
-    const auto names = KeywordPath(text, structure.span, "struct");
-    auto item = Symbol(structure.name, 23, "", lines, structure.span,
+  for (const auto& structure : module.m_Structures) {
+    const auto names = KeywordPath(text, structure.m_Span, "struct");
+    auto item = Symbol(structure.m_Name, 23, "", lines, structure.m_Span,
                        names.empty() ? Span{} : names.front(), utf8_);
     auto children = Json::Array();
-    for (const auto& field : structure.fields) {
+    for (const auto& field : structure.m_Fields) {
       children.Push(
-          Symbol(field.name, 8, display_type(field.type), lines, field.span,
-                 IdentifierSpan(text, field.span, field.name), utf8_));
+          Symbol(field.m_Name, 8, DisplayType(field.m_Type), lines, field.m_Span,
+                 IdentifierSpan(text, field.m_Span, field.m_Name), utf8_));
     }
     item.Set("children", std::move(children));
-    structure_order.push_back(structure.name);
-    structures.emplace(structure.name, std::move(item));
+    structure_order.push_back(structure.m_Name);
+    structures.emplace(structure.m_Name, std::move(item));
   }
   // c-c5g-ed (D486, D-C101): enums are built before functions so `drop fn
   // Opt(..)` nests under its enum as `drop`, like a struct destructor.
   std::map<std::string, Json> enumerations;
   std::vector<std::string> enumeration_order;
-  for (const auto& enumeration : module.enumerations) {
-    const auto names = KeywordPath(text, enumeration.span, "enum");
-    auto item = Symbol(enumeration.name, 10, "", lines, enumeration.span,
+  for (const auto& enumeration : module.m_Enumerations) {
+    const auto names = KeywordPath(text, enumeration.m_Span, "enum");
+    auto item = Symbol(enumeration.m_Name, 10, "", lines, enumeration.m_Span,
                        names.empty() ? Span{} : names.front(), utf8_);
     auto children = Json::Array();
-    for (const auto& variant : enumeration.variants) {
-      children.Push(Symbol(variant.name, 22, "", lines, variant.span,
-                           IdentifierSpan(text, variant.span, variant.name),
+    for (const auto& variant : enumeration.m_Variants) {
+      children.Push(Symbol(variant.m_Name, 22, "", lines, variant.m_Span,
+                           IdentifierSpan(text, variant.m_Span, variant.m_Name),
                            utf8_));
     }
     item.Set("children", std::move(children));
-    enumeration_order.push_back(enumeration.name);
-    enumerations.emplace(enumeration.name, std::move(item));
+    enumeration_order.push_back(enumeration.m_Name);
+    enumerations.emplace(enumeration.m_Name, std::move(item));
   }
-  for (const auto& function : module.functions) {
-    if (function.test) {
+  for (const auto& function : module.m_Functions) {
+    if (function.m_Test) {
       // L3 (D637): the outline shows `test "name"`, selected at the `test`
       // keyword.
-      const Span keyword{function.span.m_Start, function.span.m_Start + 4};
-      symbols.Push(Symbol("test \"" + function.test_name + '"', 12,
-                          function.test_panics.empty()
+      const Span keyword{function.m_Span.m_Start, function.m_Span.m_Start + 4};
+      symbols.Push(Symbol("test \"" + function.m_TestName + '"', 12,
+                          function.m_TestPanics.empty()
                               ? "test"
-                              : "test panics " + function.test_panics,
-                          lines, function.span, keyword, utf8_));
+                              : "test panics " + function.m_TestPanics,
+                          lines, function.m_Span, keyword, utf8_));
       continue;
     }
-    const auto names = KeywordPath(text, function.span, "fn");
-    if (!function.destructor_target.empty()) {
+    const auto names = KeywordPath(text, function.m_Span, "fn");
+    if (!function.m_DestructorTarget.empty()) {
       // c-raw-mem-ed4: `drop fn Holder(..)` nests under its struct as `drop`
       // (D480: a generic struct's destructor runs per instance).
-      auto owner = structures.find(function.destructor_target);
+      auto owner = structures.find(function.m_DestructorTarget);
       if (owner == structures.end()) {
-        owner = enumerations.find(function.destructor_target);
+        owner = enumerations.find(function.m_DestructorTarget);
         if (owner == enumerations.end()) {
           continue;
         }
@@ -112,20 +112,20 @@ Json Server::DocumentSymbols(Document& document) const {
           rebuilt.Push(child);
         }
       }
-      rebuilt.Push(Symbol("drop", 6, "drop fn " + function.destructor_target,
-                          lines, function.span,
+      rebuilt.Push(Symbol("drop", 6, "drop fn " + function.m_DestructorTarget,
+                          lines, function.m_Span,
                           names.empty() ? Span{} : names.back(), utf8_));
       owner->second.Set("children", std::move(rebuilt));
       continue;
     }
-    const auto dot = function.name.find('.');
+    const auto dot = function.m_Name.find('.');
     // A placeholder's signature did not parse (D227): no detail to show.
     auto detail =
-        function.placeholder ? std::string() : display_function(function);
+        function.m_Placeholder ? std::string() : DisplayFunction(function);
     if (dot != std::string::npos) {
-      auto owner = structures.find(function.name.substr(0, dot));
+      auto owner = structures.find(function.m_Name.substr(0, dot));
       auto item =
-          Symbol(function.name.substr(dot + 1), 6, detail, lines, function.span,
+          Symbol(function.m_Name.substr(dot + 1), 6, detail, lines, function.m_Span,
                  names.empty() ? Span{} : names.back(), utf8_);
       if (owner != structures.end()) {
         // Children are rebuilt below; Json exposes no mutable element access.
@@ -138,89 +138,89 @@ Json Server::DocumentSymbols(Document& document) const {
         rebuilt.Push(std::move(item));
         owner->second.Set("children", std::move(rebuilt));
       } else {
-        item = Symbol(function.name, 6, detail, lines, function.span,
+        item = Symbol(function.m_Name, 6, detail, lines, function.m_Span,
                       names.empty() ? Span{} : names.back(), utf8_);
         symbols.Push(std::move(item));
       }
       continue;
     }
-    symbols.Push(Symbol(function.name, 12, detail, lines, function.span,
+    symbols.Push(Symbol(function.m_Name, 12, detail, lines, function.m_Span,
                         names.empty() ? Span{} : names.back(), utf8_));
   }
   for (const auto& name : enumeration_order) {
     symbols.Push(std::move(enumerations.at(name)));
   }
-  for (const auto& constant : module.constants) {
-    if (constant.name.starts_with('$')) {
+  for (const auto& constant : module.m_Constants) {
+    if (constant.m_Name.starts_with('$')) {
       continue;  // RF1.a: a field default's hidden constant
     }
-    const auto names = KeywordPath(text, constant.span, "const");
-    symbols.Push(Symbol(constant.name, 14, display_type(constant.type), lines,
-                        constant.span, names.empty() ? Span{} : names.front(),
+    const auto names = KeywordPath(text, constant.m_Span, "const");
+    symbols.Push(Symbol(constant.m_Name, 14, DisplayType(constant.m_Type), lines,
+                        constant.m_Span, names.empty() ? Span{} : names.front(),
                         utf8_));
   }
   // Module storage (`static`, `thread_local static`, module / extern `let` /
   // `var`): Variable.
-  for (const auto& global : module.globals) {
-    const char* keyword = global.is_static         ? "static"
-                          : global.mutable_binding ? "var"
+  for (const auto& global : module.m_Globals) {
+    const char* keyword = global.m_IsStatic         ? "static"
+                          : global.m_MutableBinding ? "var"
                                                    : "let";
-    const auto names = KeywordPath(text, global.span, keyword);
-    const auto& shown = global.annotation ? *global.annotation : global.type;
-    symbols.Push(Symbol(global.name, 13, display_type(shown), lines,
-                        global.span, names.empty() ? Span{} : names.front(),
+    const auto names = KeywordPath(text, global.m_Span, keyword);
+    const auto& shown = global.m_Annotation ? *global.m_Annotation : global.m_Type;
+    symbols.Push(Symbol(global.m_Name, 13, DisplayType(shown), lines,
+                        global.m_Span, names.empty() ? Span{} : names.front(),
                         utf8_));
   }
   // IS1 C3: conformance statements (`u32 impl Hash;`, kind Interface, named by
   // the line) and associated definitions (`type T.Name = X;`, kind
   // TypeParameter, named `T.Name`).
-  for (const auto& c : module.conformances) {
-    if (!c.statement || c.target_span.m_End <= c.target_span.m_Start) {
+  for (const auto& c : module.m_Conformances) {
+    if (!c.m_Statement || c.m_TargetSpan.m_End <= c.m_TargetSpan.m_Start) {
       continue;
     }
-    const auto semicolon = text.find(';', c.span.m_End);
-    const Span range{c.target_span.m_Start, semicolon == std::string::npos
-                                              ? c.span.m_End
+    const auto semicolon = text.find(';', c.m_Span.m_End);
+    const Span range{c.m_TargetSpan.m_Start, semicolon == std::string::npos
+                                              ? c.m_Span.m_End
                                               : semicolon + 1};
     symbols.Push(Symbol(
-        display_type(c.target) + " impl " + display_type(c.interface_type), 11,
-        "", lines, range, c.target_span, utf8_));
+        DisplayType(c.m_Target) + " impl " + DisplayType(c.m_InterfaceType), 11,
+        "", lines, range, c.m_TargetSpan, utf8_));
   }
-  for (const auto& definition : module.associated_definitions) {
-    const auto equals = text.find('=', definition.span.m_Start);
+  for (const auto& definition : module.m_AssociatedDefinitions) {
+    const auto equals = text.find('=', definition.m_Span.m_Start);
     Span name{};
-    if (equals != std::string::npos && equals < definition.span.m_End) {
+    if (equals != std::string::npos && equals < definition.m_Span.m_End) {
       auto stop = equals;
-      while (stop > definition.span.m_Start &&
+      while (stop > definition.m_Span.m_Start &&
              std::isspace(static_cast<unsigned char>(text[stop - 1]))) {
         --stop;
       }
       name = {
-          stop - std::min(stop - definition.span.m_Start, definition.name.size()),
+          stop - std::min(stop - definition.m_Span.m_Start, definition.m_Name.size()),
           stop};
     }
-    symbols.Push(Symbol(display_type(definition.owner) + "." + definition.name,
-                        26, "= " + display_type(definition.type), lines,
-                        definition.span, name, utf8_));
+    symbols.Push(Symbol(DisplayType(definition.m_Owner) + "." + definition.m_Name,
+                        26, "= " + DisplayType(definition.m_Type), lines,
+                        definition.m_Span, name, utf8_));
   }
   // c-static-assert-ed3: module-level `static_assert(cond, "message");` items,
   // named by their message (the condition is often long), kind Constant like a
   // const item.
-  for (const auto& item : module.static_asserts) {
-    const auto& assertion = item.expr;
+  for (const auto& item : module.m_StaticAsserts) {
+    const auto& assertion = item.m_Expr;
     if (!assertion) {
       continue;
     }
     std::string detail;
-    if (assertion->args.size() == 2 && assertion->args[1] &&
-        assertion->args[1]->literal == Expr::Literal::Text) {
-      detail = "\"" + assertion->args[1]->text + "\"";
+    if (assertion->m_Args.size() == 2 && assertion->m_Args[1] &&
+        assertion->m_Args[1]->m_Literal == Expr::Literal::Text) {
+      detail = "\"" + assertion->m_Args[1]->m_Text + "\"";
     }
-    const auto start = assertion->span.m_Start;
+    const auto start = assertion->m_Span.m_Start;
     const Span keyword = text.compare(start, 13, "static_assert") == 0
                              ? Span{start, start + 13}
                              : Span{start, start};
-    symbols.Push(Symbol("static_assert", 14, detail, lines, assertion->span,
+    symbols.Push(Symbol("static_assert", 14, detail, lines, assertion->m_Span,
                         keyword, utf8_));
   }
   for (const auto& name : structure_order) {
@@ -231,7 +231,7 @@ Json Server::DocumentSymbols(Document& document) const {
       module_names.empty()
           ? Span{}
           : Span{module_names.front().m_Start, module_names.back().m_End};
-  auto root = Symbol(display_type(Type{module.name}), 2, "", lines,
+  auto root = Symbol(DisplayType(Type{module.m_Name}), 2, "", lines,
                      {0, text.size()}, module_name, utf8_);
   root.Set("children", std::move(symbols));
   document.symbols = Json::Array().Push(std::move(root));
