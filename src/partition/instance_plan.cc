@@ -90,6 +90,86 @@ void PlaceInstances(Program& program, Partition& result,
 }
 
 namespace {
+// Visit nested calls in first-use order. Under reachability pruning a
+// generic destructor can create new instances during this traversal.
+template <typename Discover>
+void PlaceRoots(Partition& result, Cgu& cgu, const Instantiator& instantiator,
+                std::vector<size_t>& roots, Discover discover) {
+  std::vector<bool> placed(result.instances.size(), false);
+  std::vector<size_t> order;
+  std::set<size_t> providers;
+  std::set<std::string> layout_types;
+  for (size_t at = 0; at < roots.size(); ++at) {
+    const size_t index = roots[at];
+    if (index >= placed.size()) {
+      placed.resize(result.instances.size(), false);
+    }
+    if (placed[index]) {
+      continue;
+    }
+    placed[index] = true;
+    order.push_back(index);
+    providers.insert(instantiator.owners_[index]);
+    if ((cgu.whole_program || instantiator.owners_[index] != cgu.unit) &&
+        index < instantiator.templates_.size() &&
+        instantiator.templates_[index]) {
+      cgu.generic_providers.emplace_back(instantiator.owners_[index],
+                                         instantiator.templates_[index]);
+    }
+    for (const auto& argument : instantiator.args_of_[index]) {
+      CollectNamedTypes(argument, layout_types);
+    }
+    providers.insert(instantiator.callee_units_[index].begin(),
+                     instantiator.callee_units_[index].end());
+    for (size_t callee : instantiator.callees_[index]) {
+      roots.push_back(callee);
+    }
+    discover(index);
+  }
+  SortUniqueGenericProviders(cgu.generic_providers);
+  // P2 b7 (D-P2.49): owned instances live in the instance shards; this CGU
+  // only declares the ones it calls. Its key keeps the providers and layouts
+  // below (coarse: the declarations need only the generics' signatures,
+  // D-P2.51).
+  if (!result.instances_owned) {
+    for (size_t index : order) {
+      cgu.fns.push_back(
+          {result.instance_units[index], result.instances[index].get()});
+    }
+    result.instances_placed += order.size();
+  }
+  for (size_t unit : providers) {
+    if (cgu.whole_program || unit != cgu.unit) {
+      cgu.providers.push_back(unit);
+    }
+  }
+  cgu.layout_types.assign(layout_types.begin(), layout_types.end());
+}
+
+void FinishPlacement(Program& program, Instantiator& instantiator,
+                     Partition& result, InstanceCheck& check,
+                     uint64_t* borrow_work) {
+  // P2 a4: each instance's own layout roots, for a CGU that imports it
+  // (copy_key).
+  result.instance_layout_types.resize(result.instances.size());
+  for (size_t i = 0;
+       i < result.instances.size() && i < instantiator.args_of_.size(); ++i) {
+    std::set<std::string> names;
+    for (const auto& argument : instantiator.args_of_[i]) {
+      CollectNamedTypes(argument, names);
+    }
+    result.instance_layout_types[i].assign(names.begin(), names.end());
+  }
+  instantiator.FinishFrameLayouts();
+  if (result.instances_owned) {
+    AssignInstanceShards(program, instantiator, result);
+  }
+  for (const auto& f : result.instances) {
+    result.functions.emplace(f->link_name, f.get());
+  }
+  check(program, instantiator, result, borrow_work);
+}
+
 void PlaceInstancesIn(Program& program, Partition& result,
                       InstanceCounters counters, InstanceCheck& check) {
   AstArenaScope arena_scope(ensure_arena(result).get());
@@ -238,75 +318,10 @@ void PlaceInstancesIn(Program& program, Partition& result,
                                    instantiator.UnitDeclaring(call->generic)));
     }
     own_roots(c, roots);
-    // The closure over nested instance calls, in first-use order.
-    std::vector<bool> placed(result.instances.size(), false);
-    std::vector<size_t> order;
-    std::set<size_t> providers;
-    // PF1.a (P-008): the nominal types the instances' arguments name, so the
-    // CGU's key folds their transitive layout (a private struct in
-    // `ArrayList<S>` changes the clone's code).
-    std::set<std::string> layout_types;
-    for (size_t at = 0; at < roots.size(); ++at) {
-      const size_t index = roots[at];
-      if (placed[index]) {
-        continue;
-      }
-      placed[index] = true;
-      order.push_back(index);
-      providers.insert(instantiator.owners_[index]);
-      if ((cgu.whole_program || instantiator.owners_[index] != cgu.unit) &&
-          index < instantiator.templates_.size() &&
-          instantiator.templates_[index]) {
-        cgu.generic_providers.emplace_back(instantiator.owners_[index],
-                                           instantiator.templates_[index]);
-      }
-      for (const auto& argument : instantiator.args_of_[index]) {
-        CollectNamedTypes(argument, layout_types);
-      }
-      providers.insert(instantiator.callee_units_[index].begin(),
-                       instantiator.callee_units_[index].end());
-      for (size_t callee : instantiator.callees_[index]) {
-        roots.push_back(callee);
-      }
-    }
-    SortUniqueGenericProviders(cgu.generic_providers);
-    // P2 b7 (D-P2.49): owned instances live in the instance shards; this CGU
-    // only declares the ones it calls. Its key keeps the providers and layouts
-    // below (coarse: the declarations need only the generics' signatures,
-    // D-P2.51).
-    if (!result.instances_owned) {
-      for (size_t index : order) {
-        cgu.fns.push_back(
-            {result.instance_units[index], result.instances[index].get()});
-      }
-      result.instances_placed += order.size();
-    }
-    for (size_t unit : providers) {
-      if (cgu.whole_program || unit != cgu.unit) {
-        cgu.providers.push_back(unit);
-      }
-    }
-    cgu.layout_types.assign(layout_types.begin(), layout_types.end());
+
+    PlaceRoots(result, cgu, instantiator, roots, [](size_t) {});
   }
-  // P2 a4: each instance's own layout roots, for a CGU that imports it
-  // (copy_key).
-  result.instance_layout_types.resize(result.instances.size());
-  for (size_t i = 0;
-       i < result.instances.size() && i < instantiator.args_of_.size(); ++i) {
-    std::set<std::string> names;
-    for (const auto& argument : instantiator.args_of_[i]) {
-      CollectNamedTypes(argument, names);
-    }
-    result.instance_layout_types[i].assign(names.begin(), names.end());
-  }
-  instantiator.FinishFrameLayouts();
-  if (result.instances_owned) {
-    AssignInstanceShards(program, instantiator, result);
-  }
-  for (const auto& f : result.instances) {
-    result.functions.emplace(f->link_name, f.get());
-  }
-  check(program, instantiator, result, nullptr);
+  FinishPlacement(program, instantiator, result, check, nullptr);
 }
 }  // namespace
 
@@ -499,71 +514,14 @@ void FinalizeReachableInstances(Program& program, Partition& result,
           WalkStmt(*function->body, visit);
         }
       }
-      std::vector<bool> placed(result.instances.size(), false);
-      std::vector<size_t> order;
-      std::set<size_t> providers;
-      std::set<std::string> layout_types;
-      for (size_t at = 0; at < roots.size(); ++at) {
-        const size_t index = roots[at];
-        if (index >= placed.size()) {
-          placed.resize(result.instances.size(), false);
-        }
-        if (placed[index]) {
-          continue;
-        }
-        placed[index] = true;
-        order.push_back(index);
-        providers.insert(instantiator.owners_[index]);
-        if ((cgu.whole_program || instantiator.owners_[index] != cgu.unit) &&
-            index < instantiator.templates_.size() &&
-            instantiator.templates_[index]) {
-          cgu.generic_providers.emplace_back(instantiator.owners_[index],
-                                             instantiator.templates_[index]);
-        }
-        for (const auto& argument : instantiator.args_of_[index]) {
-          CollectNamedTypes(argument, layout_types);
-        }
-        providers.insert(instantiator.callee_units_[index].begin(),
-                         instantiator.callee_units_[index].end());
-        for (size_t callee : instantiator.callees_[index]) {
-          roots.push_back(callee);
-        }
+
+      PlaceRoots(result, cgu, instantiator, roots, [&](size_t index) {
         CollectGenericDestructorsForFn(
             program, *result.instances[index], result.instance_units[index],
             plan.reach, replay, instantiator, seen_nominals, roots);
-      }
-      SortUniqueGenericProviders(cgu.generic_providers);
-      if (!result.instances_owned) {
-        for (size_t index : order) {
-          cgu.fns.push_back(
-              {result.instance_units[index], result.instances[index].get()});
-        }
-        result.instances_placed += order.size();
-      }
-      for (size_t unit : providers) {
-        if (cgu.whole_program || unit != cgu.unit) {
-          cgu.providers.push_back(unit);
-        }
-      }
-      cgu.layout_types.assign(layout_types.begin(), layout_types.end());
+      });
     }
-    result.instance_layout_types.resize(result.instances.size());
-    for (size_t i = 0;
-         i < result.instances.size() && i < instantiator.args_of_.size(); ++i) {
-      std::set<std::string> names;
-      for (const auto& argument : instantiator.args_of_[i]) {
-        CollectNamedTypes(argument, names);
-      }
-      result.instance_layout_types[i].assign(names.begin(), names.end());
-    }
-    instantiator.FinishFrameLayouts();
-    if (result.instances_owned) {
-      AssignInstanceShards(program, instantiator, result);
-    }
-    for (const auto& f : result.instances) {
-      result.functions.emplace(f->link_name, f.get());
-    }
-    check(program, instantiator, result, borrow_work);
+    FinishPlacement(program, instantiator, result, check, borrow_work);
   };
   if (program.units.empty()) {
     finalize();
