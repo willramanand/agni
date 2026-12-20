@@ -9,7 +9,7 @@
 #include <vector>
 
 #include "backend/llvm/llvm_api.h"
-#include "target.hpp"
+#include "target/object_format.h"
 
 namespace crux {
 
@@ -29,10 +29,10 @@ namespace llvm_internal {
 // section is a fatal "segment,section" specifier error.
 void FunctionSections(const LlvmApi& api, LLVMModuleRef module,
                       ObjectFormat format) {
-  if (format == ObjectFormat::mach_o) {
+  if (format == ObjectFormat::kMachO) {
     return;
   }
-  const bool coff = format == ObjectFormat::coff;
+  const bool coff = format == ObjectFormat::kCoff;
   for (LLVMValueRef fn = api.LLVMGetFirstFunction(module); fn;
        fn = api.LLVMGetNextFunction(fn)) {
     if (api.LLVMIsDeclaration(fn) || api.LLVMGetComdat(fn)) {

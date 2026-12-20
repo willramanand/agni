@@ -21,7 +21,7 @@
 #include "platform/crash.h"
 #include "platform/environment.h"
 #include "support/tool_name.h"
-#include "target.hpp"
+#include "target/object_format.h"
 
 namespace crux {
 
@@ -154,7 +154,7 @@ EmitResult EmitObject(LLVMModuleRef module, const EmitOptions& options,
     pipeline += ",sancov-module";
   }
   if (options.address_sanitizer) {
-    if (object_format(options.triple) == ObjectFormat::coff) {
+    if (ObjectFormatForTriple(options.triple) == ObjectFormat::kCoff) {
       InitializeCoffAsanOptions(api);
     }
     pipeline += ",asan";
@@ -181,7 +181,8 @@ EmitResult EmitObject(LLVMModuleRef module, const EmitOptions& options,
         options.triple.find("linux") != std::string::npos) {
       llvm_internal::CtorsToInitArray(api, module);
     }
-    llvm_internal::FunctionSections(api, module, object_format(options.triple));
+    llvm_internal::FunctionSections(api, module,
+                                    ObjectFormatForTriple(options.triple));
   }
   if (options.verify_after_passes) {
     char* verify_message = nullptr;

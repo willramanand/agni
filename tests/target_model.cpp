@@ -6,6 +6,7 @@
 #include "syntax/parser.h"
 #include "syntax/selection.h"
 #include "target.hpp"
+#include "target/object_format.h"
 
 #include <cstdio>
 #include <filesystem>
@@ -98,14 +99,14 @@ void run() {
          {"x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc", "x86_64-w64-windows-gnu",
           "x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu", "x86_64-apple-darwin-elf",
           "x86_64-windowsx-linux-gnu"}) {
-        require(triple_has_comdats(triple), "COFF and ELF triples have COMDATs");
+        require(TripleHasComdats(triple), "COFF and ELF triples have COMDATs");
     }
     for (const char* triple : {"arm64-apple-darwin", "x86_64-apple-darwin",
                                "x86_64-apple-macosx14.0", "aarch64-unknown-ios17"}) {
-        require(!triple_has_comdats(triple), "Mach-O triples have no COMDATs");
+        require(!TripleHasComdats(triple), "Mach-O triples have no COMDATs");
     }
     for (const auto& target : all) {
-        require(triple_has_comdats(target.llvm_triple) != (std::string_view(target.os) == "macos"),
+        require(TripleHasComdats(target.llvm_triple) != (std::string_view(target.os) == "macos"),
                 "every macOS profile and only those lack COMDATs");
     }
     // R10: `--cpu=native`, `-O3`, and LLVM pass/MC nested timing stages.

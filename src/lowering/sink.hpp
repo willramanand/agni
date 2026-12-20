@@ -6,7 +6,7 @@
 // the textual IR; a Sink that builds LLVM objects implements the same interface (fast-builds
 // P1b step 10). Refs belong to the Sink that made them.
 #include "lowering/builder.hpp"
-#include "target.hpp"
+#include "target/object_format.h"
 
 #include <deque>
 #include <sstream>
@@ -231,7 +231,7 @@ class TextSink final : public Sink {
     // left out).
     explicit TextSink(IrTypes& types, std::string datalayout = {}, std::string triple = {})
         : types(types), datalayout(std::move(datalayout)), triple(std::move(triple)),
-          comdats(triple_has_comdats(this->triple)) {}
+          comdats(TripleHasComdats(this->triple)) {}
     // The module text: header, globals, the runtime's declarations, declarations, code.
     std::string finish() const;
     // The module text so far, by section.

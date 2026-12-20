@@ -14,6 +14,7 @@
 #include "platform/subprocess.h"
 #include "platform/tool_state.h"
 #include "target.hpp"
+#include "target/object_format.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -103,14 +104,14 @@ void emit_link_run(const crux::LlvmApi& api, bool optimize) {
 // with one defined function for each format, x86_64 and (H7.0b) aarch64: a Mach-O triple must not
 // take the ELF `.text.<fn>` branch (fatal "segment,section" error).
 void emit_each_object_format(const crux::LlvmApi& api) {
-    require(crux::object_format("x86_64-pc-windows-msvc") == crux::ObjectFormat::coff, "msvc");
-    require(crux::object_format("x86_64-w64-windows-gnu") == crux::ObjectFormat::coff, "mingw");
-    require(crux::object_format("x86_64-unknown-linux-gnu") == crux::ObjectFormat::elf, "linux");
-    require(crux::object_format("x86_64-apple-darwin") == crux::ObjectFormat::mach_o, "darwin");
-    require(crux::object_format("arm64-apple-darwin") == crux::ObjectFormat::mach_o, "arm64");
-    require(crux::object_format("x86_64-apple-macosx14.0") == crux::ObjectFormat::mach_o, "macosx");
-    require(crux::object_format("x86_64-pc-windows-elf") == crux::ObjectFormat::elf, "win elf");
-    require(crux::object_format("x86_64-windowsx-linux-gnu") == crux::ObjectFormat::elf,
+    require(crux::ObjectFormatForTriple("x86_64-pc-windows-msvc") == crux::ObjectFormat::kCoff, "msvc");
+    require(crux::ObjectFormatForTriple("x86_64-w64-windows-gnu") == crux::ObjectFormat::kCoff, "mingw");
+    require(crux::ObjectFormatForTriple("x86_64-unknown-linux-gnu") == crux::ObjectFormat::kElf, "linux");
+    require(crux::ObjectFormatForTriple("x86_64-apple-darwin") == crux::ObjectFormat::kMachO, "darwin");
+    require(crux::ObjectFormatForTriple("arm64-apple-darwin") == crux::ObjectFormat::kMachO, "arm64");
+    require(crux::ObjectFormatForTriple("x86_64-apple-macosx14.0") == crux::ObjectFormat::kMachO, "macosx");
+    require(crux::ObjectFormatForTriple("x86_64-pc-windows-elf") == crux::ObjectFormat::kElf, "win elf");
+    require(crux::ObjectFormatForTriple("x86_64-windowsx-linux-gnu") == crux::ObjectFormat::kElf,
             "component match");
     struct Case {
         const char* triple;

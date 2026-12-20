@@ -12,6 +12,7 @@
 #include "backend/llvm/sink_support.h"
 #include "lowering/builder.hpp"
 #include "target.hpp"
+#include "target/object_format.h"
 
 namespace crux {
 
@@ -25,7 +26,7 @@ LlvmSink::LlvmSink(const LlvmApi& llvm, LLVMContextRef llvm_context,
       resources_(llvm),
       keep_names_(keep_value_names) {
   codeview_ = std::string_view(target.os) == "windows";
-  comdats_ = triple_has_comdats(target.llvm_triple);
+  comdats_ = TripleHasComdats(target.llvm_triple);
   if (!keep_names_) {
     api_.LLVMContextSetDiscardValueNames(context_, 1);
   }

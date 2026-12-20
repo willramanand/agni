@@ -3,7 +3,7 @@
 
 #include <llvm-c/Types.h>
 
-#include "target.hpp"
+#include "target/object_format.h"
 
 namespace crux {
 
