@@ -19,7 +19,12 @@ src/bind_c/manifest.cpp,src/bind_c/manifest.cpp,ffi/bind_c,src/ffi/bind_c/manife
 src/bind_c/manifest.hpp,src/bind_c/manifest.hpp,ffi/bind_c,src/ffi/bind_c/manifest.h,3,all,,relocate or retain
 src/bind_c/overlay.cpp,src/bind_c/overlay.cpp,ffi/bind_c,src/ffi/bind_c/overlay.cc,3,all,agni,relocate or retain
 src/bind_c/overlay.hpp,src/bind_c/overlay.hpp,ffi/bind_c,src/ffi/bind_c/overlay.h,3,all,,relocate or retain
-src/body_result.hpp,src/body_result.hpp,sema,src/sema/body_result.h,6,all,,relocate or retain
+src/body_result.hpp,src/sema/body/task_plan.h,sema,src/sema/body/task_plan.h,6,all,,Per function task plan
+src/body_result.hpp,src/sema/body/task_plan.cc,sema,src/sema/body/task_plan.cc,6,all,crux_frontend,Per function task plan
+src/body_result.hpp,src/sema/body/result.h,sema,src/sema/body/result.h,6,all,,Per function result
+src/body_result.hpp,src/sema/body/merge.h,sema,src/sema/body/merge.h,6,all,,Per function merge
+src/body_result.hpp,src/sema/body/merge.cc,sema,src/sema/body/merge.cc,6,all,crux_frontend,Per function merge
+src/body_result.hpp,src/sema/body/dispatch.h,sema,src/sema/body/dispatch.h,6,all,,Per function dispatch
 src/bootstrap.cpp,src/bootstrap.cpp,cli,src/cli/bootstrap_main.cc,5,all,agni_bootstrap,relocate or retain
 src/builtin_roles.hpp,src/language/builtin_roles.h,language,src/language/builtin_roles.h,3,all,,relocate or retain
 src/c_header.cpp,src/c_header.cpp,ffi,src/ffi/c_header.cc,3,all,crux_frontend,relocate or retain

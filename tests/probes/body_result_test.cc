@@ -1,4 +1,7 @@
-#include "body_result.hpp"
+#include "sema/body/dispatch.h"
+#include "sema/body/merge.h"
+#include "sema/body/result.h"
+#include "sema/body/task_plan.h"
 
 #include <chrono>
 #include <cstdio>

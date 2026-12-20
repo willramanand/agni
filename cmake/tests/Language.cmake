@@ -192,7 +192,7 @@ add_test(NAME l7-10-callable-fails COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_C
   "$<TARGET_FILE:agni>")
 set_tests_properties(l7-10-callable-fails PROPERTIES LABELS fast TIMEOUT 300)
 add_executable(agni-body-result-probe tests/probes/body_result_test.cc)
-target_link_libraries(agni-body-result-probe PRIVATE crux_frontend crux_codegen crux_noop)
+target_link_libraries(agni-body-result-probe PRIVATE crux_frontend)
 add_test(NAME l4-10-body-result COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l4_10_body_result.py")
 set_tests_properties(l4-10-body-result PROPERTIES LABELS fast TIMEOUT 300
   ENVIRONMENT "AGNI_BUILD_DIR=$<TARGET_FILE_DIR:agni>;AGNI_FRONTEND_PROBE=$<TARGET_FILE:agni-body-result-probe>")
