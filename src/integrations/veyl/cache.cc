@@ -4,6 +4,7 @@
 #include <functional>
 #include <optional>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -20,7 +21,7 @@
 namespace crux::project {
 namespace fs = std::filesystem;
 using lsp::Json;
-using lsp::ParseJson;
+using lsp::TryParseJson;
 namespace veyl_cache {
 bool CompatibleVersion(const std::string& version) {
   const auto parsed = parse_semver(version);
@@ -111,7 +112,11 @@ std::filesystem::path AttachProjectCache(
     }
     RequireNoLinks(owner.root, pointer.lexically_relative(owner.root),
                    "Veyl build cache");
-    const auto published = ParseJson(ReadWholeFile(pointer, 16384));
+    const auto published_outcome = TryParseJson(ReadWholeFile(pointer, 16384));
+    if (!published_outcome.value) {
+      throw std::runtime_error(published_outcome.error);
+    }
+    const auto& published = *published_outcome.value;
     const auto revision = veyl_cache::Generation(cache, published, "revision");
     const auto sources = veyl_cache::Generation(cache, published, "sources");
     const auto sdk_version = published.StringAt("sdk_version");

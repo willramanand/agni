@@ -443,11 +443,4 @@ JsonParseOutcome TryParseJson(std::string_view input,
   }
   return {std::move(*parsed), {}};
 }
-Json ParseJson(std::string_view input, const JsonLimits& limits) {
-  auto parsed = JsonParser(input, limits).Run();
-  if (!parsed) {
-    throw JsonError(parsed.error());
-  }
-  return std::move(*parsed);
-}
 }  // namespace crux::lsp

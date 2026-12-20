@@ -67,7 +67,11 @@ std::optional<Json> Query(const fs::path& index, const NavigationQuery& query) {
     return std::nullopt;
   };
   try {
-    auto data = ParseJson(ReadWholeFile(index, 16 * size_t{1024} * 1024));
+    auto parsed = TryParseJson(ReadWholeFile(index, 16 * size_t{1024} * 1024));
+    if (!parsed.value) {
+      return std::nullopt;
+    }
+    auto& data = *parsed.value;
     const auto* symbols = data.Get("symbols");
     const auto* hashes = data.Get("sha256");
     if (data.IntegerAt("format") != 1 || !symbols || !symbols->IsArray() ||

@@ -182,12 +182,11 @@ std::string registry_whoami(const RegistryConfig& cfg, const std::string& token)
                             std::to_string(resp.status) + "): " + body_error_hint(resp));
     }
     try {
-        crux::lsp::Json j;
-        try {
-            j = crux::lsp::ParseJson(json_text_view(resp.body));
-        } catch (const crux::lsp::JsonError& err) {
-            fail("PKG0002", std::string("malformed JSON from registry owners: ") + err.what());
+        auto parsed = crux::lsp::TryParseJson(json_text_view(resp.body));
+        if (!parsed.value) {
+            fail("PKG0002", std::string("malformed JSON from registry owners: ") + parsed.error);
         }
+        const auto& j = *parsed.value;
         if (const auto* login = j.StringAt("github_login"); login && !login->empty()) {
             return *login;
         }
@@ -373,12 +372,12 @@ std::string registry_login_browser(const RegistryConfig& cfg) {
         fail("PKG0002", "PKCE exchange failed (HTTP " + std::to_string(ex.status) +
                             "): " + body_error_hint(ex));
     }
-    crux::lsp::Json parsed;
-    try {
-        parsed = crux::lsp::ParseJson(json_text_view(ex.body));
-    } catch (const crux::lsp::JsonError& err) {
-        fail("PKG0002", std::string("malformed JSON from registry exchange: ") + err.what());
+    auto parsed_outcome = crux::lsp::TryParseJson(json_text_view(ex.body));
+    if (!parsed_outcome.value) {
+        fail("PKG0002",
+             std::string("malformed JSON from registry exchange: ") + parsed_outcome.error);
     }
+    const auto& parsed = *parsed_outcome.value;
     const auto* tok = parsed.StringAt("token");
     if (!tok || tok->empty()) {
         fail("PKG0002", "registry exchange response did not contain token");
@@ -399,13 +398,12 @@ std::string registry_login_device(const RegistryConfig& cfg) {
         fail("PKG0002", "device login start failed (HTTP " + std::to_string(start.status) +
                             "): " + body_error_hint(start));
     }
-    crux::lsp::Json sj;
-    try {
-        sj = crux::lsp::ParseJson(json_text_view(start.body));
-    } catch (const crux::lsp::JsonError& err) {
+    auto sj_outcome = crux::lsp::TryParseJson(json_text_view(start.body));
+    if (!sj_outcome.value) {
         fail("PKG0002",
-             std::string("malformed JSON from registry device flow start: ") + err.what());
+             std::string("malformed JSON from registry device flow start: ") + sj_outcome.error);
     }
+    const auto& sj = *sj_outcome.value;
     const auto* dev_code = sj.StringAt("device_code");
     const auto* user_code = sj.StringAt("user_code");
     const auto* verify_uri = sj.StringAt("verification_uri");
@@ -426,13 +424,12 @@ std::string registry_login_device(const RegistryConfig& cfg) {
             http_request("POST", cfg.api_url + "/auth/device/poll",
                          {{"Content-Type", "application/json"}}, &p_bytes, size_t{64} * 1024);
         if (poll.status == 200) {
-            crux::lsp::Json res;
-            try {
-                res = crux::lsp::ParseJson(json_text_view(poll.body));
-            } catch (const crux::lsp::JsonError& err) {
-                fail("PKG0002",
-                     std::string("malformed JSON from registry device flow poll: ") + err.what());
+            auto res_outcome = crux::lsp::TryParseJson(json_text_view(poll.body));
+            if (!res_outcome.value) {
+                fail("PKG0002", std::string("malformed JSON from registry device flow poll: ") +
+                                    res_outcome.error);
             }
+            const auto& res = *res_outcome.value;
             if (const auto* tok = res.StringAt("token"); tok && !tok->empty()) {
                 save_registry_token(cfg, *tok);
                 if (const auto* login = res.StringAt("github_login"); login && !login->empty()) {

@@ -496,18 +496,18 @@ std::string body_error_hint(const HttpResponse& resp) {
     }
     const std::string text(reinterpret_cast<const char*>(resp.body.data()),
                            std::min(resp.body.size(), size_t{4096}));
-    try {
-        const auto j = crux::lsp::ParseJson(text);
-        if (j.IsObject()) {
-            if (const auto* m = j.StringAt("message"); m && !m->empty()) {
-                return shown(*m);
-            }
-            if (const auto* e = j.StringAt("error"); e && !e->empty()) {
-                return shown(*e);
-            }
-        }
-    } catch (const crux::lsp::JsonError&) {
+    auto parsed = crux::lsp::TryParseJson(text);
+    if (!parsed.value) {
         return shown(text);
+    }
+    const auto& j = *parsed.value;
+    if (j.IsObject()) {
+        if (const auto* m = j.StringAt("message"); m && !m->empty()) {
+            return shown(*m);
+        }
+        if (const auto* e = j.StringAt("error"); e && !e->empty()) {
+            return shown(*e);
+        }
     }
     return shown(text);
 }
@@ -523,10 +523,11 @@ void hydrate_config_json(RegistryConfig& cfg, bool offline, bool allow_remote, b
 
     const auto apply_json = [&](const std::string& raw) -> bool {
         try {
-            const auto j = crux::lsp::ParseJson(raw);
-            if (!j.IsObject()) {
+            auto parsed = crux::lsp::TryParseJson(raw);
+            if (!parsed.value || !parsed.value->IsObject()) {
                 return false;
             }
+            const auto& j = *parsed.value;
             if (fill_api) {
                 if (const auto* api = j.StringAt("api"); api && !api->empty()) {
                     if (!valid_registry_url(*api)) {

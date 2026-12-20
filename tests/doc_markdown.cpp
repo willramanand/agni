@@ -13,6 +13,7 @@
 #include <fstream>
 #include <set>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 
 namespace {
@@ -29,7 +30,11 @@ int run(int argc, char** argv) {
     }
     std::stringstream text;
     text << in.rdbuf();
-    auto data = crux::lsp::ParseJson(text.str());
+    auto data_outcome = crux::lsp::TryParseJson(text.str());
+    if (!data_outcome.value) {
+        throw std::runtime_error(data_outcome.error);
+    }
+    auto& data = *data_outcome.value;
     Agni::Doc::MarkdownOptions options;
     for (const auto& name : data.Get("known")->Items()) {
         options.m_Known.insert(name.Text());

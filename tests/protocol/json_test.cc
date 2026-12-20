@@ -7,19 +7,26 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "support/json_escape/JsonEscape.hpp"
 
 namespace {
 using crux::lsp::Json;
-using crux::lsp::JsonError;
 using crux::lsp::JsonLimits;
 using crux::lsp::JsonParseOutcome;
-using crux::lsp::ParseJson;
 using crux::lsp::TryParseJson;
 
 void Require(bool pass, const char* message) {
   if (!pass) throw std::runtime_error(message);
+}
+
+Json ParseChecked(std::string_view input, const JsonLimits& limits = {}) {
+  auto outcome = TryParseJson(input, limits);
+  if (!outcome.value.has_value()) {
+    throw std::runtime_error(outcome.error);
+  }
+  return std::move(*outcome.value);
 }
 
 void RequireRejected(std::string_view input, std::string_view expected,
@@ -34,17 +41,6 @@ void RequireRejected(std::string_view input, std::string_view expected,
                              outcome.error + "] expected [" +
                              std::string(expected) + "]");
   }
-  try {
-    (void)ParseJson(input, limits);
-  } catch (const JsonError& e) {
-    if (std::string_view(e.what()) != expected) {
-      throw std::runtime_error("unexpected diagnostic: got [" +
-                               std::string(e.what()) + "] expected [" +
-                               std::string(expected) + "]");
-    }
-    return;
-  }
-  throw std::runtime_error("expected rejection: " + std::string(expected));
 }
 
 void CheckStrings() {
@@ -53,38 +49,38 @@ void CheckStrings() {
       R"("\u0000\u0008\u000c\n\r\t\"\\\u001f")";
   Require(Agni::Support::JsonString(raw) == kEscaped, "diagnostic escaping");
   Require(Json::String(raw).Dump() == kEscaped, "message escaping");
-  Require(ParseJson(kEscaped).Text() == raw, "escaped byte recovery");
+  Require(ParseChecked(kEscaped).Text() == raw, "escaped byte recovery");
   for (int c = 0; c < 128; ++c) {
     const std::string value(1, static_cast<char>(c));
     const auto encoding = Agni::Support::JsonString(value);
     Require(encoding == Json::String(value).Dump(), "string encoding mismatch");
-    Require(ParseJson(encoding).Text() == value, "round trip");
+    Require(ParseChecked(encoding).Text() == value, "round trip");
   }
-  Require(ParseJson(R"("\ud83d\ude80")").Text() == "\xf0\x9f\x9a\x80",
+  Require(ParseChecked(R"("\ud83d\ude80")").Text() == "\xf0\x9f\x9a\x80",
           "surrogate pair");
-  Require(ParseJson(R"("\ud800\udc00")").Text() == "\xf0\x90\x80\x80",
+  Require(ParseChecked(R"("\ud800\udc00")").Text() == "\xf0\x90\x80\x80",
           "surrogate lower bound");
-  Require(ParseJson(R"("\udbff\udfff")").Text() == "\xf4\x8f\xbf\xbf",
+  Require(ParseChecked(R"("\udbff\udfff")").Text() == "\xf4\x8f\xbf\xbf",
           "surrogate upper bound");
-  Require(ParseJson(R"("\/")").Text() == "/", "escaped slash");
+  Require(ParseChecked(R"("\/")").Text() == "/", "escaped slash");
 }
 
 void CheckObjects() {
-  auto value = ParseJson(R"({"id":1,"id":2,"n":-1.50e+3})");
+  auto value = ParseChecked(R"({"id":1,"id":2,"n":-1.50e+3})");
   Require(value.IntegerAt("id") == 1, "first occurrence lookup");
   Require(!value.IntegerAt("n"), "fraction parsed as integer");
   value.Set("id", Json::Number(3));
   Require(value.Dump() == R"({"id":3,"id":2,"n":-1.50e+3})",
           "lexemes, order and first occurrence replacement");
-  Require(ParseJson("-9223372036854775808").Integer() ==
+  Require(ParseChecked("-9223372036854775808").Integer() ==
               std::numeric_limits<int64_t>::min(),
           "signed lower bound");
-  Require(ParseJson("9223372036854775807").Integer() ==
+  Require(ParseChecked("9223372036854775807").Integer() ==
               std::numeric_limits<int64_t>::max(),
           "signed upper bound");
-  Require(!ParseJson("9223372036854775808").Integer(), "integer overflow");
-  Require(!ParseJson("-9223372036854775809").Integer(), "integer underflow");
-  Require(ParseJson("  42 \t\r\n").Integer() == 42, "surrounding whitespace");
+  Require(!ParseChecked("9223372036854775808").Integer(), "integer overflow");
+  Require(!ParseChecked("-9223372036854775809").Integer(), "integer underflow");
+  Require(ParseChecked("  42 \t\r\n").Integer() == 42, "surrounding whitespace");
 }
 
 void CheckLimits() {
@@ -94,7 +90,7 @@ void CheckLimits() {
   limits.max_nodes = 3;
   limits.max_string = 2;
   limits.max_members = 2;
-  Require(ParseJson(R"(["ab",1])", limits).Dump() == R"(["ab",1])",
+  Require(ParseChecked(R"(["ab",1])", limits).Dump() == R"(["ab",1])",
           "inclusive limits");
   RequireRejected("[[1]]", "JSON nesting exceeds depth 2 at byte 2", limits);
   RequireRejected(R"({"a":{"b":1}})", "JSON nesting exceeds depth 2 at byte 10",
@@ -112,7 +108,7 @@ void CheckLimits() {
 
   JsonLimits depth_three;
   depth_three.max_depth = 3;
-  Require(ParseJson("[[1]]", depth_three).Dump() == "[[1]]",
+  Require(ParseChecked("[[1]]", depth_three).Dump() == "[[1]]",
           "exact depth limit");
   JsonLimits depth_zero;
   depth_zero.max_depth = 0;
@@ -202,7 +198,7 @@ void CheckNumbers() {
   RequireRejected("Infinity", "invalid number at byte 0");
 
   const std::string max_lexeme(64, '1');
-  auto max_num = ParseJson(max_lexeme);
+  auto max_num = ParseChecked(max_lexeme);
   Require(max_num.IsNumber() && max_num.Text() == max_lexeme,
           "64-byte number lexeme");
   Require(!max_num.Integer(), "64-byte number overflows int64");
@@ -228,7 +224,7 @@ void CheckRecovery() {
   limits.max_depth = 2;
   RequireRejected("[[1]]", "JSON nesting exceeds depth 2 at byte 2", limits);
   RequireRejected(R"({"bad":)", "unexpected end of JSON at byte 7", limits);
-  Require(ParseJson(R"({"ok":true,"n":42})", limits).Dump() ==
+  Require(ParseChecked(R"({"ok":true,"n":42})", limits).Dump() ==
               R"({"ok":true,"n":42})",
           "recovery after failures");
 }

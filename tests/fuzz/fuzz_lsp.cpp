@@ -133,11 +133,11 @@ bool outside(const Json& value) {
     return false;
 }
 bool names_outside(const std::string& body) {
-    try {
-        return outside(crux::lsp::ParseJson(body));
-    } catch (const crux::lsp::JsonError&) {
+    const auto parsed = crux::lsp::TryParseJson(body);
+    if (!parsed.value) {
         return false; // the server rejects it unread
     }
+    return outside(*parsed.value);
 }
 
 [[noreturn]] void crash(const char* what, const std::string& detail) {

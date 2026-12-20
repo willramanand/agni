@@ -68,10 +68,11 @@ void Server::Pull(
     item.eof = frame.eof;
     item.fatal = std::move(frame.fatal);
     if (!item.eof && item.fatal.empty()) {
-      try {
-        item.message = ParseJson(frame.body);
-      } catch (const JsonError& error) {
-        item.error = error.what();
+      auto parsed = TryParseJson(frame.body);
+      if (!parsed.value) {
+        item.error = std::move(parsed.error);
+      } else {
+        item.message = std::move(*parsed.value);
       }
       if (item.message.IsObject()) {
         const auto* method = item.message.StringAt("method");

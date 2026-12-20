@@ -6,7 +6,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -19,9 +18,6 @@ struct JsonLimits {
   size_t max_array = 100000;
   size_t max_members = 4096;
   size_t max_nodes = 1000000;
-};
-struct JsonError : std::runtime_error {
-  using std::runtime_error::runtime_error;
 };
 class Json {
  public:
@@ -72,7 +68,6 @@ struct JsonParseOutcome {
 };
 JsonParseOutcome TryParseJson(std::string_view input,
                               const JsonLimits& limits = {});
-Json ParseJson(std::string_view input, const JsonLimits& limits = {});
 }  // namespace crux::lsp
 
 #endif  // AGNI_SRC_PROTOCOL_JSON_H_

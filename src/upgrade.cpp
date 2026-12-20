@@ -492,18 +492,18 @@ std::string body_error_hint(const fs::path& body_path) {
     }
     in.read(text.data(), static_cast<std::streamsize>(n));
     text.resize(static_cast<size_t>(in.gcount()));
-    try {
-        const auto j = crux::lsp::ParseJson(text);
-        if (j.IsObject()) {
-            if (const auto* m = j.StringAt("message"); m && !m->empty()) {
-                return shown(*m);
-            }
-            if (const auto* e = j.StringAt("error"); e && !e->empty()) {
-                return shown(*e);
-            }
-        }
-    } catch (const std::exception&) {
+    auto parsed = crux::lsp::TryParseJson(text);
+    if (!parsed.value) {
         return shown(text);
+    }
+    const auto& j = *parsed.value;
+    if (j.IsObject()) {
+        if (const auto* m = j.StringAt("message"); m && !m->empty()) {
+            return shown(*m);
+        }
+        if (const auto* e = j.StringAt("error"); e && !e->empty()) {
+            return shown(*e);
+        }
     }
     return shown(text);
 }
@@ -1050,12 +1050,11 @@ UpgradeResult run_upgrade(const UpgradeOptions& options) {
     }
 
     const std::string release_body = read_file_bounded(json_path, max_api_response_bytes);
-    crux::lsp::Json rel_json;
-    try {
-        rel_json = crux::lsp::ParseJson(release_body);
-    } catch (...) {
+    auto rel_outcome = crux::lsp::TryParseJson(release_body);
+    if (!rel_outcome.value) {
         fail("PKG0007", "malformed JSON in release metadata from " + shown(api_url));
     }
+    const auto& rel_json = *rel_outcome.value;
     if (!rel_json.IsObject()) {
         fail("PKG0007", "release metadata response is not a JSON object");
     }

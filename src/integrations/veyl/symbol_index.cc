@@ -28,7 +28,7 @@ namespace crux::project {
 namespace fs = std::filesystem;
 namespace {
 using lsp::Json;
-using lsp::ParseJson;
+using lsp::TryParseJson;
 using Names = std::map<std::string, std::string>;
 using Position = std::tuple<std::string, size_t, size_t>;
 
@@ -316,7 +316,11 @@ struct Index {
   }
 
   void Metadata(const fs::path& path) {
-    const auto meta = ParseJson(ReadWholeFile(path));
+    const auto meta_outcome = TryParseJson(ReadWholeFile(path));
+    if (!meta_outcome.value) {
+      throw std::runtime_error(meta_outcome.error);
+    }
+    const auto& meta = *meta_outcome.value;
     const auto host = Value(meta, "component");
     if (host.empty()) {
       return;
@@ -389,7 +393,11 @@ struct Index {
     if (!fs::is_regular_file(map)) {
       return;
     }
-    const auto origins = ParseJson(ReadWholeFile(map));
+    const auto origins_outcome = TryParseJson(ReadWholeFile(map));
+    if (!origins_outcome.value) {
+      throw std::runtime_error(origins_outcome.error);
+    }
+    const auto& origins = *origins_outcome.value;
     for (const auto& decl : List(origins, "declarations")) {
       const auto key = Value(decl, "id");
       const auto it = symbols.find(key);
@@ -736,7 +744,11 @@ struct Index {
 bool IndexSymbols(const Package& owner, std::string_view module,
                   const fs::path& revision, const fs::path& src) {
   Index index(owner, module);
-  auto deps = ParseJson(ReadWholeFile(revision / "inputs.json"));
+  auto deps_outcome = TryParseJson(ReadWholeFile(revision / "inputs.json"));
+  if (!deps_outcome.value) {
+    throw std::runtime_error(deps_outcome.error);
+  }
+  auto& deps = *deps_outcome.value;
   for (const auto& dep : List(deps, "inputs")) {
     if (!dep.IsString()) {
       continue;
@@ -794,7 +806,11 @@ bool IndexSymbols(const Package& owner, std::string_view module,
 
 std::string BindingNotes(const fs::path& revision, const fs::path& src,
                          std::string_view diagnostics) {
-  const auto index = ParseJson(ReadWholeFile(revision / "symbols.json"));
+  const auto index_outcome = TryParseJson(ReadWholeFile(revision / "symbols.json"));
+  if (!index_outcome.value) {
+    throw std::runtime_error(index_outcome.error);
+  }
+  const auto& index = *index_outcome.value;
   std::map<std::string, std::string> texts;
   const auto position = [&](const Json& location) {
     const auto path = Value(location, "file");

@@ -9,6 +9,7 @@
 #include <optional>
 #include <set>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -558,11 +559,19 @@ int FixRequest::RunMigration(const ProjectFixOptions& options,
       throw project::Error(
           "PKG0002", "cannot read diagnostics json: " + abs_diag.string());
     }
-    parsed = crux::lsp::ParseJson(read.text);
+    auto outcome = crux::lsp::TryParseJson(read.text);
+    if (!outcome.value) {
+      throw std::runtime_error(outcome.error);
+    }
+    parsed = std::move(*outcome.value);
   } else {
     auto checked = Check(graph, feature_sets, "1.2");
     report.compiler = std::move(checked);
-    parsed = crux::lsp::ParseJson(report.compiler->out);
+    auto outcome = crux::lsp::TryParseJson(report.compiler->out);
+    if (!outcome.value) {
+      throw std::runtime_error(outcome.error);
+    }
+    parsed = std::move(*outcome.value);
   }
   const auto* diagnostics = parsed.Get("diagnostics");
   if (!diagnostics || !diagnostics->IsArray()) {
@@ -651,7 +660,11 @@ int FixRequest::RunMigration(const ProjectFixOptions& options,
     if (diagnostics_json_path.empty()) {
       if (!planned_files.empty()) {
         auto recheck = Check(graph, feature_sets, "1.2");
-        const auto recheck_parsed = crux::lsp::ParseJson(recheck.out);
+        const auto recheck_outcome = crux::lsp::TryParseJson(recheck.out);
+        if (!recheck_outcome.value) {
+          throw std::runtime_error(recheck_outcome.error);
+        }
+        const auto& recheck_parsed = *recheck_outcome.value;
         const auto* recheck_diags = recheck_parsed.Get("diagnostics");
         if (!recheck_diags || !recheck_diags->IsArray()) {
           throw project::Error(
@@ -725,7 +738,11 @@ int FixRequest::RunFix(bool dry_run, const std::set<std::string>& code_filters,
   std::map<fs::path, std::vector<FixEdit>> by_file;
   auto collect_from_check = [&](const crux::ProcessOutput& checked) -> bool {
     report.compiler = checked;
-    const auto parsed = crux::lsp::ParseJson(checked.out);
+    const auto parsed_outcome = crux::lsp::TryParseJson(checked.out);
+    if (!parsed_outcome.value) {
+      throw std::runtime_error(parsed_outcome.error);
+    }
+    const auto& parsed = *parsed_outcome.value;
     const auto* status = parsed.StringAt("status");
     const auto* diagnostics = parsed.Get("diagnostics");
     // Strict findings still carry the same machine-applicable edits. Never

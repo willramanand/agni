@@ -982,85 +982,85 @@ std::string ModuleStem(std::string_view module_id) {
 
 Site RenderSite(std::string_view doc_json, const SourceTexts& sources) {
   Site site;
-  try {
-    lsp::JsonLimits limits;
-    limits.max_array = limits.max_nodes = size_t{1} << 26;
-    limits.max_string = size_t{1} << 28;
-    auto root = lsp::ParseJson(doc_json, limits);
-    std::string package = "docs", version;
-    if (const auto* info = root.Get("package");
-        info && info->StringAt("name")) {
-      package = *info->StringAt("name");
-    }
-    if (const auto* info = root.Get("package");
-        info && info->StringAt("version")) {
-      version = *info->StringAt("version");
-    }
-    std::vector<ModuleDoc> modules;
-    std::set<std::string, std::less<>> ids;
-    if (const auto* list = root.Get("modules"); list && list->IsArray()) {
-      for (const auto& entry : list->Items()) {
-        ModuleDoc module{Str(entry, "path"), ReadBlock(entry), {}};
-        if (const auto* items = entry.Get("items"); items && items->IsArray()) {
-          for (const auto& value : items->Items()) {
-            Item item{Str(value, "id"),
-                      Str(value, "kind"),
-                      Str(value, "name"),
-                      Str(value, "signature"),
-                      Str(value, "file"),
-                      Str(value, "visibility") == "pub",
-                      {},
-                      value.IntegerAt("line").value_or(0),
-                      ReadBlock(value),
-                      std::nullopt};
-            if (const auto* contract = value.Get("contract");
-                contract && contract->IsObject()) {
-              item.contract = ContractInfo{
-                  Str(*contract, "alloc"), Str(*contract, "panics"),
-                  Str(*contract, "blocks"), Str(*contract, "thread")};
-            }
-            if (const auto* targets = value.Get("targets");
-                targets && targets->IsArray()) {
-              for (const auto& target : targets->Items()) {
-                if (target.IsString()) {
-                  item.targets.push_back(target.Text());
-                }
+  lsp::JsonLimits limits;
+  limits.max_array = limits.max_nodes = size_t{1} << 26;
+  limits.max_string = size_t{1} << 28;
+  auto parsed = lsp::TryParseJson(doc_json, limits);
+  if (!parsed.value) {
+    site.error = "malformed doc JSON: " + parsed.error;
+    return site;
+  }
+  auto& root = *parsed.value;
+  std::string package = "docs", version;
+  if (const auto* info = root.Get("package"); info && info->StringAt("name")) {
+    package = *info->StringAt("name");
+  }
+  if (const auto* info = root.Get("package");
+      info && info->StringAt("version")) {
+    version = *info->StringAt("version");
+  }
+  std::vector<ModuleDoc> modules;
+  std::set<std::string, std::less<>> ids;
+  if (const auto* list = root.Get("modules"); list && list->IsArray()) {
+    for (const auto& entry : list->Items()) {
+      ModuleDoc module{Str(entry, "path"), ReadBlock(entry), {}};
+      if (const auto* items = entry.Get("items"); items && items->IsArray()) {
+        for (const auto& value : items->Items()) {
+          Item item{Str(value, "id"),
+                    Str(value, "kind"),
+                    Str(value, "name"),
+                    Str(value, "signature"),
+                    Str(value, "file"),
+                    Str(value, "visibility") == "pub",
+                    {},
+                    value.IntegerAt("line").value_or(0),
+                    ReadBlock(value),
+                    std::nullopt};
+          if (const auto* contract = value.Get("contract");
+              contract && contract->IsObject()) {
+            item.contract = ContractInfo{
+                Str(*contract, "alloc"), Str(*contract, "panics"),
+                Str(*contract, "blocks"), Str(*contract, "thread")};
+          }
+          if (const auto* targets = value.Get("targets");
+              targets && targets->IsArray()) {
+            for (const auto& target : targets->Items()) {
+              if (target.IsString()) {
+                item.targets.push_back(target.Text());
               }
             }
-            // Type pages are keyed `module::Type`: any other id would leave the
-            // page unnamed, so the JSON is refused, never rendered half-way.
-            if (IsType(item.kind) &&
-                (item.name.find('.') != std::string::npos ||
-                 item.id != module.path + "::" + item.name)) {
-              site.error = "malformed doc JSON: type id `" + item.id +
-                           "` is not `" + module.path + "::" + item.name + "`";
-              return site;
-            }
-            // Members are `module::Type.member`; ids are unique (a link target
-            // and a page url per id: the last of a duplicate would silently
-            // win).
-            if (item.name.find('.') != std::string::npos &&
-                item.id != module.path + "::" + item.name) {
-              site.error = "malformed doc JSON: member id `" + item.id +
-                           "` is not `" + module.path + "::" + item.name + "`";
-              return site;
-            }
-            if (!ids.insert(item.id).second) {
-              site.error = "malformed doc JSON: duplicate id `" + item.id + "`";
-              return site;
-            }
-            module.items.push_back(std::move(item));
           }
+          // Type pages are keyed `module::Type`: any other id would leave the
+          // page unnamed, so the JSON is refused, never rendered half-way.
+          if (IsType(item.kind) &&
+              (item.name.find('.') != std::string::npos ||
+               item.id != module.path + "::" + item.name)) {
+            site.error = "malformed doc JSON: type id `" + item.id +
+                         "` is not `" + module.path + "::" + item.name + "`";
+            return site;
+          }
+          // Members are `module::Type.member`; ids are unique (a link target
+          // and a page url per id: the last of a duplicate would silently
+          // win).
+          if (item.name.find('.') != std::string::npos &&
+              item.id != module.path + "::" + item.name) {
+            site.error = "malformed doc JSON: member id `" + item.id +
+                         "` is not `" + module.path + "::" + item.name + "`";
+            return site;
+          }
+          if (!ids.insert(item.id).second) {
+            site.error = "malformed doc JSON: duplicate id `" + item.id + "`";
+            return site;
+          }
+          module.items.push_back(std::move(item));
         }
-        modules.push_back(std::move(module));
       }
+      modules.push_back(std::move(module));
     }
-    site.pages = Renderer(std::move(package), std::move(version),
-                          std::move(modules), sources)
-                     .Run();
-  } catch (const lsp::JsonError& error) {
-    site.error = std::string("malformed doc JSON: ") + error.what();
   }
+  site.pages = Renderer(std::move(package), std::move(version),
+                        std::move(modules), sources)
+                   .Run();
   return site;
 }
 

@@ -9,6 +9,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <system_error>
 #include <vector>
@@ -33,7 +34,7 @@ namespace crux::project {
 namespace fs = std::filesystem;
 namespace {
 using lsp::Json;
-using lsp::ParseJson;
+using lsp::TryParseJson;
 
 struct Sdk {
   fs::path cli, runtime, veneer, version;
@@ -154,7 +155,11 @@ std::string Inputs(const Package& package, const ProjectInputs& options,
       Watch(key, file);
     }
   }
-  auto deps = ParseJson(ReadWholeFile(revision / "inputs.json"));
+  auto deps_outcome = TryParseJson(ReadWholeFile(revision / "inputs.json"));
+  if (!deps_outcome.value) {
+    throw std::runtime_error(deps_outcome.error);
+  }
+  auto& deps = *deps_outcome.value;
   auto paths = deps.Get("inputs");
   if (deps.IntegerAt("format") != 1 || !paths || !paths->IsArray() ||
       paths->Items().empty()) {
@@ -205,7 +210,11 @@ std::string Facade(const fs::path& revision, bool embed) {
       continue;
     }
     name.resize(name.size() - std::string_view(".meta.json").size());
-    auto meta = ParseJson(ReadWholeFile(file.path()));
+    auto meta_outcome = TryParseJson(ReadWholeFile(file.path()));
+    if (!meta_outcome.value) {
+      throw std::runtime_error(meta_outcome.error);
+    }
+    auto& meta = *meta_outcome.value;
     auto component = meta.StringAt("component");
     if (!component ||
         !fs::is_regular_file(revision / "src" / (name + ".agni"))) {
@@ -409,7 +418,11 @@ ProjectArtifacts PrepareProjectInputs(Graph& graph, bool release,
   std::optional<fs::path> revision;
   if (fs::is_regular_file(pointer)) {
     try {
-      current = ParseJson(ReadWholeFile(pointer, 16384));
+      auto current_outcome = TryParseJson(ReadWholeFile(pointer, 16384));
+      if (!current_outcome.value) {
+        throw std::runtime_error(current_outcome.error);
+      }
+      current = std::move(*current_outcome.value);
       revision = veyl_cache::Generation(cache, current, "revision");
       previous = veyl_cache::Generation(cache, current, "sources");
       if (revision) {

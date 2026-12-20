@@ -7,6 +7,7 @@
 
 #include <cstdio>
 #include <set>
+#include <stdexcept>
 
 namespace {
 namespace fs = std::filesystem;
@@ -93,12 +94,16 @@ fn change(view: &Settings) {
         deps.Push(Json::String(path.string()));
     }
     WriteWholeFile(revision / "inputs.json", Json::Object().Set("inputs", std::move(deps)).Dump());
-    auto metadata = lsp::ParseJson(R"({
+    auto metadata_outcome = lsp::TryParseJson(R"({
         "format":2,"component":"demo.Settings",
         "slots":[{"name":"selected","kind":"state","type":"i64"},{"name":"title","kind":"prop","type":"string"}],
         "events":[{"name":"changed","args":[{"name":"id","type":"i64"}]}],
         "types":[{"name":"app.types.Mode","kind":"enum","members":[{"name":"light","tag":8}]}]
     })");
+    if (!metadata_outcome.value) {
+        throw std::runtime_error(metadata_outcome.error);
+    }
+    auto& metadata = *metadata_outcome.value;
     const auto text = ReadWholeFile(input);
     auto decls = Json::Array();
     auto declare = [&](const std::string& kind, const std::string& suffix, const std::string& name,
@@ -137,7 +142,11 @@ fn change(view: &Settings) {
            "unrelated diagnostic");
     auto stamp = fs::last_write_time(file);
     expect(!refresh() && fs::last_write_time(file) == stamp, "no-op rewrote index");
-    const auto result = lsp::ParseJson(ReadWholeFile(file));
+    const auto result_outcome = lsp::TryParseJson(ReadWholeFile(file));
+    if (!result_outcome.value) {
+        throw std::runtime_error(result_outcome.error);
+    }
+    const auto& result = *result_outcome.value;
     expect(result.IntegerAt("format") == 1, "index format");
     for (const auto& item : result.Get("symbols")->Items()) {
         auto check = [&](const Json& pos) {
@@ -181,7 +190,11 @@ fn change(view: &Settings) {
     }
     WriteWholeFile(owner.entry, "// shifted\n" + consumer);
     expect(refresh(), "consumer-only edit ignored");
-    const auto next = lsp::ParseJson(ReadWholeFile(file));
+    const auto next_outcome = lsp::TryParseJson(ReadWholeFile(file));
+    if (!next_outcome.value) {
+        throw std::runtime_error(next_outcome.error);
+    }
+    const auto& next = *next_outcome.value;
     expect(offsets(symbol(next, "demo.Settings.selected"), owner.entry)
                .contains(consumer.find("selected(1);") + 11),
            "stale location after edit");

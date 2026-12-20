@@ -200,12 +200,11 @@ std::vector<std::pair<std::string, std::string>> registry_owners(const RegistryC
         fail("PKG0002", "failed to list owners for '" + pkg_name + "' (HTTP " +
                             std::to_string(resp.status) + "): " + body_error_hint(resp));
     }
-    crux::lsp::Json j;
-    try {
-        j = crux::lsp::ParseJson(json_text_view(resp.body));
-    } catch (const crux::lsp::JsonError& err) {
-        fail("PKG0002", std::string("malformed JSON from registry owners: ") + err.what());
+    auto j_outcome = crux::lsp::TryParseJson(json_text_view(resp.body));
+    if (!j_outcome.value) {
+        fail("PKG0002", std::string("malformed JSON from registry owners: ") + j_outcome.error);
     }
+    const auto& j = *j_outcome.value;
     std::vector<std::pair<std::string, std::string>> out;
     const auto* arr = j.IsArray() ? &j : j.Get("owners");
     if (arr && arr->IsArray()) {

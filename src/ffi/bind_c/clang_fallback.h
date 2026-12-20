@@ -869,7 +869,11 @@ class FallbackTranslator {
     jlim.max_array = 500000;
     jlim.max_members = 16384;
     jlim.max_nodes = 5000000;
-    const crux::lsp::Json tu = crux::lsp::ParseJson(ast_proc.out, jlim);
+    auto tu_outcome = crux::lsp::TryParseJson(ast_proc.out, jlim);
+    if (!tu_outcome.value) {
+      throw std::runtime_error(tu_outcome.error);
+    }
+    const crux::lsp::Json& tu = *tu_outcome.value;
     const crux::lsp::Json* inner = tu.Get("inner");
     if (!inner || !inner->IsArray()) {
       throw std::runtime_error("clang AST JSON missing top-level inner array");
