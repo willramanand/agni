@@ -8,6 +8,7 @@
 #include "model/program.h"
 #include "model/summary_stale.h"
 #include "model/type.h"
+#include "partition/cross_unit.h"
 #include "target.hpp"
 
 #include <algorithm>
@@ -675,7 +676,7 @@ Backend::Backend(const Program& program, const Partition& partition, size_t cgu,
                     }
                 }
             }
-            if (fn_unit && !cgu_visible(this->partition, *found->second, fn_buckets)) {
+            if (fn_unit && !CguVisible(this->partition, *found->second, fn_buckets)) {
                 if (found->second->summary_skipped) {
                     throw SummaryStale{};
                 }
@@ -710,7 +711,7 @@ bool Backend::import_body(const Function& f) {
     if (cgu.instances || unit->second != cgu.unit) {
         cross_unit_callees.push_back(loop_hot ? "*" + f.link_name : f.link_name);
     }
-    const auto from = copied_from(partition, f, loop_hot, depth);
+    const auto from = CopiedFrom(partition, f, loop_hot, depth);
     if (!from) {
         return false;
     }
@@ -725,7 +726,7 @@ bool Backend::import_body(const Function& f) {
         // G0.3 A3 (C5): a function another CGU defines too (visible, or an owned instance)
         // keeps that symbol for its address (function_pointer); its copy serves direct calls
         // under a symbol of its own. A private function has no other definition to name.
-        if (f.instance || cgu_visible(partition, f, partition.unit_buckets[*from])) {
+        if (f.instance || CguVisible(partition, f, partition.unit_buckets[*from])) {
             copy.symbol = f.link_name + copy_suffix;
         }
     }
@@ -775,7 +776,7 @@ std::string Backend::linkage(const Function& f) const {
         }
         return partition.instances_owned ? "hidden" : "linkonce_odr hidden";
     }
-    return !cgu.whole_program && cgu_visible(partition, f, cgu.buckets) ? "hidden" : "internal";
+    return !cgu.whole_program && CguVisible(partition, f, cgu.buckets) ? "hidden" : "internal";
 }
 void Backend::run() {
     // The CGU's own signatures first, so calls and drop helpers find their callee before its
@@ -820,9 +821,9 @@ void Backend::run() {
     };
     CopyPool plain_pool, hot_pool;
     const auto loop_called =
-        partition.cross_unit_inline ? collect_loop_called(cgu) : std::unordered_set<std::string>{};
+        partition.cross_unit_inline ? CollectLoopCalled(cgu) : std::unordered_set<std::string>{};
     const auto pool_of = [&](const Function& f, bool loop_hot_copy) -> CopyPool* {
-        if (function_source_bytes(f) <= partition.cross_unit_budget.tiny_callee_max_bytes) {
+        if (FunctionSourceBytes(f) <= partition.cross_unit_budget.tiny_callee_max_bytes) {
             return nullptr;
         }
         return (f.inline_hint == "inline" || loop_hot_copy) ? &hot_pool : &plain_pool;
@@ -845,11 +846,11 @@ void Backend::run() {
                 const Function& f = *found->second;
                 const auto unit = partition.function_units.find(&f);
                 if (unit != partition.function_units.end() &&
-                    copied_from(partition, f, loop_hot, current_depth)) {
+                    CopiedFrom(partition, f, loop_hot, current_depth)) {
                     const bool must_copy_instance = f.instance && !partition.instances_owned;
                     const bool must_copy_internal =
                         !f.instance &&
-                        !cgu_visible(partition, f, partition.unit_buckets[unit->second]);
+                        !CguVisible(partition, f, partition.unit_buckets[unit->second]);
                     if (!must_copy_internal && !must_copy_instance) {
                         const auto& budget = partition.cross_unit_budget;
                         const CopyOrigin origin = unit->second < partition.unit_origins.size()
@@ -858,10 +859,10 @@ void Backend::run() {
                         const bool explicit_inline = f.inline_hint == "inline";
                         const bool loop_hot_copy =
                             !explicit_inline && loop_hot && current_depth == 0 &&
-                            function_source_bytes(f) > budget.callee_max_bytes(origin);
+                            FunctionSourceBytes(f) > budget.callee_max_bytes(origin);
                         const bool use_hot_pool = explicit_inline || loop_hot_copy;
                         const size_t max_depth = budget.max_depth(origin);
-                        const size_t fn_bytes = function_source_bytes(f);
+                        const size_t fn_bytes = FunctionSourceBytes(f);
                         const CopyPool* pool = pool_of(f, loop_hot_copy);
                         const size_t clone_cap = use_hot_pool ? budget.hot_max_clones_per_cgu
                                                               : budget.max_clones_per_cgu;
@@ -892,18 +893,18 @@ void Backend::run() {
                 const bool must_copy_instance = imported.instance && !partition.instances_owned;
                 const bool must_copy_internal =
                     !imported.instance && imported_unit < partition.unit_buckets.size() &&
-                    !cgu_visible(partition, imported, partition.unit_buckets[imported_unit]);
+                    !CguVisible(partition, imported, partition.unit_buckets[imported_unit]);
                 const CopyOrigin origin = imported_unit < partition.unit_origins.size()
                                               ? partition.unit_origins[imported_unit]
                                               : CopyOrigin::root;
                 const bool loop_hot_copy = imported.inline_hint != "inline" && loop_hot &&
                                            current_depth == 0 &&
-                                           function_source_bytes(imported) >
+                                           FunctionSourceBytes(imported) >
                                                partition.cross_unit_budget.callee_max_bytes(origin);
                 if (CopyPool* pool = pool_of(imported, loop_hot_copy);
                     pool && !must_copy_internal && !must_copy_instance) {
                     ++pool->clones;
-                    pool->bytes += function_source_bytes(imported);
+                    pool->bytes += FunctionSourceBytes(imported);
                 }
             }
         }
@@ -1080,144 +1081,6 @@ IrCounts lower(const Program& program, const Partition& partition, size_t cgu,
 } // namespace crux::lowering
 
 namespace crux {
-namespace {
-// P2 a3 (D-P2.30): a body another CGU can lower as its own `internal` copy (import_body).
-bool copyable(const Function& f) {
-    return f.body && !f.builtin && !f.test && !f.bench && f.c_abi == Function::CAbi::None &&
-           !f.async_op && !f.async_body && !f.async_poll;
-}
-// Worth copying for inlining: `inline` (up to explicit_inline_max_bytes), (not `noinline`) at
-// most the source byte threshold of its origin class (CrossUnitInlineBudget, G0.3 A3), or a
-// depth-0 loop-hot callee up to loop_hot_max_bytes (G0.3 A4).
-bool small(const Partition& partition, const Function& f, CopyOrigin origin, bool loop_hot = false,
-           size_t depth = 1) {
-    const auto& budget = partition.cross_unit_budget;
-    const size_t bytes = function_source_bytes(f);
-    if (f.inline_hint == "inline") {
-        return bytes <= budget.explicit_inline_max_bytes;
-    }
-    if (f.inline_hint == "noinline") {
-        return false;
-    }
-    if (bytes <= budget.callee_max_bytes(origin)) {
-        return true;
-    }
-    return loop_hot && depth == 0 && bytes <= budget.loop_hot_max_bytes;
-}
-
-void walk_stmt_loop_calls(const Stmt& st, bool in_loop, std::unordered_set<std::string>& out);
-
-void walk_expr_loop_calls(const Expr& e, bool in_loop, std::unordered_set<std::string>& out) {
-    if (in_loop && e.kind == Expr::Call && !e.link_name.empty()) {
-        out.insert(e.link_name.str());
-    }
-    for (const auto& arg : e.args) {
-        if (arg) {
-            walk_expr_loop_calls(*arg, in_loop, out);
-        }
-    }
-    for (const auto& arm : e.arms) {
-        if (!arm) {
-            continue;
-        }
-        if (arm->guard) {
-            walk_expr_loop_calls(*arm->guard, in_loop, out);
-        }
-        if (arm->expr) {
-            walk_expr_loop_calls(*arm->expr, in_loop, out);
-        }
-        if (arm->body) {
-            walk_stmt_loop_calls(*arm->body, in_loop, out);
-        }
-    }
-}
-
-void walk_stmt_loop_calls(const Stmt& st, bool in_loop, std::unordered_set<std::string>& out) {
-    const bool body_loop = in_loop || st.kind == Stmt::While || st.kind == Stmt::For;
-    if (st.init) {
-        walk_stmt_loop_calls(*st.init, in_loop, out);
-    }
-    if (st.condition) {
-        walk_expr_loop_calls(*st.condition, body_loop, out);
-    }
-    if (st.place) {
-        walk_expr_loop_calls(*st.place, in_loop, out);
-    }
-    if (st.expr) {
-        walk_expr_loop_calls(*st.expr, in_loop, out);
-    }
-    if (st.increment) {
-        walk_stmt_loop_calls(*st.increment, body_loop, out);
-    }
-    for (const auto& child : st.statements) {
-        if (child) {
-            walk_stmt_loop_calls(*child, in_loop, out);
-        }
-    }
-    if (st.body) {
-        walk_stmt_loop_calls(*st.body, body_loop, out);
-    }
-    if (st.otherwise) {
-        walk_stmt_loop_calls(*st.otherwise, in_loop, out);
-    }
-}
-} // namespace
-
-std::unordered_set<std::string> collect_loop_called(const Cgu& cgu) {
-    std::unordered_set<std::string> out;
-    for (const auto& entry : cgu.fns) {
-        if (entry.function && entry.function->body) {
-            walk_stmt_loop_calls(*entry.function->body, false, out);
-        }
-    }
-    return out;
-}
-size_t function_source_bytes(const Function& f) {
-    return f.span.end > f.span.start ? f.span.end - f.span.start : 0;
-}
-// A bucketed unit's functions call across its own buckets (D36); a unit declaring generics has
-// its functions called by instances other CGUs place (D116); L3: the entry CGU's test table
-// names every test of the package. P2 a3: a private function no copy can stand in for.
-bool cgu_visible(const Partition& partition, const Function& f, size_t buckets) {
-    // P2 b7 (D-P2.50): with owned instances, a closure or async poll (reached through a type
-    // argument: an `Fn` / operation bound) is called from its instance's CGU, so it is `hidden`
-    // too (a rule of the function alone, so a cached object never depends on which instances
-    // exist). Never with cross_unit_inline (O2 keeps instance copies).
-    const bool type_argument_callee =
-        partition.instances_owned && (f.closure || f.async_body != nullptr);
-    return buckets > 1 || f.public_symbol || f.test || f.bench || f.panic_hook ||
-           type_argument_callee || !f.destructor_target.empty() ||
-           partition.exported.contains(&f) || (partition.cross_unit_inline && !copyable(f));
-}
-std::optional<size_t> copied_from(const Partition& partition, const Function& f) {
-    return copied_from(partition, f, false, 1);
-}
-std::optional<size_t> copied_from(const Partition& partition, const Function& f, bool loop_hot,
-                                  size_t depth) {
-    if (!partition.cross_unit_inline) {
-        return std::nullopt;
-    }
-    const auto unit = partition.function_units.find(&f);
-    if (unit == partition.function_units.end()) {
-        return std::nullopt;
-    }
-    // Owned generic instances are already defined (`hidden`) in their owner shard, so only
-    // small ones are copied for inlining; unowned instances (`AGNI_INTERNAL_INSTANCES=copies`)
-    // must still be copied on demand. An `internal` function of another unit (reached from a
-    // copy) is copied whatever its size so private functions keep internal linkage. A visible
-    // function is copied only when small or loop-hot at depth 0.
-    const bool must_copy_instance = f.instance && !partition.instances_owned;
-    const bool must_copy_internal =
-        !f.instance && !cgu_visible(partition, f, partition.unit_buckets[unit->second]);
-    const CopyOrigin origin = unit->second < partition.unit_origins.size()
-                                  ? partition.unit_origins[unit->second]
-                                  : CopyOrigin::root;
-    if (!must_copy_instance && !must_copy_internal &&
-        !(copyable(f) && small(partition, f, origin, loop_hot, depth))) {
-        return std::nullopt;
-    }
-    return unit->second;
-}
 std::string remap_path(const std::string& path,
                        const std::vector<std::pair<std::string, std::string>>& remap) {
     // GCC / Clang semantics (D294): the last matching flag wins; a prefix matches on a path

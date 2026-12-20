@@ -104,7 +104,7 @@ std::vector<Digest> cgu_keys(const Digest& secret, const CguKeyContext& context,
 // per-module, D-P2.30), whose lowering copies bodies of other units it calls:
 // keyed BLAKE3 of "crux-cgu-copy-1", its cgu_keys key `base`, and per name of
 // `callees` (the other units' functions its lowering referenced,
-// IrCounts::cross_unit_callees) the name and what codegen/cgu.hpp copied_from
+// IrCounts::cross_unit_callees) the name and what partition/cross_unit.h CopiedFrom
 // answers now: a copy -> the copied unit's unit input (+ for an instance the
 // layout of its type arguments), a call -> the callee unit's interface surface
 // hash, unknown name -> a marker. Lowering is a function of the base inputs and

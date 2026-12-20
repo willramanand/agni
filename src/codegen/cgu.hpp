@@ -9,7 +9,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -62,7 +61,6 @@ struct CrossUnitInlineBudget {
 inline constexpr CrossUnitInlineBudget cross_unit_inline_budget() noexcept {
     return CrossUnitInlineBudget{};
 }
-size_t function_source_bytes(const Function& f);
 
 // One function of a CGU and the unit (program.units index) that declares it.
 struct CguFunction {
@@ -170,32 +168,6 @@ struct Partition {
     // by every CGU's lowering Backend instead of rebuilding per CGU).
     std::unordered_set<std::string_view> memory_names;
 };
-// Whether `f`'s own unit CGU (of `buckets` buckets) defines it `hidden` (other CGUs may call it)
-// rather than `internal`.
-bool cgu_visible(const Partition& partition, const Function& f, size_t buckets);
-// Lowering prefixes a cross-unit callee with '*' for a loop call. The marker
-// affects the copy decision, but is never part of the function's link name.
-struct CrossUnitCallee {
-    std::string_view name;
-    bool loop_hot;
-};
-inline CrossUnitCallee decode_cross_unit_callee(std::string_view entry) {
-    const bool loop_hot = entry.starts_with('*');
-    return {loop_hot ? entry.substr(1) : entry, loop_hot};
-}
-// P2 a3 / a4 (D-P2.30): with cross_unit_inline, the unit whose body a CGU calling `f` from
-// another unit lowers as its own copy (lowering/module.cpp import_body): an instance no own
-// function placed, a private function reached from a copy, or a small (<= 1 KB source or
-// `inline`, not `noinline`) copyable one. Nothing = a call to the external symbol. The build
-// cache keys each CGU on these answers (cache/cgu_keys.h copy_key), so this is the one place
-// that decides.
-std::optional<size_t> copied_from(const Partition& partition, const Function& f);
-// G0.3 A4: overload considering depth-0 loop-hot eligibility (`loop_called` callee <=
-// loop_hot_max_bytes).
-std::optional<size_t> copied_from(const Partition& partition, const Function& f, bool loop_hot,
-                                  size_t depth);
-// G0.3 A4 (§4.2): collects link names of functions invoked directly inside loop bodies in `cgu`.
-std::unordered_set<std::string> collect_loop_called(const Cgu& cgu);
 // P2 a3 (D-P2.30): the O2 CGU strategy. `module` (default) = the O0 CGUs, each optimized alone
 // on the codegen pool; `whole` = one whole-program CGU (D33 / D55: cross-module inlining, serial).
 // A/B hook: AGNI_INTERNAL_O2_CGUS=whole. The build cache keys the name (o2_cgus_name).

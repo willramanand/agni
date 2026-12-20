@@ -30,6 +30,7 @@
 #include "model/summary_stale.h"
 #include "model/surface_hash.h"
 #include "model/unit.h"
+#include "partition/cross_unit.h"
 #include "source/source_file.h"
 #include "source/span.h"
 
@@ -729,12 +730,12 @@ SummaryCopies CollectSummaryCopies(
     }
     const size_t unit = cgus.cgus[i].unit;
     for (const auto& entry : *callees[i]) {
-      const auto [name, loop_hot] = decode_cross_unit_callee(entry);
+      const auto [name, loop_hot] = DecodeCrossUnitCallee(entry);
       const auto found = cgus.functions.find(name);
       if (found == cgus.functions.end()) {
         continue;
       }
-      const auto from = copied_from(cgus, *found->second, loop_hot, 0);
+      const auto from = CopiedFrom(cgus, *found->second, loop_hot, 0);
       if (!from || *from == unit || *from >= copies.deps.size()) {
         continue;
       }

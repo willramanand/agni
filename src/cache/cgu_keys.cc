@@ -33,6 +33,7 @@
 #include "model/type.h"
 #include "model/unit.h"
 #include "model/wide_constant.h"
+#include "partition/cross_unit.h"
 #include "work_counts.hpp"
 
 namespace crux {
@@ -1124,7 +1125,7 @@ std::string copied_function_digest(
         const Function* next = it->second;
         const auto nu = cgus.function_units.find(next);
         if (nu != cgus.function_units.end() && nu->second == unit_idx &&
-            !cgu_visible(cgus, *next, buckets) && visited.insert(next).second) {
+            !CguVisible(cgus, *next, buckets) && visited.insert(next).second) {
           worklist.push_back(next);
         }
       }
@@ -1153,7 +1154,7 @@ Digest copy_key(const Digest& secret, const Digest& base,
   std::unordered_map<size_t, std::string> provider_ctx_memo;
   for (const auto& entry_name : callees) {
     field(hasher, entry_name);
-    const auto [name, loop_hot] = decode_cross_unit_callee(entry_name);
+    const auto [name, loop_hot] = DecodeCrossUnitCallee(entry_name);
     const auto found = cgus.functions.find(name);
     const auto unit = found == cgus.functions.end()
                           ? cgus.function_units.end()
@@ -1165,7 +1166,7 @@ Digest copy_key(const Digest& secret, const Digest& base,
       continue;
     }
     const Function& f = *found->second;
-    const auto from = copied_from(cgus, f, loop_hot, 0);
+    const auto from = CopiedFrom(cgus, f, loop_hot, 0);
     if (!from) {
       // A call to the external symbol: only its signature (and the callee's
       // flags the call reads) is lowered here, masked by the consumer's split

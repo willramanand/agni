@@ -20,7 +20,7 @@ constexpr size_t kStdCacheMaxSummaryUnits = 4096;
 
 // Collects project-independent summaries strictly for non-tainted `shipped_std`
 // units. Under O2 `cross_unit_inline`, leaves out small copyable helpers
-// (`copied_from`) so any caller project can cross-unit-inline them without
+// (`CopiedFrom`) so any caller project can cross-unit-inline them without
 // triggering `SummaryStale`.
 SummaryFile CollectStdSummaries(const Program& program, const Partition& cgus,
                                 const std::vector<std::string>& inputs,

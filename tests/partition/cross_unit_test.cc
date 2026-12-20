@@ -1,3 +1,5 @@
+#include "partition/cross_unit.h"
+
 #include <cstdio>
 #include <exception>
 #include <stdexcept>
@@ -19,41 +21,40 @@ void CheckCopies() {
   units.function_units.emplace(&f, 1);
   units.unit_buckets = {1, 1};
   units.unit_origins = {crux::CopyOrigin::root, crux::CopyOrigin::dep};
-  if (crux::copied_from(units, f)) {
+  if (crux::CopiedFrom(units, f)) {
     throw std::runtime_error("cross-unit disabled");
   }
   units.cross_unit_inline = true;
-  if (crux::copied_from(units, f) != 1) {
+  if (crux::CopiedFrom(units, f) != 1) {
     throw std::runtime_error("dependency at threshold");
   }
   ++f.span.end;
-  if (crux::copied_from(units, f) ||
-      crux::copied_from(units, f, true, 0) != 1 ||
-      crux::copied_from(units, f, true, 1)) {
+  if (crux::CopiedFrom(units, f) || crux::CopiedFrom(units, f, true, 0) != 1 ||
+      crux::CopiedFrom(units, f, true, 1)) {
     throw std::runtime_error("loop bonus outside direct call");
   }
   units.unit_origins[1] = crux::CopyOrigin::std;
-  if (crux::copied_from(units, f) != 1) {
+  if (crux::CopiedFrom(units, f) != 1) {
     throw std::runtime_error("standard library threshold");
   }
   f.inline_hint = "noinline";
-  if (crux::copied_from(units, f, true, 0)) {
+  if (crux::CopiedFrom(units, f, true, 0)) {
     throw std::runtime_error("noinline ignored");
   }
   f.public_symbol = false;
-  if (crux::copied_from(units, f) != 1) {
+  if (crux::CopiedFrom(units, f) != 1) {
     throw std::runtime_error("must copy private callee for linkage");
   }
   units.unit_buckets[1] = 2;
-  if (crux::copied_from(units, f)) {
+  if (crux::CopiedFrom(units, f)) {
     throw std::runtime_error("bucketed unit exposes its functions");
   }
   f.instance = true;
-  if (crux::copied_from(units, f) != 1) {
+  if (crux::CopiedFrom(units, f) != 1) {
     throw std::runtime_error("unowned instance needs a copy");
   }
   units.instances_owned = true;
-  if (crux::copied_from(units, f)) {
+  if (crux::CopiedFrom(units, f)) {
     throw std::runtime_error("owned noinline instance has its own shard");
   }
 }
@@ -72,12 +73,12 @@ void CheckLoopCalls() {
   f.body->condition->link_name = "repeat";
   crux::Cgu cgu;
   cgu.fns.push_back({0, &f});
-  if (crux::collect_loop_called(cgu) !=
+  if (crux::CollectLoopCalled(cgu) !=
       std::unordered_set<std::string>{"repeat"}) {
     throw std::runtime_error("for-loop initialization executes once");
   }
-  const auto hot = crux::decode_cross_unit_callee("*repeat");
-  const auto cold = crux::decode_cross_unit_callee("once");
+  const auto hot = crux::DecodeCrossUnitCallee("*repeat");
+  const auto cold = crux::DecodeCrossUnitCallee("once");
   if (hot.name != "repeat" || !hot.loop_hot || cold.name != "once" ||
       cold.loop_hot) {
     throw std::runtime_error("cache callee marker");

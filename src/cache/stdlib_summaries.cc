@@ -21,6 +21,7 @@
 #include "model/function.h"
 #include "model/program.h"
 #include "model/unit.h"
+#include "partition/cross_unit.h"
 #include "partition/reachability.h"
 #include "source/span.h"
 
@@ -67,7 +68,7 @@ SummaryFile CollectStdSummaries(const Program& program, const Partition& cgus,
         continue;
       }
       if ((copies && copies->Has(&f)) ||
-          (cgus.cross_unit_inline && copied_from(cgus, f))) {
+          (cgus.cross_unit_inline && CopiedFrom(cgus, f))) {
         continue;
       }
       if (f.parameters.size() > kSummaryParameterLimit ||

@@ -26,6 +26,7 @@
 #include "model/function.h"
 #include "model/program.h"
 #include "model/unit.h"
+#include "partition/cross_unit.h"
 #include "platform/environment.h"
 #include "platform/files.h"
 #include "platform/input_limits.h"
@@ -65,7 +66,7 @@ void PublishBuiltObjects(const Program& program, const Partition& cgus,
           return true;
         }
         for (const auto& entry : *artifacts.callees[cgu_idx]) {
-          const auto name = decode_cross_unit_callee(entry).name;
+          const auto name = DecodeCrossUnitCallee(entry).name;
           const auto fit = cgus.functions.find(name);
           if (fit == cgus.functions.end()) {
             return false;
