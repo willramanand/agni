@@ -21,6 +21,7 @@
 #include "model/program.h"
 #include "model/unit.h"
 #include "partition/codegen_units.h"
+#include "partition/memo.h"
 #include "partition/reachability.h"
 #include "platform/environment.h"
 

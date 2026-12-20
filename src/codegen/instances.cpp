@@ -11,7 +11,7 @@
 #include "base/concurrency/worker_pool.h"
 #include "base/depth_limits.h"
 #include "base/string_hash.h"
-#include "cache/partition_memo.h"
+#include "partition/memo.h"
 #include "const_eval.hpp"
 #include "diagnostic_rules.hpp"
 #include "diagnostics/recovery.h"

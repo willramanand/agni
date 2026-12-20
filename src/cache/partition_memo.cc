@@ -27,6 +27,7 @@
 #include "model/interface.h"
 #include "model/program.h"
 #include "model/unit.h"
+#include "partition/memo.h"
 #include "partition/reachability.h"
 #include "platform/environment.h"
 #include "platform/files.h"
