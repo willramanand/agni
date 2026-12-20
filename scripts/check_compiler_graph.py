@@ -199,6 +199,30 @@ def check_snapshot_libraries(graph, owners):
         require(name in frontend, f"frontend missing {name}")
 
 
+def check_concurrency(graph, owners):
+    target = "agni_concurrency"
+    probe = "agni-worker-contract-tests"
+    support = {"agni_base", "agni_platform", "agni_stack"}
+    archive = graph.get(target)
+    require(archive and archive["type"] == "STATIC_LIBRARY", "missing agni_concurrency static library")
+    units = {f"src/base/concurrency/{name}.cc" for name in ("jobserver", "worker_limits", "worker_pool")}
+    compare(set(archive["sources"]), units, "agni_concurrency sources")
+    for path in sorted(units):
+        require(owners.get(path) == [target], f"{path} must belong only to {target}")
+    compare(closure(graph, target), support | {target}, "agni_concurrency dependencies")
+    require(target in closure(graph, "crux_frontend"), "frontend missing agni_concurrency")
+    compare(closure(graph, probe), support | {target, probe}, "worker probe dependencies")
+    compare(set(graph[probe]["sources"]), {"tests/base/concurrency/worker_contract_test.cc"},
+            "worker probe sources")
+    archives = set()
+    for item in graph[probe]["libraries"]:
+        lib = item.replace("\\", "/").strip('"').split("/")[-1].lower()
+        match = re.fullmatch(r"(?:-l:?)?(?:lib)?((?:agni_|crux_|llvm)[\w.-]*?)(?:\.(?:lib|a|so))?", lib)
+        if match:
+            archives.add(match.group(1))
+    compare(archives, support | {target}, "worker probe linked libraries")
+
+
 def check_platform(graph, owners):
     platform = graph.get("agni_platform")
     require(platform and platform["type"] == "STATIC_LIBRARY" and not platform["dependencies"],
@@ -419,6 +443,7 @@ def audit(build, config, src, tests, rows, windows):
     check_boundaries(graph, paths["build"], config, windows)
     check_snapshot_libraries(graph, owners)
     check_platform(graph, owners)
+    check_concurrency(graph, owners)
     check_fast_x64(graph, owners, rows)
     check_native_link(graph, owners, rows)
     check_llvm(graph, owners, rows)

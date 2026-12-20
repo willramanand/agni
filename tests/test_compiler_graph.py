@@ -311,6 +311,41 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
         with self.assertRaisesRegex(ValueError, "must belong only"):
             gate.check_llvm(graph, owners, rows)
 
+    def test_concurrency_boundary(self):
+        target = "agni_concurrency"
+        probe = "agni-worker-contract-tests"
+        units = [f"src/base/concurrency/{stem}.cc" for stem in ("jobserver", "worker_limits", "worker_pool")]
+        owners = {path: [target] for path in units}
+
+        def fixture():
+            support = ["agni_stack", "agni_base", "agni_platform"]
+            graph = {name: dict(dependencies=[]) for name in support}
+            graph[target] = dict(type="STATIC_LIBRARY", sources=units.copy(), dependencies=support)
+            graph["crux_frontend"] = dict(dependencies=[target])
+            graph[probe] = dict(dependencies=[target],
+                                sources=["tests/base/concurrency/worker_contract_test.cc"],
+                                libraries=[f"lib{lib}.a" for lib in [target, *support]])
+            return graph
+
+        gate.check_concurrency(fixture(), owners)
+        for name in (target, probe):
+            for field, item in (("dependencies", "crux_frontend"), ("sources", "src/main.cpp")):
+                graph = fixture()
+                graph[name][field].append(item)
+                with self.subTest(name=name, field=field), self.assertRaises(ValueError):
+                    gate.check_concurrency(graph, owners)
+        for item in ("-lcrux_frontend", "libagni_llvm.a", r"C:\tools\LLVM-C.lib"):
+            graph = fixture()
+            graph[probe]["libraries"].append(item)
+            with self.subTest(item=item), self.assertRaisesRegex(ValueError, "linked libraries"):
+                gate.check_concurrency(graph, owners)
+        graph = fixture()
+        graph[probe]["libraries"].pop(0)
+        with self.assertRaisesRegex(ValueError, "linked libraries"):
+            gate.check_concurrency(graph, owners)
+        with self.assertRaisesRegex(ValueError, "jobserver.cc"):
+            gate.check_concurrency(fixture(), owners | {units[0]: [target, "crux_frontend"]})
+
     def test_platform_boundary(self):
         def fixture():
             graph = graph_fixture()
