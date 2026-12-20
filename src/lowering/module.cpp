@@ -1,5 +1,4 @@
 #include "lowering/SourcePaths.hpp"
-#include "lowering/api/lower.h"
 #include "lowering/api/options.h"
 #include "lowering/backend.hpp"
 #include "model/ast.h"
@@ -8,7 +7,6 @@
 #include "model/link_name.h"
 #include "model/program.h"
 #include "model/type.h"
-#include "target.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -518,48 +516,5 @@ void Backend::emit_drop(const Type& type) {
     }
     fn.ret();
     close_function();
-}
-Backend::Backend(const Program& program, const Partition& partition, size_t cgu,
-                 const LoweringOptions& options, IrTypes& types, Sink& sink)
-    : program(program), partition(partition), cgu(partition.cgus.at(cgu)), options(options),
-      types(types), sink(sink), memory_names(partition.memory_names) {
-    if (options.address_sanitizer) {
-        // H1.5 (D81): the `asan` pass instruments only functions with `sanitize_address`.
-        module.every_function.kinds.push_back(Attribute::SanitizeAddress);
-    }
-    if (options.thread_sanitizer) {
-        // R8.2: the `tsan` pass instruments only functions with `sanitize_thread`.
-        module.every_function.kinds.push_back(Attribute::SanitizeThread);
-    }
-    // H5.2: a non-default CPU / feature set marks every function (clang's shape), so the
-    // per-function slot H7.4 reuses exists; the default configuration adds nothing.
-    if (auto features = llvm_target_features(program.build); !features.empty()) {
-        module.every_function.strings.emplace_back("target-cpu", llvm_target_cpu(program.build));
-        module.every_function.strings.emplace_back("target-features", std::move(features));
-    }
-    // A call into another CGU declares the callee from its signature (fast-builds-p1c 12a).
-    module.resolve = [this](const std::string& name) {
-        return ResolveCallee(name, false, 0);
-    };
-    // The runtime (runtime/panic.c); emission prints these declarations.
-    auto ptr = types.ptr(), i32 = types.i32(), none = types.void_type();
-    module.declare({"crux_panic", none, {ptr, ptr, i32, i32}, {}, {}});
-    module.declare({"crux_allocate", ptr, {types.i64(), types.i64(), ptr, ptr, i32, i32}, {}, {}});
-    module.declare({"crux_deallocate", none, {ptr, types.i64(), types.i64(), ptr}, {}, {}});
-    module.declare({"crux_note_drop", none, {ptr}, {}, {}});
-    // Publish the borrowed callback last. If construction fails earlier,
-    // the caller's type table must not retain a pointer to this object.
-    types.on_named = [this](IrType named) { define_named(named); };
-}
-Backend::~Backend() {
-    types.on_named = nullptr;
-}
-IrCounts Lower(const Program& program, const Partition& partition, size_t cgu,
-               const LoweringOptions& options, IrTypes& types, Sink& sink) {
-    Backend backend(program, partition, cgu, options, types, sink);
-    backend.EmitDefinitions();
-    auto counts = backend.counts();
-    counts.cross_unit_callees = backend.TakeCrossUnitCallees();
-    return counts;
 }
 } // namespace crux::lowering

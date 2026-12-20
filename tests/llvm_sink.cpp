@@ -25,7 +25,7 @@ void require(bool condition, const std::string& message) {
 
 using Emit = std::function<void(IrTypes&, ModuleBuilder&, FunctionBuilder&)>;
 
-// The runtime signatures lowering registers (module.cpp), so guard() finds crux_panic.
+// The runtime signatures lowering registers (ModuleEmission.cpp), so guard() finds crux_panic.
 void declare_runtime(IrTypes& t, ModuleBuilder& m) {
     auto ptr = t.ptr(), i32 = t.i32(), none = t.void_type();
     m.declare({"crux_panic", none, {ptr, ptr, i32, i32}, {}, {}});

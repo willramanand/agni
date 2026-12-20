@@ -699,18 +699,18 @@ class Backend {
     void DrainDefinitions(DefinitionState& state);
     void EmitFaults();
 
+    void EmitDefinitions();
+    // P2 a4: every function of another unit this CGU referenced (cross_unit_callees), sorted.
+    [[nodiscard]]
+    auto TakeCrossUnitCallees() -> std::vector<std::string>;
+
   public:
     Backend(const Program& program, const Partition& partition, size_t cgu,
             const LoweringOptions& options, IrTypes& types, Sink& sink);
     ~Backend();
     Backend(const Backend&) = delete;
     Backend& operator=(const Backend&) = delete;
-    void EmitDefinitions();
-    const IrCounts& counts() const {
-        return module.counts();
-    }
-    // P2 a4: every function of another unit this CGU referenced (cross_unit_callees), sorted.
     [[nodiscard]]
-    auto TakeCrossUnitCallees() -> std::vector<std::string>;
+    auto Emit() && -> IrCounts;
 };
 } // namespace crux::lowering
