@@ -1,8 +1,8 @@
-// Project metadata harness (HX1.7, debt L504): crux.toml, crux.lock, the formatter configuration
-// (crux-fmt.toml) and the compiler source plan are all TOML read from a checkout that may be
+// Project metadata harness (HX1.7, debt L504): agni.toml, agni.lock, the formatter configuration
+// (agni-fmt.toml) and the compiler source plan are all TOML read from a checkout that may be
 // untrusted. Every input is fed to each reader in turn:
-//   - as crux.toml of a scratch package (no lock): cp::resolve(root, unlocked, no prepare);
-//   - as crux.lock beside a valid manifest: cp::resolve(root, --locked) + read_c_import_lock;
+//   - as agni.toml of a scratch package (no lock): cp::Resolve(root, unlocked, no prepare);
+//   - as agni.lock beside a valid manifest: cp::Resolve(root, --locked) + ReadCImportLock;
 //   - as an explicit formatter configuration: format_configuration;
 //   - as source-plan bytes: read_source_plan (in memory).
 // Contract: a refusal is the reader's own named error (cp::Error, FormatError, a source-plan
@@ -117,7 +117,7 @@ void exercise(std::string_view bytes) {
     crux::WriteWholeFile(lock, s.lock);
     // Formatter configuration, named explicitly.
     guarded("formatter config", [&] {
-        const auto config = s.root / "crux-fmt.toml";
+        const auto config = s.root / "agni-fmt.toml";
         crux::WriteWholeFile(config, bytes);
         const auto read = crux::format_configuration(s.root / "src" / "main.agni", config);
         const auto& options = read.options;
