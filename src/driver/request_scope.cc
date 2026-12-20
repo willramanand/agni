@@ -1,6 +1,7 @@
 #include "driver/request_scope.h"
 
 #include <filesystem>
+#include <ios>
 #include <iostream>
 #include <sstream>
 #include <stdexcept>
@@ -11,16 +12,17 @@
 namespace crux {
 namespace {
 void RestoreStream(std::ostream& stream, std::streambuf* original) noexcept {
-  if (original == nullptr) {
-    return;
-  }
   try {
     stream.flush();
   } catch (...) {
     // A failed write must not prevent replacing a soon-to-expire buffer.
-    stream.clear();
   }
-  stream.rdbuf(original);
+  try {
+    stream.rdbuf(original);
+  } catch (const std::ios_base::failure&) {
+    // rdbuf installs the buffer before clear() signals badbit when restoring
+    // a disconnected stream with exceptions enabled.
+  }
 }
 }  // namespace
 
@@ -82,8 +84,12 @@ void RequestScope::DiscardOutput() {
 }
 
 RequestScope::~RequestScope() {
-  RestoreStream(std::cout, saved_output_);
-  RestoreStream(std::cerr, saved_errors_);
+  if (errors_) {
+    RestoreStream(std::cerr, saved_errors_);
+  }
+  if (output_) {
+    RestoreStream(std::cout, saved_output_);
+  }
   for (const auto& variable : restore_) {
     if (!variable.Apply()) {
       reusable_ = false;

@@ -2,6 +2,7 @@
 
 #include <exception>
 #include <filesystem>
+#include <ios>
 #include <iostream>
 #include <sstream>
 #include <stdexcept>
@@ -20,6 +21,27 @@ void Require(bool condition, const char* message) {
   if (!condition) {
     throw std::runtime_error(message);
   }
+}
+
+void CheckDisconnectedStreams(bool throwing) {
+  bool reusable = true;
+  std::ostringstream out;
+  std::ostringstream err;
+  auto* output = std::cout.rdbuf(nullptr);
+  auto* errors = std::cerr.rdbuf(nullptr);
+  const auto mask = std::cout.exceptions();
+  {
+    crux::RequestScope scope(reusable);
+    scope.Capture(out, err);
+    if (throwing) {
+      std::cout.exceptions(std::ios::badbit);
+    }
+  }
+  std::cout.exceptions(mask);
+  auto* restored_output = std::cout.rdbuf(output);
+  auto* restored_errors = std::cerr.rdbuf(errors);
+  Require(!restored_output && !restored_errors && reusable,
+          "disconnected stream retained a request buffer");
 }
 
 void CheckRollback(const fs::path& child) {
@@ -91,6 +113,8 @@ int main(int argc, char** argv) {
     const auto child = fs::absolute(argv[1]);
     fs::create_directories(child);
     CheckRollback(child);
+    CheckDisconnectedStreams(false);
+    CheckDisconnectedStreams(true);
     fs::remove(child);
     return 0;
   } catch (const std::exception& error) {
