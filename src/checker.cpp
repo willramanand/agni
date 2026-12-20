@@ -94,6 +94,7 @@
 #include "sema/body/worker_context.h"
 #include "sema/body/worker_outcome.h"
 #include "sema/check_program.h"
+#include "sema/conformance/Targets.hpp"
 #include "sema/context.h"
 #include "sema/declaration_index.h"
 #include "sema/effects/capture.h"
@@ -785,16 +786,6 @@ static bool through_shared(const Expr& e) {
         at = at->args[0].get();
     }
     return false;
-}
-static bool impl_target(const Program& program, const Type& t) {
-    if (t.form == Type::Optional || t.form == Type::Result) {
-        return true;
-    }
-    if (t.form != Type::Named) {
-        return false;
-    }
-    return program.enumerations->contains(t.name) || t.numeric() || t.name == "bool" ||
-           t.character();
 }
 } // namespace
 bool is_meta_record(const Program& program, const Type& type) {
@@ -6390,7 +6381,7 @@ class Checker : private FunctionContext {
         auto structure = program.structures->find(type.name);
         if (structure == program.structures->end()) {
             if (auto* f = enum_method(type, name, span)) {
-                if (impl_target(program, type)) {
+                if (IsStatementMethodTarget(program, type)) {
                     if (auto* imp = impl_method(type, name, span, true); imp && imp != f) {
                         s.fail("E0416",
                                "method '" + name + "' of " + display_type(type) +
@@ -6420,7 +6411,7 @@ class Checker : private FunctionContext {
                 // L7.5: `T fails E` methods (`map_err`, `or_err`, ...) live in std::result.
                 sealed_missing_method(display_type(type), "std.result", {"Result"}, name, span);
             }
-            if (impl_target(program, type)) {
+            if (IsStatementMethodTarget(program, type)) {
                 return impl_method(type, name, span, !fail_missing);
             }
             if (type.form == Type::Array && type.element) {
@@ -20465,7 +20456,7 @@ class Phases {
             // Impl targets first: their methods' signatures need the implementing type.
             for (auto& impl : unit->module.statement_records) {
                 recovery_.Check(*unit->source, impl,
-                     [&] { impl.resolved_target = statement_target(*unit, impl); });
+                     [&] { impl.resolved_target = ResolveStatementTarget(program, *unit, impl); });
             }
             auto resolve_fn_signature = [&](Function& f) {
                 recovery_.Check(*unit->source, f, [&] {
@@ -20748,10 +20739,10 @@ class Phases {
                                 }
                             }
                         } else if (f.conformance_statement) {
-                            if (auto target = statement_method_type(*unit, f, method)) {
+                            if (auto target = ResolveStatementMethodType(program, *unit, f, method)) {
                                 f.method_type = *target;
                             } else {
-                                structure = statement_structure(*unit, f, owner, method);
+                                structure = RegisterStatementMethod(program, *unit, f, owner, method);
                             }
                         } else if (method.find('.') != std::string::npos ||
                                    (!structure && !enumeration)) {
@@ -21550,232 +21541,6 @@ class Phases {
         }
         return requirement_matches(*want.element, *got.element, c, span);
     }
-    // A foreign impl target written as `module::Type` itself, not a local or qualified alias
-    // (spec 11: conformance through an alias is unsupported).
-    bool names_type(Unit& unit, const std::string& written, const std::string& name,
-                    const std::string& module_name) {
-        const auto dot = written.rfind('.');
-        if (dot == std::string::npos || written.substr(dot + 1) != name) {
-            return false;
-        }
-        const Module* home = ExactModule(program, unit, written.substr(0, dot));
-        return home && home->name == module_name;
-    }
-    bool names_struct(Unit& unit, const std::string& written, const Structure& structure) {
-        return names_type(unit, written, structure.name, structure.module_name);
-    }
-    // A statement method on an enum or a primitive (D570): no method table, find_method scans
-    // statement methods. One method name per type in a module. A struct target -> nullopt; an
-    // unsupported target poisons quietly (check_statements names the statement).
-    // c5 slice 4 (D479): `impl I for Holder` on a local generic struct / enum targets the
-    // template; its params are implicit (as for `fn Holder.m`, D476), so the resolved target is
-    // the parametric shape `Holder<T>`. Args on the target (one instance) are E0102; a generic
-    // type from another module is E0901 for now.
-    Type conformance_target(Unit& unit, const Type& written, Span written_span) {
-        Module* owner = nullptr;
-        auto [structure, enumeration] =
-            written.form == Type::Named ? FindTemplate(program, unit, written.name.str(), &owner)
-                                        : std::pair<Structure*, Enumeration*>{};
-        if (!structure && !enumeration) {
-            return ResolveType(program, unit, written, written_span);
-        }
-        if (owner != &unit.module) {
-            unit.source->fail("E0901",
-                              "impls for a generic type of another module are not implemented",
-                              written_span);
-        }
-        if (written.args) {
-            unit.source->fail("E0102",
-                              "a conformance for a generic type names the template bare (" +
-                                  written.name.str() +
-                                  " impl I); its type parameters are implicit, one "
-                                  "conformance for every instance",
-                              written_span);
-        }
-        const auto& generics = structure ? structure->generics : enumeration->generics;
-        Type shape{written.name};
-        auto args = std::make_shared<std::vector<TypeArgument>>();
-        for (const auto& p : generics) {
-            args->push_back(TypeArgument{Type{p.name}, nullptr, p.span});
-        }
-        shape.args = std::move(args);
-        const TypeParameters scope(program, generics);
-        return ResolveType(program, unit, shape, written_span);
-    }
-    Type statement_target(Unit& unit, const StatementRecord& impl) {
-        if (!impl.statement_generics.empty()) {
-            const bool is_option = impl.target.form == Type::Named &&
-                                   impl.target.name == "Option" && !impl.target.args &&
-                                   !HasScopeItem(unit, "Option");
-            if (is_option) {
-                if (impl.statement_generics.size() != 1 || impl.statement_generics[0].const_type) {
-                    unit.source->fail("E0102",
-                                      "`Option` takes 1 type parameter; conditional conformance "
-                                      "must match",
-                                      impl.target_span);
-                }
-                Type elem{impl.statement_generics[0].name};
-                elem.form = Type::Parameter;
-                return Type::compose(Type::Optional, std::move(elem));
-            }
-            const bool is_result = impl.target.form == Type::Named &&
-                                   impl.target.name == "Result" && !impl.target.args &&
-                                   !HasScopeItem(unit, "Result");
-            if (is_result) {
-                if (impl.statement_generics.size() != 2 || impl.statement_generics[0].const_type ||
-                    impl.statement_generics[1].const_type) {
-                    unit.source->fail("E0102",
-                                      "`Result` takes 2 type parameters; conditional conformance "
-                                      "must match",
-                                      impl.target_span);
-                }
-                Type ok_t{impl.statement_generics[0].name};
-                ok_t.form = Type::Parameter;
-                Type err_t{impl.statement_generics[1].name};
-                err_t.form = Type::Parameter;
-                return Type::result(std::move(ok_t), std::move(err_t));
-            }
-            Module* owner = nullptr;
-            auto [structure, enumeration] =
-                impl.target.form == Type::Named
-                    ? FindTemplate(program, unit, impl.target.name.str(), &owner)
-                    : std::pair<Structure*, Enumeration*>{};
-            if (structure || enumeration) {
-                const auto& generics = structure ? structure->generics : enumeration->generics;
-                if (generics.size() != impl.statement_generics.size()) {
-                    unit.source->fail("E0102",
-                                      "'" + impl.target.name.str() + "' has " +
-                                          std::to_string(generics.size()) +
-                                          " type parameter(s); conditional conformance names " +
-                                          std::to_string(impl.statement_generics.size()),
-                                      impl.target_span);
-                }
-                for (size_t i = 0; i < generics.size(); ++i) {
-                    const auto& sg = impl.statement_generics[i];
-                    const bool ok = generics[i].const_type
-                                        ? ConstHeadParamMatches(generics[i], sg)
-                                        : (generics[i].name == sg.name && !sg.const_type);
-                    if (!ok) {
-                        unit.source->fail("E0102",
-                                          "conditional conformance parameter '" + sg.name +
-                                              "' must match declaration parameter '" +
-                                              generics[i].name + "' in name and order",
-                                          sg.span);
-                    }
-                }
-                Type shape{impl.target.name};
-                auto args = std::make_shared<std::vector<TypeArgument>>();
-                for (const auto& p : generics) {
-                    args->push_back(TypeArgument{Type{p.name}, nullptr, p.span});
-                }
-                shape.args = std::move(args);
-                const TypeParameters scope(program, generics);
-                return ResolveType(program, unit, shape, impl.target_span);
-            }
-        }
-        return conformance_target(unit, impl.target, impl.target_span);
-    }
-    std::optional<Type> statement_method_type(Unit& unit, Function& f, const std::string& method) {
-        auto& impl = unit.module.statement_records[*f.conformance_statement];
-        if (impl.poisoned || !impl.resolved_target) {
-            throw Poisoned{};
-        }
-        const auto& target = *impl.resolved_target;
-        if (program.structures->contains(target.name)) {
-            return std::nullopt;
-        }
-        if (!impl_target(program, target)) {
-            throw Poisoned{};
-        }
-        for (const auto& g : unit.module.functions) {
-            // IS1 A6 slice 3: qualified members key apart (D719); same keys are E0101.
-            if (&g != &f && g.conformance_statement && g.method_type && *g.method_type == target &&
-                !g.conformance_qualifier && !f.conformance_qualifier &&
-                g.name.substr(g.name.rfind('.') + 1) == method) {
-                unit.source->fail(
-                    "E0416",
-                    "method '" + method + "' is already defined for " + display_type(target) +
-                        " (another conformance); interfaces sharing a method name need "
-                        "distinct methods or an adapter type",
-                    f.span);
-            }
-        }
-        return target;
-    }
-    // The struct a statement method belongs to. A failing case poisons the method quietly:
-    // check_statements names the statement (non-struct target, alias, self-qualified path).
-    // A foreign target (local interface, type elsewhere) registers the method on the struct,
-    // one name per type (D566).
-    Structure* statement_structure(Unit& unit, Function& f, const std::string& owner,
-                                   const std::string& method) {
-        auto& impl = unit.module.statement_records[*f.conformance_statement];
-        if (impl.poisoned || !impl.resolved_target) {
-            throw Poisoned{};
-        }
-        auto found = program.structures->find(impl.resolved_target->name);
-        if (found == program.structures->end()) {
-            throw Poisoned{};
-        }
-        auto& structure = *found->second;
-        if (structure.module_name == unit.module.name) {
-            if (unit.module.name + '.' + owner != ConformanceKey(program, structure.type)) {
-                throw Poisoned{};
-            }
-            return &structure;
-        }
-        if (!names_struct(unit, owner, structure)) {
-            throw Poisoned{}; // check_statements reports the alias
-        }
-        if (!structure.interface_methods) {
-            structure.interface_methods =
-                std::make_unique<std::map<std::string, std::pair<Function*, const Module*>>>();
-        }
-        if (f.conformance_qualifier) {
-            // IS1 A6 slice 3 (D719): qualified members key apart (`Mul<f32>.mul`); `v.m()`
-            // reaches a sole one by name, several stay call-by-key (E0102 on `v.m()`).
-            const auto key = qualified_member_name(f).substr(owner.size() + 1);
-            auto& methods = *structure.interface_methods;
-            if (auto plain = methods.find(method); plain != methods.end()) {
-                if (plain->second.first && plain->second.first->conformance_qualifier) {
-                    methods.erase(plain);
-                }
-            } else if (!std::ranges::any_of(methods, [&](const auto& m) {
-                           return m.second.first && m.second.first != &f &&
-                                  m.second.first->conformance_qualifier &&
-                                  m.first.ends_with('.' + method);
-                       })) {
-                methods[method] = {&f, &unit.module};
-            }
-            methods[key] = {&f, &unit.module};
-            return &structure;
-        }
-        // is1-a6c review SHOULD: a sole qualified member's plain-name alias never clashes; the
-        // plain method takes the name (same result whichever is declared first).
-        const auto alias = structure.interface_methods->find(method);
-        bool clash = alias != structure.interface_methods->end() &&
-                     !(alias->second.first && alias->second.first->conformance_qualifier);
-        for (const auto& other : program.units) {
-            if (other->module.name != structure.module_name) {
-                continue;
-            }
-            for (const auto& g : other->module.functions) {
-                clash = clash || g.name == structure.name + '.' + method;
-            }
-        }
-        for (const auto& field : structure.fields) {
-            clash = clash || field.name == method;
-        }
-        if (clash) {
-            unit.source->fail("E0416",
-                              "method '" + method + "' is already defined for " +
-                                  display_type(*impl.resolved_target) +
-                                  " (inherent, field or another conformance); interfaces sharing a "
-                                  "method name need distinct methods or an adapter type",
-                              f.span);
-        }
-        (*structure.interface_methods)[method] = {&f, &unit.module};
-        return &structure;
-    }
     // An interface reference (`I`, `m::I`, `I<A>`) of an impl or a conformance item: the
     // interface, its module and unit, and its resolved type arguments (D571).
     // NOLINTNEXTLINE(bugprone-exception-escape): std::map move allocates on MSVC (Conformance)
@@ -22319,10 +22084,10 @@ class Phases {
                 auto enumeration = program.enumerations->find(target.name);
                 const bool primitive =
                     is_builtin_generic ||
-                    (structure == program.structures->end() && impl_target(program, target) &&
+                    (structure == program.structures->end() && IsStatementMethodTarget(program, target) &&
                      enumeration == program.enumerations->end());
                 if (!is_builtin_generic && structure == program.structures->end() &&
-                    !impl_target(program, target)) {
+                    !IsStatementMethodTarget(program, target)) {
                     source.fail("E0901", "impls for this kind of type are not implemented",
                                 impl.target_span);
                 }
@@ -22368,7 +22133,7 @@ class Phases {
                                 impl.target_span);
                 }
                 if (foreign && !primitive &&
-                    !names_type(unit, impl.target.name, type_name, type_module)) {
+                    !NamesForeignType(program, unit, impl.target.name, type_name, type_module)) {
                     source.fail("E0111",
                                 "conformance through an alias is not supported; name the type "
                                 "by its module path",
@@ -22904,7 +22669,7 @@ class Phases {
             }
             recovery_.Enter(source, f, [&] {
                 auto resolved = resolve_interface(unit, *f.conformance_qualifier, f.span, [&] {
-                    return conformance_target(unit, *f.receiver_path, f.span);
+                    return ResolveConformanceTarget(program, unit, *f.receiver_path, f.span);
                 });
                 std::string arguments;
                 for (const auto& a : resolved.instance_arguments) {
@@ -22962,13 +22727,13 @@ class Phases {
                         scope.emplace(program, *generics);
                     }
                     return resolve_interface(unit, decl.interface_type, decl.interface_span, [&] {
-                        return conformance_target(unit, decl.target, decl.target_span);
+                        return ResolveConformanceTarget(program, unit, decl.target, decl.target_span);
                     });
                 }();
                 resolving = false;
                 check_conformance_safety(source, decl.unsafe_marker, *resolved.interface,
                                          decl.span);
-                decl.resolved_target = conformance_target(unit, decl.target, decl.target_span);
+                decl.resolved_target = ResolveConformanceTarget(program, unit, decl.target, decl.target_span);
                 const auto& target = *decl.resolved_target;
                 auto& lists = declared[{resolved.instance, target.name.str()}];
                 if (std::ranges::find(lists, resolved.instance_arguments) != lists.end()) {
@@ -23009,7 +22774,7 @@ class Phases {
                 std::optional<ResolvedInterface> qualifier;
                 if (d.interface) {
                     qualifier = resolve_interface(unit, *d.interface, d.span, [&] {
-                        return conformance_target(unit, d.owner, d.span);
+                        return ResolveConformanceTarget(program, unit, d.owner, d.span);
                     });
                 }
                 std::vector<ListConformance*> found;

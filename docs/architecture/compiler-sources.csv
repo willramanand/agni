@@ -1104,3 +1104,5 @@ src/checker.cpp,src/sema/generics/ConcreteCalls.hpp,sema,src/sema/generics/Concr
 src/checker.cpp,src/sema/generics/ConcreteCalls.cpp,sema,src/sema/generics/ConcreteCalls.cpp,6,all,crux_frontend,validate concrete generic call obligations across full and dirty body checks
 src/modules.cpp,src/modules/ImportCandidates.cpp,modules,src/modules/ImportCandidates.cpp,5,all,crux_frontend,speculative import paths
 src/modules.cpp,src/modules/ImportCandidates.hpp,modules,src/modules/ImportCandidates.hpp,5,all,,speculative import paths
+src/checker.cpp,src/sema/conformance/Targets.hpp,sema,src/sema/conformance/Targets.hpp,6,all,,resolve statement targets and register methods on the selected nominal declaration
+src/checker.cpp,src/sema/conformance/Targets.cpp,sema,src/sema/conformance/Targets.cpp,6,all,crux_frontend,resolve statement targets and register methods on the selected nominal declaration
