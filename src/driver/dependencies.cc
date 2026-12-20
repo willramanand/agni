@@ -1,0 +1,73 @@
+#include "driver/dependencies.h"
+
+#include <filesystem>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "build_cache.hpp"
+#include "codegen/link.hpp"
+#include "driver/file_export.h"
+#include "driver/file_request.h"
+#include "model/program.h"
+#include "model/unit.h"
+#include "noop.hpp"
+#include "platform/files.h"
+#include "source/source_file.h"
+
+namespace crux {
+namespace fs = std::filesystem;
+
+std::vector<std::string> CollectDependencies(
+    const FileRequest& file_request, const Program& program, bool exporting,
+    const std::vector<InputFile>& extra_files, const fs::path& extra_runtime) {
+  std::vector<std::string> deps;
+  deps.reserve(program.units.size() + extra_files.size() +
+               file_request.link_archives.size() + 3);
+  for (const auto& unit : program.units) {
+    deps.push_back(unit->source->path);
+    for (const auto& file : unit->embedded) {
+      deps.push_back(file.path);
+    }
+  }
+  const auto notices_path = third_party_notices_path(file_request.output);
+  for (const auto& file : extra_files) {
+    if (file.path != notices_path) {
+      deps.push_back(file.path);
+    }
+  }
+  if (!extra_runtime.empty()) {
+    deps.push_back(extra_runtime.string());
+  }
+  if (!file_request.source_plan_path.empty()) {
+    deps.push_back(fs::absolute(file_request.source_plan_path)
+                       .lexically_normal()
+                       .string());
+  }
+  if (!file_request.test_modules_path.empty()) {
+    deps.push_back(fs::absolute(file_request.test_modules_path)
+                       .lexically_normal()
+                       .string());
+  }
+  if (exporting) {
+    deps.push_back(fs::absolute(file_request.file_export.selector)
+                       .lexically_normal()
+                       .string());
+  }
+  for (const auto& archive : file_request.link_archives) {
+    deps.push_back(archive);
+  }
+  return deps;
+}
+
+void WriteDepfile(const FileRequest& file_request, std::string_view dep_target,
+                  const std::vector<std::string>& deps) {
+  if (file_request.emit_deps_path.empty()) {
+    return;
+  }
+  if (!file_request.emit_deps_path.parent_path().empty()) {
+    fs::create_directories(file_request.emit_deps_path.parent_path());
+  }
+  WriteWholeFile(file_request.emit_deps_path, format_depfile(dep_target, deps));
+}
+}  // namespace crux

@@ -31,11 +31,13 @@
 #include "doc/check.hpp"
 #include "doc/html.hpp"
 #include "doc/model.hpp"
+#include "driver/dependencies.h"
 #include "driver/file_export.h"
 #include "driver/build_identity.h"
 #include "driver/file_plan.h"
 #include "driver/file_request.h"
 #include "driver/file_session.h"
+#include "driver/noop_probe.h"
 #include "driver/link_demands.h"
 #include "driver/link_staging.h"
 #include "driver/output_guard.h"
@@ -434,75 +436,12 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                               file_plan.lto_key);
         };
         std::optional<FileLock> output_lock;
-        std::optional<Digest> secret_value;
-        std::optional<BoundedRead> entry_read; // the fast path's read, reused by the frontend
         const auto request_slot = slot_for(build_identity.request.requested_output);
         const auto input_manifest_file = noop_manifest_file(build_identity.request);
-        // P2 b1: `agni build` ran this same check in its own process to a miss just before
-        // starting the compiler. Clear the flag so children do not inherit it.
-        const bool noop_checked =
-            EnvironmentValue("AGNI_INTERNAL_NOOP_CHECKED") == std::optional<std::string>("miss");
-        if (noop_checked) {
-            (void)ProcessVariable("AGNI_INTERNAL_NOOP_CHECKED").Apply();
-        }
-        const bool input_fast_path =
-            !noop_checked && !file_request.no_incremental && file_request.command != "check" && !file_request.emit_llvm && !file_request.emit_obj &&
-            file_request.layout_path.empty() && file_request.panic_gate.entries.empty() &&
-            file_request.panic_gate.allowlist_path.empty() && fault == IrFault::None && noop_allowed(build_identity.request);
-        std::string noop_explain;
-        const auto input_hit = input_fast_path
-                                   ? check_noop(build_identity.request, timings, secret_value, entry_read,
-                                                file_request.explain_cache ? &noop_explain : nullptr)
-                                   : std::nullopt;
-        if (file_request.explain_cache && !noop_explain.empty()) {
-            const progress::Hold quiet;
-            std::cerr << noop_explain;
-        } else if (file_request.explain_cache && !input_fast_path && !noop_checked &&
-                   (file_request.command == "build" || file_request.command == "run")) {
-            const progress::Hold quiet;
-            std::cerr << (file_request.no_incremental
-                              ? "[cache] noop skipped: --no-incremental\n"
-                              : "[cache] noop skipped: fast path disabled by build options or "
-                                "environment\n");
-        }
-        auto write_depfile = [&](std::string_view dep_target,
-                                 const std::vector<std::string>& deps) {
-            if (file_request.emit_deps_path.empty()) {
-                return;
-            }
-            if (!file_request.emit_deps_path.parent_path().empty()) {
-                fs::create_directories(file_request.emit_deps_path.parent_path());
-            }
-            WriteWholeFile(file_request.emit_deps_path, format_depfile(dep_target, deps));
-        };
-        const auto use_existing_output = [&]() {
-            // D42: nothing ran, nothing is rewritten (metadata.json untouched, LLVM never
-            // loaded); every check passed when the manifest was written and its inputs are equal.
-            if (!file_request.timings_path.empty()) {
-                WriteWholeFile(file_request.timings_path, timings.json(llvm_loaded()));
-            }
-            write_depfile(input_hit->output.string(), input_hit->dep_inputs);
-            if (const auto record = EnvironmentValue("AGNI_INTERNAL_BUILD_RECORD");
-                record && !record->empty()) {
-                WriteWholeFile(*record, build_record_header(fs::absolute(input_hit->output), true));
-            }
-            if (file_request.strict_build) {
-                progress::stop();
-                source.report(file_request.json, checks, "build", file_request.target, std::cout, std::cerr, false, file_request.version);
-                return 0;
-            }
-            const auto [out, err] =
-                noop_hit_report(build_identity.request, file_request.json, file_request.target, input_hit->output, file_request.version);
-            std::cout << out;
-            std::cerr << err;
-            if (file_request.command == "run") {
-                return RunProcess({input_hit->output.string()});
-            }
-            return 0;
-        };
+        NoopProbe input_probe(file_request, build_identity.request, timings, fault);
         // Policy edits never invalidate native products. Validate before returning a cached build.
-        if (input_hit && !file_request.strict_build) {
-            return use_existing_output();
+        if (input_probe.hit && !file_request.strict_build) {
+            return ReuseOutput(*this, build_identity.request, *input_probe.hit);
         }
         const WorkScope work_scope(file_request.timings_path.empty() ? nullptr : &timings.counters.work);
         if (file_plan.build.cpu == "native") {
@@ -520,7 +459,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
             }
         }
         auto entry = timings.measure("read", [&] {
-            return entry_read ? std::move(*entry_read) : ReadBounded(file_request.input, source_size_limit());
+            return input_probe.entry_read ? std::move(*input_probe.entry_read) : ReadBounded(file_request.input, source_size_limit());
         });
         if (entry.status == BoundedRead::kTooLarge) {
             source.fail("E0002", "source exceeds " + source_size_limit_text(), {0, 0});
@@ -1005,8 +944,8 @@ int crux::FileSession::Execute(FileAttempt attempt) {
         Digest std_snap_key{};
         std::optional<StdSnapshot> std_snapshot;
         if (std_snapshot_want && !std_root_canon.empty()) {
-            const Digest sec = secret_value ? *secret_value : cache_secret();
-            secret_value = sec;
+            const Digest sec = input_probe.secret_value ? *input_probe.secret_value : cache_secret();
+            input_probe.secret_value = sec;
             ensure_std_cache(sec);
             const std::string std_ctx_str = make_std_summary_context();
             std_ctx_key = StdlibCache::summary_context_key(sec, std_ctx_str);
@@ -1043,8 +982,8 @@ int crux::FileSession::Execute(FileAttempt attempt) {
         if (pkg_snapshot_want) {
             StageScope load_scope("load_modules");
             timings.measure("load_modules.pkg_snapshot", [&] {
-                const Digest sec = secret_value ? *secret_value : cache_secret();
-                secret_value = sec;
+                const Digest sec = input_probe.secret_value ? *input_probe.secret_value : cache_secret();
+                input_probe.secret_value = sec;
                 const fs::path pkg_cache_dir = fs::absolute(file_request.cache_root / "packages");
                 pkg_topo_order = compute_pkg_topo_order(*file_plan.source_plan);
                 const int64_t now_ns = std_snapshot_now_ns();
@@ -1317,7 +1256,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
             for (const auto& field : noop_context_fields(build_identity.request)) {
                 summaries->context += '\n' + std::to_string(field.size()) + ':' + field;
             }
-            summaries->secret = secret_value ? *secret_value : cache_secret();
+            summaries->secret = input_probe.secret_value ? *input_probe.secret_value : cache_secret();
             summaries->std_context = make_std_summary_context();
             ensure_std_cache(summaries->secret);
             std_ctx_key =
@@ -1470,39 +1409,6 @@ int crux::FileSession::Execute(FileAttempt attempt) {
         if (!file_request.emit_deps_path.empty() && output_guard.Protects(file_request.emit_deps_path)) {
             source.fail("E0005", "depfile must not overwrite an input source", {0, 0});
         }
-        auto collect_program_deps = [&](const std::vector<InputFile>& extra_files = {},
-                                        const fs::path& extra_runtime = {}) {
-            std::vector<std::string> deps;
-            deps.reserve(program.units.size() + extra_files.size() + file_request.link_archives.size() + 3);
-            for (const auto& unit : program.units) {
-                deps.push_back(unit->source->path);
-                for (const auto& file : unit->embedded) {
-                    deps.push_back(file.path);
-                }
-            }
-            const auto notices_path = third_party_notices_path(file_request.output);
-            for (const auto& file : extra_files) {
-                if (file.path != notices_path) {
-                    deps.push_back(file.path);
-                }
-            }
-            if (!extra_runtime.empty()) {
-                deps.push_back(extra_runtime.string());
-            }
-            if (!file_request.source_plan_path.empty()) {
-                deps.push_back(fs::absolute(file_request.source_plan_path).lexically_normal().string());
-            }
-            if (!file_request.test_modules_path.empty()) {
-                deps.push_back(fs::absolute(file_request.test_modules_path).lexically_normal().string());
-            }
-            if (models) {
-                deps.push_back(fs::absolute(file_request.file_export.selector).lexically_normal().string());
-            }
-            for (const auto& archive : file_request.link_archives) {
-                deps.push_back(archive);
-            }
-            return deps;
-        };
         if (!file_request.layout_path.empty() && output_guard.Protects(file_request.layout_path)) {
             source.fail("E0005", "layout report must not overwrite an input source", {0, 0});
         }
@@ -1715,8 +1621,8 @@ int crux::FileSession::Execute(FileAttempt attempt) {
             }
             checks[active] = "passed";
             active.clear();
-            if (input_hit && file_request.strict_build) {
-                return use_existing_output();
+            if (input_probe.hit && file_request.strict_build) {
+                return ReuseOutput(*this, build_identity.request, *input_probe.hit);
             }
         }
         if (!file_request.panic_gate.entries.empty() || !file_request.panic_gate.allowlist_path.empty()) {
@@ -1847,7 +1753,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                 WriteWholeFile(file_request.timings_path, timings.json(llvm_loaded()));
             }
             if (!file_request.emit_deps_path.empty()) {
-                write_depfile(file_request.emit_deps_path.string(), collect_program_deps());
+                WriteDepfile(file_request, file_request.emit_deps_path.string(), CollectDependencies(file_request, program, models != nullptr, {}));
             }
             // Phase 4A: cache the checked Program for warm daemon `check` root-rechecks too
             // (happens before `partition()`, so zero post-partition mutations!).
@@ -2069,7 +1975,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                 WriteWholeFile(file_request.timings_path, timings.json(llvm_loaded()));
             }
             if (!file_request.emit_deps_path.empty()) {
-                write_depfile(file_request.output.string(), collect_program_deps());
+                WriteDepfile(file_request, file_request.output.string(), CollectDependencies(file_request, program, models != nullptr, {}));
             }
             progress::stop();
             source.report(file_request.json, checks, "build", file_request.target, std::cout, std::cerr, false, file_request.version);
@@ -2102,7 +2008,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
         const auto summary_reach_file = fs::absolute(file_request.cache_root / request_slot / "summaries.reach");
         std::optional<SummaryReachMap> summary_reach;
         std::optional<SummaryReachMap> std_reach;
-        const Digest build_secret = secret_value ? *secret_value : cache_secret();
+        const Digest build_secret = input_probe.secret_value ? *input_probe.secret_value : cache_secret();
         if (used_warm_program && warm_entry && warm_entry->secret == build_secret &&
             warm_entry->unit_inputs.size() == program.units.size()) {
             // Phase 4A + 7A: clean units and interface-unchanged dirty non-root units keep their
@@ -2263,7 +2169,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
         // hide a fault). D59: --emit-llvm builds neither: the IR text comes from lowering, so
         // every CGU is rebuilt.
         const bool use_store = fault == IrFault::None && !file_request.emit_llvm;
-        const auto secret = secret_value ? *secret_value : cache_secret();
+        const auto secret = input_probe.secret_value ? *input_probe.secret_value : cache_secret();
         if (use_store) {
             ensure_std_cache(secret);
         }
@@ -4359,8 +4265,8 @@ int crux::FileSession::Execute(FileAttempt attempt) {
             WriteWholeFile(file_request.timings_path, timings.json(llvm_loaded()));
         }
         if (!file_request.emit_deps_path.empty()) {
-            write_depfile(file_request.output.string(),
-                          collect_program_deps(vendor_files, placed_dev_deps_runtime));
+            WriteDepfile(file_request, file_request.output.string(),
+                          CollectDependencies(file_request, program, models != nullptr, vendor_files, placed_dev_deps_runtime));
         }
         progress::stop();
         source.report(file_request.json, checks, "build", file_request.target, std::cout, std::cerr, false, file_request.version);

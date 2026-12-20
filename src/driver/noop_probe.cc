@@ -1,0 +1,94 @@
+#include "driver/noop_probe.h"
+
+#include <filesystem>
+#include <iostream>
+#include <optional>
+#include <string>
+
+#include "backend/ir_failure.h"
+#include "codegen/llvm_api.hpp"
+#include "driver/dependencies.h"
+#include "driver/file_request.h"
+#include "driver/file_session.h"
+#include "noop.hpp"
+#include "platform/environment.h"
+#include "platform/files.h"
+#include "platform/subprocess.h"
+#include "progress.hpp"
+#include "source/source_file.h"
+#include "verify_incremental.hpp"
+
+namespace crux {
+namespace fs = std::filesystem;
+
+NoopProbe::NoopProbe(const FileRequest& file_request,
+                     const NoopRequest& request, Timings& timings,
+                     IrFault fault) {
+  // P2 b1: `agni build` ran this same check in its own process to a miss just
+  // before starting the compiler. Clear the flag so children do not inherit it.
+  const bool noop_checked = EnvironmentValue("AGNI_INTERNAL_NOOP_CHECKED") ==
+                            std::optional<std::string>("miss");
+  if (noop_checked) {
+    (void)ProcessVariable("AGNI_INTERNAL_NOOP_CHECKED").Apply();
+  }
+  const bool input_fast_path =
+      !noop_checked && !file_request.no_incremental &&
+      file_request.command != "check" && !file_request.emit_llvm &&
+      !file_request.emit_obj && file_request.layout_path.empty() &&
+      file_request.panic_gate.entries.empty() &&
+      file_request.panic_gate.allowlist_path.empty() &&
+      fault == IrFault::None && noop_allowed(request);
+  std::string noop_explain;
+  hit = input_fast_path
+            ? check_noop(request, timings, secret_value, entry_read,
+                         file_request.explain_cache ? &noop_explain : nullptr)
+            : std::nullopt;
+  if (file_request.explain_cache && !noop_explain.empty()) {
+    const progress::Hold quiet;
+    std::cerr << noop_explain;
+  } else if (file_request.explain_cache && !input_fast_path && !noop_checked &&
+             (file_request.command == "build" ||
+              file_request.command == "run")) {
+    const progress::Hold quiet;
+    std::cerr << (file_request.no_incremental
+                      ? "[cache] noop skipped: --no-incremental\n"
+                      : "[cache] noop skipped: fast path disabled by build "
+                        "options or "
+                        "environment\n");
+  }
+}
+
+int ReuseOutput(const FileSession& session, const NoopRequest& request,
+                const NoopHit& hit) {
+  const auto& file_request = session.file_request;
+  // D42: nothing ran, nothing is rewritten (metadata.json untouched, LLVM never
+  // loaded); every check passed when the manifest was written and its inputs
+  // are equal.
+  if (!file_request.timings_path.empty()) {
+    WriteWholeFile(file_request.timings_path,
+                   session.timings.json(llvm_loaded()));
+  }
+  WriteDepfile(file_request, hit.output.string(), hit.dep_inputs);
+  if (const auto record = EnvironmentValue("AGNI_INTERNAL_BUILD_RECORD");
+      record && !record->empty()) {
+    WriteWholeFile(*record,
+                   build_record_header(fs::absolute(hit.output), true));
+  }
+  if (file_request.strict_build) {
+    progress::stop();
+    session.source.report(file_request.json, session.checks, "build",
+                          file_request.target, std::cout, std::cerr, false,
+                          file_request.version);
+    return 0;
+  }
+  const auto [out, err] =
+      noop_hit_report(request, file_request.json, file_request.target,
+                      hit.output, file_request.version);
+  std::cout << out;
+  std::cerr << err;
+  if (file_request.command == "run") {
+    return RunProcess({hit.output.string()});
+  }
+  return 0;
+}
+}  // namespace crux
