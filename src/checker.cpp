@@ -95,6 +95,7 @@
 #include "sema/body/worker_context.h"
 #include "sema/body/worker_outcome.h"
 #include "sema/check_program.h"
+#include "sema/conformance/AssociatedChecks.hpp"
 #include "sema/conformance/DefaultMethods.hpp"
 #include "sema/conformance/InterfaceResolution.hpp"
 #include "sema/conformance/Requirements.hpp"
@@ -21120,7 +21121,7 @@ class Phases {
             check_conformances(*unit);
             check_unclaimed_consts(*unit);
         }
-        check_associated_bounds();
+        associated_checks_.CheckBounds(program);
         c_symbols.CheckSignatures();
         {
             const Function* seen_panic_hook = nullptr;
@@ -21249,85 +21250,7 @@ class Phases {
     // of I as the module constant `written.NAME` of type T (E0412 missing, E0413 another type);
     // recorded for `T.NAME` in generic instances (program.associated_consts).
     std::map<const Constant*, const Interface*> claimed_consts;
-    // R4-2 (D1013): a conformance's `type X.Name = Y;` whose interface bounds Name; checked once
-    // every conformance is known (check_associated_bounds), since Y's may come later.
-    struct PendingAssociatedBound {
-        Unit* unit;
-        Unit* owner; // the interface's unit
-        const Interface* interface;
-        std::string name;
-        Type type;
-        Span span;
-    };
-    std::vector<PendingAssociatedBound> pending_associated_bounds;
-    void check_associated_bounds() {
-        for (const auto& b : pending_associated_bounds) {
-            recover(*b.unit->source, [&] {
-                for (const auto& a : b.interface->types) {
-                    const auto* bound =
-                        a.name == b.name && b.owner ? AssociatedTypeBound(program, *b.owner, a) : nullptr;
-                    if (!bound) {
-                        continue;
-                    }
-                    // D1014: a definition naming the template's params (`Wrap<T>`) is refused
-                    // here when no instance can conform (the template has no conformance);
-                    // a bare `T` or a conditional / arg-carrying conformance is checked per
-                    // instance (instances.cpp, associated_bound_miss).
-                    const bool generic = TypeMentionsParameter(b.type);
-                    // RF2.d.7 (F-049): marker bounds wait for final traits (the traits phase
-                    // runs after signatures: a destructor clears Copy there).
-                    if (!generic && (bound->copy_bound || bound->plain_bound ||
-                                     bound->share_bound || bound->transfer_bound)) {
-                        pending_associated_markers.push_back({b, bound});
-                    }
-                    if (generic && (b.type.form != Type::Named || !b.type.traits ||
-                                    !b.type.traits->parametric)) {
-                        continue;
-                    }
-                    for (size_t j = 0; j < bound->interfaces.size(); ++j) {
-                        const auto* interface = bound->interfaces[j].second;
-                        const auto& written = bound->interface_args[j];
-                        if (generic && (!interface || !interface->generics.empty() ||
-                                        program.conformances.contains({interface, b.type.name}) ||
-                                        program.conformances.contains(
-                                            {interface, ConformanceKey(program, b.type)}))) {
-                            continue;
-                        }
-                        if (generic || !SatisfiesBound(program, b.type, interface, written)) {
-                            b.unit->source->fail("E0414",
-                                                 "associated type '" + b.name + "' of " +
-                                                     b.interface->name + " is `" +
-                                                     display_diagnostic_type(program, b.type) +
-                                                     "`, which does not implement " +
-                                                     BoundDisplay(program, interface, written) +
-                                                     " (its bound in the interface)",
-                                                 b.span);
-                        }
-                    }
-                }
-            });
-        }
-        pending_associated_bounds.clear();
-    }
-    // RF2.d.7 (F-049): a concrete binding of `type Device: Copy;` (or Plain / Share / Transfer)
-    // that misses the marker; a generic one is checked per instance (associated_bound_miss).
-    std::vector<std::pair<PendingAssociatedBound, const GenericParam*>> pending_associated_markers;
-    void check_associated_markers() {
-        for (const auto& [b, bound] : pending_associated_markers) {
-            recover(*b.unit->source, [&] {
-                if (const char* marker = AssociatedMarkerMiss(program, *bound, b.type)) {
-                    b.unit->source->fail(
-                        "E0414",
-                        "associated type '" + b.name + "' of " + b.interface->name + " is `" +
-                            display_diagnostic_type(program, b.type) + "`, which is not " + marker +
-                            " (its bound in the interface)" +
-                            BoundFailureTail(program, marker, b.type),
-                        b.span);
-                }
-            });
-        }
-        pending_associated_markers.clear();
-    }
+    AssociatedChecks associated_checks_;
     static Diagnostic missing_requirement(const Source& source, const Interface& interface,
                                           const std::string& owner, MissingRequirement::Kind kind,
                                           const std::string& name, std::string message, Span span) {
@@ -21573,7 +21496,7 @@ class Phases {
                         source.fail("E0101", "duplicate associated type '" + a.name + "'", a.span);
                     }
                     associated_capability_fails(source, *interface, a.name, assoc_type, a.span);
-                    pending_associated_bounds.push_back(
+                    associated_checks_.Enqueue(
                         {&unit, owner, interface, a.name, assoc_type, a.span});
                 }
                 for (const auto& r : interface->types) {
@@ -22032,7 +21955,7 @@ class Phases {
                 // After the emplace: a refused type still answers `Self.Name` (no cascade).
                 associated_capability_fails(source, *entry.interface.m_Interface, d.name, *d.resolved,
                                             d.span);
-                pending_associated_bounds.push_back({&unit, entry.interface.m_Owner,
+                associated_checks_.Enqueue({&unit, entry.interface.m_Owner,
                                                      entry.interface.m_Interface, d.name, *d.resolved,
                                                      d.span});
             });
@@ -22571,7 +22494,7 @@ class Phases {
             program.nominal_contains_array->reserve(program.structures->size() +
                                                     program.enumerations->size());
         }
-        check_associated_markers();
+        associated_checks_.CheckMarkers(program);
         struct ReplaySession {
             BodySummaries* summaries;
             std::vector<std::unique_ptr<Checker>>& checkers;

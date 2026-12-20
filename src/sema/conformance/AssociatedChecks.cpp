@@ -1,0 +1,104 @@
+#include "sema/conformance/AssociatedChecks.hpp"
+
+#include <cstddef>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "diagnostics/recovery.h"
+#include "model/declarations.h"
+#include "model/display.h"
+#include "model/generic_param.h"
+#include "model/program.h"
+#include "model/traits.h"
+#include "model/type.h"
+#include "model/unit.h"
+#include "sema/associated_types.h"
+#include "sema/generics/bound_diagnostics.h"
+#include "sema/generics/bounds.h"
+#include "sema/generics/interface_bounds.h"
+#include "sema/generics/parameters.h"
+#include "source/source_file.h"
+
+namespace crux
+{
+
+void AssociatedChecks::CheckBounds(Program& program)
+{
+    for (const auto& b : m_Bounds)
+    {
+        recover(
+            *b.m_Unit->source,
+            [&]
+            {
+                for (const auto& a : b.m_Interface->types)
+                {
+                    const auto* bound =
+                        a.name == b.m_Name && b.m_Owner ? AssociatedTypeBound(program, *b.m_Owner, a) : nullptr;
+                    if (!bound)
+                    {
+                        continue;
+                    }
+                    // D1014: a definition naming the template's params (`Wrap<T>`) is
+                    // refused here when no instance can conform (the template has no
+                    // conformance); a bare `T` or a conditional / arg-carrying conformance
+                    // is checked per instance (instances.cpp, associated_bound_miss).
+                    const bool generic = TypeMentionsParameter(b.m_Type);
+                    // RF2.d.7 (F-049): marker bounds wait for final traits (the traits
+                    // phase runs after signatures: a destructor clears Copy there).
+                    if (!generic &&
+                        (bound->copy_bound || bound->plain_bound || bound->share_bound || bound->transfer_bound))
+                    {
+                        m_Markers.push_back({b, bound});
+                    }
+                    if (generic && (b.m_Type.form != Type::Named || !b.m_Type.traits || !b.m_Type.traits->parametric))
+                    {
+                        continue;
+                    }
+                    for (size_t j = 0; j < bound->interfaces.size(); ++j)
+                    {
+                        const auto* interface = bound->interfaces[j].second;
+                        const auto& written = bound->interface_args[j];
+                        if (generic && (!interface || !interface->generics.empty() ||
+                                        program.conformances.contains({interface, b.m_Type.name}) ||
+                                        program.conformances.contains({interface, ConformanceKey(program, b.m_Type)})))
+                        {
+                            continue;
+                        }
+                        if (generic || !SatisfiesBound(program, b.m_Type, interface, written))
+                        {
+                            b.m_Unit->source->fail(
+                                "E0414",
+                                "associated type '" + b.m_Name + "' of " + b.m_Interface->name + " is `" +
+                                    display_diagnostic_type(program, b.m_Type) + "`, which does not implement " +
+                                    BoundDisplay(program, interface, written) + " (its bound in the interface)",
+                                b.m_Span);
+                        }
+                    }
+                }
+            });
+    }
+    m_Bounds.clear();
+}
+void AssociatedChecks::CheckMarkers(const Program& program)
+{
+    for (const auto& [b, bound] : m_Markers)
+    {
+        recover(*b.m_Unit->source,
+                [&]
+                {
+                    if (const char* marker = AssociatedMarkerMiss(program, *bound, b.m_Type))
+                    {
+                        b.m_Unit->source->fail("E0414",
+                                               "associated type '" + b.m_Name + "' of " + b.m_Interface->name +
+                                                   " is `" + display_diagnostic_type(program, b.m_Type) +
+                                                   "`, which is not " + marker + " (its bound in the interface)" +
+                                                   BoundFailureTail(program, marker, b.m_Type),
+                                               b.m_Span);
+                    }
+                });
+    }
+    m_Markers.clear();
+}
+
+} // namespace crux

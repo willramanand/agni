@@ -1116,3 +1116,5 @@ src/checker.cpp,src/sema/generics/StorePlan.hpp,sema,src/sema/generics/StorePlan
 src/checker.cpp,src/sema/generics/StorePlan.cpp,sema,src/sema/generics/StorePlan.cpp,6,all,crux_frontend,compute destination and source loan slots for declared and bound call signatures
 src/checker.cpp,src/sema/conformance/DefaultMethods.hpp,sema,src/sema/conformance/DefaultMethods.hpp,6,all,,synthesize specialized default methods in the implementing module arena
 src/checker.cpp,src/sema/conformance/DefaultMethods.cpp,sema,src/sema/conformance/DefaultMethods.cpp,6,all,crux_frontend,synthesize specialized default methods in the implementing module arena
+src/checker.cpp,src/sema/conformance/AssociatedChecks.hpp,sema,src/sema/conformance/AssociatedChecks.hpp,6,all,,defer associated interface obligations until registration and marker checks until traits settle
+src/checker.cpp,src/sema/conformance/AssociatedChecks.cpp,sema,src/sema/conformance/AssociatedChecks.cpp,6,all,crux_frontend,defer associated interface obligations until registration and marker checks until traits settle
