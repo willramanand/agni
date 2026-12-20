@@ -14,6 +14,8 @@
 
 #include "ffi/c_header.h"
 #include "daemon.hpp"
+#include "diagnostics/diagnostic.h"
+#include "diagnostics/recovery.h"
 #include "driver/file_plan.h"
 #include "driver/file_request.h"
 #include "driver/link_runtime.h"
@@ -146,24 +148,27 @@ void NativeCommandPlan::AddSharedDependencies(
     }
   }
 }
-void NativeCommandPlan::AddExports(Source& source,
+bool NativeCommandPlan::AddExports(Source& source,
                                    std::vector<std::string>& link_extra) const {
+  const auto fail = [&](std::string code, std::string message) -> bool {
+    RecordFailure(source, Diagnostic{std::move(code), std::move(message),
+                                     {0, 0}, source.locate({0, 0})});
+    return false;
+  };
   // RF2.a1 (history.md#library-output): a shared library links the captured
   // -shared line
   // (+ a Windows import library, a Linux soname and an export list of exactly
   // the `export C fn`s); a static one archives the same inputs (objects,
   // runtime, helpers).
   if (file_request.library_kind == "shared" && !SharedLinkAvailable()) {
-    source.fail("E9002",
+    return fail("E9002",
                 "shared libraries are unavailable: the compiler captured "
-                "no -shared link line; reconfigure the compiler",
-                {0, 0});
+                "no -shared link line; reconfigure the compiler");
   }
   if (file_request.library_kind == "static" && !ArchiveAvailable()) {
-    source.fail("E9002",
+    return fail("E9002",
                 "static libraries are unavailable: no archiver (llvm-ar) "
-                "was found when the compiler was configured",
-                {0, 0});
+                "was found when the compiler was configured");
   }
   if (file_request.library_kind == "shared" ||
       file_request.library_kind == "reloadable") {
@@ -178,7 +183,7 @@ void NativeCommandPlan::AddExports(Source& source,
         def_text += "EXPORTS\n  crux_rt_bind_host\n";
       }
       if (auto wr = TryWriteWholeFile(definition, def_text); !wr) {
-        source.fail("E9000", wr.error(), {0, 0});
+        return fail("E9000", wr.error());
       }
       link_extra.push_back("/DEF:" + definition.string());
       link_extra.push_back("/IMPLIB:" + staged_implib.path.string());
@@ -201,13 +206,14 @@ void NativeCommandPlan::AddExports(Source& source,
       script += "  local: *;\n};\n";
       const auto exports = staging.path / "exports.map";
       if (auto wr = TryWriteWholeFile(exports, script); !wr) {
-        source.fail("E9000", wr.error(), {0, 0});
+        return fail("E9000", wr.error());
       }
       link_extra.push_back("-soname=" +
                            file_request.output.filename().string());
       link_extra.push_back("--version-script=" + exports.string());
     }
   }
+  return true;
 }
 std::expected<size_t, std::string> NativeCommandPlan::AddTuning(
     size_t link_threads, std::vector<std::string>& link_extra) const {
@@ -264,7 +270,9 @@ std::expected<NativeCommand, std::string> NativeCommandPlan::Prepare(
     return std::unexpected(common.error());
   }
   AddSharedDependencies(shared, link_extra);
-  AddExports(source, link_extra);
+  if (!AddExports(source, link_extra)) {
+    return std::unexpected(std::string{});
+  }
   auto linker_cpu_budget = AddTuning(link_threads, link_extra);
   if (!linker_cpu_budget) {
     return std::unexpected(linker_cpu_budget.error());
@@ -313,8 +321,9 @@ std::expected<NativeCommand, std::string> NativeCommandPlan::Prepare(
 
   return NativeCommand{std::move(link_args), *linker_cpu_budget};
 }
-void NativeCommand::Execute(Source& source, Timings& timings) const {
+bool NativeCommand::Execute(Source& source, Timings& timings) const {
   int status = 0;
+  bool launch_failed = false;
   {
     // The linker writes to this stderr: no progress line over its messages.
     std::optional<progress::Hold> quiet;
@@ -325,7 +334,11 @@ void NativeCommand::Execute(Source& source, Timings& timings) const {
       if (daemon_is_server_process() || cpu_budget != 0) {
         auto cap = TryCaptureLinker(arguments, cpu_budget);
         if (!cap) {
-          source.fail("E9000", cap.error(), {0, 0});
+          RecordFailure(source,
+                        Diagnostic{"E9000", cap.error(), {0, 0},
+                                   source.locate({0, 0})});
+          launch_failed = true;
+          return 1;
         }
         auto& res = *cap;
         if (!res.out.empty()) {
@@ -338,20 +351,31 @@ void NativeCommand::Execute(Source& source, Timings& timings) const {
       }
       const auto run_res = TryRunProcess(arguments, 0, true);
       if (!run_res) {
-        source.fail("E9000", run_res.error(), {0, 0});
+        RecordFailure(source,
+                      Diagnostic{"E9000", run_res.error(), {0, 0},
+                                 source.locate({0, 0})});
+        launch_failed = true;
+        return 1;
       }
       return *run_res;
     });
   }
+  if (launch_failed) {
+    return false;
+  }
   progress::advance();
   if (status) {
-    source.fail(
-        "E9002",
-        "native link failed; the link line (linker, libraries, C runtime and "
-        "SDK "
-        "paths) was captured when the compiler was configured: after a "
-        "C SDK or toolchain update, reconfigure and rebuild the compiler",
-        {0, 0});
+    RecordFailure(
+        source,
+        Diagnostic{
+            "E9002",
+            "native link failed; the link line (linker, libraries, C runtime "
+            "and SDK paths) was captured when the compiler was configured: "
+            "after a C SDK or toolchain update, reconfigure and rebuild the "
+            "compiler",
+            {0, 0}, source.locate({0, 0})});
+    return false;
   }
+  return true;
 }
 }  // namespace crux

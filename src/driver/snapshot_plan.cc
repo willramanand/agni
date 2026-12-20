@@ -425,6 +425,7 @@ std::expected<void, std::string> SnapshotPlan::Load(
         dep_plan.packages = file_plan.source_plan->packages;
 
         Source dep_source{dep_entry_canon.string(), dep_read.text, {}};
+        // Wave R6e: remove once Stop is eliminated globally.
         try {
           dep_source.validate();
           auto dep_tokens = Lex(dep_source);

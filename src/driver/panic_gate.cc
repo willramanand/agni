@@ -1,3 +1,5 @@
+#include "diagnostics/diagnostic.h"
+#include "diagnostics/recovery.h"
 #include "driver/panic_gate.h"
 
 #include <algorithm>
@@ -103,20 +105,23 @@ Symbols::Symbols(const Program& program) {
 // skipped. Every name must be a program function (by its display name) or
 // `crux_allocate`, and every entry needs a reason, so the file documents each
 // accepted panic.
-std::set<std::string> ReadPanicAllowlist(const Program& program, Source& report,
-                                         const PanicGateOptions& options,
-                                         const Symbols& symbols) {
+bool ReadPanicAllowlist(const Program& program, Source& report,
+                        const PanicGateOptions& options, const Symbols& symbols,
+                        std::set<std::string>& allowed) {
+  const auto fail = [&](std::string code, std::string message) -> bool {
+    RecordFailure(report, Diagnostic{std::move(code), std::move(message),
+                                     {0, 0}, report.locate({0, 0})});
+    return false;
+  };
   const auto& display = symbols.display;
   const auto& aliases = symbols.aliases;
-  std::set<std::string> allowed;
   if (!options.allowlist_path.empty()) {
     const auto text_res =
         TryReadWholeFile(options.allowlist_path, kMaxAllowlistBytes);
     if (!text_res) {
-      report.fail("E0005",
+      return fail("E0005",
                   "cannot read --panic-allowlist '" + options.allowlist_path +
-                      "': " + text_res.error(),
-                  {0, 0});
+                      "': " + text_res.error());
     }
     const auto& text = *text_res;
     std::set<std::string> known;
@@ -148,7 +153,7 @@ std::set<std::string> ReadPanicAllowlist(const Program& program, Source& report,
         if (close == std::string::npos) {
           where +=
               "`@target::os(` needs `)`: `@target::os(windows) name: reason`";
-          report.fail("E0005", where, {0, 0});
+          return fail("E0005", where);
         }
         bool matches = false;
         const auto list = std::string_view(line).substr(12, close - 12);
@@ -160,7 +165,7 @@ std::set<std::string> ReadPanicAllowlist(const Program& program, Source& report,
               os != "none" && os != "uefi") {
             where +=
                 "`@target::os(..)` takes windows, linux, macos, none or uefi";
-            report.fail("E0005", where, {0, 0});
+            return fail("E0005", where);
           }
           matches = matches || os == std::string_view(program.target->os);
         }
@@ -183,7 +188,7 @@ std::set<std::string> ReadPanicAllowlist(const Program& program, Source& report,
         where += "allowlist entry '";
         where += name;
         where += "' needs a reason: `name: why its panic is accepted`";
-        report.fail("E0005", where, {0, 0});
+        return fail("E0005", where);
       }
       if (name != PanicGraph::kAllocationSymbol && !known.contains(name)) {
         if (optional) {
@@ -195,30 +200,36 @@ std::set<std::string> ReadPanicAllowlist(const Program& program, Source& report,
             "', which is no function of the program (C functions by symbol, "
             "others "
             "as `module::name`) and not `crux_allocate`";
-        report.fail("E0005", where, {0, 0});
+        return fail("E0005", where);
       }
       allowed.insert(name);
     }
   }
 
-  return allowed;
+  return true;
 }
 }  // namespace
 
 std::expected<void, SummaryStale> CheckPanicReachability(
     Program& program, Source& report, const PanicGateOptions& options) {
+  const auto fail = [&](std::string code, std::string message) -> void {
+    RecordFailure(report, Diagnostic{std::move(code), std::move(message),
+                                     {0, 0}, report.locate({0, 0})});
+  };
   const Symbols symbols(program);
   const auto& exports = symbols.exports;
   for (const auto& entry : options.entries) {
     if (!exports.contains(entry)) {
-      report.fail("E0005",
-                  "--deny-panic-from names no `export C fn` '" + entry +
-                      "' (give the C symbol)",
-                  {0, 0});
+      fail("E0005", "--deny-panic-from names no `export C fn` '" + entry +
+                        "' (give the C symbol)");
+      return {};
     }
   }
 
-  const auto allowed = ReadPanicAllowlist(program, report, options, symbols);
+  std::set<std::string> allowed;
+  if (!ReadPanicAllowlist(program, report, options, symbols, allowed)) {
+    return {};
+  }
   // The build's own lowering: the same partition and checks give the same
   // calls.
   LoweringOptions lowering;
@@ -233,7 +244,8 @@ std::expected<void, SummaryStale> CheckPanicReachability(
     if (planned_cgus.error().kind == ReachabilityError::Kind::kSummaryStale) {
       return std::unexpected(SummaryStale{});
     }
-    report.fail("E9000", planned_cgus.error().message, {0, 0});
+    fail("E9000", planned_cgus.error().message);
+    return {};
   }
   const auto cgus = std::move(*planned_cgus);
   SettleLoweringMemos(program);
@@ -244,11 +256,11 @@ std::expected<void, SummaryStale> CheckPanicReachability(
       if (lowered.summary_stale()) {
         return std::unexpected(SummaryStale{});
       }
-      report.fail("E9000", lowered.message, {0, 0});
+      fail("E9000", lowered.message);
+      return {};
     }
     graph.AddModule(lowered.text);
   }
-  std::vector<Diagnostic> found;
   for (const auto& entry : options.entries) {
     const auto path = graph.ShortestPath(entry, symbols.display, allowed);
     if (!path) {
@@ -266,17 +278,8 @@ std::expected<void, SummaryStale> CheckPanicReachability(
     if (unit->source != &report) {
       d.location = unit->source->locate(function->span);
     }
-    found.push_back(std::move(d));
+    RecordFailure(report, std::move(d));
   }
-  if (found.empty()) {
-    return {};
-  }
-  auto last = std::move(found.back());
-  found.pop_back();
-  for (auto& d : found) {
-    report.diagnostics.push_back(std::move(d));
-  }
-  report.fail(std::move(last));
   return {};
 }
 

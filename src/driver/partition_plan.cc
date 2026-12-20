@@ -31,6 +31,7 @@
 #include "partition/partition.h"
 #include "partition/reachability.h"
 #include "platform/environment.h"
+#include "source/source_file.h"
 #include "work_counts.hpp"
 
 namespace crux {
@@ -181,11 +182,18 @@ std::expected<Partition, ReachabilityError> TryPlanPartition(
   }
   std::optional<ReachablePlan> plan;
   const Reachability* reach = nullptr;
+  const auto has_unit_error = [&] {
+    return !program.units.empty() && program.units[0]->source &&
+           !program.units[0]->source->diagnostics.empty();
+  };
   if (pruning) {
     auto planned =
         PlanReachableInstances(program, result, reach_opts, replay, counters);
     if (!planned) {
       return std::unexpected(planned.error());
+    }
+    if (has_unit_error()) {
+      return result;
     }
     plan.emplace(std::move(*planned));
     reach = &plan->reach;
@@ -196,6 +204,9 @@ std::expected<Partition, ReachabilityError> TryPlanPartition(
                                CheckInstanceVerdicts, borrow_work);
   } else {
     PlaceInstances(program, result, counters, CheckInstanceVerdicts);
+  }
+  if (has_unit_error()) {
+    return result;
   }
   if (cross_unit) {
     IndexPlacedInstances(result);

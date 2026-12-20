@@ -5,13 +5,12 @@
 #include <vector>
 
 #include "borrow/pinning.h"
-#include "diagnostics/stop.h"
 #include "model/program.h"
 #include "model/unit.h"
 #include "source/source_file.h"
 
 namespace crux {
-void ReportPinning(Program& program, Source& source, PinningFailure failure) {
+bool ReportPinning(Program& program, Source& source, PinningFailure failure) {
   struct SourceStart {
     Source* unit_source = nullptr;
     std::size_t start = 0;
@@ -41,9 +40,7 @@ void ReportPinning(Program& program, Source& source, PinningFailure failure) {
           diags.end());
     }
   }
-  if (any_new && failure == PinningFailure::kStop) {
-    throw Stop{};
-  }
+  return !(any_new && failure == PinningFailure::kStop);
 }
 
 }  // namespace crux

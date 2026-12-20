@@ -24,6 +24,8 @@
 #include "cache/stdlib_cache.h"
 #include "cache/stdlib_eligibility.h"
 #include "daemon/warm_program.h"
+#include "diagnostics/diagnostic.h"
+#include "diagnostics/recovery.h"
 #include "driver/build_identity.h"
 #include "driver/cache_state.h"
 #include "driver/cgu_artifacts.h"
@@ -326,7 +328,10 @@ struct ValidationPass final : ArtifactValidation {
       if (auto ok = TryRequireNoLinks(cache, fs::path("dev-deps-sidecar"),
                                       "dev-deps sidecar");
           !ok) {
-        program.units[0]->source->fail("E9000", ok.error(), {0, 0});
+        Source& root_source = *program.units[0]->source;
+        RecordFailure(root_source, Diagnostic{"E9000", ok.error(), {0, 0},
+                                              root_source.locate({0, 0})});
+        return false;
       }
       dev_deps_missing =
           true;  // Fail closed unless MAC-verified sidecar & runtime match.

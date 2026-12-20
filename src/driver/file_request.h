@@ -21,11 +21,11 @@ struct Source;
 // program, cache state, or generated artifact belongs to this record.
 struct FileRequest {
   FileRequest(int argc, char* const* argv, const FileExporter& exporter);
-  void ParseOptions(int argc, char* const* argv, Source& source);
+  bool ParseOptions(int argc, char* const* argv, Source& source);
 
   // Resolve doc as a check with separate publication. Call only for commands
   // that consume a source file, after handling help, version and capabilities.
-  void ValidateCompilation(Source& source);
+  bool ValidateCompilation(Source& source);
 
   bool json = false, release = false, trace_resources = false,
        error_traces = false, emit_llvm = false, emit_obj = false,
@@ -106,8 +106,8 @@ struct FileRequest {
 
  private:
   struct Argument;
-  void ValidateBuildOptions(Source& source) const;
-  void ValidateOutputs(Source& source) const;
+  bool ValidateBuildOptions(Source& source) const;
+  bool ValidateOutputs(Source& source) const;
   bool ParseReportOption(const Argument& option, Source& source,
                          bool& version_seen);
   bool ParseInstrumentationOption(const std::string& arg, Source& source);

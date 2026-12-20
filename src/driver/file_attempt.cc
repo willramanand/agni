@@ -44,12 +44,16 @@ FileSession::FileSession(int argc, char** argv, const FileExporter& exporter)
 }
 
 bool FileSession::Prepare(int argc, char** argv) {
-  file_request.ParseOptions(argc, argv, source);
+  if (!file_request.ParseOptions(argc, argv, source)) {
+    return false;
+  }
   if (HandleInformationRequest(file_request, source)) {
     return false;
   }
   SetProcessPriority(ResolveProcessPriority(file_request.priority_flag));
-  file_request.ValidateCompilation(source);
+  if (!file_request.ValidateCompilation(source)) {
+    return false;
+  }
   // Under the project driver (stderr captured) the driver decides:
   // AGNI_PROGRESS=always plus AGNI_INTERNAL_PROGRESS_CONSOLE=1 = draw on the
   // terminal itself. Test-only: =stderr = draw the terminal line on stderr
@@ -108,9 +112,13 @@ int RunFileAttempt(int argc, char** argv, const FileExporter& exporter,
   FileSession session(argc, argv, exporter);
   const ActiveStages stages(session.timings.stages);
   const progress::Session progress_session;
-  // Wave R6: Stop boundary plus fallback for out-of-scope throws.
+  // Wave R6e: remove once Stop is eliminated globally.
   try {
     if (!session.Prepare(argc, argv)) {
+      if (!session.source.diagnostics.empty()) {
+        session.RecordFailure();
+        return session.ReportFailure();
+      }
       return 0;
     }
     auto result = session.Execute(attempt);
@@ -124,6 +132,10 @@ int RunFileAttempt(int argc, char** argv, const FileExporter& exporter,
       if (!session.active.empty()) {
         session.checks[session.active] = "failed";
       }
+      return session.ReportFailure();
+    }
+    if (!session.source.diagnostics.empty()) {
+      session.RecordFailure();
       return session.ReportFailure();
     }
     return *result;

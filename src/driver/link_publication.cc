@@ -273,7 +273,7 @@ std::expected<void, std::string> LinkPublication::PublishSharedDependencies(
   return {};
 }
 std::expected<Digest, std::string> LinkPublication::Publish(
-    Source& source, Timings& timings, const SharedDependencies& shared,
+    Source& /*source*/, Timings& timings, const SharedDependencies& shared,
     std::optional<FileDigest>& linked_product) const {
   // The executable record, taken before publication: re-reading the published
   // path
@@ -325,7 +325,7 @@ std::expected<Digest, std::string> LinkPublication::Publish(
   if (std::string notices_error;
       !WriteThirdPartyNotices(file_request.output, runtime.vendored.libs,
                               runtime.vendor_dir, notices_error)) {
-    source.fail("E9000", notices_error, {0, 0});
+    return std::unexpected(notices_error);
   }
   // A good build retires the slot's earlier failed module.
   fs::remove(failed_ir_path(cache), ignored);

@@ -23,11 +23,12 @@ struct BuildIdentity {
   std::string runtime_fp;
   std::string int128_fp;
   std::string link_identity;
-  bool llvm_missing;
-  bool linker_missing;
+  bool llvm_missing = false;
+  bool linker_missing = false;
+  bool ok = true;
 
  private:
-  void ResolveLinkInputs(const FileRequest& options, const FilePlan& plan,
+  bool ResolveLinkInputs(const FileRequest& options, const FilePlan& plan,
                          Source& source);
 };
 

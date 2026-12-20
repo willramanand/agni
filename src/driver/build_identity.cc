@@ -7,6 +7,8 @@
 #include <system_error>
 #include <utility>
 
+#include "diagnostics/diagnostic.h"
+#include "diagnostics/recovery.h"
 #include "driver/file_plan.h"
 #include "driver/file_request.h"
 #include "link/link_options.h"
@@ -27,7 +29,11 @@ BuildIdentity::BuildIdentity(const FileRequest& file_request,
   // Use the same toolchain environment as the project driver (D70 / D71).
   const auto exe = TryExecutablePath();
   if (!exe) {
-    source.fail("E9000", exe.error(), {0, 0});
+    RecordFailure(source,
+                  Diagnostic{"E9000", exe.error(), {0, 0},
+                             source.locate({0, 0})});
+    ok = false;
+    return;
   }
   request.toolchain = noop_toolchain(*exe, compiler_identity);
   llvm_missing =
@@ -35,7 +41,10 @@ BuildIdentity::BuildIdentity(const FileRequest& file_request,
   linker_missing =
       file_request.command != "check" && request.toolchain.linker_missing;
   if (file_request.command != "check") {
-    ResolveLinkInputs(file_request, file_plan, source);
+    if (!ResolveLinkInputs(file_request, file_plan, source)) {
+      ok = false;
+      return;
+    }
   }
   // D42 / D64: the request's input manifest: per source, explicit output (none
   // = the default output, recorded in the manifest), options. With -o it shares
@@ -86,7 +95,7 @@ BuildIdentity::BuildIdentity(const FileRequest& file_request,
   request.dev_shared_deps = file_plan.dev_shared_deps_active;
 }
 
-void BuildIdentity::ResolveLinkInputs(const FileRequest& file_request,
+bool BuildIdentity::ResolveLinkInputs(const FileRequest& file_request,
                                       const FilePlan& file_plan,
                                       Source& source) {
   // D41: the code generator's identity keys every CGU object; the link-side
@@ -149,14 +158,19 @@ void BuildIdentity::ResolveLinkInputs(const FileRequest& file_request,
     std::error_code ec;
     const auto abs = fs::weakly_canonical(fs::path(archive), ec);
     if (ec || !fs::is_regular_file(abs, ec)) {
-      source.fail("E9002", "missing --link-archive file: " + archive, {0, 0});
+      RecordFailure(source,
+                    Diagnostic{"E9002", "missing --link-archive file: " + archive,
+                               {0, 0}, source.locate({0, 0})});
+      return false;
     }
     const auto fp = try_file_fingerprint(abs);
     if (!fp) {
-      source.fail("E9002",
-                  "cannot fingerprint --link-archive file: " + archive + ": " +
-                      fp.error(),
-                  {0, 0});
+      RecordFailure(source,
+                    Diagnostic{"E9002",
+                               "cannot fingerprint --link-archive file: " +
+                                   archive + ": " + fp.error(),
+                               {0, 0}, source.locate({0, 0})});
+      return false;
     }
     link_identity += "\narchive=" + archive + ":" + *fp;
   }
@@ -169,5 +183,6 @@ void BuildIdentity::ResolveLinkInputs(const FileRequest& file_request,
   if (file_plan.dev_shared_deps_active) {
     link_identity += "\ndev_shared_deps=1";
   }
+  return true;
 }
 }  // namespace crux

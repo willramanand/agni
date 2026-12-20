@@ -7,6 +7,8 @@
 #include <system_error>
 
 #include "backend/ir_failure.h"
+#include "diagnostics/diagnostic.h"
+#include "diagnostics/recovery.h"
 #include "driver/dependencies.h"
 #include "driver/file_request.h"
 #include "driver/file_session.h"
@@ -72,13 +74,19 @@ int ReuseOutput(FileSession& session, const NoopRequest& request,
             file_request.timings_path,
             session.timings.json(native_tools::IsLlvmMapped()));
         !wr) {
-      session.source.fail("E9000", wr.error(), {0, 0});
+      RecordFailure(session.source,
+                    Diagnostic{"E9000", wr.error(), {0, 0},
+                               session.source.locate({0, 0})});
+      return 1;
     }
   }
   if (auto dep = WriteDepfile(file_request, hit.output.string(),
                               hit.dep_inputs);
       !dep) {
-    session.source.fail("E9000", dep.error(), {0, 0});
+    RecordFailure(session.source,
+                  Diagnostic{"E9000", dep.error(), {0, 0},
+                             session.source.locate({0, 0})});
+    return 1;
   }
   if (const auto record_env = TryEnvironmentValue("AGNI_INTERNAL_BUILD_RECORD");
       record_env && *record_env && !(*record_env)->empty()) {
@@ -88,7 +96,10 @@ int ReuseOutput(FileSession& session, const NoopRequest& request,
     if (auto wr = TryWriteWholeFile(
             *record, build_record_header(ec ? hit.output : abs, true));
         !wr) {
-      session.source.fail("E9000", wr.error(), {0, 0});
+      RecordFailure(session.source,
+                    Diagnostic{"E9000", wr.error(), {0, 0},
+                               session.source.locate({0, 0})});
+      return 1;
     }
   }
   if (file_request.strict_build) {
@@ -106,7 +117,10 @@ int ReuseOutput(FileSession& session, const NoopRequest& request,
   if (file_request.command == "run") {
     const auto run_res = TryRunProcess({hit.output.string()});
     if (!run_res) {
-      session.source.fail("E9000", run_res.error(), {0, 0});
+      RecordFailure(session.source,
+                    Diagnostic{"E9000", run_res.error(), {0, 0},
+                               session.source.locate({0, 0})});
+      return 1;
     }
     return *run_res;
   }

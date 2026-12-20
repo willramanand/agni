@@ -10,7 +10,7 @@
 #include <utility>
 
 #include "diagnostics/diagnostic.h"
-#include "diagnostics/stop.h"
+#include "diagnostics/recovery.h"
 #include "doc/check.h"
 #include "doc/html.h"
 #include "doc/model.h"
@@ -43,7 +43,13 @@ namespace crux {
 namespace {
 namespace fs = std::filesystem;
 
-void CheckLint(FileSession& session, const FilePlan& file_plan,
+bool RecordError(Source& source, std::string code, std::string message) {
+  RecordFailure(source, Diagnostic{std::move(code), std::move(message), {0, 0},
+                                   source.locate({0, 0})});
+  return false;
+}
+
+bool CheckLint(FileSession& session, const FilePlan& file_plan,
                Program& program) {
   const auto& file_request = session.file_request;
   const auto& exporter = file_request.file_export.exporter;
@@ -55,7 +61,8 @@ void CheckLint(FileSession& session, const FilePlan& file_plan,
           program, nullptr, file_request.strict_build,
           file_plan.source_plan.get(), exporter.generated_tree);
       !lint_diags) {
-    source.fail("E0005", "invalid lint policy: " + lint_diags.error(), {0, 0});
+    return RecordError(source, "E0005",
+                       "invalid lint policy: " + lint_diags.error());
   } else {
     for (auto& d : *lint_diags) {
       (d.lint_level >= LintLevel::Error ? source.diagnostics : source.warnings)
@@ -63,10 +70,11 @@ void CheckLint(FileSession& session, const FilePlan& file_plan,
     }
   }
   if (!source.diagnostics.empty()) {
-    throw Stop{};
+    return false;
   }
   checks[active] = "passed";
   active.clear();
+  return true;
 }
 
 [[nodiscard]] std::expected<void, SummaryStale> CheckPanics(
@@ -77,7 +85,8 @@ void CheckLint(FileSession& session, const FilePlan& file_plan,
   auto& checks = session.checks;
   // R6a-5 (D1009): opt-in; plain checks and builds never lower for it.
   if (file_request.panic_gate.entries.empty()) {
-    source.fail("E0005", "--panic-allowlist needs --deny-panic-from", {0, 0});
+    RecordError(source, "E0005", "--panic-allowlist needs --deny-panic-from");
+    return {};
   }
   active = "panics";
   file_request.panic_gate.release = file_plan.optimize;
@@ -87,12 +96,15 @@ void CheckLint(FileSession& session, const FilePlan& file_plan,
       !checked) {
     return std::unexpected(checked.error());
   }
+  if (!source.diagnostics.empty()) {
+    return {};
+  }
   checks[active] = "passed";
   active.clear();
   return {};
 }
 
-void CheckDocumentation(FileSession& session, Program& program) {
+bool CheckDocumentation(FileSession& session, Program& program) {
   const auto& file_request = session.file_request;
   auto& source = session.source;
   auto& active = session.active;
@@ -105,7 +117,7 @@ void CheckDocumentation(FileSession& session, Program& program) {
           .push_back(std::move(d));
     }
     if (!source.diagnostics.empty()) {
-      throw Stop{};
+      return false;
     }
     checks[active] = "passed";
     active.clear();
@@ -117,11 +129,12 @@ void CheckDocumentation(FileSession& session, Program& program) {
           .push_back(std::move(d));
     }
     if (!source.diagnostics.empty()) {
-      throw Stop{};
+      return false;
     }
     checks[active] = "passed";
     active.clear();
   }
+  return true;
 }
 
 int WriteDocumentation(FileSession& session, const FilePlan& file_plan,
@@ -140,7 +153,8 @@ int WriteDocumentation(FileSession& session, const FilePlan& file_plan,
     // step 6).
     auto site = doc::RenderSite(text, sources);
     if (site.error) {
-      source.fail("E0005", *site.error, {0, 0});
+      RecordError(source, "E0005", *site.error);
+      return 1;
     }
     std::error_code root_ec;
     const auto abs_root = fs::absolute(file_request.doc_out, root_ec);
@@ -153,20 +167,22 @@ int WriteDocumentation(FileSession& session, const FilePlan& file_plan,
           root.has_filename() ? root : root.parent_path());
       if (fs::path(page.path).is_absolute() || inside.empty() ||
           *inside.begin() == "..") {
-        source.fail("E0005",
-                    "doc page path leaves the output directory: " + page.path,
-                    {0, 0});
+        RecordError(source, "E0005",
+                    "doc page path leaves the output directory: " + page.path);
+        return 1;
       }
       if (output_guard.Protects(place)) {
-        source.fail("E0005", "doc output must not overwrite an input source",
-                    {0, 0});
+        RecordError(source, "E0005",
+                    "doc output must not overwrite an input source");
+        return 1;
       }
     }
     for (const auto& page : site.pages) {
       if (auto wr = TryWriteWholeFile(
               (root / fs::path(page.path)).lexically_normal(), page.html);
           !wr) {
-        source.fail("E9000", wr.error(), {0, 0});
+        RecordError(source, "E9000", wr.error());
+        return 1;
       }
     }
     return 0;
@@ -179,17 +195,19 @@ int WriteDocumentation(FileSession& session, const FilePlan& file_plan,
     file_request.doc_out =
         (doc_ec ? file_request.doc_out : abs_doc).lexically_normal();
     if (output_guard.Protects(file_request.doc_out)) {
-      source.fail("E0005", "doc output must not overwrite an input source",
-                  {0, 0});
+      RecordError(source, "E0005",
+                  "doc output must not overwrite an input source");
+      return 1;
     }
     if (auto wr = TryWriteWholeFile(file_request.doc_out, text); !wr) {
-      source.fail("E9000", wr.error(), {0, 0});
+      RecordError(source, "E9000", wr.error());
+      return 1;
     }
   }
   return 0;
 }
 
-void PublishModels(FileSession& session, Program& program,
+bool PublishModels(FileSession& session, Program& program,
                    OutputGuard& output_guard) {
   const auto& file_request = session.file_request;
   const auto& exporter = file_request.file_export.exporter;
@@ -205,17 +223,16 @@ void PublishModels(FileSession& session, Program& program,
          SamePath(path, file_request.emit_deps_path)) ||
         (!file_request.layout_path.empty() &&
          SamePath(path, file_request.layout_path))) {
-      source.fail("E0005", exporter.conflict + path.string(), {0, 0});
+      return RecordError(source, "E0005", exporter.conflict + path.string());
     }
   }
   std::error_code dir_ec;
   fs::create_directories(file_request.file_export.output, dir_ec);
   if (dir_ec) {
-    source.fail("E9000",
-                "cannot create export directory " +
-                    file_request.file_export.output.string() + ": " +
-                    dir_ec.message(),
-                {0, 0});
+    return RecordError(source, "E9000",
+                       "cannot create export directory " +
+                           file_request.file_export.output.string() + ": " +
+                           dir_ec.message());
   }
   for (const auto& [name, bytes] : artifacts) {
     const auto path = file_request.file_export.output / name;
@@ -226,17 +243,18 @@ void PublishModels(FileSession& session, Program& program,
       if (!ec && existing_size == bytes.size()) {
         auto existing = TryReadWholeFile(path);
         if (!existing) {
-          source.fail("E9000", existing.error(), {0, 0});
+          return RecordError(source, "E9000", existing.error());
         }
         matches = (*existing == bytes);
       }
     }
     if (!matches) {
       if (auto wr = TryReplaceFileContents(path, bytes); !wr) {
-        source.fail("E9000", wr.error(), {0, 0});
+        return RecordError(source, "E9000", wr.error());
       }
     }
   }
+  return true;
 }
 
 int FinishCheck(FileSession& session, Program& program,
@@ -255,7 +273,9 @@ int FinishCheck(FileSession& session, Program& program,
           source.warnings.begin(), source.warnings.end(),
           [](const auto& d) { return d.lint_level != LintLevel::Info; });
   if (models && !denied_warnings) {
-    PublishModels(session, program, output_guard);
+    if (!PublishModels(session, program, output_guard)) {
+      return 1;
+    }
   }
   progress::stop();
   source.report(file_request.json, checks, "check", file_request.target,
@@ -279,7 +299,8 @@ int FinishCheck(FileSession& session, Program& program,
     if (auto wr = TryWriteWholeFile(file_request.timings_path,
                                     timings.json(native_tools::IsLlvmMapped()));
         !wr) {
-      source.fail("E9000", wr.error(), {0, 0});
+      RecordError(source, "E9000", wr.error());
+      return 1;
     }
   }
   if (!file_request.emit_deps_path.empty()) {
@@ -287,7 +308,8 @@ int FinishCheck(FileSession& session, Program& program,
             file_request, file_request.emit_deps_path.string(),
             CollectDependencies(file_request, program, models != nullptr, {}));
         !dep) {
-      source.fail("E9000", dep.error(), {0, 0});
+      RecordError(source, "E9000", dep.error());
+      return 1;
     }
   }
   StoreWarmProgram(warm, source, program);
@@ -305,11 +327,14 @@ std::expected<std::optional<int>, SummaryStale> RunCheckedActions(
     if (auto wr = TryWriteWholeFile(file_request.layout_path,
                                     LayoutReport(program));
         !wr) {
-      session.source.fail("E9000", wr.error(), {0, 0});
+      RecordError(session.source, "E9000", wr.error());
+      return std::optional<int>(1);
     }
   }
   if (file_request.lint_check) {
-    CheckLint(session, file_plan, program);
+    if (!CheckLint(session, file_plan, program)) {
+      return std::optional<int>(1);
+    }
     if (input_probe.hit && file_request.strict_build) {
       return std::optional<int>(
           ReuseOutput(session, build_identity.request, *input_probe.hit));
@@ -320,8 +345,13 @@ std::expected<std::optional<int>, SummaryStale> RunCheckedActions(
     if (const auto panics = CheckPanics(session, file_plan, program); !panics) {
       return std::unexpected(panics.error());
     }
+    if (!session.source.diagnostics.empty()) {
+      return std::optional<int>(1);
+    }
   }
-  CheckDocumentation(session, program);
+  if (!CheckDocumentation(session, program)) {
+    return std::optional<int>(1);
+  }
   if (file_request.doc_command)
     return std::optional<int>(
         WriteDocumentation(session, file_plan, program, output_guard));

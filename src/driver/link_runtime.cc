@@ -8,6 +8,8 @@
 
 #include "cache/products.h"
 #include "cache/stat_index.h"
+#include "diagnostics/diagnostic.h"
+#include "diagnostics/recovery.h"
 #include "driver/build_identity.h"
 #include "driver/cache_state.h"
 #include "driver/file_plan.h"
@@ -89,7 +91,10 @@ fs::path Materialize(const fs::path& root, StatIndex& stat_index,
     }
   }
   if (auto wr = TryWriteWholeFile(staged_fallback, bytes); !wr) {
-    source.fail("E9000", wr.error(), {0, 0});
+    RecordFailure(source,
+                  Diagnostic{"E9000", wr.error(), {0, 0},
+                             source.locate({0, 0})});
+    return {};
   }
   return staged_fallback;
 }
@@ -110,6 +115,10 @@ LinkRuntime::LinkRuntime(const FileRequest& file_request,
                   use_persistent_link_cache, staged_runtime,
                   "rt-" + build_identity.runtime_fp + ".o",
                   file_plan.runtime_bytes, build_identity.runtime_fp, source);
+  if (linked_runtime.empty()) {
+    ok = false;
+    return;
+  }
   // Vendored C (history.md#vendored-c step 6 slice 2, D-C35): the used modules'
   // `links` closure, every library before its deps, each archive once, after
   // the objects that call them and before the 128-bit helpers. No vendored
@@ -118,7 +127,11 @@ LinkRuntime::LinkRuntime(const FileRequest& file_request,
   if (!vendor_needed.empty()) {
     const auto vendor_dir_res = TryVendorRoot();
     if (!vendor_dir_res) {
-      source.fail("E9000", vendor_dir_res.error(), {0, 0});
+      RecordFailure(source,
+                    Diagnostic{"E9000", vendor_dir_res.error(), {0, 0},
+                               source.locate({0, 0})});
+      ok = false;
+      return;
     }
     vendor_dir = *vendor_dir_res;
   } else {
@@ -126,7 +139,11 @@ LinkRuntime::LinkRuntime(const FileRequest& file_request,
   }
   vendored = VendorLinkInputs(vendor_needed, vendor_dir);
   if (!vendored.error.empty()) {
-    source.fail("E9002", "cannot link vendored C: " + vendored.error, {0, 0});
+    RecordFailure(source,
+                  Diagnostic{"E9002", "cannot link vendored C: " + vendored.error,
+                             {0, 0}, source.locate({0, 0})});
+    ok = false;
+    return;
   }
   // R1d step 2 (D531): the 128-bit helpers, after every object that may call
   // them (an archive resolves only earlier references) and before the
@@ -136,6 +153,10 @@ LinkRuntime::LinkRuntime(const FileRequest& file_request,
                   use_persistent_link_cache, staged_int128,
                   "builtins-" + build_identity.int128_fp + ".a",
                   file_plan.int128_bytes, build_identity.int128_fp, source);
+  if (linked_int128.empty()) {
+    ok = false;
+    return;
+  }
   runtime_stage.stop();
 
   // L5.1b: OS import libraries from reached `@link::library` externs plus any

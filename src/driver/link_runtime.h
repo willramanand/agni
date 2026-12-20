@@ -30,6 +30,7 @@ struct LinkRuntime {
   VendorLink vendored;
   std::vector<std::string> system_links;
   std::vector<std::string> system_link_args;
+  bool ok = true;
 };
 }  // namespace crux
 #endif  // AGNI_SRC_DRIVER_LINK_RUNTIME_H_

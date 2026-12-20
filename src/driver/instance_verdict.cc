@@ -20,6 +20,8 @@
 #include "base/hash.h"
 #include "cache/instance_verdict.h"
 #include "cache/key_file.h"
+#include "diagnostics/diagnostic.h"
+#include "diagnostics/recovery.h"
 #include "model/body_summaries.h"
 #include "model/program.h"
 #include "partition/instance_queries.h"
@@ -166,7 +168,9 @@ void CheckInstanceVerdicts(Program& program, const Instantiator& inst,
   auto loaded_decision = LoadInstanceVerdicts(program, inst, result);
   if (!loaded_decision) {
     if (!program.units.empty() && program.units[0]->source) {
-      program.units[0]->source->fail("E9000", loaded_decision.error(), {0, 0});
+      Source& src = *program.units[0]->source;
+      RecordFailure(src, Diagnostic{"E9000", loaded_decision.error(), {0, 0},
+                                    src.locate({0, 0})});
     }
     return;
   }
@@ -189,7 +193,9 @@ void CheckInstanceVerdicts(Program& program, const Instantiator& inst,
         auto loaded = LoadOrCreateCacheSecret();
         if (!loaded) {
           if (!program.units.empty() && program.units[0]->source) {
-            program.units[0]->source->fail("E9000", loaded.error(), {0, 0});
+            Source& src = *program.units[0]->source;
+            RecordFailure(src, Diagnostic{"E9000", loaded.error(), {0, 0},
+                                          src.locate({0, 0})});
           }
           return;
         }

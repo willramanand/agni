@@ -24,6 +24,8 @@
 #include "base/concurrency/worker_pool.h"
 #include "cache/cgu_keys.h"
 #include "cache/products.h"
+#include "diagnostics/diagnostic.h"
+#include "diagnostics/recovery.h"
 #include "driver/cgu_artifacts.h"
 #include "driver/emit_unit.h"
 #include "driver/file_plan.h"
@@ -155,11 +157,14 @@ std::expected<void, SummaryStale> EmissionBatch::Run(
     }
     const auto excerpt = ir_error_excerpt(diagnostic, staged_ir.string(),
                                           dump.filename().string());
-    source.fail("E9000",
-                "internal compiler error: LLVM rejected the generated IR: " +
-                    (excerpt.empty() ? std::string("no diagnostic") : excerpt) +
-                    saved + "; please report",
-                {0, 0});
+    RecordFailure(
+        source,
+        Diagnostic{
+            "E9000",
+            "internal compiler error: LLVM rejected the generated IR: " +
+                (excerpt.empty() ? std::string("no diagnostic") : excerpt) +
+                saved + "; please report",
+            {0, 0}, source.locate({0, 0})});
   };
   auto envelope = MakeCrashEnvelope(session, fault);
   // Nothing to build (every object reused, the executable stale or missing), OR
@@ -308,7 +313,10 @@ std::expected<void, SummaryStale> EmissionBatch::Run(
           StageScope llvm_setup("cgu_codegen.llvm_setup");
           const auto api_res = TryGetLlvmApi();
           if (!api_res) {
-            source.fail("E9000", api_res.error(), {0, 0});
+            RecordFailure(source,
+                          Diagnostic{"E9000", api_res.error(), {0, 0},
+                                     source.locate({0, 0})});
+            return;
           }
           fatal_scope.emplace(**api_res);
           InitializeLlvmTarget(file_plan.triple);
@@ -356,6 +364,9 @@ std::expected<void, SummaryStale> EmissionBatch::Run(
         std::rethrow_exception(escaped_by_cgu[cgu]);
       }
     }
+    if (!source.diagnostics.empty()) {
+      return {};
+    }
     for (const std::size_t cgu : artifacts.misses) {
       if (outcomes[cgu].summary_stale) {
         return std::unexpected(SummaryStale{});
@@ -363,7 +374,10 @@ std::expected<void, SummaryStale> EmissionBatch::Run(
     }
     for (const std::size_t cgu : artifacts.misses) {
       if (outcomes[cgu].internal_error.has_value()) {
-        source.fail("E9000", *outcomes[cgu].internal_error, {0, 0});
+        RecordFailure(source,
+                      Diagnostic{"E9000", *outcomes[cgu].internal_error, {0, 0},
+                                 source.locate({0, 0})});
+        return {};
       }
     }
     for (std::size_t miss = 0; miss < artifacts.misses.size(); ++miss) {
@@ -383,6 +397,7 @@ std::expected<void, SummaryStale> EmissionBatch::Run(
       timings.counters.ir_instructions += outcome.counts.instructions;
       if (!outcome.parse_error.empty()) {
         reject(outcome.parse_error, outcome.faulted_text);
+        return {};
       }
       if (!outcome.verify_error.empty()) {
         auto text = llvm_ir(program, cgus, cgu, options_for(cgu));
@@ -390,9 +405,13 @@ std::expected<void, SummaryStale> EmissionBatch::Run(
           if (text.summary_stale()) {
             return std::unexpected(SummaryStale{});
           }
-          source.fail("E9000", text.message, {0, 0});
+          RecordFailure(source,
+                        Diagnostic{"E9000", text.message, {0, 0},
+                                   source.locate({0, 0})});
+          return {};
         }
         reject("error: " + outcome.verify_error, text.text);
+        return {};
       }
       if (!outcome.sink_mismatch.empty()) {
         // A disagreement is a compiler bug whatever its class; a class the
@@ -404,22 +423,31 @@ std::expected<void, SummaryStale> EmissionBatch::Run(
         }
         message += outcome.sink_mismatch;
         message += "; please report";
-        source.fail("E9000", message, {0, 0});
+        RecordFailure(source,
+                      Diagnostic{"E9000", std::move(message), {0, 0},
+                                 source.locate({0, 0})});
+        return {};
       }
       if (!outcome.emit_error.empty()) {
         fatal_scope.reset();
         crash_guard.reset();
-        source.fail("E9001",
-                    "LLVM object generation failed: " + outcome.emit_error,
-                    {0, 0});
+        RecordFailure(
+            source,
+            Diagnostic{"E9001",
+                       "LLVM object generation failed: " + outcome.emit_error,
+                       {0, 0}, source.locate({0, 0})});
+        return {};
       }
       if (!outcome.ran) {
         // Unreachable: a CGU is skipped only above a failed one, reported
         // above.
-        source.fail("E9000",
-                    "internal compiler error: CGU " + std::to_string(cgu) +
-                        " was not built; please report",
-                    {0, 0});
+        RecordFailure(
+            source,
+            Diagnostic{"E9000",
+                       "internal compiler error: CGU " + std::to_string(cgu) +
+                           " was not built; please report",
+                       {0, 0}, source.locate({0, 0})});
+        return {};
       }
       artifacts.digests[cgu] = outcome.digest;
       artifacts.sizes[cgu] = outcome.size;

@@ -191,7 +191,7 @@ int RunDaemonServer(int argc, char** argv, const FileExporter& exporter) {
           cargv.push_back(a.data());
         }
         cargv.push_back(nullptr);
-        // Wave R6: boundary catch for exceptions from out-of-scope layers.
+        // Wave R6e: boundary catch for exceptions from out-of-scope layers.
         try {
           resp.exit_code = crux::run_on_frontend_stack([&] {
             const auto outcome = RunWithSummaryRetry(

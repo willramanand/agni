@@ -17,7 +17,7 @@ const Function* FuzzTargetFunction(const Program& program,
 
 // Resolve default names and path collisions before reporting a missing
 // toolchain. Existing frontend diagnostics take precedence over both.
-void PrepareBuildOutput(FileSession& session, const FilePlan& file_plan,
+bool PrepareBuildOutput(FileSession& session, const FilePlan& file_plan,
                         const BuildIdentity& build_identity,
                         const Program& program, OutputGuard& output_guard);
 }  // namespace crux

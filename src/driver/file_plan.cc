@@ -7,6 +7,8 @@
 #include <string>
 
 #include "backend/llvm/targets.h"
+#include "diagnostics/diagnostic.h"
+#include "diagnostics/recovery.h"
 #include "driver/file_request.h"
 #include "lowering/api/options.h"
 #include "modules/SourcePlan.hpp"
@@ -33,11 +35,19 @@ FilePlan::FilePlan(FileRequest& request, Source& source)
     : library(!request.library_kind.empty()),
       selected(find_target(request.target)),
       build(ConfigureTarget(request, source)) {
-  CheckSanitizers(request, source);
-  ResolveObjectKeys(request, source);
-  SelectRuntime(request, source);
+  if (!ok) {
+    return;
+  }
+  if (!CheckSanitizers(request, source) ||
+      !ResolveObjectKeys(request, source) || !SelectRuntime(request, source)) {
+    ok = false;
+    return;
+  }
   triple = selected->llvm_triple;
-  ReadSourcePlan(request, source);
+  if (!ReadSourcePlan(request, source)) {
+    ok = false;
+    return;
+  }
   option = opt_option(request.opt_level);
   debug_name = request.debug_level == LoweringOptions::Debug::Full    ? "full"
                : request.debug_level == LoweringOptions::Debug::Lines ? "lines"
@@ -55,9 +65,14 @@ FilePlan::FilePlan(FileRequest& request, Source& source)
 }
 
 BuildConfig FilePlan::ConfigureTarget(FileRequest& request, Source& source) {
+  const auto fail = [&](std::string code, std::string message) -> BuildConfig {
+    RecordFailure(source, Diagnostic{std::move(code), std::move(message),
+                                     {0, 0}, source.locate({0, 0})});
+    ok = false;
+    return {};
+  };
   if (!selected) {
-    source.fail("E0901", "unknown target profile '" + request.target + "'",
-                {0, 0});
+    return fail("E0901", "unknown target profile '" + request.target + "'");
   }
   if (request.profile == "release") {
     request.release = true;
@@ -81,18 +96,17 @@ BuildConfig FilePlan::ConfigureTarget(FileRequest& request, Source& source) {
   if (const auto error = target_config_error(*selected, request.cpu,
                                              request.target_feature_changes);
       !error.empty()) {
-    source.fail("E0005", "--cpu / --target-feature: " + error, {0, 0});
+    return fail("E0005", "--cpu / --target-feature: " + error);
   }
   // H5.3a slice 2: a project plan carries the profile chain and every package's
   // features (schema 2); the single-file flags would contradict it.
   if (!request.source_plan_path.empty() &&
       (!request.profile.empty() || !request.features.empty() ||
        !request.declared_features.empty())) {
-    source.fail(
+    return fail(
         "E0005",
         "--profile / --feature / --declare-feature are single-file options; a "
-        "source plan carries the profile and package features",
-        {0, 0});
+        "source plan carries the profile and package features");
   }
   BuildConfig config = build_config(
       *selected, request.profile, request.release, request.features,
@@ -103,28 +117,31 @@ BuildConfig FilePlan::ConfigureTarget(FileRequest& request, Source& source) {
   return config;
 }
 
-void FilePlan::CheckSanitizers(const FileRequest& request, Source& source) {
+bool FilePlan::CheckSanitizers(const FileRequest& request, Source& source) {
+  const auto fail = [&](std::string code, std::string message) -> bool {
+    RecordFailure(source, Diagnostic{std::move(code), std::move(message),
+                                     {0, 0}, source.locate({0, 0})});
+    return false;
+  };
   // H7.0b: every profile has a code generator (`codegen_only`); only the host
   // links.
   if (request.command != "check" && !request.emit_obj &&
       !native_target_available(*selected)) {
-    source.fail(
+    return fail(
         "E0901",
         "native build backend for target '" + request.target +
             "' is unavailable; use check for cross-target analysis or build "
-            "--emit-obj for its objects",
-        {0, 0});
+            "--emit-obj for its objects");
   }
   // H1.5 slice 5d (D516): a fuzzer build needs its target; only a fuzzer build
   // takes one.
   fuzzer = request.sanitize.find("fuzzer") != std::string::npos;
   if (fuzzer != !request.fuzz_target.empty()) {
-    source.fail(
+    return fail(
         "E0005",
         fuzzer ? "--sanitize=" + request.sanitize + " needs --fuzz-target=FN"
                : std::string("--fuzz-target needs --sanitize=fuzzer or "
-                             "--sanitize=address,fuzzer"),
-        {0, 0});
+                             "--sanitize=address,fuzzer"));
   }
   address_sanitizer = request.sanitize.find("address") != std::string::npos;
   // R8.2 (D-R8.11): `thread` builds only where buildable_sanitizers lists it
@@ -136,16 +153,21 @@ void FilePlan::CheckSanitizers(const FileRequest& request, Source& source) {
     const auto buildable = buildable_sanitizers(*selected);
     if (std::find(buildable.begin(), buildable.end(), request.sanitize) ==
         buildable.end()) {
-      source.fail("E0816",
+      return fail("E0816",
                   "--sanitize=" + request.sanitize +
                       " is not available for target '" + request.target +
-                      "' on this compiler",
-                  {0, 0});
+                      "' on this compiler");
     }
   }
+  return true;
 }
 
-void FilePlan::ResolveObjectKeys(const FileRequest& request, Source& source) {
+bool FilePlan::ResolveObjectKeys(const FileRequest& request, Source& source) {
+  const auto fail = [&](std::string code, std::string message) -> bool {
+    RecordFailure(source, Diagnostic{std::move(code), std::move(message),
+                                     {0, 0}, source.locate({0, 0})});
+    return false;
+  };
   // The set as it enters keys, slot, link identity and the no-op context
   // (D509): a fuzzer build's shim calls its target, so the target is part of it
   // (D516).
@@ -155,12 +177,12 @@ void FilePlan::ResolveObjectKeys(const FileRequest& request, Source& source) {
   // L3 (D639): a test build lowers the tests and its own entry: keyed apart.
   if (!request.test_modules_path.empty()) {
     if (!request.test_build && !request.bench_build) {
-      source.fail("E0005", "--test-modules needs --test or --bench", {0, 0});
+      return fail("E0005", "--test-modules needs --test or --bench");
     }
     auto listed = ReadBounded(request.test_modules_path, MetadataSizeLimit());
     if (listed.status != BoundedRead::kOk ||
         listed.text.size() > MetadataSizeLimit()) {
-      source.fail("E0005", "cannot read the --test-modules list", {0, 0});
+      return fail("E0005", "cannot read the --test-modules list");
     }
     std::istringstream lines(listed.text);
     for (std::string line; std::getline(lines, line);) {
@@ -218,9 +240,10 @@ void FilePlan::ResolveObjectKeys(const FileRequest& request, Source& source) {
   unsafe_checks_key = unsafe_checks == !request.release
                           ? std::string()
                           : (unsafe_checks ? "on" : "off");
+  return true;
 }
 
-void FilePlan::SelectRuntime(const FileRequest& request, Source& source) {
+bool FilePlan::SelectRuntime(const FileRequest& request, Source& source) {
   // --emit-obj links nothing, so it needs no embedded runtime (any profile,
   // D919).
   if (request.command != "check" && !request.emit_obj) {
@@ -233,15 +256,24 @@ void FilePlan::SelectRuntime(const FileRequest& request, Source& source) {
                                       ? "panic runtime or int128 helpers"
                                   : runtime_bytes.empty() ? "panic runtime"
                                                           : "int128 helpers";
-      source.fail("E9000",
-                  "this compiler embeds no " + missing + " for target '" +
-                      request.target + "'; rebuild the compiler on that host",
-                  {0, 0});
+      RecordFailure(source,
+                    Diagnostic{"E9000",
+                               "this compiler embeds no " + missing +
+                                   " for target '" + request.target +
+                                   "'; rebuild the compiler on that host",
+                               {0, 0}, source.locate({0, 0})});
+      return false;
     }
   }
+  return true;
 }
 
-void FilePlan::ReadSourcePlan(FileRequest& request, Source& source) {
+bool FilePlan::ReadSourcePlan(FileRequest& request, Source& source) {
+  const auto fail = [&](std::string code, std::string message) -> bool {
+    RecordFailure(source, Diagnostic{std::move(code), std::move(message),
+                                     {0, 0}, source.locate({0, 0})});
+    return false;
+  };
   // P1c 15: the source plan, the toolchain identity and the cache layout are
   // settled before the frontend: the no-op fast path (D42) needs them, and a
   // hit skips the frontend entirely. Failures that used to be reported after
@@ -249,21 +281,23 @@ void FilePlan::ReadSourcePlan(FileRequest& request, Source& source) {
 
   if (!request.source_plan_path.empty()) {
     if (!request.module_root.empty()) {
-      source.fail("E0005", "--source-plan and --module-root cannot be combined",
-                  {0, 0});
+      return fail("E0005",
+                  "--source-plan and --module-root cannot be combined");
     }
     source_plan = read_source_plan(source, request.source_plan_path);
+    if (!source_plan || !source.diagnostics.empty()) {
+      return false;
+    }
     if (!source_plan->profiles.empty()) {
       // The chain base picks the optimization level the driver passes as
       // --release; a plan whose base disagrees with the flag would key and
       // build the wrong mode.
       if ((source_plan->profiles.back() == "release") != request.release) {
-        source.fail(
+        return fail(
             "E0005",
             request.release
                 ? "--release contradicts the source plan's dev profile chain"
-                : "the source plan's release profile chain needs --release",
-            {0, 0});
+                : "the source plan's release profile chain needs --release");
       }
       build.profiles = source_plan->profiles;
     }
@@ -280,5 +314,6 @@ void FilePlan::ReadSourcePlan(FileRequest& request, Source& source) {
   if (request.module_root.empty()) {
     request.module_root = fs::path(source.path).parent_path();
   }
+  return true;
 }
 }  // namespace crux

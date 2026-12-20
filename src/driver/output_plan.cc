@@ -6,6 +6,8 @@
 #include <string_view>
 
 #include "config.hpp"
+#include "diagnostics/diagnostic.h"
+#include "diagnostics/recovery.h"
 #include "driver/build_identity.h"
 #include "driver/file_plan.h"
 #include "driver/file_request.h"
@@ -70,11 +72,16 @@ const Function* FuzzTargetFunction(const Program& program,
 }
 // Takes an LLVM-allocated message (LLVMDisposeMessage).
 
-void PrepareBuildOutput(FileSession& session, const FilePlan& file_plan,
+bool PrepareBuildOutput(FileSession& session, const FilePlan& file_plan,
                         const BuildIdentity& build_identity,
                         const Program& program, OutputGuard& output_guard) {
   auto& file_request = session.file_request;
   auto& source = session.source;
+  const auto fail = [&](std::string code, std::string message) -> bool {
+    RecordFailure(source, Diagnostic{std::move(code), std::move(message),
+                                     {0, 0}, source.locate({0, 0})});
+    return false;
+  };
   const auto state_root = fs::path(".agni");
   if (file_request.emit_obj && file_request.output.empty()) {
     // D919: a directory of objects, one per CGU, beside the default
@@ -85,7 +92,7 @@ void PrepareBuildOutput(FileSession& session, const FilePlan& file_plan,
     if (auto ok = TryRequireNoLinks({}, file_request.output.parent_path(),
                                     "build output directory");
         !ok) {
-      source.fail("E9000", ok.error(), {0, 0});
+      return fail("E9000", ok.error());
     }
   }
   if (file_request.output.empty() && file_plan.library) {
@@ -101,7 +108,7 @@ void PrepareBuildOutput(FileSession& session, const FilePlan& file_plan,
     if (auto ok = TryRequireNoLinks({}, file_request.output.parent_path(),
                                     "build output directory");
         !ok) {
-      source.fail("E9000", ok.error(), {0, 0});
+      return fail("E9000", ok.error());
     }
   }
   if (file_request.output.empty()) {
@@ -119,7 +126,7 @@ void PrepareBuildOutput(FileSession& session, const FilePlan& file_plan,
     if (auto ok = TryRequireNoLinks({}, file_request.output.parent_path(),
                                     "build output directory");
         !ok) {
-      source.fail("E9000", ok.error(), {0, 0});
+      return fail("E9000", ok.error());
     }
   }
   std::error_code out_ec;
@@ -127,53 +134,48 @@ void PrepareBuildOutput(FileSession& session, const FilePlan& file_plan,
   file_request.output =
       (out_ec ? file_request.output : abs_out).lexically_normal();
   if (output_guard.Protects(file_request.output)) {
-    source.fail("E0005", "output must not overwrite an input source", {0, 0});
+    return fail("E0005", "output must not overwrite an input source");
   }
   if (!file_request.timings_path.empty() &&
       SamePath(file_request.output, file_request.timings_path)) {
-    source.fail("E0005", "executable and timings destinations must differ",
-                {0, 0});
+    return fail("E0005", "executable and timings destinations must differ");
   }
   if (!file_request.emit_deps_path.empty() &&
       SamePath(file_request.output, file_request.emit_deps_path)) {
-    source.fail("E0005", "executable and depfile destinations must differ",
-                {0, 0});
+    return fail("E0005", "executable and depfile destinations must differ");
   }
   if (!file_request.output.parent_path().empty()) {
     std::error_code dir_ec;
     fs::create_directories(file_request.output.parent_path(), dir_ec);
     if (dir_ec) {
-      source.fail("E9000",
+      return fail("E9000",
                   "cannot create output directory " +
                       file_request.output.parent_path().string() + ": " +
-                      dir_ec.message(),
-                  {0, 0});
+                      dir_ec.message());
     }
   }
   // Reported here, after the frontend and the output checks, as before the fast
   // path existed: the probes above only set the flags (a missing one also
   // disables the fast path, whose key would not match anyway).
   if (build_identity.llvm_missing) {
-    source.fail("E9000",
+    return fail("E9000",
                 "configured LLVM library is missing; reconfigure Agni with "
                 "LLVM " CRUX_LLVM_VERSION
-                " or set AGNI_LLVM_LIBRARY to an absolute path",
-                {0, 0});
+                " or set AGNI_LLVM_LIBRARY to an absolute path");
   }
   if (build_identity.linker_missing && !file_request.emit_obj) {
-    source.fail("E9000",
+    return fail("E9000",
                 "configured linker is missing; reconfigure the compiler or set "
-                "AGNI_LLD and AGNI_CLANG to absolute paths",
-                {0, 0});
+                "AGNI_LLD and AGNI_CLANG to absolute paths");
   }
   if (file_plan.fuzzer &&
       !FuzzTargetFunction(program, file_request.fuzz_target)) {
     // D83: the shim passes libFuzzer's bytes as one shared view and ignores no
     // result.
-    source.fail("E0005",
+    return fail("E0005",
                 "--fuzz-target names no `fn " + file_request.fuzz_target +
-                    "(data: Slice<u8>)` in the root module",
-                {0, 0});
+                    "(data: Slice<u8>)` in the root module");
   }
+  return true;
 }
 }  // namespace crux

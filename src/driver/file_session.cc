@@ -25,6 +25,8 @@
 #include "cache/products.h"
 #include "cache/stdlib_cache.h"
 #include "daemon.hpp"
+#include "diagnostics/diagnostic.h"
+#include "diagnostics/recovery.h"
 #include "driver/artifact_publication.h"
 #include "driver/artifact_validation.h"
 #include "driver/build_identity.h"
@@ -102,14 +104,26 @@
 namespace crux {
 namespace fs = std::filesystem;
 std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
+  const auto fail = [&](std::string code, std::string message) -> int {
+    ::crux::RecordFailure(source,
+                          Diagnostic{std::move(code), std::move(message),
+                                     {0, 0}, source.locate({0, 0})});
+    return 1;
+  };
   const bool retry = attempt == FileAttempt::kWithoutSummaries;
   const auto& exporter = file_request.file_export.exporter;
   CHeader library_header;
   FilePlan file_plan(file_request, source);
+  if (!file_plan.ok) {
+    return 1;
+  }
   const IrFaultPlan fault_plan;
   const auto fault = fault_plan.Mode();
   BuildIdentity build_identity(file_request, file_plan, source,
                                crux::kCompilerBuildId);
+  if (!build_identity.ok) {
+    return 1;
+  }
   const auto slot_for = [&](const fs::path& destination) {
     return cache_slot(source.path, destination, file_plan.option,
                       file_request.trace_resources, file_plan.sanitize_key,
@@ -133,13 +147,13 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
                : ReadBounded(file_request.input, source_size_limit());
   });
   if (entry.status == BoundedRead::kTooLarge) {
-    source.fail("E0002", "source exceeds " + source_size_limit_text(), {0, 0});
+    return fail("E0002", "source exceeds " + source_size_limit_text());
   }
   if (entry.status == BoundedRead::kNotRegular) {
-    source.fail("E0005", "source input must be a regular file", {0, 0});
+    return fail("E0005", "source input must be a regular file");
   }
   if (entry.status != BoundedRead::kOk) {
-    source.fail("E9000", "cannot read " + file_request.input.string(), {0, 0});
+    return fail("E9000", "cannot read " + file_request.input.string());
   }
   source.text = std::move(entry.text);
   active = "syntax";
@@ -161,12 +175,15 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
                        !file_plan.library;
   auto warm = TryWarmRecheck(*this, file_plan, build_identity, module,
                              {is_exec, retry, syntax_failed, fault});
+  if (!source.diagnostics.empty() && !syntax_failed) {
+    return 1;
+  }
   SnapshotPlan snapshots;
   if (auto loaded_snaps = snapshots.Load(
           file_request, file_plan, build_identity, input_probe, timings,
           {warm.reused, retry, syntax_failed, fault});
       !loaded_snaps) {
-    source.fail("E9000", loaded_snaps.error(), {0, 0});
+    return fail("E9000", loaded_snaps.error());
   }
   SummaryPlan summary_plan(file_request.cache_root, std::move(initial_slot));
   const auto& request_slot = summary_plan.request_slot;
@@ -175,7 +192,7 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
                             input_probe, snapshots, timings,
                             {warm.reused, retry, fault});
       !read_sum) {
-    source.fail("E9000", read_sum.error(), {0, 0});
+    return fail("E9000", read_sum.error());
   }
   auto& summaries = summary_plan.bodies;
   if (!file_request.file_export.selector.empty()) {
@@ -188,16 +205,15 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
   OutputGuard output_guard(file_request, file_plan.source_plan.get(), program);
   if (!file_request.timings_path.empty() &&
       output_guard.Protects(file_request.timings_path)) {
-    source.fail("E0005", "timings must not overwrite an input source", {0, 0});
+    return fail("E0005", "timings must not overwrite an input source");
   }
   if (!file_request.emit_deps_path.empty() &&
       output_guard.Protects(file_request.emit_deps_path)) {
-    source.fail("E0005", "depfile must not overwrite an input source", {0, 0});
+    return fail("E0005", "depfile must not overwrite an input source");
   }
   if (!file_request.layout_path.empty() &&
       output_guard.Protects(file_request.layout_path)) {
-    source.fail("E0005", "layout report must not overwrite an input source",
-                {0, 0});
+    return fail("E0005", "layout report must not overwrite an input source");
   }
   if (!warm.reused) {
     auto checked = CheckFileProgram(
@@ -205,6 +221,9 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
         summaries ? &*summaries : nullptr, {is_exec, syntax_failed});
     if (!checked) {
       return std::unexpected(checked.error());
+    }
+    if (!source.diagnostics.empty()) {
+      return 1;
     }
     library_header = std::move(*checked);
   }
@@ -219,7 +238,10 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
   }
   checks["code_generation"] = "not_run";
   checks["link"] = "not_run";
-  PrepareBuildOutput(*this, file_plan, build_identity, program, output_guard);
+  if (!PrepareBuildOutput(*this, file_plan, build_identity, program,
+                          output_guard)) {
+    return 1;
+  }
   if (file_request.emit_obj) {
     return EmitObjects(*this, file_plan, program,
                        summaries ? &*summaries : nullptr);
@@ -237,7 +259,7 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
   if (const auto links_ok =
           try_check_cache_links(file_request.cache_root, slot);
       !links_ok) {
-    source.fail("E9000", links_ok.error(), {0, 0});
+    return fail("E9000", links_ok.error());
   }
   auto abs_path = [](const fs::path& p) {
     std::error_code ec;
@@ -248,25 +270,22 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
       abs_path(file_request.output).parent_path() /
       ("." + file_request.output.filename().string() + (".agni-lock")));
   if (!lock) {
-    source.fail("E9000", lock.error(), {0, 0});
+    return fail("E9000", lock.error());
   }
   output_lock.emplace(std::move(*lock));
   auto cache = abs_path(file_request.cache_root / slot);
   std::error_code dir_ec;
   fs::create_directories(cache, dir_ec);
   if (dir_ec) {
-    source.fail("E9000",
-                "cannot create cache directory " + cache.string() + ": " +
-                    dir_ec.message(),
-                {0, 0});
+    return fail("E9000", "cannot create cache directory " + cache.string() +
+                             ": " + dir_ec.message());
   }
   const auto object_directory = abs_path(file_request.cache_root / "objects");
   fs::create_directories(object_directory, dir_ec);
   if (dir_ec) {
-    source.fail("E9000",
-                "cannot create object cache directory " +
-                    object_directory.string() + ": " + dir_ec.message(),
-                {0, 0});
+    return fail("E9000", "cannot create object cache directory " +
+                             object_directory.string() + ": " +
+                             dir_ec.message());
   }
   PartitionInputs inputs;
   auto prepared_cgus =
@@ -276,7 +295,10 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
     if (prepared_cgus.error().kind == ReachabilityError::Kind::kSummaryStale) {
       return std::unexpected(SummaryStale{});
     }
-    source.fail("E9000", prepared_cgus.error().message, {0, 0});
+    return fail("E9000", prepared_cgus.error().message);
+  }
+  if (!source.diagnostics.empty()) {
+    return 1;
   }
   const auto cgus = std::move(*prepared_cgus);
   const size_t cgu_count = cgus.cgus.size();
@@ -286,14 +308,14 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
   std::optional<ScratchDirectory> staging_scope;
   staging_scope.emplace(cache / "staging");
   if (staging_scope->error) {
-    source.fail("E9000", *staging_scope->error, {0, 0});
+    return fail("E9000", *staging_scope->error);
   }
   const auto& staging = *staging_scope;
   const bool use_store = fault == IrFault::None && !file_request.emit_llvm;
   auto cache_secret =
       CacheState::ResolveSecret(file_request, input_probe, snapshots, use_store);
   if (!cache_secret) {
-    source.fail("E9000", cache_secret.error(), {0, 0});
+    return fail("E9000", cache_secret.error());
   }
   CacheState cache_state(file_request, fault, *cache_secret, cache,
                          object_directory);
@@ -304,7 +326,7 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
   const auto link_demands_res =
       TryCollectProgramLinkDemands(program, cgus, &TryVendorRoot);
   if (!link_demands_res) {
-    source.fail("E9000", link_demands_res.error(), {0, 0});
+    return fail("E9000", link_demands_res.error());
   }
   const auto& link_demands = *link_demands_res;
   const auto& vendor_needed = link_demands.vendor_needed;
@@ -321,7 +343,7 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
   if (!vendor_needed.empty() && !build_identity.link_identity.empty()) {
     const auto vendor_dir_res = TryVendorRoot();
     if (!vendor_dir_res) {
-      source.fail("E9000", vendor_dir_res.error(), {0, 0});
+      return fail("E9000", vendor_dir_res.error());
     }
     const auto& vendor_dir = *vendor_dir_res;
     const auto link = VendorLinkInputs(vendor_needed, vendor_dir);
@@ -361,6 +383,9 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
   if (!validated) {
     return std::unexpected(validated.error());
   }
+  if (!source.diagnostics.empty()) {
+    return 1;
+  }
   const bool hit = *validated;
   // The record of the executable this build linked (none on a hit).
   std::optional<Digest> linked;
@@ -391,10 +416,8 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
       std::error_code ir_ec;
       fs::create_directories(staged_irs, ir_ec);
       if (ir_ec) {
-        source.fail("E9000",
-                    "cannot create staged IR directory " + staged_irs.string() +
-                        ": " + ir_ec.message(),
-                    {0, 0});
+        return fail("E9000", "cannot create staged IR directory " +
+                                 staged_irs.string() + ": " + ir_ec.message());
       }
     }
     // Linked beside the output so the final rename stays on one volume, at a
@@ -418,6 +441,9 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
     if (const auto emitted = emission.Run(*this, codegen_stage); !emitted) {
       return std::unexpected(emitted.error());
     }
+    if (!source.diagnostics.empty()) {
+      return 1;
+    }
     PublishBuiltObjects(program, cgus, snapshots, cache_state, artifacts,
                         file_request.jobs);
     timings.counters.cgus_reused += cgu_count - artifacts.misses.size();
@@ -431,6 +457,9 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
     const LinkRuntime runtime(file_request, file_plan, build_identity,
                               cache_state, link_demands, source, staged_runtime,
                               staged_int128, use_persistent_link_cache);
+    if (!runtime.ok) {
+      return 1;
+    }
     const size_t link_threads = DefaultCodegenWorkers(
         SIZE_MAX, file_request.opt_level, file_request.jobs);
     const SharedDependencyPlan shared_plan{
@@ -451,11 +480,16 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
     auto invocation =
         command.Prepare(source, shared, link_inputs, link_threads);
     if (!invocation) {
-      source.fail("E9000", invocation.error(), {0, 0});
+      if (!source.diagnostics.empty()) {
+        return 1;
+      }
+      return fail("E9000", invocation.error());
     }
     ++timings.counters.processes_spawned;
     const progress::Scope link_stage(progress::Stage::link, 1);
-    invocation->Execute(source, timings);
+    if (!invocation->Execute(source, timings)) {
+      return 1;
+    }
     const LinkPublication publication{
         file_request,  file_plan,    build_identity, runtime,
         artifacts,     cache_state,  staging,        staged_output,
@@ -464,7 +498,7 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
     auto published =
         publication.Publish(source, timings, shared, linked_product);
     if (!published) {
-      source.fail("E9000", published.error(), {0, 0});
+      return fail("E9000", published.error());
     }
     linked = *published;
   } else {
@@ -484,13 +518,13 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
                                cache_state,  artifacts, timings};
   auto source_fingerprints_res = metadata.Write(source, file_plan, warm, cache);
   if (!source_fingerprints_res) {
-    source.fail("E9000", source_fingerprints_res.error(), {0, 0});
+    return fail("E9000", source_fingerprints_res.error());
   }
   auto source_fingerprints = std::move(*source_fingerprints_res);
   if (linked && cache_state.use_store) {
     if (auto pub = PublishObjectManifest(cgus, cache_state, artifacts, *linked);
         !pub) {
-      source.fail("E9000", pub.error(), {0, 0});
+      return fail("E9000", pub.error());
     }
   }
   // RF2.b1: the header after the library it describes (CGU-hit builds too);
@@ -503,16 +537,15 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
       std::error_code hdr_ec;
       fs::create_directories(file_request.header_path.parent_path(), hdr_ec);
       if (hdr_ec) {
-        source.fail("E9000",
+        return fail("E9000",
                     "cannot create header directory " +
                         file_request.header_path.parent_path().string() + ": " +
-                        hdr_ec.message(),
-                    {0, 0});
+                        hdr_ec.message());
       }
       if (auto wr = TryReplaceFileContents(file_request.header_path,
                                            library_header.text);
           !wr) {
-        source.fail("E9000", wr.error(), {0, 0});
+        return fail("E9000", wr.error());
       }
     }
   }
@@ -525,7 +558,7 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
              inputs.std_reach ? &*inputs.std_reach : nullptr,
              cache_state.use_store});
         !pub) {
-      source.fail("E9000", pub.error(), {0, 0});
+      return fail("E9000", pub.error());
     }
   }
   const InputPublication publication{file_request, build_identity, program,
@@ -534,7 +567,7 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
       publication.Write(input_manifest_file, request_slot, slot, vendor_needed,
                         warm, linked_product, cgu_count);
   if (!recorded_inputs) {
-    source.fail("E9000", recorded_inputs.error(), {0, 0});
+    return fail("E9000", recorded_inputs.error());
   }
   auto [saved_source_digests, vendor_files] = std::move(*recorded_inputs);
   cache_state.stat_index.Save();
@@ -547,7 +580,7 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
     if (auto wr = TryWriteWholeFile(file_request.timings_path,
                                     timings.json(native_tools::IsLlvmMapped()));
         !wr) {
-      source.fail("E9000", wr.error(), {0, 0});
+      return fail("E9000", wr.error());
     }
   }
   if (!file_request.emit_deps_path.empty()) {
@@ -557,7 +590,7 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
                                 vendor_files,
                                 cache_state.placed_dev_deps_runtime));
         !dep) {
-      source.fail("E9000", dep.error(), {0, 0});
+      return fail("E9000", dep.error());
     }
   }
   progress::stop();
@@ -566,7 +599,7 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
   if (file_request.command == "run") {
     const auto run_res = TryRunProcess({file_request.output.string()});
     if (!run_res) {
-      source.fail("E9000", run_res.error(), {0, 0});
+      return fail("E9000", run_res.error());
     }
     return *run_res;
   }

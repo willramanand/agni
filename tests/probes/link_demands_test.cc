@@ -10,7 +10,6 @@
 #include <utility>
 #include <vector>
 
-#include "diagnostics/stop.h"
 #include "model/function.h"
 #include "model/program.h"
 #include "model/unit.h"
@@ -56,7 +55,8 @@ void CheckInputs() {
   auto& marker = vendor.annotations.emplace_back();
   marker.space = "link";
   marker.name = "vendor";
-  crux::ValidateDeclaredLinkLibraries(program);
+  Require(crux::ValidateDeclaredLinkLibraries(program),
+          "valid library rejected");
   crux::Partition partition;
   partition.reached_extern_functions.emplace_back(1, &vendor);
   auto selected =
@@ -74,16 +74,12 @@ void CheckInputs() {
                               std::vector<std::string>{"pthread", "dl"},
           "system link order, uniqueness and lazy lookup");
   names.text = "../invalid";
-  try {
-    crux::ValidateDeclaredLinkLibraries(program);
-  } catch (const crux::Stop&) {
-    Require(root.diagnostics.size() == 1 && imported.diagnostics.size() == 1 &&
-                root.diagnostics[0].code == "E0801" &&
-                root.diagnostics[0].message == imported.diagnostics[0].message,
-            "diagnostic propagation from imported declaration");
-    return;
-  }
-  Require(false, "invalid library accepted");
+  Require(!crux::ValidateDeclaredLinkLibraries(program),
+          "invalid library accepted");
+  Require(root.diagnostics.size() == 1 && imported.diagnostics.size() == 1 &&
+              root.diagnostics[0].code == "E0801" &&
+              root.diagnostics[0].message == imported.diagnostics[0].message,
+          "diagnostic propagation from imported declaration");
 }
 }  // namespace
 

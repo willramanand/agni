@@ -312,7 +312,7 @@ WarmRecheck TryWarmRecheck(FileSession& session, const FilePlan& file_plan,
               active = "types";
             }
             ReturnWarmCandidate(candidate, false);
-            throw Stop{};
+            return warm;
           }
         } else if (!nr.applied || nr.fallback_full) {
           // Declaration/interface/side-effect change or syntax error: keep
@@ -378,6 +378,7 @@ WarmRecheck TryWarmRecheck(FileSession& session, const FilePlan& file_plan,
         bool root_installed = false;
         bool needs_full = false;
         bool stopped = false;
+        // Wave R6e: remove once Stop is eliminated globally.
         try {
           // Run prepare_root BEFORE forget_root_checking so an invalid
           // `@target::...` error in root leaves `candidate->program`
@@ -414,18 +415,24 @@ WarmRecheck TryWarmRecheck(FileSession& session, const FilePlan& file_plan,
           if (stamps_ok) {
             ReturnWarmCandidate(candidate, root_installed);
           }
-          throw Stop{};
+          return warm;
         }
         if (!stopped && !needs_full && !non_root_diag && !hit_budget) {
           checks["types"] = "passed";
           active = "ownership";
+          // Wave R6e: remove once Stop is eliminated globally.
           try {
             const auto report = progress::CurrentPassReport();
             timings.measure("reference_loans", [&] {
               check_borrows(*candidate->program, timings.counters.borrow_work,
                             true, nullptr, &report);
             });
-            ReportPinning(*candidate->program, source);
+            if (!ReportPinning(*candidate->program, source)) {
+              if (stamps_ok) {
+                ReturnWarmCandidate(candidate, true);
+              }
+              return warm;
+            }
             async_transform(*candidate->program, true, report.m_Work);
           } catch (const Stop&) {
             if (stamps_ok) {

@@ -19,9 +19,9 @@ bool ValidDeclaredLinkLibrary(std::string_view name);
 
 // L5.1b: validate all `@link::library` annotations across `program.units` (must
 // attach to an `extern C fn` or `extern C let / var`, names valid, distinct
-// count per module and per program bounded by `max_link_libraries`). Fails via
-// `unit.source->fail("E0801", ...)` on violation.
-void ValidateDeclaredLinkLibraries(const Program& program);
+// count per module and per program bounded by `max_link_libraries`). Records
+// `E0801` on the offending unit (and propagates to unit 0) and returns false.
+bool ValidateDeclaredLinkLibraries(const Program& program);
 
 struct ProgramLinkDemands {
   std::vector<std::string> vendor_needed;

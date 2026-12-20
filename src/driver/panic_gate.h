@@ -30,8 +30,8 @@ struct PanicGateOptions {
 // `crux_panic` (checked-op trap, bounds / unwrap failure, `panic`),
 // `crux_allocate` (allocation failure, P0005) or call through a function
 // pointer (assumed to panic) is an E0613 on the entry naming the shortest call
-// chain; all entries are reported, then Stop. Allowlisted functions are not
-// entered. A bad entry or allowlist is E0005.
+// chain; all entries are reported, then returns with diagnostics recorded.
+// Allowlisted functions are not entered. A bad entry or allowlist is E0005.
 [[nodiscard]] std::expected<void, SummaryStale> CheckPanicReachability(
     Program& program, Source& report, const PanicGateOptions& options);
 }  // namespace crux

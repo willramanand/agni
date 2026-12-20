@@ -17,6 +17,8 @@
 #include "cache/instance_verdict.h"
 #include "cache/stdlib_cache.h"
 #include "cache/summary.h"
+#include "diagnostics/diagnostic.h"
+#include "diagnostics/recovery.h"
 #include "diagnostics/stop.h"
 #include "driver/file_plan.h"
 #include "driver/file_request.h"
@@ -66,7 +68,8 @@ void WriteBorrowFacts(const std::string& path, const BorrowFacts& facts,
             ",\"live\":" + std::to_string(loan.live.size()) + "}\n";
   }
   if (auto wr = TryWriteWholeFile(path, text); !wr) {
-    source.fail("E9000", wr.error(), {0, 0});
+    RecordFailure(source, Diagnostic{"E9000", wr.error(), {0, 0},
+                                     source.locate({0, 0})});
   }
 }
 
@@ -146,6 +149,7 @@ void RecordBodyWork(Timings& timings, const BodyCheckRunStats& bstats) {
   auto& timings = session.timings;
   BodyCheckRunStats body_stats;
   const auto report = progress::CurrentPassReport();
+  // Wave R6e: remove once Stop is eliminated globally.
   try {
     timings.measure("resolve_and_typecheck",
                     [&] { check(program, is_exec, &body_stats, &report); });
@@ -185,10 +189,13 @@ CHeader LibraryHeader(const FileRequest& file_request,
   // RF2.a1 (D-C379): one root, one artifact kind; a library has no entry shim.
   for (const auto& f : program.units[0]->module.functions) {
     if (f.name == "main") {
-      source.fail("E0005",
-                  "a --lib root must not define fn main (one root builds one "
-                  "artifact: drop main or build an executable)",
-                  f.span);
+      RecordFailure(
+          source,
+          Diagnostic{"E0005",
+                     "a --lib root must not define fn main (one root builds "
+                     "one artifact: drop main or build an executable)",
+                     f.span, source.locate(f.span)});
+      return {};
     }
   }
   // RF2.b1 (D-C382): generated from the checked program; written after the
@@ -219,6 +226,7 @@ CHeader LibraryHeader(const FileRequest& file_request,
     }
     BorrowFacts facts;
     const auto write = [&] { WriteBorrowFacts(*facts_file, facts, source); };
+    // Wave R6e: remove once Stop is eliminated globally.
     try {
       check_borrows(program, timings.counters.borrow_work, false, &facts,
                     &report);
@@ -228,6 +236,9 @@ CHeader LibraryHeader(const FileRequest& file_request,
     }
     write();
   });
+  if (!source.diagnostics.empty()) {
+    return {};
+  }
   if (const auto collected = collect_consumed_surfaces(program); !collected) {
     std::fprintf(stderr, "internal error: %s\n", collected.error().c_str());
     std::fflush(stderr);
@@ -238,9 +249,13 @@ CHeader LibraryHeader(const FileRequest& file_request,
   }
   // R9 step 4: the async state-machine layout needs the checked, borrow-checked
   // bodies.
-  ReportPinning(program, source);
+  if (!ReportPinning(program, source)) {
+    return {};
+  }
   async_transform(program, false, report.m_Work);
-  ValidateDeclaredLinkLibraries(program);
+  if (!ValidateDeclaredLinkLibraries(program)) {
+    return {};
+  }
   return {};
 }
 
@@ -290,13 +305,16 @@ std::expected<CHeader, SummaryStale> CheckFileProgram(
   }
   auto header = LibraryHeader(session.file_request, file_plan, session.source,
                               program, options.syntax_failed);
+  if (!session.source.diagnostics.empty() && !options.syntax_failed) {
+    return {};
+  }
   if (options.syntax_failed) {
     // Types covered only what parsed: `partial` (a type error there makes it
     // `failed`, above); an incomplete file is never borrow-checked or lowered
     // (D227, D267).
     checks[active] = "partial";
     active.clear();
-    throw Stop{};
+    return {};
   }
   checks[active] = "passed";
   active = "ownership";
@@ -305,6 +323,9 @@ std::expected<CHeader, SummaryStale> CheckFileProgram(
           CheckOwnership(program, session.source, session.timings);
       !ownership_ok) {
     return std::unexpected(ownership_ok.error());
+  }
+  if (!session.source.diagnostics.empty()) {
+    return {};
   }
   PublishCheckedStd(modules, snapshots, program, session.timings);
   checks[active] = "passed";

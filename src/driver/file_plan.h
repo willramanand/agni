@@ -23,6 +23,7 @@ struct FilePlan {
   void ResolveNativeCpu();
 
   bool library;
+  bool ok = true;
   bool optimize = false;
   bool thin_lto = false;
   bool dev_shared_deps_active = false;
@@ -47,10 +48,10 @@ struct FilePlan {
 
  private:
   BuildConfig ConfigureTarget(FileRequest& request, Source& source);
-  void CheckSanitizers(const FileRequest& request, Source& source);
-  void ResolveObjectKeys(const FileRequest& request, Source& source);
-  void SelectRuntime(const FileRequest& request, Source& source);
-  void ReadSourcePlan(FileRequest& request, Source& source);
+  bool CheckSanitizers(const FileRequest& request, Source& source);
+  bool ResolveObjectKeys(const FileRequest& request, Source& source);
+  bool SelectRuntime(const FileRequest& request, Source& source);
+  bool ReadSourcePlan(FileRequest& request, Source& source);
 };
 
 }  // namespace crux

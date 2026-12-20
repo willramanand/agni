@@ -1,6 +1,7 @@
 #ifndef AGNI_SRC_DRIVER_FILE_EXPORT_H_
 #define AGNI_SRC_DRIVER_FILE_EXPORT_H_
 
+#include <expected>
 #include <filesystem>
 #include <map>
 #include <memory>
@@ -49,7 +50,7 @@ struct FileExport {
     }
     return nullptr;
   }
-  bool Validate(Source& source, bool standalone_check) const;
+  std::expected<bool, const char*> Validate(bool standalone_check) const;
 };
 }  // namespace crux
 

@@ -23,7 +23,7 @@ struct Timings;
 struct NativeCommand {
   std::vector<std::string> arguments;
   size_t cpu_budget;
-  void Execute(Source& source, Timings& timings) const;
+  bool Execute(Source& source, Timings& timings) const;
 };
 
 // Borrows the staged output names for response files and debug paths.
@@ -50,7 +50,7 @@ struct NativeCommandPlan {
       std::vector<std::string>& link_extra) const;
   void AddSharedDependencies(const SharedDependencies& shared,
                              std::vector<std::string>& link_extra) const;
-  void AddExports(Source& source, std::vector<std::string>& link_extra) const;
+  bool AddExports(Source& source, std::vector<std::string>& link_extra) const;
   [[nodiscard]] std::expected<size_t, std::string> AddTuning(
       size_t link_threads, std::vector<std::string>& link_extra) const;
 };
