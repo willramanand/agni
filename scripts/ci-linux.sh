@@ -1,18 +1,14 @@
 #!/usr/bin/env bash
 # Linux x64 Release build and one Fast shard, or the independent C++ quality gate.
 set -euo pipefail
-version=${1:-}
-case "$version" in
-  23.1.6) shard=0; digest=59e14234f145927f982b50627e8bafaf2fca50151b7d973d6a0b40796ddcfe9a ;;
-  23.1.7) shard=1; digest=bfee2ae6c504a25959214f4af7bfaa7e29b4aaef54f98f59daa3385449c5baf0 ;;
-  *) echo 'Usage: ci-linux.sh 23.1.6|23.1.7' >&2; exit 2 ;;
-esac
+repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 mode=${2:-fast}
 case "$mode" in
   fast|--quality) ;;
-  *) echo 'Usage: ci-linux.sh 23.1.6|23.1.7 [--quality]' >&2; exit 2 ;;
+  *) echo 'Usage: ci-linux.sh shard-0|shard-1|release|VERSION [--quality]' >&2; exit 2 ;;
 esac
-repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+pin=$(python3 -IB "$repo/scripts/host_toolchain.py" Linux "${1:-}")
+read -r version digest shard <<< "$pin"
 pwsh=$(command -v pwsh) || { echo 'PowerShell 7 is required for the gate tests' >&2; exit 1; }
 work=$(mktemp -d "${RUNNER_TEMP:-/tmp}/agni-ci.XXXXXXXX")
 echo "Linux x64 Release, Clang $version, $mode in $work"

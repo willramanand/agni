@@ -117,23 +117,27 @@ jobs:
             choco install ninja -y --no-progress
           }
 
-      - name: Setup LLVM 23.1.6 (Windows)
+      - name: Setup pinned LLVM (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $clang = 'C:\Program Files\LLVM\bin\clang++.exe'
+          $pin = & python -IB scripts/host_toolchain.py Windows release
+          if ($LASTEXITCODE -ne 0) { throw 'Invalid LLVM release pin' }
+          $version, $digest, $shard = $pin.Split(' ')
+          $pattern = '^clang version ' + [regex]::Escape($version) + '(?:\s|$)'
+          "AGNI_LLVM_VERSION=$version" >> $env:GITHUB_ENV
           $have23 = $false
           if (Test-Path -LiteralPath $clang) {
             $verLine = (& $clang --version | Select-Object -First 1)
-            if ($verLine -match '^clang version 23\.1\.6(?:\s|$)') { $have23 = $true }
+            if ($verLine -match $pattern) { $have23 = $true }
           }
           if (!$have23) {
-            $url = 'https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.6/LLVM-23.1.6-win64.msi'
-            $msi = Join-Path $env:RUNNER_TEMP 'LLVM-23.1.6-win64.msi'
+            $url = "https://github.com/llvm/llvm-project/releases/download/llvmorg-$version/LLVM-$version-win64.msi"
+            $msi = Join-Path $env:RUNNER_TEMP "LLVM-$version-win64.msi"
             & curl.exe --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 3 --max-time 600 --output $msi $url
             if ($LASTEXITCODE -ne 0) { throw "Failed to download $url" }
-            $digest = '81f7eb520ca698eb2d5cd8bc4b8f24f7add9ed66ed40a6f722a6e6f060737c00'
             if ((Get-FileHash -Algorithm SHA256 -LiteralPath $msi).Hash -ne $digest) {
               throw 'LLVM MSI checksum mismatch'
             }
@@ -142,7 +146,7 @@ jobs:
           }
           $finalVer = (& $clang --version | Select-Object -First 1)
           Write-Host "Using $clang ($finalVer)"
-          if ($finalVer -notmatch '^clang version 23\.1\.6(?:\s|$)') { throw "Expected Clang 23.1.6, got: $finalVer" }
+          if ($finalVer -notmatch $pattern) { throw "Expected Clang $version, got: $finalVer" }
 
       - name: Build, stage, and package (Windows x64)
         if: runner.os == 'Windows'
@@ -175,7 +179,7 @@ jobs:
             "-DCMAKE_CXX_COMPILER=$bin\clang++.exe" `
             "-DAGNI_CLANG=$env:AGNI_CLANG" `
             "-DAGNI_LLVM_SYMBOLIZER=$bin\llvm-symbolizer.exe" `
-            "-DAGNI_LLVM_VERSION=23.1.6"
+            "-DAGNI_LLVM_VERSION=$env:AGNI_LLVM_VERSION"
           if ($LASTEXITCODE -ne 0) { throw 'CMake configure failed' }
 
           & cmake --build build --parallel $env:AGNI_BUILD_JOBS --target agni
@@ -205,14 +209,14 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ninja-build cmake zstd curl ca-certificates xz-utils libxml2
 
-      - name: Setup LLVM 23.1.6, build, stage, and package (Linux x64)
+      - name: Setup pinned LLVM, build, stage, and package (Linux x64)
         if: runner.os == 'Linux'
         shell: bash
         run: |
           set -euo pipefail
-          llvm_ver="23.1.6"
+          pin=$(python3 -IB scripts/host_toolchain.py Linux release)
+          read -r llvm_ver digest shard <<< "$pin"
           bundle="LLVM-${llvm_ver}-Linux-X64"
-          digest="59e14234f145927f982b50627e8bafaf2fca50151b7d973d6a0b40796ddcfe9a"
           llvm_work="${RUNNER_TEMP}/llvm"
           mkdir -p "$llvm_work"
           pushd "$llvm_work" >/dev/null

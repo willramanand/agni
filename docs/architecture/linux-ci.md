@@ -32,8 +32,9 @@ PowerShell 7, and the system zlib, zstd and libxml2 shared libraries. Run each c
 job or one at a time.
 
 ```bash
-bash scripts/ci-linux.sh 23.1.6
-bash scripts/ci-linux.sh 23.1.7
+bash scripts/ci-linux.sh shard-0
+bash scripts/ci-linux.sh shard-1
+bash scripts/ci-linux.sh release --quality
 ```
 
 Each invocation prints its scratch directory under `RUNNER_TEMP` or `/tmp`.
@@ -43,6 +44,14 @@ job ends. An optional absolute `AGNI_CI_DOWNLOADS` directory can supply
 names. The vendor recipes still need network access on a cold build.
 
 ## Toolchain pins
+
+[HostToolchains.json](../../cmake/HostToolchains.json) sets the local defaults,
+release archive checksums and ordered Linux shards. The local defaults are
+Clang 23.1.8 with libstdc++ 13 on Linux and Clang 23.1.1 with the Visual Studio
+STL on Windows. Set `AGNI_LLVM_VERSION` to an explicitly registered release
+when using another supported toolchain. The build checks both Clang drivers.
+The `host-standard` target also checks formatter and tidy versions and runs
+the C++23 checked-result test with that compiler and standard library.
 
 Use the Linux X64 Zstandard archives from the upstream LLVM releases
 [23.1.6](https://github.com/llvm/llvm-project/releases/tag/llvmorg-23.1.6)
@@ -54,8 +63,9 @@ the [Ubuntu 24.04 x64 Python 3.14.11 runtime](https://github.com/actions/python-
 No host installation changes are needed.
 
 When moving the pins, check the release asset digests, the interpreter version
-required by LLDB and the sanitizer archive names. Update the workflow matrix
-and script together. Keep the exact Clang version check in CMake. Verify
+required by LLDB and the sanitizer archive names. Update the manifest and
+the independent archive pin in the manual pair workflow together. Run
+`tests/test_validate_pair.py` to check that they agree. Verify
 both Fast selections and run the full Linux suite before moving the baseline.
 
 ## Verification

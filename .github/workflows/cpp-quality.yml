@@ -22,7 +22,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Verify compiler graph, style and complete host C++ checks
-        run: bash scripts/ci-linux.sh 23.1.6 --quality
+        run: bash scripts/ci-linux.sh release --quality
       - name: Save compiler graph and coverage
         if: always()
         uses: actions/upload-artifact@v4

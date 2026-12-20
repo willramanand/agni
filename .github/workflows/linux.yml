@@ -15,13 +15,13 @@ concurrency:
 jobs:
   release:
     if: github.event_name == 'pull_request' || github.event.deleted == false
-    name: Release and Fast / Clang ${{ matrix.clang }}
+    name: Release and Fast / ${{ matrix.shard }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        clang: ['23.1.6', '23.1.7']
+        shard: ['shard-0', 'shard-1']
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -40,16 +40,16 @@ jobs:
           mv agni-packages "$RUNNER_TEMP/agni-packages"
           echo "AGNI_PACKAGES_DIR=$RUNNER_TEMP/agni-packages/packages" >> "$GITHUB_ENV"
       - name: Audit first-party stdlib contracts and review candidates
-        if: matrix.clang == '23.1.7'
+        if: matrix.shard == 'shard-1'
         run: |
           python3 -IB scripts/audit_first_party.py --scope stdlib --enforce --limits scripts/first_party_limits.json \
             --json "$RUNNER_TEMP/quality-stdlib.json"
       - name: Save first-party stdlib audit
-        if: always() && matrix.clang == '23.1.7'
+        if: always() && matrix.shard == 'shard-1'
         uses: actions/upload-artifact@v4
         with:
           name: quality-stdlib
           path: ${{ runner.temp }}/quality-stdlib.json
           if-no-files-found: error
       - name: Build, stage and run Fast shard
-        run: bash scripts/ci-linux.sh "${{ matrix.clang }}"
+        run: bash scripts/ci-linux.sh "${{ matrix.shard }}"

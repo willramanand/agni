@@ -16,11 +16,40 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import validate_pair as pair
+import host_toolchain
 
 
 def write(path, text=""):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
+
+
+class ToolchainTests(unittest.TestCase):
+    def setUp(self):
+        self.pins = json.loads(host_toolchain.MANIFEST.read_text(encoding="utf-8"))
+
+    def test_archive_selection(self):
+        for index, version in enumerate(pair.VERSIONS):
+            selected = host_toolchain.resolve(self.pins, "Linux", f"shard-{index}")
+            self.assertEqual(selected, host_toolchain.resolve(self.pins, "Linux", version))
+            self.assertEqual(selected[2], index)
+        for host in ("Windows", "Linux"):
+            version, digest, _ = host_toolchain.resolve(self.pins, host, "release")
+            self.assertEqual(version, self.pins["release"])
+            self.assertRegex(digest, r"^[a-f0-9]{64}$")
+
+    def test_reject_unregistered_or_incomplete_archives(self):
+        for selection in ("shard-2", "", "23.1.6git", "../release"):
+            with self.assertRaises(ValueError):
+                host_toolchain.resolve(self.pins, "Linux", selection)
+        entry = self.pins["versions"][self.pins["release"]]
+        for digest in ("", "x" * 64, "f" * 63, "0" * 65):
+            entry["windows_sha256"] = digest
+            with self.assertRaises(ValueError):
+                host_toolchain.resolve(self.pins, "Windows", "release")
+        self.pins["linux_shards"][1] = self.pins["linux_shards"][0]
+        with self.assertRaises(ValueError):
+            host_toolchain.resolve(self.pins, "Linux", "shard-0")
 
 
 class PairTests(unittest.TestCase):
@@ -212,8 +241,14 @@ def discover_projects(root):
         self.assertIn("--agni-sha \"$AGNI_SHA\"", text)
         self.assertIn("--packages-sha \"$PACKAGES_SHA\"", text)
         self.assertEqual(text.count("^[0-9a-f]{40}$"), 2)
-        ci = (ROOT / "scripts/ci-linux.sh").read_text(encoding="utf-8")
-        sha = re.search(r"23\.1\.6\) shard=0; digest=([0-9a-f]{64})", ci)[1]
+        # The manually selected repository revision cannot choose the archive
+        # run by this workflow. Check the independent pin against the release.
+        pins = json.loads((ROOT / "cmake/HostToolchains.json").read_text(encoding="utf-8"))
+        version = pins["release"]
+        sha = pins["versions"][version]["linux_sha256"]
+        self.assertIn(f"bundle=LLVM-{version}-Linux-X64", text)
+        self.assertIn(f"llvmorg-{version}/$bundle.tar.zst", text)
+        self.assertIn(f"--llvm-version {version}", text)
         self.assertIn(f"{sha}  llvm.tar.zst", text)
         self.assertIn("sha256sum --check -", text)
 
