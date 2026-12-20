@@ -57,7 +57,7 @@ formatter = "src/formatter.cpp"
 driver = "src/main.cpp"
 
 [stages.project]
-driver = "src/project_main.cpp"
+driver = "src/cli/project_command.cc"
 
 [feature.json_diagnostics]
 title = "Compiler diagnostics and source recovery"

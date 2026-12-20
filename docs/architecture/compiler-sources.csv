@@ -220,7 +220,7 @@ src/progress.cpp,src/progress.cpp,driver,src/driver/progress.cc,5,all,crux-type-
 src/progress.hpp,src/progress.hpp,driver,src/driver/progress.h,5,all,,relocate or retain
 src/project.cpp,src/project.cpp,package,src/package/package_graph.cc,5,all,crux_tool,split by responsibility
 src/project.hpp,src/project.hpp,package,src/package/package_graph.h,5,all,,split by responsibility
-src/project_main.cpp,src/project_main.cpp,cli,src/cli/project_commands.cc,5,all,agni,split by responsibility
+src/project_main.cpp,src/cli/project_command.cc,cli,src/cli/project_command.cc,5,all,agni,split by responsibility
 src/project_symbolize.cpp,src/project_symbolize.cpp,cli,src/cli/symbolize_support.cc,5,all,agni crux-fuzz-symbolize,relocate or retain
 src/qualified_member.hpp,src/model/qualified_member.h,model,src/model/qualified_member.h,6,all,,relocate or retain
 src/registry_source.cpp,src/registry_source.cpp,package,src/package/registry_source.cc,5,all,crux_tool,split by responsibility
