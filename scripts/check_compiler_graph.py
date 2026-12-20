@@ -323,22 +323,31 @@ def check_documentation(graph, owners):
         require(doc in libraries and not libraries - expected, f"unexpected {name} linked libraries")
 
 
-def check_ir_builder(graph, owners):
-    target = "agni_ir"
-    probe = "crux-ir-builder-tests"
+def check_leaf_archive(graph, owners, target, units, probe, test_source):
+    """Keep independent value and IR targets usable without the compiler."""
     archive = graph.get(target)
-    require(archive and archive["type"] == "STATIC_LIBRARY", "missing independent IR archive")
-    units = {"src/ir/builder.cc", "src/ir/text_sink.cc", "src/ir/operand_text.cc",
-             "src/ir/record_layout.cc"}
-    compare(set(archive["sources"]), units, "independent IR sources")
+    require(archive and archive["type"] == "STATIC_LIBRARY", f"missing independent {target} archive")
+    compare(set(archive["sources"]), units, f"{target} sources")
     for unit in units:
         require(owners.get(unit) == [target], f"{unit} must belong only to {target}")
-    compare(closure(graph, target), {target}, "IR builder dependencies")
-    require(target in graph["crux_frontend"]["dependencies"], "frontend missing IR builder")
-    require(probe in graph, "missing IR builder test")
-    compare(set(graph[probe]["sources"]), {"tests/ir/builder_test.cc"}, "IR builder test sources")
-    compare(closure(graph, probe), {probe, target}, "IR builder test dependencies")
-    compare(compiler_archives(graph, probe), {target}, "IR builder linked libraries")
+    compare(closure(graph, target), {target}, f"{target} dependencies")
+    require(target in graph["crux_frontend"]["dependencies"], f"frontend missing {target}")
+    require(probe in graph, f"missing {target} test")
+    compare(set(graph[probe]["sources"]), {test_source}, f"{target} test sources")
+    compare(closure(graph, probe), {probe, target}, f"{target} test dependencies")
+    compare(compiler_archives(graph, probe), {target}, f"{target} linked libraries")
+
+
+def check_ir_builder(graph, owners):
+    check_leaf_archive(graph, owners, "agni_ir",
+                       {"src/ir/builder.cc", "src/ir/text_sink.cc", "src/ir/operand_text.cc",
+                        "src/ir/record_layout.cc"}, "crux-ir-builder-tests", "tests/ir/builder_test.cc")
+
+
+def check_abi(graph, owners):
+    check_leaf_archive(graph, owners, "agni_abi", {"src/abi/CallingConvention.cpp"},
+                       "agni-calling-convention-tests", "tests/host/CallingConventionTests.cpp")
+    require("agni_abi" in graph["crux-type-tests"]["dependencies"], "type parser missing ABI spellings")
 
 
 def check_lowering(graph, owners, rows):
@@ -614,6 +623,7 @@ def audit(build, config, src, tests, rows, windows):
     check_fast_x64(graph, owners, rows)
     check_documentation(graph, owners)
     check_ir_builder(graph, owners)
+    check_abi(graph, owners)
     check_lowering(graph, owners, rows)
     check_partition_policy(graph, owners)
     check_partition(graph, owners)

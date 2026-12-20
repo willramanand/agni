@@ -316,17 +316,30 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
         probe = "crux-ir-builder-tests"
         units = ["src/ir/builder.cc", "src/ir/text_sink.cc", "src/ir/operand_text.cc",
                  "src/ir/record_layout.cc"]
+        self.verify_leaf(gate.check_ir_builder, archive, probe, units, "tests/ir/builder_test.cc")
+
+    def test_calling_convention_boundary(self):
+        self.verify_leaf(gate.check_abi, "agni_abi", "agni-calling-convention-tests",
+                         ["src/abi/CallingConvention.cpp"], "tests/host/CallingConventionTests.cpp")
+
+    def verify_leaf(self, check, archive, probe, units, test_source):
         owners = {unit: [archive] for unit in units}
 
         def fixture():
             return {
                 archive: dict(type="STATIC_LIBRARY", sources=list(units), dependencies=[]),
                 "crux_frontend": dict(dependencies=[archive]),
-                probe: dict(sources=["tests/ir/builder_test.cc"], dependencies=[archive],
-                            libraries=['"path with spaces/libagni_ir.a"']),
+                "crux-type-tests": dict(dependencies=[archive]),
+                probe: dict(sources=[test_source], dependencies=[archive],
+                            libraries=[f'"path with spaces/lib{archive}.a"']),
             }
 
-        gate.check_ir_builder(fixture(), owners)
+        check(fixture(), owners)
+        if archive == "agni_abi":
+            graph = fixture()
+            graph["crux-type-tests"]["dependencies"].clear()
+            with self.assertRaisesRegex(ValueError, "type parser missing"):
+                check(graph, owners)
         for target, field, value in (
             (archive, "dependencies", "crux_frontend"),
             (archive, "sources", "src/lowering/module.cpp"),
@@ -338,14 +351,14 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
             with self.subTest(target=target, field=field, value=value), self.assertRaises(ValueError):
                 graph = fixture()
                 graph[target][field].append(value)
-                gate.check_ir_builder(graph, owners)
+                check(graph, owners)
         for target, field in (("crux_frontend", "dependencies"), (probe, "libraries")):
             with self.subTest(missing=target), self.assertRaises(ValueError):
                 graph = fixture()
                 graph[target][field].clear()
-                gate.check_ir_builder(graph, owners)
+                check(graph, owners)
         with self.assertRaisesRegex(ValueError, "must belong only"):
-            gate.check_ir_builder(fixture(), {**owners, units[0]: [archive, "crux_frontend"]})
+            check(fixture(), {**owners, units[0]: [archive, "crux_frontend"]})
 
     def test_lowering_boundary(self):
         unit = "src/lowering/module.cpp"
