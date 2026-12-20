@@ -34,11 +34,14 @@
 #include "platform/environment.h"
 #include "platform/file_stat.h"
 #include "platform/files.h"
+#include "source/export_route.h"
 #include "source/source_file.h"
 #include "source/source_limits.h"
 #include "source/span.h"
 
 namespace crux {
+// Every route the loader can discover must fit the persisted format.
+static_assert(kModuleExportHopLimit == kStdSnapshotMaxExportHops);
 
 namespace fs = std::filesystem;
 

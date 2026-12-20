@@ -42,6 +42,7 @@
 #include "cache/snapshot/references.h"
 #include "model/module.h"
 #include "model/program.h"
+#include "source/export_route.h"
 #include "source/source_file.h"
 #include "source/span.h"
 
@@ -59,23 +60,6 @@ int64_t StdSnapshotNowNs();
 // `std_summary_context` + canonical `std_root` path + snapshot format version).
 Digest StdSnapshotContextDigest(std::string_view std_summary_context,
                                 const std::filesystem::path& std_root);
-
-struct StdSnapshotExportHop {
-  std::string module_name;
-  std::string rel_path;  // forward-slash path relative to `std_root`
-  Digest source_blake3{};
-  FileStatMeta stat{};
-  uint32_t source_size = 0;
-  int64_t stored_at_ns = 0;
-};
-
-struct StdSnapshotExportRoute {
-  std::string from_module;
-  std::string symbol_name;
-  std::string target_module;
-  std::string target_symbol;
-  std::vector<StdSnapshotExportHop> hops;
-};
 
 struct StdSnapshotUnitIndex {
   std::string module_name;
@@ -95,7 +79,7 @@ struct StdSnapshotHydration {
   bool any_stale_on_disk = false;
   // Indexed by `program.units` index (only populated for hydrated units).
   std::vector<std::optional<StdSnapshotUnitFixups>> unit_fixups;
-  std::vector<StdSnapshotExportRoute> export_routes;
+  std::vector<ModuleExportRoute> export_routes;
 };
 
 // NOLINTNEXTLINE(bugprone-exception-escape): StringUnorderedMap move allocates
@@ -107,7 +91,7 @@ struct StdSnapshot {
   std::vector<StdSnapshotUnitIndex> units;
   StringUnorderedMap<size_t> by_rel_path;
   StringUnorderedMap<size_t> by_module_name;
-  std::vector<StdSnapshotExportRoute> export_routes;
+  std::vector<ModuleExportRoute> export_routes;
   StringUnorderedMap<size_t> by_export_key;
   uint32_t prog_offset = 0;
   uint32_t prog_size = 0;
@@ -127,7 +111,7 @@ struct StdSnapshot {
     return {};
   }
 
-  [[nodiscard]] const StdSnapshotExportRoute* FindExportRoute(
+  [[nodiscard]] const ModuleExportRoute* FindExportRoute(
       std::string_view from_module, std::string_view symbol_name) const {
     std::string key;
     key.reserve(from_module.size() + 1 + symbol_name.size());

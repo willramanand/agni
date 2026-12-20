@@ -1053,3 +1053,4 @@ src/checker.cpp,src/sema/types/layout_queries.h,sema,src/sema/types/layout_queri
 src/checker.cpp,src/sema/types/layout_queries.cc,sema,src/sema/types/layout_queries.cc,6,all,crux_frontend,share builtin layout queries between expressions and array length folding
 src/modules.cpp,src/modules/load_observer.h,modules,src/modules/load_observer.h,5,all,,scoped reporting during module discovery
 src/stage_timer.hpp,src/support/stage_timer.h,support,src/support/stage_timer.h,5,all,,explicit timing sink
+src/cache/snapshot/snapshot_store.h,src/source/export_route.h,source,src/source/export_route.h,5,all,,bypassed module source observations

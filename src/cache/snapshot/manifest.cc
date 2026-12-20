@@ -7,6 +7,7 @@
 #include "base/digest.h"
 #include "base/hash.h"
 #include "cache/snapshot/snapshot_store.h"
+#include "source/export_route.h"
 
 namespace crux::snapshot_internal {
 
@@ -25,9 +26,8 @@ Digest ComputeSnapshotMac(const Digest& secret, std::string_view header16,
   return h.GetDigest();
 }
 
-Digest ComputeManifestDigest(
-    const std::vector<StdSnapshotUnitIndex>& units,
-    const std::vector<StdSnapshotExportRoute>& routes) {
+Digest ComputeManifestDigest(const std::vector<StdSnapshotUnitIndex>& units,
+                             const std::vector<ModuleExportRoute>& routes) {
   Hasher h;
   h.Update(kSnapshotManifestDomain);
   for (const auto& u : units) {

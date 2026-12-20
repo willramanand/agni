@@ -39,6 +39,7 @@
 #include "platform/environment.h"
 #include "platform/file_stat.h"
 #include "platform/files.h"
+#include "source/export_route.h"
 #include "source/module_lookup.h"
 #include "source/source_file.h"
 #include "source/span.h"
@@ -158,10 +159,10 @@ size_t EstimateStdSnapshotBytes(const StdSnapshot& snap) {
              u.dep_modules.size() * 32 + 64;
   }
   for (const auto& r : snap.export_routes) {
-    total += sizeof(StdSnapshotExportRoute) + r.from_module.size() +
+    total += sizeof(ModuleExportRoute) + r.from_module.size() +
              r.symbol_name.size() + r.target_module.size() +
              r.target_symbol.size() +
-             r.hops.size() * (sizeof(StdSnapshotExportHop) + 48) + 64;
+             r.hops.size() * (sizeof(ModuleExportHop) + 48) + 64;
   }
   if (snap.decoded_prog_tables) {
     total += snap.prog_size * 2 + 1024;

@@ -34,6 +34,7 @@
 #include "model/unit.h"
 #include "modules/load.h"
 #include "sema/check_program.h"
+#include "source/export_route.h"
 #include "source/source_file.h"
 #include "stack.hpp"
 #include "syntax/lexer.h"
@@ -957,18 +958,18 @@ pub fn main(): i32 {
       return p;
     };
 
-    const StdSnapshotExportRoute prior_route{"prior.pkg",
-                                             "PriorSym",
-                                             "prior.target",
-                                             "PriorTargetSym",
-                                             {{"prior.hop", "HopSym"}}};
+    const ModuleExportRoute prior_route{"prior.pkg",
+                                        "PriorSym",
+                                        "prior.target",
+                                        "PriorTargetSym",
+                                        {{"prior.hop", "HopSym"}}};
     {
       Program multi_p = make_checked_stub();
       multi_p.snapshot_hydration = std::make_shared<StdSnapshotHydration>();
       multi_p.snapshot_hydration->export_routes.push_back(prior_route);
 
       PackageSnapshot pkg_with_route = *parsed;
-      pkg_with_route.bundle.export_routes.push_back(StdSnapshotExportRoute{
+      pkg_with_route.bundle.export_routes.push_back(ModuleExportRoute{
           "types", "PkgExport", "types", "Vec2", {{"types", "Alias"}}});
       require(HydratePackageSnapshotUnits(pkg_with_route, pkg_canon, multi_p,
                                           {}, false,

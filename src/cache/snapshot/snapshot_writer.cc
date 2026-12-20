@@ -38,6 +38,7 @@
 #include "model/unit.h"
 #include "platform/environment.h"
 #include "platform/file_stat.h"
+#include "source/export_route.h"
 
 namespace crux {
 
@@ -1654,7 +1655,7 @@ std::optional<std::string> SerializeSnapshotImpl(
     ordered.push_back(&rec);
     manifest_units.push_back(rec.index);
   }
-  std::map<std::pair<std::string, std::string>, StdSnapshotExportRoute>
+  std::map<std::pair<std::string, std::string>, ModuleExportRoute>
       merged_routes;
   if (program.snapshot_hydration) {
     for (const auto& route : program.snapshot_hydration->export_routes) {
@@ -1674,7 +1675,7 @@ std::optional<std::string> SerializeSnapshotImpl(
       }
     }
   }
-  std::vector<StdSnapshotExportRoute> ordered_routes;
+  std::vector<ModuleExportRoute> ordered_routes;
   ordered_routes.reserve(
       std::min(merged_routes.size(), kStdSnapshotMaxExportRoutes));
   for (auto& [_, route] : merged_routes) {

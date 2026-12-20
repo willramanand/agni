@@ -35,7 +35,7 @@
 #include "source/source_file.h"
 #include "source/source_limits.h"
 #include "source/span.h"
-#include "cache/snapshot/format.h"
+#include "source/export_route.h"
 #include "cache/snapshot/package_store.h"
 #include "cache/snapshot/references.h"
 #include "cache/snapshot/snapshot_store.h"
@@ -225,7 +225,7 @@ class Loader final {
         std::string module_name;
         fs::path canonical_path;
         std::string hop_source_bytes;
-        StdSnapshotExportHop hop_meta;
+        ModuleExportHop hop_meta;
         bool has_hop_meta = false;
         std::unordered_set<std::string> own_decls;
         std::unordered_set<std::string> pkg_only_decls;
@@ -234,7 +234,7 @@ class Loader final {
     };
     std::map<std::string, Parsed> prefetched; // by canonical path, until the walk takes it
     StringUnorderedMap<ExportSummary> export_summary_cache;
-    std::map<std::pair<std::string, std::string>, StdSnapshotExportRoute> discovered_export_routes;
+    std::map<std::pair<std::string, std::string>, ModuleExportRoute> discovered_export_routes;
     std::map<std::string, FileIdentity> entry_identities; // package id -> its entry file's
     std::map<std::string, FileStatMeta> entry_stats;      // package id -> its entry file's stat
     // The paths request() + load() may resolve `name` to from a unit of `package` (local file,
@@ -2035,7 +2035,7 @@ class Loader final {
                     src_ptr->text.size() <= std::numeric_limits<uint32_t>::max()) {
                     Hasher sh;
                     sh.Update(src_ptr->text);
-                    summary.hop_meta = StdSnapshotExportHop{
+                    summary.hop_meta = ModuleExportHop{
                         mod.name,
                         rel.generic_string(),
                         sh.GetDigest(),
@@ -2127,14 +2127,14 @@ class Loader final {
             std::string sym_name;
             fs::path canon_path;
             std::string hop_source_bytes;
-            StdSnapshotExportHop hop_meta;
+            ModuleExportHop hop_meta;
             bool has_hop_meta = false;
         };
         std::vector<HopStep> trace;
         std::unordered_set<std::string> visited;
         Request cur_req = start_req;
         std::string cur_sym = start_sym;
-        for (size_t depth = 0; depth < kStdSnapshotMaxExportHops; ++depth) {
+        for (size_t depth = 0; depth < kModuleExportHopLimit; ++depth) {
             const std::string visit_key = cur_req.key + '\x1f' + cur_sym;
             if (!visited.insert(visit_key).second) {
                 return false;
@@ -2180,7 +2180,7 @@ class Loader final {
                 if (cur_req.shipped_std && !trace.empty() &&
                     std::ranges::all_of(trace, [](const HopStep& s) { return s.has_hop_meta; })) {
                     for (size_t i = 0; i < trace.size(); ++i) {
-                        StdSnapshotExportRoute route;
+                        ModuleExportRoute route;
                         route.from_module = trace[i].from_module;
                         route.symbol_name = trace[i].sym_name;
                         route.target_module = sum->module_name;
