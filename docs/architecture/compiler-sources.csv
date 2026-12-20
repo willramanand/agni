@@ -404,3 +404,5 @@ src/checker.cpp,src/sema/surface/describe.cc,sema,src/sema/surface/describe.cc,6
 src/checker.cpp,src/sema/surface/dependencies.h,sema,src/sema/surface/dependencies.h,6,all,,extract interface surface
 src/checker.cpp,src/sema/surface/dependencies.cc,sema,src/sema/surface/dependencies.cc,6,all,crux_frontend,extract interface surface
 src/checker.cpp,src/sema/surface/hash.cc,sema,src/sema/surface/hash.cc,6,all,crux_frontend,extract interface surface
+src/main.cpp,src/driver/request_scope.cc,driver,src/driver/request_scope.cc,5,all,,isolate per-request process state
+src/main.cpp,src/driver/request_scope.h,driver,src/driver/request_scope.h,5,all,,isolate per-request process state

@@ -4,16 +4,13 @@
 #include <cstdint>
 #include <exception>
 #include <filesystem>
+#include <filesystem>
 #include <iostream>
 #include <mutex>
 #include <optional>
 #include <sstream>
-#include <streambuf>
 #include <string>
 #include <string_view>
-#include <system_error>
-#include <unordered_map>
-#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -24,6 +21,7 @@
 #include "diagnostic_render.hpp"
 #include "driver/file_export.h"
 #include "driver/file_invocation.h"
+#include "driver/request_scope.h"
 #include "driver/summary_retry.h"
 #include "native_tools.hpp"
 #include "platform/environment.h"
@@ -60,101 +58,41 @@ std::string CanonicalEnvKey(std::string_view key) {
   return out;
 }
 
-using BaselineEnvMap =
-    std::unordered_map<std::string, std::pair<std::string, std::string>>;
-
-// Strict per-request RAII isolation guard inside `agni --daemon-serve`.
-// Captures stdout/stderr, applies & restores cwd and forwarded env vars, and
-// resets all per-invocation globals even on exceptions.
+// Compiler globals are independent of the capture buffers and process
+// environment. Stop any progress writer before detaching its output.
 class DaemonRequestGuard {
  public:
-  DaemonRequestGuard(const DaemonCompileReq& req,
-                     const BaselineEnvMap& baseline_env,
-                     ProcessPriority daemon_priority,
-                     std::ostringstream& out_buf, std::ostringstream& err_buf)
-      : baseline_env_(baseline_env),
-        daemon_priority_(daemon_priority),
-        saved_cout_(std::cout.rdbuf(out_buf.rdbuf())),
-        saved_cerr_(std::cerr.rdbuf(err_buf.rdbuf())) {
-    std::error_code ec;
-    saved_cwd_ = fs::current_path(ec);
-    if (!req.cwd.empty()) {
-      std::error_code cwd_ec;
-      fs::current_path(fs::path(req.cwd), cwd_ec);
-      if (cwd_ec) {
-        cwd_error_ = cwd_ec.message();
-      }
-    }
-    // Build requested env map (only forwarded keys), case-normalized on Windows
-    // so e.g. `Path` vs `PATH` never deletes the baseline `PATH` on mismatch.
-    std::unordered_map<std::string, std::pair<std::string, std::string>>
-        req_env;
-    req_env.reserve(req.env.size());
-    for (const auto& [k, v] : req.env) {
-      if (is_daemon_forwarded_env_key(k)) {
-        req_env[CanonicalEnvKey(k)] = {k, v};
-      }
-    }
-    // Unset any baseline forwarded variable not present in the client's env.
-    for (const auto& [canon, orig_and_val] : baseline_env_) {
-      if (!req_env.contains(canon)) {
-        UnsetProcessVariable(orig_and_val.first);
-        touched_keys_.insert(canon);
-      }
-    }
-    // Apply all client forwarded variables.
-    for (const auto& [canon, name_and_val] : req_env) {
-      SetProcessVariable(name_and_val.first, name_and_val.second);
-      touched_keys_.insert(canon);
-    }
+  DaemonRequestGuard(ProcessPriority priority, bool& reusable)
+      : priority_(priority), reusable_(reusable) {}
+  DaemonRequestGuard(const DaemonRequestGuard&) = delete;
+  DaemonRequestGuard& operator=(const DaemonRequestGuard&) = delete;
+
+  void Begin(bool terminal) {
     ResetCompilerGlobals();
-    SetStderrIsTerminalOverride(req.stderr_tty);
+    SetStderrIsTerminalOverride(terminal);
     progress::set_capture_stderr(true);
     (void)daemon_consume_cache_hit();
   }
 
   ~DaemonRequestGuard() {
+    progress::stop();
+    progress::set_capture_stderr(false);
+    SetStderrIsTerminalOverride(std::nullopt);
     try {
-      progress::stop();
-      progress::set_capture_stderr(false);
-      std::cout.flush();
-      std::cerr.flush();
-      std::cout.rdbuf(saved_cout_);
-      std::cerr.rdbuf(saved_cerr_);
+      SetProcessPriority(priority_);
+    } catch (...) {
+      reusable_ = false;
+    }
+    try {
       ResetCompilerGlobals();
-      SetStderrIsTerminalOverride(std::nullopt);
-      SetProcessPriority(daemon_priority_);
-      for (const auto& canon : touched_keys_) {
-        if (const auto it = baseline_env_.find(canon);
-            it != baseline_env_.end()) {
-          SetProcessVariable(it->second.first, it->second.second);
-        } else {
-          UnsetProcessVariable(canon);
-        }
-      }
-      if (!saved_cwd_.empty()) {
-        std::error_code ec;
-        fs::current_path(saved_cwd_, ec);
-      }
-    } catch (...) {  // NOLINT(bugprone-empty-catch): destructor must not throw
+    } catch (...) {
+      reusable_ = false;
     }
   }
 
-  [[nodiscard]] const std::string& CwdError() const noexcept {
-    return cwd_error_;
-  }
-
-  DaemonRequestGuard(const DaemonRequestGuard&) = delete;
-  DaemonRequestGuard& operator=(const DaemonRequestGuard&) = delete;
-
  private:
-  const BaselineEnvMap& baseline_env_;
-  ProcessPriority daemon_priority_;
-  std::streambuf* saved_cout_ = nullptr;
-  std::streambuf* saved_cerr_ = nullptr;
-  fs::path saved_cwd_;
-  std::string cwd_error_;
-  std::unordered_set<std::string> touched_keys_;
+  ProcessPriority priority_;
+  bool& reusable_;
 };
 
 }  // namespace
@@ -194,7 +132,7 @@ int RunDaemonServer(int argc, char** argv, const FileExporter& exporter) {
   opts.compiler_exe = ExecutablePath();
 
   // Snapshot baseline forwarded environment once before serving any requests.
-  BaselineEnvMap baseline_env;
+  ForwardedEnvironment baseline_env;
   for (auto& [k, v] : collect_daemon_client_env()) {
     std::string canon = CanonicalEnvKey(k);
     baseline_env.emplace(std::move(canon),
@@ -205,6 +143,7 @@ int RunDaemonServer(int argc, char** argv, const FileExporter& exporter) {
   const ProcessPriority daemon_priority = ResolveProcessPriority("");
   const auto native_identity = native_tools::loaded_identity();
   std::mutex req_mu;
+  bool reusable = true;
 
   const auto handle_compile =
       [&](const DaemonCompileReq& req) -> DaemonCompileResp {
@@ -212,13 +151,31 @@ int RunDaemonServer(int argc, char** argv, const FileExporter& exporter) {
     std::ostringstream out_buf;
     std::ostringstream err_buf;
     DaemonCompileResp resp;
+    if (!reusable) {
+      resp.exit_code = 1;
+      resp.stderr_bytes =
+          "agni: error: cannot restore worker state, restart the daemon\n";
+      return resp;
+    }
     {
-      DaemonRequestGuard guard(req, baseline_env, daemon_priority, out_buf,
-                               err_buf);
-      if (!guard.CwdError().empty()) {
+      ForwardedEnvironment forwarded;
+      forwarded.reserve(req.env.size());
+      for (const auto& [key, value] : req.env) {
+        if (is_daemon_forwarded_env_key(key)) {
+          forwarded[CanonicalEnvKey(key)] = {key, value};
+        }
+      }
+
+      RequestScope scope(reusable);
+      scope.Capture(out_buf, err_buf);
+      auto cwd_error = scope.EnterDirectory(std::filesystem::path(req.cwd));
+      scope.ApplyEnvironment(baseline_env, forwarded);
+      DaemonRequestGuard guard(daemon_priority, reusable);
+      guard.Begin(req.stderr_tty);
+      if (cwd_error) {
         std::cerr << tool_name
                   << ": error: cannot change working directory to '" << req.cwd
-                  << "': " << guard.CwdError() << '\n';
+                  << "': " << cwd_error.message() << '\n';
         resp.exit_code = 1;
       } else if (native_tools::loaded_identity() != native_identity) {
         // A user-provided socket bypasses the computed endpoint key.
@@ -245,12 +202,7 @@ int RunDaemonServer(int argc, char** argv, const FileExporter& exporter) {
                                         cargv.data(), exporter, attempt);
                 },
                 [&] {
-                  std::cout.flush();
-                  std::cerr.flush();
-                  out_buf.str("");
-                  out_buf.clear();
-                  err_buf.str("");
-                  err_buf.clear();
+                  scope.DiscardOutput();
                   ResetCompilerGlobals();
                   SetStderrIsTerminalOverride(req.stderr_tty);
                 });

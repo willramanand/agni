@@ -1,3 +1,11 @@
+add_executable(agni-request-scope-tests
+  tests/driver/request_scope_test.cc src/driver/request_scope.cc)
+target_link_libraries(agni-request-scope-tests PRIVATE agni_platform)
+target_compile_options(agni-request-scope-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME request-scope COMMAND agni-request-scope-tests
+  "${CMAKE_CURRENT_BINARY_DIR}/test-request-scope")
+set_tests_properties(request-scope PROPERTIES LABELS fast)
+
 add_executable(agni-summary-retry-tests tests/driver/summary_retry_test.cc)
 target_include_directories(agni-summary-retry-tests PRIVATE src)
 target_compile_options(agni-summary-retry-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)

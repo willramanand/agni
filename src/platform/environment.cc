@@ -5,7 +5,6 @@
 #include <filesystem>
 #include <optional>
 #include <string>
-#include <string_view>
 
 #ifdef _WIN32
 #include <stdlib.h>
@@ -13,6 +12,7 @@
 #include <cstddef>
 #include <memory>
 #include <stdexcept>
+#include <string_view>
 #include <system_error>
 
 #ifndef NOMINMAX
@@ -28,43 +28,46 @@
 
 namespace crux {
 
-void SetProcessVariable(const std::string& key, const std::string& val) {
 #ifdef _WIN32
-  auto to_wide = [](std::string_view s) {
-    if (s.empty()) {
-      return std::wstring{};
-    }
-    const int n = MultiByteToWideChar(CP_UTF8, 0, s.data(),
-                                      static_cast<int>(s.size()), nullptr, 0);
-    std::wstring w(n > 0 ? static_cast<size_t>(n) : 0, L'\0');
-    if (n > 0) {
-      MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()),
-                          w.data(), n);
-    }
-    return w;
-  };
-  const std::wstring wk = to_wide(key);
-  const std::wstring wv = to_wide(val);
-  (void)_wputenv_s(wk.c_str(), wv.c_str());
-#else
-  (void)::setenv(key.c_str(), val.c_str(), 1);
-#endif
-}
-
-void UnsetProcessVariable(const std::string& key) {
-#ifdef _WIN32
-  const int n = MultiByteToWideChar(CP_UTF8, 0, key.data(),
-                                    static_cast<int>(key.size()), nullptr, 0);
-  std::wstring wk(n > 0 ? static_cast<size_t>(n) : 0, L'\0');
-  if (n > 0) {
-    MultiByteToWideChar(CP_UTF8, 0, key.data(), static_cast<int>(key.size()),
-                        wk.data(), n);
+namespace {
+std::wstring ToWide(std::string_view text) {
+  if (text.empty()) {
+    return {};
   }
-  (void)_wputenv_s(wk.c_str(), L"");
-#else
-  (void)::unsetenv(key.c_str());
-#endif
+  const int count = MultiByteToWideChar(
+      CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0);
+  if (count == 0) {
+    throw std::system_error(static_cast<int>(GetLastError()),
+                            std::system_category());
+  }
+  std::wstring result(static_cast<std::size_t>(count), L'\0');
+  if (!MultiByteToWideChar(CP_UTF8, 0, text.data(),
+                           static_cast<int>(text.size()), result.data(),
+                           count)) {
+    throw std::system_error(static_cast<int>(GetLastError()),
+                            std::system_category());
+  }
+  return result;
 }
+}  // namespace
+
+ProcessVariable::ProcessVariable(const std::string& key) : key_(ToWide(key)) {}
+ProcessVariable::ProcessVariable(const std::string& key,
+                                 const std::string& value)
+    : key_(ToWide(key)), value_(ToWide(value)) {}
+bool ProcessVariable::Apply() const noexcept {
+  return _wputenv_s(key_.c_str(), value_.c_str()) == 0;
+}
+#else
+ProcessVariable::ProcessVariable(const std::string& key) : key_(key) {}
+ProcessVariable::ProcessVariable(const std::string& key,
+                                 const std::string& value)
+    : key_(key), value_(value) {}
+bool ProcessVariable::Apply() const noexcept {
+  return value_ ? ::setenv(key_.c_str(), value_->c_str(), 1) == 0
+                : ::unsetenv(key_.c_str()) == 0;
+}
+#endif
 
 std::optional<std::string> EnvironmentValue(const char* name) {
 #ifdef _WIN32

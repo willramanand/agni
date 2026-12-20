@@ -1,0 +1,100 @@
+#include "driver/request_scope.h"
+
+#include <exception>
+#include <filesystem>
+#include <iostream>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+
+#include "platform/environment.h"
+
+namespace {
+namespace fs = std::filesystem;
+constexpr char kVariable[] = "AGNI_TEST_REQUEST_SCOPE_1";
+constexpr char kExtra[] = "AGNI_TEST_REQUEST_SCOPE_2";
+
+struct Interrupted {};
+
+void Require(bool condition, const char* message) {
+  if (!condition) {
+    throw std::runtime_error(message);
+  }
+}
+
+void CheckRollback(const fs::path& child) {
+  const auto original = fs::current_path();
+  auto* output = std::cout.rdbuf();
+  auto* errors = std::cerr.rdbuf();
+  Require(crux::ProcessVariable(kVariable, "original").Apply(), "seed");
+  Require(crux::ProcessVariable(kExtra).Apply(), "clear");
+  const crux::ForwardedEnvironment baseline{
+      {kVariable, {kVariable, "original"}}};
+  bool reusable = true;
+  for (int stage = 0; stage < 5; ++stage) {
+    std::ostringstream out;
+    std::ostringstream err;
+    try {
+      crux::RequestScope scope(reusable);
+      scope.Capture(out, err);
+      if (stage == 0) {
+        throw Interrupted{};
+      }
+      Require(!scope.EnterDirectory(child), "enter");
+      if (stage == 1) {
+        throw Interrupted{};
+      }
+      if (stage == 2) {
+        scope.ApplyEnvironment(baseline, {});
+        Require(!crux::EnvironmentValue(kVariable), "unset");
+        throw Interrupted{};
+      }
+      scope.ApplyEnvironment(baseline, {{kVariable, {kVariable, "new"}},
+                                        {kExtra, {kExtra, "temporary"}}});
+      Require(crux::EnvironmentValue(kVariable) == "new", "replace");
+      Require(crux::EnvironmentValue(kExtra) == "temporary", "add");
+      if (stage == 3) {
+        throw Interrupted{};
+      }
+      std::cout << "discard";
+      std::cerr << "warning";
+      std::cout.setstate(std::ios::failbit);
+      std::cerr.setstate(std::ios::failbit);
+      scope.DiscardOutput();
+      std::cout << "next";
+      std::cerr << "attempt";
+    } catch (const Interrupted&) {
+      Require(stage < 4, "unexpected interruption");
+    }
+    Require(reusable, "worker cannot be reused");
+    Require(std::cout.rdbuf() == output && std::cerr.rdbuf() == errors,
+            "stream buffers");
+    Require(fs::equivalent(original, fs::current_path()), "cwd");
+    Require(crux::EnvironmentValue(kVariable) == "original", "restore");
+    Require(!crux::EnvironmentValue(kExtra), "remove temporary value");
+    if (stage == 4) {
+      Require(out.str() == "next" && err.str() == "attempt", "retry");
+    }
+  }
+  crux::RequestScope invalid(reusable);
+  Require(static_cast<bool>(invalid.EnterDirectory(child / "missing")),
+          "missing cwd accepted");
+  Require(fs::equivalent(original, fs::current_path()), "failed cwd");
+}
+}  // namespace
+
+int main(int argc, char** argv) {
+  if (argc != 2) {
+    return 2;
+  }
+  try {
+    const auto child = fs::absolute(argv[1]);
+    fs::create_directories(child);
+    CheckRollback(child);
+    fs::remove(child);
+    return 0;
+  } catch (const std::exception& error) {
+    std::cerr << error.what() << '\n';
+    return 1;
+  }
+}
