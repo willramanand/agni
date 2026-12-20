@@ -12,8 +12,8 @@
 #include "borrow/options.h"
 #include "borrow/places.h"
 #include "borrow/tables.h"
-#include "borrow/work.h"
 #include "borrow/undo.h"
+#include "borrow/work.h"
 
 namespace crux::borrow_internal {
 

@@ -8,15 +8,15 @@
 #include <utility>
 #include <vector>
 
+#include "borrow/cfg.h"
 #include "borrow/engine.h"
+#include "borrow/facts.h"
 #include "borrow/flow_state.h"
 #include "borrow/loan_set.h"
 #include "borrow/options.h"
 #include "borrow/places.h"
-#include "borrow/work.h"
-#include "borrow/cfg.h"
-#include "borrow/facts.h"
 #include "borrow/sparse.h"
+#include "borrow/work.h"
 #include "diagnostic_rules.hpp"
 #include "language/lang_items.h"
 #include "model/ast.h"

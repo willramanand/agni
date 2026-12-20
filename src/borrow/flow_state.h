@@ -17,9 +17,9 @@
 #include "borrow/loan_set.h"
 #include "borrow/options.h"
 #include "borrow/places.h"
-#include "borrow/work.h"
 #include "borrow/sparse.h"
 #include "borrow/view.h"
+#include "borrow/work.h"
 #include "model/type.h"
 #include "source/span.h"
 

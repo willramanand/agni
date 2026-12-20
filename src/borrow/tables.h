@@ -13,10 +13,10 @@
 #include <utility>
 #include <vector>
 
-#include "borrow/loan_set.h"
-#include "borrow/places.h"
 #include "borrow/cfg.h"
+#include "borrow/loan_set.h"
 #include "borrow/place.h"
+#include "borrow/places.h"
 #include "model/ast.h"
 #include "model/function.h"
 #include "model/type.h"

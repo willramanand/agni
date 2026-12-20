@@ -4,10 +4,10 @@
 #include <unordered_set>
 #include <vector>
 
+#include "borrow/pinning.h"
 #include "diagnostics/stop.h"
 #include "model/program.h"
 #include "model/unit.h"
-#include "borrow/pinning.h"
 #include "source/source_file.h"
 
 namespace crux {

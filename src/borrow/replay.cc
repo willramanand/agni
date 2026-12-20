@@ -7,10 +7,10 @@
 #include <vector>
 
 #include "borrow/engine.h"
-#include "borrow/options.h"
-#include "borrow/work.h"
 #include "borrow/facts.h"
+#include "borrow/options.h"
 #include "borrow/results.h"
+#include "borrow/work.h"
 #include "diagnostics/diagnostic.h"
 #include "diagnostics/recovery.h"
 #include "diagnostics/stop.h"
