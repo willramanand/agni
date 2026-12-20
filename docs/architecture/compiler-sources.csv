@@ -567,6 +567,8 @@ src/parser.cpp,src/syntax/TypeDeclarations.cpp,syntax,src/syntax/TypeDeclaration
 src/parser.cpp,src/syntax/CallableDeclarations.cpp,syntax,src/syntax/CallableDeclarations.cpp,6,all,crux-type-tests crux_frontend,extern export globals conformance statements function test and bench declaration parsers
 src/parser.cpp,src/syntax/types.cc,syntax,src/syntax/types.cc,6,all,crux-type-tests crux_frontend,split by responsibility
 src/parser.cpp,src/syntax/expressions.cc,syntax,src/syntax/expressions.cc,6,all,crux-type-tests crux_frontend,split by responsibility
+src/parser.cpp,src/syntax/MatchPatterns.cpp,syntax,src/syntax/MatchPatterns.cpp,6,all,crux-type-tests crux_frontend,value tuple struct variant and arm match pattern parsers
+src/parser.cpp,src/syntax/PrimaryExpressions.cpp,syntax,src/syntax/PrimaryExpressions.cpp,6,all,crux-type-tests crux_frontend,primary prefix postfix and binary operator expression parser
 src/parser.cpp,src/syntax/statements.cc,syntax,src/syntax/statements.cc,6,all,crux-type-tests crux_frontend,split by responsibility
 src/checker.cpp,src/sema/name_lookup.cc,sema,src/sema/name_lookup.cc,6,all,crux_frontend,match package names and imported declarations
 src/checker.cpp,src/sema/imported_symbols.h,sema,src/sema/imported_symbols.h,6,all,,match package names and imported declarations

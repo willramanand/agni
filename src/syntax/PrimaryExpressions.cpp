@@ -1,0 +1,520 @@
+#include <algorithm>
+#include <cstddef>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "model/arena.h"
+#include "model/ast.h"
+#include "source/span.h"
+#include "syntax/identifier.h"
+#include "syntax/layout.h"
+#include "syntax/lexer_internal.h"
+#include "syntax/literals.h"
+#include "syntax/parser_internal.h"
+#include "syntax/token.h"
+
+namespace crux::syntax_internal {
+
+E Parser::ParseExpression(int lowest, bool named_initializer,
+                          bool statement_match) {
+  Guard guard(*this);
+  E left;
+  auto t = Take();
+  if (t.text == "fn") {
+    left = ParseClosureLiteral(t);
+    if (lowest <= 13 && At("(")) {
+      source_.fail("E0003", "parenthesize a closure literal before calling it",
+                   Peek().span);
+    }
+    return left;
+  }
+  if (t.text == "async" && (At("|") || At("||"))) {
+    FailNote(
+        "E0003", "expected expression", Peek().span,
+        "an async closure is `async fn(x: i32): i32 => ...` (no `|x|` syntax)");
+  }
+  if (t.text == "async" &&
+      (At("fn") || (At("gen") && position_ + 1 < tokens_.size() &&
+                    tokens_[position_ + 1].text == "fn"))) {
+    left = ParseAsyncClosure(t);
+    if (lowest <= 13 && At("(")) {
+      source_.fail("E0003", "parenthesize a closure literal before calling it",
+                   Peek().span);
+    }
+    return left;
+  }
+  if (t.text == "@" && !At("build")) {
+    source_.fail(
+        "E0122",
+        "target annotations attach to top-level imports and declarations",
+        t.span);
+  }
+  if (t.text == "if") {
+    left = ParseIfExpression(t);  // D1107
+  } else if (t.text == "match") {
+    left = make_expr();
+    left->kind = Expr::Match;
+    left->args.push_back(ParseExpression(1, false));
+    Mark(Need("{"), SyntaxLayout::kMatch);
+    while (!At("}") && Peek().kind != Token::kEnd) {
+      auto arm = make_match_arm();
+      arm->span.start = Peek().span.start;
+      if (AtCondition()) {  // H5.4b gated arm
+        arm->target_conditions = GatedPart("match arm");
+      }
+      ParseMatchPattern(*arm);
+      // R8 carry: arm bindings are locals for closure capture lists (guard +
+      // body).
+      const size_t outer_locals = local_names_.size();
+      local_names_.insert(local_names_.end(), arm->bindings.begin(),
+                          arm->bindings.end());
+      if (Eat("if")) {  // L8 (D649) guard
+        arm->guard = ParseExpression(1, false);
+      }
+      Need("=>");
+      if (At("{")) {
+        arm->body = ParseBlock();
+        Eat(",");
+      } else {
+        arm->expr = ParseExpression();
+        Need(",");
+      }
+      local_names_.resize(outer_locals);
+      arm->span.end = tokens_[position_ - 1].span.end;
+      if (!arm->target_conditions.empty()) {
+        condition_blocks_.push_back(
+            {{}, nullptr, left.get(), arm.get(), arm->span.start});
+      }
+      left->arms.push_back(std::move(arm));
+    }
+    Need("}");
+  } else if (t.text == "@") {
+    left = ParseEmbedding(t);
+  } else if (t.text == "try") {
+    left = make_expr();
+    left->kind = Expr::Try;
+    left->args.push_back(ParseExpression(kPrefixOperand, named_initializer));
+  } else if (t.text == "await") {
+    // R9 step 3: `try await f()` = `try (await f())` (spec 20).
+    left = make_expr();
+    left->kind = Expr::Await;
+    left->args.push_back(ParseExpression(kPrefixOperand, named_initializer));
+  } else if (t.text == ".") {
+    Mark(t, SyntaxLayout::kPrefix);
+    left = make_expr();
+    left->kind = Expr::Variant;
+    left->text = '.' + ParseIdentifier().text;
+    if (named_initializer && Eat("{")) {
+      ParseInitializer(*left);
+      left->kind = Expr::Variant;
+    }
+  } else if (t.text == "new") {
+    left = make_expr();
+    left->kind = Expr::New;
+    if (At("fn")) {
+      // R4d d4 slice 3 (D753): `new fn [move x](..) { .. }` boxes the closure's
+      // env; the checker coerces the `own Env` to `own Fn(..)`.
+      auto keyword = Take();
+      left->args.push_back(ParseClosureLiteral(keyword));
+      left->span = {t.span.start, left->args[0]->span.end};
+      return left;
+    }
+    if (AsyncClosureFollows()) {
+      left->args.push_back(ParseAsyncClosure(Take()));
+      left->span = {t.span.start, left->args[0]->span.end};
+      return left;
+    }
+    auto value = make_expr();
+    value->text = ParsePath(&value->module_segments);
+    value->span.start = t.span.start;
+    if (At("<")) {
+      value->type_args = ParseTypeArguments();
+    }
+    Need("{");
+    ParseInitializer(*value);
+    left->args.push_back(std::move(value));
+  } else if (t.text == "&" && RawAddressFollows()) {
+    // `&raw place` / `&raw mut place` (D595: `raw` is contextual right after
+    // `&`).
+    Mark(t, SyntaxLayout::kPrefix);
+    Take();
+    left = make_expr();
+    left->kind = Expr::RawAddress;
+    left->text = Eat("mut") ? "&raw mut" : "&raw";
+    left->args.push_back(ParseExpression(kPrefixOperand, named_initializer));
+  } else if (t.text == "&" || t.text == "*" || t.text == "move") {
+    if (t.text != "move") {
+      Mark(t, SyntaxLayout::kPrefix);
+    }
+    left = make_expr();
+    left->kind = t.text == "&"   ? Expr::Borrow
+                 : t.text == "*" ? Expr::Dereference
+                                 : Expr::Move;
+    left->text = t.text == "&" && Eat("mut") ? "&mut" : t.text;
+    left->args.push_back(ParseExpression(kPrefixOperand, named_initializer));
+  } else if (t.text == "-" || t.text == "-%" || t.text == "+" ||
+             t.text == "!" || t.text == "~") {
+    Mark(t, SyntaxLayout::kPrefix);
+    left = make_expr();
+    left->kind = Expr::Unary;
+    left->text = t.text;
+    left->args.push_back(ParseExpression(kPrefixOperand, named_initializer));
+  } else if (t.text == "(") {
+    if (At(")")) {
+      source_.fail("E0003", "empty tuple literal '()' does not exist",
+                   Peek().span);
+    }
+    const auto check_named = [&] {
+      if (Peek().kind == Token::kWord && position_ + 1 < tokens_.size() &&
+          tokens_[position_ + 1].text == ":") {
+        FailNote("E0003", "tuple elements cannot be named",
+                 tokens_[position_ + 1].span, "use a struct for named fields");
+      }
+    };
+    check_named();
+    auto first = ParseExpression();
+    if (Eat(",")) {
+      if (At(")")) {
+        source_.fail("E0003",
+                     "tuples require at least 2 elements (no 1-tuples)",
+                     Peek().span);
+      }
+      Mark(t, SyntaxLayout::kList);
+      left = make_expr();
+      left->kind = Expr::Initializer;
+      left->text = "$tuple";
+      left->args.push_back(std::move(first));
+      while (!At(")")) {
+        check_named();
+        left->args.push_back(ParseExpression());
+        if (!Eat(",")) {
+          break;
+        }
+      }
+      Need(")");
+      left->field_names.reserve(left->args.size());
+      for (size_t i = 0; i < left->args.size(); ++i) {
+        left->field_names.push_back(std::to_string(i));
+      }
+    } else {
+      Need(")");
+      left = std::move(first);
+      left->parenthesized = true;
+    }
+  } else if (t.text == "[") {
+    Mark(t, SyntaxLayout::kList);
+    left = make_expr();
+    left->kind = Expr::ArrayLiteral;
+    if (!At("]")) {
+      left->args.push_back(ParseExpression());
+      if (Eat(";")) {
+        left->kind = Expr::ArrayRepeat;
+        AstArenaPauseGuard pause;
+        left->count = to_shared_expr(ParseExpression());
+      } else {
+        while (Eat(",") && !At("]")) {
+          left->args.push_back(ParseExpression());
+        }
+      }
+    }
+    Need("]");
+  } else if (t.kind == Token::kText && t.text.front() == '$') {
+    left = ParseInterpolated(t);
+  } else {
+    left = make_expr();
+    left->text = t.text;
+    if (t.text == "{") {
+      left->text.clear();
+      ParseInitializer(*left);
+    } else if (t.kind == Token::kNumber) {
+      left->kind = Expr::Integer;
+    } else if (t.kind == Token::kChar) {
+      left->kind = Expr::Integer;
+      left->literal =
+          t.text.front() == 'b' ? Expr::Literal::Byte : Expr::Literal::Char;
+      size_t at = t.span.start;
+      left->text = std::to_string(ScanCharLiteral(source_, at));
+    } else if (t.kind == Token::kText &&
+               (t.text.front() == 'c' || t.text.front() == 'w')) {
+      // R6a.9f: a C string literal (static CStr / WStr, NUL appended in
+      // lowering).
+      left->kind = Expr::Integer;
+      left->literal =
+          t.text.front() == 'c' ? Expr::Literal::CText : Expr::Literal::WText;
+      c_text_literals_ = true;
+      left->text = DecodeCText(source_, t);
+    } else if (t.kind == Token::kText && t.text.front() == 'b') {
+      // R6a.9g: a byte string literal, a static `Slice<u8>` like
+      // `@build::embed`.
+      left->kind = Expr::Integer;
+      left->literal = Expr::Literal::Bytes;
+      left->text = DecodeByteText(source_, t);
+    } else if (t.kind == Token::kText) {
+      // A string literal: a static StringView over its decoded UTF-8 bytes (R2
+      // step 3). An Integer node like char literals, so borrow analysis sees a
+      // constant.
+      left->kind = Expr::Integer;
+      left->literal = Expr::Literal::Text;
+      text_literals_ = true;
+      left->text = DecodeText(source_, t);
+    } else if (t.kind == Token::kFloatNumber) {
+      left->kind = Expr::Float;
+    } else if (t.text == "true" || t.text == "false") {
+      left->kind = Expr::Boolean;
+    } else if (t.text == "null") {
+      left->kind = Expr::Null;
+    } else if (t.text == "try") {
+      source_.fail("E0901",
+                   "expression feature '" + t.text + "' is not implemented",
+                   t.span);
+    } else if (t.kind == Token::kWord) {
+      ValidateIdentifier(t);
+      left->kind = Expr::Name;
+      while (Eat("::")) {
+        left->text += '.' + ParseIdentifier().text;
+        ++left->module_segments;
+      }
+      if (TypeArgumentsFollow()) {
+        left->type_args = ParseTypeArguments();
+      }
+    } else if (t.text == "|" || t.text == "||") {
+      FailNote("E0003", "expected expression", t.span,
+               "a closure is `fn(x: i32): i32 => x + 1` (no `|x|` syntax)");
+    } else {
+      source_.fail("E0003", "expected expression", t.span);
+    }
+  }
+  left->span = {t.span.start, tokens_[position_ - 1].span.end};
+  TreeLimit(*left);
+  if (statement_match && left->kind == Expr::Match &&
+      std::any_of(left->arms.begin(), left->arms.end(), [](const auto& arm) {
+        return static_cast<bool>(arm->body);
+      })) {
+    return left;
+  }
+  while (true) {
+    if (At("::")) {
+      source_.fail("E0003",
+                   "'::' qualifies modules; use '.' for type/value members",
+                   Peek().span);
+    }
+    if (named_initializer && At("{") && left->kind == Expr::Name &&
+        lowest <= 13) {
+      Take();
+      ParseInitializer(*left);
+      continue;
+    }
+    if (At("(") && lowest <= 13) {
+      if (left->kind == Expr::Variant) {
+        source_.fail("E0102", "an enum variant is not callable", left->span);
+      }
+      if ((left->kind != Expr::Name && left->kind != Expr::Member) ||
+          left->parenthesized) {
+        // R4d d2: a call through a function pointer value (`(s.f)(x)`,
+        // `a[i](x)`): a Call with empty text, args[0] = the callee.
+        auto callee = std::move(left);
+        left = make_expr();
+        left->kind = Expr::Call;
+        left->span = callee->span;
+        left->args.push_back(std::move(callee));
+        Mark(Take(), SyntaxLayout::kList);
+        if (!At(")")) {
+          do {
+            left->args.push_back(ParseExpression());
+          } while (Eat(",") && !At(")"));
+        }
+        left->span.end = Need(")").span.end;
+        TreeLimit(*left);
+        continue;
+      }
+      Mark(Take(), SyntaxLayout::kList);
+      left->kind = left->kind == Expr::Member ? Expr::MethodCall : Expr::Call;
+      if (left->kind == Expr::Call &&
+          (left->text == "size_of" || left->text == "align_of" ||
+           left->text == "offset_of")) {
+        layout_query_used_ = true;
+      }
+      if (!At(")")) {
+        do {
+          left->args.push_back(ParseExpression());
+        } while (Eat(",") && !At(")"));
+      }
+      left->span.end = Need(")").span.end;
+      TreeLimit(*left);
+      continue;
+    }
+    if (At("as") && lowest <= 12) {
+      Take();
+      auto cast = make_expr();
+      cast->kind = Expr::Cast;
+      cast->span.start = left->span.start;
+      // D591: no pointer suffix after `as` (no cast makes a pointer), so
+      // `x as u64 * 2` stays a multiplication.
+      {
+        // Restored on a failed type too, so later `T*` still parse as pointers.
+        CastTypeScope scope(*this, true);
+        cast->cast_type = ParseType();
+      }
+      cast->span.end = tokens_[position_ - 1].span.end;
+      cast->args.push_back(std::move(left));
+      TreeLimit(*cast);
+      left = std::move(cast);
+      continue;
+    }
+    if (At(".") && lowest <= 13 && position_ + 1 < tokens_.size() &&
+        (tokens_[position_ + 1].kind == Token::kNumber ||
+         tokens_[position_ + 1].kind == Token::kFloatNumber)) {
+      const auto pure_digits = [](std::string_view text) {
+        return !text.empty() && std::all_of(text.begin(), text.end(), Digit);
+      };
+      Take();
+      auto tok = Take();
+      if (tok.kind == Token::kNumber) {
+        if (!pure_digits(tok.text)) {
+          source_.fail("E0003", "tuple element index must be a decimal integer",
+                       tok.span);
+        }
+        auto member = make_expr();
+        member->kind = Expr::Member;
+        member->text = tok.text;
+        member->span = {left->span.start, tok.span.end};
+        member->args.push_back(std::move(left));
+        TreeLimit(*member);
+        left = std::move(member);
+        continue;
+      }
+      const auto dot = tok.text.find('.');
+      const auto first =
+          dot == std::string::npos ? std::string() : tok.text.substr(0, dot);
+      const auto second =
+          dot == std::string::npos ? std::string() : tok.text.substr(dot + 1);
+      const bool second_ident = ValidIdentifier(second) || second == "new";
+      if (dot == std::string::npos || !pure_digits(first) ||
+          (!pure_digits(second) && !second_ident)) {
+        source_.fail("E0003", "invalid member access after '.'", tok.span);
+      }
+      auto outer = make_expr();
+      outer->kind = Expr::Member;
+      outer->text = first;
+      outer->span = {left->span.start, tok.span.start + dot};
+      outer->args.push_back(std::move(left));
+      TreeLimit(*outer);
+      auto inner = make_expr();
+      inner->kind = Expr::Member;
+      inner->text = second;
+      if (second_ident && TypeArgumentsFollow()) {
+        inner->type_args = ParseTypeArguments();
+      }
+      inner->span = {outer->span.start, tokens_[position_ - 1].span.end};
+      inner->args.push_back(std::move(outer));
+      TreeLimit(*inner);
+      left = std::move(inner);
+      continue;
+    }
+    if (At(".") && left->kind == Expr::Name) {
+      Take();
+      left->type_args_on_type =
+          left->type_args_on_type || left->type_args != nullptr;
+      left->text += '.' + MemberName().text;
+      left->span.end = tokens_[position_ - 1].span.end;
+      // The checker expands a local-rooted dotted name into one Member node per
+      // segment, and every later pass recurses through that chain: charge it as
+      // expression depth here, before any tree is built.
+      ++left->tree_depth;
+      if (left->tree_depth > limits_.expression) {
+        source_.fail(
+            "E0002",
+            "expression tree depth exceeds the compiler's stack-derived "
+            "limit of " +
+                std::to_string(limits_.expression),
+            left->span);
+      }
+      // `S.m<T>(..)` / `value.m<T>(..)` (D468): a generic method's explicit
+      // args. `Type<T>.m` keeps its args on the type.
+      if (!left->type_args && TypeArgumentsFollow()) {
+        left->type_args = ParseTypeArguments();
+        left->span.end = tokens_[position_ - 1].span.end;
+      }
+      continue;
+    }
+    if (At(".") && lowest <= 13) {
+      Take();
+      auto member = make_expr();
+      member->kind = Expr::Member;
+      member->text = MemberName().text;
+      // `p.f().cast<u8>()`: a generic method's explicit args after a call
+      // result (H2.2a debt), same rule as the dotted-name path above.
+      if (TypeArgumentsFollow()) {
+        member->type_args = ParseTypeArguments();
+      }
+      member->span = {left->span.start, tokens_[position_ - 1].span.end};
+      member->args.push_back(std::move(left));
+      TreeLimit(*member);
+      left = std::move(member);
+      continue;
+    }
+    if (At("[") && lowest <= 13) {
+      Mark(Take(), SyntaxLayout::kTight);
+      auto index = make_expr();
+      index->kind = Expr::Index;
+      index->args.push_back(std::move(left));
+      // L1 (D632): `xs[a..b]` / `[a..=b]` / `[..b]` / `[a..]` / `[..]` is a
+      // view of the source (args = base, start [, end]; no end = to the
+      // length).
+      if (At("..") || At("..=")) {
+        index->args.push_back(Synthetic(Expr::Integer, "0", Peek().span));
+      } else {
+        index->args.push_back(ParseExpression());
+      }
+      if (At("..") || At("..=")) {
+        index->range_index = true;
+        const auto dots = Take();
+        if (!At("]")) {
+          auto end = ParseExpression();
+          if (dots.text == "..=") {
+            auto bump = Synthetic(Expr::Binary, "+", end->span);
+            bump->args.push_back(std::move(end));
+            bump->args.push_back(Synthetic(Expr::Integer, "1", dots.span));
+            end = std::move(bump);
+          }
+          index->args.push_back(std::move(end));
+        } else if (dots.text == "..=") {
+          source_.fail("E0003", "an inclusive range `..=` needs an end",
+                       dots.span);
+        }
+      }
+      index->span = {index->args[0]->span.start, Need("]").span.end};
+      TreeLimit(*index);
+      left = std::move(index);
+      continue;
+    }
+    int p = Precedence(Peek().text);
+    if (p < lowest || p == 0) {
+      break;
+    }
+    auto op = Take();
+    auto right =
+        ParseExpression(op.text == "??" ? p : p + 1, named_initializer);
+    bool comparison = p == 7 || p == 8;
+    if (comparison && !left->parenthesized && left->kind == Expr::Binary &&
+        (Precedence(left->text) == 7 || Precedence(left->text) == 8)) {
+      source_.fail("E0004",
+                   "chained comparisons require explicit boolean operations",
+                   op.span);
+    }
+    auto binary = make_expr();
+    binary->kind = Expr::Binary;
+    binary->text = op.text;
+    binary->span = {left->span.start, right->span.end};
+    binary->args.push_back(std::move(left));
+    binary->args.push_back(std::move(right));
+    TreeLimit(*binary);
+    left = std::move(binary);
+  }
+  return left;
+}
+
+}  // namespace crux::syntax_internal
