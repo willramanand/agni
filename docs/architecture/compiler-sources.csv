@@ -161,6 +161,12 @@ src/daemon.cpp,src/daemon/WireProtocol.hpp,daemon,src/daemon/WireProtocol.hpp,5,
 src/daemon.cpp,src/daemon/WireProtocol.cpp,daemon,src/daemon/WireProtocol.cpp,5,all,crux_frontend,daemon wire protocol binary helpers and frame codecs
 src/daemon.cpp,src/daemon/Transport.hpp,daemon,src/daemon/Transport.hpp,5,all,,daemon IPC transport identity verification and pipe or socket IO
 src/daemon.cpp,src/daemon/Transport.cpp,daemon,src/daemon/Transport.cpp,5,all,crux_frontend,daemon IPC transport identity verification and pipe or socket IO
+src/daemon.cpp,src/daemon/ClientSession.cpp,daemon,src/daemon/ClientSession.cpp,5,all,crux_frontend,daemon client RPC calls compile submission and status formatting
+src/daemon.cpp,src/daemon/ServerSpawn.hpp,daemon,src/daemon/ServerSpawn.hpp,5,all,,daemon neutral working directory helper
+src/daemon.cpp,src/daemon/ServerSpawn.cpp,daemon,src/daemon/ServerSpawn.cpp,5,all,crux_frontend,daemon detached process spawn and inherited fd cleanup
+src/daemon.cpp,src/daemon/CompileWorker.hpp,daemon,src/daemon/CompileWorker.hpp,5,all,,daemon serialized compile worker queue and thread wrapper
+src/daemon.cpp,src/daemon/CompileWorker.cpp,daemon,src/daemon/CompileWorker.cpp,5,all,crux_frontend,daemon serialized compile worker queue and thread wrapper
+src/daemon.cpp,src/daemon/ServerLoop.cpp,daemon,src/daemon/ServerLoop.cpp,5,all,crux_frontend,daemon resident server loop signal handling and listener IPC
 src/daemon.hpp,src/daemon.hpp,daemon,src/daemon/daemon.h,5,all,,split by responsibility
 src/diagnostic_chapters.inc,src/diagnostic_chapters.inc,diagnostics,src/diagnostics/diagnostic_chapters.inc,3,all,,move generator output and regenerate
 src/diagnostic_index.cpp,src/diagnostic_index.cpp,diagnostics,src/diagnostics/diagnostic_index.cc,3,all,crux-type-tests crux_frontend,relocate or retain
