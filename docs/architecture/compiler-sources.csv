@@ -951,3 +951,4 @@ src/checker.cpp,src/sema/generics/interface_bounds.h,sema,src/sema/generics/inte
 src/checker.cpp,src/sema/generics/interface_bounds.cc,sema,src/sema/generics/interface_bounds.cc,6,all,crux_frontend,match interface bounds and conditional operator specializations
 src/checker.cpp,src/sema/generics/callable_bounds.h,sema,src/sema/generics/callable_bounds.h,6,all,,validate callable kind and lending requirements
 src/checker.cpp,src/sema/generics/callable_bounds.cc,sema,src/sema/generics/callable_bounds.cc,6,all,crux_frontend,validate callable kind and lending requirements
+src/checker.cpp,src/sema/generics/instance_bounds.cc,sema,src/sema/generics/instance_bounds.cc,6,all,crux_frontend,check concrete instance obligations and defer unresolved traits

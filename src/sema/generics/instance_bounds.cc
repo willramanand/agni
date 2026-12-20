@@ -1,0 +1,182 @@
+#include "sema/generics/instance_bounds.h"
+
+#include <cstddef>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "diagnostic_render.hpp"
+#include "model/generic_param.h"
+#include "model/program.h"
+#include "model/type.h"
+#include "model/unit.h"
+#include "sema/body/worker_context.h"
+#include "sema/generics/bound_diagnostics.h"
+#include "sema/generics/callable_bounds.h"
+#include "sema/generics/interface_bounds.h"
+#include "sema/generics/marker_bounds.h"
+#include "sema/generics/parameter_lookup.h"
+#include "sema/generics/parameters.h"
+#include "sema/generics/plain_bounds.h"
+#include "sema/generics/structural_bounds.h"
+#include "sema/reflection.h"
+#include "sema/substitution.h"
+#include "source/source_file.h"
+#include "source/span.h"
+
+namespace crux {
+
+namespace {
+std::string InstanceBoundMessage(const Program& program, const Type& argument,
+                                 const std::string& bound,
+                                 const std::string& parameter,
+                                 const std::string& owner) {
+  return "type " + display_diagnostic_type(program, argument) +
+         " does not implement " + bound + ", required by the bound of '" +
+         parameter + "' in " + display_diagnostic_type(program, Type{owner});
+}
+
+void CheckInstanceBoundParam(Program& program,
+                             const std::vector<GenericParam>& generics,
+                             size_t i, const std::vector<Type>& args,
+                             const std::string& name, Unit& use, Span span,
+                             bool allow_defer, bool& deferred_out) {
+  const auto& p = generics[i];
+  const auto& argument = args[i];
+  const GenericParam* declared = nullptr;
+  if (argument.form == Type::Parameter) {
+    declared = ScopeTypeParameter(program, argument);
+    if (!declared) {
+      return;  // a projection `T.Name` or a parameter outside any scope: not
+               // checked
+    }
+  } else if (TypeMentionsParameter(argument)) {
+    return;  // a parametric composite (`S<Opt<T>>`): checked per concrete
+             // instance
+  }
+  const auto unmet = [&](const std::string& bound_name, const char* code,
+                         const std::string& hint = {}) {
+    auto& err_src = ActiveUnitSource(use);
+    auto message =
+        InstanceBoundMessage(program, argument, bound_name, p.name, name);
+    if (std::string_view(code) == "E0863" ||
+        std::string_view(code) == "E0864") {
+      RejectMarkerBound(program, err_src, span, argument, p,
+                        BoundOwner(program, generics), bound_name,
+                        "instantiate-type", std::move(message), hint);
+    }
+    message += BoundFailureTail(program, bound_name, argument);
+    message += hint;
+    err_src.fail(code, message, span);
+  };
+  const bool defer_copy =
+      allow_defer && p.copy_bound && !declared && ReadsNominalCopy(argument);
+  const bool defer_plain =
+      allow_defer && p.plain_bound && !declared && ReadsNominalPlain(argument);
+  const bool defer_share =
+      allow_defer && p.share_bound && !declared && ReadsNominalMarker(argument);
+  const bool defer_transfer = allow_defer && p.transfer_bound && !declared &&
+                              ReadsNominalMarker(argument);
+  const bool defer_reload = allow_defer && p.reload_safe_bound && !declared &&
+                            ReadsNominalReloadSafe(argument);
+  if (defer_copy || defer_plain || defer_share || defer_transfer ||
+      defer_reload) {
+    deferred_out = true;
+    return;
+  }
+  if (p.copy_bound && !(declared ? declared->copy_bound || declared->plain_bound
+                                 : argument.copyable())) {
+    unmet("Copy", "E0102");
+  }
+  if (p.fn_signature) {
+    const Type expected =
+        substitute_type_params(program, generics, args, *p.fn_signature);
+    if (!SatisfiesFnBound(program, p, expected, argument, declared)) {
+      unmet(std::string(p.fn_bound_once      ? "FnOnce"
+                        : p.fn_bound_mutable ? "FnMut"
+                                             : "Fn") +
+                display_diagnostic_type(program, expected).substr(2),
+            "E0414");
+    }
+  }
+  if (p.plain_bound &&
+      !(declared ? declared->plain_bound : PlainType(program, argument))) {
+    unmet("Plain", "E0832");
+  }
+  if (p.share_bound && !MarkerType(program, argument, true)) {
+    unmet("Share", "E0863");
+  }
+  if (p.transfer_bound && !MarkerType(program, argument, false)) {
+    unmet("Transfer", "E0863");
+  }
+  if (p.reload_safe_bound &&
+      !MarkerType(program, argument, MarkerKind::kReloadSafe)) {
+    unmet("ReloadSafe", "E0864");
+  }
+  if (p.record_bound && !is_meta_record(program, argument)) {
+    unmet("meta::Record", "E0102");
+  }
+  if (p.enum_bound && !is_meta_enum(program, argument)) {
+    unmet("meta::Enum", "E0102");
+  }
+  if (p.no_drop_bound && !SatisfiesNoDrop(argument, declared)) {
+    unmet("NoDrop", "E0102");
+  }
+  if (p.owned_bound && !SatisfiesOwned(argument, declared)) {
+    unmet("Owned", "E0102");
+  }
+  for (size_t j = 0; j < p.interfaces.size(); ++j) {
+    const auto* interface = p.interfaces[j].second;
+    const auto& written =
+        j < p.interface_args.size() ? p.interface_args[j] : std::vector<Type>{};
+    if (!SatisfiesBound(program, argument, interface, written)) {
+      unmet(BoundDisplay(program, interface, written), "E0414",
+            MissingBoundHint(program, argument, interface));
+    }
+    CheckOutputIsSelf(program, p, j, argument,
+                      display_diagnostic_type(program, Type{name}),
+                      ActiveUnitSource(use), span);
+  }
+}
+
+}  // namespace
+
+void RecheckBounds(Program& program, const DeferredBoundCheck& check) {
+  if (!check.generics) {
+    return;
+  }
+  for (const size_t i : check.param_indices) {
+    bool dummy = false;
+    CheckInstanceBoundParam(program, *check.generics, i, check.args,
+                            check.owner, *check.unit, check.span, false, dummy);
+  }
+}
+
+// R4c c5 slice 3 (D478): an instance's args meet its template's bounds. A
+// parameter arg
+// (`S<T>` in generic code) needs the same bound on its own declaration; a
+// concrete one needs Copy / a conformance (checked once every impl is known:
+// Program::instance_bound_checks).
+void CheckInstanceBounds(Program& program,
+                         const std::vector<GenericParam>& generics,
+                         const std::vector<Type>& args, const std::string& name,
+                         Unit& use, Span span) {
+  const bool allow_defer =
+      !program.traits_final || ActiveInstanceNesting(program) > 0;
+  std::vector<size_t> deferred_indices;
+  for (size_t i = 0; i < generics.size() && i < args.size(); ++i) {
+    bool deferred = false;
+    CheckInstanceBoundParam(program, generics, i, args, name, use, span,
+                            allow_defer, deferred);
+    if (deferred) {
+      deferred_indices.push_back(i);
+    }
+  }
+  if (!deferred_indices.empty()) {
+    ActiveDeferredBounds(program).push_back(
+        {&use, span, name, &generics, args, std::move(deferred_indices)});
+  }
+}
+
+}  // namespace crux
