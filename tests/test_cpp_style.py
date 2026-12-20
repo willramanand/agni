@@ -118,6 +118,17 @@ class Style(unittest.TestCase):
         self.source.write_bytes(b"int Value() { constexpr int kGood = 1; const int local = kGood; return local; }\n")
         style.run([*TOOLS.tidy_command(), str(self.source), "--", "-std=c++20"])
 
+    def test_request_policy_cannot_be_mutable_package_state(self):
+        source = self.root / "src/package/resolve.cc"
+        source.parent.mkdir(parents=True)
+        command = [*TOOLS.tidy_command(style.ROOT / "src/package/resolve.cc"),
+                   str(source), "--", "-std=c++20"]
+        source.write_text("namespace { int mode = 0; }\n", encoding="utf-8")
+        with self.assertRaisesRegex(RuntimeError, "avoid-non-const-global-variables"):
+            style.run(command)
+        source.write_text("int Mode(int mode) { return mode; }\n", encoding="utf-8")
+        style.run(command)
+
     def pilot(self):
         self.header.with_name(".clang-format").write_bytes(("\n".join(style.FORMAT) + "\n").encode())
         self.source.write_bytes(b'#include "base/sample.h"\n\nSample Create() { return {}; }\n')

@@ -65,8 +65,12 @@ class Tools:
         if CHECKS - enabled:
             raise RuntimeError(f"missing checks: {sorted(CHECKS - enabled)}")
 
-    def tidy_command(self):
-        return [self.tidy, f"--config-file={PROFILE}", "--experimental-custom-checks", "--checks=custom-*"]
+    def tidy_command(self, source=None):
+        checks = "custom-*"
+        if source is not None and source.is_relative_to(ROOT / "src/package"):
+            # Concurrent package requests may have different fetch policies.
+            checks += ",cppcoreguidelines-avoid-non-const-global-variables"
+        return [self.tidy, f"--config-file={PROFILE}", "--experimental-custom-checks", f"--checks={checks}"]
 
 
 def validate_paths(files, root):
@@ -197,7 +201,7 @@ def check_standalone(tools, header, configs):
         probe.write_bytes(f'#include "{header.as_posix()}"  // IWYU pragma: keep\n'.encode())
         for (cwd, flags), row in configs.items():
             check_header(tools, header, row)
-            run([*tools.tidy_command(), str(probe), "--", *flags], cwd=cwd)
+            run([*tools.tidy_command(header), str(probe), "--", *flags], cwd=cwd)
 
 
 def check(args, report):
@@ -241,7 +245,7 @@ def check(args, report):
                 for row in rows:
                     check_header(tools, path, row)
             else:
-                run([*tools.tidy_command(), str(path), "-p", str(database)])
+                run([*tools.tidy_command(path), str(path), "-p", str(database)])
     print(f"Google style checks passed on {len(files)} files.")
 
 
