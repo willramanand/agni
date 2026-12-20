@@ -1,0 +1,121 @@
+#include <cstdio>
+#include <exception>
+#include <filesystem>
+#include <fstream>
+#include <ios>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include "project.hpp"
+
+namespace {
+namespace fs = std::filesystem;
+namespace project = crux::project;
+
+void Check(bool ok, const char* message) {
+  if (!ok) throw std::runtime_error(message);
+}
+
+void CheckFeatureClosure() {
+  project::Graph graph;
+  graph.entry = "app";
+  auto& app = graph.packages["app"];
+  app.name = "app";
+  app.dependencies.emplace("lib", "lib-id");
+  auto& request = app.requirements["lib"];
+  request.default_features = false;
+  request.features = {"explicit"};
+  app.features = {{"first", {"second", "lib/selected"}}, {"second", {"first"}}};
+  app.default_features = {"first"};
+  auto& lib = graph.packages["lib-id"];
+  lib.name = "lib";
+  lib.features = {{"selected", {}}, {"explicit", {}}, {"other", {}}};
+  lib.default_features = {"other"};
+  Check(project::resolve_features(graph, {}) ==
+            project::FeatureSets{{"app", {"first", "second"}},
+                                 {"lib-id", {"explicit", "selected"}}},
+        "cyclic features or dependency defaults");
+  project::FeatureRequest options;
+  options.defaults = false;
+  Check(project::resolve_features(graph, options) ==
+            project::FeatureSets{{"lib-id", {"explicit"}}},
+        "feature propagation without defaults");
+  options.features = {"missing"};
+  try {
+    project::resolve_features(graph, options);
+  } catch (const project::Error& error) {
+    Check(error.code == "PKG0001" &&
+              std::string(error.what()) ==
+                  "--features names a feature 'missing' that package app does "
+                  "not declare in [features]",
+          "feature diagnostic changed");
+    return;
+  }
+  throw std::runtime_error("unknown feature accepted");
+}
+
+void Write(const fs::path& file, const std::string& text) {
+  fs::create_directories(file.parent_path());
+  std::ofstream out(file, std::ios::binary);
+  out << text;
+  out.close();
+  Check(out.good(), "writing package fixture");
+}
+
+void CheckLocalGraph(const fs::path& root) {
+  const auto app = root / "app";
+  const auto library = root / "lib";
+  project::create(library, true);
+  Write(app / "agni.toml",
+        "[package]\nname = \"app\"\nversion = \"0.1.0\"\n"
+        "entry = \"src/main.agni\"\n[dependencies]\n"
+        "lib = { path = \"../lib\" }\n");
+  Write(app / "src/main.agni", "module main;\nfn main(): i32 { return 0; }\n");
+  Write(app / "src/sub/extra.agni", "module sub::extra;\n");
+  Write(app / "src/nested/agni.toml", "");
+  Write(app / "src/nested/lib.agni", "");
+  Write(app / "src/.build/other.agni", "");
+  Write(app / "src/vendor/other.agni", "");
+  Write(app / "tests/test.agni", "");
+  Write(app / "examples/example.agni", "");
+  const auto first = project::resolve(app, false, true, true);
+  Check(!first.reused_lock && first.packages.size() == 2, "fresh graph");
+  const auto locked = project::resolve(app, true, false, true);
+  Check(locked.reused_lock &&
+            project::graph_json(first) == project::graph_json(locked) &&
+            project::source_plan(first) == project::source_plan(locked),
+        "locked graph changed");
+  const auto& entry = locked.packages.at(locked.entry);
+  Check(project::module_sources(entry) ==
+            std::vector<fs::path>{app / "src/main.agni",
+                                  app / "src/sub/extra.agni"},
+        "module walk crossed package boundary or lost ordering");
+  Check(project::package_sources(app) ==
+            std::vector<fs::path>{
+                app / "examples/example.agni", app / "src/main.agni",
+                app / "src/sub/extra.agni", app / "tests/test.agni"},
+        "format walk missed tests or examples");
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  try {
+    Check(argc == 2, "expected one scratch directory");
+    CheckFeatureClosure();
+    const auto root = fs::absolute(argv[1]);
+    Check(fs::create_directory(root), "scratch directory already exists");
+    try {
+      CheckLocalGraph(fs::canonical(root));
+    } catch (...) {
+      fs::remove_all(root);
+      throw;
+    }
+    fs::remove_all(root);
+    return 0;
+  } catch (const std::exception& error) {
+    std::fprintf(stderr, "%s\n", error.what());
+    return 1;
+  }
+}

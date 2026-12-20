@@ -1,3 +1,10 @@
+add_executable(agni-package-resolution-tests tests/package/resolution_test.cc)
+target_link_libraries(agni-package-resolution-tests PRIVATE crux_tool)
+target_compile_options(agni-package-resolution-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME package-resolution COMMAND agni-package-resolution-tests
+  "${CMAKE_CURRENT_BINARY_DIR}/test-package-resolution")
+set_tests_properties(package-resolution PROPERTIES LABELS fast)
+
 add_executable(agni-cgu-artifacts-tests tests/driver/cgu_artifacts_test.cc)
 target_link_libraries(agni-cgu-artifacts-tests PRIVATE agni_base)
 target_compile_options(agni-cgu-artifacts-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
