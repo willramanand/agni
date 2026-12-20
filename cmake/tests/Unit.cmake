@@ -328,6 +328,16 @@ target_compile_options(agni-effect-replay-tests PRIVATE -Wall -Wextra -Wconversi
 add_test(NAME effect-replay COMMAND agni-effect-replay-tests)
 set_tests_properties(effect-replay PROPERTIES LABELS fast)
 
+add_executable(agni-body-prefix-tests tests/sema/body_prefix_test.cc)
+target_link_libraries(agni-body-prefix-tests PRIVATE crux_frontend)
+target_compile_options(agni-body-prefix-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME body-prefix-serial COMMAND agni-body-prefix-tests)
+set_tests_properties(body-prefix-serial PROPERTIES
+    ENVIRONMENT "AGNI_FRONTEND_THREADS=1;AGNI_PARALLEL_BODIES=on" LABELS fast)
+add_test(NAME body-prefix-parallel COMMAND agni-body-prefix-tests)
+set_tests_properties(body-prefix-parallel PROPERTIES
+    ENVIRONMENT "AGNI_FRONTEND_THREADS=2;AGNI_PARALLEL_BODIES=on" LABELS fast)
+
 add_library(agni_x64_fixtures OBJECT tests/backend/x64/object_fixtures_test.cc)
 target_link_libraries(agni_x64_fixtures PRIVATE agni_fast_x64)
 target_compile_options(agni_x64_fixtures PRIVATE -Wall -Wextra -Wconversion -Wshadow)

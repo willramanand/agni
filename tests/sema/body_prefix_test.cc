@@ -1,0 +1,67 @@
+#include <cstddef>
+#include <exception>
+#include <iostream>
+#include <string>
+#include <string_view>
+
+#include "checked_module.h"
+#include "diagnostics/stop.h"
+#include "model/program.h"
+#include "model/unit.h"
+#include "sema/check_program.h"
+namespace crux {
+namespace {
+using testing::Require;
+// Force enough independent plain functions for the parallel configuration.
+constexpr std::string_view kBodies =
+    "fn a(x:i32):i32{return x;} fn b(x:i32):i32{return x;} fn "
+    "c(x:i32):i32{return x;}";
+void CheckPrefix(std::string_view fragment, std::string_view code = {},
+                 size_t start = 0) {
+  Program program;
+  program.units.push_back(testing::ParseModule(
+      std::string(fragment) + std::string(kBodies), "test", false));
+  program.order = {0};
+  bool stopped = false;
+  try {
+    check(program, false);
+  } catch (const Stop&) {
+    stopped = true;
+  }
+  const auto& source = *program.units.at(0)->source;
+  Require(
+      program.type_parameters == nullptr && program.checking_unit == nullptr,
+      "leaked declaration or unit scope");
+  Require(source.warnings.empty(), "unexpected prefix warning");
+  Require(stopped == !code.empty() &&
+              source.diagnostics.size() == (stopped ? 1u : 0u),
+          "wrong number of prefix diagnostics");
+  if (stopped) {
+    const auto& diag = source.diagnostics.front();
+    Require(diag.code == code && diag.span.start == start,
+            "wrong signature diagnostic or position");
+  }
+}
+void TestPrefix() {
+  CheckPrefix("struct Values<linear T>{items:T[2];}", "E0901", 37);
+  CheckPrefix("enum Values<linear T>{some{v:T[2]},none}", "E0901", 40);
+  CheckPrefix("fn values<linear T>(items:T[2]):i32{return 0;}", "E0901", 33);
+  CheckPrefix("enum E{bad} fn values(items:Result<i32,E>[2]):i32{return 0;}",
+              "E0301", 35);
+  CheckPrefix("struct Values{items:i32[2];}");
+  CheckPrefix(
+      "enum E{bad} fn values(items:(fn():Result<i32,E>)[2]):i32{return 0;}");
+  CheckPrefix(
+      "struct P<T:Copy>{field:T;} fn tuple(x:i32):i32{let "
+      "y=(P<i32>{field:x},x);return y.0.field;}");
+}
+}  // namespace
+}  // namespace crux
+int main() {
+  try {
+    crux::TestPrefix();
+  } catch (const std::exception& error) {
+    std::cerr << error.what() << '\n';
+    return 1;
+  }
+}
