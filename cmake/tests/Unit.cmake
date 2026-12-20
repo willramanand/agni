@@ -188,6 +188,12 @@ add_executable(crux-arch-table-tests tests/arch_table.cpp)
 target_link_libraries(crux-arch-table-tests PRIVATE crux_frontend)
 target_compile_options(crux-arch-table-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 add_test(NAME arch-table COMMAND crux-arch-table-tests)
+add_executable(agni-surface-tests tests/sema/surface_test.cc)
+target_link_libraries(agni-surface-tests PRIVATE crux_frontend)
+target_compile_options(agni-surface-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME interface-surface COMMAND agni-surface-tests)
+set_tests_properties(interface-surface PROPERTIES LABELS fast)
+
 # BLAKE3 vectors, streaming, cache secret, deep interface hash (fast-builds P1c 14a).
 add_executable(crux-hash-tests tests/hash.cpp)
 target_link_libraries(crux-hash-tests PRIVATE crux_frontend crux_codegen crux_noop)
