@@ -391,12 +391,13 @@ UnitBodyRecheckOutcome recheck_non_root_bodies(Program& program,
         starts.emplace_back(unit->source, unit->source->diagnostics.size());
     }
 
-    // Step 4: Type-check ONLY the dirty units' plain bodies!
-    const auto resolve_t0 = std::chrono::steady_clock::now();
+    // The warm driver requests samples. Direct callers may omit either one.
+    using Clock = std::chrono::steady_clock;
+    const auto resolve_t0 = resolve_ms_out ? Clock::now() : Clock::time_point{};
     const auto checked = CheckDirtyBodies(program, *edits, ordered_dirty, executable, report);
     if (resolve_ms_out) {
         *resolve_ms_out =
-            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - resolve_t0)
+            std::chrono::duration<double, std::milli>(Clock::now() - resolve_t0)
                 .count();
     }
 
@@ -453,7 +454,7 @@ UnitBodyRecheckOutcome recheck_non_root_bodies(Program& program,
     }
 
     // Step 5: Run borrow checking for ONLY `ordered_dirty`!
-    const auto borrow_t0 = std::chrono::steady_clock::now();
+    const auto borrow_t0 = borrow_ms_out ? Clock::now() : Clock::time_point{};
     bool borrow_stopped = false;
     try {
         check_borrows_units(program, ordered_dirty, borrow_work, report);
@@ -462,7 +463,7 @@ UnitBodyRecheckOutcome recheck_non_root_bodies(Program& program,
     }
     if (borrow_ms_out) {
         *borrow_ms_out =
-            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - borrow_t0)
+            std::chrono::duration<double, std::milli>(Clock::now() - borrow_t0)
                 .count();
     }
     if (borrow_stopped || root.diagnostics.size() > root_start) {
