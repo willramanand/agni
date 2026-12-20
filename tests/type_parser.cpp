@@ -451,12 +451,14 @@ void merged_diagnostics_on_both_paths() {
 }
 } // namespace
 
+void CheckBuiltinAnnotations();
 void CheckParserContracts();
 void CheckDepthLimits();
 
 int main() {
     try {
         CheckDepthLimits();
+        CheckBuiltinAnnotations();
         CheckParserContracts();
         run();
         storage_capabilities();
