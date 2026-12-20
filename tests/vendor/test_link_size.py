@@ -52,6 +52,9 @@ IO_DEBUG.add(SYS + ("$win32_code" if WINDOWS else "$errno"))
 # UTF-8 -> UTF-16 (std::string::utf16 converter + the utf8 decoder it uses) for WriteConsoleW.
 IO_DEBUG.add("crux_fn_std.io.stdio$console_of")
 if WINDOWS:
+    # Windows write_console checks bytes.is_empty() before conversion. The
+    # debug build retains that slice method. The POSIX stub never calls it.
+    IO_DEBUG.add("crux_fn_std.slice$Slice.is_empty")
     IO_DEBUG.update({"crux_fn_std.io.stdio$write_console", SYS + "$is_console", SYS + "$write_console",
                      "crux_fn_std.string.utf16$Utf8ToUtf16.new", "crux_fn_std.string.utf16$Utf8ToUtf16.convert",
                      "crux_fn_std.string.utf16$convert_step", "crux_fn_std.string.utf16$put_point",
@@ -265,7 +268,8 @@ def main():
             expect(f"{label}: no CR math member linked", not math, f"{math}")
             if label == "io-debug":
                 plain = {re.sub(r"\$g[0-9a-f]+$", "", s) for s in own}
-                expect(f"{label}: Crux functions == stream write path", plain == IO_DEBUG, f"{sorted(plain)}")
+                expect(f"{label}: Crux functions == stream write path", plain == IO_DEBUG,
+                       f"extra={sorted(plain - IO_DEBUG)} missing={sorted(IO_DEBUG - plain)}")
 
     # Positive control for the check above: a program calling `.sin()` links a CR math member
     # (Windows map rows name it `builtins:crux_math_<fn>.o`), so the filter can see one.
