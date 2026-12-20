@@ -50,8 +50,8 @@ namespace {
 // layout edit leaves its module's source the only changed input, which an
 // instance placed in another unit's CGU (drop glue rooted everywhere,
 // `linkonce_odr`) never folded.
-std::string layout_text(const Program& program,
-                        const std::vector<std::string>& roots) {
+std::string LayoutText(const Program& program,
+                       const std::vector<std::string>& roots) {
   std::string out;
   std::set<std::string_view> seen;
   std::vector<std::string_view> work(roots.rbegin(), roots.rend());
@@ -244,8 +244,8 @@ std::string layout_text(const Program& program,
 }  // namespace
 
 namespace {
-void append_imported_surfaces(Hasher& hasher, const Program& program,
-                              size_t index) {
+void AppendImportedSurfaces(Hasher& hasher, const Program& program,
+                            size_t index) {
   if (index < program.units.size() && program.units[index] &&
       !program.units[index]->shipped_std &&
       index < program.consumed_surfaces.size() &&
@@ -277,9 +277,9 @@ void append_imported_surfaces(Hasher& hasher, const Program& program,
               ? mit->second
               : surface_facet_mask(SurfaceFacet::Decl);
       const Digest dep_digest =
-          consumed_surface_digest({}, unit_surface_key(program, import), mask,
-                                  unit_has_replace_bit(program, import),
-                                  unit_split_surface_hash(program, import));
+          ConsumedSurfaceDigest({}, unit_surface_key(program, import), mask,
+                                unit_has_replace_bit(program, import),
+                                unit_split_surface_hash(program, import));
       HashField(hasher, dep_digest);
     }
     return;
@@ -295,8 +295,8 @@ void append_imported_surfaces(Hasher& hasher, const Program& program,
 }
 }  // namespace
 
-std::string unit_input_digest(const Program& program, size_t index,
-                              uint64_t* source_bytes_hashed) {
+std::string UnitInputDigest(const Program& program, size_t index,
+                            uint64_t* source_bytes_hashed) {
   const auto& unit = *program.units.at(index);
   const auto& text = unit.source->text;
   if (source_bytes_hashed) {
@@ -334,7 +334,7 @@ std::string unit_input_digest(const Program& program, size_t index,
   // R5.3d: what each symbol import resolves to (a facade rebinding changes it
   // while the importer's text and every imported interface stay the same).
   HashField(hasher, imported_symbol_identities(program, index, false));
-  append_imported_surfaces(hasher, program, index);
+  AppendImportedSurfaces(hasher, program, index);
   const auto digest = hasher.digest();
   return {reinterpret_cast<const char*>(digest.data()), digest.size()};
 }
@@ -351,15 +351,15 @@ const std::string& UnitInputs::operator()(size_t unit) {
     if (precomputed && unit < precomputed->size()) {
       slot.emplace((*precomputed)[unit]);
     } else {
-      slot.emplace(unit_input_digest(program, unit, source_bytes_hashed));
+      slot.emplace(UnitInputDigest(program, unit, source_bytes_hashed));
     }
   }
   return *slot;
 }
 
-std::vector<std::string> unit_input_digests(const Program& program,
-                                            size_t workers,
-                                            uint64_t* source_bytes_hashed) {
+std::vector<std::string> UnitInputDigests(const Program& program,
+                                          size_t workers,
+                                          uint64_t* source_bytes_hashed) {
   const size_t count = program.units.size();
   // Phase 5B: compute per-unit interface_text + fingerprint + prefix hash in
   // parallel, then fold surface hashes in the exact serial post-order before
@@ -368,7 +368,7 @@ std::vector<std::string> unit_input_digests(const Program& program,
   std::vector<std::string> digests(count);
   std::vector<uint64_t> bytes(count, 0);
   const auto escaped = RunPool(workers, count, [&](size_t i) {
-    digests[i] = unit_input_digest(program, i, &bytes[i]);
+    digests[i] = UnitInputDigest(program, i, &bytes[i]);
     return true;
   });
   for (const auto& error : escaped) {
@@ -385,17 +385,15 @@ std::vector<std::string> unit_input_digests(const Program& program,
 }
 
 namespace {
-void collect_body_calls_stmt(const Stmt& st,
-                             std::vector<std::string_view>& out);
+void CollectBodyCallsStmt(const Stmt& st, std::vector<std::string_view>& out);
 
-void collect_body_calls_expr(const Expr& e,
-                             std::vector<std::string_view>& out) {
+void CollectBodyCallsExpr(const Expr& e, std::vector<std::string_view>& out) {
   if (e.kind == Expr::Call && !e.link_name.empty()) {
     out.push_back(e.link_name.str());
   }
   for (const auto& arg : e.args) {
     if (arg) {
-      collect_body_calls_expr(*arg, out);
+      CollectBodyCallsExpr(*arg, out);
     }
   }
   for (const auto& arm : e.arms) {
@@ -403,44 +401,43 @@ void collect_body_calls_expr(const Expr& e,
       continue;
     }
     if (arm->guard) {
-      collect_body_calls_expr(*arm->guard, out);
+      CollectBodyCallsExpr(*arm->guard, out);
     }
     if (arm->expr) {
-      collect_body_calls_expr(*arm->expr, out);
+      CollectBodyCallsExpr(*arm->expr, out);
     }
     if (arm->body) {
-      collect_body_calls_stmt(*arm->body, out);
+      CollectBodyCallsStmt(*arm->body, out);
     }
   }
 }
 
-void collect_body_calls_stmt(const Stmt& st,
-                             std::vector<std::string_view>& out) {
+void CollectBodyCallsStmt(const Stmt& st, std::vector<std::string_view>& out) {
   if (st.init) {
-    collect_body_calls_stmt(*st.init, out);
+    CollectBodyCallsStmt(*st.init, out);
   }
   if (st.condition) {
-    collect_body_calls_expr(*st.condition, out);
+    CollectBodyCallsExpr(*st.condition, out);
   }
   if (st.place) {
-    collect_body_calls_expr(*st.place, out);
+    CollectBodyCallsExpr(*st.place, out);
   }
   if (st.expr) {
-    collect_body_calls_expr(*st.expr, out);
+    CollectBodyCallsExpr(*st.expr, out);
   }
   if (st.increment) {
-    collect_body_calls_stmt(*st.increment, out);
+    CollectBodyCallsStmt(*st.increment, out);
   }
   for (const auto& child : st.statements) {
     if (child) {
-      collect_body_calls_stmt(*child, out);
+      CollectBodyCallsStmt(*child, out);
     }
   }
   if (st.body) {
-    collect_body_calls_stmt(*st.body, out);
+    CollectBodyCallsStmt(*st.body, out);
   }
   if (st.otherwise) {
-    collect_body_calls_stmt(*st.otherwise, out);
+    CollectBodyCallsStmt(*st.otherwise, out);
   }
 }
 }  // namespace
@@ -454,7 +451,7 @@ void collect_body_calls_stmt(const Stmt& st,
 // inside masked plain bodies). Editing or adding private non-inline helpers
 // therefore leaves downstream CGU keys unchanged while preserving
 // byte-identical codegen.
-std::string unit_provider_context_digest(const Program& program, size_t index) {
+std::string UnitProviderContextDigest(const Program& program, size_t index) {
   const auto& unit = *program.units.at(index);
   const auto& text = unit.source->text;
   Hasher hasher;
@@ -478,7 +475,7 @@ std::string unit_provider_context_digest(const Program& program, size_t index) {
     }
   }
   HashField(hasher, imported_symbol_identities(program, index, false));
-  append_imported_surfaces(hasher, program, index);
+  AppendImportedSurfaces(hasher, program, index);
 
   // Collect private callees directly referenced by generic templates or `const
   // fn`s in this unit: those private functions' signatures/flags must remain
@@ -500,7 +497,7 @@ std::string unit_provider_context_digest(const Program& program, size_t index) {
       return;
     }
     std::vector<std::string_view> called;
-    collect_body_calls_stmt(*f.body, called);
+    CollectBodyCallsStmt(*f.body, called);
     for (const auto name : called) {
       template_referenced.insert(name);
     }
@@ -702,9 +699,9 @@ namespace {
 // + exact start line/col so panic/debug locations match clean builds
 // byte-for-byte; falls back to full `unit_input` for synthetic/out-of-range
 // spans).
-std::string generic_template_digest(const Program& program, size_t unit_index,
-                                    const Function& tmpl,
-                                    UnitInputs& unit_input) {
+std::string GenericTemplateDigest(const Program& program, size_t unit_index,
+                                  const Function& tmpl,
+                                  UnitInputs& unit_input) {
   const auto& unit = *program.units.at(unit_index);
   const auto& text = unit.source->text;
   const bool has_span =
@@ -745,9 +742,9 @@ std::string generic_template_digest(const Program& program, size_t unit_index,
 }
 }  // namespace
 
-std::vector<Digest> cgu_keys(const Digest& secret, const CguKeyContext& context,
-                             const Program& program, const Partition& cgus,
-                             UnitInputs& unit_input) {
+std::vector<Digest> CguKeys(const Digest& secret, const CguKeyContext& context,
+                            const Program& program, const Partition& cgus,
+                            UnitInputs& unit_input) {
   Hasher base(secret);
   // 21: G0.3 A3 copy origin class (std / dep / root thresholds; CGUs keyed by
   // their class). 20: G0.3 A3 C5 optional copies under their own `.copy` symbol
@@ -818,13 +815,13 @@ std::vector<Digest> cgu_keys(const Digest& secret, const CguKeyContext& context,
     }
     auto it = layout_digest_memo.find(key);
     if (it == layout_digest_memo.end()) {
-      const auto layouts = layout_text(program, types);
+      const auto layouts = LayoutText(program, types);
       it = layout_digest_memo
                .emplace(std::move(key),
                         std::pair{hash_bytes(layouts), layouts.size()})
                .first;
     }
-    if (auto* counter = unit_input.bytes_hashed()) {
+    if (auto* counter = unit_input.BytesHashed()) {
       *counter += it->second.second;
     }
     HashField(hasher, "layouts");
@@ -836,7 +833,7 @@ std::vector<Digest> cgu_keys(const Digest& secret, const CguKeyContext& context,
     if (it == generic_tmpl_memo.end()) {
       it = generic_tmpl_memo
                .emplace(&tmpl,
-                        generic_template_digest(program, u, tmpl, unit_input))
+                        GenericTemplateDigest(program, u, tmpl, unit_input))
                .first;
     }
     return it->second;
@@ -844,7 +841,7 @@ std::vector<Digest> cgu_keys(const Digest& secret, const CguKeyContext& context,
   auto provider_ctx = [&](size_t u) -> const std::string& {
     auto& slot = provider_ctx_memo.at(u);
     if (!slot) {
-      slot.emplace(unit_provider_context_digest(program, u));
+      slot.emplace(UnitProviderContextDigest(program, u));
     }
     return *slot;
   };
@@ -928,10 +925,10 @@ std::vector<Digest> cgu_keys(const Digest& secret, const CguKeyContext& context,
           // calls only its own package and its dependencies, so its own class
           // fixes the class of every callee (a dependency object serves any
           // root but itself).
-          static constexpr const char* origins[] = {"origin=std", "origin=dep",
-                                                    "origin=root"};
+          static constexpr const char* kOrigins[] = {"origin=std", "origin=dep",
+                                                     "origin=root"};
           HashField(hasher,
-                    origins[static_cast<size_t>(cgus.unit_origins[cgu.unit])]);
+                    kOrigins[static_cast<size_t>(cgus.unit_origins[cgu.unit])]);
         }
         HashField(hasher, cgu.statics ? "statics=1" : "statics=0");
         HashField(hasher, "fns=" + std::to_string(cgu.fns.size()));
@@ -1063,13 +1060,13 @@ namespace {
 // G0.3 A5: per-callee closure digest so editing an unrelated uncopied function
 // in the provider unit keeps caller CGUs cached while preserving byte-identical
 // codegen and panic/debug lines.
-std::string copied_function_digest(
+std::string CopiedFunctionDigest(
     const Program& program, const Partition& cgus, size_t unit_idx,
     const Function& root, UnitInputs& inputs,
     std::unordered_map<size_t, std::string>& provider_ctx_memo) {
   auto& ctx = provider_ctx_memo[unit_idx];
   if (ctx.empty()) {
-    ctx = unit_provider_context_digest(program, unit_idx);
+    ctx = UnitProviderContextDigest(program, unit_idx);
   }
   const auto& unit = *program.units.at(unit_idx);
   const auto& text = unit.source->text;
@@ -1103,7 +1100,7 @@ std::string copied_function_digest(
       const size_t slice_end = std::max(cur.span.end, cur.body->span.end);
       const std::string_view slice(text.data() + slice_start,
                                    slice_end - slice_start);
-      if (auto* counter = inputs.bytes_hashed()) {
+      if (auto* counter = inputs.BytesHashed()) {
         *counter += slice.size();
       }
       HashField(hasher, slice);
@@ -1120,7 +1117,7 @@ std::string copied_function_digest(
     }
     if (cur.body) {
       std::vector<std::string_view> called;
-      collect_body_calls_stmt(*cur.body, called);
+      CollectBodyCallsStmt(*cur.body, called);
       for (const auto callee_name : called) {
         const auto it = cgus.functions.find(callee_name);
         if (it == cgus.functions.end() || !it->second) {
@@ -1147,10 +1144,9 @@ std::string copied_function_digest(
 }
 }  // namespace
 
-Digest copy_key(const Digest& secret, const Digest& base,
-                const Program& program, const Partition& cgus,
-                const std::vector<std::string>& callees, UnitInputs& inputs,
-                size_t cgu_unit) {
+Digest CopyKey(const Digest& secret, const Digest& base, const Program& program,
+               const Partition& cgus, const std::vector<std::string>& callees,
+               UnitInputs& inputs, size_t cgu_unit) {
   Hasher hasher(secret);
   hasher.update("crux-cgu-copy-3\n");
   HashField(hasher, base);
@@ -1186,7 +1182,7 @@ Digest copy_key(const Digest& secret, const Digest& base,
              valid_surface_mask(mit->second))
                 ? mit->second
                 : surface_facet_mask(SurfaceFacet::Decl);
-        HashField(hasher, consumed_surface_digest(
+        HashField(hasher, ConsumedSurfaceDigest(
                               {}, unit_surface_key(program, unit->second), mask,
                               unit_has_replace_bit(program, unit->second),
                               unit_split_surface_hash(program, unit->second)));
@@ -1198,17 +1194,17 @@ Digest copy_key(const Digest& secret, const Digest& base,
     // G0.3 A5: hash the copied callee's per-fn body closure + provider unit
     // context instead of the entire provider unit's source bytes.
     HashField(hasher, "copy");
-    HashField(hasher, copied_function_digest(program, cgus, *from, f, inputs,
-                                             provider_ctx_memo));
+    HashField(hasher, CopiedFunctionDigest(program, cgus, *from, f, inputs,
+                                           provider_ctx_memo));
     if (f.instance) {
       // PF1.a: the clone's code depends on its type arguments' layouts.
       const auto index = cgus.instance_indices.find(&f);
       const auto layouts =
           index != cgus.instance_indices.end() &&
                   index->second < cgus.instance_layout_types.size()
-              ? layout_text(program, cgus.instance_layout_types[index->second])
+              ? LayoutText(program, cgus.instance_layout_types[index->second])
               : std::string();
-      if (auto* counter = inputs.bytes_hashed()) {
+      if (auto* counter = inputs.BytesHashed()) {
         *counter += layouts.size();
       }
       HashField(hasher, hash_bytes(layouts));

@@ -66,7 +66,7 @@ void SharedDependencyPlan::PrepareWindows(SharedDependencies& shared) const {
     }
     CoffSymbolSummary sum;
     const auto raw_dig =
-        cache_state.stat_index.raw_fingerprint_of(archive, kObjectSizeLimit);
+        cache_state.stat_index.RawFingerprintOf(archive, kObjectSizeLimit);
     const std::string key_str = raw_dig ? ("a:" + *raw_dig) : std::string();
     if (!InspectCachedCoff(key_str, archive, kObjectSizeLimit, true, sum)) {
       exe_ok = false;
@@ -90,7 +90,7 @@ void SharedDependencyPlan::PrepareWindows(SharedDependencies& shared) const {
     bool all_vendor_digests_ok = true;
     for (size_t v = 0; v < runtime.vendored.archives.size(); ++v) {
       cand_vendor_idx.push_back(v);
-      const auto raw_dig = cache_state.stat_index.raw_fingerprint_of(
+      const auto raw_dig = cache_state.stat_index.RawFingerprintOf(
           runtime.vendored.archives[v], kObjectSizeLimit);
       if (raw_dig) {
         vendor_digests[v] = *raw_dig;
@@ -214,7 +214,7 @@ void SharedDependencyPlan::PrepareElf(SharedDependencies& shared) const {
   bool all_digests_ok = true;
   for (const auto& archive : runtime.vendored.archives) {
     const auto raw_dig =
-        cache_state.stat_index.raw_fingerprint_of(archive, kObjectSizeLimit);
+        cache_state.stat_index.RawFingerprintOf(archive, kObjectSizeLimit);
     if (!raw_dig) {
       all_digests_ok = false;
       break;

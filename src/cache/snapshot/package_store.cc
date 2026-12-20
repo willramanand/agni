@@ -83,7 +83,7 @@ Digest PackageSnapshotContextDigest(
   if (kStrictCapabilityPromises) {
     h.update("strict_cap_promises=1\n");
   }
-  const Digest surface_ctx = package_surface_context_digest(
+  const Digest surface_ctx = PackageSurfaceContextDigest(
       Digest{}, summary_context, package_id, package_root, upstream_deps);
   h.update(surface_ctx.data(), surface_ctx.size());
   return h.digest();

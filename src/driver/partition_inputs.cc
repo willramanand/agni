@@ -90,7 +90,7 @@ void VerifyUnitInputs(PartitionInputs& inputs, const FileRequest& file_request,
     for (const std::size_t u : warm.dirty_units) {
       if (u < unit_inputs.size()) {
         unit_inputs[u] =
-            unit_input_digest(program, u, &timings.counters.bytes_hashed);
+            UnitInputDigest(program, u, &timings.counters.bytes_hashed);
       }
     }
     inputs.summary_reach = warm.cached->cached_summary_reach;
@@ -101,11 +101,11 @@ void VerifyUnitInputs(PartitionInputs& inputs, const FileRequest& file_request,
       program.deep_interface_hashes.reset();
       // P2 b1: on the pool (-j), one task per unit.
       const std::size_t units = program.units.size();
-      unit_inputs = unit_input_digests(program,
-                                       file_request.jobs
-                                           ? std::min(file_request.jobs, units)
-                                           : DefaultWorkers(units),
-                                       &timings.counters.bytes_hashed);
+      unit_inputs = UnitInputDigests(program,
+                                     file_request.jobs
+                                         ? std::min(file_request.jobs, units)
+                                         : DefaultWorkers(units),
+                                     &timings.counters.bytes_hashed);
       for (std::size_t u = 0; u < units; ++u) {
         if (summaries->Skips(u) &&
             std::string_view(unit_inputs[u]) !=

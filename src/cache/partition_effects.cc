@@ -318,7 +318,7 @@ Digest unit_placement_digest(const Digest& secret, const Program& program,
   const auto& text = unit.source->text;
   Hasher hasher(secret);
   hasher.update("crux-unit-placement-2\n");
-  HashField(hasher, unit_provider_context_digest(program, index));
+  HashField(hasher, UnitProviderContextDigest(program, index));
   // PartitionMemo caches the exact per-CGU `non_generic_fns` list, so include
   // every function's link_name (including private helpers and closures omitted
   // from the downstream provider ctx).

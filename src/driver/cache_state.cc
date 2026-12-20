@@ -36,6 +36,6 @@ CacheState::CacheState(const FileRequest& request, IrFault fault,
       use_store(fault == IrFault::None && !request.emit_llvm),
       secret(ResolveSecret(request, probe, snapshots, use_store)),
       stat_index(secret, fs::absolute(request.cache_root / "stat-index.v1"),
-                 request.no_incremental || !use_store || stat_index_bypassed()),
+                 request.no_incremental || !use_store || StatIndexBypassed()),
       store(object_directory, secret) {}
 }  // namespace crux

@@ -19,12 +19,11 @@ inline bool StatOutsideRacyWindow(const FileStatMeta& st, int64_t ref_ns) {
     return false;
   }
   if (st.mtime_ns <= 0 || st.mtime_ns > ref_ns ||
-      (ref_ns - st.mtime_ns) <= stat_index_racily_clean_ns) {
+      (ref_ns - st.mtime_ns) <= kStatIndexRacilyCleanNs) {
     return false;
   }
-  if (st.ctime_ns > 0 &&
-      (st.ctime_ns > ref_ns ||
-       (ref_ns - st.ctime_ns) <= stat_index_racily_clean_ns)) {
+  if (st.ctime_ns > 0 && (st.ctime_ns > ref_ns ||
+                          (ref_ns - st.ctime_ns) <= kStatIndexRacilyCleanNs)) {
     return false;
   }
   return true;

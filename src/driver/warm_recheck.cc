@@ -347,7 +347,7 @@ WarmRecheck TryWarmRecheck(FileSession& session, const FilePlan& file_plan,
             }
           }
           if (u < candidate->unit_inputs.size()) {
-            candidate->unit_inputs[u] = unit_input_digest(
+            candidate->unit_inputs[u] = UnitInputDigest(
                 *candidate->program, u, &timings.counters.bytes_hashed);
           }
           if (u < candidate->source_fingerprints.size()) {

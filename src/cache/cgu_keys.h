@@ -58,14 +58,14 @@ struct CguKeyContext {
 // condition inputs, symbol import identities and each direct import's name,
 // package and interface_surface_hash). P2 b4 summaries verify a skipped unit
 // against it. Calls interface_surface_hash (single thread).
-std::string unit_input_digest(const Program& program, size_t index,
-                              uint64_t* source_bytes_hashed = nullptr);
+std::string UnitInputDigest(const Program& program, size_t index,
+                            uint64_t* source_bytes_hashed = nullptr);
 // Perf Track 4: signature-only provider context digest for downstream CGUs that
 // instantiate generics from or inline-copy from unit `index`. Excludes
 // unreferenced private non-inline non-generic function bodies/helpers and
 // private-body closures so private implementation edits leave downstream CGU
 // keys unchanged.
-std::string unit_provider_context_digest(const Program& program, size_t index);
+std::string UnitProviderContextDigest(const Program& program, size_t index);
 // unit_input_digest per unit, computed once on first use (P2 b4: or taken from
 // `precomputed`, the summary check's digests of this same program state) and
 // shared by cgu_keys and copy_key. `source_bytes_hashed` (optional) grows by
@@ -76,7 +76,7 @@ class UnitInputs {
                       uint64_t* source_bytes_hashed = nullptr,
                       const std::vector<std::string>* precomputed = nullptr);
   const std::string& operator()(size_t unit);
-  uint64_t* bytes_hashed() const { return source_bytes_hashed; }
+  uint64_t* BytesHashed() const { return source_bytes_hashed; }
 
  private:
   const Program& program;
@@ -97,31 +97,30 @@ class UnitInputs {
 // an encoding. A CGU of Partition::cross_unit_inline is looked up and stored
 // under copy_key of this key instead (P2 a4). Calls interface_surface_hash
 // (single thread).
-std::vector<Digest> cgu_keys(const Digest& secret, const CguKeyContext& context,
-                             const Program& program, const Partition& cgus,
-                             UnitInputs& inputs);
+std::vector<Digest> CguKeys(const Digest& secret, const CguKeyContext& context,
+                            const Program& program, const Partition& cgus,
+                            UnitInputs& inputs);
 // P2 a4 (D-P2.31): the key of a CGU of Partition::cross_unit_inline (O2
 // per-module, D-P2.30), whose lowering copies bodies of other units it calls:
 // keyed BLAKE3 of "crux-cgu-copy-1", its cgu_keys key `base`, and per name of
 // `callees` (the other units' functions its lowering referenced,
-// IrCounts::cross_unit_callees) the name and what partition/cross_unit.h CopiedFrom
-// answers now: a copy -> the copied unit's unit input (+ for an instance the
-// layout of its type arguments), a call -> the callee unit's interface surface
-// hash, unknown name -> a marker. Lowering is a function of the base inputs and
-// these answers, so the key a build computes from the callees recorded last
-// time (CopyRecord) equals that build's key exactly when every answer is
-// unchanged: a body edit rebuilds only the CGUs that copied from its unit.
-// Single thread.
-Digest copy_key(const Digest& secret, const Digest& base,
-                const Program& program, const Partition& cgus,
-                const std::vector<std::string>& callees, UnitInputs& inputs,
-                size_t cgu_unit = SIZE_MAX);
+// IrCounts::cross_unit_callees) the name and what partition/cross_unit.h
+// CopiedFrom answers now: a copy -> the copied unit's unit input (+ for an
+// instance the layout of its type arguments), a call -> the callee unit's
+// interface surface hash, unknown name -> a marker. Lowering is a function of
+// the base inputs and these answers, so the key a build computes from the
+// callees recorded last time (CopyRecord) equals that build's key exactly when
+// every answer is unchanged: a body edit rebuilds only the CGUs that copied
+// from its unit. Single thread.
+Digest CopyKey(const Digest& secret, const Digest& base, const Program& program,
+               const Partition& cgus, const std::vector<std::string>& callees,
+               UnitInputs& inputs, size_t cgu_unit = SIZE_MAX);
 
 // P2 b1: unit_input_digest of every unit, in unit order, on up to `workers`
 // threads. The interface-surface memo is filled first on the calling thread, so
 // the workers only read it. Same bytes and `source_bytes_hashed` total as the
 // serial loop; rethrows a worker's exception.
-std::vector<std::string> unit_input_digests(
+std::vector<std::string> UnitInputDigests(
     const Program& program, size_t workers,
     uint64_t* source_bytes_hashed = nullptr);
 

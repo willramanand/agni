@@ -56,7 +56,7 @@ bool InputPublication::RecordVendorFiles(
       const auto limit = is_vendor_archive(file)
                              ? kObjectSizeLimit
                              : static_cast<uint64_t>(source_size_limit());
-      const auto digest = cache_state.stat_index.product_digest_of(file, limit);
+      const auto digest = cache_state.stat_index.ProductDigestOf(file, limit);
       if (!digest || !vendor_recorded) {
         vendor_recorded = false;
         break;

@@ -273,7 +273,7 @@ int FileSession::Execute(FileAttempt attempt) {
       const auto limit = is_vendor_archive(file)
                              ? kObjectSizeLimit
                              : static_cast<uint64_t>(source_size_limit());
-      const auto digest = cache_state.stat_index.product_digest_of(file, limit);
+      const auto digest = cache_state.stat_index.ProductDigestOf(file, limit);
       build_identity.link_identity +=
           "\n" + file.string() + "=" +
           (digest ? std::to_string(digest->size) + ":" + to_hex(digest->digest)
@@ -424,7 +424,7 @@ int FileSession::Execute(FileAttempt attempt) {
   auto [saved_source_digests, vendor_files] =
       publication.Write(input_manifest_file, request_slot, slot, vendor_needed,
                         warm, linked_product, cgu_count);
-  cache_state.stat_index.save();
+  cache_state.stat_index.Save();
   records.stop();
   // Scratch space belongs to the lock holder: remove it before releasing the
   // lock.

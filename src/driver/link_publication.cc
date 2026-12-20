@@ -83,7 +83,7 @@ void LinkPublication::PublishRuntime() const {
     PublishFile(staged_runtime, cache_state.runtime_object);
   } else {
     const auto existing_rt = QueryFileStat(cache_state.runtime_object)
-                                 ? cache_state.stat_index.raw_fingerprint_of(
+                                 ? cache_state.stat_index.RawFingerprintOf(
                                        cache_state.runtime_object,
                                        file_plan.runtime_bytes.size() + 1)
                                  : std::nullopt;
@@ -166,7 +166,7 @@ void LinkPublication::PublishSharedDependencies(
     bool need_place = true;
     if (QueryFileStat(dst_rt)) {
       const auto existing =
-          cache_state.stat_index.product_digest_of(dst_rt, kDevDepsMaxBytes);
+          cache_state.stat_index.ProductDigestOf(dst_rt, kDevDepsMaxBytes);
       if (existing && existing->size == dev_deps_result->runtime_digest.size &&
           DigestEqual(existing->digest,
                       dev_deps_result->runtime_digest.digest)) {
@@ -222,8 +222,8 @@ Digest LinkPublication::Publish(
   const auto linked = timings.measure("exe_record", [&] {
     FileDigest product;
     auto record =
-        executable_record(cache_state.secret, build_identity.link_identity,
-                          artifacts.keys, staged_output.path, &product);
+        ExecutableRecord(cache_state.secret, build_identity.link_identity,
+                         artifacts.keys, staged_output.path, &product);
     if (record) {
       linked_product = product;
     }

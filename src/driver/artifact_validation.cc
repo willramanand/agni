@@ -60,7 +60,7 @@ struct ValidationPass final : ArtifactValidation {
       : ArtifactValidation(request) {}
 
   void ReadKeys(const CHeader& library_header, UnitInputs& unit_input) {
-    artifacts.keys = cgu_keys(
+    artifacts.keys = CguKeys(
         cache_state.secret,
         {build_identity.compiler_identity, build_identity.llvm_identity,
          target_description_json(*file_plan.selected), file_plan.triple,
@@ -107,8 +107,8 @@ struct ValidationPass final : ArtifactValidation {
                 ? SIZE_MAX
                 : cgus.cgus[i].unit;
         artifacts.keys[i] =
-            copy_key(cache_state.secret, artifacts.base_keys[i], program, cgus,
-                     *artifacts.callees[i], unit_input, cgu_unit);
+            CopyKey(cache_state.secret, artifacts.base_keys[i], program, cgus,
+                    *artifacts.callees[i], unit_input, cgu_unit);
       } else if (cache_state.use_store && !file_request.no_incremental &&
                  snapshots.std_cache && snapshots.std_cache->Enabled() &&
                  IsStdCacheEligible(program, cgus, i)) {
@@ -120,8 +120,8 @@ struct ValidationPass final : ArtifactValidation {
                   ? SIZE_MAX
                   : cgus.cgus[i].unit;
           artifacts.keys[i] =
-              copy_key(cache_state.secret, artifacts.base_keys[i], program,
-                       cgus, *artifacts.callees[i], unit_input, cgu_unit);
+              CopyKey(cache_state.secret, artifacts.base_keys[i], program, cgus,
+                      *artifacts.callees[i], unit_input, cgu_unit);
         }
       }
     }
@@ -149,7 +149,8 @@ struct ValidationPass final : ArtifactValidation {
             RunPool(std_workers, std_candidates.size(), [&](size_t idx) {
               const size_t i = std_candidates[idx];
               std_hits[i] = snapshots.std_cache->MaterializeObject(
-                  artifacts.keys[i], cache_state.store.path(artifacts.keys[i]),
+                  artifacts.keys[i],
+                  cache_state.store.ObjectPath(artifacts.keys[i]),
                   &reads[i].bytes_streamed);
               return true;
             });
@@ -177,24 +178,24 @@ struct ValidationPass final : ArtifactValidation {
         artifacts.reused[i] = true;
         artifacts.digests[i] = found->second->digest;
         artifacts.sizes[i] = found->second->size;
-        artifacts.objects[i] = cache_state.store.path(artifacts.keys[i]);
+        artifacts.objects[i] = cache_state.store.ObjectPath(artifacts.keys[i]);
       } else if (std_hits[i]) {
         artifacts.reused[i] = true;
         artifacts.std_reused[i] = true;
         artifacts.digests[i] = std_hits[i]->digest;
         artifacts.sizes[i] = std_hits[i]->size;
-        artifacts.objects[i] = cache_state.store.path(artifacts.keys[i]);
+        artifacts.objects[i] = cache_state.store.ObjectPath(artifacts.keys[i]);
       } else if (const ManifestEntry* old =
                      stale_fault && cache_state.manifest &&
                              i < cache_state.manifest->cgus.size()
                          ? &cache_state.manifest->cgus[i]
                          : nullptr;
-                 old && cache_state.store.get(old->key, old->digest, old->size,
+                 old && cache_state.store.Get(old->key, old->digest, old->size,
                                               nullptr, &reads[i])) {
         artifacts.reused[i] = true;
         artifacts.digests[i] = old->digest;
         artifacts.sizes[i] = old->size;
-        artifacts.objects[i] = cache_state.store.path(old->key);
+        artifacts.objects[i] = cache_state.store.ObjectPath(old->key);
       } else {
         artifacts.misses.push_back(i);
       }
@@ -231,7 +232,7 @@ struct ValidationPass final : ArtifactValidation {
         file_request.jobs ? std::min(file_request.jobs, cgu_count)
                           : DefaultWorkers(cgu_count),
         cgu_count, [&](size_t i) {
-          present[i] = entries[i] && cache_state.store.get(
+          present[i] = entries[i] && cache_state.store.Get(
                                          artifacts.keys[i], entries[i]->digest,
                                          entries[i]->size,
                                          &cache_state.stat_index, &reads[i])
@@ -304,8 +305,8 @@ struct ValidationPass final : ArtifactValidation {
     // vouches for. A deleted PDB of a Windows debug build relinks (H1.3a), as
     // does a deleted import library of a Windows DLL (RF2.a2).
     const auto record =
-        executable_record(cache_state.secret, build_identity.link_identity,
-                          artifacts.keys, file_request.output);
+        ExecutableRecord(cache_state.secret, build_identity.link_identity,
+                         artifacts.keys, file_request.output);
     const bool exe_match =
         record && DigestEqual(*record, cache_state.manifest->executable);
     const bool lib_missing =
@@ -334,9 +335,8 @@ struct ValidationPass final : ArtifactValidation {
               std::error_code rt_ec;
               const auto st = fs::symlink_status(rt_file, rt_ec);
               if (!rt_ec && fs::is_regular_file(st) && !fs::is_symlink(st)) {
-                if (const auto rt_dig =
-                        cache_state.stat_index.product_digest_of(
-                            rt_file, kDevDepsMaxBytes);
+                if (const auto rt_dig = cache_state.stat_index.ProductDigestOf(
+                        rt_file, kDevDepsMaxBytes);
                     rt_dig && rt_dig->size == parsed->digest.size &&
                     DigestEqual(rt_dig->digest, parsed->digest.digest)) {
                   cache_state.placed_dev_deps_runtime = rt_file;

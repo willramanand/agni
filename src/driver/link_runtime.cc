@@ -64,7 +64,7 @@ fs::path Materialize(const fs::path& root, StatIndex& stat_index,
             return false;
           }
           const auto actual =
-              stat_index.raw_fingerprint_of(cached, bytes.size() + 1);
+              stat_index.RawFingerprintOf(cached, bytes.size() + 1);
           return actual && *actual == expected_fp;
         };
         if (verified()) {

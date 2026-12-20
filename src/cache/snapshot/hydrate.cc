@@ -1129,7 +1129,7 @@ size_t HydratePackageSnapshotProgram(
   }
   if (!upstream_states.empty() ||
       (require_surface_match && !snapshot.upstream_deps.empty())) {
-    if (!package_snapshot_deps_match(snapshot.upstream_deps, upstream_states)) {
+    if (!PackageSnapshotDepsMatch(snapshot.upstream_deps, upstream_states)) {
       for (auto& u : program.units) {
         if (u && !u->shipped_std && u->package_id == snapshot.package_id) {
           u->snapshot_hydrated = false;

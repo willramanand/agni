@@ -181,8 +181,9 @@ void BuildMetadata::AppendObjects(
       // nothing).
       *build_record += build_record_cgu(
           i, name, key_hex, digest_hex, artifacts.reused[i],
-          artifacts.reused[i] ? artifacts.objects[i]
-                              : cache_state.store.path(artifacts.keys[i]));
+          artifacts.reused[i]
+              ? artifacts.objects[i]
+              : cache_state.store.ObjectPath(artifacts.keys[i]));
     }
   }
 }

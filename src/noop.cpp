@@ -410,7 +410,7 @@ std::vector<std::string> noop_context_fields(const NoopRequest& request, StatInd
         std::string digest = "missing";
         if (!ec && fs::is_regular_file(abs, ec)) {
             if (stat_index) {
-                digest = stat_index->raw_fingerprint_of(abs).value_or("missing");
+                digest = stat_index->RawFingerprintOf(abs).value_or("missing");
             } else {
                 digest = file_fingerprint(abs);
             }
@@ -855,11 +855,11 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
         return std::nullopt;
     }
     StatIndex stat_index(secret, fs::absolute(request.cache_root / "stat-index.v1"),
-                         stat_index_bypassed());
+                         StatIndexBypassed());
     struct SaveStatIndex {
         const StatIndex& index;
         ~SaveStatIndex() {
-            index.save();
+            index.Save();
         }
     } save_stat_index{stat_index};
     if (!DigestEqual(recorded->context,
@@ -884,7 +884,7 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
     bool entry_matched = false;
     std::optional<FileStatMeta> entry_stat_before;
     if (first.path == request.source_path) {
-        if (const auto cached_entry = stat_index.cached_product_digest(
+        if (const auto cached_entry = stat_index.CachedProductDigest(
                 request.source_path, source_size_limit(), &entry_stat_before)) {
             if (cached_entry->size == first.size &&
                 DigestEqual(cached_entry->digest, first.digest)) {
@@ -901,7 +901,7 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
             return std::nullopt;
         }
         entry_streamed = entry_read->text.size();
-        stat_index.seed_if_clean(request.source_path, entry_stat_before, entry_read->text,
+        stat_index.SeedIfClean(request.source_path, entry_stat_before, entry_read->text,
                                  first.digest);
     }
     // The other sources and the probes are independent reads: checked on the worker pool (-j),
@@ -920,7 +920,7 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
             if (item < other_files) {
                 const auto& file = recorded->files[item + 1];
                 uint64_t file_streamed = 0;
-                const auto now = stat_index.product_digest_of(
+                const auto now = stat_index.ProductDigestOf(
                     file.path, input_file_size_limit(file.path), nullptr, &file_streamed);
                 if (file_streamed > 0) {
                     other_bytes_streamed.fetch_add(file_streamed, std::memory_order_relaxed);
@@ -1009,7 +1009,7 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
     // are the ones this manifest vouches for.
     FileLock output_lock(recorded_output.parent_path() /
                          ("." + recorded_output.filename().string() + (".agni-lock")));
-    const auto executable = stat_index.product_digest_of(recorded_output, UINT64_MAX);
+    const auto executable = stat_index.ProductDigestOf(recorded_output, UINT64_MAX);
     if (!executable || !DigestEqual(executable->digest, recorded->executable)) {
         note("output binary modified/missing: " + recorded_output.string());
         return std::nullopt;
@@ -1024,7 +1024,7 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
                                      request.trace, request.sanitize, request.lto);
     check_cache_links(request.cache_root, slot_now);
     const fs::path cgu_manifest_path = fs::absolute(request.cache_root / slot_now / "manifest");
-    const auto cgu_manifest_digest = stat_index.product_digest_of(
+    const auto cgu_manifest_digest = stat_index.ProductDigestOf(
         cgu_manifest_path, ManifestSizeBound(ManifestReadEntries(recorded->cgu_count)));
     if (!cgu_manifest_digest ||
         !DigestEqual(cgu_manifest_digest->digest, recorded->cgu_manifest)) {

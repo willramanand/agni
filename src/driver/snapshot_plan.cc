@@ -342,8 +342,8 @@ SnapshotPlan::SnapshotPlan(const FileRequest& file_request,
         if (auto snap =
                 ReadPackageSnapshot(sec, dep_id, base_ctx_digest, slot_path);
             snap && !snap->bundle.units.empty() &&
-            package_snapshot_deps_match(snap->upstream_deps,
-                                        pkg_upstream_states) &&
+            PackageSnapshotDepsMatch(snap->upstream_deps,
+                                     pkg_upstream_states) &&
             PackageInputsFresh(*snap, std_root_canon, dep_canon_root, now_ns,
                                verified_package_std)) {
           bool files_fresh = true;

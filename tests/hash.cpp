@@ -858,53 +858,53 @@ void object_store(const fs::path& directory, const Digest& secret) {
     const auto key = test_key(42);
     const auto staged = directory / "staging" / "cgu-0.o";
     write_bytes(staged, object);
-    require(!store.get(key, digest, object.size()), "store: empty store misses");
-    require(store.put(key, staged, digest, object.size()) == store.path(key) && !fs::exists(staged),
+    require(!store.Get(key, digest, object.size()), "store: empty store misses");
+    require(store.Put(key, staged, digest, object.size()) == store.ObjectPath(key) && !fs::exists(staged),
             "store: put renames the staged object into the store");
-    require(store.get(key, digest, object.size()), "store: get after put");
-    require(store.path(key).filename() == to_hex(key) + ".o", "store: name = key hex");
+    require(store.Get(key, digest, object.size()), "store: get after put");
+    require(store.ObjectPath(key).filename() == to_hex(key) + ".o", "store: name = key hex");
     // Size guard: a grown or truncated object is refused, even when its first `size` bytes are
     // intact (an appended tail would otherwise be linked).
-    write_bytes(store.path(key), object + "tail");
-    require(!store.get(key, digest, object.size()), "store: appended bytes must be refused");
-    write_bytes(store.path(key), object.substr(0, object.size() - 1));
+    write_bytes(store.ObjectPath(key), object + "tail");
+    require(!store.Get(key, digest, object.size()), "store: appended bytes must be refused");
+    write_bytes(store.ObjectPath(key), object.substr(0, object.size() - 1));
     ObjectReads reads;
-    require(!store.get(key, digest, object.size(), nullptr, &reads),
+    require(!store.Get(key, digest, object.size(), nullptr, &reads),
             "store: truncated object must be refused");
     require(!reads.digest_hit && reads.bytes_streamed == object.size() - 1,
             "store: count the truncated payload, not the expected size");
     // Digest guard: same size, one byte changed.
     auto flipped = object;
     flipped[2500] = 'x';
-    write_bytes(store.path(key), flipped);
-    require(!store.get(key, digest, object.size()), "store: changed content must be refused");
-    require(!store.get(key, digest, object.size() + 1), "store: wrong recorded size");
+    write_bytes(store.ObjectPath(key), flipped);
+    require(!store.Get(key, digest, object.size()), "store: changed content must be refused");
+    require(!store.Get(key, digest, object.size() + 1), "store: wrong recorded size");
     // A damaged entry is replaced by put; a verified one is kept (staged stays in place).
     write_bytes(staged, object);
-    require(store.put(key, staged, digest, object.size()) == store.path(key),
+    require(store.Put(key, staged, digest, object.size()) == store.ObjectPath(key),
             "store: put replaces a damaged entry");
-    require(store.get(key, digest, object.size()), "store: replaced entry verifies");
+    require(store.Get(key, digest, object.size()), "store: replaced entry verifies");
     write_bytes(staged, object);
-    require(store.put(key, staged, digest, object.size()) == staged && fs::exists(staged),
+    require(store.Put(key, staged, digest, object.size()) == staged && fs::exists(staged),
             "store: put keeps a verified entry");
     // A link at the name is a miss even when its target is the right object (symlink_status):
     // a planted link could later be pointed anywhere between verify and link.
     const auto elsewhere = directory / "elsewhere.o";
     write_bytes(elsewhere, object);
-    fs::remove(store.path(key));
+    fs::remove(store.ObjectPath(key));
     std::error_code link_error;
-    fs::create_symlink(elsewhere, store.path(key), link_error);
+    fs::create_symlink(elsewhere, store.ObjectPath(key), link_error);
     if (!link_error) {
-        require(!store.get(key, digest, object.size()), "store: a symlink at the name misses");
-        fs::remove(store.path(key));
+        require(!store.Get(key, digest, object.size()), "store: a symlink at the name misses");
+        fs::remove(store.ObjectPath(key));
     } else {
         std::cout << "skip store symlink (" << link_error.message() << ")\n";
     }
     // Not a regular file at the name: a miss, never read through.
-    fs::remove(store.path(key));
-    fs::create_directories(store.path(key));
-    require(!store.get(key, digest, object.size()), "store: a directory at the name misses");
-    require(store.put(key, staged, digest, object.size()) == staged,
+    fs::remove(store.ObjectPath(key));
+    fs::create_directories(store.ObjectPath(key));
+    require(!store.Get(key, digest, object.size()), "store: a directory at the name misses");
+    require(store.Put(key, staged, digest, object.size()) == staged,
             "store: put over a directory leaves the object staged");
     fs::remove_all(directory);
     std::cout << "ok object store\n";
@@ -1409,7 +1409,7 @@ void summary_fx_format(const Digest& secret, const fs::path& directory) {
         prog.units.push_back(std::move(unit_ptr));
 
         const std::string ctx = "test-ctx";
-        const std::string udigest = unit_input_digest(prog, 0);
+        const std::string udigest = UnitInputDigest(prog, 0);
         Hasher ph(secret);
         ph.update("crux-summary-predict-1\n");
         ph.update(std::to_string(ctx.size()) + "\n").update(ctx);
@@ -1561,18 +1561,18 @@ void split_surface_format(const Digest& secret, const fs::path& directory) {
          m_inline, true, true, true, false},
     };
     for (const auto& probe : probes) {
-        require(split_surface_changed_mask(base, probe.edited) == probe.expected_bit,
+        require(SplitSurfaceChangedMask(base, probe.edited) == probe.expected_bit,
                 "changed mask mismatch for " + probe.name);
-        require(surface_dependency_matches({upstream_key, m_decl, false, base}, probe.edited,
+        require(SurfaceDependencyMatches({upstream_key, m_decl, false, base}, probe.edited,
                                            false) == probe.expect_decl,
                 "decl cutoff mismatch for " + probe.name);
-        require(surface_dependency_matches({upstream_key, m_decl | m_layout, false, base},
+        require(SurfaceDependencyMatches({upstream_key, m_decl | m_layout, false, base},
                                            probe.edited, false) == probe.expect_layout,
                 "layout cutoff mismatch for " + probe.name);
-        require(surface_dependency_matches({upstream_key, m_decl | m_borrow, false, base},
+        require(SurfaceDependencyMatches({upstream_key, m_decl | m_borrow, false, base},
                                            probe.edited, false) == probe.expect_borrow,
                 "borrow cutoff mismatch for " + probe.name);
-        require(surface_dependency_matches({upstream_key, m_inline, false, base}, probe.edited,
+        require(SurfaceDependencyMatches({upstream_key, m_inline, false, base}, probe.edited,
                                            false) == probe.expect_inline,
                 "inline cutoff mismatch for " + probe.name);
 
@@ -1589,9 +1589,9 @@ void split_surface_format(const Digest& secret, const fs::path& directory) {
     }
 
     // Replace bit flip with identical surface digests must immediately mismatch.
-    require(!surface_dependency_matches({upstream_key, m_borrow, false, base}, base, true),
+    require(!SurfaceDependencyMatches({upstream_key, m_borrow, false, base}, base, true),
             "replace bit flip false->true must invalidate");
-    require(!surface_dependency_matches({upstream_key, m_borrow, true, base}, base, false),
+    require(!SurfaceDependencyMatches({upstream_key, m_borrow, true, base}, base, false),
             "replace bit flip true->false must invalidate");
 
     // 2. crux-summary-5 sdep round-trip, tamper/bounded rejection -> SummaryStale.
@@ -1688,7 +1688,7 @@ void split_surface_format(const Digest& secret, const fs::path& directory) {
         prog.units.push_back(std::move(unit_ptr));
 
         const std::string ctx = "sdep-live";
-        const std::string udigest = unit_input_digest(prog, 0);
+        const std::string udigest = UnitInputDigest(prog, 0);
         Hasher ph(secret);
         ph.update("crux-summary-predict-1\n");
         ph.update(std::to_string(ctx.size()) + '\n').update(ctx);
@@ -1798,25 +1798,25 @@ void split_surface_format(const Digest& secret, const fs::path& directory) {
     SurfaceDepManifest sdm;
     sdm.slot_key = test_key(80);
     sdm.deps = u.surface_deps;
-    require(write_surface_deps(secret, directory, sdm), "write_surface_deps");
+    require(WriteSurfaceDeps(secret, directory, sdm), "write_surface_deps");
     const fs::path sdep_file = directory / (to_hex(sdm.slot_key) + ".sdep");
-    const auto sdm_read = read_surface_deps(secret, sdep_file, surface_dep_size_bound(16));
+    const auto sdm_read = ReadSurfaceDeps(secret, sdep_file, SurfaceDepSizeBound(16));
     require(sdm_read && *sdm_read == sdm, "SurfaceDepManifest round-trip");
-    const auto sdm_bytes = format_surface_deps(secret, sdm);
+    const auto sdm_bytes = FormatSurfaceDeps(secret, sdm);
     require(sdm_bytes.has_value(), "format_surface_deps");
-    require(!parse_surface_deps(test_key(77), *sdm_bytes, sdm_bytes->size()),
+    require(!ParseSurfaceDeps(test_key(77), *sdm_bytes, sdm_bytes->size()),
             "SurfaceDepManifest wrong secret rejected");
-    require(!parse_surface_deps(secret, *sdm_bytes + "x", sdm_bytes->size() + 1),
+    require(!ParseSurfaceDeps(secret, *sdm_bytes + "x", sdm_bytes->size() + 1),
             "SurfaceDepManifest trailing rejected");
     require(
-        !parse_surface_deps(secret, sdm_bytes->substr(0, sdm_bytes->size() - 1), sdm_bytes->size()),
+        !ParseSurfaceDeps(secret, sdm_bytes->substr(0, sdm_bytes->size() - 1), sdm_bytes->size()),
         "SurfaceDepManifest truncation rejected");
-    require(!parse_surface_deps(secret, *sdm_bytes, sdm_bytes->size() - 1),
+    require(!ParseSurfaceDeps(secret, *sdm_bytes, sdm_bytes->size() - 1),
             "SurfaceDepManifest oversize bound rejected");
     {
         auto damaged = *sdm_bytes;
         damaged[damaged.size() / 2] ^= 0x01;
-        require(!parse_surface_deps(secret, damaged, sdm_bytes->size()),
+        require(!ParseSurfaceDeps(secret, damaged, sdm_bytes->size()),
                 "SurfaceDepManifest byte tamper rejected");
     }
 
@@ -2185,9 +2185,9 @@ int stat_index_tests(const fs::path& scratch) {
         "/tmp/sample.agni",
         FileStatMeta{42, 1001, 0, 123, 1700000000000000000LL, 1700000000000000123LL},
         hash_bytes("abc"), ProductDigest(secret, "abc")};
-    const auto formatted = format_stat_index(secret, {sample});
+    const auto formatted = FormatStatIndex(secret, {sample});
     require(formatted.has_value(), "stat-index: format failed");
-    const auto parsed = parse_stat_index(secret, *formatted);
+    const auto parsed = ParseStatIndex(secret, *formatted);
     require(parsed.has_value() && parsed->size() == 1 && (*parsed)[0] == sample,
             "stat-index: round-trip mismatch");
     // Tampered MAC.
@@ -2196,17 +2196,17 @@ int stat_index_tests(const fs::path& scratch) {
         const auto pos = bad.find("mac ");
         require(pos != std::string::npos, "stat-index: missing mac line");
         bad[pos + 4] = bad[pos + 4] == '0' ? '1' : '0';
-        require(!parse_stat_index(secret, bad).has_value(), "stat-index: tampered MAC accepted");
+        require(!ParseStatIndex(secret, bad).has_value(), "stat-index: tampered MAC accepted");
     }
     // Wrong secret.
-    require(!parse_stat_index(hash_bytes("wrong-secret"), *formatted).has_value(),
+    require(!ParseStatIndex(hash_bytes("wrong-secret"), *formatted).has_value(),
             "stat-index: wrong secret accepted");
     // Truncated payload.
-    require(!parse_stat_index(secret, std::string_view(*formatted).substr(0, formatted->size() / 2))
+    require(!ParseStatIndex(secret, std::string_view(*formatted).substr(0, formatted->size() / 2))
                  .has_value(),
             "stat-index: truncated payload accepted");
     // Oversized file limit.
-    require(!parse_stat_index(secret, *formatted, formatted->size() - 1).has_value(),
+    require(!ParseStatIndex(secret, *formatted, formatted->size() - 1).has_value(),
             "stat-index: oversized file accepted");
     // Forged huge count (valid MAC, count exceeds remaining bytes -> rejected before reserve).
     {
@@ -2214,7 +2214,7 @@ int stat_index_tests(const fs::path& scratch) {
         Hasher mac(secret);
         mac.update("crux-stat-index-mac-2\n").update(body);
         const std::string forged = "crux-stat-index-2\nmac " + mac.hex_digest() + '\n' + body;
-        require(!parse_stat_index(secret, forged).has_value(),
+        require(!ParseStatIndex(secret, forged).has_value(),
                 "stat-index: forged huge count accepted");
     }
     // 2. Live StatIndex: racily-clean guard, persisted hit, same-size modification invalidation,
@@ -2225,12 +2225,12 @@ int stat_index_tests(const fs::path& scratch) {
     {
         StatIndex idx(secret, index_file, false);
         bool hit = true;
-        const auto d1 = idx.product_digest_of(target, 1024, &hit);
+        const auto d1 = idx.ProductDigestOf(target, 1024, &hit);
         require(d1.has_value() && !hit && DigestEqual(d1->digest, ProductDigest(secret, "hello")),
                 "stat-index: fresh file must miss and hash accurately");
         // Racily-clean file (< 2s old) must NOT be persisted or trusted on immediate re-check.
         write_bytes(target, "world"); // exact same size, within racily-clean window!
-        const auto d2 = idx.product_digest_of(target, 1024, &hit);
+        const auto d2 = idx.ProductDigestOf(target, 1024, &hit);
         require(d2.has_value() && !hit && DigestEqual(d2->digest, ProductDigest(secret, "world")),
                 "stat-index: racily-clean same-size edit must invalidate");
         require(MatchesCachedProduct(secret, &idx, target, 5, *d2) &&
@@ -2245,15 +2245,15 @@ int stat_index_tests(const fs::path& scratch) {
     {
         StatIndex idx(secret, index_file, false);
         bool hit = true;
-        const auto d_fresh_ctime = idx.product_digest_of(target, 1024, &hit);
+        const auto d_fresh_ctime = idx.ProductDigestOf(target, 1024, &hit);
         require(d_fresh_ctime.has_value() && !hit,
                 "stat-index: fresh ctime with backdated mtime must miss");
-        idx.save();
+        idx.Save();
     }
     {
         StatIndex idx(secret, index_file, false);
         bool hit = true;
-        const auto d_still_racy = idx.product_digest_of(target, 1024, &hit);
+        const auto d_still_racy = idx.ProductDigestOf(target, 1024, &hit);
         require(d_still_racy.has_value() && !hit,
                 "stat-index: entry with fresh ctime must not be trusted across reload");
     }
@@ -2262,26 +2262,26 @@ int stat_index_tests(const fs::path& scratch) {
     {
         StatIndex idx(secret, index_file, false);
         bool hit = true;
-        const auto d1 = idx.product_digest_of(target, 1024, &hit);
+        const auto d1 = idx.ProductDigestOf(target, 1024, &hit);
         require(d1.has_value() && !hit && DigestEqual(d1->digest, ProductDigest(secret, "world")),
                 "stat-index: first lookup of clean file should miss and record");
-        idx.save();
+        idx.Save();
     }
     require(fs::is_regular_file(index_file), "stat-index: stat-index.v1 not persisted");
     // Reload from disk: clean unchanged file MUST hit!
     {
         StatIndex idx(secret, index_file, false);
         bool hit = false;
-        const auto d1 = idx.product_digest_of(target, 1024, &hit);
+        const auto d1 = idx.ProductDigestOf(target, 1024, &hit);
         require(d1.has_value() && hit && DigestEqual(d1->digest, ProductDigest(secret, "world")),
                 "stat-index: persisted clean file must hit");
         bool raw_hit = false;
-        const auto r1 = idx.raw_fingerprint_of(target, 1024, &raw_hit);
+        const auto r1 = idx.RawFingerprintOf(target, 1024, &raw_hit);
         require(r1.has_value() && raw_hit && *r1 == hash_hex("world"),
                 "stat-index: raw_fingerprint_of must hit");
         // Modify in-place with same size -> mtime/ctime update to now -> must miss & re-hash!
         write_bytes(target, "WORLD");
-        const auto d2 = idx.product_digest_of(target, 1024, &hit);
+        const auto d2 = idx.ProductDigestOf(target, 1024, &hit);
         require(d2.has_value() && !hit && DigestEqual(d2->digest, ProductDigest(secret, "WORLD")),
                 "stat-index: edited file must invalidate cached stat entry");
     }
@@ -2289,13 +2289,13 @@ int stat_index_tests(const fs::path& scratch) {
     backdate_mtime_and_ctime(target, 30);
     {
         StatIndex idx(secret, index_file, false);
-        (void)idx.product_digest_of(target, 1024);
-        idx.save();
+        (void)idx.ProductDigestOf(target, 1024);
+        idx.Save();
     }
     {
         StatIndex bypassed_idx(secret, index_file, true);
         bool hit = true;
-        const auto d = bypassed_idx.product_digest_of(target, 1024, &hit);
+        const auto d = bypassed_idx.ProductDigestOf(target, 1024, &hit);
         require(d.has_value() && !hit && DigestEqual(d->digest, ProductDigest(secret, "WORLD")),
                 "stat-index: bypassed index must never hit");
     }
@@ -2701,13 +2701,13 @@ int stdlib_cache_tests(const fs::path& scratch) {
             const auto staged = scratch / "runtime-copy.tmp";
             const FileDigest expected{ProductDigest(secret, "runtime-dll"), 11};
             write_bytes(staged, "runtime-dll");
-            require(matches_dev_runtime(secret, staged, expected), "dev-deps: matching copy");
-            require(!matches_dev_runtime(secret, staged, FileDigest{expected.digest, 12}),
+            require(MatchesDevRuntime(secret, staged, expected), "dev-deps: matching copy");
+            require(!MatchesDevRuntime(secret, staged, FileDigest{expected.digest, 12}),
                     "dev-deps: wrong size");
             write_bytes(staged, "runtime-bad");
-            require(!matches_dev_runtime(secret, staged, expected), "dev-deps: wrong contents");
+            require(!MatchesDevRuntime(secret, staged, expected), "dev-deps: wrong contents");
             fs::remove(staged);
-            require(!matches_dev_runtime(secret, staged, expected), "dev-deps: missing copy");
+            require(!MatchesDevRuntime(secret, staged, expected), "dev-deps: missing copy");
         }
 
         // 4c. Authenticated dev-deps-sidecar round-trip and tamper/path-traversal rejection.
@@ -3239,27 +3239,27 @@ int daemon_tests(const fs::path& scratch) {
             std::vector<const char*> vec(args);
             return daemon_should_bypass(static_cast<int>(vec.size()), vec.data());
         };
-        require(!bypassed({"agni", "build", "main.agni", "-o", "app.exe"}),
+        require(!Bypassed({"agni", "build", "main.agni", "-o", "app.exe"}),
                 "daemon: normal build must not bypass");
-        require(!bypassed({"agni", "check", "main.agni"}), "daemon: normal check must not bypass");
-        require(bypassed({"agni", "build", "main.agni", "--no-daemon"}),
+        require(!Bypassed({"agni", "check", "main.agni"}), "daemon: normal check must not bypass");
+        require(Bypassed({"agni", "build", "main.agni", "--no-daemon"}),
                 "daemon: --no-daemon must bypass");
-        require(bypassed({"agni", "build", "main.agni", "--no-incremental"}),
+        require(Bypassed({"agni", "build", "main.agni", "--no-incremental"}),
                 "daemon: --no-incremental must bypass");
-        require(bypassed({"agni", "build", "main.agni", "--verify-incremental"}),
+        require(Bypassed({"agni", "build", "main.agni", "--verify-incremental"}),
                 "daemon: --verify-incremental must bypass");
-        require(bypassed({"agni", "build", "main.agni", "--emit-llvm"}),
+        require(Bypassed({"agni", "build", "main.agni", "--emit-llvm"}),
                 "daemon: --emit-llvm must bypass");
-        require(bypassed({"agni", "build", "main.agni", "--dump-ast"}),
+        require(Bypassed({"agni", "build", "main.agni", "--dump-ast"}),
                 "daemon: --dump-* must bypass");
-        require(bypassed({"agni", "--daemon-serve"}), "daemon: --daemon-serve must bypass");
-        require(bypassed({"agni", "--daemon-status"}), "daemon: --daemon-status must bypass");
-        require(bypassed({"agni", "--daemon-stop"}), "daemon: --daemon-stop must bypass");
-        require(bypassed({"agni", "--help"}), "daemon: --help must bypass");
-        require(bypassed({"agni", "--version"}), "daemon: --version must bypass");
-        require(bypassed({"agni", "--lsp"}), "daemon: --lsp must bypass");
-        require(bypassed({"agni", "run", "main.agni"}), "daemon: run must bypass");
-        require(bypassed({"agni", "check", "-"}), "daemon: stdin - must bypass");
+        require(Bypassed({"agni", "--daemon-serve"}), "daemon: --daemon-serve must bypass");
+        require(Bypassed({"agni", "--daemon-status"}), "daemon: --daemon-status must bypass");
+        require(Bypassed({"agni", "--daemon-stop"}), "daemon: --daemon-stop must bypass");
+        require(Bypassed({"agni", "--help"}), "daemon: --help must bypass");
+        require(Bypassed({"agni", "--version"}), "daemon: --version must bypass");
+        require(Bypassed({"agni", "--lsp"}), "daemon: --lsp must bypass");
+        require(Bypassed({"agni", "run", "main.agni"}), "daemon: run must bypass");
+        require(Bypassed({"agni", "check", "-"}), "daemon: stdin - must bypass");
     }
 
     // 6. DaemonLru entry-count & byte-budget eviction + MRU promotion.

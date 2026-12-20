@@ -45,7 +45,7 @@ void PublishBuiltObjects(const Program& program, const Partition& cgus,
   if (cache_state.use_store) {
     for (const size_t cgu : artifacts.misses) {
       artifacts.objects[cgu] =
-          cache_state.store.put(artifacts.keys[cgu], artifacts.objects[cgu],
+          cache_state.store.Put(artifacts.keys[cgu], artifacts.objects[cgu],
                                 artifacts.digests[cgu], artifacts.sizes[cgu]);
     }
     // Phase 3A: best-effort atomic publish of freshly built `shipped_std` CGUs

@@ -111,7 +111,7 @@ bool SnapshotStatIsClean(const FileStatMeta& st, int64_t now_ns) {
   if (st.mtime_ns <= 0 || newest_ns <= 0 || newest_ns > now_ns) {
     return false;
   }
-  return (now_ns - newest_ns) >= stat_index_racily_clean_ns;
+  return (now_ns - newest_ns) >= kStatIndexRacilyCleanNs;
 }
 }  // namespace
 
@@ -355,7 +355,7 @@ bool VerifyStdSnapshotFileFresh(const Digest& expected_blake3,
   if (*st == expected_stat && SnapshotStatIsClean(*st, now_ns) &&
       stored_at_ns > 0 &&
       (stored_at_ns - std::max(st->mtime_ns, st->ctime_ns)) >=
-          stat_index_racily_clean_ns) {
+          kStatIndexRacilyCleanNs) {
     return true;
   }
   // Inside the 2s racily-clean window or mtime/ctime drifted: verify exact file

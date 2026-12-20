@@ -83,7 +83,7 @@ bool SurfaceDepsSatisfied(
     if (it == upstream_states.end()) {
       return false;
     }
-    if (!surface_dependency_matches(dep, it->second.first, it->second.second)) {
+    if (!SurfaceDependencyMatches(dep, it->second.first, it->second.second)) {
       return false;
     }
   }
@@ -98,7 +98,7 @@ Digest ComputeImporterSummaryKey(const Digest& secret, std::string_view context,
   hasher.update(std::to_string(context.size()) + '\n').update(context);
   const Digest src_key = SummarySourceKey(secret, context, importer_source);
   hasher.update(src_key.data(), src_key.size());
-  const Digest dep_key = combine_consumed_surface_key(secret, deps);
+  const Digest dep_key = CombineConsumedSurfaceKey(secret, deps);
   hasher.update(dep_key.data(), dep_key.size());
   return hasher.digest();
 }
@@ -387,7 +387,7 @@ void BodySummaries::TakeSummary(Program& program, std::size_t index) {
   if (observed) {
     observed->lookup = miss;
   }
-  const std::string unit_digest = unit_input_digest(program, index);
+  const std::string unit_digest = UnitInputDigest(program, index);
   {
     Hasher hasher(secret);
     hasher.update("crux-summary-predict-1\n");
@@ -525,7 +525,7 @@ void BodySummaries::TakeSummary(Program& program, std::size_t index) {
       const auto it = current_surface_states.find(key);
       if (it != current_surface_states.end() &&
           (sd.replace_bit != it->second.second ||
-           split_surface_changed_mask(sd.surface, it->second.first) != 0)) {
+           SplitSurfaceChangedMask(sd.surface, it->second.first) != 0)) {
         return true;
       }
     }

@@ -31,12 +31,11 @@ using cache_internal::HashField;
 using cache_internal::ParseHex;
 
 namespace {
-constexpr std::string_view surface_deps_header = "crux-surface-deps 1\n";
-constexpr std::string_view surface_deps_mac_domain =
-    "crux-surface-deps-mac-1\n";
+constexpr std::string_view kSurfaceDepsHeader = "crux-surface-deps 1\n";
+constexpr std::string_view kSurfaceDepsMacDomain = "crux-surface-deps-mac-1\n";
 
-std::optional<size_t> parse_strict_decimal(std::string_view sv, size_t min_val,
-                                           size_t max_val) {
+std::optional<size_t> ParseStrictDecimal(std::string_view sv, size_t min_val,
+                                         size_t max_val) {
   if (sv.empty() || sv.size() > 20 || (sv.size() > 1 && sv.front() == '0')) {
     return std::nullopt;
   }
@@ -51,13 +50,13 @@ std::optional<size_t> parse_strict_decimal(std::string_view sv, size_t min_val,
 }
 }  // namespace
 
-size_t surface_dep_size_bound(size_t entries) {
+size_t SurfaceDepSizeBound(size_t entries) {
   const uint64_t scaled = 256 + static_cast<uint64_t>(entries) * 340;
-  return static_cast<size_t>(std::min<uint64_t>(scaled, surface_dep_max_bytes));
+  return static_cast<size_t>(std::min<uint64_t>(scaled, kSurfaceDepMaxBytes));
 }
 
-uint8_t split_surface_changed_mask(const SplitSurfaceHash& prev,
-                                   const SplitSurfaceHash& next) {
+uint8_t SplitSurfaceChangedMask(const SplitSurfaceHash& prev,
+                                const SplitSurfaceHash& next) {
   uint8_t changed = 0;
   if (!DigestEqual(prev.decl, next.decl)) {
     changed |= surface_facet_mask(SurfaceFacet::Decl);
@@ -74,20 +73,20 @@ uint8_t split_surface_changed_mask(const SplitSurfaceHash& prev,
   return changed;
 }
 
-bool surface_dependency_matches(const SurfaceDependency& recorded,
-                                const SplitSurfaceHash& upstream,
-                                bool current_replace_bit) {
+bool SurfaceDependencyMatches(const SurfaceDependency& recorded,
+                              const SplitSurfaceHash& upstream,
+                              bool current_replace_bit) {
   if (!valid_surface_mask(recorded.consumed_mask) ||
       recorded.replace_bit != current_replace_bit) {
     return false;
   }
-  return (split_surface_changed_mask(recorded.surface, upstream) &
+  return (SplitSurfaceChangedMask(recorded.surface, upstream) &
           recorded.consumed_mask) == 0;
 }
 
-Digest consumed_surface_digest(const Digest& secret, const Digest& unit_key,
-                               uint8_t consumed_mask, bool replace_bit,
-                               const SplitSurfaceHash& upstream) {
+Digest ConsumedSurfaceDigest(const Digest& secret, const Digest& unit_key,
+                             uint8_t consumed_mask, bool replace_bit,
+                             const SplitSurfaceHash& upstream) {
   Hasher hasher(secret);
   hasher.update("crux-consumed-surface-1\n");
   HashField(hasher, unit_key);
@@ -112,8 +111,8 @@ Digest consumed_surface_digest(const Digest& secret, const Digest& unit_key,
   return hasher.digest();
 }
 
-Digest combine_consumed_surface_key(
-    const Digest& secret, const std::vector<SurfaceDependency>& deps) {
+Digest CombineConsumedSurfaceKey(const Digest& secret,
+                                 const std::vector<SurfaceDependency>& deps) {
   std::vector<SurfaceDependency> sorted = deps;
   std::sort(sorted.begin(), sorted.end(),
             [](const SurfaceDependency& a, const SurfaceDependency& b) {
@@ -126,15 +125,15 @@ Digest combine_consumed_surface_key(
   HashField(hasher, std::to_string(sorted.size()));
   for (const auto& dep : sorted) {
     HashField(hasher,
-              consumed_surface_digest(secret, dep.unit_key, dep.consumed_mask,
-                                      dep.replace_bit, dep.surface));
+              ConsumedSurfaceDigest(secret, dep.unit_key, dep.consumed_mask,
+                                    dep.replace_bit, dep.surface));
   }
   return hasher.digest();
 }
 
-std::optional<std::string> format_surface_deps(
+std::optional<std::string> FormatSurfaceDeps(
     const Digest& secret, const SurfaceDepManifest& manifest) {
-  if (manifest.deps.size() > surface_dep_entry_limit) {
+  if (manifest.deps.size() > kSurfaceDepEntryLimit) {
     return std::nullopt;
   }
   std::unordered_set<std::string> seen;
@@ -157,35 +156,35 @@ std::optional<std::string> format_surface_deps(
             to_hex(dep.surface.borrow_export) + ' ' +
             to_hex(dep.surface.inline_body) + '\n';
   }
-  if (surface_deps_header.size() + 69 + body.size() > surface_dep_max_bytes) {
+  if (kSurfaceDepsHeader.size() + 69 + body.size() > kSurfaceDepMaxBytes) {
     return std::nullopt;
   }
   Hasher mac_hasher(secret);
-  mac_hasher.update(surface_deps_mac_domain).update(body);
-  return std::string(surface_deps_header) + "mac " +
+  mac_hasher.update(kSurfaceDepsMacDomain).update(body);
+  return std::string(kSurfaceDepsHeader) + "mac " +
          to_hex(mac_hasher.digest()) + '\n' + body;
 }
 
-std::optional<SurfaceDepManifest> parse_surface_deps(const Digest& secret,
-                                                     std::string_view bytes,
-                                                     size_t max_bytes) {
-  if (bytes.size() > max_bytes || bytes.size() > surface_dep_max_bytes ||
-      !bytes.starts_with(surface_deps_header)) {
+std::optional<SurfaceDepManifest> ParseSurfaceDeps(const Digest& secret,
+                                                   std::string_view bytes,
+                                                   size_t max_bytes) {
+  if (bytes.size() > max_bytes || bytes.size() > kSurfaceDepMaxBytes ||
+      !bytes.starts_with(kSurfaceDepsHeader)) {
     return std::nullopt;
   }
-  bytes.remove_prefix(surface_deps_header.size());
-  constexpr std::string_view mac_tag = "mac ";
-  if (bytes.size() < mac_tag.size() + 64 + 1 || !bytes.starts_with(mac_tag) ||
-      bytes[mac_tag.size() + 64] != '\n') {
+  bytes.remove_prefix(kSurfaceDepsHeader.size());
+  constexpr std::string_view kMacTag = "mac ";
+  if (bytes.size() < kMacTag.size() + 64 + 1 || !bytes.starts_with(kMacTag) ||
+      bytes[kMacTag.size() + 64] != '\n') {
     return std::nullopt;
   }
-  const auto recorded = ParseHex(bytes.substr(mac_tag.size(), 64));
+  const auto recorded = ParseHex(bytes.substr(kMacTag.size(), 64));
   if (!recorded) {
     return std::nullopt;
   }
-  bytes.remove_prefix(mac_tag.size() + 64 + 1);
+  bytes.remove_prefix(kMacTag.size() + 64 + 1);
   Hasher mac_hasher(secret);
-  mac_hasher.update(surface_deps_mac_domain).update(bytes);
+  mac_hasher.update(kSurfaceDepsMacDomain).update(bytes);
   if (!DigestEqual(*recorded, mac_hasher.digest())) {
     return std::nullopt;
   }
@@ -234,7 +233,7 @@ std::optional<SurfaceDepManifest> parse_surface_deps(const Digest& secret,
     return std::nullopt;
   }
   line.remove_prefix(5);
-  const auto count = parse_strict_decimal(line, 0, surface_dep_entry_limit);
+  const auto count = ParseStrictDecimal(line, 0, kSurfaceDepEntryLimit);
   if (!count || *count > bytes.size() / 320) {
     return std::nullopt;
   }
@@ -258,8 +257,8 @@ std::optional<SurfaceDepManifest> parse_surface_deps(const Digest& secret,
         !borrow_export || !inline_body || !line.empty()) {
       return std::nullopt;
     }
-    const auto mask = parse_strict_decimal(
-        *mask_tok, 1, surface_facet_mask(SurfaceFacet::All));
+    const auto mask =
+        ParseStrictDecimal(*mask_tok, 1, surface_facet_mask(SurfaceFacet::All));
     if (!mask || !valid_surface_mask(static_cast<uint8_t>(*mask)) ||
         (*rep_tok != "0" && *rep_tok != "1")) {
       return std::nullopt;
@@ -282,10 +281,10 @@ std::optional<SurfaceDepManifest> parse_surface_deps(const Digest& secret,
   return out;
 }
 
-std::optional<SurfaceDepManifest> read_surface_deps(const Digest& secret,
-                                                    const fs::path& file,
-                                                    size_t max_bytes) {
-  max_bytes = std::min(max_bytes, surface_dep_max_bytes);
+std::optional<SurfaceDepManifest> ReadSurfaceDeps(const Digest& secret,
+                                                  const fs::path& file,
+                                                  size_t max_bytes) {
+  max_bytes = std::min(max_bytes, kSurfaceDepMaxBytes);
   try {
     if (file.empty()) {
       return std::nullopt;
@@ -298,16 +297,16 @@ std::optional<SurfaceDepManifest> read_surface_deps(const Digest& secret,
     if (read.status != BoundedRead::kOk) {
       return std::nullopt;
     }
-    return parse_surface_deps(secret, read.text, max_bytes);
+    return ParseSurfaceDeps(secret, read.text, max_bytes);
   } catch (const std::exception&) {
     return std::nullopt;
   }
 }
 
-bool write_surface_deps(const Digest& secret, const fs::path& dir,
-                        const SurfaceDepManifest& manifest) {
+bool WriteSurfaceDeps(const Digest& secret, const fs::path& dir,
+                      const SurfaceDepManifest& manifest) {
   try {
-    const auto formatted = format_surface_deps(secret, manifest);
+    const auto formatted = FormatSurfaceDeps(secret, manifest);
     if (!formatted) {
       return false;
     }
@@ -318,7 +317,7 @@ bool write_surface_deps(const Digest& secret, const fs::path& dir,
   }
 }
 
-Digest package_surface_context_digest(
+Digest PackageSurfaceContextDigest(
     const Digest& secret, std::string_view summary_context,
     std::string_view package_id, const fs::path& package_root,
     const std::vector<PackageSnapshotDep>& upstream_deps) {
@@ -335,14 +334,14 @@ Digest package_surface_context_digest(
   HashField(hasher, std::to_string(sorted.size()));
   for (const auto& dep : sorted) {
     HashField(hasher, dep.package_id);
-    HashField(hasher, consumed_surface_digest(secret, dep.surface_key,
-                                              dep.consumed_mask,
-                                              dep.replace_bit, dep.surface));
+    HashField(hasher,
+              ConsumedSurfaceDigest(secret, dep.surface_key, dep.consumed_mask,
+                                    dep.replace_bit, dep.surface));
   }
   return hasher.digest();
 }
 
-bool package_snapshot_deps_match(
+bool PackageSnapshotDepsMatch(
     const std::vector<PackageSnapshotDep>& recorded,
     const std::unordered_map<std::string, std::pair<SplitSurfaceHash, bool>>&
         upstream_states) {
@@ -353,7 +352,7 @@ bool package_snapshot_deps_match(
     }
     const SurfaceDependency rec{dep.surface_key, dep.consumed_mask,
                                 dep.replace_bit, dep.surface};
-    if (!surface_dependency_matches(rec, it->second.first, it->second.second)) {
+    if (!SurfaceDependencyMatches(rec, it->second.first, it->second.second)) {
       return false;
     }
   }

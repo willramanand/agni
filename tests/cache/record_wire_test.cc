@@ -87,9 +87,9 @@ void CheckFormats() {
       });
   const crux::StatIndexEntry entry{"app", {}, input, executable};
   CheckRecord(
-      "stats", crux::format_stat_index(key, {entry}).value(),
+      "stats", crux::FormatStatIndex(key, {entry}).value(),
       "7db1a240781e02f5575c47c811f495e147a1266d2bc88dba23c00bf93cd6f644",
-      [&](std::string_view data) { return crux::parse_stat_index(key, data); });
+      [&](std::string_view data) { return crux::ParseStatIndex(key, data); });
   crux::PartitionMemo memo;
   memo.slot_key = input;
   memo.program_digest = executable;
@@ -112,10 +112,10 @@ void CheckFormats() {
   crux::SurfaceDepManifest surfaces;
   surfaces.slot_key = input;
   CheckRecord(
-      "surface", crux::format_surface_deps(key, surfaces).value(),
+      "surface", crux::FormatSurfaceDeps(key, surfaces).value(),
       "92aeb2e40e4dd92ecd7b7091b63293f38b64fda14f01c57622100485c8a5366b",
       [&](std::string_view data) {
-        return crux::parse_surface_deps(key, data, data.size());
+        return crux::ParseSurfaceDeps(key, data, data.size());
       });
   crux::SummaryFile summaries;
   summaries.units.emplace_back();

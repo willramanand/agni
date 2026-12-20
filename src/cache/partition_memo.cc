@@ -167,7 +167,7 @@ PartitionMemoKeyInfo compute_partition_memo_key(
   if (!candidate) {
     info.unit_inputs.resize(n);
     if (n > 0) {
-      const auto raw_inputs = unit_input_digests(program, DefaultWorkers(n));
+      const auto raw_inputs = UnitInputDigests(program, DefaultWorkers(n));
       for (size_t u = 0; u < n; ++u) {
         info.unit_inputs[u] = digest_from_raw(raw_inputs[u]);
       }

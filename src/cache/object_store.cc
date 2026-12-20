@@ -28,18 +28,18 @@ namespace fs = std::filesystem;
 using cache_internal::HashField;
 using cache_internal::StreamFile;
 
-bool matches_dev_runtime(const Digest& secret, const fs::path& file,
-                         const FileDigest& expected) {
-  constexpr uint64_t max_bytes = uint64_t{512} << 20;
-  const auto actual = FileProductDigest(secret, file, max_bytes);
+bool MatchesDevRuntime(const Digest& secret, const fs::path& file,
+                       const FileDigest& expected) {
+  constexpr uint64_t kMaxBytes = uint64_t{512} << 20;
+  const auto actual = FileProductDigest(secret, file, kMaxBytes);
   return actual && actual->size == expected.size &&
          DigestEqual(actual->digest, expected.digest);
 }
-std::optional<Digest> executable_record(const Digest& secret,
-                                        std::string_view link_identity,
-                                        const std::vector<Digest>& keys,
-                                        const fs::path& executable,
-                                        FileDigest* product) {
+std::optional<Digest> ExecutableRecord(const Digest& secret,
+                                       std::string_view link_identity,
+                                       const std::vector<Digest>& keys,
+                                       const fs::path& executable,
+                                       FileDigest* product) {
   Hasher hasher(secret);
   hasher.update("crux-exe-1\n");
   HashField(hasher, link_identity);
@@ -63,12 +63,12 @@ std::optional<Digest> executable_record(const Digest& secret,
 
 ObjectStore::ObjectStore(fs::path directory, const Digest& secret)
     : directory_(std::move(directory)), secret_(secret) {}
-fs::path ObjectStore::path(const Digest& key) const {
+fs::path ObjectStore::ObjectPath(const Digest& key) const {
   return directory_ / (to_hex(key) + ".o");
 }
-bool ObjectStore::get(const Digest& key, const Digest& digest, uint64_t size,
+bool ObjectStore::Get(const Digest& key, const Digest& digest, uint64_t size,
                       StatIndex* stat_index, ObjectReads* reads) const {
-  const auto file = path(key);
+  const auto file = ObjectPath(key);
   auto* bytes = reads ? &reads->bytes_streamed : nullptr;
   // Stat-index fast path (Phase 3A): when `stat_index` is active (disabled
   // under
@@ -76,8 +76,8 @@ bool ObjectStore::get(const Digest& key, const Digest& digest, uint64_t size,
   // under `AGNI_INTERNAL_NO_STAT_CACHE=1`), unchanged objects whose `(dev,
   // file_id, size, mtime, ctime)` matches a MAC'd entry outside the 2-second
   // racily-clean window skip re-reading the file.
-  if (stat_index && !stat_index->bypassed()) {
-    const auto got = stat_index->product_digest_of(
+  if (stat_index && !stat_index->Bypassed()) {
+    const auto got = stat_index->ProductDigestOf(
         file, size, reads ? &reads->digest_hit : nullptr, bytes);
     return got && got->size == size && DigestEqual(got->digest, digest);
   }
@@ -94,13 +94,13 @@ bool ObjectStore::get(const Digest& key, const Digest& digest, uint64_t size,
   }
   return DigestEqual(hasher.digest(), digest);
 }
-fs::path ObjectStore::put(const Digest& key, const fs::path& staged,
+fs::path ObjectStore::Put(const Digest& key, const fs::path& staged,
                           const Digest& digest, uint64_t size) const {
-  if (get(key, digest, size)) {
+  if (Get(key, digest, size)) {
     return staged;
   }
   std::error_code error;
-  const auto destination = path(key);
+  const auto destination = ObjectPath(key);
   // Windows: replacing a file another process holds open (an on-access scanner
   // reading a just written entry, or a concurrent build linking from it) fails
   // with ERROR_ACCESS_DENIED for as long as the handle lives. Scanner handles

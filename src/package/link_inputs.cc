@@ -190,7 +190,7 @@ LinkInputs ResolveLinkInputs(const Graph& graph,
       return internal::BoundedFileDigest(file, kMaxProjectLibraryBytes,
                                          windows ? &dynamic_crt : nullptr);
     }
-    auto digest = index->raw_fingerprint_of(file, kMaxProjectLibraryBytes);
+    auto digest = index->RawFingerprintOf(file, kMaxProjectLibraryBytes);
     if (!digest || !windows) {
       return digest;
     }
@@ -380,7 +380,7 @@ LinkInputs ResolveLinkInputs(const Graph& graph,
                                          target_name);
   }
   if (index) {
-    index->save();  // best effort
+    index->Save();  // best effort
   }
   if (crt_dirty) {
     internal::WriteLinkCrt(crt_file, crt_rows);

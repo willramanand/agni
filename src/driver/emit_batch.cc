@@ -386,8 +386,8 @@ void EmissionBatch::Run(FileSession& session,
                 ? SIZE_MAX
                 : cgus.cgus[cgu].unit;
         artifacts.keys[cgu] =
-            copy_key(secret, artifacts.base_keys[cgu], program, cgus,
-                     *artifacts.callees[cgu], unit_input, cgu_unit);
+            CopyKey(secret, artifacts.base_keys[cgu], program, cgus,
+                    *artifacts.callees[cgu], unit_input, cgu_unit);
       }
     }
     if (file_request.explain_cache) {

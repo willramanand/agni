@@ -168,7 +168,7 @@ void ProductPublication::Publish(const fs::path& destination,
                                               " to " + rt_dst.string() + ": " +
                                               copy_ec.message());
         }
-        if (!crux::matches_dev_runtime(secret, rt_staged, parsed->digest)) {
+        if (!crux::MatchesDevRuntime(secret, rt_staged, parsed->digest)) {
           std::error_code ignored;
           fs::remove(rt_staged, ignored);
           throw project::Error(
@@ -179,7 +179,7 @@ void ProductPublication::Publish(const fs::path& destination,
         }
         staged_dev_deps = StagedDevDepsCopy{rt_staged, rt_dst};
       } else {
-        if (!crux::matches_dev_runtime(secret, rt_src, parsed->digest)) {
+        if (!crux::MatchesDevRuntime(secret, rt_src, parsed->digest)) {
           throw project::Error(
               "PKG0002",
               "cannot copy dev-shared-deps runtime: adjacent runtime "
