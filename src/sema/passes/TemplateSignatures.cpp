@@ -86,13 +86,13 @@ auto ResolveModuleAliases(Program& program, Unit& unit) -> SemaBailKind
                                                     {
                                                         ResolveAlias(program, unit, alias);
                                                     });
-            if (outcome.bail != SemaBailKind::kNone)
+            if (outcome.bail != SemaBailKind::None)
             {
                 return outcome.bail;
             }
         }
     }
-    return SemaBailKind::kNone;
+    return SemaBailKind::None;
 }
 
 } // namespace Agni

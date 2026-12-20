@@ -19,10 +19,10 @@ void TestPropagation() {
       "clean(){}",
       true);
   const auto& unit = *program.units[0];
-  const auto& error = unit.source->diagnostics.at(0);
-  Require(error.code == "E0100" && error.message == "unknown type 'Missing'" &&
-              error.span.start == 80 && error.span.end == 85 && error.facts &&
-              error.facts->rule == "resolution.unknown-type",
+  const auto& error = unit.source->m_Diagnostics.at(0);
+  Require(error.m_Code == "E0100" && error.m_Message == "unknown type 'Missing'" &&
+              error.m_Span.m_Start == 80 && error.m_Span.end == 85 && error.m_Facts &&
+              error.m_Facts->m_Rule == "resolution.unknown-type",
           "failed type reported a cascade or lost its origin");
   const auto& module = unit.module;
   Require(
@@ -37,11 +37,11 @@ void TestLayoutCycle() {
       "struct A {b:B;} struct B {a:A;} fn use(a:A):B{return a.b;} fn clean(){}",
       true);
   const auto& unit = *program.units[0];
-  const auto& error = unit.source->diagnostics.at(0);
-  Require(error.code == "E0102" &&
-              error.message ==
+  const auto& error = unit.source->m_Diagnostics.at(0);
+  Require(error.m_Code == "E0102" &&
+              error.m_Message ==
                   "recursive by-value struct layout involving test::A" &&
-              error.span.start == 13 && error.span.end == 28,
+              error.m_Span.m_Start == 13 && error.m_Span.end == 28,
           "layout cycle changed primary diagnostic");
   Require(unit.module.structures.at(0).poisoned &&
               unit.module.structures.at(1).poisoned &&
@@ -54,9 +54,9 @@ void TestDuplicate() {
   const auto program =
       CheckModule("struct A{x:i32;} struct A{x:i32;} fn clean(){}", true);
   const auto& unit = *program.units[0];
-  const auto& error = unit.source->diagnostics.at(0);
-  Require(error.code == "E0101" && error.span.start == 30 &&
-              error.span.end == 46 && !unit.module.structures.at(0).poisoned &&
+  const auto& error = unit.source->m_Diagnostics.at(0);
+  Require(error.m_Code == "E0101" && error.m_Span.m_Start == 30 &&
+              error.m_Span.end == 46 && !unit.module.structures.at(0).poisoned &&
               unit.module.structures.at(1).poisoned &&
               !unit.module.functions.at(0).poisoned,
           "duplicate invalidated the original declaration");
@@ -66,9 +66,9 @@ void RejectWrap(std::string_view body, std::string_view code,
                 std::string_view message, size_t start) {
   const auto program = CheckModule(body, true);
   const auto& unit = *program.units[0];
-  const auto& error = unit.source->diagnostics.at(0);
-  Require(error.code == code && error.message == message &&
-              error.span.start == start && error.span.end == start + 5 &&
+  const auto& error = unit.source->m_Diagnostics.at(0);
+  Require(error.m_Code == code && error.m_Message == message &&
+              error.m_Span.m_Start == start && error.m_Span.end == start + 5 &&
               !unit.module.enumerations.at(0).poisoned &&
               unit.module.enumerations.at(1).poisoned,
           "wrap diagnostic target or recovery changed");

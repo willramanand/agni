@@ -87,13 +87,13 @@ void TestMarkerDeferral()
     AssociatedChecks checks;
     checks.Enqueue(
         {&unit, &unit, &unit.module.interfaces.front(), "Item", program.structures->at("test.Padded")->type, {1, 2}});
-    Require(checks.CheckBounds(program) == SemaBailKind::kNone, "marker check stopped unexpectedly");
-    Require(unit.source->diagnostics.empty(), "marker checked before traits were final");
+    Require(checks.CheckBounds(program) == SemaBailKind::None, "marker check stopped unexpectedly");
+    Require(unit.source->m_Diagnostics.empty(), "marker checked before traits were final");
     checks.CheckMarkers(program);
-    Require(checks.CheckBounds(program) == SemaBailKind::kNone, "marker recheck stopped unexpectedly");
+    Require(checks.CheckBounds(program) == SemaBailKind::None, "marker recheck stopped unexpectedly");
     checks.CheckMarkers(program);
-    const auto& diagnostics = unit.source->diagnostics;
-    Require(diagnostics.size() == 1 && diagnostics.front().code == "E0414" && diagnostics.front().span.start == 1,
+    const auto& diagnostics = unit.source->m_Diagnostics;
+    Require(diagnostics.size() == 1 && diagnostics.front().m_Code == "E0414" && diagnostics.front().m_Span.m_Start == 1,
             "deferred marker was lost or repeated");
 }
 } // namespace

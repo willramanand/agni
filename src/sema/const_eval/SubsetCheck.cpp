@@ -232,7 +232,7 @@ struct Subset {
         }
         case Stmt::Break:
         case Stmt::Continue:
-            if (!st.label.empty()) {
+            if (!st.label.Empty()) {
                 refuse(st.span, "a labeled `break` / `continue`");
                 return;
             }

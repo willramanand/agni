@@ -152,7 +152,7 @@ bool NativeCommandPlan::AddExports(Source& source,
                                    std::vector<std::string>& link_extra) const {
   const auto fail = [&](std::string code, std::string message) -> bool {
     RecordFailure(source, Diagnostic{std::move(code), std::move(message),
-                                     {0, 0}, source.locate({0, 0})});
+                                     {0, 0}, source.Locate({0, 0})});
     return false;
   };
   // RF2.a1 (history.md#library-output): a shared library links the captured
@@ -312,7 +312,7 @@ std::expected<NativeCommand, std::string> NativeCommandPlan::Prepare(
   }
   if (file_request.verbose && !file_request.json) {
     const progress::Hold quiet;
-    std::cerr << '[' << tool_name << "] link:";
+    std::cerr << '[' << k_ToolName << "] link:";
     for (const auto& argument : link_args) {
       std::cerr << ' ' << argument;
     }
@@ -336,24 +336,24 @@ bool NativeCommand::Execute(Source& source, Timings& timings) const {
         if (!cap) {
           RecordFailure(source,
                         Diagnostic{"E9000", cap.error(), {0, 0},
-                                   source.locate({0, 0})});
+                                   source.Locate({0, 0})});
           launch_failed = true;
           return 1;
         }
         auto& res = *cap;
-        if (!res.out.empty()) {
-          std::cout << res.out;
+        if (!res.m_Out.empty()) {
+          std::cout << res.m_Out;
         }
-        if (!res.err.empty()) {
-          std::cerr << res.err;
+        if (!res.m_Err.empty()) {
+          std::cerr << res.m_Err;
         }
-        return res.exit_code;
+        return res.m_ExitCode;
       }
       const auto run_res = TryRunProcess(arguments, 0, true);
       if (!run_res) {
         RecordFailure(source,
                       Diagnostic{"E9000", run_res.error(), {0, 0},
-                                 source.locate({0, 0})});
+                                 source.Locate({0, 0})});
         launch_failed = true;
         return 1;
       }
@@ -373,7 +373,7 @@ bool NativeCommand::Execute(Source& source, Timings& timings) const {
             "and SDK paths) was captured when the compiler was configured: "
             "after a C SDK or toolchain update, reconfigure and rebuild the "
             "compiler",
-            {0, 0}, source.locate({0, 0})});
+            {0, 0}, source.Locate({0, 0})});
     return false;
   }
   return true;

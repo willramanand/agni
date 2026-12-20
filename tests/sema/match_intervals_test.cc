@@ -22,20 +22,20 @@ namespace {
 using testing::Require;
 template <typename Check>
 const Diagnostic& Reject(Source& source, std::string_view code, Check check) {
-  auto before = source.diagnostics.size();
+  auto before = source.m_Diagnostics.size();
   ClearThreadBail();
   check();
-  const bool failed = CurrentThreadBail() == ThreadBailKind::kStop;
+  const bool failed = CurrentThreadBail() == ThreadBailKind::Stop;
   ClearThreadBail();
-  Require(failed && source.diagnostics.size() == before + 1 &&
-              source.diagnostics.back().code == code,
+  Require(failed && source.m_Diagnostics.size() == before + 1 &&
+              source.m_Diagnostics.back().m_Code == code,
           "unexpected pattern diagnostic");
-  return source.diagnostics.back();
+  return source.m_Diagnostics.back();
 }
 void TestOverlaps() {
   Program program;
   Source source;
-  source.text = "01234567890123456789";
+  source.m_Text = "01234567890123456789";
   MatchIntervals matches;
   MatchValuePattern pattern;
   pattern.span = {1, 2};
@@ -49,10 +49,10 @@ void TestOverlaps() {
   const auto& diagnostic = Reject(source, "E0311", [&] {
     matches.Check(program, source, Type{"u8"}, true, {});
   });
-  Require(diagnostic.span.start == 4 && diagnostic.related.size() == 2 &&
-              diagnostic.related[0].first.bytes.start == 1 &&
-              diagnostic.related[1].first.bytes.start == 7 &&
-              diagnostic.related[1].second == "also overlaps (value 20)",
+  Require(diagnostic.m_Span.m_Start == 4 && diagnostic.m_Related.size() == 2 &&
+              diagnostic.m_Related[0].first.m_Bytes.m_Start == 1 &&
+              diagnostic.m_Related[1].first.m_Bytes.m_Start == 7 &&
+              diagnostic.m_Related[1].second == "also overlaps (value 20)",
           "overlap origins did not follow source order");
 }
 void TestDomains() {
@@ -67,18 +67,18 @@ void TestDomains() {
   const auto& diagnostic = Reject(source, "E0310", [&] {
     matches.Check(program, source, Type{"u8"}, false, {});
   });
-  Require(diagnostic.message.ends_with("(first uncovered value 127)"),
+  Require(diagnostic.m_Message.ends_with("(first uncovered value 127)"),
           "guard contributed to coverage");
   matches.Check(program, source, Type{"u8"}, true, {});
   const auto range = SubpatternRange(source, pattern, 1, 5);
   Require(range.low == 1 && range.high == 4, "half-open nested range changed");
   const auto& nested =
       Reject(source, "E0312", [&] { SubpatternRange(source, pattern, 3, 3); });
-  Require(nested.message.starts_with("half-open range pattern"),
+  Require(nested.m_Message.starts_with("half-open range pattern"),
           "nested diagnostic changed");
   const auto& top = Reject(
       source, "E0312", [&] { matches.Add(source, pattern, 3, 3, 4, true); });
-  Require(top.message == "empty range pattern: 3..3 matches no value",
+  Require(top.m_Message == "empty range pattern: 3..3 matches no value",
           "guarded range was not checked");
   MatchIntervals letters;
   pattern.exclusive = false;
@@ -113,7 +113,7 @@ void TestPatterns() {
   arm.target_conditions = {os};
   const auto& diagnostic =
       Reject(source, "E0122", [&] { CheckVariantGate(source, arm, variant); });
-  Require(diagnostic.message.ends_with("@build::test @target::os(\"linux\")"),
+  Require(diagnostic.m_Message.ends_with("@build::test @target::os(\"linux\")"),
           "gated conditions changed order");
 }
 }  // namespace

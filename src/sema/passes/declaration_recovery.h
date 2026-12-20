@@ -22,62 +22,62 @@ using SemaBailKind = ThreadBailKind;
 
 inline SemaBailKind RecordStop(Source& source, Diagnostic&& diagnostic) {
   RecordThreadStop(source, std::move(diagnostic));
-  return SemaBailKind::kStop;
+  return SemaBailKind::Stop;
 }
 
 inline SemaBailKind FailNonThrowing(Source& source, std::string code,
                                     std::string message, Span span) {
   RecordThreadStop(source, std::move(code), std::move(message), span);
-  return SemaBailKind::kStop;
+  return SemaBailKind::Stop;
 }
 
 struct RecoverOutcome {
   bool ok = false;
-  SemaBailKind bail = SemaBailKind::kNone;
+  SemaBailKind bail = SemaBailKind::None;
 };
 
 template <typename Body>
 RecoverOutcome RecoverNonThrowing(Source& source, Body&& body) {
   if (PollCancellationNonThrowing()) {
     RecordThreadCancelled();
-    return {false, SemaBailKind::kCancelled};
+    return {false, SemaBailKind::Cancelled};
   }
-  const auto before = last_failure().count;
+  const auto before = LastFailure().m_Count;
   const ThreadBailKind saved = CurrentThreadBail();
   ClearThreadBail();
-  SemaBailKind bail = SemaBailKind::kNone;
+  SemaBailKind bail = SemaBailKind::None;
   if constexpr (std::is_same_v<std::invoke_result_t<Body&>, SemaBailKind>) {
     bail = body();
   } else {
     body();
   }
-  if (bail == SemaBailKind::kNone) {
+  if (bail == SemaBailKind::None) {
     bail = CurrentThreadBail();
   }
-  if (bail == SemaBailKind::kNone) {
+  if (bail == SemaBailKind::None) {
     SetThreadBail(saved);
-    return {true, SemaBailKind::kNone};
+    return {true, SemaBailKind::None};
   }
-  if (bail == SemaBailKind::kPoisoned) {
+  if (bail == SemaBailKind::Poisoned) {
     ClearThreadBail();
-    return {false, SemaBailKind::kNone};
+    return {false, SemaBailKind::None};
   }
-  if (bail == SemaBailKind::kStop) {
-    const auto mark = last_failure();
-    if (mark.count == before || mark.source != &source ||
-        source.diagnostics.empty() ||
-        source.diagnostics.back().code == "E0002") {
-      SetThreadBail(SemaBailKind::kStop);
-      return {false, SemaBailKind::kStop};
+  if (bail == SemaBailKind::Stop) {
+    const auto mark = LastFailure();
+    if (mark.m_Count == before || mark.m_Source != &source ||
+        source.m_Diagnostics.empty() ||
+        source.m_Diagnostics.back().m_Code == "E0002") {
+      SetThreadBail(SemaBailKind::Stop);
+      return {false, SemaBailKind::Stop};
     }
-    if (const size_t limit = error_limit();
-        limit != 0 && source.diagnostics.size() >= limit) {
-      FailNonThrowing(source, "E0002", error_limit_note(limit),
-                      source.diagnostics.back().span);
-      return {false, SemaBailKind::kStop};
+    if (const size_t limit = ErrorLimit();
+        limit != 0 && source.m_Diagnostics.size() >= limit) {
+      FailNonThrowing(source, "E0002", ErrorLimitNote(limit),
+                      source.m_Diagnostics.back().m_Span);
+      return {false, SemaBailKind::Stop};
     }
     ClearThreadBail();
-    return {false, SemaBailKind::kNone};
+    return {false, SemaBailKind::None};
   }
   SetThreadBail(bail);
   return {false, bail};
@@ -89,14 +89,14 @@ bool IsPoisonedNominal(const Program& program, const Type& type);
 // dependent declarations must not attempt to resolve their types again.
 class DeclarationRecovery {
  public:
-  bool stopped() const noexcept { return stopped_ != SemaBailKind::kNone; }
+  bool stopped() const noexcept { return stopped_ != SemaBailKind::None; }
   SemaBailKind stopped_bail() const noexcept { return stopped_; }
   void Stop(SemaBailKind bail) noexcept {
-    if (stopped_ == SemaBailKind::kNone) {
+    if (stopped_ == SemaBailKind::None) {
       stopped_ = bail;
     }
   }
-  void clear_stopped() noexcept { stopped_ = SemaBailKind::kNone; }
+  void clear_stopped() noexcept { stopped_ = SemaBailKind::None; }
 
   // One declaration under recovery (D201): skipped when poisoned, poisoned when
   // it fails.
@@ -106,7 +106,7 @@ class DeclarationRecovery {
       return;
     }
     const auto outcome = RecoverNonThrowing(source, body);
-    if (outcome.bail != SemaBailKind::kNone) {
+    if (outcome.bail != SemaBailKind::None) {
       stopped_ = outcome.bail;
       return;
     }
@@ -128,7 +128,7 @@ class DeclarationRecovery {
       return;
     }
     const auto outcome = RecoverNonThrowing(source, body);
-    if (outcome.bail != SemaBailKind::kNone) {
+    if (outcome.bail != SemaBailKind::None) {
       stopped_ = outcome.bail;
       return;
     }
@@ -154,7 +154,7 @@ class DeclarationRecovery {
  private:
   size_t poisonings_ = 0;
   size_t propagated_ = 0;
-  SemaBailKind stopped_ = SemaBailKind::kNone;
+  SemaBailKind stopped_ = SemaBailKind::None;
 };
 
 }  // namespace Agni

@@ -86,13 +86,13 @@ std::expected<SplitInterfaceText, std::string> DescribeInterface(
     parts.layout += kind_tag;
     parts.layout += nm;
     parts.layout += " copyable=";
-    AppendSurfaceBool(parts.layout, storage.copyable);
+    AppendSurfaceBool(parts.layout, storage.m_Copyable);
     parts.layout += " cleanup=";
-    AppendSurfaceBool(parts.layout, storage.cleanup);
+    AppendSurfaceBool(parts.layout, storage.m_Cleanup);
     parts.layout += " plain=";
-    AppendSurfaceBool(parts.layout, storage.plain);
+    AppendSurfaceBool(parts.layout, storage.m_Plain);
     parts.layout += " zero_valid=";
-    AppendSurfaceBool(parts.layout, storage.zero_valid);
+    AppendSurfaceBool(parts.layout, storage.m_ZeroValid);
     parts.layout.push_back('\n');
 
     parts.decl += " results=";
@@ -101,26 +101,26 @@ std::expected<SplitInterfaceText, std::string> DescribeInterface(
     parts.borrow_export += kind_tag;
     parts.borrow_export += nm;
     parts.borrow_export += " released_linear=";
-    AppendSurfaceBool(parts.borrow_export, storage.released_linear);
+    AppendSurfaceBool(parts.borrow_export, storage.m_ReleasedLinear);
     parts.borrow_export += " interior=";
-    AppendSurfaceBool(parts.borrow_export, storage.interior);
+    AppendSurfaceBool(parts.borrow_export, storage.m_Interior);
     parts.borrow_export += " borrows=";
-    AppendSurfaceBool(parts.borrow_export, storage.borrows);
+    AppendSurfaceBool(parts.borrow_export, storage.m_Borrows);
     parts.borrow_export += " mutable_borrows=";
-    AppendSurfaceBool(parts.borrow_export, storage.mutable_borrows);
+    AppendSurfaceBool(parts.borrow_export, storage.m_MutableBorrows);
     parts.borrow_export += " loan_drop=";
-    AppendSurfaceBool(parts.borrow_export, storage.loan_drop);
+    AppendSurfaceBool(parts.borrow_export, storage.m_LoanDrop);
     parts.borrow_export += " share=";
-    AppendSurfaceBool(parts.borrow_export, storage.share);
+    AppendSurfaceBool(parts.borrow_export, storage.m_Share);
     parts.borrow_export += " transfer=";
-    AppendSurfaceBool(parts.borrow_export, storage.transfer);
+    AppendSurfaceBool(parts.borrow_export, storage.m_Transfer);
     parts.borrow_export += " reload_safe=";
-    AppendSurfaceBool(parts.borrow_export, storage.reload_safe);
+    AppendSurfaceBool(parts.borrow_export, storage.m_ReloadSafe);
     parts.borrow_export += " strict_promises=";
-    AppendSurfaceBool(parts.borrow_export, kStrictCapabilityPromises);
-    if (is_generic && formulas.valid) {
+    AppendSurfaceBool(parts.borrow_export, k_StrictCapabilityPromises);
+    if (is_generic && formulas.m_Valid) {
       parts.borrow_export += " formulas=";
-      parts.borrow_export += formulas.canonical_text();
+      parts.borrow_export += formulas.CanonicalText();
     }
   };
   auto append_cap_contracts = [&](const auto& decl) {

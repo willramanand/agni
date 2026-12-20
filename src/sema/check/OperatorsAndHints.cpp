@@ -289,7 +289,7 @@ bool Checker::operator_call(E& e, ExpectedType expected) {
         return false;
     }
     const auto [role, method] = *entry;
-    const auto interface_name = lang_item_spec(role).name();
+    const auto interface_name = LangItemSpec(role).Name();
     const Interface* interface = program.lang_interface(role);
     const auto key = ConformanceKey(program, *left);
     std::vector<Function*> candidates;

@@ -92,21 +92,21 @@ void TestOriginOrder() {
           "bound declaration or marker mismatch");
   ClearThreadBail();
   CheckInstanceBounds(program, params, {outer}, "Box", unit, {2, 3});
-  const bool failed = CurrentThreadBail() == ThreadBailKind::kStop;
+  const bool failed = CurrentThreadBail() == ThreadBailKind::Stop;
   ClearThreadBail();
-  Require(failed && unit.source->diagnostics.size() == 1,
+  Require(failed && unit.source->m_Diagnostics.size() == 1,
           "missing marker error");
-  const auto& diagnostic = unit.source->diagnostics[0];
-  Require(diagnostic.code == "E0863" && diagnostic.facts &&
-              diagnostic.facts->operation == "instantiate-type",
+  const auto& diagnostic = unit.source->m_Diagnostics[0];
+  Require(diagnostic.m_Code == "E0863" && diagnostic.m_Facts &&
+              diagnostic.m_Facts->m_Operation == "instantiate-type",
           "marker diagnostic changed");
-  const auto& origins = diagnostic.facts->origin;
-  Require(origins.size() == 3 && origins[0].role == "contract" &&
-              origins[0].location.file == "contract.agni" &&
-              origins[1].role == "field" &&
-              origins[1].location.file == "values.agni" &&
-              origins[1].message.find("child") != std::string::npos &&
-              origins[2].message.find("pointer") != std::string::npos,
+  const auto& origins = diagnostic.m_Facts->m_Origin;
+  Require(origins.size() == 3 && origins[0].m_Role == "contract" &&
+              origins[0].m_Location.m_File == "contract.agni" &&
+              origins[1].m_Role == "field" &&
+              origins[1].m_Location.m_File == "values.agni" &&
+              origins[1].m_Message.find("child") != std::string::npos &&
+              origins[2].m_Message.find("pointer") != std::string::npos,
           "wrong origin chain");
 }
 }  // namespace

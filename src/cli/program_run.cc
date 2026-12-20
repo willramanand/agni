@@ -89,15 +89,15 @@ std::expected<int, project::Error> ProgramRun::Execute(
         {"execution", ElapsedMilliseconds(phase_start), std::nullopt});
     // H1.6 (D85): a panic trace in stderr is symbolized against the exe just
     // run.
-    if (out.program->err.find("crux-frame ") != std::string::npos) {
+    if (out.program->m_Err.find("crux-frame ") != std::string::npos) {
       std::string warning;
-      out.program->err = SymbolizeLog(destination, out.program->err, warning);
+      out.program->m_Err = SymbolizeLog(destination, out.program->m_Err, warning);
       if (!warning.empty()) {
-        out.program->err +=
-            std::string(Agni::tool_name) + ": warning: " + warning + "\n";
+        out.program->m_Err +=
+            std::string(Agni::k_ToolName) + ": warning: " + warning + "\n";
       }
     }
-    out.exit_code = out.program->exit_code;
+    out.exit_code = out.program->m_ExitCode;
     return out.exit_code;
   }
   if (command == "fuzz") {
@@ -152,14 +152,14 @@ std::expected<int, project::Error> ProgramRun::Execute(
       out.program = std::move(*res);
       out.phases.push_back(
           {"execution", ElapsedMilliseconds(phase_start), std::nullopt});
-      out.exit_code = out.program->exit_code;
+      out.exit_code = out.program->m_ExitCode;
       return out.exit_code;
     }
     // Text: the fuzzer inherits stdout / stderr, so its progress shows live and
     // Ctrl-C loses nothing. The build output prints first, then is not
     // re-emitted.
-    Relay(std::cout, out.compiler->out);
-    Relay(std::cerr, out.compiler->err);
+    Relay(std::cout, out.compiler->m_Out);
+    Relay(std::cerr, out.compiler->m_Err);
     out.compiler.reset();
     std::cout.flush();
     std::cerr.flush();

@@ -49,7 +49,7 @@ static bool has_closure_fn(const Module& m) {
 }
 
 int main() {
-  const fs::path& std_root = shipped_std_root();
+  const fs::path& std_root = ShippedStdRoot();
   check_or_die(!std_root.empty(),
                "probe must discover the staged standard library");
 
@@ -69,14 +69,14 @@ fn plain_skippable(x: i32): i32 {
 }
 )";
     Source s_full{"ranges_full.agni", src, {}};
-    check_or_die(s_full.try_validate(), "ranges full validate clean");
+    check_or_die(s_full.TryValidate(), "ranges full validate clean");
     Module m_full = Parse(s_full, Lex(s_full));
-    check_or_die(s_full.diagnostics.empty(), "ranges full parse clean");
+    check_or_die(s_full.m_Diagnostics.empty(), "ranges full parse clean");
 
     Source s_decl{"ranges_decl.agni", src, {}};
-    check_or_die(s_decl.try_validate(), "ranges decl validate clean");
+    check_or_die(s_decl.TryValidate(), "ranges decl validate clean");
     Module m_decl = ParseDeclOnly(s_decl, Lex(s_decl));
-    check_or_die(s_decl.diagnostics.empty(), "ranges decl parse clean");
+    check_or_die(s_decl.m_Diagnostics.empty(), "ranges decl parse clean");
 
     check_or_die(!has_import_alias(m_full, "$Range"),
                  "full must not inject $Range");
@@ -132,9 +132,9 @@ fn Foo.inc(self: Foo): i32 { return self.x + 1; }
 drop fn Foo(self: &mut Foo) {}
 )";
     Source s{"closures.agni", src, {}};
-    check_or_die(s.try_validate(), "closures validate clean");
+    check_or_die(s.TryValidate(), "closures validate clean");
     Module m = ParseDeclOnly(s, Lex(s));
-    check_or_die(s.diagnostics.empty(), "closures parse clean");
+    check_or_die(s.m_Diagnostics.empty(), "closures parse clean");
     check_or_die(has_closure_fn(m),
                  "decl_only must preserve lifted $closureN functions");
     check_or_die(has_import_alias(m, "$text"),
@@ -185,13 +185,13 @@ drop fn Foo(self: &mut Foo) {}
     const fs::path app_root = fs::temp_directory_path();
 
     Source e_decl{"app.agni", entry_text, {}};
-    check_or_die(e_decl.try_validate(), "decl entry validate clean");
+    check_or_die(e_decl.TryValidate(), "decl entry validate clean");
     Module m_decl_entry = Parse(e_decl, Lex(e_decl));
     Program p_decl = LoadProgramDeclOnlyStd(e_decl, std::move(m_decl_entry),
                                             app_root, nullptr, cfg);
 
     Source e_full{"app.agni", entry_text, {}};
-    check_or_die(e_full.try_validate(), "full entry validate clean");
+    check_or_die(e_full.TryValidate(), "full entry validate clean");
     Module m_full_entry = Parse(e_full, Lex(e_full));
     Program p_full =
         LoadProgram(e_full, std::move(m_full_entry), app_root, nullptr, cfg);
@@ -241,7 +241,7 @@ drop fn Foo(self: &mut Foo) {}
 
     // Reload decl-only (since we reparsed above) and verify snapshot refusal.
     Source e_decl2{"app2.agni", entry_text, {}};
-    check_or_die(e_decl2.try_validate(), "decl2 entry validate clean");
+    check_or_die(e_decl2.TryValidate(), "decl2 entry validate clean");
     Module m_decl2 = Parse(e_decl2, Lex(e_decl2));
     Program p_decl2 = LoadProgramDeclOnlyStd(e_decl2, std::move(m_decl2),
                                              app_root, nullptr, cfg);

@@ -73,8 +73,8 @@ void lex_spans(const Agni::UnitSummary& unit, std::string_view text) {
         }
     }
     Agni::Source source;
-    source.path = "fuzz.agni";
-    source.text = std::string(text);
+    source.m_Path = "fuzz.agni";
+    source.m_Text = std::string(text);
     Agni::ClearThreadBail();
     auto tokens = Agni::LexSkipping(source, spans);
     if (Agni::HasThreadBail()) {
@@ -89,7 +89,7 @@ void lex_spans(const Agni::UnitSummary& unit, std::string_view text) {
         if (token.text != Agni::kLazyBodyText) {
             continue;
         }
-        require(at < spans.size() && token.span.start == spans[at].start &&
+        require(at < spans.size() && token.span.m_Start == spans[at].m_Start &&
                     token.span.end == spans[at].end,
                 "a placeholder off its span");
         ++at;

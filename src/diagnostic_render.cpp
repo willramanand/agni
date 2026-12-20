@@ -122,8 +122,8 @@ load_source_text(const Source& primary_source, const std::string& file,
     if (file.empty()) {
         return std::nullopt;
     }
-    if (file == primary_source.path) {
-        return std::string_view(primary_source.text);
+    if (file == primary_source.m_Path) {
+        return std::string_view(primary_source.m_Text);
     }
     if (const auto found = cache.find(file); found != cache.end()) {
         if (!found->second) {
@@ -131,15 +131,15 @@ load_source_text(const Source& primary_source, const std::string& file,
         }
         return std::string_view(*found->second);
     }
-    if (!primary_source.path.empty() && SamePath(fs::path(file), fs::path(primary_source.path))) {
-        return std::string_view(primary_source.text);
+    if (!primary_source.m_Path.empty() && SamePath(fs::path(file), fs::path(primary_source.m_Path))) {
+        return std::string_view(primary_source.m_Text);
     }
-    auto read = ReadBounded(fs::path(file), source_size_limit());
-    if (read.status != BoundedRead::kOk) {
+    auto read = ReadBounded(fs::path(file), SourceSizeLimit());
+    if (read.m_Status != BoundedRead::Ok) {
         cache.emplace(file, std::nullopt);
         return std::nullopt;
     }
-    auto [it, inserted] = cache.emplace(file, std::move(read.text));
+    auto [it, inserted] = cache.emplace(file, std::move(read.m_Text));
     (void)inserted;
     return std::string_view(*it->second);
 }
@@ -151,14 +151,14 @@ struct VisualSpan {
 
 VisualSpan compute_visual_span(const LineView& lv, const Location& loc) {
     const size_t max_scalar_col = lv.visual_col.empty() ? 0 : lv.visual_col.size() - 1;
-    const size_t raw_start = loc.start.second > 0 ? loc.start.second - 1 : 0;
+    const size_t raw_start = loc.m_Start.second > 0 ? loc.m_Start.second - 1 : 0;
     const size_t clamped_start = std::min(raw_start, max_scalar_col);
     const size_t start_vis = lv.visual_col.empty() ? 0 : lv.visual_col[clamped_start];
 
     size_t raw_end = raw_start + 1;
-    if (loc.end.first == loc.start.first && loc.end.second > loc.start.second) {
+    if (loc.end.first == loc.m_Start.first && loc.end.second > loc.m_Start.second) {
         raw_end = loc.end.second - 1;
-    } else if (loc.end.first > loc.start.first) {
+    } else if (loc.end.first > loc.m_Start.first) {
         raw_end = std::max(raw_start + 1, max_scalar_col);
     }
     const size_t clamped_end = std::min(raw_end, max_scalar_col);
@@ -313,21 +313,21 @@ void render_diagnostics_human(const Source& primary_source,
     if (style != DiagnosticStyle::Rich) {
         const bool plain = style == DiagnosticStyle::Plain;
         for (const auto& [d, severity] : all) {
-            const auto location = d->location.value_or(primary_source.locate(d->span));
-            const auto [line, col] = location.start;
+            const auto location = d->m_Location.value_or(primary_source.Locate(d->m_Span));
+            const auto [line, col] = location.m_Start;
             const bool is_err = std::string_view(severity) == "error";
             const auto sev_color = is_err ? p.red_bold : p.yellow_bold;
-            err << location.file << ':' << line << ':' << col << ": " << sev_color << severity
-                << ' ' << d->code << p.reset << ": "
-                << (plain ? diagnostic_rules::human_summary(*d) : user_text(d->message)) << '\n';
+            err << location.m_File << ':' << line << ':' << col << ": " << sev_color << severity
+                << ' ' << d->m_Code << p.reset << ": "
+                << (plain ? diagnostic_rules::human_summary(*d) : UserText(d->m_Message)) << '\n';
             for_each_related(*d, plain, [&](const Location& related, const std::string& message) {
-                err << related.file << ':' << related.start.first << ':' << related.start.second
-                    << ": " << p.cyan_bold << "note:" << p.reset << ' ' << user_text(message)
+                err << related.m_File << ':' << related.m_Start.first << ':' << related.m_Start.second
+                    << ": " << p.cyan_bold << "note:" << p.reset << ' ' << UserText(message)
                     << '\n';
             });
             if (plain) {
                 diagnostic_rules::for_each_help(*d, [&](const std::string& note) {
-                    err << location.file << ':' << line << ':' << col << ": " << p.cyan_bold
+                    err << location.m_File << ':' << line << ':' << col << ": " << p.cyan_bold
                         << "help:" << p.reset << ' ' << note << '\n';
                 });
             }
@@ -337,23 +337,23 @@ void render_diagnostics_human(const Source& primary_source,
 
     std::unordered_map<std::string, std::optional<std::string>> file_cache;
     for (const auto& [d, severity] : all) {
-        const auto location = d->location.value_or(primary_source.locate(d->span));
-        const auto [line, col] = location.start;
+        const auto location = d->m_Location.value_or(primary_source.Locate(d->m_Span));
+        const auto [line, col] = location.m_Start;
         const bool is_err = std::string_view(severity) == "error";
         const auto sev_color = is_err ? p.red_bold : p.yellow_bold;
 
-        err << sev_color << severity << '[' << d->code << ']' << p.reset << p.bold << ": "
+        err << sev_color << severity << '[' << d->m_Code << ']' << p.reset << p.bold << ": "
             << diagnostic_rules::human_summary(*d) << p.reset << '\n';
 
         size_t max_line = line;
         for_each_related(*d, true, [&](const Location& related, const std::string&) {
-            max_line = std::max(max_line, related.start.first);
+            max_line = std::max(max_line, related.m_Start.first);
         });
         const size_t gutter_width = decimal_digits(max_line);
         const std::string pad(gutter_width, ' ');
 
-        if (!location.file.empty()) {
-            err << pad << p.blue_bold << "-->" << p.reset << ' ' << location.file << ':' << line
+        if (!location.m_File.empty()) {
+            err << pad << p.blue_bold << "-->" << p.reset << ' ' << location.m_File << ':' << line
                 << ':' << col;
             if (location.end.first > line) {
                 err << ".." << location.end.first << ':' << location.end.second;
@@ -363,9 +363,9 @@ void render_diagnostics_human(const Source& primary_source,
 
         bool primary_visible = false;
         const bool has_primary_span =
-            d->span.start != 0 || d->span.end != 0 || d->location.has_value();
+            d->m_Span.m_Start != 0 || d->m_Span.end != 0 || d->m_Location.has_value();
         if (has_primary_span && line >= 1) {
-            if (const auto text = load_source_text(primary_source, location.file, file_cache)) {
+            if (const auto text = load_source_text(primary_source, location.m_File, file_cache)) {
                 if (const auto raw = raw_line_at(*text, line)) {
                     const auto lv = expand_line_tabs(*raw);
                     const auto vs = compute_visual_span(lv, location);
@@ -381,39 +381,39 @@ void render_diagnostics_human(const Source& primary_source,
         }
 
         for_each_related(*d, true, [&](const Location& related, const std::string& rel_msg) {
-            const auto rel_line = related.start.first;
-            const auto rel_col = related.start.second;
+            const auto rel_line = related.m_Start.first;
+            const auto rel_col = related.m_Start.second;
             std::optional<std::string_view> rel_raw;
             if (rel_line >= 1) {
                 if (const auto rel_text =
-                        load_source_text(primary_source, related.file, file_cache)) {
+                        load_source_text(primary_source, related.m_File, file_cache)) {
                     rel_raw = raw_line_at(*rel_text, rel_line);
                 }
             }
             if (rel_raw) {
-                if (!related.file.empty() && related.file != location.file) {
-                    err << pad << p.blue_bold << ":::" << p.reset << ' ' << related.file << ':'
+                if (!related.m_File.empty() && related.m_File != location.m_File) {
+                    err << pad << p.blue_bold << ":::" << p.reset << ' ' << related.m_File << ':'
                         << rel_line << ':' << rel_col << '\n';
                 }
                 const auto lv = expand_line_tabs(*rel_raw);
                 const auto vs = compute_visual_span(lv, related);
                 // Stack every related marker directly below a shared source line.
-                if (!primary_visible || rel_line != line || related.file != location.file) {
+                if (!primary_visible || rel_line != line || related.m_File != location.m_File) {
                     primary_visible = false;
                     err << p.blue_bold << rjust_number(rel_line, gutter_width) << " |" << p.reset
                         << ' ' << lv.expanded << '\n';
                 }
                 err << pad << ' ' << p.blue_bold << '|' << p.reset << ' '
                     << std::string(vs.start_col, ' ') << p.blue_bold << std::string(vs.length, '-')
-                    << ' ' << user_text(rel_msg) << p.reset << '\n';
+                    << ' ' << UserText(rel_msg) << p.reset << '\n';
             } else {
                 primary_visible = false;
                 err << pad << ' ' << p.blue_bold << '=' << p.reset << ' ' << p.bold
                     << "note:" << p.reset << ' ';
-                if (!related.file.empty()) {
-                    err << related.file << ':' << rel_line << ':' << rel_col << ": ";
+                if (!related.m_File.empty()) {
+                    err << related.m_File << ':' << rel_line << ':' << rel_col << ": ";
                 }
-                err << user_text(rel_msg) << '\n';
+                err << UserText(rel_msg) << '\n';
             }
         });
         diagnostic_rules::for_each_help(*d, [&](const std::string& note) {
@@ -421,13 +421,13 @@ void render_diagnostics_human(const Source& primary_source,
                 << "help:" << p.reset << ' ' << note << '\n';
         });
 
-        if (d->fix) {
-            if (d->fix->empty()) {
+        if (d->m_Fix) {
+            if (d->m_Fix->empty()) {
                 err << pad << ' ' << p.blue_bold << '=' << p.reset << ' ' << p.cyan_bold
                     << "help:" << p.reset << " remove this code\n";
-            } else if (d->fix->find('\n') == std::string::npos && d->fix->size() <= 120) {
+            } else if (d->m_Fix->find('\n') == std::string::npos && d->m_Fix->size() <= 120) {
                 err << pad << ' ' << p.blue_bold << '=' << p.reset << ' ' << p.cyan_bold
-                    << "help:" << p.reset << " try: " << p.green_bold << *d->fix << p.reset << '\n';
+                    << "help:" << p.reset << " try: " << p.green_bold << *d->m_Fix << p.reset << '\n';
             }
         }
 
@@ -435,10 +435,10 @@ void render_diagnostics_human(const Source& primary_source,
     }
 
     if (!all.empty()) {
-        const size_t error_count = primary_source.diagnostics.size();
+        const size_t error_count = primary_source.m_Diagnostics.size();
         const auto warning_count =
-            std::count_if(primary_source.warnings.begin(), primary_source.warnings.end(),
-                          [](const auto& d) { return d.lint_level != LintLevel::Info; });
+            std::count_if(primary_source.m_Warnings.begin(), primary_source.m_Warnings.end(),
+                          [](const auto& d) { return d.m_LintLevel != LintLevel::Info; });
         if (error_count > 0) {
             err << p.red_bold << "error" << p.reset << p.bold << ": aborting due to " << error_count
                 << " previous " << (error_count == 1 ? "error" : "errors");
@@ -456,9 +456,9 @@ void render_diagnostics_human(const Source& primary_source,
             }
         }
         const auto& first = *all.front().first;
-        if (explain_diagnostic(first.code)) {
-            err << p.cyan_bold << "help:" << p.reset << " Run `" << tool_name << " explain "
-                << first.code << "` for details.\n";
+        if (explain_diagnostic(first.m_Code)) {
+            err << p.cyan_bold << "help:" << p.reset << " Run `" << k_ToolName << " explain "
+                << first.m_Code << "` for details.\n";
         }
     }
 }

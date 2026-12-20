@@ -131,7 +131,7 @@ bool DocCommentAbove(std::string_view text, size_t offset) {
 std::vector<uint8_t> MarkerNeeds(Unit& unit, const ConformanceDecl& decl,
                                  const std::vector<GenericParam>& generics,
                                  uint8_t need_mode, SemaBailKind& bail) {
-  bail = SemaBailKind::kNone;
+  bail = SemaBailKind::None;
   auto& source = *unit.source;
   const std::string& path = decl.interface_type.name;
   const char* cond_code = need_mode == 1         ? "E0102"
@@ -202,11 +202,11 @@ std::vector<uint8_t> MarkerNeeds(Unit& unit, const ConformanceDecl& decl,
                 std::move(message), "constrain-marker",
                 "Review the declaration and restrict its conditions to marker "
                 "bounds.");
-            d.facts->place = p.name;
-            if (decl.interface_span.start < decl.interface_span.end &&
-                decl.interface_span.end <= source.text.size()) {
-              d.facts->origin.push_back(
-                  {"contract", source.locate(decl.interface_span),
+            d.m_Facts->m_Place = p.name;
+            if (decl.interface_span.m_Start < decl.interface_span.end &&
+                decl.interface_span.end <= source.m_Text.size()) {
+              d.m_Facts->m_Origin.push_back(
+                  {"contract", source.Locate(decl.interface_span),
                    "this marker depends on the condition"});
             }
             bail = RecordStop(source, std::move(d));
@@ -233,10 +233,10 @@ std::vector<uint8_t> MarkerNeeds(Unit& unit, const ConformanceDecl& decl,
             "Review the declaration for every instance before naming the "
             "declared "
             "parameters.");
-        if (argument.span.start < argument.span.end &&
-            argument.span.end <= source.text.size()) {
-          d.facts->origin.push_back(
-              {"expression", source.locate(argument.span),
+        if (argument.span.m_Start < argument.span.end &&
+            argument.span.end <= source.m_Text.size()) {
+          d.m_Facts->m_Origin.push_back(
+              {"expression", source.Locate(argument.span),
                "this argument is not a parameter name"});
         }
         bail = RecordStop(source, std::move(d));
@@ -271,10 +271,10 @@ std::vector<uint8_t> MarkerNeeds(Unit& unit, const ConformanceDecl& decl,
           std::move(message), "declare-marker",
           "Use the declared parameter names in order after reviewing the "
           "declaration.");
-      if (generics[i].span.start < generics[i].span.end &&
-          generics[i].span.end <= source.text.size()) {
-        d.facts->origin.push_back(
-            {"declaration", source.locate(generics[i].span),
+      if (generics[i].span.m_Start < generics[i].span.end &&
+          generics[i].span.end <= source.m_Text.size()) {
+        d.m_Facts->m_Origin.push_back(
+            {"declaration", source.Locate(generics[i].span),
              "parameter '" + generics[i].name + "' is declared here"});
       }
       bail = RecordStop(source, std::move(d));
@@ -369,10 +369,10 @@ void RegisterMarkerOverrides(Unit& unit, DeclarationRecovery& recovery) {
             std::move(message), "declare-marker",
             "Remove the explicit marker and let the "
             "compiler check the type's fields.");
-        if (decl.interface_span.start < decl.interface_span.end &&
-            decl.interface_span.end <= source.text.size()) {
-          d.facts->origin.push_back(
-              {"declaration", source.locate(decl.interface_span),
+        if (decl.interface_span.m_Start < decl.interface_span.end &&
+            decl.interface_span.end <= source.m_Text.size()) {
+          d.m_Facts->m_Origin.push_back(
+              {"declaration", source.Locate(decl.interface_span),
                path + " is inferred structurally"});
         }
         return RecordStop(source, std::move(d));
@@ -466,7 +466,7 @@ void RegisterMarkerOverrides(Unit& unit, DeclarationRecovery& recovery) {
         return FailNonThrowing(source, "E0418", message, decl.span);
       }
       if (!decl.negated && !is_copy && !is_plain &&
-          !DocCommentAbove(source.text, owner_span.start)) {
+          !DocCommentAbove(source.m_Text, owner_span.m_Start)) {
         std::string message = "`impl unsafe ";
         message += path;
         message += "` on '";
@@ -484,11 +484,11 @@ void RegisterMarkerOverrides(Unit& unit, DeclarationRecovery& recovery) {
             "Remove the assertion or document the reviewed invariant directly "
             "above "
             "it.");
-        d.facts->place = target;
-        if (owner_span.start < owner_span.end &&
-            owner_span.end <= source.text.size()) {
-          d.facts->origin.push_back(
-              {"declaration", source.locate(owner_span),
+        d.m_Facts->m_Place = target;
+        if (owner_span.m_Start < owner_span.end &&
+            owner_span.end <= source.m_Text.size()) {
+          d.m_Facts->m_Origin.push_back(
+              {"declaration", source.Locate(owner_span),
                "the " + path + " assertion requires an invariant here"});
         }
         return RecordStop(source, std::move(d));
@@ -501,9 +501,9 @@ void RegisterMarkerOverrides(Unit& unit, DeclarationRecovery& recovery) {
                                   : is_copy    ? 1
                                   : is_plain   ? 2
                                                : 0;
-        SemaBailKind needs_bail = SemaBailKind::kNone;
+        SemaBailKind needs_bail = SemaBailKind::None;
         needs = MarkerNeeds(unit, decl, generics, need_mode, needs_bail);
-        if (needs_bail != SemaBailKind::kNone) {
+        if (needs_bail != SemaBailKind::None) {
           return needs_bail;
         }
       }
@@ -548,7 +548,7 @@ void RegisterMarkerOverrides(Unit& unit, DeclarationRecovery& recovery) {
       } else {
         apply_target(enumeration);
       }
-      return SemaBailKind::kNone;
+      return SemaBailKind::None;
     });
   }
 }

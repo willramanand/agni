@@ -136,7 +136,7 @@ std::optional<size_t> UnitNamed(const Program& program,
 std::string SpellModule(std::string_view dotted) {
   // User spelling (D328): a source plan's internal package identity -> ``
   // (entry) or `label::`.
-  return display_name(dotted);
+  return DisplayName(dotted);
 }
 
 std::vector<DocLink> DocLinks(std::string_view text, Span doc) {
@@ -144,7 +144,7 @@ std::vector<DocLink> DocLinks(std::string_view text, Span doc) {
   bool fence = false;
   bool code =
       false;  // an inline code span opened on an earlier line of the paragraph
-  size_t line = doc.start;
+  size_t line = doc.m_Start;
   while (line < doc.end && line < text.size()) {
     size_t end =
         std::min(text.find('\n', line), std::min<size_t>(doc.end, text.size()));
@@ -527,10 +527,10 @@ ThreadContract ThreadFromSignature(const Function& fn) {
       HasUserAnnotation(fn.user_annotations, "task", "no_share");
   if (fn.async_op) {
     const auto op_caps = fn.async_op->type.caps();
-    if (!op_caps.transfer) {
+    if (!op_caps.m_Transfer) {
       return ThreadContract::kLocal;
     }
-    if (!op_caps.share) {
+    if (!op_caps.m_Share) {
       transfer_only = true;
     }
   }
@@ -540,13 +540,13 @@ ThreadContract ThreadFromSignature(const Function& fn) {
       return false;
     }
     const auto c = unwrapped->caps();
-    if (!c.transfer) {
+    if (!c.m_Transfer) {
       return true;
     }
-    if (raw.form == Type::SharedReference && !c.share) {
+    if (raw.form == Type::SharedReference && !c.m_Share) {
       transfer_only = true;
     }
-    if (fn.async_function && !c.share) {
+    if (fn.async_function && !c.m_Share) {
       transfer_only = true;
     }
     return false;
@@ -709,7 +709,7 @@ class ContractAnalyzer {
       case Expr::Call:
       case Expr::MethodCall: {
         const std::string_view link =
-            e.link_name.empty() ? std::string_view{} : e.link_name.str();
+            e.link_name.Empty() ? std::string_view{} : e.link_name.Str();
         if (!link.empty()) {
           const std::string sym = NormalizeSymbolName(link);
           if (IsAllocatingSymbol(sym)) {
@@ -882,7 +882,7 @@ class ContractAnalyzer {
       WalkExpr(*st.condition, card, conditional);
     }
     if (st.kind == Stmt::Assign && st.place &&
-        IsPanickingBinaryOp(st.op.str(), st.place->type)) {
+        IsPanickingBinaryOp(st.op.Str(), st.place->type)) {
       MergeLevel(card.panics, ContractLevel::kMay, conditional);
     }
     switch (st.kind) {

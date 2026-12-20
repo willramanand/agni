@@ -8,27 +8,30 @@
 #include "base/Digest.hpp"
 #include "base/FileMetadata.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 // A discovered re-export route can outlive a load, including a load without a
 // snapshot. Preserve every bypassed source observation in walk order.
-inline constexpr size_t kModuleExportHopLimit = 32;
+inline constexpr size_t k_ModuleExportHopLimit = 32;
 
-struct ModuleExportHop {
-  std::string module_name;
-  std::string rel_path;  // forward-slash path relative to `std_root`
-  Digest source_blake3{};
-  FileStatMeta stat{};
-  uint32_t source_size = 0;
-  int64_t stored_at_ns = 0;
+struct ModuleExportHop
+{
+    std::string m_ModuleName;
+    std::string m_RelPath; // forward-slash path relative to `std_root`
+    Digest m_SourceBlake3{};
+    FileStatMeta m_Stat{};
+    uint32_t m_SourceSize = 0;
+    int64_t m_StoredAtNs = 0;
 };
 
-struct ModuleExportRoute {
-  std::string from_module;
-  std::string symbol_name;
-  std::string target_module;
-  std::string target_symbol;
-  std::vector<ModuleExportHop> hops;
+struct ModuleExportRoute
+{
+    std::string m_FromModule;
+    std::string m_SymbolName;
+    std::string m_TargetModule;
+    std::string m_TargetSymbol;
+    std::vector<ModuleExportHop> m_Hops;
 };
 
-}  // namespace Agni
+} // namespace Agni

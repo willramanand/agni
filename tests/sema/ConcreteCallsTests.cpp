@@ -70,10 +70,10 @@ void TestTransitiveRequirement()
     const VerdictBypassContext k_Bypass(program);
     Require(!k_Bypass.CachedPass(entry, {}, k_Edges), "unchecked source accepted an old verdict");
     CheckConcreteCalls(program, k_Requirements, k_Edges, k_Visit);
-    const auto& diagnostics = unit.source->diagnostics;
+    const auto& diagnostics = unit.source->m_Diagnostics;
     Require(passes == 1 && program.instance_verdict_checker_misses == 1 && diagnostics.size() == 1 &&
-                diagnostics.front().code == "E0806" && diagnostics.front().span.start == 2 &&
-                diagnostics.front().message.find("instantiation chain: entry -> inner") != std::string::npos,
+                diagnostics.front().m_Code == "E0806" && diagnostics.front().m_Span.m_Start == 2 &&
+                diagnostics.front().m_Message.find("instantiation chain: entry -> inner") != std::string::npos,
             "cyclic obligations failed to preserve the first path and diagnostic "
             "site");
     unit.snapshot_hydrated = true;
@@ -101,8 +101,8 @@ void TestDeferredReference()
                        {
                            pass.Check(k_Calls);
                        });
-    const auto& diagnostics = unit.source->diagnostics;
-    Require(diagnostics.size() == 1 && diagnostics.front().code == "E0902" && diagnostics.front().span.start == 4,
+    const auto& diagnostics = unit.source->m_Diagnostics;
+    Require(diagnostics.size() == 1 && diagnostics.front().m_Code == "E0902" && diagnostics.front().m_Span.m_Start == 4,
             "nested reference from an indirect instance missed the outer call site");
 }
 } // namespace

@@ -24,7 +24,7 @@ void TestProbeScope() {
   auto& unit = *program.units.front();
   Unit other;
   Source source;
-  source.text = "value";
+  source.m_Text = "value";
   BindingScopes scopes;
   BodySymbols symbols(program, unit, source, scopes);
   const std::string probe(probe_identifier);

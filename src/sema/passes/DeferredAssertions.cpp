@@ -55,7 +55,7 @@ auto CheckDeferredAssertsForFn(Program& program, lowering::IrTypes& assertTypes,
     const auto found = assertsByFn.find(&fn);
     if (found == assertsByFn.end())
     {
-        return SemaBailKind::kNone;
+        return SemaBailKind::None;
     }
     if (!openArgs)
     {
@@ -63,7 +63,7 @@ auto CheckDeferredAssertsForFn(Program& program, lowering::IrTypes& assertTypes,
         {
             if (TypeMentionsParameter(arg))
             {
-                return SemaBailKind::kNone;
+                return SemaBailKind::None;
             }
         }
     }
@@ -86,7 +86,7 @@ auto CheckDeferredAssertsForFn(Program& program, lowering::IrTypes& assertTypes,
             return FailNonThrowing(source, "E0835", where + ": static_assert failed: " + req->message, span);
         }
     }
-    return SemaBailKind::kNone;
+    return SemaBailKind::None;
 }
 
 auto CheckConcreteStaticAsserts(Program& program, const StaticAssertMap& assertsByFn,
@@ -96,7 +96,7 @@ auto CheckConcreteStaticAsserts(Program& program, const StaticAssertMap& asserts
 {
     if (assertsByFn.empty())
     {
-        return SemaBailKind::kNone;
+        return SemaBailKind::None;
     }
     // The generic fns whose instances reach a deferred assert through generic calls;
     // `visited` = the instances already checked (each once, at its first concrete call).
@@ -130,11 +130,11 @@ auto CheckConcreteStaticAsserts(Program& program, const StaticAssertMap& asserts
     }
     lowering::IrTypes assertTypes;
     std::set<std::pair<const Function*, std::string>> visited;
-    SemaBailKind bail = SemaBailKind::kNone;
+    SemaBailKind bail = SemaBailKind::None;
     visit(
         [&](std::span<const ConcreteGenericCall> calls)
         {
-            if (bail != SemaBailKind::kNone)
+            if (bail != SemaBailKind::None)
             {
                 return;
             }
@@ -180,7 +180,7 @@ auto CheckConcreteStaticAsserts(Program& program, const StaticAssertMap& asserts
                                     "in call to '" + call.fn->name + "'" +
                                         (fn == call.fn ? std::string() : " (through '" + fn->name + "')"),
                                     false);
-                                bail != SemaBailKind::kNone)
+                                bail != SemaBailKind::None)
                             {
                                 return bail;
                             }
@@ -205,9 +205,9 @@ auto CheckConcreteStaticAsserts(Program& program, const StaticAssertMap& asserts
                                     worklist.emplace_back(edge.callee, std::move(nextArgs));
                                 }
                             }
-                            return SemaBailKind::kNone;
+                            return SemaBailKind::None;
                         });
-                if (outcome.bail != SemaBailKind::kNone)
+                if (outcome.bail != SemaBailKind::None)
                 {
                     bail = outcome.bail;
                     return;
@@ -700,7 +700,7 @@ auto CheckDefaultConformanceUses(Program& program, const std::vector<DefaultConf
 {
     if (defaultConformanceUses.empty())
     {
-        return SemaBailKind::kNone;
+        return SemaBailKind::None;
     }
     lowering::IrTypes assertTypes;
     auto exprMentionsParam = [](const auto& selfT, const Type& t, std::string_view pname) -> bool
@@ -837,7 +837,7 @@ auto CheckDefaultConformanceUses(Program& program, const std::vector<DefaultConf
             }
             else if (e.kind == Expr::Call || e.kind == Expr::MethodCall)
             {
-                if (const Function* callee = findFnByLink(e.link_name.str()))
+                if (const Function* callee = findFnByLink(e.link_name.Str()))
                 {
                     const size_t offset =
                         (e.kind == Expr::MethodCall && e.args.size() == callee->parameters.size() + 1) ? 1 : 0;
@@ -982,9 +982,9 @@ auto CheckDefaultConformanceUses(Program& program, const std::vector<DefaultConf
                                                    use.m_Span);
                         }
                     }
-                    return SemaBailKind::kNone;
+                    return SemaBailKind::None;
                 });
-            if (outcome.bail != SemaBailKind::kNone)
+            if (outcome.bail != SemaBailKind::None)
             {
                 return outcome.bail;
             }
@@ -1008,7 +1008,7 @@ auto CheckDefaultConformanceUses(Program& program, const std::vector<DefaultConf
                                                          use.m_Interface->name,
                                                      true);
                 });
-            if (outcome.bail != SemaBailKind::kNone)
+            if (outcome.bail != SemaBailKind::None)
             {
                 return outcome.bail;
             }
@@ -1149,7 +1149,7 @@ auto CheckDefaultConformanceUses(Program& program, const std::vector<DefaultConf
                     if (const auto bail = CheckDeferredAssertsForFn(
                             program, assertTypes, assertsByFn, *fn, curArgs, *use.m_Unit->source, use.m_Span,
                             "in conformance " + display_type(use.m_Target) + " impl " + use.m_Interface->name, false);
-                        bail != SemaBailKind::kNone)
+                        bail != SemaBailKind::None)
                     {
                         return bail;
                     }
@@ -1192,14 +1192,14 @@ auto CheckDefaultConformanceUses(Program& program, const std::vector<DefaultConf
                         }
                     }
                 }
-                return SemaBailKind::kNone;
+                return SemaBailKind::None;
             });
-        if (outcome.bail != SemaBailKind::kNone)
+        if (outcome.bail != SemaBailKind::None)
         {
             return outcome.bail;
         }
     }
-    return SemaBailKind::kNone;
+    return SemaBailKind::None;
 }
 
 auto CheckGenericCExports(Program& program, const PhaseUnits& units, std::span<const DeferredUnitChecks> unitChecks,
@@ -1220,7 +1220,7 @@ auto CheckGenericCExports(Program& program, const PhaseUnits& units, std::span<c
     }
     if (genericCExports.empty())
     {
-        return SemaBailKind::kNone;
+        return SemaBailKind::None;
     }
     std::unordered_set<const Function*> reachesCExport = genericCExports;
     for (bool grew = true; grew;)
@@ -1290,7 +1290,7 @@ auto CheckGenericCExports(Program& program, const PhaseUnits& units, std::span<c
                                 }
                                 else if (const auto bail = CheckCSignatureType(program, *call.unit, fn->abi, sub, sub,
                                                                                call.call_span, false);
-                                         bail != SemaBailKind::kNone)
+                                         bail != SemaBailKind::None)
                                 {
                                     return bail;
                                 }
@@ -1302,7 +1302,7 @@ auto CheckGenericCExports(Program& program, const PhaseUnits& units, std::span<c
                             }
                             else if (const auto bail = CheckCSignatureType(program, *call.unit, fn->abi, subRes, subRes,
                                                                            call.call_span, true);
-                                     bail != SemaBailKind::kNone)
+                                     bail != SemaBailKind::None)
                             {
                                 return bail;
                             }
@@ -1310,7 +1310,7 @@ auto CheckGenericCExports(Program& program, const PhaseUnits& units, std::span<c
                             {
                                 if (const auto bail = CheckCallingConventionNonThrowing(program, *call.unit->source,
                                                                                         fn->abi, call.call_span);
-                                    bail != SemaBailKind::kNone)
+                                    bail != SemaBailKind::None)
                                 {
                                     return bail;
                                 }
@@ -1334,9 +1334,9 @@ auto CheckGenericCExports(Program& program, const PhaseUnits& units, std::span<c
                             }
                         }
                     }
-                    return SemaBailKind::kNone;
+                    return SemaBailKind::None;
                 });
-            if (outcome.bail != SemaBailKind::kNone)
+            if (outcome.bail != SemaBailKind::None)
             {
                 return outcome.bail;
             }
@@ -1363,14 +1363,14 @@ auto CheckGenericCExports(Program& program, const PhaseUnits& units, std::span<c
                                                    "remove `export C`",
                                                f.span);
                     });
-                if (outcome.bail != SemaBailKind::kNone)
+                if (outcome.bail != SemaBailKind::None)
                 {
                     return outcome.bail;
                 }
             }
         }
     }
-    return SemaBailKind::kNone;
+    return SemaBailKind::None;
 }
 
 } // namespace
@@ -1472,7 +1472,7 @@ void CheckDeferredBodyObligations(Program& program, const PhaseUnits& units,
     }
     const auto check_bail = [](SemaBailKind bail)
     {
-        if (bail != SemaBailKind::kNone)
+        if (bail != SemaBailKind::None)
         {
             SetThreadBail(bail);
             return true;
@@ -1533,7 +1533,7 @@ auto CheckDirtyDeferredObligations(Program& program,
 {
     if (!program.non_root_body_checks)
     {
-        return SemaBailKind::kNone;
+        return SemaBailKind::None;
     }
     const auto& savedNr = program.non_root_body_checks;
     ConstForRequirements reqsByFn;
@@ -1559,7 +1559,7 @@ auto CheckDirtyDeferredObligations(Program& program,
                                                              checkCalls(calls);
                                                          }
                                                      });
-        bail != SemaBailKind::kNone)
+        bail != SemaBailKind::None)
     {
         return bail;
     }

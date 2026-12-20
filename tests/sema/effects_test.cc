@@ -29,12 +29,12 @@ void CheckEffects(std::string_view body,
   program.body_summaries = &summaries;
   ClearThreadBail();
   check(program, false);
-  const auto& diagnostics = program.units.at(0)->source->diagnostics;
+  const auto& diagnostics = program.units.at(0)->source->m_Diagnostics;
   const bool stopped = !diagnostics.empty();
   ClearThreadBail();
   Require(stopped == error && diagnostics.size() == (error ? 1u : 0u),
           "unexpected diagnostics during effect recording");
-  Require(!error || diagnostics.front().code == "E0100",
+  Require(!error || diagnostics.front().m_Code == "E0100",
           "failed body had wrong error");
   Require(summaries.recorded.at(0) == expected,
           "effect order or type encoding changed");

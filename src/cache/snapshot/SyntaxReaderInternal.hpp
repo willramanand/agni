@@ -221,7 +221,7 @@ class CodecReader {
       failed_ = true;
       return {};
     }
-    s.start = static_cast<size_t>(st);
+    s.m_Start = static_cast<size_t>(st);
     s.end = static_cast<size_t>(en);
     return s;
   }

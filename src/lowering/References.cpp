@@ -63,8 +63,8 @@ Value Backend::interface_reference(const Expr& coercion) {
     } else if (static_fn) {
         // L-DX.4: fn item or capture-free closure -> `own Fn` with null env pointer, 0 alloc.
         const std::string& target_fn =
-            (!coercion.args.empty() && !coercion.args[0]->link_name.empty())
-                ? coercion.args[0]->link_name.str()
+            (!coercion.args.empty() && !coercion.args[0]->link_name.Empty())
+                ? coercion.args[0]->link_name.Str()
                 : slot_names[0];
         slot_names = {GetOnceThunk(coercion.args[0]->type, target_fn)};
         table_name = "crux_vt$" + slot_names[0];
@@ -281,7 +281,7 @@ Value Backend::attempt_new(const Expr& e, const Addr& dest) {
     } else {
         into(*made.args[1], error_slot);
     }
-    record_error_trace(1, e.span.start);
+    record_error_trace(1, e.span.m_Start);
     auto temporaries = pending_temporaries;
     finish_return();
     begin(success);
@@ -320,7 +320,7 @@ Value Backend::attempt(const Expr& e, const Addr& dest) {
     } else {
         transfer(error_slot, error_value, *from.error);
     }
-    record_error_trace(1, e.span.start);
+    record_error_trace(1, e.span.m_Start);
     auto temporaries = pending_temporaries;
     finish_return();
     begin(success);
@@ -340,7 +340,7 @@ void Backend::record_error_trace(uint32_t kind, size_t offset) {
     if (!ErrorTracesEnabled() || current_function_name.empty() || !source || fn.ended()) {
         return;
     }
-    const auto [line, column] = source->position(offset);
+    const auto [line, column] = source->Position(offset);
     (void)text_global_name(current_function_name);
     const auto fn_global = text_constants.at(current_function_name).first.value(types);
     const auto file_global = source_global.value(types);

@@ -22,9 +22,9 @@ using Agni::Protocol::Json;
 Json Server::Symbol(const std::string& name, int kind,
                     const std::string& detail, const LineIndex& lines,
                     Span range, Span selection, bool utf8_positions) {
-  if (selection.end <= selection.start || selection.start < range.start ||
+  if (selection.end <= selection.m_Start || selection.m_Start < range.m_Start ||
       selection.end > range.end) {
-    selection = {range.start, range.start};
+    selection = {range.m_Start, range.m_Start};
   }
   auto result =
       Json::Object()
@@ -87,7 +87,7 @@ Json Server::DocumentSymbols(Document& document) const {
     if (function.test) {
       // L3 (D637): the outline shows `test "name"`, selected at the `test`
       // keyword.
-      const Span keyword{function.span.start, function.span.start + 4};
+      const Span keyword{function.span.m_Start, function.span.m_Start + 4};
       symbols.Push(Symbol("test \"" + function.test_name + '"', 12,
                           function.test_panics.empty()
                               ? "test"
@@ -175,11 +175,11 @@ Json Server::DocumentSymbols(Document& document) const {
   // the line) and associated definitions (`type T.Name = X;`, kind
   // TypeParameter, named `T.Name`).
   for (const auto& c : module.conformances) {
-    if (!c.statement || c.target_span.end <= c.target_span.start) {
+    if (!c.statement || c.target_span.end <= c.target_span.m_Start) {
       continue;
     }
     const auto semicolon = text.find(';', c.span.end);
-    const Span range{c.target_span.start, semicolon == std::string::npos
+    const Span range{c.target_span.m_Start, semicolon == std::string::npos
                                               ? c.span.end
                                               : semicolon + 1};
     symbols.Push(Symbol(
@@ -187,16 +187,16 @@ Json Server::DocumentSymbols(Document& document) const {
         "", lines, range, c.target_span, utf8_));
   }
   for (const auto& definition : module.associated_definitions) {
-    const auto equals = text.find('=', definition.span.start);
+    const auto equals = text.find('=', definition.span.m_Start);
     Span name{};
     if (equals != std::string::npos && equals < definition.span.end) {
       auto stop = equals;
-      while (stop > definition.span.start &&
+      while (stop > definition.span.m_Start &&
              std::isspace(static_cast<unsigned char>(text[stop - 1]))) {
         --stop;
       }
       name = {
-          stop - std::min(stop - definition.span.start, definition.name.size()),
+          stop - std::min(stop - definition.span.m_Start, definition.name.size()),
           stop};
     }
     symbols.Push(Symbol(display_type(definition.owner) + "." + definition.name,
@@ -216,7 +216,7 @@ Json Server::DocumentSymbols(Document& document) const {
         assertion->args[1]->literal == Expr::Literal::Text) {
       detail = "\"" + assertion->args[1]->text + "\"";
     }
-    const auto start = assertion->span.start;
+    const auto start = assertion->span.m_Start;
     const Span keyword = text.compare(start, 13, "static_assert") == 0
                              ? Span{start, start + 13}
                              : Span{start, start};
@@ -230,7 +230,7 @@ Json Server::DocumentSymbols(Document& document) const {
   const Span module_name =
       module_names.empty()
           ? Span{}
-          : Span{module_names.front().start, module_names.back().end};
+          : Span{module_names.front().m_Start, module_names.back().end};
   auto root = Symbol(display_type(Type{module.name}), 2, "", lines,
                      {0, text.size()}, module_name, utf8_);
   root.Set("children", std::move(symbols));

@@ -35,8 +35,8 @@ namespace Agni::lsp {
 using Agni::Protocol::Json;
 namespace {
 std::string Spelled(const std::string& text, Span span) {
-  return span.end <= text.size() && span.start < span.end
-             ? text.substr(span.start, span.end - span.start)
+  return span.end <= text.size() && span.m_Start < span.end
+             ? text.substr(span.m_Start, span.end - span.m_Start)
              : std::string{};
 }
 bool Blank(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; }
@@ -54,7 +54,7 @@ bool Word(char c) {
 const ScanToken* TokenFrom(const TextScan& scan, size_t at) {
   auto after = std::partition_point(
       scan.tokens.begin(), scan.tokens.end(),
-      [&](const ScanToken& token) { return token.span.start <= at; });
+      [&](const ScanToken& token) { return token.span.m_Start <= at; });
   return after == scan.tokens.begin() ? nullptr : &*--after;
 }
 // `at` sits inside a `//` comment, a `/* */` comment or a text literal (batch
@@ -71,7 +71,7 @@ bool InComment(const TextScan& scan, size_t at) {
 size_t CommentHolding(const TextScan& scan, size_t at) {
   const auto* token = TokenFrom(scan, at);
   return token && token->kind != ScanToken::kString && at < token->span.end
-             ? token->span.start
+             ? token->span.m_Start
              : std::string::npos;
 }
 // `m::name`: the site's own qualifier picks its module, so the bare new name
@@ -95,7 +95,7 @@ bool Qualified(const std::string& text, const TextScan& scan, Span span) {
       at = open;
     }
   };
-  auto at = std::min(span.start, text.size());
+  auto at = std::min(span.m_Start, text.size());
   skip_back(at);
   if (at < 2 || text[at - 1] != ':' || text[at - 2] != ':') {
     return false;
@@ -169,18 +169,18 @@ std::optional<Server::RenameTarget> Server::FindRenameTarget(
   renamed.analysis =
       document.analysis;  // held: waiting for the index may install another
   const auto& analysis = *renamed.analysis;
-  const LineIndex lines(analysis.source->text);
+  const LineIndex lines(analysis.source->m_Text);
   const auto offset = lines.Offset(params.Get("position"), utf8_);
   if (!offset) {
     return refuse("the position is outside the document");
   }
   const auto found = ResolveAt(*renamed.analysis, *offset);
   if (!found || found->target.empty() ||
-      found->declaration.end <= found->declaration.start) {
+      found->declaration.end <= found->declaration.m_Start) {
     return refuse("no symbol at this position");
   }
   renamed.found = *found;
-  renamed.name = Spelled(analysis.source->text, found->span);
+  renamed.name = Spelled(analysis.source->m_Text, found->span);
   std::string declared;
   if (const auto* text = UnitText(analysis, found->target)) {
     declared = Spelled(*text, found->declaration);
@@ -227,7 +227,7 @@ Json Server::PrepareRename(Document& document, const Json& params) {
   if (!renamed) {
     return {};
   }
-  const LineIndex lines(renamed->analysis->source->text);
+  const LineIndex lines(renamed->analysis->source->m_Text);
   return Json::Object()
       .Set("range", lines.Range(renamed->found.span, utf8_))
       .Set("placeholder", Json::String(renamed->name));
@@ -319,7 +319,7 @@ Json Server::Rename(Document& document, const Json& params) {
     // The document's own unit (not necessarily units[0], e.g. under a package
     // entry).
     for (const auto& unit : analysis.program->units) {
-      if (unit->source->path == analysis.source->path) {
+      if (unit->source->m_Path == analysis.source->m_Path) {
         own_unit = unit.get();
         break;
       }
@@ -333,28 +333,28 @@ Json Server::Rename(Document& document, const Json& params) {
     starts.reserve(module.functions.size());
     for (const auto& function :
          module.functions) {  // methods `fn T.m` included
-      starts.push_back(function.span.start);
+      starts.push_back(function.span.m_Start);
     }
     for (const auto& structure : module.structures) {
-      starts.push_back(structure.span.start);
+      starts.push_back(structure.span.m_Start);
     }
     for (const auto& enumeration : module.enumerations) {
-      starts.push_back(enumeration.span.start);
+      starts.push_back(enumeration.span.m_Start);
     }
     for (const auto& constant : module.constants) {
-      starts.push_back(constant.span.start);
+      starts.push_back(constant.span.m_Start);
     }
     for (const auto& alias : module.aliases) {
-      starts.push_back(alias.span.start);
+      starts.push_back(alias.span.m_Start);
     }
     for (const auto& global : module.globals) {
-      starts.push_back(global.span.start);
+      starts.push_back(global.span.m_Start);
     }
     std::sort(starts.begin(), starts.end());
-    Span item{0, analysis.source->text.size()};
+    Span item{0, analysis.source->m_Text.size()};
     for (const auto start : starts) {
-      if (start <= found.declaration.start) {
-        item.start = start;
+      if (start <= found.declaration.m_Start) {
+        item.m_Start = start;
       } else {
         item.end = start;
         break;
@@ -375,7 +375,7 @@ Json Server::Rename(Document& document, const Json& params) {
   };
   const auto in_scope = [&](const std::string& key, Span span) {
     return affected.contains(key) &&
-           (!scope || (span.start >= scope->start && span.end <= scope->end));
+           (!scope || (span.m_Start >= scope->m_Start && span.end <= scope->end));
   };
   const auto collides = [&](const std::string& where) {
     return refuse("'" + name + "' already names another symbol in " + where);
@@ -398,7 +398,7 @@ Json Server::Rename(Document& document, const Json& params) {
       continue;
     }
     if (key_of(reference.target) == target_key &&
-        reference.declaration.start == found.declaration.start &&
+        reference.declaration.m_Start == found.declaration.m_Start &&
         reference.declaration.end == found.declaration.end) {
       continue;  // the renamed symbol itself
     }

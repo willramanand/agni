@@ -46,7 +46,7 @@ void WarmLlvmParallelEmit(const EmitOptions& options, LlvmPoolPolicy pool) {
                        api.LLVMDisposeDIBuilder);
     static constexpr std::string_view kFileName = "warm.agni";
     static constexpr std::string_view kDirName = ".";
-    static constexpr std::string_view kProducer = tool_name;
+    static constexpr std::string_view kProducer = k_ToolName;
     auto* di_file = api.LLVMDIBuilderCreateFile(
         di.handle, kFileName.data(), kFileName.size(), kDirName.data(),
         kDirName.size());

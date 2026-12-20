@@ -51,7 +51,7 @@ std::vector<std::string> BuildMetadata::FingerprintSources(
     source_fingerprints = warm.cached->source_fingerprints;
     for (const size_t u : warm.dirty_units) {
       if (u < unit_count) {
-        source_fingerprints[u] = fingerprint(program.units[u]->source->text);
+        source_fingerprints[u] = Fingerprint(program.units[u]->source->m_Text);
       }
     }
   } else {
@@ -59,7 +59,7 @@ std::vector<std::string> BuildMetadata::FingerprintSources(
                               : DefaultWorkers(unit_count),
             unit_count, [&](size_t i) {
               source_fingerprints[i] =
-                  fingerprint(program.units[i]->source->text);
+                  Fingerprint(program.units[i]->source->m_Text);
               return true;
             });
   }
@@ -88,18 +88,18 @@ void BuildMetadata::AppendUnits(
     RunPool(w, need_iface.size(), [&](size_t idx) {
       const size_t u = need_iface[idx];
       const std::string text = interface_text(program.units[u]->module);
-      missing_ifaces[u] = {fingerprint(text), text.size()};
+      missing_ifaces[u] = {Fingerprint(text), text.size()};
       return true;
     });
   } else {
     for (const size_t u : need_iface) {
       const std::string text = interface_text(program.units[u]->module);
-      missing_ifaces[u] = {fingerprint(text), text.size()};
+      missing_ifaces[u] = {Fingerprint(text), text.size()};
     }
   }
   for (size_t i = 0; i < unit_count; ++i) {
     const auto& unit = *program.units[i];
-    timings.counters.bytes_hashed += unit.source->text.size();
+    timings.counters.bytes_hashed += unit.source->m_Text.size();
     std::string_view surface_fingerprint;
     if (surfaces && i < surfaces->interface_fingerprints.size() &&
         !surfaces->interface_fingerprints[i].first.empty()) {
@@ -116,7 +116,7 @@ void BuildMetadata::AppendUnits(
     metadata += "{\"name\":";
     metadata += Agni::Support::JsonString(unit.module.name);
     metadata += ",\"file\":";
-    metadata += Agni::Support::JsonString(unit.source->path);
+    metadata += Agni::Support::JsonString(unit.source->m_Path);
     metadata += ",\"source_fingerprint\":";
     metadata += Agni::Support::JsonString(source_fingerprints[i]);
     metadata += ",\"public_interface_fingerprint\":";
@@ -127,7 +127,7 @@ void BuildMetadata::AppendUnits(
         metadata.push_back(',');
       }
       metadata += "{\"start_byte\":";
-      metadata += std::to_string(unit.inactive_spans[j].start);
+      metadata += std::to_string(unit.inactive_spans[j].m_Start);
       metadata += ",\"end_byte\":";
       metadata += std::to_string(unit.inactive_spans[j].end);
       metadata.push_back('}');
@@ -199,12 +199,12 @@ std::expected<std::vector<std::string>, std::string> BuildMetadata::Write(
   // Content hashes (sources, interfaces) count toward the bytes_hashed counter.
   auto content_fingerprint = [&](const std::string& text) {
     timings.counters.bytes_hashed += text.size();
-    return fingerprint(text);
+    return Fingerprint(text);
   };
   std::string metadata;
   metadata.reserve(4096 + program.units.size() * 256 + cgu_count * 256);
   metadata += "{\"schema_version\":\"0.2\",\"source_fingerprint\":";
-  metadata += Agni::Support::JsonString(content_fingerprint(source.text));
+  metadata += Agni::Support::JsonString(content_fingerprint(source.m_Text));
   metadata += ",\"public_interface_fingerprint\":";
   metadata +=
       Agni::Support::JsonString(content_fingerprint(interface_text(program.units[0]->module)));

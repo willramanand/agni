@@ -10,78 +10,94 @@
 #include "platform/Environment.hpp"
 #include "platform/Files.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
-bool native_tools::development() {
-  static const bool located = [] {
-    const auto exe = TryExecutablePath();
-    if (!exe) {
-      return false;
-    }
-    const auto dir = exe->parent_path();
-    if (!dir.is_absolute()) {
-      return false;
-    }
-    // Match the actual build directory, including a multi-config generator's
-    // configuration subdirectory. A copied binary must use its own
-    // installation.
-    const fs::path build{AGNI_DEVELOPMENT_BINARY_DIR};
-    std::error_code ec;
-    bool development = build.is_absolute() && fs::equivalent(dir, build, ec);
-    std::string_view configs = AGNI_DEVELOPMENT_CONFIGS;
-    while (!development && !configs.empty() && build.is_absolute()) {
-      const auto sep = configs.find(';');
-      const auto config = configs.substr(0, sep);
-      if (!config.empty() && config == dir.filename().string()) {
-        development = fs::equivalent(dir.parent_path(), build, ec);
-      }
-      if (sep == std::string_view::npos) {
-        break;
-      }
-      configs.remove_prefix(sep + 1);
-    }
-    return development;
-  }();
-  return located;
+namespace Fs = std::filesystem;
+
+auto native_tools::development() -> bool
+{
+    static const bool k_Located = []
+    {
+        const auto k_Exe = TryExecutablePath();
+        if (!k_Exe)
+        {
+            return false;
+        }
+        const auto k_Dir = k_Exe->parent_path();
+        if (!k_Dir.is_absolute())
+        {
+            return false;
+        }
+        // Match the actual build directory, including a multi-config generator's
+        // configuration subdirectory. A copied binary must use its own
+        // installation.
+        const Fs::path k_Build{AGNI_DEVELOPMENT_BINARY_DIR};
+        std::error_code ec;
+        bool development = k_Build.is_absolute() && Fs::equivalent(k_Dir, k_Build, ec);
+        std::string_view configs = AGNI_DEVELOPMENT_CONFIGS;
+        while (!development && !configs.empty() && k_Build.is_absolute())
+        {
+            const auto k_Sep = configs.find(';');
+            const auto k_Config = configs.substr(0, k_Sep);
+            if (!k_Config.empty() && k_Config == k_Dir.filename().string())
+            {
+                development = Fs::equivalent(k_Dir.parent_path(), k_Build, ec);
+            }
+            if (k_Sep == std::string_view::npos)
+            {
+                break;
+            }
+            configs.remove_prefix(k_Sep + 1);
+        }
+        return development;
+    }();
+    return k_Located;
 }
 
-const std::filesystem::path& shipped_std_root() {
-  namespace fs = std::filesystem;
-  static const fs::path root = []() -> fs::path {
-    const auto exe = TryExecutablePath();
-    if (!exe) {
-      return {};
-    }
-    const auto dir = exe->parent_path();
-    if (!dir.is_absolute()) {
-      return {};
-    }
+auto ShippedStdRoot() -> const std::filesystem::path&
+{
+    namespace Fs = std::filesystem;
+    static const Fs::path k_Root = []() -> Fs::path
+    {
+        const auto k_Exe = TryExecutablePath();
+        if (!k_Exe)
+        {
+            return {};
+        }
+        const auto k_Dir = k_Exe->parent_path();
+        if (!k_Dir.is_absolute())
+        {
+            return {};
+        }
 
-    const bool development = native_tools::development();
-    std::error_code ec;
-    const fs::path candidate =
-        development ? fs::path(CRUX_STDLIB_DIR)
-                    : dir.parent_path() / "share" / "agni" / "stdlib";
-    if (!candidate.is_absolute()) {
-      return {};
-    }
-    auto canonical = fs::canonical(candidate, ec);
-    if (ec || !fs::is_directory(canonical / "std", ec)) {
-      return {};
-    }
-    return canonical;
-  }();
-  return root;
+        const bool k_Development = native_tools::development();
+        std::error_code ec;
+        const Fs::path k_Candidate =
+            k_Development ? Fs::path(CRUX_STDLIB_DIR) : k_Dir.parent_path() / "share" / "agni" / "stdlib";
+        if (!k_Candidate.is_absolute())
+        {
+            return {};
+        }
+        auto canonical = Fs::canonical(k_Candidate, ec);
+        if (ec || !Fs::is_directory(canonical / "std", ec))
+        {
+            return {};
+        }
+        return canonical;
+    }();
+    return k_Root;
 }
 
-std::string shipped_std_text(std::string_view relative) {
-  const auto& root = shipped_std_root();
-  if (root.empty()) {
-    return {};
-  }
-  const auto read =
-      ReadBounded(root / std::filesystem::path(relative), 1U << 20U);
-  return read.status == BoundedRead::kOk ? read.text : std::string{};
+auto ShippedStdText(std::string_view relative) -> std::string
+{
+    const auto& root = ShippedStdRoot();
+    if (root.empty())
+    {
+        return {};
+    }
+    const auto k_Read = ReadBounded(root / std::filesystem::path(relative), 1U << 20U);
+    return k_Read.m_Status == BoundedRead::Ok ? k_Read.m_Text : std::string{};
 }
 
-}  // namespace Agni
+} // namespace Agni

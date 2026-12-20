@@ -126,7 +126,7 @@ Value BorrowChecker::evaluate_call(const Expr& e, State& state) {
         // R9: `*r` of `r: &mut &mut I` (a receiver through an `if let`
         // binding of an optional interface reference) reborrows like `r`
         // itself.
-        if (arg->args[0]->link_name.empty()) {
+        if (arg->args[0]->link_name.Empty()) {
           reborrow_root = arg->args[0].get();
         }
       } else if (arg->kind == Expr::Member && arg->is_place) {
@@ -141,7 +141,7 @@ Value BorrowChecker::evaluate_call(const Expr& e, State& state) {
           }
           base = base->args[0].get();
         }
-        if (base->kind == Expr::Name && base->link_name.empty()) {
+        if (base->kind == Expr::Name && base->link_name.Empty()) {
           reborrow_root = base;
         }
       }
@@ -392,7 +392,7 @@ Value BorrowChecker::evaluate_call(const Expr& e, State& state) {
       Value narrowed = unknown(arg->type);
       const LoanSet value_refs = value.references.def();
       const int ignore_sym =
-          (arg->kind == Expr::Name && arg->link_name.empty()) ? arg->symbol
+          (arg->kind == Expr::Name && arg->link_name.Empty()) ? arg->symbol
                                                               : -1;
       for (const auto& reference : value_refs) {
         if (!reference.at.empty() && reference.at[0] == carried_loans) {
@@ -422,7 +422,7 @@ Value BorrowChecker::evaluate_call(const Expr& e, State& state) {
       source_local = ignore_sym;
     } else if (arg->type.interface_reference() &&
                arg->type.element->fn_interface_once() &&
-               arg->kind == Expr::Name && arg->link_name.empty()) {
+               arg->kind == Expr::Name && arg->link_name.Empty()) {
       // L7.4: passing `&mut FnOnce` moves its single-call right into the
       // callee.
       argument = expression(*arg, state, true);

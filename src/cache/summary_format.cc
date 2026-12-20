@@ -37,7 +37,7 @@ constexpr std::string_view kSummaryHeaderV5 = "crux-summary-5\n";
 constexpr std::string_view kSummaryMacDomainV5 = "crux-summary-mac-5\n";
 constexpr std::string_view kSizeHeader = "crux-summary-size-1 ";
 constexpr std::string_view kSizeMacDomain = "crux-summary-size-mac-1\n";
-constexpr size_t kHexDigits = 2 * kHashSize;
+constexpr size_t kHexDigits = 2 * k_HashSize;
 
 constexpr std::array<std::string_view, 13> kSummaryEffectWireNames{
     "type_instance",    "tuple",          "result_shape",    "dynamic_call",
@@ -68,7 +68,7 @@ std::optional<Digest> ParseDigest(std::string_view text) {
     return std::nullopt;
   }
   Digest digest{};
-  for (size_t i = 0; i < kHashSize; ++i) {
+  for (size_t i = 0; i < k_HashSize; ++i) {
     unsigned value = 0;
     for (size_t j = 0; j < 2; ++j) {
       const char c = text[2 * i + j];

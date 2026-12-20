@@ -119,7 +119,7 @@ Digest ComputePartitionSlotKey(const Digest& secret, const Program& program,
   HashField(hasher,
             program.target ? target_description_json(*program.target) : "");
   if (!program.units.empty()) {
-    HashField(hasher, program.units[0]->source->path);
+    HashField(hasher, program.units[0]->source->m_Path);
     HashField(hasher, program.units[0]->package_id);
   }
   return hasher.GetDigest();
@@ -187,7 +187,7 @@ std::optional<PartitionMemoKeyInfo> ComputePartitionMemoKey(
     HashField(prog_hasher, std::to_string(u));
     HashField(prog_hasher, unit.module.name);
     HashField(prog_hasher, unit.package_id);
-    HashField(prog_hasher, unit.source->path);
+    HashField(prog_hasher, unit.source->m_Path);
     HashField(prog_hasher, unit.shipped_std ? "std=1" : "std=0");
     HashField(prog_hasher, info.unit_placements[u]);
   }
@@ -676,10 +676,10 @@ std::optional<PartitionMemo> ReadPartitionMemo(const Digest& secret,
     }
   }
   const auto read = ReadBounded(file, max_bytes);
-  if (read.status != BoundedRead::kOk) {
+  if (read.m_Status != BoundedRead::Ok) {
     return std::nullopt;
   }
-  return ParsePartitionMemo(secret, read.text, max_bytes);
+  return ParsePartitionMemo(secret, read.m_Text, max_bytes);
 }
 
 bool WritePartitionMemo(const Digest& secret, const fs::path& dir,

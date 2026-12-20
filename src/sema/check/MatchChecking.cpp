@@ -755,7 +755,7 @@ size_t Checker::if_statement_form(Stmt& block, size_t i, size_t mark) {
             block.statements[i] = if_statement(*child.expr, target);
         } else if (child.kind == Stmt::Assign && child.op == "=" && child.place &&
                    child.place->kind == Expr::Name && child.place->symbol >= 0 &&
-                   child.place->link_name.empty()) {
+                   child.place->link_name.Empty()) {
             const ArmTarget target{ArmTarget::Assign, child.place->text, child.place->symbol,
                                    child.place->type};
             block.statements[i] = if_statement(*child.expr, target);

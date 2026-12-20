@@ -38,9 +38,9 @@ namespace fs = std::filesystem;
 
 void ResetCompilerGlobals() {
   SetFrontendJobs(0);
-  set_error_limit(default_error_limit);
-  set_borrow_work_scale(default_borrow_work_scale);
-  clear_package_names();
+  SetErrorLimit(k_DefaultErrorLimit);
+  SetBorrowWorkScale(k_DefaultBorrowWorkScale);
+  ClearPackageNames();
   set_diagnostic_color(false);
   set_diagnostic_style(DiagnosticStyle::Short);
 }
@@ -120,7 +120,7 @@ int RunDaemonServer(int argc, char** argv, const FileExporter& exporter) {
   opts.build_id = Agni::kCompilerBuildId;
   const auto exe = TryExecutablePath();
   if (!exe) {
-    std::cerr << tool_name << ": fatal error: " << exe.error() << '\n';
+    std::cerr << k_ToolName << ": fatal error: " << exe.error() << '\n';
     return 1;
   }
   opts.compiler_exe = *exe;
@@ -167,16 +167,16 @@ int RunDaemonServer(int argc, char** argv, const FileExporter& exporter) {
       DaemonRequestGuard guard(daemon_priority);
       guard.Begin(req.stderr_tty);
       if (cwd_error) {
-        std::cerr << tool_name
+        std::cerr << k_ToolName
                   << ": error: cannot change working directory to '" << req.cwd
                   << "': " << cwd_error.message() << '\n';
         resp.exit_code = 1;
       } else if (!env_result) {
-        std::cerr << tool_name << ": error: " << env_result.error() << '\n';
+        std::cerr << k_ToolName << ": error: " << env_result.error() << '\n';
         resp.exit_code = 1;
       } else if (native_tools::loaded_identity() != native_identity) {
         // A user-provided socket bypasses the computed endpoint key.
-        std::cerr << tool_name
+        std::cerr << k_ToolName
                   << ": native libraries changed, restart the daemon "
                   << "or set AGNI_DAEMON=off\n";
         resp.exit_code = 1;
@@ -208,7 +208,7 @@ int RunDaemonServer(int argc, char** argv, const FileExporter& exporter) {
                   SetStderrIsTerminalOverride(req.stderr_tty);
                 });
             if (outcome.summary_stale) {
-              std::cerr << tool_name
+              std::cerr << k_ToolName
                         << ": fatal error: stale module summary\n";
               return 1;
             }

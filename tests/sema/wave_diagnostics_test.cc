@@ -22,44 +22,44 @@ void TestWave() {
   program.units.emplace_back();
   auto& root = *program.units[0]->source;
   auto& lib = *program.units[1]->source;
-  root.diagnostics.emplace_back().code = "baseline";
-  lib.warnings.emplace_back().code = "earlier";
+  root.m_Diagnostics.emplace_back().m_Code = "baseline";
+  lib.m_Warnings.emplace_back().m_Code = "earlier";
   WaveDiagnostics wave(program);
-  root.diagnostics.emplace_back().code = "first";
-  root.diagnostics.emplace_back().code = "second";
-  root.diagnostics.emplace_back().code = "third";
-  root.warnings.emplace_back().code = "warn";
-  lib.diagnostics.emplace_back().code = "other";
-  lib.warnings.emplace_back().code = "extra";
+  root.m_Diagnostics.emplace_back().m_Code = "first";
+  root.m_Diagnostics.emplace_back().m_Code = "second";
+  root.m_Diagnostics.emplace_back().m_Code = "third";
+  root.m_Warnings.emplace_back().m_Code = "warn";
+  lib.m_Diagnostics.emplace_back().m_Code = "other";
+  lib.m_Warnings.emplace_back().m_Code = "extra";
   std::vector<Diagnostic> diagnostics;
   std::vector<Diagnostic> warnings;
   WorkerOutcome slot;
   slot.diag_count = 2;
   wave.AssignSlot(0, slot, diagnostics, warnings);
-  Require(diagnostics.size() == 2 && diagnostics[0].code == "first" &&
-              diagnostics[1].code == "second" && warnings.empty(),
+  Require(diagnostics.size() == 2 && diagnostics[0].m_Code == "first" &&
+              diagnostics[1].m_Code == "second" && warnings.empty(),
           "first slot lost order");
   slot.diag_count = 1;
   slot.warn_count = 1;
   wave.AssignSlot(1, slot, diagnostics, warnings);
-  Require(diagnostics.size() == 1 && diagnostics.front().code == "other" &&
-              warnings.size() == 1 && warnings.front().code == "extra",
+  Require(diagnostics.size() == 1 && diagnostics.front().m_Code == "other" &&
+              warnings.size() == 1 && warnings.front().m_Code == "extra",
           "unit cursors interfered");
   wave.AssignSlot(0, slot, diagnostics, warnings);
   Require(
-      diagnostics.front().code == "third" && warnings.front().code == "warn",
+      diagnostics.front().m_Code == "third" && warnings.front().m_Code == "warn",
       "second slot lost offset");
   wave.AssignSlot(0, slot, diagnostics, warnings);
   wave.AssignSlot(2, slot, diagnostics, warnings);
   Require(
-      diagnostics.front().code == "third" && warnings.front().code == "warn",
+      diagnostics.front().m_Code == "third" && warnings.front().m_Code == "warn",
       "empty range changed slot");
   wave.RestoreSources();
-  Require(root.diagnostics.size() == 1 &&
-              root.diagnostics.front().code == "baseline" &&
-              root.warnings.empty() && lib.diagnostics.empty() &&
-              lib.warnings.size() == 1 &&
-              lib.warnings.front().code == "earlier",
+  Require(root.m_Diagnostics.size() == 1 &&
+              root.m_Diagnostics.front().m_Code == "baseline" &&
+              root.m_Warnings.empty() && lib.m_Diagnostics.empty() &&
+              lib.m_Warnings.size() == 1 &&
+              lib.m_Warnings.front().m_Code == "earlier",
           "wave retained or discarded diagnostics");
 }
 }  // namespace

@@ -33,7 +33,7 @@ auto AddFunction(Agni::Program& program, Agni::Partition& partition, const std::
     auto& unit = *program.units.emplace_back(std::make_unique<Agni::Unit>());
     unit.storage = std::make_unique<Agni::Source>();
     unit.source = unit.storage.get();
-    unit.source->path = "src/" + name + ".agni";
+    unit.source->m_Path = "src/" + name + ".agni";
     auto& function = unit.module.functions.emplace_back();
     function.name = name;
     function.link_name = name;

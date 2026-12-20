@@ -17,11 +17,11 @@ namespace Agni {
 const Structure* RequireLangStruct(const Program& program, LangItem id,
                                    Source& source, Span span) {
   const auto* declaration = program.lang_struct(id);
-  const auto& spec = lang_item_spec(id);
-  if (!declaration || declaration->type.literal_role() != spec.literal) {
+  const auto& spec = LangItemSpec(id);
+  if (!declaration || declaration->type.literal_role() != spec.m_Literal) {
     RecordThreadStop(
         source, "E0801",
-        "missing shipped lang item '" + std::string(spec.name()) + "'", span);
+        "missing shipped lang item '" + std::string(spec.Name()) + "'", span);
     return nullptr;
   }
   return declaration;

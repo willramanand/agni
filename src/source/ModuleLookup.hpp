@@ -9,18 +9,20 @@
 #include "base/FileMetadata.hpp"
 #include "source/Span.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 // A lookup can return fresh bytes even on a miss. Treat the shared payload
 // as opaque and immutable, and decode into a new module for each request.
-struct ModuleAstLookup {
-  bool source_hit = false;
-  bool ast_hit = false;
-  std::optional<FileStatMeta> stat;
-  std::string source_text;
-  std::vector<uint32_t> line_starts;
-  std::vector<Span> skip_spans;
-  std::shared_ptr<const std::string> ast_bytes;
+struct ModuleAstLookup
+{
+    bool m_SourceHit = false;
+    bool m_AstHit = false;
+    std::optional<FileStatMeta> m_Stat;
+    std::string m_SourceText;
+    std::vector<uint32_t> m_LineStarts;
+    std::vector<Span> m_SkipSpans;
+    std::shared_ptr<const std::string> m_AstBytes;
 };
 
-}  // namespace Agni
+} // namespace Agni

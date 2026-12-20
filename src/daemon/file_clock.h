@@ -15,15 +15,15 @@ inline int64_t WallNowNs() {
 }
 
 inline bool StatOutsideRacyWindow(const FileStatMeta& st, int64_t ref_ns) {
-  if (st.file_id_lo == 0 && st.file_id_hi == 0) {
+  if (st.m_FileIdLo == 0 && st.m_FileIdHi == 0) {
     return false;
   }
-  if (st.mtime_ns <= 0 || st.mtime_ns > ref_ns ||
-      (ref_ns - st.mtime_ns) <= kStatIndexRacilyCleanNs) {
+  if (st.m_MtimeNs <= 0 || st.m_MtimeNs > ref_ns ||
+      (ref_ns - st.m_MtimeNs) <= kStatIndexRacilyCleanNs) {
     return false;
   }
-  if (st.ctime_ns > 0 && (st.ctime_ns > ref_ns ||
-                          (ref_ns - st.ctime_ns) <= kStatIndexRacilyCleanNs)) {
+  if (st.m_CtimeNs > 0 && (st.m_CtimeNs > ref_ns ||
+                          (ref_ns - st.m_CtimeNs) <= kStatIndexRacilyCleanNs)) {
     return false;
   }
   return true;

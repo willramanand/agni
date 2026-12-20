@@ -80,8 +80,8 @@ std::expected<std::vector<size_t>, std::string> deep_import_order(
   const auto order = [&](size_t a, size_t b) {
     const auto& left = *program.units[a];
     const auto& right = *program.units[b];
-    return std::tie(left.module.name, left.package_id, left.source->path) <
-           std::tie(right.module.name, right.package_id, right.source->path);
+    return std::tie(left.module.name, left.package_id, left.source->m_Path) <
+           std::tie(right.module.name, right.package_id, right.source->m_Path);
   };
   std::sort(imports.begin(), imports.end(), order);
   return imports;
@@ -360,12 +360,12 @@ std::expected<void, std::string> surface::CollectDependencies(
            (e.constant || e.floating_constant)) ||
           e.kind == Expr::ArrayRepeat ||
           (e.kind == Expr::Integer && e.literal == Expr::Literal::Text &&
-           e.type.string_view() && e.link_name.empty()) ||
+           e.type.string_view() && e.link_name.Empty()) ||
           (e.kind == Expr::Call && e.text == "static_assert") ||
           e.link_name == deferred_static_assert_mark) {
         saw_folded_const = true;
       }
-      if (!e.link_name.empty()) {
+      if (!e.link_name.Empty()) {
         if (const auto cit = const_by_link.find(e.link_name);
             cit != const_by_link.end()) {
           mark(cit->second, m_decl | m_inline);
@@ -394,7 +394,7 @@ std::expected<void, std::string> surface::CollectDependencies(
           for (const auto& ga : e.instance_call->args) {
             mark_type(ga, true);
           }
-        } else if (!e.link_name.empty()) {
+        } else if (!e.link_name.Empty()) {
           if (const auto lit = fn_by_link.find(e.link_name);
               lit != fn_by_link.end()) {
             callee_unit = lit->second.first;

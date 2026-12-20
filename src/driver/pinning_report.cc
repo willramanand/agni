@@ -23,7 +23,7 @@ bool ReportPinning(Program& program, Source& source, PinningFailure failure) {
     if (!unit || !unit->source || !seen.insert(unit->source).second) {
       continue;
     }
-    starts.push_back({unit->source, unit->source->diagnostics.size()});
+    starts.push_back({unit->source, unit->source->m_Diagnostics.size()});
   }
   const std::size_t emitted = pinning::check_pinning(program, source);
   bool any_new = emitted > 0;
@@ -31,11 +31,11 @@ bool ReportPinning(Program& program, Source& source, PinningFailure failure) {
     if (!entry.unit_source || entry.unit_source == &source) {
       continue;
     }
-    auto& diags = entry.unit_source->diagnostics;
+    auto& diags = entry.unit_source->m_Diagnostics;
     if (diags.size() > entry.start) {
       any_new = true;
-      source.diagnostics.insert(
-          source.diagnostics.end(),
+      source.m_Diagnostics.insert(
+          source.m_Diagnostics.end(),
           diags.begin() + static_cast<std::ptrdiff_t>(entry.start),
           diags.end());
     }

@@ -39,23 +39,23 @@ Digest ComputeManifestDigest(const std::vector<StdSnapshotUnitIndex>& units,
   }
   h.Update("routes:").Update(std::to_string(routes.size())).Update("\n");
   for (const auto& route : routes) {
-    h.Update(std::to_string(route.from_module.size()))
+    h.Update(std::to_string(route.m_FromModule.size()))
         .Update(":")
-        .Update(route.from_module)
+        .Update(route.m_FromModule)
         .Update(":")
-        .Update(std::to_string(route.symbol_name.size()))
+        .Update(std::to_string(route.m_SymbolName.size()))
         .Update(":")
-        .Update(route.symbol_name)
+        .Update(route.m_SymbolName)
         .Update("->")
-        .Update(route.target_module)
+        .Update(route.m_TargetModule)
         .Update(":")
-        .Update(route.target_symbol)
+        .Update(route.m_TargetSymbol)
         .Update(":")
-        .Update(std::to_string(route.hops.size()))
+        .Update(std::to_string(route.m_Hops.size()))
         .Update("\n");
-    for (const auto& hop : route.hops) {
-      h.Update(hop.rel_path).Update(":");
-      h.Update(hop.source_blake3.data(), hop.source_blake3.size()).Update("\n");
+    for (const auto& hop : route.m_Hops) {
+      h.Update(hop.m_RelPath).Update(":");
+      h.Update(hop.m_SourceBlake3.data(), hop.m_SourceBlake3.size()).Update("\n");
     }
   }
   return h.GetDigest();

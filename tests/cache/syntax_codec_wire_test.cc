@@ -48,7 +48,7 @@ bool CheckWireFormat() {
   if (!Require(decoded.name == "fixture" && decoded.functions.size() == 1 &&
                    decoded.functions.front().name == "answer" &&
                    decoded.functions.front().public_symbol &&
-                   decoded.functions.front().span.start == 11 &&
+                   decoded.functions.front().span.m_Start == 11 &&
                    decoded.functions.front().span.end == 24 &&
                    decoded.functions.front().result.name == "i32",
                "decoded module fields")) {

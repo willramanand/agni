@@ -29,10 +29,10 @@ void AddUnit(Program& program, std::string_view text) {
   auto& unit = *program.units.emplace_back(std::make_unique<Unit>());
   unit.storage = std::make_unique<Source>();
   unit.source = unit.storage.get();
-  unit.source->text = text;
+  unit.source->m_Text = text;
   const auto tokens = Lex(*unit.source);
   unit.module = Parse(*unit.source, tokens);
-  unit.source->path = unit.module.name + ".agni";
+  unit.source->m_Path = unit.module.name + ".agni";
   program.order.push_back(program.units.size() - 1);
 }
 void Require(bool value, const char* message) {
@@ -47,14 +47,14 @@ void ExpectFailure(Program& program, std::string_view code, size_t begin,
   ClearThreadBail();
   check(program, false);
   ClearThreadBail();
-  const auto& errors = program.units.front()->source->diagnostics;
+  const auto& errors = program.units.front()->source->m_Diagnostics;
   if (!errors.empty()) {
     Require(errors.size() == 1, "unexpected signature diagnostic count");
     const auto& error = errors.front();
-    Require(error.code == code && error.span.start == begin &&
-                error.span.end == end && error.message == message,
+    Require(error.m_Code == code && error.m_Span.m_Start == begin &&
+                error.m_Span.end == end && error.m_Message == message,
             "signature diagnostic or declaration span changed");
-    Require(rule.empty() || (error.facts && error.facts->rule == rule),
+    Require(rule.empty() || (error.m_Facts && error.m_Facts->m_Rule == rule),
             "signature diagnostic rule changed");
     return;
   }
@@ -158,8 +158,8 @@ void TestBinders() {
   check(independent, false);
   const auto& functions = independent.units.front()->module.functions;
   Require(
-      functions[0].generics.front().type.parameter_scope.str() == "one:21" &&
-          functions[1].generics.front().type.parameter_scope.str() == "one:52",
+      functions[0].generics.front().type.parameter_scope.Str() == "one:21" &&
+          functions[1].generics.front().type.parameter_scope.Str() == "one:52",
       "unrelated generic functions share a binder");
   Program inherited;
   AddUnit(inherited,
@@ -167,7 +167,7 @@ void TestBinders() {
           "Cell.view(self:&Cell<T>):&T from self{return &self.item;}");
   check(inherited, false);
   const auto& member = inherited.units.front()->module.functions.front();
-  Require(member.generics.front().type.parameter_scope.str() == "one:24",
+  Require(member.generics.front().type.parameter_scope.Str() == "one:24",
           "member lost its owner's binder");
   Reject("module one; fn f<T,T>(a:T):T{return a;}", "E0101", 19, 20,
          "duplicate type parameter 'T'");

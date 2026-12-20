@@ -12,16 +12,16 @@ namespace
 auto CheckCandidates() -> bool
 {
     Agni::SourcePlan plan;
-    auto& owner = plan.packages["owner"];
-    owner.source_root = "local";
-    owner.dependencies["tools"] = "tools-id";
-    auto& dependency = plan.packages["tools-id"];
-    dependency.source_root = "external";
-    dependency.entry = "external/main.agni";
+    auto& owner = plan.m_Packages["owner"];
+    owner.m_SourceRoot = "local";
+    owner.m_Dependencies["tools"] = "tools-id";
+    auto& dependency = plan.m_Packages["tools-id"];
+    dependency.m_SourceRoot = "external";
+    dependency.m_Entry = "external/main.agni";
     std::vector<Agni::ModuleCandidate> paths;
     Agni::AppendImportCandidates("root", "shipped", &plan, "owner", "tools", paths);
     if (paths.size() != 2 || paths[0].path != "local/tools.agni" || paths[0].package != "owner" ||
-        paths[1].path != dependency.entry || paths[1].package != "tools-id")
+        paths[1].path != dependency.m_Entry || paths[1].package != "tools-id")
     {
         return false;
     }
@@ -32,7 +32,7 @@ auto CheckCandidates() -> bool
         return false;
     }
     paths.clear();
-    dependency.entry.clear();
+    dependency.m_Entry.clear();
     Agni::AppendImportCandidates("root", "shipped", &plan, "owner", "tools", paths);
     if (paths.size() != 1 || paths.front().path != "local/tools.agni")
     {

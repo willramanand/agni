@@ -26,56 +26,56 @@ void TestLookup() {
   auto program = testing::CheckModule("");
   auto& unit = *program.units.front();
   auto& source = *unit.source;
-  source.text = "module test;\r\nArrayList String Vec";
+  source.m_Text = "module test;\r\nArrayList String Vec";
   const CheckIndex index(program);
   const auto diagnose = [&](const std::string& name,
                             const std::string& written) -> const Diagnostic& {
-    const auto at = source.text.find(name);
+    const auto at = source.m_Text.find(name);
     ClearThreadBail();
     FailLookup(program, unit, name, {at, at + name.size()},
                MissingLookup::kType, written);
-    Require(CurrentThreadBail() == ThreadBailKind::kStop,
+    Require(CurrentThreadBail() == ThreadBailKind::Stop,
             "lookup did not record stop bail");
     ClearThreadBail();
-    return source.diagnostics.back();
+    return source.m_Diagnostics.back();
   };
   const auto& unknown = diagnose("ArrayList", "");
-  Require(unknown.code == "E0100" && unknown.facts &&
-              unknown.facts->place == "ArrayList" &&
-              unknown.facts->rule == "resolution.unknown-type" &&
-              unknown.facts->origin.at(0).location.bytes.start == 7,
+  Require(unknown.m_Code == "E0100" && unknown.m_Facts &&
+              unknown.m_Facts->m_Place == "ArrayList" &&
+              unknown.m_Facts->m_Rule == "resolution.unknown-type" &&
+              unknown.m_Facts->m_Origin.at(0).m_Location.m_Bytes.m_Start == 7,
           "lookup lost name or module origin");
-  const auto& fix = unknown.facts->reviews.at(0);
+  const auto& fix = unknown.m_Facts->m_Reviews.at(0);
   Require(
-      fix.file == source.path &&
-          fix.original_sha256 == index.EditHash(source) &&
-          fix.edits.at(0).first.start == 12 &&
-          fix.edits.at(0).second == "\r\nimport std::collection::ArrayList;",
+      fix.m_File == source.m_Path &&
+          fix.m_OriginalSha256 == index.EditHash(source) &&
+          fix.m_Edits.at(0).first.m_Start == 12 &&
+          fix.m_Edits.at(0).second == "\r\nimport std::collection::ArrayList;",
       "reviewed facade edit changed its snapshot, scope or line ending");
   const auto& qualified = diagnose("String", "other.String");
-  Require(qualified.facts && qualified.facts->place == "other.String" &&
-              qualified.facts->reviews.empty(),
+  Require(qualified.m_Facts && qualified.m_Facts->m_Place == "other.String" &&
+              qualified.m_Facts->m_Reviews.empty(),
           "qualified lookup offered an unrelated import");
   const auto& foreign = diagnose("Vec", "");
-  Require(foreign.related.size() == 1 &&
-              foreign.related[0].second.find("ArrayList") != std::string::npos,
+  Require(foreign.m_Related.size() == 1 &&
+              foreign.m_Related[0].second.find("ArrayList") != std::string::npos,
           "foreign language spelling did not suggest the Agni type");
 }
 void TestPath() {
   Source source;
-  source.text = "m::Box<u32>.make";
+  source.m_Text = "m::Box<u32>.make";
   Expr call;
   call.text = "m.Box.make";
-  call.span = {0, source.text.size()};
+  call.span = {0, source.m_Text.size()};
   call.type_args_on_type = true;
   auto arguments = std::make_shared<TypeArguments>(1);
   arguments->front().span = {7, 10};
   call.type_args = arguments;
   const Span name = GenericNameSpan(source, call);
-  Require(GenericPath(call) == "m.Box" && name.start == 3 && name.end == 6,
+  Require(GenericPath(call) == "m.Box" && name.m_Start == 3 && name.end == 6,
           "generic call diagnostic did not isolate the type identifier");
   arguments->front().resolved = true;
-  Require(GenericNameSpan(source, call).end == source.text.size(),
+  Require(GenericNameSpan(source, call).end == source.m_Text.size(),
           "synthesized argument used a written span");
   Require(!BuiltinArgumentError(call, 1, 0) &&
               std::string(BuiltinArgumentError(call, 2)) == "E0127",
@@ -108,9 +108,9 @@ void TestLayout() {
   call.args.front()->text = "missing";
   ClearThreadBail();
   OffsetPath(program, unit, Type{"test.Outer"}, call);
-  const bool rejected = CurrentThreadBail() == ThreadBailKind::kStop;
+  const bool rejected = CurrentThreadBail() == ThreadBailKind::Stop;
   ClearThreadBail();
-  Require(rejected && unit.source->diagnostics.back().code == "E0834",
+  Require(rejected && unit.source->m_Diagnostics.back().m_Code == "E0834",
           "unknown field accepted in layout query");
 }
 }  // namespace

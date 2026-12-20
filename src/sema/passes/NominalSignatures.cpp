@@ -133,22 +133,22 @@ void ResolveNominalSignatures(Program& program, const PhaseUnits& units, Declara
                         {
                             auto d = diagnostic_rules::error(*unit->source, rule, field.span, std::move(msg),
                                                              "declare-field", std::move(note));
-                            auto& facts = *d.facts;
-                            facts.place = structure.name + "." + field.name;
-                            if (structure.span.start < structure.span.end &&
-                                structure.span.end <= unit->source->text.size())
+                            auto& facts = *d.m_Facts;
+                            facts.m_Place = structure.name + "." + field.name;
+                            if (structure.span.m_Start < structure.span.end &&
+                                structure.span.end <= unit->source->m_Text.size())
                             {
-                                facts.origin.push_back({"declaration", unit->source->locate(structure.span),
+                                facts.m_Origin.push_back({"declaration", unit->source->Locate(structure.span),
                                                         "the containing structure is declared here"});
                                 if (!structure.c_layout)
                                 {
-                                    const std::string& text = unit->source->text;
-                                    const size_t limit = std::min(field.span.start, structure.span.end);
+                                    const std::string& text = unit->source->m_Text;
+                                    const size_t limit = std::min(field.span.m_Start, structure.span.end);
                                     auto is_ident = [](unsigned char ch)
                                     {
                                         return std::isalnum(ch) || ch == '_';
                                     };
-                                    for (size_t pos = structure.span.start; pos + 6 <= limit; ++pos)
+                                    for (size_t pos = structure.span.m_Start; pos + 6 <= limit; ++pos)
                                     {
                                         if (text.compare(pos, 6, "struct") == 0 &&
                                             (pos == 0 || !is_ident(static_cast<unsigned char>(text[pos - 1]))) &&
@@ -158,9 +158,9 @@ void ResolveNominalSignatures(Program& program, const PhaseUnits& units, Declara
                                             const auto hash = program.check_index
                                                                   ? program.check_index->EditHash(*unit->source)
                                                                   : sha256_hex(text);
-                                            auto& fix = facts.reviews.emplace_back("Add 'ref' to struct declaration",
-                                                                                   unit->source->path, hash);
-                                            fix.edits.push_back({{pos, pos}, "ref "});
+                                            auto& fix = facts.m_Reviews.emplace_back("Add 'ref' to struct declaration",
+                                                                                   unit->source->m_Path, hash);
+                                            fix.m_Edits.push_back({{pos, pos}, "ref "});
                                             break;
                                         }
                                     }
@@ -194,11 +194,11 @@ void ResolveNominalSignatures(Program& program, const PhaseUnits& units, Declara
                                 *unit->source, diagnostic_rules::storage_borrowed_layout, field.span,
                                 "a ref struct cannot have C layout", "declare-field",
                                 "Keep the borrowed view separate from the C layout.");
-                            d.facts->place = structure.name + "." + field.name;
-                            if (structure.span.start < structure.span.end &&
-                                structure.span.end <= unit->source->text.size())
+                            d.m_Facts->m_Place = structure.name + "." + field.name;
+                            if (structure.span.m_Start < structure.span.end &&
+                                structure.span.end <= unit->source->m_Text.size())
                             {
-                                d.facts->origin.push_back({"declaration", unit->source->locate(structure.span),
+                                d.m_Facts->m_Origin.push_back({"declaration", unit->source->Locate(structure.span),
                                                            "the containing structure is declared here"});
                             }
                             return RecordStop(*unit->source, std::move(d));
@@ -219,11 +219,11 @@ void ResolveNominalSignatures(Program& program, const PhaseUnits& units, Declara
                                 "declare-field",
                                 "Keep the owner and view separate. Borrow the underlying data "
                                 "directly.");
-                            d.facts->place = structure.name + "." + field.name;
-                            if (structure.span.start < structure.span.end &&
-                                structure.span.end <= unit->source->text.size())
+                            d.m_Facts->m_Place = structure.name + "." + field.name;
+                            if (structure.span.m_Start < structure.span.end &&
+                                structure.span.end <= unit->source->m_Text.size())
                             {
-                                d.facts->origin.push_back({"declaration", unit->source->locate(structure.span),
+                                d.m_Facts->m_Origin.push_back({"declaration", unit->source->Locate(structure.span),
                                                            "the containing structure is declared here"});
                             }
                             return RecordStop(*unit->source, std::move(d));
@@ -234,7 +234,7 @@ void ResolveNominalSignatures(Program& program, const PhaseUnits& units, Declara
                                                    field.span);
                         }
                         if (const auto bail = CheckBitfield(*unit->source, structure, field);
-                            bail != SemaBailKind::kNone)
+                            bail != SemaBailKind::None)
                         {
                             return bail;
                         }
@@ -261,7 +261,7 @@ void ResolveNominalSignatures(Program& program, const PhaseUnits& units, Declara
                                 field.span);
                         }
                     }
-                    return SemaBailKind::kNone;
+                    return SemaBailKind::None;
                 });
         }
         for (auto& enumeration : unit->module.enumerations)
@@ -322,7 +322,7 @@ void ResolveNominalSignatures(Program& program, const PhaseUnits& units, Declara
                     {
                         annotations::DeprecationInfo var_dep_info;
                         const bool var_dep =
-                            unit->source && annotations::ParseLeadingDeprecation(unit->source->text, variant.span.start,
+                            unit->source && annotations::ParseLeadingDeprecation(unit->source->m_Text, variant.span.m_Start,
                                                                                  variant.span.end, var_dep_info);
                         const DeprecatedSuppressGuard var_dep_guard(var_dep);
                         if (!names.insert(variant.name).second)
@@ -361,7 +361,7 @@ void ResolveNominalSignatures(Program& program, const PhaseUnits& units, Declara
                             if (variant.wraps)
                             {
                                 if (const auto bail = CheckWrapTarget(*unit->source, field);
-                                    bail != SemaBailKind::kNone)
+                                    bail != SemaBailKind::None)
                                 {
                                     return bail;
                                 }
@@ -390,11 +390,11 @@ void ResolveNominalSignatures(Program& program, const PhaseUnits& units, Declara
                                     "declare-payload",
                                     "Use a `ref enum` for a borrowed payload or store owned "
                                     "data.");
-                                d.facts->place = variant.name + "." + field.name;
-                                if (variant.span.start < variant.span.end &&
-                                    variant.span.end <= unit->source->text.size())
+                                d.m_Facts->m_Place = variant.name + "." + field.name;
+                                if (variant.span.m_Start < variant.span.end &&
+                                    variant.span.end <= unit->source->m_Text.size())
                                 {
-                                    d.facts->origin.push_back({"declaration", unit->source->locate(variant.span),
+                                    d.m_Facts->m_Origin.push_back({"declaration", unit->source->Locate(variant.span),
                                                                "the containing variant is declared here"});
                                 }
                                 return RecordStop(*unit->source, std::move(d));
@@ -408,11 +408,11 @@ void ResolveNominalSignatures(Program& program, const PhaseUnits& units, Declara
                                     "declare-payload",
                                     "Use a `ref enum` for a borrowed payload or store owned "
                                     "data.");
-                                d.facts->place = variant.name + "." + field.name;
-                                if (variant.span.start < variant.span.end &&
-                                    variant.span.end <= unit->source->text.size())
+                                d.m_Facts->m_Place = variant.name + "." + field.name;
+                                if (variant.span.m_Start < variant.span.end &&
+                                    variant.span.end <= unit->source->m_Text.size())
                                 {
-                                    d.facts->origin.push_back({"declaration", unit->source->locate(variant.span),
+                                    d.m_Facts->m_Origin.push_back({"declaration", unit->source->Locate(variant.span),
                                                                "the containing variant is declared here"});
                                 }
                                 return RecordStop(*unit->source, std::move(d));

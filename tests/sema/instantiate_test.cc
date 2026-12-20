@@ -55,7 +55,7 @@ void TestConstruction() {
     const ScopedWorkerContext worker(context);
     (void)InstantiateType(program, &box, nullptr, {Type{"u64"}}, &unit, {});
   }
-  const bool deferred = CurrentThreadBail() == ThreadBailKind::kDeferred;
+  const bool deferred = CurrentThreadBail() == ThreadBailKind::Deferred;
   ClearThreadBail();
   Require(deferred && context.miss_request &&
               context.miss_request->args.at(0).name == "u64" &&
@@ -68,7 +68,7 @@ void TestConstruction() {
           "discard did not poison entire group");
   ClearThreadBail();
   InstantiateType(program, &box, nullptr, {arg}, &unit, {});
-  const bool poisoned = CurrentThreadBail() == ThreadBailKind::kPoisoned;
+  const bool poisoned = CurrentThreadBail() == ThreadBailKind::Poisoned;
   ClearThreadBail();
   Require(poisoned, "reused poisoned instance");
 }
@@ -89,15 +89,15 @@ void TestDeferredBounds() {
   program.traits_final = true;
   RecheckBounds(program, program.deferred_bounds[0]);
   Require(
-      program.deferred_bounds.size() == 1 && unit->source->diagnostics.empty(),
+      program.deferred_bounds.size() == 1 && unit->source->m_Diagnostics.empty(),
       "successful retry deferred again");
 }
 void TestFailureContext() {
   Program program;
   Source source;
   Source caller;
-  source.text = "field";
-  caller.text = "use";
+  source.m_Text = "field";
+  caller.m_Text = "use";
   ClearThreadBail();
   {
     const DeprecatedOwnerGuard owner(&source);
@@ -110,22 +110,22 @@ void TestFailureContext() {
     const VoidResultUse callback(program, caller, {1, 2}, nullptr, nullptr);
     VoidResultUse::Fail(program, source, {2, 3}, ValueRequirement::Field);
   }
-  bool stopped = CurrentThreadBail() == ThreadBailKind::kStop;
+  bool stopped = CurrentThreadBail() == ThreadBailKind::Stop;
   ClearThreadBail();
   Require(stopped && !DeprecatedSuppressGuard::Suppressed() &&
               !DeprecatedOwnerGuard::Owner(),
           "deprecation scope leak");
-  Require(caller.diagnostics.size() == 1 &&
-              caller.diagnostics.at(0).span.start == 1 &&
-              caller.diagnostics[0].related.size() == 1 &&
-              source.diagnostics.empty(),
+  Require(caller.m_Diagnostics.size() == 1 &&
+              caller.m_Diagnostics.at(0).m_Span.m_Start == 1 &&
+              caller.m_Diagnostics[0].m_Related.size() == 1 &&
+              source.m_Diagnostics.empty(),
           "error routed to wrong site");
   ClearThreadBail();
   VoidResultUse::Fail(program, source, {2, 3}, ValueRequirement::Field);
-  stopped = CurrentThreadBail() == ThreadBailKind::kStop;
+  stopped = CurrentThreadBail() == ThreadBailKind::Stop;
   ClearThreadBail();
-  Require(stopped && source.diagnostics.size() == 1 &&
-              source.diagnostics[0].message ==
+  Require(stopped && source.m_Diagnostics.size() == 1 &&
+              source.m_Diagnostics[0].m_Message ==
                   "struct fields cannot have type void",
           "caller context escaped");
 }

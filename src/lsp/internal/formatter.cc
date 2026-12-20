@@ -14,24 +14,24 @@ namespace Agni::lsp {
 std::optional<std::string> Server::Formatted(const Document& document) {
   auto configuration = ReadFormatConfiguration(document.path);
   if (!configuration) {
-    ShowMessage(2, "Agni formatting refused (" + configuration.error().code +
-                       "): " + configuration.error().message);
+    ShowMessage(2, "Agni formatting refused (" + configuration.error().m_Code +
+                       "): " + configuration.error().m_Message);
     return {};
   }
   Source source{DisplayPath(document.path), document.text, {}};
-  auto formatted = FormatSource(source, configuration->options);
+  auto formatted = FormatSource(source, configuration->m_Options);
   if (!formatted) {
-    if (formatted.error().code == "FMT0003") {
+    if (formatted.error().m_Code == "FMT0003") {
       ShowMessage(
           2,
           "Agni formatting refused: the document has syntax the formatter "
           "cannot safely preserve; no edits were made");
-    } else if (formatted.error().code == "FMT0002") {
+    } else if (formatted.error().m_Code == "FMT0002") {
       ShowMessage(2,
-                  "Agni formatting refused: " + formatted.error().message);
+                  "Agni formatting refused: " + formatted.error().m_Message);
     } else {
-      ShowMessage(2, "Agni formatting refused (" + formatted.error().code +
-                         "): " + formatted.error().message);
+      ShowMessage(2, "Agni formatting refused (" + formatted.error().m_Code +
+                         "): " + formatted.error().m_Message);
     }
     return {};
   }

@@ -52,13 +52,13 @@ void VoidResultUse::Fail(const Program& p, Source& source, Span span,
                                   : "this call requires a value type for its "
                                     "result, but received `void`";
   Diagnostic diagnostic{"E0102", message, site->use,
-                        site->caller.locate(site->use)};
+                        site->caller.Locate(site->use)};
   if (site->callback && site->declaration) {
-    diagnostic.related.push_back(
-        {site->declaration->locate(site->callback->span),
+    diagnostic.m_Related.push_back(
+        {site->declaration->Locate(site->callback->span),
          "callable bound declared here"});
   }
-  diagnostic.related.push_back({source.locate(span), std::move(reason)});
+  diagnostic.m_Related.push_back({source.Locate(span), std::move(reason)});
   RecordThreadStop(site->caller, std::move(diagnostic));
 }
 

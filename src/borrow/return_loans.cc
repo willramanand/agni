@@ -309,7 +309,7 @@ const Expr* BorrowChecker::borrow_source_local(const Expr& call, size_t index) {
         borrowed || root->kind == Expr::Borrow || root->kind == Expr::Subslice;
     root = root->args[0].get();
   }
-  if (root->kind != Expr::Name || !root->link_name.empty() ||
+  if (root->kind != Expr::Name || !root->link_name.Empty() ||
       root->symbol < 0 || !(borrowed || root->type.contains_borrow())) {
     return nullptr;
   }
@@ -530,28 +530,28 @@ void BorrowChecker::verify_return(const Value& value, Span span) {
                 "view of self or declare the intended input with `from`."
               : "Return a view of an allowed input or review the result's "
                 "source contract.");
-      auto& facts = *diagnostic.facts;
+      auto& facts = *diagnostic.m_Facts;
       if (certain && root.is_parameter()) {
         for (const auto& input : function.parameters) {
           if (input.symbol == root.symbol() && ValidIdentifier(input.name)) {
-            facts.place = input.name;
+            facts.m_Place = input.name;
             break;
           }
         }
       }
-      facts.origin.push_back({"loan", source.locate(loan.span),
+      facts.m_Origin.push_back({"loan", source.Locate(loan.span),
                               certain
                                   ? "the returned value borrows from here"
                                   : "the returned value may borrow from here"});
-      facts.origin.push_back(
-          {"contract", source.locate(parameter.span),
+      facts.m_Origin.push_back(
+          {"contract", source.Locate(parameter.span),
            receiver_default
                ? "self is the default source of the returned borrow"
                : "the result may borrow from this input"});
       if (function.borrow_sources_more) {
         for (const auto index : *function.borrow_sources_more) {
-          facts.origin.push_back(
-              {"contract", source.locate(function.parameters[index].span),
+          facts.m_Origin.push_back(
+              {"contract", source.Locate(function.parameters[index].span),
                "the result may also borrow from this input"});
         }
       }

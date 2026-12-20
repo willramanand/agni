@@ -11,66 +11,77 @@
 #include "source/Span.hpp"
 #include "utf8.h"
 
-namespace Agni {
+namespace Agni
+{
 
-std::pair<size_t, size_t> Source::position(size_t byte) const {
-  const size_t end = std::min(byte, text.size());
-  size_t line = 1;
-  size_t start = 0;
-  if (!line_starts.empty() && indexed_size == text.size()) {
-    // Last line start <= end; a '\n' at end - 1 starts the line at end, as the
-    // scan below does.
-    auto it = std::upper_bound(line_starts.begin(), line_starts.end(), end);
-    line = static_cast<size_t>(it - line_starts.begin());
-    start = *(it - 1);
-  } else {
-    // Not validated (or text replaced since): diagnostics-only path, scan from
-    // the start.
-    for (size_t i = 0; i < end; ++i) {
-      if (text[i] == '\n') {
-        ++line;
-        start = i + 1;
-      }
+auto Source::Position(size_t byte) const -> std::pair<size_t, size_t>
+{
+    const size_t end = std::min(byte, m_Text.size());
+    size_t line = 1;
+    size_t start = 0;
+    if (!m_LineStarts.empty() && m_IndexedSize == m_Text.size())
+    {
+        // Last line start <= end; a '\n' at end - 1 starts the line at end, as the
+        // scan below does.
+        auto it = std::upper_bound(m_LineStarts.begin(), m_LineStarts.end(), end);
+        line = static_cast<size_t>(it - m_LineStarts.begin());
+        start = *(it - 1);
     }
-  }
-  size_t column = 1;
-  for (size_t i = start; i < end; ++i) {
-    if ((static_cast<unsigned char>(text[i]) & 0xc0) != 0x80) {
-      ++column;
+    else
+    {
+        // Not validated (or text replaced since): diagnostics-only path, scan from
+        // the start.
+        for (size_t i = 0; i < end; ++i)
+        {
+            if (m_Text[i] == '\n')
+            {
+                ++line;
+                start = i + 1;
+            }
+        }
     }
-  }
-  return {line, column};
-}
-void Source::index_lines() {
-  line_starts.assign(1, 0);
-  for (size_t i = 0; i < text.size(); ++i) {
-    if (text[i] == '\n') {
-      line_starts.push_back(static_cast<uint32_t>(i + 1));
+    size_t column = 1;
+    for (size_t i = start; i < end; ++i)
+    {
+        if ((static_cast<unsigned char>(m_Text[i]) & 0xc0) != 0x80)
+        {
+            ++column;
+        }
     }
-  }
-  indexed_size = text.size();
+    return {line, column};
 }
-Location Source::locate(Span span) const {
-  return {path, span, position(span.start), position(span.end)};
+void Source::IndexLines()
+{
+    m_LineStarts.assign(1, 0);
+    for (size_t i = 0; i < m_Text.size(); ++i)
+    {
+        if (m_Text[i] == '\n')
+        {
+            m_LineStarts.push_back(static_cast<uint32_t>(i + 1));
+        }
+    }
+    m_IndexedSize = m_Text.size();
 }
-bool Source::try_validate() {
-  if (text.size() > source_size_limit()) {
-    RecordFailure(*this,
-                  Diagnostic{"E0002",
-                             "source exceeds " + source_size_limit_text(),
-                             {0, 0}, locate({0, 0})});
-    return false;
-  }
-  const auto validation = crux_utf8_validate(
-      reinterpret_cast<const unsigned char*>(text.data()), text.size());
-  if (!validation.valid) {
-    const Span span{validation.error_offset, validation.error_offset + 1};
-    RecordFailure(*this, Diagnostic{"E0001", "source is not valid UTF-8", span,
-                                    locate(span)});
-    return false;
-  }
-  index_lines();
-  return true;
+auto Source::Locate(Span span) const -> Location
+{
+    return {m_Path, span, Position(span.m_Start), Position(span.end)};
+}
+auto Source::TryValidate() -> bool
+{
+    if (m_Text.size() > SourceSizeLimit())
+    {
+        RecordFailure(*this, Diagnostic{"E0002", "source exceeds " + SourceSizeLimitText(), {0, 0}, Locate({0, 0})});
+        return false;
+    }
+    const auto k_Validation = crux_utf8_validate(reinterpret_cast<const unsigned char*>(m_Text.data()), m_Text.size());
+    if (!k_Validation.valid)
+    {
+        const Span k_Span{k_Validation.error_offset, k_Validation.error_offset + 1};
+        RecordFailure(*this, Diagnostic{"E0001", "source is not valid UTF-8", k_Span, Locate(k_Span)});
+        return false;
+    }
+    IndexLines();
+    return true;
 }
 
-}  // namespace Agni
+} // namespace Agni

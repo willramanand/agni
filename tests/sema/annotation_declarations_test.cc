@@ -32,9 +32,9 @@ void Reject(std::string_view body, std::string_view code,
             uint8_t targets) {
   const auto program = CheckModule(body, true);
   const auto& unit = *program.units[0];
-  const auto& error = unit.source->diagnostics.at(0);
-  Require(error.code == code && error.message == message &&
-              error.span.start == start && error.span.end == end,
+  const auto& error = unit.source->m_Diagnostics.at(0);
+  Require(error.m_Code == code && error.m_Message == message &&
+              error.m_Span.m_Start == start && error.m_Span.end == end,
           "annotation diagnostic changed");
   const auto& tag = unit.module.structures.at(0);
   Require(tag.poisoned && tag.meta_annotation_targets == targets,

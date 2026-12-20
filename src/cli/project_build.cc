@@ -286,7 +286,7 @@ std::expected<void, project::Error> BuildPlan::ResolveProfile() {
   } else if (!fuzz && fuzzer_set) {
     return std::unexpected(project::Error(
         "PKG0001", "fuzzer sanitizer sets build only through `" +
-                       std::string(Agni::tool_name) + " fuzz MODULE::FN`"));
+                       std::string(Agni::k_ToolName) + " fuzz MODULE::FN`"));
   }
   // The key the compiler derives for a fuzzer build (D516), for the in-process
   // no-op check.
@@ -308,7 +308,7 @@ std::expected<void, project::Error> BuildPlan::ResolveProfile() {
       for (const auto& name : test_modules) {
         joined += name + '\n';
       }
-      sanitize_key += ":" + Agni::fingerprint(joined).substr(0, 16);
+      sanitize_key += ":" + Agni::Fingerprint(joined).substr(0, 16);
     }
   }
   return {};
@@ -489,7 +489,7 @@ std::optional<InProcessHit> BuildPlan::CheckCachedBuild(
   }
   auto [out, err] = Agni::noop_hit_report(
       request, build.json, build.selected.name, hit->output,
-      options.diagnostics.value_or(Agni::DiagnosticVersion::v11));
+      options.diagnostics.value_or(Agni::DiagnosticVersion::V11));
   if (options.build.explain_cache && !noop_explain.empty()) {
     err += noop_explain;
   }
@@ -526,7 +526,7 @@ std::expected<void, project::Error> BuildPlan::ProbeCache(CompileResult& out) {
         build.profile_chain.empty()
             ? std::string(options.build.release ? "release" : "dev")
             : build.profile_chain.front();
-    std::cerr << '[' << Agni::tool_name << "] target=" << build.selected.name
+    std::cerr << '[' << Agni::k_ToolName << "] target=" << build.selected.name
               << " profile=" << effective_profile << " opt=" << opt
               << " debug=" << debug_level << " lto=" << lto_mode << '\n';
   }
@@ -561,7 +561,7 @@ std::expected<void, project::Error> BuildPlan::ProbeCache(CompileResult& out) {
       if (options.verbose && !build.json) {
         const std::lock_guard<std::mutex> lock(build.transport.verbose_mu);
         const Agni::progress::Hold quiet_progress;
-        std::cerr << '[' << Agni::tool_name
+        std::cerr << '[' << Agni::k_ToolName
                   << "] cache hit (no-op): " << task.destination.string()
                   << '\n';
       }
@@ -597,7 +597,7 @@ std::expected<void, project::Error> BuildPlan::InvokeCompiler(
       command.insert(
           command.end(),
           {"--diagnostics-version",
-           *options.diagnostics == Agni::DiagnosticVersion::v12 ? "1.2"
+           *options.diagnostics == Agni::DiagnosticVersion::V12 ? "1.2"
                                                                 : "1.1"});
     }
   }
@@ -743,8 +743,8 @@ std::expected<void, project::Error> BuildPlan::InvokeCompiler(
 
 std::expected<void, project::Error> BuildPlan::PublishAndRun(
     CompileResult& out) const {
-  if (out.compiler->exit_code) {
-    out.exit_code = out.compiler->exit_code;
+  if (out.compiler->m_ExitCode) {
+    out.exit_code = out.compiler->m_ExitCode;
     return {};
   }
   if (const auto ok = publication.Publish(

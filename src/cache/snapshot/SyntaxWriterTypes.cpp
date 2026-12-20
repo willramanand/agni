@@ -110,10 +110,10 @@ void AstEncoder::WriteType(const Type& t) {
   if (t.length != 0) {
     flags |= (1u << 5);
   }
-  if (!t.length_text.empty()) {
+  if (!t.length_text.Empty()) {
     flags |= (1u << 6);
   }
-  if (!t.spelling.empty()) {
+  if (!t.spelling.Empty()) {
     flags |= (1u << 7);
   }
   if (t.length_expr) {
@@ -134,21 +134,21 @@ void AstEncoder::WriteType(const Type& t) {
   if (t.params) {
     flags |= (1u << 13);
   }
-  if (!t.parameter_scope.empty()) {
+  if (!t.parameter_scope.Empty()) {
     flags |= (1u << 14);
   }
   w.WriteU16(flags);
   w.WriteString(t.name.str());
-  if (!t.parameter_scope.empty()) {
+  if (!t.parameter_scope.Empty()) {
     w.WriteString(t.parameter_scope);
   }
   if (t.length != 0) {
     w.WriteVarUint(t.length);
   }
-  if (!t.length_text.empty()) {
+  if (!t.length_text.Empty()) {
     w.WriteString(t.length_text);
   }
-  if (!t.spelling.empty()) {
+  if (!t.spelling.Empty()) {
     w.WriteString(t.spelling);
   }
   if (t.length_expr) {

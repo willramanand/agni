@@ -32,12 +32,12 @@ void OutputGuard::IndexRequiredInputs() {
   add_always(request_.source_plan_path);
   add_always(request_.file_export.selector);
   if (plan_) {
-    for (const auto& [id, package] : plan_->packages) {
+    for (const auto& [id, package] : plan_->m_Packages) {
       (void)id;
-      add_always(package.entry);
+      add_always(package.m_Entry);
     }
   }
-  add_always(program_.units.front()->source->path);
+  add_always(program_.units.front()->source->m_Path);
 }
 void OutputGuard::Probe(GuardEntry& entry) {
   if (!entry.probed) {
@@ -112,7 +112,7 @@ bool OutputGuard::MatchesLoadedInput(const fs::path& destination,
     for (std::size_t i = 0; i < program_.units.size(); ++i) {
       const auto& unit = *program_.units[i];
       if (i != 0) {
-        inputs_by_size_[unit.source->text.size()].push_back({i, std::nullopt});
+        inputs_by_size_[unit.source->m_Text.size()].push_back({i, std::nullopt});
       }
       for (std::size_t j = 0; j < unit.embedded.size(); ++j) {
         inputs_by_size_[unit.embedded[j].bytes.size()].push_back({i, j});
@@ -126,7 +126,7 @@ bool OutputGuard::MatchesLoadedInput(const fs::path& destination,
   for (auto& input : bucket->second) {
     const auto& unit = *program_.units[input.unit];
     const auto& path = input.embedded ? unit.embedded[*input.embedded].path
-                                      : unit.source->path;
+                                      : unit.source->m_Path;
     if (!input.probed) {
       input.probed = true;
       input.id = GetFileIdentity(path);

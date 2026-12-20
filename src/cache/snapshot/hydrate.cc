@@ -360,7 +360,7 @@ bool HydratePackageSnapshotUnits(
         upstream_states,
     bool require_surface_match, int64_t now_ns) {
   std::unordered_map<std::string, Digest> verified_std;
-  const auto& std_root = shipped_std_root();
+  const auto& std_root = ShippedStdRoot();
   if (snapshot.package_id.empty() || snapshot.bundle.units.empty() ||
       std_root.empty() ||
       !PackageInputsFresh(snapshot, std_root, package_root, now_ns,
@@ -388,13 +388,13 @@ bool HydratePackageSnapshotUnits(
   std::set<std::tuple<std::string, std::string, std::string, std::string>>
       seen_routes;
   for (const auto& route : hydration->export_routes) {
-    seen_routes.emplace(route.from_module, route.symbol_name,
-                        route.target_module, route.target_symbol);
+    seen_routes.emplace(route.m_FromModule, route.m_SymbolName,
+                        route.m_TargetModule, route.m_TargetSymbol);
   }
   for (const auto& route : snapshot.bundle.export_routes) {
     if (seen_routes
-            .emplace(route.from_module, route.symbol_name, route.target_module,
-                     route.target_symbol)
+            .emplace(route.m_FromModule, route.m_SymbolName, route.m_TargetModule,
+                     route.m_TargetSymbol)
             .second) {
       hydration->export_routes.push_back(route);
     }

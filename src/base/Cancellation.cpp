@@ -4,34 +4,51 @@
 #include <functional>
 #include <utility>
 
-namespace Agni {
+namespace Agni
+{
 
-namespace {
-thread_local const std::atomic<bool>* cancellation = nullptr;
-thread_local std::function<void()> poll_observer;
-}  // namespace
-PollObserver::PollObserver(std::function<void()> observer) {
-  poll_observer = std::move(observer);
+namespace
+{
+thread_local const std::atomic<bool>* g_Cancellation = nullptr;
+thread_local std::function<void()> g_PollObserver;
+} // namespace
+PollObserver::PollObserver(std::function<void()> observer)
+{
+    g_PollObserver = std::move(observer);
 }
-PollObserver::~PollObserver() { poll_observer = nullptr; }
-CancellationScope::CancellationScope(const std::atomic<bool>* flag)
-    : previous_(std::exchange(cancellation, flag)) {}
-CancellationScope::~CancellationScope() { cancellation = previous_; }
-bool PollCancellationNonThrowing() {
-  if (poll_observer) {
-    auto observer = std::move(poll_observer);
-    poll_observer = nullptr;
-    struct Restore {
-      std::function<void()>& observer;
-      ~Restore() { poll_observer = std::move(observer); }
-    } restore{observer};
-    observer();
-  }
-  return cancellation && cancellation->load(std::memory_order_relaxed);
+PollObserver::~PollObserver()
+{
+    g_PollObserver = nullptr;
+}
+CancellationScope::CancellationScope(const std::atomic<bool>* flag) : m_Previous(std::exchange(g_Cancellation, flag))
+{
+}
+CancellationScope::~CancellationScope()
+{
+    g_Cancellation = m_Previous;
+}
+auto PollCancellationNonThrowing() -> bool
+{
+    if (g_PollObserver)
+    {
+        auto observer = std::move(g_PollObserver);
+        g_PollObserver = nullptr;
+        struct Restore
+        {
+            std::function<void()>& m_Observer;
+            ~Restore()
+            {
+                g_PollObserver = std::move(m_Observer);
+            }
+        } restore{observer};
+        observer();
+    }
+    return g_Cancellation && g_Cancellation->load(std::memory_order_relaxed);
 }
 
-bool CancellationBound() {
-  return cancellation != nullptr || poll_observer != nullptr;
+auto CancellationBound() -> bool
+{
+    return g_Cancellation != nullptr || g_PollObserver != nullptr;
 }
 
-}  // namespace Agni
+} // namespace Agni

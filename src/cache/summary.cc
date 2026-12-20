@@ -75,8 +75,8 @@ Digest SummarySourceKey(const Digest& secret, std::string_view context,
   Hasher hasher(secret);
   hasher.Update("crux-summary-source-1\n");
   hasher.Update(std::to_string(context.size()) + "\n").Update(context);
-  hasher.Update(std::to_string(source.path.size()) + "\n").Update(source.path);
-  hasher.Update(std::to_string(source.text.size()) + "\n").Update(source.text);
+  hasher.Update(std::to_string(source.m_Path.size()) + "\n").Update(source.m_Path);
+  hasher.Update(std::to_string(source.m_Text.size()) + "\n").Update(source.m_Text);
   return hasher.GetDigest();
 }
 
@@ -102,7 +102,7 @@ namespace {
 Digest UnitSelfCtxKey(const Digest& secret, const Unit& unit) {
   Hasher hasher(secret);
   hasher.Update("crux-sdep-self-key-1\n");
-  const std::string& p = unit.source ? unit.source->path : std::string{};
+  const std::string& p = unit.source ? unit.source->m_Path : std::string{};
   hasher.Update(std::to_string(p.size()) + '\n').Update(p);
   return hasher.GetDigest();
 }
@@ -114,7 +114,7 @@ Digest UnitSelfInputsVal(const Program& program, size_t index) {
   auto put = [&](std::string_view sv) {
     hasher.Update(std::to_string(sv.size()) + '\n').Update(sv);
   };
-  put(unit.source ? unit.source->path : std::string_view{});
+  put(unit.source ? unit.source->m_Path : std::string_view{});
   put(unit.package_id);
   put(unit.runtime_path);
   put(unit.module.name);
@@ -297,7 +297,7 @@ std::vector<Span> BodySummaries::SkippedBodies(const Source& source) const {
   // Function order need not be source order; overlapping or out-of-file spans
   // make the loader's LexSkipping refuse them (a full parse follows).
   std::sort(spans.begin(), spans.end(),
-            [](const Span& a, const Span& b) { return a.start < b.start; });
+            [](const Span& a, const Span& b) { return a.m_Start < b.m_Start; });
   return spans;
 }
 
@@ -714,7 +714,7 @@ SummaryFile CollectSummaries(const Program& program,
       reject("tainted");
       continue;
     }
-    if (inputs[index].size() != kHashSize) {
+    if (inputs[index].size() != k_HashSize) {
       reject("invalid_input");
       continue;
     }
@@ -778,8 +778,8 @@ SummaryFile CollectSummaries(const Program& program,
       } else if (f.body_portable && f.body) {
         body = f.body->span;
       }
-      if (body.start < body.end && body.end <= kSummaryOffsetLimit) {
-        function.body_start = static_cast<uint32_t>(body.start);
+      if (body.m_Start < body.end && body.end <= kSummaryOffsetLimit) {
+        function.body_start = static_cast<uint32_t>(body.m_Start);
         function.body_end = static_cast<uint32_t>(body.end);
       }
       unit.functions.push_back(std::move(function));

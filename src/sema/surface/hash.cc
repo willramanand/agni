@@ -175,7 +175,7 @@ Digest unit_surface_key(const Program& program, size_t unit) {
   };
   put(here.module.name);
   put(here.package_id);
-  put(here.source ? here.source->path : std::string_view{});
+  put(here.source ? here.source->m_Path : std::string_view{});
   return hasher.GetDigest();
 }
 
@@ -291,7 +291,7 @@ std::expected<void, std::string> PrepareUnitSurface(
   }
   out.split = *split_res;
   out.replace_bit = ComputeModuleReplaceBit(module);
-  out.fp = {fingerprint(surface), surface.size()};
+  out.fp = {Fingerprint(surface), surface.size()};
   const auto reexports_res = imported_symbol_identities(program, at, true);
   if (!reexports_res) {
     out.error = reexports_res.error();
@@ -490,7 +490,7 @@ interface_surface_hash(const Program& program, size_t unit) {
     const auto& here = *program.units[at];
     const auto& module = here.module;
     const auto surface = interface_text(module);
-    surfaces.interface_fingerprints[at] = {fingerprint(surface),
+    surfaces.interface_fingerprints[at] = {Fingerprint(surface),
                                            surface.size()};
     const auto split_res = ComputeUnitSplitSurfaceHash(program, at);
     if (!split_res) {

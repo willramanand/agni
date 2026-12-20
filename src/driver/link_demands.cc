@@ -90,10 +90,10 @@ bool ValidateDeclaredLinkLibraries(const Program& program) {
       program.units.empty() ? nullptr : program.units[0]->source;
   auto fail_at = [&](const Unit& unit, std::string message, Span span) -> bool {
     RecordFailure(*unit.source, Diagnostic{"E0801", std::move(message), span,
-                                           unit.source->locate(span)});
+                                           unit.source->Locate(span)});
     if (root_source && unit.source != root_source &&
-        !unit.source->diagnostics.empty()) {
-      root_source->diagnostics.push_back(unit.source->diagnostics.back());
+        !unit.source->m_Diagnostics.empty()) {
+      root_source->m_Diagnostics.push_back(unit.source->m_Diagnostics.back());
     }
     return false;
   };

@@ -26,7 +26,7 @@ DeclarationIndex::DeclarationIndex(const Program& program) {
   for (auto& u : program.units) {
     units_by_name_[u->module.name].push_back(u.get());
     if (u->shipped_std) {
-      if (u->module.name == fast_math_module) {
+      if (u->module.name == k_FastMathModule) {
         fast_math_owner_ = &u->module;
       }
       for (size_t i = 0; i < arch_modules.size(); ++i) {

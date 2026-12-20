@@ -29,8 +29,8 @@ void TestBindings() {
   auto unit = testing::ParseModule("", "test", false);
   FunctionContext local;
   Source source;
-  source.path = "buffer.agni";
-  source.text = "var value: u32";
+  source.m_Path = "buffer.agni";
+  source.m_Text = "var value: u32";
   BodySymbols symbols(program, *unit, source, local.scopes);
   GlobalDeclaration foreign;
   foreign.name = "imported";
@@ -51,19 +51,19 @@ void TestBindings() {
   local.scopes.Push();
   const int id = symbols.Bind("value", Type{"u32"}, true, {0, 14});
   const auto* declaration = symbols.DeclarationFor(id);
-  Require(id == 2 && declaration && declaration->target == source.path &&
-              declaration->declaration.start == 4 &&
+  Require(id == 2 && declaration && declaration->target == source.m_Path &&
+              declaration->declaration.m_Start == 4 &&
               declaration->detail == "var value: u32",
           "local symbol had wrong span or hover detail");
   Require(index.references.size() == 1 &&
-              index.references[0].file == source.path &&
-              index.references[0].span.start == 4,
+              index.references[0].file == source.m_Path &&
+              index.references[0].span.m_Start == 4,
           "reference did not use override buffer");
   ClearThreadBail();
   symbols.Bind("value", Type{"u32"}, false, {4, 9});
-  const bool failed = CurrentThreadBail() == ThreadBailKind::kStop;
+  const bool failed = CurrentThreadBail() == ThreadBailKind::Stop;
   ClearThreadBail();
-  Require(failed && source.diagnostics.at(0).code == "E0101" &&
+  Require(failed && source.m_Diagnostics.at(0).m_Code == "E0101" &&
               symbols.NextId() == 3 &&
               local.scopes.Current().at("value").id == id,
           "duplicate binding replaced original or consumed ID");
@@ -94,9 +94,9 @@ void TestBudgets() {
   Require(symbols.FreshId({}) == INT32_MAX - 1, "last serial ID rejected");
   ClearThreadBail();
   (void)symbols.FreshId({});
-  const bool failed = CurrentThreadBail() == ThreadBailKind::kStop;
+  const bool failed = CurrentThreadBail() == ThreadBailKind::Stop;
   ClearThreadBail();
-  Require(failed && source.diagnostics.at(0).code == "E0002" &&
+  Require(failed && source.m_Diagnostics.at(0).m_Code == "E0002" &&
               symbols.NextId() == INT32_MAX,
           "serial exhaustion wrapped");
   BodyResult result;
@@ -111,12 +111,12 @@ void TestBudgets() {
     Require(symbols.FreshId({}) == 20, "worker ignored private interval");
     Require(symbols.FreshId({}) == -1, "worker exhaustion returned valid id");
   }
-  const bool deferred = CurrentThreadBail() == ThreadBailKind::kDeferred;
+  const bool deferred = CurrentThreadBail() == ThreadBailKind::Deferred;
   ClearThreadBail();
   Require(deferred && context.defer_non_instance &&
               result.symbol_budget_exhausted &&
               result.next_local_symbol == 21 && symbols.NextId() == INT32_MAX &&
-              source.diagnostics.size() == 1,
+              source.m_Diagnostics.size() == 1,
           "worker exhaustion touched the serial table");
 }
 }  // namespace

@@ -131,10 +131,10 @@ void TestLinearScope() {
     }
     RejectLinearArrays(program, source, array, {});
   }
-  const bool rejected = CurrentThreadBail() == ThreadBailKind::kStop;
+  const bool rejected = CurrentThreadBail() == ThreadBailKind::Stop;
   ClearThreadBail();
-  Require(rejected && source.diagnostics.size() == 1 &&
-              source.diagnostics[0].code == "E0901",
+  Require(rejected && source.m_Diagnostics.size() == 1 &&
+              source.m_Diagnostics[0].m_Code == "E0901",
           "lost linear array diagnostic");
   Require(!program.type_parameters && !UninitLinearArrayScope::Enabled() &&
               !HoldsLinearParameter(program, array),

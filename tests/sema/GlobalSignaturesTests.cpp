@@ -26,7 +26,7 @@ void CheckForeignRecovery()
     const auto k_Program = testing::CheckModule("extern C let bad:bool; extern C let count:i32; static N:i32=2;", true);
     const auto& unit = *k_Program.units.front();
     const auto& globals = unit.module.globals;
-    Require(unit.source->diagnostics.front().code == "E0609" && globals.at(0).poisoned && !globals.at(1).poisoned &&
+    Require(unit.source->m_Diagnostics.front().m_Code == "E0609" && globals.at(0).poisoned && !globals.at(1).poisoned &&
                 globals.at(1).link_name == "count" && globals.at(1).type.name == "i32" && globals.at(2).unit == 0 &&
                 globals.at(2).type.name == "i32",
             "foreign storage failure prevented later signatures");
@@ -44,7 +44,7 @@ void CheckImportOwnership()
     BodySymbols symbols(program, unit, *unit.source, scopes);
     BindImportedStatics(program, unit, symbols);
     Require(scopes.ModuleScope().size() == 1 && scopes.ModuleScope().at("alias").type.name == "i32" &&
-                symbols.GlobalFor(0) == &globals.at(0) && unit.source->diagnostics.empty(),
+                symbols.GlobalFor(0) == &globals.at(0) && unit.source->m_Diagnostics.empty(),
             "static import lost its defining declaration or bound a poisoned or "
             "unrelated symbol");
 }
@@ -61,7 +61,7 @@ void CheckBoundQueueLifetime()
                                             Span{2, 3});
     ResolvePendingSignatureBounds(program);
     Require(program.instance_bounds_ready && program.instance_bound_checks.empty() &&
-                program.alias_bound_checks.empty() && unit.source->diagnostics.empty(),
+                program.alias_bound_checks.empty() && unit.source->m_Diagnostics.empty(),
             "pending checks did not drain after conformance registration");
 }
 } // namespace

@@ -93,7 +93,7 @@ fs::path Materialize(const fs::path& root, StatIndex& stat_index,
   if (auto wr = TryWriteWholeFile(staged_fallback, bytes); !wr) {
     RecordFailure(source,
                   Diagnostic{"E9000", wr.error(), {0, 0},
-                             source.locate({0, 0})});
+                             source.Locate({0, 0})});
     return {};
   }
   return staged_fallback;
@@ -129,7 +129,7 @@ LinkRuntime::LinkRuntime(const FileRequest& file_request,
     if (!vendor_dir_res) {
       RecordFailure(source,
                     Diagnostic{"E9000", vendor_dir_res.error(), {0, 0},
-                               source.locate({0, 0})});
+                               source.Locate({0, 0})});
       ok = false;
       return;
     }
@@ -138,10 +138,10 @@ LinkRuntime::LinkRuntime(const FileRequest& file_request,
     vendor_dir.clear();
   }
   vendored = VendorLinkInputs(vendor_needed, vendor_dir);
-  if (!vendored.error.empty()) {
+  if (!vendored.m_Error.empty()) {
     RecordFailure(source,
-                  Diagnostic{"E9002", "cannot link vendored C: " + vendored.error,
-                             {0, 0}, source.locate({0, 0})});
+                  Diagnostic{"E9002", "cannot link vendored C: " + vendored.m_Error,
+                             {0, 0}, source.Locate({0, 0})});
     ok = false;
     return;
   }
@@ -177,7 +177,7 @@ LinkRuntime::LinkRuntime(const FileRequest& file_request,
   for (const auto& system : link_demands.system_links) {
     add_system_link(system);
   }
-  for (const auto& vlib : vendored.libs) {
+  for (const auto& vlib : vendored.m_Libs) {
     for (const auto system :
          VendorArchiveSystemLinks(vlib, file_plan.selected->os)) {
       add_system_link(system);

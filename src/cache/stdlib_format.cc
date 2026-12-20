@@ -21,14 +21,14 @@ constexpr std::string_view kObjMetaHeader = "crux-std-obj-1\n";
 constexpr std::string_view kObjMetaMacDomain = "crux-std-obj-mac-1\n";
 constexpr std::string_view kCalleesHeader = "crux-std-callees-1\n";
 constexpr std::string_view kCalleesMacDomain = "crux-std-callees-mac-1\n";
-constexpr size_t kHexSize = 2 * kHashSize;
+constexpr size_t kHexSize = 2 * k_HashSize;
 
 std::optional<Digest> ParseHex64(std::string_view text) {
   if (text.size() != kHexSize) {
     return std::nullopt;
   }
   Digest out{};
-  for (size_t i = 0; i < kHashSize; ++i) {
+  for (size_t i = 0; i < k_HashSize; ++i) {
     unsigned val = 0;
     for (size_t j = 0; j < 2; ++j) {
       const char c = text[2 * i + j];

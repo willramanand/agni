@@ -59,7 +59,7 @@ std::expected<int, SummaryStale> EmitObjects(FileSession& session,
   // one LLVM context per CGU.
   const auto fail = [&](std::string code, std::string message) -> int {
     RecordFailure(source, Diagnostic{std::move(code), std::move(message),
-                                     {0, 0}, source.locate({0, 0})});
+                                     {0, 0}, source.Locate({0, 0})});
     return 1;
   };
   session.active = "code_generation";
@@ -72,7 +72,7 @@ std::expected<int, SummaryStale> EmitObjects(FileSession& session,
     }
     return fail("E9000", planned_cgus.error().message);
   }
-  if (!source.diagnostics.empty()) {
+  if (!source.m_Diagnostics.empty()) {
     return 1;
   }
   const auto cgus = std::move(*planned_cgus);
@@ -115,7 +115,7 @@ std::expected<int, SummaryStale> EmitObjects(FileSession& session,
     const auto api_res = TryGetLlvmApi();
     if (!api_res) {
       RecordFailure(source, Diagnostic{"E9000", api_res.error(), {0, 0},
-                                       source.locate({0, 0})});
+                                       source.Locate({0, 0})});
       return false;
     }
     emit_obj_fatal.emplace(**api_res);
@@ -125,7 +125,7 @@ std::expected<int, SummaryStale> EmitObjects(FileSession& session,
                                "LLVM object generation failed: no LLVM target "
                                "for " +
                                    std::string(file_plan.triple),
-                               {0, 0}, source.locate({0, 0})});
+                               {0, 0}, source.Locate({0, 0})});
       return false;
     }
     llvm_ready = true;
@@ -150,7 +150,7 @@ std::expected<int, SummaryStale> EmitObjects(FileSession& session,
           const auto& d = *fast.diagnostic;
           const Source& loc_src = d.source ? *d.source : source;
           RecordFailure(source, Diagnostic{d.code, d.message, d.span,
-                                           loc_src.locate(d.span)});
+                                           loc_src.Locate(d.span)});
           return 1;
         }
         return fail("E9000", fast.fallback_reason);
@@ -188,7 +188,7 @@ std::expected<int, SummaryStale> EmitObjects(FileSession& session,
       if (failure == lowering::LowerFailureKind::Diagnostic) {
         const Source& loc_src = diag.source ? *diag.source : source;
         RecordFailure(source, Diagnostic{diag.code, diag.message, diag.span,
-                                         loc_src.locate(diag.span)});
+                                         loc_src.Locate(diag.span)});
         return 1;
       }
       return fail("E9000", lowered.error());
@@ -250,7 +250,7 @@ std::expected<int, SummaryStale> EmitObjects(FileSession& session,
     }
   }
   progress::stop();
-  source.report(file_request.json, session.checks, "build", file_request.target,
+  source.Report(file_request.json, session.checks, "build", file_request.target,
                 std::cout, std::cerr, false, file_request.version);
   if (!file_request.json) {
     std::cout << "Emitted " << cgus.cgus.size() << " object(s) to "

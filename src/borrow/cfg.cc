@@ -43,7 +43,7 @@ int chain_root(const Expr& e) {
          !at->args.empty() && at->args[0]) {
     at = at->args[0].get();
   }
-  return at->kind == Expr::Name && at->link_name.empty() ? at->symbol : -1;
+  return at->kind == Expr::Name && at->link_name.Empty() ? at->symbol : -1;
 }
 
 namespace {
@@ -66,12 +66,12 @@ void referent_roots(const Expr& e, const std::vector<std::vector<int>>& referent
            !root->args.empty() && root->args[0]) {
       root = root->args[0].get();
     }
-    if (root->kind == Expr::Name && root->link_name.empty() &&
+    if (root->kind == Expr::Name && root->link_name.Empty() &&
         root->symbol >= 0 && root->type.contains_borrow()) {
       add(root->symbol);
     }
   }
-  if (e.kind == Expr::Name && e.link_name.empty() && e.symbol >= 0 &&
+  if (e.kind == Expr::Name && e.link_name.Empty() && e.symbol >= 0 &&
       static_cast<size_t>(e.symbol) < referents.size()) {
     for (const int symbol : referents[static_cast<size_t>(e.symbol)]) {
       add(symbol);

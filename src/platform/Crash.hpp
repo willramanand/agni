@@ -12,29 +12,31 @@
 #include <memory>
 #include <string>
 
-namespace Agni {
+namespace Agni
+{
 // What a fault writes instead of the normal diagnostics output.
-struct CrashEnvelope {
-  // 1 (stdout, --format json) or 2 (stderr, human diagnostics).
-  int fd = 2;
-  // The whole report for a crash (hardware fault, abort).
-  std::string crash;
-  // The report around an LLVM fatal-error reason: fatal_prefix + reason +
-  // fatal_suffix.
-  std::string fatal_prefix, fatal_suffix;
-  // The reason is written as the body of a JSON string (escaped), else with
-  // bytes outside printable ASCII replaced by '?'.
-  bool json = false;
-  // Test-only (AGNI_INTERNAL_IR_FAULT=llvm-fatal-refault): CrashFatalError
-  // faults after its prefix, as if writing the report crashed.
-  bool refault_for_test = false;
+struct CrashEnvelope
+{
+    // 1 (stdout, --format json) or 2 (stderr, human diagnostics).
+    int m_Fd = 2;
+    // The whole report for a crash (hardware fault, abort).
+    std::string m_Crash;
+    // The report around an LLVM fatal-error reason: fatal_prefix + reason +
+    // fatal_suffix.
+    std::string m_FatalPrefix, m_FatalSuffix;
+    // The reason is written as the body of a JSON string (escaped), else with
+    // bytes outside printable ASCII replaced by '?'.
+    bool m_Json = false;
+    // Test-only (AGNI_INTERNAL_IR_FAULT=llvm-fatal-refault): CrashFatalError
+    // faults after its prefix, as if writing the report crashed.
+    bool m_RefaultForTest = false;
 };
 // Exit status after a crash report (EX_SOFTWARE): an ordinary exit, never an
 // exception or signal status, so callers and test harnesses see a failed
 // compile, not a crashed host.
-constexpr int kCrashExitCode = 70;
+constexpr int k_CrashExitCode = 70;
 // Exit status after an LLVM fatal-error report (LLVM's own fatal exit status).
-constexpr int kFatalExitCode = 1;
+constexpr int k_FatalExitCode = 1;
 
 // RAII: from construction to destruction a hardware fault or abort() (Windows:
 // an unhandled SEH exception or SIGABRT from Agni's CRT, with the abort message
@@ -50,61 +52,63 @@ constexpr int kFatalExitCode = 1;
 // parks that thread until the process ends, so exactly one report is written. A
 // fault on the reporting thread itself (the report crashed) ends the process at
 // once with kCrashExitCode.
-class CrashGuard {
- public:
-  explicit CrashGuard(CrashEnvelope envelope);
-  ~CrashGuard();
-  CrashGuard(const CrashGuard&) = delete;
-  CrashGuard& operator=(const CrashGuard&) = delete;
-  CrashGuard(CrashGuard&&) = delete;
-  CrashGuard& operator=(CrashGuard&&) = delete;
+class CrashGuard
+{
+public:
+    explicit CrashGuard(CrashEnvelope envelope);
+    ~CrashGuard();
+    CrashGuard(const CrashGuard&) = delete;
+    auto operator=(const CrashGuard&) -> CrashGuard& = delete;
+    CrashGuard(CrashGuard&&) = delete;
+    auto operator=(CrashGuard&&) -> CrashGuard& = delete;
 
-  // RAII, on a worker thread while a CrashGuard is active on another thread
-  // (P1c 13): puts the calling thread under the guard. POSIX: installs a
-  // per-thread alternate signal stack (signal stacks are per thread, handlers
-  // per process), restored on exit.
-  class ThreadScope {
-   public:
-    ThreadScope();
-    ~ThreadScope();
-    ThreadScope(const ThreadScope&) = delete;
-    ThreadScope& operator=(const ThreadScope&) = delete;
-    ThreadScope(ThreadScope&&) = delete;
-    ThreadScope& operator=(ThreadScope&&) = delete;
+    // RAII, on a worker thread while a CrashGuard is active on another thread
+    // (P1c 13): puts the calling thread under the guard. POSIX: installs a
+    // per-thread alternate signal stack (signal stacks are per thread, handlers
+    // per process), restored on exit.
+    class ThreadScope
+    {
+    public:
+        ThreadScope();
+        ~ThreadScope();
+        ThreadScope(const ThreadScope&) = delete;
+        auto operator=(const ThreadScope&) -> ThreadScope& = delete;
+        ThreadScope(ThreadScope&&) = delete;
+        auto operator=(ThreadScope&&) -> ThreadScope& = delete;
 
-   private:
+    private:
 #ifdef _WIN32
-    bool previous_ = false;
+        bool m_Previous = false;
 #else
-    struct Stack;
-    std::unique_ptr<Stack> stack_;
+        struct Stack;
+        std::unique_ptr<Stack> stack_;
 #endif
-  };
+    };
 
- private:
-  CrashEnvelope envelope_;
-  struct Saved;
-  std::unique_ptr<Saved> saved_;
+private:
+    CrashEnvelope m_Envelope;
+    struct Saved;
+    std::unique_ptr<Saved> m_Saved;
 };
 // LLVMFatalErrorHandler (installed by LlvmFatalScope, backend/llvm/emit.h):
 // writes the active guard's fatal envelope around `reason` and exits with
 // kFatalExitCode. Without a guard it writes "agni: LLVM fatal error: <reason>"
 // to stderr. Never returns: LLVM would abort() after a returning handler.
 // Allocation-free: the reason is escaped through a fixed buffer.
-[[noreturn]] void CrashFatalError(const char* reason) noexcept;
+[[noreturn]]
+void CrashFatalError(const char* reason) noexcept;
 // Writes `reason` (null = empty) as the body of a JSON string (`json`: quote,
 // backslash and control bytes escaped) or plain (control bytes -> '?'); bytes
 // above 0x7e become '?' in both. Calls `write` with chunks of at most 256
 // bytes; allocates nothing.
-using FatalReasonWriter = void (*)(void* context, const char* data,
-                                   std::size_t size);
-void EscapeFatalReason(const char* reason, bool json, FatalReasonWriter write,
-                       void* context);
+using FatalReasonWriter = void (*)(void* context, const char* data, std::size_t size);
+void EscapeFatalReason(const char* reason, bool json, FatalReasonWriter write, void* context);
 // Test-only fault (AGNI_INTERNAL_IR_FAULT=llvm-crash): Windows
 // RaiseException(ACCESS_VIOLATION), POSIX raise(SIGSEGV). Returns only if no
 // handler ends the process.
 void RaiseCrashForTest();
 // Test-only abort (AGNI_INTERNAL_IR_FAULT=llvm-abort): std::abort() inside the
 // guard.
-[[noreturn]] void AbortForTest();
-}  // namespace Agni
+[[noreturn]]
+void AbortForTest();
+} // namespace Agni

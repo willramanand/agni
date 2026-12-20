@@ -428,12 +428,12 @@ UnitBodyRecheckOutcome recheck_non_root_bodies(Program& program, const std::vect
     }
 
     auto& root = *program.units[0]->source;
-    const size_t root_start = root.diagnostics.size();
+    const size_t root_start = root.m_Diagnostics.size();
     std::vector<std::pair<const Source*, size_t>> starts;
     starts.reserve(program.units.size());
     for (const auto& unit : program.units)
     {
-        starts.emplace_back(unit->source, unit->source->diagnostics.size());
+        starts.emplace_back(unit->source, unit->source->m_Diagnostics.size());
     }
 
     // The warm driver requests samples. Direct callers may omit either one.
@@ -464,10 +464,10 @@ UnitBodyRecheckOutcome recheck_non_root_bodies(Program& program, const std::vect
     bool hit_budget = false;
     for (const size_t u : ordered_dirty)
     {
-        for (const auto& d : program.units[u]->source->diagnostics)
+        for (const auto& d : program.units[u]->source->m_Diagnostics)
         {
             any_dirty_diag = true;
-            if (d.code == "E0002")
+            if (d.m_Code == "E0002")
             {
                 hit_budget = true;
             }
@@ -491,8 +491,8 @@ UnitBodyRecheckOutcome recheck_non_root_bodies(Program& program, const std::vect
             out.fallback_full = true;
             return out;
         }
-        merge_diagnostics(root, root_start, starts);
-        spell_item_paths(program, root, root_start);
+        MergeDiagnostics(root, root_start, starts);
+        SpellItemPaths(program, root, root_start);
         rollback();
         out.syntax_or_check_error = true;
         return out;
@@ -505,12 +505,12 @@ UnitBodyRecheckOutcome recheck_non_root_bodies(Program& program, const std::vect
     {
         *borrow_ms_out = std::chrono::duration<double, std::milli>(Clock::now() - borrow_t0).count();
     }
-    if (borrow_stopped || root.diagnostics.size() > root_start)
+    if (borrow_stopped || root.m_Diagnostics.size() > root_start)
     {
         bool borrow_budget = false;
-        for (size_t i = root_start; i < root.diagnostics.size(); ++i)
+        for (size_t i = root_start; i < root.m_Diagnostics.size(); ++i)
         {
-            if (root.diagnostics[i].code == "E0002")
+            if (root.m_Diagnostics[i].m_Code == "E0002")
             {
                 borrow_budget = true;
                 break;
@@ -519,7 +519,7 @@ UnitBodyRecheckOutcome recheck_non_root_bodies(Program& program, const std::vect
         rollback();
         if (borrow_budget)
         {
-            root.diagnostics.resize(root_start);
+            root.m_Diagnostics.resize(root_start);
             out.fallback_full = true;
         }
         else

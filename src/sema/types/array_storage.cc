@@ -46,7 +46,7 @@ bool HoldsLinearParameter(
     const auto& facts = LookupTypeFacts(program, type, ephemeral);
     if (facts.parameter_free) {
       return facts.caps
-          .linear;  // DF.4a: a `linear struct` value (or one holding it)
+          .m_Linear;  // DF.4a: a `linear struct` value (or one holding it)
     }
   }
   if (type.contains_linear()) {
@@ -155,7 +155,7 @@ void CheckArrayResult(const Program& program, Source& source, const Type& type,
         std::make_unique<std::unordered_map<uint64_t, TypeFacts>>();
   }
   TypeFacts ephemeral;
-  if (LookupTypeFacts(program, *type.element, ephemeral).caps.results) {
+  if (LookupTypeFacts(program, *type.element, ephemeral).caps.m_Results) {
     RecordThreadStop(source, "E0301",
                      "an array element cannot hold a result: handle each "
                      "result where it is made",

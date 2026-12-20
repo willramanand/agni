@@ -66,7 +66,7 @@ PtrLookup PtrLookup::BuildFiltered(
     auto index_nominal_name = [&](const std::string& nm) {
       p.nominal_to_mod.emplace(nm, mname);
       if (!u.shipped_std) {
-        const std::string disp = NormalizeDisplayDots(display_name(nm));
+        const std::string disp = NormalizeDisplayDots(DisplayName(nm));
         if (disp != nm) {
           p.nominal_to_mod.try_emplace(disp, mname);
         }

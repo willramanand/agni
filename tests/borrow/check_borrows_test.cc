@@ -47,12 +47,12 @@ void Run(const Case& test, bool dense) {
   unit.storage = std::make_unique<Source>();
   unit.source = unit.storage.get();
   auto& source = *unit.source;
-  source.text = test.text;
-  source.path = "flow.agni";
+  source.m_Text = test.text;
+  source.m_Path = "flow.agni";
   unit.module = Parse(source, Lex(source));
   program.order.push_back(0);
   check(program, false);
-  Require(source.diagnostics.empty(), "before borrowing");
+  Require(source.m_Diagnostics.empty(), "before borrowing");
   BorrowFacts facts;
   uint64_t work = 0;
   const bool stopped = !TryCheckBorrows(program, work, false, &facts);
@@ -60,17 +60,17 @@ void Run(const Case& test, bool dense) {
               program.borrow_run == 0 && borrow_facts_sink() == nullptr,
           "borrow pass cleanup");
   Require(work == (dense ? test.dense_work : test.sparse_work), "charged work");
-  Require(source.diagnostics.size() == (stopped ? 1u : 0u), "diagnostic count");
+  Require(source.m_Diagnostics.size() == (stopped ? 1u : 0u), "diagnostic count");
   if (stopped) {
-    const auto& error = source.diagnostics.front();
-    Require(error.code == test.error && error.span.start == test.start &&
-                error.span.end == test.end,
+    const auto& error = source.m_Diagnostics.front();
+    Require(error.m_Code == test.error && error.m_Span.m_Start == test.start &&
+                error.m_Span.end == test.end,
             "first diagnostic or span");
   }
   Require(facts.loans.size() == test.loans, "loan count");
   if (test.error == "E0201") {
     Require(facts.moves.size() == 1 && facts.moves[0].source == &source &&
-                facts.moves[0].site.start == 133,
+                facts.moves[0].site.m_Start == 133,
             "move before rejection");
   } else {
     Require(facts.moves.empty(), "unexpected moves");

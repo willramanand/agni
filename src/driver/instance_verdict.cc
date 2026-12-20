@@ -170,7 +170,7 @@ void CheckInstanceVerdicts(Program& program, const Instantiator& inst,
     if (!program.units.empty() && program.units[0]->source) {
       Source& src = *program.units[0]->source;
       RecordFailure(src, Diagnostic{"E9000", loaded_decision.error(), {0, 0},
-                                    src.locate({0, 0})});
+                                    src.Locate({0, 0})});
     }
     return;
   }
@@ -182,7 +182,7 @@ void CheckInstanceVerdicts(Program& program, const Instantiator& inst,
 
   const bool has_errors = std::any_of(
       program.units.begin(), program.units.end(), [](const auto& u) {
-        return u && u->source && !u->source->diagnostics.empty();
+        return u && u->source && !u->source->m_Diagnostics.empty();
       });
   if (!has_errors && next_cache) {
     if (const auto dir = InstanceVerdictCacheDirectory()) {
@@ -195,7 +195,7 @@ void CheckInstanceVerdicts(Program& program, const Instantiator& inst,
           if (!program.units.empty() && program.units[0]->source) {
             Source& src = *program.units[0]->source;
             RecordFailure(src, Diagnostic{"E9000", loaded.error(), {0, 0},
-                                          src.locate({0, 0})});
+                                          src.Locate({0, 0})});
           }
           return;
         }

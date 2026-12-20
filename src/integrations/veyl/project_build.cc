@@ -41,10 +41,10 @@ using Agni::Protocol::TryParseJson;
 std::expected<std::string, Error> ReadFileText(
     const fs::path& path, size_t limit = size_t{256} * 1024 * 1024) {
   auto read = ReadBounded(path, limit);
-  if (read.status != BoundedRead::kOk) {
+  if (read.m_Status != BoundedRead::Ok) {
     return internal::PackageError("", "cannot read file: " + path.string());
   }
-  return std::move(read.text);
+  return std::move(read.m_Text);
 }
 
 std::expected<void, Error> WriteAtomic(const fs::path& path,
@@ -126,10 +126,10 @@ std::expected<void, Error> Run(const std::vector<std::string>& command,
   if (!result) {
     return internal::PackageError("PKG0002", result.error());
   }
-  if (result->exit_code != 0) {
+  if (result->m_ExitCode != 0) {
     return internal::PackageError("PKG0002", std::string("Veyl ") + phase +
-                                                 " failed\n" + result->err +
-                                                 result->out);
+                                                 " failed\n" + result->m_Err +
+                                                 result->m_Out);
   }
   return {};
 }

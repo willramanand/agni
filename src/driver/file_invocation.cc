@@ -35,7 +35,7 @@ int ReportDaemonStatus(int argc, char** argv) {
   }
   const auto exe = TryExecutablePath();
   if (!exe) {
-    std::cerr << Agni::tool_name << ": fatal error: " << exe.error() << '\n';
+    std::cerr << Agni::k_ToolName << ": fatal error: " << exe.error() << '\n';
     return 1;
   }
   const auto workers = daemon_query_all_status(Agni::kCompilerBuildId, *exe);
@@ -52,7 +52,7 @@ int ReportDaemonStatus(int argc, char** argv) {
 int StopDaemon() {
   const auto exe = TryExecutablePath();
   if (!exe) {
-    std::cerr << Agni::tool_name << ": fatal error: " << exe.error() << '\n';
+    std::cerr << Agni::k_ToolName << ": fatal error: " << exe.error() << '\n';
     return 1;
   }
   const uint32_t stopped =
@@ -142,7 +142,7 @@ int RunCompilerCli(int argc, char** argv, const FileExporter& exporter) {
           },
           [] {});
       if (outcome.summary_stale) {
-        const std::string_view brand = Agni::tool_name;
+        const std::string_view brand = Agni::k_ToolName;
         std::fprintf(stderr, "%.*s: fatal error: stale module summary\n",
                      static_cast<int>(brand.size()),
                      brand.empty() ? "" : brand.data());

@@ -65,13 +65,13 @@ Module Parse(Source& source, const std::vector<Token>& tokens,
              ParseOptions options) {
   Module out;
   if (!TryParse(source, tokens, out, options)) {
-    SetThreadBail(ThreadBailKind::kStop);
+    SetThreadBail(ThreadBailKind::Stop);
   }
   return out;
 }
 bool TryValidateLexParse(Source& source, std::vector<Trivia>* trivia,
                          ParseOptions options, Module& out) noexcept {
-  if (!source.try_validate()) {
+  if (!source.TryValidate()) {
     return false;
   }
   std::vector<Token> tokens;
@@ -88,32 +88,32 @@ Module ParseDeclOnly(Source& source, const std::vector<Token>& tokens,
                      ParseOptions options) {
   Module out;
   if (!TryParseDeclOnly(source, tokens, out, options)) {
-    SetThreadBail(ThreadBailKind::kStop);
+    SetThreadBail(ThreadBailKind::Stop);
   }
   return out;
 }
 bool ParseLazyBody(Source& source, Function& f) {
   const Span span = f.lazy_body;
-  if (span.end <= span.start || span.end > source.text.size()) {
+  if (span.end <= span.m_Start || span.end > source.m_Text.size()) {
     return false;
   }
-  const size_t diagnostics = source.diagnostics.size(),
-               warnings = source.warnings.size();
+  const size_t diagnostics = source.m_Diagnostics.size(),
+               warnings = source.m_Warnings.size();
   S body;
   std::vector<Token> tokens;
-  if (TryLexRange(source, span.start, span.end, nullptr, tokens) &&
-      tokens.back().span.start == span.end) {
+  if (TryLexRange(source, span.m_Start, span.end, nullptr, tokens) &&
+      tokens.back().span.m_Start == span.end) {
     Parser parser(source, tokens, nullptr);
     body = parser.ParseLazyBody(f);
     if (parser.Stopped()) {
       body = nullptr;
     }
   }
-  if (!body || source.diagnostics.size() != diagnostics ||
-      source.warnings.size() != warnings || body->span.start != span.start ||
+  if (!body || source.m_Diagnostics.size() != diagnostics ||
+      source.m_Warnings.size() != warnings || body->span.m_Start != span.m_Start ||
       body->span.end != span.end) {
-    source.diagnostics.resize(diagnostics);
-    source.warnings.resize(warnings);
+    source.m_Diagnostics.resize(diagnostics);
+    source.m_Warnings.resize(warnings);
     return false;
   }
   f.body = std::move(body);

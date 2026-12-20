@@ -256,7 +256,7 @@ std::string spec_identity(const CSource& cs, const fs::path& base, const std::st
         out << "\nlink=" << l;
     }
     out << "\nlicense=" << cs.license << "\nnotice=" << cs.notice.generic_string();
-    return fingerprint(out.str());
+    return Fingerprint(out.str());
 }
 
 std::expected<void, Error> write_archive(const std::vector<fs::path>& objects,
@@ -285,10 +285,10 @@ std::expected<void, Error> write_archive(const std::vector<fs::path>& objects,
         return make_cs_error("PKG0001", where + " archiver failed:\n" +
                                             sanitize_error_output(res.error()));
     }
-    if (res->exit_code != 0) {
+    if (res->m_ExitCode != 0) {
         fs::remove(staged, ec);
         return make_cs_error("PKG0001", where + " archiver failed:\n" +
-                                            sanitize_error_output(res->err + res->out));
+                                            sanitize_error_output(res->m_Err + res->m_Out));
     }
     fs::rename(staged, archive_path, ec);
     if (ec) {
@@ -306,10 +306,10 @@ bool depfile_meta_matches(const fs::path& meta_path, const fs::path& obj_path,
         return false;
     }
     const auto meta = ReadBounded(meta_path, max_c_source_depfile_bytes);
-    if (meta.status != BoundedRead::kOk) {
+    if (meta.m_Status != BoundedRead::Ok) {
         return false;
     }
-    std::istringstream in(meta.text);
+    std::istringstream in(meta.m_Text);
     std::string line;
     if (!std::getline(in, line) || line != "crux-cobj-2") {
         return false;
@@ -333,7 +333,7 @@ bool depfile_meta_matches(const fs::path& meta_path, const fs::path& obj_path,
                          [&](const fs::path& r) { return is_under_root(dep, r); })) {
             return false;
         }
-        const auto dep_digest = try_file_fingerprint(dep);
+        const auto dep_digest = TryFileFingerprint(dep);
         if (!dep_digest || *dep_digest != digest) {
             return false;
         }
@@ -737,12 +737,12 @@ prepare_c_sources(const Graph& graph, const FeatureSets& feature_sets,
             for (const auto& dir : sys_roots) {
                 compiler_key += "\n" + dir.generic_string();
             }
-            const auto tools = fingerprint(compiler_key);
+            const auto tools = Fingerprint(compiler_key);
             std::string archive_inputs;
 
             for (size_t idx = 0; idx < src_files.size(); ++idx) {
                 const auto& src = src_files[idx];
-                const auto src_digest_res = try_file_fingerprint(src);
+                const auto src_digest_res = TryFileFingerprint(src);
                 if (!src_digest_res) {
                     return make_cs_error("PKG0002", src_digest_res.error());
                 }
@@ -753,7 +753,7 @@ prepare_c_sources(const Graph& graph, const FeatureSets& feature_sets,
                         << effective_std(cs) << "|"
                         << (builtin_inc ? builtin_inc->generic_string() : "") << "|" << hash << "|"
                         << idx << "|" << src_digest;
-                const auto compile_key = fingerprint(key_buf.str());
+                const auto compile_key = Fingerprint(key_buf.str());
                 archive_inputs += compile_key + "\n";
                 const auto stem = "obj_" + std::to_string(idx) + "_" + compile_key.substr(0, 12);
                 const auto obj_path = cs_cache / (stem + ".o");
@@ -862,23 +862,23 @@ prepare_c_sources(const Graph& graph, const FeatureSets& feature_sets,
                                          sanitize_error_output(res.error()));
                         return false;
                     }
-                    if (res->exit_code != 0) {
+                    if (res->m_ExitCode != 0) {
                         record_error(item.idx, "PKG0001",
                                      where + " compilation failed for " +
                                          item.src.filename().string() + ":\n" +
-                                         sanitize_error_output(res->err + res->out));
+                                         sanitize_error_output(res->m_Err + res->m_Out));
                         return false;
                     }
 
                     // Read & strictly confine depfile before caching metadata.
                     const auto dep_read =
                         ReadBounded(item.dep_path, max_c_source_depfile_bytes);
-                    if (dep_read.status != BoundedRead::kOk) {
+                    if (dep_read.m_Status != BoundedRead::Ok) {
                         record_error(item.idx, "PKG0001",
                                      where + ": missing or oversized depfile after compile");
                         return false;
                     }
-                    const auto deps = parse_c_source_depfile(dep_read.text, base, sys_roots);
+                    const auto deps = parse_c_source_depfile(dep_read.m_Text, base, sys_roots);
                     if (!deps) {
                         record_error(item.idx, deps.error().code, deps.error().what());
                         return false;
@@ -892,7 +892,7 @@ prepare_c_sources(const Graph& graph, const FeatureSets& feature_sets,
                             record_error(item.idx, "PKG0001", where + ": depfile entry missing");
                             return false;
                         }
-                        const auto dep_digest = try_file_fingerprint(d);
+                        const auto dep_digest = TryFileFingerprint(d);
                         if (!dep_digest) {
                             record_error(item.idx, "PKG0002", dep_digest.error());
                             return false;
@@ -927,7 +927,7 @@ prepare_c_sources(const Graph& graph, const FeatureSets& feature_sets,
                 !ok) {
                 return make_cs_error("PKG0002", ok.error());
             }
-            const auto expected_inputs = fingerprint(archive_inputs);
+            const auto expected_inputs = Fingerprint(archive_inputs);
             std::string previous_inputs;
             if (fs::is_regular_file(inputs, ec) &&
                 fs::file_size(inputs, ec) == expected_inputs.size()) {
@@ -956,7 +956,7 @@ prepare_c_sources(const Graph& graph, const FeatureSets& feature_sets,
             if (ec || archive_abs.empty()) {
                 return make_cs_error("PKG0002", where + ": failed to resolve static archive");
             }
-            const auto archive_digest = try_file_fingerprint(archive_abs);
+            const auto archive_digest = TryFileFingerprint(archive_abs);
             if (!archive_digest) {
                 return make_cs_error("PKG0002", archive_digest.error());
             }

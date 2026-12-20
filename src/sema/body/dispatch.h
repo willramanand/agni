@@ -58,8 +58,8 @@ BodyMergeStats RunParallelBodyChecks(
       ~BailGuard() { SetThreadBail(saved); }
     } guard;
     run_one(local_results[idx]);
-    if (CurrentThreadBail() == ThreadBailKind::kStop ||
-        CurrentThreadBail() == ThreadBailKind::kCancelled) {
+    if (CurrentThreadBail() == ThreadBailKind::Stop ||
+        CurrentThreadBail() == ThreadBailKind::Cancelled) {
       local_results[idx].stopped = true;
     }
     return true;

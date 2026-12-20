@@ -42,7 +42,7 @@ auto ResolveStatic(Program& program, Unit& unit, GlobalDeclaration& g, size_t in
                                          "a ref struct cannot be stored in a static" +
                                              BorrowedInstanceNote(program, g.type),
                                          "declare-static", "Store an owned value and borrow it locally when needed.");
-        d.facts->place = g.name;
+        d.m_Facts->m_Place = g.name;
         return RecordStop(*unit.source, std::move(d));
     }
     else if (g.type.contains_borrow())
@@ -50,10 +50,10 @@ auto ResolveStatic(Program& program, Unit& unit, GlobalDeclaration& g, size_t in
         auto d = diagnostic_rules::error(*unit.source, diagnostic_rules::storage_static_borrow, g.span,
                                          "borrowed references cannot be stored in a static", "declare-static",
                                          "Store an owned value and borrow it locally when needed.");
-        d.facts->place = g.name;
+        d.m_Facts->m_Place = g.name;
         return RecordStop(*unit.source, std::move(d));
     }
-    return SemaBailKind::kNone;
+    return SemaBailKind::None;
 }
 // R6a.7 slice 4 (spec 14 Foreign storage): an `extern C let / var` names a C
 // object of a C-compatible type: a C scalar (not native `bool`), raw / C fn /
@@ -64,7 +64,7 @@ auto ResolveForeignStorage(Program& program, CSymbolTable& cSymbols, Unit& unit,
 {
     const DeprecatedSuppressGuard dep_guard(FindDeprecation(g.annotations).has_value());
     g.link_name = CSymbolTable::LinkName(g.annotations, g.name);
-    if (const auto bail = cSymbols.RegisterGlobal(unit, g); bail != SemaBailKind::kNone)
+    if (const auto bail = cSymbols.RegisterGlobal(unit, g); bail != SemaBailKind::None)
     {
         return bail;
     }
@@ -93,7 +93,7 @@ auto ResolveForeignStorage(Program& program, CSymbolTable& cSymbols, Unit& unit,
     {
         g.dllimport = g.dllimport || (annotation.space == "link" && annotation.name == "dllimport");
     }
-    return SemaBailKind::kNone;
+    return SemaBailKind::None;
 }
 } // namespace
 void ResolveGlobalSignatures(Program& program, Unit& unit, size_t index, DeclarationRecovery& recovery,
@@ -107,12 +107,12 @@ void ResolveGlobalSignatures(Program& program, Unit& unit, size_t index, Declara
                            [&]() -> SemaBailKind
                            {
                                if (const auto bail = ResolveForeignStorage(program, cSymbols, unit, global);
-                                   bail != SemaBailKind::kNone)
+                                   bail != SemaBailKind::None)
                                {
                                    return bail;
                                }
                                symbols.BindForeign(global);
-                               return SemaBailKind::kNone;
+                               return SemaBailKind::None;
                            });
         }
         if (global.is_static)
@@ -121,12 +121,12 @@ void ResolveGlobalSignatures(Program& program, Unit& unit, size_t index, Declara
                            [&]() -> SemaBailKind
                            {
                                if (const auto bail = ResolveStatic(program, unit, global, index);
-                                   bail != SemaBailKind::kNone)
+                                   bail != SemaBailKind::None)
                                {
                                    return bail;
                                }
                                symbols.BindStatic(global, global.name, global.span);
-                               return SemaBailKind::kNone;
+                               return SemaBailKind::None;
                            });
         }
     }
@@ -148,14 +148,14 @@ auto BindImportedStatics(const Program& program, const Unit& unit, BodySymbols& 
                                                         {
                                                             symbols.BindStatic(global, name, symbol.import_span);
                                                         });
-                if (outcome.bail != SemaBailKind::kNone)
+                if (outcome.bail != SemaBailKind::None)
                 {
                     return outcome.bail;
                 }
             }
         }
     }
-    return SemaBailKind::kNone;
+    return SemaBailKind::None;
 }
 
 } // namespace Agni

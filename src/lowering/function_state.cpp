@@ -54,7 +54,7 @@ static const char* panic_text(const std::string& category) {
 std::pair<size_t, size_t> Backend::locate_at(size_t at) {
     const auto saved = debug_position;
     if (debug() && inlining == 0) {
-        locate(source->position(at));
+        locate(source->Position(at));
     }
     return saved;
 }
@@ -66,9 +66,9 @@ void Backend::locate(std::pair<size_t, size_t> position) {
     sink.location(position.first, position.second);
 }
 void Backend::guard(const Value& failure, const std::string& category, Span span) {
-    auto [ln, col] = source->position(span.start);
+    auto [ln, col] = source->Position(span.m_Start);
     // The check and its crux_panic call carry the failing site (H1.1).
-    const DebugRestore at(*this, span.start);
+    const DebugRestore at(*this, span.m_Start);
     auto found = panic_messages.find(category);
     if (found == panic_messages.end()) {
         // `P0008.alignment` -> "P0008: unsafe precondition violated: alignment".

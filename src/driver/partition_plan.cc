@@ -78,7 +78,7 @@ std::expected<Partition, ReachabilityError> TryPlanPartition(
 
   const auto has_unit_error = [&] {
     return !program.units.empty() && program.units[0]->source &&
-           !program.units[0]->source->diagnostics.empty();
+           !program.units[0]->source->m_Diagnostics.empty();
   };
   const bool pruning = ReachabilityEnabled(reach_opts);
   const bool use_memo =

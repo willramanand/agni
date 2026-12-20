@@ -45,7 +45,7 @@ void InitializeLlvmTimePasses(const LlvmApi& api) {
   }
   static std::once_flag once;
   std::call_once(once, [&api] {
-    static const char* const kArguments[] = {tool_name.data(), "-time-passes"};
+    static const char* const kArguments[] = {k_ToolName.data(), "-time-passes"};
     api.LLVMParseCommandLineOptions(static_cast<int>(std::size(kArguments)),
                                     kArguments, nullptr);
   });
@@ -57,7 +57,7 @@ void InitializeCoffAsanOptions(const LlvmApi& api) {
     // indicators, so multi-CGU `linkonce_odr` COMDAT vtables (`crux_vt$*`)
     // would fail linking with duplicate ODR indicator symbols unless ODR
     // indicators are disabled for COFF ASan builds.
-    static const char* const kArguments[] = {tool_name.data(),
+    static const char* const kArguments[] = {k_ToolName.data(),
                                              "-asan-use-odr-indicator=0"};
     api.LLVMParseCommandLineOptions(static_cast<int>(std::size(kArguments)),
                                     kArguments, nullptr);
@@ -160,7 +160,7 @@ EmitResult EmitObject(LLVMModuleRef module, const EmitOptions& options,
     pipeline += ",sancov-module";
   }
   if (options.address_sanitizer) {
-    if (ObjectFormatForTriple(options.triple) == ObjectFormat::kCoff) {
+    if (ObjectFormatForTriple(options.triple) == ObjectFormat::Coff) {
       InitializeCoffAsanOptions(api);
     }
     pipeline += ",asan";

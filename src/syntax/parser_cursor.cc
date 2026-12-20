@@ -65,7 +65,7 @@ const std::vector<std::string>* Parser::OwnerParams(const std::string& owner) {
 
 void Parser::DropEmbeds(size_t origin) {
   const size_t from =
-      origin < tokens_.size() ? tokens_[origin].span.start : SIZE_MAX;
+      origin < tokens_.size() ? tokens_[origin].span.m_Start : SIZE_MAX;
   while (!embeds_.empty() && embeds_.back().start >= from) {
     embeds_.pop_back();
   }
@@ -89,7 +89,7 @@ E Parser::ParseEmbedding(const Token& at_sign) {
          "unknown built-in '@build::" + name.text +
              "' in an expression (only @build::embed / @build::embed_text / "
              "@build::embed_dir)",
-         {at_sign.span.start, name.span.end});
+         {at_sign.span.m_Start, name.span.end});
     return {};
   }
   const std::string spelled = "@build::" + name.text;
@@ -128,7 +128,7 @@ E Parser::ParseEmbedding(const Token& at_sign) {
     return {};
   }
   e->embed_pending = true;
-  embeds_.push_back({e.get(), at_sign.span.start});
+  embeds_.push_back({e.get(), at_sign.span.m_Start});
   return e;
 }
 
@@ -141,8 +141,8 @@ Parser::BodyMark Parser::SaveBodyMark() const {
           embeds_.size(),
           condition_blocks_.size(),
           resyncs_,
-          source_.diagnostics.size(),
-          source_.warnings.size(),
+          source_.m_Diagnostics.size(),
+          source_.m_Warnings.size(),
           {range_value_used_, inclusive_range_used_, text_literals_,
            c_text_literals_, layout_query_used_}};
 }
@@ -156,8 +156,8 @@ void Parser::RestoreBodyMark(const BodyMark& mark) {
   embeds_.resize(mark.embeds);
   condition_blocks_.resize(mark.conditions);
   resyncs_ = mark.resyncs;
-  source_.diagnostics.resize(mark.diagnostics);
-  source_.warnings.resize(mark.warnings);
+  source_.m_Diagnostics.resize(mark.diagnostics);
+  source_.m_Warnings.resize(mark.warnings);
   range_value_used_ = mark.flags[0];
   inclusive_range_used_ = mark.flags[1];
   text_literals_ = mark.flags[2];
@@ -286,7 +286,7 @@ bool Parser::TrySkipDeclOnlyBody(Function& f) {
   }
   auto empty = make_stmt();
   empty->kind = Stmt::Block;
-  empty->span = {lbrace.span.start, rbrace.span.end};
+  empty->span = {lbrace.span.m_Start, rbrace.span.end};
   f.body = std::move(empty);
   f.lazy_body = f.body->span;
   f.body_portable = false;
@@ -328,7 +328,7 @@ bool Parser::ParseVisibility(std::optional<Span>* std_only, bool* package) {
           source_, diagnostic_rules::visibility_public_keyword, Peek().span,
           "use 'pub' to expose a declaration", "declare-visibility",
           "Replace `public` with `pub`.");
-      d.fix = "pub";
+      d.m_Fix = "pub";
       Fail(std::move(d));
       return false;
     }
@@ -354,7 +354,7 @@ bool Parser::ParseVisibility(std::optional<Span>* std_only, bool* package) {
       *package = true;
     }
     if (std_only) {
-      *std_only = Span{start.start, end};
+      *std_only = Span{start.m_Start, end};
     }
     return true;
   }
@@ -364,10 +364,10 @@ bool Parser::ParseVisibility(std::optional<Span>* std_only, bool* package) {
       tokens_[position_ + 2].text == ")") {
     const auto end = tokens_[position_ + 2].span.end;
     auto d = diagnostic_rules::error(
-        source_, diagnostic_rules::visibility_pub_std, {start.start, end},
+        source_, diagnostic_rules::visibility_pub_std, {start.m_Start, end},
         "`pub(std)` has been consolidated into `pub(pkg)`",
         "declare-visibility", "Replace `pub(std)` with `pub(pkg)`.");
-    d.fix = "pub(pkg)";
+    d.m_Fix = "pub(pkg)";
     Fail(std::move(d));
     return false;
   }
@@ -375,16 +375,16 @@ bool Parser::ParseVisibility(std::optional<Span>* std_only, bool* package) {
 }
 
 bool Parser::CanRecover() {
-  if (source_.diagnostics.empty()) {
+  if (source_.m_Diagnostics.empty()) {
     return false;
   }
-  const auto& code = source_.diagnostics.back().code;
+  const auto& code = source_.m_Diagnostics.back().m_Code;
   if (code != "E0003" && code != "E0004" && code != "E0106") {
     return false;
   }
-  if (const size_t limit = error_limit();
-      limit != 0 && source_.diagnostics.size() >= limit) {
-    Fail("E0002", error_limit_note(limit), Peek().span);
+  if (const size_t limit = ErrorLimit();
+      limit != 0 && source_.m_Diagnostics.size() >= limit) {
+    Fail("E0002", ErrorLimitNote(limit), Peek().span);
     return false;
   }
   return true;

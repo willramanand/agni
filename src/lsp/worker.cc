@@ -73,7 +73,7 @@ void AnalysisWorker::Loop() {
                       *job->target, job->probing, job->base, job->focus,
                       job->trust_disk, job->test_build);
         }
-        if (CurrentThreadBail() == ThreadBailKind::kCancelled) {
+        if (CurrentThreadBail() == ThreadBailKind::Cancelled) {
           result.cancelled = true;
           result.analysis.reset();
           result.workspace.reset();

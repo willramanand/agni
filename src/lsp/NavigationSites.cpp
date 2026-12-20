@@ -71,7 +71,7 @@ const Expr* FoldedText(const Module& module, Span span) {
     // The text segments and joins of one literal all carry its span: the
     // outermost node (seen first) decides; an unfolded join means a runtime
     // hole.
-    if (e->span.start == span.start && e->span.end == span.end) {
+    if (e->span.m_Start == span.m_Start && e->span.end == span.end) {
       if (e->kind == Expr::Integer && e->literal == Expr::Literal::Text) {
         return e;
       }
@@ -215,14 +215,14 @@ std::optional<std::pair<Span, std::string>> Server::NewSite(Analysis& analysis,
   auto at = std::partition_point(
       tokens.begin(), tokens.end(),
       [&](const Token& token) { return token.span.end <= offset; });
-  if ((at == tokens.end() || at->span.start > offset) && at != tokens.begin()) {
+  if ((at == tokens.end() || at->span.m_Start > offset) && at != tokens.begin()) {
     --at;
   }
   if (at == tokens.end() || at->kind != Token::kWord || at->text != "new" ||
-      at->span.start > offset || at->span.end < offset) {
+      at->span.m_Start > offset || at->span.end < offset) {
     return std::nullopt;
   }
-  const auto start = at->span.start, end = at->span.end;
+  const auto start = at->span.m_Start, end = at->span.end;
   // The checker records no link for the type of a `new`: resolve the spelled
   // path from the root.
   std::string name, spelled;  // spelled: as written (`mod::T`, c-debt-batch10)
@@ -261,7 +261,7 @@ std::optional<std::pair<Span, std::string>> Server::LiteralSite(
   auto found = std::partition_point(
       tokens.begin(), tokens.end(),
       [&](const Token& token) { return token.span.end <= offset; });
-  if (found == tokens.end() || found->span.start > offset ||
+  if (found == tokens.end() || found->span.m_Start > offset ||
       (found->kind != Token::kChar && found->kind != Token::kText)) {
     return std::nullopt;
   }
@@ -272,10 +272,10 @@ std::optional<std::pair<Span, std::string>> Server::LiteralSite(
   Token chosen = *found;
   if (chosen.kind == Token::kText && chosen.text.starts_with('$')) {
     Source scan;
-    scan.text = analysis.source->text;
+    scan.m_Text = analysis.source->m_Text;
     for (;;) {
       std::vector<InterpolationHole> holes;
-      if (!TryInterpolationHoles(scan, chosen.span.start, holes)) {
+      if (!TryInterpolationHoles(scan, chosen.span.m_Start, holes)) {
         return std::nullopt;
       }
       const auto hole = std::find_if(
@@ -290,15 +290,15 @@ std::optional<std::pair<Span, std::string>> Server::LiteralSite(
       }
       const auto part =
           std::find_if(inner.begin(), inner.end(), [&](const Token& t) {
-            return t.kind != Token::kEnd && t.span.start <= offset &&
+            return t.kind != Token::kEnd && t.span.m_Start <= offset &&
                    offset < t.span.end;
           });
       if (part == inner.end() ||
           (part->kind != Token::kText && part->kind != Token::kChar)) {
         return std::nullopt;
       }
-      chosen = Token{scan.text.substr(part->span.start,
-                                      part->span.end - part->span.start),
+      chosen = Token{scan.m_Text.substr(part->span.m_Start,
+                                      part->span.end - part->span.m_Start),
                      part->span, part->kind};
       if (!chosen.text.starts_with('$')) {
         break;
@@ -307,7 +307,7 @@ std::optional<std::pair<Span, std::string>> Server::LiteralSite(
   }
   const Token* at = &chosen;
   Source scratch;
-  scratch.text = at->text;
+  scratch.m_Text = at->text;
   std::string code, note;
   if (at->kind == Token::kChar) {
     size_t cursor = 0;
@@ -438,7 +438,7 @@ std::optional<std::pair<Span, std::string>> Server::LayoutSite(
   const auto at = std::partition_point(
       tokens.begin(), tokens.end(),
       [&](const Token& token) { return token.span.end <= offset; });
-  if (at == tokens.end() || at->span.start > offset ||
+  if (at == tokens.end() || at->span.m_Start > offset ||
       at->kind != Token::kWord) {
     return std::nullopt;
   }
@@ -450,16 +450,16 @@ std::optional<std::pair<Span, std::string>> Server::LayoutSite(
   }
   const Expr* best = nullptr;
   EachExpr(analysis.program->units[0]->module, [&](const Expr& e) {
-    if (e.span.start > at->span.start || e.span.end < at->span.end ||
+    if (e.span.m_Start > at->span.m_Start || e.span.end < at->span.end ||
         (best &&
-         best->span.end - best->span.start <= e.span.end - e.span.start)) {
+         best->span.end - best->span.m_Start <= e.span.end - e.span.m_Start)) {
       return;
     }
     // The checker tags each folded query (layout_query): offset_of becomes an
     // Integer (args gone); size_of / align_of stay a PointerMethod (a generic
     // `T` is answered per instance, no constant); a held assertion = `true`.
     const bool match =
-        assertion ? e.kind == Expr::Boolean && e.span.start == at->span.start
+        assertion ? e.kind == Expr::Boolean && e.span.m_Start == at->span.m_Start
         : word == "offset_of"
             ? e.layout_query && e.kind == Expr::Integer
             : e.layout_query && e.kind == Expr::PointerMethod && e.text == word;
@@ -470,8 +470,8 @@ std::optional<std::pair<Span, std::string>> Server::LayoutSite(
   if (!best) {
     return std::nullopt;
   }
-  const auto& text = analysis.source->text;
-  auto code = text.substr(best->span.start, best->span.end - best->span.start);
+  const auto& text = analysis.source->m_Text;
+  auto code = text.substr(best->span.m_Start, best->span.end - best->span.m_Start);
   if (const auto newline = code.find('\n');
       newline != std::string::npos || code.size() > 80) {
     size_t cut = std::min<size_t>(newline, 77);

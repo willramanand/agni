@@ -60,7 +60,7 @@ void FinishAlias(Program& program, Unit& owner, TypeAlias& alias,
     const bool self_deprecated =
         owner.source &&
         annotations::ParseLeadingDeprecation(
-            owner.source->text, alias.span.start, alias.span.end, dep_info);
+            owner.source->m_Text, alias.span.m_Start, alias.span.end, dep_info);
     const DeprecatedSuppressGuard dep_guard(self_deprecated);
     Resolving resolving{ActiveAliasTargetsResolving(program)};
     // A generic alias's template target checks once with its parameters opaque
@@ -92,7 +92,7 @@ void FinishAlias(Program& program, Unit& owner, TypeAlias& alias,
   }
   alias.level = ActiveAliasLevel(program) + 1;
   ActiveAliasLevel(program) = outer_level;
-  if (const auto limit = GetDepthLimits().alias; alias.level > limit) {
+  if (const auto limit = GetDepthLimits().m_Alias; alias.level > limit) {
     RecordThreadStop(
         *owner.source, "E0002",
         "type alias chain exceeds the compiler's stack-derived limit of " +
@@ -101,11 +101,11 @@ void FinishAlias(Program& program, Unit& owner, TypeAlias& alias,
     return;
   }
   alias.depth = TypeDepth(resolved);
-  if (alias.depth > GetDepthLimits().type) {
+  if (alias.depth > GetDepthLimits().m_Type) {
     RecordThreadStop(*owner.source, "E0002", TypeNestingMessage(), alias.span);
     return;
   }
-  resolved.spelling.clear();
+  resolved.spelling.Clear();
   alias.result_positions = ResultPositions(program, resolved);
   alias.resolved = std::move(resolved);
   alias.active = false;

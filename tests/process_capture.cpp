@@ -113,9 +113,9 @@ int main(int argc, char** argv) {
                 const auto linked =
                     Agni::TryCaptureLinker({self, "--print-affinity"}, static_cast<size_t>(jobs));
                 require(linked.has_value(), linked ? "" : linked.error());
-                require(linked->exit_code == 7 && linked->err == "linker stderr",
+                require(linked->m_ExitCode == 7 && linked->m_Err == "linker stderr",
                         "linker exit status and stderr must survive capture");
-                const auto mask = std::stoull(linked->out);
+                const auto mask = std::stoull(linked->m_Out);
                 require((mask & parent) == mask &&
                             std::popcount(mask) == std::min(jobs, std::popcount(parent)),
                         "linker must stay within both its job budget and inherited affinity");
@@ -140,19 +140,19 @@ int main(int argc, char** argv) {
         // A chatty child (1 MiB on each stream) against a 1000-byte limit: both cut, flagged,
         // and the child still ran to completion (its exit status survives).
         auto chatty = run(1 << 20, 1 << 20, 1000);
-        require(chatty.exit_code == 7, "child exit status is kept");
-        require(chatty.truncated, "output past the limit sets truncated");
-        require(chatty.out == std::string(1000, 'o') && chatty.err == std::string(1000, 'e'),
+        require(chatty.m_ExitCode == 7, "child exit status is kept");
+        require(chatty.m_Truncated, "output past the limit sets truncated");
+        require(chatty.m_Out == std::string(1000, 'o') && chatty.m_Err == std::string(1000, 'e'),
                 "each stream keeps exactly the first `limit` bytes");
         // Exactly the limit is not truncation; one byte more on either stream is.
         auto exact = run(1000, 1000, 1000);
-        require(!exact.truncated && exact.out.size() == 1000 && exact.err.size() == 1000,
+        require(!exact.m_Truncated && exact.m_Out.size() == 1000 && exact.m_Err.size() == 1000,
                 "output of exactly the limit is complete");
-        require(run(1001, 0, 1000).truncated, "one stdout byte past the limit is truncation");
-        require(run(0, 1001, 1000).truncated, "one stderr byte past the limit is truncation");
+        require(run(1001, 0, 1000).m_Truncated, "one stdout byte past the limit is truncation");
+        require(run(0, 1001, 1000).m_Truncated, "one stderr byte past the limit is truncation");
         // The default is unbounded.
         auto whole = capture(std::vector<std::string>{self, "--emit", "300000", "5"});
-        require(!whole.truncated && whole.out.size() == 300000 && whole.err.size() == 5,
+        require(!whole.m_Truncated && whole.m_Out.size() == 300000 && whole.m_Err.size() == 5,
                 "unlimited capture keeps everything");
         // Tail mode starts at a line / UTF-8 boundary, never mid-sequence (5f review nit).
         auto text = [&](const std::string& hex, size_t times, size_t limit) {
@@ -162,14 +162,14 @@ int main(int argc, char** argv) {
         };
         // "é" = C3 A9; a 101-byte tail of 2-byte sequences starts on a continuation byte.
         auto utf8 = text("c3a9", 1000, 101);
-        require(utf8.truncated && utf8.out.size() == 100 &&
-                    static_cast<unsigned char>(utf8.out[0]) == 0xC3,
+        require(utf8.m_Truncated && utf8.m_Out.size() == 100 &&
+                    static_cast<unsigned char>(utf8.m_Out[0]) == 0xC3,
                 "tail without line breaks starts at a UTF-8 lead byte");
         // "line-1\n" x 1000 with a 20-byte tail: the partial first line is dropped.
         auto lines = text("6c696e652d310a", 1000, 20);
-        require(lines.out == "line-1\nline-1\n", "tail starts at the next line");
+        require(lines.m_Out == "line-1\nline-1\n", "tail starts at the next line");
         auto whole_tail = text("6c696e652d310a", 2, 20);
-        require(!whole_tail.truncated && whole_tail.out == "line-1\nline-1\n",
+        require(!whole_tail.m_Truncated && whole_tail.m_Out == "line-1\nline-1\n",
                 "a tail that fits is kept whole");
         // Concurrent capture_process calls isolate each child's stdout and stderr cleanly.
         constexpr size_t worker_count = 8;
@@ -185,8 +185,8 @@ int main(int argc, char** argv) {
                         {self, "--emit", std::to_string(out_n), std::to_string(err_n)}, 10000);
                     if (!res) {
                         errors[i] = res.error();
-                    } else if (res->exit_code != 7 || res->out != std::string(out_n, 'o') ||
-                               res->err != std::string(err_n, 'e')) {
+                    } else if (res->m_ExitCode != 7 || res->m_Out != std::string(out_n, 'o') ||
+                               res->m_Err != std::string(err_n, 'e')) {
                         errors[i] = "concurrent capture mismatch";
                     }
                 } catch (const std::exception& e) {
@@ -214,8 +214,8 @@ int main(int argc, char** argv) {
                                      "CRUX_CAP__UNDER", "CRUX_CAP_Z"},
             size_t{10000}, false, 0u, static_cast<const std::string*>(nullptr), &unset_env,
             &child_env);
-        require(env_res.exit_code == 0, "dump-env child exited nonzero");
-        std::string normalized = env_res.out;
+        require(env_res.m_ExitCode == 0, "dump-env child exited nonzero");
+        std::string normalized = env_res.m_Out;
         normalized.erase(std::remove(normalized.begin(), normalized.end(), '\r'), normalized.end());
         require(normalized == "CRUX_CAP_A_B=a_b\nCRUX_CAP_AA=aa\nCRUX_CAP__UNDER=under\n"
                               "CRUX_CAP_Z=z\n",

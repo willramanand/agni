@@ -54,7 +54,7 @@ void Parser::ParseConstDeclaration(Module& m, Function& f) {
                          {},
                          ty,
                          std::move(value),
-                         {f.span.start, end.span.end},
+                         {f.span.m_Start, end.span.end},
                          f.public_symbol});
   m.constants.back().target_conditions = std::move(f.target_conditions);
 }
@@ -139,7 +139,7 @@ void Parser::ParseTypeOrAssocDeclaration(Module& m, Function& f) {
     if (stopped_) {
       return;
     }
-    definition.span = {f.span.start, semi.span.end};
+    definition.span = {f.span.m_Start, semi.span.end};
     definition.target_conditions = std::move(f.target_conditions);
     m.associated_definitions.push_back(std::move(definition));
     return;
@@ -158,7 +158,7 @@ void Parser::ParseTypeOrAssocDeclaration(Module& m, Function& f) {
     return;
   }
   TypeAlias alias{
-      name.text, target, {f.span.start, end.span.end}, f.public_symbol};
+      name.text, target, {f.span.m_Start, end.span.end}, f.public_symbol};
   alias.target_conditions = std::move(f.target_conditions);
   alias.generics = std::move(generics);
   m.aliases.push_back(std::move(alias));
@@ -169,7 +169,7 @@ void Parser::ParseEnumDeclaration(Module& m, Function& f, bool linear_enum,
   Enumeration enumeration;
   enumeration.ref_enum = ref_enum;
   enumeration.linear = linear_enum;
-  enumeration.span.start = f.span.start;
+  enumeration.span.m_Start = f.span.m_Start;
   const auto enumeration_name = ParseIdentifier();
   if (stopped_) {
     return;
@@ -189,7 +189,7 @@ void Parser::ParseEnumDeclaration(Module& m, Function& f, bool linear_enum,
     return;
   }
   if (Eat(":")) {
-    const size_t repr_start = Peek().span.start;
+    const size_t repr_start = Peek().span.m_Start;
     enumeration.repr_type = ParseType();
     if (stopped_) {
       return;
@@ -215,7 +215,7 @@ void Parser::ParseEnumDeclaration(Module& m, Function& f, bool linear_enum,
     std::vector<TargetPredicate> variant_conditions;
     std::vector<BuiltinAnnotation> variant_builtins;
     std::vector<UserAnnotation> variant_users;
-    const size_t variant_start = Peek().span.start;
+    const size_t variant_start = Peek().span.m_Start;
     if (At("@")) {
       variant_conditions = ParseTargetAnnotations();
       AttachBuiltins(variant_builtins, annotations::kVariant);
@@ -231,7 +231,7 @@ void Parser::ParseEnumDeclaration(Module& m, Function& f, bool linear_enum,
     Variant variant{name.text, name.span, {}};
     if (!variant_conditions.empty() || !variant_users.empty() ||
         !variant_builtins.empty()) {
-      variant.span.start = variant_start;
+      variant.span.m_Start = variant_start;
       variant.target_conditions = std::move(variant_conditions);
       variant.user_annotations = std::move(variant_users);
     }
@@ -300,7 +300,7 @@ void Parser::ParseDistinctDeclaration(Module& m, Function& f) {
   // as T.
   Structure structure;
   structure.distinct = true;
-  structure.span.start = f.span.start;
+  structure.span.m_Start = f.span.m_Start;
   const auto distinct_name = ParseIdentifier();
   if (stopped_) {
     return;
@@ -312,14 +312,14 @@ void Parser::ParseDistinctDeclaration(Module& m, Function& f) {
   structure.target_conditions = std::move(f.target_conditions);
   AttachBuiltins(structure.annotations, annotations::kDistinct);
   Need(":");
-  const auto repr_start = Peek().span.start;
+  const auto repr_start = Peek().span.m_Start;
   auto repr = ParseType();
   const auto end = Need(";");
   if (stopped_) {
     return;
   }
   structure.fields.push_back(
-      {"repr", repr, {repr_start, end.span.start}, false});
+      {"repr", repr, {repr_start, end.span.m_Start}, false});
   structure.span.end = end.span.end;
   m.structures.push_back(std::move(structure));
 }
@@ -330,7 +330,7 @@ void Parser::ParseCTypeDeclaration(Module& m, Function& f, bool c_enum,
   structure.distinct = c_enum;
   structure.c_enum = c_enum;
   structure.c_opaque = c_opaque;
-  structure.span.start = f.span.start;
+  structure.span.m_Start = f.span.m_Start;
   const auto declared = ParseIdentifier();
   if (stopped_) {
     return;
@@ -355,7 +355,7 @@ void Parser::ParseCTypeDeclaration(Module& m, Function& f, bool c_enum,
   Span repr_span = declared.span;
   Type repr{"c_int"};
   if (Eat(":")) {
-    const auto repr_start = Peek().span.start;
+    const auto repr_start = Peek().span.m_Start;
     repr = ParseType();
     if (stopped_) {
       return;
@@ -393,7 +393,7 @@ void Parser::ParseCTypeDeclaration(Module& m, Function& f, bool c_enum,
     }
     value += number.text;
     structure.c_enum_members.push_back(
-        {member.text, value, {member.span.start, number.span.end}});
+        {member.text, value, {member.span.m_Start, number.span.end}});
     if (!Eat(",")) {
       break;
     }
@@ -414,7 +414,7 @@ void Parser::ParseStructDeclaration(Module& m, Function& f, bool reflect_struct,
   structure.reflect = reflect_struct;
   structure.ref_struct = ref_struct;
   structure.linear = linear_struct;
-  structure.span.start = f.span.start;
+  structure.span.m_Start = f.span.m_Start;
   const auto structure_name = ParseIdentifier();
   if (stopped_) {
     return;
@@ -510,7 +510,7 @@ void Parser::ParseStructDeclaration(Module& m, Function& f, bool reflect_struct,
       return;
     }
     structure.fields.push_back(
-        {name.text, field_type, {name.span.start, end.span.end}, visible});
+        {name.text, field_type, {name.span.m_Start, end.span.end}, visible});
     structure.fields.back().package_only = package;
     structure.fields.back().annotations = std::move(field_annotations);
     structure.fields.back().user_annotations = std::move(field_users);
@@ -536,7 +536,7 @@ void Parser::ParseStructDeclaration(Module& m, Function& f, bool reflect_struct,
 
 void Parser::ParseInterfaceMember(Interface& interface) {
   if (Eat("type")) {
-    const size_t head = tokens_[position_ - 1].span.start;
+    const size_t head = tokens_[position_ - 1].span.m_Start;
     auto assoc = ParseAssociatedType(false);
     if (stopped_) {
       return;
@@ -548,7 +548,7 @@ void Parser::ParseInterfaceMember(Interface& interface) {
   // R4-11 (D1011): `const NAME: T;` (each conformance gives it).
   if (Eat("const")) {
     AssociatedConst c;
-    c.head = tokens_[position_ - 1].span.start;
+    c.head = tokens_[position_ - 1].span.m_Start;
     auto name = ParseIdentifier();
     c.name = name.text;
     c.span = name.span;
@@ -575,7 +575,7 @@ void Parser::ParseInterfaceMember(Interface& interface) {
   // DF.3b (D124): `ref type X;` lets a conformance's X borrow.
   if (At("ref") && position_ + 1 < tokens_.size() &&
       tokens_[position_ + 1].text == "type") {
-    const size_t head = tokens_[position_].span.start;
+    const size_t head = tokens_[position_].span.m_Start;
     Take();
     Take();
     auto assoc = ParseAssociatedType(false);
@@ -681,7 +681,7 @@ void Parser::ParseInterfaceDeclaration(Module& m, Function& f,
     return;
   }
   interface.unsafe_interface = unsafe_interface;
-  interface.span.start = f.span.start;
+  interface.span.m_Start = f.span.m_Start;
   interface.name = ParseIdentifier().text;
   interface.module_name = m.name;
   interface.public_symbol = f.public_symbol;

@@ -124,13 +124,13 @@ std::optional<std::string> FormatInputManifest(const Digest& secret,
   }
   for (const auto& probe : manifest.probes) {
     body += "probe ";
-    body += static_cast<char>(probe.kind);
+    body += static_cast<char>(probe.m_Kind);
     body += ' ';
-    PutField(body, probe.path);
+    PutField(body, probe.m_Path);
     body += ' ';
-    PutField(body, probe.other);
+    PutField(body, probe.m_Other);
     body += ' ';
-    PutField(body, probe.result);
+    PutField(body, probe.m_Result);
     body += '\n';
     if (body.size() > max_bytes) {
       return std::nullopt;
@@ -204,7 +204,7 @@ std::optional<InputManifest> ParseInputManifest(const Digest& secret,
       return std::nullopt;
     }
     InputProbe probe;
-    probe.kind = static_cast<InputProbe::Kind>(in.rest[0]);
+    probe.m_Kind = static_cast<InputProbe::Kind>(in.rest[0]);
     in.rest.remove_prefix(2);
     auto path = in.ReadField();
     auto other = path && in.ReadLiteral(" ") ? in.ReadField() : std::nullopt;
@@ -212,9 +212,9 @@ std::optional<InputManifest> ParseInputManifest(const Digest& secret,
     if (!result || !in.ReadLiteral("\n")) {
       return std::nullopt;
     }
-    probe.path = std::move(*path);
-    probe.other = std::move(*other);
-    probe.result = std::move(*result);
+    probe.m_Path = std::move(*path);
+    probe.m_Other = std::move(*other);
+    probe.m_Result = std::move(*result);
     manifest.probes.push_back(std::move(probe));
   }
   if (!in.ReadLiteral("end\n") || !in.rest.empty()) {
@@ -226,10 +226,10 @@ std::optional<InputManifest> ReadInputManifest(const Digest& secret,
                                                const fs::path& file,
                                                size_t max_bytes) {
   const auto read = ReadBounded(file, max_bytes);
-  if (read.status != BoundedRead::kOk) {
+  if (read.m_Status != BoundedRead::Ok) {
     return std::nullopt;
   }
-  return ParseInputManifest(secret, read.text, max_bytes);
+  return ParseInputManifest(secret, read.m_Text, max_bytes);
 }
 
 }  // namespace Agni

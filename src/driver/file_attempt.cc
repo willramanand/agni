@@ -77,7 +77,7 @@ bool FileSession::Prepare(int argc, char** argv) {
                                file_request.color_flag, file_request.json));
   std::error_code input_ec;
   const auto abs_input = fs::absolute(file_request.input, input_ec);
-  source.path =
+  source.m_Path =
       (input_ec ? file_request.input : abs_input).lexically_normal().string();
 
   return true;
@@ -85,16 +85,16 @@ bool FileSession::Prepare(int argc, char** argv) {
 
 void FileSession::RecordFailure() {
   if (!active.empty()) {
-    checks[active] = !source.diagnostics.empty() &&
-                             (source.diagnostics.back().code == "E0901" ||
-                              source.diagnostics.back().code == "E0902")
+    checks[active] = !source.m_Diagnostics.empty() &&
+                             (source.m_Diagnostics.back().m_Code == "E0901" ||
+                              source.m_Diagnostics.back().m_Code == "E0902")
                          ? "unsupported"
                          : "failed";
   }
 }
 int FileSession::ReportFailure() const {
   progress::stop();
-  source.report(
+  source.Report(
       file_request.json, checks,
       file_request.command == "check" || file_request.command == "capabilities"
           ? file_request.command
@@ -113,7 +113,7 @@ int RunFileAttempt(int argc, char** argv, const FileExporter& exporter,
   const progress::Session progress_session;
   ClearThreadBail();
     if (!session.Prepare(argc, argv)) {
-      if (HasThreadBail() || !session.source.diagnostics.empty()) {
+      if (HasThreadBail() || !session.source.m_Diagnostics.empty()) {
         ClearThreadBail();
         session.RecordFailure();
         return session.ReportFailure();
@@ -127,14 +127,14 @@ int RunFileAttempt(int argc, char** argv, const FileExporter& exporter,
         *summary_stale = true;
         return 0;
       }
-      session.source.diagnostics.push_back(
+      session.source.m_Diagnostics.push_back(
           {"E9000", "stale module summary", {0, 0}, std::nullopt});
       if (!session.active.empty()) {
         session.checks[session.active] = "failed";
       }
       return session.ReportFailure();
     }
-    if (HasThreadBail() || !session.source.diagnostics.empty()) {
+    if (HasThreadBail() || !session.source.m_Diagnostics.empty()) {
       ClearThreadBail();
       session.RecordFailure();
       return session.ReportFailure();

@@ -43,26 +43,26 @@ struct MergeDiagnosticsGuard {
 
   template <typename Units>
   MergeDiagnosticsGuard(Source& root_in, const Units& units)
-      : root(root_in), root_start(root_in.diagnostics.size()) {
+      : root(root_in), root_start(root_in.m_Diagnostics.size()) {
     starts.reserve(units.size());
     for (const auto& unit : units) {
-      starts.emplace_back(unit->source, unit->source->diagnostics.size());
+      starts.emplace_back(unit->source, unit->source->m_Diagnostics.size());
     }
   }
 
   ~MergeDiagnosticsGuard() {
     for (const auto& [source, start] : starts) {
-      if (source != &root && start < source->diagnostics.size()) {
-        root.diagnostics.insert(
-            root.diagnostics.end(),
-            source->diagnostics.begin() + static_cast<std::ptrdiff_t>(start),
-            source->diagnostics.end());
+      if (source != &root && start < source->m_Diagnostics.size()) {
+        root.m_Diagnostics.insert(
+            root.m_Diagnostics.end(),
+            source->m_Diagnostics.begin() + static_cast<std::ptrdiff_t>(start),
+            source->m_Diagnostics.end());
       }
     }
     std::stable_sort(
-        root.diagnostics.begin() + static_cast<std::ptrdiff_t>(root_start),
-        root.diagnostics.end(), [](const Diagnostic& a, const Diagnostic& b) {
-          return a.sequence < b.sequence;
+        root.m_Diagnostics.begin() + static_cast<std::ptrdiff_t>(root_start),
+        root.m_Diagnostics.end(), [](const Diagnostic& a, const Diagnostic& b) {
+          return a.m_Sequence < b.m_Sequence;
         });
   }
 

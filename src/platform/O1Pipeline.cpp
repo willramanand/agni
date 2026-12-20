@@ -6,17 +6,22 @@
 
 #include "platform/Environment.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
-std::string O1PipelineOverride() {
-  const auto raw = TryEnvironmentValue("AGNI_INTERNAL_O1_PIPELINE");
-  return raw && *raw ? **raw : std::string();
+auto O1PipelineOverride() -> std::string
+{
+    const auto k_Raw = TryEnvironmentValue("AGNI_INTERNAL_O1_PIPELINE");
+    return k_Raw && *k_Raw ? **k_Raw : std::string();
 }
 
-bool O1PipelineValid(std::string_view recipe) {
-  return recipe.size() <= 1024 &&
-         std::all_of(recipe.begin(), recipe.end(),
-                     [](char c) { return c > ' ' && c < 0x7f; });
+auto O1PipelineValid(std::string_view recipe) -> bool
+{
+    return recipe.size() <= 1024 && std::all_of(recipe.begin(), recipe.end(),
+                                                [](char c)
+                                                {
+                                                    return c > ' ' && c < 0x7f;
+                                                });
 }
 
-}  // namespace Agni
+} // namespace Agni

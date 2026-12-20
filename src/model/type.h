@@ -86,11 +86,11 @@ struct Type {
   Type& operator=(Type value) noexcept {
     std::swap(form, value.form);
     std::swap(self_spelled, value.self_spelled);
-    parameter_scope.swap(value.parameter_scope);
+    parameter_scope.Swap(value.parameter_scope);
     name.swap(value.name);
     std::swap(length, value.length);
-    length_text.swap(value.length_text);
-    spelling.swap(value.spelling);
+    length_text.Swap(value.length_text);
+    spelling.Swap(value.spelling);
     length_expr.swap(value.length_expr);
     element.swap(value.element);
     error.swap(value.error);
@@ -158,25 +158,25 @@ struct Type {
   static Type make_result(Type value, Type error);
   // Whether a value of this type carries result obligations. A reference does
   // not: the obligation stays with the owner of the referent (R4a.7, D148).
-  bool contains_result() const { return caps().results; }
+  bool contains_result() const { return caps().m_Results; }
   // DF.4a (spec 9 Linear): whether a value of this type holds a linear value (a
   // must-consume obligation that only a move ends). References and pointers
   // never own their referent.
-  bool contains_linear() const { return caps().linear; }
+  bool contains_linear() const { return caps().m_Linear; }
   // D1092: cleanup may release a linear value. An erased callback can
   // capture a suspended frame even when the signature reveals no owner.
-  bool contains_released_linear() const { return caps().released_linear; }
+  bool contains_released_linear() const { return caps().m_ReleasedLinear; }
   // The borrow checker's obligation positions: results (E0301) and linear
   // values (E0208).
   bool contains_obligation() const {
     const auto c = caps();
-    return c.results || c.linear;
+    return c.m_Results || c.m_Linear;
   }
   // GE.1b: whether a value of this type holds an InteriorMut (mutable behind
   // `&`), so its storage may change while only shared borrows exist: never
   // `readonly` / `noalias`. A reference or raw pointer does not (its own slot
   // is not written through it).
-  bool contains_interior_mut() const { return caps().interior; }
+  bool contains_interior_mut() const { return caps().m_Interior; }
   bool reference() const {
     return form == SharedReference || form == MutableReference;
   }
@@ -204,13 +204,13 @@ struct Type {
   bool owned_closure() const {
     return form == Owner && element && element->fn_interface();
   }
-  bool contains_borrow() const { return caps().borrows; }
+  bool contains_borrow() const { return caps().m_Borrows; }
   // DF.3b K20 (D763): dropping the value may run a destructor that reads the
   // loans it holds: an own `drop fn`, or a field whose drop does (`loan_drop`);
   // an owned field without one cannot reach the loans. A generic body is
   // checked once for all instances, so a non-Copy type parameter (`ref T`) or a
   // generic struct over one counts as reading (conservative there only).
-  bool drop_reads_loans() const { return caps().loan_drop; }
+  bool drop_reads_loans() const { return caps().m_LoanDrop; }
   // R4b b6: a `ref struct` value (borrowed fields; storage limited, spec 6).
   // DF.3a (D122): a `<ref T>` parameter's value counts as one too (an opaque
   // loan set, same storage sites).
@@ -227,7 +227,7 @@ struct Type {
                             (element->contains_ref_struct() ||
                              (error && error->contains_ref_struct())));
   }
-  bool contains_mutable_borrow() const { return caps().mutable_borrows; }
+  bool contains_mutable_borrow() const { return caps().m_MutableBorrows; }
   bool slice() const {
     // Any view: Slice<T> (shared) or SliceMut<T> (mutable) reference to an
     // unsized array.
@@ -239,19 +239,19 @@ struct Type {
         return flags->caps;
       }
     }
-    return Caps::of(*this);
+    return Caps::Of(*this);
   }
   // Seed the unrequested bit at its final value to keep single-property
   // queries short-circuiting independently across Result arms.
   bool copyable() const {
     Caps value{true, true};
-    value.include(*this);
-    return value.copyable;
+    value.Include(*this);
+    return value.m_Copyable;
   }
   bool needs_cleanup() const {
     Caps value{false, false};
-    value.include(*this);
-    return value.cleanup;
+    value.Include(*this);
+    return value.m_Cleanup;
   }
   int bits() const;
   bool floating() const {
@@ -336,35 +336,35 @@ inline constexpr CapLeafRule cap_leaf_rule(Type::Form form) {
   return cap_leaf_rules[form];
 }
 
-inline void Caps::include(const Type& field) {
+inline void Caps::Include(const Type& field) {
   // Only follow stored parts. In particular, recursive owners terminate
   // here, and equal parameter spellings may have different bounds.
   const Type* part = &field;
-  while (copyable || !cleanup) {
+  while (m_Copyable || !m_Cleanup) {
     switch (storage_rule(part->form)) {
       case StorageRule::Nominal:
         if (part->traits) {
-          copyable = copyable && part->traits->copyable;
-          cleanup = cleanup || part->traits->cleanup;
+          m_Copyable = m_Copyable && part->traits->copyable;
+          m_Cleanup = m_Cleanup || part->traits->cleanup;
         }
         return;
       case StorageRule::Parameter:
-        copyable = copyable && part->traits && part->traits->copyable;
+        m_Copyable = m_Copyable && part->traits && part->traits->copyable;
         return;
       case StorageRule::Copy:
         return;
       case StorageRule::Exclusive:
-        copyable = false;
+        m_Copyable = false;
         return;
       case StorageRule::Owner:
-        copyable = false;
-        cleanup = true;
+        m_Copyable = false;
+        m_Cleanup = true;
         return;
       case StorageRule::Element:
         part = part->element.get();
         break;
       case StorageRule::Both:
-        include(*part->element);
+        Include(*part->element);
         part = part->error.get();
         break;
     }
@@ -373,158 +373,158 @@ inline void Caps::include(const Type& field) {
 
 bool simd_no_padding(const Type& simd);
 
-inline Caps Caps::combine(const Type& type, const Caps* element_caps,
+inline Caps Caps::Combine(const Type& type, const Caps* element_caps,
                           const Caps* error_caps) {
   Caps c;
   switch (cap_leaf_rule(type.form)) {
     case CapLeafRule::Nominal:
       if (type.traits) {
-        c.copyable = type.traits->copyable;
-        c.cleanup = type.traits->cleanup;
-        c.results = type.traits->results;
-        c.linear = type.traits->linear;
-        c.released_linear = type.traits->released_linear;
-        c.interior = type.traits->interior;
-        c.borrows = type.traits->borrows;
-        c.mutable_borrows = type.traits->mutable_borrows;
-        c.loan_drop = type.traits->borrows &&
+        c.m_Copyable = type.traits->copyable;
+        c.m_Cleanup = type.traits->cleanup;
+        c.m_Results = type.traits->results;
+        c.m_Linear = type.traits->linear;
+        c.m_ReleasedLinear = type.traits->released_linear;
+        c.m_Interior = type.traits->interior;
+        c.m_Borrows = type.traits->borrows;
+        c.m_MutableBorrows = type.traits->mutable_borrows;
+        c.m_LoanDrop = type.traits->borrows &&
                       (type.traits->destructor || type.traits->loan_drop ||
                        type.traits->parametric);
-        c.share = type.traits->share;
-        c.transfer = type.traits->transfer;
-        c.reload_safe = type.traits->reload_safe;
-        c.plain = type.traits->plain;
-        c.zero_valid = type.traits->zero_valid;
+        c.m_Share = type.traits->share;
+        c.m_Transfer = type.traits->transfer;
+        c.m_ReloadSafe = type.traits->reload_safe;
+        c.m_Plain = type.traits->plain;
+        c.m_ZeroValid = type.traits->zero_valid;
       } else {
         const bool int_or_float = type.integer() || type.floating();
         const bool simd = type.simd();
-        c.plain = int_or_float || (simd && simd_no_padding(type));
-        c.zero_valid =
+        c.m_Plain = int_or_float || (simd && simd_no_padding(type));
+        c.m_ZeroValid =
             int_or_float || simd || type.name == "bool" || type.name == "char";
       }
       return c;
     case CapLeafRule::Parameter:
       if (type.traits) {
-        c.copyable = type.traits->copyable;
-        c.linear = type.traits->linear;
-        c.borrows = type.traits->borrows;
-        c.mutable_borrows = type.traits->mutable_borrows;
-        c.loan_drop = type.traits->borrows && !type.traits->copyable;
-        c.share = type.traits->share;
-        c.transfer = type.traits->transfer;
-        c.reload_safe = type.traits->reload_safe;
-        c.plain = type.traits->plain;
+        c.m_Copyable = type.traits->copyable;
+        c.m_Linear = type.traits->linear;
+        c.m_Borrows = type.traits->borrows;
+        c.m_MutableBorrows = type.traits->mutable_borrows;
+        c.m_LoanDrop = type.traits->borrows && !type.traits->copyable;
+        c.m_Share = type.traits->share;
+        c.m_Transfer = type.traits->transfer;
+        c.m_ReloadSafe = type.traits->reload_safe;
+        c.m_Plain = type.traits->plain;
       } else {
-        c.copyable = false;
-        c.share = false;
-        c.transfer = false;
-        c.reload_safe = false;
+        c.m_Copyable = false;
+        c.m_Share = false;
+        c.m_Transfer = false;
+        c.m_ReloadSafe = false;
       }
       return c;
     case CapLeafRule::RawPointer:
-      c.share = false;
-      c.transfer = false;
-      c.reload_safe = false;
-      c.nullable_zero_valid = true;
+      c.m_Share = false;
+      c.m_Transfer = false;
+      c.m_ReloadSafe = false;
+      c.m_NullableZeroValid = true;
       return c;
     case CapLeafRule::FnPointer:
-      c.reload_safe = false;
-      c.nullable_zero_valid = type.c_fn_pointer();
+      c.m_ReloadSafe = false;
+      c.m_NullableZeroValid = type.c_fn_pointer();
       return c;
     case CapLeafRule::Interface:
-      c.share = false;
-      c.transfer = false;
-      c.reload_safe = false;
+      c.m_Share = false;
+      c.m_Transfer = false;
+      c.m_ReloadSafe = false;
       return c;
     case CapLeafRule::SharedRef: {
-      const Caps elem = element_caps ? *element_caps : Caps::of(*type.element);
+      const Caps elem = element_caps ? *element_caps : Caps::Of(*type.element);
       const bool iface = type.element && type.element->form == Type::Interface;
-      c.borrows = true;
+      c.m_Borrows = true;
       // A shared handle is Copy, but its referent can still carry exclusive
       // loans.
-      c.mutable_borrows = elem.mutable_borrows;
-      c.share = !iface && elem.share;
-      c.transfer = !iface && elem.share;
-      c.reload_safe = false;
+      c.m_MutableBorrows = elem.m_MutableBorrows;
+      c.m_Share = !iface && elem.m_Share;
+      c.m_Transfer = !iface && elem.m_Share;
+      c.m_ReloadSafe = false;
       return c;
     }
     case CapLeafRule::MutRef: {
-      const Caps elem = element_caps ? *element_caps : Caps::of(*type.element);
+      const Caps elem = element_caps ? *element_caps : Caps::Of(*type.element);
       const bool iface = type.element && type.element->form == Type::Interface;
-      c.copyable = false;
-      c.borrows = true;
-      c.mutable_borrows = true;
-      c.share = !iface && elem.share;
-      c.transfer = (!iface && elem.transfer) ||
+      c.m_Copyable = false;
+      c.m_Borrows = true;
+      c.m_MutableBorrows = true;
+      c.m_Share = !iface && elem.m_Share;
+      c.m_Transfer = (!iface && elem.m_Transfer) ||
                    (type.element && type.element->fn_interface_transfer());
-      c.reload_safe = false;
+      c.m_ReloadSafe = false;
       return c;
     }
     case CapLeafRule::Owner: {
-      const Caps elem = element_caps ? *element_caps : Caps::of(*type.element);
+      const Caps elem = element_caps ? *element_caps : Caps::Of(*type.element);
       const bool iface = type.element && type.element->form == Type::Interface;
-      c.copyable = false;
-      c.cleanup = true;
-      c.results = elem.results;
-      c.linear = elem.linear;
-      c.released_linear = type.owned_closure() || elem.released_linear;
-      c.interior = elem.interior;
-      c.borrows = elem.borrows;
-      c.mutable_borrows = elem.mutable_borrows;
-      c.loan_drop = elem.loan_drop;
-      c.share = !iface && elem.share;
-      c.transfer = (!iface && elem.transfer) ||
+      c.m_Copyable = false;
+      c.m_Cleanup = true;
+      c.m_Results = elem.m_Results;
+      c.m_Linear = elem.m_Linear;
+      c.m_ReleasedLinear = type.owned_closure() || elem.m_ReleasedLinear;
+      c.m_Interior = elem.m_Interior;
+      c.m_Borrows = elem.m_Borrows;
+      c.m_MutableBorrows = elem.m_MutableBorrows;
+      c.m_LoanDrop = elem.m_LoanDrop;
+      c.m_Share = !iface && elem.m_Share;
+      c.m_Transfer = (!iface && elem.m_Transfer) ||
                    (type.element && type.element->fn_interface_transfer());
-      c.reload_safe = !iface && elem.reload_safe;
+      c.m_ReloadSafe = !iface && elem.m_ReloadSafe;
       return c;
     }
     case CapLeafRule::Optional: {
-      c = element_caps ? *element_caps : Caps::of(*type.element);
-      c.plain = false;
-      c.zero_valid = c.nullable_zero_valid;
-      c.nullable_zero_valid = false;
+      c = element_caps ? *element_caps : Caps::Of(*type.element);
+      c.m_Plain = false;
+      c.m_ZeroValid = c.m_NullableZeroValid;
+      c.m_NullableZeroValid = false;
       return c;
     }
     case CapLeafRule::Array: {
-      c = element_caps ? *element_caps : Caps::of(*type.element);
+      c = element_caps ? *element_caps : Caps::Of(*type.element);
       const bool sized = type.length != Type::unsized;
-      c.plain = sized && c.plain;
-      c.zero_valid = sized && c.zero_valid;
-      c.nullable_zero_valid = false;
+      c.m_Plain = sized && c.m_Plain;
+      c.m_ZeroValid = sized && c.m_ZeroValid;
+      c.m_NullableZeroValid = false;
       return c;
     }
     case CapLeafRule::Result: {
-      const Caps a = element_caps ? *element_caps : Caps::of(*type.element);
-      const Caps b = error_caps ? *error_caps : Caps::of(*type.error);
-      c.copyable = a.copyable && b.copyable;
-      c.cleanup = a.cleanup || b.cleanup;
-      c.results = true;
-      c.linear = a.linear || b.linear;
-      c.released_linear = a.released_linear || b.released_linear;
-      c.interior = a.interior || b.interior;
-      c.borrows = a.borrows || b.borrows;
-      c.mutable_borrows = a.mutable_borrows || b.mutable_borrows;
-      c.loan_drop = a.loan_drop || b.loan_drop;
-      c.share = a.share && b.share;
-      c.transfer = a.transfer && b.transfer;
-      c.reload_safe = a.reload_safe && b.reload_safe;
+      const Caps a = element_caps ? *element_caps : Caps::Of(*type.element);
+      const Caps b = error_caps ? *error_caps : Caps::Of(*type.error);
+      c.m_Copyable = a.m_Copyable && b.m_Copyable;
+      c.m_Cleanup = a.m_Cleanup || b.m_Cleanup;
+      c.m_Results = true;
+      c.m_Linear = a.m_Linear || b.m_Linear;
+      c.m_ReleasedLinear = a.m_ReleasedLinear || b.m_ReleasedLinear;
+      c.m_Interior = a.m_Interior || b.m_Interior;
+      c.m_Borrows = a.m_Borrows || b.m_Borrows;
+      c.m_MutableBorrows = a.m_MutableBorrows || b.m_MutableBorrows;
+      c.m_LoanDrop = a.m_LoanDrop || b.m_LoanDrop;
+      c.m_Share = a.m_Share && b.m_Share;
+      c.m_Transfer = a.m_Transfer && b.m_Transfer;
+      c.m_ReloadSafe = a.m_ReloadSafe && b.m_ReloadSafe;
       return c;
     }
     case CapLeafRule::Tuple:
       if (type.params) {
         for (const auto& p : *type.params) {
-          const Caps pc = Caps::of(p);
-          c.copyable = c.copyable && pc.copyable;
-          c.cleanup = c.cleanup || pc.cleanup;
-          c.results = c.results || pc.results;
-          c.linear = c.linear || pc.linear;
-          c.released_linear = c.released_linear || pc.released_linear;
-          c.interior = c.interior || pc.interior;
-          c.borrows = c.borrows || pc.borrows;
-          c.mutable_borrows = c.mutable_borrows || pc.mutable_borrows;
-          c.share = c.share && pc.share;
-          c.transfer = c.transfer && pc.transfer;
-          c.reload_safe = c.reload_safe && pc.reload_safe;
+          const Caps pc = Caps::Of(p);
+          c.m_Copyable = c.m_Copyable && pc.m_Copyable;
+          c.m_Cleanup = c.m_Cleanup || pc.m_Cleanup;
+          c.m_Results = c.m_Results || pc.m_Results;
+          c.m_Linear = c.m_Linear || pc.m_Linear;
+          c.m_ReleasedLinear = c.m_ReleasedLinear || pc.m_ReleasedLinear;
+          c.m_Interior = c.m_Interior || pc.m_Interior;
+          c.m_Borrows = c.m_Borrows || pc.m_Borrows;
+          c.m_MutableBorrows = c.m_MutableBorrows || pc.m_MutableBorrows;
+          c.m_Share = c.m_Share && pc.m_Share;
+          c.m_Transfer = c.m_Transfer && pc.m_Transfer;
+          c.m_ReloadSafe = c.m_ReloadSafe && pc.m_ReloadSafe;
         }
       }
       return c;
@@ -532,7 +532,7 @@ inline Caps Caps::combine(const Type& type, const Caps* element_caps,
   return c;
 }
 
-inline Caps Caps::of(const Type& type) {
+inline Caps Caps::Of(const Type& type) {
   const Caps* elem_ptr = nullptr;
   const Caps* err_ptr = nullptr;
   Caps elem_val;
@@ -550,7 +550,7 @@ inline Caps Caps::of(const Type& type) {
       err_ptr = &err_val;
     }
   }
-  return Caps::combine(type, elem_ptr, err_ptr);
+  return Caps::Combine(type, elem_ptr, err_ptr);
 }
 
 // 8-byte boxed optional<Type>: avoids embedding a full ~144-byte Type when
@@ -677,7 +677,7 @@ class CompactType {
   }
   static bool is_plain_default(const Type& v) noexcept {
     return v.form == Type::Named && v.name == "void" && !v.self_spelled &&
-           v.length == 0 && v.length_text.empty() && v.spelling.empty() &&
+           v.length == 0 && v.length_text.Empty() && v.spelling.Empty() &&
            !v.length_expr && !v.element && !v.error && !v.traits && !v.args &&
            !v.params;
   }

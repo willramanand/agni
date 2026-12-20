@@ -102,8 +102,8 @@ std::expected<int, cp::Error> RunUnitTests(ProjectReport& report,
     return built;
   }
   if (!report.json && report.compiler) {
-    Relay(std::cout, report.compiler->out);
-    Relay(std::cerr, report.compiler->err);
+    Relay(std::cout, report.compiler->m_Out);
+    Relay(std::cerr, report.compiler->m_Err);
   }
   report.compiler.reset();
   report.unit_ran = true;
@@ -114,12 +114,12 @@ std::expected<int, cp::Error> RunUnitTests(ProjectReport& report,
         cp::Error("PKG0010", "test binary did not list its tests: " +
                                  listing.error()));
   }
-  if (listing->exit_code) {
+  if (listing->m_ExitCode) {
     return std::unexpected(cp::Error(
-        "PKG0010", "test binary did not list its tests: " + listing->err));
+        "PKG0010", "test binary did not list its tests: " + listing->m_Err));
   }
   std::vector<UnitTestResult> all;
-  std::istringstream lines(listing->out);
+  std::istringstream lines(listing->m_Out);
   for (std::string line; std::getline(lines, line);) {
     if (!line.empty() && line.back() == '\r') {
       line.pop_back();
@@ -359,7 +359,7 @@ std::expected<int, cp::Error> RunUnitTests(ProjectReport& report,
       std::optional<size_t> current;
       std::optional<std::string> skip_reason;  // of `current`
       std::string output;
-      std::istringstream stream(result->out);
+      std::istringstream stream(result->m_Out);
       for (std::string line; std::getline(stream, line);) {
         if (!line.empty() && line.back() == '\r') {
           line.pop_back();
@@ -400,7 +400,7 @@ std::expected<int, cp::Error> RunUnitTests(ProjectReport& report,
         ended[*current] =
             run_ended;  // a skip or a panic ends the run inside the test
       }
-      if (current && skip_reason && result->exit_code == kSkipStatus) {
+      if (current && skip_reason && result->m_ExitCode == kSkipStatus) {
         while (!output.empty() && output.back() == '\n') {
           output.pop_back();
         }
@@ -417,7 +417,7 @@ std::expected<int, cp::Error> RunUnitTests(ProjectReport& report,
           // Ended between tests (not a panic inside one): every remaining test
           // fails.
           for (; pos < slice_end; ++pos) {
-            all[items[pos]].err = result->err;
+            all[items[pos]].err = result->m_Err;
             finish(items[pos], false, "", false);
           }
         }
@@ -425,7 +425,7 @@ std::expected<int, cp::Error> RunUnitTests(ProjectReport& report,
       }
       // The process died inside `*current`: the panic line is `file:line:col:
       // Pxxxx: ...`.
-      std::string err = result->err;
+      std::string err = result->m_Err;
       if (err.find("crux-frame ") != std::string::npos) {
         std::string warning;
         err = SymbolizeLog(binary, err, warning);

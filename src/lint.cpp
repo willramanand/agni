@@ -82,7 +82,7 @@ struct Linter {
             return false;
         }
         for (const auto& s : it->second) {
-            if (s.start >= current_fn_span.start && s.end <= current_fn_span.end &&
+            if (s.m_Start >= current_fn_span.m_Start && s.end <= current_fn_span.end &&
                 is_inactive(s)) {
                 return true;
             }
@@ -93,11 +93,11 @@ struct Linter {
     void emit(std::string code, std::string message, Span span,
               std::optional<std::string> fix = std::nullopt) {
         Diagnostic d;
-        d.code = std::move(code);
-        d.message = std::move(message);
-        d.span = span;
-        d.location = source.locate(d.span);
-        d.fix = std::move(fix);
+        d.m_Code = std::move(code);
+        d.m_Message = std::move(message);
+        d.m_Span = span;
+        d.m_Location = source.Locate(d.m_Span);
+        d.m_Fix = std::move(fix);
         out.push_back(std::move(d));
     }
 
@@ -221,8 +221,8 @@ struct Linter {
         if (rules.unsafe != LintLevel::Off && st->unsafe_block && !is_inactive(st->span) &&
             text_of(source, st->span).starts_with("unsafe")) {
             Diagnostic d;
-            d.span = {st->span.start, st->span.start + 6};
-            d.message = "explicit `unsafe` block in checked source";
+            d.m_Span = {st->span.m_Start, st->span.m_Start + 6};
+            d.m_Message = "explicit `unsafe` block in checked source";
             rules.report(std::move(d), diagnostic_rules::explicit_unsafe_block, rules.unsafe,
                          st->span, current_fn_span);
         }
@@ -241,29 +241,29 @@ struct Linter {
             check_redundant_return_move(st->expr, st->span);
         } else if (!restrictions_only && st->kind == Stmt::Binding && !st->destructure_end) {
             Span search = st->span;
-            if (st->expr && st->expr->span.start > search.start &&
-                st->expr->span.start < search.end) {
-                search.end = st->expr->span.start;
+            if (st->expr && st->expr->span.m_Start > search.m_Start &&
+                st->expr->span.m_Start < search.end) {
+                search.end = st->expr->span.m_Start;
             }
             if (!st->destructure_part) {
                 const Span let_kw =
                     find_ident_span(source, search, st->mutable_binding ? "var" : "let");
                 if (let_kw.end < search.end &&
                     text_of(source, let_kw) == (st->mutable_binding ? "var" : "let")) {
-                    search.start = let_kw.end;
+                    search.m_Start = let_kw.end;
                 }
             }
             check_unused_binding(st->name, st->symbol, st->span,
                                  find_ident_span(source, search, st->name));
         } else if (!restrictions_only && st->kind == Stmt::IfLet) {
             Span search = st->span;
-            if (st->condition && st->condition->span.start > search.start &&
-                st->condition->span.start < search.end) {
-                search.end = st->condition->span.start;
+            if (st->condition && st->condition->span.m_Start > search.m_Start &&
+                st->condition->span.m_Start < search.end) {
+                search.end = st->condition->span.m_Start;
             }
             const Span let_kw = find_ident_span(source, search, "let");
             if (let_kw.end < search.end && text_of(source, let_kw) == "let") {
-                search.start = let_kw.end;
+                search.m_Start = let_kw.end;
             }
             check_unused_binding(st->name, st->symbol, st->span,
                                  find_ident_span(source, search, st->name));
@@ -283,7 +283,7 @@ struct Linter {
                     continue;
                 }
                 if (ended) {
-                    if (!warned && s->span.start < s->span.end && !s->destructure_end &&
+                    if (!warned && s->span.m_Start < s->span.end && !s->destructure_end &&
                         !s->destructure_part &&
                         !has_intentional_comment(source, index, s->span, "W0926",
                                                  "unreachable_code", kUnreachWords)) {
@@ -342,9 +342,9 @@ struct Linter {
             return;
         }
         Diagnostic d;
-        d.span = e.span;
-        d.fix = std::string(operand);
-        d.message = "redundant `as " + display_diagnostic_type(program, e.type) +
+        d.m_Span = e.span;
+        d.m_Fix = std::string(operand);
+        d.m_Message = "redundant `as " + display_diagnostic_type(program, e.type) +
                     "`: the value already converts here";
         rules.report(std::move(d), diagnostic_rules::redundant_conversion, rules.conversion,
                      statement, current_fn_span);
@@ -376,11 +376,11 @@ struct Linter {
             // Indirect calls have no direct link identity. Never infer a target from text.
             const bool self = e->instance_call ? e->instance_call->generic == enclosing
                                                : !enclosing->link_name.empty() &&
-                                                     e->link_name.str() == enclosing->link_name;
+                                                     e->link_name.Str() == enclosing->link_name;
             if (self) {
                 Diagnostic d;
-                d.span = e->span;
-                d.message = "direct recursive call to `" + enclosing->name +
+                d.m_Span = e->span;
+                d.m_Message = "direct recursive call to `" + enclosing->name +
                             "`; this restriction also covers calls with a base case";
                 rules.report(std::move(d), diagnostic_rules::direct_recursion, rules.recursion,
                              statement, current_fn_span);
@@ -416,7 +416,7 @@ struct Linter {
         }
         // Only the right operand can rely on the short-circuit predicate.
         // A call or a write there may invalidate evidence about a mutable value.
-        if (!restrictions_only && e->kind == Expr::Binary && e->link_name.empty() &&
+        if (!restrictions_only && e->kind == Expr::Binary && e->link_name.Empty() &&
             (e->text == "&&" || e->text == "||") && e->args.size() == 2 &&
             plain_guard(e->args.front().get())) {
             const auto& left = *e->args.front();
@@ -436,11 +436,11 @@ struct Linter {
     }
 
     void check_unsafe_block_safety(const Stmt& st) {
-        if (st.span.start >= st.span.end || st.span.end > source.text.size()) {
+        if (st.span.m_Start >= st.span.end || st.span.end > source.m_Text.size()) {
             return;
         }
         Span header_end = st.span;
-        const size_t le = line_end_of(source.text, st.span.start);
+        const size_t le = line_end_of(source.m_Text, st.span.m_Start);
         header_end.end = std::min(st.span.end, le);
         check_safety_target(source, index, st.span, header_end, {}, "unsafe-block",
                             "untagged `unsafe` block; add a `/// SAFETY(<class>): ...` comment",
@@ -510,9 +510,9 @@ std::vector<Diagnostic> lint(const Program& program, const Source* only, bool ch
     auto result = try_lint_with_policy(program, only, check_format, nullptr);
     if (!result) {
         Diagnostic diag;
-        diag.code = "E9000";
-        diag.message = std::move(result.error());
-        diag.lint_level = LintLevel::Error;
+        diag.m_Code = "E9000";
+        diag.m_Message = std::move(result.error());
+        diag.m_LintLevel = LintLevel::Error;
         return {std::move(diag)};
     }
     return std::move(*result);
@@ -528,11 +528,11 @@ std::expected<std::vector<Diagnostic>, std::string> try_lint_with_policy(
     LintTargets targets;
     std::filesystem::path package_root;
     if (plan) {
-        const auto it = plan->packages.find(plan->entry_package);
-        if (it == plan->packages.end()) {
+        const auto it = plan->m_Packages.find(plan->m_EntryPackage);
+        if (it == plan->m_Packages.end()) {
             return std::unexpected("missing entry package in source plan");
         }
-        package_root = it->second.root;
+        package_root = it->second.m_Root;
     }
     LintResolver resolver(package_root, generated_tree);
     const auto& package = program.units[0]->package_id;
@@ -565,7 +565,7 @@ std::expected<std::vector<Diagnostic>, std::string> try_lint_with_policy(
         const bool is_std_unit = unit->shipped_std || unit->module.name == "std" ||
                                  unit->module.name.starts_with("std.");
         const bool check_safety = !is_std_unit || std_safety_lint;
-        const auto resolved = resolver.try_resolve(unit->source->path);
+        const auto resolved = resolver.try_resolve(unit->source->m_Path);
         if (!resolved) {
             return std::unexpected(resolved.error());
         }

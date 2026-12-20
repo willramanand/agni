@@ -60,13 +60,13 @@ Symbols::Symbols(const Program& program) {
     // RF2.d.6 (F-043): a project build stores `p_<identity>.lib`; display_name
     // spells the root package's modules bare (`lib`) and a dependency's under
     // its name (`rhift::core`).
-    const std::string module = display_name(unit->module.name);
+    const std::string module = DisplayName(unit->module.name);
     // The root package's modules also answer to `<package>::<module>::name`.
     std::string qualified;
     if (const auto dot = unit->module.name.find('.');
         unit->module.name.starts_with("p_") && dot != std::string::npos) {
       const auto label =
-          user_text(std::string_view(unit->module.name).substr(0, dot));
+          UserText(std::string_view(unit->module.name).substr(0, dot));
       std::string head(label);
       head += "::";
       if (!label.starts_with("p_") && !module.starts_with(head)) {
@@ -110,7 +110,7 @@ bool ReadPanicAllowlist(const Program& program, Source& report,
                         std::set<std::string>& allowed) {
   const auto fail = [&](std::string code, std::string message) -> bool {
     RecordFailure(report, Diagnostic{std::move(code), std::move(message),
-                                     {0, 0}, report.locate({0, 0})});
+                                     {0, 0}, report.Locate({0, 0})});
     return false;
   };
   const auto& display = symbols.display;
@@ -214,7 +214,7 @@ std::expected<void, SummaryStale> CheckPanicReachability(
     Program& program, Source& report, const PanicGateOptions& options) {
   const auto fail = [&](std::string code, std::string message) -> void {
     RecordFailure(report, Diagnostic{std::move(code), std::move(message),
-                                     {0, 0}, report.locate({0, 0})});
+                                     {0, 0}, report.Locate({0, 0})});
   };
   const Symbols symbols(program);
   const auto& exports = symbols.exports;
@@ -247,7 +247,7 @@ std::expected<void, SummaryStale> CheckPanicReachability(
     fail("E9000", planned_cgus.error().message);
     return {};
   }
-  if (!report.diagnostics.empty()) {
+  if (!report.m_Diagnostics.empty()) {
     return {};
   }
   const auto cgus = std::move(*planned_cgus);
@@ -263,7 +263,7 @@ std::expected<void, SummaryStale> CheckPanicReachability(
         const auto& d = *lowered.diagnostic;
         const Source& loc_src = d.source ? *d.source : report;
         RecordFailure(report, Diagnostic{d.code, d.message, d.span,
-                                         loc_src.locate(d.span)});
+                                         loc_src.Locate(d.span)});
         return {};
       }
       fail("E9000", lowered.message);
@@ -286,7 +286,7 @@ std::expected<void, SummaryStale> CheckPanicReachability(
         "reason";
     Diagnostic d{"E0613", std::move(message), function->span, std::nullopt};
     if (unit->source != &report) {
-      d.location = unit->source->locate(function->span);
+      d.m_Location = unit->source->Locate(function->span);
     }
     RecordFailure(report, std::move(d));
   }

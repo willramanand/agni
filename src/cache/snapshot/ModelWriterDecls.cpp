@@ -170,24 +170,24 @@ void AstWriter::WriteStructure(const Structure& s, bool is_program_owned) {
 }
 
 void AstWriter::WriteCapFormulas(const CapFormulas& f) {
-  const bool valid = f.valid && f.graph != nullptr;
+  const bool valid = f.m_Valid && f.m_Graph != nullptr;
   w.WriteBool(valid);
   if (!valid) {
     return;
   }
-  const auto& src = f.graph->nodes;
+  const auto& src = f.m_Graph->m_Nodes;
   std::unordered_map<uint32_t, uint32_t> remap;
   std::vector<CapFormulaNode> local;
   local.push_back({CapFormulaNode::ConstFalse, 0, 0, 0, 0});
   local.push_back({CapFormulaNode::ConstTrue, 0, 0, 0, 0});
-  remap.emplace(CapFormulaGraph::kFalse, 0);
-  remap.emplace(CapFormulaGraph::kTrue, 1);
+  remap.emplace(CapFormulaGraph::k_False, 0);
+  remap.emplace(CapFormulaGraph::k_True, 1);
   struct Frame {
     uint32_t id;
     bool post;
   };
   std::vector<Frame> stack;
-  for (const uint32_t root : f.props) {
+  for (const uint32_t root : f.m_Props) {
     if (root < 2 || root >= src.size() || remap.contains(root)) {
       continue;
     }
@@ -200,19 +200,19 @@ void AstWriter::WriteCapFormulas(const CapFormulas& f) {
       }
       CapFormulaNode node = src[id];
       if (!post &&
-          (node.op == CapFormulaNode::And || node.op == CapFormulaNode::Or)) {
+          (node.m_Op == CapFormulaNode::And || node.m_Op == CapFormulaNode::Or)) {
         stack.push_back({id, true});
-        if (node.rhs >= 2 && !remap.contains(node.rhs)) {
-          stack.push_back({node.rhs, false});
+        if (node.m_Rhs >= 2 && !remap.contains(node.m_Rhs)) {
+          stack.push_back({node.m_Rhs, false});
         }
-        if (node.lhs >= 2 && !remap.contains(node.lhs)) {
-          stack.push_back({node.lhs, false});
+        if (node.m_Lhs >= 2 && !remap.contains(node.m_Lhs)) {
+          stack.push_back({node.m_Lhs, false});
         }
         continue;
       }
-      if (node.op == CapFormulaNode::And || node.op == CapFormulaNode::Or) {
-        node.lhs = remap[node.lhs];
-        node.rhs = remap[node.rhs];
+      if (node.m_Op == CapFormulaNode::And || node.m_Op == CapFormulaNode::Or) {
+        node.m_Lhs = remap[node.m_Lhs];
+        node.m_Rhs = remap[node.m_Rhs];
       }
       const uint32_t local_id = static_cast<uint32_t>(local.size());
       remap.emplace(id, local_id);
@@ -222,13 +222,13 @@ void AstWriter::WriteCapFormulas(const CapFormulas& f) {
   w.WriteVarUint(local.size());
   for (size_t i = 2; i < local.size(); ++i) {
     const auto& n = local[i];
-    w.WriteU8(static_cast<uint8_t>(n.op));
-    w.WriteU8(n.prop);
-    w.WriteVarUint(n.param_index);
-    w.WriteVarUint(n.lhs);
-    w.WriteVarUint(n.rhs);
+    w.WriteU8(static_cast<uint8_t>(n.m_Op));
+    w.WriteU8(n.m_Prop);
+    w.WriteVarUint(n.m_ParamIndex);
+    w.WriteVarUint(n.m_Lhs);
+    w.WriteVarUint(n.m_Rhs);
   }
-  for (const uint32_t root : f.props) {
+  for (const uint32_t root : f.m_Props) {
     const auto it = remap.find(root);
     w.WriteVarUint(it != remap.end() ? it->second : 0);
   }

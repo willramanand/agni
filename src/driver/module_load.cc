@@ -162,7 +162,7 @@ void ModuleLoad::Load(FileSession& session, const FilePlan& file_plan,
       timings.counters.pkg_snapshot_hydrated_modules = pkg_hydrated_units;
       return loaded;
     });
-    if (HasThreadBail() || (models && !source.diagnostics.empty())) {
+    if (HasThreadBail() || (models && !source.m_Diagnostics.empty())) {
       return;
     }
     if (file_request.explain_cache && snapshots.std_snapshot_want &&
@@ -189,8 +189,8 @@ void ModuleLoad::ReloadFromSource(FileSession& session,
   const auto& file_request = session.file_request;
   auto& source = session.source;
   auto& timings = session.timings;
-  source.diagnostics.clear();
-  source.warnings.clear();
+  source.m_Diagnostics.clear();
+  source.m_Warnings.clear();
   std_hydrated_units = 0;
   pkg_hydrated_units = 0;
   timings.counters.pkg_snapshot_hydrated_modules = 0;

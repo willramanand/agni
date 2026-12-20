@@ -142,15 +142,15 @@ test "corpus_smoke" {
 
   Agni::Source source{"corpus.agni", src_text, {}};
   try {
-    if (!source.try_validate()) {
+    if (!source.TryValidate()) {
       std::cerr << "FAIL: corpus validate failed\n";
       return false;
     }
     auto tokens = Agni::Lex(source);
     Agni::Module parsed = Agni::Parse(source, tokens);
-    if (!source.diagnostics.empty()) {
-      std::cerr << "FAIL: corpus parse had " << source.diagnostics.size()
-                << " diagnostics: " << source.diagnostics.front().message
+    if (!source.m_Diagnostics.empty()) {
+      std::cerr << "FAIL: corpus parse had " << source.m_Diagnostics.size()
+                << " diagnostics: " << source.m_Diagnostics.front().m_Message
                 << "\n";
       return false;
     }
@@ -160,7 +160,7 @@ test "corpus_smoke" {
       return false;
     }
     Agni::Module decoded;
-    if (!Agni::DecodeModuleAst(encoded->bytes, source.text.size(), decoded)) {
+    if (!Agni::DecodeModuleAst(encoded->bytes, source.m_Text.size(), decoded)) {
       std::cerr << "FAIL: decode_module_ast failed on valid corpus\n";
       return false;
     }
@@ -195,7 +195,7 @@ pub async fn main(): i32 {
 }
 )CX";
     Agni::Source l10_source{"l10_10_codec.agni", l10_10_src, {}};
-    if (!l10_source.try_validate()) {
+    if (!l10_source.TryValidate()) {
       std::cerr << "FAIL: l10_10 validate failed\n";
       return false;
     }
@@ -203,9 +203,9 @@ pub async fn main(): i32 {
     Agni::SyntaxLayout l10_layout;
     Agni::Module l10_parsed =
         Agni::Parse(l10_source, l10_tokens, {.layout = &l10_layout});
-    if (!l10_source.diagnostics.empty()) {
-      std::cerr << "FAIL: l10_10 parse had " << l10_source.diagnostics.size()
-                << " diagnostics: " << l10_source.diagnostics.front().message
+    if (!l10_source.m_Diagnostics.empty()) {
+      std::cerr << "FAIL: l10_10 parse had " << l10_source.m_Diagnostics.size()
+                << " diagnostics: " << l10_source.m_Diagnostics.front().m_Message
                 << "\n";
       return false;
     }
@@ -234,7 +234,7 @@ pub async fn main(): i32 {
       return false;
     }
     Agni::Module l10_dec;
-    if (!Agni::DecodeModuleAst(l10_enc->bytes, l10_source.text.size(),
+    if (!Agni::DecodeModuleAst(l10_enc->bytes, l10_source.m_Text.size(),
                                l10_dec)) {
       std::cerr << "FAIL: decode_module_ast failed on l10_10 fixture\n";
       return false;
@@ -247,8 +247,8 @@ pub async fn main(): i32 {
     return true;
   } catch (const std::exception& ex) {
     std::cerr << "FAIL: exception in corpus test: " << ex.what() << "\n";
-    for (const auto& d : source.diagnostics) {
-      std::cerr << "  diag: " << d.message << "\n";
+    for (const auto& d : source.m_Diagnostics) {
+      std::cerr << "  diag: " << d.m_Message << "\n";
     }
     return false;
   }
@@ -258,7 +258,7 @@ bool TestRejectMalformedAndBounds() {
   Agni::Source source{"tiny.agni",
                       "module tiny;\npub fn f(x: i32): i32 { return x + 1; }\n",
                       {}};
-  if (!source.try_validate()) {
+  if (!source.TryValidate()) {
     std::cerr << "FAIL: tiny validate failed\n";
     return false;
   }
@@ -276,7 +276,7 @@ bool TestRejectMalformedAndBounds() {
   {
     std::string bad = valid;
     bad[0] = 'X';
-    if (Agni::DecodeModuleAst(bad, source.text.size(), out)) {
+    if (Agni::DecodeModuleAst(bad, source.m_Text.size(), out)) {
       std::cerr << "FAIL: bad magic accepted\n";
       return false;
     }
@@ -285,7 +285,7 @@ bool TestRejectMalformedAndBounds() {
   {
     std::string bad = valid;
     bad[8] = 99;
-    if (Agni::DecodeModuleAst(bad, source.text.size(), out)) {
+    if (Agni::DecodeModuleAst(bad, source.m_Text.size(), out)) {
       std::cerr << "FAIL: bad version accepted\n";
       return false;
     }
@@ -294,7 +294,7 @@ bool TestRejectMalformedAndBounds() {
   {
     std::string bad = valid;
     bad.back() ^= 0x01;
-    if (Agni::DecodeModuleAst(bad, source.text.size(), out)) {
+    if (Agni::DecodeModuleAst(bad, source.m_Text.size(), out)) {
       std::cerr << "FAIL: corrupted payload accepted\n";
       return false;
     }
@@ -302,7 +302,7 @@ bool TestRejectMalformedAndBounds() {
   // 4. Truncated at every header and body cut point
   for (size_t cut = 0; cut < valid.size(); ++cut) {
     if (Agni::DecodeModuleAst(std::string_view(valid).substr(0, cut),
-                              source.text.size(), out)) {
+                              source.m_Text.size(), out)) {
       std::cerr << "FAIL: truncated record at " << cut << " accepted\n";
       return false;
     }
@@ -311,14 +311,14 @@ bool TestRejectMalformedAndBounds() {
   {
     std::string bad = valid;
     bad.push_back('\x42');
-    if (Agni::DecodeModuleAst(bad, source.text.size(), out)) {
+    if (Agni::DecodeModuleAst(bad, source.m_Text.size(), out)) {
       std::cerr << "FAIL: trailing outer bytes accepted\n";
       return false;
     }
     std::string signed_trailing = valid.substr(Agni::kAstCodecHeaderBytes);
     signed_trailing.push_back('\x42');
     if (Agni::DecodeModuleAst(BuildSignedRecord(signed_trailing),
-                              source.text.size(), out)) {
+                              source.m_Text.size(), out)) {
       std::cerr << "FAIL: trailing signed payload bytes accepted\n";
       return false;
     }
@@ -464,7 +464,7 @@ bool TestDaemonAstCacheLifecycle() {
   Agni::DaemonResetAstReuseCount();
 
   Agni::Source s1{mod_path.string(), v1, {}};
-  if (!s1.try_validate()) {
+  if (!s1.TryValidate()) {
     std::cerr << "FAIL: s1 validate failed\n";
     fs::remove_all(work, ec);
     return false;
@@ -482,15 +482,15 @@ bool TestDaemonAstCacheLifecycle() {
 
   Agni::ModuleAstLookup hit;
   if (!Agni::DaemonLookupModuleAst(mod_path, 1U << 20, hit) ||
-      !hit.source_hit || !hit.ast_hit || !hit.ast_bytes) {
+      !hit.m_SourceHit || !hit.m_AstHit || !hit.m_AstBytes) {
     std::cerr << "FAIL: warm daemon AST lookup missed\n";
     fs::remove_all(work, ec);
     return false;
   }
 
   Agni::Module m1_dec;
-  if (!Agni::DaemonDecodeModuleAst(mod_path, *hit.ast_bytes,
-                                   hit.source_text.size(), m1_dec)) {
+  if (!Agni::DaemonDecodeModuleAst(mod_path, *hit.m_AstBytes,
+                                   hit.m_SourceText.size(), m1_dec)) {
     std::cerr << "FAIL: daemon_decode_module_ast failed\n";
     fs::remove_all(work, ec);
     return false;
@@ -509,10 +509,10 @@ bool TestDaemonAstCacheLifecycle() {
 
   // Corrupt AST bytes fallback safely without crashing or incrementing reuse
   // count.
-  std::string bad_blob = *hit.ast_bytes;
+  std::string bad_blob = *hit.m_AstBytes;
   bad_blob[bad_blob.size() / 2] ^= 0x55;
   Agni::Module m_bad;
-  if (Agni::DaemonDecodeModuleAst(mod_path, bad_blob, hit.source_text.size(),
+  if (Agni::DaemonDecodeModuleAst(mod_path, bad_blob, hit.m_SourceText.size(),
                                   m_bad)) {
     std::cerr << "FAIL: corrupted daemon AST blob decoded cleanly\n";
     fs::remove_all(work, ec);
@@ -533,8 +533,8 @@ bool TestDaemonAstCacheLifecycle() {
     f << v2;
   }
   Agni::ModuleAstLookup miss;
-  if (Agni::DaemonLookupModuleAst(mod_path, 1U << 20, miss) || miss.ast_hit ||
-      miss.ast_bytes) {
+  if (Agni::DaemonLookupModuleAst(mod_path, 1U << 20, miss) || miss.m_AstHit ||
+      miss.m_AstBytes) {
     std::cerr << "FAIL: mutated file still hit stale AST cache\n";
     fs::remove_all(work, ec);
     return false;

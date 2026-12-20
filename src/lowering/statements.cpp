@@ -52,7 +52,7 @@ bool Backend::field_chain(const Expr& place, int& symbol, std::vector<size_t>& p
     for (; at->kind == Expr::Member; at = at->args[0].get()) {
         path.push_back(at->field_indices[0]);
     }
-    if (at->kind != Expr::Name || !at->link_name.empty() || path.empty()) {
+    if (at->kind != Expr::Name || !at->link_name.Empty() || path.empty()) {
         return false;
     }
     std::reverse(path.begin(), path.end());
@@ -367,7 +367,7 @@ void Backend::statement(const Stmt& st) {
     }
     const auto mark = taken_scratch.size();
     const auto slot_mark = statement_slots.size();
-    const DebugRestore at(*this, st.span.start);
+    const DebugRestore at(*this, st.span.m_Start);
     lower_statement(st);
     release_scratch(mark);
     release_statement_slots(slot_mark);
@@ -376,9 +376,9 @@ void Backend::lower_statement(const Stmt& st) {
     switch (st.kind) {
     case Stmt::Block: {
         // H1.1: one lexical block per body; its cleanup / defer runs at the closing brace.
-        const bool scoped = debug() && st.span.end > st.span.start;
+        const bool scoped = debug() && st.span.end > st.span.m_Start;
         if (scoped) {
-            const auto [line, column] = source->position(st.span.start);
+            const auto [line, column] = source->Position(st.span.m_Start);
             sink.scope_open(line, column);
         }
         scopes.emplace_back();
@@ -410,7 +410,7 @@ void Backend::lower_statement(const Stmt& st) {
         local_slot(st.symbol, st.type);
         const auto& local = locals.at(st.symbol);
         if (debug() && first_emit) {
-            debug_variable(st.name, st.span.start, st.type, local.slot.ptr, 0);
+            debug_variable(st.name, st.span.m_Start, st.type, local.slot.ptr, 0);
         }
         if (!st.expr) {
             // D1121: set by the `if` statement that follows (the statement form of its `if`
@@ -563,7 +563,7 @@ void Backend::lower_statement(const Stmt& st) {
             // Every arm leaves. Lower the branches directly, since there is
             // no joined scalar to read or aggregate to copy into a result slot.
             const ValueScope value_scope(raw_place);
-            const DebugRestore at_match(*this, st.expr->span.start);
+            const DebugRestore at_match(*this, st.expr->span.m_Start);
             matching(*st.expr);
             if (!fn.ended() && !has_failure()) {
                 fail_internal("internal error: terminating return match fell through");
@@ -637,7 +637,7 @@ void Backend::lower_statement(const Stmt& st) {
             flush_temporaries();
             scopes.emplace_back();
             if (debug()) {
-                debug_variable(st.name, st.span.start, st.type, locals.at(st.symbol).slot.ptr, 0);
+                debug_variable(st.name, st.span.m_Start, st.type, locals.at(st.symbol).slot.ptr, 0);
             }
             if (st.type.needs_cleanup()) {
                 auto resource = local_resource(st.symbol, st.type);
@@ -679,7 +679,7 @@ void Backend::lower_statement(const Stmt& st) {
         scopes.emplace_back();
         if (st.kind == Stmt::IfLet) {
             if (debug()) {
-                debug_variable(st.name, st.span.start, st.type, locals.at(st.symbol).slot.ptr, 0);
+                debug_variable(st.name, st.span.m_Start, st.type, locals.at(st.symbol).slot.ptr, 0);
             }
             if (st.type.needs_cleanup()) {
                 auto resource = local_resource(st.symbol, st.type);

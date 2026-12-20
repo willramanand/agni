@@ -103,7 +103,7 @@ size_t EstimateWarmProgramBytes(const WarmProgramEntry& entry) {
   if (entry.program) {
     for (const auto& u : entry.program->units) {
       // Heuristic: checked AST + tables are roughly ~12x source size.
-      total += u->source ? (u->source->text.size() * 12 + 4096) : 4096;
+      total += u->source ? (u->source->m_Text.size() * 12 + 4096) : 4096;
     }
   }
   return total;
@@ -159,10 +159,10 @@ size_t EstimateStdSnapshotBytes(const StdSnapshot& snap) {
              u.dep_modules.size() * 32 + 64;
   }
   for (const auto& r : snap.export_routes) {
-    total += sizeof(ModuleExportRoute) + r.from_module.size() +
-             r.symbol_name.size() + r.target_module.size() +
-             r.target_symbol.size() +
-             r.hops.size() * (sizeof(ModuleExportHop) + 48) + 64;
+    total += sizeof(ModuleExportRoute) + r.m_FromModule.size() +
+             r.m_SymbolName.size() + r.m_TargetModule.size() +
+             r.m_TargetSymbol.size() +
+             r.m_Hops.size() * (sizeof(ModuleExportHop) + 48) + 64;
   }
   if (snap.decoded_prog_tables) {
     total += snap.prog_size * 2 + 1024;
@@ -186,7 +186,7 @@ std::string StdSnapshotMemKey(const Digest& secret,
                               const Digest& expected_context_digest,
                               const Digest& content_mac, size_t byte_size) {
   std::string key;
-  key.reserve(kHashSize * 3 + sizeof(uint64_t));
+  key.reserve(k_HashSize * 3 + sizeof(uint64_t));
   key.append(reinterpret_cast<const char*>(secret.data()), secret.size());
   key.append(reinterpret_cast<const char*>(expected_context_digest.data()),
              expected_context_digest.size());
@@ -203,7 +203,7 @@ std::string PkgSnapshotMemKey(const fs::path& canonical_path,
                               const Digest& expected_context_digest) {
   const std::string path_str = canonical_path.generic_string();
   std::string key;
-  key.reserve(path_str.size() + 2 + kHashSize * 2 + expected_package_id.size());
+  key.reserve(path_str.size() + 2 + k_HashSize * 2 + expected_package_id.size());
   key.append(path_str);
   key.push_back('\0');
   key.append(reinterpret_cast<const char*>(secret.data()), secret.size());
@@ -306,7 +306,7 @@ CacheState& State() {
 
 namespace {
 bool StatCacheTrustworthy(const FileStatMeta& st, int64_t now_ns) {
-  return (st.file_id_lo != 0 || st.file_id_hi != 0) &&
+  return (st.m_FileIdLo != 0 || st.m_FileIdHi != 0) &&
          StatOutsideRacyWindow(st, now_ns);
 }
 
@@ -315,14 +315,14 @@ void StoreModuleSourceImpl(const fs::path& canonical_path,
                            std::vector<Span> skip_spans,
                            std::shared_ptr<const std::string> encoded_ast,
                            uint64_t node_count) {
-  if (!daemon_is_server_process() || !source.diagnostics.empty() ||
-      !source.warnings.empty()) {
+  if (!daemon_is_server_process() || !source.m_Diagnostics.empty() ||
+      !source.m_Warnings.empty()) {
     return;
   }
   // Verify the file was not modified concurrently between pre-read stat and
   // store.
   const auto st_after = QueryFileStat(canonical_path);
-  if (!st_after || *st_after != stat || stat.size != source.text.size()) {
+  if (!st_after || *st_after != stat || stat.m_Size != source.m_Text.size()) {
     return;
   }
   const int64_t stored_ns = WallNowNs();
@@ -331,8 +331,8 @@ void StoreModuleSourceImpl(const fs::path& canonical_path,
   CachedModuleSource entry;
   entry.stat = stat;
   entry.stored_at_ns = stored_ns;
-  entry.source_text = source.text;
-  entry.line_starts = source.line_starts;
+  entry.source_text = source.m_Text;
+  entry.line_starts = source.m_LineStarts;
   entry.skip_spans = std::move(skip_spans);
   entry.encoded_ast = std::move(encoded_ast);
   const size_t bytes = entry.source_text.size() +
@@ -362,10 +362,10 @@ bool DaemonLookupModuleAst(const fs::path& canonical_path, size_t source_limit,
   if (!cur_stat) {
     return false;
   }
-  out.stat = *cur_stat;
+  out.m_Stat = *cur_stat;
   // Always enforce `source_limit` even on cache hit (a lowered limit must still
   // trigger TooLarge).
-  if (cur_stat->size > source_limit) {
+  if (cur_stat->m_Size > source_limit) {
     return false;
   }
   const std::string key = canonical_path.generic_string();
@@ -381,7 +381,7 @@ bool DaemonLookupModuleAst(const fs::path& canonical_path, size_t source_limit,
         snapshot = *entry;
         found = true;
         stat_exact = true;
-      } else if (entry->stat.size == cur_stat->size) {
+      } else if (entry->stat.m_Size == cur_stat->m_Size) {
         // Same size with updated mtime/ctime (e.g., rewritten identical file):
         // verify bytes once below so unchanged files still reuse the cached
         // line index and AST.
@@ -406,12 +406,12 @@ bool DaemonLookupModuleAst(const fs::path& canonical_path, size_t source_limit,
   const int64_t now_ns = WallNowNs();
   if (stat_exact && StatOutsideRacyWindow(*cur_stat, snapshot.stored_at_ns) &&
       StatOutsideRacyWindow(*cur_stat, now_ns)) {
-    out.source_hit = true;
-    out.source_text = std::move(snapshot.source_text);
-    out.line_starts = std::move(snapshot.line_starts);
-    out.skip_spans = std::move(snapshot.skip_spans);
-    out.ast_bytes = std::move(snapshot.encoded_ast);
-    out.ast_hit = (out.ast_bytes != nullptr);
+    out.m_SourceHit = true;
+    out.m_SourceText = std::move(snapshot.source_text);
+    out.m_LineStarts = std::move(snapshot.line_starts);
+    out.m_SkipSpans = std::move(snapshot.skip_spans);
+    out.m_AstBytes = std::move(snapshot.encoded_ast);
+    out.m_AstHit = (out.m_AstBytes != nullptr);
     DaemonNoteCacheHit();
     return true;
   }
@@ -421,25 +421,25 @@ bool DaemonLookupModuleAst(const fs::path& canonical_path, size_t source_limit,
   // bytes.
   auto read = ReadBounded(canonical_path, source_limit);
   const auto st_after_read = QueryFileStat(canonical_path);
-  if (read.status != BoundedRead::kOk) {
+  if (read.m_Status != BoundedRead::Ok) {
     return false;
   }
-  if (read.text == snapshot.source_text) {
+  if (read.m_Text == snapshot.source_text) {
     if (st_after_read && *st_after_read == *cur_stat) {
       const std::lock_guard<std::mutex> lock(State().sources_mu);
       if (auto* entry = State().sources.Get(key)) {
-        if (entry->source_text == read.text) {
+        if (entry->source_text == read.m_Text) {
           entry->stat = *cur_stat;
           entry->stored_at_ns = now_ns;
         }
       }
     }
-    out.source_hit = true;
-    out.source_text = std::move(read.text);
-    out.line_starts = std::move(snapshot.line_starts);
-    out.skip_spans = std::move(snapshot.skip_spans);
-    out.ast_bytes = std::move(snapshot.encoded_ast);
-    out.ast_hit = (out.ast_bytes != nullptr);
+    out.m_SourceHit = true;
+    out.m_SourceText = std::move(read.m_Text);
+    out.m_LineStarts = std::move(snapshot.line_starts);
+    out.m_SkipSpans = std::move(snapshot.skip_spans);
+    out.m_AstBytes = std::move(snapshot.encoded_ast);
+    out.m_AstHit = (out.m_AstBytes != nullptr);
     DaemonNoteCacheHit();
     return true;
   }
@@ -457,7 +457,7 @@ bool DaemonLookupModuleAst(const fs::path& canonical_path, size_t source_limit,
       g_ast_miss_count.fetch_add(1, std::memory_order_relaxed) + 1;
   TraceAstLine("daemon-ast miss path=" + key +
                " reason=content_changed misses=" + std::to_string(misses));
-  out.source_text = std::move(read.text);
+  out.m_SourceText = std::move(read.m_Text);
   return false;
 }
 
@@ -466,9 +466,9 @@ bool DaemonLookupModuleSource(const fs::path& canonical_path,
   out = ModuleSourceLookup{};
   ModuleAstLookup full;
   const bool hit = DaemonLookupModuleAst(canonical_path, source_limit, full);
-  out.stat = full.stat;
-  out.source_text = std::move(full.source_text);
-  out.line_starts = std::move(full.line_starts);
+  out.stat = full.m_Stat;
+  out.source_text = std::move(full.m_SourceText);
+  out.line_starts = std::move(full.m_LineStarts);
   return hit;
 }
 
@@ -519,8 +519,8 @@ void DaemonStoreModuleAst(const fs::path& canonical_path,
                           const FileStatMeta& stat, const Source& source,
                           const std::vector<Span>& skip_spans,
                           const Module& module) {
-  if (!daemon_is_server_process() || !source.diagnostics.empty() ||
-      !source.warnings.empty()) {
+  if (!daemon_is_server_process() || !source.m_Diagnostics.empty() ||
+      !source.m_Warnings.empty()) {
     return;
   }
   auto encoded = EncodeModuleAst(module);
@@ -778,7 +778,7 @@ bool DaemonLookupPackageSnapshot(const fs::path& file, const Digest& secret,
     return false;
   }
   out.stat = *cur_stat;
-  if (cur_stat->size > max_bytes) {
+  if (cur_stat->m_Size > max_bytes) {
     return false;
   }
   const std::string key = PkgSnapshotMemKey(
@@ -795,7 +795,7 @@ bool DaemonLookupPackageSnapshot(const fs::path& file, const Digest& secret,
         cached = *entry;
         found = true;
         stat_exact = true;
-      } else if (entry->stat.size == cur_stat->size) {
+      } else if (entry->stat.m_Size == cur_stat->m_Size) {
         cached = *entry;
         found = true;
         stat_exact = false;

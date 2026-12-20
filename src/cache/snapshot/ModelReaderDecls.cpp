@@ -316,8 +316,8 @@ void AstReader::ReadCapFormulas(CapFormulas& f, size_t param_count) {
   auto g = std::make_shared<CapFormulaGraph>();
   std::vector<uint32_t> local_to_id(node_count, 0);
   std::vector<uint32_t> depth(node_count, 0);
-  local_to_id[0] = CapFormulaGraph::kFalse;
-  local_to_id[1] = CapFormulaGraph::kTrue;
+  local_to_id[0] = CapFormulaGraph::k_False;
+  local_to_id[1] = CapFormulaGraph::k_True;
   for (size_t i = 2; i < node_count; ++i) {
     const uint8_t op = r.ReadU8();
     const uint8_t prop = r.ReadU8();
@@ -334,11 +334,11 @@ void AstReader::ReadCapFormulas(CapFormulas& f, size_t param_count) {
       case CapFormulaNode::Param:
         if (param_idx >= param_count ||
             param_idx > std::numeric_limits<uint16_t>::max() ||
-            prop >= kCapPropCount || lhs != 0 || rhs != 0) {
+            prop >= k_CapPropCount || lhs != 0 || rhs != 0) {
           r.Fail();
           return;
         }
-        local_to_id[i] = g->make_param(static_cast<uint16_t>(param_idx),
+        local_to_id[i] = g->MakeParam(static_cast<uint16_t>(param_idx),
                                        static_cast<CapProp>(prop));
         break;
       case CapFormulaNode::ParamIsOptional:
@@ -350,7 +350,7 @@ void AstReader::ReadCapFormulas(CapFormulas& f, size_t param_count) {
           return;
         }
         local_to_id[i] =
-            g->make_param_opt(static_cast<uint16_t>(param_idx),
+            g->MakeParamOpt(static_cast<uint16_t>(param_idx),
                               node_op == CapFormulaNode::ParamIsOptional);
         break;
       case CapFormulaNode::ParamNotLinear:
@@ -361,7 +361,7 @@ void AstReader::ReadCapFormulas(CapFormulas& f, size_t param_count) {
           return;
         }
         local_to_id[i] =
-            g->make_param_not_linear(static_cast<uint16_t>(param_idx));
+            g->MakeParamNotLinear(static_cast<uint16_t>(param_idx));
         break;
       case CapFormulaNode::And:
         if (param_idx != 0 || prop != 0 || lhs >= i || rhs >= i) {
@@ -373,7 +373,7 @@ void AstReader::ReadCapFormulas(CapFormulas& f, size_t param_count) {
           r.Fail();
           return;
         }
-        local_to_id[i] = g->make_and(local_to_id[lhs], local_to_id[rhs]);
+        local_to_id[i] = g->MakeAnd(local_to_id[lhs], local_to_id[rhs]);
         break;
       case CapFormulaNode::Or:
         if (param_idx != 0 || prop != 0 || lhs >= i || rhs >= i) {
@@ -385,24 +385,24 @@ void AstReader::ReadCapFormulas(CapFormulas& f, size_t param_count) {
           r.Fail();
           return;
         }
-        local_to_id[i] = g->make_or(local_to_id[lhs], local_to_id[rhs]);
+        local_to_id[i] = g->MakeOr(local_to_id[lhs], local_to_id[rhs]);
         break;
       default:
         r.Fail();
         return;
     }
   }
-  f.graph = g;
-  for (size_t p = 0; p < kCapPropCount; ++p) {
+  f.m_Graph = g;
+  for (size_t p = 0; p < k_CapPropCount; ++p) {
     const uint64_t root = r.ReadVarUint();
     if (r.failed_ || root >= node_count) {
       r.Fail();
       f = {};
       return;
     }
-    f.props[p] = local_to_id[root];
+    f.m_Props[p] = local_to_id[root];
   }
-  f.valid = true;
+  f.m_Valid = true;
 }
 
 void AstReader::ReadEnumeration(Enumeration& e, bool is_program_owned,

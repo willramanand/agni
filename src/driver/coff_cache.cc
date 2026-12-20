@@ -63,11 +63,11 @@ bool InspectCachedCoff(const std::string& cache_key,
     }
   }
   const auto read = ReadBounded(path, static_cast<std::size_t>(max_bytes));
-  if (read.status != BoundedRead::kOk) {
+  if (read.m_Status != BoundedRead::Ok) {
     return false;
   }
-  const bool ok = is_archive ? InspectCoffArchive(read.text, out)
-                             : InspectCoffObject(read.text, out);
+  const bool ok = is_archive ? InspectCoffArchive(read.m_Text, out)
+                             : InspectCoffObject(read.m_Text, out);
   if (ok && !cache_key.empty()) {
     SummaryCache().Put(cache_key, out);
   }

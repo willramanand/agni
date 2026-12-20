@@ -145,7 +145,7 @@ void AppendConstantValueText(std::string& out, const Constant& c) {
       out += "=dir";
       AppendSurfaceInt(out, c.expr->args.size());
       for (const auto& arg : c.expr->args) {
-        const auto [low, high] = fnv_pair(arg->text);
+        const auto [low, high] = FnvPair(arg->text);
         out.push_back(':');
         AppendSurfaceInt(out, arg->text.size());
         out.push_back(':');
@@ -155,7 +155,7 @@ void AppendConstantValueText(std::string& out, const Constant& c) {
       }
       return;
     }
-    const auto [low, high] = fnv_pair(c.expr->text);
+    const auto [low, high] = FnvPair(c.expr->text);
     out += display_type(c.type);
     out += "=view";
     AppendSurfaceInt(out, static_cast<int>(c.expr->literal));
@@ -236,7 +236,7 @@ void ConstFnSpeller::SpellExpr(const Expr& e) {
       out += " as ";
       out += display_type(e.cast_type);
     }
-    if (!e.link_name.empty()) {
+    if (!e.link_name.Empty()) {
       out += " @";
       out += e.link_name;
     }
@@ -321,7 +321,7 @@ bool ProjectionExpr(const Function& f, const Expr& e) {
   };
   switch (e.kind) {
     case Expr::Name:
-      return e.link_name.empty() && e.dyn_slot == -1 && e.args.empty() &&
+      return e.link_name.Empty() && e.dyn_slot == -1 && e.args.empty() &&
              std::ranges::any_of(f.parameters, [&](const Parameter& p) {
                return p.symbol == e.symbol;
              });

@@ -754,7 +754,7 @@ auto CheckCapabilityPromises(const Program& program, const Unit& unit) -> SemaBa
                                                "'" + structure.name + "' cannot satisfy `impl Copy`: " + err,
                                                structure.promised_copy_span);
                     });
-                if (outcome.bail != SemaBailKind::kNone)
+                if (outcome.bail != SemaBailKind::None)
                 {
                     return outcome.bail;
                 }
@@ -772,7 +772,7 @@ auto CheckCapabilityPromises(const Program& program, const Unit& unit) -> SemaBa
                                                "'" + structure.name + "' cannot satisfy `impl Plain`: " + err,
                                                structure.promised_plain_span);
                     });
-                if (outcome.bail != SemaBailKind::kNone)
+                if (outcome.bail != SemaBailKind::None)
                 {
                     return outcome.bail;
                 }
@@ -797,7 +797,7 @@ auto CheckCapabilityPromises(const Program& program, const Unit& unit) -> SemaBa
                                                "'" + enumeration.name + "' cannot satisfy `impl Copy`: " + err,
                                                enumeration.promised_copy_span);
                     });
-                if (outcome.bail != SemaBailKind::kNone)
+                if (outcome.bail != SemaBailKind::None)
                 {
                     return outcome.bail;
                 }
@@ -815,13 +815,13 @@ auto CheckCapabilityPromises(const Program& program, const Unit& unit) -> SemaBa
                                                "bit patterns)",
                                            enumeration.promised_plain_span);
                 });
-            if (outcome.bail != SemaBailKind::kNone)
+            if (outcome.bail != SemaBailKind::None)
             {
                 return outcome.bail;
             }
         }
     }
-    return SemaBailKind::kNone;
+    return SemaBailKind::None;
 }
 void PreviewCapabilityPromises(const Program& program)
 {
@@ -834,20 +834,20 @@ void PreviewCapabilityPromises(const Program& program)
         const auto emit_preview = [&](const std::string& name, Span span, std::string_view cap)
         {
             Diagnostic d;
-            d.code = diagnostic_rules::capability_pub_promise.code;
-            d.message = "public type '" + name + "' is structurally `" + std::string(cap) + "` but has no `impl " +
+            d.m_Code = diagnostic_rules::capability_pub_promise.code;
+            d.m_Message = "public type '" + name + "' is structurally `" + std::string(cap) + "` but has no `impl " +
                         std::string(cap) + "` promise; external callers will lose `" + std::string(cap) +
                         "` when public promise enforcement turns on";
-            d.span = span;
-            d.location = unit->source->locate(span);
-            auto& facts = d.facts.emplace();
-            facts.kind = diagnostic_rules::capability_pub_promise.kind;
-            facts.rule = diagnostic_rules::capability_pub_promise.name;
-            facts.operation = "promise-capability";
-            facts.place = name;
-            facts.notes.push_back("Add `impl " + std::string(cap) + "` to `" + name +
+            d.m_Span = span;
+            d.m_Location = unit->source->Locate(span);
+            auto& facts = d.m_Facts.emplace();
+            facts.m_Kind = diagnostic_rules::capability_pub_promise.kind;
+            facts.m_Rule = diagnostic_rules::capability_pub_promise.name;
+            facts.m_Operation = "promise-capability";
+            facts.m_Place = name;
+            facts.m_Notes.push_back("Add `impl " + std::string(cap) + "` to `" + name +
                                   "` if external callers rely on it.");
-            unit->source->warnings.push_back(std::move(d));
+            unit->source->m_Warnings.push_back(std::move(d));
         };
         for (const auto& s : unit->module.structures)
         {

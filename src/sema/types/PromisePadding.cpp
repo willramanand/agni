@@ -71,7 +71,7 @@ std::optional<StorageLayout> ProbeTypeLayout(const Program& program, const Type&
         {
             return std::nullopt;
         }
-        const uint64_t count = (t.length == 0 && !t.length_text.empty()) ? symbolic_array_len : t.length;
+        const uint64_t count = (t.length == 0 && !t.length_text.Empty()) ? symbolic_array_len : t.length;
         return StorageLayout{elem->size * count, elem->align};
     }
     case Type::Tuple:

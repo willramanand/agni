@@ -31,10 +31,10 @@ namespace {
 // first.
 struct TypePartKey {
   uint64_t name = 0;
-  SymbolId spelling = kEmptySymbolId;
+  SymbolId spelling = k_EmptySymbolId;
   Type::Form form = Type::Named;
   bool self_spelled = false;
-  SymbolId parameter_scope = kEmptySymbolId;
+  SymbolId parameter_scope = k_EmptySymbolId;
   const TypeTraits* traits = nullptr;
   const Type* element = nullptr;
   const Type* error = nullptr;
@@ -42,15 +42,15 @@ struct TypePartKey {
   const std::vector<Type>* params = nullptr;
   const Expr* length_expr = nullptr;
   uint64_t length = 0;
-  SymbolId length_text = kEmptySymbolId;
+  SymbolId length_text = k_EmptySymbolId;
   bool operator==(const TypePartKey&) const = default;
 };
 inline TypePartKey make_part_key(const Type& t) noexcept {
-  return {t.name.memo_key(), t.spelling.id(),        t.form,
-          t.self_spelled,    t.parameter_scope.id(), t.traits.get(),
+  return {t.name.memo_key(), t.spelling.Id(),        t.form,
+          t.self_spelled,    t.parameter_scope.Id(), t.traits.get(),
           t.element.get(),   t.error.get(),          t.args.get(),
           t.params.get(),    t.length_expr.get(),    t.length,
-          t.length_text.id()};
+          t.length_text.Id()};
 }
 inline size_t hash_part_key(const TypePartKey& p) noexcept {
   size_t h = std::hash<uint64_t>{}(p.name);
@@ -223,14 +223,14 @@ const TypeFlags* memoized_type_flags(const Type& type) {
     const Caps* elem_ptr = nullptr;
     const Caps* err_ptr = nullptr;
     if (type.element) {
-      elem_caps = elem_flags ? elem_flags->caps : Caps::of(*type.element);
+      elem_caps = elem_flags ? elem_flags->caps : Caps::Of(*type.element);
       elem_ptr = &elem_caps;
     }
     if (type.error) {
-      err_caps = err_flags ? err_flags->caps : Caps::of(*type.error);
+      err_caps = err_flags ? err_flags->caps : Caps::Of(*type.error);
       err_ptr = &err_caps;
     }
-    entry.flags.caps = Caps::combine(type, elem_ptr, err_ptr);
+    entry.flags.caps = Caps::Combine(type, elem_ptr, err_ptr);
   }
   const auto& stored =
       entries.emplace(type.name.memo_key(), std::move(entry)).first->second;
@@ -321,9 +321,9 @@ Type Type::make_array(Type element, uint64_t length,
   result.form = Array;
   result.length = length;
   result.length_text = length_text;
-  const std::string count = result.length_text.empty() && length != unsized
+  const std::string count = result.length_text.Empty() && length != unsized
                                 ? std::to_string(length)
-                                : result.length_text.str();
+                                : result.length_text.Str();
   result.name = (element.form == Optional || element.reference() ||
                          element.form == Owner || element.form == FnPointer
                      ? '(' + element.name + ')'

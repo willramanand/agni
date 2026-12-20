@@ -468,18 +468,18 @@ std::string SymbolizeLog(const fs::path& executable, const std::string& log,
     return log;
   }
   const ProcessOutput& result = *proc;
-  if (result.exit_code != 0) {
+  if (result.m_ExitCode != 0) {
     warning = "llvm-symbolizer failed; frames left raw";
     return log;
   }
-  if (result.truncated) {
+  if (result.m_Truncated) {
     warning = "llvm-symbolizer output over " +
               std::to_string(SymbolizeLimits::kSymbolizerOutput >> 20) +
               " MiB; frames left raw";
     return log;
   }
   bool resolved = false;
-  auto rewritten = RewriteTrace(log, scan, result.out, resolved);
+  auto rewritten = RewriteTrace(log, scan, result.m_Out, resolved);
   if (!resolved) {
     // D520: say why nothing changed (a --release build has no debug info by
     // default).

@@ -24,10 +24,10 @@ uint64_t align_up(uint64_t value, uint64_t align) {
 } // namespace
 
 std::shared_ptr<const DebugType> Backend::debug_type(const Type& type) {
-    if (!type.spelling.empty() && type.form == Type::Named) {
+    if (!type.spelling.Empty() && type.form == Type::Named) {
         // An alias: a typedef named as written, over the aliased type.
         Type target = type;
-        target.spelling.clear();
+        target.spelling.Clear();
         auto key = "alias " + type.spelling + " = " + display_type(target);
         if (auto found = debug_types.find(key); found != debug_types.end()) {
             return found->second;
@@ -35,7 +35,7 @@ std::shared_ptr<const DebugType> Backend::debug_type(const Type& type) {
         auto made = std::make_shared<DebugType>();
         made->kind = DebugType::Typedef;
         made->key = key;
-        made->name = display_name(type.spelling);
+        made->name = DisplayName(type.spelling);
         made->target = debug_type(target);
         made->size_bits = made->target->size_bits;
         made->align_bits = made->target->align_bits;
@@ -58,7 +58,7 @@ std::shared_ptr<const DebugType> Backend::debug_type(const Type& type) {
         if (element.form == Type::Named) {
             // An alias of an open struct / enum is the open type too (`type Link = Node`).
             Type stripped = element;
-            stripped.spelling.clear();
+            stripped.spelling.Clear();
             if (auto open = debug_types_open.find(display_type(stripped));
                 open != debug_types_open.end()) {
                 auto forward = std::make_shared<DebugType>();
@@ -305,7 +305,7 @@ void Backend::debug_variable(const std::string& name, size_t at, const Type& typ
     if (options.debug != LoweringOptions::Debug::Full || fn.ended() || !storage) {
         return;
     }
-    const auto [line, column] = source->position(at);
+    const auto [line, column] = source->Position(at);
     sink.debug_variable(name, line, column, *debug_type(type), storage, argument);
     if (async_frame) {
         // R9 step 4: a resume enters past the declaration; await_binding declares it again.

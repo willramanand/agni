@@ -150,7 +150,7 @@ auto ResolveRuntimeSignature(const Program& program, const Unit& unit, Function&
                                    f.span);
         }
     }
-    return SemaBailKind::kNone;
+    return SemaBailKind::None;
 }
 auto CheckScopeEntries(const Program& program, const Unit& unit) -> SemaBailKind
 {
@@ -216,15 +216,15 @@ auto CheckScopeEntries(const Program& program, const Unit& unit) -> SemaBailKind
                                                "method in this module",
                                                f.span);
                     }
-                    return SemaBailKind::kNone;
+                    return SemaBailKind::None;
                 });
-            if (outcome.bail != SemaBailKind::kNone)
+            if (outcome.bail != SemaBailKind::None)
             {
                 return outcome.bail;
             }
         }
     }
-    return SemaBailKind::kNone;
+    return SemaBailKind::None;
 }
 
 } // namespace Agni

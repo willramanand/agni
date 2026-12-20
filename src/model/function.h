@@ -135,8 +135,8 @@ struct Function {
   // each call, also per generic instance (E0872 names the bad field).
   bool foreign_table = false;
   // Checker-only index. Program verifies the declaration address before use.
-  uint8_t reflect_slot = reflect_items.size();
-  uint8_t contract_slot = contract_items.size();
+  uint8_t reflect_slot = k_ReflectItems.size();
+  uint8_t contract_slot = k_ContractItems.size();
   // SA.12 (D-C314, replaces D775's sealed `replace`): from the signature, every
   // `d: &mut T` parameter (`T` ref) with parameters that can deliver a `T`;
   // each call stores their loans into `*d` (a caller local takes them, else the
@@ -265,11 +265,11 @@ struct Function {
   bool builtin = false;
   // The unbound sentinel is one past the last slot. Keep it in the padding
   // beside the declaration flags rather than growing every Function.
-  static_assert(builtin_roles.size() <= UINT8_MAX);
-  uint8_t builtin_slot = builtin_roles.size();
+  static_assert(k_BuiltinRoles.size() <= UINT8_MAX);
+  uint8_t builtin_slot = k_BuiltinRoles.size();
   BuiltinFamily bound_builtin() const {
-    return builtin_slot < builtin_roles.size()
-               ? builtin_roles[builtin_slot].family
+    return builtin_slot < k_BuiltinRoles.size()
+               ? k_BuiltinRoles[builtin_slot].m_Family
                : BuiltinFamily::None;
   }
   // UA.4 (L7 / D648): generic `$default$I.m` body template synthesized from an

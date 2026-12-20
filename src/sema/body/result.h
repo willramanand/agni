@@ -93,12 +93,12 @@ struct BodyResult {
   }
 
   void RecordDiagnostic(Diagnostic diagnostic) {
-    diagnostic.sequence = diagnostics.size() + 1;
+    diagnostic.m_Sequence = diagnostics.size() + 1;
     diagnostics.push_back(std::move(diagnostic));
   }
 
   void RecordWarning(Diagnostic warning) {
-    warning.sequence = warnings.size() + 1;
+    warning.m_Sequence = warnings.size() + 1;
     warnings.push_back(std::move(warning));
   }
 

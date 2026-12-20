@@ -163,7 +163,7 @@ std::expected<fs::path, Error> TryDiscover(const fs::path& start,
     if (root == root.parent_path()) {
       return internal::PackageError("PKG0002",
                                     "no agni.toml found; create a project with " +
-                                        std::string(tool_name) + " new NAME");
+                                        std::string(k_ToolName) + " new NAME");
     }
     root = root.parent_path();
   }

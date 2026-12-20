@@ -196,7 +196,7 @@ auto ResolveStatementMethodTypeNonThrowing(Program& program, Unit& unit, Functio
     auto& impl = unit.module.statement_records[*f.conformance_statement];
     if (impl.poisoned || !impl.resolved_target)
     {
-        return std::unexpected(SemaBailKind::kPoisoned);
+        return std::unexpected(SemaBailKind::Poisoned);
     }
     const auto& target = *impl.resolved_target;
     if (program.structures->contains(target.name))
@@ -205,7 +205,7 @@ auto ResolveStatementMethodTypeNonThrowing(Program& program, Unit& unit, Functio
     }
     if (!IsStatementMethodTarget(program, target))
     {
-        return std::unexpected(SemaBailKind::kPoisoned);
+        return std::unexpected(SemaBailKind::Poisoned);
     }
     for (const auto& g : unit.module.functions)
     {
@@ -233,25 +233,25 @@ auto RegisterStatementMethodNonThrowing(Program& program, Unit& unit, Function& 
     auto& impl = unit.module.statement_records[*f.conformance_statement];
     if (impl.poisoned || !impl.resolved_target)
     {
-        return std::unexpected(SemaBailKind::kPoisoned);
+        return std::unexpected(SemaBailKind::Poisoned);
     }
     auto found = program.structures->find(impl.resolved_target->name);
     if (found == program.structures->end())
     {
-        return std::unexpected(SemaBailKind::kPoisoned);
+        return std::unexpected(SemaBailKind::Poisoned);
     }
     auto& structure = *found->second;
     if (structure.module_name == unit.module.name)
     {
         if (unit.module.name + '.' + owner != ConformanceKey(program, structure.type))
         {
-            return std::unexpected(SemaBailKind::kPoisoned);
+            return std::unexpected(SemaBailKind::Poisoned);
         }
         return &structure;
     }
     if (!NamesForeignStructure(program, unit, owner, structure))
     {
-        return std::unexpected(SemaBailKind::kPoisoned); // check_statements reports the alias
+        return std::unexpected(SemaBailKind::Poisoned); // check_statements reports the alias
     }
     if (!structure.interface_methods)
     {

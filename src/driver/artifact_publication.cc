@@ -149,7 +149,7 @@ std::expected<void, std::string> PublishObjectManifest(
     } else {
       std::error_code ignored;
       fs::remove(cache_state.copies_file, ignored);
-      std::cerr << tool_name << ": note: the build cache copy records of "
+      std::cerr << k_ToolName << ": note: the build cache copy records of "
                 << cgu_count << " code generation units exceed "
                 << CopiesSizeBound(cgu_count)
                 << " bytes; their objects are not reused\n";
@@ -188,7 +188,7 @@ std::expected<void, std::string> PublishObjectManifest(
         stderr,
         "%s: note: %zu code generation units exceed the build cache "
         "manifest limit (%zu); no objects are reused for this program\n",
-        std::string(tool_name).c_str(), cgu_count, kEntryLimit);
+        std::string(k_ToolName).c_str(), cgu_count, kEntryLimit);
   }
   return {};
 }

@@ -49,7 +49,7 @@ using Agni::Protocol::Json;
 
 std::optional<std::string> ImportModulePath(const std::string& module,
                                             bool package_entry) {
-  auto path = display_name(module);
+  auto path = DisplayName(module);
   // A package this plan can only spell by an internal label is not importable.
   if (path.find_first_of("#@") != std::string::npos) {
     return std::nullopt;
@@ -80,7 +80,7 @@ Json Server::CodeActions(Document& document, const Json& params) {
     return Json::Array();
   }
   const auto& source = *analysis->source;
-  const auto& text = source.text;
+  const auto& text = source.m_Text;
   const LineIndex lines(text);
   const auto* range = params.Get("range");
   const auto from = lines.Offset(range->Get("start"), utf8_);
@@ -93,7 +93,7 @@ Json Server::CodeActions(Document& document, const Json& params) {
   const Unit* root = nullptr;
   if (analysis->program) {
     for (const auto& unit : analysis->program->units) {
-      if (unit->source->path == source.path) {
+      if (unit->source->m_Path == source.m_Path) {
         root = unit.get();
       }
     }
@@ -170,22 +170,22 @@ Json Server::CodeActions(Document& document, const Json& params) {
       },
       [&](size_t offset) { return ResolveAt(*analysis, offset); },
   };
-  ReviewedEdits reviewed(source.path, document.text);
-  for (const auto& diagnostic : source.diagnostics) {
-    if (diagnostic.location &&
-        PathKey(diagnostic.location->file) != PathKey(source.path)) {
+  ReviewedEdits reviewed(source.m_Path, document.text);
+  for (const auto& diagnostic : source.m_Diagnostics) {
+    if (diagnostic.m_Location &&
+        PathKey(diagnostic.m_Location->m_File) != PathKey(source.m_Path)) {
       continue;  // another module's error: its own document offers the fix
     }
-    const auto span = diagnostic.span;
-    if (span.end < *from || span.start > *to || span.end > text.size()) {
+    const auto span = diagnostic.m_Span;
+    if (span.end < *from || span.m_Start > *to || span.end > text.size()) {
       continue;
     }
     const ReviewedFix* facade = nullptr;
-    if (diagnostic.facts && !diagnostic.facts->reviews.empty()) {
-      for (const auto& fix : diagnostic.facts->reviews) {
+    if (diagnostic.m_Facts && !diagnostic.m_Facts->m_Reviews.empty()) {
+      for (const auto& fix : diagnostic.m_Facts->m_Reviews) {
         if (reviewed.Matches(fix)) {
-          action(fix.title, fix.file, text, fix.edits, false);
-          if (diagnostic.code == "E0100") {
+          action(fix.m_Title, fix.m_File, text, fix.m_Edits, false);
+          if (diagnostic.m_Code == "E0100") {
             facade = &fix;
           }
         }

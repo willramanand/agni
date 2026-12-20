@@ -77,17 +77,17 @@ std::vector<std::string> PackageOrder(const SourcePlan& plan) {
   std::vector<std::string> order;
   std::unordered_map<std::string, std::uint8_t> state;
   auto dfs = [&](auto& self, const std::string& pkg_id) -> void {
-    if (pkg_id == plan.entry_package || state[pkg_id] != 0) {
+    if (pkg_id == plan.m_EntryPackage || state[pkg_id] != 0) {
       return;
     }
-    const auto pit = plan.packages.find(pkg_id);
-    if (pit == plan.packages.end()) {
+    const auto pit = plan.m_Packages.find(pkg_id);
+    if (pit == plan.m_Packages.end()) {
       return;
     }
     state[pkg_id] = 1;
     std::vector<std::string> dep_ids;
-    dep_ids.reserve(pit->second.dependencies.size());
-    for (const auto& [_, target_id] : pit->second.dependencies) {
+    dep_ids.reserve(pit->second.m_Dependencies.size());
+    for (const auto& [_, target_id] : pit->second.m_Dependencies) {
       dep_ids.push_back(target_id);
     }
     std::sort(dep_ids.begin(), dep_ids.end());
@@ -98,8 +98,8 @@ std::vector<std::string> PackageOrder(const SourcePlan& plan) {
     state[pkg_id] = 2;
     order.push_back(pkg_id);
   };
-  for (const auto& [pkg_id, _] : plan.packages) {
-    if (pkg_id != plan.entry_package) {
+  for (const auto& [pkg_id, _] : plan.m_Packages) {
+    if (pkg_id != plan.m_EntryPackage) {
       dfs(dfs, pkg_id);
     }
   }
@@ -143,7 +143,7 @@ std::string CommonPackageContext(const FilePlan& file_plan,
       "\nfeatures=" + file_plan.build.resolved_features +
       "\ntarget-config=" + target_config_key(file_plan.build) +
       "\nconditions=" + build_conditions_key(file_plan.build) +
-      "\nerror-limit=" + std::to_string(error_limit()) + "\nprofiles=";
+      "\nerror-limit=" + std::to_string(ErrorLimit()) + "\nprofiles=";
   for (const auto& p : file_plan.build.profiles) {
     common_pkg_ctx += p;
     common_pkg_ctx += ',';
@@ -177,17 +177,17 @@ std::string PackageContext(const std::string& common_pkg_ctx,
   ctx += "\npkg_id=";
   ctx += pkg_id;
   ctx += "\npkg_features=";
-  for (const auto& f : pkg.features) {
+  for (const auto& f : pkg.m_Features) {
     ctx += f;
     ctx += ',';
   }
   ctx += "\npkg_declared=";
-  for (const auto& f : pkg.declared_features) {
+  for (const auto& f : pkg.m_DeclaredFeatures) {
     ctx += f;
     ctx += ',';
   }
   ctx += "\npkg_deps=";
-  for (const auto& [alias, target_id] : pkg.dependencies) {
+  for (const auto& [alias, target_id] : pkg.m_Dependencies) {
     ctx += alias;
     ctx += '=';
     ctx += target_id;
@@ -210,7 +210,7 @@ std::string StdSummaryContext(const FileRequest& file_request,
       "\nfeatures=" + file_plan.build.resolved_features +
       "\ntarget-config=" + target_config_key(file_plan.build) +
       "\nconditions=" + build_conditions_key(file_plan.build) +
-      "\nerror-limit=" + std::to_string(error_limit()) +
+      "\nerror-limit=" + std::to_string(ErrorLimit()) +
       "\ncommand=" + file_request.command +
       (file_request.test_build ? " test" : "") +
       (file_request.bench_build ? " bench" : "") + "\nprofiles=";
@@ -253,7 +253,7 @@ void SnapshotPlan::EnsureStdCache(const FileRequest& file_request,
                       sec);
   }
 }
-SnapshotPlan::SnapshotPlan() : std_root_canon(shipped_std_root()) {}
+SnapshotPlan::SnapshotPlan() : std_root_canon(ShippedStdRoot()) {}
 
 std::expected<void, std::string> SnapshotPlan::Load(
     const FileRequest& file_request, const FilePlan& file_plan,
@@ -295,7 +295,7 @@ std::expected<void, std::string> SnapshotPlan::Load(
     std_snap_key = StdlibCache::SummaryContextKey(
         sec, std::string_view(
                  reinterpret_cast<const char*>(std_snap_ctx_digest.data()),
-                 kHashSize));
+                 k_HashSize));
     if (std_cache && std_cache->Enabled()) {
       // The main loader starts later. Include this lookup in its total too.
       StageScope load_scope("load_modules");
@@ -309,7 +309,7 @@ std::expected<void, std::string> SnapshotPlan::Load(
   // topological dependency DAG order under `<cache_root>/packages/`.
   std::unordered_map<std::string, Digest> pkg_surface_keys;
   const bool pkg_snapshot_want =
-      file_plan.source_plan && file_plan.source_plan->packages.size() > 1 &&
+      file_plan.source_plan && file_plan.source_plan->m_Packages.size() > 1 &&
       PackageSnapshotEnabled() && file_request.std_root.empty() &&
       !std_root_canon.empty() && !options.warm &&
       !file_request.no_incremental && !options.retry &&
@@ -351,14 +351,14 @@ std::expected<void, std::string> SnapshotPlan::Load(
       const auto common_pkg_ctx =
           CommonPackageContext(file_plan, build_identity, std_root_canon);
       for (const auto& dep_id : pkg_topo_order) {
-        const auto pit = file_plan.source_plan->packages.find(dep_id);
-        if (pit == file_plan.source_plan->packages.end() ||
-            pit->second.entry.empty()) {
+        const auto pit = file_plan.source_plan->m_Packages.find(dep_id);
+        if (pit == file_plan.source_plan->m_Packages.end() ||
+            pit->second.m_Entry.empty()) {
           continue;
         }
         const CompilerPackage& dep_pkg = pit->second;
         std::error_code rec;
-        const fs::path dep_canon_root = fs::weakly_canonical(dep_pkg.root, rec);
+        const fs::path dep_canon_root = fs::weakly_canonical(dep_pkg.m_Root, rec);
         if (rec || dep_canon_root.empty() ||
             !fs::is_directory(dep_canon_root, rec)) {
           continue;
@@ -373,7 +373,7 @@ std::expected<void, std::string> SnapshotPlan::Load(
         const Digest slot_key = StdlibCache::SummaryContextKey(
             sec, std::string_view(
                      reinterpret_cast<const char*>(base_ctx_digest.data()),
-                     kHashSize));
+                     k_HashSize));
         const std::string slot_filename = ToHex(slot_key) + ".cxpkgmod";
         const fs::path slot_path = pkg_cache_dir / slot_filename;
 
@@ -410,40 +410,40 @@ std::expected<void, std::string> SnapshotPlan::Load(
 
         ++timings.counters.pkg_snapshot_misses;
         const fs::path dep_entry_canon =
-            fs::weakly_canonical(dep_pkg.entry, rec);
+            fs::weakly_canonical(dep_pkg.m_Entry, rec);
         if (rec || dep_entry_canon.empty()) {
           continue;
         }
-        const auto dep_read = ReadBounded(dep_entry_canon, source_size_limit());
-        if (dep_read.status != BoundedRead::kOk) {
+        const auto dep_read = ReadBounded(dep_entry_canon, SourceSizeLimit());
+        if (dep_read.m_Status != BoundedRead::Ok) {
           continue;
         }
 
         SourcePlan dep_plan;
-        dep_plan.entry_package = dep_id;
-        dep_plan.profiles = file_plan.source_plan->profiles;
-        dep_plan.packages = file_plan.source_plan->packages;
+        dep_plan.m_EntryPackage = dep_id;
+        dep_plan.m_Profiles = file_plan.source_plan->m_Profiles;
+        dep_plan.m_Packages = file_plan.source_plan->m_Packages;
 
-        Source dep_source{dep_entry_canon.string(), dep_read.text, {}};
+        Source dep_source{dep_entry_canon.string(), dep_read.m_Text, {}};
         ClearThreadBail();
-          if (!dep_source.try_validate()) {
+          if (!dep_source.TryValidate()) {
             continue;
           }
           auto dep_tokens = Lex(dep_source);
-          if (HasThreadBail() || !dep_source.diagnostics.empty()) {
+          if (HasThreadBail() || !dep_source.m_Diagnostics.empty()) {
             ClearThreadBail();
             continue;
           }
           auto dep_mod = Parse(dep_source, dep_tokens);
-          if (HasThreadBail() || !dep_source.diagnostics.empty()) {
+          if (HasThreadBail() || !dep_source.m_Diagnostics.empty()) {
             ClearThreadBail();
             continue;
           }
           Program dep_program = LoadProgramWithPkgSnapshots(
-              dep_source, std::move(dep_mod), dep_pkg.source_root, &dep_plan,
+              dep_source, std::move(dep_mod), dep_pkg.m_SourceRoot, &dep_plan,
               file_plan.build, nullptr, std_snapshot ? &*std_snapshot : nullptr,
-              &active_pkg_snapshots, &pkg_roots, false, dep_pkg.label);
-          if (HasThreadBail() || !dep_source.diagnostics.empty()) {
+              &active_pkg_snapshots, &pkg_roots, false, dep_pkg.m_Label);
+          if (HasThreadBail() || !dep_source.m_Diagnostics.empty()) {
             ClearThreadBail();
             continue;
           }
@@ -484,23 +484,23 @@ std::expected<void, std::string> SnapshotPlan::Load(
             }
           }
           if (!dep_hydrate_ok) {
-            dep_source.diagnostics.clear();
-            dep_source.warnings.clear();
+            dep_source.m_Diagnostics.clear();
+            dep_source.m_Warnings.clear();
             auto fresh_tokens = Lex(dep_source);
-            if (HasThreadBail() || !dep_source.diagnostics.empty()) {
+            if (HasThreadBail() || !dep_source.m_Diagnostics.empty()) {
               ClearThreadBail();
               continue;
             }
             auto fresh_mod = Parse(dep_source, fresh_tokens);
-            if (HasThreadBail() || !dep_source.diagnostics.empty()) {
+            if (HasThreadBail() || !dep_source.m_Diagnostics.empty()) {
               ClearThreadBail();
               continue;
             }
             dep_program = LoadProgramWithPkgSnapshots(
-                dep_source, std::move(fresh_mod), dep_pkg.source_root,
+                dep_source, std::move(fresh_mod), dep_pkg.m_SourceRoot,
                 &dep_plan, file_plan.build, nullptr, nullptr, nullptr, nullptr,
-                false, dep_pkg.label);
-            if (HasThreadBail() || !dep_source.diagnostics.empty()) {
+                false, dep_pkg.m_Label);
+            if (HasThreadBail() || !dep_source.m_Diagnostics.empty()) {
               ClearThreadBail();
               continue;
             }
@@ -526,10 +526,10 @@ std::expected<void, std::string> SnapshotPlan::Load(
           }
           bool dep_units_clean =
               dep_program.phases_complete && dep_program.borrows_checked &&
-              dep_source.diagnostics.empty() && dep_source.warnings.empty();
+              dep_source.m_Diagnostics.empty() && dep_source.m_Warnings.empty();
           for (const auto& u : dep_program.units) {
-            if (!u || !u->source || !u->source->diagnostics.empty() ||
-                !u->source->warnings.empty()) {
+            if (!u || !u->source || !u->source->m_Diagnostics.empty() ||
+                !u->source->m_Warnings.empty()) {
               dep_units_clean = false;
               break;
             }

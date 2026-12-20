@@ -251,8 +251,8 @@ BrokenAncestor BrokenAncestor(const fs::path& ancestor, const fs::path& root) {
     // Unparsable: only a file that mentions a workspace could have been meant
     // as one.
     const auto input = ReadBounded(*manifest, MetadataSizeLimit());
-    return input.status == BoundedRead::kOk &&
-                   input.text.find("workspace") == std::string::npos
+    return input.m_Status == BoundedRead::Ok &&
+                   input.m_Text.find("workspace") == std::string::npos
                ? BrokenAncestor::kNotAWorkspace
                : BrokenAncestor::kMayList;
   }

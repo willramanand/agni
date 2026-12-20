@@ -30,7 +30,7 @@ void Transform::record_stop(Diagnostic&& diagnostic) {
     bail_ = BailKind::kStop;
 }
 void Transform::fail_nonthrowing(std::string code, std::string message, Span span) {
-    record_stop(Diagnostic{std::move(code), std::move(message), span, source.locate(span)});
+    record_stop(Diagnostic{std::move(code), std::move(message), span, source.Locate(span)});
 }
 void Transform::slot(int symbol, const std::string& name, const Type& type) {
     if ((symbol >= 0 || symbol <= -2) && seen.insert(symbol).second) {

@@ -50,16 +50,16 @@ std::expected<bool, std::string> InputPublication::RecordVendorFiles(
     }
     const auto& vendor_dir = *vendor_dir_res;
     const auto link = VendorLinkInputs(vendor_needed, vendor_dir);
-    vendor_recorded = link.error.empty();
+    vendor_recorded = link.m_Error.empty();
     const auto is_vendor_archive = [&](const fs::path& file) {
-      return std::find(link.archives.begin(), link.archives.end(), file) !=
-             link.archives.end();
+      return std::find(link.m_Archives.begin(), link.m_Archives.end(), file) !=
+             link.m_Archives.end();
     };
     for (const auto& file :
          VendorNoopInputs(link, vendor_dir, file_request.output)) {
       const auto limit = is_vendor_archive(file)
                              ? kObjectSizeLimit
-                             : static_cast<uint64_t>(source_size_limit());
+                             : static_cast<uint64_t>(SourceSizeLimit());
       const auto digest = cache_state.stat_index.ProductDigestOf(file, limit);
       if (!digest || !vendor_recorded) {
         vendor_recorded = false;
@@ -82,7 +82,7 @@ std::vector<Digest> InputPublication::RecordSources(
     for (const size_t u : warm.dirty_units) {
       if (u < unit_count) {
         source_digests[u] =
-            ProductDigest(cache_state.secret, program.units[u]->source->text);
+            ProductDigest(cache_state.secret, program.units[u]->source->m_Text);
       }
     }
   } else {
@@ -90,16 +90,16 @@ std::vector<Digest> InputPublication::RecordSources(
                               : DefaultWorkers(unit_count),
             unit_count, [&](size_t i) {
               source_digests[i] = ProductDigest(
-                  cache_state.secret, program.units[i]->source->text);
+                  cache_state.secret, program.units[i]->source->m_Text);
               return true;
             });
   }
   for (size_t i = 0; i < unit_count; ++i) {
     const auto& unit = program.units[i];
-    const auto& text_now = unit->source->text;
+    const auto& text_now = unit->source->m_Text;
     timings.counters.bytes_hashed += text_now.size();
     record.files.push_back(
-        {unit->source->path, text_now.size(), source_digests[i]});
+        {unit->source->m_Path, text_now.size(), source_digests[i]});
     // L4 (D642): the bytes this build embedded (not a re-read), so an edit to
     // an embedded file is never a no-op hit.
     for (const auto& file : unit->embedded) {
@@ -139,12 +139,12 @@ std::expected<RecordedInputs, std::string> InputPublication::Write(
   }
   const bool vendor_recorded = *vendor_recorded_res;
   if (cache_state.use_store && vendor_recorded &&
-      cgu_manifest.status == BoundedRead::kOk && executable) {
+      cgu_manifest.m_Status == BoundedRead::Ok && executable) {
     InputManifest record;
     record.context = InputContext(cache_state.secret,
                                   noop_context_fields(build_identity.request));
     record.output = file_request.output.string();
-    record.cgu_manifest = ProductDigest(cache_state.secret, cgu_manifest.text);
+    record.cgu_manifest = ProductDigest(cache_state.secret, cgu_manifest.m_Text);
     record.cgu_count = cgu_count;
     record.executable = executable->digest;
     record.files.reserve(program.units.size());

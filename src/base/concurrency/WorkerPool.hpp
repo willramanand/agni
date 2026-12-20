@@ -3,7 +3,8 @@
 #include <cstddef>
 #include <functional>
 
-namespace Agni {
+namespace Agni
+{
 
 // Worker pools for parallel codegen, hashing, and frontend work (fast-builds
 // P1c step 13, D37; perf P1a persistent pools & cross-process jobserver):
@@ -19,17 +20,14 @@ namespace Agni {
 // once an index has failed, no higher index is started, so every index below
 // the lowest failure has run. Tasks are non-throwing and report their own
 // status/error slots.
-void RunPool(std::size_t workers, std::size_t count,
-             const std::function<bool(std::size_t)>& task);
+void RunPool(std::size_t workers, std::size_t count, const std::function<bool(std::size_t)>& task);
 // Same contract, executed on the persistent frontend deep-stack pool (256 MiB
 // stack reservation and budget, preserving depth_limits() for
 // parsing/borrowing/AST walks).
-void RunFrontendPool(std::size_t workers, std::size_t count,
-                     const std::function<bool(std::size_t)>& task);
+void RunFrontendPool(std::size_t workers, std::size_t count, const std::function<bool(std::size_t)>& task);
 // Unthrottled pool execution (bypasses the cross-process jobserver), reserved
 // for internal concurrency selftests that must run all threads in parallel even
 // on a busy host.
-void RunPoolUnthrottled(std::size_t workers, std::size_t count,
-                        const std::function<bool(std::size_t)>& task);
+void RunPoolUnthrottled(std::size_t workers, std::size_t count, const std::function<bool(std::size_t)>& task);
 
-}  // namespace Agni
+} // namespace Agni

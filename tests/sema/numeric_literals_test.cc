@@ -35,9 +35,9 @@ void Floating(std::string_view body, double value) {
 void OutOfRange(std::string_view body, std::string_view message, size_t start,
                 size_t end) {
   const auto program = CheckModule(body, true);
-  const auto& error = program.units[0]->source->diagnostics.at(0);
-  Require(error.code == "E0501" && error.message == message &&
-              error.span.start == start && error.span.end == end,
+  const auto& error = program.units[0]->source->m_Diagnostics.at(0);
+  Require(error.m_Code == "E0501" && error.m_Message == message &&
+              error.m_Span.m_Start == start && error.m_Span.end == end,
           "out-of-range diagnostic changed");
 }
 
@@ -47,14 +47,14 @@ void Alternatives(std::string_view literal,
       "enum A {t{v:f16}} enum B {t{v:f64}} fn f():A fails B{return .t{v:" +
           std::string(literal) + "};} fn main(){}",
       true);
-  const Diagnostic& error = program.units[0]->source->diagnostics.at(0);
-  Require(error.code == "E0102" && error.facts &&
-              error.facts->rule == "result.constructor" &&
-              error.facts->reviews.size() == expected.size(),
+  const Diagnostic& error = program.units[0]->source->m_Diagnostics.at(0);
+  Require(error.m_Code == "E0102" && error.m_Facts &&
+              error.m_Facts->m_Rule == "result.constructor" &&
+              error.m_Facts->m_Reviews.size() == expected.size(),
           "silent payload probe changed diagnostics");
   size_t i = 0;
   for (const auto name : expected) {
-    Require(error.facts->reviews.at(i++).title ==
+    Require(error.m_Facts->m_Reviews.at(i++).m_Title ==
                 "Wrap in '" + std::string(name) + "(...)'",
             "payload candidate order changed");
   }

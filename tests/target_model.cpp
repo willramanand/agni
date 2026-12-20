@@ -71,7 +71,7 @@ void run() {
         )",
                   {}};
     auto module = Parse(source, Lex(source));
-    require(source.diagnostics.empty() && module.functions.size() == 2,
+    require(source.m_Diagnostics.empty() && module.functions.size() == 2,
             "conditional declarations must parse before filtering");
     require(module.functions[0].target_conditions[0].value == "windows",
             "target strings must decode compile-time escapes");

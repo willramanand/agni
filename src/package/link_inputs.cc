@@ -62,12 +62,12 @@ std::vector<std::pair<std::string, bool>> ReadLinkCrt(const fs::path& file) {
   std::vector<std::pair<std::string, bool>> rows;
   const auto read =
       ReadBounded(file, kLinkCrtHeader.size() + kMaxLinkCrtEntries * 67);
-  if (read.status != BoundedRead::kOk ||
-      !read.text.starts_with(kLinkCrtHeader)) {
+  if (read.m_Status != BoundedRead::Ok ||
+      !read.m_Text.starts_with(kLinkCrtHeader)) {
     return rows;
   }
   std::string_view rest =
-      std::string_view(read.text).substr(kLinkCrtHeader.size());
+      std::string_view(read.m_Text).substr(kLinkCrtHeader.size());
   while (!rest.empty() && rows.size() < kMaxLinkCrtEntries) {
     if (rest.size() < 67 || rest[64] != ' ' ||
         (rest[65] != '0' && rest[65] != '1') || rest[66] != '\n' ||
@@ -423,7 +423,7 @@ std::expected<void, Error> TryRecordLinkLibraryLock(
     if (locked && !current.empty()) {
       return internal::PackageError(
           "PKG0007", "missing " + lock.filename().string() + "; run " +
-                         std::string(tool_name) +
+                         std::string(k_ToolName) +
                          " fetch before using --locked");
     }
     return {};
@@ -479,7 +479,7 @@ std::expected<void, Error> TryRecordLinkLibraryLock(
                 lock.filename().string() +
                 ") but no library-dirs holds it now; build the library, or "
                 "run " +
-                std::string(tool_name) +
+                std::string(k_ToolName) +
                 " build without --locked to update the lock");
       }
     }
@@ -496,7 +496,7 @@ std::expected<void, Error> TryRecordLinkLibraryLock(
                                 ? " has no " + lock.filename().string() + " row"
                                 : " drifted from " + lock.filename().string() +
                                       " (digest): the library file changed") +
-                           "; run " + std::string(tool_name) +
+                           "; run " + std::string(k_ToolName) +
                            " build without --locked to update the lock");
       }
     }

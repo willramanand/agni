@@ -183,7 +183,7 @@ std::expected<void, Error> TryRecordCImportLock(
     if (locked) {
       return internal::PackageError(
           "PKG0007", "missing " + lock.filename().string() + "; run " +
-                         std::string(tool_name) +
+                         std::string(k_ToolName) +
                          " fetch before using --locked");
     }
     return {};  // resolve writes the lock first; nothing to record into
@@ -210,7 +210,7 @@ std::expected<void, Error> TryRecordCImportLock(
         message +=
             "] drifted from " + lock.filename().string() + " (" + row.stale +
             "): its [c-import] options changed since the last build; run " +
-            std::string(tool_name) + " build";
+            std::string(k_ToolName) + " build";
         return internal::PackageError("PKG0007", message);
       } else if (!row.stale.empty()) {
         // CI.1: the vendored output was bound from other header bytes or other
@@ -221,7 +221,7 @@ std::expected<void, Error> TryRecordCImportLock(
             (row.stale == "options"
                  ? "): its [c-import] options changed since it was vendored"
                  : "): a header changed since it was vendored") +
-            "; run " + std::string(tool_name) + " bind-c --vendor";
+            "; run " + std::string(k_ToolName) + " bind-c --vendor";
         return internal::PackageError("PKG0007", message);
       } else if (found->generator != row.generator ||
                  found->headers != row.headers || found->output != row.output) {
@@ -233,7 +233,7 @@ std::expected<void, Error> TryRecordCImportLock(
       } else {
         continue;
       }
-      message += "; run " + std::string(tool_name) +
+      message += "; run " + std::string(k_ToolName) +
                  " build without --locked to update the lock";
       return internal::PackageError("PKG0007", message);
     }
@@ -314,10 +314,10 @@ std::expected<void, Error> TryAttachCImports(
         return internal::PackageError(
             "PKG0002",
             "[c-import." + name +
-                (vendored ? "] is not vendored; run " + std::string(tool_name) +
+                (vendored ? "] is not vendored; run " + std::string(k_ToolName) +
                                 " bind-c --vendor"
                           : "] is not generated yet; run " +
-                                std::string(tool_name) + " build"));
+                                std::string(k_ToolName) + " build"));
       }
       if (!graph.packages.contains(id)) {
         Package synthetic;

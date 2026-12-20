@@ -22,18 +22,18 @@ constexpr std::array<std::string_view, 4> kGpuRules = {
     "std140", "std430", "scalar", "hlsl_cbuffer"};
 // Sealed standard library declarations, in registry order.
 constexpr auto kLangItems = [] {
-  std::array<std::string_view, lang_item_specs.size() + reflect_items.size() +
-                                   contract_items.size()>
+  std::array<std::string_view, k_LangItemSpecs.size() + k_ReflectItems.size() +
+                                   k_ContractItems.size()>
       names{};
-  for (size_t i = 0; i < lang_item_specs.size(); ++i) {
-    names[i] = lang_item_specs[i].name();
+  for (size_t i = 0; i < k_LangItemSpecs.size(); ++i) {
+    names[i] = k_LangItemSpecs[i].Name();
   }
-  for (size_t i = 0; i < reflect_items.size(); ++i) {
-    names[lang_item_specs.size() + i] = reflect_items[i].marker;
+  for (size_t i = 0; i < k_ReflectItems.size(); ++i) {
+    names[k_LangItemSpecs.size() + i] = k_ReflectItems[i].m_Marker;
   }
-  for (size_t i = 0; i < contract_items.size(); ++i) {
-    names[lang_item_specs.size() + reflect_items.size() + i] =
-        contract_items[i].marker;
+  for (size_t i = 0; i < k_ContractItems.size(); ++i) {
+    names[k_LangItemSpecs.size() + k_ReflectItems.size() + i] =
+        k_ContractItems[i].m_Marker;
   }
   return names;
 }();

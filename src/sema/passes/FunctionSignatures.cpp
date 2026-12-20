@@ -48,7 +48,7 @@ void ResolveFunctionSignatures(Program& program, Unit& unit, DeclarationRecovery
                                return target.error();
                            }
                            impl.resolved_target = std::move(*target);
-                           return SemaBailKind::kNone;
+                           return SemaBailKind::None;
                        });
     }
     auto resolveFunction = [&](Function& f)
@@ -82,7 +82,7 @@ void ResolveFunctionSignatures(Program& program, Unit& unit, DeclarationRecovery
                     // the binder or prevent a literal's own diagnostics.
                     if (!lexicalBinders.at(parent).bounds_ready)
                     {
-                        return SemaBailKind::kPoisoned;
+                        return SemaBailKind::Poisoned;
                     }
                     f.generics = parent->generics;
                 }
@@ -134,11 +134,11 @@ void ResolveFunctionSignatures(Program& program, Unit& unit, DeclarationRecovery
                             "declare-parameter",
                             "The checker cannot track inner loans through this wrapper. "
                             "Pass a reference to the record as a separate parameter.");
-                        d.facts->place = parameter.name;
-                        if (parameter.span.start < parameter.span.end &&
-                            parameter.span.end <= unit.source->text.size())
+                        d.m_Facts->m_Place = parameter.name;
+                        if (parameter.span.m_Start < parameter.span.end &&
+                            parameter.span.end <= unit.source->m_Text.size())
                         {
-                            d.facts->origin.push_back({"declaration", unit.source->locate(parameter.span),
+                            d.m_Facts->m_Origin.push_back({"declaration", unit.source->Locate(parameter.span),
                                                        "this parameter nests a reference to a value carrying "
                                                        "borrows"});
                         }
@@ -197,27 +197,27 @@ void ResolveFunctionSignatures(Program& program, Unit& unit, DeclarationRecovery
                         "borrowed record by value or a direct shared reference with only "
                         "shared loans.");
                     const Span sig = diagnostic_rules::signature(f);
-                    if (sig.start < sig.end && sig.end <= unit.source->text.size())
+                    if (sig.m_Start < sig.end && sig.end <= unit.source->m_Text.size())
                     {
-                        d.facts->origin.push_back({"contract", unit.source->locate(sig),
+                        d.m_Facts->m_Origin.push_back({"contract", unit.source->Locate(sig),
                                                    "this result requires tracking a reference carrying other "
                                                    "loans"});
                     }
                     return RecordStop(*unit.source, std::move(d));
                 }
-                if (const auto bail = CheckClosureParameters(program, *unit.source, f); bail != SemaBailKind::kNone)
+                if (const auto bail = CheckClosureParameters(program, *unit.source, f); bail != SemaBailKind::None)
                 {
                     return bail;
                 }
                 if (const auto bail =
                         ValidateCallerParameters(program, *unit.source, f.parameters, f.c_abi != Function::CAbi::None);
-                    bail != SemaBailKind::kNone)
+                    bail != SemaBailKind::None)
                 {
                     return bail;
                 }
                 if (f.c_abi != Function::CAbi::None)
                 {
-                    if (const auto bail = CheckCSignature(program, unit, f, written); bail != SemaBailKind::kNone)
+                    if (const auto bail = CheckCSignature(program, unit, f, written); bail != SemaBailKind::None)
                     {
                         return bail;
                     }
@@ -226,12 +226,12 @@ void ResolveFunctionSignatures(Program& program, Unit& unit, DeclarationRecovery
                 {
                     return ResolveDestructor(program, unit, f);
                 }
-                if (const auto bail = ResolveMethod(program, unit, f); bail != SemaBailKind::kNone)
+                if (const auto bail = ResolveMethod(program, unit, f); bail != SemaBailKind::None)
                 {
                     return bail;
                 }
                 if (const auto bail = ResolveRuntimeSignature(program, unit, f, contract);
-                    bail != SemaBailKind::kNone)
+                    bail != SemaBailKind::None)
                 {
                     return bail;
                 }
@@ -242,7 +242,7 @@ void ResolveFunctionSignatures(Program& program, Unit& unit, DeclarationRecovery
     {
         resolveFunction(f);
     }
-    if (const auto bail = CheckScopeEntries(program, unit); bail != SemaBailKind::kNone)
+    if (const auto bail = CheckScopeEntries(program, unit); bail != SemaBailKind::None)
     {
         recovery.Stop(bail);
         return;

@@ -58,8 +58,8 @@ static int probe(int argc, char** argv) {
             Agni::Source source{path.string(), *contents, {}};
             Agni::Program program;
             try {
-                if (!source.try_validate()) {
-                    source.report(false, {}, "check", target.name);
+                if (!source.TryValidate()) {
+                    source.Report(false, {}, "check", target.name);
                     std::fputs("probe failed: diagnostic\n", stderr);
                     return 1;
                 }
@@ -68,7 +68,7 @@ static int probe(int argc, char** argv) {
                 program = Agni::LoadProgram(source, std::move(module), path.parent_path(), nullptr,
                                              target);
             } catch (...) {
-                source.report(false, {}, "check", target.name);
+                source.Report(false, {}, "check", target.name);
                 throw;
             }
             try {
@@ -97,9 +97,9 @@ static int probe(int argc, char** argv) {
                     }
                 }
             } catch (...) {
-                source.report(false, {}, "check", target.name);
+                source.Report(false, {}, "check", target.name);
                 for (const auto& unit : program.units) { // the diagnostics, then fail
-                    unit->source->report(false, {}, "check", target.name);
+                    unit->source->Report(false, {}, "check", target.name);
                 }
                 throw;
             }

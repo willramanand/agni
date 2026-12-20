@@ -74,12 +74,12 @@ bool ModuleLoader::Fetch(Fetched& fetched) const {
       fetched.weak = canonical;
       if (const auto found_st = entry_stats_.find(fetched.candidate.package);
           found_st != entry_stats_.end() &&
-          (snap_stat.file_id_lo != 0 || snap_stat.file_id_hi != 0) &&
-          (found_st->second.file_id_lo != 0 ||
-           found_st->second.file_id_hi != 0) &&
-          (snap_stat.dev != found_st->second.dev ||
-           snap_stat.file_id_lo != found_st->second.file_id_lo ||
-           snap_stat.file_id_hi != found_st->second.file_id_hi)) {
+          (snap_stat.m_FileIdLo != 0 || snap_stat.m_FileIdHi != 0) &&
+          (found_st->second.m_FileIdLo != 0 ||
+           found_st->second.m_FileIdHi != 0) &&
+          (snap_stat.m_Dev != found_st->second.m_Dev ||
+           snap_stat.m_FileIdLo != found_st->second.m_FileIdLo ||
+           snap_stat.m_FileIdHi != found_st->second.m_FileIdHi)) {
         fetched.entry_equivalent = false;
       } else if (const auto found_id =
                      entry_identities_.find(fetched.candidate.package);
@@ -132,23 +132,23 @@ bool ModuleLoader::Fetch(Fetched& fetched) const {
   }
   ModuleAstLookup cached;
   const bool source_cached =
-      reuse_.lookup(fetched.canonical, source_size_limit(), cached);
-  fetched.read_stat = cached.stat;
+      reuse_.lookup(fetched.canonical, SourceSizeLimit(), cached);
+  fetched.read_stat = cached.m_Stat;
   if (source_cached) {
     fetched.source = std::make_unique<Source>(
-        Source{fetched.canonical.string(), std::move(cached.source_text), {}});
-    fetched.source->line_starts = std::move(cached.line_starts);
-    fetched.source->indexed_size = fetched.source->text.size();
-  } else if (!cached.source_text.empty()) {
+        Source{fetched.canonical.string(), std::move(cached.m_SourceText), {}});
+    fetched.source->m_LineStarts = std::move(cached.m_LineStarts);
+    fetched.source->m_IndexedSize = fetched.source->m_Text.size();
+  } else if (!cached.m_SourceText.empty()) {
     fetched.source = std::make_unique<Source>(
-        Source{fetched.canonical.string(), std::move(cached.source_text), {}});
+        Source{fetched.canonical.string(), std::move(cached.m_SourceText), {}});
   } else {
-    auto read = ReadBounded(fetched.canonical, source_size_limit());
-    if (read.status != BoundedRead::kOk) {
+    auto read = ReadBounded(fetched.canonical, SourceSizeLimit());
+    if (read.m_Status != BoundedRead::Ok) {
       return true;  // the walk reads it again and reports
     }
     fetched.source = std::make_unique<Source>(
-        Source{fetched.canonical.string(), std::move(read.text), {}});
+        Source{fetched.canonical.string(), std::move(read.m_Text), {}});
   }
   bool ast_reused = false;
   const bool decl_only = decl_only_std_ && fetched.candidate.is_std;
@@ -163,8 +163,8 @@ bool ModuleLoader::Fetch(Fetched& fetched) const {
       fetched.stopped = true;
     }
   }
-  if (!decl_only && !ast_reused && !fetched.stopped && cached.stat) {
-    reuse_.store(fetched.canonical, *cached.stat, *fetched.source, used_skips,
+  if (!decl_only && !ast_reused && !fetched.stopped && cached.m_Stat) {
+    reuse_.store(fetched.canonical, *cached.m_Stat, *fetched.source, used_skips,
                  fetched.module);
   }
   fetched.parsed = true;
@@ -193,7 +193,7 @@ void ModuleLoader::KeepFetched(Fetched& fetched) {
   if (fetched.entry_equivalent) {
     equivalent_memo_.try_emplace(
         {fetched.canonical,
-         source_plan_->packages.at(fetched.candidate.package).entry},
+         source_plan_->m_Packages.at(fetched.candidate.package).m_Entry},
         *fetched.entry_equivalent);
   }
   if (fetched.snapshot_stale) {
@@ -205,12 +205,12 @@ void ModuleLoader::KeepFetched(Fetched& fetched) {
     }
     return;
   }
-  if (prefetched_.contains(fetched.source->path)) {
+  if (prefetched_.contains(fetched.source->m_Path)) {
     ReleaseSource(
         *fetched.source);  // a second guess of one file (case variant)
     return;
   }
-  auto key = fetched.source->path;
+  auto key = fetched.source->m_Path;
   prefetched_.emplace(
       std::move(key),
       Parsed{std::move(fetched.source), std::move(fetched.module),
@@ -231,13 +231,13 @@ LoadOutcome ModuleLoader::Prefetch() {
   // Initialize the shared standard root on the caller before spawning workers.
   const auto& standardRoot = StdRoot();
   if (source_plan_) {
-    for (const auto& [id, package] : source_plan_->packages) {
+    for (const auto& [id, package] : source_plan_->m_Packages) {
       std::error_code error;
-      if (!package.entry.empty() && fs::is_regular_file(package.entry, error)) {
-        if (const auto identity = GetFileIdentity(package.entry)) {
+      if (!package.m_Entry.empty() && fs::is_regular_file(package.m_Entry, error)) {
+        if (const auto identity = GetFileIdentity(package.m_Entry)) {
           entry_identities_.emplace(id, *identity);
         }
-        if (const auto st = QueryFileStat(package.entry)) {
+        if (const auto st = QueryFileStat(package.m_Entry)) {
           entry_stats_.emplace(id, *st);
         }
       }
@@ -343,7 +343,7 @@ LoadOutcome ModuleLoader::Prefetch() {
           (parent_mod == "std" || parent_mod.starts_with("std."))) {
         if (const auto* route = snapshots_.FindRoute(parent_mod, sym_name)) {
           std::vector<ModuleCandidate> routed;
-          AppendImportCandidates(root_, standardRoot, source_plan_, package, route->target_module, routed);
+          AppendImportCandidates(root_, standardRoot, source_plan_, package, route->m_TargetModule, routed);
           for (auto& candidate : routed) {
             enqueue_candidate(std::move(candidate), true, {});
           }

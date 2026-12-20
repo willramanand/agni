@@ -73,12 +73,12 @@ auto ReadInputs(const Fs::path& root) -> bool
                let dir = @build::embed_dir("assets");
            })",
                        {}};
-    if (!entry.try_validate())
+    if (!entry.TryValidate())
     {
         return false;
     }
     const auto k_Program = Agni::LoadProgram(entry, ParseFixture(entry), root);
-    if (!entry.diagnostics.empty() || k_Program.units.size() != 1)
+    if (!entry.m_Diagnostics.empty() || k_Program.units.size() != 1)
     {
         return false;
     }
@@ -98,7 +98,7 @@ auto ReadInputs(const Fs::path& root) -> bool
     unsigned listings = 0;
     for (const auto& probe : k_Program.inputs_log)
     {
-        if (probe.kind == Agni::InputProbe::DirListing)
+        if (probe.m_Kind == Agni::InputProbe::DirListing)
         {
             ++listings;
         }
@@ -122,15 +122,15 @@ auto RecoverInOrder(const Fs::path& root) -> bool
             let valid = @build::embed_text("valid.txt");
         })",
                        {}};
-    if (!entry.try_validate())
+    if (!entry.TryValidate())
     {
         return false;
     }
     const DiskSources k_Files;
     const auto k_Program =
         Agni::LoadProgramPartial(entry, ParseFixture(entry), root, nullptr, Agni::host_target(), k_Files);
-    if (entry.diagnostics.size() != 3 || entry.diagnostics[0].code != "E0890" || entry.diagnostics[1].code != "E0891" ||
-        entry.diagnostics[2].code != "E0894" || k_Program.units.size() != 1)
+    if (entry.m_Diagnostics.size() != 3 || entry.m_Diagnostics[0].m_Code != "E0890" || entry.m_Diagnostics[1].m_Code != "E0891" ||
+        entry.m_Diagnostics[2].m_Code != "E0894" || k_Program.units.size() != 1)
     {
         return false;
     }

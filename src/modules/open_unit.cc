@@ -49,20 +49,20 @@ namespace Agni::modules_internal {
 namespace {
 bool TryLexSkipping(Source& s, const std::vector<Span>& skips,
                     std::optional<std::vector<Token>>& out) {
-  size_t i = s.text.starts_with("\xef\xbb\xbf") ? 3 : 0;
+  size_t i = s.m_Text.starts_with("\xef\xbb\xbf") ? 3 : 0;
   std::vector<Token> tokens;
   for (const auto& skip : skips) {
-    if (skip.start < i || skip.end <= skip.start || skip.end > s.text.size() ||
-        s.text[skip.start] != '{' || s.text[skip.end - 1] != '}') {
+    if (skip.m_Start < i || skip.end <= skip.m_Start || skip.end > s.m_Text.size() ||
+        s.m_Text[skip.m_Start] != '{' || s.m_Text[skip.end - 1] != '}') {
       out.reset();
       return true;
     }
     std::vector<Token> part;
-    if (!syntax_internal::TryLexRange(s, i, skip.start, nullptr, part)) {
+    if (!syntax_internal::TryLexRange(s, i, skip.m_Start, nullptr, part)) {
       out.reset();
       return false;
     }
-    if (part.back().span.start != skip.start) {
+    if (part.back().span.m_Start != skip.m_Start) {
       out.reset();
       return true;
     }
@@ -77,7 +77,7 @@ bool TryLexSkipping(Source& s, const std::vector<Span>& skips,
     i = skip.end;
   }
   std::vector<Token> rest;
-  if (!syntax_internal::TryLexRange(s, i, s.text.size(), nullptr, rest)) {
+  if (!syntax_internal::TryLexRange(s, i, s.m_Text.size(), nullptr, rest)) {
     out.reset();
     return false;
   }
@@ -89,20 +89,20 @@ bool TryLexSkipping(Source& s, const std::vector<Span>& skips,
 }  // namespace
 
 bool TryValidateSource(Source& source) {
-  if (source.text.size() > source_size_limit()) {
-    FailAndStop(source, "E0002", "source exceeds " + source_size_limit_text(),
+  if (source.m_Text.size() > SourceSizeLimit()) {
+    FailAndStop(source, "E0002", "source exceeds " + SourceSizeLimitText(),
                 {0, 0});
     return false;
   }
   const auto validation = crux_utf8_validate(
-      reinterpret_cast<const unsigned char*>(source.text.data()),
-      source.text.size());
+      reinterpret_cast<const unsigned char*>(source.m_Text.data()),
+      source.m_Text.size());
   if (!validation.valid) {
     FailAndStop(source, "E0001", "source is not valid UTF-8",
                 {validation.error_offset, validation.error_offset + 1});
     return false;
   }
-  source.index_lines();
+  source.IndexLines();
   return true;
 }
 
@@ -156,8 +156,8 @@ bool ModuleLoader::LexAndParse(Source& source, Module& module,
   if (body_skips_) {
     const auto spans = body_skips_->SkippedBodies(source);
     if (!spans.empty()) {
-      const size_t diagnostics = source.diagnostics.size();
-      const size_t warnings = source.warnings.size();
+      const size_t diagnostics = source.m_Diagnostics.size();
+      const size_t warnings = source.m_Warnings.size();
       bool taken = false;
       StageTimer lex_scope(observer_.Timings(), "load_modules.lex");
       std::optional<std::vector<Token>> tokens;
@@ -171,8 +171,8 @@ bool ModuleLoader::LexAndParse(Source& source, Module& module,
           const auto lazy = std::ranges::count_if(
               module.functions,
               [](const Function& f) { return f.lazy_body.end != 0; });
-          taken = source.diagnostics.size() == diagnostics &&
-                  source.warnings.size() == warnings &&
+          taken = source.m_Diagnostics.size() == diagnostics &&
+                  source.m_Warnings.size() == warnings &&
                   static_cast<size_t>(lazy) == spans.size();
         }
       }
@@ -182,8 +182,8 @@ bool ModuleLoader::LexAndParse(Source& source, Module& module,
         }
         return true;
       }
-      source.diagnostics.resize(diagnostics);
-      source.warnings.resize(warnings);
+      source.m_Diagnostics.resize(diagnostics);
+      source.m_Warnings.resize(warnings);
       module = Module{};
     }
   }
@@ -266,52 +266,52 @@ ModuleLoader::Opened ModuleLoader::OpenUnit(
   bool source_cached = false;
   StageTimer read_scope(observer_.Timings(), "load_modules.read");
   const auto before = !open && sources_ ? DiskStamp(path) : std::nullopt;
-  BoundedRead read{BoundedRead::kOk, {}};
+  BoundedRead read{BoundedRead::Ok, {}};
   if (!hit) {
     if (open) {
-      read = open->size() > source_size_limit()
-                 ? BoundedRead{BoundedRead::kTooLarge, {}}
-                 : BoundedRead{BoundedRead::kOk, *open};
+      read = open->size() > SourceSizeLimit()
+                 ? BoundedRead{BoundedRead::TooLarge, {}}
+                 : BoundedRead{BoundedRead::Ok, *open};
     } else {
-      source_cached = reuse_.lookup(path, source_size_limit(), cached);
-      if (source_cached || !cached.source_text.empty()) {
-        read = BoundedRead{BoundedRead::kOk, std::move(cached.source_text)};
+      source_cached = reuse_.lookup(path, SourceSizeLimit(), cached);
+      if (source_cached || !cached.m_SourceText.empty()) {
+        read = BoundedRead{BoundedRead::Ok, std::move(cached.m_SourceText)};
       } else {
-        read = ReadBounded(path, source_size_limit());
+        read = ReadBounded(path, SourceSizeLimit());
       }
     }
   }
   const auto after = before ? DiskStamp(path) : std::nullopt;
   read_scope.Stop();
-  if (read.status == BoundedRead::kTooLarge) {
+  if (read.m_Status == BoundedRead::TooLarge) {
     return Opened::kTooLarge;
   }
-  if (read.status == BoundedRead::kNotRegular) {
+  if (read.m_Status == BoundedRead::NotRegular) {
     return Opened::kNotRegular;
   }
-  if (read.status != BoundedRead::kOk) {
+  if (read.m_Status != BoundedRead::Ok) {
     return Opened::kUnreadable;
   }
   auto loaded = std::make_unique<Unit>();
   loaded->shipped_std = shipped_std;
   loaded->storage = hit ? std::move(hit->source)
                         : std::make_unique<Source>(
-                              Source{path.string(), std::move(read.text), {}});
+                              Source{path.string(), std::move(read.m_Text), {}});
   if (!hit && source_cached) {
-    loaded->storage->line_starts = std::move(cached.line_starts);
-    loaded->storage->indexed_size = loaded->storage->text.size();
+    loaded->storage->m_LineStarts = std::move(cached.m_LineStarts);
+    loaded->storage->m_IndexedSize = loaded->storage->m_Text.size();
   }
   loaded->source = loaded->storage.get();
-  loaded->origin.read_stat = hit ? hit->read_stat : cached.stat;
-  if (before && after && before->size == after->size &&
-      before->time == after->time &&
-      after->size == loaded->source->text.size()) {
-    loaded->origin.disk_stamp = after;
+  loaded->origin.m_ReadStat = hit ? hit->read_stat : cached.m_Stat;
+  if (before && after && before->m_Size == after->m_Size &&
+      before->m_Time == after->m_Time &&
+      after->m_Size == loaded->source->m_Text.size()) {
+    loaded->origin.m_DiskStamp = after;
   }
   dependency = program_.units.size();
   program_.units.push_back(std::move(loaded));
   auto& target = *program_.units[dependency];
-  observer_.Advance(target.source->path);
+  observer_.Advance(target.source->m_Path);
   if (hit) {
     target.module = std::move(hit->module);
     if (hit->from_snapshot && snapshot_allowed) {
@@ -322,8 +322,8 @@ ModuleLoader::Opened ModuleLoader::OpenUnit(
     }
     if (hit->target_selected && hit->selected_package == package_id) {
       target.inactive_spans = std::move(hit->inactive_spans);
-      adopt_failures(*target.source);
-      if (hit->stopped || !target.source->diagnostics.empty()) {
+      AdoptFailures(*target.source);
+      if (hit->stopped || !target.source->m_Diagnostics.empty()) {
         return Opened::kStopped;
       }
       if (!TryRefuseStdOnly(target)) {
@@ -331,7 +331,7 @@ ModuleLoader::Opened ModuleLoader::OpenUnit(
       }
       return Opened::kOk;
     }
-    adopt_failures(
+    AdoptFailures(
         *target.source);  // numbered on the worker; renumber in walk order
     if (hit->stopped) {
       return Opened::kStopped;
@@ -349,13 +349,13 @@ ModuleLoader::Opened ModuleLoader::OpenUnit(
       if (!LexAndParse(*target.source, target.module, &used_skips, decl_only)) {
         return Opened::kStopped;
       }
-      if (!decl_only && !open && cached.stat) {
-        reuse_.store(path, *cached.stat, *target.source, used_skips,
+      if (!decl_only && !open && cached.m_Stat) {
+        reuse_.store(path, *cached.m_Stat, *target.source, used_skips,
                      target.module);
       }
     }
   }
-  if (!target.source->diagnostics.empty()) {
+  if (!target.source->m_Diagnostics.empty()) {
     return Opened::kStopped;
   }
   if (!TryRefuseStdOnly(target)) {
@@ -412,7 +412,7 @@ bool ModuleLoader::LoadUnit(Unit& unit, const Import& import,
     case Opened::kTooLarge:
       FailAndStop(*unit.source, "E0002",
                   "imported module '" + ImportSpelling(import.path) +
-                      "' exceeds " + source_size_limit_text(),
+                      "' exceeds " + SourceSizeLimitText(),
                   import.span);
       return false;
     case Opened::kNotRegular:
@@ -460,9 +460,9 @@ bool ModuleLoader::LoadUnit(Unit& unit, const Import& import,
   names_[requested.key] = dependency;
   names_[target.module.name] = dependency;
   if (source_plan_) {
-    const auto& package = source_plan_->packages.at(requested.package_id);
-    if (!package.entry.empty() && EntryFile(package.entry) &&
-        EquivalentFiles(path, package.entry)) {
+    const auto& package = source_plan_->m_Packages.at(requested.package_id);
+    if (!package.m_Entry.empty() && EntryFile(package.m_Entry) &&
+        EquivalentFiles(path, package.m_Entry)) {
       names_[requested.package_id + "#entry"] = dependency;
     }
   }

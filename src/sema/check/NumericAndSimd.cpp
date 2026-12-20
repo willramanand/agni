@@ -19,11 +19,11 @@ void record_rule_failure(Checker& checker, Source& source, diagnostic_rules::Rul
                          std::initializer_list<diagnostic_rules::LocalOrigin> origins = {}) {
     auto diagnostic = diagnostic_rules::error(source, rule, span, std::move(message),
                                               std::move(operation), std::move(note));
-    auto& facts = *diagnostic.facts;
-    facts.place = std::move(place);
+    auto& facts = *diagnostic.m_Facts;
+    facts.m_Place = std::move(place);
     for (const auto& item : origins) {
-        if (item.span.start < item.span.end && item.span.end <= source.text.size()) {
-            facts.origin.push_back({item.role, source.locate(item.span), item.message});
+        if (item.span.m_Start < item.span.end && item.span.end <= source.m_Text.size()) {
+            facts.m_Origin.push_back({item.role, source.Locate(item.span), item.message});
         }
     }
     checker.record_stop(source, std::move(diagnostic));

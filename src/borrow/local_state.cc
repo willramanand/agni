@@ -206,23 +206,23 @@ void BorrowChecker::path_move(Span span, Span moved, const std::string& message,
           : "The value must be available on every incoming path. Return from "
             "the "
             "branch that moves it or move it once after the branches join.");
-  if (span.start < span.end && span.end <= source.text.size()) {
+  if (span.m_Start < span.end && span.end <= source.m_Text.size()) {
     const auto place =
-        std::string_view(source.text).substr(span.start, span.end - span.start);
+        std::string_view(source.m_Text).substr(span.m_Start, span.end - span.m_Start);
     auto part = place;
     while (ValidIdentifier(part.substr(0, part.find('.')))) {
       const auto dot = part.find('.');
       if (dot == std::string_view::npos) {
-        diagnostic.facts->place = place;
+        diagnostic.m_Facts->m_Place = place;
         break;
       }
       part.remove_prefix(dot + 1);
     }
   }
   if (moved.end > 0) {
-    const auto& [at, note] = diagnostic.related.emplace_back(
-        source.locate(moved), field ? "field moved here" : "moved here");
-    diagnostic.facts->origin.push_back({"move", at, note});
+    const auto& [at, note] = diagnostic.m_Related.emplace_back(
+        source.Locate(moved), field ? "field moved here" : "moved here");
+    diagnostic.m_Facts->m_Origin.push_back({"move", at, note});
   }
   fail_borrow(source, std::move(diagnostic));
 }
@@ -234,9 +234,9 @@ void BorrowChecker::fail_local_moved(const Local& local,
     path_move(span, local.move_site.span, message, false);
     return;
   }
-  Diagnostic diagnostic{"E0201", message, span, source.locate(span)};
+  Diagnostic diagnostic{"E0201", message, span, source.Locate(span)};
   if (local.move_site.span.end > 0) {
-    diagnostic.related.push_back({source.locate(local.move_site.span),
+    diagnostic.m_Related.push_back({source.Locate(local.move_site.span),
                                   local.move_site.inferred_capture
                                       ? "moved here (inferred move capture)"
                                       : "moved here"});

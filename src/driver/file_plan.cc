@@ -68,7 +68,7 @@ FilePlan::FilePlan(FileRequest& request, Source& source)
 BuildConfig FilePlan::ConfigureTarget(FileRequest& request, Source& source) {
   const auto fail = [&](std::string code, std::string message) -> BuildConfig {
     RecordFailure(source, Diagnostic{std::move(code), std::move(message),
-                                     {0, 0}, source.locate({0, 0})});
+                                     {0, 0}, source.Locate({0, 0})});
     ok = false;
     return {};
   };
@@ -121,7 +121,7 @@ BuildConfig FilePlan::ConfigureTarget(FileRequest& request, Source& source) {
 bool FilePlan::CheckSanitizers(const FileRequest& request, Source& source) {
   const auto fail = [&](std::string code, std::string message) -> bool {
     RecordFailure(source, Diagnostic{std::move(code), std::move(message),
-                                     {0, 0}, source.locate({0, 0})});
+                                     {0, 0}, source.Locate({0, 0})});
     return false;
   };
   // H7.0b: every profile has a code generator (`codegen_only`); only the host
@@ -166,7 +166,7 @@ bool FilePlan::CheckSanitizers(const FileRequest& request, Source& source) {
 bool FilePlan::ResolveObjectKeys(const FileRequest& request, Source& source) {
   const auto fail = [&](std::string code, std::string message) -> bool {
     RecordFailure(source, Diagnostic{std::move(code), std::move(message),
-                                     {0, 0}, source.locate({0, 0})});
+                                     {0, 0}, source.Locate({0, 0})});
     return false;
   };
   // The set as it enters keys, slot, link identity and the no-op context
@@ -181,11 +181,11 @@ bool FilePlan::ResolveObjectKeys(const FileRequest& request, Source& source) {
       return fail("E0005", "--test-modules needs --test or --bench");
     }
     auto listed = ReadBounded(request.test_modules_path, MetadataSizeLimit());
-    if (listed.status != BoundedRead::kOk ||
-        listed.text.size() > MetadataSizeLimit()) {
+    if (listed.m_Status != BoundedRead::Ok ||
+        listed.m_Text.size() > MetadataSizeLimit()) {
       return fail("E0005", "cannot read the --test-modules list");
     }
-    std::istringstream lines(listed.text);
+    std::istringstream lines(listed.m_Text);
     for (std::string line; std::getline(lines, line);) {
       if (!line.empty() && line.back() == '\r') {
         line.pop_back();
@@ -205,7 +205,7 @@ bool FilePlan::ResolveObjectKeys(const FileRequest& request, Source& source) {
       for (const auto& name : test_modules) {
         joined += name + '\n';
       }
-      sanitize_key += ":" + fingerprint(joined).substr(0, 16);
+      sanitize_key += ":" + Fingerprint(joined).substr(0, 16);
     }
   }
   // R6a.8 (D988): the libraries shape the link; keyed like the driver
@@ -262,7 +262,7 @@ bool FilePlan::SelectRuntime(const FileRequest& request, Source& source) {
                                "this compiler embeds no " + missing +
                                    " for target '" + request.target +
                                    "'; rebuild the compiler on that host",
-                               {0, 0}, source.locate({0, 0})});
+                               {0, 0}, source.Locate({0, 0})});
       return false;
     }
   }
@@ -272,7 +272,7 @@ bool FilePlan::SelectRuntime(const FileRequest& request, Source& source) {
 bool FilePlan::ReadSourcePlan(FileRequest& request, Source& source) {
   const auto fail = [&](std::string code, std::string message) -> bool {
     RecordFailure(source, Diagnostic{std::move(code), std::move(message),
-                                     {0, 0}, source.locate({0, 0})});
+                                     {0, 0}, source.Locate({0, 0})});
     return false;
   };
   // P1c 15: the source plan, the toolchain identity and the cache layout are
@@ -286,25 +286,25 @@ bool FilePlan::ReadSourcePlan(FileRequest& request, Source& source) {
                   "--source-plan and --module-root cannot be combined");
     }
     source_plan = read_source_plan(source, request.source_plan_path);
-    if (!source_plan || !source.diagnostics.empty()) {
+    if (!source_plan || !source.m_Diagnostics.empty()) {
       return false;
     }
-    if (!source_plan->profiles.empty()) {
+    if (!source_plan->m_Profiles.empty()) {
       // The chain base picks the optimization level the driver passes as
       // --release; a plan whose base disagrees with the flag would key and
       // build the wrong mode.
-      if ((source_plan->profiles.back() == "release") != request.release) {
+      if ((source_plan->m_Profiles.back() == "release") != request.release) {
         return fail(
             "E0005",
             request.release
                 ? "--release contradicts the source plan's dev profile chain"
                 : "the source plan's release profile chain needs --release");
       }
-      build.profiles = source_plan->profiles;
+      build.profiles = source_plan->m_Profiles;
     }
-    for (const auto& [id, package] : source_plan->packages) {
+    for (const auto& [id, package] : source_plan->m_Packages) {
       build.packages.push_back(
-          {id, package.features, package.declared_features});
+          {id, package.m_Features, package.m_DeclaredFeatures});
     }
     std::sort(build.packages.begin(), build.packages.end(),
               [](const BuildConfig::PackageFeatures& left,
@@ -313,7 +313,7 @@ bool FilePlan::ReadSourcePlan(FileRequest& request, Source& source) {
               });
   }
   if (request.module_root.empty()) {
-    request.module_root = fs::path(source.path).parent_path();
+    request.module_root = fs::path(source.m_Path).parent_path();
   }
   return true;
 }

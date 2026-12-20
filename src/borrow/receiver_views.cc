@@ -53,7 +53,7 @@ const Structure* rv_lookup_struct(const Program& program, const Type& type) {
 bool rv_eligible_method(const Program& program, const Function& f,
                         const Structure*& out_struct) {
   out_struct = nullptr;
-  if (!f.body || f.summary_skipped || f.lazy_body.end > f.lazy_body.start ||
+  if (!f.body || f.summary_skipped || f.lazy_body.end > f.lazy_body.m_Start ||
       f.placeholder || f.partial_body || f.default_body_template ||
       !f.receiver || f.parameters.empty() ||
       !f.parameters[0].type.reference() || !f.parameters[0].type.element ||
@@ -204,7 +204,7 @@ struct RvMethodWalk {
     }
     if (at->kind != Expr::Dereference || at->args.size() != 1 || !at->args[0] ||
         at->args[0]->kind != Expr::Name || at->args[0]->symbol != self_sym ||
-        !at->args[0]->link_name.empty()) {
+        !at->args[0]->link_name.Empty()) {
       return false;
     }
     out_indices.assign(rev_scratch.rbegin(), rev_scratch.rend());
@@ -232,7 +232,7 @@ struct RvMethodWalk {
       p = p->args[0].get();
     }
     return p->kind == Expr::Name && p->symbol == self_sym &&
-           p->link_name.empty();
+           p->link_name.Empty();
   }
 
   void mark_whole(Span sp) {
@@ -256,7 +256,7 @@ struct RvMethodWalk {
     }
     switch (e.kind) {
       case Expr::Name:
-        if (e.symbol == self_sym && e.link_name.empty()) {
+        if (e.symbol == self_sym && e.link_name.Empty()) {
           mark_whole(e.span);
         }
         return;
@@ -311,7 +311,7 @@ struct RvMethodWalk {
                 u != lookup.unit_of.end()) {
               callee_unit = u->second;
             }
-          } else if (!e.link_name.empty()) {
+          } else if (!e.link_name.Empty()) {
             if (const auto it = lookup.by_link.find(e.link_name);
                 it != lookup.by_link.end()) {
               callee_unit = it->second.first;
@@ -503,7 +503,7 @@ void infer_receiver_views(Program& program, const ReceiverViewLookup& lookup,
       }
     }
   };
-  if (workers > 1 && order.size() >= 4 && !thread_scopes_bound()) {
+  if (workers > 1 && order.size() >= 4 && !ThreadScopesBound()) {
     (void)RunFrontendPool(workers, order.size(), [&](size_t oi) {
       scan_unit(oi);
       return true;

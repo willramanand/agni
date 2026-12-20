@@ -58,17 +58,17 @@ void MatchIntervals::Check(const Program& program, Source& s, const Type& type,
   size_t primary = 0;
   std::vector<size_t> listed;
   auto relate = [&](const Interval& at, std::string message) {
-    if (std::find(listed.begin(), listed.end(), at.span.start) ==
+    if (std::find(listed.begin(), listed.end(), at.span.m_Start) ==
         listed.end()) {
-      listed.push_back(at.span.start);
-      overlap->related.push_back({s.locate(at.span), std::move(message)});
+      listed.push_back(at.span.m_Start);
+      overlap->m_Related.push_back({s.Locate(at.span), std::move(message)});
     }
   };
   for (size_t i = 1, reach = 0; i < intervals_.size(); ++i) {
     const auto& previous = intervals_[reach];
     const auto& next = intervals_[i];
     if (next.low <= previous.high) {
-      const bool next_later = next.span.start > previous.span.start;
+      const bool next_later = next.span.m_Start > previous.span.m_Start;
       const auto& later = next_later ? next : previous;
       const auto& earlier = next_later ? previous : next;
       const auto value = WideDecimal(next.low);
@@ -77,7 +77,7 @@ void MatchIntervals::Check(const Program& program, Source& s, const Type& type,
         overlap = Diagnostic{
             "E0311",
             "match pattern overlaps an earlier pattern (value " + value + ")",
-            later.span, s.locate(later.span)};
+            later.span, s.Locate(later.span)};
       }
       if (later.arm == primary) {
         relate(earlier, "earlier pattern (value " + value + ")");

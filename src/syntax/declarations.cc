@@ -145,7 +145,7 @@ bool Parser::ParseImportTree(const std::string& prefix,
   if (!guard) {
     return false;
   }
-  const auto start = Peek().span.start;
+  const auto start = Peek().span.m_Start;
   auto name = ParseIdentifier().text;
   if (stopped_) {
     return false;
@@ -160,7 +160,7 @@ bool Parser::ParseImportTree(const std::string& prefix,
       if (At("}")) {
         const auto close = Take();  // resync then resumes at the `;`
         Fail("E0003", "an import group lists at least one name",
-             {open.span.start, close.span.end});
+             {open.span.m_Start, close.span.end});
         return false;
       }
       do {
@@ -265,11 +265,11 @@ Module Parser::ParseModule() {
   closures_.clear();
   if (range_value_used_) {
     m.imports.push_back(
-        {lang_item_spec(LangItem::Range).path, range_alias, {}, {}, false});
+        {LangItemSpec(LangItem::Range).m_Path, k_RangeAlias, {}, {}, false});
   }
   if (inclusive_range_used_) {
-    m.imports.push_back({lang_item_spec(LangItem::RangeInclusive).path,
-                         inclusive_range_alias,
+    m.imports.push_back({LangItemSpec(LangItem::RangeInclusive).m_Path,
+                         k_InclusiveRangeAlias,
                          {},
                          {},
                          false});
@@ -291,7 +291,7 @@ void Parser::ParseTopLevelItem(Module& m, bool& declarations_started) {
   }
   // h3-1a nit: a stacked declaration starts at its first `@`, built-in or
   // target.
-  const auto declaration_start = Peek().span.start;
+  const auto declaration_start = Peek().span.m_Start;
   auto conditions = ParseTargetAnnotations();
   if (stopped_) {
     return;
@@ -315,7 +315,7 @@ void Parser::ParseTopLevelItem(Module& m, bool& declarations_started) {
   if (Eat("import")) {
     if (declarations_started) {
       Fail("E0003", "imports must precede other declarations",
-           {declaration_start, Peek().span.start});
+           {declaration_start, Peek().span.m_Start});
       return;
     }
     if (At("c") && position_ + 1 < tokens_.size() &&
@@ -363,7 +363,7 @@ void Parser::ParseTopLevelItem(Module& m, bool& declarations_started) {
   if (IsAtImportCAt(position_)) {
     if (declarations_started) {
       Fail("E0003", "imports must precede other declarations",
-           {declaration_start, Peek().span.start});
+           {declaration_start, Peek().span.m_Start});
       return;
     }
     Mark(Take(), SyntaxLayout::kPrefix);  // `@`
@@ -466,9 +466,9 @@ void Parser::ParseTopLevelItem(Module& m, bool& declarations_started) {
   }
   Function f;
   f.span = Peek().span;
-  f.span.start = declaration_start;
+  f.span.m_Start = declaration_start;
   f.target_conditions = std::move(conditions);
-  const auto modifiers_start = Peek().span.start;
+  const auto modifiers_start = Peek().span.m_Start;
   StdOnlyNames std_only(m);
   f.public_symbol = ParseVisibility(&std_only.written, &std_only.package);
   if (stopped_) {
@@ -496,10 +496,10 @@ void Parser::ParseTopLevelItem(Module& m, bool& declarations_started) {
   };
   if ((At("inline") || At("noinline")) && inline_fn_follows()) {
     const auto kw = Take();
-    std::string prefix = modifiers_start < kw.span.start
-                             ? source_.text.substr(
+    std::string prefix = modifiers_start < kw.span.m_Start
+                             ? source_.m_Text.substr(
                                    modifiers_start,
-                                   kw.span.start - modifiers_start)
+                                   kw.span.m_Start - modifiers_start)
                              : std::string{};
     while (!prefix.empty() &&
            (prefix.back() == ' ' || prefix.back() == '\t' ||
@@ -514,7 +514,7 @@ void Parser::ParseTopLevelItem(Module& m, bool& declarations_started) {
         "declare-inline-hint",
         "Move `" + kw.text + "` to `@codegen::" + kw.text +
             "` before the function declaration.");
-    d.fix = "@codegen::" + kw.text + (prefix.empty() ? "" : " " + prefix);
+    d.m_Fix = "@codegen::" + kw.text + (prefix.empty() ? "" : " " + prefix);
     Fail(std::move(d));
     return;
   }

@@ -51,7 +51,7 @@ namespace {
 
 size_t max_clone_depth() {
   const DepthLimits limits = GetDepthLimits();
-  return std::max<size_t>(256, std::max(limits.expression, limits.nesting) * 4);
+  return std::max<size_t>(256, std::max(limits.m_Expression, limits.m_Nesting) * 4);
 }
 
 void check_depth(size_t depth, size_t max_depth) noexcept {

@@ -175,18 +175,18 @@ std::optional<std::string> AssembleSnapshotBytes(
       merged_routes;
   if (program.snapshot_hydration) {
     for (const auto& route : program.snapshot_hydration->export_routes) {
-      if (merged_units.contains(route.target_module) && !route.hops.empty() &&
-          route.hops.size() <= kStdSnapshotMaxExportHops) {
-        merged_routes.insert_or_assign({route.from_module, route.symbol_name},
+      if (merged_units.contains(route.m_TargetModule) && !route.m_Hops.empty() &&
+          route.m_Hops.size() <= kStdSnapshotMaxExportHops) {
+        merged_routes.insert_or_assign({route.m_FromModule, route.m_SymbolName},
                                        route);
       }
     }
   }
   if (existing_to_merge) {
     for (const auto& route : existing_to_merge->export_routes) {
-      if (merged_units.contains(route.target_module) && !route.hops.empty() &&
-          route.hops.size() <= kStdSnapshotMaxExportHops) {
-        merged_routes.try_emplace({route.from_module, route.symbol_name},
+      if (merged_units.contains(route.m_TargetModule) && !route.m_Hops.empty() &&
+          route.m_Hops.size() <= kStdSnapshotMaxExportHops) {
+        merged_routes.try_emplace({route.m_FromModule, route.m_SymbolName},
                                   route);
       }
     }
@@ -211,8 +211,8 @@ std::optional<std::string> AssembleSnapshotBytes(
           const std::vector<std::pair<uint32_t, uint32_t>>& src_offs,
           const std::vector<std::pair<uint32_t, uint32_t>>& blob_offs) {
         BinWriter w;
-        w.Bytes(context_digest.data(), kHashSize);
-        w.Bytes(manifest_digest.data(), kHashSize);
+        w.Bytes(context_digest.data(), k_HashSize);
+        w.Bytes(manifest_digest.data(), k_HashSize);
         w.WriteU32(prog_off);
         w.WriteU32(static_cast<uint32_t>(prog_blob.size()));
         w.WriteVarUint(ordered.size());
@@ -231,15 +231,15 @@ std::optional<std::string> AssembleSnapshotBytes(
         }
         w.WriteVarUint(ordered_routes.size());
         for (const auto& route : ordered_routes) {
-          w.WriteRawString(route.from_module);
-          w.WriteRawString(route.symbol_name);
-          w.WriteRawString(route.target_module);
-          w.WriteRawString(route.target_symbol);
-          w.WriteVarUint(route.hops.size());
-          for (const auto& hop : route.hops) {
-            w.WriteRawString(hop.module_name);
+          w.WriteRawString(route.m_FromModule);
+          w.WriteRawString(route.m_SymbolName);
+          w.WriteRawString(route.m_TargetModule);
+          w.WriteRawString(route.m_TargetSymbol);
+          w.WriteVarUint(route.m_Hops.size());
+          for (const auto& hop : route.m_Hops) {
+            w.WriteRawString(hop.m_ModuleName);
             WriteSourceStamp(w, hop);
-            w.WriteU32(hop.source_size);
+            w.WriteU32(hop.m_SourceSize);
           }
         }
         return std::move(w.buf_);
@@ -277,7 +277,7 @@ std::optional<std::string> AssembleSnapshotBytes(
   out.append(kStdSnapshotMagic, sizeof(kStdSnapshotMagic));
   AppendU32Le(out, kStdSnapshotVersion);
   AppendU32Le(out, 0u);
-  out.append(kHashSize, '\0');  // MAC placeholder at bytes 16..47
+  out.append(k_HashSize, '\0');  // MAC placeholder at bytes 16..47
   out.append(final_index);
   out.append(prog_blob);
   for (const auto* rec : ordered) {
@@ -292,7 +292,7 @@ std::optional<std::string> AssembleSnapshotBytes(
       secret, std::string_view(out.data(), 16),
       std::string_view(out.data() + kStdSnapshotHeaderBytes,
                        out.size() - kStdSnapshotHeaderBytes));
-  std::memcpy(out.data() + 16, mac.data(), kHashSize);
+  std::memcpy(out.data() + 16, mac.data(), k_HashSize);
   return out;
 }
 

@@ -23,15 +23,15 @@ std::vector<fs::path> VendorNoopInputs(const VendorLink& link,
                                        const fs::path& vendor_root,
                                        const fs::path& output) {
   std::vector<fs::path> files;
-  if (link.libs.empty()) {
+  if (link.m_Libs.empty()) {
     return files;
   }
-  for (const auto& lib : link.libs) {
+  for (const auto& lib : link.m_Libs) {
     for (const char* name : {"DEPS", "ARCHIVES", "NOTICE.txt"}) {
       files.push_back(vendor_root / lib / name);
     }
   }
-  files.insert(files.end(), link.archives.begin(), link.archives.end());
+  files.insert(files.end(), link.m_Archives.begin(), link.m_Archives.end());
   files.push_back(ThirdPartyNoticesPath(output));
   return files;
 }

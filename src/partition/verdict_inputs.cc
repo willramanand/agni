@@ -128,9 +128,9 @@ Digest ImplementationDigest(
       Hasher& h;
       std::set<std::string> seen_links;
       void operator()(const Expr& e) {
-        if (!e.link_name.empty() && e.kind != Expr::Cast &&
-            seen_links.insert(e.link_name.str()).second) {
-          VerdictField(h, e.link_name.str());
+        if (!e.link_name.Empty() && e.kind != Expr::Cast &&
+            seen_links.insert(e.link_name.Str()).second) {
+          VerdictField(h, e.link_name.Str());
           const Function* callee = nullptr;
           if (const auto rfit = result_fns.find(e.link_name);
               rfit != result_fns.end() && rfit->second) {

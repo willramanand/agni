@@ -18,7 +18,7 @@ namespace Agni {
 void PrepareCheck(Program& program, const PhaseUnits& units) {
   size_t source_bytes = 0;
   for (const auto& unit : program.units) {
-    source_bytes += unit->source->text.size();
+    source_bytes += unit->source->m_Text.size();
   }
   constexpr size_t kPerByte = Program::type_name_bytes_per_source_byte;
   const size_t budget =

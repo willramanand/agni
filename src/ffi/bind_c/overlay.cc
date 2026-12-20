@@ -374,14 +374,14 @@ std::optional<Overlay> ParseOverlay(std::string_view text, std::string& error) {
 std::optional<Overlay> ReadOverlay(const std::filesystem::path& path,
                                    std::string& error) {
   const BoundedRead input = ReadBounded(path, kOverlayMaxBytes);
-  if (input.status == BoundedRead::kTooLarge) {
+  if (input.m_Status == BoundedRead::TooLarge) {
     error = "overlay exceeds 8 MiB";
     return std::nullopt;
   }
-  if (input.status != BoundedRead::kOk) {
+  if (input.m_Status != BoundedRead::Ok) {
     error = "cannot read overlay " + path.string();
     return std::nullopt;
   }
-  return ParseOverlay(input.text, error);
+  return ParseOverlay(input.m_Text, error);
 }
 }  // namespace Agni::bind_c

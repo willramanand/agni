@@ -75,8 +75,8 @@ std::optional<std::string> SerializeSnapshotImpl(
   valid_unit_indices.reserve(owned_unit_indices.size());
   for (const size_t i : owned_unit_indices) {
     const auto& u = *program.units[i];
-    if (!u.source || !u.source->diagnostics.empty() ||
-        !u.source->warnings.empty() || (!is_pkg_mode && !u.embedded.empty()) ||
+    if (!u.source || !u.source->m_Diagnostics.empty() ||
+        !u.source->m_Warnings.empty() || (!is_pkg_mode && !u.embedded.empty()) ||
         !u.module.embeds.empty() || !u.module.condition_blocks.empty()) {
       return fail_snap("unit_not_clean_or_embeds");
     }
@@ -127,19 +127,19 @@ std::optional<std::string> SerializeSnapshotImpl(
   for (const size_t idx : valid_unit_indices) {
     const auto& u = *program.units[idx];
     std::error_code ec;
-    const fs::path rel = fs::path(u.source->path).lexically_relative(root_dir);
+    const fs::path rel = fs::path(u.source->m_Path).lexically_relative(root_dir);
     if (rel.empty() || *rel.begin() == "..") {
       return fail_snap("bad_rel_path");
     }
     FileStatMeta st{};
-    if (u.origin.read_stat) {
-      st = *u.origin.read_stat;
-    } else if (auto q = QueryFileStat(fs::path(u.source->path))) {
+    if (u.origin.m_ReadStat) {
+      st = *u.origin.m_ReadStat;
+    } else if (auto q = QueryFileStat(fs::path(u.source->m_Path))) {
       st = *q;
     } else {
       return fail_snap("no_stat");
     }
-    if (st.size != u.source->text.size()) {
+    if (st.m_Size != u.source->m_Text.size()) {
       return fail_snap("stat_size_mismatch");
     }
 
@@ -161,7 +161,7 @@ std::optional<std::string> SerializeSnapshotImpl(
     rec.index.rel_path = rel.generic_string();
     rec.index.runtime_path = u.runtime_path;
     Hasher sh;
-    sh.Update(u.source->text);
+    sh.Update(u.source->m_Text);
     rec.index.source_blake3 = sh.GetDigest();
     rec.index.stat = st;
     rec.index.stored_at_ns = now_ns;
@@ -179,7 +179,7 @@ std::optional<std::string> SerializeSnapshotImpl(
       }
     }
     rec.index.dep_modules = ToSortedVec(deps);
-    rec.source_bytes = u.source->text;
+    rec.source_bytes = u.source->m_Text;
     rec.blob_bytes = bw.FinishWithStrings();
     merged_units.emplace(rec.index.module_name, std::move(rec));
   }

@@ -36,7 +36,7 @@ void Backend::into(const Expr& e, const Addr& dest) {
         return;
     }
     const ValueScope value_scope(raw_place); // H2.4a nit: a value is never a `&raw` operand
-    const DebugRestore at(*this, e.span.start);
+    const DebugRestore at(*this, e.span.m_Start);
     if (!memory(e.type)) {
         auto value = expression(e);
         bit_range(value, dest, e.span);
@@ -281,7 +281,7 @@ void Backend::construct(const Expr& e, const Addr& dest) {
             consume(*arg);
         }
         if (e.type.form == Type::Result && e.symbol == 1) {
-            record_error_trace(0, e.span.start);
+            record_error_trace(0, e.span.m_Start);
         }
         return;
     case Expr::Present:

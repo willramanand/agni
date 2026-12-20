@@ -691,7 +691,7 @@ void Checker::fn_interface_coercion(E& e, const Type& target) {
             if (aborted()) {
                 return;
             }
-            if (e->kind == Expr::Name && e->symbol == -1 && !e->link_name.empty()) {
+            if (e->kind == Expr::Name && e->symbol == -1 && !e->link_name.Empty()) {
                 const InternedString target_link = e->link_name;
                 erased_cast(static_fn_vtable);
                 e->field_names = {target_link};
@@ -843,10 +843,10 @@ void Checker::boxed_closure(E& e, ExpectedType expected, ExpectedType callback_r
                 borrowed + "; move them in with `fn [move x, ..]`",
             "box-closure",
             "Keep the closure local or capture owned data that can leave this scope.");
-        if (e->args[0]->span.start < e->args[0]->span.end &&
-            e->args[0]->span.end <= s.text.size()) {
-            diagnostic.facts->origin.push_back(
-                {"capture", s.locate(e->args[0]->span), "this closure borrows " + borrowed});
+        if (e->args[0]->span.m_Start < e->args[0]->span.end &&
+            e->args[0]->span.end <= s.m_Text.size()) {
+            diagnostic.m_Facts->m_Origin.push_back(
+                {"capture", s.Locate(e->args[0]->span), "this closure borrows " + borrowed});
         }
         record_stop(s, std::move(diagnostic));
         return;
@@ -858,10 +858,10 @@ void Checker::boxed_closure(E& e, ExpectedType expected, ExpectedType callback_r
             s, diagnostic_rules::linear_storage, e->span,
             "a boxed closure cannot own a linear capture", "box-closure",
             "Consume the value outside the closure and capture only non-linear data.");
-        if (e->args[0]->span.start < e->args[0]->span.end &&
-            e->args[0]->span.end <= s.text.size()) {
-            diagnostic.facts->origin.push_back(
-                {"capture", s.locate(e->args[0]->span), "this closure owns a linear value"});
+        if (e->args[0]->span.m_Start < e->args[0]->span.end &&
+            e->args[0]->span.end <= s.m_Text.size()) {
+            diagnostic.m_Facts->m_Origin.push_back(
+                {"capture", s.Locate(e->args[0]->span), "this closure owns a linear value"});
         }
         record_stop(s, std::move(diagnostic));
         return;

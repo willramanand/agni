@@ -95,8 +95,8 @@ bool CommentAllowsW0937(std::string_view raw) {
 }
 
 bool IsW0937Suppressed(const Source& source, Span span) {
-  const std::string_view text = source.text;
-  if (span.start >= span.end || span.end > text.size()) {
+  const std::string_view text = source.m_Text;
+  if (span.m_Start >= span.end || span.end > text.size()) {
     return false;
   }
   auto line_start_of = [&](size_t at) {
@@ -164,7 +164,7 @@ bool IsW0937Suppressed(const Source& source, Span span) {
     return false;
   };
 
-  const size_t ls = line_start_of(span.start);
+  const size_t ls = line_start_of(span.m_Start);
   const size_t end_le = line_end_of(span.end);
   if (check_range_comments(ls, end_le, false)) {
     return true;
@@ -217,34 +217,34 @@ void EmitDeprecationWarning(const Program& program, const Unit& unit,
   if (decl_ptr && decl_ptr == DeprecatedOwnerGuard::Owner()) {
     return;
   }
-  if (span.start >= span.end || span.end > src.text.size()) {
+  if (span.m_Start >= span.end || span.end > src.m_Text.size()) {
     return;
   }
   if (IsW0937Suppressed(src, span)) {
     return;
   }
   std::string msg = annotations::FormatDeprecationMessage(item_name, info);
-  for (const auto& w : src.warnings) {
-    if (w.code == diagnostic_rules::deprecated_use.code &&
-        w.span.start == span.start && w.span.end == span.end &&
-        w.message == msg) {
+  for (const auto& w : src.m_Warnings) {
+    if (w.m_Code == diagnostic_rules::deprecated_use.code &&
+        w.m_Span.m_Start == span.m_Start && w.m_Span.end == span.end &&
+        w.m_Message == msg) {
       return;
     }
   }
   Diagnostic d;
-  d.code = diagnostic_rules::deprecated_use.code;
-  d.message = std::move(msg);
-  d.span = span;
-  d.location = src.locate(span);
-  auto& facts = d.facts.emplace();
-  facts.kind = diagnostic_rules::deprecated_use.kind;
-  facts.rule = diagnostic_rules::deprecated_use.name;
-  facts.operation = "use-deprecated";
-  facts.place = std::string(item_name);
+  d.m_Code = diagnostic_rules::deprecated_use.code;
+  d.m_Message = std::move(msg);
+  d.m_Span = span;
+  d.m_Location = src.Locate(span);
+  auto& facts = d.m_Facts.emplace();
+  facts.m_Kind = diagnostic_rules::deprecated_use.kind;
+  facts.m_Rule = diagnostic_rules::deprecated_use.name;
+  facts.m_Operation = "use-deprecated";
+  facts.m_Place = std::string(item_name);
   if (!info.note.empty()) {
-    facts.notes.push_back(info.note);
+    facts.m_Notes.push_back(info.note);
   }
-  src.warnings.push_back(std::move(d));
+  src.m_Warnings.push_back(std::move(d));
 }
 void WarnVariantDeprecated(const Program& program, const Unit& unit, Source& s,
                            const Enumeration& enumeration, size_t variant_idx,
@@ -260,7 +260,7 @@ void WarnVariantDeprecated(const Program& program, const Unit& unit, Source& s,
   }
   const auto& v = base.variants[variant_idx];
   annotations::DeprecationInfo info;
-  if (annotations::ParseLeadingDeprecation(owner->source->text, v.span.start,
+  if (annotations::ParseLeadingDeprecation(owner->source->m_Text, v.span.m_Start,
                                            v.span.end, info)) {
     EmitDeprecationWarning(program, unit, s, span, base.name + "." + v.name,
                            info, &v);
@@ -272,7 +272,7 @@ void WarnConstantDeprecated(const Program& program, const Unit& unit, Source& s,
     return;
   }
   annotations::DeprecationInfo info;
-  if (annotations::ParseLeadingDeprecation(owner->source->text, c.span.start,
+  if (annotations::ParseLeadingDeprecation(owner->source->m_Text, c.span.m_Start,
                                            c.span.end, info)) {
     EmitDeprecationWarning(program, unit, s, span, c.name, info, &c);
   }

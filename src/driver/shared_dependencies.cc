@@ -77,7 +77,7 @@ void SharedDependencyPlan::PrepareWindows(SharedDependencies& shared) const {
   if (exe_ok) {
     std::vector<size_t> cand_cgu_idx;
     std::vector<size_t> cand_vendor_idx;
-    std::vector<std::string> vendor_digests(runtime.vendored.archives.size());
+    std::vector<std::string> vendor_digests(runtime.vendored.m_Archives.size());
     auto all_cand_key = Key(true);
     for (size_t i = 0; i < cgu_count; ++i) {
       if (!IsStdCacheEligible(program, cgus, i)) {
@@ -88,15 +88,15 @@ void SharedDependencyPlan::PrepareWindows(SharedDependencies& shared) const {
           artifacts.keys[i], artifacts.digests[i], artifacts.objects[i]});
     }
     bool all_vendor_digests_ok = true;
-    for (size_t v = 0; v < runtime.vendored.archives.size(); ++v) {
+    for (size_t v = 0; v < runtime.vendored.m_Archives.size(); ++v) {
       cand_vendor_idx.push_back(v);
       const auto raw_dig = cache_state.stat_index.RawFingerprintOf(
-          runtime.vendored.archives[v], kObjectSizeLimit);
+          runtime.vendored.m_Archives[v], kObjectSizeLimit);
       if (raw_dig) {
         vendor_digests[v] = *raw_dig;
         all_cand_key.vendor_members.push_back(DevDepsVendorMember{
-            runtime.vendored.archives[v].filename().string(), *raw_dig,
-            runtime.vendored.archives[v]});
+            runtime.vendored.m_Archives[v].filename().string(), *raw_dig,
+            runtime.vendored.m_Archives[v]});
       } else {
         all_vendor_digests_ok = false;
       }
@@ -131,7 +131,7 @@ void SharedDependencyPlan::PrepareWindows(SharedDependencies& shared) const {
         cand.kind = DevDepsCandidate::Kind::kVendorArchive;
         if (!vendor_digests[v].empty()) {
           cand.eligible = InspectCachedCoff(
-              "a:" + vendor_digests[v], runtime.vendored.archives[v],
+              "a:" + vendor_digests[v], runtime.vendored.m_Archives[v],
               kObjectSizeLimit, true, cand.symbols);
         } else {
           cand.eligible = false;
@@ -164,8 +164,8 @@ void SharedDependencyPlan::PrepareWindows(SharedDependencies& shared) const {
           } else if (k < vendor_start + cand_vendor_idx.size()) {
             const size_t v = cand_vendor_idx[k - vendor_start];
             key_in.vendor_members.push_back(DevDepsVendorMember{
-                runtime.vendored.archives[v].filename().string(),
-                vendor_digests[v], runtime.vendored.archives[v]});
+                runtime.vendored.m_Archives[v].filename().string(),
+                vendor_digests[v], runtime.vendored.m_Archives[v]});
           }
           for (const auto& sym : candidates[k].symbols.defined_code) {
             if (IsExportableDevDepsSymbol(sym)) {
@@ -212,7 +212,7 @@ void SharedDependencyPlan::PrepareElf(SharedDependencies& shared) const {
   // PIC/GOT/copy-relocs).
   auto key_in = Key(false);
   bool all_digests_ok = true;
-  for (const auto& archive : runtime.vendored.archives) {
+  for (const auto& archive : runtime.vendored.m_Archives) {
     const auto raw_dig =
         cache_state.stat_index.RawFingerprintOf(archive, kObjectSizeLimit);
     if (!raw_dig) {
@@ -249,13 +249,13 @@ SharedDependencies SharedDependencyPlan::Prepare(
     bool windows_os, bool use_persistent_link_cache) const {
   SharedDependencies shared;
   shared.units.resize(cgus.cgus.size(), false);
-  shared.archives.resize(runtime.vendored.archives.size(), false);
+  shared.archives.resize(runtime.vendored.m_Archives.size(), false);
   if (file_plan.dev_shared_deps_active && use_persistent_link_cache &&
       !(windows_os && file_request.link_cpp)) {
     StageScope dev_deps_stage("dev_deps");
     if (windows_os) {
       PrepareWindows(shared);
-    } else if (!runtime.vendored.archives.empty()) {
+    } else if (!runtime.vendored.m_Archives.empty()) {
       PrepareElf(shared);
     }
   }

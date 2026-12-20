@@ -93,10 +93,10 @@ void CheckPackedFieldRejection()
     DeclarationRecovery recovery;
     CheckPackedFields(*unit, recovery);
 
-    const auto& diags = unit->source->diagnostics;
+    const auto& diags = unit->source->m_Diagnostics;
     Require(diags.size() == 2, "expected 2 E0833 diagnostics for packed structs");
-    Require(diags[0].code == "E0833" && diags[0].span.start == 10, "packed struct destructor was not rejected");
-    Require(diags[1].code == "E0833" && diags[1].span.start == 20, "packed cleanup field was not rejected");
+    Require(diags[0].m_Code == "E0833" && diags[0].m_Span.m_Start == 10, "packed struct destructor was not rejected");
+    Require(diags[1].m_Code == "E0833" && diags[1].m_Span.m_Start == 20, "packed cleanup field was not rejected");
     Require(!unit->module.structures[0].poisoned && !unit->module.structures[1].poisoned,
             "clean packed struct or c union should not be poisoned");
     Require(unit->module.structures[2].poisoned && unit->module.structures[3].poisoned,
@@ -124,7 +124,7 @@ void CheckMarkerOverrideRejection()
 
         DeclarationRecovery recovery;
         CheckRedundantMarkerOverrides(*nonStdUnit, recovery);
-        Require(nonStdUnit->source->diagnostics.empty(), "non-std unit should skip redundant override check");
+        Require(nonStdUnit->source->m_Diagnostics.empty(), "non-std unit should skip redundant override check");
     }
 
     auto stdUnit = testing::ParseModule("", "std_mod", false);
@@ -181,10 +181,10 @@ void CheckMarkerOverrideRejection()
         DeclarationRecovery recovery;
         CheckRedundantMarkerOverrides(*stdUnit, recovery);
 
-        const auto& diags = stdUnit->source->diagnostics;
+        const auto& diags = stdUnit->source->m_Diagnostics;
         Require(diags.size() == 2, "expected E0863 and E0864 for redundant std marker overrides");
-        Require(diags[0].code == "E0863" && diags[0].span.start == 11, "redundant Share override did not emit E0863");
-        Require(diags[1].code == "E0864" && diags[1].span.start == 31,
+        Require(diags[0].m_Code == "E0863" && diags[0].m_Span.m_Start == 11, "redundant Share override did not emit E0863");
+        Require(diags[1].m_Code == "E0864" && diags[1].m_Span.m_Start == 31,
                 "redundant ReloadSafe override did not emit E0864");
         Require(stdUnit->module.conformances[0].poisoned && !stdUnit->module.conformances[1].poisoned &&
                     stdUnit->module.conformances[2].poisoned,
@@ -286,14 +286,14 @@ void CheckDistinctAndEnumValidation()
     DeclarationRecovery recovery;
     CheckDistinctTypesAndEnums(*unit, recovery, callbacks);
 
-    const auto& diags = unit->source->diagnostics;
+    const auto& diags = unit->source->m_Diagnostics;
     Require(diags.size() == 6, "expected 6 diagnostics for distinct/enum validation");
-    Require(diags[0].code == "E0609" && diags[0].span.start == 1, "i128 c enum repr was not rejected");
-    Require(diags[1].code == "E0101" && diags[1].span.start == 12, "duplicate c enum constant was not rejected");
-    Require(diags[2].code == "E0101" && diags[2].span.start == 18, "distinct from_repr collision was not rejected");
-    Require(diags[3].code == "E0901" && diags[3].span.start == 20, "distinct destructor was not rejected");
-    Require(diags[4].code == "E0901" && diags[4].span.start == 35, "non-Copy distinct repr was not rejected");
-    Require(diags[5].code == "E0101" && diags[5].span.start == 50, "backed enum raw collision was not rejected");
+    Require(diags[0].m_Code == "E0609" && diags[0].m_Span.m_Start == 1, "i128 c enum repr was not rejected");
+    Require(diags[1].m_Code == "E0101" && diags[1].m_Span.m_Start == 12, "duplicate c enum constant was not rejected");
+    Require(diags[2].m_Code == "E0101" && diags[2].m_Span.m_Start == 18, "distinct from_repr collision was not rejected");
+    Require(diags[3].m_Code == "E0901" && diags[3].m_Span.m_Start == 20, "distinct destructor was not rejected");
+    Require(diags[4].m_Code == "E0901" && diags[4].m_Span.m_Start == 35, "non-Copy distinct repr was not rejected");
+    Require(diags[5].m_Code == "E0101" && diags[5].m_Span.m_Start == 50, "backed enum raw collision was not rejected");
 
     const auto& simpleVariants = unit->module.enumerations[0].variants;
     Require(simpleVariants[0].has_discriminant && simpleVariants[0].discriminant_value == 0 &&
@@ -357,11 +357,11 @@ void CheckTraitValidationOrchestration()
                 });
 
     Require(program.traits_final, "CheckTraits did not mark traits_final");
-    Require(program.strict_capability_promises == kStrictCapabilityPromises,
+    Require(program.strict_capability_promises == k_StrictCapabilityPromises,
             "CheckTraits did not propagate strict_capability_promises");
     Require(backedCalls == 1, "CheckTraits did not invoke backed enum range callback");
-    const auto& diags = program.units[0]->source->diagnostics;
-    Require(diags.size() == 1 && diags[0].code == "E0833" && diags[0].span.start == 15,
+    const auto& diags = program.units[0]->source->m_Diagnostics;
+    Require(diags.size() == 1 && diags[0].m_Code == "E0833" && diags[0].m_Span.m_Start == 15,
             "CheckTraits did not report packed cleanup field diagnostic");
     const auto& variants = program.units[0]->module.enumerations[0].variants;
     Require(variants[0].has_discriminant && variants[0].discriminant_value == 0 && variants[1].has_discriminant &&
@@ -393,20 +393,20 @@ void CheckDeferredStaticAssertParity()
     Require(program.non_root_body_checks != nullptr, "snapshot check did not retain non-root body checks");
     Require(program.non_root_body_checks->static_assert_reqs.size() == 1,
             "snapshot check did not save static_assert requirement");
-    const auto& fullDiags = unit.source->diagnostics;
-    Require(fullDiags.size() == 1 && fullDiags[0].code == "E0835" && fullDiags[0].span.start == 7 &&
-                fullDiags[0].message == "in call to 'entry' (through 'inner'): static_assert failed: boom",
+    const auto& fullDiags = unit.source->m_Diagnostics;
+    Require(fullDiags.size() == 1 && fullDiags[0].m_Code == "E0835" && fullDiags[0].m_Span.m_Start == 7 &&
+                fullDiags[0].m_Message == "in call to 'entry' (through 'inner'): static_assert failed: boom",
             "full deferred static_assert diagnostic mismatch");
 
-    const auto fullMsg = fullDiags[0].message;
-    unit.source->diagnostics.clear();
+    const auto fullMsg = fullDiags[0].m_Message;
+    unit.source->m_Diagnostics.clear();
     const std::vector<std::span<const ConcreteGenericCall>> dirtyCallLists{calls};
-    Require(CheckDirtyDeferredObligations(program, dirtyCallLists) == SemaBailKind::kNone,
+    Require(CheckDirtyDeferredObligations(program, dirtyCallLists) == SemaBailKind::None,
             "dirty deferred static_assert check stopped unexpectedly");
 
-    const auto& dirtyDiags = unit.source->diagnostics;
-    Require(dirtyDiags.size() == 1 && dirtyDiags[0].code == "E0835" && dirtyDiags[0].span.start == 7 &&
-                dirtyDiags[0].message == fullMsg,
+    const auto& dirtyDiags = unit.source->m_Diagnostics;
+    Require(dirtyDiags.size() == 1 && dirtyDiags[0].m_Code == "E0835" && dirtyDiags[0].m_Span.m_Start == 7 &&
+                dirtyDiags[0].m_Message == fullMsg,
             "dirty deferred static_assert diagnostic did not match full check");
 }
 } // namespace

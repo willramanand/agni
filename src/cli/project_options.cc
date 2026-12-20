@@ -92,7 +92,7 @@ std::expected<ProjectOptions, project::Error> ProjectOptions::Parse(
       if (!raw) {
         return std::unexpected(raw.error());
       }
-      const auto requested = Agni::diagnostic_version(*raw);
+      const auto requested = Agni::ParseDiagnosticVersion(*raw);
       if (!requested || opts.diagnostics) {
         return fail("specify --diagnostics-version once with 1.1 or 1.2");
       }

@@ -48,11 +48,11 @@ std::optional<StagedBodies> StageBodyChanges(
     StagedBody item;
     item.unit_index = d.unit_index;
     item.source = std::make_unique<Source>(
-        Source{old_unit.source->path, d.source_text, {}});
+        Source{old_unit.source->m_Path, d.source_text, {}});
     std::vector<Token> new_tokens;
-    if (!item.source->try_validate() || !TryLex(*item.source, new_tokens) ||
+    if (!item.source->TryValidate() || !TryLex(*item.source, new_tokens) ||
         !TryParse(*item.source, new_tokens, item.module) ||
-        !item.source->diagnostics.empty()) {
+        !item.source->m_Diagnostics.empty()) {
       return std::nullopt;
     }
     Unit tmp_unit;
@@ -74,7 +74,7 @@ std::optional<StagedBodies> StageBodyChanges(
       tmp_unit.module.name = old_unit.package_id + '.' + tmp_unit.module.name;
     }
     item.module = std::move(tmp_unit.module);
-    if (!item.source->diagnostics.empty() ||
+    if (!item.source->m_Diagnostics.empty() ||
         !IsBodyOnlyCompatible(old_unit, *item.source, item.module, new_tokens,
                               item.replaceable_fns)) {
       return std::nullopt;
@@ -87,15 +87,15 @@ std::optional<StagedBodies> StageBodyChanges(
   for (size_t i = 0; i < program.units.size(); ++i) {
     if (!edits.parsed_pos.contains(i)) {
       new_total_bytes =
-          new_total_bytes > SIZE_MAX - program.units[i]->source->text.size()
+          new_total_bytes > SIZE_MAX - program.units[i]->source->m_Text.size()
               ? SIZE_MAX
-              : new_total_bytes + program.units[i]->source->text.size();
+              : new_total_bytes + program.units[i]->source->m_Text.size();
     }
   }
   for (const auto& p : parsed) {
-    new_total_bytes = new_total_bytes > SIZE_MAX - p.source->text.size()
+    new_total_bytes = new_total_bytes > SIZE_MAX - p.source->m_Text.size()
                           ? SIZE_MAX
-                          : new_total_bytes + p.source->text.size();
+                          : new_total_bytes + p.source->m_Text.size();
     const auto& mod_name = program.units[p.unit_index]->module.name;
     for (const auto& shape : program.result_shapes) {
       if (!shape->post_check_only && shape->module_name == mod_name &&

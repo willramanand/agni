@@ -37,7 +37,7 @@ bool is_std_math_int_clamp(const Expr& expr) {
   if (expr.link_name == expected_link) {
     return true;
   }
-  if (!expr.link_name.empty()) {
+  if (!expr.link_name.Empty()) {
     return false;
   }
   return expr.text == "clamp" ||
@@ -93,7 +93,7 @@ std::optional<Wide> unsigned_limit(const Expr& e, Wide cap, int depth) {
                ? std::optional<Wide>{*e.constant}
                : std::nullopt;
   }
-  if (e.kind != Expr::Binary || !e.link_name.empty() || e.args.size() != 2) {
+  if (e.kind != Expr::Binary || !e.link_name.Empty() || e.args.size() != 2) {
     return std::nullopt;
   }
   const auto& right = *e.args[1];
@@ -242,7 +242,7 @@ bool plain_guard(const Expr* e, int depth) {
   if (e->kind == Expr::Name && e->constant) {
     return e->type.integer();
   }
-  if (!e->link_name.empty()) {
+  if (!e->link_name.Empty()) {
     return false;
   }
   if (e->kind == Expr::Name || e->constant) {
@@ -289,7 +289,7 @@ bool RangeBounds::read(const Stmt& range) {
       !test || test->kind != Expr::Binary ||
       (test->text != "<" && test->text != "<=") || test->args.size() != 2 ||
       test->args[0]->kind != Expr::Name || test->args[1]->kind != Expr::Name ||
-      !test->link_name.empty()) {
+      !test->link_name.Empty()) {
     return false;
   }
   const auto& binding = *loop.body->statements.front();

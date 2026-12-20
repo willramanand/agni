@@ -32,7 +32,7 @@ namespace Agni {
 bool Instantiator::StdOpsCall(const Expr& e) const {
   // The checker resolves the method call to a Call node.
   return (e.kind == Expr::Call || e.kind == Expr::MethodCall) &&
-         e.link_name.starts_with("crux_bound$") &&
+         e.link_name.StartsWith("crux_bound$") &&
          program_.operator_role(e.bound_interface) != LangItem::Count;
 }
 

@@ -29,11 +29,11 @@ namespace {
 std::expected<std::string, Error> ReadFileText(
     const fs::path& path, size_t limit = size_t{256} * 1024 * 1024) {
   auto read = ReadBounded(path, limit);
-  if (read.status != BoundedRead::kOk) {
+  if (read.m_Status != BoundedRead::Ok) {
     return internal::PackageError("PKG0002",
                                   "cannot read file: " + path.string());
   }
-  return std::move(read.text);
+  return std::move(read.m_Text);
 }
 }  // namespace
 namespace veyl_cache {

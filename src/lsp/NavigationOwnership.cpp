@@ -27,7 +27,7 @@ namespace {
 
 const Unit* UnitByPath(const Program& program, const std::string& path) {
   for (const auto& u : program.units) {
-    if (u->source && u->source->path == path) {
+    if (u->source && u->source->m_Path == path) {
       return u.get();
     }
   }
@@ -45,15 +45,15 @@ struct LocalBindingInfo {
 std::optional<LocalBindingInfo> FindLocalBinding(const Module& module,
                                                  const std::string& text,
                                                  Span decl) {
-  if (decl.end <= decl.start || decl.end > text.size()) {
+  if (decl.end <= decl.m_Start || decl.end > text.size()) {
     return std::nullopt;
   }
-  const std::string name = text.substr(decl.start, decl.end - decl.start);
+  const std::string name = text.substr(decl.m_Start, decl.end - decl.m_Start);
   const Function* enclosing = nullptr;
   for (const auto& f : module.functions) {
-    if (f.span.start <= decl.start && decl.end <= f.span.end) {
-      if (!enclosing || (f.span.end - f.span.start) <
-                            (enclosing->span.end - enclosing->span.start)) {
+    if (f.span.m_Start <= decl.m_Start && decl.end <= f.span.end) {
+      if (!enclosing || (f.span.end - f.span.m_Start) <
+                            (enclosing->span.end - enclosing->span.m_Start)) {
         enclosing = &f;
       }
     }
@@ -62,7 +62,7 @@ std::optional<LocalBindingInfo> FindLocalBinding(const Module& module,
     return std::nullopt;
   }
   const auto same_span = [](Span a, Span b) {
-    return a.start == b.start && a.end == b.end;
+    return a.m_Start == b.m_Start && a.end == b.end;
   };
   for (const auto& p : enclosing->parameters) {
     if (p.name == name &&
@@ -89,7 +89,7 @@ std::optional<LocalBindingInfo> FindLocalBinding(const Module& module,
         if (!arm || found) {
           continue;
         }
-        if (arm->span.start <= decl.start && decl.end <= arm->span.end) {
+        if (arm->span.m_Start <= decl.m_Start && decl.end <= arm->span.end) {
           if (arm->guard) {
             VisitExpr(*arm->guard);
           }
@@ -106,8 +106,8 @@ std::optional<LocalBindingInfo> FindLocalBinding(const Module& module,
               {arm->bindings.size(), arm->symbols.size(), arm->types.size()});
           for (size_t i = 0; i < n; ++i) {
             if (arm->symbols[i] >= 0 && arm->bindings[i] == name &&
-                IdentifierSpan(text, arm->span, arm->bindings[i]).start ==
-                    decl.start &&
+                IdentifierSpan(text, arm->span, arm->bindings[i]).m_Start ==
+                    decl.m_Start &&
                 IdentifierSpan(text, arm->span, arm->bindings[i]).end ==
                     decl.end) {
               found =
@@ -125,10 +125,10 @@ std::optional<LocalBindingInfo> FindLocalBinding(const Module& module,
       }
       if ((st.kind == Stmt::Binding || st.kind == Stmt::IfLet ||
            st.kind == Stmt::For) &&
-          st.symbol >= 0 && st.name == name && st.span.start <= decl.start &&
+          st.symbol >= 0 && st.name == name && st.span.m_Start <= decl.m_Start &&
           decl.end <= st.span.end) {
         const Span id = IdentifierSpan(text, st.span, st.name);
-        if (id.start == decl.start && id.end == decl.end) {
+        if (id.m_Start == decl.m_Start && id.end == decl.end) {
           found = LocalBindingInfo{
               enclosing, &st.type, st.symbol,
               st.kind == Stmt::Binding ? st.expr.get() : nullptr, st.name};
@@ -197,9 +197,9 @@ std::string CapFailingPath(const Program& program, const Type& t,
     return {};
   }
   const Caps c = t.caps();
-  if ((query == CapQuery::kCopy && c.copyable) ||
-      (query == CapQuery::kTransfer && c.transfer) ||
-      (query == CapQuery::kShare && c.share)) {
+  if ((query == CapQuery::kCopy && c.m_Copyable) ||
+      (query == CapQuery::kTransfer && c.m_Transfer) ||
+      (query == CapQuery::kShare && c.m_Share)) {
     return {};
   }
   const std::string shown = "`" + display_type(t) + "`";
@@ -333,8 +333,8 @@ std::string CapFailingPath(const Program& program, const Type& t,
 
 bool InterestingOwnershipCaps(const Type& type) {
   const Caps c = type.caps();
-  return !c.copyable || !c.transfer || !c.share || c.borrows || c.linear ||
-         c.cleanup;
+  return !c.m_Copyable || !c.m_Transfer || !c.m_Share || c.m_Borrows || c.m_Linear ||
+         c.m_Cleanup;
 }
 
 void AppendCapabilityLines(std::vector<std::string>& lines,
@@ -345,17 +345,17 @@ void AppendCapabilityLines(std::vector<std::string>& lines,
   }
   const Caps c = type.caps();
   std::string summary = std::string("Caps: `Copy=") +
-                        (c.copyable ? "yes" : "no") +
-                        "`, `Transfer=" + (c.transfer ? "yes" : "no") +
-                        "`, `Share=" + (c.share ? "yes" : "no") +
-                        "`, `Plain=" + (c.plain ? "yes" : "no") + "`";
-  if (c.linear) {
+                        (c.m_Copyable ? "yes" : "no") +
+                        "`, `Transfer=" + (c.m_Transfer ? "yes" : "no") +
+                        "`, `Share=" + (c.m_Share ? "yes" : "no") +
+                        "`, `Plain=" + (c.m_Plain ? "yes" : "no") + "`";
+  if (c.m_Linear) {
     summary += ", `Linear`";
   }
-  if (c.cleanup) {
+  if (c.m_Cleanup) {
     summary += ", `Drop`";
   }
-  if (c.borrows) {
+  if (c.m_Borrows) {
     summary += ", `Borrows`";
   }
   lines.push_back(std::move(summary));
@@ -366,13 +366,13 @@ void AppendCapabilityLines(std::vector<std::string>& lines,
       lines.push_back(std::string("!") + label + ": " + why);
     }
   };
-  if (!c.copyable) {
+  if (!c.m_Copyable) {
     add_fail("Copy", CapQuery::kCopy);
   }
-  if (!c.transfer) {
+  if (!c.m_Transfer) {
     add_fail("Transfer", CapQuery::kTransfer);
   }
-  if (!c.share) {
+  if (!c.m_Share) {
     add_fail("Share", CapQuery::kShare);
   }
 }
@@ -418,7 +418,7 @@ AsyncAwaitSummary CollectAsyncLiveVars(const Function& fn) {
   std::vector<size_t> await_positions;
   bindings.reserve(fn.parameters.size());
   for (const auto& p : fn.parameters) {
-    bindings.push_back({p.name, p.symbol, &p.type, p.span.start, p.span.end});
+    bindings.push_back({p.name, p.symbol, &p.type, p.span.m_Start, p.span.end});
   }
   struct AsyncCollector {
     std::vector<BindingSpan>& bindings;
@@ -433,7 +433,7 @@ AsyncAwaitSummary CollectAsyncLiveVars(const Function& fn) {
     }
     void VisitExpr(const Expr& e) {
       if (e.kind == Expr::Await) {
-        await_positions.push_back(e.span.start);
+        await_positions.push_back(e.span.m_Start);
       }
       if (e.kind == Expr::Name && !e.text.empty()) {
         RecordUse(e.text, e.symbol, e.span.end);
@@ -453,8 +453,8 @@ AsyncAwaitSummary CollectAsyncLiveVars(const Function& fn) {
           if (arm->symbols[i] >= 0 && !arm->bindings[i].empty() &&
               arm->bindings[i] != "_" && !arm->bindings[i].starts_with('$')) {
             bindings.push_back({arm->bindings[i], arm->symbols[i],
-                                &arm->types[i], arm->span.start,
-                                arm->span.start});
+                                &arm->types[i], arm->span.m_Start,
+                                arm->span.m_Start});
           }
         }
         if (arm->guard) {
@@ -471,11 +471,11 @@ AsyncAwaitSummary CollectAsyncLiveVars(const Function& fn) {
     void VisitStmt(const Stmt& st) {
       if ((st.kind == Stmt::Binding || st.kind == Stmt::IfLet ||
            st.kind == Stmt::For) &&
-          !st.name.empty() && !st.name.starts_with('$')) {
+          !st.name.Empty() && !st.name.StartsWith('$')) {
         const size_t init_use =
-            st.kind == Stmt::Binding ? st.span.end : st.span.start;
+            st.kind == Stmt::Binding ? st.span.end : st.span.m_Start;
         bindings.push_back(
-            {st.name, st.symbol, &st.type, st.span.start, init_use});
+            {st.name, st.symbol, &st.type, st.span.m_Start, init_use});
       }
       for (const Expr* e :
            {st.expr.get(), st.condition.get(), st.place.get()}) {
@@ -573,14 +573,14 @@ std::string OwnershipHoverNotes(const Analysis& analysis,
   }
   std::vector<std::string> lines;
   const auto matches_span = [&](Span outer) {
-    return outer.start <= found.declaration.start &&
+    return outer.m_Start <= found.declaration.m_Start &&
            found.declaration.end <= outer.end;
   };
   switch (found.kind) {
     case SymbolReference::Function:
     case SymbolReference::Method: {
       for (const auto& fn : unit->module.functions) {
-        if (describe(*unit, fn).declaration.start != found.declaration.start ||
+        if (describe(*unit, fn).declaration.m_Start != found.declaration.m_Start ||
             describe(*unit, fn).declaration.end != found.declaration.end) {
           continue;
         }
@@ -681,7 +681,7 @@ std::string OwnershipHoverNotes(const Analysis& analysis,
           continue;
         }
         for (const auto& field : st.fields) {
-          if (field.span.start <= found.declaration.start &&
+          if (field.span.m_Start <= found.declaration.m_Start &&
               found.declaration.end <= field.span.end) {
             AppendCapabilityLines(lines, program, field.type);
             if (field.type.form == Type::Owner && field.type.element) {
@@ -704,7 +704,7 @@ std::string OwnershipHoverNotes(const Analysis& analysis,
       }
       break;
     case SymbolReference::Local: {
-      if (const auto info = FindLocalBinding(unit->module, unit->source->text,
+      if (const auto info = FindLocalBinding(unit->module, unit->source->m_Text,
                                              found.declaration);
           info && info->type) {
         const Type& local_type = *info->type;

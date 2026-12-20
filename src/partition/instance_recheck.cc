@@ -50,7 +50,7 @@ struct ResidueCheck {
                             " after substitution; please report";
       RecordFailure(source,
                     Diagnostic{"E9000", std::move(message), span,
-                               source.locate(span)});
+                               source.Locate(span)});
       if (failed) {
         *failed = true;
       }
@@ -80,7 +80,7 @@ struct ResidueCheck {
                 "survived concrete expansion";
       RecordFailure(source,
                     Diagnostic{"E9000", std::move(message), stmt.span,
-                               source.locate(stmt.span)});
+                               source.Locate(stmt.span)});
       if (failed) {
         *failed = true;
       }

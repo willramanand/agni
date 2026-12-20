@@ -83,7 +83,7 @@ std::vector<Span> ModuleDeclarationPath(const std::string& text) {
   const auto first = SkipPathTrivia(
       text, text.starts_with("\xef\xbb\xbf") ? 3 : 0, text.size());
   const auto keyword_at = IdentifierSpan(text, {first, text.size()}, "module");
-  if (keyword_at.end == 0 || keyword_at.start != first) {
+  if (keyword_at.end == 0 || keyword_at.m_Start != first) {
     return {};
   }
   return PathSpans(text, keyword_at.end, text.size());
@@ -91,7 +91,7 @@ std::vector<Span> ModuleDeclarationPath(const std::string& text) {
 Span IdentifierSpan(const std::string& text, Span within,
                     const std::string& name) {
   const auto end = std::min(within.end, text.size());
-  auto at = within.start;
+  auto at = within.m_Start;
   while (at < end) {
     at = SkipPathTrivia(text, at, end);
     if (at >= end) {

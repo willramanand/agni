@@ -585,7 +585,7 @@ class BorrowChecker {
   static int borrowed_local(const Expr& arg) {
     if (arg.kind == Expr::Borrow && arg.type.form == Type::MutableReference &&
         arg.args.size() == 1 && arg.args[0]->kind == Expr::Name &&
-        arg.args[0]->link_name.empty()) {
+        arg.args[0]->link_name.Empty()) {
       return arg.args[0]->symbol;
     }
     return -1;
@@ -987,8 +987,8 @@ class BorrowChecker {
                    Span span) const;
   void fail_moved(const std::string& code, const std::string& message,
                   Span span, Span moved) const {
-    Diagnostic diagnostic{code, message, span, source.locate(span)};
-    diagnostic.related.push_back({source.locate(moved), "field moved here"});
+    Diagnostic diagnostic{code, message, span, source.Locate(span)};
+    diagnostic.m_Related.push_back({source.Locate(moved), "field moved here"});
     fail_borrow(source, std::move(diagnostic));
   }
   // `a.b` for a field path below a value of `type` (struct fields only).
@@ -1122,9 +1122,9 @@ class BorrowChecker {
                              const char* message) const;
   ReviewedFix move_edit(const Expr& e) const {
     return {"Insert explicit 'move'",
-            source.path,
+            source.m_Path,
             receiver_views->edit_hash(source),
-            {{{e.span.start, e.span.start}, "move "}}};
+            {{{e.span.m_Start, e.span.m_Start}, "move "}}};
   }
   bool isolated_move(const Expr& e, const Expr& root, size_t start) const;
   // A discard consumes its direct operand. Finishing the last read of a

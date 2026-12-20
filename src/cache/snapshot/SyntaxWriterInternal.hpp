@@ -167,7 +167,7 @@ class CodecWriter {
   void WriteString(std::string_view s) { WriteVarUint(Intern(s)); }
 
   void WriteSpan(const Span& s) {
-    WriteVarUint(s.start);
+    WriteVarUint(s.m_Start);
     WriteVarUint(s.end);
   }
 

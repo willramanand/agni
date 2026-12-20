@@ -186,9 +186,9 @@ std::string BorrowChecker::diagnostic_place(const Expr* named,
   if (named && named->kind == Expr::Name && ValidIdentifier(named->text)) {
     return named->text;
   }
-  if (span.start < span.end && span.end <= source.text.size()) {
+  if (span.m_Start < span.end && span.end <= source.m_Text.size()) {
     const auto text =
-        std::string_view(source.text).substr(span.start, span.end - span.start);
+        std::string_view(source.m_Text).substr(span.m_Start, span.end - span.m_Start);
     if (ValidIdentifier(text)) {
       return std::string(text);
     }
@@ -210,9 +210,9 @@ void BorrowChecker::lost_loop_origin(Span span, Span loan, bool returned,
       returned ? "borrow-result" : "reborrow",
       "End the borrow in each iteration and borrow from the owner again in the "
       "next one.");
-  diagnostic.facts->place = diagnostic_place(site, span);
-  diagnostic.facts->origin.push_back(
-      {"loan", source.locate(loan),
+  diagnostic.m_Facts->m_Place = diagnostic_place(site, span);
+  diagnostic.m_Facts->m_Origin.push_back(
+      {"loan", source.Locate(loan),
        "this borrow site can run in more than one iteration"});
   fail_borrow(source, std::move(diagnostic));
 }
@@ -309,15 +309,15 @@ void BorrowChecker::receiver_contract(Diagnostic& diagnostic,
   const auto span = method->parameters.front().span;
   const bool is_mut =
       method->parameters.front().type.form == Type::MutableReference;
-  const bool has_decl_loc = declaration && span.start < span.end &&
-                            span.end <= declaration->text.size();
+  const bool has_decl_loc = declaration && span.m_Start < span.end &&
+                            span.end <= declaration->m_Text.size();
   if (has_decl_loc) {
     const std::string contract_msg =
         is_mut ? "this method requires exclusive access to the whole receiver"
                : "this method borrows the whole receiver";
-    facts.origin.push_back(
-        {"contract", declaration->locate(span), contract_msg});
-    diagnostic.related.emplace_back(declaration->locate(span), contract_msg);
+    facts.m_Origin.push_back(
+        {"contract", declaration->Locate(span), contract_msg});
+    diagnostic.m_Related.emplace_back(declaration->Locate(span), contract_msg);
   }
   if (method->inferred_receiver_view.active &&
       !method->inferred_receiver_view.entries.empty()) {
@@ -327,9 +327,9 @@ void BorrowChecker::receiver_contract(Diagnostic& diagnostic,
       std::string fixit = "receiver view inference is package-scoped; write `" +
                           suggested + "` on `self` of `" + method->name +
                           "` to export its field-scoped borrow across packages";
-      facts.notes.push_back(fixit);
-      diagnostic.related.emplace_back(
-          has_decl_loc ? declaration->locate(span) : source.locate(site->span),
+      facts.m_Notes.push_back(fixit);
+      diagnostic.m_Related.emplace_back(
+          has_decl_loc ? declaration->Locate(span) : source.Locate(site->span),
           std::move(fixit));
     }
   }
@@ -339,7 +339,7 @@ void BorrowChecker::conflict(const State& state, int id, bool certain,
                              bool write, Span span, const Expr* site,
                              const Expr* destination) {
   const auto& loan = loans.at(static_cast<size_t>(id));
-  const auto [line, column] = source.position(loan.span.start);
+  const auto [line, column] = source.Position(loan.span.m_Start);
   const std::string kind = loan.mut ? "exclusive" : "shared";
   const std::string at = std::to_string(line) + ":" + std::to_string(column);
   const auto rule = !certain   ? diagnostic_rules::possible_conflict
@@ -354,16 +354,16 @@ void BorrowChecker::conflict(const State& state, int id, bool certain,
       certain ? "Finish using the borrowed value before this access."
               : "End the loan on every incoming path or keep the access in a "
                 "separate branch.");
-  auto& facts = *diagnostic.facts;
+  auto& facts = *diagnostic.m_Facts;
   const auto related = [&](const char* role, Span at_span,
                            std::string message) {
-    diagnostic.related.emplace_back(source.locate(at_span), std::move(message));
-    const auto& [location, text] = diagnostic.related.back();
-    facts.origin.push_back({role, location, text});
+    diagnostic.m_Related.emplace_back(source.Locate(at_span), std::move(message));
+    const auto& [location, text] = diagnostic.m_Related.back();
+    facts.m_Origin.push_back({role, location, text});
   };
   // A destination supplies display information only. Passing it as the borrow
   // site would also change the loop-carried alias test.
-  facts.place = diagnostic_place(destination ? destination : site, span);
+  facts.m_Place = diagnostic_place(destination ? destination : site, span);
   std::string loan_note = kind + " loan taken here";
   if (const auto* receiver = deferred_receiver(state, id, loan)) {
     if (!loan.mut && receiver->type.form == Type::MutableReference) {
@@ -386,7 +386,7 @@ void BorrowChecker::conflict(const State& state, int id, bool certain,
             "before");
   }
   for (const auto& head : for_heads) {
-    if (loan.span.start >= head.start && loan.span.start < head.end) {
+    if (loan.span.m_Start >= head.m_Start && loan.span.m_Start < head.end) {
       // L1 slice 2: name the live borrow the loop holds and the way out.
       related(
           "loop", head,
@@ -465,14 +465,14 @@ void BorrowChecker::conflict(const State& state, int id, bool certain,
     } else {
       note += "write a `from` clause on `" + info.callee_name + "` to narrow";
     }
-    facts.notes.push_back(std::move(note));
+    facts.m_Notes.push_back(std::move(note));
     if (info.callee_unit < program.units.size() &&
         program.units[info.callee_unit]->source) {
       const auto* callee_src = program.units[info.callee_unit]->source;
-      if (info.callee_span.start < info.callee_span.end &&
-          info.callee_span.end <= callee_src->text.size()) {
-        facts.origin.push_back(
-            {"contract", callee_src->locate(info.callee_span),
+      if (info.callee_span.m_Start < info.callee_span.end &&
+          info.callee_span.end <= callee_src->m_Text.size()) {
+        facts.m_Origin.push_back(
+            {"contract", callee_src->Locate(info.callee_span),
              "this function defaults to borrowing every borrowed input"});
       }
     }
@@ -482,12 +482,12 @@ void BorrowChecker::conflict(const State& state, int id, bool certain,
 
 [[nodiscard]] std::optional<std::string> BorrowChecker::iterator_note(
     Span span) const {
-  const std::string_view text = source.text;
-  if (span.end > text.size() || span.start >= span.end) {
+  const std::string_view text = source.m_Text;
+  if (span.end > text.size() || span.m_Start >= span.end) {
     return std::nullopt;
   }
   const std::string_view loaned =
-      text.substr(span.start, span.end - span.start);
+      text.substr(span.m_Start, span.end - span.m_Start);
   const std::string_view after = text.substr(span.end);
   std::string_view receiver;
   std::string_view method;

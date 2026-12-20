@@ -36,41 +36,41 @@ bool DaemonCaptureSingleWarmStamp(const Unit& u, size_t source_limit,
     return false;
   }
   const int64_t now_ns = WallNowNs();
-  const fs::path upath(u.source->path);
+  const fs::path upath(u.source->m_Path);
   const auto st = QueryFileStat(upath);
-  if (!st || st->size != u.source->text.size()) {
+  if (!st || st->m_Size != u.source->m_Text.size()) {
     return false;
   }
-  const Digest compiled_digest = HashBytes(u.source->text);
+  const Digest compiled_digest = HashBytes(u.source->m_Text);
   // Reject mid-build edits (B1): unless we captured `read_stat` before reading
   // AND it still matches `st` AND `st` is safely outside the 2s mtime/ctime
   // racy window, re-read disk bytes right now and confirm both content digest
   // and post-read stat match!
-  const bool fast_verified = u.origin.read_stat && *u.origin.read_stat == *st &&
+  const bool fast_verified = u.origin.m_ReadStat && *u.origin.m_ReadStat == *st &&
                              StatOutsideRacyWindow(*st, now_ns);
   if (!fast_verified) {
     const auto disk = ReadBounded(upath, source_limit);
     const auto st_after = QueryFileStat(upath);
-    if (disk.status != BoundedRead::kOk || !st_after || *st_after != *st ||
-        HashBytes(disk.text) != compiled_digest) {
+    if (disk.m_Status != BoundedRead::Ok || !st_after || *st_after != *st ||
+        HashBytes(disk.m_Text) != compiled_digest) {
       return false;
     }
   }
-  stamp.canonical_path = u.source->path;
+  stamp.canonical_path = u.source->m_Path;
   stamp.stat = *st;
   stamp.stored_at_ns = now_ns;
   stamp.compiled_raw_digest = compiled_digest;
   for (const auto& emb : u.embedded) {
     const fs::path epath(emb.path);
     const auto est = QueryFileStat(epath);
-    if (!est || est->size != emb.bytes.size()) {
+    if (!est || est->m_Size != emb.bytes.size()) {
       return false;
     }
     const Digest emb_digest = HashBytes(emb.bytes);
-    const auto disk = ReadBounded(epath, embed_size_limit());
+    const auto disk = ReadBounded(epath, EmbedSizeLimit());
     const auto est_after = QueryFileStat(epath);
-    if (disk.status != BoundedRead::kOk || !est_after || *est_after != *est ||
-        HashBytes(disk.text) != emb_digest) {
+    if (disk.m_Status != BoundedRead::Ok || !est_after || *est_after != *est ||
+        HashBytes(disk.m_Text) != emb_digest) {
       return false;
     }
     stamp.embedded_stats.emplace_back(emb.path, *est, emb_digest);
@@ -114,18 +114,18 @@ bool DaemonDiffWarmProgram(const WarmProgramEntry& entry,
   for (const auto& hop : root.embedded) {
     const fs::path path(hop.path);
     const auto before = QueryFileStat(path);
-    if (!before || before->size != hop.bytes.size()) {
+    if (!before || before->m_Size != hop.bytes.size()) {
       return false;
     }
     const auto disk = ReadBounded(path, source_limit);
-    if (disk.status != BoundedRead::kOk || disk.text != hop.bytes ||
+    if (disk.m_Status != BoundedRead::Ok || disk.m_Text != hop.bytes ||
         QueryFileStat(path) != before) {
       return false;
     }
   }
   diff.root_dirty = entry.root_stubbed || !entry.root_source ||
-                    entry.root_source->path != root_source.path ||
-                    entry.root_source->text != root_source.text;
+                    entry.root_source->m_Path != root_source.m_Path ||
+                    entry.root_source->m_Text != root_source.m_Text;
 
   const int64_t now_ns = WallNowNs();
   const size_t unit_count = entry.non_root_stamps.size();
@@ -162,10 +162,10 @@ bool DaemonDiffWarmProgram(const WarmProgramEntry& entry,
       }
       if (!StatOutsideRacyWindow(*cur_estat, stamp.stored_at_ns) ||
           !StatOutsideRacyWindow(*cur_estat, now_ns)) {
-        const auto read = ReadBounded(fs::path(epath), embed_size_limit());
-        if (read.status != BoundedRead::kOk ||
-            HashBytes(read.text) != edigest ||
-            read.text != unit.embedded[e].bytes) {
+        const auto read = ReadBounded(fs::path(epath), EmbedSizeLimit());
+        if (read.m_Status != BoundedRead::Ok ||
+            HashBytes(read.m_Text) != edigest ||
+            read.m_Text != unit.embedded[e].bytes) {
           ok.store(false, std::memory_order_relaxed);
           return false;
         }
@@ -174,7 +174,7 @@ bool DaemonDiffWarmProgram(const WarmProgramEntry& entry,
 
     const fs::path upath(stamp.canonical_path);
     const auto cur_stat = QueryFileStat(upath);
-    if (!cur_stat || cur_stat->size > source_limit) {
+    if (!cur_stat || cur_stat->m_Size > source_limit) {
       ok.store(false, std::memory_order_relaxed);
       return false;
     }
@@ -189,13 +189,13 @@ bool DaemonDiffWarmProgram(const WarmProgramEntry& entry,
     const int64_t read_start_ns = WallNowNs();
     auto read = ReadBounded(upath, source_limit);
     const auto post_stat = QueryFileStat(upath);
-    if (read.status != BoundedRead::kOk) {
+    if (read.m_Status != BoundedRead::Ok) {
       ok.store(false, std::memory_order_relaxed);
       return false;
     }
-    const Digest raw_digest = HashBytes(read.text);
+    const Digest raw_digest = HashBytes(read.m_Text);
     if (raw_digest == stamp.compiled_raw_digest &&
-        read.text == unit.source->text) {
+        read.m_Text == unit.source->m_Text) {
       // Bytes unchanged (touch or racily-clean match): refresh stat +
       // stored_at_ns so this clean file can re-enter the zero-read stat fast
       // path once outside the 2s window.
@@ -216,7 +216,7 @@ bool DaemonDiffWarmProgram(const WarmProgramEntry& entry,
     dirty.unit_index = idx + 1;
     dirty.stat =
         (post_stat && *post_stat == *cur_stat) ? *cur_stat : FileStatMeta{};
-    dirty.source_text = std::move(read.text);
+    dirty.source_text = std::move(read.m_Text);
     dirty.raw_digest = raw_digest;
     dirty_slots[idx] = std::move(dirty);
     return true;
@@ -243,7 +243,7 @@ bool DaemonDiffWarmProgram(const WarmProgramEntry& entry,
       return false;
     }
     const auto& probe = entry.unique_probes[idx];
-    if (EvaluateProbe(probe) != probe.result) {
+    if (EvaluateProbe(probe) != probe.m_Result) {
       ok.store(false, std::memory_order_relaxed);
       return false;
     }
@@ -278,8 +278,8 @@ bool DaemonValidateWarmProgram(const WarmProgramEntry& entry,
                                size_t source_limit, size_t workers) {
   Source dummy_root;
   if (entry.root_source) {
-    dummy_root.path = entry.root_source->path;
-    dummy_root.text = entry.root_source->text;
+    dummy_root.m_Path = entry.root_source->m_Path;
+    dummy_root.m_Text = entry.root_source->m_Text;
   }
   WarmProgramDiff diff;
   return DaemonDiffWarmProgram(entry, dummy_root, source_limit, workers,

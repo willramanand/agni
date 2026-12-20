@@ -59,10 +59,10 @@ std::optional<StagedTestProgram> StageTestProgramForBundle(
     const std::string& import_alias, bool valid_import_alias,
     const std::map<std::string, std::string>& dependencies) {
   const auto read = Agni::ReadBounded(file, size_t{16} * 1024 * 1024);
-  if (read.status != Agni::BoundedRead::kOk) {
+  if (read.m_Status != Agni::BoundedRead::Ok) {
     return std::nullopt;
   }
-  const std::string& text = read.text;
+  const std::string& text = read.m_Text;
   if (text.find("embed_bytes") != std::string::npos ||
       text.find("embed_text") != std::string::npos) {
     return std::nullopt;
@@ -169,7 +169,7 @@ std::optional<StagedTestProgram> StageTestProgramForBundle(
 
   auto in_inactive = [&](size_t offset) {
     for (const auto& sp : inactive) {
-      if (offset >= sp.start && offset < sp.end) {
+      if (offset >= sp.m_Start && offset < sp.end) {
         return true;
       }
     }
@@ -193,14 +193,14 @@ std::optional<StagedTestProgram> StageTestProgramForBundle(
       }
       continue;
     }
-    if (brace_depth != 0 || in_inactive(tok.span.start)) {
+    if (brace_depth != 0 || in_inactive(tok.span.m_Start)) {
       continue;
     }
     if (!module_decl_span && tok.kind == Agni::Token::kWord &&
         tok.text == "module") {
       for (size_t j = i + 1; j < tokens.size(); ++j) {
         if (tokens[j].kind == Agni::Token::kSymbol && tokens[j].text == ";") {
-          module_decl_span = Agni::Span{tok.span.start, tokens[j].span.end};
+          module_decl_span = Agni::Span{tok.span.m_Start, tokens[j].span.end};
           if (j == i + 2 && tokens[i + 1].kind == Agni::Token::kWord) {
             orig_module_name = tokens[i + 1].text;
           }
@@ -220,9 +220,9 @@ std::optional<StagedTestProgram> StageTestProgramForBundle(
     }
   }
   if (main_token_hits != 1 || !main_name_span ||
-      main_name_span->start > text.size() ||
+      main_name_span->m_Start > text.size() ||
       main_name_span->end > text.size() ||
-      main_name_span->start >= main_name_span->end) {
+      main_name_span->m_Start >= main_name_span->end) {
     return std::nullopt;
   }
 
@@ -241,11 +241,11 @@ std::optional<StagedTestProgram> StageTestProgramForBundle(
   std::vector<ByteEdit> edits;
   if (module_decl_span) {
     edits.push_back(
-        {module_decl_span->start, module_decl_span->end, mod_header});
+        {module_decl_span->m_Start, module_decl_span->end, mod_header});
   } else {
     edits.push_back({0, 0, mod_header + "\n"});
   }
-  edits.push_back({main_name_span->start, main_name_span->end,
+  edits.push_back({main_name_span->m_Start, main_name_span->end,
                    "__agni_orig_main_" + slot_str});
 
   // If the file declared `module <orig>;` (single identifier != "main") and
@@ -265,10 +265,10 @@ std::optional<StagedTestProgram> StageTestProgramForBundle(
     for (size_t i = 0; i + 1 < tokens.size(); ++i) {
       const auto& tok = tokens[i];
       if (tok.kind != Agni::Token::kWord || tok.text != orig_module_name ||
-          in_inactive(tok.span.start)) {
+          in_inactive(tok.span.m_Start)) {
         continue;
       }
-      if (module_decl_span && tok.span.start >= module_decl_span->start &&
+      if (module_decl_span && tok.span.m_Start >= module_decl_span->m_Start &&
           tok.span.end <= module_decl_span->end) {
         continue;
       }
@@ -278,7 +278,7 @@ std::optional<StagedTestProgram> StageTestProgramForBundle(
             i > 0 && tokens[i - 1].kind == Agni::Token::kSymbol &&
             (tokens[i - 1].text == "::" || tokens[i - 1].text == ".");
         if (!preceded_by_sep) {
-          edits.push_back({tok.span.start, tok.span.end, staged_mod_name});
+          edits.push_back({tok.span.m_Start, tok.span.end, staged_mod_name});
         }
       }
     }
@@ -493,11 +493,11 @@ std::expected<TestBundle, project::Error> BuildTestBundle(
     if (build.transport.verbose) {
       const std::lock_guard<std::mutex> lock(build.transport.verbose_mu);
       const Agni::progress::Hold quiet_progress;
-      std::cerr << '[' << Agni::tool_name << "] test bundle build failed (exit "
+      std::cerr << '[' << Agni::k_ToolName << "] test bundle build failed (exit "
                 << bundle_code << "); falling back to separate test binaries\n";
       if (bundle_res->compiler) {
-        Agni::cli::Relay(std::cerr, bundle_res->compiler->out);
-        Agni::cli::Relay(std::cerr, bundle_res->compiler->err);
+        Agni::cli::Relay(std::cerr, bundle_res->compiler->m_Out);
+        Agni::cli::Relay(std::cerr, bundle_res->compiler->m_Err);
       }
     }
   }

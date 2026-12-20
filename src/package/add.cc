@@ -109,11 +109,11 @@ std::expected<std::string, Error> UpdateManifestDependency(
     const fs::path& manifest_path, const std::string& alias,
     const toml::table& entry) {
   const auto raw_read = ReadBounded(manifest_path, MetadataSizeLimit());
-  if (raw_read.status != BoundedRead::kOk) {
+  if (raw_read.m_Status != BoundedRead::Ok) {
     return PackageError(
         "PKG0002", "cannot read package manifest: " + manifest_path.string());
   }
-  const std::string& raw = raw_read.text;
+  const std::string& raw = raw_read.m_Text;
   const auto skip_inline_ws = [&](size_t pos) {
     while (pos < raw.size() && (raw[pos] == ' ' || raw[pos] == '\t')) {
       ++pos;

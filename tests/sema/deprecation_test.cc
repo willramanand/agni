@@ -23,8 +23,8 @@ void TestWarning() {
   Program program;
   Unit unit;
   Source src;
-  src.path = "active.agni";
-  src.text = "first\n  old";
+  src.m_Path = "active.agni";
+  src.m_Text = "first\n  old";
   BuiltinAnnotation annotation;
   annotation.name = "deprecated";
   annotation.space = "lint";
@@ -58,26 +58,26 @@ void TestWarning() {
   unit.shipped_std = false;
   WarnGlobalDeprecated(program, unit, src, global, {11, 12});
   WarnGlobalDeprecated(program, unit, src, global, {8, 8});
-  Require(src.warnings.empty(), "suppressed or invalid use site emitted W0937");
+  Require(src.m_Warnings.empty(), "suppressed or invalid use site emitted W0937");
   WarnGlobalDeprecated(program, unit, src, global, span);
   WarnGlobalDeprecated(program, unit, src, global, span);
-  Require(src.warnings.size() == 1 && src.diagnostics.empty(),
+  Require(src.m_Warnings.size() == 1 && src.m_Diagnostics.empty(),
           "duplicate W0937 or emitted as error");
-  const auto& warning = src.warnings.front();
-  Require(warning.code == "W0937" &&
-              warning.message ==
+  const auto& warning = src.m_Warnings.front();
+  Require(warning.m_Code == "W0937" &&
+              warning.m_Message ==
                   "'old' is deprecated (since 0.5): choose another" &&
-              warning.location && warning.location->file == src.path &&
-              warning.location->start.first == 2 &&
-              warning.location->start.second == 3,
+              warning.m_Location && warning.m_Location->m_File == src.m_Path &&
+              warning.m_Location->m_Start.first == 2 &&
+              warning.m_Location->m_Start.second == 3,
           "warning message or source coordinates changed");
-  Require(warning.facts && warning.facts->rule == "deprecated.use" &&
-              warning.facts->operation == "use-deprecated" &&
-              warning.facts->place == "old" &&
-              warning.facts->notes.at(0) == info->note,
+  Require(warning.m_Facts && warning.m_Facts->m_Rule == "deprecated.use" &&
+              warning.m_Facts->m_Operation == "use-deprecated" &&
+              warning.m_Facts->m_Place == "old" &&
+              warning.m_Facts->m_Notes.at(0) == info->note,
           "warning lost diagnostic facts");
   EmitDeprecationWarning(program, unit, src, span, "other", *info, nullptr);
-  Require(src.warnings.size() == 2,
+  Require(src.m_Warnings.size() == 2,
           "deduplication swallowed a distinct warning");
 }
 void TestComments() {
@@ -85,11 +85,11 @@ void TestComments() {
   Unit unit;
   const auto count = [&](std::string text) {
     Source src;
-    src.text = std::move(text);
-    auto at = src.text.find("old");
+    src.m_Text = std::move(text);
+    auto at = src.m_Text.find("old");
     EmitDeprecationWarning(program, unit, src, {at, at + 3}, "old", {},
                            nullptr);
-    return src.warnings.size();
+    return src.m_Warnings.size();
   };
   Require(count("// agni:allow(W0937)\n@inline\nold") == 0 &&
               count("old /* allow(deprecated.use) */") == 0 &&
@@ -106,8 +106,8 @@ void TestUseSite() {
   const auto program = testing::CheckModule(
       "@deprecated(\"choose another\") fn old(){} fn caller(){old();}");
   const auto& source = *program.units.front()->source;
-  Require(source.warnings.size() == 1 && source.warnings[0].code == "W0937" &&
-              source.warnings[0].span.start == source.text.rfind("old"),
+  Require(source.m_Warnings.size() == 1 && source.m_Warnings[0].m_Code == "W0937" &&
+              source.m_Warnings[0].m_Span.m_Start == source.m_Text.rfind("old"),
           "checked call did not warn at the use site");
 }
 }  // namespace

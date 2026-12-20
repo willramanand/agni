@@ -338,7 +338,7 @@ void Instantiator::Fail(size_t unit, const std::string& code,
     return;
   }
   Source& source = *program_.units[unit]->source;
-  RecordFailure(source, Diagnostic{code, message, span, source.locate(span)});
+  RecordFailure(source, Diagnostic{code, message, span, source.Locate(span)});
   RequestSerialBail("fail");
 }
 

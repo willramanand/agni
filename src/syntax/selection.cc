@@ -112,13 +112,13 @@ void SelectTarget(Source& source, Module& module,
                   const TargetDescription& target,
                   std::vector<Span>& inactive_spans) {
   if (!TrySelectTarget(source, module, target, inactive_spans)) {
-    SetThreadBail(ThreadBailKind::kStop);
+    SetThreadBail(ThreadBailKind::Stop);
   }
 }
 void SelectTarget(Source& source, Module& module, const BuildConfig& build,
                   std::vector<Span>& inactive_spans) {
   if (!TrySelectTarget(source, module, build, inactive_spans)) {
-    SetThreadBail(ThreadBailKind::kStop);
+    SetThreadBail(ThreadBailKind::Stop);
   }
 }
 bool TrySelectTarget(Source& source, Module& module, const BuildConfig& build,
@@ -168,7 +168,7 @@ bool TrySelectTarget(Source& source, Module& module, const BuildConfig& build,
           source, Diagnostic{"E0804",
                              "feature '" + condition.value +
                                  "' is not declared by this package",
-                             condition.span, source.locate(condition.span)});
+                             condition.span, source.Locate(condition.span)});
       failed = true;
       return;
     }
@@ -178,7 +178,7 @@ bool TrySelectTarget(Source& source, Module& module, const BuildConfig& build,
                              "a `pub` item may not be removed by enabling "
                              "feature '" +
                                  condition.value + "' (features are additive)",
-                             condition.span, source.locate(condition.span)});
+                             condition.span, source.Locate(condition.span)});
       failed = true;
       return;
     }
@@ -214,7 +214,7 @@ bool TrySelectTarget(Source& source, Module& module, const BuildConfig& build,
       gated.inactive = true;
       gated.condition_inputs.assign(inputs.begin(), inputs.end());
       module = std::move(gated);
-      inactive_spans.push_back({0, source.text.size()});
+      inactive_spans.push_back({0, source.m_Text.size()});
       return true;
     }
   }
@@ -335,8 +335,8 @@ bool TrySelectTarget(Source& source, Module& module, const BuildConfig& build,
     std::erase_if(module.functions, [&](const Function& function) {
       return function.closure &&
              std::any_of(removed.begin(), removed.end(), [&](Span span) {
-               return function.span.start >= span.start &&
-                      function.span.start < span.end;
+               return function.span.m_Start >= span.m_Start &&
+                      function.span.m_Start < span.end;
              });
     });
   }
@@ -365,7 +365,7 @@ bool TrySelectTarget(Source& source, Module& module, const BuildConfig& build,
   if (!removed.empty()) {
     std::erase_if(module.embeds, [&](const Module::EmbedSite& site) {
       return std::any_of(removed.begin(), removed.end(), [&](Span span) {
-        return site.start >= span.start && site.start < span.end;
+        return site.start >= span.m_Start && site.start < span.end;
       });
     });
   }
@@ -385,9 +385,9 @@ bool TrySelectTarget(Source& source, Module& module, const BuildConfig& build,
                             "multiple active definitions of '" + name +
                                 "' for target '" + target.name +
                                 "'; target conditions have no precedence",
-                            span, source.locate(span)};
-      diagnostic.related.push_back(
-          {source.locate(previous->second.span), "other active definition"});
+                            span, source.Locate(span)};
+      diagnostic.m_Related.push_back(
+          {source.Locate(previous->second.span), "other active definition"});
       RecordFailure(source, std::move(diagnostic));
       failed = true;
     }
@@ -418,12 +418,12 @@ bool TrySelectTarget(Source& source, Module& module, const BuildConfig& build,
           source, Diagnostic{"E0901",
                              "active global variable storage is not implemented; "
                              "use const or explicit local state",
-                             global.span, source.locate(global.span)});
+                             global.span, source.Locate(global.span)});
       return false;
     }
   }
   std::sort(inactive_spans.begin(), inactive_spans.end(),
-            [](auto left, auto right) { return left.start < right.start; });
+            [](auto left, auto right) { return left.m_Start < right.m_Start; });
   return true;
 }
 

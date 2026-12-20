@@ -45,7 +45,7 @@ void TestVisibility() {
   Require(PackageHidden(program, caller, field, "defs"),
           "indexed field lookup forgot the declaring unit");
   Source worker_source;
-  worker_source.text = "item";
+  worker_source.m_Text = "item";
   BodyCheckContext context;
   context.unit = &caller;
   context.task_source = &worker_source;
@@ -55,21 +55,21 @@ void TestVisibility() {
     ClearThreadBail();
     RequireVisibleMember(program, caller, owner.module, "item", "defs.item",
                          {0, 4});
-    const bool stopped = CurrentThreadBail() == ThreadBailKind::kStop;
+    const bool stopped = CurrentThreadBail() == ThreadBailKind::Stop;
     ClearThreadBail();
     return stopped;
   };
-  Require(hidden() && worker_source.diagnostics.back().code == "E0111" &&
-              worker_source.diagnostics.back().message.find("pub(pkg)") !=
+  Require(hidden() && worker_source.m_Diagnostics.back().m_Code == "E0111" &&
+              worker_source.m_Diagnostics.back().m_Message.find("pub(pkg)") !=
                   std::string::npos &&
-              caller.source->diagnostics.empty(),
+              caller.source->m_Diagnostics.empty(),
           "foreign package access did not diagnose in worker buffer");
   caller.package_id = owner.package_id;
   Require(!hidden() && !PackageHidden(program, caller, field, "defs"),
           "same package lost access");
   caller.package_id = "client";
   owner.module.add_std_only("item", {});
-  Require(hidden() && worker_source.diagnostics.back().message.find(
+  Require(hidden() && worker_source.m_Diagnostics.back().m_Message.find(
                           "pub(std)") != std::string::npos,
           "std restriction lost priority");
   owner.shipped_std = true;
@@ -98,9 +98,9 @@ void TestInterfaceLookup() {
   iface.generics.emplace_back();
   ClearThreadBail();
   ReferenceInterface(program, unit, spelled, {0, 1});
-  const bool rejected = CurrentThreadBail() == ThreadBailKind::kStop;
+  const bool rejected = CurrentThreadBail() == ThreadBailKind::Stop;
   ClearThreadBail();
-  Require(rejected && unit.source->diagnostics.back().code == "E0901" &&
+  Require(rejected && unit.source->m_Diagnostics.back().m_Code == "E0901" &&
               FindWrittenInterface(program, unit, spelled) == &iface,
           "registration and dynamic dispatch policies were conflated");
   const auto early_lookup = FindConstant(unit.module, "missing");
@@ -114,12 +114,12 @@ void TestLiteralRole() {
   view.type = Type{"demo.StringView"};
   program.lang_structs[static_cast<size_t>(LangItem::StringView)] = &view;
   Source source;
-  source.text = "x";
+  source.m_Text = "x";
   ClearThreadBail();
   StringViewType(program, source, {0, 1});
-  const bool rejected = CurrentThreadBail() == ThreadBailKind::kStop;
+  const bool rejected = CurrentThreadBail() == ThreadBailKind::Stop;
   ClearThreadBail();
-  Require(rejected && source.diagnostics.at(0).code == "E0801",
+  Require(rejected && source.m_Diagnostics.at(0).m_Code == "E0801",
           "accepted declaration with the wrong literal role");
   view.type.traits = std::make_shared<TypeTraits>();
   view.type.traits->literal = LiteralRole::Text;

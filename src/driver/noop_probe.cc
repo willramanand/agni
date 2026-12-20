@@ -76,7 +76,7 @@ int ReuseOutput(FileSession& session, const NoopRequest& request,
         !wr) {
       RecordFailure(session.source,
                     Diagnostic{"E9000", wr.error(), {0, 0},
-                               session.source.locate({0, 0})});
+                               session.source.Locate({0, 0})});
       return 1;
     }
   }
@@ -85,7 +85,7 @@ int ReuseOutput(FileSession& session, const NoopRequest& request,
       !dep) {
     RecordFailure(session.source,
                   Diagnostic{"E9000", dep.error(), {0, 0},
-                             session.source.locate({0, 0})});
+                             session.source.Locate({0, 0})});
     return 1;
   }
   if (const auto record_env = TryEnvironmentValue("AGNI_INTERNAL_BUILD_RECORD");
@@ -98,13 +98,13 @@ int ReuseOutput(FileSession& session, const NoopRequest& request,
         !wr) {
       RecordFailure(session.source,
                     Diagnostic{"E9000", wr.error(), {0, 0},
-                               session.source.locate({0, 0})});
+                               session.source.Locate({0, 0})});
       return 1;
     }
   }
   if (file_request.strict_build) {
     progress::stop();
-    session.source.report(file_request.json, session.checks, "build",
+    session.source.Report(file_request.json, session.checks, "build",
                           file_request.target, std::cout, std::cerr, false,
                           file_request.version);
     return 0;
@@ -119,7 +119,7 @@ int ReuseOutput(FileSession& session, const NoopRequest& request,
     if (!run_res) {
       RecordFailure(session.source,
                     Diagnostic{"E9000", run_res.error(), {0, 0},
-                               session.source.locate({0, 0})});
+                               session.source.Locate({0, 0})});
       return 1;
     }
     return *run_res;

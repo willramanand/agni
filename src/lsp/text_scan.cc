@@ -24,7 +24,7 @@ constexpr size_t kCloserSearchDepth = 16;
 const ScanToken* TextScan::TokenAt(size_t offset) const {
   auto at = std::partition_point(
       tokens.begin(), tokens.end(),
-      [&](const ScanToken& token) { return token.span.start < offset; });
+      [&](const ScanToken& token) { return token.span.m_Start < offset; });
   if (at == tokens.begin()) {
     return nullptr;
   }
@@ -49,16 +49,16 @@ size_t TextScan::CodeEndBefore(const std::string& text, size_t at,
     // over it.
     auto after = std::partition_point(
         tokens.begin(), tokens.end(),
-        [&](const ScanToken& t) { return t.span.start < at; });
+        [&](const ScanToken& t) { return t.span.m_Start < at; });
     if (after == tokens.begin()) {
       break;
     }
     const auto& token = *--after;
     if (token.kind == ScanToken::kString || token.span.end != at ||
-        token.span.start < floor) {
+        token.span.m_Start < floor) {
       break;
     }
-    at = token.span.start;
+    at = token.span.m_Start;
   }
   return at;
 }

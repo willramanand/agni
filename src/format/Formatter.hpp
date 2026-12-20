@@ -7,37 +7,61 @@
 
 #include "source/SourceFile.hpp"
 
-namespace Agni {
-struct FormatOptions {
-  size_t indent_width = 4;
-  size_t line_width = 100;
-  bool use_tabs = false;
-  enum Braces { kAttached, kNextLine } braces = kAttached;
-  enum Wrapping { kWidth, kPreserve, kAlways } wrapping = kWidth;
-  enum Commas { kKeep, kMultiline } commas = kKeep;
-  // Auto = the first line end outside comments in the input (LF when there is
-  // none), D206.
-  enum Newline { kAuto, kLf, kCrlf } newline = kAuto;
+namespace Agni
+{
+struct FormatOptions
+{
+    size_t m_IndentWidth = 4;
+    size_t m_LineWidth = 100;
+    bool m_UseTabs = false;
+    enum Braces
+    {
+        Attached,
+        NextLine
+    } m_Braces = Attached;
+    enum Wrapping
+    {
+        Width,
+        Preserve,
+        Always
+    } m_Wrapping = Width;
+    enum Commas
+    {
+        Keep,
+        Multiline
+    } m_Commas = Keep;
+    // Auto = the first line end outside comments in the input (LF when there is
+    // none), D206.
+    enum Newline
+    {
+        Auto,
+        Lf,
+        Crlf
+    } m_Newline = Auto;
 };
-struct FormatConfiguration {
-  FormatOptions options;
-  std::filesystem::path path;
+struct FormatConfiguration
+{
+    FormatOptions m_Options;
+    std::filesystem::path m_Path;
 };
-struct FormatError {
-  std::string code;
-  std::string message;
-  FormatError(std::string code, std::string message)
-      : code(std::move(code)), message(std::move(message)) {}
-  const char* what() const noexcept { return message.c_str(); }
+struct FormatError
+{
+    std::string m_Code;
+    std::string m_Message;
+    FormatError(std::string code, std::string message) : m_Code(std::move(code)), m_Message(std::move(message))
+    {
+    }
+    [[nodiscard]]
+    auto What() const noexcept -> const char*
+    {
+        return m_Message.c_str();
+    }
 };
-std::expected<std::string, FormatError> DisplayFormatPath(
-    const std::filesystem::path& path);
-std::expected<FormatConfiguration, FormatError> ReadFormatConfiguration(
-    const std::filesystem::path& logical_file,
-    const std::filesystem::path& explicit_config = {});
+auto DisplayFormatPath(const std::filesystem::path& path) -> std::expected<std::string, FormatError>;
+auto ReadFormatConfiguration(const std::filesystem::path& logicalFile, const std::filesystem::path& explicitConfig = {})
+    -> std::expected<FormatConfiguration, FormatError>;
 // Parses syntax only. On failure Source retains diagnostics (with code
 // FMT0003) or FormatError carries FMT0001/FMT0002.
-std::expected<std::string, FormatError> FormatSource(
-    Source& source, const FormatOptions& options = {});
-int RunFormatter(int argc, char** argv);
-}  // namespace Agni
+auto FormatSource(Source& source, const FormatOptions& options = {}) -> std::expected<std::string, FormatError>;
+auto RunFormatter(int argc, char** argv) -> int;
+} // namespace Agni

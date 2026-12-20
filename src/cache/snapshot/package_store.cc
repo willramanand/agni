@@ -80,7 +80,7 @@ Digest PackageSnapshotContextDigest(
       .Update(":")
       .Update(root_str)
       .Update("\n");
-  if (kStrictCapabilityPromises) {
+  if (k_StrictCapabilityPromises) {
     h.Update("strict_cap_promises=1\n");
   }
   const Digest surface_ctx = PackageSurfaceContextDigest(
@@ -96,7 +96,7 @@ bool PackageInputsFresh(const PackageSnapshot& snapshot, const fs::path& root,
     FileStatMeta stat{};
     return !base.empty() &&
            VerifyStdSnapshotFileFresh(input.source_blake3, input.stat,
-                                      static_cast<uint32_t>(input.stat.size),
+                                      static_cast<uint32_t>(input.stat.m_Size),
                                       input.stored_at_ns, base / input.rel_path,
                                       now_ns, stat);
   };
@@ -177,7 +177,7 @@ std::optional<std::string> SerializePackageSnapshot(
   // A cached package can carry a concrete enum whose generic parameter
   // refers to a byte offset in a std unit. Even a private edit can shift
   // that offset. Include transitively loaded sources and bypassed facades.
-  const auto& std_root = shipped_std_root();
+  const auto& std_root = ShippedStdRoot();
   if (std_root.empty()) {
     return std::nullopt;
   }
@@ -203,7 +203,7 @@ std::optional<std::string> SerializePackageSnapshot(
     if (!stat) {
       stat = QueryFileStat(path);
     }
-    if (!stat || stat->size != text.size()) {
+    if (!stat || stat->m_Size != text.size()) {
       return false;
     }
     inputs.emplace(rel, PackageSourceInput{rel, digest, *stat, stamp_time});
@@ -211,8 +211,8 @@ std::optional<std::string> SerializePackageSnapshot(
   };
   for (const auto& u : program.units) {
     if (u->shipped_std &&
-        (!u->source || !add_input(std_inputs, std_root, u->source->path,
-                                  u->source->text, u->origin.read_stat))) {
+        (!u->source || !add_input(std_inputs, std_root, u->source->m_Path,
+                                  u->source->m_Text, u->origin.m_ReadStat))) {
       return std::nullopt;
     }
     for (const auto& file : u->embedded) {
@@ -233,20 +233,20 @@ std::optional<std::string> SerializePackageSnapshot(
 
   BinWriter pw;
   pw.WriteRawString(package_id);
-  pw.Bytes(package_surface.decl.data(), kHashSize);
-  pw.Bytes(package_surface.layout.data(), kHashSize);
-  pw.Bytes(package_surface.borrow_export.data(), kHashSize);
-  pw.Bytes(package_surface.inline_body.data(), kHashSize);
+  pw.Bytes(package_surface.decl.data(), k_HashSize);
+  pw.Bytes(package_surface.layout.data(), k_HashSize);
+  pw.Bytes(package_surface.borrow_export.data(), k_HashSize);
+  pw.Bytes(package_surface.inline_body.data(), k_HashSize);
   pw.WriteVarUint(sorted_deps.size());
   for (const auto& dep : sorted_deps) {
     pw.WriteRawString(dep.package_id);
-    pw.Bytes(dep.surface_key.data(), kHashSize);
+    pw.Bytes(dep.surface_key.data(), k_HashSize);
     pw.WriteU8(dep.consumed_mask);
     pw.WriteU8(dep.replace_bit ? 1u : 0u);
-    pw.Bytes(dep.surface.decl.data(), kHashSize);
-    pw.Bytes(dep.surface.layout.data(), kHashSize);
-    pw.Bytes(dep.surface.borrow_export.data(), kHashSize);
-    pw.Bytes(dep.surface.inline_body.data(), kHashSize);
+    pw.Bytes(dep.surface.decl.data(), k_HashSize);
+    pw.Bytes(dep.surface.layout.data(), k_HashSize);
+    pw.Bytes(dep.surface.borrow_export.data(), k_HashSize);
+    pw.Bytes(dep.surface.inline_body.data(), k_HashSize);
   }
   for (const auto* inputs : {&std_inputs, &facade_inputs}) {
     pw.WriteVarUint(inputs->size());
@@ -266,7 +266,7 @@ std::optional<std::string> SerializePackageSnapshot(
   out.append(kPkgSnapshotMagic, sizeof(kPkgSnapshotMagic));
   AppendU32Le(out, kPkgSnapshotVersion);
   AppendU32Le(out, 0u);
-  out.append(kHashSize, '\0');
+  out.append(k_HashSize, '\0');
   out.append(pw.buf_);
 
   Hasher mh(secret);
@@ -275,7 +275,7 @@ std::optional<std::string> SerializePackageSnapshot(
       .Update(std::string_view(out.data() + kStdSnapshotHeaderBytes,
                                out.size() - kStdSnapshotHeaderBytes));
   const Digest mac = mh.GetDigest();
-  std::memcpy(out.data() + 16, mac.data(), kHashSize);
+  std::memcpy(out.data() + 16, mac.data(), k_HashSize);
   return out;
 }
 
@@ -295,7 +295,7 @@ std::optional<PackageSnapshot> ParsePackageSnapshot(
     return std::nullopt;
   }
   Digest recorded_mac{};
-  std::memcpy(recorded_mac.data(), bytes.data() + 16, kHashSize);
+  std::memcpy(recorded_mac.data(), bytes.data() + 16, k_HashSize);
   const std::string_view header16(bytes.data(), 16);
   const std::string_view payload(bytes.data() + kStdSnapshotHeaderBytes,
                                  bytes.size() - kStdSnapshotHeaderBytes);
@@ -313,10 +313,10 @@ std::optional<PackageSnapshot> ParsePackageSnapshot(
        snap.package_id != expected_package_id)) {
     return std::nullopt;
   }
-  if (!r.ReadBytes(snap.package_surface.decl.data(), kHashSize) ||
-      !r.ReadBytes(snap.package_surface.layout.data(), kHashSize) ||
-      !r.ReadBytes(snap.package_surface.borrow_export.data(), kHashSize) ||
-      !r.ReadBytes(snap.package_surface.inline_body.data(), kHashSize)) {
+  if (!r.ReadBytes(snap.package_surface.decl.data(), k_HashSize) ||
+      !r.ReadBytes(snap.package_surface.layout.data(), k_HashSize) ||
+      !r.ReadBytes(snap.package_surface.borrow_export.data(), k_HashSize) ||
+      !r.ReadBytes(snap.package_surface.inline_body.data(), k_HashSize)) {
     return std::nullopt;
   }
   const size_t dep_count = r.Count(kPkgSnapshotMaxDeps, 130);
@@ -327,15 +327,15 @@ std::optional<PackageSnapshot> ParsePackageSnapshot(
   for (size_t i = 0; i < dep_count; ++i) {
     auto& dep = snap.upstream_deps[i];
     dep.package_id = r.ReadRawString();
-    if (!r.ReadBytes(dep.surface_key.data(), kHashSize)) {
+    if (!r.ReadBytes(dep.surface_key.data(), k_HashSize)) {
       return std::nullopt;
     }
     dep.consumed_mask = r.ReadU8();
     const uint8_t rep_byte = r.ReadU8();
-    if (!r.ReadBytes(dep.surface.decl.data(), kHashSize) ||
-        !r.ReadBytes(dep.surface.layout.data(), kHashSize) ||
-        !r.ReadBytes(dep.surface.borrow_export.data(), kHashSize) ||
-        !r.ReadBytes(dep.surface.inline_body.data(), kHashSize)) {
+    if (!r.ReadBytes(dep.surface.decl.data(), k_HashSize) ||
+        !r.ReadBytes(dep.surface.layout.data(), k_HashSize) ||
+        !r.ReadBytes(dep.surface.borrow_export.data(), k_HashSize) ||
+        !r.ReadBytes(dep.surface.inline_body.data(), k_HashSize)) {
       return std::nullopt;
     }
     if (r.failed_ || dep.package_id.empty() ||
@@ -348,7 +348,7 @@ std::optional<PackageSnapshot> ParsePackageSnapshot(
     dep.replace_bit = (rep_byte == 1);
   }
   for (auto* inputs : {&snap.std_inputs, &snap.facade_inputs}) {
-    const size_t count = r.Count(kStdSnapshotMaxUnits, kHashSize + 57);
+    const size_t count = r.Count(kStdSnapshotMaxUnits, k_HashSize + 57);
     if (r.failed_) {
       return std::nullopt;
     }
@@ -356,7 +356,7 @@ std::optional<PackageSnapshot> ParsePackageSnapshot(
     for (size_t i = 0; i < count; ++i) {
       auto& file = (*inputs)[i];
       if (!ReadSourceStamp(r, file) ||
-          file.stat.size > std::numeric_limits<uint32_t>::max() ||
+          file.stat.m_Size > std::numeric_limits<uint32_t>::max() ||
           (i > 0 && (*inputs)[i - 1].rel_path >= file.rel_path)) {
         return std::nullopt;
       }

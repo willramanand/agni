@@ -575,7 +575,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         Agni::lsp::transport_hooks.output = ignore;
         Agni::lsp::transport_hooks.log = ignore;
         Agni::lsp::transport_hooks.internal_error = internal_error;
-        Agni::set_error_limit(Agni::lsp::kMaxDocumentErrors);
+        Agni::SetErrorLimit(Agni::lsp::kMaxDocumentErrors);
         return true;
     }();
     (void)ready;

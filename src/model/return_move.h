@@ -23,7 +23,7 @@ inline bool return_move_place(const Expr& e) {
     }
   }
   return root->kind == Expr::Name && root->symbol >= 0 &&
-         root->link_name.empty();
+         root->link_name.Empty();
 }
 
 template <typename ExprPtr, typename Fn>

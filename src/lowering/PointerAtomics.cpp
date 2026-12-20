@@ -165,9 +165,9 @@ Value Backend::pointer_method(const Expr& e, Value* present) {
         const auto condition = expression(*e.args[0]);
         const auto message = module.global(
             "@.assert." + std::to_string(assert_messages++), "private unnamed_addr constant",
-            types.array(e.link_name.size() + 1, types.i8()), Init::bytes(e.link_name));
-        auto [ln, col] = source->position(e.span.start);
-        const DebugRestore at(*this, e.span.start);
+            types.array(e.link_name.Size() + 1, types.i8()), Init::bytes(e.link_name));
+        auto [ln, col] = source->Position(e.span.m_Start);
+        const DebugRestore at(*this, e.span.m_Start);
         fn.guard(fn.icmp(Pred::Eq, condition, fn.boolean(false)), message, source_global, ln, col);
         return {};
     }

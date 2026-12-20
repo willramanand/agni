@@ -36,7 +36,7 @@
 namespace Agni::lsp {
 std::string DeclarationIdentity(const std::string& target_key,
                                 Span declaration) {
-  return target_key + '#' + std::to_string(declaration.start) + '-' +
+  return target_key + '#' + std::to_string(declaration.m_Start) + '-' +
          std::to_string(declaration.end);
 }
 namespace {
@@ -62,7 +62,7 @@ ModulePath ResolveModulePath(const std::string& text, const fs::path& file) {
     if (i + 1 != out.names.size()) {
       out.root = out.root.parent_path();
     }
-    if (text.compare(name.start, name.end - name.start, expected.string()) !=
+    if (text.compare(name.m_Start, name.end - name.m_Start, expected.string()) !=
         0) {
       out.mismatch = name;
       break;
@@ -166,13 +166,13 @@ class Builder {
   }
   std::shared_ptr<WorkspaceIndex> Run() {
     StallForTests(fs::path(std::string(kWorkspaceEntryName)));
-    if (CurrentThreadBail() == ThreadBailKind::kCancelled) {
+    if (CurrentThreadBail() == ThreadBailKind::Cancelled) {
       return nullptr;
     }
     std::vector<fs::path> manifests, sources;
     for (const auto& folder : job_.folders) {
       Scan(folder, manifests, sources, index_->notes);
-      if (CurrentThreadBail() == ThreadBailKind::kCancelled) {
+      if (CurrentThreadBail() == ThreadBailKind::Cancelled) {
         return nullptr;
       }
     }
@@ -219,7 +219,7 @@ class Builder {
     for (auto& root : roots) {
       if (!root.modules.empty()) {
         Build(root);
-        if (CurrentThreadBail() == ThreadBailKind::kCancelled) {
+        if (CurrentThreadBail() == ThreadBailKind::Cancelled) {
           return nullptr;
         }
       }
@@ -275,12 +275,12 @@ class Builder {
     if (open) {
       text = *open;
     } else {
-      auto read = ReadBounded(file, source_size_limit());
-      if (read.status != BoundedRead::kOk) {
+      auto read = ReadBounded(file, SourceSizeLimit());
+      if (read.m_Status != BoundedRead::Ok) {
         index_->notes.push_back(file.string() + ": not read");
         return;
       }
-      text = std::move(read.text);
+      text = std::move(read.m_Text);
     }
     auto [names, root, mismatch] = ResolveModulePath(text, file);
     if (names.empty()) {
@@ -297,7 +297,7 @@ class Builder {
       if (!module.empty()) {
         module += '.';
       }
-      module.append(text, name.start, name.end - name.start);
+      module.append(text, name.m_Start, name.end - name.m_Start);
     }
     for (auto& existing : standalone) {
       if (existing.path == root) {
@@ -309,7 +309,7 @@ class Builder {
     standalone.push_back(Root{root, nullptr, {std::move(module)}, {}, {file}});
   }
   uint32_t FileId(const Unit& unit) {
-    const auto& path = unit.source->path;
+    const auto& path = unit.source->m_Path;
     const auto& file_key = Key(path);
     if (auto found = file_ids_.find(file_key); found != file_ids_.end()) {
       return found->second;
@@ -317,7 +317,7 @@ class Builder {
     const auto id = static_cast<uint32_t>(index_->files.size());
     index_->files.push_back(
         {path, file_key,
-         std::make_shared<const std::string>(unit.source->text)});
+         std::make_shared<const std::string>(unit.source->m_Text)});
     file_ids_.emplace(file_key, id);
     return id;
   }
@@ -335,9 +335,9 @@ class Builder {
       WorkspaceIndex::Degraded file{path.string(), PathKey(path), nullptr};
       if (const auto* open = job_.overlays->Text(path)) {
         file.text = std::make_shared<const std::string>(*open);
-      } else if (auto read = ReadBounded(path, source_size_limit());
-                 read.status == BoundedRead::kOk) {
-        file.text = std::make_shared<const std::string>(std::move(read.text));
+      } else if (auto read = ReadBounded(path, SourceSizeLimit());
+                 read.m_Status == BoundedRead::Ok) {
+        file.text = std::make_shared<const std::string>(std::move(read.m_Text));
       }
       index_->degraded.push_back(std::move(file));
     }
@@ -375,7 +375,7 @@ class Builder {
       }
     };
     Source entry{entry_path.string(), text, {}};
-    const Entry sources(*job_.overlays, PathKey(entry_path), entry.text);
+    const Entry sources(*job_.overlays, PathKey(entry_path), entry.m_Text);
     std::optional<PackageSpellingScope> spelling;
     if (root.plan) {
       spelling.emplace(BuildPackageSpellings(*root.plan));
@@ -386,7 +386,7 @@ class Builder {
       build.test_build = job_.test_build;
       program.emplace(LoadProgramPartial(entry, std::move(module), root.path,
                                          root.plan.get(), build, sources));
-      if (CurrentThreadBail() == ThreadBailKind::kCancelled) {
+      if (CurrentThreadBail() == ThreadBailKind::Cancelled) {
         return;
       }
       if (HasThreadBail()) {
@@ -395,7 +395,7 @@ class Builder {
       } else {
         program->resolutions = &resolution;
         check(*program, false);
-        if (CurrentThreadBail() == ThreadBailKind::kCancelled) {
+        if (CurrentThreadBail() == ThreadBailKind::Cancelled) {
           return;
         }
         if (HasThreadBail()) {
@@ -414,12 +414,12 @@ class Builder {
     }
     std::unordered_map<std::string, const Unit*> units;
     for (size_t i = 1; i < program->units.size(); ++i) {
-      units.emplace(program->units[i]->source->path, program->units[i].get());
+      units.emplace(program->units[i]->source->m_Path, program->units[i].get());
     }
     for (const auto& reference : resolution.references) {
       const auto unit = units.find(reference.file);
       if (unit == units.end() || reference.target.empty() ||
-          reference.declaration.end <= reference.declaration.start) {
+          reference.declaration.end <= reference.declaration.m_Start) {
         continue;  // the synthetic entry's imports, or no declaration
       }
       const auto& target_key = Key(reference.target);
@@ -427,7 +427,7 @@ class Builder {
       site.file = FileId(*unit->second);
       site.span = reference.span;
       site.declaration = index_->files[site.file].key == target_key &&
-                         reference.span.start == reference.declaration.start &&
+                         reference.span.m_Start == reference.declaration.m_Start &&
                          reference.span.end == reference.declaration.end;
       index_->references[DeclarationIdentity(target_key, reference.declaration)]
           .push_back(site);
@@ -441,10 +441,10 @@ class Builder {
   // root.
   void Declarations(const Unit& unit, const SourcePlan* plan,
                     const fs::path& entry_file) {
-    if (plan && unit.package_id != plan->entry_package) {
+    if (plan && unit.package_id != plan->m_EntryPackage) {
       return;
     }
-    const fs::path path(unit.source->path);
+    const fs::path path(unit.source->m_Path);
     if (!std::any_of(
             job_.folders.begin(), job_.folders.end(),
             [&](const fs::path& folder) { return Under(path, folder); })) {
@@ -454,13 +454,13 @@ class Builder {
     if (!symbols_done_.insert(file).second) {
       return;
     }
-    const auto container = display_name(unit.module.name);
+    const auto container = DisplayName(unit.module.name);
     const bool entry =
         !entry_file.empty() && PathKey(entry_file) == PathKey(path);
     const auto add =
         [&](std::string name, std::string owner, int kind, Span span,
             std::optional<bool> top_level = std::nullopt, Span extent = {}) {
-          if (span.end > span.start) {
+          if (span.end > span.m_Start) {
             index_->symbols.push_back(
                 {std::move(name), std::move(owner), kind, file, span,
                  top_level ? unit.module.name : std::string{},

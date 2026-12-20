@@ -151,7 +151,7 @@ void ScanAstDeps(
     }
   }
   if (e.kind == Expr::Kind::Call || e.kind == Expr::Kind::MethodCall) {
-    if (!e.link_name.empty()) {
+    if (!e.link_name.Empty()) {
       if (const auto lit = link_to_pkg_inline.find(e.link_name);
           lit != link_to_pkg_inline.end() && lit->second.first != self_pkg) {
         uint8_t bits = surface_facet_mask(SurfaceFacet::Decl) |

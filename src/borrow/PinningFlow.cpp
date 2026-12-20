@@ -163,7 +163,7 @@ void FunctionPinChecker::run() {
 void FunctionPinChecker::emit(const diagnostic_rules::Rule& rule, Span span, std::string msg,
           std::string op, std::string note, std::string place,
           Span origin_span, std::string origin_msg) {
-  const uint64_t key = (static_cast<uint64_t>(span.start) << 32) ^
+  const uint64_t key = (static_cast<uint64_t>(span.m_Start) << 32) ^
                        static_cast<uint64_t>(span.end) ^
                        std::hash<std::string_view>{}(rule.name);
   if (!emitted_keys.insert(key).second) {
@@ -171,22 +171,22 @@ void FunctionPinChecker::emit(const diagnostic_rules::Rule& rule, Span span, std
   }
   auto d = diagnostic_rules::error(source, rule, span, std::move(msg),
                                    std::move(op), std::move(note));
-  if (d.facts) {
-    d.facts->place = std::move(place);
-    if (origin_span.start < origin_span.end &&
-        origin_span.end <= source.text.size()) {
-      d.facts->origin.push_back(
-          {"pin", source.locate(origin_span), std::move(origin_msg)});
+  if (d.m_Facts) {
+    d.m_Facts->m_Place = std::move(place);
+    if (origin_span.m_Start < origin_span.end &&
+        origin_span.end <= source.m_Text.size()) {
+      d.m_Facts->m_Origin.push_back(
+          {"pin", source.Locate(origin_span), std::move(origin_msg)});
     }
   }
-  source.diagnostics.push_back(std::move(d));
+  source.m_Diagnostics.push_back(std::move(d));
 }
 
 const Function* FunctionPinChecker::resolve_callee(const Expr& e) const {
   if (e.instance_call && e.instance_call->generic) {
     return e.instance_call->generic;
   }
-  if (!e.link_name.empty()) {
+  if (!e.link_name.Empty()) {
     if (const auto it = lookup.by_link.find(e.link_name);
         it != lookup.by_link.end()) {
       return it->second;
@@ -211,7 +211,7 @@ bool FunctionPinChecker::extract_tracked_place(const Expr& e, const FlowState& s
                            bool allow_ref_origin) const {
   switch (e.kind) {
     case Expr::Name:
-      if (e.symbol >= 0 && e.link_name.empty()) {
+      if (e.symbol >= 0 && e.link_name.Empty()) {
         out.symbol = e.symbol;
         out.steps.clear();
         out.pinned_at = e.span;
@@ -357,7 +357,7 @@ void FunctionPinChecker::check_tracked_place_move(const Expr& target, const Trac
            "cannot move pinned value through reference", "pin.move",
            "Values behind a pinned '&mut' cannot be moved or swapped out.",
            target.text, orig_span,
-           orig_span.end > orig_span.start ? "pinned here" : "");
+           orig_span.end > orig_span.m_Start ? "pinned here" : "");
     }
     return;
   }
@@ -967,7 +967,7 @@ void FunctionPinChecker::apply_if_let_binding(const Stmt& st, bool scrutinee_pin
     return;
   }
   symbol_types[st.symbol] = st.type;
-  symbol_names[st.symbol] = st.name.str();
+  symbol_names[st.symbol] = st.name.Str();
   if (st.type.form == Type::MutableReference && st.type.element &&
       is_pin_kind_unsafe_for_move(
           classify_type(program, fixed, *st.type.element, &fn))) {
@@ -1029,7 +1029,7 @@ void FunctionPinChecker::walk_stmt(const Stmt& st, FlowState& state, bool emit_d
     case Stmt::Binding:
       if (st.symbol >= 0) {
         symbol_types[st.symbol] = st.type;
-        symbol_names[st.symbol] = st.name.str();
+        symbol_names[st.symbol] = st.name.Str();
       }
       if (st.expr) {
         const ExprValue init_val = eval_expr_ext(*st.expr, state, emit_diags);
@@ -1076,7 +1076,7 @@ void FunctionPinChecker::walk_stmt(const Stmt& st, FlowState& state, bool emit_d
                "Pinned references are scoped to flow-tracked bindings and "
                "calls.",
                st.expr ? st.expr->text
-                       : (st.place ? st.place->text : st.name.str()));
+                       : (st.place ? st.place->text : st.name.Str()));
         }
         if (has_lhs) {
           // Overwriting `p = expr` drops old `p` in place before writing

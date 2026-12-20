@@ -67,7 +67,7 @@ struct Checker {
 
   void Report(std::string code, std::string message, Span span) {
     Diagnostic diagnostic{std::move(code), std::move(message), span,
-                          source.locate(span)};
+                          source.Locate(span)};
     out.push_back(std::move(diagnostic));
   }
 
@@ -104,7 +104,7 @@ struct Checker {
     if (doc.end == 0) {
       return;
     }
-    for (const auto& tag : ParseDocComment(source.text, doc).tags) {
+    for (const auto& tag : ParseDocComment(source.m_Text, doc).tags) {
       if (CommonTag(tag)) {
         continue;
       }
@@ -169,7 +169,7 @@ struct Checker {
     if (function.doc.end == 0) {
       return;
     }
-    auto comment = ParseDocComment(source.text, function.doc);
+    auto comment = ParseDocComment(source.m_Text, function.doc);
     const bool fallible = function.result.form == Type::Result;
     const Type& value = fallible && function.result.element
                             ? *function.result.element
@@ -213,7 +213,7 @@ struct Checker {
                tag.span);
       }
     }
-    Span at{function.doc.start, function.doc.start + 3};
+    Span at{function.doc.m_Start, function.doc.m_Start + 3};
     if (errors) {
       for (const auto& variant : errors->variants) {
         if (!variants.contains(variant.name)) {
@@ -286,17 +286,17 @@ struct Checker {
 };
 
 bool Inactive(const Unit& unit, Span block) {
-  const std::string& text = unit.source->text;
+  const std::string& text = unit.source->m_Text;
   return std::any_of(
       unit.inactive_spans.begin(), unit.inactive_spans.end(), [&](Span span) {
-        bool inside = block.start >= span.start && block.end <= span.end;
-        if (inside || block.end > span.start || span.start > text.size()) {
+        bool inside = block.m_Start >= span.m_Start && block.end <= span.end;
+        if (inside || block.end > span.m_Start || span.m_Start > text.size()) {
           return inside;
         }
         // Directly above: only blanks and at most one newline before the (maybe
         // indented) item.
         auto gap =
-            std::string_view(text).substr(block.end, span.start - block.end);
+            std::string_view(text).substr(block.end, span.m_Start - block.end);
         return gap.find_first_not_of(" \t\r\n") == std::string_view::npos &&
                std::count(gap.begin(), gap.end(), '\n') <= 1;
       });
@@ -332,14 +332,14 @@ void Links(const Program& program, size_t index, std::vector<Diagnostic>& out) {
     if (doc.end == 0) {
       continue;
     }
-    for (const auto& link : DocLinks(unit.source->text, doc)) {
+    for (const auto& link : DocLinks(unit.source->m_Text, doc)) {
       if (!ResolveLink(program, index, link.path)) {
         out.push_back(
             {"E0705",
              link.path.empty()
                  ? std::string("empty doc link")
                  : "doc link '" + link.path + "' names nothing in module scope",
-             link.span, unit.source->locate(link.span)});
+             link.span, unit.source->Locate(link.span)});
       }
     }
   }
@@ -373,10 +373,10 @@ void PromoteStd(std::vector<Diagnostic>& out, size_t first) {
   for (size_t i = first; i < out.size(); ++i) {
     // The raw HTML / image check joins once it is reported
     // (history.md#hardening-debt).
-    auto& code = out[i].code;
+    auto& code = out[i].m_Code;
     if (code == "W0700" || code == "W0707") {
       code = code == "W0700" ? "E0700" : "E0707";
-      out[i].message += " (an error in std)";
+      out[i].m_Message += " (an error in std)";
     }
   }
 }
@@ -404,7 +404,7 @@ std::vector<Diagnostic> CheckDocs(Program& program,
     for (auto& orphan :
          AttachDocComments(*unit->source, tokens, trivia, unit->module)) {
       // A block above an item `@target` dropped is not an orphan.
-      if (!Inactive(*unit, orphan.span)) {
+      if (!Inactive(*unit, orphan.m_Span)) {
         out.push_back(std::move(orphan));
       }
     }
@@ -414,9 +414,9 @@ std::vector<Diagnostic> CheckDocs(Program& program,
     // separate passes).
     std::stable_sort(out.begin() + static_cast<std::ptrdiff_t>(first),
                      out.end(), [](const Diagnostic& a, const Diagnostic& b) {
-                       return a.span.start < b.span.start;
+                       return a.m_Span.m_Start < b.m_Span.m_Start;
                      });
-    if (IsStd(std_root, unit->source->path)) {
+    if (IsStd(std_root, unit->source->m_Path)) {
       PromoteStd(out, first);
     }
   }
@@ -562,11 +562,11 @@ std::vector<Diagnostic> CheckConventions(
       }
       const auto card = DeriveContract(program, *unit, fn, &contracts);
       if (card.alloc != ContractLevel::kNo) {
-        const auto loc = unit->source->locate(fn.span);
+        const auto loc = unit->source->Locate(fn.span);
         out.push_back(Diagnostic{
             "LD040",
-            unit->source->path + ":" + std::to_string(loc.start.first) + ":" +
-                std::to_string(loc.start.second) +
+            unit->source->m_Path + ":" + std::to_string(loc.m_Start.first) + ":" +
+                std::to_string(loc.m_Start.second) +
                 ": hidden heap allocation in constructor '" + fn.name +
                 "' (alloc=" + std::string(ContractLevelName(card.alloc)) +
                 "): `T.new()` should not hide allocation; use explicit `new "
@@ -580,12 +580,12 @@ std::vector<Diagnostic> CheckConventions(
   }
   std::stable_sort(out.begin(), out.end(),
                    [](const Diagnostic& a, const Diagnostic& b) {
-                     const size_t la = a.location ? a.location->start.first : 0;
-                     const size_t lb = b.location ? b.location->start.first : 0;
+                     const size_t la = a.m_Location ? a.m_Location->m_Start.first : 0;
+                     const size_t lb = b.m_Location ? b.m_Location->m_Start.first : 0;
                      if (la != lb) {
                        return la < lb;
                      }
-                     return a.span.start < b.span.start;
+                     return a.m_Span.m_Start < b.m_Span.m_Start;
                    });
   return out;
 }

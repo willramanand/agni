@@ -30,8 +30,8 @@ WaveDiagnostics::WaveDiagnostics(Program& program)
   for (size_t i = 0; i < program.units.size(); ++i) {
     const auto& unit = program.units[i];
     if (unit && unit->source) {
-      const auto diagnostics = unit->source->diagnostics.size();
-      const auto warnings = unit->source->warnings.size();
+      const auto diagnostics = unit->source->m_Diagnostics.size();
+      const auto warnings = unit->source->m_Warnings.size();
       marks_[i] = {diagnostics, warnings, diagnostics, warnings};
     }
   }
@@ -42,9 +42,9 @@ void WaveDiagnostics::AssignSlot(size_t unit, const WorkerOutcome& outcome,
                                  std::vector<Diagnostic>& warnings) {
   if (auto* source = program_.units[unit]->source) {
     auto& mark = marks_[unit];
-    AssignRange(source->diagnostics, mark.next_diagnostic, outcome.diag_count,
+    AssignRange(source->m_Diagnostics, mark.next_diagnostic, outcome.diag_count,
                 diagnostics);
-    AssignRange(source->warnings, mark.next_warning, outcome.warn_count,
+    AssignRange(source->m_Warnings, mark.next_warning, outcome.warn_count,
                 warnings);
   }
 }
@@ -55,11 +55,11 @@ void WaveDiagnostics::RestoreSources() {
     if (unit && unit->source) {
       auto& source = *unit->source;
       const auto& mark = marks_[i];
-      if (source.diagnostics.size() > mark.diagnostic_start) {
-        source.diagnostics.resize(mark.diagnostic_start);
+      if (source.m_Diagnostics.size() > mark.diagnostic_start) {
+        source.m_Diagnostics.resize(mark.diagnostic_start);
       }
-      if (source.warnings.size() > mark.warning_start) {
-        source.warnings.resize(mark.warning_start);
+      if (source.m_Warnings.size() > mark.warning_start) {
+        source.m_Warnings.resize(mark.warning_start);
       }
     }
   }

@@ -100,7 +100,7 @@ const ModuleLoader::ExportSummary* ModuleLoader::PeekExportSummary(
   Module overlay_mod;
 
   if (open) {
-    if (open->size() > source_size_limit()) {
+    if (open->size() > SourceSizeLimit()) {
       return &export_summary_cache_.emplace(cache_key, std::move(summary))
                   .first->second;
     }
@@ -112,7 +112,7 @@ const ModuleLoader::ExportSummary* ModuleLoader::PeekExportSummary(
       return &export_summary_cache_.emplace(cache_key, std::move(summary))
                   .first->second;
     }
-    if (!overlay_src->diagnostics.empty()) {
+    if (!overlay_src->m_Diagnostics.empty()) {
       return &export_summary_cache_.emplace(cache_key, std::move(summary))
                   .first->second;
     }
@@ -153,22 +153,22 @@ const ModuleLoader::ExportSummary* ModuleLoader::PeekExportSummary(
       if (!fresh) {
         ModuleAstLookup cached;
         const bool source_cached =
-            reuse_.lookup(path, source_size_limit(), cached);
-        BoundedRead read{BoundedRead::kOk, {}};
-        if (source_cached || !cached.source_text.empty()) {
-          read = BoundedRead{BoundedRead::kOk, std::move(cached.source_text)};
+            reuse_.lookup(path, SourceSizeLimit(), cached);
+        BoundedRead read{BoundedRead::Ok, {}};
+        if (source_cached || !cached.m_SourceText.empty()) {
+          read = BoundedRead{BoundedRead::Ok, std::move(cached.m_SourceText)};
         } else {
-          read = ReadBounded(path, source_size_limit());
+          read = ReadBounded(path, SourceSizeLimit());
         }
-        if (read.status != BoundedRead::kOk) {
+        if (read.m_Status != BoundedRead::Ok) {
           return &export_summary_cache_.emplace(cache_key, std::move(summary))
                       .first->second;
         }
         auto src = std::make_unique<Source>(
-            Source{path.string(), std::move(read.text), {}});
+            Source{path.string(), std::move(read.m_Text), {}});
         if (source_cached) {
-          src->line_starts = std::move(cached.line_starts);
-          src->indexed_size = src->text.size();
+          src->m_LineStarts = std::move(cached.m_LineStarts);
+          src->m_IndexedSize = src->m_Text.size();
         }
         Module mod;
         bool stopped = false;
@@ -180,14 +180,14 @@ const ModuleLoader::ExportSummary* ModuleLoader::PeekExportSummary(
             std::vector<Span> used_skips;
             if (!LexAndParse(*src, mod, &used_skips, decl_only)) {
               stopped = true;
-            } else if (!decl_only && cached.stat) {
-              reuse_.store(path, *cached.stat, *src, used_skips, mod);
+            } else if (!decl_only && cached.m_Stat) {
+              reuse_.store(path, *cached.m_Stat, *src, used_skips, mod);
             }
           }
         }
         fresh.emplace(Parsed{std::move(src),
                              std::move(mod),
-                             cached.stat,
+                             cached.m_Stat,
                              stopped,
                              false,
                              {},
@@ -198,7 +198,7 @@ const ModuleLoader::ExportSummary* ModuleLoader::PeekExportSummary(
       p_it = prefetched_.emplace(pkey, std::move(*fresh)).first;
     }
     auto& parsed = p_it->second;
-    if (parsed.stopped || !parsed.source->diagnostics.empty()) {
+    if (parsed.stopped || !parsed.source->m_Diagnostics.empty()) {
       return &export_summary_cache_.emplace(cache_key, std::move(summary))
                   .first->second;
     }
@@ -235,7 +235,7 @@ const ModuleLoader::ExportSummary* ModuleLoader::PeekExportSummary(
                 .first->second;
   }
   summary.module_name = pkg_snap_prefixed ? req.logical_name : mod.name;
-  summary.hop_source_bytes = src_ptr->text;
+  summary.hop_source_bytes = src_ptr->m_Text;
   auto add_decls = [&](const auto& decls) {
     for (const auto& d : decls) {
       summary.own_decls.insert(d.name);
@@ -278,16 +278,16 @@ const ModuleLoader::ExportSummary* ModuleLoader::PeekExportSummary(
       } else if (auto q = QueryFileStat(path)) {
         st = *q;
       }
-      if (st.size == src_ptr->text.size() &&
-          src_ptr->text.size() <= std::numeric_limits<uint32_t>::max()) {
+      if (st.m_Size == src_ptr->m_Text.size() &&
+          src_ptr->m_Text.size() <= std::numeric_limits<uint32_t>::max()) {
         Hasher sh;
-        sh.Update(src_ptr->text);
+        sh.Update(src_ptr->m_Text);
         summary.hop_meta = ModuleExportHop{
             mod.name,
             rel.generic_string(),
             sh.GetDigest(),
             st,
-            static_cast<uint32_t>(src_ptr->text.size()),
+            static_cast<uint32_t>(src_ptr->m_Text.size()),
             snapshots_.NowNs(),
         };
         summary.has_hop_meta = true;
@@ -322,10 +322,10 @@ bool ModuleLoader::ResolveExportRoute(Unit& importer, const Request& start_req,
     if (const auto* route =
             snapshots_.FindRoute(start_req.logical_name, start_sym)) {
       const int64_t now_ns = snapshots_.NowNs();
-      bool hops_fresh = !route->hops.empty();
+      bool hops_fresh = !route->m_Hops.empty();
       std::vector<std::pair<fs::path, std::string>> hop_files;
-      for (const auto& hop : route->hops) {
-        const fs::path hop_path = StdRoot() / fs::path(hop.rel_path);
+      for (const auto& hop : route->m_Hops) {
+        const fs::path hop_path = StdRoot() / fs::path(hop.m_RelPath);
         if (Overlay(hop_path)) {
           hops_fresh = false;
           break;
@@ -340,27 +340,27 @@ bool ModuleLoader::ResolveExportRoute(Unit& importer, const Request& start_req,
           hops_fresh = false;
           break;
         }
-        const auto read = ReadBounded(canon, source_size_limit());
-        if (read.status != BoundedRead::kOk) {
+        const auto read = ReadBounded(canon, SourceSizeLimit());
+        if (read.m_Status != BoundedRead::Ok) {
           hops_fresh = false;
           break;
         }
         RecordProbe(program_.inputs_log, InputProbe::Regular, hop_path, true);
         RecordProbe(program_.inputs_log, InputProbe::Canonical, hop_path, ProbePathBytes(canon));
-        hop_files.emplace_back(canon, read.text);
+        hop_files.emplace_back(canon, read.m_Text);
       }
       if (hops_fresh) {
         Request target_req;
-        if (BuildRequestIfValid(importer.package_id, route->target_module,
+        if (BuildRequestIfValid(importer.package_id, route->m_TargetModule,
                                 target_req) &&
             target_req.shipped_std) {
           for (auto& [canon, bytes] : hop_files) {
             RecordBypassedHop(importer, canon, std::move(bytes));
           }
           out_req = std::move(target_req);
-          out_sym = route->target_symbol;
+          out_sym = route->m_TargetSymbol;
           discovered_export_routes_.insert_or_assign(
-              {route->from_module, route->symbol_name}, *route);
+              {route->m_FromModule, route->m_SymbolName}, *route);
           return true;
         }
       } else {
@@ -381,7 +381,7 @@ bool ModuleLoader::ResolveExportRoute(Unit& importer, const Request& start_req,
   std::unordered_set<std::string> visited;
   Request cur_req = start_req;
   std::string cur_sym = start_sym;
-  for (size_t depth = 0; depth < kModuleExportHopLimit; ++depth) {
+  for (size_t depth = 0; depth < k_ModuleExportHopLimit; ++depth) {
     const std::string visit_key = cur_req.key + '\x1f' + cur_sym;
     if (!visited.insert(visit_key).second) {
       return false;
@@ -430,15 +430,15 @@ bool ModuleLoader::ResolveExportRoute(Unit& importer, const Request& start_req,
               trace, [](const HopStep& s) { return s.has_hop_meta; })) {
         for (size_t i = 0; i < trace.size(); ++i) {
           ModuleExportRoute route;
-          route.from_module = trace[i].from_module;
-          route.symbol_name = trace[i].sym_name;
-          route.target_module = sum->module_name;
-          route.target_symbol = cur_sym;
+          route.m_FromModule = trace[i].from_module;
+          route.m_SymbolName = trace[i].sym_name;
+          route.m_TargetModule = sum->module_name;
+          route.m_TargetSymbol = cur_sym;
           for (size_t j = i; j < trace.size(); ++j) {
-            route.hops.push_back(trace[j].hop_meta);
+            route.m_Hops.push_back(trace[j].hop_meta);
           }
           discovered_export_routes_.insert_or_assign(
-              {route.from_module, route.symbol_name}, std::move(route));
+              {route.m_FromModule, route.m_SymbolName}, std::move(route));
         }
       }
       for (const auto& step : trace) {

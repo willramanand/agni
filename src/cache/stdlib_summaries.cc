@@ -44,7 +44,7 @@ SummaryFile CollectStdSummaries(const Program& program, const Partition& cgus,
   for (size_t index = 0; index < program.units.size(); ++index) {
     const auto& unit_ptr = program.units[index];
     if (!unit_ptr->shipped_std || unit_ptr->snapshot_hydrated ||
-        summaries->tainted[index] || inputs[index].size() != kHashSize) {
+        summaries->tainted[index] || inputs[index].size() != k_HashSize) {
       continue;
     }
     const Digest pred = summaries->std_predict[index];
@@ -92,8 +92,8 @@ SummaryFile CollectStdSummaries(const Program& program, const Partition& cgus,
       } else if (f.body_portable && f.body) {
         body = f.body->span;
       }
-      if (body.start < body.end && body.end <= kSummaryOffsetLimit) {
-        function.body_start = static_cast<uint32_t>(body.start);
+      if (body.m_Start < body.end && body.end <= kSummaryOffsetLimit) {
+        function.body_start = static_cast<uint32_t>(body.m_Start);
         function.body_end = static_cast<uint32_t>(body.end);
       }
       unit.functions.push_back(std::move(function));

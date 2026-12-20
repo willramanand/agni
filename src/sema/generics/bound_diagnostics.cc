@@ -81,17 +81,17 @@ void RejectBorrowedArgument(
       "Pass owned data or review the entire borrowing design. A struct that "
       "stores borrowed "
       "fields must be a ref struct, and a returned borrow needs a source.");
-  auto& origins = diagnostic.facts->origin;
-  if (owner && parameter.span.start < parameter.span.end &&
-      parameter.span.end <= owner->source->text.size()) {
-    origins.push_back({"contract", owner->source->locate(parameter.span),
+  auto& origins = diagnostic.m_Facts->m_Origin;
+  if (owner && parameter.span.m_Start < parameter.span.end &&
+      parameter.span.end <= owner->source->m_Text.size()) {
+    origins.push_back({"contract", owner->source->Locate(parameter.span),
                        "'" + parameter.name +
                            "' excludes borrowed types here. Check result "
                            "storage before admitting borrows."});
   }
-  if (input && input->start < input->end && input->end <= source.text.size()) {
+  if (input && input->m_Start < input->end && input->end <= source.m_Text.size()) {
     origins.push_back(
-        {"argument", source.locate(*input),
+        {"argument", source.Locate(*input),
          "this argument corresponds to '" + parameter.name + "'"});
   }
   RecordThreadStop(source, std::move(diagnostic));
@@ -224,13 +224,13 @@ std::string BoundFailureTail(const Program& program,
 std::string DeclaredBoundHelp(const Program& program, const Function& f) {
   constexpr std::string_view kTag = "/// help: ";
   for (const auto& unit : program.units) {
-    const std::string_view text = unit->source->text;
+    const std::string_view text = unit->source->m_Text;
     for (const auto& declared : unit->module.functions) {
-      if (declared.name != f.name || declared.span.start != f.span.start ||
-          f.span.start > text.size()) {
+      if (declared.name != f.name || declared.span.m_Start != f.span.m_Start ||
+          f.span.m_Start > text.size()) {
         continue;
       }
-      size_t end = text.rfind('\n', f.span.start == 0 ? 0 : f.span.start - 1);
+      size_t end = text.rfind('\n', f.span.m_Start == 0 ? 0 : f.span.m_Start - 1);
       while (end != std::string_view::npos && end > 0) {
         const size_t begin = text.rfind('\n', end - 1);
         const size_t from = begin == std::string_view::npos ? 0 : begin + 1;

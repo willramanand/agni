@@ -53,13 +53,13 @@ void PrintProgramOutcome(const ProjectReport& report,
   const Agni::progress::Hold hold;
   if (res.compiler) {
     if (!report.quiet || res.exit_code != 0) {
-      Agni::cli::Relay(std::cout, res.compiler->out);
+      Agni::cli::Relay(std::cout, res.compiler->m_Out);
     }
-    Agni::cli::Relay(std::cerr, res.compiler->err);
+    Agni::cli::Relay(std::cerr, res.compiler->m_Err);
   }
   if (res.program) {
-    Agni::cli::Relay(std::cout, res.program->out);
-    Agni::cli::Relay(std::cerr, res.program->err);
+    Agni::cli::Relay(std::cout, res.program->m_Out);
+    Agni::cli::Relay(std::cerr, res.program->m_Err);
   }
   // One status line per program, like `test module::name ... ok`.
   if (res.exit_code != 0 || !report.quiet) {
@@ -93,16 +93,16 @@ std::expected<CompileResult, cp::Error> RunBundledProgram(
   result.program = std::move(*proc);
   result.phases.push_back(
       {"execution", Agni::cli::ElapsedMilliseconds(phase_start), std::nullopt});
-  if (result.program->err.find("crux-frame ") != std::string::npos) {
+  if (result.program->m_Err.find("crux-frame ") != std::string::npos) {
     std::string warning;
-    result.program->err =
-        SymbolizeLog(executable, result.program->err, warning);
+    result.program->m_Err =
+        SymbolizeLog(executable, result.program->m_Err, warning);
     if (!warning.empty()) {
-      result.program->err +=
-          std::string(Agni::tool_name) + ": warning: " + warning + "\n";
+      result.program->m_Err +=
+          std::string(Agni::k_ToolName) + ": warning: " + warning + "\n";
     }
   }
-  result.exit_code = result.program->exit_code;
+  result.exit_code = result.program->m_ExitCode;
   return result;
 }
 }  // namespace
@@ -158,7 +158,7 @@ std::expected<int, cp::Error> RunTestCommand(
   const std::string& package_name =
       report.graph->packages.at(report.graph->entry).name;
   if (!tests.HasAlias() && !files.empty()) {
-    std::cerr << Agni::tool_name << ": warning: package name '" << package_name
+    std::cerr << Agni::k_ToolName << ": warning: package name '" << package_name
               << "' is not an import alias, so tests/*.agni cannot import the "
                  "package "
                  "by name\n";
@@ -324,10 +324,10 @@ std::expected<int, cp::Error> RunTestCommand(
                            std::make_move_iterator(res.phases.begin()),
                            std::make_move_iterator(res.phases.end()));
       report.tests.push_back({outcome.rel_path, res.exit_code,
-                              res.compiler ? res.compiler->out : "",
-                              res.program ? res.program->out : "",
-                              res.program ? res.program->err : "",
-                              res.program && res.program->truncated});
+                              res.compiler ? res.compiler->m_Out : "",
+                              res.program ? res.program->m_Out : "",
+                              res.program ? res.program->m_Err : "",
+                              res.program && res.program->m_Truncated});
       // JSON: the report's own compiler / program are the first failure's (else
       // the last program's).
       if (report.json && failures.empty()) {

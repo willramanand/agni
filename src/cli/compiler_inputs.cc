@@ -60,7 +60,7 @@ std::expected<PlanFile, project::Error> PlanFile::Create(
   for (std::size_t attempt = 0; attempt < 16; ++attempt) {
     const auto directory =
         temp_root /
-        (std::string(Agni::tool_name) + "-inputs-" +
+        (std::string(Agni::k_ToolName) + "-inputs-" +
          std::to_string(random()) + '-' + std::to_string(random()));
     if (fs::create_directory(directory, ec) && !ec) {
       const auto path = directory / "inputs.toml";
@@ -95,7 +95,7 @@ std::expected<bool, project::Error> WriteGeneratedFileIfChanged(
   std::error_code ec;
   if (fs::is_regular_file(dst, ec)) {
     const auto existing = Agni::ReadBounded(dst, size_t{64} * 1024 * 1024);
-    if (existing.status == Agni::BoundedRead::kOk && existing.text == content) {
+    if (existing.m_Status == Agni::BoundedRead::Ok && existing.m_Text == content) {
       return false;
     }
   }

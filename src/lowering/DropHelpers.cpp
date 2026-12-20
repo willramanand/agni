@@ -61,7 +61,7 @@ void Backend::CheckLinearFields(const Structure& structure, const Addr& object)
         if (!file)
         {
             const auto k_Path =
-                RemapSourcePath(unit.runtime_path.empty() ? unit.source->path : unit.runtime_path, options.remap);
+                RemapSourcePath(unit.runtime_path.empty() ? unit.source->m_Path : unit.runtime_path, options.remap);
             const std::string k_SourceSymbol = (cgu.std_instances || unit.shipped_std)
                                                    ? "@.source.drop." + unit.module.name
                                                    : "@.source.drop." + std::to_string(index);
@@ -73,7 +73,7 @@ void Backend::CheckLinearFields(const Structure& structure, const Addr& object)
         const auto k_Text =
             module.global("@.panic.linear." + std::to_string(linear_checks++), "private unnamed_addr constant",
                           types.array(k_Message.size() + 1, types.i8()), Init::bytes(k_Message));
-        const auto [line, column] = unit.source->position(destructor->span.start);
+        const auto [line, column] = unit.source->Position(destructor->span.m_Start);
         const auto k_Active = fn.load(fn.field(fn.field(object, field), 0));
         fn.guard(k_Active, k_Text, file, line, column);
     }

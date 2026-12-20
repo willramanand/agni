@@ -610,12 +610,12 @@ std::expected<int, project::Error> FixRequest::RunMigration(
           project::Error("PKG0002", "cannot resolve diagnostics json path"));
     }
     const auto abs_diag = abs_diag_res.lexically_normal();
-    const auto read = Agni::ReadBounded(abs_diag, Agni::source_size_limit());
-    if (read.status != Agni::BoundedRead::kOk) {
+    const auto read = Agni::ReadBounded(abs_diag, Agni::SourceSizeLimit());
+    if (read.m_Status != Agni::BoundedRead::Ok) {
       return std::unexpected(project::Error(
           "PKG0002", "cannot read diagnostics json: " + abs_diag.string()));
     }
-    auto outcome = Agni::Protocol::TryParseJson(read.text);
+    auto outcome = Agni::Protocol::TryParseJson(read.m_Text);
     if (!outcome.m_Value) {
       return std::unexpected(project::Error("PKG0002", outcome.m_Error));
     }
@@ -626,7 +626,7 @@ std::expected<int, project::Error> FixRequest::RunMigration(
       return std::unexpected(checked.error());
     }
     report.compiler = std::move(*checked);
-    auto outcome = Agni::Protocol::TryParseJson(report.compiler->out);
+    auto outcome = Agni::Protocol::TryParseJson(report.compiler->m_Out);
     if (!outcome.m_Value) {
       return std::unexpected(project::Error("PKG0002", outcome.m_Error));
     }
@@ -674,12 +674,12 @@ std::expected<int, project::Error> FixRequest::RunMigration(
 
   for (auto& [file_path, edits] : plan.by_file) {
     const auto& rel_str = plan.rel_names[file_path];
-    const auto read = Agni::ReadBounded(file_path, Agni::source_size_limit());
-    if (read.status != Agni::BoundedRead::kOk) {
+    const auto read = Agni::ReadBounded(file_path, Agni::SourceSizeLimit());
+    if (read.m_Status != Agni::BoundedRead::Ok) {
       return std::unexpected(project::Error(
           "PKG0002", "cannot read fix target source: " + rel_str));
     }
-    const std::string& text = read.text;
+    const std::string& text = read.m_Text;
     const std::string file_sha = Agni::sha256_hex(text);
 
     for (const auto& e : edits) {
@@ -743,7 +743,7 @@ std::expected<int, project::Error> FixRequest::RunMigration(
         if (!recheck) {
           return std::unexpected(recheck.error());
         }
-        const auto recheck_outcome = Agni::Protocol::TryParseJson(recheck->out);
+        const auto recheck_outcome = Agni::Protocol::TryParseJson(recheck->m_Out);
         if (!recheck_outcome.m_Value) {
           return std::unexpected(
               project::Error("PKG0002", recheck_outcome.m_Error));
@@ -836,7 +836,7 @@ std::expected<int, project::Error> FixRequest::RunFix(
   auto collect_from_check =
       [&](const Agni::ProcessOutput& checked) -> std::expected<bool, project::Error> {
     report.compiler = checked;
-    const auto parsed_outcome = Agni::Protocol::TryParseJson(checked.out);
+    const auto parsed_outcome = Agni::Protocol::TryParseJson(checked.m_Out);
     if (!parsed_outcome.m_Value) {
       return std::unexpected(
           project::Error("PKG0002", parsed_outcome.m_Error));
@@ -985,12 +985,12 @@ std::expected<int, project::Error> FixRequest::RunFix(
   for (auto& [file_path, edits] : by_file) {
     const auto rel_str =
         file_path.lexically_relative(norm_root).generic_string();
-    const auto read = Agni::ReadBounded(file_path, Agni::source_size_limit());
-    if (read.status != Agni::BoundedRead::kOk) {
+    const auto read = Agni::ReadBounded(file_path, Agni::SourceSizeLimit());
+    if (read.m_Status != Agni::BoundedRead::Ok) {
       return std::unexpected(project::Error(
           "PKG0002", "cannot read fix target source: " + rel_str));
     }
-    const std::string& text = read.text;
+    const std::string& text = read.m_Text;
     const std::string file_sha = Agni::sha256_hex(text);
     std::sort(edits.begin(), edits.end(),
               [](const FixEdit& a, const FixEdit& b) {

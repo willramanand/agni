@@ -190,7 +190,7 @@ void FastX64Sink::EmitCodeviewDebug() {
       AppendLe16(b, 0U);
       AppendLe16(b, 0U);
       AppendLe16(b, 0U);  // Backend version
-      static constexpr std::string_view kProd = tool_name;
+      static constexpr std::string_view kProd = k_ToolName;
       b.insert(b.end(), kProd.begin(), kProd.end());
       b.push_back(0U);
       append_cv_sym_record(sub, 0x113CU, b);

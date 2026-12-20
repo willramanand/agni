@@ -161,10 +161,10 @@ std::optional<Manifest> ReadManifest(const Digest& secret, const fs::path& file,
                                      size_t max_entries) {
   max_entries = std::min(max_entries, kManifestEntryLimit);
   const auto read = ReadBounded(file, ManifestSizeBound(max_entries));
-  if (read.status != BoundedRead::kOk) {
+  if (read.m_Status != BoundedRead::Ok) {
     return std::nullopt;
   }
-  return ParseManifest(secret, read.text, max_entries);
+  return ParseManifest(secret, read.m_Text, max_entries);
 }
 
 namespace {
@@ -322,10 +322,10 @@ std::optional<std::vector<CopyRecord>> ReadCopies(const Digest& secret,
                                                   const fs::path& file,
                                                   size_t max_bytes) {
   const auto read = ReadBounded(file, max_bytes);
-  if (read.status != BoundedRead::kOk) {
+  if (read.m_Status != BoundedRead::Ok) {
     return std::nullopt;
   }
-  return ParseCopies(secret, read.text, max_bytes);
+  return ParseCopies(secret, read.m_Text, max_bytes);
 }
 
 }  // namespace Agni

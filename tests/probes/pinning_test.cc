@@ -80,28 +80,28 @@ void emit_diag(const Diagnostic& d, bool& first) {
   }
   first = false;
   std::string notes;
-  if (d.facts) {
-    for (const auto& orig : d.facts->origin) {
+  if (d.m_Facts) {
+    for (const auto& orig : d.m_Facts->m_Origin) {
       if (!notes.empty()) {
         notes += "; ";
       }
-      notes += orig.message;
+      notes += orig.m_Message;
     }
   }
-  for (const auto& rel : d.related) {
+  for (const auto& rel : d.m_Related) {
     if (!notes.empty()) {
       notes += "; ";
     }
     notes += rel.second;
   }
   std::string loc;
-  if (d.location) {
-    loc = d.location->file + ":" + std::to_string(d.location->start.first);
+  if (d.m_Location) {
+    loc = d.m_Location->m_File + ":" + std::to_string(d.m_Location->m_Start.first);
   }
-  std::cout << "{\"code\":\"" << json_escape(d.code) << "\""
+  std::cout << "{\"code\":\"" << json_escape(d.m_Code) << "\""
             << ",\"severity\":\"error\""
             << ",\"loc\":\"" << json_escape(loc) << "\""
-            << ",\"message\":\"" << json_escape(d.message) << "\""
+            << ",\"message\":\"" << json_escape(d.m_Message) << "\""
             << ",\"notes\":\"" << json_escape(notes) << "\"}";
 }
 
@@ -176,7 +176,7 @@ static int RunProbe(int argc, char** argv) {
     if (!s) {
       return;
     }
-    for (const auto& d : s->diagnostics) {
+    for (const auto& d : s->m_Diagnostics) {
       ++error_count;
       emit_diag(d, first_diag);
     }

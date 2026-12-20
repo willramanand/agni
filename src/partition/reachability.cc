@@ -303,7 +303,7 @@ std::expected<Reachability, ReachabilityError> ComputeReachability(
     if (e.instance_call && !e.instance_call->generic->builtin) {
       queue_instance(e.instance_call, e.span, active_unit);
     }
-    if (!e.link_name.empty() && e.kind != Expr::Cast) {
+    if (!e.link_name.Empty() && e.kind != Expr::Cast) {
       mark_link_name(e.link_name);
     }
     if (e.kind == Expr::Cast &&

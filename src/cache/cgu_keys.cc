@@ -40,13 +40,13 @@ using cache_internal::LayoutText;
 std::string UnitInputDigest(const Program& program, size_t index,
                             uint64_t* source_bytes_hashed) {
   const auto& unit = *program.units.at(index);
-  const auto& text = unit.source->text;
+  const auto& text = unit.source->m_Text;
   if (source_bytes_hashed) {
     *source_bytes_hashed += text.size();
   }
   Hasher hasher;
   hasher.Update("crux-cgu-unit-4\n");  // 4: import surfaces (P2 b5), 3: R5.3d
-  HashField(hasher, unit.source->path);
+  HashField(hasher, unit.source->m_Path);
   HashField(hasher, unit.package_id);
   HashField(hasher, unit.runtime_path);
   HashField(hasher, unit.module.name);
@@ -143,11 +143,11 @@ std::string GenericTemplateDigest(const Program& program, size_t unit_index,
                                   const Function& tmpl,
                                   UnitInputs& unit_input) {
   const auto& unit = *program.units.at(unit_index);
-  const auto& text = unit.source->text;
+  const auto& text = unit.source->m_Text;
   const bool has_span =
-      tmpl.span.start < tmpl.span.end && tmpl.span.end <= text.size();
+      tmpl.span.m_Start < tmpl.span.end && tmpl.span.end <= text.size();
   const bool has_body = tmpl.body &&
-                        tmpl.body->span.start < tmpl.body->span.end &&
+                        tmpl.body->span.m_Start < tmpl.body->span.end &&
                         tmpl.body->span.end <= text.size();
   Hasher hasher;
   hasher.Update("crux-cgu-generic-tmpl-1\n");
@@ -156,13 +156,13 @@ std::string GenericTemplateDigest(const Program& program, size_t unit_index,
     HashField(hasher, "full-unit");
     HashField(hasher, unit_input(unit_index));
   } else {
-    const auto [fn_line, fn_col] = unit.source->position(tmpl.span.start);
+    const auto [fn_line, fn_col] = unit.source->Position(tmpl.span.m_Start);
     const auto [body_line, body_col] =
-        unit.source->position(tmpl.body->span.start);
+        unit.source->Position(tmpl.body->span.m_Start);
     HashField(hasher, std::to_string(fn_line) + ':' + std::to_string(fn_col));
     HashField(hasher,
               std::to_string(body_line) + ':' + std::to_string(body_col));
-    const size_t slice_start = std::min(tmpl.span.start, tmpl.body->span.start);
+    const size_t slice_start = std::min(tmpl.span.m_Start, tmpl.body->span.m_Start);
     const size_t slice_end = std::max(tmpl.span.end, tmpl.body->span.end);
     HashField(hasher, std::string_view(text.data() + slice_start,
                                        slice_end - slice_start));
@@ -310,7 +310,7 @@ std::vector<Digest> CguKeys(const Digest& secret, const CguKeyContext& context,
         if (ua.package_id != ub.package_id) {
           return ua.package_id < ub.package_id;
         }
-        return ua.source->path < ub.source->path;
+        return ua.source->m_Path < ub.source->m_Path;
       };
       auto canonical_generic_less =
           [&](const std::pair<size_t, const Function*>& a,
@@ -490,7 +490,7 @@ std::vector<Digest> CguKeys(const Digest& secret, const CguKeyContext& context,
       const bool standard = cgu.instances
                                 ? cgu.std_instances
                                 : program.units[cgu.unit]->shipped_std;
-      ++active_work->for_unit(standard).partition_keys_recomputed;
+      ++active_work->for_unit(standard).m_PartitionKeysRecomputed;
     }
   }
   return keys;
@@ -509,7 +509,7 @@ std::string CopiedFunctionDigest(
     ctx = UnitProviderContextDigest(program, unit_idx);
   }
   const auto& unit = *program.units.at(unit_idx);
-  const auto& text = unit.source->text;
+  const auto& text = unit.source->m_Text;
   Hasher hasher;
   hasher.Update("crux-cgu-copied-fn-1\n");
   HashField(hasher, ctx);
@@ -522,21 +522,21 @@ std::string CopiedFunctionDigest(
     const Function& cur = *worklist[wi];
     HashField(hasher, cur.link_name);
     const bool has_span =
-        cur.span.start < cur.span.end && cur.span.end <= text.size();
+        cur.span.m_Start < cur.span.end && cur.span.end <= text.size();
     const bool has_body = cur.body &&
-                          cur.body->span.start < cur.body->span.end &&
+                          cur.body->span.m_Start < cur.body->span.end &&
                           cur.body->span.end <= text.size();
     if (!has_span || !has_body) {
       HashField(hasher, "full-unit");
       HashField(hasher, inputs(unit_idx));
     } else {
-      const auto [fn_line, fn_col] = unit.source->position(cur.span.start);
+      const auto [fn_line, fn_col] = unit.source->Position(cur.span.m_Start);
       const auto [body_line, body_col] =
-          unit.source->position(cur.body->span.start);
+          unit.source->Position(cur.body->span.m_Start);
       HashField(hasher, std::to_string(fn_line) + ':' + std::to_string(fn_col));
       HashField(hasher,
                 std::to_string(body_line) + ':' + std::to_string(body_col));
-      const size_t slice_start = std::min(cur.span.start, cur.body->span.start);
+      const size_t slice_start = std::min(cur.span.m_Start, cur.body->span.m_Start);
       const size_t slice_end = std::max(cur.span.end, cur.body->span.end);
       const std::string_view slice(text.data() + slice_start,
                                    slice_end - slice_start);

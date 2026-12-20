@@ -701,18 +701,18 @@ Type Checker::generic_call(E& e, const Function& f, const std::optional<Type>& e
             // The argument belongs to the caller. A separately bound literal
             // and a requirement in another module each own their own span.
             const Span use = callable_argument_span(*e, f, p).value_or(e->span);
-            Diagnostic diagnostic{code, std::move(message), use, s.locate(use)};
+            Diagnostic diagnostic{code, std::move(message), use, s.Locate(use)};
             if (const auto* literal = callback->literal) {
                 const auto* owner = FindDeclarationOwner(program, *literal);
-                if (owner && (owner != &unit || literal->span.start < use.start ||
+                if (owner && (owner != &unit || literal->span.m_Start < use.m_Start ||
                               literal->span.end > use.end)) {
-                    diagnostic.related.push_back(
-                        {owner->source->locate(literal->span), "closure defined here"});
+                    diagnostic.m_Related.push_back(
+                        {owner->source->Locate(literal->span), "closure defined here"});
                 }
             }
             if (const auto* owner = FindDeclarationOwner(program, f)) {
-                diagnostic.related.push_back(
-                    {owner->source->locate(p.span), "callable bound declared here"});
+                diagnostic.m_Related.push_back(
+                    {owner->source->Locate(p.span), "callable bound declared here"});
             }
             record_stop(s, std::move(diagnostic));
         };
@@ -870,7 +870,7 @@ Type Checker::generic_call(E& e, const Function& f, const std::optional<Type>& e
                 s, diagnostic_rules::borrow_transfer_capture, e->span, std::move(message),
                 "pass-closure",
                 "Pass a closure whose captures own their data for the lifetime of the task.");
-            diagnostic.facts->place = p.name;
+            diagnostic.m_Facts->m_Place = p.name;
             record_stop(s, std::move(diagnostic));
             return {};
         }

@@ -29,19 +29,19 @@ std::optional<SummaryFile> ReadSummaries(
     const Digest& secret, const std::filesystem::path& file,
     const std::filesystem::path& size_file) {
   const auto sized = ReadBounded(size_file, kSummarySizeFileBound);
-  if (sized.status != BoundedRead::kOk) {
+  if (sized.m_Status != BoundedRead::Ok) {
     return std::nullopt;
   }
-  const auto size = ParseSummarySize(secret, sized.text);
+  const auto size = ParseSummarySize(secret, sized.m_Text);
   if (!size || *size > std::numeric_limits<size_t>::max()) {
     return std::nullopt;
   }
   const auto bound = static_cast<size_t>(*size);
   const auto read = ReadBounded(file, bound);
-  if (read.status != BoundedRead::kOk || read.text.size() != bound) {
+  if (read.m_Status != BoundedRead::Ok || read.m_Text.size() != bound) {
     return std::nullopt;
   }
-  return ParseSummaries(secret, read.text, bound);
+  return ParseSummaries(secret, read.m_Text, bound);
 }
 
 }  // namespace Agni

@@ -33,7 +33,7 @@ auto CheckFixture(std::string_view body) -> std::vector<Diagnostic>
     ClearThreadBail();
     check(program, false);
     ClearThreadBail();
-    return program.units.front()->source->diagnostics;
+    return program.units.front()->source->m_Diagnostics;
 }
 
 void VerifyDiagnostics(std::string_view body, const std::vector<ExpectedDiagnostic>& expected, const char* context)
@@ -49,9 +49,9 @@ void VerifyDiagnostics(std::string_view body, const std::vector<ExpectedDiagnost
         for (const auto& diag : k_Actual)
         {
             msg += " [";
-            msg += diag.code;
+            msg += diag.m_Code;
             msg += "@";
-            msg += std::to_string(diag.span.start);
+            msg += std::to_string(diag.m_Span.m_Start);
             msg += "]";
         }
         throw std::runtime_error(msg);
@@ -60,7 +60,7 @@ void VerifyDiagnostics(std::string_view body, const std::vector<ExpectedDiagnost
     {
         const auto& diag = k_Actual[index];
         const auto& want = expected[index];
-        Require(diag.code == want.m_Code && diag.span.start == want.m_StartOffset, context);
+        Require(diag.m_Code == want.m_Code && diag.m_Span.m_Start == want.m_StartOffset, context);
     }
 }
 

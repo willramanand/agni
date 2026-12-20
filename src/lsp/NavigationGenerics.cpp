@@ -33,7 +33,7 @@ size_t DeclarationEnd(const std::vector<Token>& tokens, size_t from,
                       bool braced) {
   auto at = std::lower_bound(
       tokens.begin(), tokens.end(), from,
-      [](const Token& t, size_t offset) { return t.span.start < offset; });
+      [](const Token& t, size_t offset) { return t.span.m_Start < offset; });
   int depth = 0;
   for (; at != tokens.end() && at->kind != Token::kEnd; ++at) {
     if (at->kind != Token::kSymbol) {
@@ -193,7 +193,7 @@ std::vector<Span> GenericUses(const std::vector<Token>& tokens,
   }
   auto at = std::lower_bound(
       tokens.begin(), tokens.end(), param.span.end,
-      [](const Token& t, size_t offset) { return t.span.start < offset; });
+      [](const Token& t, size_t offset) { return t.span.m_Start < offset; });
   for (; at != tokens.end() && at->span.end <= site.scope_end; ++at) {
     if (at->kind == Token::kWord && at->text == param.name &&
         (at == tokens.begin() || std::prev(at)->text != ".")) {
@@ -317,7 +317,7 @@ std::optional<InstanceHover> DescribeInstance(const Analysis& analysis,
   const auto suffix = qualified("<" + args + ">");
   const auto matches = [&](const std::string& key, Span template_span) {
     const auto open = key.find('<');
-    return template_span.start <= found.declaration.start &&
+    return template_span.m_Start <= found.declaration.m_Start &&
            found.declaration.end <= template_span.end &&
            open != std::string::npos && open > 0 &&
            std::string_view(key).substr(open) == suffix;
@@ -364,7 +364,7 @@ std::optional<GenericHit> GenericAt(const Analysis& analysis, size_t offset) {
   }
   const auto& tokens = analysis.layout.tokens;
   const auto inside = [&](Span span) {
-    return span.start <= offset && offset < span.end;
+    return span.m_Start <= offset && offset < span.end;
   };
   const auto& unit = *analysis.program->units[0];
   for (const auto& site : GenericSites(unit.module, tokens)) {
@@ -381,7 +381,7 @@ std::optional<GenericHit> GenericAt(const Analysis& analysis, size_t offset) {
       }
       auto next = std::partition_point(
           tokens.begin(), tokens.end(),
-          [&](const Token& t) { return t.span.start < use.end; });
+          [&](const Token& t) { return t.span.m_Start < use.end; });
       if (next != tokens.end() && next->text == "." &&
           next + 1 != tokens.end() && next[1].kind == Token::kWord &&
           inside(next[1].span)) {
@@ -407,7 +407,7 @@ BoundHit BoundDeclaring(const Program& program, const Unit& declaring,
     }
     for (const auto& type : interface->types) {
       if (type.name == name) {
-        return {interface, &type, home->source->path};
+        return {interface, &type, home->source->m_Path};
       }
     }
   }
@@ -427,9 +427,9 @@ std::optional<std::pair<Span, std::string>> Server::GenericSite(
   const auto& param = *site.param;
   const Span at = hit->at;
   if (hit->projection) {
-    const auto& source = analysis.source->text;
+    const auto& source = analysis.source->m_Text;
     const auto name = source.substr(
-        hit->projection->start, hit->projection->end - hit->projection->start);
+        hit->projection->m_Start, hit->projection->end - hit->projection->m_Start);
     return std::make_pair(*hit->projection,
                           ProjectionHover(*analysis.program, *hit->unit, param,
                                           site.owner, std::string(name)));
@@ -477,12 +477,12 @@ std::optional<std::string> MethodInstanceNote(
   name = name.substr(0, name.find('<'));
   const Function* method = nullptr;
   for (const auto& unit : analysis.program->units) {
-    if (unit->source->path != found.target) {
+    if (unit->source->m_Path != found.target) {
       continue;
     }
     for (const auto& function : unit->module.functions) {
       if (function.owner_generics > 0 && function.name == name &&
-          function.span.start <= found.declaration.start &&
+          function.span.m_Start <= found.declaration.m_Start &&
           found.declaration.end <= function.span.end) {
         method = &function;
       }
@@ -494,11 +494,11 @@ std::optional<std::string> MethodInstanceNote(
   const auto& tokens = analysis.layout.tokens;
   auto at = std::partition_point(
       tokens.begin(), tokens.end(),
-      [&](const Token& t) { return t.span.end <= found.span.start; });
+      [&](const Token& t) { return t.span.end <= found.span.m_Start; });
   if (at == tokens.end() || at - tokens.begin() < 2 || at[-1].text != ".") {
     return std::nullopt;
   }
-  const auto& text = analysis.source->text;
+  const auto& text = analysis.source->m_Text;
   std::vector<std::string> args;
   if (at[-2].text == ">" || at[-2].text == ">>") {
     int depth = 0;  // walk back to the `<` matching the `>` before `.m`
@@ -508,7 +508,7 @@ std::optional<std::string> MethodInstanceNote(
                : t->text == "<"  ? -1
                                  : 0;
       if (depth == 0) {
-        args = SplitTypeArgs(text, t->span.start);
+        args = SplitTypeArgs(text, t->span.m_Start);
         break;
       }
       if (t == tokens.begin() || t->text == ";" || t->text == "{") {
@@ -516,7 +516,7 @@ std::optional<std::string> MethodInstanceNote(
       }
     }
   } else if (at[-2].kind == Token::kWord) {
-    const auto receiver = resolve(at[-2].span.start);
+    const auto receiver = resolve(at[-2].span.m_Start);
     if (!receiver || (receiver->kind != SymbolReference::Local &&
                       receiver->kind != SymbolReference::Field)) {
       return std::nullopt;

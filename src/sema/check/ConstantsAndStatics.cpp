@@ -185,7 +185,7 @@ void Checker::run_const_calls(E& e, const std::string& what, bool always) {
         *e, [&](const Expr& call) { return const_callee(call, false); }, &hooks);
     if (!outcome.error.empty()) {
         fail_nonthrowing(s, "E0835", what + ": " + outcome.error,
-                         outcome.at.end > outcome.at.start ? outcome.at : e->span);
+                         outcome.at.end > outcome.at.m_Start ? outcome.at : e->span);
         return;
     }
     if (outcome.value && e->type.form == Type::Named &&
@@ -422,9 +422,9 @@ void Checker::backed_enum_ranges(Enumeration& en) {
                 "duplicate discriminant value " + WideDecimal(val) + " for variant '" +
                     variant.name + "' in enum '" + en.name + "'",
                 variant.span,
-                s.locate(variant.span),
+                s.Locate(variant.span),
             };
-            diag.related.push_back({s.locate(en.variants[it->second].span),
+            diag.m_Related.push_back({s.Locate(en.variants[it->second].span),
                                     "variant '" + en.variants[it->second].name +
                                         "' already uses " + WideDecimal(val)});
             record_stop(s, std::move(diag));
@@ -770,7 +770,7 @@ void Checker::view_constant_use(Expr& e, const Constant& c) {
     e.type = c.type;
     e.module_segments = 0;
     e.symbol = -1;
-    e.link_name.clear();
+    e.link_name.Clear();
     e.constant.reset();
     e.floating_constant.reset();
     e.is_place = false;
@@ -1045,7 +1045,7 @@ void Checker::static_image(E& init, const Type& type, uint64_t offset, GlobalDec
                 *init, [&](const Expr& call) { return const_callee(call, false); }, &hooks);
             if (!outcome.error.empty()) {
                 fail_nonthrowing(s, "E0835", "static initializer: " + outcome.error,
-                                 outcome.at.end > outcome.at.start ? outcome.at : init->span);
+                                 outcome.at.end > outcome.at.m_Start ? outcome.at : init->span);
                 return;
             }
             if (outcome.full) {
@@ -1116,7 +1116,7 @@ void Checker::static_image(E& init, const Type& type, uint64_t offset, GlobalDec
 void Checker::constant(Constant& c) {
     annotations::DeprecationInfo dep_info;
     const bool self_dep =
-        unit.source && annotations::ParseLeadingDeprecation(unit.source->text, c.span.start,
+        unit.source && annotations::ParseLeadingDeprecation(unit.source->m_Text, c.span.m_Start,
                                                               c.span.end, dep_info);
     const DeprecatedSuppressGuard dep_guard(self_dep);
     if (functions.contains(c.name)) {
@@ -1153,7 +1153,7 @@ void Checker::constant(Constant& c) {
             s, diagnostic_rules::storage_global_ref_struct, c.span,
             "a ref struct cannot be stored in a global" + BorrowedInstanceNote(program, c.type),
             "declare-global", "Store an owned value and borrow it locally when needed.");
-        diagnostic.facts->place = c.name;
+        diagnostic.m_Facts->m_Place = c.name;
         record_stop(s, std::move(diagnostic));
         return;
     } else if (c.type.contains_borrow()) {
@@ -1161,7 +1161,7 @@ void Checker::constant(Constant& c) {
             s, diagnostic_rules::storage_global_borrow, c.span,
             "borrowed references cannot be stored in globals", "declare-global",
             "Store an owned value and borrow it locally when needed.");
-        diagnostic.facts->place = c.name;
+        diagnostic.m_Facts->m_Place = c.name;
         record_stop(s, std::move(diagnostic));
         return;
     }
@@ -1210,7 +1210,7 @@ void Checker::constant(Constant& c) {
             *c.expr, [&](const Expr& call) { return const_callee(call, false); }, &hooks);
         if (!outcome.error.empty()) {
             fail_nonthrowing(s, "E0835", "constant '" + c.name + "': " + outcome.error,
-                             outcome.at.end > outcome.at.start ? outcome.at : c.expr->span);
+                             outcome.at.end > outcome.at.m_Start ? outcome.at : c.expr->span);
             return;
         }
         if (!outcome.full) {

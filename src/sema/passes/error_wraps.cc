@@ -20,7 +20,7 @@ SemaBailKind CheckWrapTarget(Source& source, const Field& cause) {
             "cannot be wrapped",
         cause.span);
   }
-  return SemaBailKind::kNone;
+  return SemaBailKind::None;
 }
 SemaBailKind CheckWraps(Source& source, const Enumeration& enumeration) {
   std::vector<const Variant*> wraps;
@@ -50,7 +50,7 @@ SemaBailKind CheckWraps(Source& source, const Enumeration& enumeration) {
       }
     }
   }
-  return SemaBailKind::kNone;
+  return SemaBailKind::None;
 }
 
 }  // namespace Agni

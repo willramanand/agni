@@ -80,15 +80,15 @@ bool SameTokensOutsideBodies(const Source& old_src,
   auto check_intervals = [](const std::vector<Span>& spans, size_t limit) {
     size_t prev_end = 0;
     for (const auto& sp : spans) {
-      if (sp.start >= sp.end || sp.end > limit || sp.start < prev_end) {
+      if (sp.m_Start >= sp.end || sp.end > limit || sp.m_Start < prev_end) {
         return false;
       }
       prev_end = sp.end;
     }
     return true;
   };
-  if (!check_intervals(old_bodies, old_src.text.size()) ||
-      !check_intervals(new_bodies, new_src.text.size())) {
+  if (!check_intervals(old_bodies, old_src.m_Text.size()) ||
+      !check_intervals(new_bodies, new_src.m_Text.size())) {
     return false;
   }
   // Extract non-body token indices with sentinel (-1 - body_idx) where each
@@ -111,10 +111,10 @@ bool SameTokensOutsideBodies(const Source& old_src,
         seq.push_back(static_cast<int64_t>(ti));
         continue;
       }
-      if (bi < bodies.size() && t.span.start >= bodies[bi].start &&
+      if (bi < bodies.size() && t.span.m_Start >= bodies[bi].m_Start &&
           t.span.end <= bodies[bi].end) {
         if (!in_body) {
-          if (t.span.start != bodies[bi].start || t.kind != Token::kSymbol ||
+          if (t.span.m_Start != bodies[bi].m_Start || t.kind != Token::kSymbol ||
               t.text != "{") {
             return false;
           }
@@ -136,7 +136,7 @@ bool SameTokensOutsideBodies(const Source& old_src,
       if (in_body) {
         return false;  // token straddled body boundary
       }
-      if (bi < bodies.size() && t.span.start >= bodies[bi].start) {
+      if (bi < bodies.size() && t.span.m_Start >= bodies[bi].m_Start) {
         return false;  // missed or straddled body interval
       }
       seq.push_back(static_cast<int64_t>(ti));
@@ -165,14 +165,14 @@ bool SameTokensOutsideBodies(const Source& old_src,
       return false;
     }
     if (ot.kind == Token::kText || ot.kind == Token::kChar) {
-      if (ot.span.end > old_src.text.size() ||
-          nt.span.end > new_src.text.size()) {
+      if (ot.span.end > old_src.m_Text.size() ||
+          nt.span.end > new_src.m_Text.size()) {
         return false;
       }
-      const std::string_view os(old_src.text.data() + ot.span.start,
-                                ot.span.end - ot.span.start);
-      const std::string_view ns(new_src.text.data() + nt.span.start,
-                                nt.span.end - nt.span.start);
+      const std::string_view os(old_src.m_Text.data() + ot.span.m_Start,
+                                ot.span.end - ot.span.m_Start);
+      const std::string_view ns(new_src.m_Text.data() + nt.span.m_Start,
+                                nt.span.end - nt.span.m_Start);
       if (os != ns) {
         return false;
       }
@@ -231,18 +231,18 @@ bool IsBodyOnlyCompatible(const Unit& old_unit, const Source& new_source,
     return false;
   }
   const auto same_span_and_line = [&](Span a, Span b) {
-    if (a.start != b.start || a.end != b.end ||
-        a.end > old_unit.source->text.size() ||
-        b.end > new_source.text.size()) {
+    if (a.m_Start != b.m_Start || a.end != b.end ||
+        a.end > old_unit.source->m_Text.size() ||
+        b.end > new_source.m_Text.size()) {
       return false;
     }
-    if (old_unit.source->locate(a).start != new_source.locate(b).start) {
+    if (old_unit.source->Locate(a).m_Start != new_source.Locate(b).m_Start) {
       return false;
     }
-    const std::string_view os(old_unit.source->text.data() + a.start,
-                              a.end - a.start);
-    const std::string_view ns(new_source.text.data() + b.start,
-                              b.end - b.start);
+    const std::string_view os(old_unit.source->m_Text.data() + a.m_Start,
+                              a.end - a.m_Start);
+    const std::string_view ns(new_source.m_Text.data() + b.m_Start,
+                              b.end - b.m_Start);
     return os == ns;
   };
   // Constants, static globals, and static_asserts keep their checked ASTs from
@@ -308,7 +308,7 @@ bool IsBodyOnlyCompatible(const Unit& old_unit, const Source& new_source,
     if (replaceable) {
       const Span old_sp = of.lazy_body.end != 0 ? of.lazy_body : of.body->span;
       const Span new_sp = nf.body->span;
-      if (old_sp.start >= old_sp.end || new_sp.start >= new_sp.end) {
+      if (old_sp.m_Start >= old_sp.end || new_sp.m_Start >= new_sp.end) {
         return false;
       }
       replaceable_fn_indices.push_back(i);
@@ -329,7 +329,7 @@ bool IsBodyOnlyCompatible(const Unit& old_unit, const Source& new_source,
   }
   std::sort(body_pairs.begin(), body_pairs.end(),
             [](const auto& a, const auto& b) {
-              return a.first.start < b.first.start;
+              return a.first.m_Start < b.first.m_Start;
             });
   std::vector<Span> old_bodies, new_bodies;
   old_bodies.reserve(body_pairs.size());
@@ -340,9 +340,9 @@ bool IsBodyOnlyCompatible(const Unit& old_unit, const Source& new_source,
   }
   // Lex old_unit's source into a scratch Source copy so we never touch
   // old_unit.source state.
-  Source old_lex_src{old_unit.source->path, old_unit.source->text, {}};
+  Source old_lex_src{old_unit.source->m_Path, old_unit.source->m_Text, {}};
   std::vector<Token> old_tokens;
-  if (!TryLex(old_lex_src, old_tokens) || !old_lex_src.diagnostics.empty()) {
+  if (!TryLex(old_lex_src, old_tokens) || !old_lex_src.m_Diagnostics.empty()) {
     return false;
   }
   return SameTokensOutsideBodies(*old_unit.source, old_tokens, old_bodies,

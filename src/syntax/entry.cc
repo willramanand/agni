@@ -126,7 +126,7 @@ void AsyncMainWrapper(Module& m) {
     return;
   }
   const Span span = user->span;
-  const std::string task_module(lang_item_spec(LangItem::Operation).module());
+  const std::string task_module(LangItemSpec(LangItem::Operation).Module());
   if (m.name != task_module) {
     m.imports.push_back({task_module, "$task", span, {}, false});
   }

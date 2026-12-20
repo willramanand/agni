@@ -11,7 +11,7 @@
 
 namespace Agni::capability_detail {
 
-inline constexpr size_t kSolverProps = kCapPropCount;
+inline constexpr size_t kSolverProps = k_CapPropCount;
 
 constexpr bool is_universal_prop(CapProp prop) noexcept {
     switch (prop) {

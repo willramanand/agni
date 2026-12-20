@@ -125,7 +125,7 @@ std::expected<void, ReachabilityError> VerifyUnitInputs(
             std::string_view(unit_inputs[u]) !=
                 std::string_view(reinterpret_cast<const char*>(
                                      summaries->used[u]->input.data()),
-                                 kHashSize)) {
+                                 k_HashSize)) {
           stale = true;
           return;
         }
@@ -156,7 +156,7 @@ std::expected<void, ReachabilityError> LoadReachability(
     }
     std::uint64_t total_source_bytes = 0;
     for (const auto& u : program.units) {
-      total_source_bytes += u->source->text.size();
+      total_source_bytes += u->source->m_Text.size();
     }
     if (auto cached_reach =
             DaemonLookupSummaryReach(summary_reach_file, summaries->secret)) {
@@ -184,10 +184,10 @@ std::expected<void, ReachabilityError> LoadReachability(
           }
           const std::string local_key(
               reinterpret_cast<const char*>(summaries->predict[u].data()),
-              kHashSize);
+              k_HashSize);
           const std::string std_key(
               reinterpret_cast<const char*>(summaries->std_predict[u].data()),
-              kHashSize);
+              k_HashSize);
           if (!summary_reach->units.contains(local_key)) {
             if (const auto found = std_reach->units.find(std_key);
                 found != std_reach->units.end()) {
@@ -211,13 +211,13 @@ std::expected<void, ReachabilityError> LoadReachability(
         }
         const std::string cur_key(
             reinterpret_cast<const char*>(summaries->predict[u].data()),
-            kHashSize);
+            k_HashSize);
         if (summary_reach->units.contains(cur_key)) {
           continue;
         }
         const std::string used_key(
             reinterpret_cast<const char*>(summaries->used[u]->predict.data()),
-            kHashSize);
+            k_HashSize);
         if (const auto found = summary_reach->units.find(used_key);
             found != summary_reach->units.end()) {
           summary_reach->units.emplace(cur_key, found->second);

@@ -60,7 +60,7 @@ SemaBailKind CSymbolTable::CheckLocalAbi(Unit& unit, const Function& f) {
           a.span);
     }
   }
-  return SemaBailKind::kNone;
+  return SemaBailKind::None;
   // H9.3d (D-C73, D-C366 lifted): a generic body form is one internal mangled
   // fn per instance (`f<T>` names one as a value, D-C369); its signature
   // crosses as C per instance, so a bare type parameter in it is refused at the
@@ -78,7 +78,7 @@ SemaBailKind CSymbolTable::CheckGenericExport(Unit& unit, const Function& f) {
           a.span);
     }
   }
-  return SemaBailKind::kNone;
+  return SemaBailKind::None;
 }
 // A C function's name is its linker symbol: ASCII C identifier only (no module
 // punctuation, no `$`, no non-ASCII, which a linker or header would mangle or
@@ -94,14 +94,14 @@ SemaBailKind CSymbolTable::RegisterFunction(Unit& unit, const Function& f) {
           f.c_abi == Function::CAbi::Extern,
           static_cast<size_t>(&f - unit.module.functions.data()),
           f.annotations);
-      bail != SemaBailKind::kNone) {
+      bail != SemaBailKind::None) {
     return bail;
   }
   if (f.c_abi != Function::CAbi::Export && !f.generics.empty()) {
     return FailNonThrowing(*unit.source, "E0609",
                            "a C function cannot be generic", f.span);
   }
-  return SemaBailKind::kNone;
+  return SemaBailKind::None;
 }
 
 SemaBailKind CSymbolTable::RegisterHydratedFunction(Unit& unit, size_t index) {
@@ -177,7 +177,7 @@ SemaBailKind CSymbolTable::Register(
     // stays a duplicate.
     if (twin_unit && found->second.unit && found->second.unit != &unit) {
       twins_.push_back({&unit, function, found->second});
-      return SemaBailKind::kNone;
+      return SemaBailKind::None;
     }
     return FailNonThrowing(*unit.source, "E0611",
                            "duplicate C symbol '" + name +
@@ -185,7 +185,7 @@ SemaBailKind CSymbolTable::Register(
                                found->second.module + ")",
                            span);
   }
-  return SemaBailKind::kNone;
+  return SemaBailKind::None;
 }
 // RF1.g (F-006): every signature is resolved now; a twin import must match the
 // first one exactly (convention, variadic, result, parameter types), else the
@@ -222,12 +222,12 @@ SemaBailKind CSymbolTable::CheckSignatures() const {
                     " (identical `extern C fn` declarations share one symbol)",
                 f.span);
           });
-      if (outcome.bail != SemaBailKind::kNone) {
+      if (outcome.bail != SemaBailKind::None) {
         return outcome.bail;
       }
     }
   }
-  return SemaBailKind::kNone;
+  return SemaBailKind::None;
 }
 
 }  // namespace Agni

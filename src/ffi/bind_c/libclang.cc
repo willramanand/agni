@@ -42,7 +42,7 @@ const LibClang* Libclang(std::string& error) {
       return true;
     }
     std::string os_error;
-    ToolLibrary handle(library, ToolLibrary::DialogMode::kSuppress, os_error);
+    ToolLibrary handle(library, ToolLibrary::DialogMode::Suppress, os_error);
     if (!handle) {
       s.error = "cannot load libclang " + library.string() + ": " + os_error;
       return true;

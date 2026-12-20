@@ -35,9 +35,9 @@ void CheckCall(std::string_view body, std::string_view method,
 void Reject(std::string_view body, std::string_view code,
             std::string_view message, size_t start, size_t end) {
   const auto program = CheckModule(body, true);
-  const auto& error = program.units[0]->source->diagnostics.at(0);
-  Require(error.code == code && error.message == message &&
-              error.span.start == start && error.span.end == end,
+  const auto& error = program.units[0]->source->m_Diagnostics.at(0);
+  Require(error.m_Code == code && error.m_Message == message &&
+              error.m_Span.m_Start == start && error.m_Span.end == end,
           "intrinsic diagnostic changed");
 }
 
@@ -45,7 +45,7 @@ void TestRejectedArrayBudget() {
   const auto valid = CheckModule("fn f(x:u8){let y=x.to_le_bytes();}");
   const auto rejected =
       CheckModule("fn f(x:u8){let y=x.to_le_bytes(7);}", true);
-  Require(rejected.units[0]->source->diagnostics.at(0).code == "E0127" &&
+  Require(rejected.units[0]->source->m_Diagnostics.at(0).m_Code == "E0127" &&
               valid.type_name_bytes_spent != 0 &&
               rejected.type_name_bytes_spent == valid.type_name_bytes_spent &&
               rejected.type_name_bytes_full == valid.type_name_bytes_full,

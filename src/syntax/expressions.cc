@@ -116,11 +116,11 @@ E Parser::ParseIfExpression(const Token& t) {
   auto match = make_expr();
   match->kind = Expr::Match;
   match->text = "if";
-  match->span.start = t.span.start;
+  match->span.m_Start = t.span.m_Start;
   auto then = make_match_arm();
   const size_t outer_locals = local_names_.size();
   if (Eat("let")) {
-    then->span.start = Peek().span.start;
+    then->span.m_Start = Peek().span.m_Start;
     match->text = "if let";
     if (LetNameForm()) {
       // D1120: `if let name = optional { a } else { b }`: the then arm binds
@@ -144,7 +144,7 @@ E Parser::ParseIfExpression(const Token& t) {
       return {};
     }
     match->args.push_back(std::move(cond));
-    then->span.start = Peek().span.start;
+    then->span.m_Start = Peek().span.m_Start;
   }
   ParseIfArm(*then);
   local_names_.resize(outer_locals);
@@ -162,7 +162,7 @@ E Parser::ParseIfExpression(const Token& t) {
              "no `else`");
     return {};
   }
-  otherwise->span.start = Take().span.start;
+  otherwise->span.m_Start = Take().span.m_Start;
   if (At("if")) {
     const auto word = Take();
     otherwise->expr = ParseIfExpression(word);
@@ -214,7 +214,7 @@ E Parser::ParseInterpolated(const Token& t) {
     scans_ = std::make_shared<InterpolationScans>();
   }
   size_t scan_end = 0;
-  if (!TryScanInterpolated(source_, t.span.start, &holes, 0, scans_.get(),
+  if (!TryScanInterpolated(source_, t.span.m_Start, &holes, 0, scans_.get(),
                            scan_end)) {
     stopped_ = true;
     return {};
@@ -228,14 +228,14 @@ E Parser::ParseInterpolated(const Token& t) {
     // level was O(size x depth)).
     std::string masked;
     std::vector<RawHoleMark> marks;
-    size_t at = t.span.start + 1;
+    size_t at = t.span.m_Start + 1;
     for (const auto& hole : holes) {
-      masked.append(source_.text, at, hole.open - at);
+      masked.append(source_.m_Text, at, hole.open - at);
       marks.push_back({masked.size(), hole.close + 1 - hole.open});
       masked += '\x01';
       at = hole.close + 1;
     }
-    masked.append(source_.text, at, t.span.end - at);
+    masked.append(source_.m_Text, at, t.span.end - at);
     if (static_cast<size_t>(std::count(masked.begin(), masked.end(), '\x01')) !=
         holes.size()) {
       Fail("E0007", "an interpolated raw text literal cannot hold U+0001",
@@ -244,7 +244,7 @@ E Parser::ParseInterpolated(const Token& t) {
     }
     std::string value;
     if (!TryDecodeRawMasked(
-            source_, Token{masked, {t.span.start + 1, t.span.end}, Token::kText},
+            source_, Token{masked, {t.span.m_Start + 1, t.span.end}, Token::kText},
             marks, value)) {
       stopped_ = true;
       return {};
@@ -258,11 +258,11 @@ E Parser::ParseInterpolated(const Token& t) {
       from = to + 1;
     }
   } else {
-    size_t at = t.span.start + 2;
+    size_t at = t.span.m_Start + 2;
     for (size_t i = 0; i <= holes.size(); ++i) {
       const size_t to = i < holes.size() ? holes[i].open : t.span.end - 1;
       const auto text = CollapseBraces(
-          std::string_view(source_.text).substr(at, to - at), true);
+          std::string_view(source_.m_Text).substr(at, to - at), true);
       // The segment's own span (quotes stand on `$"` / the braces): escape
       // errors point inside it, at the escape when no `{{` / `}}` collapsed.
       std::string decoded;
@@ -332,7 +332,7 @@ E Parser::ParseInterpolated(const Token& t) {
       // R5.9a: the raw `,alignment:format` text and its source range; a handler
       // target reads it (D614), any other use refuses it (D600).
       result->link_name =
-          source_.text.substr(hole.split, hole.close - hole.split);
+          source_.m_Text.substr(hole.split, hole.close - hole.split);
       result->field_indices = {hole.split, hole.close};
     }
     if (!segments[i + 1].empty()) {
@@ -373,7 +373,7 @@ E Parser::ParseAsyncClosure(const Token& async_tok) {
   }
   const auto fn_kw = Take();
   return ParseClosureLiteral(fn_kw, /*async_closure=*/true,
-                             /*span_start=*/async_tok.span.start);
+                             /*span_start=*/async_tok.span.m_Start);
 }
 
 E Parser::ParseClosureLiteral(const Token& t, bool async_closure,
@@ -425,7 +425,7 @@ E Parser::ParseClosureLiteral(const Token& t, bool async_closure,
   f.name = "$closure" + std::to_string(closure_count_++);
   f.span = t.span;
   if (span_start != SIZE_MAX) {
-    f.span.start = span_start;
+    f.span.m_Start = span_start;
   }
   f.closure = true;
   f.async_function = async_closure;
@@ -530,7 +530,7 @@ S Parser::ParseExpressionBody(Function& f, bool closure) {
     return {};
   }
   auto statement = make_stmt();
-  statement->span.start = Peek().span.start;
+  statement->span.m_Start = Peek().span.m_Start;
   const bool plain_void = f.result.form == Type::Named && !f.result.args &&
                           (f.result.name == "void" || f.result.name == "never");
   statement->kind = plain_void ? Stmt::Expression : Stmt::Return;
@@ -547,7 +547,7 @@ S Parser::ParseExpressionBody(Function& f, bool closure) {
   statement->span.end = end;
   auto b = make_stmt();
   b->kind = Stmt::Block;
-  b->span = {arrow.span.start, end};
+  b->span = {arrow.span.m_Start, end};
   b->statements.push_back(std::move(statement));
   f.expression_body = true;
   return b;

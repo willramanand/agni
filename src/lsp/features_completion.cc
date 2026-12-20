@@ -194,8 +194,8 @@ Json Server::Completion(Document& document, const Json& params) {
     }
     std::string root_module;
     for (const auto& unit : chosen.program->units) {
-      if (PathKey(fs::path(unit->source->path)) ==
-          PathKey(fs::path(chosen.source->path))) {
+      if (PathKey(fs::path(unit->source->m_Path)) ==
+          PathKey(fs::path(chosen.source->m_Path))) {
         root_module = unit->module.name;
       }
     }
@@ -235,9 +235,9 @@ Json Server::Completion(Document& document, const Json& params) {
       }
       std::string name =
           last == std::string::npos ? path : path.substr(last + 2);
-      if (where.start <= where.end && where.end <= text.size()) {
+      if (where.m_Start <= where.end && where.end <= text.size()) {
         const auto line =
-            std::string_view(text).substr(where.start, where.end - where.start);
+            std::string_view(text).substr(where.m_Start, where.end - where.m_Start);
         if (const auto as = line.rfind(" as "); as != std::string_view::npos) {
           auto alias = line.substr(as + 4);
           while (!alias.empty() && !IdentifierChar(alias.back())) {

@@ -31,7 +31,7 @@ struct ResolvedInterface
     std::map<std::string, Type> m_Arguments;
     std::vector<Type> m_InstanceArguments;
     bool m_LocalArgument = false;
-    SemaBailKind m_Bail = SemaBailKind::kNone;
+    SemaBailKind m_Bail = SemaBailKind::None;
 };
 
 // Resolve Self only when a missing argument actually defaults to it.

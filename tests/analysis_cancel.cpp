@@ -32,11 +32,11 @@ constexpr const char* entry_text = "module main;\n"
                                    "fn helper(): i32 { return 1; }\n"
                                    "fn main(): i32 { return helper(); }\n";
 Module parsed(Source& source) {
-    require(source.try_validate(), "the fixture validates");
+    require(source.TryValidate(), "the fixture validates");
     std::vector<Token> tokens;
     Module module;
     require(TryLex(source, tokens) && TryParse(source, tokens, module), "the fixture parses");
-    require(source.diagnostics.empty(), "the fixture parses");
+    require(source.m_Diagnostics.empty(), "the fixture parses");
     return module;
 }
 void non_throwing_polls() {
@@ -53,7 +53,7 @@ void non_throwing_polls() {
 template <typename Body> bool cancels(Body&& body) {
     ClearThreadBail();
     body();
-    const bool cancelled = CurrentThreadBail() == ThreadBailKind::kCancelled;
+    const bool cancelled = CurrentThreadBail() == ThreadBailKind::Cancelled;
     ClearThreadBail();
     return cancelled;
 }
@@ -76,7 +76,7 @@ void checker_polls() {
     flag.store(true);
     require(cancels([&] { check(program, false); }),
             "checking stops a cancelled analysis at its first declaration");
-    require(source.diagnostics.empty(), "cancellation reports nothing");
+    require(source.m_Diagnostics.empty(), "cancellation reports nothing");
 }
 } // namespace
 int main() {

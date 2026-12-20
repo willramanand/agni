@@ -24,11 +24,11 @@ void record_rule_failure(Checker& checker, Source& source, diagnostic_rules::Rul
                          std::initializer_list<diagnostic_rules::LocalOrigin> origins = {}) {
     auto diagnostic = diagnostic_rules::error(source, rule, span, std::move(message),
                                               std::move(operation), std::move(note));
-    auto& facts = *diagnostic.facts;
-    facts.place = std::move(place);
+    auto& facts = *diagnostic.m_Facts;
+    facts.m_Place = std::move(place);
     for (const auto& item : origins) {
-        if (item.span.start < item.span.end && item.span.end <= source.text.size()) {
-            facts.origin.push_back({item.role, source.locate(item.span), item.message});
+        if (item.span.m_Start < item.span.end && item.span.end <= source.m_Text.size()) {
+            facts.m_Origin.push_back({item.role, source.Locate(item.span), item.message});
         }
     }
     checker.record_stop(source, std::move(diagnostic));
@@ -417,9 +417,9 @@ void Checker::for_in_form(Stmt& st, size_t at, const std::optional<Type>& told) 
     auto step = make_stmt();
     step->kind = Stmt::IfLet;
     const bool wrap_body = enumerating || element->destructure || !tail_parts.empty();
-    const std::string iter_item = wrap_body ? (view_name + "$it") : element->name.str();
+    const std::string iter_item = wrap_body ? (view_name + "$it") : element->name.Str();
     step->name = iter_item;
-    step->span = {element->span.start, user->span.end};
+    step->span = {element->span.m_Start, user->span.end};
     auto name = make_expr();
     name->kind = Expr::Name;
     name->text = view_name;
@@ -505,24 +505,24 @@ void Checker::reject_ignored_result(const Stmt& st,
     // Only written statements accept prefixes. Do not discard a Linear payload
     // or turn a synthetic match, yield or expression body into a statement.
     if (current_function && !current_function->expression_body && !st.if_let_pattern &&
-        span.start < span.end && span.end <= s.text.size() &&
-        (match || s.text[span.end - 1] == ';')) {
+        span.m_Start < span.end && span.end <= s.m_Text.size() &&
+        (match || s.m_Text[span.end - 1] == ';')) {
         const auto hash =
-            program.check_index ? program.check_index->EditHash(s) : sha256_hex(s.text);
+            program.check_index ? program.check_index->EditHash(s) : sha256_hex(s.m_Text);
         const auto offer = [&](std::string title, std::string prefix,
                                std::optional<size_t> close = {}) {
             if (close) {
-                if (*close <= span.start || *close >= span.end) {
+                if (*close <= span.m_Start || *close >= span.end) {
                     return;
                 }
                 prefix += '(';
             }
-            auto& fix = diagnostic.facts->reviews.emplace_back(std::move(title), s.path, hash);
-            fix.edits.push_back({{span.start, span.start}, prefix});
+            auto& fix = diagnostic.m_Facts->m_Reviews.emplace_back(std::move(title), s.m_Path, hash);
+            fix.m_Edits.push_back({{span.m_Start, span.m_Start}, prefix});
             if (close) {
-                fix.edits.push_back({{*close, *close}, ")"});
-            } else if (match && s.text[span.end - 1] != ';') {
-                fix.edits.push_back({{span.end, span.end}, ";"});
+                fix.m_Edits.push_back({{*close, *close}, ")"});
+            } else if (match && s.m_Text[span.end - 1] != ';') {
+                fix.m_Edits.push_back({{span.end, span.end}, ";"});
             }
         };
         // Consult the same direct wraps as try, without emitting a second
@@ -763,7 +763,7 @@ bool Checker::statement(Stmt& st, bool own_scope) {
             }
         }
         for (size_t i = 0; i < st.statements.size(); ++i) {
-            if (st.for_in && i == 0 && !st.statements[0]->name.starts_with("$a")) {
+            if (st.for_in && i == 0 && !st.statements[0]->name.StartsWith("$a")) {
                 const auto iter_hint = hint(st.statements[0]->expr->args[0]->args[0]);
                 if (aborted()) {
                     return false;
@@ -1128,7 +1128,7 @@ bool Checker::statement(Stmt& st, bool own_scope) {
                         st.place->span);
                     return false;
                 }
-                if (root->kind == Expr::Name && root->link_name.starts_with("crux_static_")) {
+                if (root->kind == Expr::Name && root->link_name.StartsWith("crux_static_")) {
                     // H4.3 (spec 4): no `static mut`; T's own API mutates it.
                     fail_nonthrowing(
                         s, "E0862",
@@ -1149,7 +1149,7 @@ bool Checker::statement(Stmt& st, bool own_scope) {
         if (st.op != "=") {
             auto bin = make_expr();
             bin->kind = Expr::Binary;
-            bin->text = st.op.substr(0, st.op.size() - 1);
+            bin->text = st.op.Substr(0, st.op.Size() - 1);
             bin->span = st.span;
             auto name = make_expr();
             name->kind = Expr::PlaceValue;
@@ -1319,7 +1319,7 @@ bool Checker::statement(Stmt& st, bool own_scope) {
                 return false;
             }
         }
-        if (!st.label.empty()) {
+        if (!st.label.Empty()) {
             for (const auto& frame : loop_breaks) {
                 if (frame.label == st.label) {
                     fail_nonthrowing(
@@ -1354,7 +1354,7 @@ bool Checker::statement(Stmt& st, bool own_scope) {
         const bool used = loop_breaks.back().label_used;
         loop_breaks.pop_back();
         loop_pop.active = false;
-        if (!st.label.empty() && !used) {
+        if (!st.label.Empty() && !used) {
             fail_nonthrowing(s, "E0912",
                              "label '" + st.label +
                                  "' is never used; remove it or name it in a 'break' / 'continue'",
@@ -1498,7 +1498,7 @@ bool Checker::statement(Stmt& st, bool own_scope) {
             st.const_for->prefix_types = std::move(resolved_prefixes);
             st.const_for->field_type = fn_type;
             st.expr->type = Type{"void"};
-            if (!st.label.empty()) {
+            if (!st.label.Empty()) {
                 for (const auto& frame : loop_breaks) {
                     if (frame.label == st.label) {
                         fail_nonthrowing(
@@ -1545,7 +1545,7 @@ bool Checker::statement(Stmt& st, bool own_scope) {
             const bool used = loop_breaks.back().label_used;
             loop_breaks.pop_back();
             loop_scope_guard.active = false;
-            if (!st.label.empty() && !used) {
+            if (!st.label.Empty() && !used) {
                 fail_nonthrowing(
                     s, "E0912",
                     "label '" + st.label +
@@ -1687,7 +1687,7 @@ bool Checker::statement(Stmt& st, bool own_scope) {
         }
         st.const_for->target_type = target;
         st.expr->type = Type{"void"};
-        if (!st.label.empty()) {
+        if (!st.label.Empty()) {
             for (const auto& frame : loop_breaks) {
                 if (frame.label == st.label) {
                     fail_nonthrowing(
@@ -1744,7 +1744,7 @@ bool Checker::statement(Stmt& st, bool own_scope) {
             const bool used = loop_breaks.back().label_used;
             loop_breaks.pop_back();
             loop_scope_guard.active = false;
-            if (!st.label.empty() && !used) {
+            if (!st.label.Empty() && !used) {
                 fail_nonthrowing(
                     s, "E0912",
                     "label '" + st.label +
@@ -1802,7 +1802,7 @@ bool Checker::statement(Stmt& st, bool own_scope) {
             const bool used = loop_breaks.back().label_used;
             loop_breaks.pop_back();
             loop_scope_guard.active = false;
-            if (!st.label.empty() && !used) {
+            if (!st.label.Empty() && !used) {
                 fail_nonthrowing(
                     s, "E0912",
                     "label '" + st.label +
@@ -1964,7 +1964,7 @@ bool Checker::statement(Stmt& st, bool own_scope) {
         const bool used = loop_breaks.back().label_used;
         loop_breaks.pop_back();
         loop_scope_guard.active = false;
-        if (!st.label.empty() && !used) {
+        if (!st.label.Empty() && !used) {
             fail_nonthrowing(
                 s, "E0912",
                 "label '" + st.label +
@@ -1982,7 +1982,7 @@ bool Checker::statement(Stmt& st, bool own_scope) {
             fail_nonthrowing(s, "E0105", "break/continue requires an enclosing loop", st.span);
             return false;
         }
-        if (st.label.empty()) {
+        if (st.label.Empty()) {
             if (defer_depth > 0 && loop_breaks.size() <= defer_loop_floor) {
                 fail_nonthrowing(s, "E0106", "break/continue cannot leave a `defer`", st.span);
                 return false;

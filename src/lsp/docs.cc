@@ -31,7 +31,7 @@ const Docs::Entry& Docs::LookupEntry(const std::string& text,
   }
   const auto line = static_cast<size_t>(
       std::upper_bound(begin.begin(), begin.end(),
-                       std::min(declaration.start, text.size())) -
+                       std::min(declaration.m_Start, text.size())) -
       begin.begin() - 1);
   auto [at, inserted] = found_.try_emplace({&text, line});
   if (!inserted) {

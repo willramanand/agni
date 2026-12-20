@@ -119,12 +119,12 @@ std::optional<Type> Checker::infer_literal(E& e, const std::optional<Type>& expe
     Structure* generic =
         variant_of ? nullptr : FindTemplate(program, unit, e->text, &owner).first;
     // A re-export in an incomplete std::ops overlay cannot redirect range syntax.
-    if (e->text == range_alias || e->text == inclusive_range_alias) {
-        const auto role = e->text == range_alias ? LangItem::Range : LangItem::RangeInclusive;
+    if (e->text == k_RangeAlias || e->text == k_InclusiveRangeAlias) {
+        const auto role = e->text == k_RangeAlias ? LangItem::Range : LangItem::RangeInclusive;
         if (!program.is_lang_item(role, generic)) {
             fail_nonthrowing(
                 s, "E0801",
-                "missing shipped lang item '" + std::string(lang_item_spec(role).name()) + "'",
+                "missing shipped lang item '" + std::string(LangItemSpec(role).Name()) + "'",
                 e->span);
             return {};
         }
@@ -235,7 +235,7 @@ std::optional<Type> Checker::infer_literal(E& e, const std::optional<Type>& expe
                     "(move them in with `fn [move x, ..]`)",
                 "pass-closure",
                 "Pass a closure whose captures own their data for the lifetime of the task.");
-            diagnostic.facts->place = shape.generics[i].name;
+            diagnostic.m_Facts->m_Place = shape.generics[i].name;
             record_stop(s, std::move(diagnostic));
             return {};
         }
@@ -686,7 +686,7 @@ void Checker::validate_qualification(const E& e) {
                 if (path.size() < e->text.size() && !e->type_args->empty()) {
                     const auto member = e->text.substr(path.size() + 1);
                     const auto where = IdentifierSpan(
-                        s.text, {e->type_args->back().span.end, e->span.end}, member);
+                        s.m_Text, {e->type_args->back().span.end, e->span.end}, member);
                     fail_nonthrowing(s, "E0100",
                                      "unknown member '" + member + "' on type '" + path + "'",
                                      where.end ? where : at);
@@ -935,7 +935,7 @@ std::pair<Module*, std::string> Checker::qualified(const std::string& name, Span
         ProbeName(program, unit, scopes, symbols_, name);
         if (alias == "memory" && dot != std::string::npos &&
             MemoryLayoutQuery(std::string_view(name).substr(dot + 1))) {
-            const auto at = IdentifierSpan(s.text, span, alias);
+            const auto at = IdentifierSpan(s.m_Text, span, alias);
             record_stop(s, diagnostic_rules::with_subject(
                                s, "E0110",
                                "unknown module alias 'memory': add `import std::memory;`",
@@ -1597,7 +1597,7 @@ bool Checker::std_module_defines(std::string_view std_module, std::string_view o
     } else {
         std::string relative(std_module);
         std::replace(relative.begin(), relative.end(), '.', '/');
-        text = shipped_std_text(relative + ".agni");
+        text = ShippedStdText(relative + ".agni");
     }
     std::string head = "fn ";
     head += owner;

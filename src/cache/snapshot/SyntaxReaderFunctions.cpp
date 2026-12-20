@@ -164,8 +164,8 @@ void AstDecoder::ReadFunction(Function& f) {
   f.c_abi = static_cast<Function::CAbi>(cabi_raw);
   f.reflect_slot = r.ReadU8();
   f.builtin_slot = r.ReadU8();
-  if (r.failed_ || f.reflect_slot > reflect_items.size() ||
-      f.builtin_slot > builtin_roles.size()) {
+  if (r.failed_ || f.reflect_slot > k_ReflectItems.size() ||
+      f.builtin_slot > k_BuiltinRoles.size()) {
     r.Fail();
     return;
   }

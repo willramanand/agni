@@ -322,9 +322,9 @@ std::vector<Candidate> ConformanceCandidates(const Analysis& analysis,
     for (const auto& [path, where] : analysis.imports) {
       auto binding = path.substr(
           path.rfind("::") == std::string::npos ? 0 : path.rfind("::") + 2);
-      if (where.end <= analysis.source->text.size()) {
+      if (where.end <= analysis.source->m_Text.size()) {
         const auto line =
-            analysis.source->text.substr(where.start, where.end - where.start);
+            analysis.source->m_Text.substr(where.m_Start, where.end - where.m_Start);
         if (const auto as = line.rfind(" as "); as != std::string::npos) {
           auto alias = line.substr(as + 4);
           while (!alias.empty() && !IdentifierChar(alias.back())) {
@@ -493,8 +493,8 @@ std::vector<Candidate> AnnotationCandidates(const Program& program,
     }
     auto described = describe(owner, st);
     std::string doc =
-        described.declaration.end > described.declaration.start && owner.source
-            ? docs(owner.source->text, described.declaration)
+        described.declaration.end > described.declaration.m_Start && owner.source
+            ? docs(owner.source->m_Text, described.declaration)
             : std::string{};
     out.push_back({label,
                    kStructItem,

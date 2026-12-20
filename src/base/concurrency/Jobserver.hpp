@@ -6,49 +6,55 @@
 #include <optional>
 #include <vector>
 
-namespace Agni {
+namespace Agni
+{
 
 // Kernel-reclaimable per-slot file-lock jobserver (`LockFileEx` on Windows,
 // `flock` on POSIX). Holding threads/processes acquire up to `wanted` exclusive
 // non-blocking locks on `slot-<k>.lock` files; abnormal termination (`SIGKILL`,
 // `TerminateProcess`, crash) lets the OS kernel reclaim every lock immediately
 // without leaking slots.
-class Jobserver {
- public:
-  Jobserver(std::filesystem::path dir, std::size_t capacity,
-            bool custom_cap = false);
-  ~Jobserver();
-  Jobserver(const Jobserver&) = delete;
-  Jobserver& operator=(const Jobserver&) = delete;
+class Jobserver
+{
+public:
+    Jobserver(std::filesystem::path dir, std::size_t capacity, bool customCap = false);
+    ~Jobserver();
+    Jobserver(const Jobserver&) = delete;
+    auto operator=(const Jobserver&) -> Jobserver& = delete;
 
-  std::size_t Capacity() const noexcept;
-  bool Enabled() const noexcept;
-  bool CustomCapacity() const noexcept;
-  std::optional<std::size_t> TryAcquireOne();
-  void ReleaseOne(std::size_t slot);
+    [[nodiscard]]
+    auto Capacity() const noexcept -> std::size_t;
+    [[nodiscard]]
+    auto Enabled() const noexcept -> bool;
+    [[nodiscard]]
+    auto CustomCapacity() const noexcept -> bool;
+    auto TryAcquireOne() -> std::optional<std::size_t>;
+    void ReleaseOne(std::size_t slot);
 
- private:
-  friend class JobserverSlot;
-  struct Impl;
-  std::unique_ptr<Impl> impl_;
+private:
+    friend class JobserverSlot;
+    struct Impl;
+    std::unique_ptr<Impl> m_Impl;
 };
 
-class JobserverSlot {
- public:
-  explicit JobserverSlot(std::size_t wanted);
-  JobserverSlot(Jobserver& server, std::size_t wanted);
-  ~JobserverSlot();
-  JobserverSlot(const JobserverSlot&) = delete;
-  JobserverSlot& operator=(const JobserverSlot&) = delete;
+class JobserverSlot
+{
+public:
+    explicit JobserverSlot(std::size_t wanted);
+    JobserverSlot(Jobserver& server, std::size_t wanted);
+    ~JobserverSlot();
+    JobserverSlot(const JobserverSlot&) = delete;
+    auto operator=(const JobserverSlot&) -> JobserverSlot& = delete;
 
-  std::size_t Count() const noexcept;
+    [[nodiscard]]
+    auto Count() const noexcept -> std::size_t;
 
- private:
-  Jobserver* server_ = nullptr;
-  std::vector<std::size_t> held_;
-  std::size_t fallback_count_ = 0;
+private:
+    Jobserver* m_Server = nullptr;
+    std::vector<std::size_t> m_Held;
+    std::size_t m_FallbackCount = 0;
 };
 
-Jobserver& DefaultJobserver();
+auto DefaultJobserver() -> Jobserver&;
 
-}  // namespace Agni
+} // namespace Agni

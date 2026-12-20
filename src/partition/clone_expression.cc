@@ -313,7 +313,7 @@ E Instantiator::Clone(const Expr& e) {
     ordering_compare_ = e.args[0].get();
     auto inner = Clone(*e.args[0]);
     ordering_compare_ = nullptr;
-    if (inner->link_name.starts_with(
+    if (inner->link_name.StartsWith(
             "crux_bound$")) {  // a scalar T: kept for here
       return BuiltinOperator(inner, test->second, true);
     }

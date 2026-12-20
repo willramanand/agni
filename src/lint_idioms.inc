@@ -4,13 +4,13 @@ bool enabled(Idiom rule) const {
     return rules.policy.settings[static_cast<size_t>(rule)].level != LintLevel::Off;
 }
 bool comment_in(Span span) const {
-    const auto it = std::lower_bound(index.comments.begin(), index.comments.end(), span.start,
+    const auto it = std::lower_bound(index.comments.begin(), index.comments.end(), span.m_Start,
                                      [](Span c, size_t pos) { return c.end <= pos; });
-    return it != index.comments.end() && it->start < span.end;
+    return it != index.comments.end() && it->m_Start < span.end;
 }
 void suggest(Idiom id, Span span, Span site, std::string message,
              std::optional<std::string> edit = {}, Span related = {}) {
-    if (span.start >= span.end || span.end > source.text.size() || is_inactive(span)) {
+    if (span.m_Start >= span.end || span.end > source.m_Text.size() || is_inactive(span)) {
         return;
     }
     const auto& rule = idiom_rule(id);
@@ -19,15 +19,15 @@ void suggest(Idiom id, Span span, Span site, std::string message,
         return;
     }
     Diagnostic d;
-    d.span = span;
-    d.message = std::move(message);
+    d.m_Span = span;
+    d.m_Message = std::move(message);
     if (edit && !comment_in(span)) {
-        d.fix = std::move(edit);
+        d.m_Fix = std::move(edit);
     }
-    if (related.start < related.end) {
-        d.related.emplace_back(source.locate(related), "related branch or operation");
+    if (related.m_Start < related.end) {
+        d.m_Related.emplace_back(source.Locate(related), "related branch or operation");
     }
-    d.facts.emplace(rule.kind, rule.name, "lint");
+    d.m_Facts.emplace(rule.kind, rule.name, "lint");
     rules.report(std::move(d), rule, level, site, current_fn_span);
 }
 static bool simple_value(const Expr& e) {
@@ -43,7 +43,7 @@ static bool plain_condition(const Expr& e) {
     if (e.kind == Expr::Name) {
         return e.symbol >= 0;
     }
-    if (e.kind != Expr::Binary || e.args.size() != 2 || !e.link_name.empty()) {
+    if (e.kind != Expr::Binary || e.args.size() != 2 || !e.link_name.Empty()) {
         return false;
     }
     const auto& a = *e.args[0];
@@ -104,7 +104,7 @@ bool visible_method(std::string_view method, std::optional<const Function*>& cac
 }
 void length_test(const Expr& e, Span site) {
     if (e.kind != Expr::Binary || !enabled(Idiom::len_zero) || e.args.size() != 2 ||
-        !e.link_name.empty() || !(e.type == Type{"bool"})) {
+        !e.link_name.Empty() || !(e.type == Type{"bool"})) {
         return;
     }
     const bool reversed = e.args[0]->kind == Expr::Integer;
@@ -164,7 +164,7 @@ void guards(const Stmt& st, const Stmt* next) {
     if (enabled(Idiom::needless_bool_return) && yes && no && yes->kind == Expr::Boolean &&
         no->kind == Expr::Boolean && yes->text != no->text && enclosing->result == Type{"bool"} &&
         yes->type == enclosing->result && no->type == enclosing->result) {
-        const Span whole{st.span.start, st.otherwise ? st.span.end : alternate->span.end};
+        const Span whole{st.span.m_Start, st.otherwise ? st.span.end : alternate->span.end};
         const auto operand = text_of(source, cond.span);
         const auto original = text_of(source, whole);
         std::optional<std::string> edit;
@@ -375,7 +375,7 @@ static const Expr* addend(const Stmt* st) {
     if (!st || st->kind != Stmt::Assign || st->op != "+=" || !st->place ||
         st->place->kind != Expr::Name || st->place->symbol < 0 || !st->place->type.integer() ||
         !st->expr || st->expr->kind != Expr::Binary || st->expr->text != "+" ||
-        !st->expr->link_name.empty() || st->expr->args.size() != 2 ||
+        !st->expr->link_name.Empty() || st->expr->args.size() != 2 ||
         st->expr->args.front()->kind != Expr::PlaceValue) {
         return nullptr;
     }
@@ -469,7 +469,7 @@ void while_range(const Stmt& counter, const Stmt& loop) {
         limit.symbol == counter.symbol || !bound_value(addend(first.get()), counter.symbol) ||
         first->place->symbol == limit.symbol || first->place->symbol == counter.symbol ||
         !unit_step(last.get(), counter.symbol) || !use || use->last > loop.span.end ||
-        used_in_inactive_block(counter.name.str())) {
+        used_in_inactive_block(counter.name.Str())) {
         return;
     }
     suggest(Idiom::manual_while_range, loop.span, counter.span,
@@ -583,8 +583,8 @@ void boolean_runs(const Expr& call, Span statement) {
     const auto literal = [&](size_t i) {
         const auto& e = *call.args[i];
         return e.kind == Expr::Boolean && e.type == Type{"bool"} &&
-               e.span.start >= call.span.start && e.span.end <= call.span.end &&
-               e.span.start < e.span.end && text_of(source, e.span) == e.text;
+               e.span.m_Start >= call.span.m_Start && e.span.end <= call.span.end &&
+               e.span.m_Start < e.span.end && text_of(source, e.span) == e.text;
     };
     for (size_t i = 0; i < call.args.size();) {
         const size_t first = i++;
@@ -612,7 +612,7 @@ void boolean_runs(const Expr& call, Span statement) {
             const auto& p = f.parameters[j];
             if (p.type != Type{"bool"} || p.name.empty() || p.name == "_" ||
                 p.name.starts_with('$') ||
-                (j > first && call.args[j - 1]->span.end > call.args[j]->span.start)) {
+                (j > first && call.args[j - 1]->span.end > call.args[j]->span.m_Start)) {
                 named = false;
                 break;
             }
@@ -625,7 +625,7 @@ void boolean_runs(const Expr& call, Span statement) {
             continue;
         }
         suggest(Idiom::adjacent_boolean_arguments,
-                {call.args[first]->span.start, call.args[i - 1]->span.end}, statement,
+                {call.args[first]->span.m_Start, call.args[i - 1]->span.end}, statement,
                 "consecutive boolean literals set these flags in " + f.name + ": " + flags +
                     ". Consider a named operation or an options type",
                 {}, target->owner == &unit ? f.parameters[first].span : Span{});

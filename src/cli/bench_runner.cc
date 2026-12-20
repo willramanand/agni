@@ -47,12 +47,12 @@ std::expected<std::vector<BenchEntry>, cp::Error> ListBenchEntries(
         cp::Error("PKG0010", "bench binary did not list its benches: " +
                                  listing.error()));
   }
-  if (listing->exit_code) {
+  if (listing->m_ExitCode) {
     return std::unexpected(cp::Error(
-        "PKG0010", "bench binary did not list its benches: " + listing->err));
+        "PKG0010", "bench binary did not list its benches: " + listing->m_Err));
   }
   std::vector<BenchEntry> entries;
-  std::istringstream lines(listing->out);
+  std::istringstream lines(listing->m_Out);
   for (std::string line; std::getline(lines, line);) {
     if (!line.empty() && line.back() == '\r') {
       line.pop_back();
@@ -86,12 +86,12 @@ std::expected<BenchSampleRun, cp::Error> RunBenchProcess(const fs::path& binary,
         "PKG0010", "bench #" + std::to_string(index) + " failed: " +
                        res.error()));
   }
-  if (res->exit_code != 0) {
+  if (res->m_ExitCode != 0) {
     return std::unexpected(cp::Error(
-        "PKG0010", "bench #" + std::to_string(index) + " failed: " + res->err));
+        "PKG0010", "bench #" + std::to_string(index) + " failed: " + res->m_Err));
   }
   BenchSampleRun out;
-  std::istringstream lines(res->out);
+  std::istringstream lines(res->m_Out);
   for (std::string line; std::getline(lines, line);) {
     if (!line.empty() && line.back() == '\r') {
       line.pop_back();
@@ -166,8 +166,8 @@ std::expected<int, cp::Error> RunBenchmarks(
     return built;
   }
   if (!report.json && report.compiler) {
-    Relay(std::cout, report.compiler->out);
-    Relay(std::cerr, report.compiler->err);
+    Relay(std::cout, report.compiler->m_Out);
+    Relay(std::cerr, report.compiler->m_Err);
   }
   report.compiler.reset();
   const auto all = ListBenchEntries(binary);
@@ -226,7 +226,7 @@ std::expected<int, cp::Error> RunBenchmarks(
     BenchCaseResult row{b.module, b.name, n,   run.iters, med,
                         p95,      min_v,  mad, cw,        mbps};
     if (cw < 0.9 && !report.json) {
-      std::cerr << Agni::tool_name << ": warning: bench " << b.module
+      std::cerr << Agni::k_ToolName << ": warning: bench " << b.module
                 << "::" << b.name << " cpu/wall = " << cw
                 << " (< 0.9, possible machine contention)\n";
     }

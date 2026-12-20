@@ -453,7 +453,7 @@ std::vector<std::optional<State>> BorrowChecker::oracle_pass(
   BorrowFacts* facts = borrow_facts_sink();
   const size_t moves = facts ? facts->moves.size() : 0;
   const size_t uses = facts ? facts->uses.size() : 0;
-  const size_t diagnostics = source.diagnostics.size();
+  const size_t diagnostics = source.m_Diagnostics.size();
   const auto counters = std::tuple(
       forward_runs, forward_steps, forward_scans, prune_scans, end_locals,
       phase2_runs, validations, exit_hits, exit_misses, revive_count(), scope);
@@ -499,8 +499,8 @@ std::vector<std::optional<State>> BorrowChecker::oracle_pass(
       missed = true;
     } else if (borrow_abort() == BorrowAbort::stopped) {
       entries.clear();
-      if (source.diagnostics.size() > diagnostics &&
-          source.diagnostics.back().code == "E9000") {
+      if (source.m_Diagnostics.size() > diagnostics &&
+          source.m_Diagnostics.back().m_Code == "E9000") {
         // Internal error propagates with recorded diagnostics intact.
         return entries;
       }
@@ -516,9 +516,9 @@ std::vector<std::optional<State>> BorrowChecker::oracle_pass(
            phase2_runs, validations, exit_hits, exit_misses, revive_count(),
            scope) = counters;
   region_checks = true;
-  source.diagnostics.erase(
-      source.diagnostics.begin() + static_cast<std::ptrdiff_t>(diagnostics),
-      source.diagnostics.end());
+  source.m_Diagnostics.erase(
+      source.m_Diagnostics.begin() + static_cast<std::ptrdiff_t>(diagnostics),
+      source.m_Diagnostics.end());
   if (facts) {
     facts->moves.erase(
         facts->moves.begin() + static_cast<std::ptrdiff_t>(moves),

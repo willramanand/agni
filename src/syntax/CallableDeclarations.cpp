@@ -76,7 +76,7 @@ bool Parser::ParseGlobalDeclaration(Module& m, Function& f,
     // H4.3 (spec 12 rule 8): `[pub] static NAME: T = init;`, one global
     // the program shares; T Share + constant init are checked (E0862).
     GlobalDeclaration global;
-    global.span.start = declaration_start;
+    global.span.m_Start = declaration_start;
     Take();
     global.is_static = true;
     global.per_thread = per_thread;
@@ -107,7 +107,7 @@ bool Parser::ParseGlobalDeclaration(Module& m, Function& f,
   }
   if (At("var") || At("let")) {
     GlobalDeclaration global;
-    global.span.start = declaration_start;
+    global.span.m_Start = declaration_start;
     global.mutable_binding = Take().text == "var";
     global.public_symbol = f.public_symbol;
     global.target_conditions = std::move(f.target_conditions);
@@ -196,7 +196,7 @@ void Parser::ParseConformanceStatement(Module& m, const Function& f) {
   if (stopped_) {
     return;
   }
-  const Span target_span{start.start, tokens_[position_ - 1].span.end};
+  const Span target_span{start.m_Start, tokens_[position_ - 1].span.end};
   if (!Eat("impl")) {
     Fail("E0003", "expected function or constant declaration", start);
     return;
@@ -218,7 +218,7 @@ void Parser::ParseConformanceStatement(Module& m, const Function& f) {
     return;
   }
   if (m.conformances.size() == first + 1) {
-    m.conformances[first].statement_span = {start.start, semi.span.end};
+    m.conformances[first].statement_span = {start.m_Start, semi.span.end};
   }
 }
 
@@ -333,7 +333,7 @@ void Parser::ParseFunctionDeclaration(Module& m, Function& f,
   } else if (definition_qualifiers) {
     Fail("E0003",
          "define functions inside their module; members use 'Type.member'",
-         {f.span.start, tokens_[position_ - 1].span.end});
+         {f.span.m_Start, tokens_[position_ - 1].span.end});
     return;
   }
   if (At(".") || At("::")) {

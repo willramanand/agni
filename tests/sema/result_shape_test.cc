@@ -38,7 +38,7 @@ void TestResultShape() {
     }
     (void)ResolveResultShape(program, root, result, {});
   }
-  bool deferred = CurrentThreadBail() == ThreadBailKind::kDeferred;
+  bool deferred = CurrentThreadBail() == ThreadBailKind::Deferred;
   ClearThreadBail();
   Require(deferred && worker.effect_scope_depth == 0 && worker.miss_request &&
               worker.miss_request->kind ==
@@ -59,7 +59,7 @@ void TestResultShape() {
     const ScopedWorkerContext scope(worker);
     (void)ResolveResultShape(program, lib, result, {});
   }
-  deferred = CurrentThreadBail() == ThreadBailKind::kDeferred;
+  deferred = CurrentThreadBail() == ThreadBailKind::Deferred;
   ClearThreadBail();
   Require(deferred && worker.defer_non_instance && !worker.miss_request &&
               shape.import_phase == Program::phase_bodies,

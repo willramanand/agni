@@ -207,8 +207,8 @@ void AstReader::ReadGenericParam(GenericParam& g) {
       fixups->value_requirements.push_back({site, std::move(unit)});
     } else {
       site->unit = ResolveUnit(unit);
-      if (!site->unit || site->span.start >= site->span.end ||
-          site->span.end > site->unit->source->text.size()) {
+      if (!site->unit || site->span.m_Start >= site->span.end ||
+          site->span.end > site->unit->source->m_Text.size()) {
         r.Fail();
         return;
       }

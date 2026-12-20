@@ -106,19 +106,19 @@ bool CheckSourceReuse() {
   summaries.Index();
   const Agni::BodySkips& loader = summaries;
   const auto spans = loader.SkippedBodies(source);
-  if (spans.size() != 2 || spans[0].start != 1 || spans[0].end != 4 ||
-      spans[1].start != 5 || spans[1].end != 7)
+  if (spans.size() != 2 || spans[0].m_Start != 1 || spans[0].end != 4 ||
+      spans[1].m_Start != 5 || spans[1].end != 7)
     return false;
   summaries.loaded.units.clear();
   summaries.Index();
   const auto fallback = loader.SkippedBodies(source);
-  if (fallback.size() != 1 || fallback.front().start != 2 ||
+  if (fallback.size() != 1 || fallback.front().m_Start != 2 ||
       fallback.front().end != 3)
     return false;
   loader.ForgetSource(source);
   if (!summaries.source_keys.empty() || !summaries.std_source_keys.empty())
     return false;
-  source.text[0] = 'A';
+  source.m_Text[0] = 'A';
   return loader.SkippedBodies(source).empty();
 }
 
@@ -140,13 +140,13 @@ bool CheckLazyBodies() {
       Agni::current_ast_arena != outer)
     return false;
   fn.summary_skipped = false;
-  source.text[47] = ')';
+  source.m_Text[47] = ')';
   if (summaries.EnterUnit(program, 0, Agni::ParseLazyBody)) return false;
   if (!fn.lazy_body.end || summaries.lazy_parsed ||
-      !source.diagnostics.empty() || !source.warnings.empty() ||
+      !source.m_Diagnostics.empty() || !source.m_Warnings.empty() ||
       Agni::current_ast_arena != outer)
     return false;
-  source.text[47] = 'x';
+  source.m_Text[47] = 'x';
   if (!summaries.EnterUnit(program, 0, Agni::ParseLazyBody)) return false;
   if (!summaries.EnterUnit(program, 0, Agni::ParseLazyBody)) return false;
   return !fn.lazy_body.end && summaries.lazy_parsed == 1 &&

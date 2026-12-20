@@ -22,183 +22,204 @@
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
-#include <windows.h>  // IWYU pragma: keep
+#include <windows.h> // IWYU pragma: keep
 #else
 #include <unistd.h>
 #endif
 
-namespace Agni {
+namespace Agni
+{
 
 #ifdef _WIN32
-namespace {
-std::expected<std::wstring, std::string> ToWide(std::string_view text) {
-  if (text.empty()) {
-    return std::wstring{};
-  }
-  const int count = MultiByteToWideChar(
-      CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0);
-  if (count == 0) {
-    return std::unexpected(
-        std::error_code(static_cast<int>(GetLastError()), std::system_category())
-            .message());
-  }
-  std::wstring result(static_cast<std::size_t>(count), L'\0');
-  if (!MultiByteToWideChar(CP_UTF8, 0, text.data(),
-                           static_cast<int>(text.size()), result.data(),
-                           count)) {
-    return std::unexpected(
-        std::error_code(static_cast<int>(GetLastError()), std::system_category())
-            .message());
-  }
-  return result;
+namespace
+{
+auto ToWide(std::string_view text) -> std::expected<std::wstring, std::string>
+{
+    if (text.empty())
+    {
+        return std::wstring{};
+    }
+    const int k_Count = MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0);
+    if (k_Count == 0)
+    {
+        return std::unexpected(std::error_code(static_cast<int>(GetLastError()), std::system_category()).message());
+    }
+    std::wstring result(static_cast<std::size_t>(k_Count), L'\0');
+    if (!MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), result.data(), k_Count))
+    {
+        return std::unexpected(std::error_code(static_cast<int>(GetLastError()), std::system_category()).message());
+    }
+    return result;
 }
-}  // namespace
+} // namespace
 
-ProcessVariable::ProcessVariable(const std::string& key) {
-  if (auto wide = ToWide(key)) {
-    key_ = std::move(*wide);
-  } else {
-    valid_ = false;
-  }
+ProcessVariable::ProcessVariable(const std::string& key)
+{
+    if (auto wide = ToWide(key))
+    {
+        m_Key = std::move(*wide);
+    }
+    else
+    {
+        m_Valid = false;
+    }
 }
-ProcessVariable::ProcessVariable(const std::string& key,
-                                 const std::string& value) {
-  auto wide_key = ToWide(key);
-  auto wide_value = ToWide(value);
-  if (wide_key && wide_value) {
-    key_ = std::move(*wide_key);
-    value_ = std::move(*wide_value);
-  } else {
-    valid_ = false;
-  }
+ProcessVariable::ProcessVariable(const std::string& key, const std::string& value)
+{
+    auto wideKey = ToWide(key);
+    auto wideValue = ToWide(value);
+    if (wideKey && wideValue)
+    {
+        m_Key = std::move(*wideKey);
+        m_Value = std::move(*wideValue);
+    }
+    else
+    {
+        m_Valid = false;
+    }
 }
-std::expected<ProcessVariable, std::string> ProcessVariable::TryCreate(
-    const std::string& key) {
-  auto wide = ToWide(key);
-  if (!wide) {
-    return std::unexpected(wide.error());
-  }
-  ProcessVariable var;
-  var.key_ = std::move(*wide);
-  return var;
+auto ProcessVariable::TryCreate(const std::string& key) -> std::expected<ProcessVariable, std::string>
+{
+    auto wide = ToWide(key);
+    if (!wide)
+    {
+        return std::unexpected(wide.error());
+    }
+    ProcessVariable var;
+    var.m_Key = std::move(*wide);
+    return var;
 }
-std::expected<ProcessVariable, std::string> ProcessVariable::TryCreate(
-    const std::string& key, const std::string& value) {
-  auto wide_key = ToWide(key);
-  if (!wide_key) {
-    return std::unexpected(wide_key.error());
-  }
-  auto wide_value = ToWide(value);
-  if (!wide_value) {
-    return std::unexpected(wide_value.error());
-  }
-  ProcessVariable var;
-  var.key_ = std::move(*wide_key);
-  var.value_ = std::move(*wide_value);
-  return var;
+auto ProcessVariable::TryCreate(const std::string& key, const std::string& value)
+    -> std::expected<ProcessVariable, std::string>
+{
+    auto wideKey = ToWide(key);
+    if (!wideKey)
+    {
+        return std::unexpected(wideKey.error());
+    }
+    auto wideValue = ToWide(value);
+    if (!wideValue)
+    {
+        return std::unexpected(wideValue.error());
+    }
+    ProcessVariable var;
+    var.m_Key = std::move(*wideKey);
+    var.m_Value = std::move(*wideValue);
+    return var;
 }
-bool ProcessVariable::Apply() const noexcept {
-  return valid_ && _wputenv_s(key_.c_str(), value_.c_str()) == 0;
+auto ProcessVariable::Apply() const noexcept -> bool
+{
+    return m_Valid && _wputenv_s(m_Key.c_str(), m_Value.c_str()) == 0;
 }
 #else
-ProcessVariable::ProcessVariable(const std::string& key) : key_(key) {}
-ProcessVariable::ProcessVariable(const std::string& key,
-                                 const std::string& value)
-    : key_(key), value_(value) {}
-std::expected<ProcessVariable, std::string> ProcessVariable::TryCreate(
-    const std::string& key) {
-  return ProcessVariable(key);
+ProcessVariable::ProcessVariable(const std::string& key) : key_(key)
+{
 }
-std::expected<ProcessVariable, std::string> ProcessVariable::TryCreate(
-    const std::string& key, const std::string& value) {
-  return ProcessVariable(key, value);
+ProcessVariable::ProcessVariable(const std::string& key, const std::string& value) : key_(key), value_(value)
+{
 }
-bool ProcessVariable::Apply() const noexcept {
-  return value_ ? ::setenv(key_.c_str(), value_->c_str(), 1) == 0
-                : ::unsetenv(key_.c_str()) == 0;
+std::expected<ProcessVariable, std::string> ProcessVariable::TryCreate(const std::string& key)
+{
+    return ProcessVariable(key);
+}
+std::expected<ProcessVariable, std::string> ProcessVariable::TryCreate(const std::string& key, const std::string& value)
+{
+    return ProcessVariable(key, value);
+}
+bool ProcessVariable::Apply() const noexcept
+{
+    return value_ ? ::setenv(key_.c_str(), value_->c_str(), 1) == 0 : ::unsetenv(key_.c_str()) == 0;
 }
 #endif
 
-std::expected<std::optional<std::string>, std::string> TryEnvironmentValue(
-    const char* name) {
+auto TryEnvironmentValue(const char* name) -> std::expected<std::optional<std::string>, std::string>
+{
 #ifdef _WIN32
-  char* value = nullptr;
-  size_t size = 0;
-  auto status = _dupenv_s(&value, &size, name);
-  std::unique_ptr<char, decltype(&std::free)> storage(value, &std::free);
-  if (status) {
-    return std::unexpected("cannot inspect compiler environment");
-  }
+    char* value = nullptr;
+    size_t size = 0;
+    auto status = _dupenv_s(&value, &size, name);
+    std::unique_ptr<char, decltype(&std::free)> storage(value, &std::free);
+    if (status)
+    {
+        return std::unexpected("cannot inspect compiler environment");
+    }
 #else
-  const char* value = std::getenv(name);
+    const char* value = std::getenv(name);
 #endif
-  return value ? std::optional<std::string>{value} : std::nullopt;
+    return value ? std::optional<std::string>{value} : std::nullopt;
 }
-std::expected<std::optional<std::string>, std::string> TryAgniEnv(
-    const char* suffix) {
-  if (!suffix || !*suffix) {
-    return std::optional<std::string>{};
-  }
-  const std::string primary = std::string("AGNI_") + suffix;
-  return TryEnvironmentValue(primary.c_str());
-}
-
-namespace {
-std::atomic<int>& StderrTtyOverride() {
-  static std::atomic<int> state{-1};  // -1 = unset, 0 = false, 1 = true
-  return state;
-}
-}  // namespace
-
-void SetStderrIsTerminalOverride(std::optional<bool> value) {
-  StderrTtyOverride().store(value ? (*value ? 1 : 0) : -1,
-                            std::memory_order_release);
+auto TryAgniEnv(const char* suffix) -> std::expected<std::optional<std::string>, std::string>
+{
+    if (!suffix || !*suffix)
+    {
+        return std::optional<std::string>{};
+    }
+    const std::string k_Primary = std::string("AGNI_") + suffix;
+    return TryEnvironmentValue(k_Primary.c_str());
 }
 
-bool StderrIsTerminal() {
-  const int forced = StderrTtyOverride().load(std::memory_order_acquire);
-  if (forced >= 0) {
-    return forced != 0;
-  }
+namespace
+{
+auto StderrTtyOverride() -> std::atomic<int>&
+{
+    static std::atomic<int> state{-1}; // -1 = unset, 0 = false, 1 = true
+    return state;
+}
+} // namespace
+
+void SetStderrIsTerminalOverride(std::optional<bool> value)
+{
+    StderrTtyOverride().store(value ? (*value ? 1 : 0) : -1, std::memory_order_release);
+}
+
+auto StderrIsTerminal() -> bool
+{
+    const int k_Forced = StderrTtyOverride().load(std::memory_order_acquire);
+    if (k_Forced >= 0)
+    {
+        return k_Forced != 0;
+    }
 #ifdef _WIN32
-  const HANDLE handle = GetStdHandle(STD_ERROR_HANDLE);
-  DWORD mode = 0;
-  return handle && handle != INVALID_HANDLE_VALUE &&
-         GetConsoleMode(handle, &mode) != 0;
+    const HANDLE k_Handle = GetStdHandle(STD_ERROR_HANDLE);
+    DWORD mode = 0;
+    return k_Handle && k_Handle != INVALID_HANDLE_VALUE && GetConsoleMode(k_Handle, &mode) != 0;
 #else
-  return ::isatty(2) != 0;
+    return ::isatty(2) != 0;
 #endif
 }
 
-std::expected<std::filesystem::path, std::string> TryExecutablePath() {
+auto TryExecutablePath() -> std::expected<std::filesystem::path, std::string>
+{
 #ifdef _WIN32
-  char* path = nullptr;
-  if (_get_pgmptr(&path) || !path) {
-    return std::unexpected("cannot locate compiler executable");
-  }
-  // Resolve symlinks so Agni locates its installed assets relative to the real
-  // executable, as /proc/self/exe does on Linux.
-  std::error_code error;
-  auto resolved = std::filesystem::canonical(path, error);
-  if (!error) {
+    char* path = nullptr;
+    if (_get_pgmptr(&path) || !path)
+    {
+        return std::unexpected("cannot locate compiler executable");
+    }
+    // Resolve symlinks so Agni locates its installed assets relative to the real
+    // executable, as /proc/self/exe does on Linux.
+    std::error_code error;
+    auto resolved = std::filesystem::canonical(path, error);
+    if (!error)
+    {
+        return resolved;
+    }
+    std::error_code absError;
+    auto absolute = std::filesystem::absolute(path, absError);
+    if (absError)
+    {
+        return std::unexpected("cannot locate compiler executable: " + absError.message());
+    }
+    return absolute;
+#else
+    std::error_code error;
+    auto resolved = std::filesystem::read_symlink("/proc/self/exe", error);
+    if (error)
+    {
+        return std::unexpected("cannot locate compiler executable: " + error.message());
+    }
     return resolved;
-  }
-  std::error_code abs_error;
-  auto absolute = std::filesystem::absolute(path, abs_error);
-  if (abs_error) {
-    return std::unexpected("cannot locate compiler executable: " +
-                           abs_error.message());
-  }
-  return absolute;
-#else
-  std::error_code error;
-  auto resolved = std::filesystem::read_symlink("/proc/self/exe", error);
-  if (error) {
-    return std::unexpected("cannot locate compiler executable: " +
-                           error.message());
-  }
-  return resolved;
 #endif
 }
 
-}  // namespace Agni
+} // namespace Agni

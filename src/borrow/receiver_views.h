@@ -33,7 +33,7 @@ struct ReceiverViewLookup {
     std::lock_guard guard(edit_hash_lock);
     const auto [entry, inserted] = edit_hashes.try_emplace(&source);
     if (inserted) {
-      entry->second = sha256_hex(source.text);
+      entry->second = sha256_hex(source.m_Text);
     }
     return entry->second;
   }
@@ -53,7 +53,7 @@ struct ReceiverViewLookup {
       if (const auto u = unit_of.find(generic); u != unit_of.end()) {
         return {u->second, generic};
       }
-    } else if (!call.link_name.empty()) {
+    } else if (!call.link_name.Empty()) {
       if (const auto found = by_link.find(call.link_name);
           found != by_link.end()) {
         return found->second;
@@ -78,7 +78,7 @@ struct ReceiverViewLookup {
       if (callee == task_take) {
         return TaskEffect::Take;
       }
-    } else if (!e.link_name.empty() && e.link_name == task_run->link_name) {
+    } else if (!e.link_name.Empty() && e.link_name == task_run->link_name) {
       const auto found = by_link.find(e.link_name);
       if (found != by_link.end() && found->second.second == task_run) {
         return TaskEffect::Run;

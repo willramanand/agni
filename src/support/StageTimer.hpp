@@ -5,36 +5,43 @@
 #include <string>
 #include <utility>
 
-namespace Agni {
+namespace Agni
+{
 
 using StageMap = std::map<std::string, double>;
 
 // Adds the time from construction to Stop() (or destruction) to `name` in the
 // supplied map. Repeated scopes of one name sum (one per loaded module, say).
-class StageTimer {
- public:
-  StageTimer(StageMap* stages, std::string name)
-      : stages_(stages), name_(std::move(name)) {
-    if (stages_) {
-      start_ = std::chrono::steady_clock::now();
+class StageTimer
+{
+public:
+    StageTimer(StageMap* stages, std::string name) : m_Stages(stages), m_Name(std::move(name))
+    {
+        if (m_Stages)
+        {
+            m_Start = std::chrono::steady_clock::now();
+        }
     }
-  }
-  StageTimer(const StageTimer&) = delete;
-  StageTimer& operator=(const StageTimer&) = delete;
-  ~StageTimer() { Stop(); }
-  void Stop() {
-    if (stages_) {
-      (*stages_)[name_] += std::chrono::duration<double, std::milli>(
-                               std::chrono::steady_clock::now() - start_)
-                               .count();
-      stages_ = nullptr;
+    StageTimer(const StageTimer&) = delete;
+    StageTimer& operator=(const StageTimer&) = delete;
+    ~StageTimer()
+    {
+        Stop();
     }
-  }
+    void Stop()
+    {
+        if (m_Stages)
+        {
+            (*m_Stages)[m_Name] +=
+                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - m_Start).count();
+            m_Stages = nullptr;
+        }
+    }
 
- private:
-  StageMap* stages_;
-  std::string name_;
-  std::chrono::steady_clock::time_point start_;
+private:
+    StageMap* m_Stages;
+    std::string m_Name;
+    std::chrono::steady_clock::time_point m_Start;
 };
 
-}  // namespace Agni
+} // namespace Agni

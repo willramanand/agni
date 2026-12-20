@@ -109,7 +109,7 @@ void Parser::ParseBuiltinAnnotation(const Token& start, const Token& space,
   for (const auto& seen : builtins_) {
     if (seen.space == a.space && seen.name == a.name) {
       Fail("E0803", "repeated directive '" + DirectiveName(a) + "'",
-           {start.span.start, name.span.end});
+           {start.span.m_Start, name.span.end});
       return;
     }
   }
@@ -479,7 +479,7 @@ void Parser::ParseUserAnnotation(const Token& start, const Token& first) {
     Fail("E0801",
          "user annotations must be qualified (`@module::Name`), not '@" +
              first.text + "'",
-         {start.span.start, first.span.end});
+         {start.span.m_Start, first.span.end});
     return;
   }
   UserAnnotation ua;
@@ -496,7 +496,7 @@ void Parser::ParseUserAnnotation(const Token& start, const Token& first) {
     ua.segment_spans.push_back(seg.span);
     ++segments;
   }
-  ua.path_span = {first.span.start, ua.segment_spans.back().end};
+  ua.path_span = {first.span.m_Start, ua.segment_spans.back().end};
   if (At("(")) {
     Fail("E0802",
          "user annotation values use struct initializer syntax `@" + ua.path +
@@ -511,16 +511,16 @@ void Parser::ParseUserAnnotation(const Token& start, const Token& first) {
     init->kind = Expr::Initializer;
     init->text = ua.path;
     init->module_segments = segments - 1;
-    init->span = {start.span.start, ua.path_span.end};
+    init->span = {start.span.m_Start, ua.path_span.end};
     if (Eat("{")) {
       ParseInitializer(*init);
       if (stopped_) {
         return;
       }
-      ua.span = {start.span.start, init->span.end};
+      ua.span = {start.span.m_Start, init->span.end};
     } else {
       init->rest_defaults = true;
-      ua.span = {start.span.start, ua.path_span.end};
+      ua.span = {start.span.m_Start, ua.path_span.end};
     }
   }
   ua.init = std::move(init);
@@ -912,7 +912,7 @@ TargetPredicate Parser::ConditionTerm(const Token& start) {
   if (stopped_) {
     return {};
   }
-  node.span = {start.span.start, end.span.end};
+  node.span = {start.span.m_Start, end.span.end};
   if (node.children.empty() ||
       (node.kind == TargetPredicate::Not && node.children.size() != 1)) {
     Fail("E0122",
@@ -938,7 +938,7 @@ TargetPredicate Parser::ConditionLeaf(const Token& start,
       Fail("E0122", "@build::test does not take arguments", Peek().span);
       return {};
     }
-    return {predicate, "", {start.span.start, tokens_[position_ - 1].span.end}};
+    return {predicate, "", {start.span.m_Start, tokens_[position_ - 1].span.end}};
   }
   auto lparen = Need("(");
   if (stopped_) {
@@ -967,7 +967,7 @@ TargetPredicate Parser::ConditionLeaf(const Token& start,
          argument.span);
     return {};
   }
-  return {predicate, std::move(value), {start.span.start, end.span.end}};
+  return {predicate, std::move(value), {start.span.m_Start, end.span.end}};
 }
 
 }  // namespace Agni::syntax_internal

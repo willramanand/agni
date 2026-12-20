@@ -55,7 +55,7 @@ auto ResolvePendingSignatureBounds(Program& program) -> SemaBailKind
                                     s ? s->instance_args : e->instance_args,
                                     s ? s->instance_of->name : e->instance_of->name, *use, span);
             });
-        if (outcome.bail != SemaBailKind::kNone)
+        if (outcome.bail != SemaBailKind::None)
         {
             return outcome.bail;
         }
@@ -70,12 +70,12 @@ auto ResolvePendingSignatureBounds(Program& program) -> SemaBailKind
                                                     CheckInstanceBounds(program, alias->generics, args, alias->name,
                                                                         *use, span);
                                                 });
-        if (outcome.bail != SemaBailKind::kNone)
+        if (outcome.bail != SemaBailKind::None)
         {
             return outcome.bail;
         }
     }
-    return SemaBailKind::kNone;
+    return SemaBailKind::None;
 }
 
 } // namespace Agni

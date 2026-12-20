@@ -229,7 +229,7 @@ int verify_incremental(const std::vector<std::string>& arguments) {
     // The children must not verify again (nor take this process's kill switch: the first one
     // is the incremental build under test).
     set_variable("AGNI_VERIFY_INCREMENTAL", "");
-    const std::string brand(tool_name);
+    const std::string brand(k_ToolName);
     for (const char* refused : {"--emit-obj", "--emit-llvm", "--no-incremental"}) {
         if (has_argument(arguments, refused)) {
             std::fprintf(stderr, "%s: error: --verify-incremental does not combine with %s\n",
@@ -303,14 +303,14 @@ int verify_incremental(const std::vector<std::string>& arguments) {
                                             : ProcessOutput{1, {}, shadow_res.error() + "\n"};
     set_variable("AGNI_INTERNAL_BUILD_RECORD", "");
     set_variable("AGNI_INTERNAL_VERIFY_INCREMENTAL", "");
-    (void)TryWriteWholeFile(dir / "clean" / "output.txt", shadow.out + shadow.err);
+    (void)TryWriteWholeFile(dir / "clean" / "output.txt", shadow.m_Out + shadow.m_Err);
     const auto clean_built = read_record(clean_record);
 
     std::string difference;
     std::vector<std::pair<fs::path, fs::path>> evidence; // (incremental, clean) files to keep
-    if (incremental_code != shadow.exit_code) {
+    if (incremental_code != shadow.m_ExitCode) {
         difference = "the incremental build exited " + std::to_string(incremental_code) +
-                     ", a clean build " + std::to_string(shadow.exit_code) +
+                     ", a clean build " + std::to_string(shadow.m_ExitCode) +
                      " (clean output in clean/output.txt)";
     } else if (incremental_code == 0) {
         if (!incremental_built || !clean_built) {
@@ -344,8 +344,8 @@ int verify_incremental(const std::vector<std::string>& arguments) {
                     fs::is_regular_file(a.output, error) && fs::is_regular_file(b.output, error);
                 bool match = false;
                 if (both) {
-                    const auto a_fp = try_file_fingerprint(a.output);
-                    const auto b_fp = try_file_fingerprint(b.output);
+                    const auto a_fp = TryFileFingerprint(a.output);
+                    const auto b_fp = TryFileFingerprint(b.output);
                     match = a_fp && b_fp && *a_fp == *b_fp;
                 }
                 if (!match) {

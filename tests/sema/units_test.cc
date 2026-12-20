@@ -29,7 +29,7 @@ Program MakeProgram() {
     auto& unit = *program.units.emplace_back(std::make_unique<Unit>());
     unit.storage = std::make_unique<Source>();
     unit.source = unit.storage.get();
-    unit.source->text = "module example;";
+    unit.source->m_Text = "module example;";
   }
   program.order = {3, 1, 2, 0};
   return program;

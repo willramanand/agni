@@ -119,11 +119,11 @@ void record_rule_failure(Checker& checker, Source& source, diagnostic_rules::Rul
                          std::initializer_list<diagnostic_rules::LocalOrigin> origins = {}) {
     auto diagnostic = diagnostic_rules::error(source, rule, span, std::move(message),
                                               std::move(operation), std::move(note));
-    auto& facts = *diagnostic.facts;
-    facts.place = std::move(place);
+    auto& facts = *diagnostic.m_Facts;
+    facts.m_Place = std::move(place);
     for (const auto& item : origins) {
-        if (item.span.start < item.span.end && item.span.end <= source.text.size()) {
-            facts.origin.push_back({item.role, source.locate(item.span), item.message});
+        if (item.span.m_Start < item.span.end && item.span.end <= source.m_Text.size()) {
+            facts.m_Origin.push_back({item.role, source.Locate(item.span), item.message});
         }
     }
     checker.record_stop(source, std::move(diagnostic));
@@ -865,8 +865,8 @@ const FastMathRole* Checker::fast_math_role(const Expr& e) {
             return nullptr;
         }
     }
-    const auto row = std::ranges::find(fast_math_roles, selected->second, &FastMathRole::name);
-    return row == fast_math_roles.end() ? nullptr : &*row;
+    const auto row = std::ranges::find(k_FastMathRoles, selected->second, &FastMathRole::m_Name);
+    return row == k_FastMathRoles.end() ? nullptr : &*row;
 }
 bool Checker::fast_math_operand(const Type& t) {
     return t == Type{"f32"} || (t.simd() && *t.element == Type{"f32"});
@@ -890,8 +890,8 @@ bool Checker::fast_math_call(E& e) {
     if (!row) {
         return false;
     }
-    const size_t arity = row->arity;
-    const std::string op(row->name);
+    const size_t arity = row->m_Arity;
+    const std::string op(row->m_Name);
     const Type t = fast_math_type(e);
     if (aborted()) {
         return true;
@@ -1017,7 +1017,7 @@ void Checker::record_partial_move(const Expr& moved) {
     if (at->kind != Expr::Name && at->kind != Expr::Temporary) {
         return;
     }
-    if (at->symbol < 0 || !at->link_name.empty()) {
+    if (at->symbol < 0 || !at->link_name.Empty()) {
         return;
     }
     std::reverse(path.begin(), path.end());

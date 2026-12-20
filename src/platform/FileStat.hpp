@@ -5,9 +5,10 @@
 
 #include "base/FileMetadata.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 // Return metadata only for a regular file. Reject links and directories.
-std::optional<FileStatMeta> QueryFileStat(const std::filesystem::path& file);
+auto QueryFileStat(const std::filesystem::path& file) -> std::optional<FileStatMeta>;
 
-}  // namespace Agni
+} // namespace Agni

@@ -57,7 +57,7 @@ void CheckConformanceSafety(Source& source, bool unsafeMarker, const Interface& 
         message += " is safe";
     }
     RecordFailure(source,
-                  Diagnostic{interface.unsafe_interface ? "E0422" : "E0102", message, span, source.locate(span)});
+                  Diagnostic{interface.unsafe_interface ? "E0422" : "E0102", message, span, source.Locate(span)});
 }
 auto ResolveInterface(Program& program, Unit& unit, const Type& written, Span span,
                       const std::function<std::expected<Type, SemaBailKind>()>& selfType) -> ResolvedInterface
@@ -111,7 +111,7 @@ auto ResolveInterface(Program& program, Unit& unit, const Type& written, Span sp
     }
     if (interface->poisoned)
     {
-        return bail_out(SemaBailKind::kPoisoned);
+        return bail_out(SemaBailKind::Poisoned);
     }
     if (const auto info = FindDeprecation(interface->annotations))
     {
@@ -230,7 +230,7 @@ auto ResolveInterface(Program& program, Unit& unit, const Type& written, Span sp
         }
     }
     return {interface, home, owner, instance, std::move(arguments), std::move(instanceArguments), localArgument,
-            SemaBailKind::kNone};
+            SemaBailKind::None};
 }
 // E0418 across modules: at most one (I, args, T) conformance in the whole
 // program.
@@ -252,7 +252,7 @@ auto ClaimConformance(Program& program, Source& source, const Interface* interfa
                                    " in module " + found->second->name,
                                span);
     }
-    return SemaBailKind::kNone;
+    return SemaBailKind::None;
 }
 
 } // namespace Agni

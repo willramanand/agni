@@ -293,7 +293,7 @@ std::vector<Server::Site> Server::DeclarationSites(
   std::vector<Site> hits;
   std::unordered_map<std::string, const std::string*> texts;
   for (const auto& reference : analysis.index.references) {
-    if (reference.declaration.start != found.declaration.start ||
+    if (reference.declaration.m_Start != found.declaration.m_Start ||
         reference.declaration.end != found.declaration.end ||
         reference.target.empty() || keys(reference.target) != target_key) {
       continue;
@@ -301,7 +301,7 @@ std::vector<Server::Site> Server::DeclarationSites(
     const auto& file_key = keys(reference.file);
     const bool declaration =
         file_key == target_key &&
-        reference.span.start == reference.declaration.start &&
+        reference.span.m_Start == reference.declaration.m_Start &&
         reference.span.end == reference.declaration.end;
     if (declaration && !include_declaration) {
       continue;
@@ -328,13 +328,13 @@ std::vector<Server::Site> Server::DeclarationSites(
     }
   }
   std::sort(hits.begin(), hits.end(), [](const Site& a, const Site& b) {
-    return std::tie(a.key, a.span.start, a.span.end) <
-           std::tie(b.key, b.span.start, b.span.end);
+    return std::tie(a.key, a.span.m_Start, a.span.end) <
+           std::tie(b.key, b.span.m_Start, b.span.end);
   });
   hits.erase(std::unique(hits.begin(), hits.end(),
                          [](const Site& a, const Site& b) {
                            return a.key == b.key &&
-                                  a.span.start == b.span.start &&
+                                  a.span.m_Start == b.span.m_Start &&
                                   a.span.end == b.span.end;
                          }),
              hits.end());
@@ -349,7 +349,7 @@ Json Server::References(Document& document, const Json& params) {
   }
   const auto analysis =
       document.analysis;  // held: waiting for the index may install another
-  const LineIndex here(analysis->source->text);
+  const LineIndex here(analysis->source->m_Text);
   const auto offset = here.Offset(params.Get("position"), utf8_);
   if (!offset) {
     return {};
@@ -361,7 +361,7 @@ Json Server::References(Document& document, const Json& params) {
       RequirementSites(*analysis, *offset, found ? &*found : nullptr);
   if (requirement.empty() &&
       (!found || found->target.empty() ||
-       found->declaration.end <= found->declaration.start)) {
+       found->declaration.end <= found->declaration.m_Start)) {
     return {};
   }
   const auto* context = params.Get("context");
@@ -375,22 +375,22 @@ Json Server::References(Document& document, const Json& params) {
   }
   std::vector<Site> hits;
   if (found && !found->target.empty() &&
-      found->declaration.end > found->declaration.start) {
+      found->declaration.end > found->declaration.m_Start) {
     hits =
         DeclarationSites(*analysis, *found, include_declaration, index.get());
   }
   for (size_t i = 0; i < requirement.size(); ++i) {
     const auto& where = requirement[i];
-    const auto key = PathKey(fs::path(where.file));
-    const auto* text = UnitText(*analysis, where.file);
+    const auto key = PathKey(fs::path(where.m_File));
+    const auto* text = UnitText(*analysis, where.m_File);
     const bool seen =
         std::any_of(hits.begin(), hits.end(), [&](const Site& hit) {
-          return hit.key == key && hit.span.start == where.bytes.start;
+          return hit.key == key && hit.span.m_Start == where.m_Bytes.m_Start;
         });
     if (!text || seen || (i == 0 && !include_declaration)) {
       continue;  // [0] = the requirement's own declaration
     }
-    hits.push_back({key, where.file, where.bytes, text});
+    hits.push_back({key, where.m_File, where.m_Bytes, text});
   }
   if (hits.size() > kMaxReferences) {
     ++stats_.truncated_responses;
@@ -419,7 +419,7 @@ Json Server::References(Document& document, const Json& params) {
 // borrow check; none -> the symbol highlight.
 std::optional<Json> Server::LoanRegion(const Analysis& analysis, size_t offset,
                                        const LineIndex& lines) {
-  const auto& text = analysis.source->text;
+  const auto& text = analysis.source->m_Text;
   const auto& tokens = analysis.layout.tokens;
   // The end of the borrow operator at `start`: `&`, or through the `mut` token
   // of `&mut` /
@@ -427,8 +427,8 @@ std::optional<Json> Server::LoanRegion(const Analysis& analysis, size_t offset,
   const auto operator_end = [&](size_t start, bool exclusive) {
     auto at = std::partition_point(
         tokens.begin(), tokens.end(),
-        [&](const Token& token) { return token.span.start < start; });
-    if (at == tokens.end() || at->span.start != start) {
+        [&](const Token& token) { return token.span.m_Start < start; });
+    if (at == tokens.end() || at->span.m_Start != start) {
       return start + 1;
     }
     if (exclusive && at + 1 != tokens.end() && at[1].kind == Token::kWord &&
@@ -440,8 +440,8 @@ std::optional<Json> Server::LoanRegion(const Analysis& analysis, size_t offset,
   std::vector<Span> spans;
   bool mut = false;
   for (const auto& loan : analysis.facts.loans) {
-    const auto start = loan.taken.start;
-    if (loan.source->path != analysis.source->path || start >= text.size() ||
+    const auto start = loan.taken.m_Start;
+    if (loan.source->m_Path != analysis.source->m_Path || start >= text.size() ||
         text[start] != '&') {
       continue;  // an implicit borrow of an argument has no `&` to point at
     }
@@ -457,11 +457,11 @@ std::optional<Json> Server::LoanRegion(const Analysis& analysis, size_t offset,
     return std::nullopt;
   }
   std::sort(spans.begin(), spans.end(), [](Span a, Span b) {
-    return std::tie(a.start, a.end) < std::tie(b.start, b.end);
+    return std::tie(a.m_Start, a.end) < std::tie(b.m_Start, b.end);
   });
   spans.erase(std::unique(spans.begin(), spans.end(),
                           [](Span a, Span b) {
-                            return a.start == b.start && a.end == b.end;
+                            return a.m_Start == b.m_Start && a.end == b.end;
                           }),
               spans.end());
   if (spans.size() > kMaxReferences) {
@@ -482,7 +482,7 @@ Json Server::DocumentHighlight(Document& document, const Json& params) {
   if (!analysis) {
     return {};
   }
-  const LineIndex lines(analysis->source->text);
+  const LineIndex lines(analysis->source->m_Text);
   const auto offset = lines.Offset(params.Get("position"), utf8_);
   if (!offset) {
     return {};
@@ -492,26 +492,26 @@ Json Server::DocumentHighlight(Document& document, const Json& params) {
   }
   const auto found = ResolveAt(*analysis, *offset);
   if (!found || found->target.empty() ||
-      found->declaration.end <= found->declaration.start) {
+      found->declaration.end <= found->declaration.m_Start) {
     return {};
   }
   Keys keys;
   const auto target_key = keys(found->target);
   std::vector<Span> spans;
   for (const auto& reference : analysis->index.references) {
-    if (reference.file == analysis->source->path &&
-        reference.declaration.start == found->declaration.start &&
+    if (reference.file == analysis->source->m_Path &&
+        reference.declaration.m_Start == found->declaration.m_Start &&
         reference.declaration.end == found->declaration.end &&
         !reference.target.empty() && keys(reference.target) == target_key) {
       spans.push_back(reference.span);
     }
   }
   std::sort(spans.begin(), spans.end(), [](Span a, Span b) {
-    return std::tie(a.start, a.end) < std::tie(b.start, b.end);
+    return std::tie(a.m_Start, a.end) < std::tie(b.m_Start, b.end);
   });
   spans.erase(std::unique(spans.begin(), spans.end(),
                           [](Span a, Span b) {
-                            return a.start == b.start && a.end == b.end;
+                            return a.m_Start == b.m_Start && a.end == b.end;
                           }),
               spans.end());
   if (spans.size() > kMaxReferences) {
@@ -552,9 +552,9 @@ Json Server::WorkspaceSymbols(const Json& params) {
     const auto& x = symbols[a.second];
     const auto& y = symbols[b.second];
     return std::tie(a.first, x.name, x.container, index->files[x.file].key,
-                    x.span.start) < std::tie(b.first, y.name, y.container,
+                    x.span.m_Start) < std::tie(b.first, y.name, y.container,
                                              index->files[y.file].key,
-                                             y.span.start);
+                                             y.span.m_Start);
   });
   if (matches.size() > kMaxWorkspaceSymbols) {
     ++stats_.truncated_responses;

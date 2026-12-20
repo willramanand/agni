@@ -95,7 +95,7 @@ std::expected<std::vector<std::string>, std::string> Names(
 void Reject(Source& entry, const Unit& unit, Span span,
             const std::string& message) {
   RecordFailure(entry, Diagnostic{"E0005", "Veyl model: " + message, span,
-                                  unit.source->locate(span)});
+                                  unit.source->Locate(span)});
 }
 
 struct DiskSources final : SourceProvider {
@@ -122,11 +122,11 @@ bool CheckImports(Program& program, const Selection& selection) {
           }
         }
         for (auto it = path.rbegin(); it != path.rend(); ++it) {
-          chain += display_name(program.units[*it]->module.name) + " -> ";
+          chain += DisplayName(program.units[*it]->module.name) + " -> ";
         }
         Reject(*program.units[0]->source, unit, edge.span,
-               "generated import cycle: " + chain + display_name(edge.path) +
-                   " -> " + display_name(program.units[0]->module.name));
+               "generated import cycle: " + chain + DisplayName(edge.path) +
+                   " -> " + DisplayName(program.units[0]->module.name));
         return false;
       }
       size_t next = SIZE_MAX;
@@ -150,10 +150,10 @@ bool CheckImports(Program& program, const Selection& selection) {
 std::expected<std::unique_ptr<ModelSelection>, std::string> TryOpen(
     const Source& entry, const fs::path& file) {
   const auto read = ReadBounded(file, size_t{1024} * 1024);
-  if (read.status != BoundedRead::kOk) {
+  if (read.m_Status != BoundedRead::Ok) {
     return std::unexpected("cannot read file: " + file.string());
   }
-  auto table_res = TryParseToml(read.text, file.string());
+  auto table_res = TryParseToml(read.m_Text, file.string());
   if (!table_res) {
     return std::unexpected(table_res.error().description);
   }
@@ -168,7 +168,7 @@ std::expected<std::unique_ptr<ModelSelection>, std::string> TryOpen(
   const auto source = table["source"].value_or<std::string>("");
   if (source.empty() || source.find('\0') != std::string::npos ||
       fs::path(source).is_absolute() ||
-      !SamePath(file.parent_path() / source, entry.path)) {
+      !SamePath(file.parent_path() / source, entry.m_Path)) {
     return std::unexpected(
         "source must be a relative path to the checked model file");
   }
@@ -218,7 +218,7 @@ std::unique_ptr<ModelSelection> Open(Source& entry, const fs::path& file) {
                              "invalid Veyl selector '" + file.string() +
                                  "': " + result.error(),
                              {},
-                             entry.locate({})});
+                             entry.Locate({})});
     return nullptr;
   }
   return std::move(*result);
@@ -255,7 +255,7 @@ struct Exporter {
     if (sep != std::string::npos) {
       const auto prefix = path.substr(0, sep);
       for (const auto& unit : program.units) {
-        if (!unit->shipped_std && display_name(unit->module.name) == prefix) {
+        if (!unit->shipped_std && DisplayName(unit->module.name) == prefix) {
           return unit.get();
         }
       }
@@ -266,7 +266,7 @@ struct Exporter {
                              "model module: " +
                                  path,
                              {},
-                             entry.locate({})});
+                             entry.Locate({})});
     return nullptr;
   }
 
@@ -330,8 +330,8 @@ struct Exporter {
     origins += "    {\"id\":" + Agni::Support::JsonString(selection.module + "." + name) +
                ",\"kind\":" + Agni::Support::JsonString(kind) +
                ",\"file\":" + Agni::Support::JsonString(path) + ",\"native\":" +
-               Agni::Support::JsonString(display_name(unit.module.name) + "::" + name) +
-               ",\"start\":" + std::to_string(span.start) +
+               Agni::Support::JsonString(DisplayName(unit.module.name) + "::" + name) +
+               ",\"start\":" + std::to_string(span.m_Start) +
                ",\"end\":" + std::to_string(span.end) +
                ",\"generatedStart\":" + std::to_string(start) +
                ",\"generatedEnd\":" + std::to_string(start + length) + details +

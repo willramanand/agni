@@ -37,7 +37,7 @@ void BorrowChecker::simple(const Stmt& st, State& state,
   switch (st.kind) {
     case Stmt::Binding: {
       generic_results.storage(st.type);
-      if (st.name.starts_with("$s")) {
+      if (st.name.StartsWith("$s")) {
         for_heads.push_back(
             st.span);  // L1 slice 2: a `for` loop's view / iterator
       }
@@ -91,7 +91,7 @@ void BorrowChecker::simple(const Stmt& st, State& state,
       LoanSet overwritten;
       bool target_ready = false;
       if (st.op == "=" && st.place->kind == Expr::Name &&
-          st.place->link_name.empty()) {
+          st.place->link_name.Empty()) {
         const auto* old = state.local(st.place->symbol);
         target_ready = old && old->status == Local::Ready;
         if (old && old->status != Local::Moved &&
@@ -111,7 +111,7 @@ void BorrowChecker::simple(const Stmt& st, State& state,
             !root->args.empty()) {
           root = root->args[0].get();
         }
-        if (root->kind == Expr::Name && root->link_name.empty()) {
+        if (root->kind == Expr::Name && root->link_name.Empty()) {
           const auto* holder = state.local(root->symbol);
           if (holder && holder->status != Local::Moved) {
             overwritten = holder->value.references.def();
@@ -228,7 +228,7 @@ void BorrowChecker::simple(const Stmt& st, State& state,
           function.replacement_spans[*parameter] = st.span;
         }
       }
-      if (st.place->kind == Expr::Name && !st.place->link_name.empty()) {
+      if (st.place->kind == Expr::Name && !st.place->link_name.Empty()) {
         // R6a.7 slice 4: an `extern C var` is C storage (C-compatible, no
         // borrows, results or cleanup), not a local the checker tracks.
       } else if (st.place->kind == Expr::Name) {

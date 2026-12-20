@@ -53,20 +53,20 @@ std::expected<toml::table, Error> ReadDocument(const fs::path& path) {
   if (!fs::is_regular_file(path, ec) || ec) {
     return PackageError("PKG0002", "missing input: " + path.string() +
                                        "; prepare declared dependencies with " +
-                                       std::string(tool_name) + " fetch");
+                                       std::string(k_ToolName) + " fetch");
   }
   // The limit is enforced on the bytes read, not the stat size, which can
   // understate a growing file or a /proc-style file that reports 0.
   auto input = ReadBounded(path, MetadataSizeLimit());
-  if (input.status == BoundedRead::kTooLarge) {
+  if (input.m_Status == BoundedRead::TooLarge) {
     return PackageError("PKG0001", "manifest/lock input exceeds " +
                                        MetadataSizeLimitText() + ": " +
                                        path.string());
   }
-  if (input.status != BoundedRead::kOk) {
+  if (input.m_Status != BoundedRead::Ok) {
     return PackageError("PKG0002", "cannot read input: " + path.string());
   }
-  auto parsed = TryParseToml(input.text, path.string());
+  auto parsed = TryParseToml(input.m_Text, path.string());
   if (!parsed) {
     return PackageError("PKG0001", "invalid TOML in " + path.string() + ": " +
                                        parsed.error().description);
@@ -133,7 +133,7 @@ std::expected<void, Error> WriteIfChanged(
     // Reading one byte past the expected size is enough to tell whether the
     // file differs.
     const auto current = ReadBounded(path, value.size());
-    if (current.status == BoundedRead::kOk && current.text == value) {
+    if (current.m_Status == BoundedRead::Ok && current.m_Text == value) {
       continue;
     }
     // A rename would replace a read-only file the in-place writer refused;
@@ -165,7 +165,7 @@ std::expected<void, Error> WriteIfChanged(
         replaced += (j ? ", " : "") + staged[j].second.string();
       }
       return PackageError("", ok.error() + "; already replaced: " + replaced +
-                                  " (run `" + std::string(tool_name) +
+                                  " (run `" + std::string(k_ToolName) +
                                   " fetch` to re-resolve the lock)");
     }
   }

@@ -41,13 +41,13 @@ void FailRuleAndStop(
   auto diagnostic = diagnostic_rules::error(
       source, rule, span, std::move(message), std::move(operation),
       std::move(note));
-  auto& facts = *diagnostic.facts;
-  facts.place = std::move(place);
+  auto& facts = *diagnostic.m_Facts;
+  facts.m_Place = std::move(place);
   for (const auto& item : origins) {
-    if (item.span.start < item.span.end &&
-        item.span.end <= source.text.size()) {
-      facts.origin.push_back(
-          {item.role, source.locate(item.span), item.message});
+    if (item.span.m_Start < item.span.end &&
+        item.span.end <= source.m_Text.size()) {
+      facts.m_Origin.push_back(
+          {item.role, source.Locate(item.span), item.message});
     }
   }
   RecordFailure(source, std::move(diagnostic));
@@ -190,8 +190,8 @@ bool ModuleLoader::Follow(Unit& unit, const Import& import,
                           "import '" + ImportSpelling(import.path) +
                               "' introduces conflicting name '" + import.alias +
                               "'; use 'as Alias' or a qualified name",
-                          import.span, unit.source->locate(import.span)};
-    diagnostic.related.push_back({unit.source->locate(previous->second.first),
+                          import.span, unit.source->Locate(import.span)};
+    diagnostic.m_Related.push_back({unit.source->Locate(previous->second.first),
                                   "conflicts with " + previous->second.second});
     RecordFailure(*unit.source, std::move(diagnostic));
     return false;
@@ -377,20 +377,20 @@ LoadOutcome ModuleLoader::VisitImports(size_t root_index) {
     if (PollCancellationNonThrowing()) {
       return LoadOutcome::kCancelled;
     }
-    const auto before = last_failure().count;
+    const auto before = LastFailure().m_Count;
     bool deferred = false;
     bool followed = Follow(unit, import, *frame.introduced, stack, deferred);
     bool fatal_stop = false;
     if (!followed) {
-      const auto mark = last_failure();
-      if (mark.count == before || mark.source != unit.source ||
-          unit.source->diagnostics.empty() ||
-          unit.source->diagnostics.back().code == "E0002") {
+      const auto mark = LastFailure();
+      if (mark.m_Count == before || mark.m_Source != unit.source ||
+          unit.source->m_Diagnostics.empty() ||
+          unit.source->m_Diagnostics.back().m_Code == "E0002") {
         fatal_stop = true;
-      } else if (const size_t limit = error_limit();
-                 limit != 0 && unit.source->diagnostics.size() >= limit) {
-        FailAndStop(*unit.source, "E0002", error_limit_note(limit),
-                    unit.source->diagnostics.back().span);
+      } else if (const size_t limit = ErrorLimit();
+                 limit != 0 && unit.source->m_Diagnostics.size() >= limit) {
+        FailAndStop(*unit.source, "E0002", ErrorLimitNote(limit),
+                    unit.source->m_Diagnostics.back().m_Span);
         fatal_stop = true;
       }
     }

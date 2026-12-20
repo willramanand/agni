@@ -9,19 +9,21 @@
 #include <utility>
 #include <vector>
 
-namespace Agni {
+namespace Agni
+{
 
 // `timeout_ms` 0 = wait forever; else a child still running at the deadline is
 // killed and this returns "<tool> timed out" (H1.6b, D524). `tool` (P2 a6): a
 // toolchain child the build waits on (lld): Windows opts it out of EcoQoS like
 // this process (TuneChild); never set for the user's own program.
-[[nodiscard]] std::expected<int, std::string> TryRunProcess(
-    const std::vector<std::string>& arguments, unsigned timeout_ms = 0,
-    bool tool = false);
-struct ProcessOutput {
-  int exit_code;
-  std::string out, err;
-  bool truncated = false;
+[[nodiscard]]
+auto TryRunProcess(const std::vector<std::string>& arguments, unsigned timeoutMs = 0, bool tool = false)
+    -> std::expected<int, std::string>;
+struct ProcessOutput
+{
+    int m_ExitCode;
+    std::string m_Out, m_Err;
+    bool m_Truncated = false;
 };
 // Captures stdout and stderr, each up to `limit` bytes (then `truncated`).
 // Unbounded by default: the children are the compiler (diagnostic JSON grows
@@ -44,14 +46,12 @@ struct ProcessOutput {
 // even from a lowered pool worker thread (RunAtProcessPriority). Other
 // children (clang, git, llvm-symbolizer, ...) inherit the calling thread's
 // priority as before, so --priority keeps lowering them.
-[[nodiscard]] std::expected<ProcessOutput, std::string> TryCaptureProcess(
-    const std::vector<std::string>& arguments, size_t limit = SIZE_MAX,
-    bool tail = false, unsigned timeout_ms = 0,
-    const std::string* input = nullptr,
-    const std::vector<std::string>* unset_environment = nullptr,
-    const std::vector<std::pair<std::string, std::string>>* set_environment =
-        nullptr,
-    const std::function<void(std::string_view)>* watch = nullptr,
-    bool tune_priority = false, bool user_program = false);
+[[nodiscard]]
+auto TryCaptureProcess(const std::vector<std::string>& arguments, size_t limit = SIZE_MAX, bool tail = false,
+                       unsigned timeoutMs = 0, const std::string* input = nullptr,
+                       const std::vector<std::string>* unsetEnvironment = nullptr,
+                       const std::vector<std::pair<std::string, std::string>>* setEnvironment = nullptr,
+                       const std::function<void(std::string_view)>* watch = nullptr, bool tunePriority = false,
+                       bool userProgram = false) -> std::expected<ProcessOutput, std::string>;
 
-}  // namespace Agni
+} // namespace Agni

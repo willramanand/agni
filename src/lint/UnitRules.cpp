@@ -18,16 +18,16 @@
 namespace Agni {
 
 bool span_is_inactive(const std::vector<Span>& merged_inactive, Span s) {
-    if (s.start >= s.end || merged_inactive.empty()) {
+    if (s.m_Start >= s.end || merged_inactive.empty()) {
         return false;
     }
-    const auto it = std::upper_bound(merged_inactive.begin(), merged_inactive.end(), s.start,
-                                     [](size_t pos, Span span) { return pos < span.start; });
+    const auto it = std::upper_bound(merged_inactive.begin(), merged_inactive.end(), s.m_Start,
+                                     [](size_t pos, Span span) { return pos < span.m_Start; });
     if (it == merged_inactive.begin()) {
         return false;
     }
     const Span prev = *(it - 1);
-    return prev.start <= s.start && s.end <= prev.end;
+    return prev.m_Start <= s.m_Start && s.end <= prev.end;
 }
 
 const diagnostic_rules::Rule& idiom_rule(Idiom id) {
@@ -43,12 +43,12 @@ const diagnostic_rules::Rule& idiom_rule(Idiom id) {
 void UnitRules::invalid(Span span, std::string message) {
     const auto& rule = diagnostic_rules::invalid_lint_directive;
     Diagnostic d;
-    d.code = rule.code;
-    d.message = std::move(message);
-    d.span = span;
-    d.location = source.locate(span);
-    d.lint_level = LintLevel::Error;
-    d.facts.emplace(rule.kind, rule.name, "allow");
+    d.m_Code = rule.code;
+    d.m_Message = std::move(message);
+    d.m_Span = span;
+    d.m_Location = source.Locate(span);
+    d.m_LintLevel = LintLevel::Error;
+    d.m_Facts.emplace(rule.kind, rule.name, "allow");
     out.push_back(std::move(d));
 }
 
@@ -56,7 +56,7 @@ void UnitRules::directives() {
     if (!index.structured) {
         return;
     }
-    const std::string_view text = source.text;
+    const std::string_view text = source.m_Text;
     // Work upwards so adjacent directives for distinct rules share one target.
     size_t next = text.size(), target = text.size();
     for (auto it = index.comments.rbegin(); it != index.comments.rend(); ++it) {
@@ -77,8 +77,8 @@ void UnitRules::directives() {
                                 : strip_space(body.substr(close + 1));
         const auto reason =
             suffix.starts_with('-') ? strip_space(suffix.substr(1)) : std::string_view{};
-        const size_t line = line_start_of(text, span.start);
-        if (!line_is_blank(text.substr(line, span.start - line)) || !body.starts_with(prefix) ||
+        const size_t line = line_start_of(text, span.m_Start);
+        if (!line_is_blank(text.substr(line, span.m_Start - line)) || !body.starts_with(prefix) ||
             close == std::string_view::npos || close <= prefix.size() ||
             (!suffix.empty() && reason.empty())) {
             invalid(span, "malformed lint exception; use a separate line: "
@@ -117,7 +117,7 @@ void UnitRules::directives() {
         if (pos != next) {
             target = pos;
         }
-        next = span.start;
+        next = span.m_Start;
         auto& at = exceptions[target];
         if (std::ranges::any_of(at, [&](const Exception& ex) { return ex.rule == name; })) {
             invalid(span, "duplicate " + label);
@@ -137,10 +137,10 @@ std::string UnitRules::preview(std::string_view name, std::string_view reason) {
 }
 
 bool UnitRules::allow(std::string_view name, Span site) {
-    if (exceptions.empty() || site.start >= site.end) {
+    if (exceptions.empty() || site.m_Start >= site.end) {
         return false;
     }
-    if (auto found = exceptions.find(site.start); found != exceptions.end()) {
+    if (auto found = exceptions.find(site.m_Start); found != exceptions.end()) {
         for (auto& ex : found->second) {
             if (ex.rule == name) {
                 // A migration preview never supplies a reason or grants an exception.
@@ -171,9 +171,9 @@ void UnitRules::finish() {
 // Bare allow(CODE) remains ordinary prose. Offer guidance on the actual error
 // only when a separate, adjacent comment has an unambiguous intent.
 void UnitRules::migration_note(Diagnostic& d, const Rule& rule, Span site) const {
-    const std::string_view text = source.text;
-    const size_t start = line_start_of(text, site.start);
-    if (start == 0 || !line_is_blank(text.substr(start, site.start - start))) {
+    const std::string_view text = source.m_Text;
+    const size_t start = line_start_of(text, site.m_Start);
+    if (start == 0 || !line_is_blank(text.substr(start, site.m_Start - start))) {
         return;
     }
     const size_t prior = line_start_of(text, start - 1);
@@ -182,7 +182,7 @@ void UnitRules::migration_note(Diagnostic& d, const Rule& rule, Span site) const
         return;
     }
     const auto body = strip_space(line.substr(2));
-    const std::string old = "allow(" + d.code + ")";
+    const std::string old = "allow(" + d.m_Code + ")";
     if (!body.starts_with(old)) {
         return;
     }
@@ -192,13 +192,13 @@ void UnitRules::migration_note(Diagnostic& d, const Rule& rule, Span site) const
     if (!rest.empty() && reason.empty()) {
         return;
     }
-    if (d.lint_level == LintLevel::Forbid) {
-        d.facts->notes.push_back(old + " cannot override a forbidden rule.");
+    if (d.m_LintLevel == LintLevel::Forbid) {
+        d.m_Facts->m_Notes.push_back(old + " cannot override a forbidden rule.");
     } else if (reason.empty()) {
-        d.facts->notes.push_back(old + " needs the rule name `" + rule.name +
+        d.m_Facts->m_Notes.push_back(old + " needs the rule name `" + rule.name +
                                  "` and an explicit reason to request an exception.");
     } else {
-        d.facts->notes.push_back("Review this replacement for " + old + ": " +
+        d.m_Facts->m_Notes.push_back("Review this replacement for " + old + ": " +
                                  preview(rule.name, reason));
     }
 }
@@ -207,15 +207,15 @@ void UnitRules::report(Diagnostic d, const Rule& rule, LintLevel level, Span sit
     if (level == LintLevel::Off || allow(rule.name, site) || allow(rule.name, owner)) {
         return;
     }
-    d.code = rule.code;
-    d.lint_level = level;
-    d.location = source.locate(d.span);
+    d.m_Code = rule.code;
+    d.m_LintLevel = level;
+    d.m_Location = source.Locate(d.m_Span);
     if (policy.configured) {
-        d.facts.emplace(rule.kind, rule.name, "lint");
+        d.m_Facts.emplace(rule.kind, rule.name, "lint");
         if (level == LintLevel::Forbid) {
-            d.message += " (forbidden by " + policy.origin(rule.name) + ")";
+            d.m_Message += " (forbidden by " + policy.origin(rule.name) + ")";
         }
-        if (level >= LintLevel::Error && (d.code == "W0938" || d.code == "W0939")) {
+        if (level >= LintLevel::Error && (d.m_Code == "W0938" || d.m_Code == "W0939")) {
             migration_note(d, rule, site);
         }
     }
@@ -223,7 +223,7 @@ void UnitRules::report(Diagnostic d, const Rule& rule, LintLevel level, Span sit
 }
 
 const LintTargets::Target* LintTargets::find(const Program& program, const Expr& call) {
-    if (call.kind != Expr::Call || (call.link_name.empty() && !call.instance_call)) {
+    if (call.kind != Expr::Call || (call.link_name.Empty() && !call.instance_call)) {
         return nullptr;
     }
     if (!indexed) {
@@ -251,7 +251,7 @@ const LintTargets::Target* LintTargets::find(const Program& program, const Expr&
         auto it = templates.find(call.instance_call->generic);
         return it == templates.end() ? nullptr : &it->second;
     }
-    auto it = direct.find(call.link_name.str());
+    auto it = direct.find(call.link_name.Str());
     return it == direct.end() || !it->second.function ? nullptr : &it->second;
 }
 

@@ -130,7 +130,7 @@ auto PrivateDropOwner(const Program& program, const Partition& partition, const 
                 if (k_InFunctions)
                 {
                     owner = u;
-                    const size_t k_Bytes = sourceUnit.source->text.size();
+                    const size_t k_Bytes = sourceUnit.source->m_Text.size();
                     buckets = std::max<size_t>(1, k_Bytes == 0 ? 0 : (k_Bytes - 1) / 65536 + 1);
                     break;
                 }

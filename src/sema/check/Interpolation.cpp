@@ -24,7 +24,7 @@ void Checker::concatenate_text(E& e) {
     if (aborted()) {
         return;
     }
-    if (e->interpolation && !e->link_name.empty()) {
+    if (e->interpolation && !e->link_name.Empty()) {
         fail_nonthrowing(s, "E0901",
                          "interpolation alignment and format need a handler target such as "
                          "`buf.try_write($\"...\")`",
@@ -114,7 +114,7 @@ E Checker::handler_cast(E value, const char* type) const {
 }
 Checker::HoleFormat Checker::hole_format(const Expr& join) {
     HoleFormat out;
-    if (join.link_name.empty()) {
+    if (join.link_name.Empty()) {
         return out;
     }
     const Span span = {join.field_indices[0], join.field_indices[1]};
@@ -572,19 +572,19 @@ void Checker::reject_try(diagnostic_rules::Rule rule, const Expr& attempt,
                                               : attempt.text == "$return" ? "return"
                                                                           : "try",
                                               std::move(note));
-    auto& origins = diagnostic.facts->origin;
+    auto& origins = diagnostic.m_Facts->m_Origin;
     if (operand) {
         const auto& t = operand->type;
         origins.push_back(
-            {"expression", s.locate(operand->span),
+            {"expression", s.Locate(operand->span),
              t.form == Type::Result
                  ? "this expression fails with " + display_diagnostic_type(program, *t.error)
                  : "this expression has type " + display_diagnostic_type(program, t)});
     }
     if (current_function && current_function->body) {
-        Span signature{current_function->span.start, current_function->body->span.start};
-        if (signature.start < signature.end && signature.end <= s.text.size()) {
-            origins.push_back({"contract", s.locate(signature),
+        Span signature{current_function->span.m_Start, current_function->body->span.m_Start};
+        if (signature.m_Start < signature.end && signature.end <= s.m_Text.size()) {
+            origins.push_back({"contract", s.Locate(signature),
                                result.form == Type::Result
                                    ? "the enclosing function returns " +
                                          display_diagnostic_type(program, result)

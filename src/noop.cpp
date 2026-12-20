@@ -176,11 +176,11 @@ std::string Timings::json(bool llvm_loaded) const {
         out << ",\"" << name << "\":" << user + standard << ",\"user_" << name << "\":" << user
             << ",\"std_" << name << "\":" << standard;
     };
-    write_work("bodies_checked", &OriginWork::bodies_checked);
-    write_work("borrow_runs", &OriginWork::borrow_runs);
-    write_work("instances_requested", &OriginWork::instances_requested);
-    write_work("instances_created", &OriginWork::instances_created);
-    write_work("partition_keys_recomputed", &OriginWork::partition_keys_recomputed);
+    write_work("bodies_checked", &OriginWork::m_BodiesChecked);
+    write_work("borrow_runs", &OriginWork::m_BorrowRuns);
+    write_work("instances_requested", &OriginWork::m_InstancesRequested);
+    write_work("instances_created", &OriginWork::m_InstancesCreated);
+    write_work("partition_keys_recomputed", &OriginWork::m_PartitionKeysRecomputed);
     const auto mem = sample_process_memory();
     out << "},\"summary\":" << (summary_json.empty() ? "{}" : summary_json)
         << ",\"memory\":{\"peak_rss_bytes\":" << mem.peak_rss_bytes
@@ -266,7 +266,7 @@ NoopToolchain noop_toolchain(const fs::path& compiler, std::string_view build_id
           // lld-link reads extra options from these, like cl.exe from CL / _CL_.
           "LINK", "_LINK_"}) {
         auto value = TryEnvironmentValue(name).value_or(std::nullopt);
-        environment += std::string(name) + '=' + (value ? fingerprint(*value) : "unset") + '\n';
+        environment += std::string(name) + '=' + (value ? Fingerprint(*value) : "unset") + '\n';
     }
     const auto linker = native_tools::linker();
     const auto clang = native_tools::clang();
@@ -282,7 +282,7 @@ NoopToolchain noop_toolchain(const fs::path& compiler, std::string_view build_id
         }
     }
 #endif
-    result.environment = fingerprint(environment);
+    result.environment = Fingerprint(environment);
     result.linker_missing = linker.empty() || missing == "linker" ||
                             (!native_tools::use_captured_sdk() && clang.empty());
     if (!result.linker_missing) {
@@ -330,7 +330,7 @@ fs::path cache_slot(const std::string& source_path, const fs::path& destination,
     // H1.5 (D509): a sanitizer set gets its own slot; off keeps the slot name it always had.
     // R10.3: `--lto=thin` gets its own slot and ThinLTO cache dir.
     return fs::path("cache") /
-           fingerprint("crux-cache-5\n" + source_path + '\n' + destination.string() + '\n' +
+           Fingerprint("crux-cache-5\n" + source_path + '\n' + destination.string() + '\n' +
                        option + "\ntrace=" + (trace ? "1" : "0") +
                        (sanitize.empty() ? std::string() : "\nsanitize=" + sanitize) +
                        (lto.empty() ? std::string() : "\nlto=" + lto));
@@ -441,7 +441,7 @@ std::optional<std::vector<std::string>> build_noop_context_fields(
             if (stat_index) {
                 digest = stat_index->RawFingerprintOf(abs).value_or("missing");
             } else {
-                digest = try_file_fingerprint(abs).value_or("missing");
+                digest = TryFileFingerprint(abs).value_or("missing");
             }
         }
         fields.push_back(std::string("archive=").append(archive).append(":").append(digest));
@@ -459,15 +459,15 @@ std::optional<std::vector<std::string>> build_noop_context_fields(
         fields.push_back("dev-shared-deps=1");
     }
     if (const auto* plan = request.source_plan) {
-        fields.push_back(plan->identity);
-        fields.push_back(plan->entry_package);
-        for (const auto& [id, package] : plan->packages) {
+        fields.push_back(plan->m_Identity);
+        fields.push_back(plan->m_EntryPackage);
+        for (const auto& [id, package] : plan->m_Packages) {
             fields.push_back(id);
-            fields.push_back(package.root.string());
-            fields.push_back(package.source_root.string());
-            fields.push_back(package.entry.string());
-            fields.push_back(package.label);
-            for (const auto& [alias, target_id] : package.dependencies) {
+            fields.push_back(package.m_Root.string());
+            fields.push_back(package.m_SourceRoot.string());
+            fields.push_back(package.m_Entry.string());
+            fields.push_back(package.m_Label);
+            for (const auto& [alias, target_id] : package.m_Dependencies) {
                 std::string dependency = alias;
                 dependency += '=';
                 dependency += target_id;
@@ -713,11 +713,11 @@ Digest sidecar_mac(const Digest& secret, std::string_view body) {
 }
 
 std::optional<Digest> parse_sidecar_hex64(std::string_view text) {
-    if (text.size() != kHashSize * 2U) {
+    if (text.size() != k_HashSize * 2U) {
         return std::nullopt;
     }
     Digest out{};
-    for (std::size_t i = 0; i < kHashSize; ++i) {
+    for (std::size_t i = 0; i < k_HashSize; ++i) {
         auto nib = [](char c) -> int {
             if (c >= '0' && c <= '9') {
                 return c - '0';
@@ -771,7 +771,7 @@ std::optional<DevDepsSidecar> parse_dev_deps_sidecar(const Digest& secret, std::
     }
     bytes.remove_prefix(sidecar_header.size());
     constexpr std::string_view mac_tag = "mac ";
-    constexpr std::size_t hex_len = kHashSize * 2U;
+    constexpr std::size_t hex_len = k_HashSize * 2U;
     if (bytes.size() < mac_tag.size() + hex_len + 1U || !bytes.starts_with(mac_tag) ||
         bytes[mac_tag.size() + hex_len] != '\n') {
         return std::nullopt;
@@ -869,7 +869,7 @@ bool noop_allowed(const NoopRequest& request) {
 namespace {
 uint64_t input_file_size_limit(std::string_view path) {
     if (path.ends_with(".agni") || path.ends_with(".THIRD_PARTY_NOTICES.txt")) {
-        return source_size_limit();
+        return SourceSizeLimit();
     }
     if (path.ends_with(".a") || path.ends_with(".lib")) {
         return kObjectSizeLimit;
@@ -878,7 +878,7 @@ uint64_t input_file_size_limit(std::string_view path) {
         return std::max<uint64_t>(kObjectSizeLimit, uint64_t{256} << 20U);
     }
     return std::min<uint64_t>(kObjectSizeLimit,
-                              std::max<uint64_t>(source_size_limit(), embed_size_limit()));
+                              std::max<uint64_t>(SourceSizeLimit(), EmbedSizeLimit()));
 }
 
 std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
@@ -963,7 +963,7 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
     std::optional<FileStatMeta> entry_stat_before;
     if (first.path == request.source_path) {
         if (const auto cached_entry = stat_index.CachedProductDigest(
-                request.source_path, source_size_limit(), &entry_stat_before)) {
+                request.source_path, SourceSizeLimit(), &entry_stat_before)) {
             if (cached_entry->size == first.size &&
                 DigestEqual(cached_entry->digest, first.digest)) {
                 entry_matched = true;
@@ -971,15 +971,15 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
         }
     }
     if (!entry_matched) {
-        entry_read = ReadBounded(request.source_path, source_size_limit());
-        if (entry_read->status != BoundedRead::kOk || first.path != request.source_path ||
-            first.size != entry_read->text.size() ||
-            !DigestEqual(first.digest, ProductDigest(secret, entry_read->text))) {
+        entry_read = ReadBounded(request.source_path, SourceSizeLimit());
+        if (entry_read->m_Status != BoundedRead::Ok || first.path != request.source_path ||
+            first.size != entry_read->m_Text.size() ||
+            !DigestEqual(first.digest, ProductDigest(secret, entry_read->m_Text))) {
             note("source/vendor file changed or exceeded limit: " + request.source_path);
             return std::nullopt;
         }
-        entry_streamed = entry_read->text.size();
-        stat_index.SeedIfClean(request.source_path, entry_stat_before, entry_read->text,
+        entry_streamed = entry_read->m_Text.size();
+        stat_index.SeedIfClean(request.source_path, entry_stat_before, entry_read->m_Text,
                                  first.digest);
     }
     // The other sources and the probes are independent reads: checked on the worker pool (-j),
@@ -1014,12 +1014,12 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
                 }
             } else {
                 const auto& probe = recorded->probes[item - other_files];
-                equal = EvaluateProbe(probe) == probe.result;
+                equal = EvaluateProbe(probe) == probe.m_Result;
                 if (!equal && explain) {
                     const std::lock_guard<std::mutex> lock(explain_mu);
                     if (item < first_mismatch) {
                         first_mismatch = item;
-                        mismatch_reason = "probe changed: " + probe.path;
+                        mismatch_reason = "probe changed: " + probe.m_Path;
                     }
                 }
             }
@@ -1047,9 +1047,9 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
             return false;
         }
         if (request.source_plan) {
-            for (const auto& [id, package] : request.source_plan->packages) {
+            for (const auto& [id, package] : request.source_plan->m_Packages) {
                 (void)id;
-                if (!package.entry.empty() && SamePath(dest, package.entry)) {
+                if (!package.m_Entry.empty() && SamePath(dest, package.m_Entry)) {
                     note(std::string(label) +
                          " path conflicts with build input or output: " + dest.string());
                     return false;
@@ -1253,7 +1253,7 @@ std::pair<std::string, std::string> noop_hit_report(const NoopRequest& request, 
     }
     const Source source{request.source_path, "", {}};
     std::ostringstream out, err;
-    source.report(json, checks, "build", target, out, err, false, version);
+    source.Report(json, checks, "build", target, out, err, false, version);
     if (!json) {
         out << "Built " << output.string() << " (cache hit)\n";
     }

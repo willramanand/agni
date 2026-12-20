@@ -5,41 +5,45 @@
 #include <optional>
 #include <string>
 
-namespace Agni {
+namespace Agni
+{
 
 // Value of an environment variable, or nullopt when unset.
-[[nodiscard]] std::expected<std::optional<std::string>, std::string>
-TryEnvironmentValue(const char* name);
+[[nodiscard]]
+auto TryEnvironmentValue(const char* name) -> std::expected<std::optional<std::string>, std::string>;
 // Prepare the OS representation while allocation is safe. A key by itself
 // removes the variable. Apply can be called while unwinding a failed request.
-class ProcessVariable {
- public:
-  explicit ProcessVariable(const std::string& key);
-  ProcessVariable(const std::string& key, const std::string& value);
-  [[nodiscard]] static std::expected<ProcessVariable, std::string> TryCreate(
-      const std::string& key);
-  [[nodiscard]] static std::expected<ProcessVariable, std::string> TryCreate(
-      const std::string& key, const std::string& value);
-  bool Apply() const noexcept;
+class ProcessVariable
+{
+public:
+    explicit ProcessVariable(const std::string& key);
+    ProcessVariable(const std::string& key, const std::string& value);
+    [[nodiscard]]
+    static auto TryCreate(const std::string& key) -> std::expected<ProcessVariable, std::string>;
+    [[nodiscard]]
+    static auto TryCreate(const std::string& key, const std::string& value)
+        -> std::expected<ProcessVariable, std::string>;
+    [[nodiscard]]
+    auto Apply() const noexcept -> bool;
 
- private:
-  ProcessVariable() = default;
+private:
+    ProcessVariable() = default;
 #ifdef _WIN32
-  bool valid_ = true;
-  std::wstring key_;
-  std::wstring value_;
+    bool m_Valid = true;
+    std::wstring m_Key;
+    std::wstring m_Value;
 #else
-  std::string key_;
-  std::optional<std::string> value_;
+    std::string key_;
+    std::optional<std::string> value_;
 #endif
 };
 
 // Read a canonical Agni setting.
-[[nodiscard]] std::expected<std::optional<std::string>, std::string>
-TryAgniEnv(const char* suffix);
-bool StderrIsTerminal();
+[[nodiscard]]
+auto TryAgniEnv(const char* suffix) -> std::expected<std::optional<std::string>, std::string>;
+auto StderrIsTerminal() -> bool;
 void SetStderrIsTerminalOverride(std::optional<bool> value);
-[[nodiscard]] std::expected<std::filesystem::path, std::string>
-TryExecutablePath();
+[[nodiscard]]
+auto TryExecutablePath() -> std::expected<std::filesystem::path, std::string>;
 
-}  // namespace Agni
+} // namespace Agni

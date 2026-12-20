@@ -59,8 +59,8 @@ void collect_used_symbols_expr(const Expr* e, LocalUses& used) {
 }
 
 bool condition_gated_block(const Source& source, const Stmt& st) {
-  return st.kind == Stmt::Block && st.span.start < source.text.size() &&
-         source.text[st.span.start] == '@';
+  return st.kind == Stmt::Block && st.span.m_Start < source.m_Text.size() &&
+         source.m_Text[st.span.m_Start] == '@';
 }
 
 bool stmt_terminates(const Source& source, const Stmt& st) {
@@ -94,9 +94,9 @@ void add_pattern_binding_spans(const Source& source, const MatchArm& arm,
                                std::string_view name, Span& out_span) {
   // Pattern bindings lie between `arm.span.start` and `=>` inside `arm.span`.
   Span search = arm.span;
-  if (search.end <= source.text.size() && search.start < search.end) {
-    const std::string_view text = source.text;
-    const size_t arrow = text.find("=>", search.start);
+  if (search.end <= source.m_Text.size() && search.m_Start < search.end) {
+    const std::string_view text = source.m_Text;
+    const size_t arrow = text.find("=>", search.m_Start);
     if (arrow != std::string_view::npos && arrow < search.end) {
       search.end = arrow;
     }
@@ -215,14 +215,14 @@ std::vector<Span> merge_inactive_spans(const std::vector<Span>& spans) {
   std::vector<Span> out;
   out.reserve(spans.size());
   for (const Span s : spans) {
-    if (s.start < s.end) {
+    if (s.m_Start < s.end) {
       out.push_back(s);
     }
   }
-  std::ranges::sort(out, [](Span a, Span b) { return a.start < b.start; });
+  std::ranges::sort(out, [](Span a, Span b) { return a.m_Start < b.m_Start; });
   size_t write = 0;
   for (const Span s : out) {
-    if (write == 0 || s.start > out[write - 1].end) {
+    if (write == 0 || s.m_Start > out[write - 1].end) {
       out[write++] = s;
     } else if (s.end > out[write - 1].end) {
       out[write - 1].end = s.end;

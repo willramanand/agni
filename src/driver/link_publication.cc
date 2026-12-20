@@ -174,8 +174,8 @@ std::expected<void, std::string> LinkPublication::PublishSanitizer() const {
       if (ec || dst_size != src_size) {
         return std::unexpected(pub.error());
       }
-      const auto dst_fp = try_file_fingerprint(dst_dll);
-      const auto src_fp = try_file_fingerprint(dll);
+      const auto dst_fp = TryFileFingerprint(dst_dll);
+      const auto src_fp = TryFileFingerprint(dll);
       if (!dst_fp || !src_fp || *dst_fp != *src_fp) {
         return std::unexpected(pub.error());
       }
@@ -323,7 +323,7 @@ std::expected<Digest, std::string> LinkPublication::Publish(
   // D-C8 / D-C34: `<output>.THIRD_PARTY_NOTICES.txt` when vendored C linked; a
   // build without it retires the one an earlier build wrote.
   if (std::string notices_error;
-      !WriteThirdPartyNotices(file_request.output, runtime.vendored.libs,
+      !WriteThirdPartyNotices(file_request.output, runtime.vendored.m_Libs,
                               runtime.vendor_dir, notices_error)) {
     return std::unexpected(notices_error);
   }

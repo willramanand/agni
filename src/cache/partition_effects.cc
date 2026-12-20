@@ -48,8 +48,8 @@ std::string PartitionCompilerFingerprint(const Program& program) {
       return std::string();
     }
     if (const auto st = QueryFileStat(*exe)) {
-      return exe->string() + ":" + std::to_string(st->size) + ":" +
-             std::to_string(st->mtime_ns) + ":" + std::to_string(st->ctime_ns);
+      return exe->string() + ":" + std::to_string(st->m_Size) + ":" +
+             std::to_string(st->m_MtimeNs) + ":" + std::to_string(st->m_CtimeNs);
     }
     return exe->string();
   }();
@@ -208,7 +208,7 @@ Digest UnitEffectMultisetDigest(const Program& program, size_t index,
         record_link(f.async_body->link_name);
       }
       std::function<void(const Expr&)> walk_plain = [&](const Expr& e) {
-        if (!e.link_name.empty() && e.kind != Expr::Cast) {
+        if (!e.link_name.Empty() && e.kind != Expr::Cast) {
           record_link(e.link_name);
         }
         if (e.kind == Expr::Cast &&
@@ -267,8 +267,8 @@ Digest UnitEffectMultisetDigest(const Program& program, size_t index,
           !e.instance_call->generic->builtin) {
         add_call("inst:", *e.instance_call);
       }
-      if (!e.link_name.empty() && e.kind != Expr::Cast) {
-        items.push_back("call:" + e.link_name.str());
+      if (!e.link_name.Empty() && e.kind != Expr::Cast) {
+        items.push_back("call:" + e.link_name.Str());
       }
       if (e.kind == Expr::Cast &&
           (e.dyn_interface || e.type.interface_reference() ||
@@ -314,7 +314,7 @@ Digest UnitEffectMultisetDigest(const Program& program, size_t index,
 Digest UnitPlacementDigest(const Digest& secret, const Program& program,
                            size_t index, const SummaryReachMap* summary_reach) {
   const auto& unit = *program.units.at(index);
-  const auto& text = unit.source->text;
+  const auto& text = unit.source->m_Text;
   Hasher hasher(secret);
   hasher.Update("crux-unit-placement-2\n");
   HashField(hasher, UnitProviderContextDigest(program, index));
@@ -351,20 +351,20 @@ Digest UnitPlacementDigest(const Digest& secret, const Program& program,
   for (const Function* tmpl : templates) {
     HashField(hasher, tmpl->link_name);
     const bool has_span =
-        tmpl->span.start < tmpl->span.end && tmpl->span.end <= text.size();
+        tmpl->span.m_Start < tmpl->span.end && tmpl->span.end <= text.size();
     const bool has_body = tmpl->body &&
-                          tmpl->body->span.start < tmpl->body->span.end &&
+                          tmpl->body->span.m_Start < tmpl->body->span.end &&
                           tmpl->body->span.end <= text.size();
     if (!has_span || !has_body) {
       HashField(hasher, "no-slice");
     } else {
-      const auto [fn_line, fn_col] = unit.source->position(tmpl->span.start);
+      const auto [fn_line, fn_col] = unit.source->Position(tmpl->span.m_Start);
       const auto [body_line, body_col] =
-          unit.source->position(tmpl->body->span.start);
+          unit.source->Position(tmpl->body->span.m_Start);
       HashField(hasher, std::to_string(fn_line) + ':' + std::to_string(fn_col));
       HashField(hasher,
                 std::to_string(body_line) + ':' + std::to_string(body_col));
-      const size_t s0 = std::min(tmpl->span.start, tmpl->body->span.start);
+      const size_t s0 = std::min(tmpl->span.m_Start, tmpl->body->span.m_Start);
       const size_t s1 = std::max(tmpl->span.end, tmpl->body->span.end);
       HashField(hasher, HashBytes(std::string_view(text.data() + s0, s1 - s0)));
     }
@@ -382,10 +382,10 @@ Digest UnitPlacementDigest(const Digest& secret, const Program& program,
         return;
       }
       const size_t sw =
-          f.span.end > f.span.start ? f.span.end - f.span.start : 0;
+          f.span.end > f.span.m_Start ? f.span.end - f.span.m_Start : 0;
       const size_t pw =
-          f.async_poll && f.async_poll->span.end > f.async_poll->span.start
-              ? f.async_poll->span.end - f.async_poll->span.start
+          f.async_poll && f.async_poll->span.end > f.async_poll->span.m_Start
+              ? f.async_poll->span.end - f.async_poll->span.m_Start
               : 0;
       HashField(hasher, f.link_name);
       HashField(hasher, std::to_string(sw + 64 + pw));

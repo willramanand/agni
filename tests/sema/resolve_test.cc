@@ -68,9 +68,9 @@ void TestSimd() {
           "vector fallback remained shadowed");
   ClearThreadBail();
   SimdType(*unit.source, Type{"u8"}, 65, {1, 2});
-  const bool stopped = CurrentThreadBail() == ThreadBailKind::kStop;
+  const bool stopped = CurrentThreadBail() == ThreadBailKind::Stop;
   ClearThreadBail();
-  Require(stopped && unit.source->diagnostics.back().code == "E0850",
+  Require(stopped && unit.source->m_Diagnostics.back().m_Code == "E0850",
           "invalid lane count accepted");
 }
 void TestWorkerStorage() {
@@ -88,10 +88,10 @@ void TestWorkerStorage() {
     const ScopedWorkerContext worker(context);
     ClearThreadBail();
     ResolveType(program, unit, Type{"u32"}, {1, 2});
-    const bool stopped = CurrentThreadBail() == ThreadBailKind::kStop;
+    const bool stopped = CurrentThreadBail() == ThreadBailKind::Stop;
     ClearThreadBail();
-    Require(stopped && task.diagnostics.size() == 1 &&
-                task.diagnostics.front().code == "E0002" &&
+    Require(stopped && task.m_Diagnostics.size() == 1 &&
+                task.m_Diagnostics.front().m_Code == "E0002" &&
                 context.type_nesting == std::numeric_limits<size_t>::max() &&
                 context.deferred_storage.empty(),
             "type limit leaked bookkeeping or diagnostics");
@@ -103,7 +103,7 @@ void TestWorkerStorage() {
             "worker failed to defer field storage after recovery");
   }
   Require(program.deferred_storage.size() == pending &&
-              unit.source->diagnostics.empty() &&
+              unit.source->m_Diagnostics.empty() &&
               ActiveTypeNesting(program) == 0,
           "worker storage or diagnostics escaped to the program");
 }

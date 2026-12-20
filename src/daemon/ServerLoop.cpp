@@ -101,7 +101,7 @@ int daemon_serve(const DaemonServeOptions& options, const DaemonCompileHandler& 
         daemon_endpoint_address(options.build_id, options.compiler_exe, options.pool_slot);
     if (endpoint_addr.empty()) {
         std::fprintf(stderr, "%s: daemon: cannot determine local IPC endpoint\n",
-                     std::string(tool_name).c_str());
+                     std::string(k_ToolName).c_str());
         return 1;
     }
 
@@ -187,7 +187,7 @@ int daemon_serve(const DaemonServeOptions& options, const DaemonCompileHandler& 
     PSECURITY_DESCRIPTOR sd = nullptr;
     if (!build_owner_only_sd(sd)) {
         std::fprintf(stderr, "%s: daemon: failed to build owner-only security descriptor\n",
-                     std::string(tool_name).c_str());
+                     std::string(k_ToolName).c_str());
         return 1;
     }
     struct SdGuard {
@@ -223,7 +223,7 @@ int daemon_serve(const DaemonServeOptions& options, const DaemonCompileHandler& 
             return 0;
         }
         std::fprintf(stderr, "%s: daemon: CreateNamedPipeW failed (error %lu)\n",
-                     std::string(tool_name).c_str(), static_cast<unsigned long>(err));
+                     std::string(k_ToolName).c_str(), static_cast<unsigned long>(err));
         return 1;
     }
     struct PipeGuard {

@@ -97,13 +97,13 @@ constexpr std::string_view profile_name(LintProfile profile) {
 constexpr auto policy_file = "agni-lint.toml";
 std::expected<toml::table, std::string> read_settings(const fs::path& path, size_t limit = 65536) {
     const auto data = ReadBounded(path, limit);
-    if (data.status != BoundedRead::kOk) {
+    if (data.m_Status != BoundedRead::Ok) {
         return std::unexpected(
-            path.string() + (data.status == BoundedRead::kTooLarge
+            path.string() + (data.m_Status == BoundedRead::TooLarge
                                  ? ": configuration exceeds " + std::to_string(limit) + " bytes"
                                  : ": cannot read configuration"));
     }
-    auto parsed = TryParseToml(data.text, path.string());
+    auto parsed = TryParseToml(data.m_Text, path.string());
     if (!parsed) {
         return std::unexpected(path.string() + ":" + std::to_string(parsed.error().line) + ": " +
                                parsed.error().description);
@@ -581,13 +581,13 @@ void check_lint_format(const Source& source, const LintPolicy& policy,
         return;
     }
     const auto report = [&](std::string message) {
-        Diagnostic diagnostic{"F0002", std::move(message), {0, 0}, source.locate({0, 0})};
-        diagnostic.lint_level = LintLevel::Error;
+        Diagnostic diagnostic{"F0002", std::move(message), {0, 0}, source.Locate({0, 0})};
+        diagnostic.m_LintLevel = LintLevel::Error;
         out.push_back(std::move(diagnostic));
     };
-    const auto config = ReadFormatConfiguration(source.path);
+    const auto config = ReadFormatConfiguration(source.m_Path);
     if (!config) {
-        report(config.error().message);
+        report(config.error().m_Message);
         return;
     }
     const auto root = policy.root / "agni-fmt.toml";
@@ -595,25 +595,25 @@ void check_lint_format(const Source& source, const LintPolicy& policy,
     if (fs::is_regular_file(root, ec)) {
         std::error_code eq_ec;
         const bool same =
-            !config->path.empty() && fs::equivalent(root, config->path, eq_ec) && !eq_ec;
+            !config->m_Path.empty() && fs::equivalent(root, config->m_Path, eq_ec) && !eq_ec;
         if (!same) {
             report("formatter settings conflict with " + root.string() + ": " +
-                   config->path.string());
+                   config->m_Path.string());
             return;
         }
     }
-    Source copy{source.path, source.text, {}};
-    const auto formatted = FormatSource(copy, config->options);
+    Source copy{source.m_Path, source.m_Text, {}};
+    const auto formatted = FormatSource(copy, config->m_Options);
     if (!formatted) {
-        if (formatted.error().code == "FMT0003") {
+        if (formatted.error().m_Code == "FMT0003") {
             report("cannot safely format this source. Run agni fmt --check to inspect the diagnostics");
         } else {
-            report(formatted.error().message);
+            report(formatted.error().m_Message);
         }
         return;
     }
-    if (*formatted != source.text) {
-        report("formatting differs. Run agni fmt \"" + source.path +
+    if (*formatted != source.m_Text) {
+        report("formatting differs. Run agni fmt \"" + source.m_Path +
                "\" and review the changes");
     }
 }
@@ -622,9 +622,9 @@ std::expected<std::string, std::string> describe_lint_policy(const LintPolicy& p
     std::ostringstream out;
     const auto config = ReadFormatConfiguration(file);
     if (!config) {
-        return std::unexpected(config.error().message);
+        return std::unexpected(config.error().m_Message);
     }
-    const auto formatter = config->path;
+    const auto formatter = config->m_Path;
     const std::string profile(profile_name(policy.profile));
     if (json) {
         out << "{\"profile\":" << Agni::Support::JsonString(profile)

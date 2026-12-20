@@ -63,7 +63,7 @@ void TestWorkerLifetime() {
       request.canonical_key = "T";
       DeferInstanceTask(std::move(request));
     }
-    const bool deferred = CurrentThreadBail() == ThreadBailKind::kDeferred;
+    const bool deferred = CurrentThreadBail() == ThreadBailKind::Deferred;
     ClearThreadBail();
     Require(deferred && nested.miss_request &&
                 nested.miss_request->kind ==
@@ -76,7 +76,7 @@ void TestWorkerLifetime() {
     context.miss_request.emplace();
     ClearThreadBail();
     Require(ActiveUnitSource(other) == nullptr &&
-                CurrentThreadBail() == ThreadBailKind::kDeferred,
+                CurrentThreadBail() == ThreadBailKind::Deferred,
             "foreign diagnostic did not defer");
     ClearThreadBail();
     Require(context.defer_non_instance && !context.miss_request,

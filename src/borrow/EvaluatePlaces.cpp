@@ -52,17 +52,17 @@ void BorrowChecker::suggest_argument_move(const Expr& e, const State& state,
       deref_root = true;
     }
   }
-  if (root->kind != Expr::Name || !root->link_name.empty() ||
+  if (root->kind != Expr::Name || !root->link_name.Empty() ||
       root->symbol < 0 || !ValidIdentifier(root->text) ||
       (direct_field && !ValidIdentifier(e.text))) {
     return;
   }
   const auto place = direct_field ? root->text + "." + e.text : root->text;
   const bool valid_span =
-      e.span.start < e.span.end && e.span.end <= source.text.size();
+      e.span.m_Start < e.span.end && e.span.end <= source.m_Text.size();
   const std::string_view written =
-      valid_span ? std::string_view(source.text)
-                       .substr(e.span.start, e.span.end - e.span.start)
+      valid_span ? std::string_view(source.m_Text)
+                       .substr(e.span.m_Start, e.span.end - e.span.m_Start)
                  : std::string_view{};
   if (deref_root && written != place) {
     return;
@@ -70,8 +70,8 @@ void BorrowChecker::suggest_argument_move(const Expr& e, const State& state,
   auto diagnostic = diagnostic_rules::error(
       source, diagnostic_rules::consume_argument, e.span, message,
       "pass-by-value", "Use `move` only if the caller can give up this value.");
-  auto& facts = *diagnostic.facts;
-  facts.place = place;
+  auto& facts = *diagnostic.m_Facts;
+  facts.m_Place = place;
   if (receiver_views && current_call->dyn_slot == -1) {
     const auto [unit, callee] = receiver_views->callee(*current_call);
     const auto index = static_cast<size_t>(argument - args.begin());
@@ -79,9 +79,9 @@ void BorrowChecker::suggest_argument_move(const Expr& e, const State& state,
         index < callee->parameters.size()) {
       const auto* declaration = program.units[unit]->source;
       const auto span = callee->parameters[index].span;
-      if (declaration && span.start < span.end &&
-          span.end <= declaration->text.size()) {
-        facts.origin.push_back({"contract", declaration->locate(span),
+      if (declaration && span.m_Start < span.end &&
+          span.end <= declaration->m_Text.size()) {
+        facts.m_Origin.push_back({"contract", declaration->Locate(span),
                                 "this parameter takes its argument by value"});
       }
     }
@@ -89,7 +89,7 @@ void BorrowChecker::suggest_argument_move(const Expr& e, const State& state,
   bool can_suggest = receiver_views && !checking_guard &&
                      current_call->dyn_slot == -1 &&
                      !current_call->operands_first && !registering_defer &&
-                     e.span.start > current_call->span.start &&
+                     e.span.m_Start > current_call->span.m_Start &&
                      e.span.end <= current_call->span.end && valid_span &&
                      !e.type.contains_borrow() && !deref_root;
   if (can_suggest && direct_field) {
@@ -103,10 +103,10 @@ void BorrowChecker::suggest_argument_move(const Expr& e, const State& state,
     can_suggest = written == place && local && local->status == Local::Ready &&
                   local->moved_fields.empty() &&
                   !place_index.loaned(local_root(root->symbol)) &&
-                  isolated_move(e, *root, current_call->span.start);
+                  isolated_move(e, *root, current_call->span.m_Start);
   }
   if (can_suggest) {
-    facts.reviews.push_back(move_edit(e));
+    facts.m_Reviews.push_back(move_edit(e));
   }
   fail_borrow(source, std::move(diagnostic));
 }
@@ -117,7 +117,7 @@ bool BorrowChecker::isolated_move(const Expr& e, const Expr& root,
   // this call, a later use, a loop or a write back to the same binding
   // can make a move invalid even when the argument itself is ready.
   const auto encloses = [&](Span span) {
-    return span.start <= e.span.start && e.span.end <= span.end;
+    return span.m_Start <= e.span.m_Start && e.span.end <= span.end;
   };
   for (const auto& instruction : cfg.instructions) {
     const auto* use = instruction.expr;
@@ -130,7 +130,7 @@ bool BorrowChecker::isolated_move(const Expr& e, const Expr& root,
       return false;
     }
     if (use && use != &root && use->kind == Expr::Name &&
-        use->symbol == root.symbol && use->span.start >= start) {
+        use->symbol == root.symbol && use->span.m_Start >= start) {
       return false;
     }
     const auto* st = instruction.stmt;
@@ -143,7 +143,7 @@ bool BorrowChecker::isolated_move(const Expr& e, const Expr& root,
       typed_walk::walk_reach_stmt_impl(
           *st,
           [&](const Expr& x) {
-            if (x.kind == Expr::Name && x.link_name.empty() &&
+            if (x.kind == Expr::Name && x.link_name.Empty() &&
                 x.symbol == root.symbol) {
               deferred = true;
             }
@@ -166,7 +166,7 @@ bool BorrowChecker::isolated_move(const Expr& e, const Expr& root,
 
 void BorrowChecker::reject_discard(const Expr& e, const Local& local,
                                    const char* message) const {
-  if (e.symbol < 0 || !e.link_name.empty() || !ValidIdentifier(e.text)) {
+  if (e.symbol < 0 || !e.link_name.Empty() || !ValidIdentifier(e.text)) {
     return;
   }
   for (const auto& step : cfg.instructions) {
@@ -179,22 +179,22 @@ void BorrowChecker::reject_discard(const Expr& e, const Local& local,
         source, diagnostic_rules::discard_owner, e.span, message, "discard",
         "Discard consumes the owner. Keep the value if it is still needed or "
         "borrowed.");
-    auto& facts = *diagnostic.facts;
+    auto& facts = *diagnostic.m_Facts;
     binding_origin(facts, e.symbol, "owner '");
-    const std::string_view text = source.text;
+    const std::string_view text = source.m_Text;
     if (receiver_views && !checking_guard && !registering_defer &&
-        !current_call && !facts.origin.empty() && facts.place == e.text &&
+        !current_call && !facts.m_Origin.empty() && facts.m_Place == e.text &&
         local.status == Local::Ready && local.moved_fields.empty() &&
         !e.type.contains_borrow() &&
         !place_index.loaned(local_root(e.symbol)) &&
-        st->span.start < e.span.start && e.span.start < e.span.end &&
+        st->span.m_Start < e.span.m_Start && e.span.m_Start < e.span.end &&
         e.span.end <= text.size() &&
-        text.substr(st->span.start).starts_with("discard") &&
-        text.substr(e.span.start, e.span.end - e.span.start) == e.text &&
-        isolated_move(e, e, st->span.start)) {
-      facts.notes.push_back("Write `discard move " + facts.place +
+        text.substr(st->span.m_Start).starts_with("discard") &&
+        text.substr(e.span.m_Start, e.span.end - e.span.m_Start) == e.text &&
+        isolated_move(e, e, st->span.m_Start)) {
+      facts.m_Notes.push_back("Write `discard move " + facts.m_Place +
                             "` only if its lifetime should end here.");
-      facts.reviews.push_back(move_edit(e));
+      facts.m_Reviews.push_back(move_edit(e));
     }
     fail_borrow(source, std::move(diagnostic));
     return;
@@ -286,7 +286,7 @@ Value BorrowChecker::evaluate_move(const Expr& e, State& state) {
           e.span);
       return value;
     }
-    if (e.args[0]->kind == Expr::Name && !e.args[0]->link_name.empty()) {
+    if (e.args[0]->kind == Expr::Name && !e.args[0]->link_name.Empty()) {
       fail_borrow(source, "E0205",
                   "a static is never moved out; borrow it with `&`", e.span);
       return value;

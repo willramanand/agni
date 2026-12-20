@@ -41,14 +41,14 @@ struct MarkerWalk {
   std::vector<DiagnosticOrigin>* origins = nullptr;
   void Origin(const Program& program, const std::string& module, Span span,
               std::string role, std::string message) const {
-    if (!origins || span.start >= span.end) {
+    if (!origins || span.m_Start >= span.end) {
       return;
     }
     for (const auto& unit : program.units) {
       if (unit->module.name == module &&
-          span.end <= unit->source->text.size()) {
+          span.end <= unit->source->m_Text.size()) {
         origins->push_back(
-            {std::move(role), unit->source->locate(span), std::move(message)});
+            {std::move(role), unit->source->Locate(span), std::move(message)});
         return;
       }
     }
@@ -70,9 +70,9 @@ bool MarkerRule(const Program& program, const Type& t, MarkerKind kind,
                 MarkerWalk& walk, std::string* why) {
   const auto caps_has = [&](const Type& ty, MarkerKind k) {
     const Caps c = TypeCapabilities(program, ty);
-    return k == MarkerKind::kShare      ? c.share
-           : k == MarkerKind::kTransfer ? c.transfer
-                                        : c.reload_safe;
+    return k == MarkerKind::kShare      ? c.m_Share
+           : k == MarkerKind::kTransfer ? c.m_Transfer
+                                        : c.m_ReloadSafe;
   };
   if (caps_has(t, kind)) {
     return true;
@@ -390,9 +390,9 @@ bool MarkerRule(const Program& program, const Type& t, MarkerKind kind,
 }  // namespace
 bool MarkerType(const Program& program, const Type& t, MarkerKind kind) {
   const Caps c = TypeCapabilities(program, t);
-  return kind == MarkerKind::kShare      ? c.share
-         : kind == MarkerKind::kTransfer ? c.transfer
-                                         : c.reload_safe;
+  return kind == MarkerKind::kShare      ? c.m_Share
+         : kind == MarkerKind::kTransfer ? c.m_Transfer
+                                         : c.m_ReloadSafe;
 }
 bool MarkerType(const Program& program, const Type& t, bool share) {
   return MarkerType(program, t,
@@ -432,7 +432,7 @@ void RejectMarkerBound(const Program& program, Source& source,
       : reload_safe
           ? "Keep reload-unsafe state outside reload-persistent values."
           : "Pass transferable data or keep the owner on its original thread.");
-  auto& origins = diagnostic.facts->origin;
+  auto& origins = diagnostic.m_Facts->m_Origin;
   MarkerWalk walk;
   walk.origins = &origins;
   std::string why;
@@ -442,12 +442,12 @@ void RejectMarkerBound(const Program& program, Source& source,
                            : MarkerKind::kTransfer,
              walk, &why);
   if (!why.empty()) {
-    diagnostic.message += ": " + why;
+    diagnostic.m_Message += ": " + why;
   }
-  diagnostic.message += hint;
-  if (owner && parameter.span.start < parameter.span.end &&
-      parameter.span.end <= owner->source->text.size()) {
-    origins.push_back({"contract", owner->source->locate(parameter.span),
+  diagnostic.m_Message += hint;
+  if (owner && parameter.span.m_Start < parameter.span.end &&
+      parameter.span.end <= owner->source->m_Text.size()) {
+    origins.push_back({"contract", owner->source->Locate(parameter.span),
                        "'" + parameter.name + "' requires " + bound + " here"});
   }
   // The recursive walk unwinds from the failing leaf. Present the contract and

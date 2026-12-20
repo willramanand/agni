@@ -773,7 +773,7 @@ inline void validate(Program& program, const std::vector<Edges>& units,
       charge(actual.name.str().size() + path.size());
       if (visited
               .emplace(edge, next, actual.name.str(),
-                       actual.parameter_scope.str())
+                       actual.parameter_scope.Str())
               .second) {
         // As with generic instances, bound a recurrence that grows a
         // fresh receiver on every step even with work metering off.

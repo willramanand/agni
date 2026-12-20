@@ -206,7 +206,7 @@ void AstEncoder::WriteExpr(const Expr& e) {
   if (e.symbol != -1 || e.dyn_slot != -1 || e.wrap != -1) {
     ext |= (1u << 6);
   }
-  if (!e.link_name.empty()) {
+  if (!e.link_name.Empty()) {
     ext |= (1u << 7);
   }
   if (e.type_args) {
@@ -354,7 +354,7 @@ void AstEncoder::WriteStmt(const Stmt& s) {
   if (s.annotation) {
     flags |= (1u << 12);
   }
-  if (!s.op.empty() || !s.label.empty()) {
+  if (!s.op.Empty() || !s.label.Empty()) {
     flags |= (1u << 13);
   }
   if (s.async_let) {

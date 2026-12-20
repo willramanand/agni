@@ -376,17 +376,17 @@ bool UpToDate(const Manifest& old, const Options& options,
       return false;
     }
     const BoundedRead bytes = ReadBounded(file, kHeaderMaxBytes);
-    if (bytes.status != BoundedRead::kOk) {
+    if (bytes.m_Status != BoundedRead::Ok) {
       return false;
     }
-    current.push_back({input.root, input.path, TextDigest(bytes.text)});
+    current.push_back({input.root, input.path, TextDigest(bytes.m_Text)});
   }
   if (CacheKey(options, roots, current) != old.key) {
     return false;
   }
   const BoundedRead output = ReadBounded(out, kHeaderMaxBytes);
-  return output.status == BoundedRead::kOk &&
-         TextDigest(output.text) == old.output;
+  return output.m_Status == BoundedRead::Ok &&
+         TextDigest(output.m_Text) == old.output;
 }
 
 // The skip report: every declaration not bound, with its reason (E0606 for

@@ -152,7 +152,7 @@ void CheckAnnotationDeclarations(Program& program, const PhaseUnits& units,
                 field.span);
           }
         }
-        return SemaBailKind::kNone;
+        return SemaBailKind::None;
       });
     }
   }

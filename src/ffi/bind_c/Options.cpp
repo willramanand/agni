@@ -306,7 +306,7 @@ std::expected<Options, std::string> ParseOptions(int argc, char** argv) {
       options.env_system_includes.push_back(std::move(*v));
     } else {
       return std::unexpected("unknown bind-c option (see " +
-                             std::string(tool_name) + " bind-c --help)");
+                             std::string(k_ToolName) + " bind-c --help)");
     }
   }
   if (options.header.empty() || options.module.empty() ||
@@ -330,7 +330,7 @@ std::expected<Options, std::string> ParseOptions(int argc, char** argv) {
 }
 
 void Usage(std::ostream& out) {
-  out << "usage: " << tool_name
+  out << "usage: " << k_ToolName
       << " bind-c --header FILE.h --module PATH --target PROFILE --out "
          "FILE.agni\n"
          "                   [--include DIR].. [--define NAME[=VALUE]].. "

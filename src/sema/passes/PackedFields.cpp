@@ -45,7 +45,7 @@ void CheckPackedFields(Unit& unit, DeclarationRecovery& recovery)
                                        field.span);
                                }
                            }
-                           return SemaBailKind::kNone;
+                           return SemaBailKind::None;
                        });
     }
 }

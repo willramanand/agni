@@ -12,70 +12,96 @@
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
-namespace {
-thread_local FailureMark failures;
-thread_local ThreadBailKind thread_bail = ThreadBailKind::kNone;
-}  // namespace
-void RecordFailure(Source& source, Diagnostic&& diagnostic) {
-  diagnostic.sequence = ++failures.count;
-  failures.source = &source;
-  source.diagnostics.push_back(std::move(diagnostic));
+namespace
+{
+thread_local FailureMark g_Failures;
+thread_local ThreadBailKind g_ThreadBail = ThreadBailKind::None;
+} // namespace
+void RecordFailure(Source& source, Diagnostic&& diagnostic)
+{
+    diagnostic.m_Sequence = ++g_Failures.m_Count;
+    g_Failures.m_Source = &source;
+    source.m_Diagnostics.push_back(std::move(diagnostic));
 }
-FailureMark last_failure() { return failures; }
-ThreadBailKind CurrentThreadBail() noexcept { return thread_bail; }
-bool HasThreadBail() noexcept { return thread_bail != ThreadBailKind::kNone; }
-void SetThreadBail(ThreadBailKind kind) noexcept { thread_bail = kind; }
-void ClearThreadBail() noexcept { thread_bail = ThreadBailKind::kNone; }
-void RecordThreadStop(Source& source, Diagnostic&& diagnostic) {
-  RecordFailure(source, std::move(diagnostic));
-  thread_bail = ThreadBailKind::kStop;
+auto LastFailure() -> FailureMark
+{
+    return g_Failures;
 }
-void RecordThreadStop(Source& source, std::string code, std::string message,
-                      Span span) {
-  RecordThreadStop(source, Diagnostic{std::move(code), std::move(message), span,
-                                      source.locate(span)});
+auto CurrentThreadBail() noexcept -> ThreadBailKind
+{
+    return g_ThreadBail;
 }
-void Source::record_error(std::string code, std::string message, Span span) {
-  RecordThreadStop(*this, std::move(code), std::move(message), span);
+auto HasThreadBail() noexcept -> bool
+{
+    return g_ThreadBail != ThreadBailKind::None;
 }
-void RecordThreadPoisoned() noexcept {
-  thread_bail = ThreadBailKind::kPoisoned;
+void SetThreadBail(ThreadBailKind kind) noexcept
+{
+    g_ThreadBail = kind;
 }
-void RecordThreadDeferred() noexcept {
-  thread_bail = ThreadBailKind::kDeferred;
+void ClearThreadBail() noexcept
+{
+    g_ThreadBail = ThreadBailKind::None;
 }
-void RecordThreadCancelled() noexcept {
-  thread_bail = ThreadBailKind::kCancelled;
+void RecordThreadStop(Source& source, Diagnostic&& diagnostic)
+{
+    RecordFailure(source, std::move(diagnostic));
+    g_ThreadBail = ThreadBailKind::Stop;
 }
-bool thread_scopes_bound() {
-  return CancellationBound() || PackageSpellingsBound();
+void RecordThreadStop(Source& source, std::string code, std::string message, Span span)
+{
+    RecordThreadStop(source, Diagnostic{std::move(code), std::move(message), span, source.Locate(span)});
 }
-void adopt_failures(Source& source, size_t first) {
-  for (size_t i = first; i < source.diagnostics.size(); ++i) {
-    if (source.diagnostics[i].sequence != 0) {
-      source.diagnostics[i].sequence = ++failures.count;
-      failures.source = &source;
+void Source::RecordError(std::string code, std::string message, Span span)
+{
+    RecordThreadStop(*this, std::move(code), std::move(message), span);
+}
+void RecordThreadPoisoned() noexcept
+{
+    g_ThreadBail = ThreadBailKind::Poisoned;
+}
+void RecordThreadDeferred() noexcept
+{
+    g_ThreadBail = ThreadBailKind::Deferred;
+}
+void RecordThreadCancelled() noexcept
+{
+    g_ThreadBail = ThreadBailKind::Cancelled;
+}
+auto ThreadScopesBound() -> bool
+{
+    return CancellationBound() || PackageSpellingsBound();
+}
+void AdoptFailures(Source& source, size_t first)
+{
+    for (size_t i = first; i < source.m_Diagnostics.size(); ++i)
+    {
+        if (source.m_Diagnostics[i].m_Sequence != 0)
+        {
+            source.m_Diagnostics[i].m_Sequence = ++g_Failures.m_Count;
+            g_Failures.m_Source = &source;
+        }
     }
-  }
 }
-void merge_diagnostics(
-    Source& root, size_t root_start,
-    const std::vector<std::pair<const Source*, size_t>>& others) {
-  for (const auto& [source, start] : others) {
-    if (source != &root && start < source->diagnostics.size()) {
-      root.diagnostics.insert(
-          root.diagnostics.end(),
-          source->diagnostics.begin() + static_cast<ptrdiff_t>(start),
-          source->diagnostics.end());
+void MergeDiagnostics(Source& root, size_t rootStart, const std::vector<std::pair<const Source*, size_t>>& others)
+{
+    for (const auto& [k_Source, k_Start] : others)
+    {
+        if (k_Source != &root && k_Start < k_Source->m_Diagnostics.size())
+        {
+            root.m_Diagnostics.insert(root.m_Diagnostics.end(),
+                                      k_Source->m_Diagnostics.begin() + static_cast<ptrdiff_t>(k_Start),
+                                      k_Source->m_Diagnostics.end());
+        }
     }
-  }
-  std::stable_sort(
-      root.diagnostics.begin() + static_cast<ptrdiff_t>(root_start),
-      root.diagnostics.end(), [](const Diagnostic& a, const Diagnostic& b) {
-        return a.sequence < b.sequence;
-      });
+    std::stable_sort(root.m_Diagnostics.begin() + static_cast<ptrdiff_t>(rootStart), root.m_Diagnostics.end(),
+                     [](const Diagnostic& a, const Diagnostic& b)
+                     {
+                         return a.m_Sequence < b.m_Sequence;
+                     });
 }
 
-}  // namespace Agni
+} // namespace Agni

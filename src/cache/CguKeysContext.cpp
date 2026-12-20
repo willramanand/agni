@@ -258,8 +258,8 @@ void AppendImportedSurfaces(Hasher& hasher, const Program& program,
     std::sort(deps.begin(), deps.end(), [&](size_t a, size_t b) {
       const auto& left = *program.units[a];
       const auto& right = *program.units[b];
-      return std::tie(left.module.name, left.package_id, left.source->path) <
-             std::tie(right.module.name, right.package_id, right.source->path);
+      return std::tie(left.module.name, left.package_id, left.source->m_Path) <
+             std::tie(right.module.name, right.package_id, right.source->m_Path);
     });
     HashField(hasher, std::to_string(deps.size()));
     const auto& masks = program.consumed_surfaces[index];
@@ -310,8 +310,8 @@ void AppendImportedSurfaces(Hasher& hasher, const Program& program,
 
 namespace {
 void CollectBodyCallsExpr(const Expr& e, std::vector<std::string_view>& out) {
-  if (e.kind == Expr::Call && !e.link_name.empty()) {
-    out.push_back(e.link_name.str());
+  if (e.kind == Expr::Call && !e.link_name.Empty()) {
+    out.push_back(e.link_name.Str());
   }
   for (const auto& arg : e.args) {
     if (arg) {
@@ -383,10 +383,10 @@ using cache_internal::HashField;
 // byte-identical codegen.
 std::string UnitProviderContextDigest(const Program& program, size_t index) {
   const auto& unit = *program.units.at(index);
-  const auto& text = unit.source->text;
+  const auto& text = unit.source->m_Text;
   Hasher hasher;
   hasher.Update("crux-cgu-provider-ctx-2\n");
-  HashField(hasher, unit.source->path);
+  HashField(hasher, unit.source->m_Path);
   HashField(hasher, unit.package_id);
   HashField(hasher, unit.runtime_path);
   HashField(hasher, unit.module.name);
@@ -462,7 +462,7 @@ std::string UnitProviderContextDigest(const Program& program, size_t index) {
         (f.body && ContainsConstFor(*f.body))) {
       return false;
     }
-    if (!(f.span.start < f.span.end && f.span.end <= text.size())) {
+    if (!(f.span.m_Start < f.span.end && f.span.end <= text.size())) {
       return false;
     }
     return !template_referenced.contains(f.link_name);
@@ -493,7 +493,7 @@ std::string UnitProviderContextDigest(const Program& program, size_t index) {
     } else if (f.body) {
       body = f.body->span;
     }
-    const bool valid_span = body.start < body.end && body.end <= text.size();
+    const bool valid_span = body.m_Start < body.end && body.end <= text.size();
     const bool maskable_plain =
         !f.closure && f.generics.empty() && f.owner_generics == 0 &&
         !f.const_fn && !f.async_function && !f.instance &&
@@ -510,11 +510,11 @@ std::string UnitProviderContextDigest(const Program& program, size_t index) {
     }
   }
   auto inside_masked_plain = [&](Span s) {
-    if (s.start >= s.end) {
+    if (s.m_Start >= s.end) {
       return false;
     }
     for (const auto& mp : masked_plain_spans) {
-      if (s.start >= mp.start && s.end <= mp.end) {
+      if (s.m_Start >= mp.m_Start && s.end <= mp.end) {
         return true;
       }
     }
@@ -553,8 +553,8 @@ std::string UnitProviderContextDigest(const Program& program, size_t index) {
     HashField(hasher, f.inline_hint);
     HashField(hasher, std::to_string(static_cast<int>(f.abi)));
     HashField(hasher, f.destructor_target);
-    if (!f.destructor_target.empty() && f.span.start <= text.size()) {
-      const auto [ln, col] = unit.source->position(f.span.start);
+    if (!f.destructor_target.empty() && f.span.m_Start <= text.size()) {
+      const auto [ln, col] = unit.source->Position(f.span.m_Start);
       HashField(hasher, std::to_string(ln) + ':' + std::to_string(col));
     }
     std::string rep;
@@ -591,7 +591,7 @@ std::string UnitProviderContextDigest(const Program& program, size_t index) {
   }
   std::sort(masked_ranges.begin(), masked_ranges.end(),
             [](const MaskedRange& a, const MaskedRange& b) {
-              return a.span.start != b.span.start ? a.span.start < b.span.start
+              return a.span.m_Start != b.span.m_Start ? a.span.m_Start < b.span.m_Start
                                                   : a.span.end > b.span.end;
             });
   auto is_ws = [](char c) {
@@ -604,7 +604,7 @@ std::string UnitProviderContextDigest(const Program& program, size_t index) {
     if (range.span.end <= pos) {
       continue;
     }
-    size_t start = range.span.start;
+    size_t start = range.span.m_Start;
     if (range.omit) {
       while (start > pos && is_ws(text[start - 1])) {
         --start;
@@ -613,7 +613,7 @@ std::string UnitProviderContextDigest(const Program& program, size_t index) {
     if (start > pos) {
       masked.Update(text.data() + pos, start - pos);
     }
-    if (!range.omit && range.span.start > pos) {
+    if (!range.omit && range.span.m_Start > pos) {
       masked.Update("\x01BODY\x01", 6);
     }
     pos = range.span.end;

@@ -110,10 +110,10 @@ std::optional<std::string> ReadRegularCacheFile(const fs::path& file,
     }
   }
   const auto read = ReadBounded(file, max_bytes);
-  if (read.status != BoundedRead::kOk) {
+  if (read.m_Status != BoundedRead::Ok) {
     return std::nullopt;
   }
-  return read.text;
+  return read.m_Text;
 }
 
 }  // namespace Agni

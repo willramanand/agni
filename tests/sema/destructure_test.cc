@@ -61,8 +61,8 @@ void TestDestructure() {
   CheckDestructure(program, unit, source, scopes, stmt);
   Require(index.references.size() == 1 &&
               index.references[0].kind == SymbolReference::Field &&
-              index.references[0].span.start == 1 &&
-              index.references[0].target == source.path,
+              index.references[0].span.m_Start == 1 &&
+              index.references[0].target == source.m_Path,
           "renamed field reference lost");
   Require(
       !IndexLink(program, source, {3, 3}, {}) && index.references.size() == 1,
@@ -70,10 +70,10 @@ void TestDestructure() {
   pattern->fields = {"a", "a"};
   ClearThreadBail();
   CheckDestructure(program, unit, source, scopes, stmt);
-  const bool failed = CurrentThreadBail() == ThreadBailKind::kStop;
+  const bool failed = CurrentThreadBail() == ThreadBailKind::Stop;
   ClearThreadBail();
-  Require(failed && source.diagnostics.back().code == "E0102" &&
-              source.diagnostics.back().span.start == 5,
+  Require(failed && source.m_Diagnostics.back().m_Code == "E0102" &&
+              source.m_Diagnostics.back().m_Span.m_Start == 5,
           "duplicate field diagnostic moved");
 }
 void TestLinearUse() {
@@ -87,10 +87,10 @@ void TestLinearUse() {
   auto& source = *unit.source;
   ClearThreadBail();
   FailUnconsumed(program, source, ticket.type, "missing input", {1, 4});
-  const bool failed = CurrentThreadBail() == ThreadBailKind::kStop;
+  const bool failed = CurrentThreadBail() == ThreadBailKind::Stop;
   ClearThreadBail();
-  Require(failed && source.diagnostics.back().facts &&
-              source.diagnostics.back().facts->rule == "linear.pattern",
+  Require(failed && source.m_Diagnostics.back().m_Facts &&
+              source.m_Diagnostics.back().m_Facts->m_Rule == "linear.pattern",
           "linear violation changed");
 }
 }  // namespace

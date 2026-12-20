@@ -72,7 +72,7 @@ void ValidateParameter(const Unit& unit, const GenericParam& p,
 Type ScopedParameter(const Unit& unit, Span site, const std::string& name) {
   Type t{name};
   t.form = Type::Parameter;
-  t.parameter_scope = unit.module.name + ':' + std::to_string(site.start);
+  t.parameter_scope = unit.module.name + ':' + std::to_string(site.m_Start);
   return t;
 }
 

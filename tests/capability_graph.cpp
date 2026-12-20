@@ -173,7 +173,7 @@ void late_singleton() {
                   {}};
     auto program = LoadProgram(source, Parse(source, Lex(source)), ".");
     check(program, true);
-    require(source.diagnostics.empty(), "recursive singleton must check");
+    require(source.m_Diagnostics.empty(), "recursive singleton must check");
     for (const auto& instance : program.structure_instances) {
         if (instance->name == "Cell" && !instance->type.traits->parametric) {
             require(instance->type.contains_linear() && instance->type.contains_released_linear(),
@@ -220,14 +220,14 @@ void per_property_and_formulas() {
     marker_graph.add(holder);
     marker_graph.add(inner);
     auto w1 = marker_graph.settle();
-    require(holder.type.caps().share && holder.type.caps().transfer &&
-                !holder.type.caps().reload_safe,
+    require(holder.type.caps().m_Share && holder.type.caps().m_Transfer &&
+                !holder.type.caps().m_ReloadSafe,
             "cyclic &T markers must remain Share and Transfer");
     require(w1.prop_edges > 0, "per-property dependency edges must be recorded");
 
     inner.type.traits->interior_root = true;
     marker_graph.settle();
-    require(!inner.type.caps().share && !holder.type.caps().share && !holder.type.caps().transfer,
+    require(!inner.type.caps().m_Share && !holder.type.caps().m_Share && !holder.type.caps().m_Transfer,
             "Share failure on Inner must propagate across Share -> Transfer edge to Holder");
 
     // 2. Shared CapFormulaGraph across generic templates & nested instances.
@@ -287,12 +287,12 @@ void per_property_and_formulas() {
     fg.add(pair_a_i32);
     fg.add(outer);
     const auto fw = fg.settle();
-    require(pair_box.cap_formulas.valid && outer.cap_formulas.valid,
+    require(pair_box.cap_formulas.m_Valid && outer.cap_formulas.m_Valid,
             "generic templates must build CapFormulas");
     require(fw.formula_nodes > 2 && fw.formula_nodes < 80,
             "repeated fields and nested templates must share formula DAG nodes");
 
-    const auto eval_u32 = outer.cap_formulas.eval_all({Type{"u32"}});
+    const auto eval_u32 = outer.cap_formulas.EvalAll({Type{"u32"}});
     require(eval_u32[static_cast<size_t>(CapProp::Copyable)] &&
                 eval_u32[static_cast<size_t>(CapProp::Share)] &&
                 eval_u32[static_cast<size_t>(CapProp::Transfer)] &&
@@ -300,13 +300,13 @@ void per_property_and_formulas() {
                 !eval_u32[static_cast<size_t>(CapProp::Plain)],
             "Outer<u32> formula must allow Copy/Share/Transfer and reject Plain (Optional)");
 
-    const auto eval_tok = outer.cap_formulas.eval_all({token.type});
+    const auto eval_tok = outer.cap_formulas.EvalAll({token.type});
     require(!eval_tok[static_cast<size_t>(CapProp::Copyable)] &&
                 eval_tok[static_cast<size_t>(CapProp::Linear)],
             "Outer<Token> formula must propagate linear through nested PairBox");
 
     const Type ptr_u8 = Type::compose(Type::Pointer, Type{"u8"});
-    const auto eval_ptr = outer.cap_formulas.eval_all({ptr_u8});
+    const auto eval_ptr = outer.cap_formulas.EvalAll({ptr_u8});
     require(eval_ptr[static_cast<size_t>(CapProp::Copyable)] &&
                 !eval_ptr[static_cast<size_t>(CapProp::Share)] &&
                 !eval_ptr[static_cast<size_t>(CapProp::Transfer)] &&
@@ -317,10 +317,10 @@ void per_property_and_formulas() {
 void review_regressions() {
     // 1. Foreign CapFormulaGraph substitution must index src.nodes (no OOB on smaller dst graph).
     auto foreign_g = std::make_shared<CapFormulaGraph>();
-    uint32_t f_root = foreign_g->make_param(0, CapProp::Share);
+    uint32_t f_root = foreign_g->MakeParam(0, CapProp::Share);
     for (uint16_t p = 0; p < 16; ++p) {
-        f_root = foreign_g->make_and(f_root, foreign_g->make_param(0, CapProp::Share));
-        f_root = foreign_g->make_or(f_root, foreign_g->make_param(0, CapProp::Transfer));
+        f_root = foreign_g->MakeAnd(f_root, foreign_g->MakeParam(0, CapProp::Share));
+        f_root = foreign_g->MakeOr(f_root, foreign_g->MakeParam(0, CapProp::Transfer));
     }
     Structure hydrated_tmpl;
     hydrated_tmpl.type = nominal("Hydrated");
@@ -330,11 +330,11 @@ void review_regressions() {
     hp.type = nominal("H");
     hp.type.form = Type::Parameter;
     hydrated_tmpl.generics = {hp};
-    hydrated_tmpl.cap_formulas.valid = true;
-    hydrated_tmpl.cap_formulas.graph = foreign_g;
-    hydrated_tmpl.cap_formulas.props.fill(CapFormulaGraph::kFalse);
-    hydrated_tmpl.cap_formulas.props[static_cast<size_t>(CapProp::Share)] = f_root;
-    hydrated_tmpl.cap_formulas.props[static_cast<size_t>(CapProp::Transfer)] = f_root;
+    hydrated_tmpl.cap_formulas.m_Valid = true;
+    hydrated_tmpl.cap_formulas.m_Graph = foreign_g;
+    hydrated_tmpl.cap_formulas.m_Props.fill(CapFormulaGraph::k_False);
+    hydrated_tmpl.cap_formulas.m_Props[static_cast<size_t>(CapProp::Share)] = f_root;
+    hydrated_tmpl.cap_formulas.m_Props[static_cast<size_t>(CapProp::Transfer)] = f_root;
 
     Structure local_tmpl;
     local_tmpl.type = nominal("Local");
@@ -358,9 +358,9 @@ void review_regressions() {
     fg.add(hydrated_inst);
     fg.add(local_tmpl);
     fg.settle();
-    require(local_tmpl.cap_formulas.valid, "foreign hydrated graph substitution must succeed");
+    require(local_tmpl.cap_formulas.m_Valid, "foreign hydrated graph substitution must succeed");
     const auto local_ptr =
-        local_tmpl.cap_formulas.eval_all({Type::compose(Type::Pointer, Type{"u8"})});
+        local_tmpl.cap_formulas.EvalAll({Type::compose(Type::Pointer, Type{"u8"})});
     require(!local_ptr[static_cast<size_t>(CapProp::Share)],
             "foreign formula substitution must preserve Share semantics");
 
@@ -401,10 +401,10 @@ void review_regressions() {
     sg.add(inst_a_t);
     sg.add(inst_b_t);
     sg.settle();
-    require(scc_a.cap_formulas.valid && scc_b.cap_formulas.valid,
+    require(scc_a.cap_formulas.m_Valid && scc_b.cap_formulas.m_Valid,
             "multi-member template SCC must build valid formulas for all members");
-    const auto a_tok = scc_a.cap_formulas.eval_all({tok.type});
-    const auto b_tok = scc_b.cap_formulas.eval_all({tok.type});
+    const auto a_tok = scc_a.cap_formulas.EvalAll({tok.type});
+    const auto b_tok = scc_b.cap_formulas.EvalAll({tok.type});
     require(a_tok[static_cast<size_t>(CapProp::Linear)] &&
                 b_tok[static_cast<size_t>(CapProp::Linear)],
             "multi-member SCC must propagate Linear from SccB to SccA");
@@ -423,7 +423,7 @@ void review_regressions() {
     pg.set_formula_graph(proj_g);
     pg.add(proj_box);
     pg.settle();
-    require(!proj_box.cap_formulas.valid,
+    require(!proj_box.cap_formulas.m_Valid,
             "unmatched Parameter projection must abort formula building");
 
     // 4. Formula Plain must still verify concrete nested generic field padding.
@@ -447,7 +447,7 @@ void review_regressions() {
     pad_cg.add(inner_pad_t);
     pad_cg.add(outer_pad);
     pad_cg.settle();
-    require(inner_pad.cap_formulas.valid && outer_pad.cap_formulas.valid,
+    require(inner_pad.cap_formulas.m_Valid && outer_pad.cap_formulas.m_Valid,
             "padding templates must have structural formulas");
 
     inner_u64.type = nominal("InnerPad<u64>");
@@ -460,7 +460,7 @@ void review_regressions() {
     outer_u64.instance_args = {Type{"u64"}};
     outer_u64.fields = {{"inner", inner_u64.type, {}}};
     settle_instance_traits(outer_u64, true); // outer wrapper itself has no inter-field padding
-    require(!inner_u64.type.caps().plain && !outer_u64.type.caps().plain,
+    require(!inner_u64.type.caps().m_Plain && !outer_u64.type.caps().m_Plain,
             "formula Plain must reject outer when nested generic field has padding");
 
     // 5. Nested Nominal LoanDrop must include target borrows && destructor.
@@ -494,35 +494,35 @@ void review_regressions() {
     ldg.add(ref_drop_t);
     ldg.add(outer_ref);
     ldg.settle();
-    require(outer_ref.cap_formulas.valid, "LoanDrop outer template must build formulas");
+    require(outer_ref.cap_formulas.m_Valid, "LoanDrop outer template must build formulas");
     const auto ld_res =
-        outer_ref.cap_formulas.eval_all({Type::compose(Type::SharedReference, Type{"i32"})});
+        outer_ref.cap_formulas.EvalAll({Type::compose(Type::SharedReference, Type{"i32"})});
     require(ld_res[static_cast<size_t>(CapProp::LoanDrop)],
             "nested RefDrop with destructor must make OuterRef LoanDrop");
 
     // 6. Deep DAG iterative substitute & invert_formula (chain > 2000) without stack overflow.
     CapFormulaGraph deep;
-    uint32_t chain = deep.make_param(0, CapProp::Linear);
+    uint32_t chain = deep.MakeParam(0, CapProp::Linear);
     for (int i = 0; i < 2500; ++i) {
-        const uint32_t leaf = deep.make_param(1, CapProp::Linear);
-        chain = (i % 2 == 0) ? deep.make_and(chain, leaf) : deep.make_or(chain, leaf);
+        const uint32_t leaf = deep.MakeParam(1, CapProp::Linear);
+        chain = (i % 2 == 0) ? deep.MakeAnd(chain, leaf) : deep.MakeOr(chain, leaf);
     }
-    const uint32_t not_lin = deep.make_param_not_linear(0);
-    std::vector<std::array<uint32_t, kCapPropCount>> deep_args(2);
-    deep_args[0].fill(CapFormulaGraph::kFalse);
-    deep_args[1].fill(CapFormulaGraph::kFalse);
+    const uint32_t not_lin = deep.MakeParamNotLinear(0);
+    std::vector<std::array<uint32_t, k_CapPropCount>> deep_args(2);
+    deep_args[0].fill(CapFormulaGraph::k_False);
+    deep_args[1].fill(CapFormulaGraph::k_False);
     deep_args[0][static_cast<size_t>(CapProp::Linear)] = chain;
     std::unordered_map<uint32_t, uint32_t> sub_memo;
-    const uint32_t inverted = deep.substitute(deep, not_lin, deep_args, {}, {}, sub_memo);
+    const uint32_t inverted = deep.Substitute(deep, not_lin, deep_args, {}, {}, sub_memo);
     std::vector<uint8_t> eval_memo;
     Caps lin_caps;
-    lin_caps.linear = true;
+    lin_caps.m_Linear = true;
     Caps copy_caps;
-    copy_caps.linear = false;
-    require(deep.eval(inverted, {copy_caps, copy_caps}, {0, 0}, eval_memo),
+    copy_caps.m_Linear = false;
+    require(deep.Eval(inverted, {copy_caps, copy_caps}, {0, 0}, eval_memo),
             "deep iterative De Morgan inversion must evaluate true for non-linear args");
     eval_memo.clear();
-    require(!deep.eval(inverted, {lin_caps, lin_caps}, {0, 0}, eval_memo),
+    require(!deep.Eval(inverted, {lin_caps, lin_caps}, {0, 0}, eval_memo),
             "deep iterative De Morgan inversion must evaluate false for linear args");
 }
 } // namespace

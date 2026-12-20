@@ -94,7 +94,7 @@ std::vector<Access> BorrowChecker::place_paths(const Expr& e, State& state,
                                                bool overwrite) {
   switch (e.kind) {
     case Expr::Name:
-      if (!e.link_name.empty()) {
+      if (!e.link_name.Empty()) {
         return {{{global_root(e.link_name), {}}, {}, false, true}};
       }
       if (e.symbol < 0) {
@@ -619,7 +619,7 @@ void BorrowChecker::move_field(const Expr& e, const Value& moved_value,
     }
     path.push_back(at->field_indices[0]);
   }
-  if (at->kind == Expr::Name && !at->link_name.empty()) {
+  if (at->kind == Expr::Name && !at->link_name.Empty()) {
     fail_borrow(source, "E0205",
                 "a static is never moved out; borrow it with `&`", e.span);
     return;
@@ -741,7 +741,7 @@ void BorrowChecker::move_out(const Expr& e, const Expr& root, size_t hops,
                              const Projection& path, const Value& moved,
                              State& state) {
   const bool parameter =
-      root.kind == Expr::Name && root.link_name.empty() &&
+      root.kind == Expr::Name && root.link_name.Empty() &&
       root.type.form == Type::MutableReference &&
       std::any_of(function.parameters.begin(), function.parameters.end(),
                   [&](const auto& p) { return p.symbol == root.symbol; });
@@ -931,8 +931,8 @@ bool BorrowChecker::same_place(const Expr& a, const Expr& b) {
   }
   switch (a.kind) {
     case Expr::Name:
-      return a.symbol >= 0 && a.symbol == b.symbol && a.link_name.empty() &&
-             b.link_name.empty();
+      return a.symbol >= 0 && a.symbol == b.symbol && a.link_name.Empty() &&
+             b.link_name.Empty();
     case Expr::Member:
       return a.field_indices == b.field_indices &&
              same_place(*a.args[0], *b.args[0]);

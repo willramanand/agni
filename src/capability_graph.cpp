@@ -357,8 +357,8 @@ CapabilityGraph::Work CapabilityGraph::settle() const {
             items.push_back(e.item);
         }
         build_template_formulas(items, writers, formula_graph, strict_promises);
-        work.formula_nodes = formula_graph->nodes.size();
-        work.formula_edges = formula_graph->unique_edges();
+        work.formula_nodes = formula_graph->m_Nodes.size();
+        work.formula_edges = formula_graph->UniqueEdges();
     }
 
     return work;

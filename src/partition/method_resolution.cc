@@ -231,7 +231,7 @@ std::string Instantiator::ConcreteMethod(const Expr& e,
 }
 
 void Instantiator::DynVtable(Expr& c) {
-  if (c.link_name.empty()) {
+  if (c.link_name.Empty()) {
     const Interface& interface = *c.dyn_interface;
     const Type type = *c.args[0]->type.element;
     auto calls =

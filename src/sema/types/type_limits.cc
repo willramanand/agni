@@ -30,7 +30,7 @@ size_t TypeNamesSpent(const Program& program) {
 }
 std::string TypeNestingMessage() {
   return "type nesting exceeds the compiler's stack-derived limit of " +
-         std::to_string(GetDepthLimits().type) +
+         std::to_string(GetDepthLimits().m_Type) +
          " levels, including expanded type aliases";
 }
 

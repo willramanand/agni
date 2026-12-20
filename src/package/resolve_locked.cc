@@ -736,7 +736,7 @@ std::expected<std::optional<Graph>, Error> ReadLockedGraph(
                                   "git tag '" + tag_name + "' for " + req.git +
                                       " no longer resolves to locked rev " +
                                       target.rev + "; run " +
-                                      std::string(tool_name) + " update");
+                                      std::string(k_ToolName) + " update");
             }
             return std::unexpected(remote_rev.error());
           }
@@ -747,7 +747,7 @@ std::expected<std::optional<Graph>, Error> ReadLockedGraph(
                               "git tag '" + tag_name + "' for " + req.git +
                                   " moved from " + target.rev + " to " +
                                   it->second + "; run " +
-                                  std::string(tool_name) +
+                                  std::string(k_ToolName) +
                                   " update to refresh " +
                                   LockPath(graph.root).filename().string());
         }

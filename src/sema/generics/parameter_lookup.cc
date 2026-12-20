@@ -10,7 +10,7 @@ namespace Agni {
 // else null; CheckInstanceBounds and MarkerRule read the same one.
 const GenericParam* ScopeTypeParameter(const Program& program, const Type& t) {
   const auto matches = [&](const GenericParam& p) {
-    return p.name == t.name && (t.parameter_scope.empty() ||
+    return p.name == t.name && (t.parameter_scope.Empty() ||
                                 p.type.parameter_scope == t.parameter_scope);
   };
   const GenericParam* found = nullptr;

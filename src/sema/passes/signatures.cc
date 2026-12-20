@@ -62,12 +62,12 @@ SemaBailKind RecordRuleStop(
     std::initializer_list<diagnostic_rules::LocalOrigin> origins = {}) {
   auto d = diagnostic_rules::error(source, rule, span, std::move(message),
                                    std::move(operation), std::move(note));
-  auto& facts = *d.facts;
-  facts.place = std::move(place);
+  auto& facts = *d.m_Facts;
+  facts.m_Place = std::move(place);
   for (const auto& item : origins) {
-    if (item.span.start < item.span.end && item.span.end <= source.text.size()) {
-      facts.origin.push_back(
-          {item.role, source.locate(item.span), item.message});
+    if (item.span.m_Start < item.span.end && item.span.end <= source.m_Text.size()) {
+      facts.m_Origin.push_back(
+          {item.role, source.Locate(item.span), item.message});
     }
   }
   return RecordStop(source, std::move(d));
@@ -94,7 +94,7 @@ SemaBailKind ValidateCallerParameters(const Program& program, Source& source,
           parameters[i].span);
     }
   }
-  return SemaBailKind::kNone;
+  return SemaBailKind::None;
 }
 
 void ValidateFnBoundLending(Source& source, const GenericParam& p,
@@ -102,7 +102,7 @@ void ValidateFnBoundLending(Source& source, const GenericParam& p,
   if (!p.fn_bound_lending) {
     return;
   }
-  SemaBailKind bail = SemaBailKind::kNone;
+  SemaBailKind bail = SemaBailKind::None;
   if (path == "FnOnce") {
     bail = RecordRuleStop(
         source, diagnostic_rules::borrow_invalid_input, p.span,
@@ -158,7 +158,7 @@ SemaBailKind CheckClosureParameters(const Program& program, Source& source,
       }
     }
   }
-  return SemaBailKind::kNone;
+  return SemaBailKind::None;
 }
 
 // R4-14 s3: a requirement's `from` names follow the module-fn rules (each a
@@ -168,7 +168,7 @@ SemaBailKind CheckRequirementSources(Source& source, const Interface& interface,
                                      const Function& r,
                                      const RequirementParts& requirement_parts) {
   if (r.borrow_from.empty()) {
-    return SemaBailKind::kNone;
+    return SemaBailKind::None;
   }
   const auto borrowed = [&](const Type& t) {
     const auto found = requirement_parts.find({&interface, &t});
@@ -203,18 +203,18 @@ SemaBailKind CheckRequirementSources(Source& source, const Interface& interface,
                               "this input was already listed"}});
     }
     seen.push_back(*index);
-    return SemaBailKind::kNone;
+    return SemaBailKind::None;
   };
   if (const auto bail = check_name(r.borrow_from);
-      bail != SemaBailKind::kNone) {
+      bail != SemaBailKind::None) {
     return bail;
   }
   for (const auto& name : r.borrow_from_more) {
-    if (const auto bail = check_name(name); bail != SemaBailKind::kNone) {
+    if (const auto bail = check_name(name); bail != SemaBailKind::None) {
       return bail;
     }
   }
-  return SemaBailKind::kNone;
+  return SemaBailKind::None;
 }
 
 // DF.3b (D124): whether `t` names `Self.X` for an associated type X declared
@@ -239,7 +239,7 @@ SemaBailKind CheckLendingImplementation(Source& source,
                                         const Function& r, const Function& f) {
   if (!MentionsRefAssociated(interface, r.result) ||
       !f.result.contains_borrow()) {
-    return SemaBailKind::kNone;
+    return SemaBailKind::None;
   }
   if (f.parameters.empty() || f.parameters[0].name != "self" ||
       f.borrow_from != "self" || f.borrow_from_fields.empty() ||
@@ -252,7 +252,7 @@ SemaBailKind CheckLendingImplementation(Source& source,
         "declare-source", "Name the borrowed field that supplies this result.",
         f.borrow_from);
   }
-  return SemaBailKind::kNone;
+  return SemaBailKind::None;
 }
 // DF.3b (D124): a generic body ties a bound call's `I.X` result (X ref) to the
 // receiver, so the requirement itself must name the receiver as the source
@@ -261,7 +261,7 @@ SemaBailKind CheckLendingImplementation(Source& source,
 SemaBailKind CheckLendingRequirement(Source& source, const Interface& interface,
                                      const Function& r) {
   if (!MentionsRefAssociated(interface, r.result)) {
-    return SemaBailKind::kNone;
+    return SemaBailKind::None;
   }
   const bool receiver = !r.parameters.empty() && r.parameters[0].name == "self";
   if (!receiver || (!r.borrow_from.empty() && r.borrow_from != "self") ||
@@ -273,7 +273,7 @@ SemaBailKind CheckLendingRequirement(Source& source, const Interface& interface,
         "declare-source", "Take a receiver and tie the result to it.",
         r.borrow_from);
   }
-  return SemaBailKind::kNone;
+  return SemaBailKind::None;
 }
 
 }  // namespace Agni

@@ -82,7 +82,7 @@ StagedLink StageLinkOutput(const fs::path& output) {
                "%s: note: %s is occupied; linking under a per-process name, so "
                "this build "
                "is not reproducible\n",
-               std::string(tool_name).c_str(),
+               std::string(k_ToolName).c_str(),
                fixed.executable.filename().string().c_str());
   const auto unique = stem + UniqueStagingSuffix();
   return {parent / (unique + ext), parent / (unique + ".pdb")};

@@ -55,7 +55,7 @@ void AssignFunctions(std::span<Cgu> units,
     std::vector<BucketItem> items;
     items.reserve(live_fns.size());
     const auto span_weight = [](const Function& f) -> size_t {
-      return f.span.end > f.span.start ? f.span.end - f.span.start : 0;
+      return f.span.end > f.span.m_Start ? f.span.end - f.span.m_Start : 0;
     };
     for (const Function* f : live_fns) {
       size_t w = span_weight(*f) + 64;
@@ -332,7 +332,7 @@ void BuildCodegenUnits(const Program& program, Partition& result,
       continue;
     }
     // D36: round the unit size up to a whole number of buckets.
-    const size_t bytes = unit.source->text.size();
+    const size_t bytes = unit.source->m_Text.size();
     const size_t buckets =
         std::max<size_t>(1, bytes == 0 ? 0 : (bytes - 1) / kBucketBytes + 1);
     const size_t first = result.cgus.size();

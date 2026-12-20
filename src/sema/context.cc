@@ -24,7 +24,7 @@ std::string CheckIndex::EditHash(const Source& source) const {
   std::lock_guard guard(edit_lock_);
   const auto [entry, inserted] = edit_hashes_.try_emplace(&source);
   if (inserted) {
-    entry->second = sha256_hex(source.text);
+    entry->second = sha256_hex(source.m_Text);
   }
   return entry->second;
 }

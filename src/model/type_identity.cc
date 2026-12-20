@@ -61,7 +61,7 @@ void AppendCanonicalType(const Type& t, std::string& out) {
   }
   if (t.form == Type::Array) {
     if (t.length_expr) {
-      out += "AE" + std::to_string(t.length_text.size()) + ':';
+      out += "AE" + std::to_string(t.length_text.Size()) + ':';
       out.append(t.length_text);
     } else {
       out += 'A' + std::to_string(t.length) + ':';

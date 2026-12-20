@@ -36,7 +36,7 @@ size_t index_interpolation(Source& source, SourceIndex& index, size_t start) {
       if (token.kind == Token::kWord) {
         index.code_words[text_of(source, token.span)].push_back(token.span);
       } else if (token.kind == Token::kText && token.text.starts_with('$')) {
-        index_interpolation(source, index, token.span.start);
+        index_interpolation(source, index, token.span.m_Start);
       }
     }
   }
@@ -88,15 +88,15 @@ std::string to_lower_ascii(std::string_view text) {
 }
 
 std::string_view text_of(const Source& source, Span span) {
-  if (span.end > source.text.size() || span.start >= span.end) {
+  if (span.end > source.m_Text.size() || span.m_Start >= span.end) {
     return {};
   }
-  return std::string_view{source.text}.substr(span.start,
-                                              span.end - span.start);
+  return std::string_view{source.m_Text}.substr(span.m_Start,
+                                              span.end - span.m_Start);
 }
 
 void scan_source(Source& source, SourceIndex& index) {
-  const std::string_view text = source.text;
+  const std::string_view text = source.m_Text;
   const size_t n = text.size();
   size_t i = 0;
   while (i < n) {
@@ -194,14 +194,14 @@ std::string_view strip_space(std::string_view text) {
 
 void collect_comments_overlapping(const SourceIndex& index, Span range,
                                   std::vector<Span>& out) {
-  if (range.start >= range.end) {
+  if (range.m_Start >= range.end) {
     return;
   }
   for (const auto& c : index.comments) {
-    if (c.end <= range.start) {
+    if (c.end <= range.m_Start) {
       continue;
     }
-    if (c.start >= range.end) {
+    if (c.m_Start >= range.end) {
       break;
     }
     out.push_back(c);
@@ -251,46 +251,46 @@ bool has_intentional_comment(
     CommentScope scope) {
   const bool outer_only = scope == CommentScope::Outer;
   const bool arm_only = scope == CommentScope::Arm;
-  const std::string_view text = source.text;
+  const std::string_view text = source.m_Text;
   const std::string lower_code = to_lower_ascii(code);
-  if (doc_span.end <= text.size() && doc_span.start < doc_span.end) {
+  if (doc_span.end <= text.size() && doc_span.m_Start < doc_span.end) {
     if (comment_allows(
-            text.substr(doc_span.start, doc_span.end - doc_span.start),
+            text.substr(doc_span.m_Start, doc_span.end - doc_span.m_Start),
             lower_code, rule_name, extra_keywords)) {
       return true;
     }
   }
-  if (target.start >= target.end || target.end > text.size()) {
+  if (target.m_Start >= target.end || target.end > text.size()) {
     return false;
   }
 
   std::vector<Span> candidate_comments;
-  const size_t ls = line_start_of(text, target.start);
-  const size_t first_le = line_end_of(text, target.start);
+  const size_t ls = line_start_of(text, target.m_Start);
+  const size_t first_le = line_end_of(text, target.m_Start);
   const size_t end_le = line_end_of(text, target.end);
 
   // 1. Same-line leading comments (`/* unused */ x: i32`) and comments inside
   // `target`.
   collect_comments_overlapping(
-      index, {arm_only ? target.start : ls, outer_only ? target.start : target.end},
+      index, {arm_only ? target.m_Start : ls, outer_only ? target.m_Start : target.end},
       candidate_comments);
   // 2. Trailing comment on the first line of `target` (e.g. multi-line `fn
   // unused() { // keep`).
   if (!outer_only && !arm_only) {
-    collect_comments_overlapping(index, {target.start, first_le},
+    collect_comments_overlapping(index, {target.m_Start, first_le},
                                  candidate_comments);
   }
   // 3. Trailing comment after `target.end` on its ending line (`let x = 1; //
   // keep`).
   for (const auto& c : index.comments) {
-    if (c.start < target.end) {
+    if (c.m_Start < target.end) {
       continue;
     }
-    if (c.start > end_le) {
+    if (c.m_Start > end_le) {
       break;
     }
     if (only_ws_or_statement_delim(
-            text.substr(target.end, c.start - target.end))) {
+            text.substr(target.end, c.m_Start - target.end))) {
       candidate_comments.push_back(c);
     }
   }
@@ -298,7 +298,7 @@ bool has_intentional_comment(
   // 4. Contiguous comment lines (or `@attr` lines directly beneath comments)
   // above `target.start`.
   size_t cursor =
-      arm_only && !line_is_blank(text.substr(ls, target.start - ls)) ? 0 : ls;
+      arm_only && !line_is_blank(text.substr(ls, target.m_Start - ls)) ? 0 : ls;
   while (cursor > 0) {
     const size_t prev_end = cursor - 1;
     const size_t prev_start = line_start_of(text, prev_end);
@@ -322,7 +322,7 @@ bool has_intentional_comment(
     // Only treat the line as a pure comment line when nothing precedes the
     // first comment except ws.
     bool code_before_comment = false;
-    const size_t first_c = on_line.front().start;
+    const size_t first_c = on_line.front().m_Start;
     if (first_c > prev_start) {
       code_before_comment =
           !line_is_blank(text.substr(prev_start, first_c - prev_start));
@@ -336,9 +336,9 @@ bool has_intentional_comment(
   }
 
   for (const auto& c : candidate_comments) {
-    if (c.end <= text.size() && c.start < c.end &&
+    if (c.end <= text.size() && c.m_Start < c.end &&
         !(index.structured && is_lint_directive(text_of(source, c))) &&
-        comment_allows(text.substr(c.start, c.end - c.start), lower_code,
+        comment_allows(text.substr(c.m_Start, c.end - c.m_Start), lower_code,
                        rule_name, extra_keywords)) {
       return true;
     }
@@ -347,12 +347,12 @@ bool has_intentional_comment(
 }
 
 Span find_ident_span(const Source& source, Span range, std::string_view name) {
-  if (name.empty() || range.end > source.text.size() ||
-      range.start >= range.end) {
+  if (name.empty() || range.end > source.m_Text.size() ||
+      range.m_Start >= range.end) {
     return range;
   }
-  const std::string_view text = source.text;
-  size_t i = range.start;
+  const std::string_view text = source.m_Text;
+  size_t i = range.m_Start;
   while (i < range.end) {
     if (text[i] == '/' && i + 1 < range.end && text[i + 1] == '/') {
       i += 2;
@@ -396,22 +396,22 @@ Span find_decl_name_span(const Source& source, Span range,
     short_name = decl_name.substr(dot + 1);
   }
   Span search = range;
-  if (!kw.empty() && range.end <= source.text.size() &&
-      range.start < range.end) {
+  if (!kw.empty() && range.end <= source.m_Text.size() &&
+      range.m_Start < range.end) {
     const Span kw_span = find_ident_span(source, range, kw);
-    if (kw_span.end < range.end && kw_span.end - kw_span.start == kw.size()) {
-      search.start = kw_span.end;
+    if (kw_span.end < range.end && kw_span.end - kw_span.m_Start == kw.size()) {
+      search.m_Start = kw_span.end;
     }
   }
   // For methods `fn [q::]Type<T>.name`, advance past `.` if one appears before
   // `(`.
   if (decl_name.find('.') != std::string_view::npos &&
-      search.end <= source.text.size()) {
-    const std::string_view slice = source.text;
-    for (size_t i = search.start;
+      search.end <= source.m_Text.size()) {
+    const std::string_view slice = source.m_Text;
+    for (size_t i = search.m_Start;
          i < search.end && slice[i] != '(' && slice[i] != '{'; ++i) {
       if (slice[i] == '.') {
-        search.start = i + 1;
+        search.m_Start = i + 1;
         break;
       }
     }

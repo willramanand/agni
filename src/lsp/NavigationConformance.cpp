@@ -90,12 +90,12 @@ const Unit* UnitDeclaring(const Program& program, const Interface* interface) {
 Span AssociatedNameSpan(const std::string& text,
                         const AssociatedDefinition& definition) {
   const auto end = std::min(definition.span.end, text.size());
-  const auto equals = text.find('=', definition.span.start);
+  const auto equals = text.find('=', definition.span.m_Start);
   if (equals == std::string::npos || equals >= end) {
     return {};
   }
   auto stop = equals;
-  while (stop > definition.span.start &&
+  while (stop > definition.span.m_Start &&
          std::isspace(static_cast<unsigned char>(text[stop - 1]))) {
     --stop;
   }
@@ -114,12 +114,12 @@ std::vector<Location> RequirementMethods(const Program& program,
   std::set<std::pair<std::string, size_t>> seen;
   const auto add = [&](const Unit& unit, const Function& function) {
     const auto described = describe(unit, function);
-    if (!seen.emplace(described.target, described.declaration.start).second) {
+    if (!seen.emplace(described.target, described.declaration.m_Start).second) {
       return;
     }
     Location where;
-    where.file = described.target;
-    where.bytes = described.declaration;
+    where.m_File = described.target;
+    where.m_Bytes = described.declaration;
     out.push_back(std::move(where));
   };
   const auto suffix = "." + requirement.name;
@@ -240,18 +240,18 @@ std::optional<ConformanceSite> FindConformanceSite(const Analysis& analysis,
   }
   const auto& program = *analysis.program;
   const auto& unit = *program.units[0];
-  const auto& text = analysis.source->text;
+  const auto& text = analysis.source->m_Text;
   const auto contains = [&](Span span) {
-    return span.start <= offset && offset < span.end;
+    return span.m_Start <= offset && offset < span.end;
   };
   const auto interface_location = [&](const Interface& interface,
                                       const Unit& home) {
     Location where;
-    where.file = home.source->path;
-    where.bytes = WordAfter(home.source->text, interface.span.start,
+    where.m_File = home.source->m_Path;
+    where.m_Bytes = WordAfter(home.source->m_Text, interface.span.m_Start,
                             "interface", interface.name);
-    if (where.bytes.end == 0) {
-      where.bytes = interface.span;
+    if (where.m_Bytes.end == 0) {
+      where.m_Bytes = interface.span;
     }
     return where;
   };
@@ -260,7 +260,7 @@ std::optional<ConformanceSite> FindConformanceSite(const Analysis& analysis,
     // Into<T>`) is the generic site's / a type reference's, not the
     // interface's.
     Span path = c.interface_span;
-    if (const auto open = text.find('<', path.start);
+    if (const auto open = text.find('<', path.m_Start);
         open != std::string::npos && open < path.end) {
       path.end = open;
     }
@@ -290,10 +290,10 @@ std::optional<ConformanceSite> FindConformanceSite(const Analysis& analysis,
     // The head as spelled (is1-c3 review): `Holder.Item`, `u32.Show.Item`, not
     // the internal `main.Holder` nor a dropped `.I<A>` qualifier.
     std::string head = definition.name;
-    if (const auto keyword = text.find("type", definition.span.start);
-        keyword != std::string::npos && keyword + 4 < name.start) {
+    if (const auto keyword = text.find("type", definition.span.m_Start);
+        keyword != std::string::npos && keyword + 4 < name.m_Start) {
       auto from = keyword + 4;
-      while (from < name.start &&
+      while (from < name.m_Start &&
              std::isspace(static_cast<unsigned char>(text[from]))) {
         ++from;
       }
@@ -315,8 +315,8 @@ std::optional<ConformanceSite> FindConformanceSite(const Analysis& analysis,
     for (const auto& type : interface->types) {
       if (type.name == definition.name && home) {
         Location where;
-        where.file = home->source->path;
-        where.bytes = type.span;
+        where.m_File = home->source->m_Path;
+        where.m_Bytes = type.span;
         site.targets.push_back(std::move(where));
       }
     }
@@ -337,8 +337,8 @@ std::optional<ConformanceSite> FindConformanceSite(const Analysis& analysis,
               (methods.size() == 1 ? " method." : " methods."),
           {}};
       Location self;
-      self.file = unit.source->path;
-      self.bytes = at;
+      self.m_File = unit.source->m_Path;
+      self.m_Bytes = at;
       site.targets.push_back(std::move(self));
       site.targets.insert(site.targets.end(), methods.begin(), methods.end());
       site.requirement = true;
@@ -360,13 +360,13 @@ std::vector<Location> InterfaceImplMethods(
   const Interface* owner = nullptr;
   const Function* requirement = nullptr;
   for (const auto& unit : program->units) {
-    if (unit->source->path != found.target) {
+    if (unit->source->m_Path != found.target) {
       continue;
     }
     for (const auto& interface : unit->module.interfaces) {
       for (const auto& r : interface.requirements) {
         const auto at = describe(*unit, r).declaration;
-        if (at.start == found.declaration.start &&
+        if (at.m_Start == found.declaration.m_Start &&
             at.end == found.declaration.end) {
           owner = &interface;
           requirement = &r;
@@ -389,8 +389,8 @@ std::vector<Location> Server::RequirementSites(
       return methods;
     }
     Location self;
-    self.file = found->target;
-    self.bytes = found->declaration;
+    self.m_File = found->target;
+    self.m_Bytes = found->declaration;
     methods.insert(methods.begin(), std::move(self));
     return methods;
   }

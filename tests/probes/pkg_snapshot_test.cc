@@ -348,19 +348,19 @@ Program check_pkg(const fs::path& entry_path, const fs::path& root_dir,
   entry_storage = std::make_unique<Source>(
       Source{fs::weakly_canonical(entry_path).string(), text, {}});
   auto fail_parse = [&] {
-    if (!entry_storage->diagnostics.empty()) {
-      const auto& d = entry_storage->diagnostics[0];
-      const auto [ln, col] = entry_storage->position(d.span.start);
+    if (!entry_storage->m_Diagnostics.empty()) {
+      const auto& d = entry_storage->m_Diagnostics[0];
+      const auto [ln, col] = entry_storage->Position(d.m_Span.m_Start);
       require(false, "parse diag at " + std::to_string(ln) + ":" +
-                         std::to_string(col) + ": " + d.message);
+                         std::to_string(col) + ": " + d.m_Message);
     }
     require(false, "parse failed without diagnostic");
   };
   auto fail_stopped = [&](const Program& p) {
     for (const auto& u : p.units) {
-      if (!u->source->diagnostics.empty()) {
+      if (!u->source->m_Diagnostics.empty()) {
         require(false, "stopped diag in " + u->module.name + ": " +
-                           u->source->diagnostics[0].message);
+                           u->source->m_Diagnostics[0].m_Message);
       }
     }
     require(false, "check stopped without diagnostic");
@@ -399,9 +399,9 @@ Program check_pkg(const fs::path& entry_path, const fs::path& root_dir,
         fail_stopped(p);
       }
     for (const auto& u : p.units) {
-      if (!u->source->diagnostics.empty()) {
+      if (!u->source->m_Diagnostics.empty()) {
         require(false, "diag in " + u->module.name + ": " +
-                           u->source->diagnostics[0].message);
+                           u->source->m_Diagnostics[0].m_Message);
       }
     }
     return p;
@@ -600,10 +600,10 @@ pub fn main(): i32 {
     const fs::path mirror = work / "std-mirror";
     PackageSnapshot original;
     for (const auto& unit : fresh.units) {
-      if (!unit->shipped_std || !unit->source || unit->source->text.empty()) {
+      if (!unit->shipped_std || !unit->source || unit->source->m_Text.empty()) {
         continue;
       }
-      const auto path = fs::path(unit->source->path).generic_string();
+      const auto path = fs::path(unit->source->m_Path).generic_string();
       const auto found = std::find_if(
           parsed->std_inputs.begin(), parsed->std_inputs.end(),
           [&](const auto& f) { return path.ends_with("/" + f.rel_path); });
@@ -615,7 +615,7 @@ pub fn main(): i32 {
       original.std_inputs.push_back(*found);
       const fs::path input = mirror / found->rel_path;
       fs::create_directories(input.parent_path());
-      write_text(input, unit->source->text);
+      write_text(input, unit->source->m_Text);
       const auto now = StdSnapshotNowNs();
       std::unordered_map<std::string, Digest> checked;
       require(PackageInputsFresh(original, mirror, pkg_canon, now, checked),
@@ -626,7 +626,7 @@ pub fn main(): i32 {
       other.std_inputs.front().source_blake3[0] ^= 1;
       require(!PackageInputsFresh(other, mirror, pkg_canon, now, checked),
               "conflicting recorded digest accepted on a shared std input");
-      auto changed = std::string(unit->source->text);
+      auto changed = std::string(unit->source->m_Text);
       changed.front() = changed.front() == ' ' ? '/' : ' ';
       write_text(input, changed);
       checked.clear();
@@ -668,7 +668,7 @@ pub fn main(): i32 {
         (work / "stub.agni").string(),
         "module stub;\nimport std::task;\nfn main(): i32 { return 0; }\n",
         {}});
-    write_text(work / "stub.agni", std_only_src->text);
+    write_text(work / "stub.agni", std_only_src->m_Text);
     std::vector<Token> toks;
     Module m;
     require(TryLex(*std_only_src, toks) && TryParse(*std_only_src, toks, m),
@@ -791,7 +791,7 @@ pub fn main(): i32 {
         (work / "stub2.agni").string(),
         "module stub2;\nimport std::task;\nfn main(): i32 { return 0; }\n",
         {}});
-    write_text(work / "stub2.agni", stub_src->text);
+    write_text(work / "stub2.agni", stub_src->m_Text);
     std::vector<Token> toks;
     Module m;
     require(TryLex(*stub_src, toks) && TryParse(*stub_src, toks, m),
@@ -981,7 +981,7 @@ pub fn main(): i32 {
           (work / "stub2.agni").string(),
           "module stub2;\nimport std::task;\nfn main(): i32 { return 0; }\n",
           {}});
-      write_text(work / "stub2.agni", stub_src->text);
+      write_text(work / "stub2.agni", stub_src->m_Text);
       std::vector<Token> toks;
       Module m;
       require(TryLex(*stub_src, toks) && TryParse(*stub_src, toks, m),
@@ -1022,10 +1022,10 @@ pub fn main(): i32 {
       bool saw_prior = false;
       bool saw_pkg = false;
       for (const auto& r : multi_p.snapshot_hydration->export_routes) {
-        if (r.from_module == "prior.pkg" && r.symbol_name == "PriorSym") {
+        if (r.m_FromModule == "prior.pkg" && r.m_SymbolName == "PriorSym") {
           saw_prior = true;
         }
-        if (r.from_module == "types" && r.symbol_name == "PkgExport") {
+        if (r.m_FromModule == "types" && r.m_SymbolName == "PkgExport") {
           saw_pkg = true;
         }
       }
@@ -1111,7 +1111,7 @@ pub fn main(): i32 {
               "rollback leaked const_functions");
       require(rb_p.snapshot_hydration != nullptr &&
                   rb_p.snapshot_hydration->export_routes.size() == 1 &&
-                  rb_p.snapshot_hydration->export_routes[0].symbol_name ==
+                  rb_p.snapshot_hydration->export_routes[0].m_SymbolName ==
                       "PriorSym",
               "rollback clobbered prior export_routes");
 

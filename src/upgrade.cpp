@@ -467,14 +467,14 @@ http_get_to_file(const std::string& url, const fs::path& out_path, const fs::pat
         return make_error("PKG0002", "HTTP request failed for " + shown(url) + ": " +
                                          shown(res.error()));
     }
-    if (res->exit_code != 0) {
+    if (res->m_ExitCode != 0) {
         return make_error("PKG0002",
-                          "HTTP request failed for " + shown(url) + ": " + shown(res->err));
+                          "HTTP request failed for " + shown(url) + ": " + shown(res->m_Err));
     }
 
     DownloadResponse resp;
     resp.file_path = out_path;
-    const std::string code_str = trim_copy(res->out);
+    const std::string code_str = trim_copy(res->m_Out);
     if (!code_str.empty()) {
         int parsed = 0;
         const auto fc =
@@ -654,12 +654,12 @@ std::expected<void, Error> extract_archive_checked(const fs::path& archive_path,
     if (!list_res) {
         return make_error("PKG0007", "cannot inspect release archive: " + shown(list_res.error()));
     }
-    if (list_res->exit_code != 0) {
-        return make_error("PKG0007", "cannot inspect release archive: " + shown(list_res->err));
+    if (list_res->m_ExitCode != 0) {
+        return make_error("PKG0007", "cannot inspect release archive: " + shown(list_res->m_Err));
     }
     size_t entry_count = 0;
     {
-        std::istringstream iss(list_res->out);
+        std::istringstream iss(list_res->m_Out);
         std::string line;
         while (std::getline(iss, line)) {
             if (++entry_count > max_archive_entries) {
@@ -679,12 +679,12 @@ std::expected<void, Error> extract_archive_checked(const fs::path& archive_path,
         return make_error("PKG0007",
                           "cannot inspect release archive metadata: " + shown(vlist_res.error()));
     }
-    if (vlist_res->exit_code != 0) {
+    if (vlist_res->m_ExitCode != 0) {
         return make_error("PKG0007",
-                          "cannot inspect release archive metadata: " + shown(vlist_res->err));
+                          "cannot inspect release archive metadata: " + shown(vlist_res->m_Err));
     }
     {
-        std::istringstream iss(vlist_res->out);
+        std::istringstream iss(vlist_res->m_Out);
         std::string line;
         while (std::getline(iss, line)) {
             if (line.empty() || line == "\r") {
@@ -708,8 +708,8 @@ std::expected<void, Error> extract_archive_checked(const fs::path& archive_path,
     if (!ext_res) {
         return make_error("PKG0007", "failed to extract release archive: " + shown(ext_res.error()));
     }
-    if (ext_res->exit_code != 0) {
-        return make_error("PKG0007", "failed to extract release archive: " + shown(ext_res->err));
+    if (ext_res->m_ExitCode != 0) {
+        return make_error("PKG0007", "failed to extract release archive: " + shown(ext_res->m_Err));
     }
 
     // 4. Verify no symlinks landed in extract_dir.
@@ -852,15 +852,15 @@ std::expected<void, Error> check_payload(const fs::path& payload, const fs::path
         Agni::VendorLinkInputs({"argon2", "aws-lc", "blake3", "c-ares", "llhttp", "lz4",
                                   "nghttp2", "ngtcp2", "sqlite", "zlib-ng", "zstd"},
                                  vendor);
-    if (!inputs.error.empty()) {
-        return make_error("PKG0007", "incomplete release vendor data: " + inputs.error);
+    if (!inputs.m_Error.empty()) {
+        return make_error("PKG0007", "incomplete release vendor data: " + inputs.m_Error);
     }
-    for (const auto& name : inputs.libs) {
+    for (const auto& name : inputs.m_Libs) {
         if (const auto ok = require_asset(vendor / name / "NOTICE.txt"); !ok) {
             return ok;
         }
     }
-    for (const auto& archive : inputs.archives) {
+    for (const auto& archive : inputs.m_Archives) {
         if (const auto ok = require_asset(archive); !ok) {
             return ok;
         }
@@ -937,7 +937,7 @@ std::expected<void, Error> install_payload(const fs::path& payload, const fs::pa
 #else
     constexpr auto suffix = "";
 #endif
-    const fs::path tool = std::string(Agni::tool_name) + suffix;
+    const fs::path tool = std::string(Agni::k_ToolName) + suffix;
     const auto executable = fs::path("bin") / tool;
     if (const auto ok = check_payload(payload, tool); !ok) {
         return ok;

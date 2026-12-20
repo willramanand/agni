@@ -37,10 +37,10 @@ void AddUnit(Program& program, std::string_view text) {
   auto& unit = *program.units.emplace_back(std::make_unique<Unit>());
   unit.storage = std::make_unique<Source>();
   unit.source = unit.storage.get();
-  unit.source->text = text;
+  unit.source->m_Text = text;
   const auto tokens = Lex(*unit.source);
   unit.module = Parse(*unit.source, tokens);
-  unit.source->path = unit.module.name + ".agni";
+  unit.source->m_Path = unit.module.name + ".agni";
 }
 
 Program Checked(std::string_view dependency) {
@@ -92,9 +92,9 @@ void TestBatch() {
   check_borrows(program, work);
   DirtyUnitInput first{1, "module util; pub fn value():i32{return 3;}", {}};
   DirtyUnitInput second{2, "module extra; pub fn other():i32{return 4;}", {}};
-  first.read_stat.emplace().size = 100;
-  second.read_stat.emplace().size = 200;
-  program.units[1]->origin.disk_stamp.emplace().size = kPlain.size();
+  first.read_stat.emplace().m_Size = 100;
+  second.read_stat.emplace().m_Size = 200;
+  program.units[1]->origin.m_DiskStamp.emplace().m_Size = kPlain.size();
   const auto* old_first = program.units[1]->source;
   const auto* old_second = program.units[2]->source;
   const auto reject = [&](const DirtyUnitInput& invalid) {
@@ -104,10 +104,10 @@ void TestBatch() {
                 outcome.checked_units.empty() &&
                 program.units[1]->source == old_first &&
                 program.units[2]->source == old_second &&
-                program.units[1]->origin.disk_stamp &&
-                program.units[1]->origin.disk_stamp->size == kPlain.size() &&
-                !program.units[1]->origin.read_stat &&
-                !program.units[2]->origin.read_stat,
+                program.units[1]->origin.m_DiskStamp &&
+                program.units[1]->origin.m_DiskStamp->m_Size == kPlain.size() &&
+                !program.units[1]->origin.m_ReadStat &&
+                !program.units[2]->origin.m_ReadStat,
             "rejected batch installed a partial edit");
   };
   reject(first);
@@ -118,12 +118,12 @@ void TestBatch() {
       recheck_non_root_bodies(program, {first, second}, false, work);
   Require(outcome.applied &&
               outcome.checked_units == std::vector<size_t>{2, 1} &&
-              program.units[1]->source->text == first.source_text &&
-              program.units[2]->source->text == second.source_text &&
-              program.units[1]->origin.read_stat == first.read_stat &&
-              program.units[2]->origin.read_stat == second.read_stat,
+              program.units[1]->source->m_Text == first.source_text &&
+              program.units[2]->source->m_Text == second.source_text &&
+              program.units[1]->origin.m_ReadStat == first.read_stat &&
+              program.units[2]->origin.m_ReadStat == second.read_stat,
           "batch did not retain edit metadata or follow dependency order");
-  Require(!program.units[1]->origin.disk_stamp,
+  Require(!program.units[1]->origin.m_DiskStamp,
           "replacement source retained a previous revision's editor stamp");
 }
 
@@ -141,7 +141,7 @@ void TestBodyEdit() {
   const auto& returned =
       unit.module.functions.at(0).body->statements.at(0)->expr;
   Require(returned && returned->constant && *returned->constant == 2 &&
-              unit.source->text == kEdit &&
+              unit.source->m_Text == kEdit &&
               program.units.front()->source == root,
           "edit did not commit the checked body or replaced its importer");
   const auto clean = Checked(kEdit);
@@ -162,7 +162,7 @@ void TestFallback(std::string_view old_text, std::string_view new_text) {
   Require(!result.applied && result.fallback_full &&
               !result.syntax_or_check_error && result.checked_units.empty(),
           "incompatible edit did not request a full check");
-  Require(program.units[1]->source == source && source->text == old_text &&
+  Require(program.units[1]->source == source && source->m_Text == old_text &&
               interface_text(program.units[1]->module) == before,
           "rejected candidate mutated the prior program");
 }
@@ -173,8 +173,8 @@ void TestRollback() {
       Recheck(program, "module util; pub fn value():i32{return true;}");
   Require(!result.applied && !result.fallback_full &&
               result.syntax_or_check_error &&
-              program.units[1]->source->text == kPlain &&
-              !program.units[0]->source->diagnostics.empty(),
+              program.units[1]->source->m_Text == kPlain &&
+              !program.units[0]->source->m_Diagnostics.empty(),
           "invalid body did not roll back and report its error");
 }
 
@@ -183,22 +183,22 @@ void TestBorrowRollback() {
   auto& dependency = *program.units[1];
   const auto* original = dependency.source;
   const auto* body = dependency.module.functions.front().body.get();
-  auto& errors = program.units.front()->source->diagnostics;
+  auto& errors = program.units.front()->source->m_Diagnostics;
   constexpr std::string_view k_Invalid =
       "module util; pub fn value():i32{var n:i32=1;let r=&n;n=2;return *r;}";
   const auto k_Error = Recheck(program, k_Invalid);
   Require(k_Error.syntax_or_check_error && k_Error.failed_in_borrow &&
               !k_Error.fallback_full && !k_Error.applied &&
-              errors.size() == 1 && errors.front().code == "E0202" &&
+              errors.size() == 1 && errors.front().m_Code == "E0202" &&
               dependency.source == original &&
               dependency.module.functions.front().body.get() == body &&
               program.phases_complete && program.borrows_checked,
           "borrow failure did not restore the checked dependency");
   errors.clear();
-  const auto k_Limit = error_limit();
-  set_error_limit(1);
+  const auto k_Limit = ErrorLimit();
+  SetErrorLimit(1);
   const auto k_Fallback = Recheck(program, k_Invalid);
-  set_error_limit(k_Limit);
+  SetErrorLimit(k_Limit);
   Require(k_Fallback.fallback_full && !k_Fallback.syntax_or_check_error &&
               !k_Fallback.applied && errors.empty() &&
               dependency.source == original &&
@@ -224,28 +224,28 @@ void TestBorrowCancellation() {
   });
   ClearThreadBail();
   (void)Recheck(program, "module util; pub fn value():i32{return 3;}");
-  cancelled = CurrentThreadBail() == ThreadBailKind::kCancelled;
+  cancelled = CurrentThreadBail() == ThreadBailKind::Cancelled;
   ClearThreadBail();
   Require(cancelled && endedChecking && program.borrow_run == 0 &&
-              program.units.front()->source->diagnostics.empty(),
+              program.units.front()->source->m_Diagnostics.empty(),
           "borrow cancellation crossed a live semantic scope or became a diagnostic");
 }
 
 void TestItemPaths() {
   auto program = Checked(kPlain);
   Source report;
-  auto& earlier = report.diagnostics.emplace_back();
-  earlier.message = "util.value";
-  auto& error = report.diagnostics.emplace_back();
-  error.message =
+  auto& earlier = report.m_Diagnostics.emplace_back();
+  earlier.m_Message = "util.value";
+  auto& error = report.m_Diagnostics.emplace_back();
+  error.m_Message =
       "util.value.method u.value app.main field.name /tmp/util.value";
-  error.related.emplace_back(Location{}, "also util.value");
-  spell_item_paths(program, report, 1);
-  Require(report.diagnostics[0].message == "util.value" &&
-              error.message ==
+  error.m_Related.emplace_back(Location{}, "also util.value");
+  SpellItemPaths(program, report, 1);
+  Require(report.m_Diagnostics[0].m_Message == "util.value" &&
+              error.m_Message ==
                   "util::value.method u::value app::main field.name "
                   "/tmp/util.value" &&
-              error.related[0].second == "also util::value",
+              error.m_Related[0].second == "also util::value",
           "diagnostic path spelling changed outside item qualifiers");
 }
 

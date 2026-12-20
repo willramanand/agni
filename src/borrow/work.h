@@ -70,7 +70,7 @@ inline void fail_borrow(Source& source, std::string code, std::string message,
   }
   fail_borrow(
       source,
-      Diagnostic{std::move(code), std::move(message), span, source.locate(span)});
+      Diagnostic{std::move(code), std::move(message), span, source.Locate(span)});
 }
 
 inline void fail_borrow_rule(
@@ -83,12 +83,12 @@ inline void fail_borrow_rule(
   auto diagnostic =
       diagnostic_rules::error(source, rule, span, std::move(message),
                               std::move(operation), std::move(note));
-  auto& facts = *diagnostic.facts;
-  facts.place = std::move(place);
+  auto& facts = *diagnostic.m_Facts;
+  facts.m_Place = std::move(place);
   for (const auto& item : origins) {
-    if (item.span.start < item.span.end && item.span.end <= source.text.size()) {
-      facts.origin.push_back(
-          {item.role, source.locate(item.span), item.message});
+    if (item.span.m_Start < item.span.end && item.span.end <= source.m_Text.size()) {
+      facts.m_Origin.push_back(
+          {item.role, source.Locate(item.span), item.message});
     }
   }
   fail_borrow(source, std::move(diagnostic));
@@ -106,7 +106,7 @@ bool recover_borrow(Source& source, Body&& body) {
     borrow_abort() = BorrowAbort::stopped;
     return false;
   }
-  const auto before = last_failure().count;
+  const auto before = LastFailure().m_Count;
   const auto saved_abort = borrow_abort();
   borrow_abort() = BorrowAbort::none;
   body();
@@ -118,17 +118,17 @@ bool recover_borrow(Source& source, Body&& body) {
   if (after_abort != BorrowAbort::stopped) {
     return false;
   }
-  const auto mark = last_failure();
-  if (mark.count == before || mark.source != &source ||
-      source.diagnostics.empty() ||
-      source.diagnostics.back().code == "E0002") {
+  const auto mark = LastFailure();
+  if (mark.m_Count == before || mark.m_Source != &source ||
+      source.m_Diagnostics.empty() ||
+      source.m_Diagnostics.back().m_Code == "E0002") {
     return false;
   }
-  if (const size_t limit = error_limit();
-      limit != 0 && source.diagnostics.size() >= limit) {
+  if (const size_t limit = ErrorLimit();
+      limit != 0 && source.m_Diagnostics.size() >= limit) {
     borrow_abort() = BorrowAbort::none;
-    fail_borrow(source, "E0002", error_limit_note(limit),
-                source.diagnostics.back().span);
+    fail_borrow(source, "E0002", ErrorLimitNote(limit),
+                source.m_Diagnostics.back().m_Span);
     return false;
   }
   borrow_abort() = saved_abort;

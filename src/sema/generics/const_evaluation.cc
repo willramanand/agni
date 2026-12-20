@@ -26,7 +26,7 @@ const Function* const_callee_of(const Program& program, const Expr& call,
   // instance's, or empty inside a generic body).
   const std::string& key = call.instance_call && call.instance_call->generic
                                ? call.instance_call->generic->link_name
-                               : call.link_name.str();
+                               : call.link_name.Str();
   if (call.kind != Expr::Call || key.empty()) {
     return nullptr;
   }

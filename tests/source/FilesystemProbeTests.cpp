@@ -10,68 +10,66 @@
 #include "base/Hash.hpp"
 #include "source/InputProbe.hpp"
 
-namespace {
-namespace fs = std::filesystem;
+namespace
+{
+namespace Fs = std::filesystem;
 
-void Require(bool condition, const char* reason) {
-  if (!condition) {
-    throw std::runtime_error(reason);
-  }
+void Require(bool condition, const char* reason)
+{
+    if (!condition)
+    {
+        throw std::runtime_error(reason);
+    }
 }
 
-void CheckProbes(const fs::path& root) {
-  using Agni::EvaluateProbe;
-  using Agni::InputProbe;
-  using Agni::ProbePathBytes;
-  const auto file = root / "z";
-  const auto directory = root / "alpha";
-  const auto path = ProbePathBytes(file);
-  const auto where = ProbePathBytes(directory);
-  const auto listing =
-      InputProbe{InputProbe::DirListing, ProbePathBytes(root), {}, {}};
-  Require(EvaluateProbe(listing) == "!empty", "empty directory");
-  Require(EvaluateProbe({InputProbe::Exists, path, {}, {}}) == "0",
-          "missing file");
-  Require(EvaluateProbe({InputProbe::Canonical, path, {}, {}}) == "!",
-          "missing canonical path");
-  Require(EvaluateProbe({InputProbe::WeaklyCanonical, path, {}, {}}) == path,
-          "weak path");
-  std::ofstream(file) << "contents";
-  fs::create_directory(directory);
-  Require(EvaluateProbe({InputProbe::Exists, path, {}, {}}) == "1",
-          "existing file");
-  Require(EvaluateProbe(
-              {InputProbe::Exists, ProbePathBytes(root / "Z"), {}, {}}) == "0",
-          "exact spelling");
-  Require(EvaluateProbe({InputProbe::Regular, path, {}, {}}) == "1",
-          "regular file");
-  Require(EvaluateProbe({InputProbe::Directory, where, {}, {}}) == "1",
-          "directory");
-  const auto alias = ProbePathBytes(directory / ".." / "z");
-  Require(EvaluateProbe({InputProbe::Equivalent, path, alias, {}}) == "1",
-          "equivalent");
-  Require(EvaluateProbe({InputProbe::Canonical, alias, {}, {}}) == path,
-          "canonical");
-  // Independent oracle for the stored directory probe. Sort the two names,
-  // append NUL and the entry kind, then prefix each field with its byte count.
-  const auto expected = Agni::HashHex(std::string("7:alpha\0d3:z\0f", 14));
-  Require(EvaluateProbe(listing) == expected, "listing bytes");
-  Require(Agni::DirectoryListingProbe(file) == "!", "file as directory");
-  fs::remove(file);
-  fs::remove(directory);
+void CheckProbes(const Fs::path& root)
+{
+    using Agni::EvaluateProbe;
+    using Agni::InputProbe;
+    using Agni::ProbePathBytes;
+    const auto k_File = root / "z";
+    const auto k_Directory = root / "alpha";
+    const auto k_Path = ProbePathBytes(k_File);
+    const auto k_Where = ProbePathBytes(k_Directory);
+    const auto k_Listing = InputProbe{InputProbe::DirListing, ProbePathBytes(root), {}, {}};
+    Require(EvaluateProbe(k_Listing) == "!empty", "empty directory");
+    Require(EvaluateProbe({InputProbe::Exists, k_Path, {}, {}}) == "0", "missing file");
+    Require(EvaluateProbe({InputProbe::Canonical, k_Path, {}, {}}) == "!", "missing canonical path");
+    Require(EvaluateProbe({InputProbe::WeaklyCanonical, k_Path, {}, {}}) == k_Path, "weak path");
+    std::ofstream(k_File) << "contents";
+    Fs::create_directory(k_Directory);
+    Require(EvaluateProbe({InputProbe::Exists, k_Path, {}, {}}) == "1", "existing file");
+    Require(EvaluateProbe({InputProbe::Exists, ProbePathBytes(root / "Z"), {}, {}}) == "0", "exact spelling");
+    Require(EvaluateProbe({InputProbe::Regular, k_Path, {}, {}}) == "1", "regular file");
+    Require(EvaluateProbe({InputProbe::Directory, k_Where, {}, {}}) == "1", "directory");
+    const auto k_Alias = ProbePathBytes(k_Directory / ".." / "z");
+    Require(EvaluateProbe({InputProbe::Equivalent, k_Path, k_Alias, {}}) == "1", "equivalent");
+    Require(EvaluateProbe({InputProbe::Canonical, k_Alias, {}, {}}) == k_Path, "canonical");
+    // Independent oracle for the stored directory probe. Sort the two names,
+    // append NUL and the entry kind, then prefix each field with its byte count.
+    const auto k_Expected = Agni::HashHex(std::string("7:alpha\0d3:z\0f", 14));
+    Require(EvaluateProbe(k_Listing) == k_Expected, "listing bytes");
+    Require(Agni::DirectoryListingProbe(k_File) == "!", "file as directory");
+    Fs::remove(k_File);
+    Fs::remove(k_Directory);
 }
-}  // namespace
+} // namespace
 
-int main(int argc, char** argv) {
-  if (argc != 2) {
-    return 2;
-  }
-  try {
-    const auto root = std::filesystem::absolute(argv[1]);
-    std::filesystem::create_directories(root);
-    CheckProbes(std::filesystem::canonical(root));
-  } catch (const std::exception& error) {
-    std::cerr << error.what() << '\n';
-    return 1;
-  }
+auto main(int argc, char** argv) -> int
+{
+    if (argc != 2)
+    {
+        return 2;
+    }
+    try
+    {
+        const auto k_Root = std::filesystem::absolute(argv[1]);
+        std::filesystem::create_directories(k_Root);
+        CheckProbes(std::filesystem::canonical(k_Root));
+    }
+    catch (const std::exception& error)
+    {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
 }

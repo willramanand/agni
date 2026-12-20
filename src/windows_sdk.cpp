@@ -57,11 +57,11 @@ fs::path msvc_root() {
                                      "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
                                      "-property", "installationPath", "-utf8"},
                                     32768, false, 5000);
-    if (!result || result->exit_code || result->truncated || result->out.empty()) {
+    if (!result || result->m_ExitCode || result->m_Truncated || result->m_Out.empty()) {
         return {};
     }
-    result->out.erase(result->out.find_last_not_of("\r\n") + 1);
-    const fs::path root(std::u8string(result->out.begin(), result->out.end()));
+    result->m_Out.erase(result->m_Out.find_last_not_of("\r\n") + 1);
+    const fs::path root(std::u8string(result->m_Out.begin(), result->m_Out.end()));
     if (!root.is_absolute()) {
         return {};
     }

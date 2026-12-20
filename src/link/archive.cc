@@ -191,14 +191,14 @@ std::optional<FileDigest> WriteStdBundleArchive(
                                         ? (kStdBundleMaxBytes - total_payload)
                                         : 0;
     auto read = ReadBounded(m.path, static_cast<std::size_t>(remaining));
-    if (read.status != BoundedRead::kOk) {
+    if (read.m_Status != BoundedRead::Ok) {
       return std::nullopt;
     }
-    if (!DigestEqual(ProductDigest(secret, read.text), m.product_digest)) {
+    if (!DigestEqual(ProductDigest(secret, read.m_Text), m.product_digest)) {
       return std::nullopt;
     }
-    total_payload += read.text.size();
-    blobs.push_back(std::move(read.text));
+    total_payload += read.m_Text.size();
+    blobs.push_back(std::move(read.m_Text));
   }
 
   std::vector<std::pair<std::size_t, std::string_view>> sym_entries;

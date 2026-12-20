@@ -41,7 +41,7 @@
 
 namespace Agni {
 // Every route the loader can discover must fit the persisted format.
-static_assert(kModuleExportHopLimit == kStdSnapshotMaxExportHops);
+static_assert(k_ModuleExportHopLimit == kStdSnapshotMaxExportHops);
 
 namespace fs = std::filesystem;
 
@@ -107,11 +107,11 @@ int64_t StdSnapshotNowNs() {
 
 namespace {
 bool SnapshotStatIsClean(const FileStatMeta& st, int64_t now_ns) {
-  if (st.file_id_lo == 0 && st.file_id_hi == 0) {
+  if (st.m_FileIdLo == 0 && st.m_FileIdHi == 0) {
     return false;
   }
-  const int64_t newest_ns = std::max(st.mtime_ns, st.ctime_ns);
-  if (st.mtime_ns <= 0 || newest_ns <= 0 || newest_ns > now_ns) {
+  const int64_t newest_ns = std::max(st.m_MtimeNs, st.m_CtimeNs);
+  if (st.m_MtimeNs <= 0 || newest_ns <= 0 || newest_ns > now_ns) {
     return false;
   }
   return (now_ns - newest_ns) >= kStatIndexRacilyCleanNs;
@@ -132,7 +132,7 @@ Digest StdSnapshotContextDigest(std::string_view std_summary_context,
       .Update(":")
       .Update(root_str)
       .Update("\n");
-  if (kStrictCapabilityPromises) {
+  if (k_StrictCapabilityPromises) {
     h.Update("strict_cap_promises=1\n");
   }
   return h.GetDigest();
@@ -151,9 +151,9 @@ bool StdSnapshot::DecodeUnit(size_t snap_idx, const fs::path& canonical_path,
       static_cast<size_t>(u.blob_offset) + u.blob_size > raw.size()) {
     return false;
   }
-  out_source.path = canonical_path.string();
-  out_source.text.assign(raw.data() + u.source_offset, u.source_size);
-  out_source.index_lines();
+  out_source.m_Path = canonical_path.string();
+  out_source.m_Text.assign(raw.data() + u.source_offset, u.source_size);
+  out_source.IndexLines();
 
   BinReader reader(raw.data() + u.blob_offset, u.blob_size);
   if (!reader.ReadStringTable()) {
@@ -201,7 +201,7 @@ std::optional<StdSnapshot> ParseStdSnapshot(
     return std::nullopt;
   }
   Digest recorded_mac{};
-  std::memcpy(recorded_mac.data(), bytes.data() + 16, kHashSize);
+  std::memcpy(recorded_mac.data(), bytes.data() + 16, k_HashSize);
   const std::string_view header16(bytes.data(), 16);
   const std::string_view payload(bytes.data() + kStdSnapshotHeaderBytes,
                                  bytes.size() - kStdSnapshotHeaderBytes);
@@ -221,8 +221,8 @@ std::optional<StdSnapshot> ParseStdSnapshot(
 
   BinReader r(payload.data(), payload.size());
   StdSnapshot snap;
-  if (!r.ReadBytes(snap.context_digest.data(), kHashSize) ||
-      !r.ReadBytes(snap.manifest_digest.data(), kHashSize)) {
+  if (!r.ReadBytes(snap.context_digest.data(), k_HashSize) ||
+      !r.ReadBytes(snap.manifest_digest.data(), k_HashSize)) {
     return std::nullopt;
   }
   if (!DigestEqual(snap.context_digest, expected_context_digest)) {
@@ -280,42 +280,42 @@ std::optional<StdSnapshot> ParseStdSnapshot(
   snap.by_export_key.reserve(route_count);
   for (size_t i = 0; i < route_count; ++i) {
     auto& route = snap.export_routes[i];
-    route.from_module = r.ReadRawString();
-    route.symbol_name = r.ReadRawString();
-    route.target_module = r.ReadRawString();
-    route.target_symbol = r.ReadRawString();
-    if (r.failed_ || !ValidExportToken(route.from_module) ||
-        !ValidExportToken(route.symbol_name) ||
-        !ValidExportToken(route.target_module) ||
-        !ValidExportToken(route.target_symbol) ||
-        !snap.by_module_name.contains(route.target_module)) {
+    route.m_FromModule = r.ReadRawString();
+    route.m_SymbolName = r.ReadRawString();
+    route.m_TargetModule = r.ReadRawString();
+    route.m_TargetSymbol = r.ReadRawString();
+    if (r.failed_ || !ValidExportToken(route.m_FromModule) ||
+        !ValidExportToken(route.m_SymbolName) ||
+        !ValidExportToken(route.m_TargetModule) ||
+        !ValidExportToken(route.m_TargetSymbol) ||
+        !snap.by_module_name.contains(route.m_TargetModule)) {
       return std::nullopt;
     }
     const size_t hop_n = r.Count(kStdSnapshotMaxExportHops, 48);
     if (r.failed_ || hop_n == 0) {
       return std::nullopt;
     }
-    route.hops.resize(hop_n);
+    route.m_Hops.resize(hop_n);
     for (size_t j = 0; j < hop_n; ++j) {
-      auto& hop = route.hops[j];
-      hop.module_name = r.ReadRawString();
+      auto& hop = route.m_Hops[j];
+      hop.m_ModuleName = r.ReadRawString();
       if (!ReadSourceStamp(r, hop)) {
         return std::nullopt;
       }
-      hop.source_size = r.ReadU32();
-      if (r.failed_ || !ValidExportToken(hop.module_name)) {
+      hop.m_SourceSize = r.ReadU32();
+      if (r.failed_ || !ValidExportToken(hop.m_ModuleName)) {
         return std::nullopt;
       }
     }
     if (i > 0) {
       const auto& prev = snap.export_routes[i - 1];
-      if (std::tie(prev.from_module, prev.symbol_name) >=
-          std::tie(route.from_module, route.symbol_name)) {
+      if (std::tie(prev.m_FromModule, prev.m_SymbolName) >=
+          std::tie(route.m_FromModule, route.m_SymbolName)) {
         return std::nullopt;
       }
     }
     if (!snap.by_export_key
-             .emplace(MakeExportKey(route.from_module, route.symbol_name), i)
+             .emplace(MakeExportKey(route.m_FromModule, route.m_SymbolName), i)
              .second) {
       return std::nullopt;
     }
@@ -357,21 +357,21 @@ bool VerifyStdSnapshotFileFresh(const Digest& expected_blake3,
   out_stat = *st;
   if (*st == expected_stat && SnapshotStatIsClean(*st, now_ns) &&
       stored_at_ns > 0 &&
-      (stored_at_ns - std::max(st->mtime_ns, st->ctime_ns)) >=
+      (stored_at_ns - std::max(st->m_MtimeNs, st->m_CtimeNs)) >=
           kStatIndexRacilyCleanNs) {
     return true;
   }
   // Inside the 2s racily-clean window or mtime/ctime drifted: verify exact file
   // bytes via BLAKE3.
-  if (st->size != expected_size) {
+  if (st->m_Size != expected_size) {
     return false;
   }
-  const auto read = ReadBounded(full_path, source_size_limit());
-  if (read.status != BoundedRead::kOk || read.text.size() != expected_size) {
+  const auto read = ReadBounded(full_path, SourceSizeLimit());
+  if (read.m_Status != BoundedRead::Ok || read.m_Text.size() != expected_size) {
     return false;
   }
   Hasher h;
-  h.Update(read.text);
+  h.Update(read.m_Text);
   return DigestEqual(h.GetDigest(), expected_blake3);
 }
 

@@ -28,10 +28,10 @@ bool is_valid_safety_class(std::string_view tag) {
 void collect_preceding_comments(const Source& source, const SourceIndex& index,
                                 Span target, Span trailing_window,
                                 std::vector<Span>& out) {
-  const std::string_view text = source.text;
-  const size_t ls = line_start_of(text, target.start);
-  collect_comments_overlapping(index, {ls, target.start}, out);
-  if (trailing_window.start < trailing_window.end &&
+  const std::string_view text = source.m_Text;
+  const size_t ls = line_start_of(text, target.m_Start);
+  collect_comments_overlapping(index, {ls, target.m_Start}, out);
+  if (trailing_window.m_Start < trailing_window.end &&
       trailing_window.end <= text.size()) {
     collect_comments_overlapping(index, trailing_window, out);
   }
@@ -56,7 +56,7 @@ void collect_preceding_comments(const Source& source, const SourceIndex& index,
     if (on_line.empty()) {
       break;
     }
-    const size_t first_c = on_line.front().start;
+    const size_t first_c = on_line.front().m_Start;
     if (first_c > prev_start &&
         !line_is_blank(text.substr(prev_start, first_c - prev_start))) {
       break;
@@ -68,11 +68,11 @@ void collect_preceding_comments(const Source& source, const SourceIndex& index,
 
 SafetyVerdict inspect_safety_comment(std::string_view text, Span cspan) {
   SafetyVerdict verdict;
-  if (cspan.start >= cspan.end || cspan.end > text.size()) {
+  if (cspan.m_Start >= cspan.end || cspan.end > text.size()) {
     return verdict;
   }
   const std::string_view raw =
-      text.substr(cspan.start, cspan.end - cspan.start);
+      text.substr(cspan.m_Start, cspan.end - cspan.m_Start);
   size_t pos = 0;
   while (pos < raw.size()) {
     const size_t nl = raw.find('\n', pos);
@@ -133,14 +133,14 @@ void check_safety_target(const Source& source, const SourceIndex& index,
                          std::string op, std::string missing_msg,
                          std::vector<Diagnostic>& out) {
   std::vector<Span> comments;
-  if (extra_doc.start < extra_doc.end && extra_doc.end <= source.text.size()) {
+  if (extra_doc.m_Start < extra_doc.end && extra_doc.end <= source.m_Text.size()) {
     comments.push_back(extra_doc);
   }
   collect_preceding_comments(source, index, target, trailing_window, comments);
 
   SafetyVerdict best;
   for (const Span c : comments) {
-    const SafetyVerdict v = inspect_safety_comment(source.text, c);
+    const SafetyVerdict v = inspect_safety_comment(source.m_Text, c);
     if (v.kind == SafetyParse::Valid) {
       return;
     }

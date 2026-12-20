@@ -137,7 +137,7 @@ Type ResolveTemplateType(Program& program, Unit& unit, const Type& type,
     if (const auto& owner = OwnerUnit(program, *target); owner.source) {
       annotations::DeprecationInfo info;
       if (annotations::ParseLeadingDeprecation(
-              owner.source->text, alias->span.start, alias->span.end, info)) {
+              owner.source->m_Text, alias->span.m_Start, alias->span.end, info)) {
         EmitDeprecationWarning(
             program, unit, src,
             GenericNameSpan(src, type.name.str(), written, span), alias->name,

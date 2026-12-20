@@ -118,8 +118,8 @@ bool CollectTypeStdModules(
     // A checked parameter may have come from a non-root user module. Its scope
     // is persisted both on the leaf and in instance names, so only ship std
     // binders.
-    if (!t.parameter_scope.empty()) {
-      const auto& scope = t.parameter_scope.str();
+    if (!t.parameter_scope.Empty()) {
+      const auto& scope = t.parameter_scope.Str();
       const auto split = scope.rfind(':');
       if (split == std::string::npos) {
         return false;

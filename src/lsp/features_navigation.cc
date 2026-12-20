@@ -42,14 +42,14 @@ void Server::IndexPositions(Analysis& analysis) {
   std::vector<IntervalIndex::Entry> references;
   for (size_t i = 0; i < analysis.index.references.size(); ++i) {
     const auto& reference = analysis.index.references[i];
-    if (reference.file == analysis.source->path) {
-      references.push_back({reference.span.start, reference.span.end, i});
+    if (reference.file == analysis.source->m_Path) {
+      references.push_back({reference.span.m_Start, reference.span.end, i});
     }
   }
   std::vector<IntervalIndex::Entry> type_paths;
   type_paths.reserve(analysis.layout.type_paths.size());
   for (size_t i = 0; i < analysis.layout.type_paths.size(); ++i) {
-    type_paths.push_back({analysis.layout.type_paths[i].start,
+    type_paths.push_back({analysis.layout.type_paths[i].m_Start,
                           analysis.layout.type_paths[i].end, i});
   }
   analysis.reference_spans.emplace(std::move(references));
@@ -75,7 +75,7 @@ std::optional<std::pair<Span, std::string>> UserAnnotationSite(
       -> std::optional<std::pair<Span, std::string>> {
     for (const auto& ua : list) {
       const Span span = full_span ? ua.span : ua.path_span;
-      if (!ua.display_value.empty() && span.start <= offset &&
+      if (!ua.display_value.empty() && span.m_Start <= offset &&
           offset < span.end) {
         return std::pair{span, ua.display_value};
       }
@@ -131,8 +131,8 @@ std::optional<SymbolReference> Server::ResolveAt(Analysis& analysis,
   const SymbolReference* best = nullptr;
   for (const auto i : analysis.reference_spans->Containing(offset)) {
     const auto& reference = analysis.index.references[i];
-    if (!best || reference.span.end - reference.span.start <
-                     best->span.end - best->span.start) {
+    if (!best || reference.span.end - reference.span.m_Start <
+                     best->span.end - best->span.m_Start) {
       best = &reference;
     }
   }
@@ -142,15 +142,15 @@ std::optional<SymbolReference> Server::ResolveAt(Analysis& analysis,
   if (!analysis.program || analysis.program->units.empty()) {
     return {};
   }
-  const auto& text = analysis.source->text;
+  const auto& text = analysis.source->m_Text;
   for (const auto path : analysis.type_path_spans->Containing(offset)) {
     const auto& type_path = analysis.layout.type_paths[path];
-    const auto segments = PathSpans(text, type_path.start, type_path.end);
+    const auto segments = PathSpans(text, type_path.m_Start, type_path.end);
     std::string name;
     for (size_t i = 0; i < segments.size(); ++i) {
-      name += (i ? "." : "") + text.substr(segments[i].start,
-                                           segments[i].end - segments[i].start);
-      if (offset < segments[i].start || offset > segments[i].end) {
+      name += (i ? "." : "") + text.substr(segments[i].m_Start,
+                                           segments[i].end - segments[i].m_Start);
+      if (offset < segments[i].m_Start || offset > segments[i].end) {
         continue;
       }
       std::optional<SymbolReference> found;
@@ -162,7 +162,7 @@ std::optional<SymbolReference> Server::ResolveAt(Analysis& analysis,
         found = describe_module(*analysis.program->units.at(module->second));
       }
       if (found) {
-        found->file = analysis.source->path;
+        found->file = analysis.source->m_Path;
         found->span = segments[i];
       } else if (name == "Self") {
         break;  // the method's owner, below
@@ -176,7 +176,7 @@ std::optional<SymbolReference> Server::ResolveAt(Analysis& analysis,
   }
   auto found = resolve_type_reference(*analysis.program, 0, word->owner);
   if (found) {
-    found->file = analysis.source->path;
+    found->file = analysis.source->m_Path;
     found->span = word->span;
   }
   return found;
@@ -194,14 +194,14 @@ std::optional<OwnerWord> FindOwnerWord(const Analysis& analysis,
   const auto at = std::partition_point(
       tokens.begin(), tokens.end(),
       [&](const Token& token) { return token.span.end < offset; });
-  if (at == tokens.end() || at->span.start > offset ||
+  if (at == tokens.end() || at->span.m_Start > offset ||
       at->kind != Token::kWord) {
     return std::nullopt;
   }
   OwnerWord word{at->span, "", at->text == "Self"};
   if (word.self) {
     for (const auto& function : analysis.program->units[0]->module.functions) {
-      if (function.span.start <= offset && offset < function.span.end) {
+      if (function.span.m_Start <= offset && offset < function.span.end) {
         const auto dot = function.name.find('.');
         word.owner = !function.destructor_target.empty()
                          ? function.destructor_target
@@ -244,7 +244,7 @@ Json Server::Hover(Document& document, const Json& params) {
   if (!analysis) {
     return {};
   }
-  const LineIndex lines(analysis->source->text);
+  const LineIndex lines(analysis->source->m_Text);
   const auto offset = lines.Offset(params.Get("position"), utf8_);
   if (!offset) {
     return {};
@@ -299,7 +299,7 @@ Json Server::Hover(Document& document, const Json& params) {
              (explained ? "\n\n---\n\n" + explained->second : "");
     } else {
       for (const auto& span : analysis->inactive) {
-        if (span.start <= *offset && *offset < span.end) {
+        if (span.m_Start <= *offset && *offset < span.end) {
           at = span;
           note =
               "Inactive: compiled out for target '" + analysis->target + "'.";
@@ -325,7 +325,7 @@ Json Server::Hover(Document& document, const Json& params) {
   // local.
   std::string documentation;
   if (found->kind != SymbolReference::Local &&
-      found->declaration.end > found->declaration.start) {
+      found->declaration.end > found->declaration.m_Start) {
     if (const auto* owner = UnitText(*analysis, found->target)) {
       Docs docs;
       documentation = docs(*owner, found->declaration);
@@ -366,12 +366,12 @@ Json Server::Hover(Document& document, const Json& params) {
   // c-raw-mem-ed4: `Self` (D482) / `drop fn Holder` (D480): what the owner word
   // stands for.
   if (const auto word = FindOwnerWord(*analysis, *offset);
-      word && found->span.start == word->span.start &&
+      word && found->span.m_Start == word->span.m_Start &&
       (found->kind == SymbolReference::Structure ||
        found->kind == SymbolReference::Enumeration)) {
     std::string owner_params;
-    const auto& text = analysis->source->text;
-    if (found->target == analysis->source->path &&
+    const auto& text = analysis->source->m_Text;
+    if (found->target == analysis->source->m_Path &&
         found->declaration.end < text.size() &&
         text[found->declaration.end] == '<') {
       // The `>` matching the list's `<`: a nested bound (`<T: Show<u8>>`) keeps
@@ -384,10 +384,10 @@ Json Server::Hover(Document& document, const Json& params) {
       size_t depth = 0;
       for (auto t = std::partition_point(lexed.begin(), lexed.end(),
                                          [&](const Agni::Token& token) {
-                                           return token.span.start <
+                                           return token.span.m_Start <
                                                   found->declaration.end;
                                          });
-           t != lexed.end() && t->span.start < limit &&
+           t != lexed.end() && t->span.m_Start < limit &&
            close == std::string::npos;
            ++t) {
         if (t->kind != Agni::Token::kSymbol) {
@@ -404,7 +404,7 @@ Json Server::Hover(Document& document, const Json& params) {
         for (size_t i = 0; i < t->text.size() && t->text[i] == '>' && depth > 0;
              ++i) {
           if (--depth == 0) {
-            close = t->span.start + i;
+            close = t->span.m_Start + i;
             break;
           }
         }
@@ -426,12 +426,12 @@ Json Server::Hover(Document& document, const Json& params) {
     std::string met;
     std::optional<doc::ContractCard> hovered_contract;
     for (const auto& unit : analysis->program->units) {
-      if (unit->source->path != found->target) {
+      if (unit->source->m_Path != found->target) {
         continue;
       }
       for (const auto& function : unit->module.functions) {
         const auto at = describe(*unit, function).declaration;
-        if (at.start != found->declaration.start ||
+        if (at.m_Start != found->declaration.m_Start ||
             at.end != found->declaration.end) {
           continue;
         }
@@ -451,7 +451,7 @@ Json Server::Hover(Document& document, const Json& params) {
           }
           for (const auto& req : iface.requirements) {
             const auto at = describe(*unit, req).declaration;
-            if (at.start == found->declaration.start &&
+            if (at.m_Start == found->declaration.m_Start &&
                 at.end == found->declaration.end) {
               auto card = doc::DeriveSignatureContract(*analysis->program, req);
               if (iface.name == "Allocator") {
@@ -491,12 +491,12 @@ Json Server::Hover(Document& document, const Json& params) {
   // banner line names it).
   if (analysis->program) {
     for (const auto& unit : analysis->program->units) {
-      if (unit->source->path != found->target ||
+      if (unit->source->m_Path != found->target ||
           !unit->package_id.starts_with("c_import_")) {
         continue;
       }
-      const auto& text = unit->source->text;
-      const auto cli = tool_name;
+      const auto& text = unit->source->m_Text;
+      const auto cli = k_ToolName;
       std::string marker = "C import (" + std::string(cli) + " bind-c).";
       constexpr auto kPrefix = bind_c::kBannerAgni;
       const auto start = kPrefix.size() + bind_c::kBannerFrom.size();
@@ -563,7 +563,7 @@ Json Server::Definition(Document& document, const Json& params) {
   if (!analysis) {
     return {};
   }
-  const LineIndex lines(analysis->source->text);
+  const LineIndex lines(analysis->source->m_Text);
   const auto offset = lines.Offset(params.Get("position"), utf8_);
   if (!offset) {
     return {};
@@ -591,20 +591,20 @@ Json Server::Definition(Document& document, const Json& params) {
     // the bound interface's `type Name;` (c-generic-methods).
     if (const auto hit = GenericAt(*analysis, *offset)) {
       Location where;
-      where.file = analysis->source->path;
-      where.bytes = hit->site.param->span;
+      where.m_File = analysis->source->m_Path;
+      where.m_Bytes = hit->site.param->span;
       if (hit->projection) {
-        const auto& text = analysis->source->text;
+        const auto& text = analysis->source->m_Text;
         const auto name = std::string_view(text).substr(
-            hit->projection->start,
-            hit->projection->end - hit->projection->start);
+            hit->projection->m_Start,
+            hit->projection->end - hit->projection->m_Start);
         const auto bound = BoundDeclaring(*analysis->program, *hit->unit,
                                           *hit->site.param, name);
         if (!bound.type) {
           return {};
         }
-        where.file = bound.file;
-        where.bytes = bound.type->span;
+        where.m_File = bound.file;
+        where.m_Bytes = bound.type->span;
       }
       return LocationJson(*analysis, where);
     }
@@ -614,8 +614,8 @@ Json Server::Definition(Document& document, const Json& params) {
     return {};
   }
   Location where;
-  where.file = found->target;
-  where.bytes = found->declaration;
+  where.m_File = found->target;
+  where.m_Bytes = found->declaration;
   // A bound call (`x.m()` on `T: I`) links to I's requirement `fn m`; every
   // conformance method `X.m` follows it, so the editor offers those methods too
   // (D-C98).
@@ -676,7 +676,7 @@ Json Server::TypeDefinition(Document& document, const Json& params) {
   if (!analysis || !analysis->program) {
     return {};
   }
-  const LineIndex lines(analysis->source->text);
+  const LineIndex lines(analysis->source->m_Text);
   const auto offset = lines.Offset(params.Get("position"), utf8_);
   if (!offset) {
     return {};
@@ -689,8 +689,8 @@ Json Server::TypeDefinition(Document& document, const Json& params) {
   if (found->kind == SymbolReference::Structure ||
       found->kind == SymbolReference::Enumeration ||
       found->kind == SymbolReference::Alias) {
-    where.file = found->target;
-    where.bytes = found->declaration;
+    where.m_File = found->target;
+    where.m_Bytes = found->declaration;
     return found->target.empty() ? Json() : LocationJson(*analysis, where);
   }
   const auto type = DetailType(*found);
@@ -714,13 +714,13 @@ Json Server::TypeDefinition(Document& document, const Json& params) {
       if (structure->tuple) {
         continue;
       }
-      if (display_name(key) == word) {
+      if (DisplayName(key) == word) {
         module = structure->module_name;
         name = key.substr(module.size() + 1);
       }
     }
     for (const auto& [key, enumeration] : *program.enumerations) {
-      if (module.empty() && display_name(key) == word) {
+      if (module.empty() && DisplayName(key) == word) {
         module = enumeration->module_name;
         name = key.substr(module.size() + 1);
       }
@@ -735,8 +735,8 @@ Json Server::TypeDefinition(Document& document, const Json& params) {
       if (const auto type_reference =
               resolve_type_reference(program, unit, name);
           type_reference && !type_reference->target.empty()) {
-        where.file = type_reference->target;
-        where.bytes = type_reference->declaration;
+        where.m_File = type_reference->target;
+        where.m_Bytes = type_reference->declaration;
         return LocationJson(*analysis, where);
       }
     }

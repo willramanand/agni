@@ -32,8 +32,8 @@ void TestConstantClaims()
         testing::CheckModule("interface I {const N:u32;} interface J {const N:u32;} struct S impl I,J "
                              "{a:u32;} const S.N:u32=1;",
                              true);
-    const auto& error = k_Conflict.units.front()->source->diagnostics.front();
-    Require(error.code == "E0416" && error.message.find("declared by both I and J") != std::string::npos,
+    const auto& error = k_Conflict.units.front()->source->m_Diagnostics.front();
+    Require(error.m_Code == "E0416" && error.m_Message.find("declared by both I and J") != std::string::npos,
             "one constant served two interfaces");
     auto program = testing::CheckModule("interface I {const N:u32;} interface J {const M:u32;} struct S impl I,J "
                                         "{a:u32;} const S.N:u32=1; const S.M:u32=2;");
@@ -50,7 +50,7 @@ void TestConstantClaims()
     claims.Check(program, unit, &unit, interface, "S", "test.S", "test", {1, 2});
     const bool failed = HasThreadBail();
     ClearThreadBail();
-    Require(failed && unit.source->diagnostics.at(0).code == "E0901" && !constant.resolved &&
+    Require(failed && unit.source->m_Diagnostics.at(0).m_Code == "E0901" && !constant.resolved &&
                 program.type_parameters == &k_Outer,
             "failed constant resolution leaked declaration scope");
 }
@@ -75,10 +75,10 @@ void TestOperationReadiness()
         const ScopedWorkerContext k_Worker(context);
         EnsureAsyncOperation(program, unit, source, function);
     }
-    const bool deferred = CurrentThreadBail() == ThreadBailKind::kDeferred;
+    const bool deferred = CurrentThreadBail() == ThreadBailKind::Deferred;
     ClearThreadBail();
     Require(deferred && context.defer_non_instance && !function.async_op && program.structures->size() == k_Count &&
-                source.diagnostics.empty(),
+                source.m_Diagnostics.empty(),
             "speculative operation miss mutated canonical state");
     auto& ready = unit.module.structures.emplace_back();
     ready.type = Type{"test.work$op"};
@@ -86,7 +86,7 @@ void TestOperationReadiness()
     function.generics.emplace_back();
     RecordAssociatedOperation(program, unit, unit.source, function, "work", types);
     Require(types.at("work.Op") == ready.type && program.structures->size() == k_Count + 1 &&
-                unit.source->diagnostics.empty(),
+                unit.source->m_Diagnostics.empty(),
             "existing operation was not reused for the associated output");
 }
 } // namespace

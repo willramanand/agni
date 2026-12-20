@@ -102,11 +102,11 @@ int64_t WallNowNs() {
 }
 
 bool StatIsClean(const FileStatMeta& st, int64_t now_ns) {
-  if (st.file_id_lo == 0 && st.file_id_hi == 0) {
+  if (st.m_FileIdLo == 0 && st.m_FileIdHi == 0) {
     return false;
   }
-  const int64_t newest_ns = std::max(st.mtime_ns, st.ctime_ns);
-  if (st.mtime_ns <= 0 || newest_ns <= 0 || newest_ns > now_ns) {
+  const int64_t newest_ns = std::max(st.m_MtimeNs, st.m_CtimeNs);
+  if (st.m_MtimeNs <= 0 || newest_ns <= 0 || newest_ns > now_ns) {
     return false;
   }
   return (now_ns - newest_ns) >= kStatIndexRacilyCleanNs;
@@ -151,12 +151,12 @@ std::optional<std::string> FormatStatIndex(
     if (entry.path.empty() || entry.path.find('\n') != std::string::npos) {
       return std::nullopt;
     }
-    body += "e " + std::to_string(entry.stat.dev) + ' ' +
-            std::to_string(entry.stat.file_id_lo) + ' ' +
-            std::to_string(entry.stat.file_id_hi) + ' ' +
-            std::to_string(entry.stat.size) + ' ' +
-            std::to_string(entry.stat.mtime_ns) + ' ' +
-            std::to_string(entry.stat.ctime_ns) + ' ' +
+    body += "e " + std::to_string(entry.stat.m_Dev) + ' ' +
+            std::to_string(entry.stat.m_FileIdLo) + ' ' +
+            std::to_string(entry.stat.m_FileIdHi) + ' ' +
+            std::to_string(entry.stat.m_Size) + ' ' +
+            std::to_string(entry.stat.m_MtimeNs) + ' ' +
+            std::to_string(entry.stat.m_CtimeNs) + ' ' +
             ToHex(entry.blake3_digest) + ' ' + ToHex(entry.product_digest) +
             ' ' + std::to_string(entry.path.size()) + ':' + entry.path + '\n';
     if (kStatIndexHeader.size() + 4 + kHexSize + 1 + body.size() > limit) {
@@ -271,10 +271,10 @@ StatIndex::StatIndex(const Digest& secret, fs::path file, bool bypass)
     return;
   }
   const auto read = ReadBounded(file_, kStatIndexMaxBytes);
-  if (read.status != BoundedRead::kOk) {
+  if (read.m_Status != BoundedRead::Ok) {
     return;
   }
-  if (auto parsed = ParseStatIndex(secret_, read.text, kStatIndexMaxBytes)) {
+  if (auto parsed = ParseStatIndex(secret_, read.m_Text, kStatIndexMaxBytes)) {
     entries_.reserve(parsed->size());
     for (auto& entry : *parsed) {
       std::string key = entry.path;
@@ -294,7 +294,7 @@ std::optional<StatIndex::DualResult> StatIndex::Resolve(
   if (!bypass_) {
     st_before = QueryFileStat(file);
     if (st_before) {
-      if (st_before->size > limit) {
+      if (st_before->m_Size > limit) {
         return std::nullopt;
       }
       const int64_t now_ns = WallNowNs();
@@ -306,7 +306,7 @@ std::optional<StatIndex::DualResult> StatIndex::Resolve(
           if (hit) {
             *hit = true;
           }
-          return DualResult{st_before->size, found->second.blake3_digest,
+          return DualResult{st_before->m_Size, found->second.blake3_digest,
                             found->second.product_digest};
         }
       }
@@ -324,7 +324,7 @@ std::optional<StatIndex::DualResult> StatIndex::Resolve(
   if (!bypass_ && st_before) {
     if (const auto st_after = QueryFileStat(file);
         st_after && *st_before == *st_after &&
-        st_after->size == streamed->size &&
+        st_after->m_Size == streamed->size &&
         StatIsClean(*st_after, WallNowNs())) {
       if (key.empty()) {
         key = ProbePathBytes(file.lexically_normal());
@@ -371,7 +371,7 @@ std::optional<FileDigest> StatIndex::CachedProductDigest(
   if (observed_stat) {
     *observed_stat = st;
   }
-  if (!st || st->size > limit || !StatIsClean(*st, WallNowNs())) {
+  if (!st || st->m_Size > limit || !StatIsClean(*st, WallNowNs())) {
     return std::nullopt;
   }
   const std::string key = ProbePathBytes(file.lexically_normal());
@@ -380,19 +380,19 @@ std::optional<FileDigest> StatIndex::CachedProductDigest(
   if (found == entries_.end() || !(found->second.stat == *st)) {
     return std::nullopt;
   }
-  return FileDigest{found->second.product_digest, st->size};
+  return FileDigest{found->second.product_digest, st->m_Size};
 }
 
 void StatIndex::SeedIfClean(const fs::path& file,
                             const std::optional<FileStatMeta>& st_before,
                             std::string_view bytes,
                             const Digest& product_digest) {
-  if (bypass_ || !st_before || st_before->size != bytes.size()) {
+  if (bypass_ || !st_before || st_before->m_Size != bytes.size()) {
     return;
   }
   const auto st_after = QueryFileStat(file);
   if (!st_after || !(*st_before == *st_after) ||
-      st_after->size != bytes.size() || !StatIsClean(*st_after, WallNowNs())) {
+      st_after->m_Size != bytes.size() || !StatIsClean(*st_after, WallNowNs())) {
     return;
   }
   const std::string key = ProbePathBytes(file.lexically_normal());

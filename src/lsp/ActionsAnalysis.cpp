@@ -34,17 +34,17 @@ namespace Agni::lsp {
 // Match the workspace's LSP SymbolKind to the lookup the checker attempted.
 // A bare binding can be a function value as well as a constant.
 bool ImportCandidate(const DiagnosticFacts& facts, int kind) {
-  if (facts.rule == diagnostic_rules::unknown_type.name) {
+  if (facts.m_Rule == diagnostic_rules::unknown_type.name) {
     return kind == 23 || kind == 10 ||
            kind == 26;  // struct, enum or type alias
   }
-  if (facts.rule == diagnostic_rules::unknown_function.name) {
+  if (facts.m_Rule == diagnostic_rules::unknown_function.name) {
     return kind == 12;
   }
-  if (facts.rule == diagnostic_rules::unknown_constant.name) {
+  if (facts.m_Rule == diagnostic_rules::unknown_constant.name) {
     return kind == 14;
   }
-  return facts.rule == diagnostic_rules::unknown_binding.name &&
+  return facts.m_Rule == diagnostic_rules::unknown_binding.name &&
          (kind == 12 || kind == 14);
 }
 
@@ -126,15 +126,15 @@ std::optional<std::string> RequirementSignature(
     const Program& program, const Unit& root, const Unit& home,
     const Interface& interface, const ConformanceDecl& conformance,
     const Function& requirement, const std::string& owner) {
-  const auto& text = root.source->text;
+  const auto& text = root.source->m_Text;
   const auto& source = *home.source;
   const auto span = requirement.span;
-  if (span.start >= span.end || span.end > source.text.size() ||
-      source.text[span.end - 1] != ';') {
+  if (span.m_Start >= span.end || span.end > source.m_Text.size() ||
+      source.m_Text[span.end - 1] != ';') {
     return std::nullopt;
   }
-  Source signature{source.path,
-                   source.text.substr(span.start, span.end - span.start - 1),
+  Source signature{source.m_Path,
+                   source.m_Text.substr(span.m_Start, span.end - span.m_Start - 1),
                    {}};
   std::vector<Token> tokens;
   if (!TryLex(signature, tokens)) {
@@ -146,8 +146,8 @@ std::optional<std::string> RequirementSignature(
     return std::nullopt;
   }
   std::string result =
-      signature.text.substr(0, tokens[method].span.start) + owner + ".";
-  size_t copied = tokens[method].span.start;
+      signature.m_Text.substr(0, tokens[method].span.m_Start) + owner + ".";
+  size_t copied = tokens[method].span.m_Start;
   const auto& arguments = conformance.interface_type.args;
   const auto* generics = &conformance.statement_generics;
   if (conformance.owner) {
@@ -172,8 +172,8 @@ std::optional<std::string> RequirementSignature(
       continue;
     }
     if (parameter < requirement.parameters.size() &&
-        requirement.parameters[parameter].span.start ==
-            span.start + token.span.start) {
+        requirement.parameters[parameter].span.m_Start ==
+            span.m_Start + token.span.m_Start) {
       ++parameter;
       continue;
     }
@@ -218,9 +218,9 @@ std::optional<std::string> RequirementSignature(
       if (arguments && index < arguments->size()) {
         const auto arg = (*arguments)[index].span;
         const auto list = conformance.interface_span;
-        if (list.start >= list.end || list.end > text.size() ||
-            arg.start <= list.start || arg.end > list.end ||
-            arg.start >= arg.end) {
+        if (list.m_Start >= list.end || list.end > text.size() ||
+            arg.m_Start <= list.m_Start || arg.end > list.end ||
+            arg.m_Start >= arg.end) {
           return std::nullopt;
         }
         // A final `>>` can be one token. The parser consumes its first
@@ -229,7 +229,7 @@ std::optional<std::string> RequirementSignature(
             index + 1 == arguments->size() && text[list.end - 2] == '>'
                 ? list.end - 1
                 : arg.end;
-        replacement = text.substr(arg.start, end - arg.start);
+        replacement = text.substr(arg.m_Start, end - arg.m_Start);
       } else if (generic->default_type &&
                  generic->default_type->name == "Self") {
         replacement = self;
@@ -248,11 +248,11 @@ std::optional<std::string> RequirementSignature(
     if (replacement.empty()) {
       return std::nullopt;
     }
-    result.append(signature.text, copied, token.span.start - copied);
+    result.append(signature.m_Text, copied, token.span.m_Start - copied);
     result += replacement;
     copied = tokens[i].span.end;
   }
-  result.append(signature.text, copied);
+  result.append(signature.m_Text, copied);
   return result;
 }
 
@@ -285,7 +285,7 @@ const Expr* MatchAt(const Expr* e, Span span) {
   if (!e) {
     return nullptr;
   }
-  if (e->kind == Expr::Match && e->span.start == span.start &&
+  if (e->kind == Expr::Match && e->span.m_Start == span.m_Start &&
       e->span.end == span.end) {
     return e;
   }
@@ -383,9 +383,9 @@ std::optional<EnclosingStmt> FindEnclosingStmtInExpr(const Expr* e, Span target,
 std::optional<EnclosingStmt> FindEnclosingStmt(const Stmt* s, Span target,
                                                bool in_unsafe,
                                                const std::string& text) {
-  if (!s || target.start < s->span.start || target.end > s->span.end ||
+  if (!s || target.m_Start < s->span.m_Start || target.end > s->span.end ||
       s->destructure_part || s->destructure_end ||
-      (s->kind == Stmt::Binding && s->name.starts_with('$'))) {
+      (s->kind == Stmt::Binding && s->name.StartsWith('$'))) {
     return std::nullopt;
   }
   const bool next_unsafe = in_unsafe || s->unsafe_block;
@@ -427,8 +427,8 @@ std::optional<EnclosingStmt> FindEnclosingStmt(const Stmt* s, Span target,
       return found;
     }
     const bool synthetic_while_if_let =
-        s->if_let_pattern && s->span.start + 3 <= text.size() &&
-        text.compare(s->span.start, 3, "let") == 0;
+        s->if_let_pattern && s->span.m_Start + 3 <= text.size() &&
+        text.compare(s->span.m_Start, 3, "let") == 0;
     if (synthetic_while_if_let) {
       return std::nullopt;
     }
@@ -533,7 +533,7 @@ std::optional<std::string> AssocConstStub(const Program& program,
     }
     name.erase(0, dot + 1);
   }
-  std::string spelling = &home == &root ? display_name(base.name.str()) : "";
+  std::string spelling = &home == &root ? DisplayName(base.name.str()) : "";
   if (const auto symbol = unit->imported_symbols.find(name);
       symbol != unit->imported_symbols.end()) {
     const auto& binding = symbol->second;
@@ -581,11 +581,11 @@ bool UnsafeWrapHidesBinding(const EnclosingStmt& found,
   if (found.scope_end <= stmt.span.end || tokens.empty()) {
     return true;
   }
-  const auto& name = stmt.name.str();
+  const auto& name = stmt.name.Str();
   auto it = std::partition_point(
       tokens.begin(), tokens.end(),
-      [&](const Token& t) { return t.span.start < stmt.span.end; });
-  for (; it != tokens.end() && it->span.start < found.scope_end; ++it) {
+      [&](const Token& t) { return t.span.m_Start < stmt.span.end; });
+  for (; it != tokens.end() && it->span.m_Start < found.scope_end; ++it) {
     if ((it->kind == Token::kWord && it->text == name) ||
         (it->kind == Token::kText && it->text.find('{') != std::string::npos &&
          it->text.find(name) != std::string::npos)) {
@@ -597,19 +597,19 @@ bool UnsafeWrapHidesBinding(const EnclosingStmt& found,
 
 std::vector<std::pair<Span, std::string>> UnsafeWrapEdits(
     const std::string& text, Span stmt_span) {
-  const std::string_view stmt(text.data() + stmt_span.start,
-                              stmt_span.end - stmt_span.start);
+  const std::string_view stmt(text.data() + stmt_span.m_Start,
+                              stmt_span.end - stmt_span.m_Start);
   if (stmt.find('\n') == std::string_view::npos) {
-    return {{Span{stmt_span.start, stmt_span.start}, "unsafe { "},
+    return {{Span{stmt_span.m_Start, stmt_span.m_Start}, "unsafe { "},
             {Span{stmt_span.end, stmt_span.end}, " }"}};
   }
-  const auto indent = LineIndent(text, stmt_span.start);
+  const auto indent = LineIndent(text, stmt_span.m_Start);
   const std::string newline =
       stmt.find("\r\n") == std::string_view::npos ? "\n" : "\r\n";
   std::vector<std::pair<Span, std::string>> edits;
-  edits.push_back({Span{stmt_span.start, stmt_span.start},
+  edits.push_back({Span{stmt_span.m_Start, stmt_span.m_Start},
                    "unsafe {" + newline + indent + "    "});
-  for (size_t i = stmt_span.start; i < stmt_span.end; ++i) {
+  for (size_t i = stmt_span.m_Start; i < stmt_span.end; ++i) {
     if (text[i] == '\n') {
       const size_t next = i + 1;
       if (next < stmt_span.end && text[next] != '\n' && text[next] != '\r') {

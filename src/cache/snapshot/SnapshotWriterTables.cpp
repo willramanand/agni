@@ -560,7 +560,7 @@ bool WriteProgramConformanceTables(
       const std::string k =
           fit->second.module_name + ":" + std::to_string(fit->second.kind) +
           ":" + std::to_string(fit->second.fn_idx) + ":" +
-          std::to_string(req.loop_span.start) + ":" + req.bound.name;
+          std::to_string(req.loop_span.m_Start) + ":" + req.bound.name;
       pt.const_for_reqs.push_back(
           {k, ToSortedVec(deps), bw.FinishWithStrings()});
     }
@@ -628,7 +628,7 @@ bool WriteProgramConformanceTables(
       const std::string k =
           fit->second.module_name + ":" + std::to_string(fit->second.kind) +
           ":" + std::to_string(fit->second.fn_idx) + ":" +
-          std::to_string(req.condition->span.start) + ":" + req.message;
+          std::to_string(req.condition->span.m_Start) + ":" + req.message;
       pt.static_assert_reqs.push_back(
           {k, ToSortedVec(deps), bw.FinishWithStrings()});
     }

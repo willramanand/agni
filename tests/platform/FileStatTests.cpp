@@ -5,9 +5,9 @@
 static_assert(std::is_aggregate_v<Agni::FileStatMeta>);
 static_assert(std::is_trivially_copyable_v<Agni::FileStatMeta>);
 
-namespace {
-constexpr Agni::FileStatMeta kSample{1, 2, 3, 4, -5, -6};
-static_assert(kSample.dev == 1 && kSample.file_id_lo == 2 &&
-              kSample.file_id_hi == 3 && kSample.size == 4);
-static_assert(kSample.mtime_ns == -5 && kSample.ctime_ns == -6);
-}  // namespace
+namespace
+{
+constexpr Agni::FileStatMeta k_Sample{1, 2, 3, 4, -5, -6};
+static_assert(k_Sample.m_Dev == 1 && k_Sample.m_FileIdLo == 2 && k_Sample.m_FileIdHi == 3 && k_Sample.m_Size == 4);
+static_assert(k_Sample.m_MtimeNs == -5 && k_Sample.m_CtimeNs == -6);
+} // namespace

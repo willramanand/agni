@@ -34,9 +34,9 @@ void ProjectReport::Emit(int code, const std::string& diagnostic,
     if (compiler) {
       // Preserve program stdout even for a nonzero child exit.
       if (!program && (!quiet || code != 0)) {
-        Relay(std::cout, compiler->out);
+        Relay(std::cout, compiler->m_Out);
       }
-      Relay(std::cerr, compiler->err);
+      Relay(std::cerr, compiler->m_Err);
     }
     const bool rich = style == Agni::DiagnosticStyle::Rich;
     const auto p = Agni::ansi_palette(color);
@@ -51,8 +51,8 @@ void ProjectReport::Emit(int code, const std::string& diagnostic,
       }
     }
     if (program) {
-      Relay(std::cout, program->out);
-      Relay(std::cerr, program->err);
+      Relay(std::cout, program->m_Out);
+      Relay(std::cerr, program->m_Err);
     }
     if (!diagnostic.empty()) {
       if (rich || color) {
@@ -63,13 +63,13 @@ void ProjectReport::Emit(int code, const std::string& diagnostic,
       }
       if (rich && suggest_usage) {
         std::cerr << "  " << p.cyan_bold << "help:" << p.reset << " Run `"
-                  << Agni::tool_name << " --help` for commands and options.\n";
+                  << Agni::k_ToolName << " --help` for commands and options.\n";
       }
     }
     return;
   }
   std::cout << "{\"schema_version\":\"1.0\",\"component\":"
-            << Agni::Support::JsonString(std::string(Agni::tool_name))
+            << Agni::Support::JsonString(std::string(Agni::k_ToolName))
             << ",\"tool_version\":"
                "\"" CRUX_COMPILER_VERSION "\",\"command\":"
             << Agni::Support::JsonString(command) << ",\"status\":"
@@ -93,16 +93,16 @@ void ProjectReport::Emit(int code, const std::string& diagnostic,
   std::cout << "],\"packages\":"
             << (graph ? project::RenderGraphJson(*graph) : "[]");
   if (compiler) {
-    std::cout << ",\"compiler_report_json\":" << Agni::Support::JsonString(compiler->out)
-              << ",\"compiler_stderr\":" << Agni::Support::JsonString(compiler->err)
+    std::cout << ",\"compiler_report_json\":" << Agni::Support::JsonString(compiler->m_Out)
+              << ",\"compiler_stderr\":" << Agni::Support::JsonString(compiler->m_Err)
               << ",\"compiler_output_truncated\":"
-              << (compiler->truncated ? "true" : "false");
+              << (compiler->m_Truncated ? "true" : "false");
   }
   if (program) {
-    std::cout << ",\"program_stdout\":" << Agni::Support::JsonString(program->out)
-              << ",\"program_stderr\":" << Agni::Support::JsonString(program->err)
+    std::cout << ",\"program_stdout\":" << Agni::Support::JsonString(program->m_Out)
+              << ",\"program_stderr\":" << Agni::Support::JsonString(program->m_Err)
               << ",\"program_output_truncated\":"
-              << (program->truncated ? "true" : "false");
+              << (program->m_Truncated ? "true" : "false");
   }
   std::cout << ",\"tests\":[";
   first = true;

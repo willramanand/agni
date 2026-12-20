@@ -99,9 +99,9 @@ struct Writer {
     std::vector<DocLink> links;
     std::vector<DocExample> examples;
     if (doc.end != 0) {
-      comment = ParseDocComment(unit.source->text, doc);
-      links = DocLinks(unit.source->text, doc);
-      examples = DocExamples(unit.source->text, doc);
+      comment = ParseDocComment(unit.source->m_Text, doc);
+      links = DocLinks(unit.source->m_Text, doc);
+      examples = DocExamples(unit.source->m_Text, doc);
     }
     summary = comment.summary;
     std::ostringstream out;
@@ -124,7 +124,7 @@ struct Writer {
     for (size_t i = 0; i < examples.size(); ++i) {
       const auto& example = examples[i];
       const auto line =
-          unit.source->locate({example.fence, example.fence}).start.first;
+          unit.source->Locate({example.fence, example.fence}).m_Start.first;
       out << (i ? "," : "") << "{\"file\":" << Agni::Support::JsonString(file)
           << ",\"line\":" << line << ",\"attrs\":" << Agni::Support::JsonString(example.attrs)
           << ",\"code\":" << Agni::Support::JsonString(example.code) << ",\"output\":"
@@ -146,16 +146,16 @@ struct Writer {
             Span span, Span doc, std::string_view stops,
             const std::string& target_json = "[]",
             std::optional<ContractCard> contract = std::nullopt) {
-    Entry entry{span.start, module_id + "::" + name, kind, "", ""};
-    const auto location = unit.source->locate(span);
+    Entry entry{span.m_Start, module_id + "::" + name, kind, "", ""};
+    const auto location = unit.source->Locate(span);
     std::ostringstream out;
     out << "{\"id\":" << Agni::Support::JsonString(entry.id)
         << ",\"kind\":" << Agni::Support::JsonString(kind) << ",\"name\":" << Agni::Support::JsonString(name)
         << ",\"visibility\":" << (is_public ? "\"pub\"" : "\"private\"")
         << ",\"signature\":"
-        << Agni::Support::JsonString(Signature(unit.source->text, span.start, stops))
+        << Agni::Support::JsonString(Signature(unit.source->m_Text, span.m_Start, stops))
         << ",\"targets\":" << target_json << ",\"file\":" << Agni::Support::JsonString(file)
-        << ",\"line\":" << location.start.first;
+        << ",\"line\":" << location.m_Start.first;
     if (contract) {
       out << ",\"contract\":" << ContractJson(*contract);
     }
@@ -250,7 +250,7 @@ struct Writer {
       for (const auto& type : i.types) {
         // The signature starts at `[ref] type`, not the name.
         Span head = type.span;
-        head.start = type.head == std::string::npos ? head.start : type.head;
+        head.m_Start = type.head == std::string::npos ? head.m_Start : type.head;
         Item("type", i.name + "." + type.name, i.public_symbol, head, type.doc,
              ";");
       }
@@ -273,11 +273,11 @@ std::string DocJson(const Program& program, const SourcePlan* plan,
       package.empty() ? SpellModule(program.units[0]->module.name) : package;
   std::optional<std::string> version;
   if (plan) {
-    if (auto entry = plan->packages.find(plan->entry_package);
-        entry != plan->packages.end()) {
-      name = entry->second.name.empty() ? name : entry->second.name;
-      if (!entry->second.version.empty()) {
-        version = entry->second.version;
+    if (auto entry = plan->m_Packages.find(plan->m_EntryPackage);
+        entry != plan->m_Packages.end()) {
+      name = entry->second.m_Name.empty() ? name : entry->second.m_Name;
+      if (!entry->second.m_Version.empty()) {
+        version = entry->second.m_Version;
       }
     }
   }
@@ -301,7 +301,7 @@ std::string DocJson(const Program& program, const SourcePlan* plan,
       continue;
     }
     auto file =
-        unit.runtime_path.empty() ? unit.source->path : unit.runtime_path;
+        unit.runtime_path.empty() ? unit.source->m_Path : unit.runtime_path;
     if (unit.shipped_std && !entry_is_std) {
       // Runtime paths outside a standalone file's root collapse to a basename.
       // Keep, for example, error.agni distinct from std/io/error.agni.
@@ -310,7 +310,7 @@ std::string DocJson(const Program& program, const SourcePlan* plan,
       file += ".agni";
     }
     if (sources) {
-      sources->emplace(file, unit.source->text);
+      sources->emplace(file, unit.source->m_Text);
     }
     Writer writer{program,   i,  unit,           SpellModule(unit.module.name),
                   contracts, {}, std::move(file)};

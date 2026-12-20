@@ -62,7 +62,7 @@ namespace Agni {
 // (= u8[4])`.
 std::string DisplayWithAlias(const Program& program, const Type& type) {
   auto shown = display_diagnostic_type(program, type);
-  return type.spelling.empty() ? shown : type.spelling + " (= " + shown + ")";
+  return type.spelling.Empty() ? shown : type.spelling + " (= " + shown + ")";
 }
 namespace {
 Type ResolveTypeShape(Program& program, Unit& unit, const Type& type, Span span,
@@ -119,7 +119,7 @@ Type ResolveTypeShape(Program& program, Unit& unit, const Type& type, Span span,
         }
         RecordThreadStop(
             src, "E0609",
-            "native type '" + display_name(t.name.str()) +
+            "native type '" + DisplayName(t.name.str()) +
                 "' cannot be exposed in a C function pointer type; use "
                 "C scalars, raw pointers or c struct",
             span);
@@ -136,7 +136,7 @@ Type ResolveTypeShape(Program& program, Unit& unit, const Type& type, Span span,
       }
       if (CheckCallingConventionNonThrowing(program, src,
                                             type.fn_abi(), span) !=
-              ThreadBailKind::kNone ||
+              ThreadBailKind::None ||
           HasThreadBail()) {
         return Type{};
       }
@@ -442,7 +442,7 @@ Type ResolveTypeShape(Program& program, Unit& unit, const Type& type, Span span,
          {std::pair{Type::string_view_path, LangItem::StringView},
           std::pair{Type::cstr_path, LangItem::CStr},
           std::pair{Type::wstr_path, LangItem::WStr}}) {
-      if (type.name == path || type.name == lang_item_spec(id).path) {
+      if (type.name == path || type.name == LangItemSpec(id).m_Path) {
         return LangItemType(program, id, src, span);
       }
     }
@@ -609,7 +609,7 @@ Type ResolveTypeShape(Program& program, Unit& unit, const Type& type, Span span,
     if (const auto& owner = OwnerUnit(program, *target); owner.source) {
       annotations::DeprecationInfo info;
       if (annotations::ParseLeadingDeprecation(
-              owner.source->text, alias.span.start, alias.span.end, info)) {
+              owner.source->m_Text, alias.span.m_Start, alias.span.end, info)) {
         EmitDeprecationWarning(program, unit, src, span,
                                alias.name, info, &alias);
       }
@@ -617,7 +617,7 @@ Type ResolveTypeShape(Program& program, Unit& unit, const Type& type, Span span,
     const DeprecatedSuppressGuard dep_guard(true);
     ActiveAliasLevel(program) =
         std::max(ActiveAliasLevel(program), alias.level);
-    if (ActiveTypeNesting(program) + alias.depth > GetDepthLimits().type) {
+    if (ActiveTypeNesting(program) + alias.depth > GetDepthLimits().m_Type) {
       RecordThreadStop(src, "E0002", TypeNestingMessage(),
                        span);
       return Type{};
@@ -755,7 +755,7 @@ Type ResolveType(Program& program, Unit& unit, const Type& type, Span span,
   }
   auto& src = *src_ptr;
   const bool pointee = std::exchange(ActiveOpaquePointee(program), false);
-  if (ActiveTypeNesting(program) >= GetDepthLimits().type) {
+  if (ActiveTypeNesting(program) >= GetDepthLimits().m_Type) {
     RecordThreadStop(src, "E0002", TypeNestingMessage(),
                      span);
     return Type{};

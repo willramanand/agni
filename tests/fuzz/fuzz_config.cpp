@@ -147,9 +147,9 @@ void exercise(std::string_view bytes) {
             ++refusals;
             return;
         }
-        const auto& options = read->options;
-        if (options.indent_width < 1 || options.indent_width > 16 || options.line_width < 40 ||
-            options.line_width > 240) {
+        const auto& options = read->m_Options;
+        if (options.m_IndentWidth < 1 || options.m_IndentWidth > 16 || options.m_LineWidth < 40 ||
+            options.m_LineWidth > 240) {
             fail("formatter config", "accepted a width outside its bounds");
         }
     });
@@ -159,7 +159,7 @@ void exercise(std::string_view bytes) {
         const std::string text(bytes);
         if (!Agni::try_read_source_plan(diagnostics, s.root / "plan.toml", &text)) {
             // A refusal is one E0005 diagnostic.
-            if (diagnostics.diagnostics.size() != 1 || diagnostics.diagnostics[0].code != "E0005") {
+            if (diagnostics.m_Diagnostics.size() != 1 || diagnostics.m_Diagnostics[0].m_Code != "E0005") {
                 fail("source plan", "refused without its E0005 diagnostic");
             }
             ++refusals;

@@ -187,8 +187,8 @@ Type project_associated(Program& program, const GenericParam& parameter, const T
             }
         }
         const Caps pc = projection.caps();
-        return projection_type(argument, parts->second, projection.borrow_parameter(), projection.copyable(), pc.plain,
-                               pc.share, pc.transfer, pc.reload_safe);
+        return projection_type(argument, parts->second, projection.borrow_parameter(), projection.copyable(), pc.m_Plain,
+                               pc.m_Share, pc.m_Transfer, pc.m_ReloadSafe);
     }
     // c7 slice 3 (D735): a builtin scalar's operator Output is the scalar itself.
     // With bound args naming another type (`f32 impl ops::Mul<V>;`, bound

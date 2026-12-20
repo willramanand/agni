@@ -107,7 +107,7 @@ bool HandleInformationRequest(const FileRequest& request, Source& source) {
     if (!request.input.empty()) {
       RecordFailure(source,
                     Diagnostic{"E0005", "capabilities takes no source input",
-                               {0, 0}, source.locate({0, 0})});
+                               {0, 0}, source.Locate({0, 0})});
       return true;
     }
     const auto* selected = find_target(request.target);
@@ -115,7 +115,7 @@ bool HandleInformationRequest(const FileRequest& request, Source& source) {
       RecordFailure(source,
                     Diagnostic{"E0901",
                                "unknown target profile '" + request.target + "'",
-                               {0, 0}, source.locate({0, 0})});
+                               {0, 0}, source.Locate({0, 0})});
       return true;
     }
     PrintCapabilities(*selected);

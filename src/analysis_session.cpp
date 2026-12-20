@@ -21,9 +21,9 @@ const std::string* loader_overlay(const Program& program, const std::string& pat
     }
     const auto unit_bytes = ProbePathBytes(fs::path(path));
     for (const auto& probe : program.inputs_log) {
-        if (probe.kind == InputProbe::Canonical && probe.result == unit_bytes &&
-            probe.path != probe.result) {
-            if (const auto* text = sources.Text(probe_path(probe.path))) {
+        if (probe.m_Kind == InputProbe::Canonical && probe.m_Result == unit_bytes &&
+            probe.m_Path != probe.m_Result) {
+            if (const auto* text = sources.Text(probe_path(probe.m_Path))) {
                 return text;
             }
         }
@@ -33,10 +33,10 @@ const std::string* loader_overlay(const Program& program, const std::string& pat
 // `probe` answered now as the loader asks it (modules/paths.cc): open documents count as existing
 // regular files that resolve lexically while unsaved. A query that fails differs ("#", "!").
 std::string loader_answer(const InputProbe& probe, const SourceProvider& sources) {
-    const auto path = probe_path(probe.path);
+    const auto path = probe_path(probe.m_Path);
     const auto flag = [](bool value) { return std::string(value ? "1" : "0"); };
     std::error_code error;
-    switch (probe.kind) {
+    switch (probe.m_Kind) {
     case InputProbe::Exists: {
         if (sources.Text(path)) {
             return "1";
@@ -60,7 +60,7 @@ std::string loader_answer(const InputProbe& probe, const SourceProvider& sources
         return error ? "!" : ProbePathBytes(value);
     }
     case InputProbe::Equivalent: {
-        const auto other = probe_path(probe.other);
+        const auto other = probe_path(probe.m_Other);
         const bool exists_a = fs::exists(path, error);
         if (error) {
             return "#";
@@ -109,13 +109,13 @@ std::vector<UnitOrigin> unit_origins(const Program& program, const SourceProvide
     for (size_t i = 1; i < program.units.size(); ++i) {
         const auto& unit = *program.units[i];
         UnitOrigin origin;
-        origin.path = unit.source->path;
+        origin.path = unit.source->m_Path;
         // The loader's stamp around its read (equal before and after, size = the text's);
         // without one the stamp proves nothing (unstamped: the next edit runs full).
-        if (!loader_overlay(program, origin.path, sources) && unit.origin.disk_stamp) {
+        if (!loader_overlay(program, origin.path, sources) && unit.origin.m_DiskStamp) {
             origin.stamped = true;
-            origin.size = unit.origin.disk_stamp->size;
-            origin.time = unit.origin.disk_stamp->time;
+            origin.size = unit.origin.m_DiskStamp->m_Size;
+            origin.time = unit.origin.m_DiskStamp->m_Time;
         }
         origins.push_back(std::move(origin));
     }
@@ -131,25 +131,25 @@ std::string base_blocker(const Program& program, const std::vector<UnitOrigin>& 
         return "origins";
     }
     for (size_t i = 1; i < program.units.size(); ++i) {
-        if (!program.units[i]->source->diagnostics.empty()) {
+        if (!program.units[i]->source->m_Diagnostics.empty()) {
             return "import diagnostics";
         }
     }
     // D272: with the disk and the open-document set unchanged, every probe answers as before.
     for (size_t i = 0; !trust_disk && i < program.inputs_log.size(); ++i) {
         const auto& probe = program.inputs_log[i];
-        if (loader_answer(probe, sources) != probe.result) {
+        if (loader_answer(probe, sources) != probe.m_Result) {
             return "inputs";
         }
     }
     for (size_t i = 1; i < program.units.size(); ++i) {
         const auto& source = *program.units[i]->source;
         const auto& origin = origins[i - 1];
-        if (origin.path != source.path) {
+        if (origin.path != source.m_Path) {
             return "origins";
         }
-        if (const auto* open = loader_overlay(program, source.path, sources)) {
-            if (*open != source.text) {
+        if (const auto* open = loader_overlay(program, source.m_Path, sources)) {
+            if (*open != source.m_Text) {
                 return "import changed";
             }
             continue;
@@ -157,7 +157,7 @@ std::string base_blocker(const Program& program, const std::vector<UnitOrigin>& 
         if (trust_disk && origin.stamped) {
             continue; // D272: read from disk, which did not change
         }
-        const auto now = origin.stamped ? stamp(source.path) : std::nullopt;
+        const auto now = origin.stamped ? stamp(source.m_Path) : std::nullopt;
         if (!now || now->first != origin.size || now->second != origin.time) {
             return "import changed";
         }
@@ -168,7 +168,7 @@ std::string base_blocker(const Program& program, const std::vector<UnitOrigin>& 
 std::string root_blocker(const Program& program, const Module& module, const SourcePlan* plan,
                          size_t root_bytes) {
     const auto& old = program.units[0]->module;
-    if ((plan ? plan->entry_package + '.' + module.name : module.name) != old.name) {
+    if ((plan ? plan->m_EntryPackage + '.' + module.name : module.name) != old.name) {
         return "module name";
     }
     if (module.imports.size() != old.imports.size()) {
@@ -199,7 +199,7 @@ std::string root_blocker(const Program& program, const Module& module, const Sou
     // half the new budget; the other units' result positions fit the new budget.
     size_t bytes = root_bytes;
     for (size_t i = 1; i < program.units.size(); ++i) {
-        bytes = saturating(bytes, program.units[i]->source->text.size());
+        bytes = saturating(bytes, program.units[i]->source->m_Text.size());
     }
     const size_t per_byte = Program::type_name_bytes_per_source_byte;
     const size_t names = std::max(Program::minimum_type_name_budget,
@@ -220,7 +220,7 @@ void prepare_root(Source& source, Module& module, const SourcePlan* plan,
                   const TargetDescription& target, std::vector<Span>& inactive_spans) {
     SelectTarget(source, module, target, inactive_spans);
     if (plan) {
-        module.name = plan->entry_package + '.' + module.name;
+        module.name = plan->m_EntryPackage + '.' + module.name;
     }
 }
 
@@ -228,10 +228,10 @@ void prepare_root(Source& source, Module& module, const SourcePlan* plan, const 
                   std::vector<Span>& inactive_spans) {
     std::optional<BuildConfig> package_build;
     SelectTarget(source, module,
-                  build.for_package(plan ? plan->entry_package : std::string_view{}, package_build),
+                  build.for_package(plan ? plan->m_EntryPackage : std::string_view{}, package_build),
                   inactive_spans);
     if (plan) {
-        module.name = plan->entry_package + '.' + module.name;
+        module.name = plan->m_EntryPackage + '.' + module.name;
     }
 }
 

@@ -174,12 +174,12 @@ std::expected<FuzzTarget, cp::Error> ResolveFuzzTarget(ProjectOptions& options,
   if (fuzzer_flag && !fuzz) {
     return std::unexpected(cp::Error(
         "PKG0001", "fuzzer sanitizer sets build only through `" +
-                       std::string(Agni::tool_name) + " fuzz MODULE::FN`"));
+                       std::string(Agni::k_ToolName) + " fuzz MODULE::FN`"));
   }
   if (fuzz && !options.build.sanitize.empty() && !fuzzer_flag) {
     return std::unexpected(
         cp::Error("PKG0001",
-                  std::string(Agni::tool_name) +
+                  std::string(Agni::k_ToolName) +
                       " fuzz takes --sanitize=fuzzer or address,fuzzer"));
   }
   if (fuzz) {
@@ -254,7 +254,7 @@ std::expected<int, cp::Error> InspectPolicy(const ProjectOptions& options,
                   "project"));
   }
   Agni::LintResolver resolver(virtual_ws ? fs::path{} : root,
-                              cp::kGeneratedSourceTree);
+                              cp::k_GeneratedSourceTree);
   const auto policy = resolver.try_resolve(file);
   if (!policy) {
     return std::unexpected(
@@ -351,8 +351,8 @@ std::expected<int, cp::Error> CompileProject(const ProjectBuild& project_build,
       cp::FeatureSets test_feature_sets = feature_sets;
       tests.AddFeatures(test_feature_sets);
       if (!report.json && report.compiler) {
-        Agni::cli::Relay(std::cout, report.compiler->out);
-        Agni::cli::Relay(std::cerr, report.compiler->err);
+        Agni::cli::Relay(std::cout, report.compiler->m_Out);
+        Agni::cli::Relay(std::cerr, report.compiler->m_Err);
         report.compiler.reset();
       }
       for (const auto& file : test_files) {
@@ -370,16 +370,16 @@ std::expected<int, cp::Error> CompileProject(const ProjectBuild& project_build,
         const std::string rel_path =
             fs::relative(file, project_build.root, rel_ec).generic_string();
         if (!report.json && res.compiler) {
-          Agni::cli::Relay(std::cout, res.compiler->out);
-          Agni::cli::Relay(std::cerr, res.compiler->err);
+          Agni::cli::Relay(std::cout, res.compiler->m_Out);
+          Agni::cli::Relay(std::cerr, res.compiler->m_Err);
         }
         report.phases.insert(report.phases.end(),
                              std::make_move_iterator(res.phases.begin()),
                              std::make_move_iterator(res.phases.end()));
         report.tests.push_back({rel_path, test_code,
-                                res.compiler ? res.compiler->out : "", "",
-                                res.compiler ? res.compiler->err : "",
-                                res.compiler && res.compiler->truncated});
+                                res.compiler ? res.compiler->m_Out : "", "",
+                                res.compiler ? res.compiler->m_Err : "",
+                                res.compiler && res.compiler->m_Truncated});
         if (test_code != 0 && code == 0) {
           code = test_code;
           check_fail_diag = "PKG0010";
@@ -532,8 +532,8 @@ int RunProject(const ProjectRequest& invocation) {
       "test",  "bench", "plan", "doc", "fuzz"};
   if (report.command == "bind-c" && !options.vendor) {
     return emit_error(cp::Error(
-        "PKG0001", std::string(Agni::tool_name) + " bind-c project mode is " +
-                       std::string(Agni::tool_name) + " bind-c --vendor"));
+        "PKG0001", std::string(Agni::k_ToolName) + " bind-c project mode is " +
+                       std::string(Agni::k_ToolName) + " bind-c --vendor"));
   }
   // L3 (D639): `agni test [FILTER]` runs the tests whose name contains
   // FILTER.
@@ -554,7 +554,7 @@ int RunProject(const ProjectRequest& invocation) {
       !options.positional.empty()) {
     report.suggest_usage = true;
     return emit_error(cp::Error("PKG0901", "command is not implemented; consult " +
-                                               std::string(Agni::tool_name) +
+                                               std::string(Agni::k_ToolName) +
                                                " capabilities"));
   }
   auto plan_res =

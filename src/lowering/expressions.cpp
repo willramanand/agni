@@ -43,7 +43,7 @@ Addr Backend::referent(const Expr& reference, const Type& type) {
 Addr Backend::address(const Expr& e) {
     switch (e.kind) {
     case Expr::Name:
-        return e.link_name.empty() ? place(e.symbol) : constant(e.link_name);
+        return e.link_name.Empty() ? place(e.symbol) : constant(e.link_name);
     case Expr::PlaceValue:
         if (!compound_place && compound_late) {
             compound_place = address(*std::exchange(compound_late, nullptr));
@@ -189,7 +189,7 @@ Value Backend::expression(const Expr& e) {
         return {};
     }
     const ValueScope value_scope(raw_place); // H2.4a nit: a value is never a `&raw` operand
-    const DebugRestore at(*this, e.span.start);
+    const DebugRestore at(*this, e.span.m_Start);
     // Claim the owned slot before the operands so slot numbering stays pre-order.
     const bool owned = e.kind != Expr::Temporary && e.type.needs_cleanup() && !e.is_place;
     const ResourceSlot* resource = owned ? &owned_temporary(e) : nullptr;
@@ -266,7 +266,7 @@ Value Backend::expression_value(const Expr& e) {
         } else {
             value = expression(*e.args[0]);
         }
-        auto [ln, col] = source->position(e.span.start);
+        auto [ln, col] = source->Position(e.span.m_Start);
         const auto label = box_label(payload).value(types);
         // R5.1a: the payload's own alignment (`@layout::align(64)` gets a 64-aligned block).
         const auto held = ir(payload);
@@ -489,9 +489,9 @@ Value Backend::expression_value(const Expr& e) {
 Addr Backend::caller_location(const Expr& e) {
     const auto& unit = *program.units[current_unit];
     const auto path =
-        RemapSourcePath(unit.runtime_path.empty() ? source->path : unit.runtime_path, options.remap);
+        RemapSourcePath(unit.runtime_path.empty() ? source->m_Path : unit.runtime_path, options.remap);
     const auto& fn_name = e.link_name;
-    const auto [line, column] = source->position(e.span.start);
+    const auto [line, column] = source->Position(e.span.m_Start);
     const auto file_sym = text_global_name(path);
     const auto fn_sym = text_global_name(fn_name);
     const auto i32 = types.i32();
@@ -499,7 +499,7 @@ Addr Backend::caller_location(const Expr& e) {
     const auto record_type = types.literal({types.ptr(), i64, types.ptr(), i64, i32, i32}, true);
     auto init = Init::record(
         record_type, {Init::address(file_sym), Init::integer(std::to_string(path.size())),
-                      Init::address(fn_sym), Init::integer(std::to_string(fn_name.size())),
+                      Init::address(fn_sym), Init::integer(std::to_string(fn_name.Size())),
                       Init::integer(std::to_string(line)), Init::integer(std::to_string(column))});
     // Distinct call sites must keep distinct static record addresses for Caller.id() (VG G4),
     // so emit `private constant` without `unnamed_addr`.

@@ -185,7 +185,7 @@ E Instantiator::FinishClone(const Expr& e, E c) {
   }
   if (e.kind == Expr::Name && e.symbol == -1 &&
       e.dyn_slot != Expr::fn_pointer_slot && !e.bound_interface &&
-      e.link_name.empty() && generic_ && arguments_) {
+      e.link_name.Empty() && generic_ && arguments_) {
     for (size_t i = 0; i < generic_->generics.size() && i < arguments_->size();
          ++i) {
       const auto& gp = generic_->generics[i];
@@ -215,7 +215,7 @@ E Instantiator::FinishClone(const Expr& e, E c) {
   }
   // d4 slice 4 (D756): `own Fn(..)` of a generic fn's closure fills its vtable
   // here too.
-  if (e.kind == Expr::Cast && e.link_name.empty() &&
+  if (e.kind == Expr::Cast && e.link_name.Empty() &&
       (c->type.interface_reference() || c->type.owned_closure()) &&
       c->type.element->fn_interface()) {
     return FnVtable(std::move(c));
@@ -229,7 +229,7 @@ E Instantiator::FinishClone(const Expr& e, E c) {
   // reads_through_shared_self); its bound calls get
   // `&P` = `& &T`, so the receiver is read once to reach the `&T` the method
   // takes.
-  if (e.link_name.starts_with("crux_bound$") && !c->args.empty() &&
+  if (e.link_name.StartsWith("crux_bound$") && !c->args.empty() &&
       c->args[0]->type.reference() && c->args[0]->type.element &&
       c->args[0]->type.element->reference() &&
       c->args[0]->type.element->element &&
@@ -313,7 +313,7 @@ E Instantiator::FinishClone(const Expr& e, E c) {
     c->link_name = instance_link_name(call->generic->link_name, call->args);
     c->instance_call = call;
     QueueCallee(call, e.span);
-  } else if (e.link_name.starts_with("crux_bound$") && e.kind == Expr::Call &&
+  } else if (e.link_name.StartsWith("crux_bound$") && e.kind == Expr::Call &&
              e.cast_type->form == Type::Parameter) {
     // R4-1 (D946): `T.name(..)` names its Self type (cast_type) instead of a
     // receiver: the instance's T picks the concrete fn, a direct call (no
@@ -332,7 +332,7 @@ E Instantiator::FinishClone(const Expr& e, E c) {
       NoteCallee(c->link_name);
     }
   } else if (auto call =
-                 e.link_name.starts_with("crux_bound$") && !c->args.empty()
+                 e.link_name.StartsWith("crux_bound$") && !c->args.empty()
                      ? TemplateMethod(e, c->args[0]->type)
                      : nullptr) {
     // D479: a bound call on a generic struct / enum instance -> its template's
@@ -341,10 +341,10 @@ E Instantiator::FinishClone(const Expr& e, E c) {
     c->link_name = instance_link_name(call->generic->link_name, call->args);
     c->instance_call = call;
     QueueCallee(call, e.span);
-  } else if (e.link_name.starts_with("crux_bound$") && !c->args.empty()) {
+  } else if (e.link_name.StartsWith("crux_bound$") && !c->args.empty()) {
     c->link_name = ConcreteMethod(e, c->args[0]->type);
     NoteCallee(c->link_name);
-  } else if (e.kind == Expr::Await && e.link_name.empty() && !e.instance_call &&
+  } else if (e.kind == Expr::Await && e.link_name.Empty() && !e.instance_call &&
              !c->args.empty()) {
     const Type& op_type = c->args[0]->type;
     if (const Structure* s = op_type.form == Type::Named

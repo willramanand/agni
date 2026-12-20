@@ -24,8 +24,8 @@ bool IsDocLine(const std::string& text, const Trivia& trivia) {
   if (trivia.kind != Trivia::kLineComment) {
     return false;
   }
-  std::string_view line(text.data() + trivia.span.start,
-                        trivia.span.end - trivia.span.start);
+  std::string_view line(text.data() + trivia.span.m_Start,
+                        trivia.span.end - trivia.span.m_Start);
   return line.starts_with("///") && !line.starts_with("////");
 }
 
@@ -43,7 +43,7 @@ bool StartsLine(const std::string& text, size_t at) {
 
 size_t Newlines(const std::string& text, Span span) {
   return static_cast<size_t>(
-      std::count(text.begin() + static_cast<std::ptrdiff_t>(span.start),
+      std::count(text.begin() + static_cast<std::ptrdiff_t>(span.m_Start),
                  text.begin() + static_cast<std::ptrdiff_t>(span.end), '\n'));
 }
 
@@ -97,7 +97,7 @@ std::vector<DocBlock> DocBlocks(const std::string& text,
     }
     DocBlock block{trivia[i].span, std::string::npos};
     size_t next = i + 1;
-    if (!StartsLine(text, trivia[i].span.start)) {
+    if (!StartsLine(text, trivia[i].span.m_Start)) {
       blocks.push_back(block);  // trailing `///`: documents nothing (W0701)
       i = next;
       continue;
@@ -106,7 +106,7 @@ std::vector<DocBlock> DocBlocks(const std::string& text,
     while (next + 1 < trivia.size() &&
            trivia[next].kind == Trivia::kWhitespace &&
            Newlines(text, trivia[next].span) == 1 &&
-           trivia[next + 1].span.start == trivia[next].span.end &&
+           trivia[next + 1].span.m_Start == trivia[next].span.end &&
            IsDocLine(text, trivia[next + 1])) {
       block.span.end = trivia[next + 1].span.end;
       next += 2;
@@ -114,11 +114,11 @@ std::vector<DocBlock> DocBlocks(const std::string& text,
     // Directly above a token: at most one newline of whitespace, then no
     // further trivia.
     if (next < trivia.size() && trivia[next].kind == Trivia::kWhitespace &&
-        trivia[next].span.start == block.span.end &&
+        trivia[next].span.m_Start == block.span.end &&
         Newlines(text, trivia[next].span) <= 1) {
       auto end = trivia[next].span.end;
       bool trivia_follows =
-          next + 1 < trivia.size() && trivia[next + 1].span.start == end;
+          next + 1 < trivia.size() && trivia[next + 1].span.m_Start == end;
       if (!trivia_follows && end < text.size()) {
         block.target = end;
       }
@@ -140,55 +140,55 @@ std::vector<Diagnostic> AttachDocComments(const Source& source,
     // visibility, and the two kinds of annotations are stored separately in
     // source order.
     const auto name = field.span;
-    auto first = name.start;
+    auto first = name.m_Start;
     if (!field.annotations.empty()) {
-      first = std::min(first, field.annotations.front().span.start);
+      first = std::min(first, field.annotations.front().span.m_Start);
     }
     if (!field.user_annotations.empty()) {
-      first = std::min(first, field.user_annotations.front().span.start);
+      first = std::min(first, field.user_annotations.front().span.m_Start);
     }
     // A comment immediately before visibility was also valid before annotations
     // became documentation targets. Keep both spellings tied to one doc slot.
-    if (first != name.start) {
+    if (first != name.m_Start) {
       items[first] = &field.doc;
     }
     auto it = std::lower_bound(
-        tokens.begin(), tokens.end(), name.start,
-        [](const Token& t, size_t at) { return t.span.start < at; });
+        tokens.begin(), tokens.end(), name.m_Start,
+        [](const Token& t, size_t at) { return t.span.m_Start < at; });
     const auto prefix = field.package_only ? 4 : 1;  // pub(pkg) or pub
-    if (it != tokens.end() && it->span.start == name.start &&
+    if (it != tokens.end() && it->span.m_Start == name.m_Start &&
         it - tokens.begin() >= prefix && std::prev(it, prefix)->text == "pub") {
-      items[std::prev(it, prefix)->span.start] = &field.doc;
+      items[std::prev(it, prefix)->span.m_Start] = &field.doc;
     } else {
-      items[name.start] = &field.doc;
+      items[name.m_Start] = &field.doc;
     }
   };
   if (!tokens.empty() &&
       (tokens.front().text == "module" || !module.target_conditions.empty())) {
-    items[tokens.front().span.start] = &module.doc;
+    items[tokens.front().span.m_Start] = &module.doc;
   }
   for (auto& function : module.functions) {
-    items[function.span.start] = &function.doc;
+    items[function.span.m_Start] = &function.doc;
   }
   for (auto& constant : module.constants) {
-    items[constant.span.start] = &constant.doc;
+    items[constant.span.m_Start] = &constant.doc;
   }
   for (auto& alias : module.aliases) {
-    items[alias.span.start] = &alias.doc;
+    items[alias.span.m_Start] = &alias.doc;
   }
   for (auto& global : module.globals) {
-    items[global.span.start] = &global.doc;
+    items[global.span.m_Start] = &global.doc;
   }
   for (auto& structure : module.structures) {
-    items[structure.span.start] = &structure.doc;
+    items[structure.span.m_Start] = &structure.doc;
     for (auto& field : structure.fields) {
       register_field(field);
     }
   }
   for (auto& enumeration : module.enumerations) {
-    items[enumeration.span.start] = &enumeration.doc;
+    items[enumeration.span.m_Start] = &enumeration.doc;
     for (auto& variant : enumeration.variants) {
-      items[variant.span.start] = &variant.doc;
+      items[variant.span.m_Start] = &variant.doc;
       for (auto& field : variant.fields) {
         register_field(field);
       }
@@ -197,14 +197,14 @@ std::vector<Diagnostic> AttachDocComments(const Source& source,
   // An interface, its requirements and its associated types (W0701 false
   // positive fix).
   for (auto& interface : module.interfaces) {
-    items[interface.span.start] = &interface.doc;
+    items[interface.span.m_Start] = &interface.doc;
     for (auto& requirement : interface.requirements) {
-      items[requirement.span.start] = &requirement.doc;
+      items[requirement.span.m_Start] = &requirement.doc;
     }
     for (auto& type : interface.types) {
       // An associated type starts at `[ref] type` (AssociatedType::head); its
       // span is the name onward.
-      items[type.head == std::string::npos ? type.span.start : type.head] =
+      items[type.head == std::string::npos ? type.span.m_Start : type.head] =
           &type.doc;
     }
   }
@@ -212,25 +212,25 @@ std::vector<Diagnostic> AttachDocComments(const Source& source,
   // states its invariant in the `///` above it, spec 12 rule 7).
   for (auto& conformance : module.conformances) {
     if (conformance.statement) {
-      items[conformance.target_span.start] = &conformance.doc;
+      items[conformance.target_span.m_Start] = &conformance.doc;
     }
   }
   std::vector<Diagnostic> warnings;
-  for (const auto& block : DocBlocks(source.text, trivia)) {
+  for (const auto& block : DocBlocks(source.m_Text, trivia)) {
     auto item = block.target == std::string::npos ? items.end()
                                                   : items.find(block.target);
     if (item == items.end() || item->second->end != 0) {
       // A SAFETY tag directly above an unsafe block documents the block itself.
       // It has no item doc slot. W0932 still validates the tag and its class.
-      auto comment = std::string_view(source.text)
-                         .substr(block.span.start + 3,
-                                 block.span.end - block.span.start - 3);
+      auto comment = std::string_view(source.m_Text)
+                         .substr(block.span.m_Start + 3,
+                                 block.span.end - block.span.m_Start - 3);
       if (block.target != std::string::npos &&
           TrimLeft(comment).starts_with("SAFETY(")) {
         auto it = std::lower_bound(
             tokens.begin(), tokens.end(), block.target,
-            [](const Token& t, size_t at) { return t.span.start < at; });
-        if (it != tokens.end() && it->span.start == block.target &&
+            [](const Token& t, size_t at) { return t.span.m_Start < at; });
+        if (it != tokens.end() && it->span.m_Start == block.target &&
             it->text == "unsafe" && std::next(it) != tokens.end() &&
             std::next(it)->text == "{") {
           continue;
@@ -240,7 +240,7 @@ std::vector<Diagnostic> AttachDocComments(const Source& source,
                                 ? "doc comment is not directly above an item"
                                 : "item already has a doc comment";
       Diagnostic warning{"W0701", message, block.span, {}};
-      warning.location = source.locate(block.span);
+      warning.m_Location = source.Locate(block.span);
       warnings.push_back(std::move(warning));
       continue;
     }
@@ -260,7 +260,7 @@ DocComment ParseDocComment(std::string_view text, Span span) {
     }
     tag_lines.clear();
   };
-  size_t pos = span.start;
+  size_t pos = span.m_Start;
   while (pos < span.end) {
     auto end = std::min(text.find('\n', pos), static_cast<size_t>(span.end));
     auto full = text.substr(pos, end - pos);
@@ -342,7 +342,7 @@ std::vector<DocExample> DocExamples(std::string_view text, Span span) {
     pending.clear();
     stage = -1;
   };
-  size_t pos = span.start;
+  size_t pos = span.m_Start;
   while (pos < span.end) {
     auto end = std::min(text.find('\n', pos), static_cast<size_t>(span.end));
     auto full = text.substr(pos, end - pos);

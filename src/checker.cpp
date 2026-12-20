@@ -106,7 +106,7 @@ EffectCaptureScope::~EffectCaptureScope() {
     Checker::Checker(Program& program, Unit& unit, SemanticOptions options, const PassReport* report)
         : Checker(program, unit, options, *unit.source, nullptr) {
         if (auto* work = report ? report->m_Work.ForUnit(unit.shipped_std) : nullptr) {
-            bodies_checked_ = &work->bodies_checked;
+            bodies_checked_ = &work->m_BodiesChecked;
         }
     }
     Checker::Checker(Program& program, Unit& unit, SemanticOptions options, Source& source_override,
@@ -253,7 +253,7 @@ class Phases {
             const ScopedUnitVisit visiting(program, program.units[index].get());
             if (checkers[index]) {
                 if (const auto bail = ResolveModuleAliases(program, *program.units[index]);
-                    bail != SemaBailKind::kNone) {
+                    bail != SemaBailKind::None) {
                     recovery_.Stop(bail);
                     return;
                 }
@@ -296,11 +296,11 @@ class Phases {
                 return;
             }
         }
-        if (const auto bail = associated_checks_.CheckBounds(program); bail != SemaBailKind::kNone) {
+        if (const auto bail = associated_checks_.CheckBounds(program); bail != SemaBailKind::None) {
             recovery_.Stop(bail);
             return;
         }
-        if (const auto bail = c_symbols.CheckSignatures(); bail != SemaBailKind::kNone) {
+        if (const auto bail = c_symbols.CheckSignatures(); bail != SemaBailKind::None) {
             recovery_.Stop(bail);
             return;
         }
@@ -330,13 +330,13 @@ class Phases {
             const ScopedUnitVisit visiting(program, &unit);
             if (checkers[index]) {
                 if (const auto bail = BindImportedStatics(program, unit, checkers[index]->Symbols());
-                    bail != SemaBailKind::kNone) {
+                    bail != SemaBailKind::None) {
                     recovery_.Stop(bail);
                     return;
                 }
             }
         }
-        if (const auto bail = ResolvePendingSignatureBounds(program); bail != SemaBailKind::kNone) {
+        if (const auto bail = ResolvePendingSignatureBounds(program); bail != SemaBailKind::None) {
             recovery_.Stop(bail);
             return;
         }
@@ -351,7 +351,7 @@ class Phases {
         CheckLayouts(program, phase_units, recovery_, ActiveWorkerLayouts());
     }
     void traits() {
-        CheckTraits(program, phase_units, recovery_, options_.preview_capability_promises,
+        CheckTraits(program, phase_units, recovery_, options_.m_PreviewCapabilityPromises,
                     [&](size_t index) {
                         DistinctTypeRangeChecks range_checks;
                         if (checkers[index]) {
@@ -387,11 +387,11 @@ void run_phases(Program& program, bool executable, CheckScope scope,
     // Every unit keeps checking after an error (D201); its diagnostics reach the entry source
     // once, in report order, so the first is the one a stop-at-first checker would report (D202).
     auto& root = *program.units[0]->source;
-    const size_t root_start = root.diagnostics.size();
+    const size_t root_start = root.m_Diagnostics.size();
     std::vector<std::pair<const Source*, size_t>> starts;
     starts.reserve(program.units.size());
     for (const auto& unit : program.units) {
-        starts.emplace_back(unit->source, unit->source->diagnostics.size());
+        starts.emplace_back(unit->source, unit->source->m_Diagnostics.size());
     }
     program.phases_complete = false;
     CheckIndex check_scope(program);
@@ -470,7 +470,7 @@ void run_phases(Program& program, bool executable, CheckScope scope,
             bodies_res = phases.bodies(check_scope, stats ? *stats : local);
         });
         if (!bodies_res) {
-            if (CurrentThreadBail() != ThreadBailKind::kCancelled) {
+            if (CurrentThreadBail() != ThreadBailKind::Cancelled) {
                 ClearThreadBail();
             }
             return;
@@ -485,13 +485,13 @@ void run_phases(Program& program, bool executable, CheckScope scope,
             program.phases_complete = true;
         }
     }
-    merge_diagnostics(root, root_start, starts);
-    spell_item_paths(program, root, root_start);
-    if (phases.stopped_bail() == ThreadBailKind::kCancelled ||
-        CurrentThreadBail() == ThreadBailKind::kCancelled) {
+    MergeDiagnostics(root, root_start, starts);
+    SpellItemPaths(program, root, root_start);
+    if (phases.stopped_bail() == ThreadBailKind::Cancelled ||
+        CurrentThreadBail() == ThreadBailKind::Cancelled) {
         RecordThreadCancelled();
-    } else if (stopped || root.diagnostics.size() > root_start) {
-        SetThreadBail(ThreadBailKind::kStop);
+    } else if (stopped || root.m_Diagnostics.size() > root_start) {
+        SetThreadBail(ThreadBailKind::Stop);
     } else {
         ClearThreadBail();
     }
@@ -573,7 +573,7 @@ auto CheckDirtyBodies(Program& program, StagedBodies& edits,
     dirty_checkers.reserve(orderedDirty.size());
     const auto options = ReadSemanticOptions(program.body_summaries != nullptr);
     const auto clear_non_cancelled = []() noexcept {
-        if (CurrentThreadBail() != ThreadBailKind::kCancelled) {
+        if (CurrentThreadBail() != ThreadBailKind::Cancelled) {
             ClearThreadBail();
         }
     };
@@ -607,7 +607,7 @@ auto CheckDirtyBodies(Program& program, StagedBodies& edits,
             dirty_calls.push_back(ch->concrete_calls());
         }
     }
-    if (CheckDirtyDeferredObligations(program, dirty_calls) != SemaBailKind::kNone) {
+    if (CheckDirtyDeferredObligations(program, dirty_calls) != SemaBailKind::None) {
         clear_non_cancelled();
         return BodyCheckStatus::Stopped;
     }
@@ -669,7 +669,7 @@ namespace {
 SemaBailKind resolve_receiver_view_nonthrowing(Source& source, const Program& program, Function& f) {
     f.exported_receiver_view = {};
     if (!f.receiver_view_written) {
-        return SemaBailKind::kNone;
+        return SemaBailKind::None;
     }
     if (f.c_abi == Function::CAbi::Extern || !f.destructor_target.empty() || f.async_function ||
         f.closure) {
@@ -754,7 +754,7 @@ SemaBailKind resolve_receiver_view_nonthrowing(Source& source, const Program& pr
         insert_receiver_view_entry(resolved.entries, std::move(entry));
     }
     f.exported_receiver_view = std::move(resolved);
-    return SemaBailKind::kNone;
+    return SemaBailKind::None;
 }
 } // namespace
 void resolve_receiver_view(Source& source, const Program& program, Function& f) {
@@ -821,7 +821,7 @@ std::optional<SymbolReference> resolve_type_reference(Program& program, size_t u
         return {};
     }
     auto& unit = *program.units[unit_index];
-    auto& diagnostics = unit.source->diagnostics;
+    auto& diagnostics = unit.source->m_Diagnostics;
     const auto preserved = diagnostics.size();
     // An editor query is not a spelled use: it must not spend the program's result budget, or
     // enough hovers would push later lookups over it.
@@ -841,7 +841,7 @@ std::optional<SymbolReference> resolve_type_reference(Program& program, size_t u
     struct BailRestore {
         ThreadBailKind saved;
         ~BailRestore() {
-            if (CurrentThreadBail() != ThreadBailKind::kCancelled) {
+            if (CurrentThreadBail() != ThreadBailKind::Cancelled) {
                 SetThreadBail(saved);
             }
         }
@@ -852,8 +852,8 @@ std::optional<SymbolReference> resolve_type_reference(Program& program, size_t u
         return describe(found->owner, found->alias);
     }
     const auto type = ResolveType(program, unit, Type{name}, {0, 0});
-    if (const ThreadBailKind bail = CurrentThreadBail(); bail != ThreadBailKind::kNone) {
-        if (bail == ThreadBailKind::kStop) {
+    if (const ThreadBailKind bail = CurrentThreadBail(); bail != ThreadBailKind::None) {
+        if (bail == ThreadBailKind::Stop) {
             diagnostics.erase(diagnostics.begin() + static_cast<std::ptrdiff_t>(preserved),
                               diagnostics.end());
         }

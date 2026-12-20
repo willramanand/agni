@@ -39,7 +39,7 @@ std::string RenderType(const Type& type, const auto& named) {
                    ? text
                    : text + ": " + nested(*type.element);
       }
-      return display_name(type.name.str());
+      return DisplayName(type.name.str());
     case Type::Tuple: {
       std::string text = "(";
       for (size_t i = 0; type.params && i < type.params->size(); ++i) {
@@ -109,8 +109,8 @@ std::string RenderType(const Type& type, const auto& named) {
         return text + "[]";
       }
       return text + '[' +
-             (type.length_text.empty() ? std::to_string(type.length)
-                                       : type.length_text.str()) +
+             (type.length_text.Empty() ? std::to_string(type.length)
+                                       : type.length_text.Str()) +
              ']';
     }
     case Type::Owner:
@@ -131,7 +131,7 @@ std::string RenderType(const Type& type, const auto& named) {
                                           : text + ": " + nested(*type.element);
     }
   }
-  return display_name(type.name.str());
+  return DisplayName(type.name.str());
 }
 // A closure environment is a compiler-created struct. Point to the literal that
 // created it, including when explaining a failing capture in a structural
@@ -156,8 +156,8 @@ std::string DiagnosticName(const Program& program, const Type& type) {
         for (const auto& unit : program.units) {
           if (unit && unit->source && unit->module.name == root.module_name) {
             const Source& source = *unit->source;
-            const auto [line, column] = source.position(root.span.start);
-            auto file = source.path.substr(source.path.find_last_of("/\\") + 1);
+            const auto [line, column] = source.Position(root.span.m_Start);
+            auto file = source.m_Path.substr(source.m_Path.find_last_of("/\\") + 1);
             return "closure at " + file + ":" + std::to_string(line) + ":" +
                    std::to_string(column);
           }
@@ -167,7 +167,7 @@ std::string DiagnosticName(const Program& program, const Type& type) {
       if (root.async_fn) {
         const auto& f = *root.async_fn;
         return std::string("operation from ") +
-               display_name(root.module_name + "." + f.name);
+               DisplayName(root.module_name + "." + f.name);
       }
       if (st.instance_of) {
         return instance(st);
@@ -179,12 +179,12 @@ std::string DiagnosticName(const Program& program, const Type& type) {
       }
     }
   }
-  return display_name(type.name.str());
+  return DisplayName(type.name.str());
 }
 }  // namespace
 std::string display_type(const Type& type) {
   return RenderType(
-      type, [](const Type& named) { return display_name(named.name.str()); });
+      type, [](const Type& named) { return DisplayName(named.name.str()); });
 }
 std::string display_diagnostic_type(const Program& program, const Type& type) {
   return RenderType(

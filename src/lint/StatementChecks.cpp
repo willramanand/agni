@@ -32,11 +32,11 @@ namespace {
 void emit_lint(const Source& source, std::vector<Diagnostic>& out, std::string code,
                std::string message, Span span, std::optional<std::string> fix = std::nullopt) {
     Diagnostic d;
-    d.code = std::move(code);
-    d.message = std::move(message);
-    d.span = span;
-    d.location = source.locate(d.span);
-    d.fix = std::move(fix);
+    d.m_Code = std::move(code);
+    d.m_Message = std::move(message);
+    d.m_Span = span;
+    d.m_Location = source.Locate(d.m_Span);
+    d.m_Fix = std::move(fix);
     out.push_back(std::move(d));
 }
 
@@ -150,12 +150,12 @@ bool projects_result(const Expr& e) {
 bool has_arm_rationale(const Source& source, Span span) {
     // Accept prose attached directly to the error arm, regardless of which
     // verbs the author uses. Ignore headings, work markers and directives.
-    const std::string_view text = source.text;
-    if (span.start >= text.size()) {
+    const std::string_view text = source.m_Text;
+    if (span.m_Start >= text.size()) {
         return false;
     }
-    size_t pos = line_start_of(text, span.start);
-    if (!line_is_blank(text.substr(pos, span.start - pos))) {
+    size_t pos = line_start_of(text, span.m_Start);
+    if (!line_is_blank(text.substr(pos, span.m_Start - pos))) {
         return false;
     }
     size_t words = 0;
@@ -220,7 +220,7 @@ void check_counting_for(const Source& source, const Stmt& st, std::vector<Diagno
     const bool steps_one = step->op == "+="  ? one(value) || plus_one
                            : step->op == "=" ? plus_one && named(*value.args[0])
                                              : false;
-    if (name.starts_with('$') || !named(*cond->args[0]) || !named(*step->place) || !steps_one) {
+    if (name.StartsWith('$') || !named(*cond->args[0]) || !named(*step->place) || !steps_one) {
         return;
     }
     const auto& start = *init->expr;
@@ -261,12 +261,12 @@ void check_counting_for(const Source& source, const Stmt& st, std::vector<Diagno
         }
     }
     // The head's parentheses: `(` after `for` (a label comes before it), `)` before the body.
-    const auto open = source.text.find('(', st.span.start);
-    const auto body = st.body->span.start;
-    if (open == std::string::npos || body > source.text.size() || open >= body) {
+    const auto open = source.m_Text.find('(', st.span.m_Start);
+    const auto body = st.body->span.m_Start;
+    if (open == std::string::npos || body > source.m_Text.size() || open >= body) {
         return;
     }
-    auto close = source.text.rfind(')', body);
+    auto close = source.m_Text.rfind(')', body);
     if (close == std::string::npos || close <= open) {
         return;
     }
@@ -432,8 +432,8 @@ void check_discarded_error_expr(const Program& program, const Unit& unit, const 
             continue;
         }
         Diagnostic d;
-        d.span = arm->span;
-        d.message = "discarded error payload of type `" +
+        d.m_Span = arm->span;
+        d.m_Message = "discarded error payload of type `" +
                     display_diagnostic_type(program, *scrut.error) +
                     "` without comment explaining why failure is safe to ignore";
         rules.report(std::move(d), diagnostic_rules::unexplained_error_discard,
@@ -485,9 +485,9 @@ void check_needless_discard_stmt(const Program& program, const Source& source,
                                  kNeedlessDiscardWords))) {
         return;
     }
-    const std::string_view text = source.text;
-    size_t remove_end = st.span.start + 7;
-    while (remove_end < st.expr->span.start && remove_end < text.size() &&
+    const std::string_view text = source.m_Text;
+    size_t remove_end = st.span.m_Start + 7;
+    while (remove_end < st.expr->span.m_Start && remove_end < text.size() &&
            (text[remove_end] == ' ' || text[remove_end] == '\t' || text[remove_end] == '\r' ||
             text[remove_end] == '\n')) {
         ++remove_end;
@@ -505,9 +505,9 @@ void check_needless_discard_stmt(const Program& program, const Source& source,
         return;
     }
     std::optional<std::string> fix;
-    Span span = {st.span.start, st.span.start + 7};
-    if (remove_end == st.expr->span.start) {
-        span = {st.span.start, remove_end};
+    Span span = {st.span.m_Start, st.span.m_Start + 7};
+    if (remove_end == st.expr->span.m_Start) {
+        span = {st.span.m_Start, remove_end};
         fix = std::string{};
     }
     std::string msg = type.name == "void"
@@ -515,9 +515,9 @@ void check_needless_discard_stmt(const Program& program, const Source& source,
                           : "needless `discard` on non-result value of type `" +
                                 display_diagnostic_type(program, type) + "`; drop `discard`";
     Diagnostic d;
-    d.message = std::move(msg);
-    d.span = span;
-    d.fix = std::move(fix);
+    d.m_Message = std::move(msg);
+    d.m_Span = span;
+    d.m_Fix = std::move(fix);
     rules.report(std::move(d), diagnostic_rules::needless_discard, rules.discard, st.span,
                  current_fn_span);
 }
@@ -533,7 +533,7 @@ void check_redundant_return_move_expr(const Source& source, const SourceIndex& i
             return;
         }
         const Expr& inner = *e->args[0];
-        if (e->span.start >= inner.span.start || e->span.end > source.text.size()) {
+        if (e->span.m_Start >= inner.span.m_Start || e->span.end > source.m_Text.size()) {
             return;
         }
         const auto whole = text_of(source, e->span);
@@ -559,25 +559,25 @@ void check_redundant_return_move_expr(const Source& source, const SourceIndex& i
                                     kRedundantMoveWords)) {
             return;
         }
-        const std::string_view text = source.text;
-        size_t remove_end = e->span.start + 4;
-        while (remove_end < inner.span.start && remove_end < text.size() &&
+        const std::string_view text = source.m_Text;
+        size_t remove_end = e->span.m_Start + 4;
+        while (remove_end < inner.span.m_Start && remove_end < text.size() &&
                (text[remove_end] == ' ' || text[remove_end] == '\t' || text[remove_end] == '\r' ||
                 text[remove_end] == '\n')) {
             ++remove_end;
         }
         std::optional<std::string> fix;
-        Span span = {e->span.start, e->span.start + 4};
-        if (remove_end == inner.span.start) {
-            span = {e->span.start, remove_end};
+        Span span = {e->span.m_Start, e->span.m_Start + 4};
+        if (remove_end == inner.span.m_Start) {
+            span = {e->span.m_Start, remove_end};
             fix = std::string{};
         }
         Diagnostic d;
-        d.message =
+        d.m_Message =
             "redundant `move` in return position; the compiler moves this returned value "
             "automatically";
-        d.span = span;
-        d.fix = std::move(fix);
+        d.m_Span = span;
+        d.m_Fix = std::move(fix);
         rules.report(std::move(d), diagnostic_rules::redundant_return_move, rules.move, statement,
                      current_fn_span);
     });
@@ -587,7 +587,7 @@ void check_receiver_view_fn(const Program& program, const Source& source, const 
                             const Function& f, std::vector<Diagnostic>& out) {
     if (!f.public_symbol || !f.receiver_view_written || !f.exported_receiver_view.active ||
         !f.inferred_receiver_view.active ||
-        f.receiver_view_span.end <= f.receiver_view_span.start) {
+        f.receiver_view_span.end <= f.receiver_view_span.m_Start) {
         return;
     }
     // Only suggest narrowing when the body itself respects the written view.

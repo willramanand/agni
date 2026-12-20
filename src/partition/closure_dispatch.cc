@@ -50,7 +50,7 @@ void Instantiator::ClosureCall(Expr& c, Span span) {
       deref->args.push_back(std::move(c.args[0]));
       c.args[0] = std::move(deref);
     }
-    c.link_name.clear();
+    c.link_name.Clear();
     c.dyn_slot = fn_reference ? 0 : Expr::fn_pointer_slot;
     c.dyn_interface = nullptr;
     return;

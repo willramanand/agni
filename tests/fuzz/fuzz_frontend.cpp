@@ -70,7 +70,7 @@ using BorrowOutcome = std::vector<std::pair<std::string, size_t>>;
     size_t first = 0;
     bool borrowing = false;
     ClearThreadBail();
-        if (!source.try_validate()) {
+        if (!source.TryValidate()) {
             return std::nullopt;
         }
         std::vector<Token> tokens;
@@ -78,7 +78,7 @@ using BorrowOutcome = std::vector<std::pair<std::string, size_t>>;
         if (!TryLex(source, tokens) || !TryParse(source, tokens, module)) {
             return std::nullopt;
         }
-        const bool syntax_failed = !source.diagnostics.empty();
+        const bool syntax_failed = !source.m_Diagnostics.empty();
         auto program = LoadProgram(source, std::move(module), empty_module_root());
         if (HasThreadBail()) {
             ClearThreadBail();
@@ -92,15 +92,15 @@ using BorrowOutcome = std::vector<std::pair<std::string, size_t>>;
         if (syntax_failed) {
             return std::nullopt;
         }
-        first = source.diagnostics.size();
+        first = source.m_Diagnostics.size();
         borrowing = true;
         uint64_t work = 0;
         (void)TryCheckBorrows(program, work);
         ClearThreadBail();
     (void)borrowing;
     BorrowOutcome outcome;
-    for (size_t i = first; i < source.diagnostics.size(); ++i) {
-        outcome.emplace_back(source.diagnostics[i].code, source.diagnostics[i].span.start);
+    for (size_t i = first; i < source.m_Diagnostics.size(); ++i) {
+        outcome.emplace_back(source.m_Diagnostics[i].m_Code, source.m_Diagnostics[i].m_Span.m_Start);
     }
     return outcome;
 }
@@ -111,8 +111,8 @@ bool run_stage(Agni::Source& source) {
         // The default (sparse) engine against the dense oracle (D176): same diagnostics, except
         // a budget refusal (E0002) on either side (D169: units differ by design). E9000 on
         // either side is a finding too.
-        const auto sparse = borrow_outcome(source.text, false);
-        const auto dense = borrow_outcome(source.text, true);
+        const auto sparse = borrow_outcome(source.m_Text, false);
+        const auto dense = borrow_outcome(source.m_Text, true);
         const auto has = [](const std::optional<BorrowOutcome>& outcome, const char* code) {
             return outcome && std::any_of(outcome->begin(), outcome->end(),
                                           [&](const auto& entry) { return entry.first == code; });
@@ -141,7 +141,7 @@ bool run_stage(Agni::Source& source) {
         }
         return sparse && sparse->empty();
     }
-    if (!source.try_validate()) {
+    if (!source.TryValidate()) {
         return false;
     }
     if constexpr (CRUX_FUZZ_STAGE == 4) {
@@ -150,20 +150,20 @@ bool run_stage(Agni::Source& source) {
         RecordFailure(source, {"F0001", "injected formatter self-check failure", {0, 0},
                                std::nullopt});
         std::fprintf(stderr, "formatter self-check failed: %s\n",
-                     source.diagnostics.back().message.c_str());
+                     source.m_Diagnostics.back().m_Message.c_str());
         crash();
 #else
         const auto formatted = FormatSource(source);
         if (!formatted) {
-            if (formatted.error().code == "FMT0002") {
+            if (formatted.error().m_Code == "FMT0002") {
                 std::fprintf(stderr, "formatter internal error: %s\n",
-                             formatted.error().message.c_str());
+                             formatted.error().m_Message.c_str());
                 crash();
             }
-            for (const auto& diagnostic : source.diagnostics) {
-                if (diagnostic.code == "F0001") {
+            for (const auto& diagnostic : source.m_Diagnostics) {
+                if (diagnostic.m_Code == "F0001") {
                     std::fprintf(stderr, "formatter self-check failed: %s\n",
-                                 diagnostic.message.c_str());
+                                 diagnostic.m_Message.c_str());
                     crash();
                 }
             }
@@ -187,7 +187,7 @@ bool run_stage(Agni::Source& source) {
         return true;
     }
     // Recovered syntax errors still load and check, as in the driver and the editor (D227).
-    const bool syntax_failed = !source.diagnostics.empty();
+    const bool syntax_failed = !source.m_Diagnostics.empty();
         auto program = LoadProgram(source, std::move(module), empty_module_root());
         if (HasThreadBail()) {
             ClearThreadBail();

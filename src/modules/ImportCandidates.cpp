@@ -27,23 +27,23 @@ void AppendImportCandidates(const std::filesystem::path& moduleRoot, const std::
     }
     else
     {
-        const auto& owner = sourcePlan->packages.at(packageId);
-        k_AppendRelative(owner.source_root, logicalName, packageId);
+        const auto& owner = sourcePlan->m_Packages.at(packageId);
+        k_AppendRelative(owner.m_SourceRoot, logicalName, packageId);
         const auto k_Separator = logicalName.find('.');
-        if (auto dependency = owner.dependencies.find(logicalName.substr(0, k_Separator));
-            dependency != owner.dependencies.end())
+        if (auto dependency = owner.m_Dependencies.find(logicalName.substr(0, k_Separator));
+            dependency != owner.m_Dependencies.end())
         {
-            const auto& target = sourcePlan->packages.at(dependency->second);
+            const auto& target = sourcePlan->m_Packages.at(dependency->second);
             if (k_Separator == std::string::npos)
             {
-                if (!target.entry.empty())
+                if (!target.m_Entry.empty())
                 {
-                    candidates.push_back({target.entry, dependency->second});
+                    candidates.push_back({target.m_Entry, dependency->second});
                 }
             }
             else
             {
-                k_AppendRelative(target.source_root, logicalName.substr(k_Separator + 1), dependency->second);
+                k_AppendRelative(target.m_SourceRoot, logicalName.substr(k_Separator + 1), dependency->second);
             }
         }
     }

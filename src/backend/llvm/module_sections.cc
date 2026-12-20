@@ -29,10 +29,10 @@ namespace llvm_internal {
 // section is a fatal "segment,section" specifier error.
 void FunctionSections(const LlvmApi& api, LLVMModuleRef module,
                       ObjectFormat format) {
-  if (format == ObjectFormat::kMachO) {
+  if (format == ObjectFormat::MachO) {
     return;
   }
-  const bool coff = format == ObjectFormat::kCoff;
+  const bool coff = format == ObjectFormat::Coff;
   for (LLVMValueRef fn = api.LLVMGetFirstFunction(module); fn;
        fn = api.LLVMGetNextFunction(fn)) {
     if (api.LLVMIsDeclaration(fn) || api.LLVMGetComdat(fn)) {

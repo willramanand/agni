@@ -1239,7 +1239,7 @@ std::expected<Package, Error> ReadPackage(
   }
   // Persisted in agni.lock: keep the legacy spelling so existing locks stay
   // valid.
-  package.declaration = lock_fingerprint(FormatDocument(resolution));
+  package.declaration = LockFingerprint(FormatDocument(resolution));
   // RF2.c PK.1: a git package's identity is its (url, rev) plus, for a package
   // nested in the checkout, its path inside it; never the cache location.
   if (const auto at = git_location(root)) {
@@ -1249,7 +1249,7 @@ std::expected<Package, Error> ReadPackage(
     package.subdir = at->subdir;
     package.id =
         "p_" +
-        lock_fingerprint(package.name + '\n' + package.version + '\n' + "git+" +
+        LockFingerprint(package.name + '\n' + package.version + '\n' + "git+" +
                          package.git + '#' + package.rev +
                          (package.subdir.empty() ? "" : "/" + package.subdir));
     return package;
@@ -1258,13 +1258,13 @@ std::expected<Package, Error> ReadPackage(
     package.registry = reg->registry;
     package.archive_sha256 = reg->archive_sha256;
     package.checksum = reg->checksum;
-    package.id = "p_" + lock_fingerprint(package.name + '\n' + package.version +
+    package.id = "p_" + LockFingerprint(package.name + '\n' + package.version +
                                          '\n' + "registry+" + package.registry +
                                          '#' + package.archive_sha256);
     return package;
   }
   package.id =
-      "p_" + lock_fingerprint(package.name + '\n' + package.version + '\n' +
+      "p_" + LockFingerprint(package.name + '\n' + package.version + '\n' +
                               PortablePath(package.logical_root, ws_logical));
   return package;
 }

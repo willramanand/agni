@@ -57,8 +57,8 @@ std::string joined(const std::vector<std::string>& names) {
 
 std::string archive_names(const Agni::VendorLink& link) {
     std::vector<std::string> names;
-    names.reserve(link.archives.size());
-    for (const auto& path : link.archives) {
+    names.reserve(link.m_Archives.size());
+    for (const auto& path : link.m_Archives) {
         names.push_back(path.filename().string());
     }
     return joined(names);
@@ -80,8 +80,8 @@ int run(int argc, char** argv) {
 
     // Used -> each archive once, every lib before its deps.
     auto link = Agni::VendorLinkInputs({"curl"}, root);
-    expect("curl closure", link.error.empty() && joined(link.libs) == "curl aws-lc nghttp2 c-ares",
-           link.error + joined(link.libs));
+    expect("curl closure", link.m_Error.empty() && joined(link.m_Libs) == "curl aws-lc nghttp2 c-ares",
+           link.m_Error + joined(link.m_Libs));
     expect("curl archives ordered",
            archive_names(link) == "curl-8.14.1.a aws-lc-ssl-5.12.0.a aws-lc-5.12.0.a "
                                   "nghttp2-1.66.0.a c-ares-1.34.5.a",
@@ -90,28 +90,28 @@ int run(int argc, char** argv) {
     // Order among independent libs is any valid one (deterministic for a given input); the rule
     // is each once + users before deps.
     expect("shared dep once, after its user",
-           link.error.empty() && joined(link.libs) == "zlib-ng curl aws-lc c-ares nghttp2" &&
-               link.archives.size() == 6,
-           link.error + joined(link.libs));
+           link.m_Error.empty() && joined(link.m_Libs) == "zlib-ng curl aws-lc c-ares nghttp2" &&
+               link.m_Archives.size() == 6,
+           link.m_Error + joined(link.m_Libs));
     // Unused -> nothing, and no file access at all (missing root is fine).
     link = Agni::VendorLinkInputs({}, work / "no-such-root");
     expect("unused -> no archives",
-           link.error.empty() && link.libs.empty() && link.archives.empty());
+           link.m_Error.empty() && link.m_Libs.empty() && link.m_Archives.empty());
     link = Agni::VendorLinkInputs({"zlib-ng"}, root);
     expect("unrelated lib alone",
-           joined(link.libs) == "zlib-ng" && archive_names(link) == "zlib-ng-2.2.4.a");
+           joined(link.m_Libs) == "zlib-ng" && archive_names(link) == "zlib-ng-2.2.4.a");
     // Refusals.
     link = Agni::VendorLinkInputs({"openssl"}, root);
-    expect("unknown lib refused", !link.error.empty() && link.archives.empty(), link.error);
+    expect("unknown lib refused", !link.m_Error.empty() && link.m_Archives.empty(), link.m_Error);
     link = Agni::VendorLinkInputs({"../curl"}, root);
-    expect("path-like name refused", link.error.find("invalid") != std::string::npos, link.error);
+    expect("path-like name refused", link.m_Error.find("invalid") != std::string::npos, link.m_Error);
     link = Agni::VendorLinkInputs({"loop-a"}, root);
-    expect("dependency cycle refused", link.error.find("cycle") != std::string::npos, link.error);
+    expect("dependency cycle refused", link.m_Error.find("cycle") != std::string::npos, link.m_Error);
     write(root / "broken" / "DEPS", "");
     write(root / "broken" / "ARCHIVES", "missing-1.0.a\n");
     link = Agni::VendorLinkInputs({"broken"}, root);
-    expect("listed archive missing refused", link.error.find("missing") != std::string::npos,
-           link.error);
+    expect("listed archive missing refused", link.m_Error.find("missing") != std::string::npos,
+           link.m_Error);
 
     // Notices beside the output only when a vendored lib links.
     const fs::path out = work / "out" / "app.exe";
@@ -123,7 +123,7 @@ int run(int argc, char** argv) {
     expect("no libs -> ok", Agni::WriteThirdPartyNotices(out, {}, root, error));
     expect("no libs -> no notices file", !fs::exists(notices_file));
     link = Agni::VendorLinkInputs({"curl"}, root);
-    expect("notices written", Agni::WriteThirdPartyNotices(out, link.libs, root, error), error);
+    expect("notices written", Agni::WriteThirdPartyNotices(out, link.m_Libs, root, error), error);
     std::ostringstream text;
     {
         // Closed before remove_all: Windows refuses to delete an open file.
@@ -149,8 +149,8 @@ int run(int argc, char** argv) {
         write(root / ("deep" + std::to_string(i)) / "DEPS", "deep" + std::to_string(i + 1) + "\n");
     }
     link = Agni::VendorLinkInputs({"deep0"}, root);
-    expect("depth limit refused", link.error.find("deeper than 64") != std::string::npos,
-           link.error);
+    expect("depth limit refused", link.m_Error.find("deeper than 64") != std::string::npos,
+           link.m_Error);
     expect("vendor root beside bin", Agni::VendorRootFor(fs::path("C:/t/bin/agni.exe")) ==
                                          fs::path("C:/t/lib/agni/vendor"));
 

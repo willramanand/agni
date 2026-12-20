@@ -214,7 +214,7 @@ struct NoopRequest {
     std::string conditions;
     size_t jobs = 0; // 0 = default_workers
     // --borrow-work-scale (D53): a cached build must not skip the refusal a smaller scale gives.
-    size_t borrow_work_scale = default_borrow_work_scale;
+    size_t borrow_work_scale = k_DefaultBorrowWorkScale;
     // RF2.a2: `shared` / `static` for a --lib build (keyed through `sanitize`); empty otherwise.
     // RF2.b1: its --emit-header path (absolute, lexically normal), empty = none.
     std::string library;

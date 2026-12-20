@@ -21,8 +21,8 @@ bool InstanceMaterializer::Try(Unit& unit,
                                const DeferredInstanceRequest& request) {
   for (size_t k = 0; k < program_.units.size(); ++k) {
     const auto* src = program_.units[k] ? program_.units[k]->source : nullptr;
-    diagnostic_marks_[k] = src ? src->diagnostics.size() : 0;
-    warning_marks_[k] = src ? src->warnings.size() : 0;
+    diagnostic_marks_[k] = src ? src->m_Diagnostics.size() : 0;
+    warning_marks_[k] = src ? src->m_Warnings.size() : 0;
   }
   const size_t retained_name_bytes = program_.instance_name_bytes;
   const size_t s_inst0 = program_.structure_instances.size();
@@ -66,14 +66,14 @@ bool InstanceMaterializer::Try(Unit& unit,
   if (HasThreadBail()) {
     mat_failed = true;
   }
-  if (CurrentThreadBail() != ThreadBailKind::kCancelled) {
+  if (CurrentThreadBail() != ThreadBailKind::Cancelled) {
     SetThreadBail(saved_bail);
   }
   bool emitted = false;
   for (size_t k = 0; k < program_.units.size(); ++k) {
     const auto* src = program_.units[k] ? program_.units[k]->source : nullptr;
-    if (src && (src->diagnostics.size() > diagnostic_marks_[k] ||
-                src->warnings.size() > warning_marks_[k])) {
+    if (src && (src->m_Diagnostics.size() > diagnostic_marks_[k] ||
+                src->m_Warnings.size() > warning_marks_[k])) {
       emitted = true;
       break;
     }
@@ -81,8 +81,8 @@ bool InstanceMaterializer::Try(Unit& unit,
   if (mat_failed || emitted) {
     for (size_t k = 0; k < program_.units.size(); ++k) {
       if (auto* src = program_.units[k] ? program_.units[k]->source : nullptr) {
-        src->diagnostics.resize(diagnostic_marks_[k]);
-        src->warnings.resize(warning_marks_[k]);
+        src->m_Diagnostics.resize(diagnostic_marks_[k]);
+        src->m_Warnings.resize(warning_marks_[k]);
       }
     }
     if (program_.structures) {

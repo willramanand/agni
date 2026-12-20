@@ -90,9 +90,9 @@ std::vector<std::string> OrderLinkInputs(const SharedDependencyPlan& plan,
   if (!shared.result || !shared.result->includes_runtime) {
     link_inputs.push_back(plan.runtime.linked_runtime.string());
   }
-  for (size_t v = 0; v < plan.runtime.vendored.archives.size(); ++v) {
+  for (size_t v = 0; v < plan.runtime.vendored.m_Archives.size(); ++v) {
     if (!shared.archives[v]) {
-      link_inputs.push_back(plan.runtime.vendored.archives[v].string());
+      link_inputs.push_back(plan.runtime.vendored.m_Archives[v].string());
     }
   }
   // VG G3a (PK.2): compiled host C / C++ archives from [c-source.*].

@@ -74,7 +74,7 @@ SummaryFunctionReach ExtractFunctionReach(const Program& program,
     record_link(f.async_body->link_name);
   }
   auto on_expr = [&](const Expr& e) {
-    if (!e.link_name.empty() && e.kind != Expr::Cast) {
+    if (!e.link_name.Empty() && e.kind != Expr::Cast) {
       record_link(e.link_name);
     }
     if (e.kind == Expr::Cast &&

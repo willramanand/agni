@@ -68,7 +68,7 @@ bool DeclarationIdentity() {
   auto& declarations = unit.module.functions;
   declarations.resize(2);
   for (Function& fn : declarations) {
-    fn.name = Agni::builtin_roles.front().name;
+    fn.name = Agni::k_BuiltinRoles.front().m_Name;
     fn.builtin = true;
     fn.builtin_slot = 0;
   }

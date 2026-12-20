@@ -6,6 +6,7 @@
 
 #include "base/Hash.hpp"
 #include "cache/snapshot/binary.h"
+#include "source/ExportRoute.hpp"
 
 namespace Agni::snapshot_internal {
 
@@ -40,18 +41,46 @@ inline bool ValidExportRelPath(std::string_view p) {
   return true;
 }
 
+inline void WriteSourceStamp(BinWriter& w, const ModuleExportHop& file) {
+  w.WriteRawString(file.m_RelPath);
+  w.Bytes(file.m_SourceBlake3.data(), k_HashSize);
+  w.WriteU64(file.m_Stat.m_Dev);
+  w.WriteU64(file.m_Stat.m_FileIdLo);
+  w.WriteU64(file.m_Stat.m_FileIdHi);
+  w.WriteU64(file.m_Stat.m_Size);
+  w.WriteI64(file.m_Stat.m_MtimeNs);
+  w.WriteI64(file.m_Stat.m_CtimeNs);
+  w.WriteI64(file.m_StoredAtNs);
+}
+
+inline bool ReadSourceStamp(BinReader& r, ModuleExportHop& file) {
+  file.m_RelPath = r.ReadRawString();
+  if (r.failed_ || !ValidExportRelPath(file.m_RelPath) ||
+      !r.ReadBytes(file.m_SourceBlake3.data(), k_HashSize)) {
+    return false;
+  }
+  file.m_Stat.m_Dev = r.ReadU64();
+  file.m_Stat.m_FileIdLo = r.ReadU64();
+  file.m_Stat.m_FileIdHi = r.ReadU64();
+  file.m_Stat.m_Size = r.ReadU64();
+  file.m_Stat.m_MtimeNs = r.ReadI64();
+  file.m_Stat.m_CtimeNs = r.ReadI64();
+  file.m_StoredAtNs = r.ReadI64();
+  return !r.failed_;
+}
+
 void WriteSourceStamp(BinWriter& w, const auto& file) {
   w.WriteRawString(file.rel_path);
   if constexpr (requires { file.runtime_path; }) {
     w.WriteRawString(file.runtime_path);
   }
-  w.Bytes(file.source_blake3.data(), kHashSize);
-  w.WriteU64(file.stat.dev);
-  w.WriteU64(file.stat.file_id_lo);
-  w.WriteU64(file.stat.file_id_hi);
-  w.WriteU64(file.stat.size);
-  w.WriteI64(file.stat.mtime_ns);
-  w.WriteI64(file.stat.ctime_ns);
+  w.Bytes(file.source_blake3.data(), k_HashSize);
+  w.WriteU64(file.stat.m_Dev);
+  w.WriteU64(file.stat.m_FileIdLo);
+  w.WriteU64(file.stat.m_FileIdHi);
+  w.WriteU64(file.stat.m_Size);
+  w.WriteI64(file.stat.m_MtimeNs);
+  w.WriteI64(file.stat.m_CtimeNs);
   w.WriteI64(file.stored_at_ns);
 }
 
@@ -61,15 +90,15 @@ bool ReadSourceStamp(BinReader& r, auto& file) {
     file.runtime_path = r.ReadRawString();
   }
   if (r.failed_ || !ValidExportRelPath(file.rel_path) ||
-      !r.ReadBytes(file.source_blake3.data(), kHashSize)) {
+      !r.ReadBytes(file.source_blake3.data(), k_HashSize)) {
     return false;
   }
-  file.stat.dev = r.ReadU64();
-  file.stat.file_id_lo = r.ReadU64();
-  file.stat.file_id_hi = r.ReadU64();
-  file.stat.size = r.ReadU64();
-  file.stat.mtime_ns = r.ReadI64();
-  file.stat.ctime_ns = r.ReadI64();
+  file.stat.m_Dev = r.ReadU64();
+  file.stat.m_FileIdLo = r.ReadU64();
+  file.stat.m_FileIdHi = r.ReadU64();
+  file.stat.m_Size = r.ReadU64();
+  file.stat.m_MtimeNs = r.ReadI64();
+  file.stat.m_CtimeNs = r.ReadI64();
   file.stored_at_ns = r.ReadI64();
   return !r.failed_;
 }

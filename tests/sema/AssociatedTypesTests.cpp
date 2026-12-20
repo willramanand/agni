@@ -37,7 +37,7 @@ void TestProjection()
     auto parts = projection_parts(mapped);
     Require(parts && parts->first == "U" && parts->second == "Item" &&
                 mapped.parameter_scope == argument.parameter_scope && mapped.borrow_parameter() && mapped.copyable() &&
-                mapped.caps().share,
+                mapped.caps().m_Share,
             "parameter projection lost scope, loan or marker information");
     GenericParam bound;
     bound.copy_bound = true;
@@ -87,17 +87,17 @@ void TestPromises()
 {
     auto program = testing::CheckModule("pub struct Word {pub bits:u32;}");
     auto& unit = *program.units.front();
-    unit.source->warnings.clear();
+    unit.source->m_Warnings.clear();
     PreviewCapabilityPromises(program);
-    const auto& warnings = unit.source->warnings;
-    Require(warnings.size() == 2 && warnings[0].message.find("Copy") != std::string::npos &&
-                warnings[1].message.find("Plain") != std::string::npos,
+    const auto& warnings = unit.source->m_Warnings;
+    Require(warnings.size() == 2 && warnings[0].m_Message.find("Copy") != std::string::npos &&
+                warnings[1].m_Message.find("Plain") != std::string::npos,
             "capability preview changed warning order");
     unit.module.structures.at(0).snapshot_hydrated = true;
     PreviewCapabilityPromises(program);
     Require(warnings.size() == 2, "preview warned on a hydrated declaration");
     const auto padded = testing::CheckModule("struct Padded impl Plain {a:u8; b:u32;}", true);
-    Require(padded.units.front()->source->diagnostics.at(0).code == "E0832",
+    Require(padded.units.front()->source->m_Diagnostics.at(0).m_Code == "E0832",
             "padding lost its explicit Plain diagnostic");
     auto generic = testing::CheckModule("struct Adjacent<T:Plain> {a:T; b:T;} struct Varied<T:Plain> {a:u8; "
                                         "b:T;}");

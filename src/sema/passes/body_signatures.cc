@@ -103,27 +103,27 @@ void CheckBodySignatures(Program& program, Unit& unit,
           "The checker cannot preserve exclusive access through a shared "
           "result. Return a shared view of just the data the caller needs.");
       const Span sig = diagnostic_rules::signature(f);
-      if (sig.start < sig.end && sig.end <= unit.source->text.size()) {
-        d.facts->origin.push_back(
-            {"contract", unit.source->locate(sig),
+      if (sig.m_Start < sig.end && sig.end <= unit.source->m_Text.size()) {
+        d.m_Facts->m_Origin.push_back(
+            {"contract", unit.source->Locate(sig),
              "the referenced result type contains a mutable borrow"});
       }
       return RecordStop(*unit.source, std::move(d));
     }
     ChargeNominalResults(program, *unit.source, f.result, f.span);
-    return SemaBailKind::kNone;
+    return SemaBailKind::None;
   };
   for (auto& function : unit.module.functions) {
     recovery.Check(*unit.source, function, [&]() -> SemaBailKind {
       if (const auto bail = check_result(function);
-          bail != SemaBailKind::kNone) {
+          bail != SemaBailKind::None) {
         return bail;
       }
       for (const auto& parameter : function.parameters) {
         ChargeNominalResults(program, *unit.source, parameter.type,
                              parameter.span);
       }
-      return SemaBailKind::kNone;
+      return SemaBailKind::None;
     });
   }
   for (auto& fp : unit.module.synthesized_methods) {
@@ -131,14 +131,14 @@ void CheckBodySignatures(Program& program, Unit& unit,
       continue;
     }
     recovery.Check(*unit.source, *fp, [&]() -> SemaBailKind {
-      if (const auto bail = check_result(*fp); bail != SemaBailKind::kNone) {
+      if (const auto bail = check_result(*fp); bail != SemaBailKind::None) {
         return bail;
       }
       for (const auto& parameter : fp->parameters) {
         ChargeNominalResults(program, *unit.source, parameter.type,
                              parameter.span);
       }
-      return SemaBailKind::kNone;
+      return SemaBailKind::None;
     });
   }
   recovery.Propagate(program);

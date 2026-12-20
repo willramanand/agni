@@ -166,18 +166,18 @@ std::expected<std::unique_ptr<SourcePlan>, cp::Error> PlanFor(
     return std::unexpected(rendered.error());
   }
   auto plan = std::make_unique<SourcePlan>();
-  plan->entry_package = owner.id;
-  plan->identity = fingerprint(*rendered);
+  plan->m_EntryPackage = owner.id;
+  plan->m_Identity = Fingerprint(*rendered);
   for (const auto& [id, package] : graph.packages) {
     CompilerPackage compiler;
-    compiler.root = NormalizeProjectPath(package.root);
-    compiler.source_root = NormalizeProjectPath(package.source_root);
-    compiler.entry =
+    compiler.m_Root = NormalizeProjectPath(package.root);
+    compiler.m_SourceRoot = NormalizeProjectPath(package.source_root);
+    compiler.m_Entry =
         &package == &owner ? entry : NormalizeProjectPath(package.entry);
-    compiler.dependencies = package.dependencies;
-    compiler.name = package.name;
-    compiler.version = package.version;
-    plan->packages.emplace(id, compiler);
+    compiler.m_Dependencies = package.dependencies;
+    compiler.m_Name = package.name;
+    compiler.m_Version = package.version;
+    plan->m_Packages.emplace(id, compiler);
   }
   assign_package_labels(
       *plan);  // hover / diagnostics spell packages by name (D237)

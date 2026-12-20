@@ -48,7 +48,7 @@ void CheckDeclaredAndAsyncLoans()
                                                  "a{return a;}",
                                                  true);
     const auto& failed = *k_Rejected.units.front();
-    Require(failed.source->diagnostics.front().code == "E0204" && failed.module.functions.at(0).poisoned &&
+    Require(failed.source->m_Diagnostics.front().m_Code == "E0204" && failed.module.functions.at(0).poisoned &&
                 !failed.module.functions.at(1).poisoned && failed.module.functions.at(1).borrow_source == 0,
             "duplicate source disrupted later signatures");
 }
@@ -63,8 +63,8 @@ void CheckEntryOrder()
     const auto k_Missing = testing::CheckModule(R"(struct Scope {}
  @runtime::scope("entry") fn run<F:FnOnce(&Scope)>(f:F){discard f;})",
                                                 true);
-    const auto& error = k_Missing.units.front()->source->diagnostics.front();
-    Require(error.code == "E0801" && error.message.find("callback parameter") != std::string::npos,
+    const auto& error = k_Missing.units.front()->source->m_Diagnostics.front();
+    Require(error.m_Code == "E0801" && error.m_Message.find("callback parameter") != std::string::npos,
             "entry without a spawn method missed validation");
 }
 } // namespace

@@ -112,7 +112,7 @@ auto ResolveDestructor(Program& program, Unit& unit, Function& f) -> SemaBailKin
         found->second->destructor = &f;
     }
     type.traits->destructor = true;
-    return SemaBailKind::kNone;
+    return SemaBailKind::None;
 }
 auto ResolveMethod(Program& program, Unit& unit, Function& f) -> SemaBailKind
 {
@@ -299,7 +299,7 @@ auto ResolveMethod(Program& program, Unit& unit, Function& f) -> SemaBailKind
             }
         }
     }
-    return SemaBailKind::kNone;
+    return SemaBailKind::None;
 }
 
 } // namespace Agni

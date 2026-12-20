@@ -254,7 +254,7 @@ void Backend::lower_async_poll(const Function& p) {
         const auto& parameter = f.parameters[i];
         auto& local = locals[parameter.symbol] = frame.slots.at(parameter.symbol);
         if (debug()) {
-            debug_variable(parameter.name, parameter.span.start, parameter.type, local.slot.ptr, 0);
+            debug_variable(parameter.name, parameter.span.m_Start, parameter.type, local.slot.ptr, 0);
         }
         if (parameter.type.needs_cleanup()) {
             moved_slots(parameter.symbol);
@@ -355,7 +355,7 @@ void Backend::init_async_let(const Stmt& st) {
     local_slot(st.symbol, st.type);
     const auto& local = locals.at(st.symbol);
     if (debug() && first_emit) {
-        debug_variable(st.name, st.span.start, st.type, local.slot.ptr, 0);
+        debug_variable(st.name, st.span.m_Start, st.type, local.slot.ptr, 0);
     }
     auto& al = frame.async_lets.at(st.symbol);
     al.child_type = st.type;
@@ -493,7 +493,7 @@ void Backend::await_binding(const Stmt& st, bool shielded) {
         // frame locals declared so far are declared again (H1 rule: debuggable after a resume).
         const auto replay = frame.declared;
         for (const auto& variable : replay) {
-            const auto [line, column] = source->position(variable.at);
+            const auto [line, column] = source->Position(variable.at);
             sink.debug_variable(variable.name, line, column, *debug_type(variable.type),
                                 variable.storage, 0);
         }
@@ -584,7 +584,7 @@ void Backend::await_binding(const Stmt& st, bool shielded) {
         drop_at(operand.type, done.slot);
     }
     if (debug()) {
-        debug_variable(st.name, st.span.start, st.type, local.slot.ptr, 0);
+        debug_variable(st.name, st.span.m_Start, st.type, local.slot.ptr, 0);
     }
     if (st.type.needs_cleanup()) {
         fn.store(fn.boolean(true), local.live);
@@ -675,7 +675,7 @@ void Backend::emit_async_lets() {
         if (options.debug == LoweringOptions::Debug::Full) {
             const auto replay = frame.declared;
             for (const auto& variable : replay) {
-                const auto [line, column] = source->position(variable.at);
+                const auto [line, column] = source->Position(variable.at);
                 sink.debug_variable(variable.name, line, column, *debug_type(variable.type),
                                     variable.storage, 0);
             }
@@ -801,7 +801,7 @@ void Backend::drop_async_frame(const Structure& op, const Addr& object) {
             auto& drop_file = drop_sources[op_unit];
             if (!drop_file) {
                 const auto path =
-                    RemapSourcePath(unit.runtime_path.empty() ? unit.source->path : unit.runtime_path,
+                    RemapSourcePath(unit.runtime_path.empty() ? unit.source->m_Path : unit.runtime_path,
                                options.remap);
                 const std::string src_sym = (cgu.std_instances || unit.shipped_std)
                                                 ? "@.source.drop." + unit.module.name

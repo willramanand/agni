@@ -44,15 +44,15 @@ void CaptureUnitWarnings(const Program& prog, const Source& root_src,
   std::unordered_map<std::string, std::size_t> unit_order;
   unit_order.reserve(n);
   for (std::size_t i = 0; i < n; ++i) {
-    unit_order.emplace(prog.units[i]->source->path, i);
+    unit_order.emplace(prog.units[i]->source->m_Path, i);
   }
-  for (const auto& w : root_src.warnings) {
-    if (!w.location || w.location->file == root_src.path) {
+  for (const auto& w : root_src.m_Warnings) {
+    if (!w.m_Location || w.m_Location->m_File == root_src.m_Path) {
       if (n > 0) {
         out_units[0].push_back(w);
       }
     } else {
-      const auto it = unit_order.find(w.location->file);
+      const auto it = unit_order.find(w.m_Location->m_File);
       if (it != unit_order.end()) {
         out_units[it->second].push_back(w);
       } else {
@@ -61,7 +61,7 @@ void CaptureUnitWarnings(const Program& prog, const Source& root_src,
     }
   }
   for (std::size_t i = 1; i < n; ++i) {
-    for (const auto& w : prog.units[i]->source->warnings) {
+    for (const auto& w : prog.units[i]->source->m_Warnings) {
       out_units[i].push_back(w);
     }
   }
@@ -140,7 +140,7 @@ bool RefreshDirtyUnits(WarmProgramEntry& entry, const Program& program,
                        const WarmRecheck& warm, const WarmBuildData* build) {
   for (const std::size_t u : warm.dirty_units) {
     if (u >= 1 && u - 1 < entry.non_root_stamps.size()) {
-      if (!DaemonCaptureSingleWarmStamp(*program.units[u], source_size_limit(),
+      if (!DaemonCaptureSingleWarmStamp(*program.units[u], SourceSizeLimit(),
                                         entry.non_root_stamps[u - 1])) {
         return false;
       }
@@ -169,7 +169,7 @@ void StoreWarmProgram(WarmRecheck& warm, Source& source, Program& program,
   if (warm.reused) {
     if (!RefreshDirtyUnits(*entry, program, warm, build)) return;
   } else {
-    if (!DaemonCaptureWarmNonRootStamps(program, source_size_limit(),
+    if (!DaemonCaptureWarmNonRootStamps(program, SourceSizeLimit(),
                                         entry->non_root_stamps))
       return;
     entry->unique_probes = UniqueInputProbes(program);

@@ -50,8 +50,8 @@ void TestSourceLinks() {
   auto program = testing::CheckModule("");
   auto& unit = *program.units.front();
   Source source;
-  source.text = "root root.leaf Pair<Item<u8>>.make()";
-  source.path = "edit.agni";
+  source.m_Text = "root root.leaf Pair<Item<u8>>.make()";
+  source.m_Path = "edit.agni";
   BindingScopes scopes;
   BodySymbols symbols(program, unit, source, scopes);
   EditorLinks links(program, unit, source, scopes, symbols);
@@ -68,14 +68,14 @@ void TestSourceLinks() {
       "wrong root lookup");
   links.IndexName(root);
   Require(index.references.size() == 2 &&
-              index.references.back().file == source.path &&
-              index.references.back().span.start == 5 &&
+              index.references.back().file == source.m_Path &&
+              index.references.back().span.m_Start == 5 &&
               index.references.back().span.end == 9 &&
-              index.references.back().declaration.start == 0,
+              index.references.back().declaration.m_Start == 0,
           "expanded path linked the wrong local token");
-  const auto at = links.OnTypeMember({15, source.text.size()}, "make");
-  Require(at.start == source.text.find("make") && at.end == at.start + 4 &&
-              links.OnTypeMember({15, source.text.size()}, "mak").end == 0,
+  const auto at = links.OnTypeMember({15, source.m_Text.size()}, "make");
+  Require(at.m_Start == source.m_Text.find("make") && at.end == at.m_Start + 4 &&
+              links.OnTypeMember({15, source.m_Text.size()}, "mak").end == 0,
           "nested generic method path matched the wrong token");
   scopes.Pop();
   Require(!scopes.HasLocalRoot("root.leaf"),
@@ -86,8 +86,8 @@ void TestDerefLink() {
   auto program = testing::CheckModule("fn method(){}");
   auto& unit = *program.units.front();
   Source source;
-  source.text = "x.method()";
-  source.path = "edit.agni";
+  source.m_Text = "x.method()";
+  source.m_Path = "edit.agni";
   BindingScopes scopes;
   BodySymbols symbols(program, unit, source, scopes);
   EditorLinks links(program, unit, source, scopes, symbols);
@@ -100,7 +100,7 @@ void TestDerefLink() {
   program.lang_interfaces[static_cast<size_t>(LangItem::DerefMut)] = &write;
   Expr use;
   use.text = "method";
-  use.span = {0, source.text.size()};
+  use.span = {0, source.m_Text.size()};
   auto receiver = make_expr();
   receiver->span = {0, 1};
   receiver->type = Type{"u32"};
@@ -118,8 +118,8 @@ void TestDerefLink() {
   Require(index.references.empty(), "synthetic dereference recorded a call");
   links.IndexCall(use, bound, true);
   Require(index.references.size() == 1 &&
-              index.references[0].target == unit.source->path &&
-              index.references[0].span.start == 2 &&
+              index.references[0].target == unit.source->m_Path &&
+              index.references[0].span.m_Start == 2 &&
               index.references[0].deref_note.find("Read::deref") !=
                   std::string::npos,
           "bound method lost its target or implicit deref chain");

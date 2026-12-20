@@ -141,8 +141,8 @@ bool ApplyUnitFixups(HydrateContext& ctx, StdSnapshotHydration& hydration) {
     for (const auto& f : fx.value_requirements) {
       auto& site = *f.requirement;
       site.unit = resolve_unit(f.unit);
-      if (!site.unit || site.span.start >= site.span.end ||
-          site.span.end > site.unit->source->text.size()) {
+      if (!site.unit || site.span.m_Start >= site.span.end ||
+          site.span.end > site.unit->source->m_Text.size()) {
         return false;
       }
     }

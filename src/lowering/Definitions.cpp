@@ -125,7 +125,7 @@ void Backend::SelectSourceUnit(DefinitionState& state, size_t index)
         const auto& unit = *program.units[index];
         source = unit.source;
         const auto k_Path =
-            RemapSourcePath(unit.runtime_path.empty() ? source->path : unit.runtime_path, options.remap);
+            RemapSourcePath(unit.runtime_path.empty() ? source->m_Path : unit.runtime_path, options.remap);
         if (debug())
         {
             // File per module (H1.1): directory + name, both after remapping.

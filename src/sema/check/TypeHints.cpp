@@ -323,7 +323,7 @@ std::optional<Type> Checker::hint_uncached(const E& e) {
         if (aborted()) {
             return {};
         }
-        if (row->name == "sin_cos") {
+        if (row->m_Name == "sin_cos") {
             auto out = program.navigating ? Type::tuple({t, t})
                                           : MakeTuple(program, &unit, {t, t}, e->span);
             return aborted() ? std::nullopt : std::optional<Type>{std::move(out)};

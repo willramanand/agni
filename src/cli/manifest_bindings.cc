@@ -111,7 +111,7 @@ std::expected<cp::CImportLock, cp::Error> CImportLockRow(
         "PKG0001",
         "[c-import." + name +
             "] output was generated for another target; run " +
-            std::string(Agni::tool_name) +
+            std::string(Agni::k_ToolName) +
             (vendored ? " bind-c --vendor --target " : " build --target ") +
             std::string(target.name)));
   }
@@ -153,9 +153,9 @@ std::expected<cp::CImportLock, cp::Error> CImportLockRow(
     const auto bytes =
         Agni::ReadBounded(file, static_cast<size_t>(std::min<uint64_t>(
                                     Agni::bind_c::kHeaderMaxBytes, budget)));
-    if (bytes.status == Agni::BoundedRead::kOk) {
-      budget -= bytes.text.size();
-    } else if (bytes.status == Agni::BoundedRead::kTooLarge &&
+    if (bytes.m_Status == Agni::BoundedRead::Ok) {
+      budget -= bytes.m_Text.size();
+    } else if (bytes.m_Status == Agni::BoundedRead::TooLarge &&
                budget < Agni::bind_c::kHeaderMaxBytes) {
       return std::unexpected(cp::Error(
           "PKG0001",
@@ -163,12 +163,12 @@ std::expected<cp::CImportLock, cp::Error> CImportLockRow(
               std::to_string(kImportLockReadBudget >> 20) + " MiB in all"));
     }
     append(live, spelled,
-           bytes.status == Agni::BoundedRead::kOk
-               ? Agni::bind_c::TextDigest(bytes.text)
+           bytes.m_Status == Agni::BoundedRead::Ok
+               ? Agni::bind_c::TextDigest(bytes.m_Text)
                : std::string("unreadable"));
   }
   const auto bytes = Agni::ReadBounded(output, Agni::bind_c::kManifestMaxBytes);
-  if (bytes.status != Agni::BoundedRead::kOk) {
+  if (bytes.m_Status != Agni::BoundedRead::Ok) {
     return std::unexpected(cp::Error(
         "PKG0001", "[c-import." + name + "] output is unreadable or too large"));
   }
@@ -176,7 +176,7 @@ std::expected<cp::CImportLock, cp::Error> CImportLockRow(
       name,
       target.name,
       Agni::HashHex(source == LockRowSource::kCached ? live : recorded),
-      Agni::bind_c::TextDigest(bytes.text),
+      Agni::bind_c::TextDigest(bytes.m_Text),
       manifest->generator,
       ""};
   row.vendored = vendored;
@@ -248,7 +248,7 @@ std::expected<void, cp::Error> ManifestBindings::Generate(
       if (!fs::is_regular_file(vendored, ec)) {
         return std::unexpected(cp::Error(
             "PKG0002", "[c-import." + name + "] is not vendored; run " +
-                           std::string(Agni::tool_name) + " bind-c --vendor"));
+                           std::string(Agni::k_ToolName) + " bind-c --vendor"));
       }
       auto row = CImportLockRow(package, name, import, target, vendored,
                                 LockRowSource::kVendored);
@@ -261,7 +261,7 @@ std::expected<void, cp::Error> ManifestBindings::Generate(
                   << "] was vendored before the options check; its [c-import] "
                      "options "
                      "are not checked (re-run "
-                  << Agni::tool_name << " bind-c --vendor)\n";
+                  << Agni::k_ToolName << " bind-c --vendor)\n";
       }
       if (const auto& stale = rows.back().stale; !stale.empty() && !locked) {
         // D-CI1-1: no libclang on this path (D792), so nothing is regenerated;
@@ -272,7 +272,7 @@ std::expected<void, cp::Error> ManifestBindings::Generate(
                                          : "] a header changed")
                   << " since it was vendored; the build uses vendor/c-import "
                      "as it is (run "
-                  << Agni::tool_name << " bind-c --vendor)\n";
+                  << Agni::k_ToolName << " bind-c --vendor)\n";
       }
       continue;
     }

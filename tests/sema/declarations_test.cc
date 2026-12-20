@@ -48,9 +48,9 @@ void Reject(std::string_view module_name, bool shipped, std::string_view body,
             std::string_view code, std::string_view message, size_t start,
             size_t end) {
   const auto program = CheckModule(body, true, module_name, shipped);
-  const auto& error = program.units[0]->source->diagnostics.at(0);
-  Require(error.code == code && error.message == message &&
-              error.span.start == start && error.span.end == end,
+  const auto& error = program.units[0]->source->m_Diagnostics.at(0);
+  Require(error.m_Code == code && error.m_Message == message &&
+              error.m_Span.m_Start == start && error.m_Span.end == end,
           "declaration diagnostic changed");
 }
 void TestRootReplacement() {
@@ -63,11 +63,11 @@ void TestRootReplacement() {
   bool needs_full = false;
   ClearThreadBail();
   recheck_root(program, false, needs_full);
-  if (HasThreadBail() || !program.units[0]->source->diagnostics.empty()) {
+  if (HasThreadBail() || !program.units[0]->source->m_Diagnostics.empty()) {
     ClearThreadBail();
     throw std::runtime_error("unchanged contract rejected on root replacement");
   }
-  Require(!needs_full && program.units[0]->source->diagnostics.empty(),
+  Require(!needs_full && program.units[0]->source->m_Diagnostics.empty(),
           "contract replacement required a fallback");
   Require(program.contract_role(retired->module.functions.at(0)) ==
                   ContractRole::None &&

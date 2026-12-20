@@ -110,7 +110,7 @@ SemaBailKind RejectExplicitOwnerArgs(Program& program, Unit& unit) {
     }
     return FailNonThrowing(*unit.source, "E0419", message, written.span);
   }
-  return SemaBailKind::kNone;
+  return SemaBailKind::None;
 }
 void BindConformanceStatements(Program& program, Unit& unit,
                                DeclarationRecovery& recovery) {
@@ -138,7 +138,7 @@ void BindConformanceStatements(Program& program, Unit& unit,
     recovery.Check(source, decl, [&]() -> SemaBailKind {
       const std::string path = decl.interface_type.name;
       if (decl.negated || IsMarkerOverride(unit, decl)) {
-        return SemaBailKind::kNone;  // H4.1 / LC3 / LC6: capability override or opt-out
+        return SemaBailKind::None;  // H4.1 / LC3 / LC6: capability override or opt-out
       }
       if (path == "Plain" &&
           !FindWrittenInterface(program, unit, decl.interface_type)) {
@@ -240,7 +240,7 @@ void BindConformanceStatements(Program& program, Unit& unit,
       decl.statement_record = module.statement_records.size();
       module.statement_records.push_back(std::move(impl));
       made.emplace_back(target, *decl.statement_record);
-      return SemaBailKind::kNone;
+      return SemaBailKind::None;
     });
     if (decl.poisoned) {
       failed.insert(target);

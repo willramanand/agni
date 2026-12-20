@@ -44,8 +44,8 @@ bool ModuleLoader::ResolveRequest(Unit& unit, const Import& import,
   result.logical_name = name;
   result.module_root = root_;
   if (source_plan_) {
-    const auto& owner = source_plan_->packages.at(unit.package_id);
-    result.module_root = owner.source_root;
+    const auto& owner = source_plan_->m_Packages.at(unit.package_id);
+    result.module_root = owner.m_SourceRoot;
     const auto dot = name.find('.');
     const auto alias = name.substr(0, dot);
     auto local = name;
@@ -53,7 +53,7 @@ bool ModuleLoader::ResolveRequest(Unit& unit, const Import& import,
     // The LSP workspace entry (partial load) imports every local module by its
     // logical name: a local module spelled like a dependency alias is that
     // local module, not the dependency, or it would never be indexed.
-    auto found = owner.dependencies.find(alias);
+    auto found = owner.m_Dependencies.find(alias);
     // One probe of the local path per import: a second one would log a
     // duplicate inputs_log entry that every reuse check (analysis_session.cpp)
     // answers again.
@@ -70,17 +70,17 @@ bool ModuleLoader::ResolveRequest(Unit& unit, const Import& import,
       exists = *local_exists;
       return true;
     };
-    if (found != owner.dependencies.end() && partial_ &&
+    if (found != owner.m_Dependencies.end() && partial_ &&
         unit.source == &entry_) {
       bool exists = false;
       if (!local_probe(exists)) {
         return false;
       }
       if (exists) {
-        found = owner.dependencies.end();
+        found = owner.m_Dependencies.end();
       }
     }
-    if (found != owner.dependencies.end()) {
+    if (found != owner.m_Dependencies.end()) {
       bool exists = false;
       if (!local_probe(exists)) {
         return false;
@@ -93,12 +93,12 @@ bool ModuleLoader::ResolveRequest(Unit& unit, const Import& import,
         return false;
       }
       result.package_id = found->second;
-      const auto& target = source_plan_->packages.at(result.package_id);
-      result.module_root = target.source_root;
+      const auto& target = source_plan_->m_Packages.at(result.package_id);
+      result.module_root = target.m_SourceRoot;
       result.package_entry = dot == std::string::npos;
       if (result.package_entry) {
-        result.path = target.entry;
-        result.allowed_root = target.root;
+        result.path = target.m_Entry;
+        result.allowed_root = target.m_Root;
       } else {
         result.logical_name = name.substr(dot + 1);
       }
@@ -156,7 +156,7 @@ bool ModuleLoader::ShippedStdEntry(const std::string& name) {
     return false;
   }
   std::error_code error;
-  const auto path = WeaklyCanonicalPath(fs::path(entry_.path), error);
+  const auto path = WeaklyCanonicalPath(fs::path(entry_.m_Path), error);
   return !error && WithinRoot(path, StdRoot());
 }
 
@@ -218,9 +218,9 @@ std::optional<SourceOrigin::DiskStamp> ModuleLoader::DiskStamp(
     const fs::path& path) {
   std::error_code error;
   SourceOrigin::DiskStamp stamp;
-  stamp.size = fs::file_size(path, error);
+  stamp.m_Size = fs::file_size(path, error);
   if (!error) {
-    stamp.time = fs::last_write_time(path, error);
+    stamp.m_Time = fs::last_write_time(path, error);
   }
   return error ? std::nullopt : std::optional{stamp};
 }
@@ -284,26 +284,26 @@ bool ModuleLoader::BuildRequestIfValid(const std::string& pkg_id,
   result.logical_name = name;
   result.module_root = root_;
   if (source_plan_) {
-    const auto& owner = source_plan_->packages.at(pkg_id);
-    result.module_root = owner.source_root;
+    const auto& owner = source_plan_->m_Packages.at(pkg_id);
+    result.module_root = owner.m_SourceRoot;
     const auto dot = name.find('.');
     const auto alias = name.substr(0, dot);
     auto local = name;
     std::replace(local.begin(), local.end(), '.', '/');
-    if (auto found = owner.dependencies.find(alias);
-        found != owner.dependencies.end()) {
+    if (auto found = owner.m_Dependencies.find(alias);
+        found != owner.m_Dependencies.end()) {
       std::error_code ec;
       if (ProbePath(result.module_root / (local + ".agni"), ec) || ec ||
           names_.contains(pkg_id + '.' + name)) {
         return false;
       }
       result.package_id = found->second;
-      const auto& target = source_plan_->packages.at(result.package_id);
-      result.module_root = target.source_root;
+      const auto& target = source_plan_->m_Packages.at(result.package_id);
+      result.module_root = target.m_SourceRoot;
       result.package_entry = dot == std::string::npos;
       if (result.package_entry) {
-        result.path = target.entry;
-        result.allowed_root = target.root;
+        result.path = target.m_Entry;
+        result.allowed_root = target.m_Root;
       } else {
         result.logical_name = name.substr(dot + 1);
       }

@@ -34,23 +34,23 @@ const std::string* Server::UnitText(const Analysis& analysis,
                                     const std::string& file) const {
   if (analysis.program) {
     for (const auto& unit : analysis.program->units) {
-      if (unit->source->path == file) {
-        return &unit->source->text;
+      if (unit->source->m_Path == file) {
+        return &unit->source->m_Text;
       }
     }
   }
-  if (analysis.source && analysis.source->path == file) {
-    return &analysis.source->text;
+  if (analysis.source && analysis.source->m_Path == file) {
+    return &analysis.source->m_Text;
   }
   return nullptr;
 }
 Json Server::LocationJson(const Analysis& analysis, const Location& where,
                           LocationLines* indices) const {
   Json range;
-  if (const auto* text = UnitText(analysis, where.file)) {
-    range = indices ? indices->try_emplace(where.file, *text)
-                          .first->second.Range(where.bytes, utf8_)
-                    : LineIndex(*text).Range(where.bytes, utf8_);
+  if (const auto* text = UnitText(analysis, where.m_File)) {
+    range = indices ? indices->try_emplace(where.m_File, *text)
+                          .first->second.Range(where.m_Bytes, utf8_)
+                    : LineIndex(*text).Range(where.m_Bytes, utf8_);
   } else {
     auto point = [](std::pair<size_t, size_t> at) {
       return Json::Object()
@@ -60,11 +60,11 @@ Json Server::LocationJson(const Analysis& analysis, const Location& where,
                                 at.second ? at.second - 1 : 0)));
     };
     range = Json::Object()
-                .Set("start", point(where.start))
+                .Set("start", point(where.m_Start))
                 .Set("end", point(where.end));
   }
-  auto key = PathKey(where.file);
-  auto uri = PathUri(fs::path(where.file));
+  auto key = PathKey(where.m_File);
+  auto uri = PathUri(fs::path(where.m_File));
   if (auto found = documents_.find(key); found != documents_.end()) {
     uri = found->second.uri;
   }
@@ -142,24 +142,24 @@ Json Server::Diagnostics(const Analysis& analysis) const {
   // Many origins can share a source file. Index it once per publication.
   LocationLines indices;
   const auto& lines =
-      indices.try_emplace(source.path, source.text).first->second;
+      indices.try_emplace(source.m_Path, source.m_Text).first->second;
   auto diagnostics = Json::Array();
   std::optional<std::string>
       manual;  // looked up once, on the first indexed code
-  for (const auto& diagnostic : source.diagnostics) {
+  for (const auto& diagnostic : source.m_Diagnostics) {
     const auto where =
-        diagnostic.location.value_or(source.locate(diagnostic.span));
+        diagnostic.m_Location.value_or(source.Locate(diagnostic.m_Span));
     auto item = Json::Object();
     // A conservative rejection needs its qualification even when the client
     // cannot display origins. Keep legacy wording on unrelated diagnostics.
     const bool show_details =
-        diagnostic.facts &&
-        (origin_locations_ || diagnostic.facts->kind != "proven" ||
-         diagnostic.code == diagnostic_rules::live_shared.code ||
-         diagnostic.facts->rule == diagnostic_rules::ambiguous_closure.name);
+        diagnostic.m_Facts &&
+        (origin_locations_ || diagnostic.m_Facts->m_Kind != "proven" ||
+         diagnostic.m_Code == diagnostic_rules::live_shared.code ||
+         diagnostic.m_Facts->m_Rule == diagnostic_rules::ambiguous_closure.name);
     const auto summary = show_details
                              ? diagnostic_rules::human_summary(diagnostic)
-                             : user_text(diagnostic.message);
+                             : UserText(diagnostic.m_Message);
     auto message = summary;
     if (show_details) {
       diagnostic_rules::for_each_help(diagnostic, [&](const std::string& note) {
@@ -168,22 +168,22 @@ Json Server::Diagnostics(const Analysis& analysis) const {
       });
     }
     auto related = Json::Array();
-    if (where.file == source.path ||
-        PathKey(where.file) == PathKey(source.path)) {
-      item.Set("range", lines.Range(diagnostic.span, utf8_));
+    if (where.m_File == source.m_Path ||
+        PathKey(where.m_File) == PathKey(source.m_Path)) {
+      item.Set("range", lines.Range(diagnostic.m_Span, utf8_));
     } else {
       item.Set("range",
-               lines.Range(ForeignAnchor(analysis, where.file), utf8_));
-      if (const auto* reason = Refusal(where.file)) {
-        message = "imported module " + where.file +
+               lines.Range(ForeignAnchor(analysis, where.m_File), utf8_));
+      if (const auto* reason = Refusal(where.m_File)) {
+        message = "imported module " + where.m_File +
                   " is open with editor analysis disabled: " + *reason;
       } else {
         std::string prefix = "in ";
-        prefix += where.file;
+        prefix += where.m_File;
         prefix += ':';
-        prefix += std::to_string(where.start.first);
+        prefix += std::to_string(where.m_Start.first);
         prefix += ':';
-        prefix += std::to_string(where.start.second);
+        prefix += std::to_string(where.m_Start.second);
         prefix += ": ";
         message.insert(0, prefix);
       }
@@ -197,21 +197,21 @@ Json Server::Diagnostics(const Analysis& analysis) const {
           related.Push(
               Json::Object()
                   .Set("location", LocationJson(analysis, at, &indices))
-                  .Set("message", Json::String(user_text(note))));
+                  .Set("message", Json::String(UserText(note))));
         });
     item.Set("severity", Json::Number(1))
-        .Set("code", Json::String(diagnostic.code))
-        .Set("source", Json::String(std::string(tool_name)))
+        .Set("code", Json::String(diagnostic.m_Code))
+        .Set("source", Json::String(std::string(k_ToolName)))
         .Set("message", Json::String(message));
     if (!related.Items().empty()) {
       item.Set("relatedInformation", std::move(related));
     }
     // D344: only for a client that reads codeDescription.
     if (const auto explanation = code_descriptions_
-                                     ? explain_diagnostic(diagnostic.code)
+                                     ? explain_diagnostic(diagnostic.m_Code)
                                      : std::nullopt) {
       if (!manual) {
-        manual = ManualUri(source.path);
+        manual = ManualUri(source.m_Path);
       }
       if (!manual->empty()) {  // D264: the chapter section that shows the code,
                                // else the index
@@ -224,27 +224,27 @@ Json Server::Diagnostics(const Analysis& analysis) const {
     diagnostics.Push(std::move(item));
   }
   for (const auto& warning :
-       source.warnings) {  // D347: own-file doc checks, warning severity
+       source.m_Warnings) {  // D347: own-file doc checks, warning severity
     auto item =
         Json::Object()
-            .Set("range", lines.Range(warning.span, utf8_))
+            .Set("range", lines.Range(warning.m_Span, utf8_))
             .Set("severity",
-                 Json::Number(warning.lint_level == LintLevel::Info    ? 3
-                              : warning.lint_level >= LintLevel::Error ? 1
+                 Json::Number(warning.m_LintLevel == LintLevel::Info    ? 3
+                              : warning.m_LintLevel >= LintLevel::Error ? 1
                                                                        : 2))
-            .Set("code", Json::String(warning.code))
-            .Set("source", Json::String(std::string(tool_name)))
-            .Set("message", Json::String(user_text(warning.message)));
-    if (warning.code == diagnostic_rules::deprecated_use.code) {
+            .Set("code", Json::String(warning.m_Code))
+            .Set("source", Json::String(std::string(k_ToolName)))
+            .Set("message", Json::String(UserText(warning.m_Message)));
+    if (warning.m_Code == diagnostic_rules::deprecated_use.code) {
       item.Set("tags", Json::Array().Push(Json::Number(2)));
     }
     // D348: doc warnings link their manual section like errors do (W07xx /
     // E07xx indexed).
     if (const auto explanation = code_descriptions_
-                                     ? explain_diagnostic(warning.code)
+                                     ? explain_diagnostic(warning.m_Code)
                                      : std::nullopt) {
       if (!manual) {
-        manual = ManualUri(source.path);
+        manual = ManualUri(source.m_Path);
       }
       if (!manual->empty()) {
         item.Set(
@@ -260,7 +260,7 @@ Json Server::Diagnostics(const Analysis& analysis) const {
                          .Set("range", lines.Range({0, 0}, utf8_))
                          .Set("severity", Json::Number(2))
                          .Set("code", Json::String("project-context"))
-                         .Set("source", Json::String(std::string(tool_name)))
+                         .Set("source", Json::String(std::string(k_ToolName)))
                          .Set("message", Json::String(analysis.context_note)));
   }
   // D361: a standalone file under a workspace folder whose module name
@@ -269,14 +269,14 @@ Json Server::Diagnostics(const Analysis& analysis) const {
   // directory outside its packages' source roots.
   if (!analysis.spellings && !folders_.empty() &&
       (analysis.context_note.empty() || analysis.outside_roots)) {
-    const auto path = NormalizeProjectPath(fs::path(source.path));
+    const auto path = NormalizeProjectPath(fs::path(source.m_Path));
     if (UnderFolders(path, folders_) && analysis.outside_roots) {
       diagnostics.Push(
           Json::Object()
               .Set("range", lines.Range({0, 0}, utf8_))
               .Set("severity", Json::Number(2))
               .Set("code", Json::String("workspace-index"))
-              .Set("source", Json::String(std::string(tool_name)))
+              .Set("source", Json::String(std::string(k_ToolName)))
               .Set("message",
                    Json::String(
                        "file is under a package manifest's directory but "
@@ -286,13 +286,13 @@ Json Server::Diagnostics(const Analysis& analysis) const {
                        "file "
                        "out")));
     } else if (UnderFolders(path, folders_)) {
-      if (const auto bad = ResolveModulePath(source.text, path).mismatch) {
+      if (const auto bad = ResolveModulePath(source.m_Text, path).mismatch) {
         diagnostics.Push(
             Json::Object()
                 .Set("range", lines.Range(*bad, utf8_))
                 .Set("severity", Json::Number(2))
                 .Set("code", Json::String("workspace-index"))
-                .Set("source", Json::String(std::string(tool_name)))
+                .Set("source", Json::String(std::string(k_ToolName)))
                 .Set("message",
                      Json::String(
                          "module name does not match the file's path, so the "
@@ -306,7 +306,7 @@ Json Server::Diagnostics(const Analysis& analysis) const {
                          .Set("range", lines.Range(span, utf8_))
                          .Set("severity", Json::Number(4))
                          .Set("code", Json::String("inactive-target"))
-                         .Set("source", Json::String(std::string(tool_name)))
+                         .Set("source", Json::String(std::string(k_ToolName)))
                          .Set("message", Json::String("inactive for target '" +
                                                       analysis.target + "'"))
                          .Set("tags", Json::Array().Push(Json::Number(1))));
@@ -321,21 +321,21 @@ std::optional<std::pair<Span, std::string>> Server::DiagnosticHover(
   const auto& source = *analysis.source;
   if (!analysis.explained_spans) {
     std::vector<IntervalIndex::Entry> entries;
-    for (size_t i = 0; i < source.diagnostics.size(); ++i) {
-      const auto& diagnostic = source.diagnostics[i];
+    for (size_t i = 0; i < source.m_Diagnostics.size(); ++i) {
+      const auto& diagnostic = source.m_Diagnostics[i];
       const auto& file =
-          diagnostic.location ? diagnostic.location->file : source.path;
-      if ((file == source.path || PathKey(file) == PathKey(source.path)) &&
-          explain_diagnostic(diagnostic.code)) {
-        entries.push_back({diagnostic.span.start, diagnostic.span.end, i});
+          diagnostic.m_Location ? diagnostic.m_Location->m_File : source.m_Path;
+      if ((file == source.m_Path || PathKey(file) == PathKey(source.m_Path)) &&
+          explain_diagnostic(diagnostic.m_Code)) {
+        entries.push_back({diagnostic.m_Span.m_Start, diagnostic.m_Span.end, i});
       }
     }
     // D348: the open file's doc warnings explain too (ids after the errors').
-    for (size_t i = 0; i < source.warnings.size(); ++i) {
-      const auto& warning = source.warnings[i];
-      if (explain_diagnostic(warning.code)) {
-        entries.push_back({warning.span.start, warning.span.end,
-                           source.diagnostics.size() + i});
+    for (size_t i = 0; i < source.m_Warnings.size(); ++i) {
+      const auto& warning = source.m_Warnings[i];
+      if (explain_diagnostic(warning.m_Code)) {
+        entries.push_back({warning.m_Span.m_Start, warning.m_Span.end,
+                           source.m_Diagnostics.size() + i});
       }
     }
     analysis.explained_spans.emplace(std::move(entries));
@@ -346,14 +346,14 @@ std::optional<std::pair<Span, std::string>> Server::DiagnosticHover(
   }
   // D353: an error wins over a doc warning by severity, not by id order.
   const auto id = LowestRank(
-      ids, [&](size_t hit) { return hit < source.diagnostics.size() ? 1 : 2; });
+      ids, [&](size_t hit) { return hit < source.m_Diagnostics.size() ? 1 : 2; });
   const auto& diagnostic =
-      id < source.diagnostics.size()
-          ? source.diagnostics[id]
-          : source.warnings[id - source.diagnostics.size()];
-  return std::pair{diagnostic.span,
-                   explain_markdown(*explain_diagnostic(diagnostic.code),
-                                    ManualUri(source.path))};
+      id < source.m_Diagnostics.size()
+          ? source.m_Diagnostics[id]
+          : source.m_Warnings[id - source.m_Diagnostics.size()];
+  return std::pair{diagnostic.m_Span,
+                   explain_markdown(*explain_diagnostic(diagnostic.m_Code),
+                                    ManualUri(source.m_Path))};
 }
 void Server::Publish(Document& document) {
   if (!document.analysis || document.analysis->version != document.version ||
@@ -383,7 +383,7 @@ void Server::PublishRefused(Document& document) {
                             LineIndex(document.text).Range({0, 0}, utf8_))
                        .Set("severity", Json::Number(1))
                        .Set("code", Json::String("E0002"))
-                       .Set("source", Json::String(std::string(tool_name)))
+                       .Set("source", Json::String(std::string(k_ToolName)))
                        .Set("message", Json::String(document.refused))))));
 }
 }  // namespace Agni::lsp

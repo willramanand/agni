@@ -25,18 +25,18 @@ void CheckPrefix(std::string_view fragment, std::string_view code = {},
   ClearThreadBail();
   check(program, false);
   const auto& source = *program.units.at(0)->source;
-  const bool stopped = !source.diagnostics.empty();
+  const bool stopped = !source.m_Diagnostics.empty();
   ClearThreadBail();
   Require(
       program.type_parameters == nullptr && program.checking_unit == nullptr,
       "leaked declaration or unit scope");
-  Require(source.warnings.empty(), "unexpected prefix warning");
+  Require(source.m_Warnings.empty(), "unexpected prefix warning");
   Require(stopped == !code.empty() &&
-              source.diagnostics.size() == (stopped ? 1u : 0u),
+              source.m_Diagnostics.size() == (stopped ? 1u : 0u),
           "wrong number of prefix diagnostics");
   if (stopped) {
-    const auto& diag = source.diagnostics.front();
-    Require(diag.code == code && diag.span.start == start,
+    const auto& diag = source.m_Diagnostics.front();
+    Require(diag.m_Code == code && diag.m_Span.m_Start == start,
             "wrong signature diagnostic or position");
   }
 }

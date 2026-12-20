@@ -188,12 +188,12 @@ std::expected<void, Error> require_clean_config_git(const Scratch& where) {
     if (!output) {
         return git_error("PKG0002", "git could not run: " + output.error());
     }
-    const auto version = parse_git_version(output->out);
-    if (output->exit_code != 0 || !version || *version < std::pair<unsigned, unsigned>{2, 32}) {
+    const auto version = parse_git_version(output->m_Out);
+    if (output->m_ExitCode != 0 || !version || *version < std::pair<unsigned, unsigned>{2, 32}) {
         return git_error("PKG0002",
                          "git dependencies need git 2.32 or newer (an older git ignores "
                          "GIT_CONFIG_GLOBAL and would read your global git config); found: " +
-                             shown(output->out.substr(0, output->out.find('\n'))));
+                             shown(output->m_Out.substr(0, output->m_Out.find('\n'))));
     }
     checked.emplace(*program, true);
     return {};
@@ -348,10 +348,10 @@ std::expected<Scratch, Error> create_git_scratch(const fs::path& cache, const st
     if (!init) {
         return std::unexpected(init.error());
     }
-    if (init->exit_code != 0) {
+    if (init->m_ExitCode != 0) {
         return git_error("PKG0002", "git dependency init failed (exit " +
-                                        std::to_string(init->exit_code) +
-                                        "): " + shown(init->err));
+                                        std::to_string(init->m_ExitCode) +
+                                        "): " + shown(init->m_Err));
     }
     cleanup.release();
     return where;
@@ -371,7 +371,7 @@ std::expected<void, Error> check_fetch_allowed(const std::string& url, GitFetch 
     }
     if (fetch == GitFetch::unprepared) {
         return git_error("PKG0007", "dependencies are not prepared; run " +
-                                        std::string(tool_name) +
+                                        std::string(k_ToolName) +
                                         " fetch explicitly before checking");
     }
     return {};

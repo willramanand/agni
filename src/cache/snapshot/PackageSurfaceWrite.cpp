@@ -341,7 +341,7 @@ void PkgReachState::MarkExpr(const Expr& e) {
       }
     }
   }
-  if (!e.link_name.empty()) {
+  if (!e.link_name.Empty()) {
     if (const auto fit = fns_by_link.find(e.link_name);
         fit != fns_by_link.end()) {
       MarkFn(fit->second.first, fit->second.second);

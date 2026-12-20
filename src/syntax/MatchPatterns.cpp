@@ -22,7 +22,7 @@ std::vector<MatchValuePattern> Parser::ParseValuePatterns() {
   }
   do {
     MatchValuePattern pattern;
-    pattern.span.start = Peek().span.start;
+    pattern.span.m_Start = Peek().span.m_Start;
     pattern.low = ParsePatternLiteral();
     if (stopped_) {
       return {};
@@ -62,7 +62,7 @@ std::shared_ptr<MatchPattern> Parser::ParseMatchPattern(
   }
   if (At("-") || Peek().kind == Token::kNumber || Peek().kind == Token::kChar) {
     p->kind = MatchPattern::Kind::Value;
-    p->span.start = Peek().span.start;
+    p->span.m_Start = Peek().span.m_Start;
     p->values = ParseValuePatterns();
     if (stopped_) {
       return nullptr;
@@ -79,7 +79,7 @@ std::shared_ptr<MatchPattern> Parser::ParseMatchPattern(
     Mark(opening, SyntaxLayout::kList);
     if (At(")")) {
       Fail("E0003", "a tuple pattern needs at least 2 elements",
-           Span{opening.span.start, Peek().span.end});
+           Span{opening.span.m_Start, Peek().span.end});
       return nullptr;
     }
     while (!At(")")) {
@@ -107,7 +107,7 @@ std::shared_ptr<MatchPattern> Parser::ParseMatchPattern(
     if (stopped_) {
       return nullptr;
     }
-    p->span = {opening.span.start, closing.span.end};
+    p->span = {opening.span.m_Start, closing.span.end};
     if (p->arity == 0) {
       Fail("E0003", "expected a match pattern instead of '(..)'", p->span);
       return nullptr;
@@ -123,7 +123,7 @@ std::shared_ptr<MatchPattern> Parser::ParseMatchPattern(
   }
   if (At("{") || TypedStructPatternFollows()) {
     p->kind = MatchPattern::Kind::Struct;
-    p->span.start = Peek().span.start;
+    p->span.m_Start = Peek().span.m_Start;
     if (!At("{")) {
       p->struct_type = ParseType();
       if (stopped_) {
@@ -183,7 +183,7 @@ std::shared_ptr<MatchPattern> Parser::ParseMatchPattern(
     // field.
     p->kind = MatchPattern::Kind::Variant;
     const auto word = Take();
-    p->span.start = word.span.start;
+    p->span.m_Start = word.span.m_Start;
     p->name = word.text;
     auto lparen = Need("(");
     if (stopped_) {
@@ -213,7 +213,7 @@ std::shared_ptr<MatchPattern> Parser::ParseMatchPattern(
       return nullptr;
     }
     Mark(dot, SyntaxLayout::kPrefix);
-    p->span.start = dot.span.start;
+    p->span.m_Start = dot.span.m_Start;
     const auto name = ParseIdentifier();
     if (stopped_) {
       return nullptr;
@@ -277,7 +277,7 @@ std::shared_ptr<MatchPattern> Parser::ParseMatchPattern(
 
 template <typename Target>
 void Parser::ParseVariantArmPattern(Target& out) {
-  out.span.start = Peek().span.start;
+  out.span.m_Start = Peek().span.m_Start;
   if (At("ok") || At("err")) {
     out.positional = true;
     out.variant = '.' + Take().text;
@@ -466,7 +466,7 @@ E Parser::ParsePatternLiteral() {
   if (stopped_) {
     return {};
   }
-  auto start = Peek().span.start;
+  auto start = Peek().span.m_Start;
   bool negative = Eat("-");
   auto t = Take();
   if (t.kind != Token::kNumber && t.kind != Token::kChar) {
@@ -487,7 +487,7 @@ E Parser::ParsePatternLiteral() {
   if (t.kind == Token::kChar) {
     value->literal =
         t.text.front() == 'b' ? Expr::Literal::Byte : Expr::Literal::Char;
-    size_t at = t.span.start;
+    size_t at = t.span.m_Start;
     uint32_t ch = 0;
     if (!TryScanCharLiteral(source_, at, ch)) {
       stopped_ = true;

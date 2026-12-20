@@ -104,7 +104,7 @@ std::string FormatReachMap(const Digest& secret, const SummaryReachMap& map) {
   std::vector<std::string> unit_keys;
   unit_keys.reserve(map.units.size());
   for (const auto& [k, _] : map.units) {
-    if (k.size() == kHashSize) {
+    if (k.size() == k_HashSize) {
       unit_keys.push_back(k);
     }
   }
@@ -112,7 +112,7 @@ std::string FormatReachMap(const Digest& secret, const SummaryReachMap& map) {
   std::string body;
   for (const auto& k : unit_keys) {
     Digest pred{};
-    std::memcpy(pred.data(), k.data(), kHashSize);
+    std::memcpy(pred.data(), k.data(), k_HashSize);
     const auto& fn_map = map.units.at(k);
     std::vector<const SummaryFunctionReach*> entries;
     entries.reserve(fn_map.size());
@@ -388,10 +388,10 @@ std::optional<SummaryFile> StdlibCache::LoadSummaries(
     return std::nullopt;
   }
   const auto read = ReadBounded(file, kStdCacheMaxSummaryBytes);
-  if (read.status != BoundedRead::kOk) {
+  if (read.m_Status != BoundedRead::Ok) {
     return std::nullopt;
   }
-  auto parsed = ParseSummaries(secret_, read.text, kStdCacheMaxSummaryBytes);
+  auto parsed = ParseSummaries(secret_, read.m_Text, kStdCacheMaxSummaryBytes);
   if (parsed) {
     TouchMtimeBestEffort(file);
     DaemonStoreSummaryFile(file, secret_, *parsed);
@@ -416,11 +416,11 @@ std::optional<SummaryReachMap> StdlibCache::LoadReach(
     return std::nullopt;
   }
   const auto read = ReadBounded(file, kStdCacheMaxSummaryBytes);
-  if (read.status != BoundedRead::kOk) {
+  if (read.m_Status != BoundedRead::Ok) {
     return std::nullopt;
   }
   auto parsed =
-      ParseSummaryReach(secret_, read.text, kStdCacheMaxSummaryBytes);
+      ParseSummaryReach(secret_, read.m_Text, kStdCacheMaxSummaryBytes);
   if (parsed) {
     TouchMtimeBestEffort(file);
     DaemonStoreSummaryReach(file, secret_, *parsed);
@@ -504,8 +504,8 @@ void StdlibCache::PublishSummaries(
     bool reach_same = false;
     if (fs::is_regular_file(fs::symlink_status(rpath, ec)) && !ec) {
       const auto cur_reach = ReadBounded(rpath, reach_text.size() + 1);
-      reach_same = cur_reach.status == BoundedRead::kOk &&
-                   cur_reach.text == reach_text;
+      reach_same = cur_reach.m_Status == BoundedRead::Ok &&
+                   cur_reach.m_Text == reach_text;
     }
     if (!reach_same) {
       updated = WriteAndPublishBestEffort(rpath, reach_text) || updated;
@@ -515,7 +515,7 @@ void StdlibCache::PublishSummaries(
     if (fs::is_regular_file(fs::symlink_status(spath, ec)) && !ec) {
       const auto cur_sum = ReadBounded(spath, sum_text.size() + 1);
       sum_same =
-          cur_sum.status == BoundedRead::kOk && cur_sum.text == sum_text;
+          cur_sum.m_Status == BoundedRead::Ok && cur_sum.m_Text == sum_text;
     }
     if (!sum_same) {
       updated = WriteAndPublishBestEffort(spath, sum_text) || updated;

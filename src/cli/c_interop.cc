@@ -280,7 +280,7 @@ std::expected<cp::CImportLock, cp::Error> CInteropLockRow(
   }
   const auto bytes =
       Agni::ReadBounded(cx_path, Agni::bind_c::kManifestMaxBytes);
-  if (bytes.status != Agni::BoundedRead::kOk) {
+  if (bytes.m_Status != Agni::BoundedRead::Ok) {
     return std::unexpected(
         cp::Error("PKG0001",
                   "[c-interop] cached module unreadable or too large: " +
@@ -290,7 +290,7 @@ std::expected<cp::CImportLock, cp::Error> CInteropLockRow(
       lock_name,
       target.name,
       Agni::HashHex(recorded),
-      Agni::bind_c::TextDigest(bytes.text),
+      Agni::bind_c::TextDigest(bytes.m_Text),
       manifest.generator,
       "",
   };
@@ -383,10 +383,10 @@ PackageBindings::Scan() const {
       return;
     }
     const auto read = Agni::ReadBounded(cx_file, size_t{16} * 1024 * 1024);
-    if (read.status != Agni::BoundedRead::kOk) {
+    if (read.m_Status != Agni::BoundedRead::Ok) {
       return;
     }
-    ScanCImports(cx_file, read.text, cfg, scanned_sites);
+    ScanCImports(cx_file, read.m_Text, cfg, scanned_sites);
   };
   std::error_code dir_ec;
   if (!pkg.source_root.empty() && fs::is_directory(pkg.source_root, dir_ec)) {
@@ -517,7 +517,7 @@ std::expected<void, cp::Error> PackageBindings::Bind(
     std::string mwhy;
     const auto man = Agni::bind_c::ReadManifest(vend_man, mwhy);
     const auto cxb = Agni::ReadBounded(vend_cx, Agni::bind_c::kHeaderMaxBytes);
-    if (!man || cxb.status != Agni::BoundedRead::kOk) {
+    if (!man || cxb.m_Status != Agni::BoundedRead::Ok) {
       return std::unexpected(
           cp::Error("PKG0002", "vendored [c-interop] module '" + job.module +
                                    "' is missing or unreadable"));
@@ -550,7 +550,7 @@ std::expected<void, cp::Error> PackageBindings::Bind(
           "PKG0007",
           "[c-interop] binding for '" + job.header_spec +
               "' is missing or drifted from cached headers/lock; run " +
-              std::string(Agni::tool_name) + " build without --locked"));
+              std::string(Agni::k_ToolName) + " build without --locked"));
     }
   } else {
     fs::create_directories(cache_dir, ec);
@@ -623,9 +623,9 @@ std::expected<void, cp::Error> PackageBindings::Bind(
     }
     const auto man_bytes = Agni::ReadBounded(hit->paths.manifest_path,
                                              Agni::bind_c::kManifestMaxBytes);
-    if (man_bytes.status == Agni::BoundedRead::kOk) {
+    if (man_bytes.m_Status == Agni::BoundedRead::Ok) {
       if (const auto ok = Agni::cli::WriteGeneratedFileIfChanged(
-              Agni::bind_c::ManifestPath(vend_cx), man_bytes.text);
+              Agni::bind_c::ManifestPath(vend_cx), man_bytes.m_Text);
           !ok) {
         return std::unexpected(ok.error());
       }

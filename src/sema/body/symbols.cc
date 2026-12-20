@@ -125,13 +125,13 @@ void BodySymbols::IndexBinding(const std::string& name, const Type& type,
     }
     return;
   }
-  const auto at = IdentifierSpan(source_.text, span, name);
-  if (at.end <= at.start) {
+  const auto at = IdentifierSpan(source_.m_Text, span, name);
+  if (at.end <= at.m_Start) {
     return;
   }
   SymbolReference declaration;
   declaration.kind = SymbolReference::Local;
-  declaration.target = source_.path;
+  declaration.target = source_.m_Path;
   declaration.declaration = at;
   declaration.detail = std::string(mut ? "var " : "let ") + name + ": " +
                        display_diagnostic_type(program_, type);

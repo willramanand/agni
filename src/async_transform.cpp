@@ -40,16 +40,16 @@ AsyncRecoverOutcome recover_async_nonthrowing(Source& source, Body&& body) {
         RecordThreadCancelled();
         return {false, true};
     }
-    const auto before = last_failure().count;
+    const auto before = LastFailure().m_Count;
     const ThreadBailKind saved = CurrentThreadBail();
     ClearThreadBail();
     const bool body_ok = body();
     const ThreadBailKind bail = CurrentThreadBail();
-    if (bail == ThreadBailKind::kCancelled) {
+    if (bail == ThreadBailKind::Cancelled) {
         return {false, true};
     }
-    const bool poisoned = bail == ThreadBailKind::kPoisoned;
-    const bool stopped = !body_ok || bail == ThreadBailKind::kStop;
+    const bool poisoned = bail == ThreadBailKind::Poisoned;
+    const bool stopped = !body_ok || bail == ThreadBailKind::Stop;
     if (!stopped && !poisoned) {
         SetThreadBail(saved);
         return {true, false};
@@ -58,17 +58,17 @@ AsyncRecoverOutcome recover_async_nonthrowing(Source& source, Body&& body) {
     if (poisoned) {
         return {false, false};
     }
-    const auto mark = last_failure();
-    if (mark.count == before || mark.source != &source ||
-        source.diagnostics.empty() ||
-        source.diagnostics.back().code == "E0002") {
+    const auto mark = LastFailure();
+    if (mark.m_Count == before || mark.m_Source != &source ||
+        source.m_Diagnostics.empty() ||
+        source.m_Diagnostics.back().m_Code == "E0002") {
         return {false, true};
     }
-    if (const size_t limit = error_limit();
-        limit != 0 && source.diagnostics.size() >= limit) {
-        RecordFailure(source, Diagnostic{"E0002", error_limit_note(limit),
-                                         source.diagnostics.back().span,
-                                         source.locate(source.diagnostics.back().span)});
+    if (const size_t limit = ErrorLimit();
+        limit != 0 && source.m_Diagnostics.size() >= limit) {
+        RecordFailure(source, Diagnostic{"E0002", ErrorLimitNote(limit),
+                                         source.m_Diagnostics.back().m_Span,
+                                         source.Locate(source.m_Diagnostics.back().m_Span)});
         return {false, true};
     }
     return {false, false};
@@ -124,7 +124,7 @@ void check_editor_suspensions(Program& program) {
             }
         }
     }
-    if (CurrentThreadBail() != ThreadBailKind::kCancelled) {
+    if (CurrentThreadBail() != ThreadBailKind::Cancelled) {
         ClearThreadBail();
     }
     (void)failed;
@@ -136,10 +136,10 @@ static void fail_recursive_async(Source& source, const Function& f) {
         "a recursive `async fn` ('" + f.name +
             "' awaits itself) needs explicit boxing: its frame would hold itself",
         f.span,
-        source.locate(f.span),
+        source.Locate(f.span),
     };
-    diagnostic.related.push_back(
-        {source.locate(f.span),
+    diagnostic.m_Related.push_back(
+        {source.Locate(f.span),
          "use a manual state machine (`struct` + `impl task::Operation`) with explicit "
          "heap-allocated storage (`new`) for recursive steps"});
     RecordFailure(source, std::move(diagnostic));
@@ -215,10 +215,10 @@ void async_transform(Program& program, bool root_only, OriginCounters counters) 
     if (root_only || program.units.empty()) {
         ok = transform_bodies_nonthrowing(program, root_only, counters);
     } else {
-        with_merged_diagnostics(*program.units.front()->source, program.units,
+        WithMergedDiagnostics(*program.units.front()->source, program.units,
                                 [&] { ok = transform_bodies_nonthrowing(program, false, counters); });
     }
-    if (CurrentThreadBail() != ThreadBailKind::kCancelled) {
+    if (CurrentThreadBail() != ThreadBailKind::Cancelled) {
         ClearThreadBail();
     }
     (void)ok;
@@ -229,7 +229,7 @@ void async_transform_instance(Program& program, Source& source, Function& f,
     async_internal::Transform transform(program, source, f);
     transform.run(counters);
     if (transform.aborted()) {
-        if (CurrentThreadBail() != ThreadBailKind::kCancelled) {
+        if (CurrentThreadBail() != ThreadBailKind::Cancelled) {
             ClearThreadBail();
         }
         return;
@@ -239,13 +239,13 @@ void async_transform_instance(Program& program, Source& source, Function& f,
     for (const auto& field : f.async_op->fields) {
         if (async_internal::frame_holds_self(field.type, *f.async_op, open, program)) {
             fail_recursive_async(source, f);
-            if (CurrentThreadBail() != ThreadBailKind::kCancelled) {
+            if (CurrentThreadBail() != ThreadBailKind::Cancelled) {
                 ClearThreadBail();
             }
             return;
         }
     }
-    if (CurrentThreadBail() != ThreadBailKind::kCancelled) {
+    if (CurrentThreadBail() != ThreadBailKind::Cancelled) {
         ClearThreadBail();
     }
 }

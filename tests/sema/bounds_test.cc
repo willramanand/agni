@@ -38,7 +38,7 @@ bool Rejects(Program& program, Unit& unit, std::vector<GenericParam>& params,
              BoundSite site) {
   ClearThreadBail();
   ResolveBounds(program, unit, params, site);
-  const bool stopped = CurrentThreadBail() == ThreadBailKind::kStop;
+  const bool stopped = CurrentThreadBail() == ThreadBailKind::Stop;
   ClearThreadBail();
   return stopped;
 }
@@ -46,7 +46,7 @@ void TestLocalBounds() {
   auto program = testing::CheckModule("");
   auto& unit = *program.units.front();
   Source local;
-  local.text = "T";
+  local.m_Text = "T";
   BodyCheckContext context;
   context.program = &program;
   context.unit = &unit;
@@ -57,13 +57,13 @@ void TestLocalBounds() {
     const ScopedWorkerContext worker(context);
     auto params = Parameters(unit, {"Copy", "Copy"});
     Require(Rejects(program, unit, params, BoundSite::kLocal) &&
-                local.diagnostics.at(0).code == "E0101" &&
-                local.diagnostics[0].message == "duplicate bound 'Copy'" &&
-                unit.source->diagnostics.empty(),
+                local.m_Diagnostics.at(0).m_Code == "E0101" &&
+                local.m_Diagnostics[0].m_Message == "duplicate bound 'Copy'" &&
+                unit.source->m_Diagnostics.empty(),
             "worker wrote a bound diagnostic to the shared source");
     ClearThreadBail();
     (void)AssociatedTypeBound(program, unit, associated);
-    const bool deferred = CurrentThreadBail() == ThreadBailKind::kDeferred;
+    const bool deferred = CurrentThreadBail() == ThreadBailKind::Deferred;
     ClearThreadBail();
     Require(
         deferred && context.defer_non_instance && !associated.bound_resolved,
@@ -84,7 +84,7 @@ void TestLocalBounds() {
   invalid.bound = Parameters(unit, {"Linear"});
   ClearThreadBail();
   AssociatedTypeBound(program, unit, invalid);
-  const bool rejected = CurrentThreadBail() == ThreadBailKind::kStop;
+  const bool rejected = CurrentThreadBail() == ThreadBailKind::Stop;
   ClearThreadBail();
   Require(rejected && ActiveTypeParameters(program) == &outer,
           "failed bound resolution leaked the active scope");
@@ -100,11 +100,11 @@ void TestDeclaredBounds() {
   annotation.name = "deprecated";
   auto params = Parameters(unit, {"Old"});
   ResolveBounds(program, unit, params, BoundSite::kLocal);
-  Require(params[0].interfaces.size() == 1 && unit.source->warnings.empty(),
+  Require(params[0].interfaces.size() == 1 && unit.source->m_Warnings.empty(),
           "local interface resolution changed");
   ResolveBounds(program, unit, params, BoundSite::kType);
   Require(params[0].interfaces.size() == 1 &&
-              unit.source->warnings.at(0).code == "W0937",
+              unit.source->m_Warnings.at(0).m_Code == "W0937",
           "declaration lost interface deprecation");
   params[0].bounds.clear();
   params[0].copy_bound = true;
@@ -131,10 +131,10 @@ void TestClosureBounds() {
               !params[0].type.borrow_parameter(),
           "transfer closure implied a borrow");
   Require(Rejects(program, unit, params, BoundSite::kLocal) &&
-              unit.source->diagnostics.back().code == "E0901",
+              unit.source->m_Diagnostics.back().m_Code == "E0901",
           "local bound accepted a closure");
   Require(Rejects(program, unit, params, BoundSite::kType) &&
-              unit.source->diagnostics.back().code == "E0901",
+              unit.source->m_Diagnostics.back().m_Code == "E0901",
           "ordinary structure accepted a closure");
 }
 void TestAsyncProjections() {

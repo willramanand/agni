@@ -39,7 +39,7 @@ void collect_linked_modules_expr(const Expr* e, std::unordered_set<std::string_v
     if (!e) {
         return;
     }
-    std::string_view link = e->link_name.str();
+    std::string_view link = e->link_name.Str();
     for (const std::string_view prefix : {"crux_fn_", "crux_const_", "crux_static_"}) {
         if (link.starts_with(prefix)) {
             link.remove_prefix(prefix.size());
@@ -85,14 +85,14 @@ void collect_linked_modules_stmt(const Stmt* st, std::unordered_set<std::string_
 std::vector<Span> grouped_import_removals(std::string_view text, const std::vector<Import>& imports,
                                           const std::unordered_set<std::string_view>& named) {
     const auto leaf = [&](Span s) {
-        return s.start < s.end && s.end <= text.size() && text[s.end - 1] != ';' &&
-               text.substr(s.start, s.end - s.start).find('/') == std::string_view::npos;
+        return s.m_Start < s.end && s.end <= text.size() && text[s.end - 1] != ';' &&
+               text.substr(s.m_Start, s.end - s.m_Start).find('/') == std::string_view::npos;
     };
     const auto adjacent = [&](Span a, Span b) {
-        if (a.end >= b.start || !leaf(b)) {
+        if (a.end >= b.m_Start || !leaf(b)) {
             return false;
         }
-        const auto gap = text.substr(a.end, b.start - a.end);
+        const auto gap = text.substr(a.end, b.m_Start - a.end);
         return gap.find_first_not_of(", \t\r\n") == std::string_view::npos &&
                std::ranges::count(gap, ',') == 1;
     };
@@ -112,7 +112,7 @@ std::vector<Span> grouped_import_removals(std::string_view text, const std::vect
             if (anchor < end) {
                 edits.resize(end);
                 for (size_t i = first; i < anchor; ++i) {
-                    edits[i] = {imports[i].span.start, imports[i + 1].span.start};
+                    edits[i] = {imports[i].span.m_Start, imports[i + 1].span.m_Start};
                 }
                 for (size_t i = anchor + 1; i < end; ++i) {
                     edits[i] = {imports[i - 1].span.end, imports[i].span.end};
@@ -153,7 +153,7 @@ void dead_items(const Unit& unit, UnitRules& rules,
             return false;
         }
         for (const auto& ref_span : it->second) {
-            if (ref_span.end <= item_span.start || ref_span.start >= item_span.end) {
+            if (ref_span.end <= item_span.m_Start || ref_span.m_Start >= item_span.end) {
                 return true;
             }
         }
@@ -172,8 +172,8 @@ void dead_items(const Unit& unit, UnitRules& rules,
             return;
         }
         Diagnostic d;
-        d.message = "unused private " + std::string(kind) + " `" + item.name + "`";
-        d.span = find_decl_name_span(source, item.span, item.name, keyword);
+        d.m_Message = "unused private " + std::string(kind) + " `" + item.name + "`";
+        d.m_Span = find_decl_name_span(source, item.span, item.name, keyword);
         rules.report(std::move(d), diagnostic_rules::unused_private_declaration,
                      rules.unused_private, item.span);
     };
@@ -212,13 +212,13 @@ void dead_items(const Unit& unit, UnitRules& rules,
 }
 
 void unused_imports(const Program& program, const Unit& unit, UnitRules& rules) {
-    const auto& text = unit.source->text;
+    const auto& text = unit.source->m_Text;
     const auto& imports = unit.module.imports;
     // Written imports only: the parser's own (`$io`, `$Range`) and the CLI's test-module
     // imports carry no or borrowed spans.
     const auto written = [&](const Import& import) {
         return !import.alias.empty() && import.alias.front() != '$' &&
-               !import.alias.starts_with("__crux") && import.span.start < import.span.end &&
+               !import.alias.starts_with("__crux") && import.span.m_Start < import.span.end &&
                import.span.end <= text.size();
     };
     size_t header = 0;
@@ -293,16 +293,16 @@ void unused_imports(const Program& program, const Unit& unit, UnitRules& rules) 
             spelled += c == '.' ? std::string("::") : std::string(1, c);
         }
         Diagnostic d;
-        d.message = "unused import `" + spelled + "`";
+        d.m_Message = "unused import `" + spelled + "`";
         if (import.alias != spelled.substr(spelled.rfind(':') + 1)) {
-            d.message += " (as `" + import.alias + "`)";
+            d.m_Message += " (as `" + import.alias + "`)";
         }
-        d.span = import.span;
+        d.m_Span = import.span;
         if (all[import.span.end - 1] == ';') {
-            d.fix = std::string{};
+            d.m_Fix = std::string{};
         } else if (i < removals.size() && removals[i].end != 0) {
-            d.fix_range = removals[i];
-            d.fix = std::string{};
+            d.m_FixRange = removals[i];
+            d.m_Fix = std::string{};
         }
         // Grouped imports have leaf spans. Permit a directive on the import
         // declaration as well as one immediately above an individual leaf.
@@ -312,8 +312,8 @@ void unused_imports(const Program& program, const Unit& unit, UnitRules& rules) 
             if (auto found = words.find("import"); found != words.end()) {
                 const auto& starts = found->second;
                 const auto after =
-                    std::upper_bound(starts.begin(), starts.end(), import.span.start,
-                                     [](size_t pos, Span s) { return pos < s.start; });
+                    std::upper_bound(starts.begin(), starts.end(), import.span.m_Start,
+                                     [](size_t pos, Span s) { return pos < s.m_Start; });
                 if (after != starts.begin()) {
                     declaration = *std::prev(after);
                 }
@@ -341,7 +341,7 @@ void std_facade_imports(const Unit& unit, const std::unordered_set<std::string_v
         return;
     }
     for (const auto& imp : unit.module.imports) {
-        if (imp.alias.starts_with('$') || imp.span.start >= imp.span.end) {
+        if (imp.alias.starts_with('$') || imp.span.m_Start >= imp.span.end) {
             continue;
         }
         const std::string_view path(imp.path);
@@ -360,11 +360,11 @@ void std_facade_imports(const Unit& unit, const std::unordered_set<std::string_v
             continue;
         }
         Diagnostic d;
-        d.code = "W0922";
-        d.message = "std module must import leaf modules directly instead of facade `" +
+        d.m_Code = "W0922";
+        d.m_Message = "std module must import leaf modules directly instead of facade `" +
                     dotted_to_scoped(hit_facade) + "`";
-        d.span = imp.span;
-        d.location = unit.source->locate(d.span);
+        d.m_Span = imp.span;
+        d.m_Location = unit.source->Locate(d.m_Span);
         out.push_back(std::move(d));
     }
 }

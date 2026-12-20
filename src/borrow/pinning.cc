@@ -346,10 +346,10 @@ void check_fn_pin_signature(Source& src, const detail::FnLookup& lookup,
     if (p.pinning && p.type.form != Type::MutableReference) {
       auto d = diagnostic_rules::error(
           src, diagnostic_rules::pin_non_pin_mut,
-          p.span.start < p.span.end ? p.span : fn.span,
+          p.span.m_Start < p.span.end ? p.span : fn.span,
           "pin parameter '" + p.name + "' must have '&mut' type",
           "pin.signature", "Pin parameters accept '&mut T' references only.");
-      src.diagnostics.push_back(std::move(d));
+      src.m_Diagnostics.push_back(std::move(d));
     }
   }
   if (const auto it = lookup.conformance_impl_to_req.find(&fn);
@@ -365,7 +365,7 @@ void check_fn_pin_signature(Source& src, const detail::FnLookup& lookup,
           const Parameter& p = fn.parameters[i];
           auto d = diagnostic_rules::error(
               src, diagnostic_rules::pin_non_pin_mut,
-              p.span.start < p.span.end ? p.span : fn.span,
+              p.span.m_Start < p.span.end ? p.span : fn.span,
               "conformance method parameter '" + p.name +
                   "' cannot add 'pin' when interface requirement '" + req.name +
                   "' does not mark it 'pin'",
@@ -373,7 +373,7 @@ void check_fn_pin_signature(Source& src, const detail::FnLookup& lookup,
               "Interface conformance methods inherit 'pin' from their "
               "requirement and "
               "cannot add extra 'pin' constraints.");
-          src.diagnostics.push_back(std::move(d));
+          src.m_Diagnostics.push_back(std::move(d));
         }
       }
     }
@@ -409,9 +409,9 @@ size_t check_pin_signatures(const Program& program) {
       continue;
     }
     Source& src = *unit->source;
-    const size_t before = src.diagnostics.size();
+    const size_t before = src.m_Diagnostics.size();
     check_pin_signatures_in_unit(src, unit->module, lookup);
-    total_emitted += src.diagnostics.size() - before;
+    total_emitted += src.m_Diagnostics.size() - before;
   }
   return total_emitted;
 }
@@ -428,7 +428,7 @@ size_t check_pinning(Program& program, Source& root_source,
       continue;
     }
     Source& src = *unit->source;
-    const size_t before = src.diagnostics.size();
+    const size_t before = src.m_Diagnostics.size();
     check_pin_signatures_in_unit(src, unit->module, lookup);
 
     // P5: Fixed types cannot implement or promise Copy or Plain.
@@ -449,10 +449,10 @@ size_t check_pinning(Program& program, Source& root_source,
             "Self-referential async frames and '@task::fixed' types must "
             "remain at a "
             "single address and cannot be bitwise copied.");
-        if (d.facts) {
-          d.facts->place = st.name;
+        if (d.m_Facts) {
+          d.m_Facts->m_Place = st.name;
         }
-        src.diagnostics.push_back(std::move(d));
+        src.m_Diagnostics.push_back(std::move(d));
       }
     }
     for (const auto& en : unit->module.enumerations) {
@@ -470,10 +470,10 @@ size_t check_pinning(Program& program, Source& root_source,
             "fixed enum '" + en.name + "' cannot implement 'Copy' or 'Plain'",
             "pin.trait",
             "Fixed enums holding immovable values cannot be bitwise copied.");
-        if (d.facts) {
-          d.facts->place = en.name;
+        if (d.m_Facts) {
+          d.m_Facts->m_Place = en.name;
         }
-        src.diagnostics.push_back(std::move(d));
+        src.m_Diagnostics.push_back(std::move(d));
       }
     }
 
@@ -496,7 +496,7 @@ size_t check_pinning(Program& program, Source& root_source,
       detail::FunctionPinChecker checker(program, index, lookup, overrides, src, *fp);
       checker.run();
     }
-    total_emitted += src.diagnostics.size() - before;
+    total_emitted += src.m_Diagnostics.size() - before;
   }
   return total_emitted;
 }

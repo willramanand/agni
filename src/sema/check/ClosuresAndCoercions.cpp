@@ -308,9 +308,9 @@ Type Checker::function_pointer_of(const Function& f, Span span, const Bindings* 
             "Use a direct call so the checker can track where borrowed arguments are stored.");
         const auto* owner = FindDeclarationOwner(program, f);
         const auto at = diagnostic_rules::signature(f);
-        if (owner && owner->source && at.start < at.end &&
-            at.end <= owner->source->text.size()) {
-            diagnostic.facts->origin.push_back({"contract", owner->source->locate(at),
+        if (owner && owner->source && at.m_Start < at.end &&
+            at.end <= owner->source->m_Text.size()) {
+            diagnostic.m_Facts->m_Origin.push_back({"contract", owner->source->Locate(at),
                                                 "this function may store a borrowed argument"});
         }
         record_stop(s, std::move(diagnostic));
@@ -418,10 +418,10 @@ void Checker::check_closure_bound_call(E& e, const Type& sig, bool lending) {
             s, diagnostic_rules::borrow_exclusive_input, e->span,
             "a mutable returned borrow requires an exclusive input", "call",
             "Return a shared view for read-only access or borrow from an exclusive input.");
-        diagnostic.facts->place = std::move(place);
-        if (contract_span.start < contract_span.end && contract_span.end <= s.text.size()) {
-            diagnostic.facts->origin.push_back(
-                {"contract", s.locate(contract_span), "the result borrows from this input"});
+        diagnostic.m_Facts->m_Place = std::move(place);
+        if (contract_span.m_Start < contract_span.end && contract_span.end <= s.m_Text.size()) {
+            diagnostic.m_Facts->m_Origin.push_back(
+                {"contract", s.Locate(contract_span), "the result borrows from this input"});
         }
         record_stop(s, std::move(diagnostic));
         return;
@@ -441,7 +441,7 @@ bool Checker::fn_pointer_call(E& e, bool callee_checked) {
         auto callee = make_expr();
         callee->kind = Expr::Name;
         callee->text = e->text;
-        callee->span = {e->span.start, e->span.start + e->text.size()};
+        callee->span = {e->span.m_Start, e->span.m_Start + e->text.size()};
         e->args.insert(e->args.begin(), std::move(callee));
         e->text.clear();
     }
@@ -743,7 +743,7 @@ bool Checker::fn_pointer_call(E& e, bool callee_checked) {
             }
         }
         e->type = *sig.element;
-        e->link_name.clear();
+        e->link_name.Clear();
         e->dyn_interface = nullptr;
         e->dyn_slot = 0;
         return true;
@@ -796,7 +796,7 @@ bool Checker::fn_pointer_call(E& e, bool callee_checked) {
             }
         }
         e->type = *sig.element;
-        e->link_name.clear();
+        e->link_name.Clear();
         e->dyn_interface = nullptr;
         e->dyn_slot = 0;
         return true;
@@ -853,7 +853,7 @@ bool Checker::fn_pointer_call(E& e, bool callee_checked) {
         }
     }
     e->type = *pointer.element;
-    e->link_name.clear();
+    e->link_name.Clear();
     e->dyn_slot = Expr::fn_pointer_slot;
     return true;
 }
@@ -1334,10 +1334,10 @@ void Checker::closure_value(E& e, Function& closure, const std::optional<Type>& 
                         c.name + "](..)` to mutate an explicit copy",
                     "box-closure",
                     "Write `[move " + c.name + "]` if an independent copy should mutate.");
-                diagnostic.facts->place = c.name;
-                if (e->span.start < e->span.end && e->span.end <= s.text.size()) {
-                    diagnostic.facts->origin.push_back(
-                        {"capture", s.locate(e->span), "mutated copyable capture without `[move]`"});
+                diagnostic.m_Facts->m_Place = c.name;
+                if (e->span.m_Start < e->span.end && e->span.end <= s.m_Text.size()) {
+                    diagnostic.m_Facts->m_Origin.push_back(
+                        {"capture", s.Locate(e->span), "mutated copyable capture without `[move]`"});
                 }
                 record_stop(s, std::move(diagnostic));
                 return;
@@ -1836,8 +1836,8 @@ bool Checker::cast_fits(const Expr& e, const Type& target) {
 // Never attach a conversion to that operand in place of the whole RHS.
 bool Checker::whole_conversion(Span span) const {
     constexpr std::string_view space = " \t\r\n";
-    const std::string_view text = s.text;
-    const auto before = text.substr(0, span.start).find_last_not_of(space);
+    const std::string_view text = s.m_Text;
+    const auto before = text.substr(0, span.m_Start).find_last_not_of(space);
     const auto after = text.find_first_not_of(space, span.end);
     if (before == text.npos || after == text.npos ||
         std::string_view(";,)]}").find(text[after]) == text.npos) {
@@ -1879,23 +1879,23 @@ void Checker::reject_mismatch(const E& value, const Type& target, std::string me
         span, std::move(message), wrap ? "construct-result" : "convert",
         wrap ? "Choose ok for a success value or err for a failure value."
              : "Check the expected type and the value supplied here.");
-    if (span.start >= span.end || span.end > s.text.size()) {
+    if (span.m_Start >= span.end || span.end > s.m_Text.size()) {
         record_stop(s, std::move(diagnostic));
         return;
     }
-    auto& reviews = diagnostic.facts->reviews;
+    auto& reviews = diagnostic.m_Facts->m_Reviews;
     const auto offer = [&](std::string title, const std::string& prefix,
                            const std::string& suffix = {}) {
         const auto hash =
             reviews.empty()
-                ? (program.check_index ? program.check_index->EditHash(s) : sha256_hex(s.text))
-                : reviews.front().original_sha256;
-        auto& fix = reviews.emplace_back(std::move(title), s.path, hash);
+                ? (program.check_index ? program.check_index->EditHash(s) : sha256_hex(s.m_Text))
+                : reviews.front().m_OriginalSha256;
+        auto& fix = reviews.emplace_back(std::move(title), s.m_Path, hash);
         if (!prefix.empty()) {
-            fix.edits.push_back({{span.start, span.start}, prefix});
+            fix.m_Edits.push_back({{span.m_Start, span.m_Start}, prefix});
         }
         if (!suffix.empty()) {
-            fix.edits.push_back({{span.end, span.end}, suffix});
+            fix.m_Edits.push_back({{span.end, span.end}, suffix});
         }
     };
     if (wrap) {
@@ -1912,7 +1912,7 @@ void Checker::reject_mismatch(const E& value, const Type& target, std::string me
         // A keyword can touch the original punctuation in return(x),
         // return-1 or return.tag. Keep the new constructor a separate
         // token without changing existing spaces or comments.
-        const char previous = span.start == 0 ? ' ' : s.text[span.start - 1];
+        const char previous = span.m_Start == 0 ? ' ' : s.m_Text[span.m_Start - 1];
         const bool separate =
             previous == '_' || std::isalnum(static_cast<unsigned char>(previous));
         if (accepts(*target.element)) {
@@ -2111,7 +2111,7 @@ Wide Checker::integer(const Expr& e, const Type& t, bool negative) {
     if (const auto value = IntegerLiteralValue(e, t, negative, &s)) {
         return *value;
     }
-    SetThreadBail(BailKind::kStop);
+    SetThreadBail(BailKind::Stop);
     return Wide{0};
 }
 // c7 slice 5 (D738): may `e` be checked before its sibling literal, with no expected type?
@@ -2151,7 +2151,7 @@ double Checker::floating(const Expr& e, const Type& target) {
     if (const auto value = FloatingLiteralValue(program, e, target, &s)) {
         return *value;
     }
-    SetThreadBail(BailKind::kStop);
+    SetThreadBail(BailKind::Stop);
     return 0.0;
 }
 

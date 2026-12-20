@@ -65,7 +65,7 @@ void RegisterHydratedSymbols(Unit& unit, CSymbolTable& symbols,
       const auto outcome = RecoverNonThrowing(source, [&]() -> SemaBailKind {
         return symbols.RegisterHydratedFunction(unit, fi);
       });
-      if (outcome.bail != SemaBailKind::kNone) {
+      if (outcome.bail != SemaBailKind::None) {
         recovery.Stop(outcome.bail);
         return;
       }
@@ -76,7 +76,7 @@ void RegisterHydratedSymbols(Unit& unit, CSymbolTable& symbols,
       const auto outcome = RecoverNonThrowing(source, [&]() -> SemaBailKind {
         return symbols.RegisterGlobal(unit, g);
       });
-      if (outcome.bail != SemaBailKind::kNone) {
+      if (outcome.bail != SemaBailKind::None) {
         recovery.Stop(outcome.bail);
         return;
       }
@@ -92,16 +92,16 @@ SemaBailKind UnitDeclarations::DeclareName(const std::string& name, Span span,
   if (!reserved) {
     auto [found, fresh] = names_.try_emplace(name, placeholder);
     if (fresh) {
-      return SemaBailKind::kNone;
+      return SemaBailKind::None;
     }
     // A clash with a placeholder is a cascade of its syntax error: the
     // placeholder yields silently, a real declaration takes the name over.
     if (placeholder) {
-      return SemaBailKind::kPoisoned;
+      return SemaBailKind::Poisoned;
     }
     if (found->second) {
       found->second = false;
-      return SemaBailKind::kNone;
+      return SemaBailKind::None;
     }
   }
   return FailNonThrowing(
@@ -116,7 +116,7 @@ void UnitDeclarations::DeclareItems() {
     const auto outcome = RecoverNonThrowing(source, [&]() -> SemaBailKind {
       return DeclareName(import.alias, import.span, false);
     });
-    if (outcome.bail != SemaBailKind::kNone) {
+    if (outcome.bail != SemaBailKind::None) {
       recovery_.Stop(outcome.bail);
       return;
     }
@@ -125,7 +125,7 @@ void UnitDeclarations::DeclareItems() {
     recovery_.Enter(source, structure, [&]() -> SemaBailKind {
       if (const auto bail =
               DeclareName(structure.name, structure.span, structure.placeholder);
-          bail != SemaBailKind::kNone) {
+          bail != SemaBailKind::None) {
         return bail;
       }
       structure.module_name = unit.module.name;
@@ -134,7 +134,7 @@ void UnitDeclarations::DeclareItems() {
       for (const auto id :
            {LangItem::StringView, LangItem::CStr, LangItem::WStr}) {
         if (program.is_lang_item(id, &structure)) {
-          structure.type.traits->literal = lang_item_spec(id).literal;
+          structure.type.traits->literal = LangItemSpec(id).m_Literal;
         }
       }
       structure.type.traits->never_drops =
@@ -153,14 +153,14 @@ void UnitDeclarations::DeclareItems() {
           structure.written_fields.push_back(field.type);
         }
       }
-      return SemaBailKind::kNone;
+      return SemaBailKind::None;
     });
   }
   for (auto& enumeration : unit.module.enumerations) {
     recovery_.Enter(source, enumeration, [&]() -> SemaBailKind {
       if (const auto bail = DeclareName(enumeration.name, enumeration.span,
                                         enumeration.placeholder);
-          bail != SemaBailKind::kNone) {
+          bail != SemaBailKind::None) {
         return bail;
       }
       enumeration.module_name = unit.module.name;
@@ -184,7 +184,7 @@ void UnitDeclarations::DeclareItems() {
           }
         }
       }
-      return SemaBailKind::kNone;
+      return SemaBailKind::None;
     });
   }
   auto& module = unit.module;
@@ -196,7 +196,7 @@ void UnitDeclarations::DeclareItems() {
       const auto outcome = RecoverNonThrowing(source, [&]() -> SemaBailKind {
         return DeclareName(global.name, global.span, false);
       });
-      if (outcome.bail != SemaBailKind::kNone) {
+      if (outcome.bail != SemaBailKind::None) {
         recovery_.Stop(outcome.bail);
         return;
       }
@@ -211,11 +211,11 @@ void UnitDeclarations::DeclareItems() {
       if (const auto bail = DeclareName(module.constants[i].name,
                                         module.constants[i].span,
                                         module.constants[i].placeholder);
-          bail != SemaBailKind::kNone) {
+          bail != SemaBailKind::None) {
         return bail;
       }
       (*module.constant_index)[module.constants[i].name] = i;
-      return SemaBailKind::kNone;
+      return SemaBailKind::None;
     });
   }
   for (size_t i = 0; i < module.aliases.size(); ++i) {
@@ -223,19 +223,19 @@ void UnitDeclarations::DeclareItems() {
       if (const auto bail =
               DeclareName(module.aliases[i].name, module.aliases[i].span,
                           module.aliases[i].placeholder);
-          bail != SemaBailKind::kNone) {
+          bail != SemaBailKind::None) {
         return bail;
       }
       (*module.alias_index)[module.aliases[i].name] = i;
       DeclareTypeGenerics(unit, module.aliases[i].generics, false);
-      return SemaBailKind::kNone;
+      return SemaBailKind::None;
     });
   }
   for (auto& interface : unit.module.interfaces) {
     recovery_.Enter(source, interface, [&]() -> SemaBailKind {
       if (const auto bail =
               DeclareName(interface.name, interface.span, interface.placeholder);
-          bail != SemaBailKind::kNone) {
+          bail != SemaBailKind::None) {
         return bail;
       }
       interface.module_name = unit.module.name;
@@ -290,7 +290,7 @@ void UnitDeclarations::DeclareItems() {
               a.span);
         }
       }
-      return SemaBailKind::kNone;
+      return SemaBailKind::None;
     });
   }
 }
@@ -323,12 +323,12 @@ void UnitDeclarations::DeclareFunctions(LexicalBinders& lexical_binders,
         }
         if (const auto bail =
                 DeclareName(qualified_member_name(f), f.span, f.placeholder);
-            bail != SemaBailKind::kNone) {
+            bail != SemaBailKind::None) {
           return bail;
         }
         AdoptOwnerGenerics(program, unit, f, &source);
         DeclareGenerics(unit, f);
-        return SemaBailKind::kNone;
+        return SemaBailKind::None;
       });
       continue;
     }
@@ -356,7 +356,7 @@ void UnitDeclarations::DeclareFunctions(LexicalBinders& lexical_binders,
     }
     recovery_.Enter(source, f, [&]() -> SemaBailKind {
       if (const auto bail = DeclareName(f.name, f.span, f.placeholder);
-          bail != SemaBailKind::kNone) {
+          bail != SemaBailKind::None) {
         return bail;
       }
       AdoptOwnerGenerics(program, unit, f, &source);
@@ -365,7 +365,7 @@ void UnitDeclarations::DeclareFunctions(LexicalBinders& lexical_binders,
       } else {
         DeclareGenerics(unit, f);
       }
-      return SemaBailKind::kNone;
+      return SemaBailKind::None;
     });
   }
   for (auto& f : unit.module.functions) {
@@ -387,7 +387,7 @@ void UnitDeclarations::DeclareFunctions(LexicalBinders& lexical_binders,
             f.span);
       }
       if (const auto bail = DeclareName(key, f.span, f.placeholder);
-          bail != SemaBailKind::kNone) {
+          bail != SemaBailKind::None) {
         return bail;
       }
       RefuseMemberGenerics(source, f.generics, "conformance methods");
@@ -397,7 +397,7 @@ void UnitDeclarations::DeclareFunctions(LexicalBinders& lexical_binders,
       if (f.owner_generics) {
         DeclareGenerics(unit, f);
       }
-      return SemaBailKind::kNone;
+      return SemaBailKind::None;
     });
   }
   if (!lifted.empty()) {
@@ -504,7 +504,7 @@ void DeclareProgram(Program& program, const PhaseUnits& phase_units,
     // IS1 A8 (D727): written owner args (`fn Holder<T>.m`) -> E0419 before
     // members bind.
     if (const auto bail = RejectExplicitOwnerArgs(program, *unit);
-        bail != SemaBailKind::kNone) {
+        bail != SemaBailKind::None) {
       recovery.Stop(bail);
       return;
     }

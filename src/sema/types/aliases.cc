@@ -116,8 +116,8 @@ std::optional<std::string> SpellingKeyAtDepth(Program& program, Unit& unit,
     }
     if (type.form == Type::Array) {
       text += '[' +
-              (type.length_text.empty() ? std::to_string(type.length)
-                                        : type.length_text.str()) +
+              (type.length_text.Empty() ? std::to_string(type.length)
+                                        : type.length_text.Str()) +
               ']';
     }
     return text + ')';

@@ -178,7 +178,7 @@ AnalysisHolds();  // test holds begun inside a root recheck so far (agni/stats)
 // sharing an id says nothing about builtin-ness.)
 inline bool IsBuiltinTypeName(const std::string& name) {
   const auto id = TypeName(name).symbol_id();
-  return id && *id != kEmptySymbolId && *id <= kBuiltinSymbolCount;
+  return id && *id != k_EmptySymbolId && *id <= k_BuiltinSymbolCount;
 }
 // One analysis of `text` (the document at `path`, `version`). `probing`: the
 // text holds the completion probe; checking records it (D207). Runs on the

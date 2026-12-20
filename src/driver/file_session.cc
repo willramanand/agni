@@ -107,7 +107,7 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
   const auto fail = [&](std::string code, std::string message) -> int {
     ::Agni::RecordFailure(source,
                           Diagnostic{std::move(code), std::move(message),
-                                     {0, 0}, source.locate({0, 0})});
+                                     {0, 0}, source.Locate({0, 0})});
     return 1;
   };
   const bool retry = attempt == FileAttempt::kWithoutSummaries;
@@ -125,7 +125,7 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
     return 1;
   }
   const auto slot_for = [&](const fs::path& destination) {
-    return cache_slot(source.path, destination, file_plan.option,
+    return cache_slot(source.m_Path, destination, file_plan.option,
                       file_request.trace_resources, file_plan.sanitize_key,
                       file_plan.lto_key);
   };
@@ -144,22 +144,22 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
   auto entry = timings.measure("read", [&] {
     return input_probe.entry_read
                ? std::move(*input_probe.entry_read)
-               : ReadBounded(file_request.input, source_size_limit());
+               : ReadBounded(file_request.input, SourceSizeLimit());
   });
-  if (entry.status == BoundedRead::kTooLarge) {
-    return fail("E0002", "source exceeds " + source_size_limit_text());
+  if (entry.m_Status == BoundedRead::TooLarge) {
+    return fail("E0002", "source exceeds " + SourceSizeLimitText());
   }
-  if (entry.status == BoundedRead::kNotRegular) {
+  if (entry.m_Status == BoundedRead::NotRegular) {
     return fail("E0005", "source input must be a regular file");
   }
-  if (entry.status != BoundedRead::kOk) {
+  if (entry.m_Status != BoundedRead::Ok) {
     return fail("E9000", "cannot read " + file_request.input.string());
   }
-  source.text = std::move(entry.text);
+  source.m_Text = std::move(entry.m_Text);
   active = "syntax";
   bool source_valid = false;
   auto tokens = timings.measure("lex", [&] {
-    source_valid = source.try_validate();
+    source_valid = source.TryValidate();
     return source_valid ? Lex(source) : std::vector<Token>{};
   });
   if (!source_valid || HasThreadBail()) {
@@ -171,7 +171,7 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
   }
   // Recovered syntax errors: what parsed still loads and type-checks (D203,
   // D227).
-  const bool syntax_failed = !source.diagnostics.empty();
+  const bool syntax_failed = !source.m_Diagnostics.empty();
   if (file_plan.source_plan) {
     RegisterPackageNames(
         *file_plan.source_plan);  // D237: the CLI holds one plan
@@ -182,7 +182,7 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
                        !file_plan.library;
   auto warm = TryWarmRecheck(*this, file_plan, build_identity, module,
                              {is_exec, retry, syntax_failed, fault});
-  if (HasThreadBail() || (!source.diagnostics.empty() && !syntax_failed)) {
+  if (HasThreadBail() || (!source.m_Diagnostics.empty() && !syntax_failed)) {
     return 1;
   }
   SnapshotPlan snapshots;
@@ -204,7 +204,7 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
   auto& summaries = summary_plan.bodies;
   if (!file_request.file_export.selector.empty()) {
     models = exporter.open(source, file_request.file_export.selector);
-    if (!models || !source.diagnostics.empty()) {
+    if (!models || !source.m_Diagnostics.empty()) {
       return 1;
     }
   }
@@ -212,7 +212,7 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
   ModuleLoad modules;
   modules.Load(*this, file_plan, module, warm, snapshots,
                summaries ? &*summaries : nullptr, program, syntax_failed);
-  if (HasThreadBail() || (models && !source.diagnostics.empty())) {
+  if (HasThreadBail() || (models && !source.m_Diagnostics.empty())) {
     return 1;
   }
   OutputGuard output_guard(file_request, file_plan.source_plan.get(), program);
@@ -235,7 +235,7 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
     if (!checked) {
       return std::unexpected(checked.error());
     }
-    if (HasThreadBail() || !source.diagnostics.empty()) {
+    if (HasThreadBail() || !source.m_Diagnostics.empty()) {
       return 1;
     }
     library_header = std::move(*checked);
@@ -310,7 +310,7 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
     }
     return fail("E9000", prepared_cgus.error().message);
   }
-  if (!source.diagnostics.empty()) {
+  if (!source.m_Diagnostics.empty()) {
     return 1;
   }
   const auto cgus = std::move(*prepared_cgus);
@@ -363,8 +363,8 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
     build_identity.link_identity += "\nvendor-inputs";
     const auto notices = ThirdPartyNoticesPath(file_request.output);
     const auto is_vendor_archive = [&](const fs::path& file) {
-      return std::find(link.archives.begin(), link.archives.end(), file) !=
-             link.archives.end();
+      return std::find(link.m_Archives.begin(), link.m_Archives.end(), file) !=
+             link.m_Archives.end();
     };
     for (const auto& file :
          VendorNoopInputs(link, vendor_dir, file_request.output)) {
@@ -373,7 +373,7 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
       }
       const auto limit = is_vendor_archive(file)
                              ? kObjectSizeLimit
-                             : static_cast<uint64_t>(source_size_limit());
+                             : static_cast<uint64_t>(SourceSizeLimit());
       const auto digest = cache_state.stat_index.ProductDigestOf(file, limit);
       build_identity.link_identity +=
           "\n" + file.string() + "=" +
@@ -396,7 +396,7 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
   if (!validated) {
     return std::unexpected(validated.error());
   }
-  if (!source.diagnostics.empty()) {
+  if (!source.m_Diagnostics.empty()) {
     return 1;
   }
   const bool hit = *validated;
@@ -408,7 +408,7 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
   std::optional<FileDigest> linked_product;
   if (file_request.verbose && !file_request.json) {
     const progress::Hold quiet;
-    std::cerr << '[' << tool_name << "] target=" << file_request.target
+    std::cerr << '[' << k_ToolName << "] target=" << file_request.target
               << " opt=" << file_request.opt_level
               << " debug=" << file_plan.debug_name << " lto="
               << (file_plan.lto_key.empty() ? "off" : file_plan.lto_key)
@@ -454,7 +454,7 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
     if (const auto emitted = emission.Run(*this, codegen_stage); !emitted) {
       return std::unexpected(emitted.error());
     }
-    if (!source.diagnostics.empty()) {
+    if (!source.m_Diagnostics.empty()) {
       return 1;
     }
     PublishBuiltObjects(program, cgus, snapshots, cache_state, artifacts,
@@ -493,7 +493,7 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
     auto invocation =
         command.Prepare(source, shared, link_inputs, link_threads);
     if (!invocation) {
-      if (!source.diagnostics.empty()) {
+      if (!source.m_Diagnostics.empty()) {
         return 1;
       }
       return fail("E9000", invocation.error());
@@ -545,8 +545,8 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
   if (!file_request.header_path.empty()) {
     const auto current =
         ReadBounded(file_request.header_path, library_header.text.size() + 1);
-    if (current.status != BoundedRead::kOk ||
-        current.text != library_header.text) {
+    if (current.m_Status != BoundedRead::Ok ||
+        current.m_Text != library_header.text) {
       std::error_code hdr_ec;
       fs::create_directories(file_request.header_path.parent_path(), hdr_ec);
       if (hdr_ec) {
@@ -607,7 +607,7 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
     }
   }
   progress::stop();
-  source.report(file_request.json, checks, "build", file_request.target,
+  source.Report(file_request.json, checks, "build", file_request.target,
                 std::cout, std::cerr, false, file_request.version);
   if (file_request.command == "run") {
     const auto run_res = TryRunProcess({file_request.output.string()});

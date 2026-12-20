@@ -133,11 +133,11 @@ std::optional<CalleeTarget> FunctionAt(const Program& program,
     return {};
   }
   for (const auto& unit : program.units) {
-    if (unit->source->path != reference.target) {
+    if (unit->source->m_Path != reference.target) {
       continue;
     }
     for (const auto& item : unit->module.functions) {
-      if (item.span.start <= reference.declaration.start &&
+      if (item.span.m_Start <= reference.declaration.m_Start &&
           reference.declaration.end <= item.span.end &&
           item.destructor_target.empty() && !item.placeholder) {
         return CalleeTarget{unit.get(), &item, reference.declaration};
@@ -187,7 +187,7 @@ Json Server::SignatureHelp(Document& document, const Json& params) {
     if (!analysis.program || analysis.program->units.empty()) {
       return {};
     }
-    const auto found = ResolveAt(analysis, callee.start);
+    const auto found = ResolveAt(analysis, callee.m_Start);
     return found ? FunctionAt(*analysis.program, *found) : std::nullopt;
   };
   std::shared_ptr<Analysis> probed;  // keeps `resolved` alive
@@ -202,7 +202,7 @@ Json Server::SignatureHelp(Document& document, const Json& params) {
     auto closed = ClosedCall(text, scan, call, offset);
     if (!closed.empty()) {
       probed = Probe(document, std::move(closed),
-                     callee.start);  // on the worker (D212)
+                     callee.m_Start);  // on the worker (D212)
       if (probed) {
         resolved = locate(*probed);
       }
@@ -258,7 +258,7 @@ Json Server::SignatureHelp(Document& document, const Json& params) {
     active = std::min(active, ranges.size() - 1);
   }
   Docs docs;
-  const auto& text_of_owner = resolved->owner->source->text;
+  const auto& text_of_owner = resolved->owner->source->m_Text;
   const auto& comment = docs.Comment(text_of_owner, resolved->declaration);
   auto parameters = Json::Array();
   Utf16Cursor units{label};

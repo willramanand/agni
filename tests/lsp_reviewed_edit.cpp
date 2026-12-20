@@ -10,17 +10,17 @@ int run() {
     const auto at = text.find('x');
     Agni::Diagnostic d{"E0205", "original", {at, at + 1}, std::nullopt};
     Agni::lsp::ReviewedEdits current("case.agni", text);
-    auto& facts = d.facts.emplace("proven", "move.consuming-argument", "pass-by-value");
+    auto& facts = d.m_Facts.emplace("proven", "move.consuming-argument", "pass-by-value");
     auto& fix =
-        facts.reviews.emplace_back("Insert explicit 'move'", "case.agni", Agni::sha256_hex(text));
+        facts.m_Reviews.emplace_back("Insert explicit 'move'", "case.agni", Agni::sha256_hex(text));
     if (current.Matches(fix)) {
         return 1;
     }
-    fix.edits = {{{at, at}, "move "}};
+    fix.m_Edits = {{{at, at}, "move "}};
     if (!current.Matches(fix)) {
         return 2;
     }
-    d.message = "completely different wording";
+    d.m_Message = "completely different wording";
     if (!current.Matches(fix)) {
         return 3;
     }
@@ -30,29 +30,29 @@ int run() {
     }
     for (const auto range : {Agni::Span{4, 4}, Agni::Span{0, 4}, Agni::Span{8, 8},
                              Agni::Span{at, 0}, Agni::Span{at, text.size() + 1}}) {
-        fix.edits.front().first = range;
+        fix.m_Edits.front().first = range;
         if (current.Matches(fix)) {
-            std::fprintf(stderr, "invalid edit accepted: %zu..%zu\n", range.start, range.end);
+            std::fprintf(stderr, "invalid edit accepted: %zu..%zu\n", range.m_Start, range.end);
             return 5;
         }
     }
-    fix.edits = {{{at, at}, "first"}, {{at + 1, at + 1}, "second"}};
+    fix.m_Edits = {{{at, at}, "first"}, {{at + 1, at + 1}, "second"}};
     if (!current.Matches(fix)) {
         return 6;
     }
     for (const auto range : {Agni::Span{at, at}, Agni::Span{at, at + 1}, Agni::Span{0, 1},
                              Agni::Span{at + 1, text.size() + 1}}) {
-        fix.edits.back().first = range;
+        fix.m_Edits.back().first = range;
         if (current.Matches(fix)) {
             return 7;
         }
     }
-    fix.edits = {{{0, at + 1}, "first"}, {{at, at}, "second"}};
+    fix.m_Edits = {{{0, at + 1}, "first"}, {{at, at}, "second"}};
     if (current.Matches(fix)) {
         return 8;
     }
-    fix.edits = {{{at, at}, "move "}};
-    fix.original_sha256.clear();
+    fix.m_Edits = {{{at, at}, "move "}};
+    fix.m_OriginalSha256.clear();
     return current.Matches(fix) ? 9 : 0;
 }
 } // namespace

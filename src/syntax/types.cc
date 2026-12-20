@@ -161,7 +161,7 @@ std::shared_ptr<const TypeArguments> Parser::ParseTypeArguments() {
   TypeArguments arguments;
   do {
     TypeArgument argument;
-    argument.span.start = Peek().span.start;
+    argument.span.m_Start = Peek().span.m_Start;
     if (Peek().kind == Token::kNumber || Peek().kind == Token::kChar ||
         At("-")) {
       if (At("-")) {
@@ -653,7 +653,7 @@ Type Parser::ParseTypeAtom(FailsOwner owner) {
     return Type::function_pointer(std::move(params), std::move(res), c_abi,
                                   variadic, abi);
   }
-  const auto path_start = Peek().span.start;
+  const auto path_start = Peek().span.m_Start;
   if (FnInterfaceName(Peek().text) && position_ + 1 < tokens_.size() &&
       tokens_[position_ + 1].text == "(") {
     // R4d d3 slice 3 (D748): `Fn(A): R` as a type (the referent of `&Fn(A):
@@ -1048,7 +1048,7 @@ void Parser::ParseSignature(Function& f) {
           Fail("E0003", "duplicate receiver view", Peek().span);
           return;
         }
-        const size_t rv_start = Take().span.start;  // '.'
+        const size_t rv_start = Take().span.m_Start;  // '.'
         const Token open = Need("{");
         if (stopped_) {
           return;
@@ -1248,19 +1248,19 @@ void Parser::ParseConformanceList(
     c.target_span = target_span;
     c.statement = statement;
     c.target_conditions = conditions;
-    c.span.start = Peek().span.start;
+    c.span.m_Start = Peek().span.m_Start;
     const bool saw_unsafe = Eat("unsafe");
     const bool saw_not = Eat("not");
     if (saw_unsafe && saw_not) {
       Fail("E0003",
            "'impl unsafe not' is invalid; remove 'unsafe' (opting out is "
            "always safe)",
-           {c.span.start, tokens_[position_ - 1].span.end});
+           {c.span.m_Start, tokens_[position_ - 1].span.end});
       return;
     }
     if (saw_not && Eat("unsafe")) {
       Fail("E0003", "'impl not unsafe' is invalid; write `impl not <Marker>`",
-           {c.span.start, tokens_[position_ - 1].span.end});
+           {c.span.m_Start, tokens_[position_ - 1].span.end});
       return;
     }
     c.unsafe_marker = saw_unsafe;
@@ -1363,7 +1363,7 @@ std::optional<Span> Parser::SkipOwnerArgs() {
       if (i + 1 >= tokens_.size() || tokens_[i + 1].text != ".") {
         return std::nullopt;
       }
-      const Span span{tokens_[position_].span.start, tokens_[i].span.end};
+      const Span span{tokens_[position_].span.m_Start, tokens_[i].span.end};
       position_ = i + 1;
       return span;
     }
@@ -1374,7 +1374,7 @@ std::optional<Span> Parser::SkipOwnerArgs() {
 std::string Parser::WrittenTokens(size_t from) const {
   std::string text;
   for (size_t i = from; i < position_; ++i) {
-    if (i > from && (tokens_[i].span.start > tokens_[i - 1].span.end ||
+    if (i > from && (tokens_[i].span.m_Start > tokens_[i - 1].span.end ||
                      tokens_[i - 1].text == ",")) {
       text += ' ';
     }

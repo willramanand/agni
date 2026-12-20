@@ -200,7 +200,7 @@ class BinWriter {
     if (skip_spans_) {
       return;
     }
-    WriteVarUint(s.start);
+    WriteVarUint(s.m_Start);
     WriteVarUint(s.end);
   }
   void LocalSym(int64_t s) {
@@ -439,7 +439,7 @@ class BinReader {
   }
   Span ReadSpan() noexcept {
     Span s;
-    s.start = static_cast<size_t>(ReadVarUint());
+    s.m_Start = static_cast<size_t>(ReadVarUint());
     s.end = static_cast<size_t>(ReadVarUint());
     return s;
   }

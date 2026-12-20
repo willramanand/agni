@@ -359,7 +359,7 @@ void ResolveBounds(Program& program, Unit& unit,
       }
       if (!home) {
         RecordThreadStop(source, "E0102",
-                         "unknown interface '" + display_name(path) + "'",
+                         "unknown interface '" + DisplayName(path) + "'",
                          p.span);
         return;
       }
@@ -371,7 +371,7 @@ void ResolveBounds(Program& program, Unit& unit,
       }
       if (!interface) {
         RecordThreadStop(source, "E0102",
-                         "unknown interface '" + display_name(path) +
+                         "unknown interface '" + DisplayName(path) +
                              "' in the bounds of '" + p.name + "'",
                          p.span);
         return;
@@ -382,7 +382,7 @@ void ResolveBounds(Program& program, Unit& unit,
       }
       if (home != &unit.module && !interface->public_symbol) {
         RecordThreadStop(source, "E0111",
-                         "interface '" + display_name(path) +
+                         "interface '" + DisplayName(path) +
                              "' is private to module " + home->name,
                          p.span);
         return;
@@ -416,7 +416,7 @@ void ResolveBounds(Program& program, Unit& unit,
       const size_t given = written_args ? written_args->size() : 0;
       if (given > interface->generics.size()) {
         RecordThreadStop(source, "E0102",
-                         "interface " + display_name(path) + " takes " +
+                         "interface " + DisplayName(path) + " takes " +
                              std::to_string(interface->generics.size()) +
                              " type argument(s), " + std::to_string(given) +
                              " given",
@@ -447,9 +447,9 @@ void ResolveBounds(Program& program, Unit& unit,
       for (size_t i = given; i < interface->generics.size(); ++i) {
         if (!interface->generics[i].default_type) {
           RecordThreadStop(source, "E0102",
-                           "bound " + display_name(path) +
+                           "bound " + DisplayName(path) +
                                " needs its type argument(s): " + "write `" +
-                               p.name + ": " + display_name(path) + "<..>`",
+                               p.name + ": " + DisplayName(path) + "<..>`",
                            p.span);
           return;
         }
@@ -463,7 +463,7 @@ void ResolveBounds(Program& program, Unit& unit,
       for (const auto& [_, earlier] : p.interfaces) {
         if (earlier == interface) {
           RecordThreadStop(source, "E0101",
-                           "duplicate bound '" + display_name(path) + "'",
+                           "duplicate bound '" + DisplayName(path) + "'",
                            p.span);
           return;
         }

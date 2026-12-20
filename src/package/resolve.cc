@@ -50,10 +50,10 @@ std::expected<Graph, Error> TryResolve(const fs::path& root, bool locked,
     if (*maybe_graph) {
       if (prepare && !locked) {
         const auto raw = ReadBounded(lock, MetadataSizeLimit());
-        if (raw.status == BoundedRead::kOk &&
-            raw.text.find('\r') != std::string::npos) {
+        if (raw.m_Status == BoundedRead::Ok &&
+            raw.m_Text.find('\r') != std::string::npos) {
           if (auto ok =
-                  internal::WriteMetadata(lock, internal::NormalizeLf(raw.text));
+                  internal::WriteMetadata(lock, internal::NormalizeLf(raw.m_Text));
               !ok) {
             return std::unexpected(ok.error());
           }
@@ -65,7 +65,7 @@ std::expected<Graph, Error> TryResolve(const fs::path& root, bool locked,
     if (locked || !prepare) {
       return internal::PackageError(
           "PKG0007",
-          "lockfile is stale; run " + std::string(tool_name) +
+          "lockfile is stale; run " + std::string(k_ToolName) +
               " fetch without --locked to resolve the declaration change");
     }
     std::map<std::pair<std::string, std::string>, internal::RegistryKeepPin>
@@ -92,7 +92,7 @@ std::expected<Graph, Error> TryResolve(const fs::path& root, bool locked,
   if (locked) {
     return internal::PackageError(
         "PKG0007", "missing " + lock.filename().string() + "; run " +
-                       std::string(tool_name) +
+                       std::string(k_ToolName) +
                        " fetch before using --locked");
   }
   auto graph = internal::ResolveFreshGraph(
@@ -102,7 +102,7 @@ std::expected<Graph, Error> TryResolve(const fs::path& root, bool locked,
   if (!prepare && graph->packages.size() > 1) {
     return internal::PackageError(
         "PKG0007", "dependencies are not prepared; run " +
-                       std::string(tool_name) +
+                       std::string(k_ToolName) +
                        " fetch explicitly before checking");
   }
   if (prepare) {

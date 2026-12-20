@@ -295,10 +295,10 @@ std::optional<SurfaceDepManifest> ReadSurfaceDeps(const Digest& secret,
     }
   }
   const auto read = ReadBounded(file, max_bytes);
-  if (read.status != BoundedRead::kOk) {
+  if (read.m_Status != BoundedRead::Ok) {
     return std::nullopt;
   }
-  return ParseSurfaceDeps(secret, read.text, max_bytes);
+  return ParseSurfaceDeps(secret, read.m_Text, max_bytes);
 }
 
 bool WriteSurfaceDeps(const Digest& secret, const fs::path& dir,

@@ -323,30 +323,30 @@ class Checker : private FunctionContext {
             RecordThreadCancelled();
             return false;
         }
-        const auto before = last_failure().count;
+        const auto before = LastFailure().m_Count;
         const BailKind saved = CurrentThreadBail();
         ClearThreadBail();
         body();
         const BailKind bail = CurrentThreadBail();
-        if (bail == BailKind::kNone) {
+        if (bail == BailKind::None) {
             SetThreadBail(saved);
             return true;
         }
-        if (bail == BailKind::kPoisoned) {
+        if (bail == BailKind::Poisoned) {
             ClearThreadBail();
             return false;
         }
-        if (bail == BailKind::kStop) {
-            const auto mark = last_failure();
-            if (mark.count == before || mark.source != &source ||
-                source.diagnostics.empty() ||
-                source.diagnostics.back().code == "E0002") {
+        if (bail == BailKind::Stop) {
+            const auto mark = LastFailure();
+            if (mark.m_Count == before || mark.m_Source != &source ||
+                source.m_Diagnostics.empty() ||
+                source.m_Diagnostics.back().m_Code == "E0002") {
                 return false;
             }
-            if (const size_t limit = error_limit();
-                limit != 0 && source.diagnostics.size() >= limit) {
-                fail_nonthrowing(source, "E0002", error_limit_note(limit),
-                                 source.diagnostics.back().span);
+            if (const size_t limit = ErrorLimit();
+                limit != 0 && source.m_Diagnostics.size() >= limit) {
+                fail_nonthrowing(source, "E0002", ErrorLimitNote(limit),
+                                 source.m_Diagnostics.back().m_Span);
                 return false;
             }
             ClearThreadBail();
@@ -1672,7 +1672,7 @@ class Checker : private FunctionContext {
                     // fails.
                     if (target_unit && !ua.segment_spans.empty()) {
                         if (ua.segment_spans.size() >= 2) {
-                            Span mod_span{ua.segment_spans.front().start,
+                            Span mod_span{ua.segment_spans.front().m_Start,
                                           ua.segment_spans[ua.segment_spans.size() - 2].end};
                             IndexLink(program, s, mod_span, describe_module(*target_unit));
                         }
@@ -1685,7 +1685,7 @@ class Checker : private FunctionContext {
                     AstArenaPauseGuard pause;
                     auto checked_expr = Agni::make_expr(std::move(*ua.init));
                     invalidate_hint_tree(*checked_expr);
-                    const size_t before = s.diagnostics.size();
+                    const size_t before = s.m_Diagnostics.size();
                     const Unwind restore(*this);
                     const bool ok = recover_nonthrowing(
                         s, [&] { expression(checked_expr, target_struct->type); });
@@ -1693,9 +1693,9 @@ class Checker : private FunctionContext {
                         ua.init = to_shared_expr(std::move(checked_expr));
                         return;
                     }
-                    for (size_t di = before; di < s.diagnostics.size(); ++di) {
-                        if (s.diagnostics[di].code != "E0111") {
-                            s.diagnostics[di].code = "E0802";
+                    for (size_t di = before; di < s.m_Diagnostics.size(); ++di) {
+                        if (s.m_Diagnostics[di].m_Code != "E0111") {
+                            s.m_Diagnostics[di].m_Code = "E0802";
                         }
                     }
                     ua.init = to_shared_expr(std::move(checked_expr));
@@ -1712,7 +1712,7 @@ class Checker : private FunctionContext {
                             "annotation '@" + ua.path + "': " +
                                 (outcome.error.empty() ? "value is not a compile-time constant"
                                                        : outcome.error),
-                            outcome.at.end > outcome.at.start ? outcome.at : ua.span);
+                            outcome.at.end > outcome.at.m_Start ? outcome.at : ua.span);
                         return;
                     }
                     E tree = constant_tree(*outcome.full, target_struct->type, ua.span);

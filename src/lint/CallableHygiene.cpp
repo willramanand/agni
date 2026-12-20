@@ -84,7 +84,7 @@ bool type_mentions_param(const Type& t, std::string_view param_name,
 }
 
 std::optional<Span> find_generic_ref_span(const std::string& text, const GenericParam& gp) {
-    if (gp.span.start == 0 || gp.span.start > text.size()) {
+    if (gp.span.m_Start == 0 || gp.span.m_Start > text.size()) {
         return std::nullopt;
     }
     auto is_ident_cont = [](char c) {
@@ -92,7 +92,7 @@ std::optional<Span> find_generic_ref_span(const std::string& text, const Generic
         return (u >= 'a' && u <= 'z') || (u >= 'A' && u <= 'Z') || (u >= '0' && u <= '9') ||
                u == '_';
     };
-    size_t pos = gp.span.start;
+    size_t pos = gp.span.m_Start;
     while (pos > 0 && (text[pos - 1] == ' ' || text[pos - 1] == '\t' || text[pos - 1] == '\r' ||
                        text[pos - 1] == '\n')) {
         --pos;
@@ -104,7 +104,7 @@ std::optional<Span> find_generic_ref_span(const std::string& text, const Generic
     if (ref_start > 0 && is_ident_cont(text[ref_start - 1])) {
         return std::nullopt;
     }
-    return Span{ref_start, gp.span.start};
+    return Span{ref_start, gp.span.m_Start};
 }
 
 std::optional<Span> find_fn_bound_token_span(const std::string& text, const GenericParam& gp,
@@ -245,7 +245,7 @@ void check_callable_hygiene_unit(const Program& program, const Unit& unit,
         return;
     }
     const auto& source = *unit.source;
-    const std::string& text = source.text;
+    const std::string& text = source.m_Text;
     std::vector<std::pair<size_t, size_t>> seen_ref_spans;
     auto check_redundant_fn_ref = [&](const std::vector<GenericParam>& generics, size_t start_idx,
                                       const Type& result) {
@@ -256,10 +256,10 @@ void check_callable_hygiene_unit(const Program& program, const Unit& unit,
                 continue;
             }
             const auto rm = find_generic_ref_span(text, gp);
-            if (!rm || rm->start >= rm->end) {
+            if (!rm || rm->m_Start >= rm->end) {
                 continue;
             }
-            const auto key = std::pair<size_t, size_t>{rm->start, rm->end};
+            const auto key = std::pair<size_t, size_t>{rm->m_Start, rm->end};
             if (std::find(seen_ref_spans.begin(), seen_ref_spans.end(), key) !=
                 seen_ref_spans.end()) {
                 continue;
@@ -267,17 +267,17 @@ void check_callable_hygiene_unit(const Program& program, const Unit& unit,
             seen_ref_spans.push_back(key);
 
             Diagnostic d;
-            d.code = diagnostic_rules::callable_redundant_ref.code;
-            d.message = "redundant `ref` on `" + gp.name + "`: `Fn` bounds imply `ref`";
-            d.span = *rm;
-            d.location = source.locate(d.span);
-            d.fix = std::string{};
-            auto& facts = d.facts.emplace();
-            facts.kind = diagnostic_rules::callable_redundant_ref.kind;
-            facts.rule = diagnostic_rules::callable_redundant_ref.name;
-            facts.operation = "declare-bound";
-            facts.place = gp.name;
-            facts.notes.push_back(
+            d.m_Code = diagnostic_rules::callable_redundant_ref.code;
+            d.m_Message = "redundant `ref` on `" + gp.name + "`: `Fn` bounds imply `ref`";
+            d.m_Span = *rm;
+            d.m_Location = source.Locate(d.m_Span);
+            d.m_Fix = std::string{};
+            auto& facts = d.m_Facts.emplace();
+            facts.m_Kind = diagnostic_rules::callable_redundant_ref.kind;
+            facts.m_Rule = diagnostic_rules::callable_redundant_ref.name;
+            facts.m_Operation = "declare-bound";
+            facts.m_Place = gp.name;
+            facts.m_Notes.push_back(
                 "Remove `ref`; callable bounds without `+ Transfer` already allow borrowed "
                 "captures.");
             out.push_back(std::move(d));
@@ -309,8 +309,8 @@ void check_callable_hygiene_unit(const Program& program, const Unit& unit,
             continue;
         }
         const size_t decl_limit =
-            (f.body->span.start > f.span.start && f.body->span.start <= f.span.end)
-                ? f.body->span.start
+            (f.body->span.m_Start > f.span.m_Start && f.body->span.m_Start <= f.span.end)
+                ? f.body->span.m_Start
                 : f.span.end;
 
         for (size_t gp_idx = f.owner_generics; gp_idx < f.generics.size(); ++gp_idx) {
@@ -522,24 +522,24 @@ void check_callable_hygiene_unit(const Program& program, const Unit& unit,
                 gp.name.starts_with("$Fn") ? target_param.name : gp.name;
 
             Diagnostic d;
-            d.code = diagnostic_rules::callable_stricter_bound.code;
-            d.message = "callable bound `";
-            d.message += current_kind;
-            d.message += "` on `";
-            d.message += display_param;
-            d.message += "` is stricter than needed; `";
-            d.message += target_kind;
-            d.message += "` suffices";
-            d.span = *bound_span;
-            d.location = source.locate(d.span);
+            d.m_Code = diagnostic_rules::callable_stricter_bound.code;
+            d.m_Message = "callable bound `";
+            d.m_Message += current_kind;
+            d.m_Message += "` on `";
+            d.m_Message += display_param;
+            d.m_Message += "` is stricter than needed; `";
+            d.m_Message += target_kind;
+            d.m_Message += "` suffices";
+            d.m_Span = *bound_span;
+            d.m_Location = source.Locate(d.m_Span);
             if (fix_safe) {
-                d.fix = target_kind;
+                d.m_Fix = target_kind;
             }
-            auto& facts = d.facts.emplace();
-            facts.kind = diagnostic_rules::callable_stricter_bound.kind;
-            facts.rule = diagnostic_rules::callable_stricter_bound.name;
-            facts.operation = "declare-bound";
-            facts.place = display_param;
+            auto& facts = d.m_Facts.emplace();
+            facts.m_Kind = diagnostic_rules::callable_stricter_bound.kind;
+            facts.m_Rule = diagnostic_rules::callable_stricter_bound.name;
+            facts.m_Operation = "declare-bound";
+            facts.m_Place = display_param;
             std::string note = "Relax `";
             note += current_kind;
             note += "` to `";
@@ -554,7 +554,7 @@ void check_callable_hygiene_unit(const Program& program, const Unit& unit,
                 note += gp.name;
                 note += "`).";
             }
-            facts.notes.push_back(std::move(note));
+            facts.m_Notes.push_back(std::move(note));
             out.push_back(std::move(d));
         }
     }

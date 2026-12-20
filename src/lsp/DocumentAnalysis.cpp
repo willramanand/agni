@@ -147,7 +147,7 @@ Recheck Recheck(Analysis& result, Analysis& base, Module& module,
     return refuse(std::move(why));
   }
   if (auto why =
-          root_blocker(program, module, context.plan.get(), source.text.size());
+          root_blocker(program, module, context.plan.get(), source.m_Text.size());
       !why.empty()) {
     return refuse(std::move(why));
   }
@@ -174,7 +174,7 @@ Recheck Recheck(Analysis& result, Analysis& base, Module& module,
         // The other units' links move back with the root's own: the base stays
         // reusable, so its list must be complete again (index.references
         // invariant).
-        const std::string root = result.source->path;
+        const std::string root = result.source->m_Path;
         base.index.references = std::move(result.index.references);
         std::erase_if(base.index.references,
                       [&](const SymbolReference& reference) {
@@ -201,7 +201,7 @@ Recheck Recheck(Analysis& result, Analysis& base, Module& module,
     if (!HasThreadBail()) {
       return std::nullopt;
     }
-    if (CurrentThreadBail() == ThreadBailKind::kCancelled) {
+    if (CurrentThreadBail() == ThreadBailKind::Cancelled) {
       return cancel_recheck();
     }
     ClearThreadBail();
@@ -232,7 +232,7 @@ Recheck Recheck(Analysis& result, Analysis& base, Module& module,
       const auto split = std::stable_partition(
           result.index.references.begin(), result.index.references.end(),
           [&](const SymbolReference& reference) {
-            return reference.file != source.path;
+            return reference.file != source.m_Path;
           });
       hold.root_references.assign(
           std::make_move_iterator(split),
@@ -240,21 +240,21 @@ Recheck Recheck(Analysis& result, Analysis& base, Module& module,
       result.index.references.erase(split, result.index.references.end());
     } else {
       for (const auto& reference : base.index.references) {
-        if (reference.file != source.path) {
+        if (reference.file != source.m_Path) {
           result.index.references.push_back(reference);
         }
       }
     }
     std::optional<PollObserver> hold_observer;  // test hold inside the recheck
-    if (auto observer = RecheckHold(source.path, result.index.probing)) {
+    if (auto observer = RecheckHold(source.m_Path, result.index.probing)) {
       hold_observer.emplace(std::move(observer));
     }
       recheck_root(program, false, needs_full);
-      if (CurrentThreadBail() == ThreadBailKind::kCancelled) {
+      if (CurrentThreadBail() == ThreadBailKind::Cancelled) {
         return cancel_recheck();
       }
       if (HasThreadBail() || !program.phases_complete ||
-          !source.diagnostics.empty()) {
+          !source.m_Diagnostics.empty()) {
         ClearThreadBail();
         stopped = true;
       } else if (syntax_failed) {
@@ -262,14 +262,14 @@ Recheck Recheck(Analysis& result, Analysis& base, Module& module,
       } else if (!result.index.probing) {  // probes skip the borrow check (D259)
         uint64_t borrow_work = 0;
         if (!TryCheckBorrows(program, borrow_work, true, &result.facts)) {
-          if (CurrentThreadBail() == ThreadBailKind::kCancelled) {
+          if (CurrentThreadBail() == ThreadBailKind::Cancelled) {
             return cancel_recheck();
           }
           ClearThreadBail();
           stopped = true;
         } else {
           check_editor_suspensions(program);
-          if (CurrentThreadBail() == ThreadBailKind::kCancelled) {
+          if (CurrentThreadBail() == ThreadBailKind::Cancelled) {
             return cancel_recheck();
           }
           if (HasThreadBail()) {
@@ -282,14 +282,14 @@ Recheck Recheck(Analysis& result, Analysis& base, Module& module,
     return again("shape");  // D242
   }
   for (size_t i = 1; i < program.units.size(); ++i) {
-    if (!program.units[i]->source->diagnostics.empty()) {
+    if (!program.units[i]->source->m_Diagnostics.empty()) {
       return again("import diagnostics");
     }
   }
   // D243: a budget the recheck hit may be one the full check would not have.
-  if (std::any_of(source.diagnostics.begin(), source.diagnostics.end(),
+  if (std::any_of(source.m_Diagnostics.begin(), source.m_Diagnostics.end(),
                   [](const Diagnostic& diagnostic) {
-                    return diagnostic.code == "E0002";
+                    return diagnostic.m_Code == "E0002";
                   })) {
     return again("budget");
   }
@@ -321,7 +321,7 @@ std::shared_ptr<Analysis> AnalyzeOnce(
     // The narrow path form can be unrepresentable (Windows code page); report,
     // never crash.
     result->source = std::make_unique<Source>(Source{"<document>", text, {}});
-    result->source->diagnostics.push_back(
+    result->source->m_Diagnostics.push_back(
         {"E9000", "cannot analyze this document path: " + path_text.error(),
          {0, 0}, std::nullopt});
     return result;
@@ -332,7 +332,7 @@ std::shared_ptr<Analysis> AnalyzeOnce(
   std::optional<PackageSpellingScope>
       spelling;  // bound for the checker's detail strings
     bool analysis_stopped = false;
-    if (!source.try_validate()) {
+    if (!source.TryValidate()) {
       result->complete = false;
       return result;
     }
@@ -349,7 +349,7 @@ std::shared_ptr<Analysis> AnalyzeOnce(
     }
     // Recovered syntax errors: what parsed still loads and type-checks, so
     // hover and definition keep working while one function is mid-edit (D227).
-    const bool syntax_failed = !source.diagnostics.empty();
+    const bool syntax_failed = !source.m_Diagnostics.empty();
     result->syntax_failed = syntax_failed;
     auto context = ResolveProjectContext(path);
     result->context_note = std::move(context.note);
@@ -380,7 +380,7 @@ std::shared_ptr<Analysis> AnalyzeOnce(
                        syntax_failed, trust_disk, rerun)
              : Recheck::kRefused;
     if (outcome == Recheck::kCancelled ||
-        CurrentThreadBail() == ThreadBailKind::kCancelled) {
+        CurrentThreadBail() == ThreadBailKind::Cancelled) {
       RecordThreadCancelled();
       return nullptr;
     }
@@ -395,7 +395,7 @@ std::shared_ptr<Analysis> AnalyzeOnce(
       result->program.emplace(LoadProgram(source, std::move(module),
                                           context.root, context.plan.get(),
                                           build, overlays));
-      if (CurrentThreadBail() == ThreadBailKind::kCancelled) {
+      if (CurrentThreadBail() == ThreadBailKind::Cancelled) {
         return nullptr;
       }
       if (HasThreadBail()) {
@@ -407,18 +407,18 @@ std::shared_ptr<Analysis> AnalyzeOnce(
         auto& program = *result->program;
         result->depends_on_everything = false;
         for (const auto& unit : program.units) {
-          result->inputs.insert(PathKey(unit->source->path));
+          result->inputs.insert(PathKey(unit->source->m_Path));
         }
         result->units_checked = program.units.size();
         result->origins =
             unit_origins(program, overlays);  // right after the reads
         program.resolutions = &result->index;
         check(program, false);
-        if (CurrentThreadBail() == ThreadBailKind::kCancelled) {
+        if (CurrentThreadBail() == ThreadBailKind::Cancelled) {
           return nullptr;
         }
         if (HasThreadBail() || !program.phases_complete ||
-            !source.diagnostics.empty()) {
+            !source.m_Diagnostics.empty()) {
           ClearThreadBail();
           result->complete = false;
           analysis_stopped = true;
@@ -429,7 +429,7 @@ std::shared_ptr<Analysis> AnalyzeOnce(
           if (!probing) {              // probes skip the borrow check (D259)
             uint64_t borrow_work = 0;  // the editor reports no timings
             if (!TryCheckBorrows(program, borrow_work, false, &result->facts)) {
-              if (CurrentThreadBail() == ThreadBailKind::kCancelled) {
+              if (CurrentThreadBail() == ThreadBailKind::Cancelled) {
                 return nullptr;
               }
               ClearThreadBail();
@@ -437,7 +437,7 @@ std::shared_ptr<Analysis> AnalyzeOnce(
               analysis_stopped = true;
             } else {
               check_editor_suspensions(program);
-              if (CurrentThreadBail() == ThreadBailKind::kCancelled) {
+              if (CurrentThreadBail() == ThreadBailKind::Cancelled) {
                 return nullptr;
               }
               if (HasThreadBail()) {
@@ -457,27 +457,27 @@ std::shared_ptr<Analysis> AnalyzeOnce(
     // once the program checked clean; W0700 (missing docs) stays a CI lint, not
     // an as-you-type one.
     if (!analysis_stopped && !probing && result->complete &&
-        source.diagnostics.empty() && result->program) {
+        source.m_Diagnostics.empty() && result->program) {
       // D-C219: lints of the open file (W0920 counting `for`, with a quick
       // fix).
       auto lints = try_lint_with_policy(*result->program, &source, false,
                                         context.plan.get(),
-                                        project::kGeneratedSourceTree);
+                                        project::k_GeneratedSourceTree);
       if (!lints) {
         result->complete = false;
-        source.diagnostics.push_back(
+        source.m_Diagnostics.push_back(
             {"E0005",
              "lint policy unavailable, results incomplete: " + lints.error(),
              {0, 0},
              std::nullopt});
       } else {
         for (auto& d : *lints) {
-          source.warnings.push_back(std::move(d));
+          source.m_Warnings.push_back(std::move(d));
         }
       }
       for (auto& d : doc::CheckDocs(*result->program, {}, &source)) {
-        if (d.code != "W0700") {
-          source.warnings.push_back(std::move(d));
+        if (d.m_Code != "W0700") {
+          source.m_Warnings.push_back(std::move(d));
         }
       }
     }
@@ -543,17 +543,17 @@ std::string ProjectIdentity(const ProjectContext& context) {
   };
   add(PathBytes(context.root));
   if (const auto* plan = context.plan.get()) {
-    add(plan->entry_package);
-    add(plan->identity);
-    for (const auto& [id, package] : plan->packages) {
+    add(plan->m_EntryPackage);
+    add(plan->m_Identity);
+    for (const auto& [id, package] : plan->m_Packages) {
       add(id);
-      add(PathBytes(package.root));
-      add(PathBytes(package.source_root));
-      add(PathBytes(package.entry));
-      add(package.name);
-      add(package.version);
-      add(package.label);
-      for (const auto& [name, dependency] : package.dependencies) {
+      add(PathBytes(package.m_Root));
+      add(PathBytes(package.m_SourceRoot));
+      add(PathBytes(package.m_Entry));
+      add(package.m_Name);
+      add(package.m_Version);
+      add(package.m_Label);
+      for (const auto& [name, dependency] : package.m_Dependencies) {
         add(name);
         add(dependency);
       }
@@ -576,19 +576,19 @@ std::shared_ptr<Analysis> Analyze(const fs::path& path, const std::string& text,
     return nullptr;
   }
   StallForTests(path, probing);
-  if (CurrentThreadBail() == ThreadBailKind::kCancelled) {
+  if (CurrentThreadBail() == ThreadBailKind::Cancelled) {
     return nullptr;
   }
   std::string rerun;
   auto result = AnalyzeOnce(path, text, version, overlays, target, probing,
                             base.get(), focus, trust_disk, test_build, rerun);
-  if (CurrentThreadBail() == ThreadBailKind::kCancelled) {
+  if (CurrentThreadBail() == ThreadBailKind::Cancelled) {
     return nullptr;
   }
   if (!result) {
     result = AnalyzeOnce(path, text, version, overlays, target, probing,
                          nullptr, focus, false, test_build, rerun);
-    if (CurrentThreadBail() == ThreadBailKind::kCancelled) {
+    if (CurrentThreadBail() == ThreadBailKind::Cancelled) {
       return nullptr;
     }
     if (result) {

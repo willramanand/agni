@@ -82,7 +82,7 @@ void InitializeFuzzerCoverage() {
     // trace-cmp (SanitizerCoverage.cpp cl::opts; history.md#debug-sanitizers
     // audit "Sanitizer runtimes").
     static const char* const kArguments[] = {
-        tool_name.data(), "-sanitizer-coverage-level=3",
+        k_ToolName.data(), "-sanitizer-coverage-level=3",
         "-sanitizer-coverage-inline-8bit-counters",
         "-sanitizer-coverage-pc-table", "-sanitizer-coverage-trace-compares"};
     (*api_res)->LLVMParseCommandLineOptions(

@@ -64,18 +64,18 @@ CrashEnvelope MakeCrashEnvelope(FileSession& session, IrFault fault) {
   const auto report_text = [&](const std::string& message) {
     auto failed = checks;
     failed[active] = "failed";
-    source.diagnostics.push_back({"E9001", message, {0, 0}, std::nullopt});
+    source.m_Diagnostics.push_back({"E9001", message, {0, 0}, std::nullopt});
     std::ostringstream text;
-    source.report(file_request.json, failed, "build", file_request.target, text,
+    source.Report(file_request.json, failed, "build", file_request.target, text,
                   text, false, file_request.version);
-    source.diagnostics.pop_back();
+    source.m_Diagnostics.pop_back();
     return text.str();
   };
   CrashEnvelope envelope;
-  envelope.fd = file_request.json ? 1 : 2;
-  envelope.json = file_request.json;
-  envelope.refault_for_test = fault == IrFault::LlvmFatalRefault;
-  envelope.crash = report_text(
+  envelope.m_Fd = file_request.json ? 1 : 2;
+  envelope.m_Json = file_request.json;
+  envelope.m_RefaultForTest = fault == IrFault::LlvmFatalRefault;
+  envelope.m_Crash = report_text(
       "internal compiler error: compiler crashed during code generation; "
       "please report");
   const std::string reason_mark = "@crux-llvm-reason@";
@@ -83,8 +83,8 @@ CrashEnvelope MakeCrashEnvelope(FileSession& session, IrFault fault) {
       report_text("internal compiler error: LLVM failed: " + reason_mark +
                   "; please report");
   const auto reason_at = fatal.find(reason_mark);
-  envelope.fatal_prefix = fatal.substr(0, reason_at);
-  envelope.fatal_suffix = fatal.substr(reason_at + reason_mark.size());
+  envelope.m_FatalPrefix = fatal.substr(0, reason_at);
+  envelope.m_FatalSuffix = fatal.substr(reason_at + reason_mark.size());
 
   return envelope;
 }
@@ -100,8 +100,8 @@ std::uint64_t CguWeight(const FileRequest& file_request, const Partition& cgus,
       continue;
     }
     const std::uint64_t span =
-        f.span.end > f.span.start
-            ? static_cast<std::uint64_t>(f.span.end - f.span.start)
+        f.span.end > f.span.m_Start
+            ? static_cast<std::uint64_t>(f.span.end - f.span.m_Start)
             : 0;
     weight += span + 64;
   }
@@ -163,7 +163,7 @@ std::expected<void, SummaryStale> EmissionBatch::Run(
             "internal compiler error: LLVM rejected the generated IR: " +
                 (excerpt.empty() ? std::string("no diagnostic") : excerpt) +
                 saved + "; please report",
-            {0, 0}, source.locate({0, 0})});
+            {0, 0}, source.Locate({0, 0})});
   };
   auto envelope = MakeCrashEnvelope(session, fault);
   // Nothing to build (every object reused, the executable stale or missing), OR
@@ -316,7 +316,7 @@ std::expected<void, SummaryStale> EmissionBatch::Run(
           if (!api_res) {
             RecordFailure(source,
                           Diagnostic{"E9000", api_res.error(), {0, 0},
-                                     source.locate({0, 0})});
+                                     source.Locate({0, 0})});
             return;
           }
           fatal_scope.emplace(**api_res);
@@ -355,7 +355,7 @@ std::expected<void, SummaryStale> EmissionBatch::Run(
     // Report stale summaries and internal errors before scheduled outcome
     // checks so skipped LLVM/pool CGUs (!outcome.ran) never mask an earlier or
     // later failure.
-    if (!source.diagnostics.empty()) {
+    if (!source.m_Diagnostics.empty()) {
       return {};
     }
     for (const std::size_t cgu : artifacts.misses) {
@@ -369,7 +369,7 @@ std::expected<void, SummaryStale> EmissionBatch::Run(
         const Source& loc_src = d.source ? *d.source : source;
         RecordFailure(source,
                       Diagnostic{d.code, d.message, d.span,
-                                 loc_src.locate(d.span)});
+                                 loc_src.Locate(d.span)});
         return {};
       }
     }
@@ -377,7 +377,7 @@ std::expected<void, SummaryStale> EmissionBatch::Run(
       if (outcomes[cgu].internal_error.has_value()) {
         RecordFailure(source,
                       Diagnostic{"E9000", *outcomes[cgu].internal_error, {0, 0},
-                                 source.locate({0, 0})});
+                                 source.Locate({0, 0})});
         return {};
       }
     }
@@ -410,12 +410,12 @@ std::expected<void, SummaryStale> EmissionBatch::Run(
             const auto& d = *text.diagnostic;
             const Source& loc_src = d.source ? *d.source : source;
             RecordFailure(source, Diagnostic{d.code, d.message, d.span,
-                                             loc_src.locate(d.span)});
+                                             loc_src.Locate(d.span)});
             return {};
           }
           RecordFailure(source,
                         Diagnostic{"E9000", text.message, {0, 0},
-                                   source.locate({0, 0})});
+                                   source.Locate({0, 0})});
           return {};
         }
         reject("error: " + outcome.verify_error, text.text);
@@ -433,7 +433,7 @@ std::expected<void, SummaryStale> EmissionBatch::Run(
         message += "; please report";
         RecordFailure(source,
                       Diagnostic{"E9000", std::move(message), {0, 0},
-                                 source.locate({0, 0})});
+                                 source.Locate({0, 0})});
         return {};
       }
       if (!outcome.emit_error.empty()) {
@@ -443,7 +443,7 @@ std::expected<void, SummaryStale> EmissionBatch::Run(
             source,
             Diagnostic{"E9001",
                        "LLVM object generation failed: " + outcome.emit_error,
-                       {0, 0}, source.locate({0, 0})});
+                       {0, 0}, source.Locate({0, 0})});
         return {};
       }
       if (!outcome.ran) {
@@ -454,7 +454,7 @@ std::expected<void, SummaryStale> EmissionBatch::Run(
             Diagnostic{"E9000",
                        "internal compiler error: CGU " + std::to_string(cgu) +
                            " was not built; please report",
-                       {0, 0}, source.locate({0, 0})});
+                       {0, 0}, source.Locate({0, 0})});
         return {};
       }
       artifacts.digests[cgu] = outcome.digest;

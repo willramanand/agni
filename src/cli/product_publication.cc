@@ -131,7 +131,7 @@ std::expected<void, project::Error> ProductPublication::Publish(
     if (verbose) {
       const std::lock_guard<std::mutex> lock(verbose_mu);
       const Agni::progress::Hold quiet_progress;
-      std::cerr << '[' << Agni::tool_name << "] copied " << dst_file.string()
+      std::cerr << '[' << Agni::k_ToolName << "] copied " << dst_file.string()
                 << '\n';
     }
     return {};
@@ -176,7 +176,7 @@ std::expected<void, project::Error> ProductPublication::Publish(
       return std::unexpected(project::Error("PKG0002", ok.error()));
     }
     const auto sc = Agni::ReadBounded(slot_dir / "dev-deps-sidecar", 512);
-    if (sc.status != Agni::BoundedRead::kOk) {
+    if (sc.m_Status != Agni::BoundedRead::Ok) {
       return std::unexpected(project::Error(
           "PKG0002",
           "cannot copy dev-shared-deps runtime: missing or unreadable "
@@ -187,7 +187,7 @@ std::expected<void, project::Error> ProductPublication::Publish(
       return std::unexpected(project::Error("PKG0002", secret_res.error()));
     }
     const auto secret = *secret_res;
-    const auto parsed = Agni::parse_dev_deps_sidecar(secret, sc.text);
+    const auto parsed = Agni::parse_dev_deps_sidecar(secret, sc.m_Text);
     if (!parsed) {
       return std::unexpected(project::Error(
           "PKG0002",
@@ -290,7 +290,7 @@ std::expected<void, project::Error> ProductPublication::Publish(
     if (verbose) {
       const std::lock_guard<std::mutex> lock(verbose_mu);
       const Agni::progress::Hold quiet_progress;
-      std::cerr << '[' << Agni::tool_name << "] copied "
+      std::cerr << '[' << Agni::k_ToolName << "] copied "
                 << staged_dev_deps->dst_file.string() << '\n';
     }
   }

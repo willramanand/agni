@@ -44,9 +44,9 @@ std::expected<void, Error> fetch_into(const fs::path& scratch, const std::string
                         scratch / "no-config"};
     const auto& tree = where.tree;
     const auto failed = [&](const char* step, const ProcessOutput& output) {
-        const auto detail = shown(output.err);
+        const auto detail = shown(output.m_Err);
         return git_error("PKG0002", std::string("git dependency ") + step + " failed (exit " +
-                                        std::to_string(output.exit_code) + "): " + detail);
+                                        std::to_string(output.m_ExitCode) + "): " + detail);
     };
     if (auto ok = require_clean_config_git(where); !ok) {
         return ok;
@@ -59,7 +59,7 @@ std::expected<void, Error> fetch_into(const fs::path& scratch, const std::string
     const bool allow_file = url.starts_with("file://");
     auto init = run_git(where, {"init", "-q"}, allow_file);
     if (!init) return std::unexpected(init.error());
-    if (init->exit_code != 0) {
+    if (init->m_ExitCode != 0) {
         return failed("init", *init);
     }
     const auto in_tree = [&](const std::vector<std::string>& arguments) {
@@ -67,22 +67,22 @@ std::expected<void, Error> fetch_into(const fs::path& scratch, const std::string
     };
     auto shallow = in_tree({"fetch", "-q", "--depth", "1", "--no-tags", "--", url, rev});
     if (!shallow) return std::unexpected(shallow.error());
-    if (shallow->exit_code != 0) {
+    if (shallow->m_ExitCode != 0) {
         auto full = in_tree({"fetch", "-q", "--no-tags", "--", url, "+refs/*:refs/fetched/*"});
         if (!full) return std::unexpected(full.error());
-        if (full->exit_code != 0) {
+        if (full->m_ExitCode != 0) {
             return failed("fetch", *full);
         }
     }
     auto commit = in_tree({"rev-parse", "--verify", "-q", rev + "^{commit}", "--"});
     if (!commit) return std::unexpected(commit.error());
-    if (commit->exit_code != 0 || commit->out.substr(0, rev.size()) != rev) {
+    if (commit->m_ExitCode != 0 || commit->m_Out.substr(0, rev.size()) != rev) {
         return git_error("PKG0002",
                          "git dependency rev is not a commit of that repository: " + rev);
     }
     auto checkout = in_tree({"checkout", "-q", "--detach", rev, "--"});
     if (!checkout) return std::unexpected(checkout.error());
-    if (checkout->exit_code != 0) {
+    if (checkout->m_ExitCode != 0) {
         return failed("checkout", *checkout);
     }
     // The git directory sits beside the tree and no `.git` link is written into it.
@@ -127,7 +127,7 @@ std::expected<fs::path, Error> try_git_checkout(const std::string& url, const st
         }
         if (fetch == GitFetch::unprepared) {
             return git_error("PKG0007", "dependencies are not prepared; run " +
-                                            std::string(tool_name) +
+                                            std::string(k_ToolName) +
                                             " fetch explicitly before checking");
         }
         fs::create_directories(*cache, error);
@@ -181,11 +181,11 @@ std::expected<std::string, Error> try_git_resolve_tag(const std::string& url,
     const auto out = run_git(*where, {"ls-remote", "--tags", "--", url, ref, ref + "^{}"},
                              url.starts_with("file://"), git_ls_remote_limit);
     if (!out) return std::unexpected(out.error());
-    if (out->exit_code != 0 || out->truncated) {
-        return git_error("PKG0002", "git ls-remote failed for " + url + ": " + shown(out->err));
+    if (out->m_ExitCode != 0 || out->m_Truncated) {
+        return git_error("PKG0002", "git ls-remote failed for " + url + ": " + shown(out->m_Err));
     }
     std::string direct, peeled;
-    for (const auto& [oid, line_ref] : parse_ls_remote_lines(out->out)) {
+    for (const auto& [oid, line_ref] : parse_ls_remote_lines(out->m_Out)) {
         if (line_ref == ref + "^{}") {
             peeled = oid;
         } else if (line_ref == ref) {
@@ -218,10 +218,10 @@ std::expected<std::string, Error> try_git_resolve_branch(const std::string& url,
     const auto out = run_git(*where, {"ls-remote", "--heads", "--", url, ref},
                              url.starts_with("file://"), git_ls_remote_limit);
     if (!out) return std::unexpected(out.error());
-    if (out->exit_code != 0 || out->truncated) {
-        return git_error("PKG0002", "git ls-remote failed for " + url + ": " + shown(out->err));
+    if (out->m_ExitCode != 0 || out->m_Truncated) {
+        return git_error("PKG0002", "git ls-remote failed for " + url + ": " + shown(out->m_Err));
     }
-    for (const auto& [oid, line_ref] : parse_ls_remote_lines(out->out)) {
+    for (const auto& [oid, line_ref] : parse_ls_remote_lines(out->m_Out)) {
         if (line_ref == ref) {
             return oid;
         }
@@ -241,12 +241,12 @@ std::expected<std::vector<GitTagRef>, Error> try_git_list_tags(const std::string
     const auto out = run_git(*where, {"ls-remote", "--tags", "--", url},
                              url.starts_with("file://"), git_ls_remote_limit);
     if (!out) return std::unexpected(out.error());
-    if (out->exit_code != 0 || out->truncated) {
-        return git_error("PKG0002", "git ls-remote failed for " + url + ": " + shown(out->err));
+    if (out->m_ExitCode != 0 || out->m_Truncated) {
+        return git_error("PKG0002", "git ls-remote failed for " + url + ": " + shown(out->m_Err));
     }
     std::map<std::string, std::pair<std::string, std::string>> by_tag;
     constexpr std::string_view prefix = "refs/tags/";
-    for (const auto& [oid, line_ref] : parse_ls_remote_lines(out->out)) {
+    for (const auto& [oid, line_ref] : parse_ls_remote_lines(out->m_Out)) {
         if (!line_ref.starts_with(prefix)) {
             continue;
         }
@@ -303,25 +303,25 @@ std::expected<std::string, Error> try_git_resolve_short_rev(const std::string& u
     auto fetched = run_git(
         *where, {"fetch", "-q", "--no-tags", "--", url, "+refs/*:refs/fetched/*"}, allow_file);
     if (!fetched) return std::unexpected(fetched.error());
-    if (fetched->exit_code != 0) {
+    if (fetched->m_ExitCode != 0) {
         return git_error("PKG0002", "git dependency fetch failed (exit " +
-                                        std::to_string(fetched->exit_code) +
-                                        "): " + shown(fetched->err));
+                                        std::to_string(fetched->m_ExitCode) +
+                                        "): " + shown(fetched->m_Err));
     }
     const auto disambig = run_git(*where, {"rev-parse", "--disambiguate=" + rev_spec}, allow_file,
                                   git_ls_remote_limit);
     if (!disambig) return std::unexpected(disambig.error());
-    if (disambig->exit_code != 0 || disambig->truncated) {
+    if (disambig->m_ExitCode != 0 || disambig->m_Truncated) {
         return git_error("PKG0002", "git dependency short rev lookup failed for " + url + ": " +
-                                        shown(disambig->err));
+                                        shown(disambig->m_Err));
     }
     std::vector<std::string> commits;
-    for (size_t start = 0; start < disambig->out.size();) {
-        auto end = disambig->out.find('\n', start);
+    for (size_t start = 0; start < disambig->m_Out.size();) {
+        auto end = disambig->m_Out.find('\n', start);
         if (end == std::string_view::npos) {
-            end = disambig->out.size();
+            end = disambig->m_Out.size();
         }
-        auto line = disambig->out.substr(start, end - start);
+        auto line = disambig->m_Out.substr(start, end - start);
         while (!line.empty() && line.back() == '\r') {
             line.pop_back();
         }
@@ -331,10 +331,10 @@ std::expected<std::string, Error> try_git_resolve_short_rev(const std::string& u
         }
         auto kind = run_git(*where, {"cat-file", "-t", "--", line}, allow_file);
         if (!kind) return std::unexpected(kind.error());
-        while (!kind->out.empty() && (kind->out.back() == '\n' || kind->out.back() == '\r')) {
-            kind->out.pop_back();
+        while (!kind->m_Out.empty() && (kind->m_Out.back() == '\n' || kind->m_Out.back() == '\r')) {
+            kind->m_Out.pop_back();
         }
-        if (kind->exit_code == 0 && kind->out == "commit") {
+        if (kind->m_ExitCode == 0 && kind->m_Out == "commit") {
             commits.push_back(std::move(line));
             if (commits.size() >= 3) {
                 break;
@@ -361,10 +361,10 @@ std::expected<std::string, Error> try_git_resolve_short_rev(const std::string& u
         auto checkout =
             run_git(*where, {"checkout", "-q", "--detach", full_rev, "--"}, allow_file);
         if (!checkout) return std::unexpected(checkout.error());
-        if (checkout->exit_code != 0) {
+        if (checkout->m_ExitCode != 0) {
             return git_error("PKG0002", "git dependency checkout failed (exit " +
-                                            std::to_string(checkout->exit_code) +
-                                            "): " + shown(checkout->err));
+                                            std::to_string(checkout->m_ExitCode) +
+                                            "): " + shown(checkout->m_Err));
         }
         fs::rename(where->tree, directory, error);
         if (error && !fs::is_directory(directory, error)) {

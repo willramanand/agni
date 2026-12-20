@@ -176,7 +176,7 @@ std::optional<Manifest> ParseManifest(std::string_view text,
     error = "unsupported schema_version ";
     error += std::to_string(*version);
     error += " (this ";
-    error += tool_name;
+    error += k_ToolName;
     error += " reads 1)";
     return std::nullopt;
   }
@@ -272,15 +272,15 @@ std::optional<Manifest> ParseManifest(std::string_view text,
 
 std::optional<Manifest> ReadManifest(const fs::path& path, std::string& error) {
   const BoundedRead input = ReadBounded(path, kManifestMaxBytes);
-  if (input.status == BoundedRead::kTooLarge) {
+  if (input.m_Status == BoundedRead::TooLarge) {
     error = "manifest exceeds 16 MiB";
     return std::nullopt;
   }
-  if (input.status != BoundedRead::kOk) {
+  if (input.m_Status != BoundedRead::Ok) {
     error = "cannot read manifest";
     return std::nullopt;
   }
-  return ParseManifest(input.text, error);
+  return ParseManifest(input.m_Text, error);
 }
 
 namespace {
@@ -701,12 +701,12 @@ std::optional<ResolvedPkgConfig> ResolvePkgConfig(
     error = "pkg-config invocation failed: " + proc.error();
     return std::nullopt;
   }
-  if (proc->exit_code != 0) {
-    error = "pkg-config failed (exit " + std::to_string(proc->exit_code) +
-            "): " + proc->err;
+  if (proc->m_ExitCode != 0) {
+    error = "pkg-config failed (exit " + std::to_string(proc->m_ExitCode) +
+            "): " + proc->m_Err;
     return std::nullopt;
   }
-  return ParsePkgConfigFlags(proc->out, error);
+  return ParsePkgConfigFlags(proc->m_Out, error);
 }
 
 std::string ComputeCImportRequestKey(const CImportRequestKeyInput& input) {
@@ -781,16 +781,16 @@ std::optional<CImportCacheHit> ProbeCImportCache(
       return std::nullopt;
     }
     const BoundedRead header_bytes = ReadBounded(file, kHeaderMaxBytes);
-    if (header_bytes.status != BoundedRead::kOk ||
-        TextDigest(header_bytes.text) != entry.digest) {
+    if (header_bytes.m_Status != BoundedRead::Ok ||
+        TextDigest(header_bytes.m_Text) != entry.digest) {
       return std::nullopt;
     }
   }
   const BoundedRead cx_bytes = ReadBounded(paths.cx_path, kHeaderMaxBytes);
-  if (cx_bytes.status != BoundedRead::kOk ||
-      TextDigest(cx_bytes.text) != manifest->output) {
+  if (cx_bytes.m_Status != BoundedRead::Ok ||
+      TextDigest(cx_bytes.m_Text) != manifest->output) {
     return std::nullopt;
   }
-  return CImportCacheHit{paths, *manifest, cx_bytes.text};
+  return CImportCacheHit{paths, *manifest, cx_bytes.m_Text};
 }
 }  // namespace Agni::bind_c

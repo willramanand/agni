@@ -203,7 +203,7 @@ void AssignInstanceShards(const Program& program,
   }
   std::vector<std::vector<size_t>> split(buckets);
   for (const size_t i : user_indices) {
-    split[static_cast<size_t>(fnv_pair(result.instances[i]->link_name).first %
+    split[static_cast<size_t>(FnvPair(result.instances[i]->link_name).first %
                               buckets)]
         .push_back(i);
   }

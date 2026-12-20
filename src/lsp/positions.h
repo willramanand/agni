@@ -70,8 +70,8 @@ class LineIndex {
   }
   Agni::Protocol::Json Range(Span span, bool utf8) const {
     return Agni::Protocol::Json::Object()
-        .Set("start", Position(span.start, utf8))
-        .Set("end", Position(std::max(span.start, span.end), utf8));
+        .Set("start", Position(span.m_Start, utf8))
+        .Set("end", Position(std::max(span.m_Start, span.end), utf8));
   }
   // Clamps past-the-end lines/characters and rounds positions inside a scalar
   // down.

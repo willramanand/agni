@@ -67,7 +67,7 @@ auto AssociatedConstants::CheckNonThrowing(Program& program, Unit& unit, Unit* i
 {
     if (interface.constants.empty())
     {
-        return SemaBailKind::kNone;
+        return SemaBailKind::None;
     }
     auto& source = *unit.source;
     std::map<std::string, const Constant*> found;
@@ -107,7 +107,7 @@ auto AssociatedConstants::CheckNonThrowing(Program& program, Unit& unit, Unit* i
         const Type* want = AssociatedConstType(program, interfaceUnit ? *interfaceUnit : unit, interface, r);
         if (!want)
         {
-            return SemaBailKind::kStop;
+            return SemaBailKind::Stop;
         }
         if (given->type != *want)
         {
@@ -124,7 +124,7 @@ auto AssociatedConstants::CheckNonThrowing(Program& program, Unit& unit, Unit* i
         program.root_associated_consts.emplace(&interface, key);
     }
     program.associated_consts[{&interface, key}] = std::move(found);
-    return SemaBailKind::kNone;
+    return SemaBailKind::None;
 }
 void AssociatedConstants::Check(Program& program, Unit& unit, Unit* interfaceUnit, Interface& interface,
                                 const std::string& written, const std::string& key, const std::string& what, Span span)

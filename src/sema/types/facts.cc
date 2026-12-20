@@ -49,7 +49,7 @@ TypeFacts& LookupTypeFacts(const Program& program, const Type& type,
             : nullptr;
     TypeFacts facts;
     facts.name = type.name;
-    facts.caps = Caps::combine(type, element ? &element->caps : nullptr,
+    facts.caps = Caps::Combine(type, element ? &element->caps : nullptr,
                                error ? &error->caps : nullptr);
     facts.parameter_free =
         type.form != Type::Parameter && (!element || element->parameter_free) &&
@@ -78,7 +78,7 @@ TypeFacts& LookupTypeFacts(const Program& program, const Type& type,
           : nullptr;
   TypeFacts facts;
   facts.name = type.name;
-  facts.caps = Caps::combine(type, element ? &element->caps : nullptr,
+  facts.caps = Caps::Combine(type, element ? &element->caps : nullptr,
                              error ? &error->caps : nullptr);
   facts.parameter_free =
       type.form != Type::Parameter && (!element || element->parameter_free) &&

@@ -18,9 +18,9 @@ Program CheckClosure(std::string_view body, std::string_view code = {},
                      size_t end = 0) {
   auto program = testing::CheckModule(body, !code.empty(), "closures");
   if (!code.empty()) {
-    const auto& error = program.units[0]->source->diagnostics.at(0);
-    Require(error.code == code && error.message == message &&
-                error.span.start == start && error.span.end == end,
+    const auto& error = program.units[0]->source->m_Diagnostics.at(0);
+    Require(error.m_Code == code && error.m_Message == message &&
+                error.m_Span.m_Start == start && error.m_Span.end == end,
             "closure diagnostic changed");
   }
   return program;

@@ -34,7 +34,7 @@ constexpr std::size_t kDevDepsUndefBloomBytes =
 constexpr std::size_t kDevDepsIdxPayloadBytes =
     32U + kDevDepsDataBloomBytes + kDevDepsUndefBloomBytes;
 constexpr std::size_t kDevDepsIdxTotalBytes =
-    kDevDepsIdxHeader.size() + kHashSize + kDevDepsIdxPayloadBytes;
+    kDevDepsIdxHeader.size() + k_HashSize + kDevDepsIdxPayloadBytes;
 
 Digest DevDepsIdxMac(const Digest& secret, std::string_view payload) {
   Hasher h(secret);
@@ -93,19 +93,19 @@ std::optional<DevDepsResult> TryDevDepsFastHitWindows(
     return std::nullopt;
   }
   const auto read = ReadBounded(idx_path, kDevDepsIdxTotalBytes + 1U);
-  if (read.status != BoundedRead::kOk ||
-      read.text.size() != kDevDepsIdxTotalBytes) {
+  if (read.m_Status != BoundedRead::Ok ||
+      read.m_Text.size() != kDevDepsIdxTotalBytes) {
     return std::nullopt;
   }
-  const std::string_view sv(read.text);
+  const std::string_view sv(read.m_Text);
   if (!sv.starts_with(kDevDepsIdxHeader)) {
     return std::nullopt;
   }
   Digest recorded_mac{};
   std::memcpy(recorded_mac.data(), sv.data() + kDevDepsIdxHeader.size(),
-              kHashSize);
+              k_HashSize);
   const std::string_view payload =
-      sv.substr(kDevDepsIdxHeader.size() + kHashSize);
+      sv.substr(kDevDepsIdxHeader.size() + k_HashSize);
   if (!DigestEqual(recorded_mac, DevDepsIdxMac(secret, payload))) {
     return std::nullopt;
   }
@@ -158,10 +158,10 @@ std::optional<DevDepsResult> TryDevDepsFastHitWindows(
     return std::nullopt;
   }
   const auto meta_read = ReadBounded(meta_path, kDevDepsMaxMetaBytes);
-  if (meta_read.status != BoundedRead::kOk) {
+  if (meta_read.m_Status != BoundedRead::Ok) {
     return std::nullopt;
   }
-  const auto expected = ParseDevDepsMeta(secret, meta_read.text);
+  const auto expected = ParseDevDepsMeta(secret, meta_read.m_Text);
   if (!expected || expected->implib.size == 0) {
     return std::nullopt;
   }
@@ -231,7 +231,7 @@ void WriteDevDepsFastIndexWindows(
   std::string bytes;
   bytes.reserve(kDevDepsIdxTotalBytes);
   bytes.append(kDevDepsIdxHeader);
-  bytes.append(reinterpret_cast<const char*>(mac.data()), kHashSize);
+  bytes.append(reinterpret_cast<const char*>(mac.data()), k_HashSize);
   bytes.append(payload);
 
   const fs::path staged = deps_dir / ("." + idx_name + ".tmp-" +

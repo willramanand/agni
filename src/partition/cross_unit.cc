@@ -44,8 +44,8 @@ void WalkStmtLoopCalls(const Stmt& st, bool in_loop,
 
 void WalkExprLoopCalls(const Expr& e, bool in_loop,
                        std::unordered_set<std::string>& out) {
-  if (in_loop && e.kind == Expr::Call && !e.link_name.empty()) {
-    out.insert(e.link_name.str());
+  if (in_loop && e.kind == Expr::Call && !e.link_name.Empty()) {
+    out.insert(e.link_name.Str());
   }
   for (const auto& arg : e.args) {
     if (arg) {
@@ -111,7 +111,7 @@ std::unordered_set<std::string> CollectLoopCalled(const Cgu& cgu) {
   return out;
 }
 size_t FunctionSourceBytes(const Function& f) {
-  return f.span.end > f.span.start ? f.span.end - f.span.start : 0;
+  return f.span.end > f.span.m_Start ? f.span.end - f.span.m_Start : 0;
 }
 // A bucketed unit's functions call across its own buckets (D36); a unit
 // declaring generics has its functions called by instances other CGUs place

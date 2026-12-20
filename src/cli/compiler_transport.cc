@@ -68,7 +68,7 @@ std::expected<void, project::Error> CompilerTransport::Execute(
   if (verbose) {
     const std::lock_guard<std::mutex> lock(verbose_mu);
     const Agni::progress::Hold quiet_progress;
-    std::cerr << '[' << Agni::tool_name << "] running:";
+    std::cerr << '[' << Agni::k_ToolName << "] running:";
     for (const auto& part : command) {
       std::cerr << ' ' << part;
     }
@@ -133,7 +133,7 @@ std::expected<void, project::Error> CompilerTransport::Execute(
       }
       translated += c;
     }
-    out.compiler->err = translated + out.compiler->err;
+    out.compiler->m_Err = translated + out.compiler->m_Err;
 #else
     out.compiler->err = request.noop_explain + out.compiler->err;
 #endif

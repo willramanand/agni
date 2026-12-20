@@ -30,10 +30,10 @@ using Agni::Protocol::Json;
 namespace {
 bool Callable(const WorkspaceIndex::Symbol& symbol) {
   return (symbol.kind == 12 || symbol.kind == 6) &&
-         symbol.extent.end > symbol.extent.start;
+         symbol.extent.end > symbol.extent.m_Start;
 }
 bool Inside(Span outer, Span inner) {
-  return outer.start <= inner.start && inner.end <= outer.end;
+  return outer.m_Start <= inner.m_Start && inner.end <= outer.end;
 }
 // The callable whose declaration holds `span` in `file` (the innermost when
 // nested).
@@ -59,14 +59,14 @@ Json Server::PrepareCallHierarchy(Document& document, const Json& params) {
   if (!analysis) {
     return {};
   }
-  const LineIndex here(analysis->source->text);
+  const LineIndex here(analysis->source->m_Text);
   const auto offset = here.Offset(params.Get("position"), utf8_);
   if (!offset) {
     return {};
   }
   const auto found = ResolveAt(*analysis, *offset);
   if (!found || found->target.empty() ||
-      found->declaration.end <= found->declaration.start) {
+      found->declaration.end <= found->declaration.m_Start) {
     return {};
   }
   const auto index = CurrentWorkspace();
@@ -77,7 +77,7 @@ Json Server::PrepareCallHierarchy(Document& document, const Json& params) {
   for (const auto& symbol : index->symbols) {
     const auto& file = index->files[symbol.file];
     if (Callable(symbol) && file.key == target_key &&
-        symbol.span.start == found->declaration.start &&
+        symbol.span.m_Start == found->declaration.m_Start &&
         symbol.span.end == found->declaration.end) {
       const LineIndex lines(*file.text);
       auto uri = PathUri(fs::path(file.path));
@@ -123,7 +123,7 @@ Json Server::CallHierarchy(const Json& params, bool incoming) {
   for (size_t i = 0; i < index->symbols.size() && at && !subject; ++i) {
     const auto& symbol = index->symbols[i];
     if (Callable(symbol) && symbol.file == *file_id &&
-        symbol.span.start <= *at && *at <= symbol.span.end) {
+        symbol.span.m_Start <= *at && *at <= symbol.span.end) {
       subject = i;
     }
   }

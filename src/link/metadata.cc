@@ -18,7 +18,7 @@ namespace Agni {
 
 namespace {
 constexpr std::string_view kStdBundleMetaHeader = "crux-std-bundle-meta-1\n";
-constexpr std::size_t kHexSize = kHashSize * 2;
+constexpr std::size_t kHexSize = k_HashSize * 2;
 
 Digest StdBundleMetaMac(const Digest& secret, std::string_view body) {
   Hasher h(secret);
@@ -32,7 +32,7 @@ std::optional<Digest> ParseBundleHex64(std::string_view text) {
     return std::nullopt;
   }
   Digest out{};
-  for (std::size_t i = 0; i < kHashSize; ++i) {
+  for (std::size_t i = 0; i < k_HashSize; ++i) {
     auto nibble = [](char c) -> int {
       if (c >= '0' && c <= '9') {
         return c - '0';

@@ -250,8 +250,8 @@ void Backend::begin_function(const Function& f) {
                 signature.push_back(debug_type(p.type));
             }
         }
-        sink.debug_function(f.name, f.link_name, source->position(f.span.start).first, signature);
-        locate_at(f.span.start);
+        sink.debug_function(f.name, f.link_name, source->Position(f.span.m_Start).first, signature);
+        locate_at(f.span.m_Start);
     }
     result_slot = {};
     c_result = callee.c_abi ? callee.c_result : CPass{};
@@ -306,7 +306,7 @@ void Backend::begin_function(const Function& f) {
             fn.frame_store(fn.argument("%arg" + std::to_string(i)), local.slot);
         }
         if (debug()) {
-            debug_variable(p.name, p.span.start, p.type, local.slot.ptr,
+            debug_variable(p.name, p.span.m_Start, p.type, local.slot.ptr,
                            static_cast<unsigned>(i + 1));
         }
         if (p.type.needs_cleanup()) {
@@ -421,7 +421,7 @@ const Function* Backend::projection_callee(const std::string& link_name) {
     return found;
 }
 std::optional<Value> Backend::inline_call(const Expr& call) {
-    if (call.dyn_slot != -1 || call.link_name.empty() || call.operands_first || memory(call.type)) {
+    if (call.dyn_slot != -1 || call.link_name.Empty() || call.operands_first || memory(call.type)) {
         return std::nullopt;
     }
     const auto* f = projection_callee(call.link_name);

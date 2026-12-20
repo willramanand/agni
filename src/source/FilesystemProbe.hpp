@@ -5,15 +5,16 @@
 
 #include "source/InputProbe.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 // Preserve the host's UTF-8 spelling, including path separators.
-std::string ProbePathBytes(const std::filesystem::path& path);
+auto ProbePathBytes(const std::filesystem::path& path) -> std::string;
 // Deterministic digest of immediate directory entries + type tags ("!empty"
 // when empty, "!" on error).
-std::string DirectoryListingProbe(const std::filesystem::path& dir);
+auto DirectoryListingProbe(const std::filesystem::path& dir) -> std::string;
 // The probe's result now (same encoding as InputProbe::result); never throws on
 // the filesystem.
-std::string EvaluateProbe(const InputProbe& probe);
+auto EvaluateProbe(const InputProbe& probe) -> std::string;
 
-}  // namespace Agni
+} // namespace Agni

@@ -31,7 +31,7 @@ BuildIdentity::BuildIdentity(const FileRequest& file_request,
   if (!exe) {
     RecordFailure(source,
                   Diagnostic{"E9000", exe.error(), {0, 0},
-                             source.locate({0, 0})});
+                             source.Locate({0, 0})});
     ok = false;
     return;
   }
@@ -49,7 +49,7 @@ BuildIdentity::BuildIdentity(const FileRequest& file_request,
   // D42 / D64: the request's input manifest: per source, explicit output (none
   // = the default output, recorded in the manifest), options. With -o it shares
   // the CGU slot.
-  request.source_path = source.path;
+  request.source_path = source.m_Path;
   request.module_root = file_request.module_root;
   std::error_code out_ec;
   request.requested_output =
@@ -76,7 +76,7 @@ BuildIdentity::BuildIdentity(const FileRequest& file_request,
         build_conditions_key(file_plan.build);  // with a plan: in its identity
   }
   request.jobs = file_request.jobs;
-  request.borrow_work_scale = borrow_work_scale();
+  request.borrow_work_scale = BorrowWorkScale();
   // H1.3a: debug level + remap are input-manifest context fields
   // (crux-input-3), so debug builds take the no-op too and a level change is a
   // miss.
@@ -113,8 +113,8 @@ bool BuildIdentity::ResolveLinkInputs(const FileRequest& file_request,
   // D531): + the int128 helper archive. crux-runtime-7 (H7.2): that archive
   // (builtins.a) gains the f16 / bf16 helpers. crux-runtime-8 (H7.7, D920): +
   // the crux_math_* functions (vendored LLVM libc).
-  runtime_fp = fingerprint(file_plan.runtime_bytes);
-  int128_fp = fingerprint(file_plan.int128_bytes);
+  runtime_fp = Fingerprint(file_plan.runtime_bytes);
+  int128_fp = Fingerprint(file_plan.int128_bytes);
   const std::string runtime_context =
       "crux-runtime-8\n" + runtime_fp + "\n" + int128_fp;
   // What the executable is linked with besides the CGU objects (D40 executable
@@ -160,16 +160,16 @@ bool BuildIdentity::ResolveLinkInputs(const FileRequest& file_request,
     if (ec || !fs::is_regular_file(abs, ec)) {
       RecordFailure(source,
                     Diagnostic{"E9002", "missing --link-archive file: " + archive,
-                               {0, 0}, source.locate({0, 0})});
+                               {0, 0}, source.Locate({0, 0})});
       return false;
     }
-    const auto fp = try_file_fingerprint(abs);
+    const auto fp = TryFileFingerprint(abs);
     if (!fp) {
       RecordFailure(source,
                     Diagnostic{"E9002",
                                "cannot fingerprint --link-archive file: " +
                                    archive + ": " + fp.error(),
-                               {0, 0}, source.locate({0, 0})});
+                               {0, 0}, source.Locate({0, 0})});
       return false;
     }
     link_identity += "\narchive=" + archive + ":" + *fp;

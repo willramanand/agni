@@ -36,7 +36,7 @@ bool SameSkipSpans(const std::vector<Span>& a,
     return false;
   }
   for (size_t i = 0; i < a.size(); ++i) {
-    if (a[i].start != b[i].start || a[i].end != b[i].end) {
+    if (a[i].m_Start != b[i].m_Start || a[i].end != b[i].end) {
       return false;
     }
   }
@@ -46,17 +46,17 @@ bool TryReuseModuleAst(const BodySkips* body_skips,
                        const fs::path& canonical_path,
                        const ModuleAstLookup& cached, const Source& source,
                        Module& module) {
-  if (!cached.source_hit || !cached.ast_hit || !cached.ast_bytes) {
+  if (!cached.m_SourceHit || !cached.m_AstHit || !cached.m_AstBytes) {
     return false;
   }
   const std::vector<Span> wanted_skips =
       body_skips ? body_skips->SkippedBodies(source) : std::vector<Span>{};
-  if (!SameSkipSpans(cached.skip_spans, wanted_skips)) {
+  if (!SameSkipSpans(cached.m_SkipSpans, wanted_skips)) {
     DaemonNoteAstSkipMismatch(canonical_path);
     return false;
   }
-  return DaemonDecodeModuleAst(canonical_path, *cached.ast_bytes,
-                               source.text.size(), module);
+  return DaemonDecodeModuleAst(canonical_path, *cached.m_AstBytes,
+                               source.m_Text.size(), module);
 }
 
 void StoreModuleAst(const fs::path& path, const FileStatMeta& stat,

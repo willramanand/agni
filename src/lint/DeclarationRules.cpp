@@ -31,11 +31,11 @@ namespace Agni {
 namespace {
 
 Span marker_removal_span(std::string_view text, const ConformanceDecl& decl) {
-    if (decl.statement && decl.statement_span.start < decl.statement_span.end &&
+    if (decl.statement && decl.statement_span.m_Start < decl.statement_span.end &&
         decl.statement_span.end <= text.size()) {
         return decl.statement_span;
     }
-    if (decl.span.start >= decl.span.end || decl.span.end > text.size()) {
+    if (decl.span.m_Start >= decl.span.end || decl.span.end > text.size()) {
         return {};
     }
     size_t after = decl.span.end;
@@ -47,9 +47,9 @@ Span marker_removal_span(std::string_view text, const ConformanceDecl& decl) {
         while (after < text.size() && (text[after] == ' ' || text[after] == '\t')) {
             ++after;
         }
-        return {decl.span.start, after};
+        return {decl.span.m_Start, after};
     }
-    size_t before = decl.span.start;
+    size_t before = decl.span.m_Start;
     while (before > 0 && (text[before - 1] == ' ' || text[before - 1] == '\t')) {
         --before;
     }
@@ -82,7 +82,7 @@ void unsafe_marker_safety(const Unit& unit, const SourceIndex& index,
             span_is_inactive(merged_inactive, decl.span)) {
             continue;
         }
-        Span anchor = decl.target_span.start < decl.span.start ? decl.target_span : decl.span;
+        Span anchor = decl.target_span.m_Start < decl.span.m_Start ? decl.target_span : decl.span;
         Span owner_doc{};
         if (decl.owner && !decl.statement) {
             if (decl.owner_enumeration && *decl.owner < module.enumerations.size()) {
@@ -103,7 +103,7 @@ void unsafe_marker_safety(const Unit& unit, const SourceIndex& index,
 
 void redundant_marker_overrides(const Unit& unit, std::vector<Diagnostic>& out) {
     const auto& module = unit.module;
-    const auto& text = unit.source->text;
+    const auto& text = unit.source->m_Text;
     for (const auto& decl : module.conformances) {
         if (decl.poisoned || decl.negated || !decl.unsafe_marker || decl.interface_type.args) {
             continue;
@@ -144,25 +144,25 @@ void redundant_marker_overrides(const Unit& unit, std::vector<Diagnostic>& out) 
         }
         const Span fix_span = marker_removal_span(text, decl);
         Diagnostic d;
-        d.code = diagnostic_rules::capability_redundant_unsafe.code;
-        d.message = "redundant `impl unsafe ";
-        d.message += path;
-        d.message += "` on '";
-        d.message += target;
-        d.message += "' (the type satisfies `";
-        d.message += path;
-        d.message += "` structurally)";
-        d.span = fix_span.start < fix_span.end ? fix_span : decl.span;
-        d.location = unit.source->locate(d.span);
-        if (fix_span.start < fix_span.end) {
-            d.fix = std::string{};
+        d.m_Code = diagnostic_rules::capability_redundant_unsafe.code;
+        d.m_Message = "redundant `impl unsafe ";
+        d.m_Message += path;
+        d.m_Message += "` on '";
+        d.m_Message += target;
+        d.m_Message += "' (the type satisfies `";
+        d.m_Message += path;
+        d.m_Message += "` structurally)";
+        d.m_Span = fix_span.m_Start < fix_span.end ? fix_span : decl.span;
+        d.m_Location = unit.source->Locate(d.m_Span);
+        if (fix_span.m_Start < fix_span.end) {
+            d.m_Fix = std::string{};
         }
-        auto& facts = d.facts.emplace();
-        facts.kind = diagnostic_rules::capability_redundant_unsafe.kind;
-        facts.rule = diagnostic_rules::capability_redundant_unsafe.name;
-        facts.operation = "declare-marker";
-        facts.place = target;
-        facts.notes.push_back("Remove `impl unsafe " + path +
+        auto& facts = d.m_Facts.emplace();
+        facts.m_Kind = diagnostic_rules::capability_redundant_unsafe.kind;
+        facts.m_Rule = diagnostic_rules::capability_redundant_unsafe.name;
+        facts.m_Operation = "declare-marker";
+        facts.m_Place = target;
+        facts.m_Notes.push_back("Remove `impl unsafe " + path +
                               "`; the marker is already satisfied structurally.");
         out.push_back(std::move(d));
     }
@@ -173,7 +173,7 @@ void check_redundant_from_unit(const Unit& unit, std::vector<Diagnostic>& out) {
         return;
     }
     const auto& source = *unit.source;
-    const std::string& text = source.text;
+    const std::string& text = source.m_Text;
     auto is_ident_start = [](char c) {
         const unsigned char u = static_cast<unsigned char>(c);
         return (u >= 'a' && u <= 'z') || (u >= 'A' && u <= 'Z') || u == '_';
@@ -183,14 +183,14 @@ void check_redundant_from_unit(const Unit& unit, std::vector<Diagnostic>& out) {
         return is_ident_start(c) || (u >= '0' && u <= '9');
     };
     auto find_from_removal_span = [&](const Function& f) -> std::optional<Span> {
-        if (f.borrow_from.empty() || f.span.start >= f.span.end || f.span.end > text.size()) {
+        if (f.borrow_from.empty() || f.span.m_Start >= f.span.end || f.span.end > text.size()) {
             return std::nullopt;
         }
         size_t limit = f.span.end;
-        if (f.body && f.body->span.start > f.span.start && f.body->span.start <= f.span.end) {
-            limit = f.body->span.start;
+        if (f.body && f.body->span.m_Start > f.span.m_Start && f.body->span.m_Start <= f.span.end) {
+            limit = f.body->span.m_Start;
         }
-        size_t pos = f.span.start;
+        size_t pos = f.span.m_Start;
         auto skip_ws_and_trivia = [&]() {
             while (pos < limit) {
                 const char ch = text[pos];
@@ -349,7 +349,7 @@ void check_redundant_from_unit(const Unit& unit, std::vector<Diagnostic>& out) {
                         }
                         if (all_matched) {
                             size_t rm_start = kw_start;
-                            while (rm_start > f.span.start &&
+                            while (rm_start > f.span.m_Start &&
                                    (text[rm_start - 1] == ' ' || text[rm_start - 1] == '\t')) {
                                 --rm_start;
                             }
@@ -429,10 +429,10 @@ void check_redundant_from_unit(const Unit& unit, std::vector<Diagnostic>& out) {
             return;
         }
         const auto rm = find_from_removal_span(f);
-        if (!rm || rm->start >= rm->end) {
+        if (!rm || rm->m_Start >= rm->end) {
             return;
         }
-        const auto key = std::pair<size_t, size_t>{rm->start, rm->end};
+        const auto key = std::pair<size_t, size_t>{rm->m_Start, rm->end};
         if (std::find(seen_spans.begin(), seen_spans.end(), key) != seen_spans.end()) {
             return;
         }
@@ -445,17 +445,17 @@ void check_redundant_from_unit(const Unit& unit, std::vector<Diagnostic>& out) {
         }
 
         Diagnostic d;
-        d.code = diagnostic_rules::borrow_redundant_from.code;
-        d.message = "redundant `from " + clause + "` matches the default borrowed source";
-        d.span = *rm;
-        d.location = source.locate(d.span);
-        d.fix = std::string{};
-        auto& facts = d.facts.emplace();
-        facts.kind = diagnostic_rules::borrow_redundant_from.kind;
-        facts.rule = diagnostic_rules::borrow_redundant_from.name;
-        facts.operation = "declare-source";
-        facts.place = clause;
-        facts.notes.push_back(
+        d.m_Code = diagnostic_rules::borrow_redundant_from.code;
+        d.m_Message = "redundant `from " + clause + "` matches the default borrowed source";
+        d.m_Span = *rm;
+        d.m_Location = source.Locate(d.m_Span);
+        d.m_Fix = std::string{};
+        auto& facts = d.m_Facts.emplace();
+        facts.m_Kind = diagnostic_rules::borrow_redundant_from.kind;
+        facts.m_Rule = diagnostic_rules::borrow_redundant_from.name;
+        facts.m_Operation = "declare-source";
+        facts.m_Place = clause;
+        facts.m_Notes.push_back(
             "Remove `from " + clause + "`; this borrowed result already defaults to " +
             (f.borrow_from_more.empty() ? ("`" + clause + "`")
                                         : std::string("the union of all borrowed inputs")) +
@@ -568,18 +568,18 @@ void check_deref_shadow_unit(const Program& program, const Unit& unit,
                                  const std::string& member_name, const std::string& target_name,
                                  bool is_method) {
         Diagnostic d;
-        d.code = diagnostic_rules::shadow_deref_member.code;
-        d.message = std::string(is_method ? "method `" : "field `") + outer_name + '.' +
+        d.m_Code = diagnostic_rules::shadow_deref_member.code;
+        d.m_Message = std::string(is_method ? "method `" : "field `") + outer_name + '.' +
                     member_name + "` shadows `" + target_name + '.' + member_name +
                     "` through deref; the outer member wins";
-        d.span = span;
-        d.location = source.locate(span);
-        auto& facts = d.facts.emplace();
-        facts.kind = diagnostic_rules::shadow_deref_member.kind;
-        facts.rule = diagnostic_rules::shadow_deref_member.name;
-        facts.operation = is_method ? "declare-method" : "declare-field";
-        facts.place = outer_name + '.' + member_name;
-        facts.notes.push_back("Rename the outer member if forwarding through deref was intended.");
+        d.m_Span = span;
+        d.m_Location = source.Locate(span);
+        auto& facts = d.m_Facts.emplace();
+        facts.m_Kind = diagnostic_rules::shadow_deref_member.kind;
+        facts.m_Rule = diagnostic_rules::shadow_deref_member.name;
+        facts.m_Operation = is_method ? "declare-method" : "declare-field";
+        facts.m_Place = outer_name + '.' + member_name;
+        facts.m_Notes.push_back("Rename the outer member if forwarding through deref was intended.");
         out.push_back(std::move(d));
     };
     for (const auto& st : unit.module.structures) {

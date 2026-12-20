@@ -57,7 +57,7 @@ bool try_check_body(Source& source, Function& function, Program& program,
                     borrow_results::Edges* result_calls) {
   const TypeFlagsScope flags_scope(program);
   const Agni::Borrow::Engine engine = policy.m_Engine;
-  const size_t first = source.diagnostics.size();
+  const size_t first = source.m_Diagnostics.size();
   // The facts sink's sizes before the body, so a replay can drop the sparse
   // run's facts.
   struct FactsMark {
@@ -79,7 +79,7 @@ bool try_check_body(Source& source, Function& function, Program& program,
       }
     }
   } const mark;
-  if (policy.UseDenseForSmallBody(function.span.end - function.span.start)) {
+  if (policy.UseDenseForSmallBody(function.span.end - function.span.m_Start)) {
     borrow_abort() = BorrowAbort::none;
     BorrowChecker(source, function, program, policy,
                   Agni::Borrow::Engine::Dense, 0,
@@ -89,18 +89,18 @@ bool try_check_body(Source& source, Function& function, Program& program,
       replay.small = true;
       return true;
     }
-    if (source.diagnostics.size() <= first ||
-        last_failure().source != &source ||
-        source.diagnostics[first].code != "E0002") {
+    if (source.m_Diagnostics.size() <= first ||
+        LastFailure().m_Source != &source ||
+        source.m_Diagnostics[first].m_Code != "E0002") {
       replay.small = true;
       return false;  // the dense verdict is the oracle's: the body's result
     }
     // Dense out of budget: the sparse run below decides, on a fresh meter (the
     // log keeps only the sparse units; the refused dense attempt is bounded by
     // one budget).
-    source.diagnostics.erase(
-        source.diagnostics.begin() + static_cast<std::ptrdiff_t>(first),
-        source.diagnostics.end());
+    source.m_Diagnostics.erase(
+        source.m_Diagnostics.begin() + static_cast<std::ptrdiff_t>(first),
+        source.m_Diagnostics.end());
     mark.cut();
   }
   borrow_abort() = BorrowAbort::none;
@@ -112,10 +112,10 @@ bool try_check_body(Source& source, Function& function, Program& program,
   }
   if (borrow_abort() != BorrowAbort::addressed_miss) {
     if (engine != Agni::Borrow::Engine::Sparse ||
-        source.diagnostics.size() <= first ||
-        last_failure().source != &source ||
-        source.diagnostics[first].code == "E0002" ||
-        (source.diagnostics[first].code == "E9000" &&
+        source.m_Diagnostics.size() <= first ||
+        LastFailure().m_Source != &source ||
+        source.m_Diagnostics[first].m_Code == "E0002" ||
+        (source.m_Diagnostics[first].m_Code == "E9000" &&
          policy.m_Fault != Agni::Borrow::Fault::Replay &&
          policy.m_Fault != Agni::Borrow::Fault::ReplayStop)) {
       return false;
@@ -128,9 +128,9 @@ bool try_check_body(Source& source, Function& function, Program& program,
     // meter, not D184's shared one), so a body the dense engine alone accepts
     // is never refused for the sparse run's partial work; total <= 2 budgets,
     // still bounded. The log keeps both runs' units.
-    source.diagnostics.erase(
-        source.diagnostics.begin() + static_cast<std::ptrdiff_t>(first),
-        source.diagnostics.end());
+    source.m_Diagnostics.erase(
+        source.m_Diagnostics.begin() + static_cast<std::ptrdiff_t>(first),
+        source.m_Diagnostics.end());
     mark.cut();
     replay.addressed_miss = true;
     // The sparse partial joins the meter on every exit, a rerun that rejects
@@ -153,10 +153,10 @@ bool try_check_body(Source& source, Function& function, Program& program,
     return !borrow_aborted();
   }
   const auto offset = static_cast<std::ptrdiff_t>(first);
-  std::vector<Diagnostic> sparse(source.diagnostics.begin() + offset,
-                                 source.diagnostics.end());
-  source.diagnostics.erase(source.diagnostics.begin() + offset,
-                           source.diagnostics.end());
+  std::vector<Diagnostic> sparse(source.m_Diagnostics.begin() + offset,
+                                 source.m_Diagnostics.end());
+  source.m_Diagnostics.erase(source.m_Diagnostics.begin() + offset,
+                           source.m_Diagnostics.end());
   mark.cut();
   replay.sparse_first = sparse.front();
   replay.sparse_units = borrow_work();
@@ -171,7 +171,7 @@ bool try_check_body(Source& source, Function& function, Program& program,
   // keeps one.
   if (policy.m_Fault == Agni::Borrow::Fault::ReplayStop) {
     replay.micros = elapsed_micros(start);
-    source.diagnostics.insert(source.diagnostics.end(), sparse.begin(),
+    source.m_Diagnostics.insert(source.m_Diagnostics.end(), sparse.begin(),
                               sparse.end());
     record_stop();
     return false;
@@ -183,22 +183,22 @@ bool try_check_body(Source& source, Function& function, Program& program,
                 result_calls)
       .run(cancellation, run_counter);
   if (borrow_aborted()) {
-    if (source.diagnostics.size() <= first ||
-        last_failure().source != &source ||
-        source.diagnostics[first].code != "E0002") {
+    if (source.m_Diagnostics.size() <= first ||
+        LastFailure().m_Source != &source ||
+        source.m_Diagnostics[first].m_Code != "E0002") {
       replay.micros = elapsed_micros(start);
-      if (source.diagnostics.size() <= first) {
-        source.diagnostics.insert(source.diagnostics.end(), sparse.begin(),
+      if (source.m_Diagnostics.size() <= first) {
+        source.m_Diagnostics.insert(source.m_Diagnostics.end(), sparse.begin(),
                                   sparse.end());
       }
       return false;
     }
-    source.diagnostics.erase(source.diagnostics.begin() + offset,
-                             source.diagnostics.end());
+    source.m_Diagnostics.erase(source.m_Diagnostics.begin() + offset,
+                             source.m_Diagnostics.end());
     replay.out_of_budget = true;
   }
   replay.micros = elapsed_micros(start);
-  source.diagnostics.insert(source.diagnostics.end(), sparse.begin(),
+  source.m_Diagnostics.insert(source.m_Diagnostics.end(), sparse.begin(),
                             sparse.end());
   record_stop();
   return false;
@@ -212,7 +212,7 @@ void check_body(Source& source, Function& function, Program& program,
   if (!try_check_body(source, function, program, policy, run_counter, replay,
                       receiver_views, current_unit, cancellation,
                       result_calls)) {
-    SetThreadBail(ThreadBailKind::kStop);
+    SetThreadBail(ThreadBailKind::Stop);
   }
 }
 

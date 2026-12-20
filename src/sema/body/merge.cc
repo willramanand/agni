@@ -29,11 +29,11 @@ void SortBodyResults(std::vector<BodyResult>& results) {
   for (auto& r : results) {
     std::stable_sort(r.diagnostics.begin(), r.diagnostics.end(),
                      [](const Diagnostic& a, const Diagnostic& b) {
-                       return a.sequence < b.sequence;
+                       return a.m_Sequence < b.m_Sequence;
                      });
     std::stable_sort(r.warnings.begin(), r.warnings.end(),
                      [](const Diagnostic& a, const Diagnostic& b) {
-                       return a.sequence < b.sequence;
+                       return a.m_Sequence < b.m_Sequence;
                      });
   }
 }
@@ -57,11 +57,11 @@ BodyMergeStats MergeBodyResults(
     if (!u || !u->source) {
       continue;
     }
-    for (const auto& d : u->source->diagnostics) {
-      next_diag_seq = std::max(next_diag_seq, d.sequence);
+    for (const auto& d : u->source->m_Diagnostics) {
+      next_diag_seq = std::max(next_diag_seq, d.m_Sequence);
     }
-    for (const auto& w : u->source->warnings) {
-      next_warn_seq = std::max(next_warn_seq, w.sequence);
+    for (const auto& w : u->source->m_Warnings) {
+      next_warn_seq = std::max(next_warn_seq, w.m_Sequence);
     }
   }
 
@@ -88,13 +88,13 @@ BodyMergeStats MergeBodyResults(
                               : nullptr;
     if (unit_source) {
       for (auto& d : r.diagnostics) {
-        d.sequence = ++next_diag_seq;
-        unit_source->diagnostics.push_back(std::move(d));
+        d.m_Sequence = ++next_diag_seq;
+        unit_source->m_Diagnostics.push_back(std::move(d));
         ++stats.diagnostics_merged;
       }
       for (auto& w : r.warnings) {
-        w.sequence = ++next_warn_seq;
-        unit_source->warnings.push_back(std::move(w));
+        w.m_Sequence = ++next_warn_seq;
+        unit_source->m_Warnings.push_back(std::move(w));
         ++stats.warnings_merged;
       }
     }

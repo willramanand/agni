@@ -44,7 +44,7 @@ inline void FailAndStop(Source& source, std::string code, std::string message,
                         Span span) {
   RecordFailure(
       source,
-      Diagnostic{std::move(code), std::move(message), span, source.locate(span)});
+      Diagnostic{std::move(code), std::move(message), span, source.Locate(span)});
 }
 
 [[nodiscard]] bool TryValidateSource(Source& source);
@@ -239,7 +239,7 @@ class ModuleLoader final {
   // invalidates a reused analysis instead of keeping a stale privilege
   // decision.
   bool ShippedStdEntry(const std::string& name);
-  static const fs::path& StdRoot() { return shipped_std_root(); }
+  static const fs::path& StdRoot() { return ShippedStdRoot(); }
   // Logged is_regular_file / equivalent (they throw on failure, like the
   // unlogged calls did). An open editor document counts as a regular file even
   // before it is saved.

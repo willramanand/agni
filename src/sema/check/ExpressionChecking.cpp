@@ -237,7 +237,7 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
             fail_nonthrowing(s, "E0102",
                              "array literal has " + std::to_string(e->args.size()) +
                                  " elements; expected " +
-                                 (expected->length_expr ? expected->length_text.str()
+                                 (expected->length_expr ? expected->length_text.Str()
                                                         : std::to_string(expected->length)),
                              e->span);
             return;
@@ -272,7 +272,7 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
             if (!expected->length_expr || got_text != expected->length_text) {
                 fail_nonthrowing(s, "E0102",
                                  "repeat literal has length '" + got_text + "'; expected " +
-                                     (expected->length_expr ? expected->length_text.str()
+                                     (expected->length_expr ? expected->length_text.Str()
                                                             : std::to_string(expected->length)),
                                  e->count->span);
                 return;
@@ -291,7 +291,7 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
                                  "repeat literal has " +
                                      std::to_string(static_cast<uint64_t>(count.value)) +
                                      " elements; expected " +
-                                     (expected->length_expr ? expected->length_text.str()
+                                     (expected->length_expr ? expected->length_text.Str()
                                                             : std::to_string(expected->length)),
                                  e->count->span);
                 return;
@@ -461,10 +461,10 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
                 "a ref struct cannot be placed in owned storage (`new`)" +
                     BorrowedInstanceNote(program, e->args[0]->type),
                 "allocate", "Store an owned value and borrow it locally when needed.");
-            if (e->args[0]->span.start < e->args[0]->span.end &&
-                e->args[0]->span.end <= s.text.size()) {
-                diagnostic.facts->origin.push_back(
-                    {"expression", s.locate(e->args[0]->span), "this value carries a borrow"});
+            if (e->args[0]->span.m_Start < e->args[0]->span.end &&
+                e->args[0]->span.end <= s.m_Text.size()) {
+                diagnostic.m_Facts->m_Origin.push_back(
+                    {"expression", s.Locate(e->args[0]->span), "this value carries a borrow"});
             }
             record_stop(s, std::move(diagnostic));
             return;
@@ -476,10 +476,10 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
             auto diagnostic = diagnostic_rules::error(
                 s, diagnostic_rules::linear_storage, e->span, std::move(message), "allocate",
                 "Keep this value outside owned storage and consume it explicitly.");
-            if (e->args[0]->span.start < e->args[0]->span.end &&
-                e->args[0]->span.end <= s.text.size()) {
-                diagnostic.facts->origin.push_back(
-                    {"expression", s.locate(e->args[0]->span),
+            if (e->args[0]->span.m_Start < e->args[0]->span.end &&
+                e->args[0]->span.end <= s.m_Text.size()) {
+                diagnostic.m_Facts->m_Origin.push_back(
+                    {"expression", s.Locate(e->args[0]->span),
                      "this value carries a linear obligation"});
             }
             record_stop(s, std::move(diagnostic));
@@ -671,7 +671,7 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
                !root->args[0]->type.reference()) {
             root = root->args[0].get();
         }
-        if (root->kind == Expr::Name && root->link_name.empty() && current_function) {
+        if (root->kind == Expr::Name && root->link_name.Empty() && current_function) {
             for (auto& p : current_function->parameters) {
                 p.raw_address = p.raw_address || p.symbol == root->symbol;
             }
@@ -966,7 +966,7 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
             }
             // A generic instance keeps the link name generic_call recorded; inside a
             // generic body none is recorded and the clone substitutes it.
-            if (!instance || e->link_name.empty()) {
+            if (!instance || e->link_name.Empty()) {
                 e->link_name = named->link_name;
             }
             e->symbol = -1;
@@ -1010,7 +1010,7 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
                 e->symbol = -1;
                 e->constant.reset();
                 e->floating_constant.reset();
-                e->link_name.clear();
+                e->link_name.Clear();
                 e->is_place = false;
                 e->mutable_place = false;
                 if (IsConstArgument(p->type)) {
@@ -1031,14 +1031,14 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
                 auto diagnostic = diagnostic_rules::error(
                     s, diagnostic_rules::foreign_borrow, e->span, message, "borrow-c-storage",
                     "Even in an unsafe block, C storage cannot supply a safe reference or view.");
-                diagnostic.facts->place = e->text;
+                diagnostic.m_Facts->m_Place = e->text;
                 record_stop(s, std::move(diagnostic));
                 return;
             }
             auto diagnostic = diagnostic_rules::error(
                 s, diagnostic_rules::missing_storage_unsafe, e->span, message, "access-c-storage",
                 "Verify the lifetime, aliasing and synchronization requirements of the C storage.");
-            diagnostic.facts->place = e->text;
+            diagnostic.m_Facts->m_Place = e->text;
             record_stop(s, std::move(diagnostic));
             return;
         }
@@ -1174,8 +1174,8 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
                 return;
             }
             {
-                Span fspan = IdentifierBefore(s.text, e->args[i]->span.start, ':');
-                if (fspan.end <= fspan.start) {
+                Span fspan = IdentifierBefore(s.m_Text, e->args[i]->span.m_Start, ':');
+                if (fspan.end <= fspan.m_Start) {
                     fspan = e->args[i]->span;
                 }
                 WarnFieldDeprecated(program, unit, s, structure, index, fspan);
@@ -1898,13 +1898,13 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
         if (const auto info = FindDeprecation(f.annotations)) {
             Span use_span = e->span;
             if (instance && !e->args.empty() && e->args[0]->span.end < e->span.end) {
-                const Span m = MemberAfter(s.text, e->args[0]->span.end);
-                if (m.end > m.start) {
+                const Span m = MemberAfter(s.m_Text, e->args[0]->span.end);
+                if (m.end > m.m_Start) {
                     use_span = m;
                 }
             } else if (!instance && f.method_type && e->type_args && e->type_args_on_type) {
                 const Span m = links_.OnTypeMember(e->span, f.name.substr(f.name.rfind('.') + 1));
-                if (m.end > m.start) {
+                if (m.end > m.m_Start) {
                     use_span = m;
                 }
             }
@@ -2771,9 +2771,9 @@ void Checker::member_of_checked_base(E& e) {
     if (auto found = program.structures->find(e->args[0]->type.name);
         found != program.structures->end() && !found->second->tuple) {
         Span at = (!e->args.empty() && e->args[0]->span.end < e->span.end)
-                      ? MemberAfter(s.text, e->args[0]->span.end)
+                      ? MemberAfter(s.m_Text, e->args[0]->span.end)
                       : Span{};
-        if (at.end <= at.start) {
+        if (at.end <= at.m_Start) {
             at = e->span;
         }
         WarnFieldDeprecated(program, unit, s, *found->second, index, at);

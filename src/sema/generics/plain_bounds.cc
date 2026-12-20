@@ -33,15 +33,15 @@ namespace Agni {
 
 std::string LocateDeclSpan(const Program& program, const std::string& module,
                            Span span) {
-  if (span.start >= span.end) {
+  if (span.m_Start >= span.end) {
     return {};
   }
   for (const auto& unit : program.units) {
     if (unit && unit->module.name == module &&
-        span.end <= unit->source->text.size()) {
-      const Location loc = unit->source->locate(span);
-      return loc.file + ":" + std::to_string(loc.start.first) + ":" +
-             std::to_string(loc.start.second);
+        span.end <= unit->source->m_Text.size()) {
+      const Location loc = unit->source->Locate(span);
+      return loc.m_File + ":" + std::to_string(loc.m_Start.first) + ":" +
+             std::to_string(loc.m_Start.second);
     }
   }
   return {};
@@ -57,7 +57,7 @@ std::string LocateDeclSpan(const Program& program, const std::string& module,
 // subtrees short-circuit in O(1) via TypeCapabilities().
 bool PlainRule(const Program& program, const Type& t,
                std::set<std::string>& open, std::string* why) {
-  if (TypeCapabilities(program, t).plain) {
+  if (TypeCapabilities(program, t).m_Plain) {
     return true;
   }
   // Reason text is built only when asked.
@@ -282,12 +282,12 @@ bool PlainRule(const Program& program, const Type& t,
   });
 }
 bool PlainType(const Program& program, const Type& t) {
-  return TypeCapabilities(program, t).plain;
+  return TypeCapabilities(program, t).m_Plain;
 }
 // c-raw-mem-ed3 (D-C99): why `t` is not Plain, for the E0832 message; empty
 // when it is Plain.
 std::string PlainFailure(const Program& program, const Type& t) {
-  if (TypeCapabilities(program, t).plain) {
+  if (TypeCapabilities(program, t).m_Plain) {
     return {};
   }
   std::set<std::string> open;
@@ -308,7 +308,7 @@ std::string PlainFailureTail(const Program& program, const Type& t) {
 // are not. Returns the first failing reason, empty when zero-valid.
 std::string ZeroValidFailure(const Program& program, const Type& t,
                              std::set<std::string>& open) {
-  if (TypeCapabilities(program, t).zero_valid) {
+  if (TypeCapabilities(program, t).m_ZeroValid) {
     return {};
   }
   const auto shown = [&] {

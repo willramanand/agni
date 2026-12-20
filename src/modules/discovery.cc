@@ -81,7 +81,7 @@ bool ModuleLoader::Init(Module module, std::string_view label_override) {
   if (!TrySelectTarget(
           entry_, unit->module,
           program_.build.for_package(
-              source_plan_ ? source_plan_->entry_package : std::string_view{},
+              source_plan_ ? source_plan_->m_EntryPackage : std::string_view{},
               package_build),
           unit->inactive_spans)) {
     return false;
@@ -92,16 +92,16 @@ bool ModuleLoader::Init(Module module, std::string_view label_override) {
   }
   if (source_plan_) {
     const auto& package =
-        source_plan_->packages.at(source_plan_->entry_package);
-    if (package.entry.empty() || !EntryFile(package.entry) ||
-        !EquivalentFiles(package.entry, fs::path(entry_.path))) {
+        source_plan_->m_Packages.at(source_plan_->m_EntryPackage);
+    if (package.m_Entry.empty() || !EntryFile(package.m_Entry) ||
+        !EquivalentFiles(package.m_Entry, fs::path(entry_.m_Path))) {
       FailAndStop(
           entry_, "E0005",
           "source input does not match the explicitly resolved entry package",
           {0, 0});
       return false;
     }
-    unit->package_id = source_plan_->entry_package;
+    unit->package_id = source_plan_->m_EntryPackage;
     unit->module.name = unit->package_id + '.' + unit->module.name;
     names_[unit->package_id + "#entry"] = 0;
   }
@@ -119,9 +119,9 @@ std::string ModuleLoader::RuntimePath(const Unit& unit) {
   fs::path base = root_;
   std::string prefix;
   if (source_plan_) {
-    base = source_plan_->packages.at(unit.package_id).source_root;
-    if (unit.package_id != source_plan_->entry_package) {
-      prefix = source_plan_->packages.at(unit.package_id).label + '/';
+    base = source_plan_->m_Packages.at(unit.package_id).m_SourceRoot;
+    if (unit.package_id != source_plan_->m_EntryPackage) {
+      prefix = source_plan_->m_Packages.at(unit.package_id).m_Label + '/';
     } else if (!root_pkg_label_override_.empty()) {
       prefix = root_pkg_label_override_ + '/';
     }
@@ -129,13 +129,13 @@ std::string ModuleLoader::RuntimePath(const Unit& unit) {
     prefix = root_pkg_label_override_ + '/';
   }
   std::error_code error;
-  const auto path = WeaklyCanonicalPath(fs::path(unit.source->path), error);
+  const auto path = WeaklyCanonicalPath(fs::path(unit.source->m_Path), error);
   fs::path relative;
   if (!error) {
     relative = path.lexically_relative(WeaklyCanonicalPath(base, error));
   }
   if (error || relative.empty() || *relative.begin() == "..") {
-    relative = fs::path(unit.source->path).filename();
+    relative = fs::path(unit.source->m_Path).filename();
   }
   return prefix + relative.generic_string();
 }
@@ -146,14 +146,14 @@ void ModuleLoader::MergeDiagnostics(size_t entry_start) {
   for (const auto& unit : program_.units) {
     loaded.emplace_back(unit->source, 0);
   }
-  merge_diagnostics(entry_, entry_start, loaded);
+  ::Agni::MergeDiagnostics(entry_, entry_start, loaded);
 }
 
 void ModuleLoader::CaptureStdOverlays() {
   if (StdRoot().empty()) {
     return;
   }
-  for (const auto module : sealed_method_modules) {
+  for (const auto module : k_SealedMethodModules) {
     if (std::ranges::any_of(program_.units, [&](const auto& unit) {
           return unit->module.name == module;
         })) {
@@ -168,7 +168,7 @@ void ModuleLoader::CaptureStdOverlays() {
 }
 
 LoadOutcome ModuleLoader::TryRun(Program& out) {
-  const size_t entry_start = entry_.diagnostics.size();
+  const size_t entry_start = entry_.m_Diagnostics.size();
   // Total unknown until the walk ends; the entry unit is loaded already.
   const LoadProgress stage(observer_, program_.units.size());
   LoadOutcome outcome = Prefetch();
@@ -192,7 +192,7 @@ LoadOutcome ModuleLoader::TryRun(Program& out) {
   }
   CaptureStdOverlays();
   MergeDiagnostics(entry_start);
-  if (!partial_ && entry_.diagnostics.size() > entry_start) {
+  if (!partial_ && entry_.m_Diagnostics.size() > entry_start) {
     return LoadOutcome::kStopped;
   }
   snapshots_.Finish(program_, discovered_export_routes_);
@@ -227,9 +227,9 @@ Program DiscoverModules(Source& entry, Module module, const fs::path& root,
       TryDiscoverModules(entry, std::move(module), root, plan, build, reuse,
                          observer, snapshots, inputs, out);
   if (outcome == LoadOutcome::kCancelled) {
-    SetThreadBail(ThreadBailKind::kCancelled);
+    SetThreadBail(ThreadBailKind::Cancelled);
   } else if (outcome == LoadOutcome::kStopped) {
-    SetThreadBail(ThreadBailKind::kStop);
+    SetThreadBail(ThreadBailKind::Stop);
   }
   return out;
 }

@@ -52,27 +52,27 @@ std::vector<std::vector<size_t>> PlanBodyBatches(
 }
 void UnitPrefixCapture::Detach(Source& source, size_t diag_start,
                                size_t warn_start) {
-  if (source.diagnostics.size() > diag_start) {
+  if (source.m_Diagnostics.size() > diag_start) {
     diagnostics_.assign(
-        std::make_move_iterator(source.diagnostics.begin() +
+        std::make_move_iterator(source.m_Diagnostics.begin() +
                                 static_cast<std::ptrdiff_t>(diag_start)),
-        std::make_move_iterator(source.diagnostics.end()));
-    source.diagnostics.resize(diag_start);
+        std::make_move_iterator(source.m_Diagnostics.end()));
+    source.m_Diagnostics.resize(diag_start);
   }
-  if (source.warnings.size() > warn_start) {
+  if (source.m_Warnings.size() > warn_start) {
     warnings_.assign(
-        std::make_move_iterator(source.warnings.begin() +
+        std::make_move_iterator(source.m_Warnings.begin() +
                                 static_cast<std::ptrdiff_t>(warn_start)),
-        std::make_move_iterator(source.warnings.end()));
-    source.warnings.resize(warn_start);
+        std::make_move_iterator(source.m_Warnings.end()));
+    source.m_Warnings.resize(warn_start);
   }
 }
 void UnitPrefixCapture::Restore(Source& source) {
   for (auto& d : diagnostics_) {
-    source.diagnostics.push_back(std::move(d));
+    source.m_Diagnostics.push_back(std::move(d));
   }
   for (auto& w : warnings_) {
-    source.warnings.push_back(std::move(w));
+    source.m_Warnings.push_back(std::move(w));
   }
 }
 

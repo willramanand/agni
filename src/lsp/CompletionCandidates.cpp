@@ -101,8 +101,8 @@ class Collector {
     if (candidate.group == kLocals) {
       local_labels_.insert(candidate.label);
     }
-    if (owner && declaration.end > declaration.start) {
-      candidate.documentation = docs_(owner->source->text, declaration);
+    if (owner && declaration.end > declaration.m_Start) {
+      candidate.documentation = docs_(owner->source->m_Text, declaration);
     }
     items_.push_back(std::move(candidate));
   }
@@ -195,7 +195,7 @@ class Collector {
       for (const auto& item : module.globals) {
         if (Visible(owner, item.public_symbol)) {
           Add(Entry(item.name, kVariableItem, kItems, GlobalDetail(item)),
-              &owner, IdentifierSpan(owner.source->text, item.span, item.name));
+              &owner, IdentifierSpan(owner.source->m_Text, item.span, item.name));
         }
       }
     }

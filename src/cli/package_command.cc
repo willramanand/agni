@@ -321,15 +321,15 @@ std::expected<void, cp::Error> RunUpgrade(const ProjectOptions& options,
                   << " is available (current: " << res->current_version
                   << ", asset: " << res->asset_name << ")\n";
       } else {
-        std::cout << Agni::tool_name << " " << res->current_version
+        std::cout << Agni::k_ToolName << " " << res->current_version
                   << " is already up to date (latest: " << res->target_version
                   << ")\n";
       }
     } else if (!res->upgraded) {
-      std::cout << Agni::tool_name << " " << res->current_version
+      std::cout << Agni::k_ToolName << " " << res->current_version
                 << " is already up to date (use --force to reinstall)\n";
     } else {
-      std::cout << "Upgraded " << Agni::tool_name << " from "
+      std::cout << "Upgraded " << Agni::k_ToolName << " from "
                 << res->current_version << " to " << res->target_version
                 << " in " << res->install_root << "\n";
     }

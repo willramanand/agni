@@ -11,9 +11,9 @@ void CheckPathSpans() {
       "caf\xc3\xa9::api.io;";
   const auto path = Agni::ModuleDeclarationPath(text);
   const auto word = [&](Agni::Span span) {
-    return text.substr(span.start, span.end - span.start);
+    return text.substr(span.m_Start, span.end - span.m_Start);
   };
-  if (path.size() != 3 || path[0].start != text.find("caf") ||
+  if (path.size() != 3 || path[0].m_Start != text.find("caf") ||
       word(path[0]) != "caf\xc3\xa9" || word(path[1]) != "api" ||
       word(path[2]) != "io") {
     throw std::runtime_error("module path lost byte offsets or separators");
@@ -26,7 +26,7 @@ void CheckPathSpans() {
       "\"import hidden\" /* import ignored */ import .local::file;";
   const auto selected =
       Agni::KeywordPath(imports, {0, imports.size()}, "import");
-  if (selected.size() != 2 || selected[0].start != imports.find("local") ||
+  if (selected.size() != 2 || selected[0].m_Start != imports.find("local") ||
       selected[1].end != imports.find(';') ||
       Agni::IdentifierSpan(imports, {0, imports.size()}, "hidden").end != 0) {
     throw std::runtime_error("keyword path included trivia or a literal");
@@ -34,8 +34,8 @@ void CheckPathSpans() {
   const std::string member = "receiver /* c */ .\tfield : ";
   const auto after = Agni::MemberAfter(member, member.find(' '));
   const auto before = Agni::IdentifierBefore(member, member.size(), ':');
-  if (after.start != member.find("field") || before.start != after.start ||
-      before.end != after.end || after.end != after.start + 5 ||
+  if (after.m_Start != member.find("field") || before.m_Start != after.m_Start ||
+      before.end != after.end || after.end != after.m_Start + 5 ||
       Agni::IdentifierBefore(member, member.size(), '<').end != 0) {
     throw std::runtime_error("member boundaries changed");
   }

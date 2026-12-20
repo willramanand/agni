@@ -26,7 +26,7 @@ namespace Agni
 
 auto AssociatedChecks::CheckBounds(Program& program) -> SemaBailKind
 {
-    SemaBailKind bail = SemaBailKind::kNone;
+    SemaBailKind bail = SemaBailKind::None;
     for (const auto& b : m_Bounds)
     {
         const auto outcome = RecoverNonThrowing(
@@ -78,9 +78,9 @@ auto AssociatedChecks::CheckBounds(Program& program) -> SemaBailKind
                         }
                     }
                 }
-                return SemaBailKind::kNone;
+                return SemaBailKind::None;
             });
-        if (outcome.bail != SemaBailKind::kNone)
+        if (outcome.bail != SemaBailKind::None)
         {
             bail = outcome.bail;
             break;
@@ -91,7 +91,7 @@ auto AssociatedChecks::CheckBounds(Program& program) -> SemaBailKind
 }
 void AssociatedChecks::CheckMarkers(const Program& program)
 {
-    SemaBailKind bail = SemaBailKind::kNone;
+    SemaBailKind bail = SemaBailKind::None;
     for (const auto& [b, bound] : m_Markers)
     {
         const auto outcome = RecoverNonThrowing(
@@ -107,16 +107,16 @@ void AssociatedChecks::CheckMarkers(const Program& program)
                                                BoundFailureTail(program, marker, b.m_Type),
                                            b.m_Span);
                 }
-                return SemaBailKind::kNone;
+                return SemaBailKind::None;
             });
-        if (outcome.bail != SemaBailKind::kNone)
+        if (outcome.bail != SemaBailKind::None)
         {
             bail = outcome.bail;
             break;
         }
     }
     m_Markers.clear();
-    if (bail != SemaBailKind::kNone)
+    if (bail != SemaBailKind::None)
     {
         SetThreadBail(bail);
     }

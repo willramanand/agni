@@ -76,9 +76,9 @@ void CheckInputs() {
   names.text = "../invalid";
   Require(!Agni::ValidateDeclaredLinkLibraries(program),
           "invalid library accepted");
-  Require(root.diagnostics.size() == 1 && imported.diagnostics.size() == 1 &&
-              root.diagnostics[0].code == "E0801" &&
-              root.diagnostics[0].message == imported.diagnostics[0].message,
+  Require(root.m_Diagnostics.size() == 1 && imported.m_Diagnostics.size() == 1 &&
+              root.m_Diagnostics[0].m_Code == "E0801" &&
+              root.m_Diagnostics[0].m_Message == imported.m_Diagnostics[0].m_Message,
           "diagnostic propagation from imported declaration");
 }
 }  // namespace

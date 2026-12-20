@@ -60,7 +60,7 @@ void LlvmSink::debug_file(const std::string& directory,
   di_file_ = found;
   if (!di_unit_) {
     // One compile unit per module (CGU), named after its first file.
-    static constexpr std::string_view kProducer = tool_name;
+    static constexpr std::string_view kProducer = k_ToolName;
     di_unit_ = api_.LLVMDIBuilderCreateCompileUnit(
         resources_.di, LLVMDWARFSourceLanguageC11, di_file_, kProducer.data(),
         kProducer.size(), 0, "", 0, 0, "", 0, di_kind_, 0, 0, 0, "", 0, "", 0);

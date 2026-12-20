@@ -318,16 +318,16 @@ struct ValidationPass final : ArtifactValidation {
           !ok) {
         Source& root_source = *program.units[0]->source;
         RecordFailure(root_source, Diagnostic{"E9000", ok.error(), {0, 0},
-                                              root_source.locate({0, 0})});
+                                              root_source.Locate({0, 0})});
         return false;
       }
       dev_deps_missing =
           true;  // Fail closed unless MAC-verified sidecar & runtime match.
       if (QueryFileStat(cache_state.dev_deps_sidecar_file)) {
         const auto sc = ReadBounded(cache_state.dev_deps_sidecar_file, 512);
-        if (sc.status == BoundedRead::kOk) {
+        if (sc.m_Status == BoundedRead::Ok) {
           if (const auto parsed =
-                  parse_dev_deps_sidecar(cache_state.secret, sc.text)) {
+                  parse_dev_deps_sidecar(cache_state.secret, sc.m_Text)) {
             if (!parsed->has_runtime) {
               dev_deps_missing = false;
             } else {

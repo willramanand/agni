@@ -84,7 +84,7 @@ uint32_t TypeOf(SymbolReference::Kind kind) {
 uint32_t ModifiersOf(const SymbolReference& reference) {
   uint32_t bits = 0;
   if (reference.file == reference.target &&
-      reference.span.start == reference.declaration.start &&
+      reference.span.m_Start == reference.declaration.m_Start &&
       reference.span.end == reference.declaration.end) {
     bits |= kDeclaration;
   }
@@ -129,33 +129,33 @@ std::optional<std::vector<uint32_t>> Server::SemanticData(Document& document,
   if (!analysis) {
     return {};
   }
-  const auto& text = analysis->source->text;
+  const auto& text = analysis->source->m_Text;
   std::vector<Token> tokens;
   for (const auto& reference : analysis->index.references) {
-    if (reference.file != analysis->source->path ||
-        reference.span.end <= reference.span.start ||
+    if (reference.file != analysis->source->m_Path ||
+        reference.span.end <= reference.span.m_Start ||
         reference.span.end > text.size()) {
       continue;
     }
-    tokens.push_back({reference.span.start, reference.span.end,
+    tokens.push_back({reference.span.m_Start, reference.span.end,
                       TypeOf(reference.kind), ModifiersOf(reference)});
     // D369: the receiver type of a method declaration (`fn Point.sum`) before
     // the name.
     const bool declaration = (ModifiersOf(reference) & kDeclaration) != 0;
     if (reference.kind == SymbolReference::Method && declaration &&
-        analysis->program && reference.span.start > 1 &&
-        text[reference.span.start - 1] == '.') {
-      auto start = reference.span.start - 1;
+        analysis->program && reference.span.m_Start > 1 &&
+        text[reference.span.m_Start - 1] == '.') {
+      auto start = reference.span.m_Start - 1;
       while (start > 0 &&
              (std::isalnum(static_cast<unsigned char>(text[start - 1])) ||
               text[start - 1] == '_')) {
         --start;
       }
-      const auto type = text.substr(start, reference.span.start - 1 - start);
+      const auto type = text.substr(start, reference.span.m_Start - 1 - start);
       if (const auto found = type.empty() ? std::nullopt
                                           : resolve_type_reference(
                                                 *analysis->program, 0, type)) {
-        tokens.push_back({start, reference.span.start - 1, TypeOf(found->kind),
+        tokens.push_back({start, reference.span.m_Start - 1, TypeOf(found->kind),
                           ModifiersOf(*found) & ~uint32_t{kDeclaration}});
       }
     }
@@ -164,7 +164,7 @@ std::optional<std::vector<uint32_t>> Server::SemanticData(Document& document,
   // as geo;`); the last segment and the alias come from the references above.
   for (const auto& [module, span] : analysis->imports) {
     (void)module;
-    if (span.end > text.size() || span.end <= span.start) {
+    if (span.end > text.size() || span.end <= span.m_Start) {
       continue;
     }
     // The span starts at the first `@target(...)` annotation when there is one.
@@ -175,19 +175,19 @@ std::optional<std::vector<uint32_t>> Server::SemanticData(Document& document,
     const auto& lexed = analysis->layout.tokens;
     auto at = std::partition_point(
         lexed.begin(), lexed.end(),
-        [&](const Agni::Token& t) { return t.span.start < span.start; });
-    while (at != lexed.end() && at->span.start < span.end &&
+        [&](const Agni::Token& t) { return t.span.m_Start < span.m_Start; });
+    while (at != lexed.end() && at->span.m_Start < span.end &&
            !(at->kind == Agni::Token::kWord && at->text == "import")) {
       ++at;
     }
-    if (at == lexed.end() || at->span.start >= span.end) {
+    if (at == lexed.end() || at->span.m_Start >= span.end) {
       continue;
     }
     for (++at; at != lexed.end() && at + 1 != lexed.end() &&
                at->span.end <= span.end && at->kind == Agni::Token::kWord &&
                (at + 1)->text == "::";
          at += 2) {
-      tokens.push_back({at->span.start, at->span.end, kNamespace, 0});
+      tokens.push_back({at->span.m_Start, at->span.end, kNamespace, 0});
     }
   }
   // Type paths the checker resolved (signatures, annotations): module segments
@@ -195,18 +195,18 @@ std::optional<std::vector<uint32_t>> Server::SemanticData(Document& document,
   if (analysis->program && !analysis->program->units.empty()) {
     const auto& unit = *analysis->program->units[0];
     for (const auto& type_path : analysis->layout.type_paths) {
-      const auto segments = PathSpans(text, type_path.start, type_path.end);
+      const auto segments = PathSpans(text, type_path.m_Start, type_path.end);
       std::string name;
       for (size_t i = 0; i < segments.size(); ++i) {
         name +=
             (i ? "." : "") +
-            text.substr(segments[i].start, segments[i].end - segments[i].start);
+            text.substr(segments[i].m_Start, segments[i].end - segments[i].m_Start);
         std::optional<SymbolReference> found;
         if (segments.size() == 1 && IsBuiltinTypeName(name)) {
           // D369: a builtin type (i32, bool, ...) is the default library's
           // type.
           tokens.push_back(
-              {segments[i].start, segments[i].end, kTypeName, kDefaultLibrary});
+              {segments[i].m_Start, segments[i].end, kTypeName, kDefaultLibrary});
           continue;
         }
         if (i + 1 == segments.size()) {
@@ -217,7 +217,7 @@ std::optional<std::vector<uint32_t>> Server::SemanticData(Document& document,
         }
         if (found) {
           tokens.push_back(
-              {segments[i].start, segments[i].end, TypeOf(found->kind),
+              {segments[i].m_Start, segments[i].end, TypeOf(found->kind),
                found->kind == SymbolReference::Module
                    ? 0
                    : ModifiersOf(*found) & ~uint32_t{kDeclaration}});
@@ -231,15 +231,15 @@ std::optional<std::vector<uint32_t>> Server::SemanticData(Document& document,
     for (const auto& site : GenericSites(analysis->program->units[0]->module,
                                          analysis->layout.tokens)) {
       const auto& span = site.param->span;
-      if (span.end <= span.start || span.end > text.size()) {
+      if (span.end <= span.m_Start || span.end > text.size()) {
         continue;
       }
       tokens.push_back(
-          {span.start, span.end, kTypeParameter,
+          {span.m_Start, span.end, kTypeParameter,
            kDeclaration | (site.param->const_type ? kReadonly : 0u)});
       for (const auto& use : GenericUses(analysis->layout.tokens, site)) {
         if (use.end <= text.size()) {
-          tokens.push_back({use.start, use.end, kTypeParameter,
+          tokens.push_back({use.m_Start, use.end, kTypeParameter,
                             site.param->const_type ? kReadonly : 0u});
         }
       }
@@ -275,13 +275,13 @@ std::optional<std::vector<uint32_t>> Server::SemanticData(Document& document,
     }
     if (!token.text.starts_with('$')) {
       if (token.text.starts_with("\"\"\"")) {
-        string_lines(token.span.start, token.span.end);  // raw text (D561)
+        string_lines(token.span.m_Start, token.span.end);  // raw text (D561)
       }
       continue;
     }
     if (!scratch) {
       scratch = std::make_unique<Source>();
-      scratch->text =
+      scratch->m_Text =
           text;  // scans report into a Source: never the analysis' own
     }
     literals.push_back(token.span);
@@ -289,19 +289,19 @@ std::optional<std::vector<uint32_t>> Server::SemanticData(Document& document,
       const auto literal = literals.back();
       literals.pop_back();
       std::vector<InterpolationHole> holes;
-      if (!TryInterpolationHoles(*scratch, literal.start, holes)) {
-        scratch->diagnostics.clear();
-        string_lines(literal.start, literal.end);
+      if (!TryInterpolationHoles(*scratch, literal.m_Start, holes)) {
+        scratch->m_Diagnostics.clear();
+        string_lines(literal.m_Start, literal.end);
         continue;
       }
-      auto hole_from = literal.start;
+      auto hole_from = literal.m_Start;
       for (const auto& hole : holes) {
         string_lines(hole_from, hole.open);
         std::vector<Agni::Token> inner;
         if (!TryLexInterpolationHole(*scratch, hole.open + 1, hole.split,
                                      inner)) {
           inner.clear();
-          scratch->diagnostics.clear();
+          scratch->m_Diagnostics.clear();
         }
         for (const auto& part : inner) {
           if (part.kind != Agni::Token::kText || part.span.end > hole.split) {
@@ -310,7 +310,7 @@ std::optional<std::vector<uint32_t>> Server::SemanticData(Document& document,
           if (part.text.starts_with('$')) {
             literals.push_back(part.span);
           } else {
-            string_lines(part.span.start, part.span.end);
+            string_lines(part.span.m_Start, part.span.end);
           }
         }
         hole_from = hole.close + 1;
@@ -434,7 +434,7 @@ Json Server::SemanticTokensRange(Document& document, const Json& params) {
   if (!analysis) {
     return {};
   }
-  const LineIndex lines(analysis->source->text);
+  const LineIndex lines(analysis->source->m_Text);
   const auto* range = params.Get("range");
   const auto from = lines.Offset(range->Get("start"), utf8_);
   const auto to = lines.Offset(range->Get("end"), utf8_);

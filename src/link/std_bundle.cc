@@ -95,8 +95,8 @@ std::optional<fs::path> PrepareStdBundle(
 
   if (QueryFileStat(meta_path)) {
     const auto meta_read = ReadBounded(meta_path, kStdBundleMaxMetaBytes);
-    if (meta_read.status == BoundedRead::kOk) {
-      if (const auto expected = ParseStdBundleMeta(secret, meta_read.text);
+    if (meta_read.m_Status == BoundedRead::Ok) {
+      if (const auto expected = ParseStdBundleMeta(secret, meta_read.m_Text);
           expected && verify_existing(*expected)) {
         if (cache_hit) {
           *cache_hit = true;

@@ -168,40 +168,40 @@ inline constexpr Rule indirect_field{"E0902", "conservative", "borrow.indirect-f
 inline constexpr Rule deferred_result{"E0902", "conservative", "borrow.deferred-result"};
 
 inline Span signature(const Function& f) {
-    return {f.span.start,
-            f.body && f.span.start < f.body->span.start && f.body->span.start <= f.span.end
-                ? f.body->span.start
+    return {f.span.m_Start,
+            f.body && f.span.m_Start < f.body->span.m_Start && f.body->span.m_Start <= f.span.end
+                ? f.body->span.m_Start
                 : f.span.end};
 }
 
 // Keep the legacy wording for short text and 1.1. Structured views describe the
 // limits of path and frame analysis without asserting a proven violation.
 inline std::string_view display_message(const Diagnostic& diagnostic, bool structured) {
-    if (structured && diagnostic.facts) {
-        if (diagnostic.facts->rule == ambiguous_function.name) {
+    if (structured && diagnostic.m_Facts) {
+        if (diagnostic.m_Facts->m_Rule == ambiguous_function.name) {
             return "multiple inputs carry borrows. Declare the source or sources of the returned "
                    "borrow with `from`";
         }
-        if (diagnostic.facts->rule == ambiguous_closure.name) {
+        if (diagnostic.m_Facts->m_Rule == ambiguous_closure.name) {
             return "the closure has multiple borrowed inputs and an ambiguous result. Consider "
                    "a named function with an explicit source contract or return owned data";
         }
-        if (diagnostic.facts->rule == path_move.name) {
+        if (diagnostic.m_Facts->m_Rule == path_move.name) {
             return "cannot establish that the value is available on every incoming path";
         }
-        if (diagnostic.facts->rule == path_field_move.name) {
+        if (diagnostic.m_Facts->m_Rule == path_field_move.name) {
             return "cannot establish that the field is available on every incoming path";
         }
     }
-    return diagnostic.message;
+    return diagnostic.m_Message;
 }
 
 // A command may report "unsupported" for both a missing proof and an
 // unimplemented feature. Only the producer knows which one applies.
 inline std::string human_summary(const Diagnostic& diagnostic) {
     std::string summary;
-    if (diagnostic.facts) {
-        const auto& kind = diagnostic.facts->kind;
+    if (diagnostic.m_Facts) {
+        const auto& kind = diagnostic.m_Facts->m_Kind;
         if (kind == "conservative") {
             summary = "[analysis limit] ";
         } else if (kind == "proven") {
@@ -210,34 +210,34 @@ inline std::string human_summary(const Diagnostic& diagnostic) {
             summary = "[unsupported feature] ";
         }
     }
-    summary += user_text(display_message(diagnostic, true));
+    summary += UserText(display_message(diagnostic, true));
     return summary;
 }
 
 template <typename Emit> void for_each_help(const Diagnostic& diagnostic, Emit emit) {
-    if (!diagnostic.facts) {
+    if (!diagnostic.m_Facts) {
         return;
     }
-    const auto& facts = *diagnostic.facts;
-    for (const auto& note : facts.notes) {
+    const auto& facts = *diagnostic.m_Facts;
+    for (const auto& note : facts.m_Notes) {
         if (!note.empty()) {
-            emit(user_text(note));
+            emit(UserText(note));
         }
     }
 }
 
 inline Diagnostic with_subject(const Source& source, std::string code, std::string message,
                                Span span, DiagnosticSubject subject) {
-    Diagnostic diagnostic{std::move(code), std::move(message), span, source.locate(span)};
-    diagnostic.subject = std::make_shared<const DiagnosticSubject>(std::move(subject));
+    Diagnostic diagnostic{std::move(code), std::move(message), span, source.Locate(span)};
+    diagnostic.m_Subject = std::make_shared<const DiagnosticSubject>(std::move(subject));
     return diagnostic;
 }
 
 inline Diagnostic error(const Source& source, Rule rule, Span span, std::string message,
                         std::string operation, std::string note) {
-    Diagnostic diagnostic{rule.code, std::move(message), span, source.locate(span)};
-    auto& facts = diagnostic.facts.emplace(rule.kind, rule.name, std::move(operation));
-    facts.notes.push_back(std::move(note));
+    Diagnostic diagnostic{rule.code, std::move(message), span, source.Locate(span)};
+    auto& facts = diagnostic.m_Facts.emplace(rule.kind, rule.name, std::move(operation));
+    facts.m_Notes.push_back(std::move(note));
     return diagnostic;
 }
 
@@ -254,11 +254,11 @@ inline Diagnostic make_diagnostic(const Source& source, Rule rule, Span span, st
                                   std::initializer_list<LocalOrigin> origins = {}) {
     auto diagnostic =
         error(source, rule, span, std::move(message), std::move(operation), std::move(note));
-    auto& facts = *diagnostic.facts;
-    facts.place = std::move(place);
+    auto& facts = *diagnostic.m_Facts;
+    facts.m_Place = std::move(place);
     for (const auto& item : origins) {
-        if (item.span.start < item.span.end && item.span.end <= source.text.size()) {
-            facts.origin.push_back({item.role, source.locate(item.span), item.message});
+        if (item.span.m_Start < item.span.end && item.span.end <= source.m_Text.size()) {
+            facts.m_Origin.push_back({item.role, source.Locate(item.span), item.message});
         }
     }
     return diagnostic;

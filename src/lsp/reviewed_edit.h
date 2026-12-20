@@ -22,17 +22,17 @@ class ReviewedEdits {
       : file_(path), text_(snapshot) {}
 
   bool Matches(const ReviewedFix& fix) {
-    if (fix.file != file_ || fix.original_sha256.empty() || fix.edits.empty()) {
+    if (fix.m_File != file_ || fix.m_OriginalSha256.empty() || fix.m_Edits.empty()) {
       return false;
     }
     // Producers supply ranges in source order. Never publish a partial
     // edit if the other parts conflict or lie outside this snapshot.
     std::optional<Span> previous;
-    for (const auto& [bytes, replacement] : fix.edits) {
-      if (bytes.end < bytes.start || !Boundary(bytes.start) ||
+    for (const auto& [bytes, replacement] : fix.m_Edits) {
+      if (bytes.end < bytes.m_Start || !Boundary(bytes.m_Start) ||
           !Boundary(bytes.end) ||
           (previous &&
-           (bytes.start < previous->end || bytes.start == previous->start))) {
+           (bytes.m_Start < previous->end || bytes.m_Start == previous->m_Start))) {
         return false;
       }
       previous = bytes;
@@ -40,7 +40,7 @@ class ReviewedEdits {
     if (!hash_) {
       hash_ = sha256_hex(text_);
     }
-    return *hash_ == fix.original_sha256;
+    return *hash_ == fix.m_OriginalSha256;
   }
 };
 }  // namespace Agni::lsp

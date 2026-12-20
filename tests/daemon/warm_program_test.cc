@@ -19,11 +19,11 @@ std::unique_ptr<Agni::WarmProgramEntry> Entry(std::string key,
   entry->unit_warnings.resize(2);
   if (!warning.empty()) {
     Agni::Diagnostic first{};
-    first.message = warning + " first";
-    first.sequence = 8;
+    first.m_Message = warning + " first";
+    first.m_Sequence = 8;
     entry->unit_warnings[1].push_back(first);
-    first.message = warning + " second";
-    first.sequence = 11;
+    first.m_Message = warning + " second";
+    first.m_Sequence = 11;
     entry->unit_warnings[1].push_back(first);
     entry->extra_non_root_warnings.push_back(first);
   }
@@ -35,11 +35,11 @@ bool MatchesWarnings(const Agni::WarmProgramEntry& entry,
   if (entry.unit_warnings.size() != 2 || !entry.unit_warnings[0].empty())
     return false;
   const auto& warnings = entry.unit_warnings[1];
-  return warnings.size() == 2 && warnings[0].message == name + " first" &&
-         warnings[0].sequence == 8 && warnings[1].message == name + " second" &&
-         warnings[1].sequence == 11 &&
+  return warnings.size() == 2 && warnings[0].m_Message == name + " first" &&
+         warnings[0].m_Sequence == 8 && warnings[1].m_Message == name + " second" &&
+         warnings[1].m_Sequence == 11 &&
          entry.extra_non_root_warnings.size() == 1 &&
-         entry.extra_non_root_warnings[0].message == warnings[1].message;
+         entry.extra_non_root_warnings[0].m_Message == warnings[1].m_Message;
 }
 
 bool CheckRequests() {

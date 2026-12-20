@@ -182,11 +182,11 @@ void BorrowChecker::binding_origin(DiagnosticFacts& facts, int id,
     return;
   }
   const auto bind = [&](std::string_view name, Span at) {
-    if (ValidIdentifier(name) && at.start < at.end &&
-        at.end <= source.text.size()) {
-      facts.place = name;
-      facts.origin.push_back({"declaration", source.locate(at),
-                              subject + facts.place + "' declared here"});
+    if (ValidIdentifier(name) && at.m_Start < at.end &&
+        at.end <= source.m_Text.size()) {
+      facts.m_Place = name;
+      facts.m_Origin.push_back({"declaration", source.Locate(at),
+                              subject + facts.m_Place + "' declared here"});
     }
   };
   for (const auto& p : function.parameters) {
@@ -245,10 +245,10 @@ void BorrowChecker::check_rollback(const Type& type,
                            : "Cancellation can precede the first instruction. "
                              "Provide synchronous "
                              "rollback or acquire the value inside the body.");
-      auto& facts = *diagnostic.facts;
+      auto& facts = *diagnostic.m_Facts;
       binding_origin(facts, id, "linear obligation on '");
       if (point.suspension) {
-        facts.origin.push_back({"suspension", source.locate(span),
+        facts.m_Origin.push_back({"suspension", source.Locate(span),
                                 "cancellation is possible at this suspension"});
       }
       fail_borrow(source, std::move(diagnostic));
@@ -338,7 +338,7 @@ void BorrowChecker::fail_linear(const Local& local, std::string_view what,
                               span, std::move(message), std::move(operation),
                               "Ensure every incoming path transfers the "
                               "outstanding value to a consumer.");
-  binding_origin(*diagnostic.facts, id, "linear obligation on '");
+  binding_origin(*diagnostic.m_Facts, id, "linear obligation on '");
   fail_borrow(source, std::move(diagnostic));
 }
 

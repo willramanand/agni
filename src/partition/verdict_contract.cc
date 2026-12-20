@@ -146,7 +146,7 @@ void HashAstStructural(Hasher& h, const Stmt& root) {
     void HashStatement(const Stmt& st) {
       VerdictU64(h, static_cast<uint64_t>(st.kind));
       VerdictU64(h, st.mutable_binding ? 1u : 0u);
-      VerdictField(h, st.name.str());
+      VerdictField(h, st.name.Str());
       VerdictField(h, st.type.name.str());
       if (st.const_for) {
         VerdictU64(h, static_cast<uint64_t>(st.const_for->kind));
@@ -272,10 +272,10 @@ void HashFnSourceOrAst(const Program& program, size_t unit, const Function& f,
                        Hasher& h) {
   bool hashed_source = false;
   if (unit < program.units.size() && program.units[unit]->source &&
-      f.span.start < f.span.end &&
-      f.span.end <= program.units[unit]->source->text.size() && !f.closure) {
-    VerdictField(h, std::string_view(program.units[unit]->source->text)
-                        .substr(f.span.start, f.span.end - f.span.start));
+      f.span.m_Start < f.span.end &&
+      f.span.end <= program.units[unit]->source->m_Text.size() && !f.closure) {
+    VerdictField(h, std::string_view(program.units[unit]->source->m_Text)
+                        .substr(f.span.m_Start, f.span.end - f.span.m_Start));
     hashed_source = true;
   }
   if (!hashed_source && f.body) {

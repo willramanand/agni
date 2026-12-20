@@ -67,7 +67,7 @@ std::vector<size_t> postorder_readers(const auto& nodes) {
 size_t count_item_components(std::vector<ItemNode>& nodes);
 
 constexpr size_t prop_vertex(size_t item_id, CapProp prop) noexcept {
-    return item_id * kCapPropCount + static_cast<size_t>(prop);
+    return item_id * k_CapPropCount + static_cast<size_t>(prop);
 }
 
 // Build shared generic CapFormulas for templates after concrete declarations settle.

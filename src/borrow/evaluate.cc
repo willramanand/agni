@@ -358,7 +358,7 @@ Value BorrowChecker::evaluate(const Expr& e, State& state, bool inspect) {
       if (borrow_aborted()) {
         return unknown(e.type);
       }
-      if (!e.link_name.empty()) {
+      if (!e.link_name.Empty()) {
         // HX1.4 (H4.3): a module-level value is never copied out unless Copy (a
         // `let p = STATIC;` duplicated a noncopyable static and dropped the
         // copy).

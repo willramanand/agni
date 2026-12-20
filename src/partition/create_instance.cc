@@ -77,7 +77,7 @@ size_t Instantiator::Create(const InstantiationRequest& request) {
           ? counters_.standard
           : counters_.user;
   if (counts) {
-    ++counts->instances_requested;
+    ++counts->m_InstancesRequested;
   }
   if (const auto found = by_name_.find(link); found != by_name_.end()) {
     return found->second;
@@ -98,7 +98,7 @@ size_t Instantiator::Create(const InstantiationRequest& request) {
   // D117: bounded by the representation limits only; polymorphic recursion
   // (`f<&T>` from `f<T>`) grows the argument types until the type nesting limit
   // stops it: E0002.
-  const size_t limit = GetDepthLimits().type;
+  const size_t limit = GetDepthLimits().m_Type;
   for (const auto& argument : call.args) {
     if (expanding_.contains(call.generic) || request.depth > limit ||
         TypeDepth(argument) > limit) {
@@ -247,7 +247,7 @@ size_t Instantiator::Create(const InstantiationRequest& request) {
   result_.instances.push_back(std::move(f));
   result_.instance_units.push_back(current_unit_);
   if (counts) {
-    ++counts->instances_created;
+    ++counts->m_InstancesCreated;
   }
   if (async_poll) {
     // The poll is an instance of its own (lowering emits `<f>$op<A..>.poll`
@@ -265,7 +265,7 @@ size_t Instantiator::Create(const InstantiationRequest& request) {
     result_.instances.push_back(std::move(async_poll));
     result_.instance_units.push_back(current_unit_);
     if (counts) {
-      ++counts->instances_created;
+      ++counts->m_InstancesCreated;
     }
   }
   return index;

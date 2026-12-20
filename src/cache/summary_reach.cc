@@ -30,7 +30,7 @@ using cache_internal::DigestBytes;
 namespace {
 constexpr std::string_view kReachHeader = "crux-summary-reach-1\n";
 constexpr std::string_view kReachMacDomain = "crux-summary-reach-mac-1\n";
-constexpr size_t kHexDigits = 2 * kHashSize;
+constexpr size_t kHexDigits = 2 * k_HashSize;
 
 Digest ReachMac(const Digest& secret, std::string_view body) {
   Hasher hasher(secret);
@@ -43,7 +43,7 @@ std::optional<Digest> ParseDigestHex(std::string_view text) {
     return std::nullopt;
   }
   Digest digest{};
-  for (size_t i = 0; i < kHashSize; ++i) {
+  for (size_t i = 0; i < k_HashSize; ++i) {
     unsigned value = 0;
     for (size_t j = 0; j < 2; ++j) {
       const char c = text[2 * i + j];
@@ -220,10 +220,10 @@ std::optional<SummaryReachMap> ParseSummaryReach(const Digest& secret,
 std::optional<SummaryReachMap> ReadSummaryReach(
     const Digest& secret, const std::filesystem::path& file, size_t max_bytes) {
   const auto read = ReadBounded(file, max_bytes);
-  if (read.status != BoundedRead::kOk) {
+  if (read.m_Status != BoundedRead::Ok) {
     return std::nullopt;
   }
-  return ParseSummaryReach(secret, read.text, max_bytes);
+  return ParseSummaryReach(secret, read.m_Text, max_bytes);
 }
 
 std::string FormatSummaryReach(const Digest& secret, const Program& program,

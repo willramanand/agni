@@ -62,23 +62,23 @@ void TestInference() {
   mismatch.parameters[0].type = Type{""};
   ClearThreadBail();
   FillClosureContext(source, nullptr, mismatch, context, {1, 3});
-  const bool stopped = CurrentThreadBail() == ThreadBailKind::kStop;
+  const bool stopped = CurrentThreadBail() == ThreadBailKind::Stop;
   ClearThreadBail();
-  Require(stopped && source.diagnostics.at(0).code == "E0102" &&
-              source.diagnostics[0].span.start == 1,
+  Require(stopped && source.m_Diagnostics.at(0).m_Code == "E0102" &&
+              source.m_Diagnostics[0].m_Span.m_Start == 1,
           "arity diagnostic changed");
 }
 void ExpectRejected(Function& closure, const Type& result,
                     std::string_view rule) {
   Source source;
-  source.text = "closure";
+  source.m_Text = "closure";
   ClearThreadBail();
   ValidateClosureBorrowResult(source, closure, result);
-  const bool stopped = CurrentThreadBail() == ThreadBailKind::kStop;
+  const bool stopped = CurrentThreadBail() == ThreadBailKind::Stop;
   ClearThreadBail();
-  Require(stopped && source.diagnostics.size() == 1 &&
-              source.diagnostics[0].facts &&
-              source.diagnostics[0].facts->rule == rule,
+  Require(stopped && source.m_Diagnostics.size() == 1 &&
+              source.m_Diagnostics[0].m_Facts &&
+              source.m_Diagnostics[0].m_Facts->m_Rule == rule,
           "wrong closure result diagnostic");
 }
 void TestLoanSources() {

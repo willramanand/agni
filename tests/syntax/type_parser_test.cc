@@ -50,7 +50,7 @@ Type ParseParameter(const std::string& spelling) {
   Require(Agni::TryLex(source, tokens) &&
               Agni::TryParse(source, tokens, module),
           "unexpected type parse error");
-  Require(source.diagnostics.empty(), "unexpected type parse error");
+  Require(source.m_Diagnostics.empty(), "unexpected type parse error");
   return module.functions.at(0).parameters.at(0).type;
 }
 
@@ -72,8 +72,8 @@ std::pair<size_t, size_t> ScannedPosition(const std::string& text,
 
 void RequireScanned(const Agni::Source& source, const char* message) {
   // Every byte, including one just after each '\n' and positions past the end.
-  for (size_t byte = 0; byte <= source.text.size() + 3; ++byte) {
-    Require(source.position(byte) == ScannedPosition(source.text, byte),
+  for (size_t byte = 0; byte <= source.m_Text.size() + 3; ++byte) {
+    Require(source.Position(byte) == ScannedPosition(source.m_Text, byte),
             message);
   }
 }
@@ -84,12 +84,12 @@ void SourcePositions() {
   Agni::Source source{"positions.agni", first, {}};
   RequireScanned(source,
                  "unvalidated position must match a scan from the file start");
-  Require(source.try_validate(), "validate positions fixture");
-  Require(source.line_starts.size() == 7,
+  Require(source.TryValidate(), "validate positions fixture");
+  Require(source.m_LineStarts.size() == 7,
           "validate must index every line start");
   RequireScanned(source,
                  "indexed position must match a scan from the file start");
-  Require(source.position(first.size() + 100) == source.position(first.size()),
+  Require(source.Position(first.size() + 100) == source.Position(first.size()),
           "positions past the end must clamp to the end");
   const Agni::Source copy = source;
   RequireScanned(copy, "a copied source must keep a valid index");
@@ -98,19 +98,19 @@ void SourcePositions() {
   // re-indexes it.
   Agni::Source swapped{"swap.agni", "ab\ncd\nef", {}};
   RequireScanned(swapped, "unvalidated position must scan the current text");
-  swapped.text = "a\nbcd\nef";
+  swapped.m_Text = "a\nbcd\nef";
   RequireScanned(swapped,
                  "a same-size replacement must be scanned as it stands");
-  Require(swapped.try_validate(), "validate swapped fixture");
-  swapped.text = "abcd\ne\nf";
-  Require(swapped.try_validate(), "re-validate swapped fixture");
+  Require(swapped.TryValidate(), "validate swapped fixture");
+  swapped.m_Text = "abcd\ne\nf";
+  Require(swapped.TryValidate(), "re-validate swapped fixture");
   RequireScanned(swapped,
                  "re-validation must re-index a same-size replacement");
   // A size change after validation is detected and falls back to the scan.
-  source.text = "module x;\nfn g(){}";
+  source.m_Text = "module x;\nfn g(){}";
   RequireScanned(source, "position must not use an index built for other text");
-  source.text.clear();
-  Require(source.position(5) == std::pair<size_t, size_t>{1, 1},
+  source.m_Text.clear();
+  Require(source.Position(5) == std::pair<size_t, size_t>{1, 1},
           "empty text is line 1 column 1");
 }
 
@@ -127,7 +127,7 @@ void DeclarationCaptureScopes() {
   Require(Agni::TryLex(source, tokens) &&
               Agni::TryParse(source, tokens, module),
           "unexpected closure parse error");
-  Require(source.diagnostics.empty(), "unexpected closure parse error");
+  Require(source.m_Diagnostics.empty(), "unexpected closure parse error");
   const auto& test = module.functions.at(4);
   const auto& bench = module.functions.at(5);
   Require(test.closure && test.closure_outer.empty(),
@@ -156,7 +156,7 @@ void SealedMethodClosureScopes() {
   Require(Agni::TryLex(source, tokens) &&
               Agni::TryParse(source, tokens, module),
           "unexpected sealed method parse error");
-  Require(source.diagnostics.empty(), "unexpected sealed method parse error");
+  Require(source.m_Diagnostics.empty(), "unexpected sealed method parse error");
   const auto& bounded = module.functions.at(4).generics;
   Require(
       bounded.size() == 1 && bounded[0].name == "T" &&
@@ -186,7 +186,7 @@ void StorageCapabilities() {
           "constant generic argument tag");
   const auto check = [](const Type& value, bool copyable, bool cleanup) {
     const auto both = value.caps();
-    Require(both.copyable == copyable && both.cleanup == cleanup,
+    Require(both.m_Copyable == copyable && both.m_Cleanup == cleanup,
             "combined storage capabilities");
     Require(value.copyable() == copyable && value.needs_cleanup() == cleanup,
             "single-bit queries must agree with the combined query");
@@ -211,14 +211,14 @@ void StorageCapabilities() {
         true);
   check(Type::result(Type::array(owner, 2), item), false, true);
   check(Type::result(item, exclusive), false, false);
-  auto aggregate = Agni::Caps::aggregate(false, true);
-  Require(!aggregate.copyable && !aggregate.cleanup,
+  auto aggregate = Agni::Caps::Aggregate(false, true);
+  Require(!aggregate.m_Copyable && !aggregate.m_Cleanup,
           "linear root without a destructor");
-  aggregate.include(owner);
-  Require(!aggregate.copyable && aggregate.cleanup,
+  aggregate.Include(owner);
+  Require(!aggregate.m_Copyable && aggregate.m_Cleanup,
           "owner in a linear aggregate");
-  aggregate = Agni::Caps::aggregate(true, false);
-  Require(!aggregate.copyable && aggregate.cleanup,
+  aggregate = Agni::Caps::Aggregate(true, false);
+  Require(!aggregate.m_Copyable && aggregate.m_Cleanup,
           "destructor on an empty aggregate");
 
   // A declaration can acquire a destructor after signature resolution.
@@ -266,30 +266,30 @@ void CheckTypeParser() {
     pieces.push_back(part.span);
   }
   std::sort(pieces.begin(), pieces.end(),
-            [](auto left, auto right) { return left.start < right.start; });
+            [](auto left, auto right) { return left.m_Start < right.m_Start; });
   size_t position = 0;
   for (auto part : pieces) {
     Require(
-        part.start == position && part.end > part.start,
+        part.m_Start == position && part.end > part.m_Start,
         "tokens and trivia must partition every original byte exactly once");
     position = part.end;
   }
-  Require(position == preserved.text.size(),
+  Require(position == preserved.m_Text.size(),
           "lossless token stream must include trailing trivia");
   Agni::SyntaxLayout layout;
   Agni::Module parsed_layout;
   Require(Agni::TryParse(preserved, original_tokens, parsed_layout,
                          {.layout = &layout}),
           "layout collection must preserve parser acceptance");
-  Require(preserved.diagnostics.empty(),
+  Require(preserved.m_Diagnostics.empty(),
           "layout collection must preserve parser acceptance");
   size_t previous = 0;
   for (const auto& token : layout.tokens) {
-    Require(token.span.start >= previous && token.span.end > token.span.start,
+    Require(token.span.m_Start >= previous && token.span.end > token.span.m_Start,
             "logical syntax tokens must occur once in source order");
     Require(
-        preserved.text.substr(token.span.start,
-                              token.span.end - token.span.start) == token.text,
+        preserved.m_Text.substr(token.span.m_Start,
+                              token.span.end - token.span.m_Start) == token.text,
         "logical tokens must retain exact source spans");
     previous = token.span.end;
   }
@@ -426,7 +426,7 @@ void CheckTypeParser() {
                 Agni::TryParse(source, tokens, module),
             "repeated optional suffixes must parse with diagnostics");
     Require(
-        !source.diagnostics.empty() && source.diagnostics[0].code == "E0003",
+        !source.m_Diagnostics.empty() && source.m_Diagnostics[0].m_Code == "E0003",
         "repeated optional suffixes must be diagnosed");
   }
   // Interning lives for one compilation: a reset drops the table, and types
@@ -446,12 +446,12 @@ void CheckTypeParser() {
 // between plans or scopes.
 std::unique_ptr<Agni::SourcePlan> SpellingPlan(const std::string& entry) {
   auto plan = std::make_unique<Agni::SourcePlan>();
-  plan->entry_package = entry;
+  plan->m_EntryPackage = entry;
   for (const auto& [id, name] :
        {std::pair{"p_app", "app"}, std::pair{"p_lib", "lib"}}) {
     Agni::CompilerPackage package;
-    package.name = package.label = name;
-    plan->packages.emplace(id, package);
+    package.m_Name = package.m_Label = name;
+    plan->m_Packages.emplace(id, package);
   }
   return plan;
 }
@@ -463,48 +463,48 @@ void PackageSpellingsFollowTheirPlan() {
   const auto message =
       std::string("expected p_lib.lib.Point, found p_app.main.Mine");
   // No plan bound and none registered: identities pass through untouched.
-  Require(Agni::display_name("p_lib.lib.Point") == "p_lib::lib::Point",
+  Require(Agni::DisplayName("p_lib.lib.Point") == "p_lib::lib::Point",
           "unbound names stay as is");
   {
     const Agni::PackageSpellingScope scope(app_spellings);
-    Require(Agni::display_name("p_lib.lib.Point") == "lib::lib::Point",
+    Require(Agni::DisplayName("p_lib.lib.Point") == "lib::lib::Point",
             "dependency spells by label");
-    Require(Agni::display_name("p_app.main.Mine") == "main::Mine",
+    Require(Agni::DisplayName("p_app.main.Mine") == "main::Mine",
             "entry package spells bare");
     Require(
-        Agni::user_text(message) == "expected lib::lib.Point, found main.Mine",
+        Agni::UserText(message) == "expected lib::lib.Point, found main.Mine",
         "diagnostic text uses the bound plan");
     {
       // Another plan is bound for its own work, then the first binding is back.
       const Agni::PackageSpellingScope inner(lib_spellings);
-      Require(Agni::display_name("p_lib.lib.Point") == "lib::Point",
+      Require(Agni::DisplayName("p_lib.lib.Point") == "lib::Point",
               "inner scope: lib is the entry");
-      Require(Agni::display_name("p_app.main.Mine") == "app::main::Mine",
+      Require(Agni::DisplayName("p_app.main.Mine") == "app::main::Mine",
               "inner scope: app is a dependency");
-      Require(Agni::user_text(message) ==
+      Require(Agni::UserText(message) ==
                   "expected lib.Point, found app::main.Mine",
               "inner scope diagnostic text");
     }
-    Require(Agni::display_name("p_lib.lib.Point") == "lib::lib::Point",
+    Require(Agni::DisplayName("p_lib.lib.Point") == "lib::lib::Point",
             "scope restores the outer plan");
     Agni::SetPackageSpellings(
         lib_spellings);  // a request re-binds after re-analysis
-    Require(Agni::display_name("p_lib.lib.Point") == "lib::Point",
+    Require(Agni::DisplayName("p_lib.lib.Point") == "lib::Point",
             "set_package_spellings rebinds");
   }
-  Require(Agni::display_name("p_lib.lib.Point") == "p_lib::lib::Point",
+  Require(Agni::DisplayName("p_lib.lib.Point") == "p_lib::lib::Point",
           "leaving a scope unbinds");
   // The process default (CLI) applies only while nothing is bound, and a scope
   // beats it.
   Agni::RegisterPackageNames(*lib_entry);
-  Require(Agni::display_name("p_app.main.Mine") == "app::main::Mine",
+  Require(Agni::DisplayName("p_app.main.Mine") == "app::main::Mine",
           "default spells the CLI plan");
   {
     const Agni::PackageSpellingScope scope(app_spellings);
-    Require(Agni::display_name("p_app.main.Mine") == "main::Mine",
+    Require(Agni::DisplayName("p_app.main.Mine") == "main::Mine",
             "a bound plan beats the default");
   }
-  Require(Agni::display_name("p_app.main.Mine") == "app::main::Mine",
+  Require(Agni::DisplayName("p_app.main.Mine") == "app::main::Mine",
           "default is back after the scope");
 }
 // HX1.5 (alias-perf nit): a multi-unit pass moves each unit's new diagnostics
@@ -519,23 +519,23 @@ void MergedDiagnosticsOnBothPaths() {
   std::vector<std::unique_ptr<Unit>> units;
   units.push_back(std::make_unique<Unit>(Unit{&root}));
   units.push_back(std::make_unique<Unit>(Unit{&other}));
-  other.diagnostics.push_back({"E0100", "before the pass", {}, {}});
-  Agni::with_merged_diagnostics(root, units, [&] {
+  other.m_Diagnostics.push_back({"E0100", "before the pass", {}, {}});
+  Agni::WithMergedDiagnostics(root, units, [&] {
     Agni::Diagnostic recorded{"E0102", "recorded, no stop", {}, {}};
-    recorded.sequence = 1;
-    other.diagnostics.push_back(recorded);
+    recorded.m_Sequence = 1;
+    other.m_Diagnostics.push_back(recorded);
   });
-  Require(root.diagnostics.size() == 1 &&
-              root.diagnostics[0].message == "recorded, no stop",
+  Require(root.m_Diagnostics.size() == 1 &&
+              root.m_Diagnostics[0].m_Message == "recorded, no stop",
           "a diagnostic recorded without a Stop must reach the root source");
   Agni::ClearThreadBail();
-  Agni::with_merged_diagnostics(
-      root, units, [&] { other.record_error("E0103", "stopped", Agni::Span{}); });
+  Agni::WithMergedDiagnostics(
+      root, units, [&] { other.RecordError("E0103", "stopped", Agni::Span{}); });
   const bool stopped = Agni::HasThreadBail();
   Agni::ClearThreadBail();
   Require(stopped, "a Stop must remain signaled after the merge");
   Require(
-      root.diagnostics.size() == 2 && root.diagnostics[1].message == "stopped",
+      root.m_Diagnostics.size() == 2 && root.m_Diagnostics[1].m_Message == "stopped",
       "a diagnostic that stops the pass must reach the root source");
 }
 
@@ -553,9 +553,9 @@ void OptionalTypeValueContracts(const char* self_path) {
                            "--expect-empty-const-optional-type-value"}) {
     const auto out = Agni::TryCaptureProcess({self_path, flag});
     Require(out.has_value(), out ? "" : out.error().c_str());
-    Require(out->exit_code != 0,
+    Require(out->m_ExitCode != 0,
             "empty OptionalType::value() must abort with a non-zero exit code");
-    Require(out->err.find("OptionalType::value() on empty value") !=
+    Require(out->m_Err.find("OptionalType::value() on empty value") !=
                 std::string::npos,
             "empty OptionalType::value() must report the fatal invariant");
   }
@@ -572,9 +572,9 @@ void WideRangeContracts(const char* self_path) {
                            "--expect-non-integer-max"}) {
     const auto out = Agni::TryCaptureProcess({self_path, flag});
     Require(out.has_value(), out ? "" : out.error().c_str());
-    Require(out->exit_code != 0,
+    Require(out->m_ExitCode != 0,
             "non-integer range query must abort with a non-zero exit code");
-    Require(out->err.find("integer range queried for a non-integer type") !=
+    Require(out->m_Err.find("integer range queried for a non-integer type") !=
                 std::string::npos,
             "non-integer range query must report the fatal invariant");
   }

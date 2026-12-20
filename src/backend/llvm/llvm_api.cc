@@ -46,7 +46,7 @@ std::string LoadLlvmApi(const std::filesystem::path& library, LlvmApi& api) {
     return "cannot load LLVM library " + shown +
            ": the path is not absolute (set AGNI_LLVM_LIBRARY)";
   }
-  ToolLibrary handle(library, ToolLibrary::DialogMode::kInherit, os_error);
+  ToolLibrary handle(library, ToolLibrary::DialogMode::Inherit, os_error);
   if (!handle) {
     return "cannot load LLVM library " + shown + ": " +
            (library.empty()
@@ -74,7 +74,7 @@ std::string CheckLlvmVersion(unsigned major, unsigned minor, unsigned patch) {
   }
   return "LLVM library is " + std::to_string(major) + "." +
          std::to_string(minor) + "." + std::to_string(patch) + ", " +
-         std::string(tool_name) + " needs 23.x";
+         std::string(k_ToolName) + " needs 23.x";
 }
 
 std::expected<const LlvmApi*, std::string> TryGetLlvmApi() {

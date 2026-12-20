@@ -102,27 +102,27 @@ auto RequirementMatcher::ResolveNonThrowing(Unit& unit, const Interface& interfa
             return CurrentThreadBail();
         }
         m_Parts.insert_or_assign({&interface, &t}, std::move(resolved));
-        return SemaBailKind::kNone;
+        return SemaBailKind::None;
     }
     if (t.form == Type::Named)
     {
         if (t.name == "Self" || InterfaceParameter(interface, t))
         {
-            return SemaBailKind::kNone;
+            return SemaBailKind::None;
         }
         if (t.args)
         { // R9 step 1: `Poll<Self.Output>` (args name associated
           // types)
             static_cast<void>(
                 ResolveSelfArgs(m_Program, unit, &interface, t, ScopedParameter(unit, interface.span, "Self"), span));
-            return SemaBailKind::kNone;
+            return SemaBailKind::None;
         }
         const auto name = std::string(t.name).substr(5);
         for (const auto& a : interface.types)
         {
             if (a.name == name)
             {
-                return SemaBailKind::kNone;
+                return SemaBailKind::None;
             }
         }
         if (name.ends_with(".Op"))
@@ -132,7 +132,7 @@ auto RequirementMatcher::ResolveNonThrowing(Unit& unit, const Interface& interfa
             {
                 if (req.name == method && req.async_function)
                 {
-                    return SemaBailKind::kNone;
+                    return SemaBailKind::None;
                 }
             }
         }
@@ -142,12 +142,12 @@ auto RequirementMatcher::ResolveNonThrowing(Unit& unit, const Interface& interfa
     {
         for (const auto& elem : *t.params)
         {
-            if (const auto bail = ResolveNonThrowing(unit, interface, elem, span); bail != SemaBailKind::kNone)
+            if (const auto bail = ResolveNonThrowing(unit, interface, elem, span); bail != SemaBailKind::None)
             {
                 return bail;
             }
         }
-        return SemaBailKind::kNone;
+        return SemaBailKind::None;
     }
     if (t.form == Type::Array)
     {
@@ -166,7 +166,7 @@ auto RequirementMatcher::ResolveNonThrowing(Unit& unit, const Interface& interfa
     }
     if (t.error)
     {
-        if (const auto bail = ResolveNonThrowing(unit, interface, *t.error, span); bail != SemaBailKind::kNone)
+        if (const auto bail = ResolveNonThrowing(unit, interface, *t.error, span); bail != SemaBailKind::None)
         {
             return bail;
         }
@@ -175,7 +175,7 @@ auto RequirementMatcher::ResolveNonThrowing(Unit& unit, const Interface& interfa
     {
         return ResolveNonThrowing(unit, interface, *t.element, span);
     }
-    return SemaBailKind::kNone;
+    return SemaBailKind::None;
 }
 void RequirementMatcher::Resolve(Unit& unit, const Interface& interface, const Type& t, Span span)
 {
@@ -232,14 +232,14 @@ auto RequirementMatcher::MatchesType(const Type& want, const Type& got, const Re
             if (t.element && t.form != Type::Named && !t.signature_leaf())
             {
                 auto element = map(*t.element);
-                if (bail != SemaBailKind::kNone)
+                if (bail != SemaBailKind::None)
                 {
                     return Type{};
                 }
                 if (t.form == Type::Result)
                 {
                     auto error = map(*t.error);
-                    if (bail != SemaBailKind::kNone)
+                    if (bail != SemaBailKind::None)
                     {
                         return Type{};
                     }
@@ -254,9 +254,9 @@ auto RequirementMatcher::MatchesType(const Type& want, const Type& got, const Re
             return t;
         };
         const Type mapped = map(parametric);
-        if (bail != SemaBailKind::kNone || HasThreadBail())
+        if (bail != SemaBailKind::None || HasThreadBail())
         {
-            if (bail == SemaBailKind::kNone)
+            if (bail == SemaBailKind::None)
             {
                 bail = CurrentThreadBail();
             }
@@ -322,9 +322,9 @@ auto RequirementMatcher::MatchesType(const Type& want, const Type& got, const Re
 }
 auto RequirementMatcher::Matches(const Function& r, const Function& f, const RequirementBindings& c) const -> bool
 {
-    SemaBailKind bail = SemaBailKind::kNone;
+    SemaBailKind bail = SemaBailKind::None;
     const bool ok = MatchesNonThrowing(r, f, c, bail);
-    if (bail != SemaBailKind::kNone)
+    if (bail != SemaBailKind::None)
     {
         SetThreadBail(bail);
     }
@@ -333,7 +333,7 @@ auto RequirementMatcher::Matches(const Function& r, const Function& f, const Req
 auto RequirementMatcher::MatchesNonThrowing(const Function& r, const Function& f, const RequirementBindings& c,
                                             SemaBailKind& bail) const -> bool
 {
-    bail = SemaBailKind::kNone;
+    bail = SemaBailKind::None;
     // The impl target and associated types were resolved in the owner's scope.
     // Match them in the method's scope, just as we would instantiate a generic
     // call. The declaration and method parameters already agree in spelling and
@@ -370,14 +370,14 @@ auto RequirementMatcher::MatchesInScope(const Function& r, const Function& f, co
                 f.generics.size() - std::min(f.owner_generics, f.generics.size()) == r.generics.size() &&
                 r.unsafe_function == f.unsafe_function && r.async_function == f.async_function &&
                 MatchesType(r.result, f.result, c, r.span, bail);
-    if (bail != SemaBailKind::kNone)
+    if (bail != SemaBailKind::None)
     {
         return false;
     }
     for (size_t i = 0; same && i < f.parameters.size(); ++i)
     {
         same = MatchesType(r.parameters[i].type, f.parameters[i].type, c, r.parameters[i].span, bail);
-        if (bail != SemaBailKind::kNone)
+        if (bail != SemaBailKind::None)
         {
             return false;
         }

@@ -39,7 +39,7 @@ bool override_satisfied(const std::vector<uint8_t>& needs, const std::vector<Typ
         }
         const Caps arg_caps = args[i].caps();
         for (const auto& [req_prop, bit] : table) {
-            if ((needs[i] & bit) && !arg_caps.get(req_prop)) {
+            if ((needs[i] & bit) && !arg_caps.Get(req_prop)) {
                 return false;
             }
         }
@@ -293,7 +293,7 @@ bool type_holds_structural_marker(const Type& root_type, CapProp prop,
                 }
                 return false;
             }
-            if (!t->caps().get(cur_prop)) {
+            if (!t->caps().Get(cur_prop)) {
                 return false;
             }
             break;
@@ -373,7 +373,7 @@ template <typename Item> bool async_marker_satisfied(const Item& item, CapProp p
                 }
                 param_type = &item.fields[idx].type;
             }
-            if (!param_type->caps().get(prop)) {
+            if (!param_type->caps().Get(prop)) {
                 return false;
             }
         }
@@ -407,7 +407,7 @@ void settle_traits_direct_t(TypeTraits& traits, const Item& item, bool interior,
     }
     traits.interior_root = traits.interior_root || interior;
 
-    auto storage = Caps::aggregate(traits.destructor, traits.linear_root);
+    auto storage = Caps::Aggregate(traits.destructor, traits.linear_root);
     traits.results = false;
     traits.linear = traits.linear_root;
     traits.released_linear = false;
@@ -425,27 +425,27 @@ void settle_traits_direct_t(TypeTraits& traits, const Item& item, bool interior,
 
     each_field(item, [&](const Type& t) {
         const Caps fc = t.caps();
-        traits.mutable_borrows = traits.mutable_borrows || fc.mutable_borrows;
-        traits.loan_drop = traits.loan_drop || (!traits.never_drops && fc.loan_drop);
+        traits.mutable_borrows = traits.mutable_borrows || fc.m_MutableBorrows;
+        traits.loan_drop = traits.loan_drop || (!traits.never_drops && fc.m_LoanDrop);
         if (traits.never_drops) {
-            storage.copyable = storage.copyable && fc.copyable;
+            storage.m_Copyable = storage.m_Copyable && fc.m_Copyable;
         } else {
-            storage.copyable = storage.copyable && fc.copyable;
-            storage.cleanup = storage.cleanup || fc.cleanup;
+            storage.m_Copyable = storage.m_Copyable && fc.m_Copyable;
+            storage.m_Cleanup = storage.m_Cleanup || fc.m_Cleanup;
         }
-        traits.results = traits.results || fc.results;
+        traits.results = traits.results || fc.m_Results;
         traits.linear =
-            traits.linear || (!traits.never_drops && fc.linear && !drop_fn_releases(traits, t));
+            traits.linear || (!traits.never_drops && fc.m_Linear && !drop_fn_releases(traits, t));
         traits.released_linear =
             traits.released_linear ||
             (!traits.never_drops &&
-             ((fc.linear && drop_fn_releases(traits, t)) || fc.released_linear));
-        traits.interior = traits.interior || fc.interior;
-        share = share && fc.share;
-        transfer = transfer && fc.transfer;
-        reload_safe = reload_safe && fc.reload_safe;
-        plain = plain && fc.plain;
-        zero_valid = zero_valid && (is_c_enum || fc.zero_valid);
+             ((fc.m_Linear && drop_fn_releases(traits, t)) || fc.m_ReleasedLinear));
+        traits.interior = traits.interior || fc.m_Interior;
+        share = share && fc.m_Share;
+        transfer = transfer && fc.m_Transfer;
+        reload_safe = reload_safe && fc.m_ReloadSafe;
+        plain = plain && fc.m_Plain;
+        zero_valid = zero_valid && (is_c_enum || fc.m_ZeroValid);
     });
 
     if (root->not_share || traits.interior_root) {
@@ -479,19 +479,19 @@ void settle_traits_direct_t(TypeTraits& traits, const Item& item, bool interior,
     }
 
     if (root->not_copy) {
-        storage.copyable = false;
+        storage.m_Copyable = false;
         plain = false;
     } else if (strict_promises) {
         if (!copy_promise_holds(*root, item.instance_args)) {
-            storage.copyable = false;
+            storage.m_Copyable = false;
         }
         if (!plain_promise_holds(*root, item.instance_args)) {
             plain = false;
         }
     }
 
-    traits.copyable = storage.copyable;
-    traits.cleanup = storage.cleanup;
+    traits.copyable = storage.m_Copyable;
+    traits.cleanup = storage.m_Cleanup;
     traits.share = share;
     traits.transfer = transfer;
     traits.reload_safe = reload_safe;
@@ -503,7 +503,7 @@ template <typename Instance>
 void apply_formula_eval(const Instance& instance, TypeTraits& traits, bool no_padding,
                         bool strict_promises) {
     const auto& decl = *instance.instance_of;
-    const auto vals = decl.cap_formulas.eval_all(instance.instance_args);
+    const auto vals = decl.cap_formulas.EvalAll(instance.instance_args);
     traits.destructor = decl.destructor != nullptr;
     if constexpr (!requires { instance.fields; }) {
         traits.enumeration = true;
@@ -523,7 +523,7 @@ void apply_formula_eval(const Instance& instance, TypeTraits& traits, bool no_pa
     bool plain = !decl.not_copy && !traits.parametric && no_padding &&
                  vals[static_cast<size_t>(CapProp::Plain)];
     if (plain) {
-        each_field(instance, [&](const Type& t) { plain = plain && t.caps().plain; });
+        each_field(instance, [&](const Type& t) { plain = plain && t.caps().m_Plain; });
     }
     if (strict_promises) {
         if (!copy_promise_holds(decl, instance.instance_args)) {
@@ -544,7 +544,7 @@ template <typename Instance>
 void settle_instance_traits_impl_t(const Instance& instance, TypeTraits& traits, bool no_padding,
                                    bool strict_promises) {
     const auto& declaration = *instance.instance_of;
-    if (declaration.cap_formulas.valid) {
+    if (declaration.cap_formulas.m_Valid) {
         apply_formula_eval(instance, traits, no_padding, strict_promises);
         return;
     }
@@ -731,13 +731,13 @@ bool evaluate_prop_t(Item& item, CapProp prop, bool interior, bool no_padding,
                 next = override_satisfied(root->share_needs, item.instance_args);
             } else {
                 next = true;
-                each_field(item, [&](const Type& t) { next = next && t.caps().share; });
+                each_field(item, [&](const Type& t) { next = next && t.caps().m_Share; });
             }
         } else if (root->unsafe_share) {
             next = override_satisfied(root->share_needs, item.instance_args);
         } else {
             next = true;
-            each_field(item, [&](const Type& t) { next = next && t.caps().share; });
+            each_field(item, [&](const Type& t) { next = next && t.caps().m_Share; });
         }
         break;
     case CapProp::Transfer:
@@ -750,13 +750,13 @@ bool evaluate_prop_t(Item& item, CapProp prop, bool interior, bool no_padding,
                 next = override_satisfied(root->transfer_needs, item.instance_args);
             } else {
                 next = true;
-                each_field(item, [&](const Type& t) { next = next && t.caps().transfer; });
+                each_field(item, [&](const Type& t) { next = next && t.caps().m_Transfer; });
             }
         } else if (root->unsafe_transfer) {
             next = override_satisfied(root->transfer_needs, item.instance_args);
         } else {
             next = true;
-            each_field(item, [&](const Type& t) { next = next && t.caps().transfer; });
+            each_field(item, [&](const Type& t) { next = next && t.caps().m_Transfer; });
         }
         break;
     case CapProp::ReloadSafe: {
@@ -770,7 +770,7 @@ bool evaluate_prop_t(Item& item, CapProp prop, bool interior, bool no_padding,
             next = override_satisfied(root->reload_safe_needs, item.instance_args);
         } else {
             next = true;
-            each_field(item, [&](const Type& t) { next = next && t.caps().reload_safe; });
+            each_field(item, [&](const Type& t) { next = next && t.caps().m_ReloadSafe; });
         }
         break;
     }
@@ -784,7 +784,7 @@ bool evaluate_prop_t(Item& item, CapProp prop, bool interior, bool no_padding,
                 next = false;
             } else {
                 next = true;
-                each_field(item, [&](const Type& t) { next = next && t.caps().plain; });
+                each_field(item, [&](const Type& t) { next = next && t.caps().m_Plain; });
                 if (strict_promises && !plain_promise_holds(*root, item.instance_args)) {
                     next = false;
                 }
@@ -802,7 +802,7 @@ bool evaluate_prop_t(Item& item, CapProp prop, bool interior, bool no_padding,
                 next = false;
             } else {
                 next = true;
-                each_field(item, [&](const Type& t) { next = next && t.caps().zero_valid; });
+                each_field(item, [&](const Type& t) { next = next && t.caps().m_ZeroValid; });
             }
         } else {
             next = false;

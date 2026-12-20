@@ -2,7 +2,8 @@
 
 #include <cstddef>
 
-namespace Agni {
+namespace Agni
+{
 
 struct Program;
 struct Source;
@@ -12,6 +13,6 @@ struct Source;
 // spells the identity), an import alias `d.Value` -> `d::Value`, a bare dotted
 // module `a.b` -> `a::b`. Only dotted runs whose prefix is an item (or module,
 // or alias) of `program` change; field accesses and file names stay as written.
-void spell_item_paths(const Program& program, Source& root, size_t start);
+void SpellItemPaths(const Program& program, Source& root, size_t start);
 
-}  // namespace Agni
+} // namespace Agni

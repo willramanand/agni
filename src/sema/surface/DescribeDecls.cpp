@@ -68,36 +68,36 @@ std::string interface_text(const Module& module) {
   const auto caps_summary = [&](const Caps& storage, const Type& t,
                                 const CapFormulas& formulas, bool is_generic) {
     out += " copyable=";
-    AppendSurfaceBool(out, storage.copyable);
+    AppendSurfaceBool(out, storage.m_Copyable);
     out += " cleanup=";
-    AppendSurfaceBool(out, storage.cleanup);
+    AppendSurfaceBool(out, storage.m_Cleanup);
     out += " results=";
     AppendSurfaceBool(out, t.contains_result());
     out += " released_linear=";
-    AppendSurfaceBool(out, storage.released_linear);
+    AppendSurfaceBool(out, storage.m_ReleasedLinear);
     out += " interior=";
-    AppendSurfaceBool(out, storage.interior);
+    AppendSurfaceBool(out, storage.m_Interior);
     out += " borrows=";
-    AppendSurfaceBool(out, storage.borrows);
+    AppendSurfaceBool(out, storage.m_Borrows);
     out += " mutable_borrows=";
-    AppendSurfaceBool(out, storage.mutable_borrows);
+    AppendSurfaceBool(out, storage.m_MutableBorrows);
     out += " loan_drop=";
-    AppendSurfaceBool(out, storage.loan_drop);
+    AppendSurfaceBool(out, storage.m_LoanDrop);
     out += " share=";
-    AppendSurfaceBool(out, storage.share);
+    AppendSurfaceBool(out, storage.m_Share);
     out += " transfer=";
-    AppendSurfaceBool(out, storage.transfer);
+    AppendSurfaceBool(out, storage.m_Transfer);
     out += " reload_safe=";
-    AppendSurfaceBool(out, storage.reload_safe);
+    AppendSurfaceBool(out, storage.m_ReloadSafe);
     out += " plain=";
-    AppendSurfaceBool(out, storage.plain);
+    AppendSurfaceBool(out, storage.m_Plain);
     out += " zero_valid=";
-    AppendSurfaceBool(out, storage.zero_valid);
+    AppendSurfaceBool(out, storage.m_ZeroValid);
     out += " strict_promises=";
-    AppendSurfaceBool(out, kStrictCapabilityPromises);
-    if (is_generic && formulas.valid) {
+    AppendSurfaceBool(out, k_StrictCapabilityPromises);
+    if (is_generic && formulas.m_Valid) {
       out += " formulas=";
-      out += formulas.canonical_text();
+      out += formulas.CanonicalText();
     }
   };
   const auto cap_contracts = [&](const auto& decl) {

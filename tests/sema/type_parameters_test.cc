@@ -32,9 +32,9 @@ void TestRestoration() {
       const TypeParameters nested(program, inner);
       Require(ActiveTypeParameters(program) == &inner,
               "serial inner scope missing");
-      SetThreadBail(ThreadBailKind::kStop);
+      SetThreadBail(ThreadBailKind::Stop);
     }
-    const bool stopped = CurrentThreadBail() == ThreadBailKind::kStop;
+    const bool stopped = CurrentThreadBail() == ThreadBailKind::Stop;
     ClearThreadBail();
     Require(stopped && ActiveTypeParameters(program) == &serial,
             "bail leaked a serial scope");
@@ -50,7 +50,7 @@ void TestRestoration() {
                 "worker scope touched serial state");
         DeferNonInstanceTask();
       }
-      const bool deferred = CurrentThreadBail() == ThreadBailKind::kDeferred;
+      const bool deferred = CurrentThreadBail() == ThreadBailKind::Deferred;
       ClearThreadBail();
       Require(deferred && ActiveTypeParameters(program) == &worker_params,
               "deferral leaked worker parameters");

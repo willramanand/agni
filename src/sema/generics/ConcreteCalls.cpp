@@ -193,7 +193,7 @@ void ConstForChecks::Check(std::span<const ConcreteGenericCall> calls) const
                     }
                 }
             });
-        if (outcome.bail != SemaBailKind::kNone)
+        if (outcome.bail != SemaBailKind::None)
         {
             return;
         }
@@ -295,7 +295,7 @@ void DeferredReferenceChecks::Check(std::span<const ConcreteGenericCall> calls) 
                     }
                 }
             });
-        if (outcome.bail != SemaBailKind::kNone)
+        if (outcome.bail != SemaBailKind::None)
         {
             return;
         }

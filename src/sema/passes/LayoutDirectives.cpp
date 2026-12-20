@@ -56,7 +56,7 @@ auto FoldDirectiveConstants(Program& program, Unit& unit, std::vector<BuiltinAnn
         }
         if (found->poisoned)
         {
-            return SemaBailKind::kPoisoned;
+            return SemaBailKind::Poisoned;
         }
         if (!found->type.integer() || !found->expr->constant || *found->expr->constant < 0 ||
             *found->expr->constant > std::numeric_limits<uint64_t>::max())
@@ -89,7 +89,7 @@ auto FoldDirectiveConstants(Program& program, Unit& unit, std::vector<BuiltinAnn
         }
         a.number = value;
     }
-    return SemaBailKind::kNone;
+    return SemaBailKind::None;
 }
 } // namespace
 void ResolveLayoutDirectives(Program& program, const PhaseUnits& units, DeclarationRecovery& recovery)
@@ -106,19 +106,19 @@ void ResolveLayoutDirectives(Program& program, const PhaseUnits& units, Declarat
                            [&]() -> SemaBailKind
                            {
                                if (const auto bail = FoldDirectiveConstants(program, *unit, structure.annotations);
-                                   bail != SemaBailKind::kNone)
+                                   bail != SemaBailKind::None)
                                {
                                    return bail;
                                }
                                for (auto& field : structure.fields)
                                {
                                    if (const auto bail = FoldDirectiveConstants(program, *unit, field.annotations);
-                                       bail != SemaBailKind::kNone)
+                                       bail != SemaBailKind::None)
                                    {
                                        return bail;
                                    }
                                }
-                               return SemaBailKind::kNone;
+                               return SemaBailKind::None;
                            });
         }
     }
@@ -136,7 +136,7 @@ auto CheckBitfield(Source& source, const Structure& structure, const Field& fiel
                                  });
     if (at == field.annotations.end())
     {
-        return SemaBailKind::kNone;
+        return SemaBailKind::None;
     }
     if (structure.c_union)
     {
@@ -170,7 +170,7 @@ auto CheckBitfield(Source& source, const Structure& structure, const Field& fiel
                                    display_type(t) + " needs a width from 1 to " + std::to_string(limit),
                                at->span);
     }
-    return SemaBailKind::kNone;
+    return SemaBailKind::None;
 }
 
 } // namespace Agni

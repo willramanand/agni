@@ -27,8 +27,8 @@ std::vector<InputProbe> UniqueInputProbes(const Program& program) {
       std::tuple<char, std::string_view, std::string_view, std::string_view>>
       seen;
   for (const auto& probe : program.inputs_log) {
-    if (seen.emplace(static_cast<char>(probe.kind), probe.path, probe.other,
-                     probe.result)
+    if (seen.emplace(static_cast<char>(probe.m_Kind), probe.m_Path, probe.m_Other,
+                     probe.m_Result)
             .second) {
       probes.push_back(probe);
     }
@@ -45,7 +45,7 @@ std::vector<std::string> CollectDependencies(
   deps.reserve(program.units.size() + extra_files.size() +
                file_request.link_archives.size() + 3);
   for (const auto& unit : program.units) {
-    deps.push_back(unit->source->path);
+    deps.push_back(unit->source->m_Path);
     for (const auto& file : unit->embedded) {
       deps.push_back(file.path);
     }

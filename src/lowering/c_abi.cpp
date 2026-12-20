@@ -690,7 +690,7 @@ const Callee* Backend::c_callee(const Expr& call) {
         }
         return &found->second;
     }
-    if (call.dyn_slot >= 0 || call.link_name.empty()) {
+    if (call.dyn_slot >= 0 || call.link_name.Empty()) {
         return nullptr;
     }
     const auto& callee = module.callee(call.link_name);

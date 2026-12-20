@@ -2,7 +2,8 @@
 
 #include <cstddef>
 
-namespace Agni {
+namespace Agni
+{
 
 // The progress renderer publishes the current terminal and visible width.
 // A fault claims the terminal and clears that line before writing its report.
@@ -14,8 +15,8 @@ using FaultConsole = int;
 #endif
 void SetFaultConsole(FaultConsole console) noexcept;
 void SetFaultLineWidth(std::size_t width) noexcept;
-bool FaultReported() noexcept;
+auto FaultReported() noexcept -> bool;
 // Only lock-free atomics and direct system calls are safe in signal handlers.
 void ClearFaultLine() noexcept;
 
-}  // namespace Agni
+} // namespace Agni

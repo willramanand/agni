@@ -23,7 +23,7 @@ void FailLiteral(Source& source, std::string code, std::string message,
                  Span span) {
   RecordFailure(
       source, Diagnostic{std::move(code), std::move(message), span,
-                         source.locate(span)});
+                         source.Locate(span)});
 }
 }  // namespace
 
@@ -50,7 +50,7 @@ static bool TryDecodeRaw(Source& source, const Token& token,
         }
       }
     }
-    return token.span.start + shifted;
+    return token.span.m_Start + shifted;
   };
   const auto fail = [&](size_t from, size_t to, const std::string& message) {
     FailLiteral(source, "E0007", message,
@@ -152,11 +152,11 @@ bool TryDecodeText(Source& source, const Token& token, std::string& out) {
   // A token whose span covers exactly its text (a source literal, an
   // interpolation segment without `{{` / `}}`) reports an escape error at the
   // escape; else at the whole token.
-  const bool exact = token.span.end - token.span.start == token.text.size();
+  const bool exact = token.span.end - token.span.m_Start == token.text.size();
   size_t escape = 0;
   const auto where = [&](size_t end) {
-    return exact ? Span{token.span.start + escape,
-                        token.span.start +
+    return exact ? Span{token.span.m_Start + escape,
+                        token.span.m_Start +
                             std::min(end + 1, token.text.size() - 1)}
                  : token.span;
   };
@@ -232,7 +232,7 @@ bool TryDecodeCText(Source& source, const Token& token, std::string& out) {
     return false;
   }
   const Token body{token.text.substr(1),
-                   {token.span.start + 1, token.span.end},
+                   {token.span.m_Start + 1, token.span.end},
                    Token::kText};
   std::string result;
   if (!TryDecodeText(source, body, result)) {
@@ -264,10 +264,10 @@ bool TryDecodeByteText(Source& source, const Token& token, std::string& out) {
                 token.span);
     return false;
   }
-  const bool exact = token.span.end - token.span.start == text.size();
+  const bool exact = token.span.end - token.span.m_Start == text.size();
   const auto where = [&](size_t from, size_t to) {
-    return exact ? Span{token.span.start + from,
-                        token.span.start + std::min(to, text.size())}
+    return exact ? Span{token.span.m_Start + from,
+                        token.span.m_Start + std::min(to, text.size())}
                  : token.span;
   };
   std::string result;
@@ -329,7 +329,7 @@ bool TryDecodeByteText(Source& source, const Token& token, std::string& out) {
 }
 bool TryScanCharLiteral(Source& source, size_t& at, uint32_t& out) {
   out = 0;
-  const std::string& text = source.text;
+  const std::string& text = source.m_Text;
   const size_t start = at;
   const bool byte = text[at] == 'b';
   at += byte ? 2 : 1;
@@ -436,9 +436,9 @@ bool TryScanCharLiteral(Source& source, size_t& at, uint32_t& out) {
       Diagnostic diagnostic{
           "E0008",
           "char literal holds exactly one scalar; use a text literal for more",
-          span, source.locate(span)};
-      diagnostic.related.push_back(
-          {source.locate(span),
+          span, source.Locate(span)};
+      diagnostic.m_Related.push_back(
+          {source.Locate(span),
            "Agni has no lifetime parameters (`'a`); a returned borrow "
            "names its source with `from param` after the result type"});
       RecordFailure(source, std::move(diagnostic));
@@ -463,21 +463,21 @@ bool TryScanCharLiteral(Source& source, size_t& at, uint32_t& out) {
 uint32_t ScanCharLiteral(Source& source, size_t& at) {
   uint32_t out = 0;
   if (!TryScanCharLiteral(source, at, out)) {
-    SetThreadBail(ThreadBailKind::kStop);
+    SetThreadBail(ThreadBailKind::Stop);
   }
   return out;
 }
 std::string DecodeText(Source& source, const Token& token) {
   std::string out;
   if (!TryDecodeText(source, token, out)) {
-    SetThreadBail(ThreadBailKind::kStop);
+    SetThreadBail(ThreadBailKind::Stop);
   }
   return out;
 }
 std::string DecodeByteText(Source& source, const Token& token) {
   std::string out;
   if (!TryDecodeByteText(source, token, out)) {
-    SetThreadBail(ThreadBailKind::kStop);
+    SetThreadBail(ThreadBailKind::Stop);
   }
   return out;
 }

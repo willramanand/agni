@@ -2,24 +2,23 @@
 
 #include <type_traits>
 
-namespace {
+namespace
+{
 using Agni::InputProbe;
 
 static_assert(std::is_aggregate_v<InputProbe>);
 static_assert(std::is_same_v<std::underlying_type_t<InputProbe::Kind>, char>);
 // The no-op manifest writes the kind as one character.
-static_assert(InputProbe::Exists == 'e' && InputProbe::Regular == 'r' &&
-              InputProbe::Directory == 'd' && InputProbe::Canonical == 'c' &&
-              InputProbe::WeaklyCanonical == 'w' &&
-              InputProbe::Equivalent == 'q' && InputProbe::DirListing == 'l');
-}  // namespace
+static_assert(InputProbe::Exists == 'e' && InputProbe::Regular == 'r' && InputProbe::Directory == 'd' &&
+              InputProbe::Canonical == 'c' && InputProbe::WeaklyCanonical == 'w' && InputProbe::Equivalent == 'q' &&
+              InputProbe::DirListing == 'l');
+} // namespace
 
-int main() {
-  const InputProbe probe{InputProbe::Equivalent, "left", "right", "1"};
-  auto other = probe;
-  other.result = "0";
-  return probe.path == "left" && probe.other == "right" &&
-                 probe.result == "1" && probe != other
-             ? 0
-             : 1;
+auto main() -> int
+{
+    const InputProbe k_Probe{InputProbe::Equivalent, "left", "right", "1"};
+    auto other = k_Probe;
+    other.m_Result = "0";
+    return k_Probe.m_Path == "left" && k_Probe.m_Other == "right" && k_Probe.m_Result == "1" && k_Probe != other ? 0
+                                                                                                                 : 1;
 }

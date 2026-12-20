@@ -32,12 +32,12 @@ inline std::unique_ptr<Unit> ParseModule(std::string_view body,
   unit.shipped_std = shipped_std;
   unit.storage = std::make_unique<Source>();
   unit.source = unit.storage.get();
-  unit.source->path = std::string(module_name) + ".agni";
-  unit.source->text =
+  unit.source->m_Path = std::string(module_name) + ".agni";
+  unit.source->m_Text =
       "module " + std::string(module_name) + "; " + std::string(body);
   const auto tokens = Lex(*unit.source);
   unit.module = Parse(*unit.source, tokens);
-  Require(unit.source->diagnostics.empty(), "fixture failed to parse");
+  Require(unit.source->m_Diagnostics.empty(), "fixture failed to parse");
   return parsed;
 }
 inline Program CheckModule(std::string_view body, bool expect_error = false,
@@ -49,10 +49,10 @@ inline Program CheckModule(std::string_view body, bool expect_error = false,
   auto& unit = *program.units[0];
   ClearThreadBail();
   check(program, false);
-  const bool stopped = !unit.source->diagnostics.empty();
+  const bool stopped = !unit.source->m_Diagnostics.empty();
   ClearThreadBail();
   Require(stopped == expect_error &&
-              unit.source->diagnostics.size() == (expect_error ? 1u : 0u),
+              unit.source->m_Diagnostics.size() == (expect_error ? 1u : 0u),
           "unexpected diagnostic count");
   return program;
 }

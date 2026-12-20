@@ -118,7 +118,7 @@ std::expected<void, Error> TryRecordCSourceLock(
     if (locked && !current.empty()) {
       return internal::PackageError(
           "PKG0007", "missing " + lock.filename().string() + "; run " +
-                         std::string(tool_name) +
+                         std::string(k_ToolName) +
                          " fetch before using --locked");
     }
     return {};

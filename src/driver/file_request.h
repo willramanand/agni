@@ -53,7 +53,7 @@ struct FileRequest {
   // -j: codegen worker threads (D37); 0 = default_workers (one per hardware
   // thread).
   std::size_t jobs = 0;
-  DiagnosticVersion version = DiagnosticVersion::v11;
+  DiagnosticVersion version = DiagnosticVersion::V11;
   LoweringOptions::Debug debug_level = LoweringOptions::Debug::None;
   // H1.5: `--sanitize=` set (empty = off); slice 5d: `--fuzz-target=` (fuzzer
   // sets only).

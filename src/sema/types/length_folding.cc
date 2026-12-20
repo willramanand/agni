@@ -323,8 +323,8 @@ std::optional<Wide> FindCheckedIntConstant(Program& program, Unit& unit,
     for (const auto& u : program.units) {
       if (&u->module == target && u->source) {
         annotations::DeprecationInfo info;
-        if (annotations::ParseLeadingDeprecation(u->source->text,
-                                                 constant.span.start,
+        if (annotations::ParseLeadingDeprecation(u->source->m_Text,
+                                                 constant.span.m_Start,
                                                  constant.span.end, info)) {
           EmitDeprecationWarning(program, unit, source, span, constant.name,
                                  info, &constant);
@@ -761,7 +761,7 @@ Type substitute_array_length(
       source ? source
              : (!program.units.empty() ? program.units[0]->source : nullptr);
   const Span use_span =
-      (span.start != 0 || span.end != 0) ? span : array_type.length_expr->span;
+      (span.m_Start != 0 || span.end != 0) ? span : array_type.length_expr->span;
   LengthFold folded = [&] {
     AstArenaPauseGuard pause;
     return SubstituteLengthNode(*array_type.length_expr, lookup, err_source);

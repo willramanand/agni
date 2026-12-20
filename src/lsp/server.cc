@@ -862,7 +862,7 @@ int RunLanguageServer(int argc, char** argv) {
   for (int i = 1; i < argc; ++i) {
     const std::string_view argument = argv[i];
     if (argument != "--stdio") {
-      const auto cli = tool_name;
+      const auto cli = k_ToolName;
       std::fprintf(
           stderr,
           "%.*s lsp: unsupported option '%s'; usage: %.*s lsp [--stdio]\n",
@@ -875,7 +875,7 @@ int RunLanguageServer(int argc, char** argv) {
   _setmode(_fileno(stdin), _O_BINARY);
   _setmode(_fileno(stdout), _O_BINARY);
 #endif
-  set_error_limit(kMaxDocumentErrors);
+  SetErrorLimit(kMaxDocumentErrors);
   Inbox inbox;
   std::thread reader(ReadMessages, std::ref(inbox));
   reader.detach();

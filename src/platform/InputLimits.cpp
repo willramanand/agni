@@ -5,33 +5,39 @@
 
 #include "platform/Environment.hpp"
 
-namespace Agni {
-size_t ReadLoweredLimit(const char* name, size_t ceiling) {
-  const auto raw = TryEnvironmentValue(name);
-  if (!raw || !*raw || (*raw)->empty()) {
-    return ceiling;
-  }
-  size_t value = 0;
-  for (char c : **raw) {
-    if (c < '0' || c > '9') {
-      return ceiling;
+namespace Agni
+{
+auto ReadLoweredLimit(const char* name, size_t ceiling) -> size_t
+{
+    const auto k_Raw = TryEnvironmentValue(name);
+    if (!k_Raw || !*k_Raw || (*k_Raw)->empty())
+    {
+        return ceiling;
     }
-    const auto digit = static_cast<size_t>(c - '0');
-    if (value > ceiling / 10 ||
-        (value == ceiling / 10 && digit > ceiling % 10)) {
-      return ceiling;
+    size_t value = 0;
+    for (char c : **k_Raw)
+    {
+        if (c < '0' || c > '9')
+        {
+            return ceiling;
+        }
+        const auto k_Digit = static_cast<size_t>(c - '0');
+        if (value > ceiling / 10 || (value == ceiling / 10 && k_Digit > ceiling % 10))
+        {
+            return ceiling;
+        }
+        value = value * 10 + k_Digit;
     }
-    value = value * 10 + digit;
-  }
-  return value;
+    return value;
 }
-size_t MetadataSizeLimit() {
-  static const size_t kLimit =
-      ReadLoweredLimit("AGNI_INTERNAL_METADATA_LIMIT", kMetadataSizeCeiling);
-  return kLimit;
+auto MetadataSizeLimit() -> size_t
+{
+    static const size_t k_Limit = ReadLoweredLimit("AGNI_INTERNAL_METADATA_LIMIT", k_MetadataSizeCeiling);
+    return k_Limit;
 }
-std::string MetadataSizeLimitText() {
-  return "the " + std::to_string(MetadataSizeLimit()) + "-byte metadata limit";
+auto MetadataSizeLimitText() -> std::string
+{
+    return "the " + std::to_string(MetadataSizeLimit()) + "-byte metadata limit";
 }
 
-}  // namespace Agni
+} // namespace Agni

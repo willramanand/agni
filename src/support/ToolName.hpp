@@ -2,8 +2,9 @@
 
 #include <string_view>
 
-namespace Agni {
+namespace Agni
+{
 
-inline constexpr std::string_view tool_name = "agni";
+inline constexpr std::string_view k_ToolName = "agni";
 
-}  // namespace Agni
+} // namespace Agni

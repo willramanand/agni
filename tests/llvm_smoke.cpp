@@ -111,14 +111,14 @@ void emit_link_run(const Agni::LlvmApi& api, bool optimize) {
 // with one defined function for each format, x86_64 and (H7.0b) aarch64: a Mach-O triple must not
 // take the ELF `.text.<fn>` branch (fatal "segment,section" error).
 void emit_each_object_format(const Agni::LlvmApi& api) {
-    require(Agni::ObjectFormatForTriple("x86_64-pc-windows-msvc") == Agni::ObjectFormat::kCoff, "msvc");
-    require(Agni::ObjectFormatForTriple("x86_64-w64-windows-gnu") == Agni::ObjectFormat::kCoff, "mingw");
-    require(Agni::ObjectFormatForTriple("x86_64-unknown-linux-gnu") == Agni::ObjectFormat::kElf, "linux");
-    require(Agni::ObjectFormatForTriple("x86_64-apple-darwin") == Agni::ObjectFormat::kMachO, "darwin");
-    require(Agni::ObjectFormatForTriple("arm64-apple-darwin") == Agni::ObjectFormat::kMachO, "arm64");
-    require(Agni::ObjectFormatForTriple("x86_64-apple-macosx14.0") == Agni::ObjectFormat::kMachO, "macosx");
-    require(Agni::ObjectFormatForTriple("x86_64-pc-windows-elf") == Agni::ObjectFormat::kElf, "win elf");
-    require(Agni::ObjectFormatForTriple("x86_64-windowsx-linux-gnu") == Agni::ObjectFormat::kElf,
+    require(Agni::ObjectFormatForTriple("x86_64-pc-windows-msvc") == Agni::ObjectFormat::Coff, "msvc");
+    require(Agni::ObjectFormatForTriple("x86_64-w64-windows-gnu") == Agni::ObjectFormat::Coff, "mingw");
+    require(Agni::ObjectFormatForTriple("x86_64-unknown-linux-gnu") == Agni::ObjectFormat::Elf, "linux");
+    require(Agni::ObjectFormatForTriple("x86_64-apple-darwin") == Agni::ObjectFormat::MachO, "darwin");
+    require(Agni::ObjectFormatForTriple("arm64-apple-darwin") == Agni::ObjectFormat::MachO, "arm64");
+    require(Agni::ObjectFormatForTriple("x86_64-apple-macosx14.0") == Agni::ObjectFormat::MachO, "macosx");
+    require(Agni::ObjectFormatForTriple("x86_64-pc-windows-elf") == Agni::ObjectFormat::Elf, "win elf");
+    require(Agni::ObjectFormatForTriple("x86_64-windowsx-linux-gnu") == Agni::ObjectFormat::Elf,
             "component match");
     struct Case {
         const char* triple;

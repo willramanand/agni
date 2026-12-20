@@ -153,7 +153,7 @@ void Log(const std::string& message) {
     transport_hooks.log(message);
     return;
   }
-  const auto cli = tool_name;
+  const auto cli = k_ToolName;
   std::fprintf(stderr, "%.*s lsp: %s\n", static_cast<int>(cli.size()),
                cli.data(), message.c_str());
   std::fflush(stderr);

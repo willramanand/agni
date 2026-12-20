@@ -108,7 +108,7 @@ std::optional<std::pair<Module*, std::string>> FindModuleMember(
   const auto root = name.find('.');
   if (const auto builtin = unit.builtin_types.find(name.substr(0, root));
       root != std::string::npos && builtin != unit.builtin_types.end()) {
-    const std::string_view internal = lang_item_spec(builtin->second).path;
+    const std::string_view internal = LangItemSpec(builtin->second).m_Path;
     const auto dot = internal.rfind('.');
     const std::string_view mod_name = internal.substr(0, dot);
     if (program.check_index) {

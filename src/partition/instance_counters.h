@@ -15,12 +15,12 @@ struct InstanceCounters {
 
   void RecordReplay(size_t user_work, size_t standard_work) const {
     if (user && user_work > 0) {
-      user->instances_requested += user_work;
-      user->instances_created += user_work;
+      user->m_InstancesRequested += user_work;
+      user->m_InstancesCreated += user_work;
     }
     if (standard && standard_work > 0) {
-      standard->instances_requested += standard_work;
-      standard->instances_created += standard_work;
+      standard->m_InstancesRequested += standard_work;
+      standard->m_InstancesCreated += standard_work;
     }
   }
 };

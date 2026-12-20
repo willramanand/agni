@@ -77,13 +77,13 @@ std::optional<ReviewedFix> FacadeImport(Program& program, const Unit& unit,
     }
     last = std::max(last, item.span.end);
   }
-  const auto where = import_position(source.text, last);
-  if (where.top || where.at > span.start) {
+  const auto where = import_position(source.m_Text, last);
+  if (where.top || where.at > span.m_Start) {
     return std::nullopt;
   }
   return ReviewedFix{
       "Import " + path,
-      source.path,
+      source.m_Path,
       program.check_index->EditHash(source),
       {{{where.at, where.at}, where.line("import " + path + ';')}}};
 }
@@ -98,11 +98,11 @@ Diagnostic MissingName(const Source& source, diagnostic_rules::Rule rule,
       source, rule, span, std::move(message), std::move(operation),
       "Check the spelling and scope of this name. Import a public declaration "
       "before using it.");
-  auto& facts = *diagnostic.facts;
-  facts.place = name;
-  if (const auto path = ModuleDeclarationPath(source.text); !path.empty()) {
-    facts.origin.push_back(
-        {"scope", source.locate({path.front().start, path.back().end}),
+  auto& facts = *diagnostic.m_Facts;
+  facts.m_Place = name;
+  if (const auto path = ModuleDeclarationPath(source.m_Text); !path.empty()) {
+    facts.m_Origin.push_back(
+        {"scope", source.Locate({path.front().m_Start, path.back().end}),
          "this module sets the scope for imports"});
   }
   return diagnostic;
@@ -114,13 +114,13 @@ Span GenericNameSpan(const Source& source, const std::string& path,
   if (args.empty() || args.front().resolved) {
     return fallback;
   }
-  const auto before = args.front().span.start;
+  const auto before = args.front().span.m_Start;
   const auto name = path.substr(path.rfind('.') + 1);
-  auto at = IdentifierBefore(source.text, before, '<');
-  if (!at.end || source.text.compare(at.start, at.end - at.start, name) != 0) {
+  auto at = IdentifierBefore(source.m_Text, before, '<');
+  if (!at.end || source.m_Text.compare(at.m_Start, at.end - at.m_Start, name) != 0) {
     // Comments between the name and the argument can interrupt the backwards
     // scan.
-    at = IdentifierSpan(source.text, {fallback.start, before}, name);
+    at = IdentifierSpan(source.m_Text, {fallback.m_Start, before}, name);
   }
   return at.end ? at : fallback;
 }
@@ -134,7 +134,7 @@ Span GenericNameSpan(const Source& source, const Expr& e) {
 // lang item.
 bool StringImportName(std::string_view name) {
   return name == "String" ||
-         name == lang_item_spec(LangItem::StringView).name();
+         name == LangItemSpec(LangItem::StringView).Name();
 }
 void FailLookup(Program& program, Unit& unit, const std::string& name,
                 Span span, MissingLookup lookup, const std::string& written) {
@@ -152,7 +152,7 @@ void FailLookup(Program& program, Unit& unit, const std::string& name,
   if (!facade.empty()) {
     message +=
         ": import it with `import " + std::string(facade) + "::" + name + ";`";
-    if (name == lang_item_spec(LangItem::StringView).name()) {
+    if (name == LangItemSpec(LangItem::StringView).Name()) {
       message += " (string literals need no import)";
     }
   }
@@ -164,12 +164,12 @@ void FailLookup(Program& program, Unit& unit, const std::string& name,
                   type ? "resolve-type" : "resolve-function");
   if (type && facade.empty()) {
     if (const char* note = ForeignTypeNote(name)) {
-      diagnostic.related.push_back({source.locate(span), note});
+      diagnostic.m_Related.push_back({source.Locate(span), note});
     }
   }
   if (!facade.empty() && (written.empty() || written == name)) {
     if (auto fix = FacadeImport(program, unit, name, facade, span)) {
-      diagnostic.facts->reviews.push_back(std::move(*fix));
+      diagnostic.m_Facts->m_Reviews.push_back(std::move(*fix));
     }
   }
   RecordThreadStop(source, std::move(diagnostic));

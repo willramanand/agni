@@ -40,25 +40,25 @@ void TestBatches() {
 }
 void TestCapture() {
   Source source;
-  source.diagnostics.emplace_back().code = "old";
-  source.warnings.emplace_back().code = "early";
-  source.diagnostics.emplace_back().code = "d1";
-  source.diagnostics.emplace_back().code = "d2";
-  source.warnings.emplace_back().code = "w1";
+  source.m_Diagnostics.emplace_back().m_Code = "old";
+  source.m_Warnings.emplace_back().m_Code = "early";
+  source.m_Diagnostics.emplace_back().m_Code = "d1";
+  source.m_Diagnostics.emplace_back().m_Code = "d2";
+  source.m_Warnings.emplace_back().m_Code = "w1";
   UnitPrefixCapture prefix;
   prefix.stopped = true;
   prefix.Detach(source, 1, 1);
-  Require(source.diagnostics.size() == 1 && source.warnings.size() == 1 &&
-              source.diagnostics[0].code == "old" &&
-              source.warnings[0].code == "early",
+  Require(source.m_Diagnostics.size() == 1 && source.m_Warnings.size() == 1 &&
+              source.m_Diagnostics[0].m_Code == "old" &&
+              source.m_Warnings[0].m_Code == "early",
           "prefix consumed earlier diagnostics");
-  source.diagnostics.emplace_back().code = "mid";
+  source.m_Diagnostics.emplace_back().m_Code = "mid";
   prefix.Restore(source);
   Require(
-      prefix.stopped && !prefix.entered && source.diagnostics.size() == 4 &&
-          source.warnings.size() == 2 && source.diagnostics[1].code == "mid" &&
-          source.diagnostics[2].code == "d1" &&
-          source.diagnostics[3].code == "d2" && source.warnings[1].code == "w1",
+      prefix.stopped && !prefix.entered && source.m_Diagnostics.size() == 4 &&
+          source.m_Warnings.size() == 2 && source.m_Diagnostics[1].m_Code == "mid" &&
+          source.m_Diagnostics[2].m_Code == "d1" &&
+          source.m_Diagnostics[3].m_Code == "d2" && source.m_Warnings[1].m_Code == "w1",
       "prefix lost diagnostics or stop state");
 }
 }  // namespace

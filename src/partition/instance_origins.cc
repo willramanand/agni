@@ -324,7 +324,7 @@ bool OriginIndex::IsStandardNode(const Expr& e, std::vector<size_t>& edges) {
   }
   // Interface casts carry a vtable name. Check the slot symbols instead.
   if (e.kind == Expr::Cast &&
-      (e.dyn_interface != nullptr || e.link_name.starts_with("crux_vt$"))) {
+      (e.dyn_interface != nullptr || e.link_name.StartsWith("crux_vt$"))) {
     for (const auto& slot : e.field_names) {
       if (!IsStandardSymbol(slot, edges, SymbolKind::kVtableSlot)) {
         return false;

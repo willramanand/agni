@@ -1,13 +1,15 @@
 #pragma once
 
-namespace Agni {
+namespace Agni
+{
 
 // Captured before checking a program, shared by all workers and closures.
-struct SemanticOptions {
-  bool preview_capability_promises = false;
-  bool verify_summary_effects = false;
+struct SemanticOptions
+{
+    bool m_PreviewCapabilityPromises = false;
+    bool m_VerifySummaryEffects = false;
 };
 
-SemanticOptions ReadSemanticOptions(bool recording_summaries);
+auto ReadSemanticOptions(bool recordingSummaries) -> SemanticOptions;
 
-}  // namespace Agni
+} // namespace Agni

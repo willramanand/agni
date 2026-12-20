@@ -183,7 +183,7 @@ struct File {
   }
   Position At(size_t index, size_t offset = 0) const {
     const auto span = tokens[index].span;
-    return {path, span.start + offset, span.end};
+    return {path, span.m_Start + offset, span.end};
   }
   std::string DeclaredUnit() const {
     for (size_t i = 0; i + 2 < tokens.size(); ++i) {
@@ -207,11 +207,11 @@ struct File {
     }
     auto token = std::lower_bound(
         tokens.begin(), tokens.end(), static_cast<size_t>(start),
-        [](const Token& item, size_t byte) { return item.span.start < byte; });
+        [](const Token& item, size_t byte) { return item.span.m_Start < byte; });
     for (; token != tokens.end() && token->span.end <= static_cast<size_t>(end);
          ++token) {
       if (token->kind == Token::kWord && token->text == name) {
-        return Position{path, token->span.start, token->span.end};
+        return Position{path, token->span.m_Start, token->span.end};
       }
     }
     return {};
@@ -220,10 +220,10 @@ struct File {
 
 std::expected<std::string, std::string> ReadFileText(const fs::path& path) {
   auto read = ReadBounded(path, size_t{256} * 1024 * 1024);
-  if (read.status != BoundedRead::kOk) {
+  if (read.m_Status != BoundedRead::Ok) {
     return std::unexpected("cannot read file: " + path.string());
   }
-  return std::move(read.text);
+  return std::move(read.m_Text);
 }
 
 struct Index {
@@ -265,7 +265,7 @@ struct Index {
         // A consumer is often half-edited while its UI contract builds.
         doc.tokens.clear();
       }
-      doc.text = std::move(source.text);
+      doc.text = std::move(source.m_Text);
     }
     return &doc;
   }

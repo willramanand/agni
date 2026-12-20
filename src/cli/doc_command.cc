@@ -91,7 +91,7 @@ std::expected<bool, project::Error> EmitConventionViolations(
   const auto& entry_pkg = graph.packages.at(graph.entry);
   const auto read =
       Agni::ReadBounded(entry_pkg.entry, size_t{256} * 1024 * 1024);
-  if (read.status != Agni::BoundedRead::kOk) {
+  if (read.m_Status != Agni::BoundedRead::Ok) {
     return std::unexpected(project::Error(
         "PKG0002", "cannot read entry source: " + entry_pkg.entry.string()));
   }
@@ -105,13 +105,13 @@ std::expected<bool, project::Error> EmitConventionViolations(
   Agni::ClearThreadBail();
   const auto bail_error = []() {
     const bool cancelled =
-        Agni::CurrentThreadBail() == Agni::ThreadBailKind::kCancelled;
+        Agni::CurrentThreadBail() == Agni::ThreadBailKind::Cancelled;
     Agni::ClearThreadBail();
     return std::unexpected(project::Error(
         "PKG0002", cancelled ? "compilation cancelled" : "compilation stopped"));
   };
-    Agni::Source src{entry_pkg.entry.string(), read.text, {}};
-    if (!src.try_validate()) {
+    Agni::Source src{entry_pkg.entry.string(), read.m_Text, {}};
+    if (!src.TryValidate()) {
       return std::unexpected(project::Error("PKG0002", "compilation stopped"));
     }
     const auto sp = Agni::try_read_source_plan(src, fs::path(), &plan_text);
@@ -146,7 +146,7 @@ std::expected<bool, project::Error> EmitConventionViolations(
   }
   std::string first_msg;
   for (const auto& f : findings) {
-    const std::string line_msg = "error[" + f.code + "]: " + f.message;
+    const std::string line_msg = "error[" + f.m_Code + "]: " + f.m_Message;
     if (first_msg.empty()) {
       first_msg = line_msg;
     }
@@ -232,7 +232,7 @@ std::expected<int, project::Error> RunDocCommand(
   report.compiler = std::move(*captured);
   report.phases.push_back(
       {"compiler_doc", Agni::cli::ElapsedMilliseconds(start), std::nullopt});
-  const int code = report.compiler->exit_code;
+  const int code = report.compiler->m_ExitCode;
   if (code == 0 && options.open_site) {
     // Hand index.html to the desktop's default browser, detached (never waited
     // on).

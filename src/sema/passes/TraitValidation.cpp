@@ -80,7 +80,7 @@ void CheckInstanceArrays(Program& program, DeclarationRecovery& recovery)
 void CheckTraits(Program& program, const PhaseUnits& units, DeclarationRecovery& recovery,
                  bool previewCapabilityPromises, const std::function<DistinctTypeRangeChecks(size_t)>& rangeChecks)
 {
-    program.strict_capability_promises = kStrictCapabilityPromises;
+    program.strict_capability_promises = k_StrictCapabilityPromises;
     CapabilityGraph graph;
     graph.set_strict_promises(program.strict_capability_promises);
     if (!program.cap_formulas)
@@ -146,7 +146,7 @@ void CheckTraits(Program& program, const PhaseUnits& units, DeclarationRecovery&
         {
             return;
         }
-        if (const auto bail = CheckCapabilityPromises(program, *unit); bail != SemaBailKind::kNone)
+        if (const auto bail = CheckCapabilityPromises(program, *unit); bail != SemaBailKind::None)
         {
             recovery.Stop(bail);
             return;
@@ -166,7 +166,7 @@ void CheckTraits(Program& program, const PhaseUnits& units, DeclarationRecovery&
     for (const auto& check : bounds)
     {
         const auto outcome = RecoverNonThrowing(*check.unit->source, [&] { RecheckBounds(program, check); });
-        if (outcome.bail != SemaBailKind::kNone)
+        if (outcome.bail != SemaBailKind::None)
         {
             recovery.Stop(outcome.bail);
             return;

@@ -93,7 +93,7 @@ void CheckDistinctTypesAndEnums(Unit& unit, DeclarationRecovery& recovery,
                                                ": a non-Copy representation is not implemented",
                                            structure.fields[0].span);
                 }
-                return SemaBailKind::kNone;
+                return SemaBailKind::None;
             });
     }
     for (auto& enumeration : unit.module.enumerations)
@@ -135,7 +135,7 @@ void CheckDistinctTypesAndEnums(Unit& unit, DeclarationRecovery& recovery,
                            {
                                rangeChecks.backedEnumRanges(enumeration);
                            }
-                           return SemaBailKind::kNone;
+                           return SemaBailKind::None;
                        });
     }
 }

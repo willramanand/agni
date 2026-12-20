@@ -313,7 +313,7 @@ class Builder {
     // reference, view) reads t's loans (the reference carries them); an
     // assignment's target root does not (it is overwritten), unless it is a ref
     // struct (as before).
-    const bool reads = e.kind == Expr::Name && e.link_name.empty() &&
+    const bool reads = e.kind == Expr::Name && e.link_name.Empty() &&
                        e.type.contains_borrow() &&
                        (!address || e.type.ref_struct() || &e != assign_root);
     // D769: a read of rr, and every level of a place chain rooted at it

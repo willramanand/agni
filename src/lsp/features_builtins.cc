@@ -223,14 +223,14 @@ std::optional<std::pair<Span, std::string>> Server::BuiltinSite(
   const auto at = std::partition_point(
       tokens.begin(), tokens.end(),
       [&](const Token& token) { return token.span.end <= offset; });
-  if (at == tokens.end() || at->span.start > offset) {
+  if (at == tokens.end() || at->span.m_Start > offset) {
     return std::nullopt;
   }
   const auto previous = [&](const auto& from) -> const Token* {
     return from == tokens.begin() ? nullptr : &*(from - 1);
   };
   const auto manual = [&](std::string_view chapter) {
-    const auto directory = ManualUri(analysis.source->path);
+    const auto directory = ManualUri(analysis.source->m_Path);
     return directory.empty()
                ? std::string()
                : "\n\nManual: [" +
@@ -250,7 +250,7 @@ std::optional<std::pair<Span, std::string>> Server::BuiltinSite(
     auto before = at;
     while (before != tokens.begin() && (before - 1)->kind == Token::kSymbol &&
            (before - 1)->text == "*" &&
-           (before - 1)->span.end == before->span.start) {
+           (before - 1)->span.end == before->span.m_Start) {
       --before, ++stars;
     }
     const auto* type = previous(before);
@@ -261,23 +261,23 @@ std::optional<std::pair<Span, std::string>> Server::BuiltinSite(
         analysis.layout.type_paths.begin(), analysis.layout.type_paths.end(),
         [&](const Span& span) { return span.end == type->span.end; });
     if (path == analysis.layout.type_paths.end() ||
-        path->end > analysis.source->text.size()) {
+        path->end > analysis.source->m_Text.size()) {
       return std::nullopt;
     }
     const auto* qualifier = previous(std::partition_point(
         tokens.begin(), tokens.end(),
-        [&](const Token& token) { return token.span.start < path->start; }));
+        [&](const Token& token) { return token.span.m_Start < path->m_Start; }));
     const bool read_only = qualifier && qualifier->kind == Token::kWord &&
                            qualifier->text == "const";
     const auto pointee =
-        analysis.source->text.substr(path->start, path->end - path->start) +
+        analysis.source->m_Text.substr(path->m_Start, path->end - path->m_Start) +
         std::string(stars - 1, '*');
     // `T*?`: the `?` right after this star makes the pointer optional (may be
     // `none`).
     const auto after = at + 1;
     const bool optional = after != tokens.end() &&
                           after->kind == Token::kSymbol && after->text == "?" &&
-                          after->span.start == at->span.end;
+                          after->span.m_Start == at->span.end;
     const auto code =
         (read_only ? "const " : "") + pointee + "*" + (optional ? "?" : "");
     return answer(
@@ -298,8 +298,8 @@ std::optional<std::pair<Span, std::string>> Server::BuiltinSite(
     // whole literal, so descend through the holes (nested `$"` too) to the hole
     // word.
     Source scan;
-    scan.text = analysis.source->text;
-    size_t start = at->span.start;
+    scan.m_Text = analysis.source->m_Text;
+    size_t start = at->span.m_Start;
     for (;;) {
       std::vector<InterpolationHole> holes;
       if (!TryInterpolationHoles(scan, start, holes)) {
@@ -317,15 +317,15 @@ std::optional<std::pair<Span, std::string>> Server::BuiltinSite(
       }
       const auto part =
           std::find_if(inner.begin(), inner.end(), [&](const Token& t) {
-            return t.kind != Token::kEnd && t.span.start <= offset &&
+            return t.kind != Token::kEnd && t.span.m_Start <= offset &&
                    offset < t.span.end;
           });
       if (part == inner.end()) {
         return std::nullopt;
       }
       if (part->kind == Token::kText &&
-          scan.text.compare(part->span.start, 1, "$") == 0) {
-        start = part->span.start;
+          scan.m_Text.compare(part->span.m_Start, 1, "$") == 0) {
+        start = part->span.m_Start;
         continue;
       }
       const auto* doc =
@@ -442,9 +442,9 @@ std::optional<std::pair<Span, std::string>> Server::BuiltinSite(
                     kUnsafeChapter);
     }
     if (next != tokens.end() && next->text == "{") {
-      const auto& text = analysis.source->text;
+      const auto& text = analysis.source->m_Text;
       size_t line =
-          text.rfind('\n', at->span.start == 0 ? 0 : at->span.start - 1);
+          text.rfind('\n', at->span.m_Start == 0 ? 0 : at->span.m_Start - 1);
       line = line == std::string::npos ? 0 : line + 1;
       // D-C109: the comments above the line holding the block, also when the
       // block is an expression (`let v = unsafe {`); a `/* .. */` comment
@@ -457,20 +457,20 @@ std::optional<std::pair<Span, std::string>> Server::BuiltinSite(
       // block comment closing on the block's own line (`/* SAFETY: ..\n */
       // unsafe {`) is seen closed and judged like a comment on the line above
       // (it must start its first line).
-      const auto scan = ScanText(text.substr(0, at->span.start));
+      const auto scan = ScanText(text.substr(0, at->span.m_Start));
       bool safety = false;
       if (!scan.truncated && !scan.tokens.empty()) {
         const auto& comment = scan.tokens.back();
         if (comment.kind == ScanToken::kBlockComment && comment.closed &&
             comment.span.end > line &&
-            text.find_first_not_of(" \t", comment.span.end) == at->span.start) {
-          size_t from = comment.span.start == 0
+            text.find_first_not_of(" \t", comment.span.end) == at->span.m_Start) {
+          size_t from = comment.span.m_Start == 0
                             ? 0
-                            : text.rfind('\n', comment.span.start - 1);
+                            : text.rfind('\n', comment.span.m_Start - 1);
           from = from == std::string::npos ? 0 : from + 1;
-          if (text.find_first_not_of(" \t", from) == comment.span.start) {
-            safety = text.substr(comment.span.start,
-                                 comment.span.end - comment.span.start)
+          if (text.find_first_not_of(" \t", from) == comment.span.m_Start) {
+            safety = text.substr(comment.span.m_Start,
+                                 comment.span.end - comment.span.m_Start)
                          .find("SAFETY:") != std::string::npos;
             line = from;
           } else {
@@ -488,7 +488,7 @@ std::optional<std::pair<Span, std::string>> Server::BuiltinSite(
         }
         const auto after = std::partition_point(
             scan.tokens.begin(), scan.tokens.end(),
-            [&](const ScanToken& token) { return token.span.start < last; });
+            [&](const ScanToken& token) { return token.span.m_Start < last; });
         if (last == 0 || after == scan.tokens.begin()) {
           break;
         }
@@ -497,17 +497,17 @@ std::optional<std::pair<Span, std::string>> Server::BuiltinSite(
             comment.span.end < last || comment.span.end > line - 1) {
           break;  // the line above ends in code, a text or a blank line
         }
-        size_t from = comment.span.start == 0
+        size_t from = comment.span.m_Start == 0
                           ? 0
-                          : text.rfind('\n', comment.span.start - 1);
+                          : text.rfind('\n', comment.span.m_Start - 1);
         from = from == std::string::npos ? 0 : from + 1;
-        if (text.find_first_not_of(" \t", from) != comment.span.start) {
+        if (text.find_first_not_of(" \t", from) != comment.span.m_Start) {
           break;  // code before the comment on its first line
         }
         // D-C103: doc comments (`///`, `//!`) never count as the SAFETY
         // comment; `////` is a plain comment (docs.cpp rule), so it still can
         // be one.
-        const auto first = comment.span.start;
+        const auto first = comment.span.m_Start;
         const bool doc_line =
             comment.kind == ScanToken::kLineComment &&
             first + 2 < comment.span.end &&

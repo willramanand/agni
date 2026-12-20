@@ -34,7 +34,7 @@ class TypeName {
   static constexpr size_t kMaxInternedBytes = 512;
   static constexpr uintptr_t kInternedTag = uintptr_t{1};
   static constexpr uintptr_t kEmptyBits =
-      (static_cast<uintptr_t>(kEmptySymbolId) << 1) | kInternedTag;
+      (static_cast<uintptr_t>(k_EmptySymbolId) << 1) | kInternedTag;
 
   uintptr_t bits_ = kEmptyBits;
 
@@ -109,7 +109,7 @@ class TypeName {
     return TypeName(RawTag{}, (static_cast<uintptr_t>(id) << 1) | kInternedTag);
   }
   static const TypeName& void_name() noexcept {
-    static const TypeName v = from_symbol_id(kVoidSymbolId);
+    static const TypeName v = from_symbol_id(k_VoidSymbolId);
     return v;
   }
   constexpr bool is_interned() const noexcept {
@@ -127,7 +127,7 @@ class TypeName {
   operator const std::string&() const noexcept { return str(); }
   const std::string& str() const noexcept {
     if (is_interned()) {
-      return StringInterner::Instance().str(static_cast<SymbolId>(bits_ >> 1));
+      return StringInterner::Instance().Str(static_cast<SymbolId>(bits_ >> 1));
     }
     return long_ptr()->text;
   }
@@ -177,9 +177,9 @@ class TypeName {
   }
   friend bool operator==(const TypeName& a, InternedString b) noexcept {
     if (a.is_interned()) {
-      return static_cast<SymbolId>(a.bits_ >> 1) == b.id();
+      return static_cast<SymbolId>(a.bits_ >> 1) == b.Id();
     }
-    return a.long_ptr()->text == b.str();
+    return a.long_ptr()->text == b.Str();
   }
   friend bool operator==(const TypeName& a, std::string_view b) noexcept {
     return std::string_view(a.str()) == b;

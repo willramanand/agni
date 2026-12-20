@@ -55,16 +55,16 @@ namespace syntax_internal {
 static void FailLex(Source& s, std::string code, std::string message,
                     Span span) {
   RecordFailure(s, Diagnostic{std::move(code), std::move(message), span,
-                              s.locate(span)});
+                              s.Locate(span)});
 }
 // Extent of the raw literal `"""..."""` starting at `start`
 // (history.md#string-format F0): from the opening run N to the next run of
 // exactly N quotes (a longer run = E0007). DecodeText checks the shape and the
 // indentation rule.
 static bool ScanRawText(Source& s, size_t start, size_t& end_out) {
-  const size_t n = s.text.size();
+  const size_t n = s.m_Text.size();
   size_t i = start, quotes = 0;
-  while (i < n && s.text[i] == '"') {
+  while (i < n && s.m_Text[i] == '"') {
     ++i, ++quotes;
   }
   for (;;) {
@@ -72,12 +72,12 @@ static bool ScanRawText(Source& s, size_t start, size_t& end_out) {
       FailLex(s, "E0007", "unterminated raw text literal", {start, i});
       return false;
     }
-    if (s.text[i] != '"') {
+    if (s.m_Text[i] != '"') {
       ++i;
       continue;
     }
     size_t run = 0;
-    while (i < n && s.text[i] == '"') {
+    while (i < n && s.m_Text[i] == '"') {
       ++i, ++run;
     }
     if (run > quotes) {
@@ -95,19 +95,19 @@ static bool ScanRawText(Source& s, size_t start, size_t& end_out) {
 }
 // Extent of the one-line literal `"..."` starting at `start`.
 static bool ScanPlainText(Source& s, size_t start, size_t& end_out) {
-  const size_t n = s.text.size();
+  const size_t n = s.m_Text.size();
   size_t i = start + 1;
-  while (i < n && s.text[i] != '"') {
-    if (s.text[i] == '\r' || s.text[i] == '\n') {
+  while (i < n && s.m_Text[i] != '"') {
+    if (s.m_Text[i] == '\r' || s.m_Text[i] == '\n') {
       FailLex(s, "E0007", "a text literal cannot contain an unescaped newline",
               {start, i});
       return false;
     }
-    if (s.text[i] == '\\') {
+    if (s.m_Text[i] == '\\') {
       if (++i >= n) {
         break;
       }
-      if (s.text[i] == '\r' || s.text[i] == '\n') {
+      if (s.m_Text[i] == '\r' || s.m_Text[i] == '\n') {
         FailLex(s, "E0007", "a text escape cannot continue across a newline",
                 {start, i});
         return false;
@@ -127,7 +127,7 @@ static bool ScanPlainText(Source& s, size_t start, size_t& end_out) {
 // closing `}` (C#).
 static bool ScanHole(Source& s, size_t at, size_t nesting,
                      InterpolationScans* scans, InterpolationHole& out) {
-  const size_t n = s.text.size();
+  const size_t n = s.m_Text.size();
   InterpolationHole hole{at, std::string::npos, 0};
   size_t i = at + 1, depth = 0;
   for (;;) {
@@ -136,21 +136,21 @@ static bool ScanHole(Source& s, size_t at, size_t nesting,
               {at, i});
       return false;
     }
-    const char c = s.text[i];
-    if (s.text.compare(i, 2, "//") == 0) {
+    const char c = s.m_Text[i];
+    if (s.m_Text.compare(i, 2, "//") == 0) {
       // Comments inside a hole are trivia (C#): their braces and quotes do not
       // count.
-      while (i < n && s.text[i] != '\n') {
+      while (i < n && s.m_Text[i] != '\n') {
         ++i;
       }
-    } else if (s.text.compare(i, 2, "/*") == 0) {
-      const auto end = s.text.find("*/", i + 2);
+    } else if (s.m_Text.compare(i, 2, "/*") == 0) {
+      const auto end = s.m_Text.find("*/", i + 2);
       if (end == std::string::npos) {
         FailLex(s, "E0006", "unterminated block comment", {i, n});
         return false;
       }
       i = end + 2;
-    } else if (c == '$' && s.text.compare(i, 2, "$\"") == 0) {
+    } else if (c == '$' && s.m_Text.compare(i, 2, "$\"") == 0) {
       size_t next = 0;
       if (!TryScanInterpolated(s, i, nullptr, nesting + 1, scans, next)) {
         return false;
@@ -158,7 +158,7 @@ static bool ScanHole(Source& s, size_t at, size_t nesting,
       i = next;
     } else if (c == '"') {
       size_t next = 0;
-      const bool ok = s.text.compare(i, 3, "\"\"\"") == 0
+      const bool ok = s.m_Text.compare(i, 3, "\"\"\"") == 0
                           ? ScanRawText(s, i, next)
                           : ScanPlainText(s, i, next);
       if (!ok) {
@@ -184,18 +184,18 @@ static bool ScanHole(Source& s, size_t at, size_t nesting,
         return true;
       }
       --depth, ++i;
-    } else if (c == ':' && s.text.compare(i, 2, "::") == 0) {
+    } else if (c == ':' && s.m_Text.compare(i, 2, "::") == 0) {
       i += 2;
     } else if (depth == 0 && c == ':') {
       if (hole.split == std::string::npos) {
         hole.split = i;
       }
       // Format text: no escapes, runs to the closing brace.
-      while (i < n && s.text[i] != '}' && s.text[i] != '\n' &&
-             s.text[i] != '"') {
+      while (i < n && s.m_Text[i] != '}' && s.m_Text[i] != '\n' &&
+             s.m_Text[i] != '"') {
         ++i;
       }
-      if (i >= n || s.text[i] != '}') {
+      if (i >= n || s.m_Text[i] != '}') {
         FailLex(s, "E0007", "unterminated interpolation format: expected '}'",
                 {at, i});
         return false;
@@ -217,7 +217,7 @@ static bool ScanInterpolatedBody(Source& s, size_t start,
   // Holes nest literals (`$"{$"{...}"}"`): the scan recurses per level and the
   // parser re-scans each level, so the shared stack-derived nesting limit
   // bounds both (E0002).
-  if (const size_t limit = GetDepthLimits().nesting; depth > limit) {
+  if (const size_t limit = GetDepthLimits().m_Nesting; depth > limit) {
     FailLex(s, "E0002",
             "interpolated literal nesting exceeds the compiler's stack-derived "
             "limit of " +
@@ -225,9 +225,9 @@ static bool ScanInterpolatedBody(Source& s, size_t start,
             {start, start + 2});
     return false;
   }
-  const size_t n = s.text.size();
+  const size_t n = s.m_Text.size();
   size_t i = start + 1, quotes = 0;
-  while (i < n && s.text[i] == '"') {
+  while (i < n && s.m_Text[i] == '"') {
     ++i, ++quotes;
   }
   if (quotes == 2) {
@@ -240,14 +240,14 @@ static bool ScanInterpolatedBody(Source& s, size_t start,
       FailLex(s, "E0007", "unterminated interpolated text literal", {start, i});
       return false;
     }
-    const char c = s.text[i];
+    const char c = s.m_Text[i];
     if (c == '"') {
       if (!raw) {
         end_out = i + 1;
         return true;
       }
       size_t run = 0;
-      while (i < n && s.text[i] == '"') {
+      while (i < n && s.m_Text[i] == '"') {
         ++i, ++run;
       }
       if (run > quotes) {
@@ -267,19 +267,19 @@ static bool ScanInterpolatedBody(Source& s, size_t start,
       return false;
     } else if (!raw && c == '\\') {
       ++i;
-      if (i >= n || s.text[i] == '\r' || s.text[i] == '\n') {
+      if (i >= n || s.m_Text[i] == '\r' || s.m_Text[i] == '\n') {
         FailLex(s, "E0007", "a text escape cannot continue across a newline",
                 {start, i});
         return false;
       }
-      if (s.text[i] == 'u' && s.text.compare(i, 2, "u{") == 0) {
-        while (i < n && s.text[i] != '}' && s.text[i] != '"' &&
-               s.text[i] != '\n') {
+      if (s.m_Text[i] == 'u' && s.m_Text.compare(i, 2, "u{") == 0) {
+        while (i < n && s.m_Text[i] != '}' && s.m_Text[i] != '"' &&
+               s.m_Text[i] != '\n') {
           ++i;
         }
       }
       ++i;
-    } else if ((c == '{' || c == '}') && i + 1 < n && s.text[i + 1] == c) {
+    } else if ((c == '{' || c == '}') && i + 1 < n && s.m_Text[i + 1] == c) {
       i += 2;
     } else if (c == '}') {
       FailLex(s, "E0007",
@@ -329,12 +329,12 @@ bool TryLexRange(Source& s, size_t i, size_t n, std::vector<Trivia>* trivia,
                  std::vector<Token>& out, InterpolationScans* scans) {
   out.clear();
   while (i < n) {
-    char c = s.text[i];
+    char c = s.m_Text[i];
     size_t start = i;
     if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
       ++i;
-      while (i < n && (s.text[i] == ' ' || s.text[i] == '\t' ||
-                       s.text[i] == '\r' || s.text[i] == '\n')) {
+      while (i < n && (s.m_Text[i] == ' ' || s.m_Text[i] == '\t' ||
+                       s.m_Text[i] == '\r' || s.m_Text[i] == '\n')) {
         ++i;
       }
       if (trivia) {
@@ -342,8 +342,8 @@ bool TryLexRange(Source& s, size_t i, size_t n, std::vector<Trivia>* trivia,
       }
       continue;
     }
-    if (s.text.compare(i, 2, "//") == 0) {
-      while (i < n && s.text[i] != '\n') {
+    if (s.m_Text.compare(i, 2, "//") == 0) {
+      while (i < n && s.m_Text[i] != '\n') {
         ++i;
       }
       if (trivia) {
@@ -351,9 +351,9 @@ bool TryLexRange(Source& s, size_t i, size_t n, std::vector<Trivia>* trivia,
       }
       continue;
     }
-    if (s.text.compare(i, 2, "/*") == 0) {
+    if (s.m_Text.compare(i, 2, "/*") == 0) {
       i += 2;
-      auto end = s.text.find("*/", i);
+      auto end = s.m_Text.find("*/", i);
       if (end == std::string::npos) {
         FailLex(s, "E0006", "unterminated block comment", {start, n});
         return false;
@@ -365,7 +365,7 @@ bool TryLexRange(Source& s, size_t i, size_t n, std::vector<Trivia>* trivia,
       continue;
     }
     Token::Kind kind = Token::kSymbol;
-    if (c == '$' && s.text.compare(i, 2, "$\"") == 0) {
+    if (c == '$' && s.m_Text.compare(i, 2, "$\"") == 0) {
       // Interpolated `$"..."` / `$"""..."""` (history.md#string-format F0): one
       // Text token; the parser splits it into text segments and hole
       // expressions.
@@ -373,14 +373,14 @@ bool TryLexRange(Source& s, size_t i, size_t n, std::vector<Trivia>* trivia,
       if (!TryScanInterpolated(s, start, nullptr, 0, scans, i)) {
         return false;
       }
-    } else if (s.text.compare(i, 3, "\"\"\"") == 0) {
+    } else if (s.m_Text.compare(i, 3, "\"\"\"") == 0) {
       kind = Token::kText;
       if (!ScanRawText(s, start, i)) {
         return false;
       }
       std::string decoded;
       if (!TryDecodeText(
-              s, Token{s.text.substr(start, i - start), {start, i}, kind},
+              s, Token{s.m_Text.substr(start, i - start), {start, i}, kind},
               decoded)) {
         return false;
       }
@@ -391,16 +391,16 @@ bool TryLexRange(Source& s, size_t i, size_t n, std::vector<Trivia>* trivia,
       }
       std::string decoded;
       if (!TryDecodeText(
-              s, Token{s.text.substr(start, i - start), {start, i}, kind},
+              s, Token{s.m_Text.substr(start, i - start), {start, i}, kind},
               decoded)) {
         return false;
       }
-    } else if ((c == 'c' || c == 'w') && i + 1 < n && s.text[i + 1] == '"') {
+    } else if ((c == 'c' || c == 'w') && i + 1 < n && s.m_Text[i + 1] == '"') {
       // R6a.9f (D-C262 / D-C270): `c"..."` / `w"..."` C string literals; plain
       // escapes only, no raw `c"""` form. One Text token whose text keeps the
       // prefix.
       kind = Token::kText;
-      if (s.text.compare(i + 1, 3, "\"\"\"") == 0) {
+      if (s.m_Text.compare(i + 1, 3, "\"\"\"") == 0) {
         FailLex(
             s, "E0007",
             "a C string literal has no raw form; write c\"...\" with escapes",
@@ -412,15 +412,15 @@ bool TryLexRange(Source& s, size_t i, size_t n, std::vector<Trivia>* trivia,
       }
       std::string decoded;
       if (!TryDecodeCText(
-              s, Token{s.text.substr(start, i - start), {start, i}, kind},
+              s, Token{s.m_Text.substr(start, i - start), {start, i}, kind},
               decoded)) {
         return false;
       }
-    } else if (c == 'b' && i + 1 < n && s.text[i + 1] == '"') {
+    } else if (c == 'b' && i + 1 < n && s.m_Text[i + 1] == '"') {
       // R6a.9g (D-C280): `b"..."` byte string, a static `Slice<u8>`; no raw
       // form (D-C282).
       kind = Token::kText;
-      if (s.text.compare(i + 1, 3, "\"\"\"") == 0) {
+      if (s.m_Text.compare(i + 1, 3, "\"\"\"") == 0) {
         FailLex(s, "E0007",
                 "a byte string literal has no raw form; write b\"...\" with "
                 "escapes",
@@ -432,11 +432,11 @@ bool TryLexRange(Source& s, size_t i, size_t n, std::vector<Trivia>* trivia,
       }
       std::string decoded;
       if (!TryDecodeByteText(
-              s, Token{s.text.substr(start, i - start), {start, i}, kind},
+              s, Token{s.m_Text.substr(start, i - start), {start, i}, kind},
               decoded)) {
         return false;
       }
-    } else if (c == '\'' || (c == 'b' && s.text.compare(i, 2, "b'") == 0)) {
+    } else if (c == '\'' || (c == 'b' && s.m_Text.compare(i, 2, "b'") == 0)) {
       kind = Token::kChar;
       uint32_t ch = 0;
       if (!TryScanCharLiteral(s, i, ch)) {
@@ -444,39 +444,39 @@ bool TryLexRange(Source& s, size_t i, size_t n, std::vector<Trivia>* trivia,
       }
     } else if (Alpha(c)) {
       kind = Token::kWord;
-      while (i < n && (Alpha(s.text[i]) || Digit(s.text[i]))) {
+      while (i < n && (Alpha(s.m_Text[i]) || Digit(s.m_Text[i]))) {
         ++i;
       }
     } else if (Digit(c)) {
       kind = Token::kNumber;
-      if (s.text.compare(i, 2, "0x") == 0 || s.text.compare(i, 2, "0b") == 0) {
-        while (i < n && (Alpha(s.text[i]) || Digit(s.text[i]))) {
+      if (s.m_Text.compare(i, 2, "0x") == 0 || s.m_Text.compare(i, 2, "0b") == 0) {
+        while (i < n && (Alpha(s.m_Text[i]) || Digit(s.m_Text[i]))) {
           ++i;
         }
       } else {
-        while (i < n && (Digit(s.text[i]) || s.text[i] == '_')) {
+        while (i < n && (Digit(s.m_Text[i]) || s.m_Text[i] == '_')) {
           ++i;
         }
         // `0..=9`: a `.` followed by `.` starts a range operator, not a
         // fraction.
-        if (i < n && s.text[i] == '.' && (i + 1 >= n || s.text[i + 1] != '.')) {
+        if (i < n && s.m_Text[i] == '.' && (i + 1 >= n || s.m_Text[i + 1] != '.')) {
           kind = Token::kFloatNumber;
           ++i;
-          while (i < n && (Digit(s.text[i]) || s.text[i] == '_')) {
+          while (i < n && (Digit(s.m_Text[i]) || s.m_Text[i] == '_')) {
             ++i;
           }
         }
-        if (i < n && (s.text[i] == 'e' || s.text[i] == 'E')) {
+        if (i < n && (s.m_Text[i] == 'e' || s.m_Text[i] == 'E')) {
           kind = Token::kFloatNumber;
           ++i;
-          if (i < n && (s.text[i] == '+' || s.text[i] == '-')) {
+          if (i < n && (s.m_Text[i] == '+' || s.m_Text[i] == '-')) {
             ++i;
           }
-          while (i < n && (Digit(s.text[i]) || s.text[i] == '_')) {
+          while (i < n && (Digit(s.m_Text[i]) || s.m_Text[i] == '_')) {
             ++i;
           }
         }
-        while (i < n && (Alpha(s.text[i]) || Digit(s.text[i]))) {
+        while (i < n && (Alpha(s.m_Text[i]) || Digit(s.m_Text[i]))) {
           ++i;
         }
       }
@@ -487,7 +487,7 @@ bool TryLexRange(Source& s, size_t i, size_t n, std::vector<Trivia>* trivia,
           "/=",  "%=",  "&=",  "|=",  "^=",  "??", "=>", "...", "..=", ".."};
       bool found = false;
       for (const auto& op : kPairs) {
-        if (s.text.compare(i, op.size(), op) == 0) {
+        if (s.m_Text.compare(i, op.size(), op) == 0) {
           i += op.size();
           found = true;
           break;
@@ -507,9 +507,9 @@ bool TryLexRange(Source& s, size_t i, size_t n, std::vector<Trivia>* trivia,
       }
     }
     const size_t kept = scans && c == '$' && kind == Token::kText
-                            ? (s.text.compare(start, 4, "$\"\"\"") == 0 ? 4 : 2)
+                            ? (s.m_Text.compare(start, 4, "$\"\"\"") == 0 ? 4 : 2)
                             : i - start;
-    out.push_back({s.text.substr(start, kept), {start, i}, kind});
+    out.push_back({s.m_Text.substr(start, kept), {start, i}, kind});
   }
   out.push_back({"<eof>", {i, i}, Token::kEnd});
   return true;
@@ -527,7 +527,7 @@ std::vector<InterpolationHole> InterpolationHoles(Source& s, size_t start) {
   std::vector<InterpolationHole> holes;
   if (!TryInterpolationHoles(s, start, holes)) {
     holes.clear();
-    SetThreadBail(ThreadBailKind::kStop);
+    SetThreadBail(ThreadBailKind::Stop);
   }
   return holes;
 }
@@ -540,45 +540,45 @@ std::vector<Token> LexInterpolationHole(Source& s, size_t from, size_t to) {
   std::vector<Token> out;
   if (!TryLexInterpolationHole(s, from, to, out)) {
     out.clear();
-    SetThreadBail(ThreadBailKind::kStop);
+    SetThreadBail(ThreadBailKind::Stop);
   }
   return out;
 }
 bool TryLex(Source& s, std::vector<Token>& out, std::vector<Trivia>* trivia) {
   size_t i = 0;
-  if (s.text.starts_with("\xef\xbb\xbf")) {
+  if (s.m_Text.starts_with("\xef\xbb\xbf")) {
     i = 3;
     if (trivia) {
       trivia->push_back({Trivia::kByteOrderMark, {0, i}});
     }
   }
-  return TryLexRange(s, i, s.text.size(), trivia, out);
+  return TryLexRange(s, i, s.m_Text.size(), trivia, out);
 }
 std::vector<Token> Lex(Source& s, std::vector<Trivia>* trivia) {
   std::vector<Token> out;
   if (!TryLex(s, out, trivia)) {
     out.clear();
-    SetThreadBail(ThreadBailKind::kStop);
+    SetThreadBail(ThreadBailKind::Stop);
   }
   return out;
 }
 std::optional<std::vector<Token>> LexSkipping(Source& s,
                                               const std::vector<Span>& skips) {
-  size_t i = s.text.starts_with("\xef\xbb\xbf") ? 3 : 0;
+  size_t i = s.m_Text.starts_with("\xef\xbb\xbf") ? 3 : 0;
   std::vector<Token> out;
   for (const auto& skip : skips) {
-    if (skip.start < i || skip.end <= skip.start || skip.end > s.text.size() ||
-        s.text[skip.start] != '{' || s.text[skip.end - 1] != '}') {
+    if (skip.m_Start < i || skip.end <= skip.m_Start || skip.end > s.m_Text.size() ||
+        s.m_Text[skip.m_Start] != '{' || s.m_Text[skip.end - 1] != '}') {
       return std::nullopt;
     }
     std::vector<Token> part;
-    if (!TryLexRange(s, i, skip.start, nullptr, part)) {
-      SetThreadBail(ThreadBailKind::kStop);
+    if (!TryLexRange(s, i, skip.m_Start, nullptr, part)) {
+      SetThreadBail(ThreadBailKind::Stop);
       return std::nullopt;
     }
     // The End token sits where the scan stopped: past the span start means a
     // comment or a literal ran across it.
-    if (part.back().span.start != skip.start) {
+    if (part.back().span.m_Start != skip.m_Start) {
       return std::nullopt;
     }
     part.pop_back();
@@ -592,8 +592,8 @@ std::optional<std::vector<Token>> LexSkipping(Source& s,
     i = skip.end;
   }
   std::vector<Token> rest;
-  if (!TryLexRange(s, i, s.text.size(), nullptr, rest)) {
-    SetThreadBail(ThreadBailKind::kStop);
+  if (!TryLexRange(s, i, s.m_Text.size(), nullptr, rest)) {
+    SetThreadBail(ThreadBailKind::Stop);
     return std::nullopt;
   }
   out.insert(out.end(), std::make_move_iterator(rest.begin()),

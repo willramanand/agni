@@ -50,11 +50,11 @@ bool SessionSnapshots::Resolve(bool is_std, const std::string& package_id,
                                const StdSnapshot*& out_bundle,
                                fs::path& out_root) const {
   if (is_std) {
-    if (!standard_ || shipped_std_root().empty()) {
+    if (!standard_ || ShippedStdRoot().empty()) {
       return false;
     }
     out_bundle = standard_;
-    out_root = shipped_std_root();
+    out_root = ShippedStdRoot();
     return true;
   }
   if (!packages_ || !roots_ || package_id.empty()) {
@@ -158,8 +158,8 @@ int64_t SessionSnapshots::NowNs() const { return StdSnapshotNowNs(); }
 bool SessionSnapshots::HopFresh(const ModuleExportHop& hop,
                                 const fs::path& path, int64_t now_ns) const {
   FileStatMeta out_stat{};
-  return VerifyStdSnapshotFileFresh(hop.source_blake3, hop.stat,
-                                    hop.source_size, hop.stored_at_ns, path,
+  return VerifyStdSnapshotFileFresh(hop.m_SourceBlake3, hop.m_Stat,
+                                    hop.m_SourceSize, hop.m_StoredAtNs, path,
                                     now_ns, out_stat);
 }
 

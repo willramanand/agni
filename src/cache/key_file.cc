@@ -443,7 +443,7 @@ std::expected<Digest, std::string> LoadOrCreateCacheSecret() {
   if (!location) {
     return std::unexpected(location.error());
   }
-  const auto path = location->base / location->relative;
+  const auto path = location->m_Base / location->m_Relative;
   // Bounded: each round either returns or publishes / loses to another creator;
   // only a pathological stream of concurrent rewrites exhausts it.
   constexpr int kAttempts = 16;
@@ -454,7 +454,7 @@ std::expected<Digest, std::string> LoadOrCreateCacheSecret() {
     // Checked every round: a link planted between rounds is refused, not
     // followed.
     if (auto ok =
-            TryRequireNoLinks(location->base, location->relative, "cache key");
+            TryRequireNoLinks(location->m_Base, location->m_Relative, "cache key");
         !ok) {
       return std::unexpected(ok.error());
     }
@@ -474,15 +474,15 @@ std::expected<Digest, std::string> LoadOrCreateCacheSecret() {
     }
     if (*state == KeyState::kMissing) {
       std::error_code error;
-      fs::create_directories(location->base, error);
+      fs::create_directories(location->m_Base, error);
       if (error) {
-        return std::unexpected("cannot create " + location->base.string() +
+        return std::unexpected("cannot create " + location->m_Base.string() +
                                ": " + error.message());
       }
       if (auto ok = CreateOwnerDirectory(path.parent_path()); !ok) {
         return std::unexpected(ok.error());
       }
-      if (auto ok = TryRequireNoLinks(location->base, location->relative,
+      if (auto ok = TryRequireNoLinks(location->m_Base, location->m_Relative,
                                       "cache key");
           !ok) {
         return std::unexpected(ok.error());

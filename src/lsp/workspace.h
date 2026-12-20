@@ -51,11 +51,11 @@ struct WorkspaceIndex {
     Span span;
     bool declaration = false;  // the declaration's own name
     bool operator<(const Site& other) const {
-      return std::tie(file, span.start, span.end) <
-             std::tie(other.file, other.span.start, other.span.end);
+      return std::tie(file, span.m_Start, span.end) <
+             std::tie(other.file, other.span.m_Start, other.span.end);
     }
     bool operator==(const Site& other) const {
-      return file == other.file && span.start == other.span.start &&
+      return file == other.file && span.m_Start == other.span.m_Start &&
              span.end == other.span.end;
     }
   };

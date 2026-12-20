@@ -148,7 +148,7 @@ struct MovedField {
   Span span;
   bool operator==(const MovedField& other) const {
     return path == other.path && certain == other.certain &&
-           span.start == other.span.start && span.end == other.span.end;
+           span.m_Start == other.span.m_Start && span.end == other.span.end;
   }
 };
 inline bool prefix_of(const Projection& prefix, const Projection& path) {

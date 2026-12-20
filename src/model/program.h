@@ -62,9 +62,9 @@ struct Program {
   }
 
   // Rebound from declarations on each check, including hydrated std units.
-  std::array<const Structure*, lang_item_specs.size()> lang_structs{};
-  std::array<const Enumeration*, lang_item_specs.size()> lang_enums{};
-  std::array<const Interface*, lang_item_specs.size()> lang_interfaces{};
+  std::array<const Structure*, k_LangItemSpecs.size()> lang_structs{};
+  std::array<const Enumeration*, k_LangItemSpecs.size()> lang_enums{};
+  std::array<const Interface*, k_LangItemSpecs.size()> lang_interfaces{};
   const Interface* lang_interface(LangItem id) const {
     return lang_interfaces[static_cast<size_t>(id)];
   }
@@ -82,21 +82,21 @@ struct Program {
     }
     return LangItem::Count;
   }
-  std::array<const Function*, reflect_items.size()> reflect_declarations{};
+  std::array<const Function*, k_ReflectItems.size()> reflect_declarations{};
   ReflectRole reflect_role(const Function& f) const {
     return f.reflect_slot < reflect_declarations.size() &&
                    reflect_declarations[f.reflect_slot] == &f
-               ? reflect_items[f.reflect_slot].role
+               ? k_ReflectItems[f.reflect_slot].m_Role
                : ReflectRole::None;
   }
-  std::array<const Function*, contract_items.size()> contract_declarations{};
+  std::array<const Function*, k_ContractItems.size()> contract_declarations{};
   ContractRole contract_role(const Function& f) const {
     return f.contract_slot < contract_declarations.size() &&
                    contract_declarations[f.contract_slot] == &f
-               ? contract_items[f.contract_slot].role
+               ? k_ContractItems[f.contract_slot].m_Role
                : ContractRole::None;
   }
-  std::array<const Function*, builtin_roles.size()> builtin_declarations{};
+  std::array<const Function*, k_BuiltinRoles.size()> builtin_declarations{};
   BuiltinFamily builtin_family(const Function& function) const {
     return function.builtin_slot < builtin_declarations.size() &&
                    builtin_declarations[function.builtin_slot] == &function

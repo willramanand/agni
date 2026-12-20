@@ -50,11 +50,11 @@ auto CheckAssociatedOwnership(Source& source, const Interface& interface, const 
             auto d = diagnostic_rules::error(
                 source, diagnostic_rules::borrow_associated_type, span, std::move(message),
                 "define-associated-type", "Use an owned type or declare a `ref type` in the interface.");
-            d.facts->place = name;
+            d.m_Facts->m_Place = name;
             return RecordStop(source, std::move(d));
         }
     }
-    return SemaBailKind::kNone;
+    return SemaBailKind::None;
 }
 // R5c.1 slice 3 (D-C294): resolve a conditional conformance's head bounds and
 // record them per template parameter; interface bounds only (a marker / closure
@@ -66,7 +66,7 @@ auto RegisterConditions(Program& program, Unit& unit, std::vector<GenericParam>&
     const std::pair<const Interface*, std::string> slot{interface, key};
     if (statementGenerics.empty())
     {
-        return SemaBailKind::kNone;
+        return SemaBailKind::None;
     }
     ResolveBounds(program, unit, statementGenerics, BoundSite::kType);
     Program::ConformanceConditions conditions;
@@ -90,7 +90,7 @@ auto RegisterConditions(Program& program, Unit& unit, std::vector<GenericParam>&
         conditions.push_back(std::move(bounds));
     }
     program.conformance_conditions[slot][arguments] = std::move(conditions);
-    return SemaBailKind::kNone;
+    return SemaBailKind::None;
 }
 // R5c.1 slice 2 review: a bounded member `fn Owner<T: B>.m` answers only
 // instances meeting its bounds, but a conformance's method serves every
@@ -170,7 +170,7 @@ auto CheckRequirementBounds(Source& source, const std::string& path, const Funct
         message += ";`";
         return FailNonThrowing(source, "E0419", std::move(message), f.span);
     }
-    return SemaBailKind::kNone;
+    return SemaBailKind::None;
 }
 // c7 slice 5 (spec 11 Operators, D737): an operator method cannot declare
 // `fails` (it may trap like built-in arithmetic); E0413 with that reason
@@ -187,7 +187,7 @@ auto CheckOperatorResult(const Program& program, Source& source, const Interface
                                    "may trap like built-in arithmetic, not fail)",
                                f.span);
     }
-    return SemaBailKind::kNone;
+    return SemaBailKind::None;
 }
 
 } // namespace Agni

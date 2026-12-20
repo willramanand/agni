@@ -352,7 +352,7 @@ std::expected<void, cp::Error> ProjectPlan::PrepareCompilation(
        (report.graph->root != root &&
         fs::exists(
             fs::symlink_status(report.graph->root / "agni-lint.toml", ec))))) {
-    Agni::LintResolver resolver({}, cp::kGeneratedSourceTree);
+    Agni::LintResolver resolver({}, cp::k_GeneratedSourceTree);
     const auto policy = resolver.try_resolve(root / "agni.toml");
     if (!policy) {
       return std::unexpected(
@@ -370,7 +370,7 @@ std::expected<void, cp::Error> ProjectPlan::PrepareCompilation(
       (report.command == "run" || report.command == "fuzz")) {
     return std::unexpected(
         cp::Error("PKG0001", "a [lib] package builds a library: " +
-                                 std::string(Agni::tool_name) + " " +
+                                 std::string(Agni::k_ToolName) + " " +
                                  report.command + " has nothing to run"));
   }
   library_build = report.command == "build" && lib_kind.empty() &&

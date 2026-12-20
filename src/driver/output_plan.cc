@@ -80,7 +80,7 @@ bool PrepareBuildOutput(FileSession& session, const FilePlan& file_plan,
   auto& source = session.source;
   const auto fail = [&](std::string code, std::string message) -> bool {
     RecordFailure(source, Diagnostic{std::move(code), std::move(message),
-                                     {0, 0}, source.locate({0, 0})});
+                                     {0, 0}, source.Locate({0, 0})});
     return false;
   };
   const auto state_root = fs::path(".agni");

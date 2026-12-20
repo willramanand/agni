@@ -24,20 +24,20 @@ void TestMaterialization() {
   program.enumerations = std::make_unique<StringUnorderedMap<Enumeration*>>();
   auto& unit = *program.units[1];
   const ScopedUnitVisit visit(program, &unit);
-  unit.source->diagnostics.emplace_back().code = "before";
-  unit.source->warnings.emplace_back().code = "earlier";
-  program.units[0]->source->diagnostics.emplace_back().code = "other";
+  unit.source->m_Diagnostics.emplace_back().m_Code = "before";
+  unit.source->m_Warnings.emplace_back().m_Code = "earlier";
+  program.units[0]->source->m_Diagnostics.emplace_back().m_Code = "other";
   DeferredInstanceRequest tuple;
   tuple.kind = DeferredInstanceRequest::Kind::kTuple;
   tuple.args = {Type{"i32"}, Type{"i32"}};
   InstanceMaterializer materializer(program);
   program.type_name_budget = 0;
   Require(!materializer.Try(unit, tuple), "speculation accepted failing tuple");
-  Require(unit.source->diagnostics.size() == 1 &&
-              unit.source->diagnostics.front().code == "before" &&
-              unit.source->warnings.size() == 1 &&
-              unit.source->warnings.front().code == "earlier" &&
-              program.units[0]->source->diagnostics.size() == 1,
+  Require(unit.source->m_Diagnostics.size() == 1 &&
+              unit.source->m_Diagnostics.front().m_Code == "before" &&
+              unit.source->m_Warnings.size() == 1 &&
+              unit.source->m_Warnings.front().m_Code == "earlier" &&
+              program.units[0]->source->m_Diagnostics.size() == 1,
           "failed speculation damaged existing diagnostics");
   Require(program.tuple_structures.empty() && program.structures->empty() &&
               program.unsettled_instances.empty(),
@@ -59,8 +59,8 @@ void TestMaterialization() {
     Require(!materializer.Try(unit, tuple), "accepted an over-budget name");
     Require(program.instance_name_bytes == 10 &&
                 program.tuple_structures.size() == 1 &&
-                unit.source->diagnostics.size() == 1 &&
-                unit.source->warnings.size() == 1,
+                unit.source->m_Diagnostics.size() == 1 &&
+                unit.source->m_Warnings.size() == 1,
             "discard changed retained name bytes or diagnostics");
   }
   tuple.args[1] = Type{"u8"};

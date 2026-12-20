@@ -56,14 +56,14 @@ std::string FloatingText(double value) {
 }
 const Unit* UnitAt(const Program& program, const std::string& path) {
   for (const auto& unit : program.units) {
-    if (unit->source && unit->source->path == path) {
+    if (unit->source && unit->source->m_Path == path) {
       return unit.get();
     }
   }
   return nullptr;
 }
 bool Holds(Span outer, Span inner) {
-  return outer.start <= inner.start && inner.end <= outer.end;
+  return outer.m_Start <= inner.m_Start && inner.end <= outer.end;
 }
 std::string Plural(uint64_t bytes) {
   return std::to_string(bytes) + (bytes == 1 ? " byte" : " bytes");

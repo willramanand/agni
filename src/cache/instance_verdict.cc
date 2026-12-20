@@ -87,7 +87,7 @@ Digest ComputeInstanceVerdictSlotKey(const Digest& secret,
             program.target ? target_description_json(*program.target) : "");
   if (!program.units.empty()) {
     HashField(hasher,
-              program.units[0]->source ? program.units[0]->source->path : "");
+              program.units[0]->source ? program.units[0]->source->m_Path : "");
     HashField(hasher, program.units[0]->package_id);
   }
   return hasher.GetDigest();
@@ -302,10 +302,10 @@ std::optional<InstanceVerdictCache> ReadInstanceVerdictCache(
     }
   }
   const auto read = ReadBounded(file, max_bytes);
-  if (read.status != BoundedRead::kOk) {
+  if (read.m_Status != BoundedRead::Ok) {
     return std::nullopt;
   }
-  return ParseInstanceVerdictCache(secret, read.text, max_bytes);
+  return ParseInstanceVerdictCache(secret, read.m_Text, max_bytes);
 }
 
 bool WriteInstanceVerdictCache(const Digest& secret, const fs::path& dir,

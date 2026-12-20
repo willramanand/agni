@@ -475,12 +475,12 @@ std::expected<HttpResponse, Error> http_request(
         return reg_error("PKG0002", "HTTP request failed for " + shown(url) + ": " +
                                         shown(res.error()));
     }
-    if (res->exit_code != 0) {
+    if (res->m_ExitCode != 0) {
         return reg_error("PKG0002", "HTTP request failed for " + shown(url) + ": " +
-                                        shown(res->err));
+                                        shown(res->m_Err));
     }
     HttpResponse resp;
-    const std::string code_str = trim_copy(res->out);
+    const std::string code_str = trim_copy(res->m_Out);
     if (!code_str.empty()) {
         int parsed_status = 0;
         const auto [ptr, ec] =

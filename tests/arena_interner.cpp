@@ -44,14 +44,14 @@ void check_preseeded_builtins() {
     static_assert(sizeof(AstPtr<MatchArm>) == sizeof(void*));
 
     const InternedString empty;
-    CHECK(empty.empty());
-    CHECK(empty.id() == kEmptySymbolId);
+    CHECK(empty.Empty());
+    CHECK(empty.Id() == k_EmptySymbolId);
     CHECK(empty == "");
-    CHECK(empty.str().empty());
+    CHECK(empty.Str().empty());
 
     const TypeName& v = TypeName::void_name();
     CHECK(v.is_interned());
-    CHECK(v.symbol_id() == kVoidSymbolId);
+    CHECK(v.symbol_id() == k_VoidSymbolId);
     CHECK(v == "void");
     CHECK(v.shares(TypeName("void")));
     CHECK(v == InternedString("void"));
@@ -65,7 +65,7 @@ void check_preseeded_builtins() {
         CHECK(tn.symbol_id() == i + 1);
         CHECK(tn == builtins[i]);
     }
-    CHECK(StringInterner::Instance().size() >= 1 + kBuiltinSymbolCount);
+    CHECK(StringInterner::Instance().Size() >= 1 + k_BuiltinSymbolCount);
 
     // StringUnorderedMap transparent lookup compatibility with InternedString & TypeName.
     StringUnorderedMap<int> map;
@@ -73,8 +73,8 @@ void check_preseeded_builtins() {
     const InternedString alpha("alpha");
     CHECK(map.find(alpha) != map.end());
     CHECK(map.find(alpha)->second == 42);
-    CHECK(alpha.starts_with("al") && alpha.ends_with("pha"));
-    CHECK(alpha.starts_with('a') && alpha.ends_with('a'));
+    CHECK(alpha.StartsWith("al") && alpha.EndsWith("pha"));
+    CHECK(alpha.StartsWith('a') && alpha.EndsWith('a'));
     CHECK(alpha + "_tail" == "alpha_tail");
 }
 
@@ -88,13 +88,13 @@ void check_pointer_stability_and_pages() {
         const std::string text = "phase9_stable_sym_" + std::to_string(i);
         const InternedString s(text);
         handles.push_back(s);
-        addrs.push_back(&s.str());
+        addrs.push_back(&s.Str());
     }
     for (size_t i = 0; i < count; ++i) {
         const std::string text = "phase9_stable_sym_" + std::to_string(i);
         const InternedString again(text);
-        CHECK(again.id() == handles[i].id());
-        CHECK(&again.str() == addrs[i]);
+        CHECK(again.Id() == handles[i].Id());
+        CHECK(&again.Str() == addrs[i]);
         CHECK(*addrs[i] == text);
     }
 }
@@ -122,22 +122,22 @@ void check_multithread_interner() {
                 const std::string shared_str = "mt_shared_" + std::to_string(s_idx);
                 const InternedString sh(shared_str);
                 if (shared_ids[static_cast<size_t>(t)][static_cast<size_t>(s_idx)] == 0) {
-                    shared_ids[static_cast<size_t>(t)][static_cast<size_t>(s_idx)] = sh.id();
+                    shared_ids[static_cast<size_t>(t)][static_cast<size_t>(s_idx)] = sh.Id();
                 } else {
                     CHECK(shared_ids[static_cast<size_t>(t)][static_cast<size_t>(s_idx)] ==
-                          sh.id());
+                          sh.Id());
                 }
-                CHECK(sh.str() == shared_str);
+                CHECK(sh.Str() == shared_str);
 
                 const std::string uniq_str =
                     "mt_uniq_" + std::to_string(t) + "_" + std::to_string(i);
                 const InternedString uq(uniq_str);
-                CHECK(uq.str() == uniq_str);
-                unique_records.emplace_back(uq.id(), uniq_str);
+                CHECK(uq.Str() == uniq_str);
+                unique_records.emplace_back(uq.Id(), uniq_str);
             }
             for (const auto& [id, text] : unique_records) {
-                CHECK(StringInterner::Instance().str(id) == text);
-                CHECK(InternedString(text).id() == id);
+                CHECK(StringInterner::Instance().Str(id) == text);
+                CHECK(InternedString(text).Id() == id);
             }
         });
     }
@@ -387,7 +387,7 @@ void check_typed_slab_pool_exception_safety() {
 }
 
 void check_hybrid_long_type_name() {
-    const uint32_t size_before = StringInterner::Instance().size();
+    const uint32_t size_before = StringInterner::Instance().Size();
     const std::string long_a(700, 'a');
     const std::string long_b(700, 'b');
     {
@@ -419,7 +419,7 @@ void check_hybrid_long_type_name() {
         CHECK(a2 == long_a);
     }
     // Long (>512B) names must never leak into StringInterner.
-    CHECK(StringInterner::Instance().size() == size_before);
+    CHECK(StringInterner::Instance().Size() == size_before);
 }
 
 } // namespace

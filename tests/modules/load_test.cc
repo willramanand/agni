@@ -79,7 +79,7 @@ struct Files final : SourceProvider {
 };
 
 Module Read(Source& entry) {
-  Require(entry.try_validate(), "validate entry");
+  Require(entry.TryValidate(), "validate entry");
   std::vector<Token> tokens;
   Require(TryLex(entry, tokens), "lex entry");
   Module module;
@@ -153,7 +153,7 @@ void Discovery() {
   Source entry = files.Entry("module app; import left; import right;");
   const Program program = LoadProgram(entry, Read(entry), files.root, nullptr,
                                       host_target(), files);
-  Require(entry.diagnostics.empty() && program.units.size() == 4,
+  Require(entry.m_Diagnostics.empty() && program.units.size() == 4,
           "diamond import loaded once");
   const auto& units = program.units;
   Require(units[1]->module.name == "left" && units[2]->module.name == "leaf" &&
@@ -162,8 +162,8 @@ void Discovery() {
   Require(
       units[1]->imports.at("leaf") == 2 && units[3]->imports.at("leaf") == 2,
       "shared target identity");
-  Require(!units[1]->origin.disk_stamp && !units[3]->origin.disk_stamp &&
-              units[2]->origin.disk_stamp,
+  Require(!units[1]->origin.m_DiskStamp && !units[3]->origin.m_DiskStamp &&
+              units[2]->origin.m_DiskStamp,
           "overlay shadows disk and missing path, only disk gets a stamp");
 }
 
@@ -175,9 +175,9 @@ void Partial() {
       files.Entry("module app; import missing; import bad; import valid;");
   const Program program = LoadProgramPartial(entry, Read(entry), files.root,
                                              nullptr, host_target(), files);
-  Require(entry.diagnostics.size() == 2 &&
-              entry.diagnostics[0].code == "E0110" &&
-              entry.diagnostics[1].code == "E0112",
+  Require(entry.m_Diagnostics.size() == 2 &&
+              entry.m_Diagnostics[0].m_Code == "E0110" &&
+              entry.m_Diagnostics[1].m_Code == "E0112",
           "partial diagnostics in source order");
   Require(program.units.size() == 2 && program.units[0]->imports.size() == 1 &&
               program.units[0]->imports.at("valid") == 1 &&
@@ -191,7 +191,7 @@ void Reject(const std::string& declaration, std::string_view code) {
   auto parsed = Read(entry);
   // Hydrated modules may carry a legacy visibility restriction. A written
   // pub(std) would instead trigger a parser diagnostic before admission.
-  Require(entry.diagnostics.empty(), "clean admission input");
+  Require(entry.m_Diagnostics.empty(), "clean admission input");
   parsed.std_only.emplace_back("hidden", Span{0, 6});
   Reports reports;
   SessionSnapshots snapshots(nullptr, nullptr, nullptr);
@@ -201,13 +201,13 @@ void Reject(const std::string& declaration, std::string_view code) {
                          BuildConfig{&host_target()}, kUnusedReuse, reports,
                          snapshots, {}, program);
   Require(outcome == LoadOutcome::kStopped, "admitted reserved declaration");
-  Require(entry.diagnostics.size() == 1 && entry.diagnostics[0].code == code,
+  Require(entry.m_Diagnostics.size() == 1 && entry.m_Diagnostics[0].m_Code == code,
           "admission order and identity");
 }
 
 struct Lazy final : BodySkips {
   std::vector<Span> SkippedBodies(const Source& source) const override {
-    return {{source.text.find('{'), source.text.find('}') + 1}};
+    return {{source.m_Text.find('{'), source.m_Text.find('}') + 1}};
   }
   void ForgetSource(const Source&) const override {}
 };
@@ -223,9 +223,9 @@ void Reuse() {
             ? LoadProgram(entry, Read(entry), files.root, nullptr, build, files)
             : LoadProgram(entry, Read(entry), files.root, nullptr, build,
                           skips);
-    Require(program.units.size() == 2 && entry.diagnostics.empty(),
+    Require(program.units.size() == 2 && entry.m_Diagnostics.empty(),
             "successful repeated load");
-    return program.units[1]->source->text;
+    return program.units[1]->source->m_Text;
   };
   const auto original = run(nullptr);
   DaemonResetAstReuseCount();
@@ -253,10 +253,10 @@ void PackageReuse() {
   files.Write("child.agni", "module child;");
   Source entry = files.Entry("module app; import child;");
   SourcePlan plan;
-  plan.entry_package = "root";
-  auto& package = plan.packages["root"];
-  package.root = package.source_root = files.root;
-  package.entry = entry.path;
+  plan.m_EntryPackage = "root";
+  auto& package = plan.m_Packages["root"];
+  package.m_Root = package.m_SourceRoot = files.root;
+  package.m_Entry = entry.m_Path;
   auto original =
       LoadProgram(entry, Read(entry), files.root, &plan, host_target());
   // Empty test modules have no semantic work. Use the real writer and reader
@@ -279,7 +279,7 @@ void PackageReuse() {
         source, Read(source), files.root, &plan, BuildConfig{&host_target()},
         nullptr, nullptr, &snapshots, with_roots ? &roots : nullptr);
   };
-  Source live = files.Entry(entry.text);
+  Source live = files.Entry(entry.m_Text);
   const Program reused = load(live);
   Require(reused.snapshot_hydration &&
               !reused.snapshot_hydration->any_stale_on_disk &&
@@ -289,21 +289,21 @@ void PackageReuse() {
               reused.snapshot_hydration->unit_fixups.at(1) &&
               reused.units[1]->module.name == "root.child",
           "attach only the imported unit at its walk index");
-  Source unbound = files.Entry(entry.text);
+  Source unbound = files.Entry(entry.m_Text);
   const Program local = load(unbound, false);
   Require(local.units.size() == 2 && !local.units[1]->snapshot_hydrated &&
               local.snapshot_hydration &&
               !local.snapshot_hydration->any_stale_on_disk,
           "missing package root falls back without claiming stale data");
   files.Write("child.agni", "module child; // edited");
-  Source edited = files.Entry(entry.text);
+  Source edited = files.Entry(entry.m_Text);
   const Program program = load(edited);
   Require(program.snapshot_hydration &&
               program.snapshot_hydration->any_stale_on_disk,
           "record stale package snapshot");
   Require(program.units.size() == 2 && !program.units[1]->snapshot_hydrated &&
               program.units[1]->module.name == "root.child" &&
-              program.units[1]->source->text == "module child; // edited" &&
+              program.units[1]->source->m_Text == "module child; // edited" &&
               !program.snapshot_hydration->unit_fixups.at(1),
           "stale package reads source without snapshot fixups");
 }

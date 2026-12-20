@@ -94,7 +94,7 @@ void CheckLayouts(Program& program, const PhaseUnits& phase_units,
       active.clear();
       MeasureLayout(program, worker, active, made->type, source, made->span);
     });
-    if (outcome.bail != SemaBailKind::kNone) {
+    if (outcome.bail != SemaBailKind::None) {
       recovery.Stop(outcome.bail);
     }
   };
@@ -127,7 +127,7 @@ void CheckResultLayouts(Program& program, Unit& unit, WorkerLayouts* worker) {
                       shape->span);
       }
     });
-    if (outcome.bail != SemaBailKind::kNone) {
+    if (outcome.bail != SemaBailKind::None) {
       SetThreadBail(outcome.bail);
       return;
     }

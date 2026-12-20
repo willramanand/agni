@@ -209,7 +209,7 @@ void FastX64Sink::EmitDwarfDebug() {
 
     // CU DIE (Abbrev 1)
     AppendUleb128(d, 1);
-    static constexpr std::string_view kProd = tool_name;
+    static constexpr std::string_view kProd = k_ToolName;
     d.insert(d.end(), kProd.begin(), kProd.end());
     d.push_back(0U);
     AppendLe16(d, 0x001DU);  // DW_LANG_C11

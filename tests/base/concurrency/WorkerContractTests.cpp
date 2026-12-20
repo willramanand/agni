@@ -10,84 +10,104 @@
 #include "platform/FaultLine.hpp"
 #include "stack.hpp"
 
-namespace {
-bool NestedTasks(bool fallback) {
-  const auto caller = std::this_thread::get_id();
-  std::atomic<int> completed = 0;
-  (void)Agni::RunFrontendPool(2, 4, [&](std::size_t) {
-    const auto thread = std::this_thread::get_id();
-    if ((thread == caller) != fallback) {
-      return false;
-    }
-    if (!fallback &&
-        Agni::current_stack_budget() != Agni::frontend_stack_size) {
-      return false;
-    }
-    std::size_t visits = 0;
-    std::size_t failed_index = 5;
-    Agni::RunPool(2, 5, [&](std::size_t index) {
-      if (thread != std::this_thread::get_id() || index != visits++) {
-        return false;
-      }
-      if (index == 2) {
-        failed_index = index;
-        return false;
-      }
-      return true;
-    });
-    if (visits != 3 || failed_index != 2) {
-      return false;
-    }
-    ++completed;
-    return true;
-  });
-  return completed == 4;
+namespace
+{
+auto NestedTasks(bool fallback) -> bool
+{
+    const auto k_Caller = std::this_thread::get_id();
+    std::atomic<int> completed = 0;
+    (void)Agni::RunFrontendPool(2, 4,
+                                [&](std::size_t)
+                                {
+                                    const auto k_Thread = std::this_thread::get_id();
+                                    if ((k_Thread == k_Caller) != fallback)
+                                    {
+                                        return false;
+                                    }
+                                    if (!fallback && Agni::current_stack_budget() != Agni::frontend_stack_size)
+                                    {
+                                        return false;
+                                    }
+                                    std::size_t visits = 0;
+                                    std::size_t failedIndex = 5;
+                                    Agni::RunPool(2, 5,
+                                                  [&](std::size_t index)
+                                                  {
+                                                      if (k_Thread != std::this_thread::get_id() || index != visits++)
+                                                      {
+                                                          return false;
+                                                      }
+                                                      if (index == 2)
+                                                      {
+                                                          failedIndex = index;
+                                                          return false;
+                                                      }
+                                                      return true;
+                                                  });
+                                    if (visits != 3 || failedIndex != 2)
+                                    {
+                                        return false;
+                                    }
+                                    ++completed;
+                                    return true;
+                                });
+    return completed == 4;
 }
-}  // namespace
+} // namespace
 
-int main(int argc, char** argv) {
-  if (argc != 2) {
-    return 2;
-  }
-  const std::string_view mode = argv[1];
-  if (mode == "body-policy") {
-    const auto policy = Agni::ReadBodyWorkerPolicy(8);
-    std::printf("%zu %zu %zu\n", policy.Workers(0), policy.Workers(3),
-                policy.Workers(20));
-    return 0;
-  }
-  if (mode == "nested" || mode == "fallback") {
-    return NestedTasks(mode == "fallback") ? 0 : 1;
-  }
-  if (mode == "line") {
-    Agni::SetFaultLineWidth(130);
-    Agni::ClearFaultLine();
-    Agni::ClearFaultLine();
-    return Agni::FaultReported() ? 0 : 1;
-  }
-  Agni::CrashEnvelope envelope;
-  envelope.crash = "guarded worker\n";
-  envelope.fatal_prefix = "reason=\"";
-  envelope.fatal_suffix = "\"\n";
-  envelope.json = true;
-  {
-    const Agni::CrashGuard guard(envelope);
-    if (mode == "worker") {
-      const auto caller = std::this_thread::get_id();
-      Agni::RunPoolUnthrottled(2, 2, [&](std::size_t i) {
-        if (i == 0 && std::this_thread::get_id() != caller) {
-          Agni::RaiseCrashForTest();
+auto main(int argc, char** argv) -> int
+{
+    if (argc != 2)
+    {
+        return 2;
+    }
+    const std::string_view k_Mode = argv[1];
+    if (k_Mode == "body-policy")
+    {
+        const auto k_Policy = Agni::ReadBodyWorkerPolicy(8);
+        std::printf("%zu %zu %zu\n", k_Policy.Workers(0), k_Policy.Workers(3), k_Policy.Workers(20));
+        return 0;
+    }
+    if (k_Mode == "nested" || k_Mode == "fallback")
+    {
+        return NestedTasks(k_Mode == "fallback") ? 0 : 1;
+    }
+    if (k_Mode == "line")
+    {
+        Agni::SetFaultLineWidth(130);
+        Agni::ClearFaultLine();
+        Agni::ClearFaultLine();
+        return Agni::FaultReported() ? 0 : 1;
+    }
+    Agni::CrashEnvelope envelope;
+    envelope.m_Crash = "guarded worker\n";
+    envelope.m_FatalPrefix = "reason=\"";
+    envelope.m_FatalSuffix = "\"\n";
+    envelope.m_Json = true;
+    {
+        const Agni::CrashGuard k_Guard(envelope);
+        if (k_Mode == "worker")
+        {
+            const auto k_Caller = std::this_thread::get_id();
+            Agni::RunPoolUnthrottled(2, 2,
+                                     [&](std::size_t i)
+                                     {
+                                         if (i == 0 && std::this_thread::get_id() != k_Caller)
+                                         {
+                                             Agni::RaiseCrashForTest();
+                                         }
+                                         return true;
+                                     });
+            return 1;
         }
-        return true;
-      });
-      return 1;
+        if (k_Mode == "guarded")
+        {
+            Agni::CrashFatalError("a\nb");
+        }
     }
-    if (mode == "guarded") {
-      Agni::CrashFatalError("a\nb");
+    if (k_Mode == "restored")
+    {
+        Agni::CrashFatalError("a\nb");
     }
-  }
-  if (mode == "restored") {
-    Agni::CrashFatalError("a\nb");
-  }
-  return 2;
+    return 2;
 }

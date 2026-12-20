@@ -46,7 +46,7 @@ class Parser {
   SyntaxLayout* layout_;
   void Mark(const Token& token, SyntaxLayout::Role role) {
     if (layout_) {
-      layout_->Mark(token.span.start, role);
+      layout_->Mark(token.span.m_Start, role);
     }
   }
   void MarkPrevious(SyntaxLayout::Role role) {
@@ -194,7 +194,7 @@ class Parser {
   bool stopped_ = false;
   void Fail(std::string code, std::string message, Span span) {
     RecordFailure(source_, Diagnostic{std::move(code), std::move(message), span,
-                                      source_.locate(span)});
+                                      source_.Locate(span)});
     stopped_ = true;
   }
   void Fail(Diagnostic diagnostic) {
@@ -208,13 +208,13 @@ class Parser {
     auto diagnostic = diagnostic_rules::error(
         source_, rule, span, std::move(message), std::move(operation),
         std::move(note));
-    auto& facts = *diagnostic.facts;
-    facts.place = std::move(place);
+    auto& facts = *diagnostic.m_Facts;
+    facts.m_Place = std::move(place);
     for (const auto& item : origins) {
-      if (item.span.start < item.span.end &&
-          item.span.end <= source_.text.size()) {
-        facts.origin.push_back(
-            {item.role, source_.locate(item.span), item.message});
+      if (item.span.m_Start < item.span.end &&
+          item.span.end <= source_.m_Text.size()) {
+        facts.m_Origin.push_back(
+            {item.role, source_.Locate(item.span), item.message});
       }
     }
     Fail(std::move(diagnostic));
@@ -227,10 +227,10 @@ class Parser {
         active = false;
         return;
       }
-      if (++p.depth_ > p.limits_.nesting) {
+      if (++p.depth_ > p.limits_.m_Nesting) {
         p.Fail("E0002",
                "nesting exceeds the compiler's stack-derived limit of " +
-                   std::to_string(p.limits_.nesting) + " levels",
+                   std::to_string(p.limits_.m_Nesting) + " levels",
                p.Peek().span);
         active = false;
       }
@@ -371,8 +371,8 @@ class Parser {
   // language's spelling.
   void FailNote(const char* code, std::string message, Span span,
                 const char* note) {
-    Diagnostic diagnostic{code, std::move(message), span, source_.locate(span)};
-    diagnostic.related.push_back({source_.locate(span), note});
+    Diagnostic diagnostic{code, std::move(message), span, source_.Locate(span)};
+    diagnostic.m_Related.push_back({source_.Locate(span), note});
     Fail(std::move(diagnostic));
   }
   // AX (D-C250): the note for a token other languages put where Agni expected
@@ -513,12 +513,12 @@ class Parser {
     if (layout_) {
       auto first = remainder;
       first.text = remainder.text.substr(0, 1);
-      first.span.end = first.span.start + 1;
+      first.span.end = first.span.m_Start + 1;
       layout_->tokens.push_back(first);
       Mark(first, role);
     }
     remainder.text.erase(0, 1);
-    ++remainder.span.start;
+    ++remainder.span.m_Start;
     type_remainder_ = std::move(remainder);
   }
   // `<A, B>` after a type or expression name (R4c c1, D559): each argument is a
@@ -579,11 +579,11 @@ class Parser {
         e.tree_depth = std::max(e.tree_depth, arm->expr->tree_depth + 1);
       }
     }
-    if (e.tree_depth > limits_.expression) {
+    if (e.tree_depth > limits_.m_Expression) {
       Fail("E0002",
            "expression tree depth exceeds the compiler's stack-derived limit "
            "of " +
-               std::to_string(limits_.expression),
+               std::to_string(limits_.m_Expression),
            e.span);
     }
   }

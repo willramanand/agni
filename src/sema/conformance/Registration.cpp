@@ -73,7 +73,7 @@ void ConformanceRegistration::CheckStatements(Unit& unit, Source* operationSourc
                                                  {
                                                      return *impl.resolved_target;
                                                  });
-                if (resolved.m_Bail != SemaBailKind::kNone)
+                if (resolved.m_Bail != SemaBailKind::None)
                 {
                     return resolved.m_Bail;
                 }
@@ -181,7 +181,7 @@ void ConformanceRegistration::CheckStatements(Unit& unit, Source* operationSourc
                 if (const auto bail =
                         ClaimConformance(program, source, interface, key, instance_arguments, module, impl.span, path,
                                          target);
-                    bail != SemaBailKind::kNone)
+                    bail != SemaBailKind::None)
                 {
                     return bail;
                 }
@@ -205,7 +205,7 @@ void ConformanceRegistration::CheckStatements(Unit& unit, Source* operationSourc
                 }
                 if (const auto bail =
                         RegisterConditions(program, unit, impl.statement_generics, interface, key, arguments_text);
-                    bail != SemaBailKind::kNone)
+                    bail != SemaBailKind::None)
                 {
                     return bail;
                 }
@@ -238,7 +238,7 @@ void ConformanceRegistration::CheckStatements(Unit& unit, Source* operationSourc
                         return FailNonThrowing(source, "E0101", "duplicate associated type '" + a.name + "'", a.span);
                     }
                     if (const auto bail = CheckAssociatedOwnership(source, *interface, a.name, assoc_type, a.span);
-                        bail != SemaBailKind::kNone)
+                        bail != SemaBailKind::None)
                     {
                         return bail;
                     }
@@ -257,7 +257,7 @@ void ConformanceRegistration::CheckStatements(Unit& unit, Source* operationSourc
                 }
                 if (const auto bail = m_Constants.CheckNonThrowing(program, unit, owner, *interface,
                                                                    impl.target.name.str(), key, what, impl.span);
-                    bail != SemaBailKind::kNone)
+                    bail != SemaBailKind::None)
                 {
                     return bail;
                 }
@@ -307,23 +307,23 @@ void ConformanceRegistration::CheckStatements(Unit& unit, Source* operationSourc
                         return FailNonThrowing(source, "E0413", std::move(message), f.span);
                     }
                     if (const auto bail = CheckOperatorResult(program, source, *interface, f);
-                        bail != SemaBailKind::kNone)
+                        bail != SemaBailKind::None)
                     {
                         return bail;
                     }
                     if (const auto bail = CheckRequirementBounds(source, path, f, impl.statement_generics);
-                        bail != SemaBailKind::kNone)
+                        bail != SemaBailKind::None)
                     {
                         return bail;
                     }
                     if (const auto bail = CheckLendingImplementation(source, *c.m_Interface, *r, f);
-                        bail != SemaBailKind::kNone)
+                        bail != SemaBailKind::None)
                     {
                         return bail;
                     }
-                    SemaBailKind match_bail = SemaBailKind::kNone;
+                    SemaBailKind match_bail = SemaBailKind::None;
                     bool same = m_Requirements.MatchesNonThrowing(*r, f, c, match_bail);
-                    if (match_bail != SemaBailKind::kNone)
+                    if (match_bail != SemaBailKind::None)
                     {
                         return match_bail;
                     }
@@ -394,7 +394,7 @@ void ConformanceRegistration::CheckStatements(Unit& unit, Source* operationSourc
                     const std::string with_args = std::string(target_key).append(1, '|').append(arguments_text);
                     program.associated_types[{interface, with_args}] = c.m_Types;
                 }
-                return SemaBailKind::kNone;
+                return SemaBailKind::None;
             });
     }
 }
@@ -452,7 +452,7 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                                          return ResolveConformanceTargetNonThrowing(program, unit, *f.receiver_path,
                                                                                     f.span);
                                      });
-                if (resolved.m_Bail != SemaBailKind::kNone)
+                if (resolved.m_Bail != SemaBailKind::None)
                 {
                     return resolved.m_Bail;
                 }
@@ -463,7 +463,7 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                 }
                 const auto dot = f.name.rfind('.');
                 qualified[{f.name.substr(0, dot), resolved.m_Interface, arguments, f.name.substr(dot + 1)}] = &f;
-                return SemaBailKind::kNone;
+                return SemaBailKind::None;
             });
     }
     std::vector<ListConformance> list;
@@ -492,7 +492,7 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                 const std::string path = decl.interface_type.name;
                 if (decl.negated || IsMarkerOverride(unit, decl))
                 {
-                    return SemaBailKind::kNone; // H4.1 / LC3 / LC6: capability override or opt-out
+                    return SemaBailKind::None; // H4.1 / LC3 / LC6: capability override or opt-out
                 }
                 resolving = true;
                 // is1-c3b: `struct Wrap<T> impl Tag<T>` / `enum E<T> impl I<T>` -> the
@@ -527,7 +527,7 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                                                     program, unit, decl.target, decl.target_span);
                                             });
                 }();
-                if (resolved.m_Bail != SemaBailKind::kNone)
+                if (resolved.m_Bail != SemaBailKind::None)
                 {
                     return resolved.m_Bail;
                 }
@@ -552,7 +552,7 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                 if (const auto bail =
                         ClaimConformance(program, source, resolved.m_Interface, key, resolved.m_InstanceArguments,
                                          module, decl.span, path, target);
-                    bail != SemaBailKind::kNone)
+                    bail != SemaBailKind::None)
                 {
                     return bail;
                 }
@@ -569,13 +569,13 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                 if (const auto bail =
                         RegisterConditions(program, unit, decl.statement_generics, resolved.m_Interface, key,
                                            arguments);
-                    bail != SemaBailKind::kNone)
+                    bail != SemaBailKind::None)
                 {
                     return bail;
                 }
                 RequirementBindings c{resolved.m_Owner, &target, {}, resolved.m_Interface, resolved.m_Arguments};
                 list.push_back({&decl, std::move(resolved), std::move(c), key, arguments});
-                return SemaBailKind::kNone;
+                return SemaBailKind::None;
             });
         note_failure();
     }
@@ -604,7 +604,7 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                                                      return ResolveConformanceTargetNonThrowing(
                                                          program, unit, d.owner, d.span);
                                                  });
-                    if (qualifier->m_Bail != SemaBailKind::kNone)
+                    if (qualifier->m_Bail != SemaBailKind::None)
                     {
                         return qualifier->m_Bail;
                     }
@@ -629,7 +629,7 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                 }
                 if (found.empty() && failed_targets.contains(d.owner.name.str()))
                 {
-                    return SemaBailKind::kPoisoned;
+                    return SemaBailKind::Poisoned;
                 }
                 if (found.empty())
                 {
@@ -710,13 +710,13 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                 // cascade).
                 if (const auto bail = CheckAssociatedOwnership(source, *entry.m_Interface.m_Interface, d.name,
                                                                *d.resolved, d.span);
-                    bail != SemaBailKind::kNone)
+                    bail != SemaBailKind::None)
                 {
                     return bail;
                 }
                 m_AssociatedChecks.Enqueue(
                     {&unit, entry.m_Interface.m_Owner, entry.m_Interface.m_Interface, d.name, *d.resolved, d.span});
-                return SemaBailKind::kNone;
+                return SemaBailKind::None;
             });
         if (d.poisoned)
         {
@@ -741,7 +741,7 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                 {
                     if (entry.m_Interface.m_Owner)
                     {
-                        d.related.push_back({entry.m_Interface.m_Owner->source->locate(span), what});
+                        d.m_Related.push_back({entry.m_Interface.m_Owner->source->Locate(span), what});
                     }
                     return RecordStop(source, std::move(d));
                 };
@@ -773,7 +773,7 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                         m_Constants.CheckNonThrowing(program, unit, entry.m_Interface.m_Owner, interface,
                                                      decl.target.name.str(), entry.m_Key,
                                                      display_type(target) + " impl " + path, decl.span);
-                    bail != SemaBailKind::kNone)
+                    bail != SemaBailKind::None)
                 {
                     return bail;
                 }
@@ -903,27 +903,27 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                     }
                     if (f->poisoned)
                     {
-                        return SemaBailKind::kPoisoned; // its own error is reported
+                        return SemaBailKind::Poisoned; // its own error is reported
                     }
                     if (const auto bail = CheckOperatorResult(program, source, interface, *f);
-                        bail != SemaBailKind::kNone)
+                        bail != SemaBailKind::None)
                     {
                         return bail;
                     }
                     if (const auto bail = CheckRequirementBounds(source, path, *f, decl.statement_generics);
-                        bail != SemaBailKind::kNone)
+                        bail != SemaBailKind::None)
                     {
                         return bail;
                     }
                     if (const auto bail =
                             CheckLendingImplementation(source, *entry.m_Bindings.m_Interface, r, *f);
-                        bail != SemaBailKind::kNone)
+                        bail != SemaBailKind::None)
                     {
                         return bail;
                     }
-                    SemaBailKind match_bail = SemaBailKind::kNone;
+                    SemaBailKind match_bail = SemaBailKind::None;
                     const bool matched = m_Requirements.MatchesNonThrowing(r, *f, entry.m_Bindings, match_bail);
-                    if (match_bail != SemaBailKind::kNone)
+                    if (match_bail != SemaBailKind::None)
                     {
                         return match_bail;
                     }
@@ -960,7 +960,7 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                         return requirement_site({"E0413",
                                                  "'" + r.name + "' does not match the signature " + path +
                                                      " requires (after Self = " + display_type(target) + ')',
-                                                 f->span, source.locate(f->span)},
+                                                 f->span, source.Locate(f->span)},
                                                 r.span, "requirement declared here");
                     }
                     if (exposed && !f->public_symbol)
@@ -982,7 +982,7 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                     const std::string with_args = entry.m_Key + '|' + entry.m_Arguments;
                     program.associated_types[{&interface, with_args}] = entry.m_Bindings.m_Types;
                 }
-                return SemaBailKind::kNone;
+                return SemaBailKind::None;
             });
     }
     for (const auto& [key, f] : qualified)

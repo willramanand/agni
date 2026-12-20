@@ -191,7 +191,7 @@ std::expected<void, std::string> SummaryPlan::Publish(
     }
     const auto text = FormatSummaries(summaries->secret, collected_sum);
     const auto current = ReadBounded(summary_file, text.size() + 1);
-    if (current.status != BoundedRead::kOk || current.text != text) {
+    if (current.m_Status != BoundedRead::Ok || current.m_Text != text) {
       std::error_code ec;
       fs::create_directories(summary_file.parent_path(), ec);
       if (auto wr = TryReplaceFileContents(summary_file, text); !wr) {
@@ -203,7 +203,7 @@ std::expected<void, std::string> SummaryPlan::Publish(
     // The size sidecar bounds the next build's pre-load read (cache/summary.h).
     const auto size_text = FormatSummarySize(summaries->secret, text.size());
     const auto sized = ReadBounded(summary_size_file, size_text.size() + 1);
-    if (sized.status != BoundedRead::kOk || sized.text != size_text) {
+    if (sized.m_Status != BoundedRead::Ok || sized.m_Text != size_text) {
       if (auto wr = TryReplaceFileContents(summary_size_file, size_text); !wr) {
         result = std::unexpected(wr.error());
         return;
@@ -214,7 +214,7 @@ std::expected<void, std::string> SummaryPlan::Publish(
                            products.summary_reach);
     const auto reached =
         ReadBounded(products.summary_reach_file, reach_text.size() + 1);
-    if (reached.status != BoundedRead::kOk || reached.text != reach_text) {
+    if (reached.m_Status != BoundedRead::Ok || reached.m_Text != reach_text) {
       if (auto wr =
               TryReplaceFileContents(products.summary_reach_file, reach_text);
           !wr) {

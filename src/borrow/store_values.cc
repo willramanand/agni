@@ -33,10 +33,10 @@ void BorrowChecker::store(State& state, int id, Type type, Value value,
                        summary.max_scope > level;
       if (hit && escape_only && policy.m_Fault == Agni::Borrow::Fault::Close &&
           !close_fault_store) {
-        close_fault_store = span.start;
+        close_fault_store = span.m_Start;
       }
       if (hit && !(escape_only && policy.m_Fault == Agni::Borrow::Fault::Close &&
-                   close_fault_store == span.start)) {
+                   close_fault_store == span.m_Start)) {
         store_scan(value.references.check(), level, span, temp_store);
         if (borrow_aborted()) {
           return;

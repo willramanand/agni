@@ -21,7 +21,7 @@ bool RefuseStdOnly(const Unit& unit) {
             "only the shipped standard library can declare modules under the "
             "reserved root 'std'; rename the first module component",
             unit.module.declared_std_root,
-            unit.source->locate(unit.module.declared_std_root)});
+            unit.source->Locate(unit.module.declared_std_root)});
     return false;
   }
   if (!unit.shipped_std && !unit.module.std_only.empty()) {
@@ -29,7 +29,7 @@ bool RefuseStdOnly(const Unit& unit) {
     RecordFailure(
         *unit.source,
         Diagnostic{"E0111", "pub(std) is reserved for the shipped std; use pub",
-                   span, unit.source->locate(span)});
+                   span, unit.source->Locate(span)});
     return false;
   }
   return true;

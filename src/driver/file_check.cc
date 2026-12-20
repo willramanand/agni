@@ -52,23 +52,23 @@ namespace fs = std::filesystem;
 void WriteBorrowFacts(const std::string& path, const BorrowFacts& facts,
                       Source& source) {
   const auto span = [](Span s) {
-    return "[" + std::to_string(s.start) + "," + std::to_string(s.end) + "]";
+    return "[" + std::to_string(s.m_Start) + "," + std::to_string(s.end) + "]";
   };
   std::string text;
   for (const auto& move : facts.moves) {
-    text += "{\"kind\":\"move\",\"file\":" + Agni::Support::JsonString(move.source->path) +
+    text += "{\"kind\":\"move\",\"file\":" + Agni::Support::JsonString(move.source->m_Path) +
             ",\"site\":" + span(move.site) + ",\"value\":" + span(move.value) +
             ",\"certain\":" + (move.certain ? "true" : "false") + "}\n";
   }
   for (const auto& loan : facts.loans) {
-    text += "{\"kind\":\"loan\",\"file\":" + Agni::Support::JsonString(loan.source->path) +
+    text += "{\"kind\":\"loan\",\"file\":" + Agni::Support::JsonString(loan.source->m_Path) +
             ",\"taken\":" + span(loan.taken) +
             ",\"mut\":" + (loan.mut ? "true" : "false") +
             ",\"live\":" + std::to_string(loan.live.size()) + "}\n";
   }
   if (auto wr = TryWriteWholeFile(path, text); !wr) {
     RecordFailure(source, Diagnostic{"E9000", wr.error(), {0, 0},
-                                     source.locate({0, 0})});
+                                     source.Locate({0, 0})});
   }
 }
 
@@ -163,7 +163,7 @@ void RecordBodyWork(Timings& timings, const BodyCheckRunStats& bstats) {
       if (summaries && summaries->stale) {
         return std::unexpected(SummaryStale{});
       }
-      SetThreadBail(ThreadBailKind::kStop);
+      SetThreadBail(ThreadBailKind::Stop);
       return {};
     }
   }
@@ -211,7 +211,7 @@ CHeader LibraryHeader(const FileRequest& file_request,
           Diagnostic{"E0005",
                      "a --lib root must not define fn main (one root builds "
                      "one artifact: drop main or build an executable)",
-                     f.span, source.locate(f.span)});
+                     f.span, source.Locate(f.span)});
       return {};
     }
   }
@@ -247,7 +247,7 @@ CHeader LibraryHeader(const FileRequest& file_request,
                   &report);
     WriteBorrowFacts(*facts_file, facts, source);
   });
-  if (HasThreadBail() || !source.diagnostics.empty()) {
+  if (HasThreadBail() || !source.m_Diagnostics.empty()) {
     return {};
   }
   if (const auto collected = collect_consumed_surfaces(program); !collected) {
@@ -264,7 +264,7 @@ CHeader LibraryHeader(const FileRequest& file_request,
     return {};
   }
   async_transform(program, false, report.m_Work);
-  if (HasThreadBail() || !source.diagnostics.empty()) {
+  if (HasThreadBail() || !source.m_Diagnostics.empty()) {
     return {};
   }
   if (!ValidateDeclaredLinkLibraries(program)) {
@@ -324,12 +324,12 @@ std::expected<CHeader, SummaryStale> CheckFileProgram(
     return {};
   }
   CHeader header;
-  with_merged_diagnostics(session.source, program.units, [&] {
+  WithMergedDiagnostics(session.source, program.units, [&] {
     header = LibraryHeader(session.file_request, file_plan, session.source,
                            program, options.syntax_failed);
   });
   if (HasThreadBail() ||
-      (!session.source.diagnostics.empty() && !options.syntax_failed)) {
+      (!session.source.m_Diagnostics.empty() && !options.syntax_failed)) {
     return {};
   }
   if (options.syntax_failed) {
@@ -348,7 +348,7 @@ std::expected<CHeader, SummaryStale> CheckFileProgram(
       !ownership_ok) {
     return std::unexpected(ownership_ok.error());
   }
-  if (HasThreadBail() || !session.source.diagnostics.empty()) {
+  if (HasThreadBail() || !session.source.m_Diagnostics.empty()) {
     return {};
   }
   PublishCheckedStd(modules, snapshots, program, session.timings);

@@ -53,19 +53,19 @@ void TestAliasScope() {
   broken.target = Type{"NoSuchType"};
   ClearThreadBail();
   ResolveAlias(program, unit, broken);
-  const bool failed = CurrentThreadBail() == ThreadBailKind::kStop;
+  const bool failed = CurrentThreadBail() == ThreadBailKind::Stop;
   ClearThreadBail();
   Require(failed && broken.poisoned && !broken.active && !broken.resolved &&
               ActiveTypeParameters(program) == &outer &&
               ActiveAliasLevel(program) == 5 &&
               ActiveAliasTargetsResolving(program) == 0,
           "failed alias left active state behind");
-  const auto count = unit.source->diagnostics.size();
+  const auto count = unit.source->m_Diagnostics.size();
   ClearThreadBail();
   ResolveAlias(program, unit, broken);
-  const bool poisoned = CurrentThreadBail() == ThreadBailKind::kPoisoned;
+  const bool poisoned = CurrentThreadBail() == ThreadBailKind::Poisoned;
   ClearThreadBail();
-  Require(poisoned && unit.source->diagnostics.size() == count,
+  Require(poisoned && unit.source->m_Diagnostics.size() == count,
           "poisoned alias rediagnosed as a cycle");
 }
 void TestWorkerReplay() {
@@ -82,7 +82,7 @@ void TestWorkerReplay() {
     const ScopedWorkerContext worker(context);
     ResolveAlias(program, unit, alias);
   }
-  const bool deferred = CurrentThreadBail() == ThreadBailKind::kDeferred;
+  const bool deferred = CurrentThreadBail() == ThreadBailKind::Deferred;
   ClearThreadBail();
   Require(deferred && context.defer_non_instance && !alias.active &&
               !alias.poisoned && !alias.resolved,
@@ -116,9 +116,9 @@ void TestTypeBudget() {
   exhausted.span = {0, 1};
   ClearThreadBail();
   ResolveAlias(program, unit, exhausted);
-  const bool failed = CurrentThreadBail() == ThreadBailKind::kStop;
+  const bool failed = CurrentThreadBail() == ThreadBailKind::Stop;
   ClearThreadBail();
-  Require(failed && unit.source->diagnostics.back().code == "E0002" &&
+  Require(failed && unit.source->m_Diagnostics.back().m_Code == "E0002" &&
               exhausted.poisoned && !exhausted.active &&
               ActiveTypeNesting(program) == 0 &&
               ActiveAliasTargetsResolving(program) == 0,

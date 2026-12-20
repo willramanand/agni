@@ -45,7 +45,7 @@ void FileRequest::ReadDiagnosticPreferences(int argc, char* const* argv) {
       json = true;
     } else if (opt == "--diagnostics-version" && i + 1 < argc) {
       version =
-          diagnostic_version(argv[i + 1]).value_or(DiagnosticVersion::v11);
+          ParseDiagnosticVersion(argv[i + 1]).value_or(DiagnosticVersion::V11);
     } else if (opt.starts_with("--color=") &&
                valid_color_value(opt.substr(8))) {
       color_flag = std::string(opt.substr(8));
@@ -63,7 +63,7 @@ namespace {
 bool RecordRequestFailure(Source& source, std::string code,
                           std::string message) {
   RecordFailure(source, Diagnostic{std::move(code), std::move(message), {0, 0},
-                                   source.locate({0, 0})});
+                                   source.Locate({0, 0})});
   return false;
 }
 }  // namespace
@@ -110,7 +110,7 @@ bool FileRequest::ParseReportOption(const Argument& option, Source& source,
     if (!value) {
       return false;
     }
-    const auto requested = diagnostic_version(*value);
+    const auto requested = ParseDiagnosticVersion(*value);
     if (!requested || version_seen) {
       return RecordRequestFailure(
           source, "E0005",
@@ -488,7 +488,7 @@ bool FileRequest::ParseLimitOption(const Argument& option, Source& source) {
           source, "E0005",
           "--error-limit takes a decimal count (0 = unlimited)");
     }
-    set_error_limit(*limit);
+    SetErrorLimit(*limit);
   } else if (arg == "--borrow-work-scale") {
     const auto value = option.Value(source);
     if (!value) {
@@ -500,7 +500,7 @@ bool FileRequest::ParseLimitOption(const Argument& option, Source& source) {
           source, "E0005",
           "--borrow-work-scale takes a decimal multiplier (0 = unlimited)");
     }
-    set_borrow_work_scale(*scale);
+    SetBorrowWorkScale(*scale);
   } else if (arg == "-j") {
     const auto value = option.Value(source);
     if (!value) {
@@ -594,7 +594,7 @@ bool FileRequest::ParseOptions(int argc, char* const* argv, Source& source) {
         ParseBackendOption(arg, source) || ParseOutputOption(option, source) ||
         ParsePathOption(option, source) || ParseLimitOption(option, source) ||
         ParseConsoleOption(arg, source);
-    if (!source.diagnostics.empty()) {
+    if (!source.m_Diagnostics.empty()) {
       return false;
     }
     if (matched) {
@@ -652,12 +652,12 @@ bool FileRequest::ValidateCompilation(Source& source) {
   } else if (!doc_out.empty()) {
     return RecordRequestFailure(source, "E0005",
                                 "--out is a doc option (" +
-                                    std::string(tool_name) +
+                                    std::string(k_ToolName) +
                                     " doc FILE --out PATH.json)");
   } else if (html_format) {
     return RecordRequestFailure(source, "E0005",
                                 "--format html is a doc option (" +
-                                    std::string(tool_name) +
+                                    std::string(k_ToolName) +
                                     " doc FILE --format html)");
   }
   if (command != "check" && command != "build" && command != "run") {
@@ -668,13 +668,13 @@ bool FileRequest::ValidateCompilation(Source& source) {
   if (doc_check && command != "check") {
     return RecordRequestFailure(source, "E0005",
                                 "--doc-check is a check option (" +
-                                    std::string(tool_name) +
+                                    std::string(k_ToolName) +
                                     " check FILE --doc-check)");
   }
   if (check_conventions && command != "check") {
     return RecordRequestFailure(
         source, "E0005",
-        "--check-conventions is a doc/check option (" + std::string(tool_name) +
+        "--check-conventions is a doc/check option (" + std::string(k_ToolName) +
             " doc|check FILE --check-conventions)");
   }
   if (strict_build && (source_plan_path.empty() ||
@@ -685,13 +685,13 @@ bool FileRequest::ValidateCompilation(Source& source) {
   if (lint_check && !strict_build && command != "check") {
     return RecordRequestFailure(source, "E0005",
                                 "--lint is a check option (" +
-                                    std::string(tool_name) +
+                                    std::string(k_ToolName) +
                                     " check FILE --lint)");
   }
   if (deny_warnings && command != "check") {
     return RecordRequestFailure(source, "E0005",
                                 "--deny-warnings is a check option (" +
-                                    std::string(tool_name) +
+                                    std::string(k_ToolName) +
                                     " check FILE --deny-warnings)");
   }
   if (explain_cache && command != "build" && command != "run") {
@@ -786,7 +786,7 @@ bool FileRequest::ValidateOutputs(Source& source) const {
   if (input.empty()) {
     return RecordRequestFailure(
         source, "E0005",
-        "provide an .agni source file; use " + std::string(tool_name) +
+        "provide an .agni source file; use " + std::string(k_ToolName) +
             " for manifest builds");
   }
   if (fs::path(input).extension() == ".cx") {

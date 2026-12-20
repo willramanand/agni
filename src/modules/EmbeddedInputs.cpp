@@ -42,13 +42,13 @@ namespace
 [[nodiscard]]
 auto EmbedRoot(const Unit& unit, const fs::path& moduleRoot, const SourcePlan* sourcePlan) -> fs::path
 {
-    if (unit.shipped_std && !shipped_std_root().empty())
+    if (unit.shipped_std && !ShippedStdRoot().empty())
     {
-        return shipped_std_root();
+        return ShippedStdRoot();
     }
     if (sourcePlan && !unit.package_id.empty())
     {
-        return sourcePlan->packages.at(unit.package_id).root;
+        return sourcePlan->m_Packages.at(unit.package_id).m_Root;
     }
     return moduleRoot;
 }
@@ -83,7 +83,7 @@ auto DeviceName(std::string_view component) -> bool
 
 void FailEmbed(Source& source, std::string code, std::string message, Span span)
 {
-    RecordFailure(source, Diagnostic{std::move(code), std::move(message), span, source.locate(span)});
+    RecordFailure(source, Diagnostic{std::move(code), std::move(message), span, source.Locate(span)});
 }
 
 [[nodiscard]]
@@ -163,7 +163,7 @@ bool EmbedFile(Unit& unit, Expr& e, const fs::path& moduleRoot, const SourcePlan
         FailEmbed(source, "E0891", "cannot resolve the package root for " + spelled, e.span);
         return false;
     }
-    const auto joined = fs::path(source.path).parent_path() /
+    const auto joined = fs::path(source.m_Path).parent_path() /
                         fs::path(std::u8string(reinterpret_cast<const char8_t*>(written.data()), written.size()));
     const auto path = fs::canonical(joined, error);
     if (error)
@@ -195,25 +195,25 @@ bool EmbedFile(Unit& unit, Expr& e, const fs::path& moduleRoot, const SourcePlan
     InternalRaceHook("AGNI_INTERNAL_EMBED_RACE");
     // HX1.7 (L1346 / L1348, D-C331): the read re-checks the opened handle, so a
     // link swapped in after the checks above is refused, and so is a hard link.
-    auto read = ReadBoundedConfined(path, embed_size_limit(), allowed);
-    if (read.status == BoundedRead::kOutside)
+    auto read = ReadBoundedConfined(path, EmbedSizeLimit(), allowed);
+    if (read.m_Status == BoundedRead::Outside)
     {
         return refuse("it resolves outside the package root (a link swapped in after the "
                       "check)");
     }
-    if (read.status == BoundedRead::kHardLink)
+    if (read.m_Status == BoundedRead::HardLink)
     {
         return refuse("the file has more than one name (hard link)");
     }
-    if (read.status == BoundedRead::kTooLarge)
+    if (read.m_Status == BoundedRead::TooLarge)
     {
         FailEmbed(source, "E0892",
-                  "'" + written + "' exceeds the embed limit of " + std::to_string(embed_size_limit()) + " bytes (" +
+                  "'" + written + "' exceeds the embed limit of " + std::to_string(EmbedSizeLimit()) + " bytes (" +
                       spelled + ")",
                   e.span);
         return false;
     }
-    if (read.status != BoundedRead::kOk)
+    if (read.m_Status != BoundedRead::Ok)
     {
         FailEmbed(source, "E0891", "cannot read '" + written + "' (" + spelled + ")", e.span);
         return false;
@@ -221,7 +221,7 @@ bool EmbedFile(Unit& unit, Expr& e, const fs::path& moduleRoot, const SourcePlan
     if (e.literal == Expr::Literal::Text)
     {
         const auto validation =
-            crux_utf8_validate(reinterpret_cast<const unsigned char*>(read.text.data()), read.text.size());
+            crux_utf8_validate(reinterpret_cast<const unsigned char*>(read.m_Text.data()), read.m_Text.size());
         if (!validation.valid)
         {
             FailEmbed(source, "E0894",
@@ -231,8 +231,8 @@ bool EmbedFile(Unit& unit, Expr& e, const fs::path& moduleRoot, const SourcePlan
             return false;
         }
     }
-    unit.embedded.push_back({path.string(), read.text});
-    e.text = std::move(read.text);
+    unit.embedded.push_back({path.string(), read.m_Text});
+    e.text = std::move(read.m_Text);
     e.embed_pending = false;
     return true;
 }
@@ -260,7 +260,7 @@ bool EmbedDir(Unit& unit, Expr& e, const fs::path& moduleRoot, const SourcePlan*
         FailEmbed(source, "E0891", "cannot resolve the package root for " + spelled, e.span);
         return false;
     }
-    const auto joined = fs::path(source.path).parent_path() /
+    const auto joined = fs::path(source.m_Path).parent_path() /
                         fs::path(std::u8string(reinterpret_cast<const char8_t*>(written.data()), written.size()));
     const auto dir_path = fs::canonical(joined, error);
     if (error)
@@ -296,9 +296,9 @@ bool EmbedDir(Unit& unit, Expr& e, const fs::path& moduleRoot, const SourcePlan*
     visited_dirs.insert(ProbePathBytes(dir_path));
     std::vector<CollectedEntry> collected;
     size_t total_bytes = 0;
-    const size_t max_files = embed_dir_file_limit();
-    const size_t max_total = embed_dir_size_limit();
-    const size_t max_file = embed_size_limit();
+    const size_t max_files = EmbedDirFileLimit();
+    const size_t max_total = EmbedDirSizeLimit();
+    const size_t max_file = EmbedSizeLimit();
     const auto msg_spelled = [&](const auto&... parts)
     {
         std::string out;
@@ -393,29 +393,29 @@ bool EmbedDir(Unit& unit, Expr& e, const fs::path& moduleRoot, const SourcePlan*
                 return false;
             }
             auto read = ReadBoundedConfined(canon, max_file, allowed);
-            if (read.status == BoundedRead::kOutside)
+            if (read.m_Status == BoundedRead::Outside)
             {
                 return refuse("'" + rel +
                               "' resolves outside the package root (a link swapped in after the "
                               "check)");
             }
-            if (read.status == BoundedRead::kHardLink)
+            if (read.m_Status == BoundedRead::HardLink)
             {
                 return refuse("'" + rel + "' has more than one name (hard link)");
             }
-            if (read.status == BoundedRead::kTooLarge)
+            if (read.m_Status == BoundedRead::TooLarge)
             {
                 FailEmbed(source, "E0892",
                           msg_spelled("'", rel, "' exceeds the embed limit of ", std::to_string(max_file), " bytes"),
                           e.span);
                 return false;
             }
-            if (read.status != BoundedRead::kOk)
+            if (read.m_Status != BoundedRead::Ok)
             {
                 FailEmbed(source, "E0891", msg_spelled("cannot read '", rel, "'"), e.span);
                 return false;
             }
-            if (read.text.size() > max_total - total_bytes)
+            if (read.m_Text.size() > max_total - total_bytes)
             {
                 FailEmbed(
                     source, "E0892",
@@ -423,8 +423,8 @@ bool EmbedDir(Unit& unit, Expr& e, const fs::path& moduleRoot, const SourcePlan*
                     e.span);
                 return false;
             }
-            total_bytes += read.text.size();
-            collected.push_back({rel, canon.string(), std::move(read.text)});
+            total_bytes += read.m_Text.size();
+            collected.push_back({rel, canon.string(), std::move(read.m_Text)});
         }
         return true;
     };
@@ -477,21 +477,21 @@ LoadOutcome ResolveEmbeds(Unit& unit, const fs::path& moduleRoot, const SourcePl
         {
             return LoadOutcome::kCancelled;
         }
-        const auto before = last_failure().count;
+        const auto before = LastFailure().m_Count;
         const bool resolved = e.literal == Expr::Literal::DirEntries
                                   ? EmbedDir(unit, e, moduleRoot, sourcePlan, inputLog)
                                   : EmbedFile(unit, e, moduleRoot, sourcePlan, inputLog);
         if (!resolved)
         {
-            const auto mark = last_failure();
-            if (mark.count == before || mark.source != &source || source.diagnostics.empty() ||
-                source.diagnostics.back().code == "E0002")
+            const auto mark = LastFailure();
+            if (mark.m_Count == before || mark.m_Source != &source || source.m_Diagnostics.empty() ||
+                source.m_Diagnostics.back().m_Code == "E0002")
             {
                 return LoadOutcome::kStopped;
             }
-            if (const size_t limit = error_limit(); limit != 0 && source.diagnostics.size() >= limit)
+            if (const size_t limit = ErrorLimit(); limit != 0 && source.m_Diagnostics.size() >= limit)
             {
-                FailEmbed(source, "E0002", error_limit_note(limit), source.diagnostics.back().span);
+                FailEmbed(source, "E0002", ErrorLimitNote(limit), source.m_Diagnostics.back().m_Span);
                 return LoadOutcome::kStopped;
             }
             e.embed_pending = false; // reported; checked on as empty content

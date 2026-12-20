@@ -317,7 +317,7 @@ Json Server::DumpAnalysis(Document& document, const Json& params) {
   }
   const PackageSpellingScope spelling(analysis->spellings);
   const auto span = [](Span at) {
-    return std::to_string(at.start) + '-' + std::to_string(at.end);
+    return std::to_string(at.m_Start) + '-' + std::to_string(at.end);
   };
   const auto sorted = [](std::vector<std::string> lines) {
     std::sort(lines.begin(), lines.end());
@@ -332,9 +332,9 @@ Json Server::DumpAnalysis(Document& document, const Json& params) {
       .Set("complete", Json::Boolean(analysis->complete))
       .Set("diagnostics", Diagnostics(*analysis));
   std::vector<std::string> raw, references, imports;
-  for (const auto& diagnostic : analysis->source->diagnostics) {
-    raw.push_back(diagnostic.code + ' ' + span(diagnostic.span) + ' ' +
-                  diagnostic.message);
+  for (const auto& diagnostic : analysis->source->m_Diagnostics) {
+    raw.push_back(diagnostic.m_Code + ' ' + span(diagnostic.m_Span) + ' ' +
+                  diagnostic.m_Message);
   }
   for (const auto& reference : analysis->index.references) {
     references.push_back(std::to_string(reference.kind) + '|' + reference.file +
@@ -356,7 +356,7 @@ Json Server::DumpAnalysis(Document& document, const Json& params) {
     const auto& program = *analysis->program;
     std::vector<std::string> units, nominal, layouts, functions, inactive;
     for (const auto& unit : program.units) {
-      units.push_back(unit->source->path + ' ' + unit->module.name);
+      units.push_back(unit->source->m_Path + ' ' + unit->module.name);
     }
     std::set<const Enumeration*> shapes;
     for (const auto& shape : program.result_shapes) {

@@ -30,7 +30,7 @@ std::string AggregateMessage(size_t limit) {
 MeasuredLayout MeasureLayout(Program& program, WorkerLayouts* worker,
                              std::set<std::string>& active, const Type& type,
                              Source& source, Span span) {
-  const size_t aggregate_limit = GetDepthLimits().aggregate;
+  const size_t aggregate_limit = GetDepthLimits().m_Aggregate;
   const auto check = [&](const MeasuredLayout& measured) {
     if (HasThreadBail()) {
       return measured;

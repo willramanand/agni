@@ -55,7 +55,7 @@ uint64_t* RunCounter(const Program& program, size_t unit,
                      OriginCounters counters) {
   if (unit >= program.units.size()) return nullptr;
   auto* work = counters.ForUnit(program.units[unit]->shipped_std);
-  return work ? &work->borrow_runs : nullptr;
+  return work ? &work->m_BorrowRuns : nullptr;
 }
 }  // namespace
 
@@ -81,35 +81,35 @@ class BorrowLog {
     std::lock_guard guard(lock);
     auto [found, fresh] = hashes.try_emplace(&source);
     if (fresh) {
-      found->second = HashHex(source.text);
+      found->second = HashHex(source.m_Text);
     }
-    const size_t errors = source.diagnostics.size() > first
-                              ? source.diagnostics.size() - first
+    const size_t errors = source.m_Diagnostics.size() > first
+                              ? source.m_Diagnostics.size() - first
                               : 0;
     std::string line =
         "{\"hash\":" + Agni::Support::JsonString(found->second) +
         ",\"function\":" + Agni::Support::JsonString(function.name) +
-        ",\"start\":" + std::to_string(function.span.start) +
+        ",\"start\":" + std::to_string(function.span.m_Start) +
         ",\"verdict\":" + (errors ? "\"reject\"" : "\"accept\"") +
         ",\"errors\":" + std::to_string(errors);
     if (errors) {
-      const auto& d = source.diagnostics[first];
-      line += ",\"code\":" + Agni::Support::JsonString(d.code) + ",\"span\":[" +
-              std::to_string(d.span.start) + "," + std::to_string(d.span.end) +
-              "],\"message\":" + Agni::Support::JsonString(d.message) + ",\"related\":[";
-      for (size_t i = 0; i < d.related.size(); ++i) {
-        const auto& [at, message] = d.related[i];
+      const auto& d = source.m_Diagnostics[first];
+      line += ",\"code\":" + Agni::Support::JsonString(d.m_Code) + ",\"span\":[" +
+              std::to_string(d.m_Span.m_Start) + "," + std::to_string(d.m_Span.end) +
+              "],\"message\":" + Agni::Support::JsonString(d.m_Message) + ",\"related\":[";
+      for (size_t i = 0; i < d.m_Related.size(); ++i) {
+        const auto& [at, message] = d.m_Related[i];
         line += (i ? "," : "") + std::string("{\"span\":[") +
-                std::to_string(at.bytes.start) + "," +
-                std::to_string(at.bytes.end) +
+                std::to_string(at.m_Bytes.m_Start) + "," +
+                std::to_string(at.m_Bytes.end) +
                 "],\"message\":" + Agni::Support::JsonString(message) + "}";
       }
       line += ']';
     }
     if (replay.sparse_first) {
       const auto& d = *replay.sparse_first;
-      line += ",\"replay\":{\"code\":" + Agni::Support::JsonString(d.code) + ",\"span\":[" +
-              std::to_string(d.span.start) + "," + std::to_string(d.span.end) +
+      line += ",\"replay\":{\"code\":" + Agni::Support::JsonString(d.m_Code) + ",\"span\":[" +
+              std::to_string(d.m_Span.m_Start) + "," + std::to_string(d.m_Span.end) +
               "],\"units\":" + std::to_string(units - replay.sparse_units) +
               ",\"us\":" + std::to_string(replay.micros) +
               (replay.out_of_budget ? ",\"out\":true}" : "}");
@@ -256,13 +256,13 @@ bool check_borrow_functions(Program& program, uint64_t& work, bool root_only,
       if (plain && skipped && function.summary_skipped) {
         return;  // a4b: a skipped unit's copied bodies are still walked
       }
-      const size_t first = unit.source->diagnostics.size();
-      const size_t warned = unit.source->warnings.size();
+      const size_t first = unit.source->m_Diagnostics.size();
+      const size_t warned = unit.source->m_Warnings.size();
       // A plain body that reports anything makes its unit unsummarizable (P2
       // b4).
       const auto taint = [&] {
-        if (plain && (unit.source->diagnostics.size() != first ||
-                      unit.source->warnings.size() != warned)) {
+        if (plain && (unit.source->m_Diagnostics.size() != first ||
+                      unit.source->m_Warnings.size() != warned)) {
           summaries->tainted[index] = 1;
           if (summaries->trace) {
             summaries->observations[index].borrow_reports.push_back(&function);
@@ -304,7 +304,7 @@ bool check_borrow_functions(Program& program, uint64_t& work, bool root_only,
   const size_t workers = FrontendWorkers(order.size());
   const bool parallel = workers > 1 && !log && !borrow_facts_sink() &&
                         !policy.m_Forced && !policy.m_LivenessReport &&
-                        !thread_scopes_bound();
+                        !ThreadScopesBound();
   bool done = false;
   if (parallel) {
     struct Mark {
@@ -316,7 +316,7 @@ bool check_borrow_functions(Program& program, uint64_t& work, bool root_only,
     marks.reserve(order.size());
     for (size_t index : order) {
       const auto& source = *program.units[index]->source;
-      marks.push_back({source.diagnostics.size(), source.warnings.size(),
+      marks.push_back({source.m_Diagnostics.size(), source.m_Warnings.size(),
                        summaries ? summaries->tainted[index] : uint8_t{0}});
     }
     std::vector<uint64_t> spent(order.size(), 0);
@@ -330,14 +330,14 @@ bool check_borrow_functions(Program& program, uint64_t& work, bool root_only,
     std::sort(work_order.begin(), work_order.end(), [&](size_t a, size_t b) {
       const auto& ua = *program.units[order[a]];
       const auto& ub = *program.units[order[b]];
-      const size_t sa = ua.source ? ua.source->text.size() : 0;
-      const size_t sb = ub.source ? ub.source->text.size() : 0;
+      const size_t sa = ua.source ? ua.source->m_Text.size() : 0;
+      const size_t sb = ub.source ? ub.source->m_Text.size() : 0;
       if (sa != sb) {
         return sa > sb;
       }
       return a < b;
     });
-    const bool trace = counters.user || counters.standard;
+    const bool trace = counters.m_User || counters.m_Standard;
     std::atomic<bool> any_aborted{false};
     std::atomic<size_t> completed{0};
     RunFrontendPool(workers, order.size(), [&](size_t k) {
@@ -369,7 +369,7 @@ bool check_borrow_functions(Program& program, uint64_t& work, bool root_only,
     for (size_t i = 0; i < order.size(); ++i) {
       auto& source = *program.units[order[i]]->source;
       if (done) {
-        adopt_failures(source,
+        AdoptFailures(source,
                        marks[i].diagnostics);  // renumbered in unit order
         if (auto* runs = RunCounter(program, order[i], counters)) {
           *runs += marks[i].runs;
@@ -377,13 +377,13 @@ bool check_borrow_functions(Program& program, uint64_t& work, bool root_only,
         work = spent[i] > UINT64_MAX - work ? UINT64_MAX : work + spent[i];
         continue;
       }
-      source.diagnostics.erase(
-          source.diagnostics.begin() +
+      source.m_Diagnostics.erase(
+          source.m_Diagnostics.begin() +
               static_cast<std::ptrdiff_t>(marks[i].diagnostics),
-          source.diagnostics.end());
-      source.warnings.erase(source.warnings.begin() +
+          source.m_Diagnostics.end());
+      source.m_Warnings.erase(source.m_Warnings.begin() +
                                 static_cast<std::ptrdiff_t>(marks[i].warnings),
-                            source.warnings.end());
+                            source.m_Warnings.end());
       if (summaries) {
         summaries->tainted[order[i]] = marks[i].tainted;
       }
@@ -421,7 +421,7 @@ bool check_borrow_functions(Program& program, uint64_t& work, bool root_only,
     // one pass at the normal per-pass ceiling, outside the body meters.
     const MeterPause saved;
     borrow_work() = 0;
-    borrow_budget() = work_budget(UINT64_MAX, borrow_work_scale());
+    borrow_budget() = work_budget(UINT64_MAX, BorrowWorkScale());
     borrow_abort() = BorrowAbort::none;
     borrow_results::validate(program, result_calls, charge);
     if (borrow_abort() == BorrowAbort::work_budget) {
@@ -547,8 +547,8 @@ bool TryCheckFrameCancellation(Program& program, Source& source,
 void check_frame_cancellation(Program& program, Source& source,
                               Function& function, OriginCounters counters) {
   if (!TryCheckFrameCancellation(program, source, function, counters) &&
-      CurrentThreadBail() != ThreadBailKind::kCancelled) {
-    SetThreadBail(ThreadBailKind::kStop);
+      CurrentThreadBail() != ThreadBailKind::Cancelled) {
+    SetThreadBail(ThreadBailKind::Stop);
   }
 }
 
@@ -557,7 +557,7 @@ static bool try_recheck_instance_borrows(
     Function& instance, const ReceiverViewLookup& views,
     uint64_t* work, OriginCounters counters) {
   auto& source = *program.units[unit]->source;
-  const size_t first = source.diagnostics.size();
+  const size_t first = source.m_Diagnostics.size();
   Replay replay;
   std::optional<Diagnostic> broken;
   borrow_work() = 0;
@@ -570,20 +570,20 @@ static bool try_recheck_instance_borrows(
     *work =
         borrow_work() > UINT64_MAX - *work ? UINT64_MAX : *work + borrow_work();
   }
-  if (CurrentThreadBail() == ThreadBailKind::kCancelled) {
-    source.diagnostics.resize(first);
+  if (CurrentThreadBail() == ThreadBailKind::Cancelled) {
+    source.m_Diagnostics.resize(first);
     return false;
   }
-  if (source.diagnostics.size() > first) {
-    broken = source.diagnostics[first];
-    source.diagnostics.resize(first);
+  if (source.m_Diagnostics.size() > first) {
+    broken = source.m_Diagnostics[first];
+    source.m_Diagnostics.resize(first);
   }
   if (broken) {
     fail_borrow(source, "E9000",
                 "internal compiler error: instance '" + instance.link_name +
                     "' fails the borrow check its generic passed: " +
-                    broken->code + " " + broken->message + "; please report",
-                broken->span);
+                    broken->m_Code + " " + broken->m_Message + "; please report",
+                broken->m_Span);
     borrow_abort() = BorrowAbort::none;
     return false;
   }
@@ -608,8 +608,8 @@ std::function<void(size_t, Function&)> instance_borrow_checker(
   auto check = TryInstanceBorrowChecker(program, work, counters);
   return [check = std::move(check)](size_t unit, Function& instance) {
     if (!check(unit, instance) &&
-        CurrentThreadBail() != ThreadBailKind::kCancelled) {
-      SetThreadBail(ThreadBailKind::kStop);
+        CurrentThreadBail() != ThreadBailKind::Cancelled) {
+      SetThreadBail(ThreadBailKind::Stop);
     }
   };
 }
@@ -649,11 +649,11 @@ bool TryCheckBorrows(Program& program, uint64_t& work, bool root_only,
   // Diagnostics reach the entry source once, in report order (D202); any error
   // stops the build after every function was checked.
   auto& entry = *program.units[0]->source;
-  const size_t entry_start = entry.diagnostics.size();
+  const size_t entry_start = entry.m_Diagnostics.size();
   std::vector<std::pair<const Source*, size_t>> starts;
   starts.reserve(program.units.size());
   for (const auto& unit : program.units) {
-    starts.emplace_back(unit->source, unit->source->diagnostics.size());
+    starts.emplace_back(unit->source, unit->source->m_Diagnostics.size());
   }
   if (!root_only) {
     program.borrows_checked = false;
@@ -664,16 +664,16 @@ bool TryCheckBorrows(Program& program, uint64_t& work, bool root_only,
   if (ok) {
     program.borrows_checked = true;
   }
-  merge_diagnostics(entry, entry_start, starts);
-  spell_item_paths(program, entry, entry_start);
-  return ok && entry.diagnostics.size() <= entry_start;
+  MergeDiagnostics(entry, entry_start, starts);
+  SpellItemPaths(program, entry, entry_start);
+  return ok && entry.m_Diagnostics.size() <= entry_start;
 }
 
 void check_borrows(Program& program, uint64_t& work, bool root_only,
                    BorrowFacts* facts, const PassReport* report) {
   if (!TryCheckBorrows(program, work, root_only, facts, report) &&
-      CurrentThreadBail() != ThreadBailKind::kCancelled) {
-    SetThreadBail(ThreadBailKind::kStop);
+      CurrentThreadBail() != ThreadBailKind::Cancelled) {
+    SetThreadBail(ThreadBailKind::Stop);
   }
 }
 
@@ -693,24 +693,24 @@ bool TryCheckBorrowsUnits(Program& program, const std::vector<size_t>& units,
     ~Run() { program.borrow_run = outer; }
   } const run(program);
   auto& entry = *program.units[0]->source;
-  const size_t entry_start = entry.diagnostics.size();
+  const size_t entry_start = entry.m_Diagnostics.size();
   std::vector<std::pair<const Source*, size_t>> starts;
   starts.reserve(program.units.size());
   for (const auto& unit : program.units) {
-    starts.emplace_back(unit->source, unit->source->diagnostics.size());
+    starts.emplace_back(unit->source, unit->source->m_Diagnostics.size());
   }
   const bool ok = check_borrow_functions(program, work, false, report, &units);
   borrow_abort() = BorrowAbort::none;
-  merge_diagnostics(entry, entry_start, starts);
-  spell_item_paths(program, entry, entry_start);
-  return ok && entry.diagnostics.size() <= entry_start;
+  MergeDiagnostics(entry, entry_start, starts);
+  SpellItemPaths(program, entry, entry_start);
+  return ok && entry.m_Diagnostics.size() <= entry_start;
 }
 
 void check_borrows_units(Program& program, const std::vector<size_t>& units,
                          uint64_t& work, const PassReport* report) {
   if (!TryCheckBorrowsUnits(program, units, work, report) &&
-      CurrentThreadBail() != ThreadBailKind::kCancelled) {
-    SetThreadBail(ThreadBailKind::kStop);
+      CurrentThreadBail() != ThreadBailKind::Cancelled) {
+    SetThreadBail(ThreadBailKind::Stop);
   }
 }
 }  // namespace Agni

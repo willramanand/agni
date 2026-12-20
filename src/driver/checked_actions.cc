@@ -45,7 +45,7 @@ namespace fs = std::filesystem;
 
 bool RecordError(Source& source, std::string code, std::string message) {
   RecordFailure(source, Diagnostic{std::move(code), std::move(message), {0, 0},
-                                   source.locate({0, 0})});
+                                   source.Locate({0, 0})});
   return false;
 }
 
@@ -65,11 +65,11 @@ bool CheckLint(FileSession& session, const FilePlan& file_plan,
                        "invalid lint policy: " + lint_diags.error());
   } else {
     for (auto& d : *lint_diags) {
-      (d.lint_level >= LintLevel::Error ? source.diagnostics : source.warnings)
+      (d.m_LintLevel >= LintLevel::Error ? source.m_Diagnostics : source.m_Warnings)
           .push_back(std::move(d));
     }
   }
-  if (!source.diagnostics.empty()) {
+  if (!source.m_Diagnostics.empty()) {
     return false;
   }
   checks[active] = "passed";
@@ -96,7 +96,7 @@ bool CheckLint(FileSession& session, const FilePlan& file_plan,
       !checked) {
     return std::unexpected(checked.error());
   }
-  if (!source.diagnostics.empty()) {
+  if (!source.m_Diagnostics.empty()) {
     return {};
   }
   checks[active] = "passed";
@@ -113,10 +113,10 @@ bool CheckDocumentation(FileSession& session, Program& program) {
     // Opt-in (D309): plain checks and builds never build doc data.
     active = "docs";
     for (auto& d : doc::CheckDocs(program, file_request.std_root)) {
-      (d.code.starts_with('W') ? source.warnings : source.diagnostics)
+      (d.m_Code.starts_with('W') ? source.m_Warnings : source.m_Diagnostics)
           .push_back(std::move(d));
     }
-    if (!source.diagnostics.empty()) {
+    if (!source.m_Diagnostics.empty()) {
       return false;
     }
     checks[active] = "passed";
@@ -125,10 +125,10 @@ bool CheckDocumentation(FileSession& session, Program& program) {
   if (file_request.check_conventions) {
     active = "conventions";
     for (auto& d : doc::CheckConventions(program, file_request.std_root)) {
-      (d.code.starts_with('W') ? source.warnings : source.diagnostics)
+      (d.m_Code.starts_with('W') ? source.m_Warnings : source.m_Diagnostics)
           .push_back(std::move(d));
     }
-    if (!source.diagnostics.empty()) {
+    if (!source.m_Diagnostics.empty()) {
       return false;
     }
     checks[active] = "passed";
@@ -146,7 +146,7 @@ int WriteDocumentation(FileSession& session, const FilePlan& file_plan,
   const auto text = doc::DocJson(program, file_plan.source_plan.get(),
                                  file_request.html_format ? &sources : nullptr);
   progress::stop();
-  source.report(false, checks, "check",
+  source.Report(false, checks, "check",
                 file_request.target);  // warnings, stderr
   if (file_request.html_format) {
     // Site pages from the same JSON (one source of truth, history.md#crux-doc
@@ -214,7 +214,7 @@ bool PublishModels(FileSession& session, Program& program,
   auto& source = session.source;
   auto& models = session.models;
   const auto artifacts = models->Render(program);
-  if (!source.diagnostics.empty()) {
+  if (!source.m_Diagnostics.empty()) {
     return false;
   }
   for (const auto& [name, bytes] : artifacts) {
@@ -273,15 +273,15 @@ int FinishCheck(FileSession& session, Program& program,
   const bool denied_warnings =
       file_request.deny_warnings &&
       std::any_of(
-          source.warnings.begin(), source.warnings.end(),
-          [](const auto& d) { return d.lint_level != LintLevel::Info; });
+          source.m_Warnings.begin(), source.m_Warnings.end(),
+          [](const auto& d) { return d.m_LintLevel != LintLevel::Info; });
   if (models && !denied_warnings) {
     if (!PublishModels(session, program, output_guard)) {
       return 1;
     }
   }
   progress::stop();
-  source.report(file_request.json, checks, "check", file_request.target,
+  source.Report(file_request.json, checks, "check", file_request.target,
                 std::cout, std::cerr, file_request.deny_warnings,
                 file_request.version);
   for (const auto& unit : program.units) {
@@ -348,7 +348,7 @@ std::expected<std::optional<int>, SummaryStale> RunCheckedActions(
     if (const auto panics = CheckPanics(session, file_plan, program); !panics) {
       return std::unexpected(panics.error());
     }
-    if (!session.source.diagnostics.empty()) {
+    if (!session.source.m_Diagnostics.empty()) {
       return std::optional<int>(1);
     }
   }

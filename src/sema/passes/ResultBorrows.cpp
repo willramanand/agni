@@ -32,13 +32,13 @@ auto ResolveResultBorrows(const Program& program, Source& sourceFile, Function& 
     {
         auto d = diagnostic_rules::error(sourceFile, rule, span, std::move(message), std::move(operation),
                                          std::move(note));
-        auto& facts = *d.facts;
-        facts.place = std::move(place);
+        auto& facts = *d.m_Facts;
+        facts.m_Place = std::move(place);
         for (const auto& item : origins)
         {
-            if (item.span.start < item.span.end && item.span.end <= sourceFile.text.size())
+            if (item.span.m_Start < item.span.end && item.span.end <= sourceFile.m_Text.size())
             {
-                facts.origin.push_back({item.role, sourceFile.locate(item.span), item.message});
+                facts.m_Origin.push_back({item.role, sourceFile.Locate(item.span), item.message});
             }
         }
         return RecordStop(sourceFile, std::move(d));
@@ -72,7 +72,7 @@ auto ResolveResultBorrows(const Program& program, Source& sourceFile, Function& 
         {
             f.borrow_sources_more = std::move(more);
         }
-        return SemaBailKind::kNone;
+        return SemaBailKind::None;
     }
     if (!f.result.contains_borrow())
     {
@@ -82,7 +82,7 @@ auto ResolveResultBorrows(const Program& program, Source& sourceFile, Function& 
                              "'from' requires a borrowed result", "declare-source",
                              "Remove the `from` clause when the result owns its data.", f.borrow_from);
         }
-        return SemaBailKind::kNone;
+        return SemaBailKind::None;
     }
     if (f.closure &&
         (f.borrow_from == "self" || std::ranges::find(f.borrow_from_more, "self") != f.borrow_from_more.end() ||
@@ -92,7 +92,7 @@ auto ResolveResultBorrows(const Program& program, Source& sourceFile, Function& 
                                  return p.type.form == Type::Named && p.type.name.empty();
                              })))
     {
-        return SemaBailKind::kNone; // `$env` / omitted params are resolved in closure_value /
+        return SemaBailKind::None; // `$env` / omitted params are resolved in closure_value /
                                     // infer_closure.
     }
     if (f.borrow_from.empty() &&
@@ -107,7 +107,7 @@ auto ResolveResultBorrows(const Program& program, Source& sourceFile, Function& 
     {
         // UA.6: static meta / reflect annotations carry no borrow from `&self`.
         f.borrow_source.reset();
-        return SemaBailKind::kNone;
+        return SemaBailKind::None;
     }
     if (!f.borrow_from.empty())
     {
@@ -254,7 +254,7 @@ auto ResolveResultBorrows(const Program& program, Source& sourceFile, Function& 
         {
             // D776: no borrowed input -> only static text (or Field.default
             // constants) can be returned.
-            return SemaBailKind::kNone;
+            return SemaBailKind::None;
         }
         if (!f.borrow_source)
         {
@@ -302,7 +302,7 @@ auto ResolveResultBorrows(const Program& program, Source& sourceFile, Function& 
                 {{"contract", f.parameters[*f.borrow_source].span, "the result borrows from this input"}});
         }
     }
-    return SemaBailKind::kNone;
+    return SemaBailKind::None;
 }
 
 } // namespace Agni

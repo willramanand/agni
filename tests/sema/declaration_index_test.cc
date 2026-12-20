@@ -45,8 +45,8 @@ void TestDeclarations() {
   auto& second = AddUnit(program, "shared");
   auto& arch = AddUnit(program, arch_modules.front().path, true);
   AddUnit(program, arch_modules.front().path);
-  auto& fast = AddUnit(program, fast_math_module, true);
-  AddUnit(program, fast_math_module);
+  auto& fast = AddUnit(program, k_FastMathModule, true);
+  AddUnit(program, k_FastMathModule);
   auto& module = first.module;
   module.functions.resize(2);
   auto& function = module.functions[0];
@@ -104,7 +104,7 @@ void TestDeclarations() {
 void TestLifetime() {
   Program program;
   Source source;
-  source.text = "first";
+  source.m_Text = "first";
   std::string original;
   {
     const CheckIndex outer(program);
@@ -122,7 +122,7 @@ void TestLifetime() {
     Require(original == outer.EditHash(source), "diagnostic memo changed");
   }
   Require(!program.check_index, "dangling index after check");
-  source.text = "second";
+  source.m_Text = "second";
   const CheckIndex next(program);
   Require(next.EditHash(source) != original,
           "editor check reused a hash from an earlier scope");

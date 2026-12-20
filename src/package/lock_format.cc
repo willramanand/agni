@@ -23,7 +23,7 @@ std::expected<void, Error> CheckLockFormat(
                                        " is not format 3 or 4 (earlier locks are "
                                        "no longer read); delete " +
                                        name + " and run " +
-                                       std::string(tool_name) + " fetch");
+                                       std::string(k_ToolName) + " fetch");
   }
   return {};
 }

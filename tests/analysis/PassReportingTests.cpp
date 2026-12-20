@@ -35,11 +35,11 @@ void AddUnit(Agni::Program& program, std::string_view text, bool shipped)
     auto& unit = *program.units.emplace_back(std::make_unique<Agni::Unit>());
     unit.storage = std::make_unique<Agni::Source>();
     unit.source = unit.storage.get();
-    unit.source->text = text;
+    unit.source->m_Text = text;
     std::vector<Agni::Token> tokens;
     (void)Agni::TryLex(*unit.source, tokens);
     (void)Agni::TryParse(*unit.source, tokens, unit.module);
-    unit.source->path = unit.module.name + ".agni";
+    unit.source->m_Path = unit.module.name + ".agni";
     unit.shipped_std = shipped;
 }
 
@@ -106,8 +106,8 @@ auto CheckRequest(std::size_t workers, bool reject) -> bool
     }
     const auto k_Text = lines.str();
     const auto k_Borrow = k_Text.find("\nprogress: borrow 2/2 ");
-    return stopped == reject && counters.user.bodies_checked == 1 && counters.standard.bodies_checked == 1 &&
-           counters.user.borrow_runs == 1 && counters.standard.borrow_runs == 1 && stages.size() == 10 &&
+    return stopped == reject && counters.user.m_BodiesChecked == 1 && counters.standard.m_BodiesChecked == 1 &&
+           counters.user.m_BorrowRuns == 1 && counters.standard.m_BorrowRuns == 1 && stages.size() == 10 &&
            stages.contains("resolve_and_typecheck.bodies") && k_Text.starts_with("progress: check 2/2 ") &&
            k_Borrow != std::string::npos && k_Text.find('\n', k_Borrow + 1) == k_Text.size() - 1 &&
            !Agni::progress::enabled() && !Agni::progress::state.item && !Agni::progress::state.phase;
@@ -139,15 +139,15 @@ auto CheckRetry(std::size_t workers, std::uint64_t& work) -> bool
             return false;
         }
         const auto k_Report = Agni::progress::CurrentPassReport();
-        const auto k_Limit = Agni::error_limit();
-        Agni::set_error_limit(1);
+        const auto k_Limit = Agni::ErrorLimit();
+        Agni::SetErrorLimit(1);
         stopped = !Agni::TryCheckBorrows(program, work, false, nullptr, &k_Report);
-        Agni::set_error_limit(k_Limit);
+        Agni::SetErrorLimit(k_Limit);
     }
-    const auto& errors = program.units.front()->source->diagnostics;
-    return stopped && !program.borrows_checked && counters.user.borrow_runs == 0 &&
-           counters.standard.borrow_runs == 1 && lines.str().starts_with("progress: borrow 1/2 ") &&
-           errors.size() == 2 && errors[0].code == "E0202" && errors[1].code == "E0002" && work > 0;
+    const auto& errors = program.units.front()->source->m_Diagnostics;
+    return stopped && !program.borrows_checked && counters.user.m_BorrowRuns == 0 &&
+           counters.standard.m_BorrowRuns == 1 && lines.str().starts_with("progress: borrow 1/2 ") &&
+           errors.size() == 2 && errors[0].m_Code == "E0202" && errors[1].m_Code == "E0002" && work > 0;
 }
 
 [[nodiscard]]
@@ -187,7 +187,7 @@ auto CheckReentry() -> bool
     const Agni::PassReport k_Inner{{&inner, nullptr}};
     const Agni::DirtyUnitInput k_Edit{1, "module util; pub fn value():i32{return 2;}", {}};
     const auto k_Result = Agni::recheck_non_root_bodies(program, {k_Edit}, false, work, nullptr, nullptr, &k_Inner);
-    if (!k_Result.applied || inner.bodies_checked != 1 || inner.borrow_runs != 1)
+    if (!k_Result.applied || inner.m_BodiesChecked != 1 || inner.m_BorrowRuns != 1)
     {
         return false;
     }
@@ -196,7 +196,7 @@ auto CheckReentry() -> bool
     {
         return false;
     }
-    return inner.borrow_runs == 2 && outer.user.bodies_checked == 2 && outer.user.borrow_runs == 0 &&
+    return inner.m_BorrowRuns == 2 && outer.user.m_BodiesChecked == 2 && outer.user.m_BorrowRuns == 0 &&
            lines.str().starts_with("progress: check 2/2 ");
 }
 } // namespace

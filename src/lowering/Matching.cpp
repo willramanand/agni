@@ -329,7 +329,7 @@ Value Backend::matching_struct(const Expr& e, const Addr& dest) {
             if (arm.symbols[i] >= 0) {
                 statement_local(arm.symbols[i], arm.types[i]);
                 if (debug() && i < arm.bindings.size()) {
-                    debug_variable(arm.bindings[i], arm.span.start, arm.types[i],
+                    debug_variable(arm.bindings[i], arm.span.m_Start, arm.types[i],
                                    locals.at(arm.symbols[i]).slot.ptr, 0);
                 }
             }
@@ -534,7 +534,7 @@ Value Backend::matching(const Expr& e, const Addr& dest) {
             if (arm.symbols[i] >= 0) {
                 statement_local(arm.symbols[i], arm.types[i]);
                 if (debug() && i < arm.bindings.size()) {
-                    debug_variable(arm.bindings[i], arm.span.start, arm.types[i],
+                    debug_variable(arm.bindings[i], arm.span.m_Start, arm.types[i],
                                    locals.at(arm.symbols[i]).slot.ptr, 0);
                 }
             }

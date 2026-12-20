@@ -57,20 +57,20 @@ void ResolveInterfaceSignatures(Program& program, const PhaseUnits& units, Decla
                                        {
                                            if (const auto bail = requirements.ResolveNonThrowing(
                                                    *unit, interface, parameter.type, parameter.span);
-                                               bail != SemaBailKind::kNone)
+                                               bail != SemaBailKind::None)
                                            {
                                                return bail;
                                            }
                                        }
                                        if (const auto bail =
                                                ValidateCallerParameters(program, *unit->source, r.parameters, false);
-                                           bail != SemaBailKind::kNone)
+                                           bail != SemaBailKind::None)
                                        {
                                            return bail;
                                        }
                                        if (const auto bail =
                                                requirements.ResolveNonThrowing(*unit, interface, r.result, r.span);
-                                           bail != SemaBailKind::kNone)
+                                           bail != SemaBailKind::None)
                                        {
                                            return bail;
                                        }
@@ -78,7 +78,7 @@ void ResolveInterfaceSignatures(Program& program, const PhaseUnits& units, Decla
                                        {
                                            if (const auto bail = CheckRequirementSources(*unit->source, interface, r,
                                                                                          requirements.Parts());
-                                               bail != SemaBailKind::kNone)
+                                               bail != SemaBailKind::None)
                                            {
                                                return bail;
                                            }
@@ -87,7 +87,7 @@ void ResolveInterfaceSignatures(Program& program, const PhaseUnits& units, Decla
                                    if (!r.body || r.generics.empty())
                                    {
                                        if (const auto bail = CheckLendingRequirement(*unit->source, interface, r);
-                                           bail != SemaBailKind::kNone)
+                                           bail != SemaBailKind::None)
                                        {
                                            return bail;
                                        }
@@ -98,7 +98,7 @@ void ResolveInterfaceSignatures(Program& program, const PhaseUnits& units, Decla
                                    AssociatedTypeBound(program, *unit,
                                                        a); // R4-2: bounds resolve, used or not
                                }
-                               return SemaBailKind::kNone;
+                               return SemaBailKind::None;
                            });
             if (interface.poisoned)
             {

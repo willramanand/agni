@@ -78,6 +78,6 @@ std::expected<std::shared_ptr<const ProjectInputs>, Error> ParseSection(
   return opts;
 }
 }  // namespace
-const std::string_view kGeneratedSourceTree = kGeneratedTree;
+const std::string_view k_GeneratedSourceTree = kGeneratedTree;
 const ManifestSection kProjectSection{"veyl", ParseSection};
 }  // namespace Agni::project

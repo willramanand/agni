@@ -117,7 +117,7 @@ std::expected<PublishSummary, Error> try_registry_publish(const fs::path& projec
             if (!out) {
                 return reg_error("PKG0002", out.error());
             }
-            if (out->exit_code == 0 && !trim_copy(out->out).empty()) {
+            if (out->m_ExitCode == 0 && !trim_copy(out->m_Out).empty()) {
                 return reg_error(
                     "PKG0001",
                     "working tree has uncommitted changes; commit or pass --allow-dirty");

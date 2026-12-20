@@ -44,10 +44,10 @@ bool CheckSnapshot(bool package) {
   auto unit = std::make_unique<Agni::Unit>();
   unit->storage = std::make_unique<Agni::Source>();
   unit->source = unit->storage.get();
-  unit->source->text = "module std::sample;\npub fn answer(): i32;\n";
-  unit->source->path = file.string();
-  unit->origin.read_stat = Agni::FileStatMeta{};
-  unit->origin.read_stat->size = unit->source->text.size();
+  unit->source->m_Text = "module std::sample;\npub fn answer(): i32;\n";
+  unit->source->m_Path = file.string();
+  unit->origin.m_ReadStat = Agni::FileStatMeta{};
+  unit->origin.m_ReadStat->m_Size = unit->source->m_Text.size();
   unit->module.name = "std.sample";
   unit->shipped_std = !package;
   if (package) unit->package_id = "demo";
@@ -129,9 +129,9 @@ bool CheckSnapshot(bool package) {
   if (!Require(decode(), "decoding unit")) return false;
   return Require(module.name == "std.sample" && module.functions.size() == 1 &&
                      module.functions.front().name == "answer" &&
-                     module.functions.front().span.start == 20 &&
+                     module.functions.front().span.m_Start == 20 &&
                      module.functions.front().result.name == "i32" &&
-                     inactive.size() == 1 && inactive.front().start == 1 &&
+                     inactive.size() == 1 && inactive.front().m_Start == 1 &&
                      inactive.front().end == 4,
                  "decoded unit fields");
 }

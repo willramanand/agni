@@ -50,7 +50,7 @@ BuiltFixture MakeProgram() {
         "module u" + std::to_string(ui) + ";\nfn dummy() {}\n",
         {},
     });
-    if (!src->try_validate()) {
+    if (!src->TryValidate()) {
       std::abort();
     }
     auto unit = std::make_unique<Unit>();
@@ -101,13 +101,13 @@ std::string SnapshotState(
 
   for (size_t ui = 0; ui < p.units.size(); ++ui) {
     const auto& u = *p.units[ui];
-    for (const auto& d : u.source->diagnostics) {
-      out += "D|" + std::to_string(ui) + "|" + std::to_string(d.sequence) +
-             "|" + d.code + "|" + d.message + "\n";
+    for (const auto& d : u.source->m_Diagnostics) {
+      out += "D|" + std::to_string(ui) + "|" + std::to_string(d.m_Sequence) +
+             "|" + d.m_Code + "|" + d.m_Message + "\n";
     }
-    for (const auto& w : u.source->warnings) {
-      out += "W|" + std::to_string(ui) + "|" + std::to_string(w.sequence) +
-             "|" + w.code + "|" + w.message + "\n";
+    for (const auto& w : u.source->m_Warnings) {
+      out += "W|" + std::to_string(ui) + "|" + std::to_string(w.m_Sequence) +
+             "|" + w.m_Code + "|" + w.m_Message + "\n";
     }
     for (size_t fi = 0; fi < u.module.functions.size(); ++fi) {
       const auto& f = u.module.functions[fi];
@@ -143,7 +143,7 @@ void RunParityCheck(size_t jobs, std::string& out_serialized) {
   BuiltFixture fix = MakeProgram();
   // Pre-existing diagnostic at sequence 10 to check monotonic continuation
   // across merge.
-  fix.program.units[0]->source->diagnostics.push_back(
+  fix.program.units[0]->source->m_Diagnostics.push_back(
       Diagnostic{"E0001", "preexisting", Span{0, 1}, std::nullopt, {}, 10});
 
   // A diagnostic can stop the serial prefix before any unit is ready for
@@ -236,7 +236,7 @@ void RunParityCheck(size_t jobs, std::string& out_serialized) {
 
         if (!br.key.is_synthesized && br.key.unit_index == 2 &&
             br.key.decl_index == 2) {
-          SetThreadBail(ThreadBailKind::kStop);
+          SetThreadBail(ThreadBailKind::Stop);
           return;
         }
       },
@@ -316,7 +316,7 @@ static int RunProbe() {
   Require(ProcessVariable("AGNI_PARALLEL_BODIES", "off").Apply(),
           "could not disable parallel bodies");
   const auto disabled = ReadBodyWorkerPolicy(8);
-  Require(!disabled.enabled, "kill switch did not disable parallel bodies");
+  Require(!disabled.m_Enabled, "kill switch did not disable parallel bodies");
   Require(disabled.Workers(16) == 1, "kill switch did not clamp workers to 1");
   Require(ProcessVariable("AGNI_PARALLEL_BODIES").Apply(),
           "could not restore parallel bodies");
@@ -338,15 +338,15 @@ static int RunProbe() {
       err_fix.program, err_keys, ReadBodyWorkerPolicy(4),
       [](BodyResult& br) {
         if (br.key.decl_index == 0) {
-          SetThreadBail(ThreadBailKind::kStop);
+          SetThreadBail(ThreadBailKind::Stop);
         } else if (br.key.decl_index == 1) {
-          SetThreadBail(ThreadBailKind::kDeferred);
+          SetThreadBail(ThreadBailKind::Deferred);
         } else if (br.key.decl_index == 2) {
-          SetThreadBail(ThreadBailKind::kCancelled);
+          SetThreadBail(ThreadBailKind::Cancelled);
         }
       },
       &bail_results);
-  Require(CurrentThreadBail() == ThreadBailKind::kNone,
+  Require(CurrentThreadBail() == ThreadBailKind::None,
           "worker bail leaked onto caller thread");
   Require(bail_stats.stopped_count == 2,
           "expected kStop and kCancelled tasks to record stopped");

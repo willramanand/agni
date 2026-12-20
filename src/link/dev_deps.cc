@@ -115,8 +115,8 @@ std::optional<DevDepsResult> PrepareDevDeps(
 
   if (QueryFileStat(meta_path)) {
     const auto meta_read = ReadBounded(meta_path, kDevDepsMaxMetaBytes);
-    if (meta_read.status == BoundedRead::kOk) {
-      if (const auto expected = ParseDevDepsMeta(secret, meta_read.text);
+    if (meta_read.m_Status == BoundedRead::Ok) {
+      if (const auto expected = ParseDevDepsMeta(secret, meta_read.m_Text);
           expected && verify_pair(*expected)) {
         std::error_code touch_ec;
         fs::last_write_time(meta_path, fs::file_time_type::clock::now(),
@@ -244,7 +244,7 @@ std::optional<DevDepsResult> PrepareDevDeps(
   }
   const auto link_res = TryCaptureProcess(*cmd, 1U << 20U, false, 0, nullptr,
                                           nullptr, nullptr, nullptr, true);
-  if (!link_res || link_res->exit_code != 0) {
+  if (!link_res || link_res->m_ExitCode != 0) {
     cleanup_staged();
     return std::nullopt;
   }

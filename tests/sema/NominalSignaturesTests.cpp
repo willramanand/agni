@@ -29,7 +29,7 @@ void CheckTemplateFields()
             "template parameters escaped their nominal declarations");
     auto rejected = testing::CheckModule("struct Bad<T>{value:T;value:T;} struct Kept<U>{value:U;}", true);
     const auto& unit = *rejected.units.front();
-    Require(unit.source->diagnostics.front().code == "E0101" && unit.module.structures.at(0).poisoned &&
+    Require(unit.source->m_Diagnostics.front().m_Code == "E0101" && unit.module.structures.at(0).poisoned &&
                 !unit.module.structures.at(1).poisoned &&
                 unit.module.structures.at(1).fields.at(0).type.form == Type::Parameter &&
                 rejected.template_fields == 0 && !ActiveTypeParameters(rejected),
@@ -44,7 +44,7 @@ void CheckNamedLayoutArguments()
             "layout directives missed later named constants");
     const auto k_Invalid = testing::CheckModule("struct Flags {@layout::bits(W) field:u8;} const W:u32=9;", true);
     const auto& unit = *k_Invalid.units.front();
-    Require(unit.source->diagnostics.front().code == "E0842" && unit.module.structures.front().poisoned,
+    Require(unit.source->m_Diagnostics.front().m_Code == "E0842" && unit.module.structures.front().poisoned,
             "out of range bit width escaped field validation");
 }
 void CheckDefaultBodyOwnership()

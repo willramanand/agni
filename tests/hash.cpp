@@ -195,7 +195,7 @@ std::string extended(blake3_hasher& hasher, const std::string& input, size_t out
 }
 
 Digest key_from(const std::string& text) {
-    require(text.size() == kHashSize, "vectors: key must be 32 bytes");
+    require(text.size() == k_HashSize, "vectors: key must be 32 bytes");
     Digest key{};
     std::memcpy(key.data(), text.data(), key.size());
     return key;
@@ -227,7 +227,7 @@ int vectors(const fs::path& file) {
         // The 32-byte API: default-length output is the extended output's prefix.
         require(HashHex(input) == expect_hash.substr(0, 64), "hash_hex" + where);
         require(ToHex(HashBytes(input)) == expect_hash.substr(0, 64), "hash_bytes" + where);
-        require(fingerprint(input) == expect_hash.substr(0, 64), "fingerprint" + where);
+        require(Fingerprint(input) == expect_hash.substr(0, 64), "fingerprint" + where);
         require(ToHex(KeyedHash(key, input)) == expect_keyed.substr(0, 64), "keyed" + where);
         for (size_t chunk : {size_t{1}, size_t{7}, size_t{64}, size_t{1023}, size_t{4096}}) {
             Hasher plain, keyed(key);
@@ -285,10 +285,10 @@ int stream(const fs::path& scratch) {
         std::ofstream out(file, std::ios::binary);
         out.write(big.data(), static_cast<std::streamsize>(big.size()));
     }
-    const auto fp = try_file_fingerprint(file);
+    const auto fp = TryFileFingerprint(file);
     require(fp.has_value(), "try_file_fingerprint failed");
-    require(*fp == fingerprint(big), "try_file_fingerprint != fingerprint");
-    require(fingerprint(big).size() == 64, "fingerprint must be 64 hex digits");
+    require(*fp == Fingerprint(big), "try_file_fingerprint != fingerprint");
+    require(Fingerprint(big).size() == 64, "fingerprint must be 64 hex digits");
     std::cout << "ok stream " << checks + 2 << " checks\n";
     return 0;
 }
@@ -1794,7 +1794,7 @@ void split_surface_format(const Digest& secret, const fs::path& directory) {
             auto dep = std::make_unique<Unit>();
             dep->storage = std::make_unique<Source>();
             dep->source = dep->storage.get();
-            dep->source->path = name + ".agni";
+            dep->source->m_Path = name + ".agni";
             dep->module.name = name;
             prog.units.push_back(std::move(dep));
         }
@@ -1886,19 +1886,19 @@ int manifest(const fs::path& directory) {
 
 int deep(const fs::path& entry_path) {
     Source source;
-    source.path = entry_path.string();
+    source.m_Path = entry_path.string();
     auto text = TryReadWholeFile(entry_path);
     require(text.has_value(), "deep: cannot read " + entry_path.string());
-    source.text = std::move(*text);
+    source.m_Text = std::move(*text);
     const auto report_bail = [&]() -> int {
         ClearThreadBail();
-        for (const auto& diagnostic : source.diagnostics) {
-            std::cout << diagnostic.code << ": " << diagnostic.message << '\n';
+        for (const auto& diagnostic : source.m_Diagnostics) {
+            std::cout << diagnostic.m_Code << ": " << diagnostic.m_Message << '\n';
         }
         return 1;
     };
     ClearThreadBail();
-    if (!source.try_validate()) {
+    if (!source.TryValidate()) {
         return report_bail();
     }
     auto tokens = Lex(source);
@@ -1942,7 +1942,7 @@ int deep(const fs::path& entry_path) {
             "deep hash must be memoized");
     index_independent(program);
     cycle_refused(program);
-    require(source.diagnostics.empty(), "deep: diagnostics reported");
+    require(source.m_Diagnostics.empty(), "deep: diagnostics reported");
     return 0;
 }
 // DefaultWorkers / DefaultCodegenWorkers follow process CPU affinity (taskset / start /affinity)
@@ -2874,7 +2874,7 @@ int stdlib_cache_tests(const fs::path& scratch) {
                     "dev-deps: EXE defining DLL data symbol must miss Bloom fast-path");
         }
         // Tampering idx MAC MUST miss fast path!
-        auto idx_bytes = ReadBounded(idx_file, 1U << 20U).text;
+        auto idx_bytes = ReadBounded(idx_file, 1U << 20U).m_Text;
         idx_bytes[24] = static_cast<char>(static_cast<unsigned char>(idx_bytes[24]) ^ 0xFFU);
         write_bytes(idx_file, idx_bytes);
         const auto fast_tampered =
@@ -2928,8 +2928,8 @@ void compiler_identity_tests(const fs::path& scratch) {
 #if defined(_WIN32) || defined(__linux__)
     fs::create_directories(scratch);
     const auto file = scratch / "compiler.bin";
-    const auto id = fingerprint("compiler A");
-    const auto other = fingerprint("compiler B");
+    const auto id = Fingerprint("compiler A");
+    const auto other = Fingerprint("compiler B");
     auto put = [](std::string& data, size_t at, uint64_t value, size_t width) {
         for (size_t i = 0; i < width; ++i) {
             data.at(at + i) = static_cast<char>((value >> (i * 8)) & 255);
@@ -3083,7 +3083,7 @@ int daemon_tests(const fs::path& scratch) {
     }
     {
         DaemonCompileReq req_in;
-        req_in.build_id = fingerprint("compile-request");
+        req_in.build_id = Fingerprint("compile-request");
         req_in.stdin_tty = true;
         req_in.stdout_tty = false;
         req_in.stderr_tty = true;
@@ -3367,19 +3367,19 @@ int daemon_tests(const fs::path& scratch) {
 
         Program prog;
         Source root_src;
-        root_src.path = (scratch / "midbuild_main.agni").string();
+        root_src.m_Path = (scratch / "midbuild_main.agni").string();
         auto root = std::make_unique<Unit>();
         root->source = &root_src;
         root->module.name = "app";
         prog.units.push_back(std::move(root));
 
         Source dep_src;
-        dep_src.path = dep_path.string();
-        dep_src.text = orig_text;
+        dep_src.m_Path = dep_path.string();
+        dep_src.m_Text = orig_text;
         auto dep = std::make_unique<Unit>();
         dep->source = &dep_src;
         dep->module.name = "dep";
-        dep->origin.read_stat = stat_at_read;
+        dep->origin.m_ReadStat = stat_at_read;
         prog.units.push_back(std::move(dep));
 
         std::vector<WarmUnitStamp> stamps;
@@ -3414,8 +3414,8 @@ int daemon_tests(const fs::path& scratch) {
         // while keeping usable=true, and forces full miss (usable=false) on shipped_std drift.
         {
             Source root_check;
-            root_check.path = root_src.path;
-            root_check.text = "module app;\nimport dep;\nfn main(): i32 { return dep::val(); }\n";
+            root_check.m_Path = root_src.m_Path;
+            root_check.m_Text = "module app;\nimport dep;\nfn main(): i32 { return dep::val(); }\n";
             entry.root_source = std::make_unique<Source>(root_check);
             WarmProgramDiff diff;
             require(DaemonDiffWarmProgram(entry, root_check, size_t{1024} * 1024, 1, diff),
@@ -3482,7 +3482,7 @@ int daemon_tests(const fs::path& scratch) {
                 "daemon-p6b: env overrides must merge forwarded keys and filter AGNI_DAEMON");
 
         // Non-blocking STATUS test against a live in-process daemon_serve server.
-        const std::string unique_bid = fingerprint(
+        const std::string unique_bid = Fingerprint(
             "p6b-nonblock-" +
             std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
         std::promise<void> compile_started;
@@ -4031,7 +4031,7 @@ int std_snapshot_tests(const fs::path& scratch) {
         std_u->module = Parse(*std_u->source, tokens);
         std_u->module.name = "std.sample";
         std_u->shipped_std = true;
-        std_u->origin.read_stat = QueryFileStat(canon_file);
+        std_u->origin.m_ReadStat = QueryFileStat(canon_file);
         prog.units.push_back(std::move(std_u));
     }
     prog.order.push_back(1);
@@ -4066,7 +4066,7 @@ int std_snapshot_tests(const fs::path& scratch) {
         StdSnapshotUnitFixups out_fixups;
         require(snap_a->DecodeUnit(0, canon_file, out_src, out_mod, out_inactive, out_fixups),
                 "std-snapshot: decode_unit failed");
-        require(out_src.text == src_text, "std-snapshot: decoded source text mismatch");
+        require(out_src.m_Text == src_text, "std-snapshot: decoded source text mismatch");
         require(out_mod.name == "std.sample" && out_mod.functions.size() == 6 &&
                     out_mod.functions[0].name == "add",
                 "std-snapshot: decoded module AST mismatch");
@@ -4081,7 +4081,7 @@ int std_snapshot_tests(const fs::path& scratch) {
             const auto offset = src_text.find(i == 5 ? "value: T?;" : "val: T;");
             require(params.size() == 1 && params[0].requires_value &&
                         params[0].requires_value->kind == kind &&
-                        params[0].requires_value->span.start == offset,
+                        params[0].requires_value->span.m_Start == offset,
                     "std-snapshot: lost value requirement or field location");
             require(std::ranges::any_of(out_fixups.value_requirements,
                                         [&](const auto& ref) {
@@ -4144,7 +4144,7 @@ int std_snapshot_tests(const fs::path& scratch) {
             .Update(std::string_view(out.data(), 16))
             .Update(std::string_view(out.data() + kStdSnapshotHeaderBytes, payload.size()));
         const Digest mac = h.GetDigest();
-        std::memcpy(out.data() + 16, mac.data(), kHashSize);
+        std::memcpy(out.data() + 16, mac.data(), k_HashSize);
         return out;
     };
     auto append_u32 = [](std::string& dst, uint32_t v) {
@@ -4168,8 +4168,8 @@ int std_snapshot_tests(const fs::path& scratch) {
     //    Counts & raw_str lengths use LEB128 `varu` matching `BinWriter::varu`.
     {
         std::string payload;
-        payload.append(reinterpret_cast<const char*>(ctx_digest.data()), kHashSize);
-        payload.append(kHashSize, '\0');                                       // manifest_digest
+        payload.append(reinterpret_cast<const char*>(ctx_digest.data()), k_HashSize);
+        payload.append(k_HashSize, '\0');                                       // manifest_digest
         append_u32(payload, static_cast<uint32_t>(kStdSnapshotHeaderBytes)); // prog_offset
         append_u32(payload, 0);                                                // prog_size
         append_varu(payload, 0xFFFFFFFFu); // forged huge unit_count (> kStdSnapshotMaxUnits)
@@ -4178,8 +4178,8 @@ int std_snapshot_tests(const fs::path& scratch) {
     }
     {
         std::string payload;
-        payload.append(reinterpret_cast<const char*>(ctx_digest.data()), kHashSize);
-        payload.append(kHashSize, '\0');
+        payload.append(reinterpret_cast<const char*>(ctx_digest.data()), k_HashSize);
+        payload.append(k_HashSize, '\0');
         append_u32(payload, static_cast<uint32_t>(kStdSnapshotHeaderBytes));
         append_u32(payload, 0);
         append_varu(payload, kStdSnapshotMaxUnits + 10); // > max_units
@@ -4189,8 +4189,8 @@ int std_snapshot_tests(const fs::path& scratch) {
     {
         // unit_count <= max_units (500) but exceeds remaining() / 32 on a tiny payload.
         std::string payload;
-        payload.append(reinterpret_cast<const char*>(ctx_digest.data()), kHashSize);
-        payload.append(kHashSize, '\0');
+        payload.append(reinterpret_cast<const char*>(ctx_digest.data()), k_HashSize);
+        payload.append(k_HashSize, '\0');
         append_u32(payload, static_cast<uint32_t>(kStdSnapshotHeaderBytes));
         append_u32(payload, 0);
         append_varu(payload, 500);
@@ -4201,8 +4201,8 @@ int std_snapshot_tests(const fs::path& scratch) {
     {
         // Forged 1 unit whose dep_modules count is 0x7FFFFFFF (valid MAC, tiny payload).
         std::string payload;
-        payload.append(reinterpret_cast<const char*>(ctx_digest.data()), kHashSize);
-        payload.append(kHashSize, '\0');
+        payload.append(reinterpret_cast<const char*>(ctx_digest.data()), k_HashSize);
+        payload.append(k_HashSize, '\0');
         append_u32(payload, static_cast<uint32_t>(kStdSnapshotHeaderBytes));
         append_u32(payload, 0);
         append_varu(payload, 1); // unit_count = 1
@@ -4213,7 +4213,7 @@ int std_snapshot_tests(const fs::path& scratch) {
         append_raw_str("std.sample");
         append_raw_str("std/sample.agni");
         append_raw_str("");
-        payload.append(kHashSize, '\0');     // source_blake3
+        payload.append(k_HashSize, '\0');     // source_blake3
         payload.append(size_t{7} * 8, '\0'); // 6 stat fields + stored_at_ns
         append_varu(payload, 0x7FFFFFFFu);   // forged huge dep_count
         require(!ParseStdSnapshot(secret, ctx_digest, sign_forged(payload)).has_value(),
@@ -4352,9 +4352,9 @@ int std_snapshot_async_tests(const fs::path& scratch) {
         check(p, true);
         // A hydrated role must point into this Program, just like a fresh declaration.
         require(p.lang_enum(LangItem::Poll) ==
-                        p.enumerations->at(lang_item_spec(LangItem::Poll).path) &&
+                        p.enumerations->at(LangItemSpec(LangItem::Poll).m_Path) &&
                     p.lang_struct(LangItem::Context) ==
-                        p.structures->at(lang_item_spec(LangItem::Context).path),
+                        p.structures->at(LangItemSpec(LangItem::Context).m_Path),
                 "std-snapshot-async: task roles lost their declaration identity");
         bool saw_builtin = false;
         for (const auto& unit : p.units) {
@@ -4374,15 +4374,15 @@ int std_snapshot_async_tests(const fs::path& scratch) {
         }
         require(saw_builtin, "std-snapshot-async: expected shipped builtin declarations");
         for (const auto id : {LangItem::StringView, LangItem::CStr, LangItem::WStr}) {
-            const auto& spec = lang_item_spec(id);
-            Type bare{spec.path};
+            const auto& spec = LangItemSpec(id);
+            Type bare{spec.m_Path};
             require(!bare.string_view() && !bare.c_string(),
                     "literal roles: unresolved path conferred a role");
             bare.traits = std::make_shared<TypeTraits>();
             require(!bare.string_view() && !bare.c_string(),
                     "literal roles: unrelated traits conferred a role");
             const auto* declaration = p.lang_struct(id);
-            require(declaration && declaration->type.literal_role() == spec.literal &&
+            require(declaration && declaration->type.literal_role() == spec.m_Literal &&
                         declaration->type.string_view() == (id == LangItem::StringView) &&
                         declaration->type.c_string() == (id != LangItem::StringView),
                     "literal roles: declaration lost its role");
@@ -4391,10 +4391,10 @@ int std_snapshot_async_tests(const fs::path& scratch) {
         check_borrows(p, work);
         async_transform(p);
         for (const auto& u : p.units) {
-            require(u->source->diagnostics.empty(),
+            require(u->source->m_Diagnostics.empty(),
                     "std-snapshot-async: diagnostics in " + u->module.name + ": " +
-                        (u->source->diagnostics.empty() ? std::string()
-                                                        : u->source->diagnostics[0].message));
+                        (u->source->m_Diagnostics.empty() ? std::string()
+                                                        : u->source->m_Diagnostics[0].m_Message));
         }
     };
     Program prog = load(nullptr);
@@ -4766,7 +4766,7 @@ int std_snapshot_async_tests(const fs::path& scratch) {
             .Update(std::string_view(old.data() + kStdSnapshotHeaderBytes,
                                      old.size() - kStdSnapshotHeaderBytes));
         const Digest mac = h.GetDigest();
-        std::memcpy(old.data() + 16, mac.data(), kHashSize);
+        std::memcpy(old.data() + 16, mac.data(), k_HashSize);
         require(!ParseStdSnapshot(secret, ctx, std::move(old)).has_value(),
                 "std-snapshot-async: version " + std::to_string(v) + " snapshot accepted");
     }

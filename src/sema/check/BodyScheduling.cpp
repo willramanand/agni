@@ -96,7 +96,7 @@ bool Checker::run_single_body_serial(Function& f, bool focused) {
         return true; // L5.3 Part 2: declaration-only std body left unparsed
     }
     if (focused && !f.const_fn &&
-        !(f.body && f.body->span.start <= *program.resolutions->probe_focus &&
+        !(f.body && f.body->span.m_Start <= *program.resolutions->probe_focus &&
           *program.resolutions->probe_focus <= f.body->span.end)) {
         ++program.resolutions->probe_bodies_skipped;
         return true;
@@ -108,7 +108,7 @@ bool Checker::run_single_body_serial(Function& f, bool focused) {
     }
     const uint64_t reg_start = plain ? registry_effect_mark(program) : 0;
     const uint64_t fx_start = plain ? program.body_effects : 0;
-    const auto reports = s.diagnostics.size() + s.warnings.size();
+    const auto reports = s.m_Diagnostics.size() + s.m_Warnings.size();
     struct PlainBodyScope {
         BodySummaries* summaries = nullptr;
         PlainBodyScope(BodySummaries* bs, bool active, const std::string& fn_link) {
@@ -148,11 +148,11 @@ bool Checker::run_single_body_serial(Function& f, bool focused) {
     if (plain && summaries->current < summaries->tainted.size()) {
         const uint64_t reg_delta = registry_effect_mark(program) - reg_start;
         const uint64_t non_replayable = program.body_effects - fx_start;
-        const size_t report_delta = (s.diagnostics.size() + s.warnings.size()) - reports;
+        const size_t report_delta = (s.m_Diagnostics.size() + s.m_Warnings.size()) - reports;
         const bool untracked_registry = (reg_delta != summaries->scope_reg_delta) &&
                                         non_replayable == 0 && report_delta == 0 && checked &&
                                         !summaries->capture_failed;
-        if (untracked_registry && options_.verify_summary_effects) {
+        if (untracked_registry && options_.m_VerifySummaryEffects) {
             std::fprintf(stderr, "internal error: untracked body effect in plain function '%s'\n",
                          f.link_name.c_str());
             std::fflush(stderr);
@@ -602,10 +602,10 @@ WorkerOutcome Checker::run_speculative_worker(Checker& parent, Function& orig,
     }
 
     Source worker_source;
-    worker_source.path = parent.s.path;
-    worker_source.text = parent.s.text;
-    worker_source.line_starts = parent.s.line_starts;
-    worker_source.indexed_size = parent.s.indexed_size;
+    worker_source.m_Path = parent.s.m_Path;
+    worker_source.m_Text = parent.s.m_Text;
+    worker_source.m_LineStarts = parent.s.m_LineStarts;
+    worker_source.m_IndexedSize = parent.s.m_IndexedSize;
 
     // A speculative attempt publishes its local count only with its accepted result.
     uint64_t bodies_checked = 0;
@@ -663,7 +663,7 @@ WorkerOutcome Checker::run_speculative_worker(Checker& parent, Function& orig,
         out.checked =
             worker.recover_nonthrowing(worker_source, [&] { worker.body(*draft); });
     }
-    if (worker.bail_kind() == BailKind::kDeferred) {
+    if (worker.bail_kind() == BailKind::Deferred) {
         br.diagnostics.clear();
         br.warnings.clear();
         br.effects.clear();
@@ -676,8 +676,8 @@ WorkerOutcome Checker::run_speculative_worker(Checker& parent, Function& orig,
         }
         return out;
     }
-    if (worker.bail_kind() == BailKind::kStop ||
-        worker.bail_kind() == BailKind::kCancelled) {
+    if (worker.bail_kind() == BailKind::Stop ||
+        worker.bail_kind() == BailKind::Cancelled) {
         out.stopped = true;
     }
 
@@ -725,12 +725,12 @@ WorkerOutcome Checker::run_speculative_worker(Checker& parent, Function& orig,
     out.self_hits = std::move(worker.default_self_equated_hits);
     out.draft = std::move(draft);
 
-    out.diag_count = worker_source.diagnostics.size();
-    out.warn_count = worker_source.warnings.size();
-    for (auto& d : worker_source.diagnostics) {
+    out.diag_count = worker_source.m_Diagnostics.size();
+    out.warn_count = worker_source.m_Warnings.size();
+    for (auto& d : worker_source.m_Diagnostics) {
         br.RecordDiagnostic(std::move(d));
     }
-    for (auto& w : worker_source.warnings) {
+    for (auto& w : worker_source.m_Warnings) {
         br.RecordWarning(std::move(w));
     }
     return out;
@@ -1169,7 +1169,7 @@ std::expected<void, SummaryStale> Checker::schedule_bodies(
     if (HasThreadBail()) {
         const ThreadBailKind bail = CurrentThreadBail();
         recovery.Stop(bail);
-        if (bail != ThreadBailKind::kCancelled) {
+        if (bail != ThreadBailKind::Cancelled) {
             ClearThreadBail();
         }
         return {};
@@ -1194,7 +1194,7 @@ std::expected<void, SummaryStale> Checker::schedule_bodies(
             const size_t unit_idx = summaries->current;
             auto action = replay->Apply(fx, unit_idx);
             if (HasThreadBail()) {
-                if (CurrentThreadBail() != ThreadBailKind::kCancelled) {
+                if (CurrentThreadBail() != ThreadBailKind::Cancelled) {
                     ClearThreadBail();
                 }
                 return false;
@@ -1204,7 +1204,7 @@ std::expected<void, SummaryStale> Checker::schedule_bodies(
                     checkers[unit_idx]->replay_concrete_generic_call(
                         call->callee, std::move(call->args), call->use, call->callee->span);
                     if (checkers[unit_idx]->aborted()) {
-                        if (checkers[unit_idx]->bail_kind() != ThreadBailKind::kCancelled) {
+                        if (checkers[unit_idx]->bail_kind() != ThreadBailKind::Cancelled) {
                             checkers[unit_idx]->clear_bail();
                         }
                         return false;
@@ -1219,7 +1219,7 @@ std::expected<void, SummaryStale> Checker::schedule_bodies(
                 auto& owner = *owner_.units[op->owner];
                 EnsureAsyncOperation(owner_, owner, *owner.source, *op->target);
                 if (HasThreadBail()) {
-                    if (CurrentThreadBail() != ThreadBailKind::kCancelled) {
+                    if (CurrentThreadBail() != ThreadBailKind::Cancelled) {
                         ClearThreadBail();
                     }
                     return false;
@@ -1252,7 +1252,7 @@ std::expected<void, SummaryStale> Checker::schedule_bodies(
         }
     }
     const bool eligible = !program.navigating && !any_focused && !program.resolutions &&
-                          !thread_scopes_bound();
+                          !ThreadScopesBound();
     const auto body_policy = eligible ? ReadBodyWorkerPolicy() : BodyWorkerPolicy{false, 0};
     const bool allow_parallel = body_policy.Workers(order.size() * 8 + 16) > 1;
     std::vector<BodyTaskKey> planned_tasks;
@@ -1280,20 +1280,20 @@ std::expected<void, SummaryStale> Checker::schedule_bodies(
             }
             checkers[index]->run(executable && index == 0);
             if (checkers[index]->aborted()) {
-                recovery.Stop(SemaBailKind::kStop);
+                recovery.Stop(SemaBailKind::Stop);
                 return {};
             }
             // The next unit's summary key reads its imports' interfaces.
             checkers[index]->check_void_calls();
             if (checkers[index]->aborted()) {
-                recovery.Stop(SemaBailKind::kStop);
+                recovery.Stop(SemaBailKind::Stop);
                 return {};
             }
             CheckResultLayouts(program, unit, ActiveWorkerLayouts());
             if (HasThreadBail()) {
                 const ThreadBailKind bail = CurrentThreadBail();
                 recovery.Stop(bail);
-                if (bail != ThreadBailKind::kCancelled) {
+                if (bail != ThreadBailKind::Cancelled) {
                     ClearThreadBail();
                 }
                 return {};
@@ -1313,8 +1313,8 @@ std::expected<void, SummaryStale> Checker::schedule_bodies(
                 const ScopedUnitVisit visiting(program, program.units[index].get());
                 auto& unit = *program.units[index];
                 const PassStep step(progress, unit.module.name);
-                const size_t diag_start = unit.source->diagnostics.size();
-                const size_t warn_start = unit.source->warnings.size();
+                const size_t diag_start = unit.source->m_Diagnostics.size();
+                const size_t warn_start = unit.source->m_Warnings.size();
                 if (!prepare_unit_bodies(unit, index)) {
                     return std::unexpected(SummaryStale{});
                 }
@@ -1324,7 +1324,7 @@ std::expected<void, SummaryStale> Checker::schedule_bodies(
                 } else {
                     checkers[index]->run_serial_prefix(executable && index == 0);
                     if (checkers[index]->aborted()) {
-                        if (checkers[index]->bail_kind() != ThreadBailKind::kCancelled) {
+                        if (checkers[index]->bail_kind() != ThreadBailKind::Cancelled) {
                             checkers[index]->clear_bail();
                         }
                         prefix_captures[index].stopped = true;
@@ -1466,11 +1466,11 @@ std::expected<void, SummaryStale> Checker::schedule_bodies(
                 if (program.body_summaries) {
                     program.body_summaries->current = index;
                 }
-                const size_t unit_diag_start = unit.source->diagnostics.size();
+                const size_t unit_diag_start = unit.source->m_Diagnostics.size();
                 prefix_captures[index].Restore(*unit.source);
-                adopt_failures(*unit.source, unit_diag_start);
+                AdoptFailures(*unit.source, unit_diag_start);
                 if (prefix_captures[index].stopped) {
-                    recovery.Stop(SemaBailKind::kStop);
+                    recovery.Stop(SemaBailKind::Stop);
                     return {};
                 }
                 if (!prefix_captures[index].entered) {
@@ -1484,7 +1484,7 @@ std::expected<void, SummaryStale> Checker::schedule_bodies(
                             (!keys[slot].is_synthesized || fn.default_body_template)) {
                             (void)checkers[index]->run_single_body_serial(fn, focused);
                             if (checkers[index]->aborted()) {
-                                recovery.Stop(SemaBailKind::kStop);
+                                recovery.Stop(SemaBailKind::Stop);
                                 return {};
                             }
                         }
@@ -1499,49 +1499,49 @@ std::expected<void, SummaryStale> Checker::schedule_bodies(
                         ++total_stats.fallbacks;
                         (void)checkers[index]->run_single_body_serial(fn, focused);
                         if (checkers[index]->aborted()) {
-                            recovery.Stop(SemaBailKind::kStop);
+                            recovery.Stop(SemaBailKind::Stop);
                             return {};
                         }
                         continue;
                     }
-                    const size_t d0 = unit.source->diagnostics.size();
+                    const size_t d0 = unit.source->m_Diagnostics.size();
                     for (auto& d : br.diagnostics) {
-                        unit.source->diagnostics.push_back(std::move(d));
+                        unit.source->m_Diagnostics.push_back(std::move(d));
                     }
                     for (auto& w : br.warnings) {
-                        unit.source->warnings.push_back(std::move(w));
+                        unit.source->m_Warnings.push_back(std::move(w));
                     }
-                    adopt_failures(*unit.source, d0);
+                    AdoptFailures(*unit.source, d0);
                     checkers[index]->commit_worker_outcome(fn, out, br, true);
                     if (out.stopped) {
-                        recovery.Stop(SemaBailKind::kStop);
+                        recovery.Stop(SemaBailKind::Stop);
                         return {};
                     }
-                    if (const size_t limit = error_limit();
-                        limit != 0 && unit.source->diagnostics.size() >= limit) {
-                        if (unit.source->diagnostics.back().code != "E0002") {
-                            FailNonThrowing(*unit.source, "E0002", error_limit_note(limit),
-                                            unit.source->diagnostics.back().span);
+                    if (const size_t limit = ErrorLimit();
+                        limit != 0 && unit.source->m_Diagnostics.size() >= limit) {
+                        if (unit.source->m_Diagnostics.back().m_Code != "E0002") {
+                            FailNonThrowing(*unit.source, "E0002", ErrorLimitNote(limit),
+                                            unit.source->m_Diagnostics.back().m_Span);
                         }
-                        recovery.Stop(SemaBailKind::kStop);
+                        recovery.Stop(SemaBailKind::Stop);
                         return {};
                     }
                 }
                 checkers[index]->run_post_bodies(focused);
                 if (checkers[index]->aborted()) {
-                    recovery.Stop(SemaBailKind::kStop);
+                    recovery.Stop(SemaBailKind::Stop);
                     return {};
                 }
                 checkers[index]->check_void_calls();
                 if (checkers[index]->aborted()) {
-                    recovery.Stop(SemaBailKind::kStop);
+                    recovery.Stop(SemaBailKind::Stop);
                     return {};
                 }
                 CheckResultLayouts(program, unit, ActiveWorkerLayouts());
                 if (HasThreadBail()) {
                     const ThreadBailKind bail = CurrentThreadBail();
                     recovery.Stop(bail);
-                    if (bail != ThreadBailKind::kCancelled) {
+                    if (bail != ThreadBailKind::Cancelled) {
                         ClearThreadBail();
                     }
                     return {};
@@ -1550,7 +1550,7 @@ std::expected<void, SummaryStale> Checker::schedule_bodies(
                     std::max(initial_base_symbol, checkers[index]->Symbols().NextId() + 1);
             }
             if (any_prefix_stopped) {
-                recovery.Stop(SemaBailKind::kStop);
+                recovery.Stop(SemaBailKind::Stop);
                 return {};
             }
         } // for batch : batches
@@ -1574,7 +1574,7 @@ std::expected<void, SummaryStale> Checker::schedule_bodies(
     if (HasThreadBail()) {
         const ThreadBailKind bail = CurrentThreadBail();
         recovery.Stop(bail);
-        if (bail != ThreadBailKind::kCancelled) {
+        if (bail != ThreadBailKind::Cancelled) {
             ClearThreadBail();
         }
         return {};

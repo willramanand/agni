@@ -59,18 +59,18 @@ void TestDeclaration() {
       "missing structural bound");
   ClearThreadBail();
   TryStructuralBound(source, bound, "NoDrop", false);
-  const bool duplicate = CurrentThreadBail() == ThreadBailKind::kStop;
+  const bool duplicate = CurrentThreadBail() == ThreadBailKind::Stop;
   ClearThreadBail();
-  Require(duplicate && source.diagnostics.size() == 1 &&
-              source.diagnostics.front().code == "E0101",
+  Require(duplicate && source.m_Diagnostics.size() == 1 &&
+              source.m_Diagnostics.front().m_Code == "E0101",
           "duplicate bound accepted");
   bound.ref = true;
   ClearThreadBail();
   TryStructuralBound(source, bound, "Owned", false);
-  const bool invalid = CurrentThreadBail() == ThreadBailKind::kStop;
+  const bool invalid = CurrentThreadBail() == ThreadBailKind::Stop;
   ClearThreadBail();
-  Require(invalid && source.diagnostics.size() == 2 &&
-              source.diagnostics.back().code == "E0102",
+  Require(invalid && source.m_Diagnostics.size() == 2 &&
+              source.m_Diagnostics.back().m_Code == "E0102",
           "reference parameter accepted Owned");
 }
 void TestBorrowedInstance() {

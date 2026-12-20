@@ -48,9 +48,9 @@ void TestArithmetic() {
   auto reject = [&](E expr, const char* code) {
     ClearThreadBail();
     FoldLength(program, unit, *expr, nullptr);
-    const bool stopped = CurrentThreadBail() == ThreadBailKind::kStop;
+    const bool stopped = CurrentThreadBail() == ThreadBailKind::Stop;
     ClearThreadBail();
-    Require(stopped && unit.source->diagnostics.back().code == code,
+    Require(stopped && unit.source->m_Diagnostics.back().m_Code == code,
             "wrong length diagnostic");
   };
   reject(Leaf(Expr::Integer, "1__2"), "E0003");
@@ -102,14 +102,14 @@ void TestSubstitution() {
   args[0] = Type{"1"};
   ClearThreadBail();
   SubstituteGeneric(program, function, array, args);
-  const bool rejected = CurrentThreadBail() == ThreadBailKind::kStop;
+  const bool rejected = CurrentThreadBail() == ThreadBailKind::Stop;
   ClearThreadBail();
-  Require(rejected && unit.source->diagnostics.back().code == "E0501",
+  Require(rejected && unit.source->m_Diagnostics.back().m_Code == "E0501",
           "negative instantiated array size accepted");
 }
 void TestConstRange() {
   Source source;
-  source.text = "N";
+  source.m_Text = "N";
   GenericParam p;
   p.name = "N";
   p.const_type = Type{"i8"};
@@ -118,9 +118,9 @@ void TestConstRange() {
           "signed const boundaries changed");
   ClearThreadBail();
   ConstArgRangeCheck(source, p, "Box", 128, {0, 1});
-  const bool rejected = CurrentThreadBail() == ThreadBailKind::kStop;
+  const bool rejected = CurrentThreadBail() == ThreadBailKind::Stop;
   ClearThreadBail();
-  Require(rejected && source.diagnostics.at(0).code == "E0102",
+  Require(rejected && source.m_Diagnostics.at(0).m_Code == "E0102",
           "unrepresentable constant admitted");
 }
 }  // namespace

@@ -14,7 +14,7 @@ void boolean_parameters(const Function& f) {
         if (i - first > 1) {
             const auto& a = f.parameters[first];
             const auto& b = f.parameters[i - 1];
-            suggest(Idiom::ambiguous_boolean_parameters, {a.span.start, b.span.end}, f.span,
+            suggest(Idiom::ambiguous_boolean_parameters, {a.span.m_Start, b.span.end}, f.span,
                     "adjacent public boolean parameters from " + a.name + " to " + b.name +
                         " hide intent at call sites. Consider named modes or options");
         }
@@ -37,25 +37,25 @@ void quality_statement(const Stmt& st, const Stmt* next) {
         return;
     }
     if (st.kind != Stmt::Binding || st.symbol < 0 || !st.expr || st.async_let ||
-        st.destructure_part || st.destructure_end || !scalar_value(st.type) || st.name.empty() ||
-        st.name[0] == '$' || st.name[0] == '_' || st.span.start >= st.expr->span.start) {
+        st.destructure_part || st.destructure_end || !scalar_value(st.type) || st.name.Empty() ||
+        st.name[0] == '$' || st.name[0] == '_' || st.span.m_Start >= st.expr->span.m_Start) {
         return;
     }
-    const Span header{st.span.start, st.expr->span.start};
+    const Span header{st.span.m_Start, st.expr->span.m_Start};
     const auto binding = text_of(source, header);
     if (!binding.starts_with(st.mutable_binding ? "var " : "let ")) {
         return;
     }
     if (st.mutable_binding && enabled(Idiom::unnecessary_mutability)) {
         const auto use = used_symbols.lookup(st.symbol);
-        if (use && !use->needs_mutability && !used_in_inactive_block(st.name.str())) {
-            suggest(Idiom::unnecessary_mutability, {header.start, header.start + 3}, st.span,
-                    "scalar local " + st.name.str() + " is never mutated. Consider let");
+        if (use && !use->needs_mutability && !used_in_inactive_block(st.name.Str())) {
+            suggest(Idiom::unnecessary_mutability, {header.m_Start, header.m_Start + 3}, st.span,
+                    "scalar local " + st.name.Str() + " is never mutated. Consider let");
         }
     }
     if (enabled(Idiom::shadowed_local)) {
         for (const auto& p : enclosing->parameters) {
-            if (p.symbol >= 0 && p.symbol != st.symbol && p.name == st.name.str()) {
+            if (p.symbol >= 0 && p.symbol != st.symbol && p.name == st.name.Str()) {
                 suggest(Idiom::shadowed_local, find_ident_span(source, header, st.name), st.span,
                         "local " + p.name + " hides a parameter", {}, p.span);
                 break;
@@ -66,7 +66,7 @@ void quality_statement(const Stmt& st, const Stmt* next) {
         bound_value(returned(next), st.symbol) && simple_value(*st.expr) &&
         st.type == st.expr->type && st.type == enclosing->result &&
         binding.find(':') == std::string_view::npos &&
-        !comment_in({st.span.start, next->span.end}) && !used_in_inactive_block(st.name.str())) {
+        !comment_in({st.span.m_Start, next->span.end}) && !used_in_inactive_block(st.name.Str())) {
         suggest(Idiom::redundant_binding, st.span, st.span,
                 "consider returning the scalar value directly", {}, next->span);
     }
