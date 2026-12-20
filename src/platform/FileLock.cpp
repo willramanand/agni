@@ -86,7 +86,7 @@ auto FileLock::TryAcquire(const std::filesystem::path& path) -> std::expected<Fi
     {
         return std::unexpected("cannot open cache lock " + path.string());
     }
-    auto attempt = [&](bool wait)
+    const auto k_Attempt = [&](bool wait)
     {
         OVERLAPPED region{};
         const DWORD k_Flags = LOCKFILE_EXCLUSIVE_LOCK | (wait ? 0 : LOCKFILE_FAIL_IMMEDIATELY);
@@ -96,7 +96,7 @@ auto FileLock::TryAcquire(const std::filesystem::path& path) -> std::expected<Fi
         }
         return !wait && GetLastError() == ERROR_LOCK_VIOLATION ? LockAttempt::Busy : LockAttempt::Failed;
     };
-    if (!Acquire(path, attempt))
+    if (!Acquire(path, k_Attempt))
     {
         CloseHandle(file);
         return std::unexpected("cannot lock cache " + path.string());
@@ -112,11 +112,11 @@ auto FileLock::TryAcquire(const std::filesystem::path& path) -> std::expected<Fi
     } while (file < 0 && errno == EINTR);
     if (file < 0)
     {
-        const int open_errno = errno;
+        const int k_OpenErrno = errno;
         return std::unexpected("cannot open cache lock " + path.string() +
-                               (open_errno == ELOOP ? " (it is a symbolic link; remove it)" : ""));
+                               (k_OpenErrno == ELOOP ? " (it is a symbolic link; remove it)" : ""));
     }
-    auto attempt = [&](bool wait)
+    const auto k_Attempt = [&](bool wait)
     {
         int status = 0;
         do
@@ -125,11 +125,11 @@ auto FileLock::TryAcquire(const std::filesystem::path& path) -> std::expected<Fi
         } while (status != 0 && errno == EINTR);
         if (status == 0)
         {
-            return LockAttempt::kLocked;
+            return LockAttempt::Locked;
         }
-        return !wait && errno == EWOULDBLOCK ? LockAttempt::kBusy : LockAttempt::kFailed;
+        return !wait && errno == EWOULDBLOCK ? LockAttempt::Busy : LockAttempt::Failed;
     };
-    if (!Acquire(path, attempt))
+    if (!Acquire(path, k_Attempt))
     {
         ::close(file);
         return std::unexpected("cannot lock cache " + path.string());
@@ -142,7 +142,7 @@ FileLock::FileLock(FileLock&& other) noexcept : m_Handle(other.m_Handle)
 #ifdef _WIN32
     other.m_Handle = nullptr;
 #else
-    other.handle_ = -1;
+    other.m_Handle = -1;
 #endif
 }
 auto FileLock::operator=(FileLock&& other) noexcept -> FileLock&
@@ -161,13 +161,13 @@ auto FileLock::operator=(FileLock&& other) noexcept -> FileLock&
     m_Handle = other.m_Handle;
     other.m_Handle = nullptr;
 #else
-    if (handle_ >= 0)
+    if (m_Handle >= 0)
     {
-        ::flock(handle_, LOCK_UN);
-        ::close(handle_);
+        ::flock(m_Handle, LOCK_UN);
+        ::close(m_Handle);
     }
-    handle_ = other.handle_;
-    other.handle_ = -1;
+    m_Handle = other.m_Handle;
+    other.m_Handle = -1;
 #endif
     return *this;
 }
@@ -181,10 +181,10 @@ FileLock::~FileLock()
         CloseHandle(m_Handle);
     }
 #else
-    if (handle_ >= 0)
+    if (m_Handle >= 0)
     {
-        ::flock(handle_, LOCK_UN);
-        ::close(handle_);
+        ::flock(m_Handle, LOCK_UN);
+        ::close(m_Handle);
     }
 #endif
 }

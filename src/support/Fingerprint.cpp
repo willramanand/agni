@@ -24,9 +24,9 @@ void FnvUpdate(uint64_t& a, uint64_t& b, const char* data, size_t size)
 {
     for (size_t i = 0; i < size; ++i)
     {
-        auto c = static_cast<unsigned char>(data[i]);
-        a = (a ^ c) * 1099511628211ull;
-        b = (b ^ c) * 14029467366897019727ull;
+        const auto k_C = static_cast<unsigned char>(data[i]);
+        a = (a ^ k_C) * 1099511628211ull;
+        b = (b ^ k_C) * 14029467366897019727ull;
     }
 }
 } // namespace
@@ -54,7 +54,7 @@ auto TryFileFingerprint(const std::filesystem::path& path) -> std::expected<std:
         return std::unexpected("cannot read " + path.string());
     }
     Hasher hasher;
-    std::vector<char> buffer(size_t{1} << 16);
+    std::vector<char> buffer(size_t{1} << 16u);
     while (in)
     {
         in.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));

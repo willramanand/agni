@@ -352,7 +352,7 @@ std::expected<void, cp::Error> ProjectPlan::PrepareCompilation(
        (report.graph->root != root &&
         fs::exists(
             fs::symlink_status(report.graph->root / "agni-lint.toml", ec))))) {
-    Agni::LintResolver resolver({}, cp::k_GeneratedSourceTree);
+    Agni::LintResolver resolver({}, Agni::Project::k_GeneratedSourceTree);
     const auto policy = resolver.try_resolve(root / "agni.toml");
     if (!policy) {
       return std::unexpected(

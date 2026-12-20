@@ -1,8 +1,9 @@
 #include "syntax/parser.h"
 
 #include <cstddef>
+#include <cstdio>
+#include <cstdlib>
 #include <sstream>
-#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -26,7 +27,8 @@ namespace {
 
 void Require(bool condition, const char* message) {
   if (!condition) {
-    throw std::runtime_error(message);
+    std::fprintf(stderr, "%s\n", message);
+    std::exit(1);
   }
 }
 

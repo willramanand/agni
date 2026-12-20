@@ -70,13 +70,13 @@ auto Temporary() -> std::expected<File, std::string>
         return std::unexpected("cannot create a temporary tool-output stream");
     }
 #ifndef _WIN32
-    const int fd = fileno(file);
-    if (fd >= 0)
+    const int k_Fd = fileno(file);
+    if (k_Fd >= 0)
     {
-        const int flags = ::fcntl(fd, F_GETFD);
-        if (flags >= 0)
+        const int k_Flags = ::fcntl(k_Fd, F_GETFD);
+        if (k_Flags >= 0)
         {
-            (void)::fcntl(fd, F_SETFD, flags | FD_CLOEXEC);
+            (void)::fcntl(k_Fd, F_SETFD, k_Flags | FD_CLOEXEC);
         }
     }
 #endif
@@ -192,7 +192,8 @@ auto Contents(FILE* file, size_t limit, bool& truncated, bool tail) -> std::expe
         size_t start = k_Line == std::string::npos ? 1 : k_Line + 1;
         if (k_Line == std::string::npos)
         {
-            while (start < result.size() && (static_cast<unsigned char>(result[start]) & 0xC0) == 0x80)
+            while (start < result.size() &&
+                   (static_cast<unsigned>(static_cast<unsigned char>(result[start])) & 0xC0U) == 0x80U)
             {
                 ++start;
             }
@@ -210,7 +211,7 @@ class CaptureReader
 #ifdef _WIN32
     bool m_Owned = false;
 #else
-    off_t offset_ = 0;
+    off_t m_Offset = 0;
 #endif
 
 public:
@@ -228,7 +229,7 @@ public:
         }
 #else
         (void)path;
-        fd_ = descriptor;
+        m_Fd = descriptor;
 #endif
     }
     CaptureReader(const CaptureReader&) = delete;
@@ -257,14 +258,14 @@ public:
 #ifdef _WIN32
             const int k_Count = _read(m_Fd, buffer.data(), static_cast<unsigned>(buffer.size()));
 #else
-            const auto count = ::pread(fd_, buffer.data(), buffer.size(), offset_);
+            const auto k_Count = ::pread(m_Fd, buffer.data(), buffer.size(), m_Offset);
 #endif
             if (k_Count <= 0)
             {
                 return;
             }
 #ifndef _WIN32
-            offset_ += count;
+            m_Offset += k_Count;
 #endif
             watch(std::string_view(buffer.data(), static_cast<size_t>(k_Count)));
         }
@@ -420,8 +421,8 @@ auto QuoteWindowsCommand(const std::vector<std::string>& arguments) -> std::stri
 auto InheritableFileHandle(FILE* file) -> std::expected<HandleGuard, std::string>
 {
     const intptr_t k_Osf = _get_osfhandle(Descriptor(file));
-    // NOLINTNEXTLINE(performance-no-int-to-ptr)
-    auto* const k_Source = reinterpret_cast<HANDLE>(k_Osf);
+    static_assert(sizeof(HANDLE) == sizeof(intptr_t));
+    auto* const k_Source = std::bit_cast<HANDLE>(k_Osf);
     if (k_Osf == -1 || k_Source == INVALID_HANDLE_VALUE)
     {
         return std::unexpected("cannot obtain tool stream handle");
@@ -480,14 +481,14 @@ auto BuildWindowsEnvironment(const std::vector<std::string>* unsetEnvironment,
                 return std::unexpected(wvalue.error());
             }
             dropKeys.push_back(*wname);
-            auto it = std::find_if(updates.begin(), updates.end(),
-                                   [&](const auto& existing)
-                                   {
-                                       return WideIeq(existing.first, *wname);
-                                   });
-            if (it != updates.end())
+            const auto k_It = std::find_if(updates.begin(), updates.end(),
+                                           [&](const auto& existing)
+                                           {
+                                               return WideIeq(existing.first, *wname);
+                                           });
+            if (k_It != updates.end())
             {
-                it->second = std::move(*wvalue);
+                k_It->second = std::move(*wvalue);
             }
             else
             {
@@ -505,13 +506,14 @@ auto BuildWindowsEnvironment(const std::vector<std::string>* unsetEnvironment,
                 FreeEnvironmentStringsW(m_Ptr);
             }
         }
-    } raw{GetEnvironmentStringsW()};
-    if (!raw.m_Ptr)
+    };
+    const EnvStringsGuard k_Raw{GetEnvironmentStringsW()};
+    if (!k_Raw.m_Ptr)
     {
         return std::unexpected("cannot read process environment");
     }
     std::vector<std::wstring> entries;
-    for (const wchar_t* cursor = raw.m_Ptr; *cursor != L'\0';)
+    for (const wchar_t* cursor = k_Raw.m_Ptr; *cursor != L'\0';)
     {
         const size_t k_Len = std::wcslen(cursor);
         std::wstring entry(cursor, k_Len);
@@ -561,55 +563,56 @@ auto BuildWindowsEnvironment(const std::vector<std::string>* unsetEnvironment,
     return block;
 }
 #else
-std::vector<std::string> BuildPosixEnvironment(const std::vector<std::string>* unset_environment,
-                                               const std::vector<std::pair<std::string, std::string>>* set_environment)
+auto BuildPosixEnvironment(const std::vector<std::string>* unsetEnvironment,
+                           const std::vector<std::pair<std::string, std::string>>* setEnvironment)
+    -> std::vector<std::string>
 {
-    std::vector<std::string> drop_keys{"AGNI_REGISTRY_TOKEN", "CRUX_REGISTRY_TOKEN"};
-    if (unset_environment)
+    std::vector<std::string> dropKeys{"AGNI_REGISTRY_TOKEN", "CRUX_REGISTRY_TOKEN"};
+    if (unsetEnvironment)
     {
-        drop_keys.insert(drop_keys.end(), unset_environment->begin(), unset_environment->end());
+        dropKeys.insert(dropKeys.end(), unsetEnvironment->begin(), unsetEnvironment->end());
     }
     std::vector<std::pair<std::string, std::string>> updates;
-    if (set_environment)
+    if (setEnvironment)
     {
-        for (const auto& [name, value] : *set_environment)
+        for (const auto& [k_Name, k_Value] : *setEnvironment)
         {
-            drop_keys.push_back(name);
+            dropKeys.push_back(k_Name);
             bool replaced = false;
             for (auto& existing : updates)
             {
-                if (existing.first == name)
+                if (existing.first == k_Name)
                 {
-                    existing.second = value;
+                    existing.second = k_Value;
                     replaced = true;
                     break;
                 }
             }
             if (!replaced)
             {
-                updates.emplace_back(name, value);
+                updates.emplace_back(k_Name, k_Value);
             }
         }
     }
     std::vector<std::string> entries;
     for (char** cursor = environ; cursor && *cursor; ++cursor)
     {
-        const std::string_view entry(*cursor);
-        const auto eq = entry.find('=');
-        const std::string_view key = eq == std::string_view::npos ? entry : entry.substr(0, eq);
-        const bool dropped = std::any_of(drop_keys.begin(), drop_keys.end(),
-                                         [&](const std::string& k)
-                                         {
-                                             return k == key;
-                                         });
-        if (!dropped)
+        const std::string_view k_Entry(*cursor);
+        const auto k_Eq = k_Entry.find('=');
+        const std::string_view k_Key = k_Eq == std::string_view::npos ? k_Entry : k_Entry.substr(0, k_Eq);
+        const bool k_Dropped = std::any_of(dropKeys.begin(), dropKeys.end(),
+                                           [&](const std::string& k)
+                                           {
+                                               return k == k_Key;
+                                           });
+        if (!k_Dropped)
         {
-            entries.emplace_back(entry);
+            entries.emplace_back(k_Entry);
         }
     }
-    for (const auto& [name, value] : updates)
+    for (const auto& [k_Name, k_Value] : updates)
     {
-        entries.push_back(name + "=" + value);
+        entries.push_back(k_Name + "=" + k_Value);
     }
     return entries;
 }
@@ -817,21 +820,21 @@ auto CaptureImpl(const std::vector<std::string>& arguments, size_t limit, bool t
         argv.push_back(a.c_str());
     }
     argv.push_back(nullptr);
-    std::vector<std::string> env_entries;
+    std::vector<std::string> envEntries;
     std::vector<char*> envp;
-    if (use_custom_env)
+    if (k_UseCustomEnv)
     {
-        env_entries = BuildPosixEnvironment(unset_environment, set_environment);
-        envp.reserve(env_entries.size() + 1);
-        for (auto& entry : env_entries)
+        envEntries = BuildPosixEnvironment(unsetEnvironment, setEnvironment);
+        envp.reserve(envEntries.size() + 1);
+        for (auto& entry : envEntries)
         {
             envp.push_back(entry.data());
         }
         envp.push_back(nullptr);
     }
-    const int out_fd = Descriptor(output->get());
-    const int err_fd = Descriptor(error->get());
-    const int in_fd = source ? Descriptor(source.get()) : -1;
+    const int k_OutFd = Descriptor(output->get());
+    const int k_ErrFd = Descriptor(error->get());
+    const int k_InFd = source ? Descriptor(source.get()) : -1;
     std::fflush(output->get());
     std::fflush(error->get());
     if (source)
@@ -839,25 +842,25 @@ auto CaptureImpl(const std::vector<std::string>& arguments, size_t limit, bool t
         std::fflush(source.get());
     }
     pid_t pid = -1;
-    const auto spawn = [&]
+    const auto k_Spawn = [&]
     {
-        const std::lock_guard<std::mutex> lock(SpawnMutex());
+        const std::lock_guard<std::mutex> k_Lock(SpawnMutex());
         pid = fork();
         if (pid == 0)
         {
-            if (in_fd >= 0 && dup2(in_fd, 0) < 0)
+            if (k_InFd >= 0 && dup2(k_InFd, 0) < 0)
             {
                 _exit(127);
             }
-            if (dup2(out_fd, 1) < 0 || dup2(err_fd, 2) < 0)
+            if (dup2(k_OutFd, 1) < 0 || dup2(k_ErrFd, 2) < 0)
             {
                 _exit(127);
             }
-            if (tune_priority)
+            if (tunePriority)
             {
                 TuneChild(nullptr);
             }
-            if (use_custom_env)
+            if (k_UseCustomEnv)
             {
                 execve(argv[0], const_cast<char* const*>(argv.data()), envp.data());
             }
@@ -868,13 +871,13 @@ auto CaptureImpl(const std::vector<std::string>& arguments, size_t limit, bool t
             _exit(127);
         }
     };
-    if (user_program && !tune_priority)
+    if (userProgram && !tunePriority)
     {
-        RunAtProcessPriority(spawn); // not the lowered nice of a pool worker thread
+        RunAtProcessPriority(k_Spawn); // not the lowered nice of a pool worker thread
     }
     else
     {
-        spawn(); // toolchain child: inherits this thread's (possibly lowered) nice
+        k_Spawn(); // toolchain child: inherits this thread's (possibly lowered) nice
     }
     if (pid < 0)
     {
@@ -884,37 +887,37 @@ auto CaptureImpl(const std::vector<std::string>& arguments, size_t limit, bool t
         std::optional<CaptureWatch> watching;
         if (watch)
         {
-            watching.emplace(out_fd, watched_path, *watch);
+            watching.emplace(k_OutFd, watchedPath, *watch);
         }
-        int wait_status = 0;
-        if (timeout_ms != 0)
+        int waitStatus = 0;
+        if (timeoutMs != 0)
         {
-            const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
+            const auto k_Deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
             for (;;)
             {
-                const auto done = waitpid(pid, &wait_status, WNOHANG);
-                if (done < 0)
+                const auto k_Done = waitpid(pid, &waitStatus, WNOHANG);
+                if (k_Done < 0)
                 {
                     return std::unexpected("waitpid failed");
                 }
-                if (done == pid)
+                if (k_Done == pid)
                 {
                     break;
                 }
-                if (std::chrono::steady_clock::now() >= deadline)
+                if (std::chrono::steady_clock::now() >= k_Deadline)
                 {
                     kill(pid, SIGKILL);
-                    waitpid(pid, &wait_status, 0);
-                    return std::unexpected(arguments[0] + " timed out after " + TimeoutText(timeout_ms));
+                    waitpid(pid, &waitStatus, 0);
+                    return std::unexpected(arguments[0] + " timed out after " + TimeoutText(timeoutMs));
                 }
                 std::this_thread::sleep_for(std::chrono::milliseconds(5));
             }
         }
-        else if (waitpid(pid, &wait_status, 0) < 0)
+        else if (waitpid(pid, &waitStatus, 0) < 0)
         {
             return std::unexpected("waitpid failed");
         }
-        status = WIFEXITED(wait_status) ? WEXITSTATUS(wait_status) : 128 + WTERMSIG(wait_status);
+        status = WIFEXITED(waitStatus) ? WEXITSTATUS(waitStatus) : 128 + WTERMSIG(waitStatus);
     }
 #endif
     ProcessOutput result{status, {}, {}};

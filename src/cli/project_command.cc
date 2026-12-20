@@ -254,7 +254,7 @@ std::expected<int, cp::Error> InspectPolicy(const ProjectOptions& options,
                   "project"));
   }
   Agni::LintResolver resolver(virtual_ws ? fs::path{} : root,
-                              cp::k_GeneratedSourceTree);
+                              Agni::Project::k_GeneratedSourceTree);
   const auto policy = resolver.try_resolve(file);
   if (!policy) {
     return std::unexpected(

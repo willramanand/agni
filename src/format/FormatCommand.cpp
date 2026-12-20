@@ -4,6 +4,7 @@
 #include <array>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <expected>
 #include <filesystem>
 #include <iostream>
@@ -162,56 +163,68 @@ auto Replace(FileEdit& edit) -> std::expected<void, FormatError>
 // The executable owns the argument vector, stdin and engine selection.
 // No pointer passed to Agni outlives this call. Windows OsString uses WTF-8,
 // including unpaired UTF-16 surrogates. Narrow CRT argv would lose them.
+auto BytesToString(const uint8_t* data, size_t len) -> std::string
+{
+    std::string out;
+    if (data == nullptr || len == 0)
+    {
+        return out;
+    }
+    out.resize(len);
+    std::memcpy(out.data(), data, len);
+    return out;
+}
 #ifdef _WIN32
-void AppendWindowsArg(std::string& packed, const wchar_t* arg)
+void AppendWindowsArg(std::vector<uint8_t>& packed, const wchar_t* arg)
 {
     for (; *arg; ++arg)
     {
         uint32_t c = *arg;
-        if (c >= 0xd800 && c <= 0xdbff && arg[1] >= 0xdc00 && arg[1] <= 0xdfff)
+        if (c >= 0xd800u && c <= 0xdbffu && arg[1] >= 0xdc00u && arg[1] <= 0xdfffu)
         {
-            c = 0x10000u + ((c - 0xd800u) << 10) + (arg[1] - 0xdc00u);
+            c = 0x10000u + ((c - 0xd800u) << 10u) + (arg[1] - 0xdc00u);
             ++arg;
         }
-        if (c < 0x80)
+        if (c < 0x80u)
         {
-            packed.push_back(static_cast<char>(c));
+            packed.push_back(static_cast<uint8_t>(c));
             continue;
         }
-        if (c < 0x800)
+        if (c < 0x800u)
         {
-            packed.push_back(static_cast<char>(0xc0u | (c >> 6)));
+            packed.push_back(static_cast<uint8_t>(0xc0u | (c >> 6u)));
         }
         else
         {
-            if (c < 0x10000)
+            if (c < 0x10000u)
             {
-                packed.push_back(static_cast<char>(0xe0u | (c >> 12)));
+                packed.push_back(static_cast<uint8_t>(0xe0u | (c >> 12u)));
             }
             else
             {
-                packed.push_back(static_cast<char>(0xf0u | (c >> 18)));
-                packed.push_back(static_cast<char>(0x80u | ((c >> 12) & 63)));
+                packed.push_back(static_cast<uint8_t>(0xf0u | (c >> 18u)));
+                packed.push_back(static_cast<uint8_t>(0x80u | ((c >> 12u) & 63u)));
             }
-            packed.push_back(static_cast<char>(0x80u | ((c >> 6) & 63)));
+            packed.push_back(static_cast<uint8_t>(0x80u | ((c >> 6u) & 63u)));
         }
-        packed.push_back(static_cast<char>(0x80u | (c & 63)));
+        packed.push_back(static_cast<uint8_t>(0x80u | (c & 63u)));
     }
-    packed.push_back('\0');
+    packed.push_back(0);
 }
 #endif
 
-auto RunAgniFormatter(int argc, char** argv, const std::string* standardInput) -> std::expected<int, FormatError>
+auto RunAgniFormatter(int argc, const char* const* argv, const std::string* standardInput)
+    -> std::expected<int, FormatError>
 {
-    std::string packed;
+    std::vector<uint8_t> packed;
 #ifdef _WIN32
     int count = 0;
     auto* args = CommandLineToArgvW(GetCommandLineW(), &count);
-    auto freeArgs = [](wchar_t** p)
+    const auto k_FreeArgs = [](wchar_t** p)
     {
-        LocalFree(reinterpret_cast<HLOCAL>(p));
+        LocalFree(static_cast<HLOCAL>(p));
     };
-    std::unique_ptr<wchar_t*, decltype(freeArgs)> release(args, freeArgs);
+    const std::unique_ptr<wchar_t*, decltype(k_FreeArgs)> k_Release(args, k_FreeArgs);
     if (!args || count != argc + 1 || std::wstring_view(args[1]) != L"fmt")
     {
         return std::unexpected(FormatError("FMT0002", "cannot read native formatter arguments"));
@@ -229,19 +242,39 @@ auto RunAgniFormatter(int argc, char** argv, const std::string* standardInput) -
     }
     for (int i = 0; i < argc; ++i)
     {
-        packed.append(argv[i]);
-        packed.push_back('\0');
+        const std::string_view k_Arg{argv[i]};
+        for (const char k_Ch : k_Arg)
+        {
+            packed.push_back(static_cast<uint8_t>(static_cast<unsigned char>(k_Ch)));
+        }
+        packed.push_back(0);
     }
 #endif
-    const auto* data = standardInput ? reinterpret_cast<const uint8_t*>(standardInput->c_str()) : nullptr;
-    return agni_fmt_run(reinterpret_cast<const uint8_t*>(packed.data()), packed.size(), data,
-                        standardInput ? standardInput->size() : 0);
+    std::vector<uint8_t> inputBytes;
+    const uint8_t* data = nullptr;
+    size_t inputSize = 0;
+    if (standardInput != nullptr)
+    {
+        inputSize = standardInput->size();
+        if (inputSize > 0)
+        {
+            inputBytes.resize(inputSize);
+            std::memcpy(inputBytes.data(), standardInput->data(), inputSize);
+            data = inputBytes.data();
+        }
+        else
+        {
+            static constexpr uint8_t k_Empty = 0;
+            data = &k_Empty;
+        }
+    }
+    return agni_fmt_run(packed.data(), packed.size(), data, inputSize);
 }
 
 auto Input() -> std::expected<std::string, FormatError>
 {
     std::string text;
-    std::array<char, 8192> buffer;
+    std::array<char, 8192> buffer{};
     while (std::cin)
     {
         std::cin.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
@@ -264,7 +297,7 @@ auto Input() -> std::expected<std::string, FormatError>
 // (MetadataSizeLimit). Each path must be UTF-8 without NUL bytes (a NUL would
 // silently cut the path at the OS boundary; invalid UTF-8 has no portable path
 // spelling): such a line is refused as FMT0001 naming `@LIST:LINE`.
-std::expected<std::vector<Fs::path>, FormatError> ResponseFile(const std::string& name)
+auto ResponseFile(const std::string& name) -> std::expected<std::vector<Fs::path>, FormatError>
 {
     if (name.empty())
     {
@@ -285,11 +318,12 @@ std::expected<std::vector<Fs::path>, FormatError> ResponseFile(const std::string
         text.remove_prefix(3);
     }
     std::vector<Fs::path> paths;
+    std::vector<unsigned char> lineBytes;
     for (size_t number = 1; !text.empty(); ++number)
     {
-        const auto end = text.find('\n');
-        auto line = text.substr(0, end);
-        text.remove_prefix(end == std::string_view::npos ? text.size() : end + 1);
+        const auto k_End = text.find('\n');
+        auto line = text.substr(0, k_End);
+        text.remove_prefix(k_End == std::string_view::npos ? text.size() : k_End + 1);
         if (line.ends_with('\r'))
         {
             line.remove_suffix(1);
@@ -303,8 +337,9 @@ std::expected<std::vector<Fs::path>, FormatError> ResponseFile(const std::string
         {
             return std::unexpected(FormatError("FMT0001", k_Where + "path contains a NUL byte"));
         }
-        const auto* bytes = reinterpret_cast<const unsigned char*>(line.data());
-        if (!crux_utf8_validate(bytes, line.size()).valid)
+        lineBytes.resize(line.size());
+        std::memcpy(lineBytes.data(), line.data(), line.size());
+        if (!crux_utf8_validate(lineBytes.data(), lineBytes.size()).valid)
         {
             return std::unexpected(FormatError("FMT0001", k_Where + "path is not valid UTF-8"));
         }
@@ -316,7 +351,7 @@ void Report(int code, bool check, const std::vector<FileEdit>& files, const std:
             const std::string& message = {}, const std::vector<Diagnostic>& syntaxDiagnostics = {},
             bool stdinMode = false)
 {
-    std::cout << "{\"schema_version\":\"1.0\",\"component\":" << Agni::Support::JsonString(std::string(k_ToolName))
+    std::cout << "{\"schema_version\":\"1.0\",\"component\":" << Agni::Support::JsonString(k_ToolName)
               << ",\"tool_version\":"
                  "\"" CRUX_COMPILER_VERSION "\",\"command\":\"fmt\",\"status\":"
               << Agni::Support::JsonString(code == 0   ? "success"
@@ -364,12 +399,12 @@ void Report(int code, bool check, const std::vector<FileEdit>& files, const std:
 } // namespace
 // Called synchronously before any edit. Reuse the parser's locations on the
 // exact rejected bytes. Do not reopen the file, re-read stdin or apply edits.
+// NOLINTNEXTLINE(readability-identifier-naming) -- Exported C ABI callback for bootstrapped agni_fmt.
 extern "C" void agni_fmt_refused(const uint8_t* name, size_t nameLen, const uint8_t* data, size_t len,
                                  uint32_t reason) noexcept
 {
     std::cerr << "FMT0003: source cannot be formatted safely; no edits applied\n";
-    const std::string k_Path =
-        name ? std::string(reinterpret_cast<const char*>(name), nameLen) : std::string("<input>");
+    const std::string k_Path = name ? BytesToString(name, nameLen) : std::string("<input>");
     if (reason == 5)
     {
         std::cerr << k_Path << ":1:1: E0002: formatter interpolation nesting limit exceeded\n";
@@ -387,7 +422,7 @@ extern "C" void agni_fmt_refused(const uint8_t* name, size_t nameLen, const uint
     }
     if (reason == 1)
     {
-        Source source{k_Path, data ? std::string(reinterpret_cast<const char*>(data), len) : std::string(), {}};
+        Source source{k_Path, data ? BytesToString(data, len) : std::string(), {}};
         Module unused;
         if (!TryValidateLexParse(source, nullptr, {}, unused) && source.m_Diagnostics.empty())
         {
@@ -423,7 +458,8 @@ auto RunFormatter(int argc, char** argv) -> int
     bool json = false;
     bool check = false;
     bool stdinMode = false;
-    Fs::path stdinPath, config;
+    Fs::path stdinPath;
+    Fs::path config;
     // Explicit lists remain operands even when they contain no paths.
     // Only an omitted operand selects the current package.
     bool hasOperand = false;
@@ -437,7 +473,7 @@ auto RunFormatter(int argc, char** argv) -> int
             json = true;
         }
     }
-    auto fail = [&](const FormatError& error) -> int
+    const auto k_Fail = [&](const FormatError& error) -> int
     {
         if (json)
         {
@@ -461,13 +497,13 @@ auto RunFormatter(int argc, char** argv) -> int
 #ifdef _WIN32
     if (_setmode(_fileno(stdin), _O_BINARY) == -1 || _setmode(_fileno(stdout), _O_BINARY) == -1)
     {
-        return fail(FormatError("FMT0002", "cannot enable byte-preserving standard streams"));
+        return k_Fail(FormatError("FMT0002", "cannot enable byte-preserving standard streams"));
     }
 #endif
     for (int i = 1; i < argc; ++i)
     {
         const std::string k_Argument = argv[i];
-        auto value = [&]() -> std::expected<std::string, FormatError>
+        const auto k_Value = [&]() -> std::expected<std::string, FormatError>
         {
             if (i + 1 == argc)
             {
@@ -485,32 +521,32 @@ auto RunFormatter(int argc, char** argv) -> int
         }
         else if (k_Argument == "--stdin-filepath")
         {
-            const auto k_Next = value();
+            const auto k_Next = k_Value();
             if (!k_Next)
             {
-                return fail(k_Next.error());
+                return k_Fail(k_Next.error());
             }
             stdinPath = *k_Next;
         }
         else if (k_Argument == "--config")
         {
-            const auto k_Next = value();
+            const auto k_Next = k_Value();
             if (!k_Next)
             {
-                return fail(k_Next.error());
+                return k_Fail(k_Next.error());
             }
             config = *k_Next;
         }
         else if (k_Argument == "--format")
         {
-            const auto k_Format = value();
+            const auto k_Format = k_Value();
             if (!k_Format)
             {
-                return fail(k_Format.error());
+                return k_Fail(k_Format.error());
             }
             if (*k_Format != "human" && *k_Format != "json")
             {
-                return fail(FormatError("FMT0001", "format must be human or json"));
+                return k_Fail(FormatError("FMT0001", "format must be human or json"));
             }
             json = *k_Format == "json";
         }
@@ -537,7 +573,7 @@ auto RunFormatter(int argc, char** argv) -> int
         }
         else if (k_Argument.starts_with('-'))
         {
-            return fail(FormatError("FMT0001", "unknown formatter option: " + k_Argument));
+            return k_Fail(FormatError("FMT0001", "unknown formatter option: " + k_Argument));
         }
         else if (k_Argument.starts_with('@'))
         {
@@ -545,7 +581,7 @@ auto RunFormatter(int argc, char** argv) -> int
             auto listed = ResponseFile(k_Argument.substr(1));
             if (!listed)
             {
-                return fail(listed.error());
+                return k_Fail(listed.error());
             }
             for (auto& path : *listed)
             {
@@ -560,8 +596,8 @@ auto RunFormatter(int argc, char** argv) -> int
     }
     if ((stdinMode && (hasOperand || stdinPath.empty())) || (!stdinMode && !stdinPath.empty()))
     {
-        return fail(FormatError("FMT0001", "provide files, directories or @FILE lists, or --stdin "
-                                           "--stdin-filepath PATH without file arguments"));
+        return k_Fail(FormatError("FMT0001", "provide files, directories or @FILE lists, or --stdin "
+                                             "--stdin-filepath PATH without file arguments"));
     }
     std::optional<std::string> standardInput;
     if (stdinMode)
@@ -569,7 +605,7 @@ auto RunFormatter(int argc, char** argv) -> int
         auto input = Input();
         if (!input)
         {
-            return fail(input.error());
+            return k_Fail(input.error());
         }
         standardInput = std::move(*input);
     }
@@ -578,19 +614,19 @@ auto RunFormatter(int argc, char** argv) -> int
     const auto k_EngineEnv = TryAgniEnv("FMT_ENGINE");
     if (!k_EngineEnv)
     {
-        return fail(FormatError("FMT0001", k_EngineEnv.error()));
+        return k_Fail(FormatError("FMT0001", k_EngineEnv.error()));
     }
     const std::string k_Engine = k_EngineEnv->value_or("");
     if (!k_Engine.empty() && k_Engine != "agni" && k_Engine != "cxx")
     {
-        return fail(FormatError("FMT0001", "AGNI_FMT_ENGINE must be agni or cxx"));
+        return k_Fail(FormatError("FMT0001", "AGNI_FMT_ENGINE must be agni or cxx"));
     }
     if (!json && (stdinMode || hasOperand) && k_Engine != "cxx")
     {
         const auto k_Result = RunAgniFormatter(argc, argv, standardInput ? &*standardInput : nullptr);
         if (!k_Result)
         {
-            return fail(k_Result.error());
+            return k_Fail(k_Result.error());
         }
         return *k_Result;
     }
@@ -608,27 +644,27 @@ auto RunFormatter(int argc, char** argv) -> int
         const auto k_Cwd = Fs::current_path(ec);
         if (ec)
         {
-            return fail(FormatError("FMT0002", ec.message()));
+            return k_Fail(FormatError("FMT0002", ec.message()));
         }
         auto sources = project::TryDiscoverPackageSources(k_Cwd);
         if (!sources)
         {
             if (sources.error().is_project_error)
             {
-                return fail(FormatError("FMT0001", sources.error().message +
-                                                       "; outside a package, name files, directories "
-                                                       "or @FILE lists"));
+                return k_Fail(FormatError("FMT0001", sources.error().message +
+                                                         "; outside a package, name files, directories "
+                                                         "or @FILE lists"));
             }
-            return fail(FormatError("FMT0002", sources.error().message));
+            return k_Fail(FormatError("FMT0002", sources.error().message));
         }
-        LintResolver policies({}, project::k_GeneratedSourceTree);
+        LintResolver policies({}, Project::k_GeneratedSourceTree);
         for (auto& source : *sources)
         {
             // An implicit package-wide write must preserve generated receipts.
             const auto k_Policy = policies.try_resolve(source);
             if (!k_Policy)
             {
-                return fail(FormatError("FMT0002", k_Policy.error()));
+                return k_Fail(FormatError("FMT0002", k_Policy.error()));
             }
             if (!(*k_Policy)->generated)
             {
@@ -646,7 +682,7 @@ auto RunFormatter(int argc, char** argv) -> int
                 auto sources = project::TryDirectorySources(operand);
                 if (!sources)
                 {
-                    return fail(FormatError("FMT0002", sources.error()));
+                    return k_Fail(FormatError("FMT0002", sources.error()));
                 }
                 for (auto& source : *sources)
                 {
@@ -655,7 +691,7 @@ auto RunFormatter(int argc, char** argv) -> int
             }
             else if (ec && ec != std::errc::no_such_file_or_directory && ec != std::errc::not_a_directory)
             {
-                return fail(FormatError("FMT0002", ec.message()));
+                return k_Fail(FormatError("FMT0002", ec.message()));
             }
             else
             {
@@ -671,36 +707,36 @@ auto RunFormatter(int argc, char** argv) -> int
         const auto k_Abs = Fs::absolute(k_Path, ec);
         if (ec)
         {
-            return fail(FormatError("FMT0002", ec.message()));
+            return k_Fail(FormatError("FMT0002", ec.message()));
         }
         edit.m_Logical = k_Abs.lexically_normal();
         const auto k_LogicalText = DisplayFormatPath(edit.m_Logical);
         if (!k_LogicalText)
         {
-            return fail(k_LogicalText.error());
+            return k_Fail(k_LogicalText.error());
         }
         if (!stdinMode)
         {
             const bool k_IsFile = Fs::is_regular_file(edit.m_Logical, ec);
             if (ec && ec != std::errc::no_such_file_or_directory && ec != std::errc::not_a_directory)
             {
-                return fail(FormatError("FMT0002", ec.message()));
+                return k_Fail(FormatError("FMT0002", ec.message()));
             }
             if (!k_IsFile)
             {
-                return fail(FormatError("FMT0002", "source is not a file: " + *k_LogicalText));
+                return k_Fail(FormatError("FMT0002", "source is not a file: " + *k_LogicalText));
             }
             edit.m_Target = Fs::canonical(edit.m_Logical, ec);
             if (ec)
             {
-                return fail(FormatError("FMT0002", ec.message()));
+                return k_Fail(FormatError("FMT0002", ec.message()));
             }
             const auto [k_Seen, k_Added] = targets.emplace(edit.m_Target, k_ExplicitFile);
             if (!k_Added)
             {
                 if (k_ExplicitFile && k_Seen->second)
                 {
-                    return fail(FormatError("FMT0001", "duplicate formatter target: " + edit.m_Logical.string()));
+                    return k_Fail(FormatError("FMT0001", "duplicate formatter target: " + edit.m_Logical.string()));
                 }
                 k_Seen->second = k_Seen->second || k_ExplicitFile;
                 continue;
@@ -709,12 +745,12 @@ auto RunFormatter(int argc, char** argv) -> int
         auto configuration = ReadFormatConfiguration(edit.m_Logical, config);
         if (!configuration)
         {
-            return fail(configuration.error());
+            return k_Fail(configuration.error());
         }
         edit.m_Config = configuration->m_Path;
         if (const auto k_ConfigText = DisplayFormatPath(edit.m_Config); !k_ConfigText)
         {
-            return fail(k_ConfigText.error());
+            return k_Fail(k_ConfigText.error());
         }
         if (stdinMode)
         {
@@ -725,7 +761,7 @@ auto RunFormatter(int argc, char** argv) -> int
             auto original = SourceText(edit);
             if (!original)
             {
-                return fail(original.error());
+                return k_Fail(original.error());
             }
             edit.m_Original = std::move(*original);
         }
@@ -737,7 +773,7 @@ auto RunFormatter(int argc, char** argv) -> int
             {
                 diagnostics = std::move(source.m_Diagnostics);
             }
-            return fail(formatted.error());
+            return k_Fail(formatted.error());
         }
         edit.m_Formatted = std::move(*formatted);
         edits.push_back(std::move(edit));
@@ -754,7 +790,7 @@ auto RunFormatter(int argc, char** argv) -> int
         {
             if (!Unchanged(edit))
             {
-                return fail(
+                return k_Fail(
                     FormatError("FMT0002", "source changed during formatting; retry: " + edit.m_Logical.string()));
             }
         }
@@ -764,7 +800,7 @@ auto RunFormatter(int argc, char** argv) -> int
             {
                 if (const auto k_Replaced = Replace(edit); !k_Replaced)
                 {
-                    return fail(k_Replaced.error());
+                    return k_Fail(k_Replaced.error());
                 }
             }
         }

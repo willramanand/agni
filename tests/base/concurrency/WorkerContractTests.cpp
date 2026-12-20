@@ -53,9 +53,7 @@ auto NestedTasks(bool fallback) -> bool
                                 });
     return completed == 4;
 }
-} // namespace
-
-auto main(int argc, char** argv) -> int
+auto RunWorkerContractTests(int argc, char* const* argv) -> int
 {
     if (argc != 2)
     {
@@ -110,4 +108,12 @@ auto main(int argc, char** argv) -> int
         Agni::CrashFatalError("a\nb");
     }
     return 2;
+}
+
+} // namespace
+
+// NOLINTNEXTLINE(misc-const-correctness) -- Standard C++ main signature requires char**.
+auto main(int argc, char** argv) -> int
+{
+    return RunWorkerContractTests(argc, argv);
 }

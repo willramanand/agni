@@ -35,32 +35,48 @@ namespace
 // The active guard's envelope; read by the handlers only. Atomic (lock-free, so
 // a signal handler may load it) so a handler never sees a torn or reordered
 // pointer while a guard is entered or left.
-std::atomic<const CrashEnvelope*> g_Active{nullptr};
+auto ActiveEnvelope() noexcept -> std::atomic<const CrashEnvelope*>&
+{
+    static constinit std::atomic<const CrashEnvelope*> active{nullptr};
+    return active;
+}
 static_assert(std::atomic<const CrashEnvelope*>::is_always_lock_free,
               "the crash handlers read the active envelope from a signal handler");
 // Set once by the first fault (crash or LLVM fatal error) of the process: that
 // thread writes the report and ends the process; any later one parks (P1c 13:
 // CGUs fault on worker threads).
-std::atomic<bool> g_Claimed{false};
+auto ClaimedFlag() noexcept -> std::atomic<bool>&
+{
+    static constinit std::atomic<bool> claimed{false};
+    return claimed;
+}
 static_assert(std::atomic<bool>::is_always_lock_free, "the crash handlers claim the report from a signal handler");
 // Whether the calling thread is under the active guard (its constructor's
 // thread, or inside a ThreadScope). Read by the handlers: static TLS on POSIX
 // (initial-exec, no lazy allocation in a signal handler).
+auto GuardedFlag() noexcept -> bool&
+{
 #ifdef _WIN32
-thread_local bool g_Guarded = false;
+    static constinit thread_local bool guarded = false;
 #else
-[[gnu::tls_model("initial-exec")]]
-thread_local bool guarded = false;
+    [[gnu::tls_model("initial-exec")]]
+    static constinit thread_local bool guarded = false;
 #endif
+    return guarded;
+}
 // Whether the calling thread claimed the report (ClaimReport): a fault while
 // it writes the report re-enters a handler on this thread, which must end the
 // process, not park.
+auto ReportingFlag() noexcept -> bool&
+{
 #ifdef _WIN32
-thread_local bool g_Reporting = false;
+    static constinit thread_local bool reporting = false;
 #else
-[[gnu::tls_model("initial-exec")]]
-thread_local bool reporting = false;
+    [[gnu::tls_model("initial-exec")]]
+    static constinit thread_local bool reporting = false;
 #endif
+    return reporting;
+}
 
 // Writes all of `size` bytes to `fd`, ignoring failure (nothing better can be
 // done). Async-signal safe: WriteFile / write only.
@@ -83,23 +99,23 @@ void WriteAll(int fd, const char* data, size_t size)
 #else
     while (size > 0)
     {
-        const auto written = ::write(fd, data, size);
-        if (written < 0 && errno == EINTR)
+        const auto k_Written = ::write(fd, data, size);
+        if (k_Written < 0 && errno == EINTR)
         {
             continue;
         }
-        if (written <= 0)
+        if (k_Written <= 0)
         {
             return;
         }
-        data += written;
-        size -= static_cast<size_t>(written);
+        data += k_Written;
+        size -= static_cast<size_t>(k_Written);
     }
 #endif
 }
 void WriteToFd(void* fd, const char* data, size_t size)
 {
-    WriteAll(*static_cast<const int*>(fd), data, size);
+    WriteAll(*static_cast<int*>(fd), data, size);
 }
 [[noreturn]]
 void EndProcess(int status)
@@ -118,15 +134,15 @@ void EndProcess(int status)
 // one lock-free exchange, then pause / Sleep.
 void ClaimReport()
 {
-    if (g_Reporting)
+    if (ReportingFlag())
     {
         static const char k_AgniNote[] = "\nagni: internal compiler error: crashed while reporting\n";
         WriteAll(2, k_AgniNote, sizeof k_AgniNote - 1);
         EndProcess(k_CrashExitCode);
     }
-    if (!g_Claimed.exchange(true))
+    if (!ClaimedFlag().exchange(true))
     {
-        g_Reporting = true;
+        ReportingFlag() = true;
         return;
     }
     for (;;)
@@ -143,7 +159,7 @@ void WriteCrash()
     ClaimReport();
     // The report starts on a clean line, not after a half-drawn progress line.
     ClearFaultLine();
-    if (const auto* envelope = g_Active.load())
+    if (const auto* envelope = ActiveEnvelope().load())
     {
         WriteAll(envelope->m_Fd, envelope->m_Crash.data(), envelope->m_Crash.size());
     }
@@ -155,9 +171,9 @@ void WriteCrash()
 }
 
 #ifdef _WIN32
-LONG WINAPI OnUnhandledException(EXCEPTION_POINTERS* /*exception*/)
+auto WINAPI OnUnhandledException(EXCEPTION_POINTERS* /*exception*/) -> LONG
 {
-    if (!g_Guarded)
+    if (!GuardedFlag())
     {
         return EXCEPTION_CONTINUE_SEARCH;
     }
@@ -170,7 +186,7 @@ LONG WINAPI OnUnhandledException(EXCEPTION_POINTERS* /*exception*/)
 // to end the process (status 3).
 void OnAbort(int /*signal*/)
 {
-    if (!g_Guarded)
+    if (!GuardedFlag())
     {
         return;
     }
@@ -179,17 +195,17 @@ void OnAbort(int /*signal*/)
 }
 constexpr unsigned k_AbortBehaviorMask = _WRITE_ABORT_MSG | _CALL_REPORTFAULT;
 #else
-constexpr int kCrashSignals[] = {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT};
-constexpr size_t kCrashSignalCount = sizeof kCrashSignals / sizeof kCrashSignals[0];
+constexpr int k_CrashSignals[] = {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT};
+constexpr size_t k_CrashSignalCount = sizeof k_CrashSignals / sizeof k_CrashSignals[0];
 // Room for the handler (write + _exit) even after a stack overflow; MINSIGSTKSZ
 // is not a constant on every libc.
-constexpr size_t kAlternateStackSize = size_t{64} * 1024;
+constexpr size_t k_AlternateStackSize = size_t{64} * 1024;
 // Outside the guard: the default action, re-raised (pending while the handler
 // runs, delivered on return; a hardware fault re-executes and takes it at
 // once).
 void OnSignal(int signal)
 {
-    if (!guarded)
+    if (!GuardedFlag())
     {
         struct sigaction fallback{};
         fallback.sa_handler = SIG_DFL;
@@ -199,18 +215,18 @@ void OnSignal(int signal)
         return;
     }
     WriteCrash();
-    EndProcess(kCrashExitCode);
+    EndProcess(k_CrashExitCode);
 }
 // The calling thread's alternate signal stack (room for the handlers after a
 // stack overflow): `memory` holds it, `old_stack` gets the previous one. False
 // if sigaltstack refused it.
-bool InstallAlternateStack(std::vector<char>& memory, stack_t& old_stack)
+auto InstallAlternateStack(std::vector<char>& memory, stack_t& oldStack) -> bool
 {
-    memory.resize(kAlternateStackSize);
+    memory.resize(k_AlternateStackSize);
     stack_t stack{};
     stack.ss_sp = memory.data();
     stack.ss_size = memory.size();
-    return sigaltstack(&stack, &old_stack) == 0;
+    return sigaltstack(&stack, &oldStack) == 0;
 }
 #endif
 } // namespace
@@ -224,10 +240,10 @@ struct CrashGuard::Saved
     _crt_signal_t m_AbortHandler = SIG_DFL;
     unsigned m_AbortBehavior = 0;
 #else
-    std::vector<char> stack;
-    stack_t old_stack{};
-    bool stack_set = false;
-    struct sigaction old_actions[kCrashSignalCount]{};
+    std::vector<char> m_Stack;
+    stack_t m_OldStack{};
+    bool m_StackSet = false;
+    struct sigaction m_OldActions[k_CrashSignalCount]{};
 #endif
 };
 
@@ -239,7 +255,7 @@ CrashGuard::CrashGuard(CrashEnvelope envelope) : m_Envelope(std::move(envelope))
     std::cerr.flush();
     std::fflush(stdout);
     std::fflush(stderr);
-    m_Saved->m_Previous = g_Active.exchange(&m_Envelope);
+    m_Saved->m_Previous = ActiveEnvelope().exchange(&m_Envelope);
 #ifdef _WIN32
     m_Saved->m_Filter = SetUnhandledExceptionFilter(OnUnhandledException);
     m_Saved->m_AbortHandler = std::signal(SIGABRT, OnAbort);
@@ -247,71 +263,71 @@ CrashGuard::CrashGuard(CrashEnvelope envelope) : m_Envelope(std::move(envelope))
     // handler runs.
     m_Saved->m_AbortBehavior = _set_abort_behavior(0, k_AbortBehaviorMask);
 #else
-    saved_->stack_set = InstallAlternateStack(saved_->stack, saved_->old_stack);
+    m_Saved->m_StackSet = InstallAlternateStack(m_Saved->m_Stack, m_Saved->m_OldStack);
     struct sigaction action{};
     action.sa_handler = OnSignal;
     sigemptyset(&action.sa_mask);
     action.sa_flags = SA_ONSTACK;
-    for (size_t i = 0; i < kCrashSignalCount; ++i)
+    for (size_t i = 0; i < k_CrashSignalCount; ++i)
     {
-        sigaction(kCrashSignals[i], &action, &saved_->old_actions[i]);
+        sigaction(k_CrashSignals[i], &action, &m_Saved->m_OldActions[i]);
     }
 #endif
-    m_Saved->m_Guarded = g_Guarded;
-    g_Guarded = true;
+    m_Saved->m_Guarded = GuardedFlag();
+    GuardedFlag() = true;
 }
 CrashGuard::~CrashGuard()
 {
-    g_Guarded = m_Saved->m_Guarded;
+    GuardedFlag() = m_Saved->m_Guarded;
 #ifdef _WIN32
     _set_abort_behavior(m_Saved->m_AbortBehavior, k_AbortBehaviorMask);
     std::signal(SIGABRT, m_Saved->m_AbortHandler == SIG_ERR ? SIG_DFL : m_Saved->m_AbortHandler);
     SetUnhandledExceptionFilter(m_Saved->m_Filter);
 #else
-    for (size_t i = 0; i < kCrashSignalCount; ++i)
+    for (size_t i = 0; i < k_CrashSignalCount; ++i)
     {
-        sigaction(kCrashSignals[i], &saved_->old_actions[i], nullptr);
+        sigaction(k_CrashSignals[i], &m_Saved->m_OldActions[i], nullptr);
     }
-    if (saved_->stack_set)
+    if (m_Saved->m_StackSet)
     {
-        sigaltstack(&saved_->old_stack, nullptr);
+        sigaltstack(&m_Saved->m_OldStack, nullptr);
     }
 #endif
-    g_Active.store(m_Saved->m_Previous);
+    ActiveEnvelope().store(m_Saved->m_Previous);
 }
 
 #ifndef _WIN32
 struct CrashGuard::ThreadScope::Stack
 {
-    std::vector<char> memory;
-    stack_t old_stack{};
-    bool set = false;
-    bool guarded = false;
+    std::vector<char> m_Memory;
+    stack_t m_OldStack{};
+    bool m_Set = false;
+    bool m_Guarded = false;
 };
-CrashGuard::ThreadScope::ThreadScope() : stack_(std::make_unique<Stack>())
+CrashGuard::ThreadScope::ThreadScope() : m_Stack(std::make_unique<Stack>())
 {
-    stack_->set = InstallAlternateStack(stack_->memory, stack_->old_stack);
-    stack_->guarded = guarded;
-    guarded = true;
+    m_Stack->m_Set = InstallAlternateStack(m_Stack->m_Memory, m_Stack->m_OldStack);
+    m_Stack->m_Guarded = GuardedFlag();
+    GuardedFlag() = true;
 }
 CrashGuard::ThreadScope::~ThreadScope()
 {
-    guarded = stack_->guarded;
-    if (stack_->set)
+    GuardedFlag() = m_Stack->m_Guarded;
+    if (m_Stack->m_Set)
     {
-        sigaltstack(&stack_->old_stack, nullptr);
+        sigaltstack(&m_Stack->m_OldStack, nullptr);
     }
 }
 #else
 // Windows: the unhandled-exception filter and the SIGABRT handler already run
 // on the faulting thread's own stack; only the thread's membership changes.
-CrashGuard::ThreadScope::ThreadScope() : m_Previous(g_Guarded)
+CrashGuard::ThreadScope::ThreadScope() : m_Previous(GuardedFlag())
 {
-    g_Guarded = true;
+    GuardedFlag() = true;
 }
 CrashGuard::ThreadScope::~ThreadScope()
 {
-    g_Guarded = m_Previous;
+    GuardedFlag() = m_Previous;
 }
 #endif
 
@@ -368,7 +384,8 @@ void EscapeFatalReason(const char* reason, bool json, FatalReasonWriter write, v
         }
         else if (k_Byte < 0x20)
         {
-            const char k_Escaped[] = {'\\', 'u', '0', '0', k_Hex[k_Byte >> 4], k_Hex[k_Byte & 15]};
+            const auto k_Unsigned = static_cast<unsigned>(k_Byte);
+            const char k_Escaped[] = {'\\', 'u', '0', '0', k_Hex[k_Unsigned >> 4U], k_Hex[k_Unsigned & 0xFU]};
             k_Put(k_Escaped, sizeof k_Escaped);
         }
         else
@@ -390,7 +407,7 @@ void CrashFatalError(const char* reason) noexcept
     // wins (this thread parks).
     ClaimReport();
     ClearFaultLine();
-    const auto* envelope = g_Active.load();
+    const auto* envelope = ActiveEnvelope().load();
     int fd = envelope ? envelope->m_Fd : 2;
     if (envelope)
     {

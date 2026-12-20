@@ -35,12 +35,12 @@ auto BoundSpellings() -> std::shared_ptr<const PackageSpellings>&
 }
 auto ActiveSpellings() -> std::shared_ptr<const PackageSpellings>
 {
-    if (auto& bound = BoundSpellings())
+    if (const auto& bound = BoundSpellings())
     {
         return bound;
     }
     auto& names = DefaultSpellings();
-    std::lock_guard guard(names.m_Lock);
+    const std::lock_guard k_Guard(names.m_Lock);
     return names.m_Spellings;
 }
 auto NameChar(char c) -> bool
@@ -77,13 +77,13 @@ auto PackageSpellingsBound() -> bool
 void SetDefaultPackageSpellings(std::shared_ptr<const PackageSpellings> spellings)
 {
     auto& names = DefaultSpellings();
-    std::lock_guard guard(names.m_Lock);
+    const std::lock_guard k_Guard(names.m_Lock);
     names.m_Spellings = std::move(spellings);
 }
 void ClearPackageNames()
 {
     auto& names = DefaultSpellings();
-    std::lock_guard guard(names.m_Lock);
+    const std::lock_guard k_Guard(names.m_Lock);
     names.m_Spellings.reset();
     BoundSpellings().reset();
 }

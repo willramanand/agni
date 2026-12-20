@@ -1,6 +1,7 @@
 #include "source/SourceFile.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <utility>
@@ -23,9 +24,9 @@ auto Source::Position(size_t byte) const -> std::pair<size_t, size_t>
     {
         // Last line start <= end; a '\n' at end - 1 starts the line at end, as the
         // scan below does.
-        auto it = std::upper_bound(m_LineStarts.begin(), m_LineStarts.end(), k_End);
-        line = static_cast<size_t>(it - m_LineStarts.begin());
-        start = *(it - 1);
+        const auto k_It = std::upper_bound(m_LineStarts.begin(), m_LineStarts.end(), k_End);
+        line = static_cast<size_t>(k_It - m_LineStarts.begin());
+        start = *(k_It - 1);
     }
     else
     {
@@ -43,7 +44,7 @@ auto Source::Position(size_t byte) const -> std::pair<size_t, size_t>
     size_t column = 1;
     for (size_t i = start; i < k_End; ++i)
     {
-        if ((static_cast<unsigned char>(m_Text[i]) & 0xc0) != 0x80)
+        if ((static_cast<unsigned char>(m_Text[i]) & 0xC0U) != 0x80U)
         {
             ++column;
         }
@@ -73,12 +74,28 @@ auto Source::TryValidate() -> bool
         RecordFailure(*this, Diagnostic{"E0002", "source exceeds " + SourceSizeLimitText(), {0, 0}, Locate({0, 0})});
         return false;
     }
-    const auto k_Validation = crux_utf8_validate(reinterpret_cast<const unsigned char*>(m_Text.data()), m_Text.size());
-    if (!k_Validation.valid)
+    size_t offset = 0;
+    while (offset < m_Text.size())
     {
-        const Span k_Span{k_Validation.error_offset, k_Validation.error_offset + 1};
-        RecordFailure(*this, Diagnostic{"E0001", "source is not valid UTF-8", k_Span, Locate(k_Span)});
-        return false;
+        if (static_cast<unsigned char>(m_Text[offset]) < 0x80U)
+        {
+            ++offset;
+            continue;
+        }
+        const size_t k_Remaining = std::min<size_t>(4U, m_Text.size() - offset);
+        std::array<unsigned char, 4> bytes{};
+        for (size_t i = 0; i < k_Remaining; ++i)
+        {
+            bytes[i] = static_cast<unsigned char>(m_Text[offset + i]);
+        }
+        const CruxUtf8Scalar k_Scalar = crux_utf8_decode(bytes.data(), k_Remaining);
+        if (k_Scalar.width == 0)
+        {
+            const Span k_Span{offset, offset + 1};
+            RecordFailure(*this, Diagnostic{"E0001", "source is not valid UTF-8", k_Span, Locate(k_Span)});
+            return false;
+        }
+        offset += k_Scalar.width;
     }
     IndexLines();
     return true;

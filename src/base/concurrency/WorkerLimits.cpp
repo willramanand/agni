@@ -6,6 +6,7 @@
 #include <cctype>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <optional>
 #include <thread>
 #include <vector>
@@ -39,7 +40,11 @@ namespace Agni
 
 namespace
 {
-std::atomic<size_t> g_FrontendJobs{0};
+auto FrontendJobsSlot() noexcept -> std::atomic<size_t>&
+{
+    static std::atomic<size_t> frontendJobs{0};
+    return frontendJobs;
+}
 auto EnvJobsOverride() -> std::optional<size_t>
 {
     if (const auto k_Forced = TryAgniEnv("JOBS"); k_Forced && *k_Forced)
@@ -77,25 +82,29 @@ auto ComputePhysicalCpus() -> size_t
     if (!GetLogicalProcessorInformationEx(RelationProcessorCore, nullptr, &len) &&
         GetLastError() == ERROR_INSUFFICIENT_BUFFER && len > 0)
     {
-        std::vector<uint8_t> buffer(len);
-        if (GetLogicalProcessorInformationEx(
-                RelationProcessorCore, reinterpret_cast<PSYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX>(buffer.data()), &len))
+        const size_t k_ElemSize = sizeof(SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX);
+        const size_t k_Count = (static_cast<size_t>(len) + k_ElemSize - 1) / k_ElemSize;
+        std::vector<SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX> buffer(k_Count);
+        if (GetLogicalProcessorInformationEx(RelationProcessorCore, buffer.data(), &len) && len > 0)
         {
+            std::vector<uint8_t> raw(len);
+            std::memcpy(raw.data(), buffer.data(), len);
             size_t cores = 0;
             size_t offset = 0;
             while (offset < len)
             {
-                const auto* info =
-                    reinterpret_cast<const SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX*>(buffer.data() + offset);
-                if (info->Relationship == RelationProcessorCore)
+                SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX info{};
+                const size_t k_CopyBytes = std::min(sizeof(info), static_cast<size_t>(len) - offset);
+                std::memcpy(&info, raw.data() + offset, k_CopyBytes);
+                if (info.Relationship == RelationProcessorCore)
                 {
                     ++cores;
                 }
-                if (info->Size == 0)
+                if (info.Size == 0)
                 {
                     break;
                 }
-                offset += info->Size;
+                offset += info.Size;
             }
             if (cores > 0)
             {
@@ -108,17 +117,17 @@ auto ComputePhysicalCpus() -> size_t
     if (in)
     {
         std::set<std::pair<int, int>> cores;
-        int phys_id = -1;
-        int core_id = -1;
+        int physId = -1;
+        int coreId = -1;
         std::string line;
         auto flush = [&]
         {
-            if (phys_id >= 0 && core_id >= 0)
+            if (physId >= 0 && coreId >= 0)
             {
-                cores.emplace(phys_id, core_id);
+                cores.emplace(physId, coreId);
             }
-            phys_id = -1;
-            core_id = -1;
+            physId = -1;
+            coreId = -1;
         };
         while (std::getline(in, line))
         {
@@ -127,33 +136,33 @@ auto ComputePhysicalCpus() -> size_t
                 flush();
                 continue;
             }
-            const auto colon = line.find(':');
-            if (colon == std::string::npos)
+            const auto k_Colon = line.find(':');
+            if (k_Colon == std::string::npos)
             {
                 continue;
             }
-            std::string_view key(line.data(), colon);
+            std::string_view key(line.data(), k_Colon);
             while (!key.empty() && (key.back() == ' ' || key.back() == '\t'))
             {
                 key.remove_suffix(1);
             }
-            std::string_view val(line.data() + colon + 1, line.size() - colon - 1);
+            std::string_view val(line.data() + k_Colon + 1, line.size() - k_Colon - 1);
             while (!val.empty() && (val.front() == ' ' || val.front() == '\t'))
             {
                 val.remove_prefix(1);
             }
             if (key == "physical id")
             {
-                if (const auto n = Agni::ParseCount(val))
+                if (const auto k_N = Agni::ParseCount(val))
                 {
-                    phys_id = static_cast<int>(*n);
+                    physId = static_cast<int>(*k_N);
                 }
             }
             else if (key == "core id")
             {
-                if (const auto n = Agni::ParseCount(val))
+                if (const auto k_N = Agni::ParseCount(val))
                 {
-                    core_id = static_cast<int>(*n);
+                    coreId = static_cast<int>(*k_N);
                 }
             }
         }
@@ -185,14 +194,14 @@ auto AvailableCpus() -> size_t
 #elif defined(__linux__)
     // taskset / cgroup cpusets; hardware_concurrency (get_nprocs) ignores them.
     // More CPUs than a cpu_set_t holds -> EINVAL -> the hardware count.
-    cpu_set_t set;
+    cpu_set_t set{};
     CPU_ZERO(&set);
     if (sched_getaffinity(0, sizeof set, &set) == 0)
     {
-        const int allowed = CPU_COUNT(&set);
-        if (allowed > 0)
+        const int k_Allowed = CPU_COUNT(&set);
+        if (k_Allowed > 0)
         {
-            return std::min(hardware, static_cast<size_t>(allowed));
+            return std::min(k_Hardware, static_cast<size_t>(k_Allowed));
         }
     }
 #endif
@@ -233,12 +242,12 @@ auto DefaultCodegenWorkers(size_t count, int optLevel, size_t explicitJobs) -> s
 
 void SetFrontendJobs(size_t jobs)
 {
-    g_FrontendJobs.store(jobs);
+    FrontendJobsSlot().store(jobs);
 }
 
 auto FrontendWorkers(size_t count) -> size_t
 {
-    size_t jobs = g_FrontendJobs.load();
+    size_t jobs = FrontendJobsSlot().load();
     if (const auto k_Forced = TryAgniEnv("FRONTEND_THREADS"); k_Forced && *k_Forced)
     {
         if (const auto k_Parsed = Agni::ParseCount(**k_Forced); k_Parsed && *k_Parsed > 0)
@@ -250,7 +259,7 @@ auto FrontendWorkers(size_t count) -> size_t
 }
 auto HasExplicitJobs() noexcept -> bool
 {
-    return g_FrontendJobs.load(std::memory_order_relaxed) > 0;
+    return FrontendJobsSlot().load(std::memory_order_relaxed) > 0;
 }
 
 auto ReadBodyWorkerPolicy(std::size_t explicitJobs) -> BodyWorkerPolicy

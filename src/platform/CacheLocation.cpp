@@ -21,26 +21,26 @@ namespace
 {
 // An environment variable as a path; empty or unset -> nullopt. Windows reads
 // the UTF-16 value, so profile paths outside the ANSI code page survive.
-std::expected<std::optional<Fs::path>, std::string> ReadEnvironmentPath(const char* name)
+auto ReadEnvironmentPath(const char* name) -> std::expected<std::optional<Fs::path>, std::string>
 {
 #ifdef _WIN32
     const std::wstring k_Wide(name, name + std::strlen(name));
     wchar_t* value = nullptr;
     size_t size = 0;
     const auto k_Status = _wdupenv_s(&value, &size, k_Wide.c_str());
-    std::unique_ptr<wchar_t, decltype(&std::free)> storage(value, &std::free);
+    const std::unique_ptr<wchar_t, decltype(&std::free)> k_Storage(value, &std::free);
     if (k_Status)
     {
         return std::unexpected(std::string("cannot read environment variable ") + name);
     }
     return value && *value ? std::optional<Fs::path>(Fs::path(value)) : std::nullopt;
 #else
-    const auto value = TryEnvironmentValue(name);
-    if (!value)
+    const auto k_Value = TryEnvironmentValue(name);
+    if (!k_Value)
     {
-        return std::unexpected(value.error());
+        return std::unexpected(k_Value.error());
     }
-    return *value && !(*value)->empty() ? std::optional<Fs::path>(Fs::path(**value)) : std::nullopt;
+    return *k_Value && !(*k_Value)->empty() ? std::optional<Fs::path>(Fs::path(**k_Value)) : std::nullopt;
 #endif
 }
 } // namespace
@@ -75,29 +75,29 @@ auto TryLocateCacheKey() -> std::expected<CacheKeyLocation, std::string>
     return CacheKeyLocation{**k_Local, Fs::path("agni") / "cache-key"};
 #else
     // XDG Base Directory: a relative XDG_CACHE_HOME is invalid and ignored.
-    const auto xdg = ReadEnvironmentPath("XDG_CACHE_HOME");
-    if (!xdg)
+    const auto k_Xdg = ReadEnvironmentPath("XDG_CACHE_HOME");
+    if (!k_Xdg)
     {
-        return std::unexpected(xdg.error());
+        return std::unexpected(k_Xdg.error());
     }
-    if (*xdg && (*xdg)->is_absolute())
+    if (*k_Xdg && (*k_Xdg)->is_absolute())
     {
-        return CacheKeyLocation{**xdg, Fs::path("agni") / "cache-key"};
+        return CacheKeyLocation{**k_Xdg, Fs::path("agni") / "cache-key"};
     }
-    const auto home = ReadEnvironmentPath("HOME");
-    if (!home)
+    const auto k_Home = ReadEnvironmentPath("HOME");
+    if (!k_Home)
     {
-        return std::unexpected(home.error());
+        return std::unexpected(k_Home.error());
     }
-    if (!*home || !(*home)->is_absolute())
+    if (!*k_Home || !(*k_Home)->is_absolute())
     {
         return std::unexpected("cannot locate the cache key: HOME is not an absolute path");
     }
-    return CacheKeyLocation{**home / ".cache", Fs::path("agni") / "cache-key"};
+    return CacheKeyLocation{**k_Home / ".cache", Fs::path("agni") / "cache-key"};
 #endif
 }
 
-std::expected<Fs::path, std::string> TryCacheSecretPath()
+auto TryCacheSecretPath() -> std::expected<Fs::path, std::string>
 {
     auto location = TryLocateCacheKey();
     if (!location)

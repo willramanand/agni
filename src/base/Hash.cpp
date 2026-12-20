@@ -58,8 +58,9 @@ auto ToHex(const Digest& digest) -> std::string
     std::string out(digest.size() * 2, '0');
     for (size_t i = 0; i < digest.size(); ++i)
     {
-        out[2 * i] = k_Digits[digest[i] >> 4];
-        out[2 * i + 1] = k_Digits[digest[i] & 15];
+        const unsigned int k_Byte = digest[i];
+        out[2 * i] = k_Digits[k_Byte >> 4U];
+        out[2 * i + 1] = k_Digits[k_Byte & 15U];
     }
     return out;
 }

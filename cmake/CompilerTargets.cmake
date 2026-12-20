@@ -34,6 +34,12 @@ find_package(Threads REQUIRED)
 
 # Apply the C++23 profile only after checking the target and its dependencies.
 function(agni_host_core target)
+  get_target_property(_type ${target} TYPE)
+  if(_type STREQUAL "EXECUTABLE")
+    target_compile_features(${target} PRIVATE cxx_std_23)
+  else()
+    target_compile_features(${target} PUBLIC cxx_std_23)
+  endif()
   set_target_properties(${target} PROPERTIES
     CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
   target_compile_options(${target} PRIVATE
@@ -60,9 +66,7 @@ agni_host_core(agni_borrow_options_core)
 add_library(agni_base STATIC src/base/Digest.cpp src/base/Interner.cpp src/base/Cancellation.cpp)
 target_include_directories(agni_base PUBLIC src)
 target_link_libraries(agni_base PUBLIC Threads::Threads)
-target_compile_features(agni_base PRIVATE cxx_std_23)
-set_target_properties(agni_base PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-target_compile_options(agni_base PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(agni_base)
 
 # The host platform layer has no compiler model or backend dependencies.
 add_library(agni_platform STATIC src/platform/FileStat.cpp
@@ -71,17 +75,13 @@ add_library(agni_platform STATIC src/platform/FileStat.cpp
   src/platform/Crash.cpp src/platform/FaultLine.cpp src/platform/O1Pipeline.cpp)
 target_include_directories(agni_platform PUBLIC src)
 target_link_libraries(agni_platform PUBLIC Threads::Threads ${CMAKE_DL_LIBS})
-target_compile_features(agni_platform PUBLIC cxx_std_23)
-set_target_properties(agni_platform PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-target_compile_options(agni_platform PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(agni_platform)
 
 add_library(agni_diagnostic_options STATIC
   src/diagnostics/ScanReport.cpp src/diagnostics/SemanticOptions.cpp)
 target_include_directories(agni_diagnostic_options PUBLIC src)
 target_link_libraries(agni_diagnostic_options PRIVATE agni_platform)
-target_compile_features(agni_diagnostic_options PRIVATE cxx_std_23)
-set_target_properties(agni_diagnostic_options PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-target_compile_options(agni_diagnostic_options PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(agni_diagnostic_options)
 
 # The syntax codec needs AST storage and a checksum writer. Arena cloning
 # observes stack limits independently of the parser.
@@ -91,6 +91,7 @@ target_link_libraries(agni_stack PRIVATE agni_platform Threads::Threads)
 target_compile_features(agni_stack PRIVATE cxx_std_23)
 set_target_properties(agni_stack PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_compile_options(agni_stack PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
+set_source_files_properties(src/source/SourceLimits.cpp PROPERTIES COMPILE_OPTIONS "-Wswitch-enum;-Werror")
 
 # Shared scheduling and process-wide job limits are independent of the compiler.
 add_library(agni_concurrency STATIC
@@ -98,9 +99,7 @@ add_library(agni_concurrency STATIC
   src/base/concurrency/Jobserver.cpp)
 target_include_directories(agni_concurrency PUBLIC src)
 target_link_libraries(agni_concurrency PRIVATE agni_count agni_stack agni_base agni_platform Threads::Threads)
-target_compile_features(agni_concurrency PRIVATE cxx_std_23)
-set_target_properties(agni_concurrency PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-target_compile_options(agni_concurrency PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(agni_concurrency)
 
 add_library(agni_ast_arena STATIC src/model/arena.cc)
 target_include_directories(agni_ast_arena PUBLIC src)
@@ -122,9 +121,7 @@ endif()
 add_library(agni_cache_hash STATIC src/base/Hash.cpp)
 target_include_directories(agni_cache_hash PUBLIC src)
 target_link_libraries(agni_cache_hash PUBLIC crux_blake3)
-target_compile_features(agni_cache_hash PRIVATE cxx_std_23)
-set_target_properties(agni_cache_hash PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-target_compile_options(agni_cache_hash PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(agni_cache_hash)
 
 add_library(agni_syntax_codec STATIC src/cache/snapshot/syntax_codec.cc
   src/cache/snapshot/syntax_reader.cc src/cache/snapshot/SyntaxReaderTypes.cpp
@@ -358,6 +355,12 @@ target_include_directories(crux_frontend SYSTEM PRIVATE third_party/tomlplusplus
 target_compile_features(crux_frontend PRIVATE cxx_std_23)
 set_target_properties(crux_frontend PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_compile_options(crux_frontend PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
+set_source_files_properties(
+  src/source/SourceFile.cpp src/source/ShippedStd.cpp src/source/PackageSpelling.cpp
+  src/source/FilesystemProbe.cpp src/diagnostics/Report.cpp src/diagnostics/Recovery.cpp
+  src/diagnostics/ItemPaths.cpp src/support/Fingerprint.cpp
+  src/format/Formatter.cpp src/format/FormatterConfig.cpp
+  PROPERTIES COMPILE_OPTIONS "-Wswitch-enum;-Werror")
 # The no-op build check (P1c 15, D70): shared by file and project builds, no LLVM (the worker pool lives in
 # crux_frontend since P2 b3: the loader prefetches on it).
 add_library(crux_noop STATIC src/noop.cpp src/compiler_identity.cpp)

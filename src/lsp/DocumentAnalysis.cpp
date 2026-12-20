@@ -462,7 +462,7 @@ std::shared_ptr<Analysis> AnalyzeOnce(
       // fix).
       auto lints = try_lint_with_policy(*result->program, &source, false,
                                         context.plan.get(),
-                                        project::k_GeneratedSourceTree);
+                                        Project::k_GeneratedSourceTree);
       if (!lints) {
         result->complete = false;
         source.m_Diagnostics.push_back(

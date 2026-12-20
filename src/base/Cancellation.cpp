@@ -9,46 +9,57 @@ namespace Agni
 
 namespace
 {
-thread_local const std::atomic<bool>* g_Cancellation = nullptr;
-thread_local std::function<void()> g_PollObserver;
+auto CancellationSlot() noexcept -> const std::atomic<bool>*&
+{
+    thread_local const std::atomic<bool>* cancellation = nullptr;
+    return cancellation;
+}
+auto PollObserverSlot() noexcept -> std::function<void()>&
+{
+    thread_local std::function<void()> pollObserver;
+    return pollObserver;
+}
 } // namespace
 PollObserver::PollObserver(std::function<void()> observer)
 {
-    g_PollObserver = std::move(observer);
+    PollObserverSlot() = std::move(observer);
 }
 PollObserver::~PollObserver()
 {
-    g_PollObserver = nullptr;
+    PollObserverSlot() = nullptr;
 }
-CancellationScope::CancellationScope(const std::atomic<bool>* flag) : m_Previous(std::exchange(g_Cancellation, flag))
+CancellationScope::CancellationScope(const std::atomic<bool>* flag)
+    : m_Previous(std::exchange(CancellationSlot(), flag))
 {
 }
 CancellationScope::~CancellationScope()
 {
-    g_Cancellation = m_Previous;
+    CancellationSlot() = m_Previous;
 }
 auto PollCancellationNonThrowing() -> bool
 {
-    if (g_PollObserver)
+    if (auto& pollObserver = PollObserverSlot(); pollObserver)
     {
-        auto observer = std::move(g_PollObserver);
-        g_PollObserver = nullptr;
+        auto observer = std::move(pollObserver);
+        pollObserver = nullptr;
         struct Restore
         {
             std::function<void()>& m_Observer;
             ~Restore()
             {
-                g_PollObserver = std::move(m_Observer);
+                PollObserverSlot() = std::move(m_Observer);
             }
-        } restore{observer};
+        };
+        const Restore k_Restore{observer};
         observer();
     }
-    return g_Cancellation && g_Cancellation->load(std::memory_order_relaxed);
+    const std::atomic<bool>* cancellation = CancellationSlot();
+    return cancellation && cancellation->load(std::memory_order_relaxed);
 }
 
 auto CancellationBound() -> bool
 {
-    return g_Cancellation != nullptr || g_PollObserver != nullptr;
+    return CancellationSlot() != nullptr || PollObserverSlot() != nullptr;
 }
 
 } // namespace Agni

@@ -62,7 +62,7 @@ auto MaxGlobalJobs(bool& custom) -> size_t
     return std::max<size_t>(1, std::min(k_Headroom, PhysicalCpus()));
 }
 
-Fs::path DefaultJobserverDir(bool custom, size_t cap)
+auto DefaultJobserverDir(bool custom, size_t cap) -> Fs::path
 {
     if (const auto k_OverrideDir = TryEnvironmentValue("AGNI_INTERNAL_JOBSERVER_DIR");
         k_OverrideDir && *k_OverrideDir && !(*k_OverrideDir)->empty())
@@ -83,15 +83,15 @@ Fs::path DefaultJobserverDir(bool custom, size_t cap)
     }
     return k_Temp / k_Leaf;
 #else
-    if (const auto xdg = TryEnvironmentValue("XDG_RUNTIME_DIR"); xdg && *xdg && !(*xdg)->empty())
+    if (const auto k_Xdg = TryEnvironmentValue("XDG_RUNTIME_DIR"); k_Xdg && *k_Xdg && !(*k_Xdg)->empty())
     {
-        return Fs::path(**xdg) / leaf;
+        return Fs::path(**k_Xdg) / k_Leaf;
     }
-    if (const auto home = TryEnvironmentValue("HOME"); home && *home && !(*home)->empty())
+    if (const auto k_Home = TryEnvironmentValue("HOME"); k_Home && *k_Home && !(*k_Home)->empty())
     {
-        return Fs::path(**home) / ".cache" / "agni" / (leaf + "-" + std::to_string(::geteuid()));
+        return Fs::path(**k_Home) / ".cache" / "agni" / (k_Leaf + "-" + std::to_string(::geteuid()));
     }
-    return Fs::path("/tmp") / (leaf + "-" + std::to_string(::geteuid()));
+    return Fs::path("/tmp") / (k_Leaf + "-" + std::to_string(::geteuid()));
 #endif
 }
 
@@ -113,20 +113,20 @@ auto EnsureSafeLockDir(const Fs::path& dir) -> bool
            (k_Attrs & FILE_ATTRIBUTE_REPARSE_POINT) == 0;
 #else
     std::error_code ec;
-    if (const auto parent = dir.parent_path(); !parent.empty())
+    if (const auto k_Parent = dir.parent_path(); !k_Parent.empty())
     {
-        Fs::create_directories(parent, ec);
+        Fs::create_directories(k_Parent, ec);
         if (ec)
         {
             return false;
         }
     }
-    const bool created = ::mkdir(dir.c_str(), 0700) == 0;
-    if (!created && errno != EEXIST)
+    const bool k_Created = ::mkdir(dir.c_str(), 0700) == 0;
+    if (!k_Created && errno != EEXIST)
     {
         return false;
     }
-    if (created)
+    if (k_Created)
     {
         (void)::chmod(dir.c_str(), 0700);
     }
@@ -135,10 +135,10 @@ auto EnsureSafeLockDir(const Fs::path& dir) -> bool
     {
         return false;
     }
-    if ((st.st_mode & 0022) != 0)
+    if ((st.st_mode & 0022U) != 0)
     {
         if (::chmod(dir.c_str(), 0700) != 0 || ::lstat(dir.c_str(), &st) != 0 || !S_ISDIR(st.st_mode) ||
-            st.st_uid != ::geteuid() || (st.st_mode & 0022) != 0)
+            st.st_uid != ::geteuid() || (st.st_mode & 0022U) != 0)
         {
             return false;
         }
@@ -158,7 +158,7 @@ auto LockDirNotPrivate([[maybe_unused]] const Fs::path& dir) -> bool
 #else
     struct stat st{};
     return !dir.empty() && ::lstat(dir.c_str(), &st) == 0 && S_ISDIR(st.st_mode) && st.st_uid == ::geteuid() &&
-           (st.st_mode & 0022) != 0;
+           (st.st_mode & 0022U) != 0;
 #endif
 }
 
@@ -209,12 +209,12 @@ void CloseSlotFile(LockHandle h)
 }
 #else
 using LockHandle = int;
-inline LockHandle InvalidLockHandle() noexcept
+inline auto InvalidLockHandle() noexcept -> LockHandle
 {
     return -1;
 }
 
-LockHandle OpenSlotFile(const Fs::path& path)
+auto OpenSlotFile(const Fs::path& path) -> LockHandle
 {
     int fd = -1;
     do
@@ -234,7 +234,7 @@ LockHandle OpenSlotFile(const Fs::path& path)
     return fd;
 }
 
-bool TryLockSlotFile(LockHandle fd)
+auto TryLockSlotFile(LockHandle fd) -> bool
 {
     int status = 0;
     do
@@ -355,7 +355,7 @@ auto Jobserver::TryAcquireOne() -> std::optional<size_t>
     {
         return std::nullopt;
     }
-    std::lock_guard lock(m_Impl->m_Mutex);
+    const std::lock_guard k_Lock(m_Impl->m_Mutex);
     const size_t k_Start = m_Impl->m_NextHint.fetch_add(1, std::memory_order_relaxed) % m_Impl->m_Cap;
     for (size_t offset = 0; offset < m_Impl->m_Cap; ++offset)
     {
@@ -368,17 +368,18 @@ auto Jobserver::TryAcquireOne() -> std::optional<size_t>
     return std::nullopt;
 }
 
-void Jobserver::ReleaseOne(size_t k)
+void Jobserver::ReleaseOne(size_t slot)
 {
     if (!Enabled())
     {
         return;
     }
-    std::lock_guard lock(m_Impl->m_Mutex);
-    if (k < m_Impl->m_Slots.size() && m_Impl->m_Slots[k].m_Handle != InvalidLockHandle() && m_Impl->m_Slots[k].m_InUse)
+    const std::lock_guard k_Lock(m_Impl->m_Mutex);
+    if (slot < m_Impl->m_Slots.size() && m_Impl->m_Slots[slot].m_Handle != InvalidLockHandle() &&
+        m_Impl->m_Slots[slot].m_InUse)
     {
-        UnlockSlotFile(m_Impl->m_Slots[k].m_Handle);
-        m_Impl->m_Slots[k].m_InUse = false;
+        UnlockSlotFile(m_Impl->m_Slots[slot].m_Handle);
+        m_Impl->m_Slots[slot].m_InUse = false;
     }
 }
 
@@ -425,7 +426,7 @@ JobserverSlot::JobserverSlot(size_t wanted) : JobserverSlot(DefaultJobserver(), 
 {
 }
 
-JobserverSlot::JobserverSlot(Jobserver& srv, size_t wanted) : m_Server(&srv)
+JobserverSlot::JobserverSlot(Jobserver& server, size_t wanted) : m_Server(&server)
 {
     if (wanted == 0)
     {
@@ -439,7 +440,7 @@ JobserverSlot::JobserverSlot(Jobserver& srv, size_t wanted) : m_Server(&srv)
     auto& impl = *m_Server->m_Impl;
     const size_t k_Target = std::min(wanted, impl.m_Cap);
     m_Held.reserve(k_Target);
-    std::lock_guard lock(impl.m_Mutex);
+    const std::lock_guard k_Lock(impl.m_Mutex);
     for (size_t k = 0; k < impl.m_Cap && m_Held.size() < k_Target; ++k)
     {
         if (impl.TryLockSlot(k))
@@ -456,7 +457,7 @@ JobserverSlot::~JobserverSlot()
         return;
     }
     auto& impl = *m_Server->m_Impl;
-    std::lock_guard lock(impl.m_Mutex);
+    const std::lock_guard k_Lock(impl.m_Mutex);
     for (const size_t k_K : m_Held)
     {
         if (k_K < impl.m_Slots.size() && impl.m_Slots[k_K].m_Handle != InvalidLockHandle() && impl.m_Slots[k_K].m_InUse)

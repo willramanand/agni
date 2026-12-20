@@ -28,11 +28,11 @@ auto ReadU64Unaligned(const char* p) noexcept -> uint64_t
 
 auto Mix64(uint64_t k) noexcept -> uint64_t
 {
-    k ^= k >> 33;
+    k ^= k >> 33U;
     k *= 0xff51afd7ed558ccdULL;
-    k ^= k >> 33;
+    k ^= k >> 33U;
     k *= 0xc4ceb9fe1a85ec53ULL;
-    k ^= k >> 33;
+    k ^= k >> 33U;
     return k;
 }
 
@@ -47,7 +47,7 @@ auto HashString64(std::string_view sv) noexcept -> uint64_t
     {
         const uint64_t k_W = ReadU64Unaligned(data);
         h ^= Mix64(k_W);
-        h = (h << 27) | (h >> 37);
+        h = (h << 27U) | (h >> 37U);
         h = h * 5ULL + 0x52dce729ULL;
         data += 8;
         len -= 8;
@@ -85,36 +85,37 @@ auto StringInterner::SvHash::operator()(std::string_view sv) const noexcept -> s
 
 auto StringInterner::EmptyString() noexcept -> const std::string&
 {
-    static const std::string* s = []() noexcept -> const std::string*
+    static const std::string* const k_Empty = []() noexcept -> const std::string*
     {
-        auto* p = new (std::nothrow) std::string();
-        if (!p)
+        std::unique_ptr<std::string> ptr(new (std::nothrow) std::string());
+        if (!ptr)
         {
             FailFatal("fatal error: failed to allocate interner empty string\n");
         }
-        return p;
+        return ptr.release();
     }();
-    return *s;
+    return *k_Empty;
 }
 
 auto StringInterner::Instance() noexcept -> StringInterner&
 {
     // Immortal singleton: avoids static destruction order issues while remaining
     // reachable from a static pointer root for leak sanitizers.
-    static StringInterner* inst = []() noexcept -> StringInterner*
+    static StringInterner* const k_Inst = []() noexcept -> StringInterner*
     {
-        auto* p = new (std::nothrow) StringInterner(true);
-        if (!p)
+        std::unique_ptr<StringInterner> ptr(new (std::nothrow) StringInterner(true));
+        if (!ptr)
         {
             FailFatal("fatal error: failed to allocate StringInterner singleton\n");
         }
-        return p;
+        return ptr.release();
     }();
-    return *inst;
+    return *k_Inst;
 }
 
 StringInterner::StringInterner(bool isSingleton)
-    : m_IsSingleton(isSingleton), m_Pages(std::make_unique<std::array<std::atomic<Page*>, k_MaxPages>>())
+    : m_IsSingleton(isSingleton), m_OwnedPages(std::make_unique<std::array<std::unique_ptr<Page>, k_MaxPages>>()),
+      m_Pages(std::make_unique<std::array<std::atomic<Page*>, k_MaxPages>>())
 {
     for (auto& p : *m_Pages)
     {
@@ -135,19 +136,14 @@ StringInterner::~StringInterner()
     {
         shard.m_Map.clear();
     }
-    if (m_Pages)
-    {
-        for (auto& p : *m_Pages)
-        {
-            delete p.load(std::memory_order_relaxed);
-        }
-    }
+    m_OwnedPages.reset();
 }
 
 void StringInterner::SeedBuiltins()
 {
-    Page* page0 = new Page();
-    page0->m_Slots[k_EmptySymbolId] = "";
+    auto ownedPage0 = std::make_unique<Page>();
+    Page* const k_Page0 = ownedPage0.get();
+    k_Page0->m_Slots[k_EmptySymbolId] = "";
     static constexpr const char* k_Builtins[k_BuiltinSymbolCount] = {
         "void", "bool", "i8",  "i16",  "i32", "i64", "i128", "u8",    "u16",   "u32",
         "u64",  "u128", "f16", "bf16", "f32", "f64", "char", "isize", "usize",
@@ -155,17 +151,18 @@ void StringInterner::SeedBuiltins()
     for (uint32_t i = 0; i < k_BuiltinSymbolCount; ++i)
     {
         const SymbolId k_Id = i + 1;
-        page0->m_Slots[k_Id] = k_Builtins[i];
+        k_Page0->m_Slots[k_Id] = k_Builtins[i];
     }
-    (*m_Pages)[0].store(page0, std::memory_order_release);
+    (*m_OwnedPages)[0] = std::move(ownedPage0);
+    (*m_Pages)[0].store(k_Page0, std::memory_order_release);
     m_NextId.store(k_BuiltinSymbolCount + 1, std::memory_order_release);
     m_PublishedCount.store(k_BuiltinSymbolCount + 1, std::memory_order_release);
     for (uint32_t i = 0; i < k_BuiltinSymbolCount; ++i)
     {
         const SymbolId k_Id = i + 1;
-        const std::string_view k_Sv(page0->m_Slots[k_Id]);
+        const std::string_view k_Sv(k_Page0->m_Slots[k_Id]);
         const uint64_t k_H = HashString64(k_Sv);
-        m_Shards[k_H >> 58].m_Map.emplace(k_Sv, k_Id);
+        m_Shards[k_H >> 58U].m_Map.emplace(k_Sv, k_Id);
     }
 }
 
@@ -176,11 +173,13 @@ auto StringInterner::EnsurePage(uint32_t pageIdx) -> StringInterner::Page*
     {
         return page;
     }
-    std::lock_guard<std::mutex> lock(m_PageMu);
+    const std::lock_guard<std::mutex> k_Lock(m_PageMu);
     page = (*m_Pages)[pageIdx].load(std::memory_order_relaxed);
     if (!page)
     {
-        page = new Page();
+        auto owned = std::make_unique<Page>();
+        page = owned.get();
+        (*m_OwnedPages)[pageIdx] = std::move(owned);
         (*m_Pages)[pageIdx].store(page, std::memory_order_release);
     }
     return page;
@@ -205,10 +204,10 @@ auto StringInterner::Intern(std::string_view sv) -> SymbolId
         }
     }
 
-    Shard& shard = m_Shards[k_H >> 58];
+    Shard& shard = m_Shards[k_H >> 58U];
     SymbolId id = k_EmptySymbolId;
     {
-        std::lock_guard<std::mutex> lock(shard.m_Mu);
+        const std::lock_guard<std::mutex> k_Lock(shard.m_Mu);
         if (const auto k_It = shard.m_Map.find(sv); k_It != shard.m_Map.end())
         {
             id = k_It->second;

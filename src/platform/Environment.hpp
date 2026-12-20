@@ -33,8 +33,8 @@ private:
     std::wstring m_Key;
     std::wstring m_Value;
 #else
-    std::string key_;
-    std::optional<std::string> value_;
+    std::string m_Key;
+    std::optional<std::string> m_Value;
 #endif
 };
 

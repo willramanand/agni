@@ -1,7 +1,8 @@
 #include "base/DepthLimits.hpp"
 
 #include <cstddef>
-#include <stdexcept>
+#include <cstdio>
+#include <cstdlib>
 
 #include "stack.hpp"
 
@@ -15,6 +16,7 @@ void CheckDepthLimits()
         k_Limits.m_Type != k_Budget / (64 * k_Kibibyte) || k_Limits.m_Alias != k_Budget / (64 * k_Kibibyte) ||
         k_Limits.m_Aggregate != k_Budget / (16 * k_Kibibyte))
     {
-        throw std::runtime_error("per-thread depth limits changed");
+        std::fputs("per-thread depth limits changed\n", stderr);
+        std::exit(1);
     }
 }

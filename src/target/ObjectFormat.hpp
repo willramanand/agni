@@ -17,7 +17,7 @@ enum class ObjectFormat
     Elf,
     MachO
 };
-inline ObjectFormat ObjectFormatForTriple(std::string_view triple)
+inline auto ObjectFormatForTriple(std::string_view triple) -> ObjectFormat
 {
     // arch-vendor-os[-env]: match whole components, so a vendor or env named e.g.
     // "windowsfoo" never counts.
@@ -26,8 +26,8 @@ inline ObjectFormat ObjectFormatForTriple(std::string_view triple)
     size_t start = 0;
     for (int index = 0; start <= triple.size(); ++index)
     {
-        const size_t end = std::min(triple.find('-', start), triple.size());
-        const std::string_view k_Part = triple.substr(start, end - start);
+        const size_t k_End = std::min(triple.find('-', start), triple.size());
+        const std::string_view k_Part = triple.substr(start, k_End - start);
         if (index == 1 && k_Part == "apple")
         {
             machO = true;
@@ -49,7 +49,7 @@ inline ObjectFormat ObjectFormatForTriple(std::string_view triple)
                                           // OS default
             }
         }
-        start = end + 1;
+        start = k_End + 1;
     }
     return machO ? ObjectFormat::MachO : coff ? ObjectFormat::Coff : ObjectFormat::Elf;
 }
@@ -57,7 +57,7 @@ inline ObjectFormat ObjectFormatForTriple(std::string_view triple)
 // Whether the object format of an LLVM `triple` has COMDATs: Mach-O
 // (`arm64-apple-darwin`) has none, so a `linkonce_odr` definition there carries
 // no `comdat` (ld64 keeps one weak_def copy).
-inline bool TripleHasComdats(std::string_view triple)
+inline auto TripleHasComdats(std::string_view triple) -> bool
 {
     return ObjectFormatForTriple(triple) != ObjectFormat::MachO;
 }

@@ -10,24 +10,32 @@ namespace Agni
 
 namespace
 {
-std::atomic<size_t> g_ConfiguredErrorLimit{k_DefaultErrorLimit};
-std::atomic<size_t> g_ConfiguredBorrowWorkScale{k_DefaultBorrowWorkScale};
+auto ConfiguredErrorLimit() noexcept -> std::atomic<size_t>&
+{
+    static std::atomic<size_t> limit{k_DefaultErrorLimit};
+    return limit;
+}
+auto ConfiguredBorrowWorkScale() noexcept -> std::atomic<size_t>&
+{
+    static std::atomic<size_t> scale{k_DefaultBorrowWorkScale};
+    return scale;
+}
 } // namespace
 void SetBorrowWorkScale(size_t scale)
 {
-    g_ConfiguredBorrowWorkScale.store(scale, std::memory_order_relaxed);
+    ConfiguredBorrowWorkScale().store(scale, std::memory_order_relaxed);
 }
 auto BorrowWorkScale() -> size_t
 {
-    return g_ConfiguredBorrowWorkScale.load(std::memory_order_relaxed);
+    return ConfiguredBorrowWorkScale().load(std::memory_order_relaxed);
 }
 void SetErrorLimit(size_t limit)
 {
-    g_ConfiguredErrorLimit.store(limit, std::memory_order_relaxed);
+    ConfiguredErrorLimit().store(limit, std::memory_order_relaxed);
 }
 auto ErrorLimit() -> size_t
 {
-    return g_ConfiguredErrorLimit.load(std::memory_order_relaxed);
+    return ConfiguredErrorLimit().load(std::memory_order_relaxed);
 }
 auto ErrorLimitNote(size_t limit) -> std::string
 {

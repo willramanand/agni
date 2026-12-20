@@ -40,7 +40,8 @@ auto QueryFileStat(const Fs::path& file) -> std::optional<FileStatMeta>
         {
             CloseHandle(m_Handle);
         }
-    } closer{k_Handle};
+    };
+    const Closer k_Closer{k_Handle};
     FILE_ATTRIBUTE_TAG_INFO tag{};
     if (!GetFileInformationByHandleEx(k_Handle, FileAttributeTagInfo, &tag, sizeof tag) ||
         (tag.FileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0 ||
@@ -53,7 +54,7 @@ auto QueryFileStat(const Fs::path& file) -> std::optional<FileStatMeta>
     {
         return std::nullopt;
     }
-    auto filetimeToUnixNs = [](uint64_t ft100) -> int64_t
+    const auto k_FiletimeToUnixNs = [](uint64_t ft100) -> int64_t
     {
         constexpr uint64_t k_UnixEpochTicks = 116444736000000000ULL;
         if (ft100 >= k_UnixEpochTicks &&
@@ -92,16 +93,16 @@ auto QueryFileStat(const Fs::path& file) -> std::optional<FileStatMeta>
     if (GetFileInformationByHandleEx(k_Handle, FileBasicInfo, &basic, sizeof basic))
     {
         meta.m_MtimeNs = basic.LastWriteTime.QuadPart > 0
-                             ? filetimeToUnixNs(static_cast<uint64_t>(basic.LastWriteTime.QuadPart))
+                             ? k_FiletimeToUnixNs(static_cast<uint64_t>(basic.LastWriteTime.QuadPart))
                              : 0;
         meta.m_CtimeNs =
-            basic.ChangeTime.QuadPart > 0 ? filetimeToUnixNs(static_cast<uint64_t>(basic.ChangeTime.QuadPart)) : 0;
+            basic.ChangeTime.QuadPart > 0 ? k_FiletimeToUnixNs(static_cast<uint64_t>(basic.ChangeTime.QuadPart)) : 0;
     }
     else
     {
         const uint64_t k_Ft100 = (static_cast<uint64_t>(info.ftLastWriteTime.dwHighDateTime) << 32U) |
                                  static_cast<uint64_t>(info.ftLastWriteTime.dwLowDateTime);
-        meta.m_MtimeNs = filetimeToUnixNs(k_Ft100);
+        meta.m_MtimeNs = k_FiletimeToUnixNs(k_Ft100);
         meta.m_CtimeNs = 0;
     }
     return meta;
@@ -111,7 +112,7 @@ auto QueryFileStat(const Fs::path& file) -> std::optional<FileStatMeta>
     {
         return std::nullopt;
     }
-    auto timespec_to_ns = [](int64_t sec, int64_t nsec) -> int64_t
+    const auto k_TimespecToNs = [](int64_t sec, int64_t nsec) -> int64_t
     {
         if (sec > 0 && sec < std::numeric_limits<int64_t>::max() / 1'000'000'000LL)
         {
@@ -120,18 +121,18 @@ auto QueryFileStat(const Fs::path& file) -> std::optional<FileStatMeta>
         return 0;
     };
     FileStatMeta meta;
-    meta.dev = static_cast<uint64_t>(st.st_dev);
-    meta.file_id_lo = static_cast<uint64_t>(st.st_ino);
-    meta.file_id_hi = 0;
-    meta.size = static_cast<uint64_t>(st.st_size);
+    meta.m_Dev = static_cast<uint64_t>(st.st_dev);
+    meta.m_FileIdLo = static_cast<uint64_t>(st.st_ino);
+    meta.m_FileIdHi = 0;
+    meta.m_Size = static_cast<uint64_t>(st.st_size);
 #if defined(__APPLE__)
-    meta.mtime_ns =
-        timespec_to_ns(static_cast<int64_t>(st.st_mtimespec.tv_sec), static_cast<int64_t>(st.st_mtimespec.tv_nsec));
-    meta.ctime_ns =
-        timespec_to_ns(static_cast<int64_t>(st.st_ctimespec.tv_sec), static_cast<int64_t>(st.st_ctimespec.tv_nsec));
+    meta.m_MtimeNs =
+        k_TimespecToNs(static_cast<int64_t>(st.st_mtimespec.tv_sec), static_cast<int64_t>(st.st_mtimespec.tv_nsec));
+    meta.m_CtimeNs =
+        k_TimespecToNs(static_cast<int64_t>(st.st_ctimespec.tv_sec), static_cast<int64_t>(st.st_ctimespec.tv_nsec));
 #else
-    meta.mtime_ns = timespec_to_ns(static_cast<int64_t>(st.st_mtim.tv_sec), static_cast<int64_t>(st.st_mtim.tv_nsec));
-    meta.ctime_ns = timespec_to_ns(static_cast<int64_t>(st.st_ctim.tv_sec), static_cast<int64_t>(st.st_ctim.tv_nsec));
+    meta.m_MtimeNs = k_TimespecToNs(static_cast<int64_t>(st.st_mtim.tv_sec), static_cast<int64_t>(st.st_mtim.tv_nsec));
+    meta.m_CtimeNs = k_TimespecToNs(static_cast<int64_t>(st.st_ctim.tv_sec), static_cast<int64_t>(st.st_ctim.tv_nsec));
 #endif
     return meta;
 #endif

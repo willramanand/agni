@@ -67,14 +67,14 @@ ToolLibrary::ToolLibrary(const std::filesystem::path& library, DialogMode mode, 
     {
         error = std::system_category().message(static_cast<int>(::GetLastError()));
     }
-    m_Handle = reinterpret_cast<void*>(module);
+    m_Handle = static_cast<void*>(module);
 #else
     (void)mode;
-    handle_ = ::dlopen(library.c_str(), RTLD_NOW | RTLD_LOCAL);
-    if (!handle_)
+    m_Handle = ::dlopen(library.c_str(), RTLD_NOW | RTLD_LOCAL);
+    if (!m_Handle)
     {
-        const char* message = ::dlerror();
-        error = message ? message : "unknown error";
+        const char* const k_Message = ::dlerror();
+        error = k_Message ? k_Message : "unknown error";
     }
 #endif
 }
@@ -86,9 +86,11 @@ auto ToolLibrary::Find(const char* name) const -> void*
         return nullptr;
     }
 #ifdef _WIN32
-    return reinterpret_cast<void*>(::GetProcAddress(reinterpret_cast<HMODULE>(m_Handle), name));
+    // GetProcAddress returns FARPROC; ToolLibrary::Find matches dlsym's void* ABI.
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+    return reinterpret_cast<void*>(::GetProcAddress(static_cast<HMODULE>(m_Handle), name));
 #else
-    return ::dlsym(handle_, name);
+    return ::dlsym(m_Handle, name);
 #endif
 }
 
@@ -99,9 +101,9 @@ ToolLibrary::~ToolLibrary()
         return;
     }
 #ifdef _WIN32
-    ::FreeLibrary(reinterpret_cast<HMODULE>(m_Handle));
+    ::FreeLibrary(static_cast<HMODULE>(m_Handle));
 #else
-    ::dlclose(handle_);
+    ::dlclose(m_Handle);
 #endif
 }
 } // namespace Agni

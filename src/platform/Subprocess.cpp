@@ -9,15 +9,16 @@
 #ifdef _WIN32
 #include <process.h>
 
+#include <bit>
 #include <cstddef>
 // Process wait / kill for the timed RunProcess() (no <windows.h>: its macros
 // clash here).
 extern "C"
 {
-    __declspec(dllimport) unsigned long __stdcall WaitForSingleObject(void*, unsigned long);
-    __declspec(dllimport) int __stdcall TerminateProcess(void*, unsigned);
-    __declspec(dllimport) int __stdcall GetExitCodeProcess(void*, unsigned long*);
-    __declspec(dllimport) int __stdcall CloseHandle(void*);
+    __declspec(dllimport) auto __stdcall WaitForSingleObject(void*, unsigned long) -> unsigned long;
+    __declspec(dllimport) auto __stdcall TerminateProcess(void*, unsigned) -> int;
+    __declspec(dllimport) auto __stdcall GetExitCodeProcess(void*, unsigned long*) -> int;
+    __declspec(dllimport) auto __stdcall CloseHandle(void*) -> int;
 }
 #else
 #include <signal.h>
@@ -65,20 +66,20 @@ auto TryRunProcess(const std::vector<std::string>& arguments, unsigned timeoutMs
     {
         std::string q = "\"";
         size_t slashes = 0;
-        for (char c : a)
+        for (const char k_C : a)
         {
-            if (c == '\\')
+            if (k_C == '\\')
             {
                 ++slashes;
                 continue;
             }
-            q.append(slashes * (c == '"' ? 2 : 1), '\\');
+            q.append(slashes * (k_C == '"' ? 2 : 1), '\\');
             slashes = 0;
-            if (c == '"')
+            if (k_C == '"')
             {
                 q += '\\';
             }
-            q += c;
+            q += k_C;
         }
         q.append(slashes * 2, '\\');
         q += '"';
@@ -92,12 +93,12 @@ auto TryRunProcess(const std::vector<std::string>& arguments, unsigned timeoutMs
     argv.push_back(nullptr);
     if (timeoutMs == 0 && !tool)
     {
-        auto status = _spawnv(_P_WAIT, arguments[0].c_str(), argv.data());
-        if (status == -1)
+        const auto k_Status = _spawnv(_P_WAIT, arguments[0].c_str(), argv.data());
+        if (k_Status == -1)
         {
             return std::unexpected("cannot launch " + arguments[0]);
         }
-        return static_cast<int>(status);
+        return static_cast<int>(k_Status);
     }
     // H1.6b (D524): bounded wait; a child past the deadline is terminated.
     const auto k_Handle = _spawnv(_P_NOWAIT, arguments[0].c_str(), argv.data());
@@ -107,7 +108,8 @@ auto TryRunProcess(const std::vector<std::string>& arguments, unsigned timeoutMs
     }
     // _spawnv(_P_NOWAIT) returns the process HANDLE as an intptr_t: the cast is
     // the documented API.
-    auto* const k_Child = reinterpret_cast<void*>(k_Handle); // NOLINT(performance-no-int-to-ptr)
+    static_assert(sizeof(void*) == sizeof(k_Handle));
+    auto* const k_Child = std::bit_cast<void*>(k_Handle);
     if (tool)
     {
         // P2 a6: Windows infers EcoQoS per process; a child of a high-QoS build is
@@ -147,26 +149,26 @@ auto TryRunProcess(const std::vector<std::string>& arguments, unsigned timeoutMs
         _exit(127);
     }
     int status = 0;
-    if (timeout_ms != 0)
+    if (timeoutMs != 0)
     {
         // H1.6b (D524): poll until the deadline, then SIGKILL + reap.
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
+        const auto k_Deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
         for (;;)
         {
-            const auto done = waitpid(pid, &status, WNOHANG);
-            if (done < 0)
+            const auto k_Done = waitpid(pid, &status, WNOHANG);
+            if (k_Done < 0)
             {
                 return std::unexpected("waitpid failed");
             }
-            if (done == pid)
+            if (k_Done == pid)
             {
                 break;
             }
-            if (std::chrono::steady_clock::now() >= deadline)
+            if (std::chrono::steady_clock::now() >= k_Deadline)
             {
                 kill(pid, SIGKILL);
                 waitpid(pid, &status, 0);
-                return std::unexpected(arguments[0] + " timed out after " + TimeoutText(timeout_ms));
+                return std::unexpected(arguments[0] + " timed out after " + TimeoutText(timeoutMs));
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
         }

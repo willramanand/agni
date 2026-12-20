@@ -30,12 +30,12 @@ INDEX = source_index(SOURCE)
 
 
 def registry():
-    text = INDEX['language/lang_items.hpp'].read_text(encoding='utf-8')
+    text = INDEX['language/LangItems.hpp'].read_text(encoding='utf-8')
     types = [
         (path.rsplit('.', 1)[-1], path, kind)
         for path, kind in re.findall(r'\{LangItem::\w+,\s*"(std\.[\w.]+)",\s*LangItemKind::(\w+)', text)
     ]
-    module = re.search(r'reflect_module = "(std\.[\w.]+)";', text)[1]
+    module = re.search(r'k_ReflectModule = "(std\.[\w.]+)";', text)[1]
     wrappers = re.findall(r'\{"(\w+)",\s*"([\w.]+)",\s*\d+,\s*\d+,\s*ReflectRole::\w+\}', text)
     contracts = re.findall(r'\{"(\w+)",\s*"(std\.[\w.]+)",\s*"([\w.]+)",\s*\d+,\s*\d+,\s*ContractRole::\w+\}', text)
     return (types
@@ -45,7 +45,7 @@ def registry():
 
 def sources():
     for name, path in INDEX.items():
-        if name != 'language/lang_items.hpp':
+        if name != 'language/LangItems.hpp':
             text = path.read_text(encoding='utf-8')
             yield name, without_comments(text)
 
@@ -129,7 +129,7 @@ class LangItemInventory(unittest.TestCase):
         lookup = self.literal_body(source, 'RequireLangStruct' + parameters, 'const Structure*')
         resolver = self.literal_body(source, 'LangItemType' + parameters, 'Type')
         self.assertIn('program.lang_struct(id)', lookup)
-        self.assertIn('declaration->type.literal_role()!=spec.literal', lookup)
+        self.assertIn('declaration->type.literal_role()!=spec.m_Literal', lookup)
         self.assertIn('if(HasThreadBail()||!declaration){return{};}return declaration->type;', resolver)
         for body in (lookup, resolver):
             self.assertNotRegex(body, r'\b(?:canonical_type|CanonicalType)\(|\bType\{')
@@ -137,9 +137,9 @@ class LangItemInventory(unittest.TestCase):
     def test_no_role_lookup_by_module(self):
         module = re.compile(r'"(std\.(?:iter|task|ops|hash|meta|reflect|flags|test|math\.(?:fast|linalg)))"')
         found = [(source, name) for source, text in sources() for name in module.findall(text)]
-        self.assertCountEqual(found, [('language/builtin_roles.hpp', 'std.meta'),
-                                      ('language/builtin_roles.hpp', 'std.reflect'),
-                                      ('language/builtin_roles.hpp', 'std.math.fast')])
+        self.assertCountEqual(found, [('language/BuiltinRoles.hpp', 'std.meta'),
+                                      ('language/BuiltinRoles.hpp', 'std.reflect'),
+                                      ('language/BuiltinRoles.hpp', 'std.math.fast')])
 
     def test_remaining_module_checks(self):
         # Literal imports avoid importing their own unit. Simd is a primitive.
@@ -168,15 +168,15 @@ class LangItemInventory(unittest.TestCase):
         self.assertCountEqual(found, language)
 
     def test_fast_math_rows(self):
-        registry = INDEX['language/builtin_roles.hpp'].read_text(encoding='utf-8')
-        rows = re.findall(r'\{"(\w+)", (\d+)\}', registry.split('fast_math_roles =')[1])
+        registry = INDEX['language/BuiltinRoles.hpp'].read_text(encoding='utf-8')
+        rows = re.findall(r'\{"(\w+)", (\d+)\}', registry.split('k_FastMathRoles =')[1])
         unary = 'sin cos sin_cos tan atan exp exp2 ln log2 rsqrt recip'.split()
         self.assertCountEqual(rows, [(name, '1') for name in unary] + [('atan2', '2'), ('pow', '2')])
         source = (ROOT / 'stdlib' / 'std' / 'math' / 'fast.agni').read_text(encoding='utf-8')
         self.assertEqual(re.sub(r'//[^\n]*', '', source).strip(), 'module std::math::fast;')
 
     def test_builtin_registry_matches_shipped_sources(self):
-        text = INDEX['language/builtin_roles.hpp'].read_text(encoding='utf-8')
+        text = INDEX['language/BuiltinRoles.hpp'].read_text(encoding='utf-8')
         modules = dict(re.findall(r'case BuiltinFamily::(\w+):\s*return "(std\.[\w.]+)";', text))
         rows = re.findall(r'\{BuiltinFamily::(\w+),\s*"([\w.]+)"\}', text)
         expected = [(modules[family], name) for family, name in rows]

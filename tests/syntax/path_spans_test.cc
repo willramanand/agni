@@ -1,6 +1,7 @@
 #include "syntax/path_spans.h"
 
-#include <stdexcept>
+#include <cstdio>
+#include <cstdlib>
 #include <string>
 
 #include "source/Span.hpp"
@@ -16,11 +17,13 @@ void CheckPathSpans() {
   if (path.size() != 3 || path[0].m_Start != text.find("caf") ||
       word(path[0]) != "caf\xc3\xa9" || word(path[1]) != "api" ||
       word(path[2]) != "io") {
-    throw std::runtime_error("module path lost byte offsets or separators");
+    std::fputs("module path lost byte offsets or separators\n", stderr);
+    std::exit(1);
   }
   if (!Agni::ModuleDeclarationPath("fn f() {} module later;").empty() ||
       !Agni::ModuleDeclarationPath("/* unfinished module later;").empty()) {
-    throw std::runtime_error("a later identifier cannot introduce a module");
+    std::fputs("a later identifier cannot introduce a module\n", stderr);
+    std::exit(1);
   }
   const std::string imports =
       "\"import hidden\" /* import ignored */ import .local::file;";
@@ -29,7 +32,8 @@ void CheckPathSpans() {
   if (selected.size() != 2 || selected[0].m_Start != imports.find("local") ||
       selected[1].m_End != imports.find(';') ||
       Agni::IdentifierSpan(imports, {0, imports.size()}, "hidden").m_End != 0) {
-    throw std::runtime_error("keyword path included trivia or a literal");
+    std::fputs("keyword path included trivia or a literal\n", stderr);
+    std::exit(1);
   }
   const std::string member = "receiver /* c */ .\tfield : ";
   const auto after = Agni::MemberAfter(member, member.find(' '));
@@ -37,6 +41,7 @@ void CheckPathSpans() {
   if (after.m_Start != member.find("field") || before.m_Start != after.m_Start ||
       before.m_End != after.m_End || after.m_End != after.m_Start + 5 ||
       Agni::IdentifierBefore(member, member.size(), '<').m_End != 0) {
-    throw std::runtime_error("member boundaries changed");
+    std::fputs("member boundaries changed\n", stderr);
+    std::exit(1);
   }
 }

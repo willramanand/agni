@@ -15,13 +15,13 @@ auto ReadLoweredLimit(const char* name, size_t ceiling) -> size_t
         return ceiling;
     }
     size_t value = 0;
-    for (char c : **k_Raw)
+    for (const char k_C : **k_Raw)
     {
-        if (c < '0' || c > '9')
+        if (k_C < '0' || k_C > '9')
         {
             return ceiling;
         }
-        const auto k_Digit = static_cast<size_t>(c - '0');
+        const auto k_Digit = static_cast<size_t>(k_C - '0');
         if (value > ceiling / 10 || (value == ceiling / 10 && k_Digit > ceiling % 10))
         {
             return ceiling;

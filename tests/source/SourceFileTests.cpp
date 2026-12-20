@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <exception>
 #include <sstream>
 #include <string>
 #include <type_traits>
@@ -143,4 +144,5 @@ auto main() -> int
         std::fputs("Diagnostic edit or related records changed\n", stderr);
         return 1;
     }
+    return 0;
 }

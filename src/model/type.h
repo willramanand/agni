@@ -373,8 +373,8 @@ inline void Caps::Include(const Type& field) {
 
 bool simd_no_padding(const Type& simd);
 
-inline Caps Caps::Combine(const Type& type, const Caps* element_caps,
-                          const Caps* error_caps) {
+inline Caps Caps::Combine(const Type& type, const Caps* elementCaps,
+                          const Caps* errorCaps) {
   Caps c;
   switch (cap_leaf_rule(type.form)) {
     case CapLeafRule::Nominal:
@@ -437,7 +437,7 @@ inline Caps Caps::Combine(const Type& type, const Caps* element_caps,
       c.m_ReloadSafe = false;
       return c;
     case CapLeafRule::SharedRef: {
-      const Caps elem = element_caps ? *element_caps : Caps::Of(*type.element);
+      const Caps elem = elementCaps ? *elementCaps : Caps::Of(*type.element);
       const bool iface = type.element && type.element->form == Type::Interface;
       c.m_Borrows = true;
       // A shared handle is Copy, but its referent can still carry exclusive
@@ -449,7 +449,7 @@ inline Caps Caps::Combine(const Type& type, const Caps* element_caps,
       return c;
     }
     case CapLeafRule::MutRef: {
-      const Caps elem = element_caps ? *element_caps : Caps::Of(*type.element);
+      const Caps elem = elementCaps ? *elementCaps : Caps::Of(*type.element);
       const bool iface = type.element && type.element->form == Type::Interface;
       c.m_Copyable = false;
       c.m_Borrows = true;
@@ -461,7 +461,7 @@ inline Caps Caps::Combine(const Type& type, const Caps* element_caps,
       return c;
     }
     case CapLeafRule::Owner: {
-      const Caps elem = element_caps ? *element_caps : Caps::Of(*type.element);
+      const Caps elem = elementCaps ? *elementCaps : Caps::Of(*type.element);
       const bool iface = type.element && type.element->form == Type::Interface;
       c.m_Copyable = false;
       c.m_Cleanup = true;
@@ -479,14 +479,14 @@ inline Caps Caps::Combine(const Type& type, const Caps* element_caps,
       return c;
     }
     case CapLeafRule::Optional: {
-      c = element_caps ? *element_caps : Caps::Of(*type.element);
+      c = elementCaps ? *elementCaps : Caps::Of(*type.element);
       c.m_Plain = false;
       c.m_ZeroValid = c.m_NullableZeroValid;
       c.m_NullableZeroValid = false;
       return c;
     }
     case CapLeafRule::Array: {
-      c = element_caps ? *element_caps : Caps::Of(*type.element);
+      c = elementCaps ? *elementCaps : Caps::Of(*type.element);
       const bool sized = type.length != Type::unsized;
       c.m_Plain = sized && c.m_Plain;
       c.m_ZeroValid = sized && c.m_ZeroValid;
@@ -494,8 +494,8 @@ inline Caps Caps::Combine(const Type& type, const Caps* element_caps,
       return c;
     }
     case CapLeafRule::Result: {
-      const Caps a = element_caps ? *element_caps : Caps::Of(*type.element);
-      const Caps b = error_caps ? *error_caps : Caps::Of(*type.error);
+      const Caps a = elementCaps ? *elementCaps : Caps::Of(*type.element);
+      const Caps b = errorCaps ? *errorCaps : Caps::Of(*type.error);
       c.m_Copyable = a.m_Copyable && b.m_Copyable;
       c.m_Cleanup = a.m_Cleanup || b.m_Cleanup;
       c.m_Results = true;

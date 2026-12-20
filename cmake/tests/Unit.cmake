@@ -29,19 +29,19 @@ set_tests_properties(host-profile PROPERTIES LABELS fast)
 
 add_executable(agni-semantic-options-tests tests/diagnostics/SemanticOptionsTests.cpp)
 target_link_libraries(agni-semantic-options-tests PRIVATE agni_diagnostic_options agni_platform)
-target_compile_options(agni-semantic-options-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(agni-semantic-options-tests)
 add_test(NAME semantic-options COMMAND agni-semantic-options-tests)
 set_tests_properties(semantic-options PROPERTIES LABELS fast)
 
 add_executable(agni-cache-location-tests tests/platform/CacheLocationTests.cpp)
 target_link_libraries(agni-cache-location-tests PRIVATE agni_platform)
-target_compile_options(agni-cache-location-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(agni-cache-location-tests)
 add_test(NAME platform-cache-location COMMAND agni-cache-location-tests)
 set_tests_properties(platform-cache-location PROPERTIES LABELS fast)
 
 add_executable(agni-input-limits-tests tests/platform/InputLimitsTests.cpp)
 target_link_libraries(agni-input-limits-tests PRIVATE agni_platform)
-target_compile_options(agni-input-limits-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(agni-input-limits-tests)
 add_test(NAME input-limits COMMAND agni-input-limits-tests)
 set_tests_properties(input-limits PROPERTIES LABELS fast)
 
@@ -99,7 +99,7 @@ set_tests_properties(project-dispatch PROPERTIES LABELS fast)
 # Value records have no frontend, backend or hashing library dependencies.
 add_executable(agni-digest-tests tests/base/DigestTests.cpp)
 target_link_libraries(agni-digest-tests PRIVATE agni_base)
-target_compile_options(agni-digest-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(agni-digest-tests)
 add_test(NAME digest-equality COMMAND agni-digest-tests)
 set_tests_properties(digest-equality PROPERTIES LABELS fast)
 
@@ -110,6 +110,8 @@ add_executable(agni-cache-record-tests
 target_include_directories(agni-cache-record-tests PRIVATE src)
 set_target_properties(agni-cache-record-tests PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_compile_options(agni-cache-record-tests PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
+set_source_files_properties(tests/platform/FileStatTests.cpp tests/source/InputProbeTests.cpp
+  PROPERTIES COMPILE_OPTIONS "-Wswitch-enum;-Werror")
 add_test(NAME cache-records COMMAND agni-cache-record-tests)
 set_tests_properties(cache-records PROPERTIES LABELS fast)
 
@@ -117,7 +119,7 @@ set_tests_properties(cache-records PROPERTIES LABELS fast)
 add_executable(agni-filesystem-probe-tests
   tests/source/FilesystemProbeTests.cpp src/source/FilesystemProbe.cpp)
 target_link_libraries(agni-filesystem-probe-tests PRIVATE agni_platform agni_cache_hash)
-target_compile_options(agni-filesystem-probe-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(agni-filesystem-probe-tests)
 add_test(NAME filesystem-probes COMMAND agni-filesystem-probe-tests
   "${CMAKE_CURRENT_BINARY_DIR}/filesystem-probes")
 set_tests_properties(filesystem-probes PROPERTIES LABELS fast)
@@ -136,20 +138,20 @@ add_executable(agni-source-record-tests
   tests/diagnostics/DiagnosticTests.cpp
   tests/source/SourceFileTests.cpp)
 target_link_libraries(agni-source-record-tests PRIVATE crux_frontend)
-target_compile_options(agni-source-record-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(agni-source-record-tests)
 add_test(NAME source-records COMMAND agni-source-record-tests)
 set_tests_properties(source-records PROPERTIES LABELS fast)
 
 add_executable(agni-cancellation-tests
   tests/base/CancellationTests.cpp tests/base/StringHashTests.cpp)
 target_link_libraries(agni-cancellation-tests PRIVATE agni_base)
-target_compile_options(agni-cancellation-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(agni-cancellation-tests)
 add_test(NAME cancellation COMMAND agni-cancellation-tests)
 set_tests_properties(cancellation PROPERTIES LABELS fast)
 
 add_executable(agni-interner-tests tests/base/InternerTests.cpp)
 target_link_libraries(agni-interner-tests PRIVATE agni_base)
-target_compile_options(agni-interner-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(agni-interner-tests)
 add_test(NAME interner COMMAND agni-interner-tests)
 set_tests_properties(interner PROPERTIES LABELS fast)
 
@@ -166,7 +168,9 @@ target_sources(crux-type-tests PRIVATE tests/syntax/parser_test.cc
 target_include_directories(crux-type-tests PRIVATE src "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(crux-type-tests PRIVATE agni_abi agni_protocol agni_diagnostic_options agni_base agni_platform Threads::Threads
   agni_ast_arena agni_stack agni_cache_hash)
-target_compile_options(crux-type-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+set_target_properties(crux-type-tests PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+target_compile_options(crux-type-tests PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
+set_source_files_properties(tests/base/DepthLimitsTests.cpp PROPERTIES COMPILE_OPTIONS "-Wswitch-enum;-Werror")
 if(WIN32)
   target_link_options(crux-type-tests PRIVATE "LINKER:/STACK:8388608")
   target_link_libraries(crux-type-tests PRIVATE "${CRUX_BUILTINS}")
@@ -858,7 +862,7 @@ target_compile_options(crux-ir-builder-tests PRIVATE -fno-exceptions -fno-rtti -
 add_test(NAME ir-builder COMMAND crux-ir-builder-tests)
 add_executable(agni-worker-contract-tests tests/base/concurrency/WorkerContractTests.cpp)
 target_link_libraries(agni-worker-contract-tests PRIVATE agni_concurrency)
-target_compile_options(agni-worker-contract-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(agni-worker-contract-tests)
 add_test(NAME worker-contract COMMAND "${Python3_EXECUTABLE}" -IB
   "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_worker_contract.py" "$<TARGET_FILE:agni-worker-contract-tests>")
 set_tests_properties(worker-contract PROPERTIES LABELS fast TIMEOUT 120)
@@ -898,7 +902,7 @@ target_compile_options(crux-llvm-sink-tests PRIVATE -Wall -Wextra -Wconversion -
 add_test(NAME llvm-sink COMMAND crux-llvm-sink-tests)
 add_executable(agni-platform-tests tests/platform/FilesTests.cpp)
 target_link_libraries(agni-platform-tests PRIVATE agni_platform)
-target_compile_options(agni-platform-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(agni-platform-tests)
 add_test(NAME platform-files COMMAND agni-platform-tests "${CMAKE_CURRENT_BINARY_DIR}/platform-files-work")
 set_tests_properties(platform-files PROPERTIES LABELS fast TIMEOUT 60 ENVIRONMENT "AGNI_PLATFORM_TEST=example")
 

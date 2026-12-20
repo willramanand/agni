@@ -29,10 +29,10 @@ private:
     }
     void* m_Handle = nullptr; // HANDLE
 #else
-    explicit FileLock(int handle) noexcept : handle_(handle)
+    explicit FileLock(int handle) noexcept : m_Handle(handle)
     {
     }
-    int handle_ = -1;
+    int m_Handle = -1;
 #endif
 };
 

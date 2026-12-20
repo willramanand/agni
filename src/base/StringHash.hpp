@@ -13,8 +13,7 @@ namespace Agni
 
 struct StringHash
 {
-    // Heterogeneous lookup requires this exact standard library spelling.
-    // NOLINTNEXTLINE(readability-identifier-naming)
+    // NOLINTNEXTLINE(readability-identifier-naming) -- Standard C++ transparent-lookup customization point.
     using is_transparent = void;
     auto operator()(std::string_view sv) const noexcept -> size_t
     {

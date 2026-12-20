@@ -16,9 +16,7 @@ static_assert(std::is_convertible_v<const std::string&, InternedString>);
 static_assert(std::is_convertible_v<InternedString, std::string_view>);
 static_assert(std::is_convertible_v<InternedString, const std::string&>);
 
-} // namespace
-
-auto main() -> int
+auto RunTests() -> int
 {
     StringInterner table;
     const std::string k_Bytes("a\0b", 3);
@@ -37,4 +35,11 @@ auto main() -> int
     const std::string& stored = k_Handle;
     return k_View == k_Bytes && k_View.data() == stored.data() && InternedString::FromId(k_Handle.Id()) == k_Handle ? 0
                                                                                                                     : 1;
+}
+
+} // namespace
+
+auto main() -> int
+{
+    return RunTests();
 }

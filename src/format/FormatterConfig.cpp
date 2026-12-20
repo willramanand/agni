@@ -179,7 +179,7 @@ auto ReadFormatConfiguration(const Fs::path& logicalFile, const Fs::path& explic
     for (const auto& [key, value] : table)
     {
         const std::string k_Name{key.str()};
-        auto invalid = [&]()
+        const auto k_Invalid = [&]()
         {
             return std::unexpected(
                 FormatError("FMT0001", "invalid formatter setting '" + k_Name + "' in " + *k_PathText));
@@ -191,7 +191,7 @@ auto ReadFormatConfiguration(const Fs::path& logicalFile, const Fs::path& explic
             const int64_t k_Maximum = k_Name == "indent_width" ? 16 : 240;
             if (!value.is_integer() || !k_Number || *k_Number < k_Minimum || *k_Number > k_Maximum)
             {
-                return invalid();
+                return k_Invalid();
             }
             (k_Name == "indent_width" ? result.m_Options.m_IndentWidth : result.m_Options.m_LineWidth) =
                 static_cast<size_t>(*k_Number);
@@ -201,7 +201,7 @@ auto ReadFormatConfiguration(const Fs::path& logicalFile, const Fs::path& explic
             const auto k_Boolean = value.value<bool>();
             if (!value.is_boolean() || !k_Boolean)
             {
-                return invalid();
+                return k_Invalid();
             }
             result.m_Options.m_UseTabs = *k_Boolean;
         }
@@ -210,16 +210,17 @@ auto ReadFormatConfiguration(const Fs::path& logicalFile, const Fs::path& explic
             const auto k_Text = value.value<std::string>();
             if (!k_Text || (*k_Text != "attached" && *k_Text != "next_line"))
             {
-                return invalid();
+                return k_Invalid();
             }
-            result.m_Options.m_Braces = *k_Text == "attached" ? FormatOptions::Braces::Attached : FormatOptions::Braces::NextLine;
+            result.m_Options.m_Braces =
+                *k_Text == "attached" ? FormatOptions::Braces::Attached : FormatOptions::Braces::NextLine;
         }
         else if (k_Name == "wrap")
         {
             const auto k_Text = value.value<std::string>();
             if (!k_Text || (*k_Text != "width" && *k_Text != "preserve" && *k_Text != "always"))
             {
-                return invalid();
+                return k_Invalid();
             }
             result.m_Options.m_Wrapping = *k_Text == "width"      ? FormatOptions::Wrapping::Width
                                           : *k_Text == "preserve" ? FormatOptions::Wrapping::Preserve
@@ -230,16 +231,17 @@ auto ReadFormatConfiguration(const Fs::path& logicalFile, const Fs::path& explic
             const auto k_Text = value.value<std::string>();
             if (!k_Text || (*k_Text != "preserve" && *k_Text != "multiline"))
             {
-                return invalid();
+                return k_Invalid();
             }
-            result.m_Options.m_Commas = *k_Text == "preserve" ? FormatOptions::Commas::Keep : FormatOptions::Commas::Multiline;
+            result.m_Options.m_Commas =
+                *k_Text == "preserve" ? FormatOptions::Commas::Keep : FormatOptions::Commas::Multiline;
         }
         else if (k_Name == "newline")
         {
             const auto k_Text = value.value<std::string>();
             if (!k_Text || (*k_Text != "auto" && *k_Text != "lf" && *k_Text != "crlf"))
             {
-                return invalid();
+                return k_Invalid();
             }
             result.m_Options.m_Newline = *k_Text == "auto" ? FormatOptions::Newline::Auto
                                          : *k_Text == "lf" ? FormatOptions::Newline::Lf

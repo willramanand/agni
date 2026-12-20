@@ -159,12 +159,12 @@ auto VendorLinkInputs(const std::vector<std::string>& needed, const Fs::path& ve
     return result;
 }
 
-Fs::path VendorRootFor(const Fs::path& compiler)
+auto VendorRootFor(const Fs::path& compiler) -> Fs::path
 {
     return compiler.parent_path().parent_path() / "lib" / "agni" / "vendor";
 }
 
-std::expected<Fs::path, std::string> TryVendorRoot()
+auto TryVendorRoot() -> std::expected<Fs::path, std::string>
 {
     const auto k_Root = TryEnvironmentValue("AGNI_INTERNAL_VENDOR_ROOT");
     if (!k_Root)

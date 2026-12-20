@@ -112,23 +112,24 @@ auto ProcessVariable::Apply() const noexcept -> bool
     return m_Valid && _wputenv_s(m_Key.c_str(), m_Value.c_str()) == 0;
 }
 #else
-ProcessVariable::ProcessVariable(const std::string& key) : key_(key)
+ProcessVariable::ProcessVariable(const std::string& key) : m_Key(key)
 {
 }
-ProcessVariable::ProcessVariable(const std::string& key, const std::string& value) : key_(key), value_(value)
+ProcessVariable::ProcessVariable(const std::string& key, const std::string& value) : m_Key(key), m_Value(value)
 {
 }
-std::expected<ProcessVariable, std::string> ProcessVariable::TryCreate(const std::string& key)
+auto ProcessVariable::TryCreate(const std::string& key) -> std::expected<ProcessVariable, std::string>
 {
     return ProcessVariable(key);
 }
-std::expected<ProcessVariable, std::string> ProcessVariable::TryCreate(const std::string& key, const std::string& value)
+auto ProcessVariable::TryCreate(const std::string& key, const std::string& value)
+    -> std::expected<ProcessVariable, std::string>
 {
     return ProcessVariable(key, value);
 }
-bool ProcessVariable::Apply() const noexcept
+auto ProcessVariable::Apply() const noexcept -> bool
 {
-    return value_ ? ::setenv(key_.c_str(), value_->c_str(), 1) == 0 : ::unsetenv(key_.c_str()) == 0;
+    return m_Value ? ::setenv(m_Key.c_str(), m_Value->c_str(), 1) == 0 : ::unsetenv(m_Key.c_str()) == 0;
 }
 #endif
 
@@ -137,16 +138,19 @@ auto TryEnvironmentValue(const char* name) -> std::expected<std::optional<std::s
 #ifdef _WIN32
     char* value = nullptr;
     size_t size = 0;
-    auto status = _dupenv_s(&value, &size, name);
-    std::unique_ptr<char, decltype(&std::free)> storage(value, &std::free);
-    if (status)
+    const auto k_Status = _dupenv_s(&value, &size, name);
+    const std::unique_ptr<char, decltype(&std::free)> k_Storage(value, &std::free);
+    if (k_Status)
     {
         return std::unexpected("cannot inspect compiler environment");
     }
 #else
-    const char* value = std::getenv(name);
+    const char* const k_Value = std::getenv(name);
+    return k_Value ? std::optional<std::string>{k_Value} : std::nullopt;
 #endif
+#ifdef _WIN32
     return value ? std::optional<std::string>{value} : std::nullopt;
+#endif
 }
 auto TryAgniEnv(const char* suffix) -> std::expected<std::optional<std::string>, std::string>
 {

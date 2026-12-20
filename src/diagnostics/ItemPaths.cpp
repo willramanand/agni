@@ -32,14 +32,14 @@ struct ItemPaths
     {
         if (program.structures)
         {
-            for (const auto& [k_Name, k__] : *program.structures)
+            for (const auto& [k_Name, k_Structure] : *program.structures)
             {
                 m_Items.insert(k_Name);
             }
         }
         if (program.enumerations)
         {
-            for (const auto& [k_Name, k__] : *program.enumerations)
+            for (const auto& [k_Name, k_Enumeration] : *program.enumerations)
             {
                 m_Items.insert(k_Name);
             }
@@ -48,21 +48,21 @@ struct ItemPaths
         {
             const auto& module = unit->module;
             m_Modules.insert(module.name);
-            auto add = [&](const std::string& name)
+            const auto k_Add = [&](const std::string& name)
             {
                 m_Items.insert(module.name + '.' + name);
             };
             for (const auto& function : module.functions)
             {
-                add(function.name);
+                k_Add(function.name);
             }
             for (const auto& constant : module.constants)
             {
-                add(constant.name);
+                k_Add(constant.name);
             }
             for (const auto& alias : module.aliases)
             {
-                add(alias.name);
+                k_Add(alias.name);
             }
             for (const auto& import : module.imports)
             {

@@ -95,11 +95,11 @@ void Source::Report(bool json, const std::map<std::string, std::string>& checks,
                                  k_ToCerr ? diagnostic_style() : DiagnosticStyle::Short, denyWarnings);
         return;
     }
-    bool unsupported = std::any_of(m_Diagnostics.begin(), m_Diagnostics.end(),
-                                   [](const auto& d)
-                                   {
-                                       return d.m_Code == "E0901" || d.m_Code == "E0902";
-                                   });
+    const bool k_Unsupported = std::any_of(m_Diagnostics.begin(), m_Diagnostics.end(),
+                                           [](const auto& d)
+                                           {
+                                               return d.m_Code == "E0901" || d.m_Code == "E0902";
+                                           });
     const bool k_DeniedWarnings = denyWarnings && std::any_of(m_Warnings.begin(), m_Warnings.end(),
                                                               [](const auto& d)
                                                               {
@@ -111,7 +111,7 @@ void Source::Report(bool json, const std::map<std::string, std::string>& checks,
            "\",\"command\":"
         << Agni::Support::JsonString(command) << ",\"status\":"
         << Agni::Support::JsonString(m_Diagnostics.empty() && !k_DeniedWarnings ? "success"
-                                     : unsupported                              ? "unsupported"
+                                     : k_Unsupported                            ? "unsupported"
                                                                                 : "error")
         << ",\"target\":" << Agni::Support::JsonString(target) << ",\"checks\":{";
     size_t count = 0;
@@ -157,9 +157,9 @@ void Source::Report(bool json, const std::map<std::string, std::string>& checks,
             << all[i].second << "\",\"message\":"
             << Agni::Support::JsonString(UserText(diagnostic_rules::display_message(d, k_Structured)))
             << ",\"primary_span\":{\"file\":" << Agni::Support::JsonString(location.m_File)
-            << ",\"start_byte\":" << d.m_Span.m_Start << ",\"end_byte\":" << d.m_Span.m_End << ",\"start_line\":" << line
-            << ",\"start_column\":" << col << ",\"end_line\":" << endline << ",\"end_column\":" << endcol
-            << "},\"related\":[";
+            << ",\"start_byte\":" << d.m_Span.m_Start << ",\"end_byte\":" << d.m_Span.m_End
+            << ",\"start_line\":" << line << ",\"start_column\":" << col << ",\"end_line\":" << endline
+            << ",\"end_column\":" << endcol << "},\"related\":[";
         size_t relatedCount = 0;
         const auto k_WriteRelated = [&](const Location& at, const std::string& message)
         {

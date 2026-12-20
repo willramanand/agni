@@ -24,7 +24,7 @@ struct OriginCounters
     OriginWork* m_Standard = nullptr;
 
     [[nodiscard]]
-    OriginWork* ForUnit(bool shippedStd) const noexcept
+    auto ForUnit(bool shippedStd) const noexcept -> OriginWork*
     {
         return shippedStd ? m_Standard : m_User;
     }

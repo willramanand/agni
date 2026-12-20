@@ -89,10 +89,10 @@ enum class LiteralRole : uint8_t
 
 struct LangItemSpec
 {
-    LangItem m_Id;
-    const char* m_Path;
-    LangItemKind m_Kind;
-    size_t m_Arity;
+    LangItem m_Id = LangItem::Count;
+    const char* m_Path = nullptr;
+    LangItemKind m_Kind = LangItemKind::Struct;
+    size_t m_Arity = 0;
     LiteralRole m_Literal = LiteralRole::None;
 
     [[nodiscard]]

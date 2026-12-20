@@ -32,9 +32,9 @@ class StringInterner
 {
 public:
     static constexpr uint32_t k_PageShift = 12;
-    static constexpr uint32_t k_PageSize = 1u << k_PageShift; // 4096
+    static constexpr uint32_t k_PageSize = 1U << k_PageShift; // 4096
     static constexpr uint32_t k_PageMask = k_PageSize - 1;
-    static constexpr uint32_t k_MaxPages = 1u << 16; // 268M symbols
+    static constexpr uint32_t k_MaxPages = 1U << 16U; // 268M symbols
     static constexpr uint32_t k_ShardCount = 64;
     static constexpr uint32_t k_TlsCacheSize = 4096;
 
@@ -96,6 +96,7 @@ private:
     void SeedBuiltins();
 
     bool m_IsSingleton = false;
+    std::unique_ptr<std::array<std::unique_ptr<Page>, k_MaxPages>> m_OwnedPages;
     std::unique_ptr<std::array<std::atomic<Page*>, k_MaxPages>> m_Pages;
     std::atomic<uint32_t> m_NextId{0};
     std::atomic<uint32_t> m_PublishedCount{0};
@@ -224,11 +225,13 @@ public:
         return Str().back();
     }
     [[nodiscard]]
+    // NOLINTNEXTLINE(readability-identifier-naming) -- Standard C++ range-for customization point.
     auto begin() const noexcept
     {
         return Str().begin();
     }
     [[nodiscard]]
+    // NOLINTNEXTLINE(readability-identifier-naming) -- Standard C++ range-for customization point.
     auto end() const noexcept
     {
         return Str().end();

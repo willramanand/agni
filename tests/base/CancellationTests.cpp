@@ -11,9 +11,9 @@ auto main() -> int
     }
     const std::atomic<bool> k_Stop{true};
     {
-        Agni::CancellationScope outer(&k_Stop);
+        const Agni::CancellationScope k_Outer(&k_Stop);
         {
-            Agni::CancellationScope inner(nullptr);
+            const Agni::CancellationScope k_Inner(nullptr);
             if (Agni::PollCancellationNonThrowing())
             {
                 return 6;
@@ -31,7 +31,7 @@ auto main() -> int
             return 2;
         }
         int calls = 0;
-        Agni::PollObserver observer(
+        const Agni::PollObserver k_Observer(
             [&calls]
             {
                 ++calls;

@@ -21,15 +21,145 @@ FILES = {"HostProfileTests.cpp": "cpp_test", "CallingConventionTests.cpp": "cpp_
          "JsonProtocolTests.cpp": "cpp_test"}
 MODULES = {
     "src/abi": {"CallingConvention.cpp": "cpp_source", "CallingConvention.hpp": "cpp_header"},
+    "src/base": {
+        "Cancellation.cpp": "cpp_source",
+        "Cancellation.hpp": "cpp_header",
+        "DepthLimits.hpp": "cpp_header",
+        "Digest.cpp": "cpp_source",
+        "Digest.hpp": "cpp_header",
+        "FileMetadata.hpp": "cpp_header",
+        "Hash.cpp": "cpp_source",
+        "Hash.hpp": "cpp_header",
+        "Interner.cpp": "cpp_source",
+        "Interner.hpp": "cpp_header",
+        "LengthPrefix.hpp": "cpp_header",
+        "OriginWork.hpp": "cpp_header",
+        "StringHash.hpp": "cpp_header",
+        "concurrency/Jobserver.cpp": "cpp_source",
+        "concurrency/Jobserver.hpp": "cpp_header",
+        "concurrency/WorkerLimits.cpp": "cpp_source",
+        "concurrency/WorkerLimits.hpp": "cpp_header",
+        "concurrency/WorkerPool.cpp": "cpp_source",
+        "concurrency/WorkerPool.hpp": "cpp_header",
+    },
     "src/borrow/options": {"BorrowOptions.cpp": "cpp_source", "BorrowOptions.hpp": "cpp_header"},
-    "src/support/count": {"ParseCount.cpp": "cpp_source", "ParseCount.hpp": "cpp_header"},
-    "src/support/json_escape": {"JsonEscape.cpp": "cpp_source", "JsonEscape.hpp": "cpp_header"},
+    "src/diagnostics": {
+        "Diagnostic.hpp": "cpp_header",
+        "ItemPaths.cpp": "cpp_source",
+        "ItemPaths.hpp": "cpp_header",
+        "Recovery.cpp": "cpp_source",
+        "Recovery.hpp": "cpp_header",
+        "Report.cpp": "cpp_source",
+        "ScanReport.cpp": "cpp_source",
+        "ScanReport.hpp": "cpp_header",
+        "SemanticOptions.cpp": "cpp_source",
+        "SemanticOptions.hpp": "cpp_header",
+    },
     "src/doc/markdown": {
         "Markdown.cpp": "cpp_source",
         "Markdown.hpp": "cpp_header",
         "NonPrintable.inc": "inc_fragment",
     },
+    "src/format": {
+        "FormatCommand.cpp": "cpp_source",
+        "Formatter.cpp": "cpp_source",
+        "Formatter.hpp": "cpp_header",
+        "FormatterConfig.cpp": "cpp_source",
+    },
+    "src/language": {
+        "BuiltinRoles.hpp": "cpp_header",
+        "Capabilities.hpp": "cpp_header",
+        "LangItems.hpp": "cpp_header",
+        "capabilities.inc": "inc_fragment",
+        "feature_inventory.inc": "inc_fragment",
+    },
+    "src/platform": {
+        "CacheLocation.cpp": "cpp_source",
+        "CacheLocation.hpp": "cpp_header",
+        "Crash.cpp": "cpp_source",
+        "Crash.hpp": "cpp_header",
+        "Environment.cpp": "cpp_source",
+        "Environment.hpp": "cpp_header",
+        "FaultLine.cpp": "cpp_source",
+        "FaultLine.hpp": "cpp_header",
+        "FileLock.cpp": "cpp_source",
+        "FileLock.hpp": "cpp_header",
+        "FileStat.cpp": "cpp_source",
+        "FileStat.hpp": "cpp_header",
+        "Files.cpp": "cpp_source",
+        "Files.hpp": "cpp_header",
+        "InputLimits.cpp": "cpp_source",
+        "InputLimits.hpp": "cpp_header",
+        "O1Pipeline.cpp": "cpp_source",
+        "O1Pipeline.hpp": "cpp_header",
+        "ProcessCapture.cpp": "cpp_source",
+        "ProcessTuning.cpp": "cpp_source",
+        "ProcessTuning.hpp": "cpp_header",
+        "Subprocess.cpp": "cpp_source",
+        "Subprocess.hpp": "cpp_header",
+        "ToolState.cpp": "cpp_source",
+        "ToolState.hpp": "cpp_header",
+        "VendorCatalog.cpp": "cpp_source",
+        "VendorCatalog.hpp": "cpp_header",
+    },
     "src/protocol": {"Json.cpp": "cpp_source", "Json.hpp": "cpp_header"},
+    "src/source": {
+        "BodySkips.hpp": "cpp_header",
+        "ExportRoute.hpp": "cpp_header",
+        "FilesystemProbe.cpp": "cpp_source",
+        "FilesystemProbe.hpp": "cpp_header",
+        "InputProbe.hpp": "cpp_header",
+        "ModuleLookup.hpp": "cpp_header",
+        "PackagePlan.hpp": "cpp_header",
+        "PackageSpelling.cpp": "cpp_source",
+        "PackageSpelling.hpp": "cpp_header",
+        "ShippedStd.cpp": "cpp_source",
+        "ShippedStd.hpp": "cpp_header",
+        "SourceFile.cpp": "cpp_source",
+        "SourceFile.hpp": "cpp_header",
+        "SourceLimits.cpp": "cpp_source",
+        "SourceLimits.hpp": "cpp_header",
+        "SourceOrigin.hpp": "cpp_header",
+        "Span.hpp": "cpp_header",
+    },
+    "src/support": {
+        "Fingerprint.cpp": "cpp_source",
+        "Fingerprint.hpp": "cpp_header",
+        "GeneratedSourceTree.hpp": "cpp_header",
+        "StageTimer.hpp": "cpp_header",
+        "ToolName.hpp": "cpp_header",
+    },
+    "src/support/count": {"ParseCount.cpp": "cpp_source", "ParseCount.hpp": "cpp_header"},
+    "src/support/json_escape": {"JsonEscape.cpp": "cpp_source", "JsonEscape.hpp": "cpp_header"},
+    "src/target": {
+        "ObjectFormat.hpp": "cpp_header",
+        "arch_intrinsics.inc": "inc_fragment",
+        "arch_intrinsics_aarch64.inc": "inc_fragment",
+    },
+    "tests/base": {
+        "CancellationTests.cpp": "cpp_test",
+        "DepthLimitsTests.cpp": "cpp_test",
+        "DigestTests.cpp": "cpp_test",
+        "InternerTests.cpp": "cpp_test",
+        "StringHashTests.cpp": "cpp_test",
+        "concurrency/WorkerContractTests.cpp": "cpp_test",
+    },
+    "tests/diagnostics": {
+        "DiagnosticTests.cpp": "cpp_test",
+        "SemanticOptionsTests.cpp": "cpp_test",
+    },
+    "tests/platform": {
+        "CacheLocationTests.cpp": "cpp_test",
+        "FileStatTests.cpp": "cpp_test",
+        "FilesTests.cpp": "cpp_test",
+        "InputLimitsTests.cpp": "cpp_test",
+    },
+    "tests/source": {
+        "FilesystemProbeTests.cpp": "cpp_test",
+        "InputProbeTests.cpp": "cpp_test",
+        "SourceFileTests.cpp": "cpp_test",
+        "SpanTests.cpp": "cpp_test",
+    },
 }
 NAMES = {
     "cpp_header": r"[A-Z][A-Za-z0-9]*\.hpp",
@@ -213,23 +343,23 @@ def check_c_header(programs, path, rows=None):
             style.run([programs["compiler"], *cxx_flags, *CXX_PROBE_FLAGS, probe], cwd=row["directory"])
 
 
-def check_header(programs, path, rows):
+def check_header(programs, path, rows, *, extra_flags=()):
     check_pragma(path.read_text(encoding="utf-8"))
     with tempfile.TemporaryDirectory(prefix="agni-header-") as temporary:
         probe = Path(temporary) / "Include.cpp"
         probe.write_text(f'#include "{path.as_posix()}"\n' * 2, encoding="utf-8")
         for row in rows:
             flags = style.header_flags(path, row)
-            style.run([programs["compiler"], *flags, "-fsyntax-only", probe], cwd=row["directory"])
+            style.run([programs["compiler"], *flags, *extra_flags, "-fsyntax-only", probe], cwd=row["directory"])
 
 
-def tidy_header_only(tidy, path, rows):
+def tidy_header_only(tidy, path, rows, *, extra_flags=()):
     with tempfile.TemporaryDirectory(prefix="agni-header-tidy-") as temporary:
         probe = Path(temporary) / "HeaderTidy.cpp"
         probe.write_text(f'#include "{path.as_posix()}"\n', encoding="utf-8")
         for row in rows:
             flags = style.header_flags(path, row)
-            style.run([*tidy, f"--header-filter={re.escape(path.name)}$", probe, "--", *flags],
+            style.run([*tidy, f"--header-filter={re.escape(path.name)}$", probe, "--", *flags, *extra_flags],
                       cwd=row["directory"])
 
 
@@ -276,9 +406,10 @@ def _transitive_deps(start, root, build, config, multi):
     return sorted(visited)
 
 
-def _header_only_rows(path, commands, consumers_by_header, owned_units):
+def _header_only_rows(path, commands_by_file, consumers_by_header, owned_units):
     """Find compile commands to validate a header-only .hpp file."""
-    rows = []
+    owned_rows = []
+    other_rows = []
     seen = set()
     candidates = []
     if path.is_relative_to(ROOT / "src"):
@@ -289,18 +420,19 @@ def _header_only_rows(path, commands, consumers_by_header, owned_units):
     for consumer in sorted(consumers_by_header.get(path.resolve(), ())):
         candidates.append(consumer.resolve())
     for candidate in candidates:
-        for row in commands:
-            if Path(row["directory"], row["file"]).resolve() == candidate:
-                key = (row["directory"], row["file"], tuple(style.arguments(row)))
-                if key not in seen:
-                    seen.add(key)
-                    rows.append(row)
-    if not rows:
-        raise RuntimeError(f"missing compiled consumer for header-only file: {path}")
-    has_owned_consumer = any(
-        Path(row["directory"], row["file"]).resolve() in owned_units for row in rows
-    )
-    return rows, has_owned_consumer
+        for row in commands_by_file.get(candidate, ()):
+            flags_key = (row["directory"], tuple(style.header_flags(path, row)))
+            if flags_key not in seen:
+                seen.add(flags_key)
+                if candidate in owned_units:
+                    owned_rows.append(row)
+                else:
+                    other_rows.append(row)
+    if owned_rows:
+        return owned_rows, True
+    if other_rows:
+        return other_rows[:1], False
+    raise RuntimeError(f"missing compiled consumer for header-only file: {path}")
 
 
 def check(build, config, report, *, jobs=None, use_cache=True):
@@ -328,6 +460,11 @@ def check(build, config, report, *, jobs=None, use_cache=True):
         raise RuntimeError(f"wrong host configuration: {config}")
     programs = tools(cache)
     tidy = [programs["clang-tidy"], f"--config-file={STANDARD / '.clang-tidy'}"]
+    migrated_header_dirs = sorted(MODULES.keys()) + ["tests/host"]
+    migrated_header_regex = "(^|[/\\\\])(" + "|".join(
+        re.escape(d).replace("/", "[/\\\\]") for d in migrated_header_dirs
+    ) + ")[/\\\\]"
+    tidy_scoped = [*tidy, f"--header-filter={migrated_header_regex}"]
     style.run([*tidy, "--verify-config"])
     enabled = set(style.run([*tidy, "--list-checks"]).decode().splitlines()[1:])
     enabled = {key.strip() for key in enabled if key.strip()}
@@ -351,13 +488,14 @@ def check(build, config, report, *, jobs=None, use_cache=True):
     sha_memo = {}
     worker_count = jobs or check_cpp.default_tidy_jobs()
     with check_cpp.compile_database(build, cache, config) as (database, commands):
-        all_sources = sorted({
-            Path(row["directory"], row["file"]).resolve()
-            for row in commands
-            if Path(row["directory"], row["file"]).is_file()
-            and (Path(row["directory"], row["file"]).resolve().is_relative_to(ROOT / "src")
-                 or Path(row["directory"], row["file"]).resolve().is_relative_to(ROOT / "tests"))
-        })
+        commands_by_file = {}
+        for row in commands:
+            resolved = Path(row["directory"], row["file"]).resolve()
+            commands_by_file.setdefault(resolved, []).append(row)
+        all_sources = sorted(
+            fp for fp in commands_by_file
+            if fp.is_file() and (fp.is_relative_to(ROOT / "src") or fp.is_relative_to(ROOT / "tests"))
+        )
         owned_units = {
             p.resolve() for p in files if role_map[p] in {"cpp_source", "cpp_test"}
         }
@@ -380,13 +518,17 @@ def check(build, config, report, *, jobs=None, use_cache=True):
                 continue
             if role == "c_header":
                 unit = next((p for p in (path.with_suffix(".c"), path.with_suffix(".cpp")) if p.is_file()), None)
-                rows = commands_for(unit, commands) if unit is not None else []
+                rows = commands_by_file.get(unit.resolve(), []) if unit is not None else []
+                if unit is not None and not rows:
+                    raise RuntimeError(f"missing host command: {unit}")
                 tasks.append((path, role, rel, rows, False, None))
                 continue
             if role == "cpp_header":
                 sibling = path.with_suffix(".cpp")
                 if sibling.is_file():
-                    rows = commands_for(sibling, commands)
+                    rows = commands_by_file.get(sibling.resolve(), [])
+                    if not rows:
+                        raise RuntimeError(f"missing host command: {sibling}")
                     for row in rows:
                         args = style.arguments(row)
                         if Path(args[0]).resolve() != programs["compiler"].resolve():
@@ -397,15 +539,18 @@ def check(build, config, report, *, jobs=None, use_cache=True):
                         raise RuntimeError(f"{sibling}: expected the matching header first")
                     tasks.append((path, role, rel, rows, True, None))
                 else:
-                    rows, has_owned_consumer = _header_only_rows(path, commands, consumers_by_header, owned_units)
+                    rows, has_owned_consumer = _header_only_rows(path, commands_by_file, consumers_by_header, owned_units)
                     for row in rows:
                         args = style.arguments(row)
                         if Path(args[0]).resolve() != programs["compiler"].resolve():
                             raise RuntimeError(f"{path}: host compiler mismatch")
-                        validate_flags(args)
+                        if has_owned_consumer:
+                            validate_flags(args)
                     tasks.append((path, "cpp_header_only", rel, rows, has_owned_consumer, None))
                 continue
-            rows = commands_for(path, commands)
+            rows = commands_by_file.get(path.resolve(), [])
+            if not rows:
+                raise RuntimeError(f"missing host command: {path}")
             for row in rows:
                 args = style.arguments(row)
                 if Path(args[0]).resolve() != programs["compiler"].resolve():
@@ -455,11 +600,12 @@ def check(build, config, report, *, jobs=None, use_cache=True):
             elif role == "cpp_header":
                 check_header(programs, path, rows)
             elif role == "cpp_header_only":
-                check_header(programs, path, rows)
+                extra = () if has_owned_consumer else ("-std=c++23", "-fno-exceptions", "-fno-rtti", "-Wswitch-enum", "-Werror")
+                check_header(programs, path, rows, extra_flags=extra)
                 if not has_owned_consumer:
-                    tidy_header_only(tidy, path, rows)
+                    tidy_header_only(tidy, path, rows, extra_flags=extra)
             else:
-                style.run([*tidy, "-p", database, path])
+                style.run([*tidy_scoped, "-p", database, path])
             return rel, len(rows), key, False
 
         # Schedule largest translation units first for best parallel load balance.

@@ -1,11 +1,11 @@
 #include "source/FilesystemProbe.hpp"
 
-#include <exception>
+#include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
-#include <iostream>
-#include <stdexcept>
 #include <string>
+#include <system_error>
 
 #include "base/Hash.hpp"
 #include "source/InputProbe.hpp"
@@ -18,7 +18,8 @@ void Require(bool condition, const char* reason)
 {
     if (!condition)
     {
-        throw std::runtime_error(reason);
+        std::fprintf(stderr, "%s\n", reason);
+        std::exit(1);
     }
 }
 
@@ -55,21 +56,20 @@ void CheckProbes(const Fs::path& root)
 }
 } // namespace
 
+// NOLINTNEXTLINE(misc-const-correctness)
 auto main(int argc, char** argv) -> int
 {
     if (argc != 2)
     {
         return 2;
     }
-    try
-    {
-        const auto k_Root = std::filesystem::absolute(argv[1]);
-        std::filesystem::create_directories(k_Root);
-        CheckProbes(std::filesystem::canonical(k_Root));
-    }
-    catch (const std::exception& error)
-    {
-        std::cerr << error.what() << '\n';
-        return 1;
-    }
+    std::error_code ec;
+    const auto k_Root = std::filesystem::absolute(argv[1], ec);
+    Require(!ec, "absolute root failed");
+    std::filesystem::create_directories(k_Root, ec);
+    Require(!ec, "create_directories failed");
+    const auto k_Canonical = std::filesystem::canonical(k_Root, ec);
+    Require(!ec, "canonical root failed");
+    CheckProbes(k_Canonical);
+    return 0;
 }

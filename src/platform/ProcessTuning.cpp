@@ -52,8 +52,16 @@ auto SingleProcessorGroup() -> bool
 
 namespace
 {
-std::atomic<ProcessPriority> g_ActivePriority{ProcessPriority::Normal};
-std::atomic<uint64_t> g_PriorityGeneration{0};
+auto ActivePriorityState() noexcept -> std::atomic<ProcessPriority>&
+{
+    static constinit std::atomic<ProcessPriority> activePriority{ProcessPriority::Normal};
+    return activePriority;
+}
+auto PriorityGenerationState() noexcept -> std::atomic<uint64_t>&
+{
+    static constinit std::atomic<uint64_t> generation{0};
+    return generation;
+}
 
 #if defined(_WIN32)
 void ClearEcoqos(void* process)
@@ -102,30 +110,34 @@ void ApplyWindowsProcessPriority(void* process, ProcessPriority priority, bool i
 // parked in wait() while static destructors run at exit.
 struct Spawner
 {
-    std::mutex submit; // one job at a time
-    std::mutex mu;
-    std::condition_variable cv;
-    const std::function<void()>* job = nullptr;
-    bool done = false;
-    int nice = 0; // the helper's own nice: that of the thread that started it
+    std::mutex m_Submit; // one job at a time
+    std::mutex m_Mu;
+    std::condition_variable m_Cv;
+    const std::function<void()>* m_Job = nullptr;
+    bool m_Done = false;
+    int m_Nice = 0; // the helper's own nice: that of the thread that started it
 };
-std::atomic<Spawner*> spawner{nullptr};
+auto SpawnerState() noexcept -> std::atomic<Spawner*>&
+{
+    static constinit std::atomic<Spawner*> spawner{nullptr};
+    return spawner;
+}
 
-void* SpawnerThreadMain(void* arg)
+auto SpawnerThreadMain(void* arg) -> void*
 {
     auto* s = static_cast<Spawner*>(arg);
-    std::unique_lock lock(s->mu);
+    std::unique_lock lock(s->m_Mu);
     for (;;)
     {
-        s->cv.wait(lock,
-                   [s]
-                   {
-                       return s->job != nullptr;
-                   });
-        (*s->job)();
-        s->job = nullptr;
-        s->done = true;
-        s->cv.notify_all();
+        s->m_Cv.wait(lock,
+                     [s]
+                     {
+                         return s->m_Job != nullptr;
+                     });
+        (*s->m_Job)();
+        s->m_Job = nullptr;
+        s->m_Done = true;
+        s->m_Cv.notify_all();
     }
 }
 
@@ -139,13 +151,13 @@ void StartSpawner()
                    []
                    {
                        errno = 0;
-                       const int nice = getpriority(PRIO_PROCESS, 0);
+                       const int k_Nice = getpriority(PRIO_PROCESS, 0);
                        if (errno != 0)
                        {
                            return;
                        }
                        auto* s = new Spawner;
-                       s->nice = nice;
+                       s->m_Nice = k_Nice;
                        pthread_t thread{};
                        if (pthread_create(&thread, nullptr, &SpawnerThreadMain, s) != 0)
                        {
@@ -153,7 +165,7 @@ void StartSpawner()
                            return;
                        }
                        pthread_detach(thread);
-                       spawner.store(s, std::memory_order_release);
+                       SpawnerState().store(s, std::memory_order_release);
                    });
 }
 #endif
@@ -223,18 +235,18 @@ void TuneProcess()
     // it (1M O2 cold: 1.2 M minor faults, 24 k voluntary switches). A 64 MiB pad
     // (one glibc heap) makes a new arena heap writable at once and keeps it
     // untrimmed: faults 1.2 M -> 30 k, wall 0.87x, RSS +2 %.
-    mallopt(M_TOP_PAD, 64 << 20);
+    mallopt(M_TOP_PAD, static_cast<int>(64U << 20U));
 #endif
 }
 
 void SetProcessPriority(ProcessPriority priority)
 {
-    g_ActivePriority.store(priority, std::memory_order_release);
-    g_PriorityGeneration.fetch_add(1, std::memory_order_release);
+    ActivePriorityState().store(priority, std::memory_order_release);
+    PriorityGenerationState().fetch_add(1, std::memory_order_release);
 #if defined(_WIN32)
     ApplyWindowsProcessPriority(GetCurrentProcess(), priority, false);
 #elif defined(__linux__)
-    if (priority == ProcessPriority::kBelowNormal)
+    if (priority == ProcessPriority::BelowNormal)
     {
         StartSpawner();
     }
@@ -245,17 +257,17 @@ void SetProcessPriority(ProcessPriority priority)
 
 auto CurrentProcessPriority() -> ProcessPriority
 {
-    return g_ActivePriority.load(std::memory_order_acquire);
+    return ActivePriorityState().load(std::memory_order_acquire);
 }
 
 auto ProcessPriorityGeneration() -> uint64_t
 {
-    return g_PriorityGeneration.load(std::memory_order_acquire);
+    return PriorityGenerationState().load(std::memory_order_acquire);
 }
 
 void TuneWorkerThread()
 {
-    const ProcessPriority k_Priority = g_ActivePriority.load(std::memory_order_acquire);
+    const ProcessPriority k_Priority = ActivePriorityState().load(std::memory_order_acquire);
     if (k_Priority == ProcessPriority::Normal)
     {
         return;
@@ -265,11 +277,11 @@ void TuneWorkerThread()
         k_Priority == ProcessPriority::BelowNormal ? THREAD_PRIORITY_BELOW_NORMAL : THREAD_PRIORITY_NORMAL;
     SetThreadPriority(GetCurrentThread(), k_Level);
 #else
-    if (priority == ProcessPriority::kBelowNormal)
+    if (k_Priority == ProcessPriority::BelowNormal)
     {
         errno = 0;
-        const int cur = getpriority(PRIO_PROCESS, 0);
-        if (errno != 0 || cur < 10)
+        const int k_Cur = getpriority(PRIO_PROCESS, 0);
+        if (errno != 0 || k_Cur < 10)
         {
             (void)setpriority(PRIO_PROCESS, 0, 10);
         }
@@ -284,14 +296,14 @@ void TuneChild(void* process)
     {
         return;
     }
-    ApplyWindowsProcessPriority(process, g_ActivePriority.load(std::memory_order_acquire), true);
+    ApplyWindowsProcessPriority(process, ActivePriorityState().load(std::memory_order_acquire), true);
 #else
     (void)process;
-    if (active_priority.load(std::memory_order_acquire) == ProcessPriority::kBelowNormal)
+    if (ActivePriorityState().load(std::memory_order_acquire) == ProcessPriority::BelowNormal)
     {
         errno = 0;
-        const int cur = getpriority(PRIO_PROCESS, 0);
-        if (errno == 0 && cur < 10)
+        const int k_Cur = getpriority(PRIO_PROCESS, 0);
+        if (errno == 0 && k_Cur < 10)
         {
             (void)setpriority(PRIO_PROCESS, 0, 10);
         }
@@ -302,22 +314,22 @@ void TuneChild(void* process)
 void RunAtProcessPriority(const std::function<void()>& spawn)
 {
 #if defined(__linux__)
-    if (Spawner* s = spawner.load(std::memory_order_acquire))
+    if (Spawner* s = SpawnerState().load(std::memory_order_acquire))
     {
         errno = 0;
-        const int nice = getpriority(PRIO_PROCESS, 0); // this thread's
-        if (errno == 0 && nice > s->nice)
+        const int k_Nice = getpriority(PRIO_PROCESS, 0); // this thread's
+        if (errno == 0 && k_Nice > s->m_Nice)
         {
-            const std::lock_guard<std::mutex> submit(s->submit);
-            std::unique_lock lock(s->mu);
-            s->done = false;
-            s->job = &spawn;
-            s->cv.notify_all();
-            s->cv.wait(lock,
-                       [s]
-                       {
-                           return s->done;
-                       });
+            const std::lock_guard<std::mutex> k_Submit(s->m_Submit);
+            std::unique_lock lock(s->m_Mu);
+            s->m_Done = false;
+            s->m_Job = &spawn;
+            s->m_Cv.notify_all();
+            s->m_Cv.wait(lock,
+                         [s]
+                         {
+                             return s->m_Done;
+                         });
             return;
         }
     }

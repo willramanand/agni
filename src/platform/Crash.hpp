@@ -81,7 +81,7 @@ public:
         bool m_Previous = false;
 #else
         struct Stack;
-        std::unique_ptr<Stack> stack_;
+        std::unique_ptr<Stack> m_Stack;
 #endif
     };
 

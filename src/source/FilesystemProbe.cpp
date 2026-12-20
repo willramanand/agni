@@ -41,39 +41,39 @@ auto EncodeWtf8(std::wstring_view native) -> std::string
     for (size_t i = 0; i < native.size(); ++i)
     {
         const uint32_t k_Unit = static_cast<uint16_t>(native[i]);
-        if (k_Unit < 0x80)
+        if (k_Unit < 0x80U)
         {
             out.push_back(static_cast<char>(k_Unit));
         }
-        else if (k_Unit < 0x800)
+        else if (k_Unit < 0x800U)
         {
-            out.push_back(static_cast<char>(0xC0u | (k_Unit >> 6)));
-            out.push_back(static_cast<char>(0x80u | (k_Unit & 0x3Fu)));
+            out.push_back(static_cast<char>(0xC0U | (k_Unit >> 6U)));
+            out.push_back(static_cast<char>(0x80U | (k_Unit & 0x3FU)));
         }
-        else if (k_Unit >= 0xD800 && k_Unit <= 0xDBFF && i + 1 < native.size())
+        else if (k_Unit >= 0xD800U && k_Unit <= 0xDBFFU && i + 1 < native.size())
         {
             const uint32_t k_Low = static_cast<uint16_t>(native[i + 1]);
-            if (k_Low >= 0xDC00 && k_Low <= 0xDFFF)
+            if (k_Low >= 0xDC00U && k_Low <= 0xDFFFU)
             {
-                const uint32_t k_Cp = 0x10000u + (((k_Unit - 0xD800u) << 10) | (k_Low - 0xDC00u));
-                out.push_back(static_cast<char>(0xF0u | (k_Cp >> 18)));
-                out.push_back(static_cast<char>(0x80u | ((k_Cp >> 12) & 0x3Fu)));
-                out.push_back(static_cast<char>(0x80u | ((k_Cp >> 6) & 0x3Fu)));
-                out.push_back(static_cast<char>(0x80u | (k_Cp & 0x3Fu)));
+                const uint32_t k_Cp = 0x10000U + (((k_Unit - 0xD800U) << 10U) | (k_Low - 0xDC00U));
+                out.push_back(static_cast<char>(0xF0U | (k_Cp >> 18U)));
+                out.push_back(static_cast<char>(0x80U | ((k_Cp >> 12U) & 0x3FU)));
+                out.push_back(static_cast<char>(0x80U | ((k_Cp >> 6U) & 0x3FU)));
+                out.push_back(static_cast<char>(0x80U | (k_Cp & 0x3FU)));
                 ++i;
             }
             else
             {
-                out.push_back(static_cast<char>(0xE0u | (k_Unit >> 12)));
-                out.push_back(static_cast<char>(0x80u | ((k_Unit >> 6) & 0x3Fu)));
-                out.push_back(static_cast<char>(0x80u | (k_Unit & 0x3Fu)));
+                out.push_back(static_cast<char>(0xE0U | (k_Unit >> 12U)));
+                out.push_back(static_cast<char>(0x80U | ((k_Unit >> 6U) & 0x3FU)));
+                out.push_back(static_cast<char>(0x80U | (k_Unit & 0x3FU)));
             }
         }
         else
         {
-            out.push_back(static_cast<char>(0xE0u | (k_Unit >> 12)));
-            out.push_back(static_cast<char>(0x80u | ((k_Unit >> 6) & 0x3Fu)));
-            out.push_back(static_cast<char>(0x80u | (k_Unit & 0x3Fu)));
+            out.push_back(static_cast<char>(0xE0U | (k_Unit >> 12U)));
+            out.push_back(static_cast<char>(0x80U | ((k_Unit >> 6U) & 0x3FU)));
+            out.push_back(static_cast<char>(0x80U | (k_Unit & 0x3FU)));
         }
     }
     return out;
@@ -121,7 +121,7 @@ auto TryProbePathBytes(const Fs::path& path) -> std::optional<std::string>
 #endif
 }
 
-std::optional<Fs::path> TryDecodeProbePath(std::string_view bytes)
+auto TryDecodeProbePath(std::string_view bytes) -> std::optional<Fs::path>
 {
     if (bytes.empty())
     {
@@ -132,15 +132,15 @@ std::optional<Fs::path> TryDecodeProbePath(std::string_view bytes)
     {
         return std::nullopt;
     }
-    const int k_SrcLen = static_cast<int>(bytes.size());
-    const int k_Needed = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, bytes.data(), k_SrcLen, nullptr, 0);
+    const int k_Needed =
+        MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, bytes.data(), static_cast<int>(bytes.size()), nullptr, 0);
     if (k_Needed <= 0)
     {
         return std::nullopt;
     }
     std::wstring wide(static_cast<size_t>(k_Needed), L'\0');
-    const int k_Written =
-        MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, bytes.data(), k_SrcLen, wide.data(), k_Needed);
+    const int k_Written = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, bytes.data(),
+                                              static_cast<int>(bytes.size()), wide.data(), k_Needed);
     if (k_Written != k_Needed)
     {
         return std::nullopt;

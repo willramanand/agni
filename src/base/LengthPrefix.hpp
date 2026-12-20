@@ -22,7 +22,7 @@ inline void AppendLengthPrefixed(std::string& out, std::string_view bytes)
 }
 
 // Consume one bounded byte string. Leave the unparsed suffix for the caller.
-inline std::optional<std::string_view> TakeLengthPrefixed(std::string_view& cur, size_t maxLen)
+inline auto TakeLengthPrefixed(std::string_view& cur, size_t maxLen) -> std::optional<std::string_view>
 {
     const size_t k_Colon = cur.find(':');
     if (k_Colon == std::string_view::npos || k_Colon == 0)

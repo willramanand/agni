@@ -116,7 +116,7 @@ auto ParseSyntax(Source& source) -> std::optional<Syntax>
     {
         ExpressionEnds(*constant.expr, result.m_StatementEnds);
     }
-    auto annotationEnds = [&](const auto& declarations)
+    const auto k_AnnotationEnds = [&](const auto& declarations)
     {
         for (const auto& declaration : declarations)
         {
@@ -147,14 +147,14 @@ auto ParseSyntax(Source& source) -> std::optional<Syntax>
     {
         result.m_StatementEnds.push_back(condition.span.m_End); // RF1.b: before `module`
     }
-    annotationEnds(module.imports);
-    annotationEnds(module.functions);
-    annotationEnds(module.structures);
+    k_AnnotationEnds(module.imports);
+    k_AnnotationEnds(module.functions);
+    k_AnnotationEnds(module.structures);
     for (const auto& structure : module.structures)
     {
-        annotationEnds(structure.fields);
+        k_AnnotationEnds(structure.fields);
     }
-    annotationEnds(module.enumerations);
+    k_AnnotationEnds(module.enumerations);
     for (const auto& enumeration : module.enumerations)
     {
         for (const auto& variant : enumeration.variants)
@@ -178,12 +178,12 @@ auto ParseSyntax(Source& source) -> std::optional<Syntax>
             }
         }
     }
-    annotationEnds(module.constants);
-    annotationEnds(module.globals);
-    annotationEnds(module.aliases);
+    k_AnnotationEnds(module.constants);
+    k_AnnotationEnds(module.globals);
+    k_AnnotationEnds(module.aliases);
     // D-C85: interfaces too (an interface without methods has no function to
     // carry them).
-    annotationEnds(module.interfaces);
+    k_AnnotationEnds(module.interfaces);
     // IS1 C2: `@target::os(..) u32 impl Hash;` and `type T.Name = X;` items. List
     // items share their struct's annotations (already ended above), so only
     // statements add theirs.
@@ -197,10 +197,10 @@ auto ParseSyntax(Source& source) -> std::optional<Syntax>
             }
         }
     }
-    annotationEnds(module.associated_definitions);
+    k_AnnotationEnds(module.associated_definitions);
     // c-static-assert-ed4: an annotated static_assert item breaks after its
     // annotation too.
-    annotationEnds(module.static_asserts);
+    k_AnnotationEnds(module.static_asserts);
     for (const auto& global : module.globals)
     {
         if (global.initializer)
@@ -216,7 +216,7 @@ auto Columns(const std::string& text) -> size_t
     return static_cast<size_t>(std::count_if(text.begin(), text.end(),
                                              [](char c)
                                              {
-                                                 return (static_cast<unsigned char>(c) & 0xc0) != 0x80 && c != '\r';
+                                                 return (static_cast<unsigned char>(c) & 0xc0u) != 0x80u && c != '\r';
                                              }));
 }
 // Comment bytes as kept in the output. A line comment ends before its line
@@ -256,7 +256,8 @@ auto DetectNewline(const Source& source, const Syntax& syntax) -> FormatOptions:
         }
         if (end != std::string::npos)
         {
-            return end > 0 && source.m_Text[end - 1] == '\r' ? FormatOptions::Newline::Crlf : FormatOptions::Newline::Lf;
+            return end > 0 && source.m_Text[end - 1] == '\r' ? FormatOptions::Newline::Crlf
+                                                             : FormatOptions::Newline::Lf;
         }
     }
     return FormatOptions::Newline::Lf;
@@ -779,10 +780,11 @@ class Formatter
             return true;
         }
         const bool k_AngleWrappable = m_Items[begin].m_Role == SyntaxLayout::kAngleOpen &&
-                                      m_Options.m_Wrapping == FormatOptions::Wrapping::Width && HasTopLevelComma(begin, end);
+                                      m_Options.m_Wrapping == FormatOptions::Wrapping::Width &&
+                                      HasTopLevelComma(begin, end);
         const bool k_ControlWrappable = m_Items[begin].m_Role == SyntaxLayout::kControl &&
-                                        m_Options.m_Wrapping == FormatOptions::Wrapping::Width && !ForControlHeader(begin, end) &&
-                                        HasTopLevelLogicalOp(begin, end);
+                                        m_Options.m_Wrapping == FormatOptions::Wrapping::Width &&
+                                        !ForControlHeader(begin, end) && HasTopLevelLogicalOp(begin, end);
         if (m_Items[begin].m_Role != SyntaxLayout::kList && !k_AngleWrappable && !k_ControlWrappable)
         {
             return false;
@@ -1158,7 +1160,8 @@ auto FormatSource(Source& source, const FormatOptions& options) -> std::expected
     if (options.m_IndentWidth < 1 || options.m_IndentWidth > 16 || options.m_LineWidth < 40 ||
         options.m_LineWidth > 240 ||
         (options.m_Braces != FormatOptions::Braces::Attached && options.m_Braces != FormatOptions::Braces::NextLine) ||
-        (options.m_Wrapping != FormatOptions::Wrapping::Width && options.m_Wrapping != FormatOptions::Wrapping::Preserve &&
+        (options.m_Wrapping != FormatOptions::Wrapping::Width &&
+         options.m_Wrapping != FormatOptions::Wrapping::Preserve &&
          options.m_Wrapping != FormatOptions::Wrapping::Always) ||
         (options.m_Commas != FormatOptions::Commas::Keep && options.m_Commas != FormatOptions::Commas::Multiline) ||
         (options.m_Newline != FormatOptions::Newline::Auto && options.m_Newline != FormatOptions::Newline::Lf &&
@@ -1174,7 +1177,7 @@ auto FormatSource(Source& source, const FormatOptions& options) -> std::expected
     // The output carries one line end everywhere outside comments, so the
     // reformat below
     // (`auto` again, on the output) picks the same one.
-    auto resolve = [&](const Source& text, const Syntax& tree)
+    const auto k_Resolve = [&](const Source& text, const Syntax& tree)
     {
         FormatOptions resolved = options;
         if (resolved.m_Newline == FormatOptions::Newline::Auto)
@@ -1183,7 +1186,7 @@ auto FormatSource(Source& source, const FormatOptions& options) -> std::expected
         }
         return resolved;
     };
-    auto result = Formatter(source, *original, resolve(source, *original)).Run();
+    auto result = Formatter(source, *original, k_Resolve(source, *original)).Run();
     if (!result)
     {
         return std::unexpected(result.error());
@@ -1202,7 +1205,7 @@ auto FormatSource(Source& source, const FormatOptions& options) -> std::expected
     }
     if (Signature(source, *original) == Signature(formatted, *checked))
     {
-        auto reformat = Formatter(formatted, *checked, resolve(formatted, *checked)).Run();
+        auto reformat = Formatter(formatted, *checked, k_Resolve(formatted, *checked)).Run();
         if (!reformat)
         {
             return std::unexpected(reformat.error());

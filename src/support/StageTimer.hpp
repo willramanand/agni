@@ -23,7 +23,7 @@ public:
         }
     }
     StageTimer(const StageTimer&) = delete;
-    StageTimer& operator=(const StageTimer&) = delete;
+    auto operator=(const StageTimer&) -> StageTimer& = delete;
     ~StageTimer()
     {
         Stop();

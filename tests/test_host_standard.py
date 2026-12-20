@@ -37,11 +37,17 @@ class HostFixtures(unittest.TestCase):
             {"JsonEscape.cpp": "cpp_source", "JsonEscape.hpp": "cpp_header"},
         )
         expected = (policy.STANDARD / ".clang-format").read_bytes()
+        module_keys = sorted(policy.MODULES.keys())
         for folder, roles in policy.MODULES.items():
             directory = ROOT / folder
+            submodules = [
+                other[len(folder) + 1:]
+                for other in module_keys
+                if other != folder and other.startswith(folder + "/")
+            ]
             with self.subTest(folder=folder):
                 self.assertEqual((directory / ".clang-format").read_bytes(), expected)
-                self.assertTrue(policy.inventory(directory, roles))
+                self.assertTrue(policy.inventory(directory, roles, submodules=submodules))
         with tempfile.TemporaryDirectory() as raw:
             copy = Path(raw)
             (copy / ".clang-format").write_bytes(expected)

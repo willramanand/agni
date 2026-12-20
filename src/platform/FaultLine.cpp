@@ -24,13 +24,25 @@ namespace
 // allocation): the width on the terminal line now, and where the line is drawn
 // (null / -1 = stderr). `faulted` stops every later draw once the crash report
 // owns the terminal.
-std::atomic<size_t> g_FaultWidth{0};
-std::atomic<bool> g_Faulted{false};
+auto FaultWidth() noexcept -> std::atomic<std::size_t>&
+{
+    static constinit std::atomic<std::size_t> width{0};
+    return width;
+}
+auto Faulted() noexcept -> std::atomic<bool>&
+{
+    static constinit std::atomic<bool> faulted{false};
+    return faulted;
+}
+auto FaultConsoleState() noexcept -> std::atomic<FaultConsole>&
+{
 #ifdef _WIN32
-std::atomic<HANDLE> g_FaultConsole{nullptr};
+    static constinit std::atomic<FaultConsole> console{nullptr};
 #else
-std::atomic<int> fault_console{-1};
+    static constinit std::atomic<FaultConsole> console{-1};
 #endif
+    return console;
+}
 
 static_assert(std::atomic<std::size_t>::is_always_lock_free);
 static_assert(std::atomic<bool>::is_always_lock_free);
@@ -39,20 +51,20 @@ static_assert(std::atomic<FaultConsole>::is_always_lock_free);
 
 void SetFaultConsole(FaultConsole console) noexcept
 {
-    g_FaultConsole.store(console);
+    FaultConsoleState().store(console);
 }
 void SetFaultLineWidth(std::size_t width) noexcept
 {
-    g_FaultWidth.store(width, std::memory_order_relaxed);
+    FaultWidth().store(width, std::memory_order_relaxed);
 }
 auto FaultReported() noexcept -> bool
 {
-    return g_Faulted.load(std::memory_order_relaxed);
+    return Faulted().load(std::memory_order_relaxed);
 }
 void ClearFaultLine() noexcept
 {
-    g_Faulted.store(true);
-    auto width = g_FaultWidth.exchange(0);
+    Faulted().store(true);
+    auto width = FaultWidth().exchange(0);
     if (width == 0)
     {
         return;
@@ -60,7 +72,7 @@ void ClearFaultLine() noexcept
     static constexpr char k_Blanks[] = "\r                                                               ";
     static constexpr std::size_t k_Chunk = sizeof k_Blanks - 2; // the blanks after the leading `\r`
 #ifdef _WIN32
-    auto* target = g_FaultConsole.load();
+    auto* target = FaultConsoleState().load();
     if (target == nullptr)
     {
         target = GetStdHandle(STD_ERROR_HANDLE);
@@ -74,22 +86,22 @@ void ClearFaultLine() noexcept
         }
     };
 #else
-    auto target = fault_console.load();
+    auto target = FaultConsoleState().load();
     if (target < 0)
     {
         target = 2;
     }
-    const auto put = [target](const char* data, std::size_t size)
+    const auto k_Put = [target](const char* data, std::size_t size)
     {
         while (size > 0)
         {
-            const auto wrote = ::write(target, data, size);
-            if (wrote <= 0)
+            const auto k_Wrote = ::write(target, data, size);
+            if (k_Wrote <= 0)
             {
                 return;
             }
-            data += wrote;
-            size -= static_cast<std::size_t>(wrote);
+            data += k_Wrote;
+            size -= static_cast<std::size_t>(k_Wrote);
         }
     };
 #endif

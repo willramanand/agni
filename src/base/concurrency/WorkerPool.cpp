@@ -21,18 +21,22 @@ namespace Agni
 
 namespace
 {
-thread_local bool g_InPoolTask = false;
+auto InPoolTaskSlot() noexcept -> bool&
+{
+    thread_local bool inPoolTask = false;
+    return inPoolTask;
+}
 
 struct PoolTaskGuard
 {
     bool m_Previous;
-    PoolTaskGuard() : m_Previous(g_InPoolTask)
+    PoolTaskGuard() : m_Previous(InPoolTaskSlot())
     {
-        g_InPoolTask = true;
+        InPoolTaskSlot() = true;
     }
     ~PoolTaskGuard()
     {
-        g_InPoolTask = m_Previous;
+        InPoolTaskSlot() = m_Previous;
     }
 };
 struct SlotLease
@@ -84,7 +88,7 @@ void RunPoolImpl(bool frontendStack, bool bypassJobserver, size_t workers, size_
         }
     };
     const size_t k_Requested = std::min(workers, count);
-    if (k_Requested <= 1 || g_InPoolTask)
+    if (k_Requested <= 1 || InPoolTaskSlot())
     {
         k_Drain();
         return;
@@ -135,7 +139,7 @@ void RunPoolImpl(bool frontendStack, bool bypassJobserver, size_t workers, size_
     const auto k_FinishNotify = [&]
     {
         {
-            std::lock_guard lock(waitMutex);
+            const std::lock_guard k_Lock(waitMutex);
             batchDone.store(true, std::memory_order_release);
         }
         waitCv.notify_all();
@@ -181,7 +185,7 @@ void RunPoolImpl(bool frontendStack, bool bypassJobserver, size_t workers, size_
             if (lease.m_Slot)
             {
                 {
-                    std::lock_guard lock(waitMutex);
+                    const std::lock_guard k_Lock(waitMutex);
                     pollerActive = false;
                 }
                 waitCv.notify_one();
@@ -198,7 +202,7 @@ void RunPoolImpl(bool frontendStack, bool bypassJobserver, size_t workers, size_
             waitMs = std::min<unsigned>(waitMs * 2, 32);
         }
         {
-            std::lock_guard lock(waitMutex);
+            const std::lock_guard k_Lock(waitMutex);
             pollerActive = false;
         }
         waitCv.notify_all();

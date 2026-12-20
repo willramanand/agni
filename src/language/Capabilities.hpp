@@ -245,12 +245,12 @@ class CapFormulaGraph
     {
         auto operator()(const NodeKey& k) const noexcept -> size_t
         {
-            uint64_t h = static_cast<uint64_t>(k.m_Op) | (static_cast<uint64_t>(k.m_Prop) << 8) |
-                         (static_cast<uint64_t>(k.m_ParamIndex) << 16) | (static_cast<uint64_t>(k.m_Lhs) << 32);
+            uint64_t h = static_cast<uint64_t>(k.m_Op) | (static_cast<uint64_t>(k.m_Prop) << 8U) |
+                         (static_cast<uint64_t>(k.m_ParamIndex) << 16U) | (static_cast<uint64_t>(k.m_Lhs) << 32U);
             h ^= static_cast<uint64_t>(k.m_Rhs) * 0x9e3779b97f4a7c15ULL;
-            h ^= h >> 33;
+            h ^= h >> 33U;
             h *= 0xff51afd7ed558ccdULL;
-            h ^= h >> 33;
+            h ^= h >> 33U;
             return static_cast<size_t>(h);
         }
     };

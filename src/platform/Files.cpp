@@ -103,7 +103,7 @@ auto HandlePath(HANDLE file) -> std::filesystem::path
     return {};
 }
 #else
-std::filesystem::path HandlePath(int file)
+auto HandlePath(int file) -> std::filesystem::path
 {
 #if defined(__linux__)
     std::error_code error;
@@ -170,7 +170,7 @@ auto ReadBoundedIn(const std::filesystem::path& path, size_t limit, const std::f
             return result;
         }
     }
-    const auto k_Size = (uint64_t{information.nFileSizeHigh} << 32) | information.nFileSizeLow;
+    const auto k_Size = (uint64_t{information.nFileSizeHigh} << 32U) | uint64_t{information.nFileSizeLow};
     if (k_Size > limit)
     {
         CloseHandle(file);
@@ -190,7 +190,7 @@ auto ReadBoundedIn(const std::filesystem::path& path, size_t limit, const std::f
             text.resize(std::min(k_Wanted, text.size() * 2 + 4096));
         }
         DWORD chunk = 0;
-        const auto k_Request = static_cast<DWORD>(std::min<size_t>(text.size() - total, 1u << 20));
+        const auto k_Request = static_cast<DWORD>(std::min<size_t>(text.size() - total, 1U << 20U));
         if (!ReadFile(file, text.data() + total, k_Request, &chunk, nullptr))
         {
             CloseHandle(file);
@@ -215,7 +215,7 @@ auto ReadBoundedIn(const std::filesystem::path& path, size_t limit, const std::f
     {
         if (confine && errno == ELOOP)
         {
-            result.status = BoundedRead::kOutside;
+            result.m_Status = BoundedRead::Status::Outside;
         }
         return result;
     }
@@ -223,55 +223,55 @@ auto ReadBoundedIn(const std::filesystem::path& path, size_t limit, const std::f
     if (::fstat(file, &information) != 0 || !S_ISREG(information.st_mode))
     {
         ::close(file);
-        result.status = BoundedRead::kNotRegular;
+        result.m_Status = BoundedRead::Status::NotRegular;
         return result;
     }
     if (confine)
     {
-        const auto opened = HandlePath(file);
-        const auto verdict = opened.empty() || !UnderRoot(opened, *confine) ? BoundedRead::kOutside
-                             : information.st_nlink != 1                    ? BoundedRead::kHardLink
-                                                                            : BoundedRead::kOk;
-        if (verdict != BoundedRead::kOk)
+        const auto k_Opened = HandlePath(file);
+        const auto k_Verdict = k_Opened.empty() || !UnderRoot(k_Opened, *confine) ? BoundedRead::Status::Outside
+                               : information.st_nlink != 1                        ? BoundedRead::Status::HardLink
+                                                                                  : BoundedRead::Status::Ok;
+        if (k_Verdict != BoundedRead::Status::Ok)
         {
             ::close(file);
-            result.status = verdict;
+            result.m_Status = k_Verdict;
             return result;
         }
     }
     if (static_cast<uint64_t>(information.st_size) > limit)
     {
         ::close(file);
-        result.status = BoundedRead::kTooLarge;
+        result.m_Status = BoundedRead::Status::TooLarge;
         return result;
     }
-    text.resize(std::min<uint64_t>(static_cast<uint64_t>(information.st_size) + 1, wanted));
+    text.resize(std::min<uint64_t>(static_cast<uint64_t>(information.st_size) + 1, k_Wanted));
     size_t total = 0;
     while (true)
     {
         if (total == text.size())
         {
-            if (text.size() >= wanted)
+            if (text.size() >= k_Wanted)
             {
                 break;
             }
-            text.resize(std::min(wanted, text.size() * 2 + 4096));
+            text.resize(std::min(k_Wanted, text.size() * 2 + 4096));
         }
-        const auto chunk = ::read(file, text.data() + total, text.size() - total);
-        if (chunk < 0 && errno == EINTR)
+        const auto k_Chunk = ::read(file, text.data() + total, text.size() - total);
+        if (k_Chunk < 0 && errno == EINTR)
         {
             continue;
         }
-        if (chunk < 0)
+        if (k_Chunk < 0)
         {
             ::close(file);
             return result;
         }
-        if (chunk == 0)
+        if (k_Chunk == 0)
         {
             break;
         }
-        total += static_cast<size_t>(chunk);
+        total += static_cast<size_t>(k_Chunk);
     }
     ::close(file);
 #endif
@@ -338,9 +338,9 @@ auto GetFileIdentity(const std::filesystem::path& path) -> std::optional<FileIde
     {
         return std::nullopt;
     }
-    identity.volume = static_cast<uint64_t>(information.st_dev);
-    const auto inode = static_cast<uint64_t>(information.st_ino);
-    std::memcpy(identity.id.data(), &inode, sizeof inode);
+    identity.m_Volume = static_cast<uint64_t>(information.st_dev);
+    const auto k_Inode = static_cast<uint64_t>(information.st_ino);
+    std::memcpy(identity.m_Id.data(), &k_Inode, sizeof k_Inode);
 #endif
     return identity;
 }
@@ -364,7 +364,12 @@ void InternalRaceHook(const char* name)
     }
     const auto k_Utf8 = [](const std::string& text)
     {
-        return std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(text.data()), text.size()));
+        std::u8string utf8(text.size(), u8'\0');
+        if (!text.empty())
+        {
+            std::memcpy(utf8.data(), text.data(), text.size());
+        }
+        return std::filesystem::path(utf8);
     };
     const auto k_Target = k_Utf8((*k_Spec)->substr(0, k_Bar));
     std::error_code ignored;
@@ -418,7 +423,7 @@ auto TryStageFile(const std::filesystem::path& staged, const std::string& text,
     while (written && total < text.size())
     {
         DWORD chunk = 0;
-        const auto k_Request = static_cast<DWORD>(std::min<size_t>(text.size() - total, 1u << 20));
+        const auto k_Request = static_cast<DWORD>(std::min<size_t>(text.size() - total, 1U << 20U));
         written = WriteFile(file, text.data() + total, k_Request, &chunk, nullptr) && chunk != 0;
         total += chunk;
     }
@@ -431,7 +436,7 @@ auto TryStageFile(const std::filesystem::path& staged, const std::string& text,
     } while (file < 0 && errno == EINTR);
     if (file < 0)
     {
-        return failed("the file already exists or cannot be created");
+        return k_Failed("the file already exists or cannot be created");
     }
     bool written = true;
     // The replacement keeps the target's permission bits (a 0600 lock stays
@@ -439,18 +444,18 @@ auto TryStageFile(const std::filesystem::path& staged, const std::string& text,
     struct stat target{};
     if (::lstat(like.c_str(), &target) == 0 && S_ISREG(target.st_mode))
     {
-        written = ::fchmod(file, target.st_mode & 07777) == 0;
+        written = ::fchmod(file, target.st_mode & 07777U) == 0;
     }
     size_t total = 0;
     while (written && total < text.size())
     {
-        const auto chunk = ::write(file, text.data() + total, text.size() - total);
-        if (chunk < 0 && errno == EINTR)
+        const auto k_Chunk = ::write(file, text.data() + total, text.size() - total);
+        if (k_Chunk < 0 && errno == EINTR)
         {
             continue;
         }
-        written = chunk > 0;
-        total += written ? static_cast<size_t>(chunk) : 0;
+        written = k_Chunk > 0;
+        total += written ? static_cast<size_t>(k_Chunk) : 0;
     }
     written = ::close(file) == 0 && written;
 #endif
@@ -516,11 +521,11 @@ auto InspectEntry(const std::filesystem::path& path) -> std::expected<Entry, std
     {
         if (errno == ENOENT)
         {
-            return Entry::kMissing;
+            return Entry::Missing;
         }
         return std::unexpected("cannot inspect " + path.string() + ": " + std::strerror(errno));
     }
-    return S_ISLNK(entry.st_mode) ? Entry::kLink : Entry::kPlain;
+    return S_ISLNK(entry.st_mode) ? Entry::Link : Entry::Plain;
 #endif
 }
 } // namespace
