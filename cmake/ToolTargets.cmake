@@ -1,7 +1,7 @@
 # The agni tool minus its main(): the project driver, formatter and language server, shared
 # with the LSP fuzz harness (tests/fuzz/fuzz_lsp.cpp).
 add_library(crux_tool STATIC src/c_source.cpp src/upgrade.cpp src/format_main.cpp
-  src/lsp/diagnostics.cc src/lsp/docs.cc src/lsp/documents.cc src/lsp/internal/project_context.cc src/lsp/features_completion.cc src/lsp/features_format.cc
+  src/lsp/diagnostics.cc src/lsp/docs.cc src/lsp/documents.cc src/lsp/internal/formatter.cc src/lsp/internal/project_context.cc src/lsp/features_completion.cc src/lsp/features_format.cc
   src/lsp/features_navigation.cc src/lsp/features_signature.cc src/lsp/features_systems.cc src/lsp/features_structure.cc src/lsp/features_builtins.cc
   src/lsp/features_symbols.cc src/lsp/interval_index.cc src/lsp/positions.cc src/lsp/protocol.cc src/lsp/server.cc
   src/lsp/text_scan.cc src/lsp/transport.cc src/lsp/worker.cc src/lsp/features_workspace.cc src/lsp/features_rename.cc src/lsp/features_tokens.cc src/lsp/features_hints.cc src/lsp/features_actions.cc src/lsp/features_hierarchy.cc

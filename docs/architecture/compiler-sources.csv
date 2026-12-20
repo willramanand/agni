@@ -1019,3 +1019,4 @@ src/lowering/ir.hpp,src/lowering/api/error_traces.h,lowering,src/lowering/api/er
 src/lowering/ir.cpp,src/ir/operand_text.cc,ir,src/ir/operand_text.cc,7,all,agni_ir,canonical slot and integer spellings
 src/lowering/ir.hpp,src/ir/operand_text.h,ir,src/ir/operand_text.h,7,all,,canonical slot and integer spellings
 src/lowering/ir.cpp,src/lowering/function_state.cpp,lowering,src/lowering/function_state.cc,7,all,crux_frontend,function checks and scratch slot lifetimes
+src/lsp/features_format.cpp,src/lsp/internal/formatter.cc,lsp/internal,src/lsp/internal/formatter.cc,6,all,crux_tool,extract formatter invocation and refusal handling
