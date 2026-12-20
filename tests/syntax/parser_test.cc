@@ -42,8 +42,9 @@ void CheckScanReport() {
   crux::Parse(source, tokens, {.scan_report = &report});
   crux::Parse(source, tokens, {.scan_report = nullptr});
   crux::ParseDeclOnly(source, tokens, {.scan_report = &report});
-  Require(report.str() == "type-scan 0\nstatement-scan 0\n"
-                          "type-scan 0\nstatement-scan 0\n",
+  Require(report.str() ==
+              "type-scan 0\nstatement-scan 0\n"
+              "type-scan 0\nstatement-scan 0\n",
           "parse scan sink or count changed");
 }
 

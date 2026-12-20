@@ -194,7 +194,8 @@ pub async fn main(): i32 {
     l10_source.validate();
     auto l10_tokens = crux::Lex(l10_source);
     crux::SyntaxLayout l10_layout;
-    crux::Module l10_parsed = crux::Parse(l10_source, l10_tokens, {.layout = &l10_layout});
+    crux::Module l10_parsed =
+        crux::Parse(l10_source, l10_tokens, {.layout = &l10_layout});
     if (!l10_source.diagnostics.empty()) {
       std::cerr << "FAIL: l10_10 parse had " << l10_source.diagnostics.size()
                 << " diagnostics: " << l10_source.diagnostics.front().message

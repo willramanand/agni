@@ -1,8 +1,8 @@
 #include "syntax/parser.h"
 
 #include <cstddef>
-#include <ostream>
 #include <memory>
+#include <ostream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -40,7 +40,8 @@ Module ParseImpl(Source& source, const std::vector<Token>& tokens,
                                   options.layout != nullptr);
     if (options.scan_report) {
       *options.scan_report << "type-scan " << parser.TypeScanTokens() << '\n';
-      *options.scan_report << "statement-scan " << parser.StatementScanTokens() << '\n';
+      *options.scan_report << "statement-scan " << parser.StatementScanTokens()
+                           << '\n';
     }
   }
   result.arena = std::move(arena);
