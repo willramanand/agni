@@ -35,7 +35,7 @@ std::string FormatBytes(std::uintmax_t bytes) {
 
 int RunCleanCommand(const fs::path& manifest, const std::string& cli_build_dir,
                     const ProjectReport& report) {
-  const auto root = project::discover(manifest);
+  const auto root = project::Discover(manifest);
   std::size_t removed_files = 0;
   std::size_t removed_dirs = 0;
   std::uintmax_t removed_bytes = 0;
@@ -84,7 +84,7 @@ int RunCleanCommand(const fs::path& manifest, const std::string& cli_build_dir,
   const auto state_dir = std::string(".agni");
   const auto effective_build_root = ResolveBuildRoot(
       root, cli_build_dir,
-      cli_or_env_build ? std::nullopt : project::configured_build_dir(root));
+      cli_or_env_build ? std::nullopt : project::ConfiguredBuildDir(root));
   clean_dir(".agni");
   clean_dir(fs::path("target") / "fuzz");
   clean_dir(fs::path("build") / "doc");

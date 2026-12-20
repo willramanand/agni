@@ -327,7 +327,7 @@ void RefuseVirtualRoot(const LockScope& scope, const fs::path& root, const char*
 
 namespace crux::project {
 
-bool virtual_workspace_root(const fs::path& root) {
+bool VirtualWorkspaceRoot(const fs::path& root) {
     const auto workspace = internal::WorkspaceOf(root);
     return workspace && workspace->virtual_root && root == workspace->root;
 }

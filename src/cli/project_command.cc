@@ -193,7 +193,7 @@ FuzzTarget ResolveFuzzTarget(ProjectOptions& options, bool fuzz) {
 }
 
 int InspectPolicy(const ProjectOptions& options, const ProjectReport& report) {
-  const auto root = cp::discover(options.manifest);
+  const auto root = cp::Discover(options.manifest);
   const auto file =
       options.positional.empty()
           ? root / "agni.toml"
@@ -208,7 +208,7 @@ int InspectPolicy(const ProjectOptions& options, const ProjectReport& report) {
   }
   try {
     crux::LintResolver resolver(
-        cp::virtual_workspace_root(root) ? fs::path{} : root,
+        cp::VirtualWorkspaceRoot(root) ? fs::path{} : root,
         cp::kGeneratedSourceTree);
     const auto& policy = resolver.resolve(file);
     std::cout << crux::describe_lint_policy(policy, file, report.json);

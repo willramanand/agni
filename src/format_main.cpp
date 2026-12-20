@@ -433,7 +433,7 @@ int run_formatter(int argc, char** argv) {
         } else if (!has_operand) {
             std::vector<fs::path> sources;
             try {
-                sources = project::package_sources(project::discover(fs::current_path()));
+                sources = project::PackageSources(project::Discover(fs::current_path()));
             } catch (const project::Error& error) {
                 throw FormatError("FMT0001", std::string(error.what()) +
                                                  "; outside a package, name files, directories "
@@ -449,7 +449,7 @@ int run_formatter(int argc, char** argv) {
         } else {
             for (const auto& operand : operands) {
                 if (fs::is_directory(operand)) {
-                    for (auto& source : project::directory_sources(operand)) {
+                    for (auto& source : project::DirectorySources(operand)) {
                         paths.emplace_back(std::move(source), false);
                     }
                 } else {

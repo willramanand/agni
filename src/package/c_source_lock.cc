@@ -16,8 +16,8 @@
 
 namespace crux::project {
 
-std::vector<CSourceLock> read_c_source_lock(const fs::path& root) {
-    const auto lock = lock_path(internal::FindLockScope(root).root);
+std::vector<CSourceLock> ReadCSourceLock(const fs::path& root) {
+    const auto lock = LockPath(internal::FindLockScope(root).root);
     std::vector<CSourceLock> rows;
     if (!fs::is_regular_file(lock)) {
         return rows;
@@ -71,9 +71,9 @@ std::vector<CSourceLock> read_c_source_lock(const fs::path& root) {
 }
 
 
-void record_c_source_lock(const fs::path& root, const std::vector<CSourceLock>& current,
+void RecordCSourceLock(const fs::path& root, const std::vector<CSourceLock>& current,
                           bool locked) {
-    const auto lock = lock_path(internal::FindLockScope(root).root);
+    const auto lock = LockPath(internal::FindLockScope(root).root);
     if (!fs::is_regular_file(lock)) {
         if (locked && !current.empty()) {
             internal::FailPackage("PKG0007", "missing " + lock.filename().string() + "; run " +
@@ -81,7 +81,7 @@ void record_c_source_lock(const fs::path& root, const std::vector<CSourceLock>& 
         }
         return;
     }
-    const auto old = read_c_source_lock(root);
+    const auto old = ReadCSourceLock(root);
     if (locked) {
         for (const auto& row : current) {
             const auto found = std::find_if(

@@ -16,7 +16,7 @@ namespace crux::project::internal {
 toml::table EncodeLock(const Graph& graph) {
     // H5.3a slice 2 (D-H5.6): format 2 records each package's default feature resolution (no
     // CLI choice); a package with none enabled has no `features` row.
-    const auto features = resolve_features(graph, {});
+    const auto features = ResolveFeatures(graph, {});
     const bool has_registry =
         std::any_of(graph.packages.begin(), graph.packages.end(),
                     [](const auto& kv) { return !kv.second.registry.empty(); });

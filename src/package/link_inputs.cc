@@ -150,7 +150,7 @@ std::vector<LinkLibraryLock> LinkLibraryRows(const toml::table& data) {
 
 namespace crux::project {
 
-LinkInputs resolve_link_inputs(const Graph& graph, const TargetDescription& target,
+LinkInputs ResolveLinkInputs(const Graph& graph, const TargetDescription& target,
                                const fs::path& cache_root) {
     LinkInputs out;
     const bool windows = std::string_view(target.os) == "windows";
@@ -344,10 +344,10 @@ LinkInputs resolve_link_inputs(const Graph& graph, const TargetDescription& targ
 }
 
 
-void record_link_library_lock(const fs::path& root, const Graph& graph, const std::string& target,
+void RecordLinkLibraryLock(const fs::path& root, const Graph& graph, const std::string& target,
                               const std::vector<ProjectLibrary>& current, bool locked) {
     const auto scope = internal::FindLockScope(root);
-    const auto lock = lock_path(scope.root); // D-B20: the workspace lock
+    const auto lock = LockPath(scope.root); // D-B20: the workspace lock
     if (!fs::is_regular_file(lock)) {
         if (locked && !current.empty()) {
             internal::FailPackage("PKG0007", "missing " + lock.filename().string() + "; run " +

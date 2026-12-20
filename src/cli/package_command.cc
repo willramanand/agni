@@ -19,7 +19,7 @@ namespace fs = std::filesystem;
 namespace cp = crux::project;
 fs::path TryDiscoverProjectRoot(const fs::path& manifest) {
   try {
-    return cp::discover(manifest);
+    return cp::Discover(manifest);
   } catch (const std::exception&) {
     return {};
   }
@@ -30,7 +30,7 @@ void RunNew(const ProjectOptions& options, ProjectReport& report) {
     throw cp::Error("PKG0001",
                     "new requires one destination and cannot use --locked");
   }
-  cp::create(fs::absolute(options.positional[0]).lexically_normal(),
+  cp::CreateProject(fs::absolute(options.positional[0]).lexically_normal(),
              options.library);
 }
 
@@ -90,7 +90,7 @@ void RunPublish(const ProjectOptions& options, ProjectReport& report) {
                     "publish takes no positional arguments (use [--dry-run] "
                     "[--allow-dirty] [--registry R])");
   }
-  const auto root = cp::discover(options.manifest);
+  const auto root = cp::Discover(options.manifest);
   auto summary =
       cp::registry_publish(root, options.registry.selector, options.dry_run,
                            options.registry.allow_dirty);
@@ -286,7 +286,7 @@ void RunAdd(const ProjectOptions& options, ProjectReport& report) {
                     "--package P]");
   }
   fs::path logical_root;
-  const auto root = cp::discover(options.manifest, &logical_root);
+  const auto root = cp::Discover(options.manifest, &logical_root);
   if (options.path.empty() && !options.git.has_url) {
     if (options.positional.empty() || options.positional.size() > 2) {
       throw cp::Error("PKG0001", "add registry package takes PKG[@VER] [VER]");
@@ -302,12 +302,12 @@ void RunAdd(const ProjectOptions& options, ProjectReport& report) {
       pkg_spec = pkg_spec.substr(0, at);
     }
     const std::string alias = cp::canonical_package_name(pkg_spec);
-    cp::add_dependency(root, alias,
+    cp::AddDependency(root, alias,
                        {fs::path(), "", "", "", "", req_ver, "", pkg_spec,
                         options.registry.selector, true},
                        report.locked, report.offline, logical_root);
   } else {
-    cp::add_dependency(
+    cp::AddDependency(
         root, options.positional[0],
         {options.path, options.git.url, options.git.rev, options.git.tag,
          options.git.branch, options.git.version, options.git.subdir,
@@ -315,7 +315,7 @@ void RunAdd(const ProjectOptions& options, ProjectReport& report) {
         report.locked, report.offline, logical_root);
   }
   report.graph =
-      cp::resolve(root, report.locked, true, report.offline, logical_root);
+      cp::Resolve(root, report.locked, true, report.offline, logical_root);
 }
 
 void RunUpdate(const ProjectOptions& options, ProjectReport& report) {
@@ -326,8 +326,8 @@ void RunUpdate(const ProjectOptions& options, ProjectReport& report) {
                     "use --locked");
   }
   fs::path logical_root;
-  const auto root = cp::discover(options.manifest, &logical_root);
-  report.graph = cp::update(
+  const auto root = cp::Discover(options.manifest, &logical_root);
+  report.graph = cp::Update(
       root, options.positional.empty() ? std::string() : options.positional[0],
       report.offline, logical_root);
   if (!report.quiet && report.json) {

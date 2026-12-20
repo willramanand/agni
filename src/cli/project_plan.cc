@@ -33,14 +33,14 @@ ProjectPlan::ProjectPlan(ProjectOptions& options, ProjectReport& report,
                          const fs::path& custom_cache_root,
                          bool check_or_lint) {
   fs::path logical_root;
-  root = cp::discover(options.manifest, &logical_root);
+  root = cp::Discover(options.manifest, &logical_root);
   const bool prepare = report.command == "fetch" || report.command == "build" ||
                        report.command == "run" || report.command == "test" ||
                        report.command == "bench" || report.command == "fuzz" ||
                        options.vendor;
   // D-B20: a workspace root without [package] only fetches (the lock of every
   // member); refused before resolve, which would write agni.lock first.
-  if (report.command != "fetch" && cp::virtual_workspace_root(root)) {
+  if (report.command != "fetch" && cp::VirtualWorkspaceRoot(root)) {
     throw cp::Error("PKG0001",
                     report.command +
                         " needs a package; run it in a workspace member "
@@ -55,7 +55,7 @@ ProjectPlan::ProjectPlan(ProjectOptions& options, ProjectReport& report,
                               : profile_chain.front(),
         options.build.release ? 2 : 0, options.build.release ? "none" : "full",
         report.offline ? cp::GitFetch::offline : cp::GitFetch::allowed, false);
-    cp::record_c_source_lock(root, cs_fetch.lock_rows, report.locked);
+    cp::RecordCSourceLock(root, cs_fetch.lock_rows, report.locked);
     return;
   }
   for (const auto& [id, package] : report.graph->packages) {
@@ -94,7 +94,7 @@ void ProjectPlan::Resolve(ProjectOptions& options, ProjectReport& report,
                           bool prepare, const fs::path& logical_root) {
   auto start = std::chrono::steady_clock::now();
   report.graph =
-      cp::resolve(root, report.locked, prepare, report.offline, logical_root);
+      cp::Resolve(root, report.locked, prepare, report.offline, logical_root);
   // H5.3a: the root package's profile chain (custom profiles inherit dev /
   // release, D-H5.7) and every package's feature set (slice 2: dependents'
   // requests + the CLI's root choice, closed over [features] entries); both
@@ -112,7 +112,7 @@ void ProjectPlan::Resolve(ProjectOptions& options, ProjectReport& report,
       profile_chain = {options.build.profile, found->second};
     }
     feature_sets =
-        cp::resolve_features(*report.graph, {options.build.requested_features,
+        cp::ResolveFeatures(*report.graph, {options.build.requested_features,
                                              !options.build.no_default_features,
                                              options.build.all_features});
   }
@@ -153,7 +153,7 @@ void ProjectPlan::PrepareSources(const ProjectOptions& options,
                        : cp::GitFetch::allowed,
       prepare, custom_cache_root.empty() ? nullptr : &custom_cache_root);
   if (prepare || !cs_build.lock_rows.empty()) {
-    cp::record_c_source_lock(root, cs_build.lock_rows, report.locked);
+    cp::RecordCSourceLock(root, cs_build.lock_rows, report.locked);
   }
 }
 
@@ -212,7 +212,7 @@ void ProjectPlan::PrepareBindings(const ProjectOptions& options,
   }
   if ((prepare || report.locked) && !interop_build.lock_rows.empty()) {
     const auto& root_for_lock = report.graph->packages.at(report.graph->entry);
-    auto all_lock_rows = cp::read_c_import_lock(root);
+    auto all_lock_rows = cp::ReadCImportLock(root);
     std::vector<cp::CImportLock> target_rows;
     for (const auto& r : all_lock_rows) {
       if (r.target == report.target->name &&
@@ -223,14 +223,14 @@ void ProjectPlan::PrepareBindings(const ProjectOptions& options,
     for (const auto& r : interop_build.lock_rows) {
       target_rows.push_back(r);
     }
-    cp::record_c_import_lock(root, root_for_lock, report.target->name,
+    cp::RecordCImportLock(root, root_for_lock, report.target->name,
                              target_rows, report.locked,
                              interop_build.lock_names);
   }
   if (options.vendor) {
     return;
   }
-  cp::attach_c_imports(*report.graph, combined_synthetic_imports,
+  cp::AttachCImports(*report.graph, combined_synthetic_imports,
                        interop_build.per_pkg_c_imports);
   interop_libraries = std::move(interop_build.link_libraries);
   interop_archives = std::move(interop_build.link_archives);
@@ -297,10 +297,10 @@ void ProjectPlan::ResolveLinks(const ProjectReport& report,
     crux::RequireNoLinks(root, fs::path(links_state_dir) / "compiler",
                          "cache directory");
   }
-  project_links = cp::resolve_link_inputs(
+  project_links = cp::ResolveLinkInputs(
       *report.graph, *report.target,
       custom_cache ? custom_cache_root : (root / links_state_dir / "compiler"));
-  cp::record_link_library_lock(root, *report.graph, report.target->name,
+  cp::RecordLinkLibraryLock(root, *report.graph, report.target->name,
                                project_links.files, report.locked);
   for (const auto& linked : project_links.files) {
     if (linked.dynamic_crt) {

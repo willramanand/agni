@@ -20,11 +20,11 @@
 
 namespace crux::project {
 
-Graph resolve(const fs::path& root, bool locked, bool prepare, bool offline,
+Graph Resolve(const fs::path& root, bool locked, bool prepare, bool offline,
               const fs::path& logical_root) {
     const auto git_fetch = !prepare ? GitFetch::unprepared : offline ? GitFetch::offline : GitFetch::allowed;
     const auto scope = internal::FindLockScope(root, logical_root);
-    const auto lock = lock_path(scope.root);
+    const auto lock = LockPath(scope.root);
     if (fs::is_regular_file(lock)) {
         auto data = internal::ReadDocument(lock);
         internal::CheckLockFormat(data, lock);
@@ -70,7 +70,7 @@ Graph resolve(const fs::path& root, bool locked, bool prepare, bool offline,
 }
 
 
-void create(const fs::path& destination, bool library) {
+void CreateProject(const fs::path& destination, bool library) {
     if (fs::exists(destination)) {
         internal::FailPackage("PKG0003", "new project destination already exists: " + destination.string());
     }
@@ -89,7 +89,7 @@ void create(const fs::path& destination, bool library) {
                                             ? "module lib;\n\npub fn value(): i32 { return 42; }\n"
                                             : "module main;\n\nfn main(): i32 { return 0; }\n");
     WriteWholeFile(destination / ".gitignore", "/.agni/\n");
-    resolve(fs::canonical(destination), false, true);
+    Resolve(fs::canonical(destination), false, true);
 }
 
 

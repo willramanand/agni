@@ -85,7 +85,7 @@ bool EmitConventionViolations(const ProjectBuild& build,
   }
   const auto& entry_pkg = graph.packages.at(graph.entry);
   const std::string plan_text =
-      cp::source_plan(graph, feature_sets, build.profile_chain);
+      cp::RenderSourcePlan(graph, feature_sets, build.profile_chain);
   crux::Source src{
       entry_pkg.entry.string(), crux::ReadWholeFile(entry_pkg.entry), {}};
   src.validate();
@@ -138,7 +138,7 @@ int RunDocCommand(const ProjectBuild& build,
                                              : fs::absolute(options.doc_out))
                         .lexically_normal();
   crux::cli::PlanFile plan(
-      cp::source_plan(graph, feature_sets, build.profile_chain));
+      cp::RenderSourcePlan(graph, feature_sets, build.profile_chain));
   std::vector<std::string> command{build.transport.compiler.string(),
                                    "doc",
                                    entry.entry.string(),

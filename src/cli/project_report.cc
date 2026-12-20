@@ -91,7 +91,7 @@ void ProjectReport::Emit(int code, const std::string& diagnostic,
               << '}';
   }
   std::cout << "],\"packages\":"
-            << (graph ? project::graph_json(*graph) : "[]");
+            << (graph ? project::RenderGraphJson(*graph) : "[]");
   if (compiler) {
     std::cout << ",\"compiler_report_json\":"
               << crux::json_string(compiler->out)

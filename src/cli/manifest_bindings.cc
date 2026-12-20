@@ -48,7 +48,7 @@ std::vector<std::string> CImportArguments(const cp::Package& package,
                                      "--header",
                                      import.header.string(),
                                      "--module",
-                                     cp::c_import_module_declaration(import),
+                                     cp::CImportModuleDeclaration(import),
                                      "--target",
                                      target.name,
                                      "--out",
@@ -243,8 +243,8 @@ void ManifestBindings::Generate(bool locked, bool vendor,
   for (const auto& [import_ptr, declared] : work) {
     const auto& import = *import_ptr;
     const auto& name = import.name;
-    if (declared && !vendor && cp::c_import_is_vendored(package.root, import)) {
-      const auto vendored = cp::c_import_vendored(package.root, import);
+    if (declared && !vendor && cp::CImportIsVendored(package.root, import)) {
+      const auto vendored = cp::CImportVendored(package.root, import);
       if (!fs::is_regular_file(vendored)) {
         throw cp::Error("PKG0002",
                         "[c-import." + name + "] is not vendored; run " +
@@ -272,7 +272,7 @@ void ManifestBindings::Generate(bool locked, bool vendor,
       }
       continue;
     }
-    const auto output = cp::c_import_output(package.root, import);
+    const auto output = cp::CImportOutput(package.root, import);
     // Every directory down to the output, the output and its manifest: none may
     // be a link (a planted link would redirect bind-c's writes outside the
     // cache).
@@ -296,7 +296,7 @@ void ManifestBindings::Generate(bool locked, bool vendor,
     if (declared && vendor) {
       // D792: the output and its manifest (lock row inputs) are committed under
       // vendor/c-import; no link anywhere from the package root down to them.
-      const auto vendored = cp::c_import_vendored(package.root, import);
+      const auto vendored = cp::CImportVendored(package.root, import);
       for (const auto& written :
            {vendored, crux::bind_c::manifest_path(vendored)}) {
         crux::RequireNoLinks(package.root,
@@ -313,7 +313,7 @@ void ManifestBindings::Generate(bool locked, bool vendor,
                 << "\n";
     }
   }
-  cp::record_c_import_lock(package.root, package, target.name, rows, locked,
+  cp::RecordCImportLock(package.root, package, target.name, rows, locked,
                            extra_known_names);
 }
 // CI.1: `check --locked` (and the other commands that never run bind-c) still
@@ -327,9 +327,9 @@ void ManifestBindings::CheckLock() const {
   }
   std::vector<cp::CImportLock> rows;
   for (const auto& [name, import] : package.c_imports) {
-    const bool vendored = cp::c_import_is_vendored(package.root, import);
-    const auto output = vendored ? cp::c_import_vendored(package.root, import)
-                                 : cp::c_import_output(package.root, import);
+    const bool vendored = cp::CImportIsVendored(package.root, import);
+    const auto output = vendored ? cp::CImportVendored(package.root, import)
+                                 : cp::CImportOutput(package.root, import);
     std::error_code error;
     if (!fs::is_regular_file(output, error)) {
       continue;
@@ -338,7 +338,7 @@ void ManifestBindings::CheckLock() const {
         package, name, import, target, output,
         vendored ? LockRowSource::kVendored : LockRowSource::kCached));
   }
-  cp::record_c_import_lock(package.root, package, target.name, rows, true,
+  cp::RecordCImportLock(package.root, package, target.name, rows, true,
                            extra_known_names);
 }
 

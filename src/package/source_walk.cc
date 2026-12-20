@@ -42,7 +42,7 @@ void CollectSources(const fs::path& directory, const fs::path* package_root,
 
 namespace crux::project {
 
-std::vector<fs::path> package_sources(const fs::path& root) {
+std::vector<fs::path> PackageSources(const fs::path& root) {
     const auto package = internal::ReadPackage(GitFetch::unprepared, root, root, {}, {}, nullptr, nullptr, false);
     std::set<fs::path> sources;
     for (const auto& directory : {package.source_root, root / "tests", root / "examples"}) {
@@ -55,7 +55,7 @@ std::vector<fs::path> package_sources(const fs::path& root) {
 }
 
 
-std::vector<fs::path> module_sources(const Package& package) {
+std::vector<fs::path> ModuleSources(const Package& package) {
     std::set<fs::path> sources;
     internal::CollectSources(package.source_root, &package.root, sources);
     // A source root that is the package root also holds the tests and examples, which are
@@ -74,7 +74,7 @@ std::vector<fs::path> module_sources(const Package& package) {
 }
 
 
-std::vector<fs::path> directory_sources(const fs::path& directory) {
+std::vector<fs::path> DirectorySources(const fs::path& directory) {
     std::set<fs::path> sources;
     internal::CollectSources(directory, nullptr, sources);
     return {sources.begin(), sources.end()};

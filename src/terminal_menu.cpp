@@ -398,17 +398,17 @@ Context context() {
     constexpr int help = 5;
     fs::path root;
     try {
-        root = discover(".");
+        root = Discover(".");
     } catch (const Error&) {
         return {help, "No package / agni new NAME"};
     } catch (const fs::filesystem_error&) {
         return {help, "Cannot read this directory"};
     }
     try {
-        if (virtual_workspace_root(root)) {
+        if (VirtualWorkspaceRoot(root)) {
             return {help, "Open a workspace member"};
         }
-        return {0, "Package / " + manifest_package_name(root)};
+        return {0, "Package / " + ManifestPackageName(root)};
     } catch (const fs::filesystem_error&) {
         return {help, "Cannot read this workspace"};
     } catch (const Error&) {

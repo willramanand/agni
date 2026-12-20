@@ -101,7 +101,7 @@ std::shared_ptr<const CachedGraph> resolved_graph(const fs::path& root) {
     auto before = root_stamps(root);
     cache.resolutions.fetch_add(1, std::memory_order_relaxed);
     auto entry = std::make_shared<CachedGraph>();
-    entry->graph = cp::resolve(root, false, false);
+    entry->graph = cp::Resolve(root, false, false);
     entry->stamps = root_stamps(root);
     if (entry->stamps != before) {
         return entry; // the manifest or lock changed while resolving: use it once, never cache
@@ -119,12 +119,12 @@ std::shared_ptr<const CachedGraph> resolved_graph(const fs::path& root) {
         // R6a.9e: a `agni build` that generates a c-import module refreshes the graph.
         for (const auto& [name, import] : package.c_imports) {
             (void)name;
-            entry->stamps.push_back(stamp(cp::c_import_output(package.root, import), true));
+            entry->stamps.push_back(stamp(cp::CImportOutput(package.root, import), true));
         }
     }
     // R6a.9e: c-import modules come from the build cache only (never libclang); a cold cache is
     // one PKG0002 "run agni build" project diagnostic.
-    cp::attach_c_imports(entry->graph);
+    cp::AttachCImports(entry->graph);
     entry->navigation = LoadProjectNavigation(
         entry->graph, [&](const fs::path& pointer) { entry->stamps.push_back(stamp(pointer)); });
     std::lock_guard guard(cache.lock);
@@ -173,7 +173,7 @@ std::unique_ptr<SourcePlan> plan_for(const cp::Graph& graph, const cp::Package& 
                                      const fs::path& entry) {
     auto plan = std::make_unique<SourcePlan>();
     plan->entry_package = owner.id;
-    plan->identity = fingerprint(cp::source_plan(graph));
+    plan->identity = fingerprint(cp::RenderSourcePlan(graph));
     for (const auto& [id, package] : graph.packages) {
         CompilerPackage compiler;
         compiler.root = normal(package.root);

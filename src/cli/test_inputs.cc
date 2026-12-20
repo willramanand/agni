@@ -30,7 +30,7 @@ TestPackage::TestPackage(const project::Graph& base)
   // Hyphens map to underscores. Names which still aren't identifiers
   // (such as keywords) do not gain an alias.
   std::replace(alias_.begin(), alias_.end(), '-', '_');
-  valid_alias_ = project::valid_alias(alias_);
+  valid_alias_ = project::ValidAlias(alias_);
 }
 
 void TestPackage::AddFeatures(project::FeatureSets& features) const {

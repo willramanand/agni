@@ -399,14 +399,14 @@ std::string UpdateManifestDependency(const fs::path& manifest_path, const std::s
 
 namespace crux::project {
 
-void add_dependency(const fs::path& root, const std::string& alias, const AddSource& source,
+void AddDependency(const fs::path& root, const std::string& alias, const AddSource& source,
                     bool locked, bool offline, const fs::path& logical_root) {
     internal::RequireDependencyAlias(alias);
     const fs::path eff_logical_root =
         logical_root.empty() ? internal::NormalizeLogical(root) : internal::NormalizeLogical(logical_root);
     const auto scope = internal::FindLockScope(root, eff_logical_root);
     internal::RefuseVirtualRoot(scope, root, "add");
-    const auto lock = lock_path(scope.root);
+    const auto lock = LockPath(scope.root);
     const auto manifest_path = internal::RequiredManifestIn(root);
     const bool from_git = !source.git.empty();
     const bool from_registry = source.is_registry;
@@ -567,7 +567,7 @@ void add_dependency(const fs::path& root, const std::string& alias, const AddSou
                             : !old_git && old_path && old_resolved() == selected;
         }
         if (same) {
-            resolve(root, locked, true, offline, eff_logical_root);
+            Resolve(root, locked, true, offline, eff_logical_root);
             return;
         }
     }
@@ -608,11 +608,11 @@ void add_dependency(const fs::path& root, const std::string& alias, const AddSou
 }
 
 
-Graph update(const fs::path& root, const std::string& alias, bool offline,
+Graph Update(const fs::path& root, const std::string& alias, bool offline,
              const fs::path& logical_root) {
     const auto git_fetch = offline ? GitFetch::offline : GitFetch::allowed;
     const auto scope = internal::FindLockScope(root, logical_root);
-    const auto lock = lock_path(scope.root);
+    const auto lock = LockPath(scope.root);
     std::optional<toml::table> old;
     std::map<std::pair<std::string, std::string>, std::string> pinned;
     std::map<std::tuple<std::string, std::string, std::string>, std::pair<std::string, std::string>>
@@ -683,7 +683,7 @@ Graph update(const fs::path& root, const std::string& alias, bool offline,
         const auto manifest = internal::ReadDocument(internal::RequiredManifestIn(root));
         const auto* deps_tbl = manifest["dependencies"].as_table();
         const auto* dep_node = deps_tbl ? deps_tbl->get(alias) : nullptr;
-        if (!valid_alias(alias) || !dep_node) {
+        if (!ValidAlias(alias) || !dep_node) {
             internal::FailPackage("PKG0001", "update names no dependency of the root package: " + internal::ShownKey(alias));
         }
         std::string locked_rev;

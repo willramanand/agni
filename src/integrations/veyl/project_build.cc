@@ -359,7 +359,7 @@ void AttachAndVerify(Graph& graph, const std::string& sdk_version,
     Graph check = graph;
     check.entry = id;
     const auto plan = verify / "check.toml";
-    ReplaceFileContents(plan, source_plan(check, {}, {}));
+    ReplaceFileContents(plan, RenderSourcePlan(check, {}, {}));
     try {
       Run({ExecutablePath().string(), "check", (src / "lib.agni").string(),
            "--source-plan", plan.string()},

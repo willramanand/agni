@@ -488,7 +488,7 @@ ProcessOutput FixRequest::Check(const project::Graph& inputs,
   }
   const auto cache_root =
       custom_cache ? custom_cache_root : (root / state_dir / "compiler");
-  PlanFile plan(project::source_plan(inputs, features, profile_chain));
+  PlanFile plan(project::RenderSourcePlan(inputs, features, profile_chain));
   std::optional<PlanFile> module_list;
   std::vector<std::string> cmd{compiler.string(),
                                "check",

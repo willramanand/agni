@@ -98,7 +98,7 @@ BuildPlan::BuildPlan(const ProjectBuild& session, CompileTask job)
     crux::RequireNoLinks(build.root, fs::path(".agni") / "compiler",
                          "cache directory");
   }
-  plan_text = project::source_plan(task.graph, task.active_features,
+  plan_text = project::RenderSourcePlan(task.graph, task.active_features,
                                    build.profile_chain);
   cache_root = !build.custom_cache_root.empty()
                    ? build.custom_cache_root

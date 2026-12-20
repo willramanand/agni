@@ -420,7 +420,7 @@ Package ReadPackage(GitFetch git_fetch, const fs::path& root, const fs::path& wo
                 const auto slash = text ? text->get().find('/') : std::string::npos;
                 if (!text || (slash == std::string::npos
                                   ? !crux::valid_build_name(text->get())
-                                  : !valid_alias(text->get().substr(0, slash)) ||
+                                  : !ValidAlias(text->get().substr(0, slash)) ||
                                         !crux::valid_build_name(text->get().substr(slash + 1)))) {
                     FailPackage("PKG0001", "[features] entries are \"feature\" or \"dependency/feature\" "
                                     "(lowercase ASCII letters, digits, '_' or '-', at most 64 "
@@ -1002,7 +1002,7 @@ Package ReadPackage(GitFetch git_fetch, const fs::path& root, const fs::path& wo
 
 namespace crux::project {
 
-std::string manifest_package_name(const fs::path& root) {
+std::string ManifestPackageName(const fs::path& root) {
     const auto data = internal::ReadDocument(internal::RequiredManifestIn(root));
     const auto* declaration = data["package"].as_table();
     if (!declaration) {
@@ -1014,7 +1014,7 @@ std::string manifest_package_name(const fs::path& root) {
 }
 
 
-std::optional<fs::path> configured_build_dir(const fs::path& root) {
+std::optional<fs::path> ConfiguredBuildDir(const fs::path& root) {
     const auto canonical_root = fs::canonical(root);
     const auto manifest = internal::ManifestIn(canonical_root);
     if (!manifest) {

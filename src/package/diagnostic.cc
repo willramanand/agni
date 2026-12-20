@@ -29,7 +29,7 @@ std::string ShownKey(std::string_view key) {
 
 
 void RequireDependencyAlias(const std::string& alias) {
-    if (!valid_alias(alias)) {
+    if (!ValidAlias(alias)) {
         if (alias == "std") {
             FailPackage("PKG0004", "dependency alias 'std' is reserved for the standard library");
         }
@@ -71,7 +71,7 @@ bool ValidLibraryDir(std::string_view text) {
 
 namespace crux::project {
 
-bool valid_alias(const std::string& value) {
+bool ValidAlias(const std::string& value) {
     if (value.empty() || !((value[0] >= 'a' && value[0] <= 'z') ||
                            (value[0] >= 'A' && value[0] <= 'Z') || value[0] == '_')) {
         return false;

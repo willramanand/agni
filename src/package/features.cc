@@ -14,7 +14,7 @@
 
 namespace crux::project {
 
-FeatureSets resolve_features(const Graph& graph, const FeatureRequest& root) {
+FeatureSets ResolveFeatures(const Graph& graph, const FeatureRequest& root) {
     // H5.3a slice 2 (spec 16 rule 4): per package the union of what every dependent asks for
     // (its requirement's `features`, plus `default` unless that requirement sets
     // `default_features = false`) and the root request, closed over `[features]` entries
@@ -101,12 +101,12 @@ FeatureSets resolve_features(const Graph& graph, const FeatureRequest& root) {
 }
 
 
-std::string source_plan(const Graph& graph) {
-    return source_plan(graph, resolve_features(graph, {}), {});
+std::string RenderSourcePlan(const Graph& graph) {
+    return RenderSourcePlan(graph, ResolveFeatures(graph, {}), {});
 }
 
 
-std::string source_plan(const Graph& graph, const FeatureSets& features,
+std::string RenderSourcePlan(const Graph& graph, const FeatureSets& features,
                         const std::vector<std::string>& profiles) {
     toml::array nodes;
     for (const auto& [id, package] : graph.packages) {
@@ -154,7 +154,7 @@ std::string source_plan(const Graph& graph, const FeatureSets& features,
 }
 
 
-std::string graph_json(const Graph& graph) {
+std::string RenderGraphJson(const Graph& graph) {
     std::string result = "[";
     for (const auto& [id, package] : graph.packages) {
         if (result.size() > 1) {

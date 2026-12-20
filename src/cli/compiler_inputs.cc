@@ -81,7 +81,7 @@ std::vector<std::string> TestModuleNames(const project::Package& package) {
   };
   std::vector<std::string> names;
   const auto entry = package.entry.lexically_normal();
-  for (const auto& file : project::module_sources(package)) {
+  for (const auto& file : project::ModuleSources(package)) {
     if (file == entry) {
       continue;
     }

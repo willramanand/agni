@@ -21,7 +21,7 @@
 
 namespace crux::project {
 
-fs::path c_import_output(const fs::path& root, const CImport& import) {
+fs::path CImportOutput(const fs::path& root, const CImport& import) {
     auto path = root / std::string(".agni") / "c-import";
     const auto segments = internal::CImportSegments(import.module);
     for (const auto& segment : segments) {
@@ -35,13 +35,13 @@ fs::path c_import_output(const fs::path& root, const CImport& import) {
 }
 
 
-std::string c_import_module_declaration(const CImport& import) {
+std::string CImportModuleDeclaration(const CImport& import) {
     const auto pos = import.module.find("::");
     return pos == std::string::npos ? import.module : import.module.substr(pos + 2);
 }
 
 
-fs::path c_import_vendored(const fs::path& root, const CImport& import) {
+fs::path CImportVendored(const fs::path& root, const CImport& import) {
     auto path = root / "vendor" / "c-import";
     for (const auto& segment : internal::CImportSegments(import.module)) {
         path /= segment;
@@ -51,7 +51,7 @@ fs::path c_import_vendored(const fs::path& root, const CImport& import) {
 }
 
 
-bool c_import_is_vendored(const fs::path& root, const CImport& import) {
+bool CImportIsVendored(const fs::path& root, const CImport& import) {
     std::error_code error;
     return fs::is_directory(root / "vendor" / "c-import" / internal::CImportSegments(import.module).front(),
                             error);
@@ -139,8 +139,8 @@ std::vector<CImportLock> CImportRows(const toml::table& data) {
 
 namespace crux::project {
 
-std::vector<CImportLock> read_c_import_lock(const fs::path& root) {
-    const auto lock = lock_path(internal::FindLockScope(root).root); // D-B20: the workspace lock
+std::vector<CImportLock> ReadCImportLock(const fs::path& root) {
+    const auto lock = LockPath(internal::FindLockScope(root).root); // D-B20: the workspace lock
     if (!fs::is_regular_file(lock)) {
         return {};
     }
@@ -148,10 +148,10 @@ std::vector<CImportLock> read_c_import_lock(const fs::path& root) {
 }
 
 
-void record_c_import_lock(const fs::path& root, const Package& package, const std::string& target,
+void RecordCImportLock(const fs::path& root, const Package& package, const std::string& target,
                           const std::vector<CImportLock>& current, bool locked,
                           const std::set<std::string>& extra_known_names) {
-    const auto lock = lock_path(internal::FindLockScope(root).root); // D-B20: the workspace lock
+    const auto lock = LockPath(internal::FindLockScope(root).root); // D-B20: the workspace lock
     if (!fs::is_regular_file(lock)) {
         if (locked) {
             internal::FailPackage("PKG0007", "missing " + lock.filename().string() + "; run " +
@@ -230,7 +230,7 @@ void record_c_import_lock(const fs::path& root, const Package& package, const st
 }
 
 
-void attach_c_imports(Graph& graph, const std::vector<CImport>& extra,
+void AttachCImports(Graph& graph, const std::vector<CImport>& extra,
                       const std::map<std::string, std::vector<CImport>>& per_pkg_extra) {
     auto& entry = graph.packages.at(graph.entry);
     const auto attach_for_pkg = [&](Package& owner, const std::vector<const CImport*>& list,
@@ -254,7 +254,7 @@ void attach_c_imports(Graph& graph, const std::vector<CImport>& extra,
                 message += alias;
                 internal::FailPackage("PKG0001", message);
             }
-            const bool vendored = dep_subdir.empty() && c_import_is_vendored(owner.root, import);
+            const bool vendored = dep_subdir.empty() && CImportIsVendored(owner.root, import);
             fs::path output;
             if (!dep_subdir.empty()) {
                 output = entry.root / std::string(".agni") / "c-import" / dep_subdir;
@@ -266,8 +266,8 @@ void attach_c_imports(Graph& graph, const std::vector<CImport>& extra,
                 }
                 output += ".agni";
             } else {
-                output = vendored ? c_import_vendored(owner.root, import)
-                                  : c_import_output(owner.root, import);
+                output = vendored ? CImportVendored(owner.root, import)
+                                  : CImportOutput(owner.root, import);
             }
             std::error_code error;
             if (!fs::is_regular_file(output, error)) {

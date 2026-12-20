@@ -243,49 +243,49 @@ struct Graph {
     Graph(const Graph&) = default;
     Graph& operator=(const Graph&) = default;
 };
-bool valid_alias(const std::string& text);
-std::optional<fs::path> find_manifest_file(const fs::path& directory);
-fs::path lock_path(const fs::path& scope_root);
-fs::path discover(const fs::path& start, fs::path* logical_out = nullptr);
+bool ValidAlias(const std::string& text);
+std::optional<fs::path> FindManifestFile(const fs::path& directory);
+fs::path LockPath(const fs::path& scope_root);
+fs::path Discover(const fs::path& start, fs::path* logical_out = nullptr);
 // agni fmt inputs: the package's .agni sources (source root, tests/, examples/, the entry; not
 // nested packages), and every .agni file under a directory. Sorted, without links, hidden
 // directories or vendor/third_party/build trees.
-std::vector<fs::path> package_sources(const fs::path& root);
+std::vector<fs::path> PackageSources(const fs::path& root);
 // The package's modules: `.agni` files under its source root, not those of nested
 // packages, and not tests/ or examples/ when the source root is the package root.
-std::vector<fs::path> module_sources(const Package& package);
-std::vector<fs::path> directory_sources(const fs::path& directory);
+std::vector<fs::path> ModuleSources(const Package& package);
+std::vector<fs::path> DirectorySources(const fs::path& directory);
 // `offline` (RF2.c PK.1): a git dependency missing from the cache is an error, never fetched.
-Graph resolve(const fs::path& root, bool locked, bool prepare, bool offline = false,
+Graph Resolve(const fs::path& root, bool locked, bool prepare, bool offline = false,
               const fs::path& logical_root = {});
 // Read the validated package name without resolving dependencies or updating the lock.
-std::string manifest_package_name(const fs::path& root);
+std::string ManifestPackageName(const fs::path& root);
 // D-B20: `root` (canonical, from discover) is a workspace root without its own [package].
-bool virtual_workspace_root(const fs::path& root);
+bool VirtualWorkspaceRoot(const fs::path& root);
 // Reads and validates `[build] dir` from `root / "agni.toml"` (if present) for
 // `agni clean`.
-std::optional<fs::path> configured_build_dir(const fs::path& root);
+std::optional<fs::path> ConfiguredBuildDir(const fs::path& root);
 // R6a.9e: where the build cache keeps the generated module of `import` of the package at `root`
 // (`<root>/.agni/c-import/<first segment>/<rest>.agni`), and its bind-c `--module` text.
-fs::path c_import_output(const fs::path& root, const CImport& import);
-std::string c_import_module_declaration(const CImport& import);
+fs::path CImportOutput(const fs::path& root, const CImport& import);
+std::string CImportModuleDeclaration(const CImport& import);
 // `<root>/vendor/c-import/<segments>.agni`: where `agni bind-c --vendor` commits
 // a table's output (D792). A module root whose `vendor/c-import/<root>` directory exists is read
 // from there (no libclang, no generation), never from the cache.
-fs::path c_import_vendored(const fs::path& root, const CImport& import);
-bool c_import_is_vendored(const fs::path& root, const CImport& import);
+fs::path CImportVendored(const fs::path& root, const CImport& import);
+bool CImportIsVendored(const fs::path& root, const CImport& import);
 // Reads agni.lock's `[[c_import]]` rows (untrusted: count, keys, spellings bounded; PKG0007
 // names the row index, never echoes its bytes). No lock / no array -> empty.
-std::vector<CImportLock> read_c_import_lock(const fs::path& root);
+std::vector<CImportLock> ReadCImportLock(const fs::path& root);
 // Records `current` (this build's rows for `target`) in agni.lock. `locked`: nothing written; a
 // missing, `stale` or different row -> PKG0007 drift naming the table. Else this target's rows are
 // replaced, rows of tables no longer declared dropped, other targets' rows kept.
-void record_c_import_lock(const fs::path& root, const Package& package, const std::string& target,
+void RecordCImportLock(const fs::path& root, const Package& package, const std::string& target,
                           const std::vector<CImportLock>& current, bool locked,
                           const std::set<std::string>& extra_known_names = {});
 // VG G3a (PK.2): reads / records `[[c_source]]` rows in agni.lock (format_version 3).
-std::vector<CSourceLock> read_c_source_lock(const fs::path& root);
-void record_c_source_lock(const fs::path& root, const std::vector<CSourceLock>& current,
+std::vector<CSourceLock> ReadCSourceLock(const fs::path& root);
+void RecordCSourceLock(const fs::path& root, const std::vector<CSourceLock>& current,
                           bool locked);
 // CI.2 (project-link-inputs.md): a `libraries` name found in its package's `library-dirs`
 // (`file` canonical, inside the package root, at most max_project_library_bytes; `digest` =
@@ -312,19 +312,19 @@ struct LinkInputs {
 // and index, never the value. Reads only the selected target's lists. `cache_root` (optional,
 // a tool-managed directory): digests and CRT scans of unchanged libraries are cached there by
 // file metadata, so a no-op build reads no library bytes.
-LinkInputs resolve_link_inputs(const Graph& graph, const TargetDescription& target,
+LinkInputs ResolveLinkInputs(const Graph& graph, const TargetDescription& target,
                                const fs::path& cache_root = {});
 // `[[link_library]]` rows `{ target, package, name, digest }` of the workspace lock, one per
 // owning package (D-CI2-7). `locked`: nothing written; a missing row, another digest, or a row
 // of this target a graph package names that no library-dirs file matches now -> PKG0007. Else
 // the graph's packages' rows of this target are replaced, their other targets' rows kept while
 // still named, and rows of packages outside the graph (other workspace members) untouched.
-void record_link_library_lock(const fs::path& root, const Graph& graph, const std::string& target,
+void RecordLinkLibraryLock(const fs::path& root, const Graph& graph, const std::string& target,
                               const std::vector<ProjectLibrary>& current, bool locked);
 // R6a.9e: adds one synthetic package per distinct first module segment of the entry package's
 // c-imports (source root = its cache directory) and the alias to the entry package. A missing
 // generated module -> PKG0002 "run agni build" (check / LSP never run libclang).
-void attach_c_imports(Graph& graph, const std::vector<CImport>& extra = {},
+void AttachCImports(Graph& graph, const std::vector<CImport>& extra = {},
                       const std::map<std::string, std::vector<CImport>>& per_pkg_extra = {});
 // `agni add ALIAS --path DIR` or `--git URL [--rev H | --tag T | --branch B | --version V]
 // [--subdir D | --package P]`.
@@ -336,13 +336,13 @@ struct AddSource {
 };
 // Writes the requirement into the manifest and re-resolves the lock (git: fetched unless
 // `offline`). The same source again only re-resolves; `locked` refuses any change.
-void add_dependency(const fs::path& root, const std::string& alias, const AddSource& source,
+void AddDependency(const fs::path& root, const std::string& alias, const AddSource& source,
                     bool locked, bool offline = false, const fs::path& logical_root = {});
 // `agni update [ALIAS]` (D-B19): resolves from the manifests alone (the old lock's selections
 // are ignored) and rewrites agni.lock. A git package whose (url, rev) the old lock already
 // pinned must still have that checksum (else PKG0007, nothing written). ALIAS (a dependency of
 // the root package) re-fetches that git dependency first unless `offline`.
-Graph update(const fs::path& root, const std::string& alias, bool offline,
+Graph Update(const fs::path& root, const std::string& alias, bool offline,
              const fs::path& logical_root = {});
 // H5.3a slice 2: the root's feature choice (CLI); dependents' requests come from manifests.
 struct FeatureRequest {
@@ -353,15 +353,15 @@ struct FeatureRequest {
 // union of every dependent's request and (root) `root`, closed over `[features]` entries
 // (`dep/feature` included). An undeclared name -> PKG0001.
 using FeatureSets = std::map<std::string, std::vector<std::string>>;
-FeatureSets resolve_features(const Graph& graph, const FeatureRequest& root);
+FeatureSets ResolveFeatures(const Graph& graph, const FeatureRequest& root);
 // Source plan schema 2: per package `features` (from `features`) + `declared_features`, and
 // `profiles` (the active chain, e.g. bench > release) when not empty. The one-argument form
 // uses the default resolution and no profile chain (LSP identity, `agni doc`).
-std::string source_plan(const Graph& graph, const FeatureSets& features,
+std::string RenderSourcePlan(const Graph& graph, const FeatureSets& features,
                         const std::vector<std::string>& profiles);
-std::string source_plan(const Graph& graph);
-std::string graph_json(const Graph& graph);
-void create(const fs::path& destination, bool library);
+std::string RenderSourcePlan(const Graph& graph);
+std::string RenderGraphJson(const Graph& graph);
+void CreateProject(const fs::path& destination, bool library);
 // H1.6 (D85): `log` with each `crux-frame` line of a panic trace rewritten through
 // llvm-symbolizer against `executable`; unchanged (and `warning` set) when it cannot.
 std::string symbolize_log(const fs::path& executable, const std::string& log, std::string& warning);

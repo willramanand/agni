@@ -369,7 +369,7 @@ std::vector<ScannedCImportSite> PackageBindings::Scan() const {
     ScanCImports(cx_file, read.text, cfg, scanned_sites);
   };
   if (!pkg.source_root.empty() && fs::is_directory(pkg.source_root)) {
-    for (const auto& src_file : cp::module_sources(pkg)) {
+    for (const auto& src_file : cp::ModuleSources(pkg)) {
       scan_file(src_file, pkg_build_cfg);
     }
   }
@@ -394,7 +394,7 @@ std::vector<std::string> PackageBindings::Arguments(
   std::vector<std::string> args{
       "bind-c",       "--cimport",
       "--header",     job.header_spec,
-      "--module",     cp::c_import_module_declaration(synth),
+      "--module",     cp::CImportModuleDeclaration(synth),
       "--target",     request.target.name,
       "--caller-dir", job.caller_dir.string(),
       "--cache-dir",  cache_dir.string(),
@@ -470,10 +470,10 @@ void PackageBindings::Bind(
                          "cimport cache directory");
   }
 
-  const bool vendored_root = is_root && cp::c_import_is_vendored(root, synth);
+  const bool vendored_root = is_root && cp::CImportIsVendored(root, synth);
   std::optional<crux::bind_c::CImportCacheHit> hit;
   if (vendored_root) {
-    const auto vend_cx = cp::c_import_vendored(root, synth);
+    const auto vend_cx = cp::CImportVendored(root, synth);
     const auto vend_man = crux::bind_c::manifest_path(vend_cx);
     std::string mwhy;
     const auto man = crux::bind_c::read_manifest(vend_man, mwhy);
@@ -529,7 +529,7 @@ void PackageBindings::Bind(
   // so compiler incremental cache keeps warm timestamps.
   fs::path mod_cx;
   if (is_root) {
-    mod_cx = cp::c_import_output(entry_pkg.root, synth);
+    mod_cx = cp::CImportOutput(entry_pkg.root, synth);
   } else {
     mod_cx = entry_pkg.root / state_dir / "c-import" / "deps" /
              SanitizePkgIdForDir(pkg_id);
@@ -558,7 +558,7 @@ void PackageBindings::Bind(
   crux::cli::WriteGeneratedFileIfChanged(mod_cx, hit->cx_text);
 
   if (is_root && request.vendor) {
-    const auto vend_cx = cp::c_import_vendored(root, synth);
+    const auto vend_cx = cp::CImportVendored(root, synth);
     crux::cli::WriteGeneratedFileIfChanged(vend_cx, hit->cx_text);
     const auto man_bytes = crux::ReadBounded(hit->paths.manifest_path,
                                              crux::bind_c::manifest_max_bytes);

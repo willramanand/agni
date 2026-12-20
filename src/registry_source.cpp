@@ -2722,7 +2722,7 @@ std::string registry_login_device(const RegistryConfig& cfg) {
 PublishSummary registry_publish(const fs::path& project_root, const std::string& registry_opt,
                                 bool dry_run, bool allow_dirty) {
     const fs::path root = fs::canonical(project_root);
-    const auto manifest_opt = find_manifest_file(root);
+    const auto manifest_opt = FindManifestFile(root);
     if (!manifest_opt) {
         fail("PKG0002", "no agni.toml found in " + root.string());
     }

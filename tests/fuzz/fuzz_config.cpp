@@ -68,10 +68,10 @@ const Scratch& scratch() {
         fs::remove_all(result.base);
         fs::create_directories(result.base);
         result.root = result.base / "app";
-        cp::create(result.root, false);
+        cp::CreateProject(result.root, false);
         result.root = fs::canonical(result.root);
-        result.manifest_file = cp::find_manifest_file(result.root).value();
-        result.lock_file = cp::lock_path(result.root);
+        result.manifest_file = cp::FindManifestFile(result.root).value();
+        result.lock_file = cp::LockPath(result.root);
         result.manifest = crux::ReadWholeFile(result.manifest_file);
         result.lock = crux::ReadWholeFile(result.lock_file);
         return result;
@@ -105,15 +105,15 @@ void exercise(std::string_view bytes) {
         std::error_code ignored;
         fs::remove(lock, ignored);
         crux::WriteWholeFile(manifest, bytes);
-        (void)cp::resolve(s.root, false, false);
+        (void)cp::Resolve(s.root, false, false);
     });
     // crux.lock beside the valid manifest: every entry validated before anything loads.
     guarded("lock", [&] {
         crux::WriteWholeFile(manifest, s.manifest);
         crux::WriteWholeFile(lock, bytes);
-        (void)cp::resolve(s.root, true, false);
+        (void)cp::Resolve(s.root, true, false);
     });
-    guarded("c-import lock", [&] { (void)cp::read_c_import_lock(s.root); });
+    guarded("c-import lock", [&] { (void)cp::ReadCImportLock(s.root); });
     crux::WriteWholeFile(lock, s.lock);
     // Formatter configuration, named explicitly.
     guarded("formatter config", [&] {
@@ -157,7 +157,7 @@ int write_seeds(const fs::path& directory) {
     crux::WriteWholeFile(directory / "seed-formatter",
                          "indent_width = 4\nline_width = 100\nuse_tabs = false\n");
     // The plan names the scratch root; written relative so the seed holds no host path.
-    auto plan = cp::source_plan(cp::resolve(s.root, true, false));
+    auto plan = cp::RenderSourcePlan(cp::Resolve(s.root, true, false));
     for (auto at = plan.find(s.root.generic_string()); at != std::string::npos;
          at = plan.find(s.root.generic_string())) {
         plan.replace(at, s.root.generic_string().size(), "app");

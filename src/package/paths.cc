@@ -105,17 +105,17 @@ fs::path ContainedPath(const fs::path& root, const std::string& relative) {
 
 namespace crux::project {
 
-std::optional<fs::path> find_manifest_file(const fs::path& directory) {
+std::optional<fs::path> FindManifestFile(const fs::path& directory) {
     return internal::ManifestIn(directory);
 }
 
 
-fs::path lock_path(const fs::path& scope_root) {
+fs::path LockPath(const fs::path& scope_root) {
     return scope_root / "agni.lock";
 }
 
 
-fs::path discover(const fs::path& start, fs::path* logical_out) {
+fs::path Discover(const fs::path& start, fs::path* logical_out) {
     auto root = internal::NormalizeLogical(start);
     if (!fs::exists(root)) {
         internal::FailPackage("PKG0002", "requested manifest/directory does not exist: " + root.string());

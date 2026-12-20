@@ -295,7 +295,7 @@ std::optional<Graph> ReadLockedGraph(GitFetch git_fetch, const fs::path& root, c
         }
         for (const auto& [alias, target] : *dependencies) {
             auto selected = target.value<std::string>();
-            if (!valid_alias(std::string(alias.str())) || !selected) {
+            if (!ValidAlias(std::string(alias.str())) || !selected) {
                 FailPackage("PKG0007", "invalid locked dependency edge");
             }
             row.edges.emplace(alias.str(), *selected);
@@ -615,7 +615,7 @@ std::optional<Graph> ReadLockedGraph(GitFetch git_fetch, const fs::path& root, c
                     FailPackage("PKG0007", "git tag '" + tag_name + "' for " + req.git + " moved from " +
                                         target.rev + " to " + it->second + "; run " +
                                         std::string(tool_name) + " update to refresh " +
-                                        lock_path(graph.root).filename().string());
+                                        LockPath(graph.root).filename().string());
                 }
             }
         }
