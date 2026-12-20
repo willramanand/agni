@@ -1,12 +1,30 @@
 // The workspace index on the server side (history.md#editor-tooling-r3 R3c.3,
 // D245-D249): folders, freshness and the background refresh, then
 // textDocument/references, textDocument/documentHighlight and workspace/symbol.
+#include <algorithm>
 #include <cctype>
+#include <chrono>
+#include <cstddef>
+#include <filesystem>
+#include <memory>
+#include <optional>
+#include <string>
+#include <tuple>
 #include <unordered_map>
+#include <utility>
+#include <vector>
 
 #include "analysis/resolution_index.h"
+#include "lsp/bounds.h"
+#include "lsp/documents.h"
 #include "lsp/internal/project_context.h"
+#include "lsp/positions.h"
+#include "lsp/project_navigation.h"
+#include "lsp/protocol.h"
 #include "lsp/server.h"
+#include "lsp/worker.h"
+#include "lsp/workspace.h"
+#include "protocol/json.h"
 #include "syntax/token.h"
 
 namespace crux::lsp {

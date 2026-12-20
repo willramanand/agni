@@ -1,9 +1,30 @@
 // Diagnostics: compiler diagnostics as LSP publishDiagnostics.
-#include "../diagnostic_index.hpp"
-#include "../diagnostic_related.hpp"
-#include "../diagnostic_rules.hpp"
+#include <algorithm>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <system_error>
+#include <utility>
+#include <vector>
+#include "diagnostic_index.hpp"
+#include "diagnostic_related.hpp"
+#include "diagnostic_rules.hpp"
+#include "diagnostics/diagnostic.h"
+#include "lsp/documents.h"
 #include "lsp/internal/project_context.h"
+#include "lsp/interval_index.h"
+#include "lsp/positions.h"
+#include "lsp/protocol.h"
 #include "lsp/server.h"
+#include "lsp/transport.h"
+#include "lsp/workspace.h"
+#include "protocol/json.h"
+#include "source/package_spelling.h"
+#include "source/span.h"
 #include "support/tool_name.h"
 
 namespace crux::lsp {

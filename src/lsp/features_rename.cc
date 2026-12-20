@@ -6,12 +6,29 @@
 // (`changes` for a client without workspaceEdit.documentChanges). Builtin type
 // names are refused as new names.
 #include <algorithm>
+#include <cstddef>
+#include <filesystem>
+#include <memory>
+#include <optional>
+#include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
+#include <vector>
 
 #include "analysis/resolution_index.h"
+#include "lsp/bounds.h"
+#include "lsp/documents.h"
+#include "lsp/positions.h"
+#include "lsp/project_navigation.h"
+#include "lsp/protocol.h"
 #include "lsp/server.h"
 #include "lsp/text_scan.h"
+#include "lsp/workspace.h"
+#include "model/module.h"
+#include "model/unit.h"
+#include "protocol/json.h"
+#include "source/span.h"
 #include "syntax/identifier.h"
 
 namespace crux::lsp {

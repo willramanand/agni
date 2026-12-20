@@ -1,9 +1,14 @@
 #include "lsp/docs.h"
 
 #include <algorithm>
+#include <cstddef>
+#include <string>
 #include <string_view>
 
+#include "doc/doc_comment.h"
 #include "doc/editor.h"
+#include "lsp/bounds.h"
+#include "source/span.h"
 
 namespace crux::lsp {
 namespace {

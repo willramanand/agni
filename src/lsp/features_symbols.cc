@@ -1,8 +1,19 @@
 // textDocument/documentSymbol (syntax only).
+#include <algorithm>
+#include <cctype>
+#include <map>
+#include <string>
+#include <utility>
+#include <vector>
 #include "diagnostics/stop.h"
+#include "lsp/documents.h"
+#include "lsp/positions.h"
 #include "lsp/server.h"
 #include "model/display.h"
+#include "model/module.h"
 #include "model/type.h"
+#include "protocol/json.h"
+#include "source/span.h"
 #include "syntax/lexer.h"
 #include "syntax/parser.h"
 #include "syntax/path_spans.h"

@@ -1,6 +1,17 @@
 // textDocument/formatting and textDocument/rangeFormatting.
+#include <cstddef>
+#include <exception>
+#include <optional>
+#include <string>
+#include <vector>
 #include "diagnostics/stop.h"
+#include "formatter.hpp"
+#include "lsp/documents.h"
+#include "lsp/positions.h"
+#include "lsp/protocol.h"
 #include "lsp/server.h"
+#include "protocol/json.h"
+#include "source/source_file.h"
 
 namespace crux::lsp {
 // Shared formatter; unsafe or unsupported input yields no edits and a message.

@@ -2,7 +2,10 @@
 #define AGNI_SRC_LSP_PROTOCOL_H_
 
 // Protocol helpers.
-#include "lsp/transport.h"
+#include <optional>
+#include <string>
+
+#include "protocol/json.h"
 
 namespace crux::lsp {
 Json ErrorResponse(const Json& id, int code, const std::string& message);

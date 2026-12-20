@@ -3,10 +3,40 @@
 // checker data.
 #include "lsp/server.h"
 
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#include <stdio.h>
+#endif
+
+#include <algorithm>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <deque>
+#include <exception>
+#include <functional>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <thread>
+#include <utility>
+#include <vector>
+
+#include "config.hpp"
+#include "lsp/bounds.h"
+#include "lsp/documents.h"
 #include "lsp/internal/project_context.h"
+#include "lsp/language_server.h"
+#include "lsp/protocol.h"
+#include "lsp/transport.h"
+#include "protocol/json.h"
 #include "source/package_spelling.h"
 #include "source/source_limits.h"
 #include "support/tool_name.h"
+#include "target.hpp"
 
 namespace crux::lsp {
 // Only ids a request may carry (integer, or a string of at most 256 bytes) are

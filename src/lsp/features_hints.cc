@@ -6,11 +6,29 @@
 //   is that name;
 //   - borrow sources: ` from p` after a borrow-returning signature that left
 //   `from` implied.
+#include <algorithm>
+#include <cctype>
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <string>
+#include <unordered_map>
 #include <unordered_set>
+#include <utility>
+#include <vector>
 
 #include "analysis/resolution_index.h"
+#include "language/lang_items.h"
+#include "lsp/bounds.h"
+#include "lsp/documents.h"
+#include "lsp/interval_index.h"
+#include "lsp/positions.h"
+#include "lsp/protocol.h"
 #include "lsp/server.h"
 #include "lsp/text_scan.h"
+#include "model/ast.h"
+#include "protocol/json.h"
 #include "sema/reflection.h"
 
 namespace crux::lsp {

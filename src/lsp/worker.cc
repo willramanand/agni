@@ -1,8 +1,17 @@
 // The analysis worker thread (D212).
 #include "lsp/worker.h"
+#include <cstddef>
+#include <cstdio>
+#include <exception>
+#include <functional>
+#include <mutex>
+#include <optional>
+#include <utility>
 
 #include "base/cancellation.h"
+#include "lsp/documents.h"
 #include "lsp/transport.h"
+#include "lsp/workspace.h"
 #include "stack.hpp"
 #include "support/tool_name.h"
 

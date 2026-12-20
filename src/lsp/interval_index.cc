@@ -4,6 +4,9 @@
 #include "lsp/interval_index.h"
 
 #include <algorithm>
+#include <cstddef>
+#include <utility>
+#include <vector>
 
 namespace crux::lsp {
 IntervalIndex::IntervalIndex(std::vector<Entry> entries)

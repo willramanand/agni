@@ -2,7 +2,11 @@
 #include "lsp/positions.h"
 
 #include <array>
+#include <cstddef>
 #include <exception>
+#include <filesystem>
+#include <optional>
+#include <string>
 #include <system_error>
 #include <utility>
 

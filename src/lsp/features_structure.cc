@@ -2,8 +2,21 @@
 // (history.md#editor-tooling-r3 R3b.7, D236): syntax only, from the tolerant
 // text scan, so they answer on text that does not parse and never wait for an
 // analysis.
+#include "lsp/bounds.h"
+#include "lsp/documents.h"
+#include "lsp/positions.h"
+#include "lsp/protocol.h"
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
 #include "lsp/server.h"
 #include "lsp/text_scan.h"
+#include "protocol/json.h"
+#include "source/span.h"
 
 namespace crux::lsp {
 namespace {

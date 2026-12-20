@@ -2,9 +2,24 @@
 // (history.md#editor-tooling-r3 R3c.5, D220, D251): resolved identifiers only,
 // from the checker's references of this document plus the type paths it
 // resolved. Keywords, literals and comments stay with tree-sitter / TextMate.
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 #include "analysis/resolution.h"
 #include "analysis/resolution_index.h"
+#include "lsp/documents.h"
+#include "lsp/positions.h"
+#include "lsp/protocol.h"
 #include "lsp/server.h"
+#include "protocol/json.h"
 #include "syntax/lexer.h"
 #include "syntax/path_spans.h"
 #include "syntax/token.h"

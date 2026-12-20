@@ -3,10 +3,22 @@
 // section that explains them. Sizes are the 64-bit layouts every target uses
 // today (manual ch. 3 "Scalar types").
 #include <algorithm>
+#include <array>
+#include <cstddef>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
+#include "language/builtin_roles.h"
+#include "language/lang_items.h"
+#include "lsp/documents.h"
 #include "lsp/server.h"
 #include "lsp/text_scan.h"
+#include "model/type.h"
 #include "sema/name_lookup.h"
+#include "source/span.h"
 #include "syntax/lexer.h"
 #include "syntax/token.h"
 

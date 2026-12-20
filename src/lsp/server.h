@@ -2,11 +2,26 @@
 #define AGNI_SRC_LSP_SERVER_H_
 
 // The language server: inbox, documents, diagnostics, requests and dispatch.
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <deque>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <set>
+#include <string>
+#include <unordered_set>
+#include <vector>
+
 #include "analysis/resolution_index.h"
 #include "import_insertion.hpp"
 #include "lsp/documents.h"
 #include "lsp/protocol.h"
+#include "lsp/transport.h"
 #include "lsp/worker.h"
+#include "protocol/json.h"
 #include "syntax/token.h"
 
 namespace crux::lsp {

@@ -5,14 +5,27 @@
 // call is closed there, so mid-edit text still resolves).
 #include <algorithm>
 #include <array>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 #include "analysis/resolution_index.h"
 #include "doc/editor.h"
+#include "lsp/bounds.h"
 #include "lsp/docs.h"
+#include "lsp/documents.h"
+#include "lsp/positions.h"
 #include "lsp/server.h"
 #include "lsp/text_scan.h"
 #include "model/display.h"
+#include "model/program.h"
+#include "protocol/json.h"
+#include "source/span.h"
 
 namespace crux::lsp {
 namespace {

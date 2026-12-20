@@ -4600,9 +4600,9 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
 
     @unittest.skipUnless(os.environ.get("CRUX_SLOW_TESTS"),"slow: its own ctest (lsp-rename-cap)")
     def test_rename_over_the_edit_cap_is_refused_whole(self):
-        # bounds.h max_rename_edits (100000): the declaration + cap uses = cap + 1 sites
+        # bounds.h kMaxRenameEdits (100000): the declaration + cap uses = cap + 1 sites
         # (~8 s Debug, ~1.1 MiB doc -> full tier).
-        cap=bound('max_rename_edits')
+        cap=bound('kMaxRenameEdits')
         per_line=10; lines_per_fn=100
         fns=-(-cap//(per_line*lines_per_fn))
         line='    x = '+' + '.join(['f()']*per_line)+';\n'
@@ -4848,7 +4848,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         client=self.client(options={'agni':agni})
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
-        expected=bound('max_semantic_tokens') if cap is None else cap
+        expected=bound('kMaxSemanticTokens') if cap is None else cap
         full=client.result('textDocument/semanticTokens/full',{'textDocument':{'uri':uri(main)}})
         self.assertEqual(len(full['data']),5*expected)
         last_line=sum(full['data'][0::5])
@@ -4868,7 +4868,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertEqual(client.stop(),0)
 
     def test_semantic_tokens_cut_at_the_cap(self):
-        # bounds.h max_semantic_tokens (200000), lowered to 2000 by the test-only
+        # bounds.h kMaxSemanticTokens (200000), lowered to 2000 by the test-only
         # agni.semanticTokenCap (D343: the 1 MiB doc took ~10 s Debug); the real cap runs in
         # test_semantic_tokens_cut_at_the_real_cap (full tier).
         self.semantic_cap_case(14,2000)

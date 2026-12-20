@@ -1,5 +1,10 @@
 // Protocol helpers.
 #include "lsp/protocol.h"
+#include "lsp/transport.h"
+#include "protocol/json.h"
+#include <optional>
+#include <string>
+#include <utility>
 
 namespace crux::lsp {
 Json ErrorResponse(const Json& id, int code, const std::string& message) {

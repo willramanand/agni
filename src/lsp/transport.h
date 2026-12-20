@@ -4,7 +4,17 @@
 // Transport: a reader thread frames stdin messages; the main thread owns all
 // output.
 #include "lsp/bounds.h"
-#include "lsp/internal/common.h"
+#include <chrono>
+#include <condition_variable>
+#include <cstddef>
+#include <deque>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "protocol/json.h"
 
 namespace crux::lsp {
 struct Frame {

@@ -22,17 +22,37 @@
 //   - lint & doc warnings: W0920 range `for`, W0921 redundant cast, W0922
 //   unused import,
 //     W0701 `///` -> `//`, W0703 / W0707 / E0702 remove the tag (D377).
+#include <algorithm>
+#include <cctype>
+#include <cstddef>
+#include <filesystem>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <variant>
+#include <vector>
 #include "analysis/resolution_index.h"
 #include "diagnostic_rules.hpp"
+#include "diagnostics/diagnostic.h"
 #include "diagnostics/stop.h"
+#include "import_insertion.hpp"
+#include "lsp/documents.h"
+#include "lsp/positions.h"
 #include "lsp/reviewed_edit.h"
 #include "lsp/server.h"
 #include "lsp/text_scan.h"
 #include "lsp/workspace.h"
+#include "model/ast.h"
+#include "model/declarations.h"
 #include "model/display.h"
+#include "model/generic_param.h"
 #include "model/type.h"
+#include "protocol/json.h"
 #include "sema/name_lookup.h"
 #include "sema/receiver_view.h"
+#include "source/package_spelling.h"
 #include "syntax/lexer.h"
 #include "syntax/token.h"
 

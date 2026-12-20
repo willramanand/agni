@@ -1,7 +1,25 @@
 // Transport: stdin framing (reader thread) and stdout / stderr output.
 #include "lsp/transport.h"
 
+#ifdef _WIN32
+#include <io.h>
+#else
+#include <unistd.h>
+#endif
+
+#include <array>
+#include <cstddef>
+#include <cstdio>
+#include <cstdlib>
+#include <optional>
+#include <string>
+#include <utility>
+#include <variant>
+#include <vector>
+
+#include "lsp/bounds.h"
 #include "lsp/positions.h"
+#include "protocol/json.h"
 #include "support/tool_name.h"
 
 namespace crux::lsp {

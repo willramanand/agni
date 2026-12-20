@@ -1,19 +1,38 @@
 // The workspace index (history.md#editor-tooling-r3 R3c.3, D245-D249).
 #include "lsp/workspace.h"
 
+#include <algorithm>
+#include <cctype>
+#include <cstddef>
+#include <cstdint>
+#include <exception>
+#include <filesystem>
+#include <memory>
+#include <optional>
+#include <set>
+#include <string>
+#include <system_error>
 #include <unordered_map>
+#include <utility>
+#include <vector>
 
 #include "analysis/resolution.h"
 #include "analysis/resolution_index.h"
 #include "base/cancellation.h"
 #include "diagnostics/stop.h"
+#include "lsp/documents.h"
 #include "lsp/internal/project_context.h"
+#include "lsp/positions.h"
+#include "model/declarations.h"
+#include "model/module.h"
 #include "modules/load.h"
 #include "platform/files.h"
 #include "sema/check_program.h"
 #include "source/package_spelling.h"
 #include "source/source_limits.h"
+#include "source/span.h"
 #include "syntax/path_spans.h"
+#include "target.hpp"
 
 namespace crux::lsp {
 std::string DeclarationIdentity(const std::string& target_key,

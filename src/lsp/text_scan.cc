@@ -1,7 +1,12 @@
 #include "lsp/text_scan.h"
 
 #include <algorithm>
+#include <cstddef>
+#include <cstdint>
 #include <optional>
+#include "lsp/bounds.h"
+#include <string>
+#include <vector>
 
 namespace crux::lsp {
 namespace {

@@ -9,7 +9,7 @@
 #include "lsp/positions.h"
 #include "model/program.h"
 #include "modules/source_provider.h"
-#include "project_navigation.h"
+#include "lsp/project_navigation.h"
 #include "source/package_plan.h"
 #include "source/package_spelling.h"
 #include "syntax/layout.h"
