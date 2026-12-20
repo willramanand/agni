@@ -28,11 +28,13 @@ void TestFiles(const fs::path& root) {
   const fs::path file = root / "input.bin";
   const std::string bytes("a\0b", 3);
   {
-    crux::FileLock held(lock);
+    const auto held = crux::FileLock::TryAcquire(lock);
+    Require(held.has_value(), held ? "" : held.error().c_str());
     Require(
         !crux::QueryFileStat(root) && !crux::QueryFileStat(root / "missing"),
         "directories and missing files have no regular file metadata");
-    crux::WriteWholeFile(file, bytes);
+    const auto wrote = crux::TryWriteWholeFile(file, bytes);
+    Require(wrote.has_value(), wrote ? "" : wrote.error().c_str());
     const auto metadata = crux::QueryFileStat(file);
     Require(metadata && metadata->size == bytes.size() &&
                 crux::QueryFileStat(root / "." / "input.bin") == metadata,
@@ -50,9 +52,12 @@ void TestFiles(const fs::path& root) {
   }
   {
     Require(fs::exists(lock), "persistent lock file");
-    crux::FileLock held(lock);
-    crux::ReplaceFileContents(file, "replacement");
-    Require(crux::ReadWholeFile(file) == "replacement", "published content");
+    const auto held = crux::FileLock::TryAcquire(lock);
+    Require(held.has_value(), held ? "" : held.error().c_str());
+    const auto replaced = crux::TryReplaceFileContents(file, "replacement");
+    Require(replaced.has_value(), replaced ? "" : replaced.error().c_str());
+    const auto content = crux::TryReadWholeFile(file);
+    Require(content && *content == "replacement", "published content");
     Require(!fs::exists(root / "input.bin.staged"), "staging cleanup");
   }
   fs::remove(file);
@@ -60,8 +65,10 @@ void TestFiles(const fs::path& root) {
 }
 
 void TestEnvironment() {
-  Require(crux::AgniEnv("PLATFORM_TEST") == "example", "canonical environment");
-  Require(!crux::AgniEnv(""), "empty setting name");
+  const auto env = crux::TryAgniEnv("PLATFORM_TEST");
+  Require(env && *env == "example", "canonical environment");
+  const auto empty_env = crux::TryAgniEnv("");
+  Require(empty_env && !*empty_env, "empty setting name");
   const bool original = crux::StderrIsTerminal();
   crux::SetStderrIsTerminalOverride(!original);
   Require(crux::StderrIsTerminal() != original, "terminal override");
@@ -82,10 +89,11 @@ int main(int argc, char** argv) {
     fs::create_directories(root);
     TestFiles(fs::canonical(root));
     TestEnvironment();
-    Require(crux::RunProcess(
-                {crux::ExecutablePath().string(), "--child", "two words"},
-                30000) == 7,
-            "child exit or argv");
+    const auto self = crux::TryExecutablePath();
+    Require(self.has_value(), self ? "" : self.error().c_str());
+    const auto exit_code =
+        crux::TryRunProcess({self->string(), "--child", "two words"}, 30000);
+    Require(exit_code && *exit_code == 7, "child exit or argv");
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;

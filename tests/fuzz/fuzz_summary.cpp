@@ -33,6 +33,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -145,7 +146,9 @@ int write_seeds(const std::filesystem::path& directory) {
     namespace fs = std::filesystem;
     fs::create_directories(directory);
     const auto put = [&](const std::string& name, const std::string& bytes) {
-        crux::WriteWholeFile(directory / name, bytes);
+        if (const auto wrote = crux::TryWriteWholeFile(directory / name, bytes); !wrote) {
+            throw std::runtime_error(wrote.error());
+        }
     };
     crux::SummaryFile valid;
     crux::SummaryFunction lazy{2, "crux_fn_lib$f", {true, false}};
@@ -201,8 +204,11 @@ int main(int argc, char** argv) {
     namespace fs = std::filesystem;
     size_t inputs = 0, accepted = 0, refused = 0;
     auto replay = [&](const fs::path& path) {
-        const auto text = crux::ReadWholeFile(path);
-        LLVMFuzzerTestOneInput(reinterpret_cast<const uint8_t*>(text.data()), text.size());
+        const auto text = crux::TryReadWholeFile(path);
+        if (!text) {
+            throw std::runtime_error(text.error());
+        }
+        LLVMFuzzerTestOneInput(reinterpret_cast<const uint8_t*>(text->data()), text->size());
         ++inputs;
         const auto name = path.filename().string();
         const auto& outcome =

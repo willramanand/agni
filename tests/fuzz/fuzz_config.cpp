@@ -32,6 +32,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 
@@ -72,12 +73,23 @@ const Scratch& scratch() {
         fs::remove_all(result.base);
         fs::create_directories(result.base);
         result.root = result.base / "app";
-        cp::CreateProject(result.root, false);
+        const auto created = cp::TryCreateProject(result.root, false);
+        if (!created) {
+            throw created.error();
+        }
         result.root = fs::canonical(result.root);
         result.manifest_file = cp::FindManifestFile(result.root).value();
         result.lock_file = cp::LockPath(result.root);
-        result.manifest = crux::ReadWholeFile(result.manifest_file);
-        result.lock = crux::ReadWholeFile(result.lock_file);
+        const auto manifest = crux::TryReadWholeFile(result.manifest_file);
+        if (!manifest) {
+            throw std::runtime_error(manifest.error());
+        }
+        const auto lock = crux::TryReadWholeFile(result.lock_file);
+        if (!lock) {
+            throw std::runtime_error(lock.error());
+        }
+        result.manifest = *manifest;
+        result.lock = *lock;
         return result;
     }();
     return made;
@@ -106,21 +118,39 @@ void exercise(std::string_view bytes) {
     guarded("manifest", [&] {
         std::error_code ignored;
         fs::remove(lock, ignored);
-        crux::WriteWholeFile(manifest, bytes);
-        (void)cp::Resolve(s.root, false, false);
+        if (const auto wrote = crux::TryWriteWholeFile(manifest, bytes); !wrote) {
+            fail("manifest", wrote.error().c_str());
+        }
+        if (!cp::TryResolve(s.root, false, false)) {
+            ++refusals;
+        }
     });
     // crux.lock beside the valid manifest: every entry validated before anything loads.
     guarded("lock", [&] {
-        crux::WriteWholeFile(manifest, s.manifest);
-        crux::WriteWholeFile(lock, bytes);
-        (void)cp::Resolve(s.root, true, false);
+        if (const auto wrote = crux::TryWriteWholeFile(manifest, s.manifest); !wrote) {
+            fail("lock", wrote.error().c_str());
+        }
+        if (const auto wrote = crux::TryWriteWholeFile(lock, bytes); !wrote) {
+            fail("lock", wrote.error().c_str());
+        }
+        if (!cp::TryResolve(s.root, true, false)) {
+            ++refusals;
+        }
     });
-    guarded("c-import lock", [&] { (void)cp::ReadCImportLock(s.root); });
-    crux::WriteWholeFile(lock, s.lock);
+    guarded("c-import lock", [&] {
+        if (!cp::TryReadCImportLock(s.root)) {
+            ++refusals;
+        }
+    });
+    if (const auto wrote = crux::TryWriteWholeFile(lock, s.lock); !wrote) {
+        fail("lock", wrote.error().c_str());
+    }
     // Formatter configuration, named explicitly.
     guarded("formatter config", [&] {
         const auto config = s.root / "agni-fmt.toml";
-        crux::WriteWholeFile(config, bytes);
+        if (const auto wrote = crux::TryWriteWholeFile(config, bytes); !wrote) {
+            fail("formatter config", wrote.error().c_str());
+        }
         const auto read = crux::ReadFormatConfiguration(s.root / "src" / "main.agni", config);
         if (!read) {
             ++refusals;
@@ -158,17 +188,30 @@ namespace {
 int write_seeds(const fs::path& directory) {
     const auto& s = scratch();
     fs::create_directories(directory);
-    crux::WriteWholeFile(directory / "seed-manifest", s.manifest);
-    crux::WriteWholeFile(directory / "seed-lock", s.lock);
-    crux::WriteWholeFile(directory / "seed-formatter",
-                         "indent_width = 4\nline_width = 100\nuse_tabs = false\n");
+    auto write_checked = [](const fs::path& path, std::string_view text) {
+        if (const auto wrote = crux::TryWriteWholeFile(path, text); !wrote) {
+            throw std::runtime_error(wrote.error());
+        }
+    };
+    write_checked(directory / "seed-manifest", s.manifest);
+    write_checked(directory / "seed-lock", s.lock);
+    write_checked(directory / "seed-formatter",
+                  "indent_width = 4\nline_width = 100\nuse_tabs = false\n");
     // The plan names the scratch root; written relative so the seed holds no host path.
-    auto plan = cp::RenderSourcePlan(cp::Resolve(s.root, true, false));
+    const auto resolved = cp::TryResolve(s.root, true, false);
+    if (!resolved) {
+        throw resolved.error();
+    }
+    const auto rendered = cp::TryRenderSourcePlan(*resolved);
+    if (!rendered) {
+        throw rendered.error();
+    }
+    auto plan = *rendered;
     for (auto at = plan.find(s.root.generic_string()); at != std::string::npos;
          at = plan.find(s.root.generic_string())) {
         plan.replace(at, s.root.generic_string().size(), "app");
     }
-    crux::WriteWholeFile(directory / "seed-plan", plan);
+    write_checked(directory / "seed-plan", plan);
     return 0;
 }
 } // namespace

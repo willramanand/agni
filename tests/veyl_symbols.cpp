@@ -84,16 +84,25 @@ fn change(view: &Settings) {
         "module demo_settings;\npub fn Settings.get_selected(self: &Self): i64 { return 0; }\n";
     const std::string native_text = "module app::types;\npub enum Mode: i32 { light = 8, }\n";
     const std::string model_text = "@ui 2\n@module app.types\n@enum Mode { light = 8 }\n";
-    WriteWholeFile(input, std::string("// UTF-8: \xc3\xa9\n") + ui);
-    WriteWholeFile(owner.entry, consumer);
-    WriteWholeFile(wrapper, generated);
-    WriteWholeFile(native, native_text);
-    WriteWholeFile(model, model_text);
+    auto write = [](const fs::path& path, std::string_view text) {
+        const auto wrote = TryWriteWholeFile(path, text);
+        expect(wrote.has_value(), wrote ? "" : wrote.error());
+    };
+    auto read = [](const fs::path& path) {
+        const auto content = TryReadWholeFile(path);
+        expect(content.has_value(), content ? "" : content.error());
+        return *content;
+    };
+    write(input, std::string("// UTF-8: \xc3\xa9\n") + ui);
+    write(owner.entry, consumer);
+    write(wrapper, generated);
+    write(native, native_text);
+    write(model, model_text);
     auto deps = Json::Array();
     for (const auto& path : {input, model}) {
         deps.Push(Json::String(path.string()));
     }
-    WriteWholeFile(revision / "inputs.json", Json::Object().Set("inputs", std::move(deps)).Dump());
+    write(revision / "inputs.json", Json::Object().Set("inputs", std::move(deps)).Dump());
     auto metadata_outcome = Agni::Protocol::TryParseJson(R"({
         "format":2,"component":"demo.Settings",
         "slots":[{"name":"selected","kind":"state","type":"i64"},{"name":"title","kind":"prop","type":"string"}],
@@ -104,7 +113,7 @@ fn change(view: &Settings) {
         throw std::runtime_error(metadata_outcome.m_Error);
     }
     auto& metadata = *metadata_outcome.m_Value;
-    const auto text = ReadWholeFile(input);
+    const auto text = read(input);
     auto decls = Json::Array();
     auto declare = [&](const std::string& kind, const std::string& suffix, const std::string& name,
                        size_t pos, const std::string& unit = "demo.Settings") {
@@ -125,24 +134,29 @@ fn change(view: &Settings) {
     declare("enum", ".Mode", "Mode", model_text.find("Mode"), "app.types");
     declare("member", ".Mode.light", "light", model_text.find("light"), "app.types");
     metadata.Set("source", Json::Object().Set("declarations", std::move(decls)));
-    WriteWholeFile(revision / "meta/demo_settings.meta.json", metadata.Dump());
-    WriteWholeFile(revision / "models/types.origin.json", R"({"schema":1,"declarations":[
+    write(revision / "meta/demo_settings.meta.json", metadata.Dump());
+    write(revision / "models/types.origin.json", R"({"schema":1,"declarations":[
         {"id":"app.types.Mode","file":"app/types.agni","native":"app::types::Mode","start":19,"end":52},
         {"id":"app.types.Mode.light","file":"app/types.agni","native":"app::types::Mode.light","start":40,"end":49}
     ]})");
-    auto refresh = [&]() { return project::IndexSymbols(owner, "ui", revision, src); };
+    auto refresh = [&]() {
+        const auto indexed = project::TryIndexSymbols(owner, "ui", revision, src);
+        expect(indexed.has_value(), indexed ? "" : indexed.error());
+        return *indexed;
+    };
     refresh();
     const auto file = revision / "symbols.json";
-    const auto notes = project::BindingNotes(
+    const auto notes = project::TryBindingNotes(
         revision, fs::canonical(src), fs::canonical(wrapper).string() + ":2:20: error E0102");
-    expect(notes.find("Settings.uix:6:8: note: source of demo.Settings.selected") !=
+    expect(notes.has_value(), notes ? "" : notes.error());
+    expect(notes->find("Settings.uix:6:8: note: source of demo.Settings.selected") !=
                std::string::npos,
            "missing related UIX declaration");
-    expect(project::BindingNotes(revision, src, "user.agni:2:20: error").empty(),
-           "unrelated diagnostic");
+    const auto unrelated_notes = project::TryBindingNotes(revision, src, "user.agni:2:20: error");
+    expect(unrelated_notes && unrelated_notes->empty(), "unrelated diagnostic");
     auto stamp = fs::last_write_time(file);
     expect(!refresh() && fs::last_write_time(file) == stamp, "no-op rewrote index");
-    const auto result_outcome = Agni::Protocol::TryParseJson(ReadWholeFile(file));
+    const auto result_outcome = Agni::Protocol::TryParseJson(read(file));
     if (!result_outcome.m_Value) {
         throw std::runtime_error(result_outcome.m_Error);
     }
@@ -151,7 +165,7 @@ fn change(view: &Settings) {
     for (const auto& item : result.Get("symbols")->Items()) {
         auto check = [&](const Json& pos) {
             const auto& path = *pos.StringAt("file");
-            const auto body = ReadWholeFile(path);
+            const auto body = read(path);
             const auto start = static_cast<size_t>(pos.IntegerAt("start").value());
             const auto end = static_cast<size_t>(pos.IntegerAt("end").value());
             expect(body.substr(start, end - start) == *item.StringAt("name"),
@@ -188,9 +202,9 @@ fn change(view: &Settings) {
     for (const auto& path : {model, owner.entry, input}) {
         expect(offsets(item, path).size() == 1, "enum reference");
     }
-    WriteWholeFile(owner.entry, "// shifted\n" + consumer);
+    write(owner.entry, "// shifted\n" + consumer);
     expect(refresh(), "consumer-only edit ignored");
-    const auto next_outcome = Agni::Protocol::TryParseJson(ReadWholeFile(file));
+    const auto next_outcome = Agni::Protocol::TryParseJson(read(file));
     if (!next_outcome.m_Value) {
         throw std::runtime_error(next_outcome.m_Error);
     }

@@ -23,6 +23,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <stdexcept>
 #ifdef _WIN32
 #include <process.h>
 #else
@@ -599,8 +600,11 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
 int main(int argc, char** argv) {
     size_t inputs = 0;
     auto replay = [&](const fs::path& path) {
-        auto text = crux::ReadWholeFile(path);
-        LLVMFuzzerTestOneInput(reinterpret_cast<const uint8_t*>(text.data()), text.size());
+        const auto text = crux::TryReadWholeFile(path);
+        if (!text) {
+            throw std::runtime_error(text.error());
+        }
+        LLVMFuzzerTestOneInput(reinterpret_cast<const uint8_t*>(text->data()), text->size());
         ++inputs;
     };
     try {

@@ -533,10 +533,11 @@ void OptionalTypeValueContracts(const char* self_path) {
           "const OptionalType::value() must observe mutations");
   for (const char* flag : {"--expect-empty-optional-type-value",
                            "--expect-empty-const-optional-type-value"}) {
-    const auto out = crux::CaptureProcess({self_path, flag});
-    Require(out.exit_code != 0,
+    const auto out = crux::TryCaptureProcess({self_path, flag});
+    Require(out.has_value(), out ? "" : out.error().c_str());
+    Require(out->exit_code != 0,
             "empty OptionalType::value() must abort with a non-zero exit code");
-    Require(out.err.find("OptionalType::value() on empty value") !=
+    Require(out->err.find("OptionalType::value() on empty value") !=
                 std::string::npos,
             "empty OptionalType::value() must report the fatal invariant");
   }
@@ -551,10 +552,11 @@ void WideRangeContracts(const char* self_path) {
           "u8 range mismatch");
   for (const char* flag : {"--expect-non-integer-min",
                            "--expect-non-integer-max"}) {
-    const auto out = crux::CaptureProcess({self_path, flag});
-    Require(out.exit_code != 0,
+    const auto out = crux::TryCaptureProcess({self_path, flag});
+    Require(out.has_value(), out ? "" : out.error().c_str());
+    Require(out->exit_code != 0,
             "non-integer range query must abort with a non-zero exit code");
-    Require(out.err.find("integer range queried for a non-integer type") !=
+    Require(out->err.find("integer range queried for a non-integer type") !=
                 std::string::npos,
             "non-integer range query must report the fatal invariant");
   }

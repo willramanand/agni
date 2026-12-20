@@ -88,19 +88,24 @@ void emit_link_run(const crux::LlvmApi& api, bool optimize) {
     const char* const executable_suffix = "";
 #endif
     require(std::string_view(emitted.object).starts_with(magic), level + " object magic");
-    const std::filesystem::path directory = crux::ExecutablePath().parent_path() / "llvm-smoke-out";
+    const auto self = crux::TryExecutablePath();
+    require(self.has_value(), self ? "" : self.error());
+    const std::filesystem::path directory = self->parent_path() / "llvm-smoke-out";
     std::filesystem::create_directories(directory);
     const std::filesystem::path object = directory / ("main-" + level + ".o");
     const std::filesystem::path program = directory / ("main-" + level + executable_suffix);
     std::filesystem::remove(program);
-    crux::WriteWholeFile(object, emitted.object);
+    const auto wrote = crux::TryWriteWholeFile(object, emitted.object);
+    require(wrote.has_value(), wrote ? "" : wrote.error());
     const auto link_cmd =
         crux::LinkCommand({object.string()}, program, directory / ("link-" + level + ".rsp"));
     require(link_cmd.has_value(), link_cmd ? "" : link_cmd.error());
-    const int linked = crux::RunProcess(*link_cmd);
-    require(linked == 0, level + " link exit " + std::to_string(linked));
-    const int status = crux::RunProcess({program.string()});
-    require(status == 42, level + " program exit " + std::to_string(status) + ", want 42");
+    const auto linked = crux::TryRunProcess(*link_cmd);
+    require(linked.has_value(), linked ? "" : linked.error());
+    require(*linked == 0, level + " link exit " + std::to_string(*linked));
+    const auto status = crux::TryRunProcess({program.string()});
+    require(status.has_value(), status ? "" : status.error());
+    require(*status == 42, level + " program exit " + std::to_string(*status) + ", want 42");
 }
 // 6c D-C40: the per-function section scheme follows the triple's object format. Emits a module
 // with one defined function for each format, x86_64 and (H7.0b) aarch64: a Mach-O triple must not
@@ -177,7 +182,8 @@ int emit_tool(const char* input, const char* output, std::string_view level) {
     api.LLVMDisposeModule(module);
     api.LLVMContextDispose(context);
     require(emitted.error.empty(), "emit_object: " + emitted.error);
-    crux::WriteWholeFile(output, emitted.object);
+    const auto wrote = crux::TryWriteWholeFile(output, emitted.object);
+    require(wrote.has_value(), wrote ? "" : wrote.error());
     return 0;
 }
 } // namespace
@@ -203,8 +209,10 @@ int main(int argc, char** argv) {
         api.LLVMContextDispose(context);
 
         crux::LlvmApi other;
+        const auto self = crux::TryExecutablePath();
+        require(self.has_value(), self ? "" : self.error());
         const std::filesystem::path missing =
-            crux::ExecutablePath().parent_path() / "missing" / "LLVM-C.dll";
+            self->parent_path() / "missing" / "LLVM-C.dll";
         const std::string error = crux::LoadLlvmApi(missing, other);
         require(error.find("cannot load") != std::string::npos,
                 "missing library error: '" + error + "'");

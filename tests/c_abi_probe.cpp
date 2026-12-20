@@ -50,7 +50,12 @@ static int probe(int argc, char** argv) {
             if (!wanted) {
                 continue;
             }
-            crux::Source source{path.string(), crux::ReadWholeFile(path), {}};
+            const auto contents = crux::TryReadWholeFile(path);
+            if (!contents) {
+                std::fprintf(stderr, "probe failed: %s\n", contents.error().c_str());
+                return 1;
+            }
+            crux::Source source{path.string(), *contents, {}};
             crux::Program program;
             try {
                 source.validate();

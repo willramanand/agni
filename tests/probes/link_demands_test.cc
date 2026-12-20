@@ -2,6 +2,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <expected>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -24,9 +25,9 @@ void Require(bool ok, const char* message) {
   }
 }
 int lookups = 0;
-std::filesystem::path VendorRoot() {
+std::expected<std::filesystem::path, std::string> VendorRoot() {
   ++lookups;
-  return {};
+  return std::filesystem::path{};
 }
 void CheckInputs() {
   crux::Source root;
@@ -59,14 +60,17 @@ void CheckInputs() {
   crux::Partition partition;
   partition.reached_extern_functions.emplace_back(1, &vendor);
   auto selected =
-      crux::CollectProgramLinkDemands(program, partition, &VendorRoot);
+      crux::TryCollectProgramLinkDemands(program, partition, &VendorRoot);
+  Require(selected.has_value(), selected ? "" : selected.error().c_str());
   Require(lookups == 0 &&
-              selected.vendor_needed == std::vector<std::string>{"sqlite"} &&
-              selected.system_links.empty(),
+              selected->vendor_needed == std::vector<std::string>{"sqlite"} &&
+              selected->system_links.empty(),
           "unreached declarations and explicit vendors");
   partition.reached_extern_globals.emplace_back(1, &system);
-  selected = crux::CollectProgramLinkDemands(program, partition, &VendorRoot);
-  Require(lookups == 1 && selected.system_links ==
+  selected =
+      crux::TryCollectProgramLinkDemands(program, partition, &VendorRoot);
+  Require(selected.has_value(), selected ? "" : selected.error().c_str());
+  Require(lookups == 1 && selected->system_links ==
                               std::vector<std::string>{"pthread", "dl"},
           "system link order, uniqueness and lazy lookup");
   names.text = "../invalid";

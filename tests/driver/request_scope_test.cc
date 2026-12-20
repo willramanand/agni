@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <ios>
 #include <iostream>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -21,6 +22,12 @@ void Require(bool condition, const char* message) {
   if (!condition) {
     throw std::runtime_error(message);
   }
+}
+
+std::optional<std::string> EnvValue(const char* name) {
+  const auto value = crux::TryEnvironmentValue(name);
+  Require(value.has_value(), value ? "" : value.error().c_str());
+  return *value;
 }
 
 void CheckDisconnectedStreams(bool throwing) {
@@ -48,8 +55,10 @@ void CheckRollback(const fs::path& child) {
   const auto original = fs::current_path();
   auto* output = std::cout.rdbuf();
   auto* errors = std::cerr.rdbuf();
-  Require(crux::ProcessVariable(kVariable, "original").Apply(), "seed");
-  Require(crux::ProcessVariable(kExtra).Apply(), "clear");
+  const auto seed = crux::ProcessVariable::TryCreate(kVariable, "original");
+  Require(seed && seed->Apply(), "seed");
+  const auto clear = crux::ProcessVariable::TryCreate(kExtra);
+  Require(clear && clear->Apply(), "clear");
   const crux::ForwardedEnvironment baseline{
       {kVariable, {kVariable, "original"}}};
   bool reusable = true;
@@ -69,15 +78,15 @@ void CheckRollback(const fs::path& child) {
       if (stage == 2) {
         Require(static_cast<bool>(scope.ApplyEnvironment(baseline, {})),
                 "apply empty");
-        Require(!crux::EnvironmentValue(kVariable), "unset");
+        Require(!EnvValue(kVariable), "unset");
         throw Interrupted{};
       }
       Require(static_cast<bool>(scope.ApplyEnvironment(
                   baseline, {{kVariable, {kVariable, "new"}},
                              {kExtra, {kExtra, "temporary"}}})),
               "apply updated");
-      Require(crux::EnvironmentValue(kVariable) == "new", "replace");
-      Require(crux::EnvironmentValue(kExtra) == "temporary", "add");
+      Require(EnvValue(kVariable) == "new", "replace");
+      Require(EnvValue(kExtra) == "temporary", "add");
       if (stage == 3) {
         throw Interrupted{};
       }
@@ -95,8 +104,8 @@ void CheckRollback(const fs::path& child) {
     Require(std::cout.rdbuf() == output && std::cerr.rdbuf() == errors,
             "stream buffers");
     Require(fs::equivalent(original, fs::current_path()), "cwd");
-    Require(crux::EnvironmentValue(kVariable) == "original", "restore");
-    Require(!crux::EnvironmentValue(kExtra), "remove temporary value");
+    Require(EnvValue(kVariable) == "original", "restore");
+    Require(!EnvValue(kExtra), "remove temporary value");
     if (stage == 4) {
       Require(out.str() == "next" && err.str() == "attempt", "retry");
     }

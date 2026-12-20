@@ -29,7 +29,8 @@ void CheckMetadata(const fs::path& root) {
   std::vector<crux::StdBundleMember> members;
   for (const std::string data : {"even", "odd"}) {
     const auto file = root / (data + ".o");
-    crux::WriteWholeFile(file, data);
+    const auto wrote = crux::TryWriteWholeFile(file, data);
+    Require(wrote.has_value(), "write member");
     members.push_back(
         {crux::HashBytes(data), crux::ProductDigest(secret, data), file});
   }
@@ -93,7 +94,8 @@ void CheckMetadata(const fs::path& root) {
   std::swap(deps.std_members.front(), deps.std_members.back());
   std::swap(deps.vendor_members.front(), deps.vendor_members.back());
   Require(crux::DevDepsKey(secret, deps) == key, "normalized dependency order");
-  crux::WriteWholeFile(members.back().path, "bad");
+  const auto wrote = crux::TryWriteWholeFile(members.back().path, "bad");
+  Require(wrote.has_value(), "overwrite member");
   Require(
       !crux::WriteStdBundleArchive(secret, members, root / "stale.a", false),
       "same-size stale member");
