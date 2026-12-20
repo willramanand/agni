@@ -142,6 +142,7 @@
 #include "sema/reflection.h"
 #include "sema/substitution.h"
 #include "sema/types/aliases.h"
+#include "sema/types/language_types.h"
 #include "sema/types/resolve_alias.h"
 #include "sema/types/type_limits.h"
 #include "sema/types/enum_backing.h"
@@ -295,23 +296,6 @@ EffectCaptureScope::~EffectCaptureScope() {
 }
 
 namespace {
-// An incomplete editor overlay may omit a required declaration. Report the
-// missing role at its use before constructing a concrete type or an instance.
-static const Structure* require_lang_struct(const Program& program, LangItem id, Source& source,
-                                            Span span) {
-    const auto* declaration = program.lang_struct(id);
-    const auto& spec = lang_item_spec(id);
-    if (!declaration || declaration->type.literal_role() != spec.literal) {
-        source.fail("E0801", "missing shipped lang item '" + std::string(spec.name()) + "'", span);
-    }
-    return declaration;
-}
-static Type lang_item_type(const Program& program, LangItem id, Source& source, Span span) {
-    return require_lang_struct(program, id, source, span)->type;
-}
-static Type string_view_type(const Program& program, Source& source, Span span) {
-    return lang_item_type(program, LangItem::StringView, source, span);
-}
 static E synthesize_caller(Span span, const Type& caller_type, const Function* current_function) {
     auto call = make_expr();
     call->kind = Expr::PointerMethod;
@@ -1393,7 +1377,7 @@ Type embed_bytes_type() {
 }
 // L4: the type of `@build::embed_dir(...)`: `Slice<(StringView, Slice<u8>)>`.
 Type embed_dir_type(Program& program, Unit& unit, Span span) {
-    const Type sv = string_view_type(program, ActiveUnitSource(unit), span);
+    const Type sv = StringViewType(program, ActiveUnitSource(unit), span);
     const Type bytes = embed_bytes_type();
     const Type pair = program.navigating ? Type::tuple({sv, bytes})
                                          : MakeTuple(program, &unit, {sv, bytes}, span);
@@ -2256,7 +2240,7 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
     if (const auto builtin = unit.builtin_types.find(type.name.str());
         builtin != unit.builtin_types.end()) {
         // D780 / SA.5: an imported lang item is its struct (traits included).
-        return lang_item_type(program, builtin->second, ActiveUnitSource(unit), span);
+        return LangItemType(program, builtin->second, ActiveUnitSource(unit), span);
     }
     if (type.name.find('.') != std::string::npos) {
         // Written public paths and resolved leaf paths select the same role.
@@ -2264,7 +2248,7 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
                                        std::pair{Type::cstr_path, LangItem::CStr},
                                        std::pair{Type::wstr_path, LangItem::WStr}}) {
             if (type.name == path || type.name == lang_item_spec(id).path) {
-                return lang_item_type(program, id, ActiveUnitSource(unit), span);
+                return LangItemType(program, id, ActiveUnitSource(unit), span);
             }
         }
     }
@@ -4208,7 +4192,7 @@ class Checker : private FunctionContext {
                        "; note: enable it in the profile's `cpu` / `features` instead",
                    e->args[0]->span);
         }
-        expression(e->args[0], string_view_type(program, s, e->span));
+        expression(e->args[0], StringViewType(program, s, e->span));
         e->kind = Expr::PointerMethod;
         e->text = "arch.has_feature";
         e->type = Type{"bool"};
@@ -12770,7 +12754,7 @@ class Checker : private FunctionContext {
             e->kind = Expr::Integer;
             e->literal = Expr::Literal::Text;
             e->text = meta_short_type_name(program, target);
-            e->type = string_view_type(program, s, e->span);
+            e->type = StringViewType(program, s, e->span);
             e->args.clear();
             e->instance_call.reset();
             e->type_args.reset();
@@ -12891,9 +12875,9 @@ class Checker : private FunctionContext {
         e->text = name;
         if (name == "type_id" || name == "layout_id") {
             const auto id = name == "layout_id" ? LangItem::LayoutId : LangItem::TypeId;
-            e->type = lang_item_type(program, id, s, e->span);
+            e->type = LangItemType(program, id, s, e->span);
         } else {
-            e->type = name == "reflect_kind" ? Type{"u32"} : string_view_type(program, s, e->span);
+            e->type = name == "reflect_kind" ? Type{"u32"} : StringViewType(program, s, e->span);
         }
         e->cast_type = t;
         e->type_args.reset();
@@ -12946,7 +12930,7 @@ class Checker : private FunctionContext {
                 s.fail(code, "meta::of<T>() takes one type argument and no arguments", e->span);
             }
             const Type t = ResolveLocalType(program, unit, scopes, (*e->type_args)[0].type, (*e->type_args)[0].span);
-            const auto* type_template = require_lang_struct(program, LangItem::Type, s, e->span);
+            const auto* type_template = RequireLangStruct(program, LangItem::Type, s, e->span);
             const Type type_inst =
                 InstantiateType(program, type_template, nullptr, {t}, &unit, e->span);
             auto zero = make_expr();
@@ -15434,9 +15418,9 @@ class Checker : private FunctionContext {
                 query && (*query == "size_of" || *query == "align_of" || *query == "offset_of")) {
                 return Type{"usize"};
             } else if (query && *query == "type_name") {
-                return string_view_type(program, s, e->span);
+                return StringViewType(program, s, e->span);
             } else if (query && *query == "type_id") {
-                return lang_item_type(program, LangItem::TypeId, s, e->span);
+                return LangItemType(program, LangItem::TypeId, s, e->span);
             } else if (query && *query == "black_box") {
                 if (e->type_args && e->type_args->size() == 1 && !(*e->type_args)[0].value) {
                     return ResolveLocalType(program, unit, scopes, (*e->type_args)[0].type, (*e->type_args)[0].span);
@@ -15447,10 +15431,10 @@ class Checker : private FunctionContext {
             }
         }
         if (retype_primitive(*e)) {
-            return string_view_type(program, s, e->span);
+            return StringViewType(program, s, e->span);
         }
         if (e->kind == Expr::Integer && e->literal == Expr::Literal::Text) {
-            return string_view_type(program, s, e->span);
+            return StringViewType(program, s, e->span);
         }
         if (e->kind == Expr::Integer && e->literal == Expr::Literal::Bytes) {
             return embed_bytes_type();
@@ -15459,10 +15443,10 @@ class Checker : private FunctionContext {
             return embed_dir_type(program, unit, e->span);
         }
         if (e->kind == Expr::Integer && e->literal == Expr::Literal::CText) {
-            return lang_item_type(program, LangItem::CStr, s, e->span);
+            return LangItemType(program, LangItem::CStr, s, e->span);
         }
         if (e->kind == Expr::Integer && e->literal == Expr::Literal::WText) {
-            return lang_item_type(program, LangItem::WStr, s, e->span);
+            return LangItemType(program, LangItem::WStr, s, e->span);
         }
         if (e->kind == Expr::Integer && e->literal != Expr::Literal::Number) {
             return Type{e->literal == Expr::Literal::Char ? "char" : "u8"};
@@ -15850,7 +15834,7 @@ class Checker : private FunctionContext {
     // literal when every operand is constant text. Runtime text has no allocation-free value:
     // `+` refuses it for good (D601); interpolation waits for R5 handlers (D600, D562).
     void concatenate_text(E& e) {
-        const Type view = string_view_type(program, s, e->span);
+        const Type view = StringViewType(program, s, e->span);
         if (e->interpolation && !e->link_name.empty()) {
             s.fail("E0901",
                    "interpolation alignment and format need a handler target such as "
@@ -16978,11 +16962,11 @@ class Checker : private FunctionContext {
                 e->type = embed_dir_type(program, unit, e->span);
             } else if (e->literal == Expr::Literal::Text) {
                 // A string literal is a static view: typed without importing StringView.
-                e->type = string_view_type(program, s, e->span);
+                e->type = StringViewType(program, s, e->span);
             } else if (e->literal == Expr::Literal::CText || e->literal == Expr::Literal::WText) {
                 // R6a.9f: a C string literal is a static CStr / WStr, no import needed
                 // (SA.5: the lang item struct, its leaf auto-loaded by the parser).
-                e->type = lang_item_type(
+                e->type = LangItemType(
                     program, e->literal == Expr::Literal::CText ? LangItem::CStr : LangItem::WStr,
                     s, e->span);
             } else if (e->literal != Expr::Literal::Number) {
@@ -17388,7 +17372,7 @@ class Checker : private FunctionContext {
                                                      Type::array(Type{"u8"}, Type::unsized)));
                 e->kind = Expr::Cast;
                 e->text.clear();
-                e->type = string_view_type(program, s, e->span);
+                e->type = StringViewType(program, s, e->span);
                 e->cast_type = e->type;
                 // D776: the view keeps the slice's bytes and its loans (src/borrow/evaluate.cc).
                 break;
@@ -19819,7 +19803,7 @@ class Checker : private FunctionContext {
             }
             if (is_methods) {
                 const auto* method_template =
-                    require_lang_struct(program, LangItem::Method, s, st.span);
+                    RequireLangStruct(program, LangItem::Method, s, st.span);
                 const Type meth_type =
                     InstantiateType(program, method_template, nullptr, {target}, &unit, st.span);
                 st.const_for->field_type = meth_type;
@@ -19859,7 +19843,7 @@ class Checker : private FunctionContext {
             }
             if (is_variants) {
                 const auto* variant_template =
-                    require_lang_struct(program, LangItem::Variant, s, st.span);
+                    RequireLangStruct(program, LangItem::Variant, s, st.span);
                 const Type var_type =
                     InstantiateType(program, variant_template, nullptr, {target}, &unit, st.span);
                 st.const_for->field_type = var_type;
@@ -19972,7 +19956,7 @@ class Checker : private FunctionContext {
                                                  st.span, module.name, is_variant_fields});
                 }
             }
-            const auto* field_template = require_lang_struct(program, LangItem::Field, s, st.span);
+            const auto* field_template = RequireLangStruct(program, LangItem::Field, s, st.span);
             std::vector<GenericParam> loop_params;
             if (const auto* active_params = ActiveTypeParameters(program)) {
                 loop_params = *active_params;

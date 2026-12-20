@@ -1038,3 +1038,5 @@ src/checker.cpp,src/ir/reflection.cc,ir,src/ir/reflection.cc,7,all,crux_frontend
 src/checker.cpp,src/ir/reflection.h,ir,src/ir/reflection.h,7,all,,runtime reflection descriptors
 src/checker.cpp,src/sema/visibility.h,sema,src/sema/visibility.h,6,all,,check standard and package visibility in the requesting source
 src/checker.cpp,src/sema/visibility.cc,sema,src/sema/visibility.cc,6,all,crux_frontend,check standard and package visibility in the requesting source
+src/checker.cpp,src/sema/types/language_types.h,sema,src/sema/types/language_types.h,6,all,,resolve shipped language declarations and enforce their literal roles
+src/checker.cpp,src/sema/types/language_types.cc,sema,src/sema/types/language_types.cc,6,all,crux_frontend,resolve shipped language declarations and enforce their literal roles
