@@ -20,12 +20,12 @@ std::string MarkerFailureTail(const Program& program, const Type& type,
                               MarkerKind kind);
 std::string MarkerFailureTail(const Program& program, const Type& type,
                               bool share);
-[[noreturn]] void RejectMarkerBound(const Program& program, Source& source,
-                                    Span span, const Type& argument,
-                                    const GenericParam& parameter,
-                                    const Unit* owner, const std::string& bound,
-                                    std::string operation, std::string message,
-                                    const std::string& hint);
+void RejectMarkerBound(const Program& program, Source& source,
+                       Span span, const Type& argument,
+                       const GenericParam& parameter,
+                       const Unit* owner, const std::string& bound,
+                       std::string operation, std::string message,
+                       const std::string& hint);
 
 }  // namespace crux
 

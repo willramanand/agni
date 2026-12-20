@@ -5,6 +5,7 @@
 #include <utility>
 #include <vector>
 
+#include "diagnostics/recovery.h"
 #include "language/lang_items.h"
 #include "model/declarations.h"
 #include "model/function.h"
@@ -65,7 +66,14 @@ bool AsyncRequirementBorrows(Program& program, Unit* owner,
       return true;
     }
     if (!SpellsSelf(t)) {
-      return owner && ResolveType(program, *owner, t, r.span).contains_borrow();
+      if (!owner) {
+        return false;
+      }
+      const Type resolved = ResolveType(program, *owner, t, r.span);
+      if (HasThreadBail()) {
+        return false;
+      }
+      return resolved.contains_borrow();
     }
     if (t.form == Type::Named) {
       if (t.name.starts_with("Self.")) {
@@ -75,25 +83,62 @@ bool AsyncRequirementBorrows(Program& program, Unit* owner,
                  return a.name == aname && a.ref;
                });
       }
-      return owner && t.args &&
-             ResolveSelfArgs(program, *owner, &interface, t,
-                             ScopedParameter(*owner, interface.span, "Self"),
-                             r.span)
-                 .contains_borrow();
+      if (!owner || !t.args) {
+        return false;
+      }
+      const Type resolved = ResolveSelfArgs(
+          program, *owner, &interface, t,
+          ScopedParameter(*owner, interface.span, "Self"), r.span);
+      if (HasThreadBail()) {
+        return false;
+      }
+      return resolved.contains_borrow();
     }
     if (t.form == Type::Tuple && t.params) {
-      return std::ranges::any_of(
-          *t.params, [&](const Type& elem) { return self(self, elem); });
+      for (const Type& elem : *t.params) {
+        const bool borrows = self(self, elem);
+        if (HasThreadBail()) {
+          return false;
+        }
+        if (borrows) {
+          return true;
+        }
+      }
+      return false;
     }
     if (t.form == Type::Result) {
-      return (t.element && self(self, *t.element)) ||
-             (t.error && self(self, *t.error));
+      if (t.element) {
+        const bool borrows = self(self, *t.element);
+        if (HasThreadBail()) {
+          return false;
+        }
+        if (borrows) {
+          return true;
+        }
+      }
+      if (t.error) {
+        const bool borrows = self(self, *t.error);
+        if (HasThreadBail()) {
+          return false;
+        }
+        if (borrows) {
+          return true;
+        }
+      }
+      return false;
     }
     return t.element && self(self, *t.element);
   };
-  return std::ranges::any_of(r.parameters, [&](const Parameter& rp) {
-    return part_borrows(part_borrows, rp.type);
-  });
+  for (const Parameter& rp : r.parameters) {
+    const bool borrows = part_borrows(part_borrows, rp.type);
+    if (HasThreadBail()) {
+      return false;
+    }
+    if (borrows) {
+      return true;
+    }
+  }
+  return false;
 }
 void AppendAsyncOpProjections(Program& program, GenericParam& owner_param,
                               const Type& self_type, Unit* owner,
@@ -116,9 +161,12 @@ void AppendAsyncOpProjections(Program& program, GenericParam& owner_param,
     GenericParam q;
     q.name = prefix + req.name + ".Op";
     q.span = span;
-    q.type = projection_type(
-        self_type, req.name + ".Op",
-        AsyncRequirementBorrows(program, owner, interface, req));
+    const bool borrows =
+        AsyncRequirementBorrows(program, owner, interface, req);
+    if (HasThreadBail()) {
+      return;
+    }
+    q.type = projection_type(self_type, req.name + ".Op", borrows);
     if (operation && op_unit) {
       q.interfaces.emplace_back(op_unit, operation);
     }

@@ -6,6 +6,7 @@
 #include <utility>
 #include <vector>
 
+#include "diagnostics/recovery.h"
 #include "model/display.h"
 #include "model/generic_param.h"
 #include "model/program.h"
@@ -65,10 +66,11 @@ void CheckInstanceBoundParam(Program& program,
       RejectMarkerBound(program, err_src, span, argument, p,
                         BoundOwner(program, generics), bound_name,
                         "instantiate-type", std::move(message), hint);
+      return;
     }
     message += BoundFailureTail(program, bound_name, argument);
     message += hint;
-    err_src.fail(code, message, span);
+    RecordThreadStop(err_src, code, std::move(message), span);
   };
   const bool defer_copy =
       allow_defer && p.copy_bound && !declared && ReadsNominalCopy(argument);
@@ -88,55 +90,81 @@ void CheckInstanceBoundParam(Program& program,
   if (p.copy_bound && !(declared ? declared->copy_bound || declared->plain_bound
                                  : argument.copyable())) {
     unmet("Copy", "E0102");
+    return;
   }
   if (p.fn_signature) {
     const Type expected =
         substitute_type_params(program, generics, args, *p.fn_signature);
-    if (!SatisfiesFnBound(program, p, expected, argument, declared)) {
+    if (HasThreadBail()) {
+      return;
+    }
+    const bool satisfies =
+        SatisfiesFnBound(program, p, expected, argument, declared);
+    if (HasThreadBail()) {
+      return;
+    }
+    if (!satisfies) {
       unmet(std::string(p.fn_bound_once      ? "FnOnce"
                         : p.fn_bound_mutable ? "FnMut"
                                              : "Fn") +
                 display_diagnostic_type(program, expected).substr(2),
             "E0414");
+      return;
     }
   }
   if (p.plain_bound &&
       !(declared ? declared->plain_bound : PlainType(program, argument))) {
     unmet("Plain", "E0832");
+    return;
   }
   if (p.share_bound && !MarkerType(program, argument, true)) {
     unmet("Share", "E0863");
+    return;
   }
   if (p.transfer_bound && !MarkerType(program, argument, false)) {
     unmet("Transfer", "E0863");
+    return;
   }
   if (p.reload_safe_bound &&
       !MarkerType(program, argument, MarkerKind::kReloadSafe)) {
     unmet("ReloadSafe", "E0864");
+    return;
   }
   if (p.record_bound && !is_meta_record(program, argument)) {
     unmet("meta::Record", "E0102");
+    return;
   }
   if (p.enum_bound && !is_meta_enum(program, argument)) {
     unmet("meta::Enum", "E0102");
+    return;
   }
   if (p.no_drop_bound && !SatisfiesNoDrop(argument, declared)) {
     unmet("NoDrop", "E0102");
+    return;
   }
   if (p.owned_bound && !SatisfiesOwned(argument, declared)) {
     unmet("Owned", "E0102");
+    return;
   }
   for (size_t j = 0; j < p.interfaces.size(); ++j) {
     const auto* interface = p.interfaces[j].second;
     const auto& written =
         j < p.interface_args.size() ? p.interface_args[j] : std::vector<Type>{};
-    if (!SatisfiesBound(program, argument, interface, written)) {
+    const bool satisfies = SatisfiesBound(program, argument, interface, written);
+    if (HasThreadBail()) {
+      return;
+    }
+    if (!satisfies) {
       unmet(BoundDisplay(program, interface, written), "E0414",
             MissingBoundHint(program, argument, interface));
+      return;
     }
     CheckOutputIsSelf(program, p, j, argument,
                       display_diagnostic_type(program, Type{name}),
                       ActiveUnitSource(use), span);
+    if (HasThreadBail()) {
+      return;
+    }
   }
 }
 
@@ -150,6 +178,9 @@ void RecheckBounds(Program& program, const DeferredBoundCheck& check) {
     bool dummy = false;
     CheckInstanceBoundParam(program, *check.generics, i, check.args,
                             check.owner, *check.unit, check.span, false, dummy);
+    if (HasThreadBail()) {
+      return;
+    }
   }
 }
 
@@ -169,6 +200,9 @@ void CheckInstanceBounds(Program& program,
     bool deferred = false;
     CheckInstanceBoundParam(program, generics, i, args, name, use, span,
                             allow_defer, deferred);
+    if (HasThreadBail()) {
+      return;
+    }
     if (deferred) {
       deferred_indices.push_back(i);
     }

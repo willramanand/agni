@@ -7,7 +7,7 @@
 #include <vector>
 
 #include "checked_module.h"
-#include "diagnostics/stop.h"
+#include "diagnostics/recovery.h"
 #include "model/annotation.h"
 #include "model/declarations.h"
 #include "model/function.h"
@@ -36,12 +36,11 @@ std::vector<GenericParam> Parameters(const Unit& unit,
 }
 bool Rejects(Program& program, Unit& unit, std::vector<GenericParam>& params,
              BoundSite site) {
-  try {
-    ResolveBounds(program, unit, params, site);
-  } catch (const Stop&) {
-    return true;
-  }
-  return false;
+  ClearThreadBail();
+  ResolveBounds(program, unit, params, site);
+  const bool stopped = CurrentThreadBail() == ThreadBailKind::kStop;
+  ClearThreadBail();
+  return stopped;
 }
 void TestLocalBounds() {
   auto program = testing::CheckModule("");
@@ -85,12 +84,10 @@ void TestLocalBounds() {
   }
   AssociatedType invalid;
   invalid.bound = Parameters(unit, {"Linear"});
-  bool rejected = false;
-  try {
-    AssociatedTypeBound(program, unit, invalid);
-  } catch (const Stop&) {
-    rejected = true;
-  }
+  ClearThreadBail();
+  AssociatedTypeBound(program, unit, invalid);
+  const bool rejected = CurrentThreadBail() == ThreadBailKind::kStop;
+  ClearThreadBail();
   Require(rejected && ActiveTypeParameters(program) == &outer,
           "failed bound resolution leaked the active scope");
 }

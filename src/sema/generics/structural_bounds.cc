@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <string>
 
+#include "diagnostics/recovery.h"
 #include "language/capabilities.h"
 #include "model/generic_param.h"
 #include "model/type.h"
@@ -116,15 +117,17 @@ bool TryStructuralBound(Source& source, GenericParam& p,
   }
   bool& flag = path == "NoDrop" ? p.no_drop_bound : p.owned_bound;
   if (flag) {
-    source.fail("E0101", "duplicate bound '" + path + "'", p.span);
+    RecordThreadStop(source, "E0101", "duplicate bound '" + path + "'", p.span);
+    return true;
   }
   flag = true;
   if (p.owned_bound && p.ref) {
-    source.fail("E0102",
-                "type parameter '" + p.name +
-                    "' cannot have both `<ref>` and `: Owned` (Owned rejects "
-                    "borrowed types)",
-                p.span);
+    RecordThreadStop(source, "E0102",
+                     "type parameter '" + p.name +
+                         "' cannot have both `<ref>` and `: Owned` (Owned "
+                         "rejects borrowed types)",
+                     p.span);
+    return true;
   }
   return true;
 }

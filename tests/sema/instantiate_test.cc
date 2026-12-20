@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "checked_module.h"
+#include "diagnostics/recovery.h"
 #include "diagnostics/stop.h"
 #include "model/declarations.h"
 #include "model/generic_param.h"
@@ -66,12 +67,10 @@ void TestConstruction() {
   Require(structure->poisoned && enumeration->poisoned &&
               program.unsettled_instances.empty(),
           "discard did not poison entire group");
-  bool poisoned = false;
-  try {
-    InstantiateType(program, &box, nullptr, {arg}, &unit, {});
-  } catch (const Poisoned&) {
-    poisoned = true;
-  }
+  ClearThreadBail();
+  InstantiateType(program, &box, nullptr, {arg}, &unit, {});
+  const bool poisoned = CurrentThreadBail() == ThreadBailKind::kPoisoned;
+  ClearThreadBail();
   Require(poisoned, "reused poisoned instance");
 }
 void TestDeferredBounds() {

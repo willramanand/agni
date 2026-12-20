@@ -8,7 +8,7 @@
 #include <utility>
 #include <vector>
 
-#include "diagnostics/stop.h"
+#include "diagnostics/recovery.h"
 #include "language/lang_items.h"
 #include "model/declarations.h"
 #include "model/generic_param.h"
@@ -82,11 +82,12 @@ void PrepareParameterTraits(std::vector<GenericParam>& generics) {
 // Plain implies copyable (D677), which a Linear bound forbids (either order).
 void RejectPlainLinear(Source& source, const GenericParam& p) {
   if (p.plain_bound && p.linear_bound) {
-    source.fail(
-        "E0102",
+    RecordThreadStop(
+        source, "E0102",
         "type parameter '" + p.name +
             "' cannot be both Plain and Linear (Plain types are copyable)",
         p.span);
+    return;
   }
 }
 // Spec 11 gives the shipped Order one prerequisite. Resolve it after all
@@ -108,11 +109,12 @@ void ImplyOrderEquality(const Program& program, Source& source,
   for (size_t i = 0; i < p.interfaces.size(); ++i) {
     if (p.interfaces[i].second == eq) {
       if (!p.interface_args[i].empty()) {
-        source.fail(
-            "E0101",
+        RecordThreadStop(
+            source, "E0101",
             "Order requires Eq with Self; a bound cannot also name Eq with "
             "another argument",
             p.span);
+        return;
       }
       return;
     }
@@ -141,16 +143,20 @@ const GenericParam* AssociatedTypeBound(Program& program, Unit& owner,
       ~Restore() { SetActiveTypeParameters(program, scope); }
     } restore{program, scope};
     ResolveBounds(program, owner, a.bound, BoundSite::kLocal);
+    if (HasThreadBail()) {
+      return nullptr;
+    }
     // RF2.d.7 (F-049): Copy / Plain / Share / Transfer join the interface
     // bounds.
     const auto& b = a.bound.front();
     if (b.linear_bound || b.reload_safe_bound || b.record_bound ||
         b.enum_bound) {
-      owner.source->fail(
-          "E0901",
+      RecordThreadStop(
+          *owner.source, "E0901",
           "a linear / ReloadSafe / Record bound on associated type '" + a.name +
               "' is not supported",
           a.span);
+      return nullptr;
     }
   }
   return &a.bound.front();
@@ -177,11 +183,12 @@ void ResolveBounds(Program& program, Unit& unit,
     p.record_bound = p.enum_bound = false;
     p.no_drop_bound = p.owned_bound = false;
     if (p.default_type) {
-      source.fail(
-          "E0102",
+      RecordThreadStop(
+          source, "E0102",
           "type parameter '" + p.name +
               "' cannot have a default (defaults are for interface parameters)",
           p.span);
+      return;
     }
     for (size_t bound_index = 0; bound_index < p.bounds.size(); ++bound_index) {
       const auto& path = p.bounds[bound_index];
@@ -199,7 +206,8 @@ void ResolveBounds(Program& program, Unit& unit,
           message += ": ";
           message += path;
           message += "(A): R`";
-          source.fail("E0102", message, p.span);
+          RecordThreadStop(source, "E0102", std::move(message), p.span);
+          return;
         }
         const bool has_transfer =
             !local &&
@@ -208,11 +216,12 @@ void ResolveBounds(Program& program, Unit& unit,
             });
         if (site != BoundSite::kFunction &&
             (site != BoundSite::kRefStruct || (!p.ref && !has_transfer))) {
-          source.fail(
-              "E0901",
+          RecordThreadStop(
+              source, "E0901",
               "a closure bound on a type's parameter is not implemented; "
               "bound a generic fn's parameter",
               p.span);
+          return;
         }
         // R8.1 (D861): the Share / Transfer markers may join the Fn bound
         // (`F: FnOnce(): R + Transfer`, thread::spawn); markers read the
@@ -223,22 +232,33 @@ void ResolveBounds(Program& program, Unit& unit,
         const auto others =
             std::count_if(p.bounds.begin(), p.bounds.end(), other_bound);
         if (others != 1 || p.linear) {
-          source.fail("E0901",
-                      "a closure bound '" + path +
-                          "' combined with other bounds "
-                          "is not implemented; give '" +
-                          p.name + "' only the Fn bound",
-                      p.span);
+          RecordThreadStop(source, "E0901",
+                           "a closure bound '" + path +
+                               "' combined with other bounds "
+                               "is not implemented; give '" +
+                               p.name + "' only the Fn bound",
+                           p.span);
+          return;
         }
         // Part by part: the signature may name type parameters (`Fn(T): U`),
         // which a `fn(..)` pointer type may not (E0901).
         std::vector<Type> params;
         for (const auto& t : *p.fn_bound->params) {
-          params.push_back(ResolveType(program, unit, t, p.span));
+          auto resolved = ResolveType(program, unit, t, p.span);
+          if (HasThreadBail()) {
+            return;
+          }
+          params.push_back(std::move(resolved));
         }
         const Type fn_res =
             ResolveType(program, unit, *p.fn_bound->element, p.span);
+        if (HasThreadBail()) {
+          return;
+        }
         ValidateFnBoundLending(source, p, path, fn_res);
+        if (HasThreadBail()) {
+          return;
+        }
         p.fn_signature =
             Type::function_pointer(std::move(params), fn_res, false);
         p.fn_bound_mutable = path == "FnMut";
@@ -247,19 +267,25 @@ void ResolveBounds(Program& program, Unit& unit,
       }
       // D-C130: the old bound spelling is an error whose fix is the prefix.
       if (path == "Linear") {
-        source.fail("E0102",
-                    "'Linear' is not a bound: write the prefix `<linear " +
-                        p.name + ">` (linear admission is a parameter prefix)",
-                    p.span);
+        RecordThreadStop(
+            source, "E0102",
+            "'Linear' is not a bound: write the prefix `<linear " + p.name +
+                ">` (linear admission is a parameter prefix)",
+            p.span);
+        return;
       }
       // H2.3b (D575): `Plain` = builtin marker bound, satisfied exactly when
       // the inferred property holds (PlainType); no impl can grant it.
       if (path == "Plain") {
         if (p.plain_bound) {
-          source.fail("E0101", "duplicate bound 'Plain'", p.span);
+          RecordThreadStop(source, "E0101", "duplicate bound 'Plain'", p.span);
+          return;
         }
         p.plain_bound = true;
         RejectPlainLinear(source, p);
+        if (HasThreadBail()) {
+          return;
+        }
         // D677: every Plain type is copyable, so `T: Plain` values copy.
         if (!p.type.traits) {
           p.type.traits = std::make_shared<TypeTraits>();
@@ -276,7 +302,9 @@ void ResolveBounds(Program& program, Unit& unit,
                      : path == "Transfer" ? p.transfer_bound
                                           : p.reload_safe_bound;
         if (flag) {
-          source.fail("E0101", "duplicate bound '" + path + "'", p.span);
+          RecordThreadStop(source, "E0101", "duplicate bound '" + path + "'",
+                           p.span);
+          return;
         }
         flag = true;
         continue;
@@ -286,17 +314,22 @@ void ResolveBounds(Program& program, Unit& unit,
       if (path == "Copy") {
         if (p.copy_bound) {
           if (local) {
-            source.fail("E0101", "duplicate bound 'Copy'", p.span);
+            RecordThreadStop(source, "E0101", "duplicate bound 'Copy'", p.span);
+            return;
           }
-          source.fail("E0101", "duplicate bound '" + path + "'", p.span);
+          RecordThreadStop(source, "E0101", "duplicate bound '" + path + "'",
+                           p.span);
+          return;
         }
         p.copy_bound = true;
         if (p.linear_bound) {
-          source.fail("E0102",
-                      "type parameter '" + p.name +
-                          "' cannot be both linear and Copy (linear types are "
-                          "never copyable)",
-                      p.span);
+          RecordThreadStop(
+              source, "E0102",
+              "type parameter '" + p.name +
+                  "' cannot be both linear and Copy (linear types are "
+                  "never copyable)",
+              p.span);
+          return;
         }
         if (p.copy_bound && !p.type.traits) {
           // A fresh traits object: the parameter's memoized facts are its own.
@@ -305,6 +338,9 @@ void ResolveBounds(Program& program, Unit& unit,
         continue;
       }
       if (TryStructuralBound(source, p, path, HasScopeItem(unit, path))) {
+        if (HasThreadBail()) {
+          return;
+        }
         continue;
       }
       Module* home = &unit.module;
@@ -317,8 +353,10 @@ void ResolveBounds(Program& program, Unit& unit,
         home = imported;
       }
       if (!home) {
-        source.fail("E0102", "unknown interface '" + display_name(path) + "'",
-                    p.span);
+        RecordThreadStop(source, "E0102",
+                         "unknown interface '" + display_name(path) + "'",
+                         p.span);
+        return;
       }
       const Interface* interface = nullptr;
       for (const auto& candidate : home->interfaces) {
@@ -327,19 +365,22 @@ void ResolveBounds(Program& program, Unit& unit,
         }
       }
       if (!interface) {
-        source.fail("E0102",
-                    "unknown interface '" + display_name(path) +
-                        "' in the bounds of '" + p.name + "'",
-                    p.span);
+        RecordThreadStop(source, "E0102",
+                         "unknown interface '" + display_name(path) +
+                             "' in the bounds of '" + p.name + "'",
+                         p.span);
+        return;
       }
       if (interface->poisoned) {
-        throw Poisoned{};
+        RecordThreadPoisoned();
+        return;
       }
       if (home != &unit.module && !interface->public_symbol) {
-        source.fail("E0111",
-                    "interface '" + display_name(path) +
-                        "' is private to module " + home->name,
-                    p.span);
+        RecordThreadStop(source, "E0111",
+                         "interface '" + display_name(path) +
+                             "' is private to module " + home->name,
+                         p.span);
+        return;
       }
       if (!local) {
         if (const auto info = FindDeprecation(interface->annotations)) {
@@ -349,14 +390,16 @@ void ResolveBounds(Program& program, Unit& unit,
       }
       if (program.is_lang_item(LangItem::Record, interface)) {
         if (p.record_bound) {
-          source.fail("E0101", "duplicate bound 'Record'", p.span);
+          RecordThreadStop(source, "E0101", "duplicate bound 'Record'", p.span);
+          return;
         }
         p.record_bound = true;
         continue;
       }
       if (program.is_lang_item(LangItem::Enum, interface)) {
         if (p.enum_bound) {
-          source.fail("E0101", "duplicate bound 'Enum'", p.span);
+          RecordThreadStop(source, "E0101", "duplicate bound 'Enum'", p.span);
+          return;
         }
         p.enum_bound = true;
         continue;
@@ -367,36 +410,43 @@ void ResolveBounds(Program& program, Unit& unit,
       std::vector<Type> arguments;
       const size_t given = written_args ? written_args->size() : 0;
       if (given > interface->generics.size()) {
-        source.fail("E0102",
-                    "interface " + display_name(path) + " takes " +
-                        std::to_string(interface->generics.size()) +
-                        " type argument(s), " + std::to_string(given) +
-                        " given",
-                    p.span);
+        RecordThreadStop(source, "E0102",
+                         "interface " + display_name(path) + " takes " +
+                             std::to_string(interface->generics.size()) +
+                             " type argument(s), " + std::to_string(given) +
+                             " given",
+                         p.span);
+        return;
       }
       for (size_t i = 0; i < given; ++i) {
         const auto& argument = (*written_args)[i];
         if (argument.value) {
-          source.fail("E0102", "interface type arguments are types",
-                      argument.span);
+          RecordThreadStop(source, "E0102", "interface type arguments are types",
+                           argument.span);
+          return;
         }
         auto resolved =
             ResolveType(program, unit, argument.type, argument.span);
+        if (HasThreadBail()) {
+          return;
+        }
         if (TypeMentionsParameter(resolved)) {
-          source.fail("E0901",
-                      "a bound argument naming a type parameter is not "
-                      "implemented; write a concrete type",
-                      argument.span);
+          RecordThreadStop(source, "E0901",
+                           "a bound argument naming a type parameter is not "
+                           "implemented; write a concrete type",
+                           argument.span);
+          return;
         }
         arguments.push_back(std::move(resolved));
       }
       for (size_t i = given; i < interface->generics.size(); ++i) {
         if (!interface->generics[i].default_type) {
-          source.fail("E0102",
-                      "bound " + display_name(path) +
-                          " needs its type argument(s): " + "write `" + p.name +
-                          ": " + display_name(path) + "<..>`",
-                      p.span);
+          RecordThreadStop(source, "E0102",
+                           "bound " + display_name(path) +
+                               " needs its type argument(s): " + "write `" +
+                               p.name + ": " + display_name(path) + "<..>`",
+                           p.span);
+          return;
         }
       }
       Unit* owner = nullptr;
@@ -407,14 +457,19 @@ void ResolveBounds(Program& program, Unit& unit,
       }
       for (const auto& [_, earlier] : p.interfaces) {
         if (earlier == interface) {
-          source.fail("E0101", "duplicate bound '" + display_name(path) + "'",
-                      p.span);
+          RecordThreadStop(source, "E0101",
+                           "duplicate bound '" + display_name(path) + "'",
+                           p.span);
+          return;
         }
       }
       p.interfaces.emplace_back(owner, interface);
       p.interface_args.push_back(std::move(arguments));
     }
     ImplyOrderEquality(program, source, p);
+    if (HasThreadBail()) {
+      return;
+    }
     // R4-2 (D1013): each bounded associated type of a bound gives the
     // projection `T.Name` its bounds (one level), so `T.Device` meets `D:
     // Device` and its methods dispatch per instance like `T`'s.
@@ -424,6 +479,9 @@ void ResolveBounds(Program& program, Unit& unit,
         for (const auto& a : interface->types) {
           const auto* bound =
               owner ? AssociatedTypeBound(program, *owner, a) : nullptr;
+          if (HasThreadBail()) {
+            return;
+          }
           if (!bound) {
             continue;
           }
@@ -447,6 +505,9 @@ void ResolveBounds(Program& program, Unit& unit,
         }
         AppendAsyncOpProjections(program, p, p.type, owner, *interface, p.span,
                                  p.name + ".");
+        if (HasThreadBail()) {
+          return;
+        }
       }
     }
     // R8.1 (D861): `F: FnOnce(): R + Transfer` may outlive the caller's frame

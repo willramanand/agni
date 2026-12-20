@@ -19,7 +19,7 @@ struct Unit;
 struct Interface;
 const Unit* BoundOwner(const Program& program,
                        const std::vector<GenericParam>& parameters);
-[[noreturn]] void RejectBorrowedArgument(
+void RejectBorrowedArgument(
     const Program& program, Source& source, Span span,
     const GenericParam& parameter, const Type& argument, std::string_view name,
     const Unit* owner, bool call, std::optional<Span> input = {});

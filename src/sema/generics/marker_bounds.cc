@@ -10,6 +10,7 @@
 
 #include "diagnostic_rules.hpp"
 #include "diagnostics/diagnostic.h"
+#include "diagnostics/recovery.h"
 #include "language/capabilities.h"
 #include "model/declarations.h"
 #include "model/display.h"
@@ -413,12 +414,12 @@ std::string MarkerFailureTail(const Program& program, const Type& t,
   return MarkerFailureTail(program, t,
                            share ? MarkerKind::kShare : MarkerKind::kTransfer);
 }
-[[noreturn]] void RejectMarkerBound(const Program& program, Source& source,
-                                    Span span, const Type& argument,
-                                    const GenericParam& parameter,
-                                    const Unit* owner, const std::string& bound,
-                                    std::string operation, std::string message,
-                                    const std::string& hint) {
+void RejectMarkerBound(const Program& program, Source& source,
+                       Span span, const Type& argument,
+                       const GenericParam& parameter,
+                       const Unit* owner, const std::string& bound,
+                       std::string operation, std::string message,
+                       const std::string& hint) {
   const bool share = bound == "Share";
   const bool reload_safe = bound == "ReloadSafe";
   auto diagnostic = diagnostic_rules::error(
@@ -452,7 +453,7 @@ std::string MarkerFailureTail(const Program& program, const Type& t,
   // The recursive walk unwinds from the failing leaf. Present the contract and
   // the outer capture or field before its nested cause.
   std::ranges::reverse(origins);
-  source.fail(std::move(diagnostic));
+  RecordThreadStop(source, std::move(diagnostic));
 }
 
 }  // namespace crux

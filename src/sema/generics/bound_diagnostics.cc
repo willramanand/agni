@@ -10,6 +10,7 @@
 
 #include "diagnostic_rules.hpp"
 #include "diagnostics/diagnostic.h"
+#include "diagnostics/recovery.h"
 #include "model/declarations.h"
 #include "model/display.h"
 #include "model/function.h"
@@ -68,7 +69,7 @@ const Unit* BoundOwner(const Program& program,
   }
   return nullptr;
 }
-[[noreturn]] void RejectBorrowedArgument(
+void RejectBorrowedArgument(
     const Program& program, Source& source, Span span,
     const GenericParam& parameter, const Type& argument, std::string_view name,
     const Unit* owner, bool call, std::optional<Span> input) {
@@ -93,7 +94,7 @@ const Unit* BoundOwner(const Program& program,
         {"argument", source.locate(*input),
          "this argument corresponds to '" + parameter.name + "'"});
   }
-  source.fail(std::move(diagnostic));
+  RecordThreadStop(source, std::move(diagnostic));
 }
 // R4-10 (D1010): why `t` does not copy, naming the first failing part ("" when
 // it copies or no part explains it). Mirrors copy eligibility (spec 9): linear,

@@ -7,6 +7,7 @@
 #include <utility>
 #include <vector>
 
+#include "diagnostics/recovery.h"
 #include "model/ast.h"
 #include "model/function.h"
 #include "model/generic_param.h"
@@ -41,32 +42,51 @@ Type SubstituteGenericParams(Program& program,
     if (!index || *index >= bound.size() || !bound[*index]) {
       return t;
     }
-    return projection_parts(t) ? project_associated(program, generics[*index],
-                                                    *bound[*index], t)
-                               : *bound[*index];
+    if (!projection_parts(t)) {
+      return *bound[*index];
+    }
+    auto projected =
+        project_associated(program, generics[*index], *bound[*index], t);
+    if (HasThreadBail()) {
+      return t;
+    }
+    return projected;
   }
   if (!NeedsSubstitution(t)) {
     return t;
   }
   if (t.form == Type::Named) {
-    return substitute_instance_type(program, t, [&](const Type& arg) {
+    auto substituted = substitute_instance_type(program, t, [&](const Type& arg) {
       return SubstituteGenericParams(program, generics, arg, bound);
     });
+    if (HasThreadBail()) {
+      return t;
+    }
+    return substituted;
   }
   if (t.signature_leaf()) {  // RF2.d.2 (F-035): `fn(&mut Boxed<T>)` / `Fn(T):
                              // R`
-    return t.map_signature([&](const Type& p) {
+    auto mapped = t.map_signature([&](const Type& p) {
       return SubstituteGenericParams(program, generics, p, bound);
     });
+    if (HasThreadBail()) {
+      return t;
+    }
+    return mapped;
   }
   auto element = SubstituteGenericParams(program, generics, *t.element, bound);
+  if (HasThreadBail()) {
+    return t;
+  }
   if (t.form == Type::Result) {
-    return Type::result(
-        std::move(element),
-        SubstituteGenericParams(program, generics, *t.error, bound));
+    auto err = SubstituteGenericParams(program, generics, *t.error, bound);
+    if (HasThreadBail()) {
+      return t;
+    }
+    return Type::result(std::move(element), std::move(err));
   }
   if (t.form == Type::Array) {
-    return substitute_array_length(
+    auto arr = substitute_array_length(
         program, std::move(element), t,
         [&](std::string_view param_name) -> const Type* {
           for (size_t i = 0; i < generics.size() && i < bound.size(); ++i) {
@@ -77,6 +97,10 @@ Type SubstituteGenericParams(Program& program,
           return nullptr;
         },
         nullptr, t.length_expr ? t.length_expr->span : Span{});
+    if (HasThreadBail()) {
+      return t;
+    }
+    return arr;
   }
   return Type::compose(t.form, std::move(element));
 }

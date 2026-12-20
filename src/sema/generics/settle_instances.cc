@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "capability_graph.hpp"
+#include "diagnostics/recovery.h"
 #include "ir/record_layout.h"
 #include "ir/type_storage.h"
 #include "model/declarations.h"
@@ -153,6 +154,9 @@ void SettlePendingInstances(Program& program) {
     active.clear();
     MeasureLayout(program, ActiveWorkerLayouts(), active, *type, *owner->source,
                   span);
+    if (HasThreadBail()) {
+      return;
+    }
   }
   if (revisit) {
     for (Structure* s : pending_structs) {
@@ -171,10 +175,16 @@ void SettlePendingInstances(Program& program) {
   }
   for (const auto& check : bounds) {
     RecheckBounds(program, check);
+    if (HasThreadBail()) {
+      return;
+    }
   }
   for (const auto& check : checks) {
     const UninitLinearArrayScope uninit_scope(check.allow_uninit);
     ValidateArrayStorage(program, *check.unit->source, check.type, check.span);
+    if (HasThreadBail()) {
+      return;
+    }
   }
   guard.active = false;
 }

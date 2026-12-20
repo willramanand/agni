@@ -2,6 +2,7 @@
 
 #include <string>
 
+#include "diagnostics/recovery.h"
 #include "model/body_checks.h"
 #include "model/declarations.h"
 #include "model/display.h"
@@ -39,6 +40,10 @@ void CheckConstForTarget(Program& program, const ProgramConstForReq& req, const 
                     (!k_Found->second->generics.empty() && target.params && !target.params->empty())
                         ? substitute_type_params(program, k_Found->second->generics, *target.params, field.type)
                         : field.type;
+                if (HasThreadBail())
+                {
+                    return;
+                }
                 if (const auto k_Reason = const_for_bound_miss(program, req.bound, k_FieldType); !k_Reason.empty())
                 {
                     std::string msg = contextPrefix();
@@ -52,7 +57,8 @@ void CheckConstForTarget(Program& program, const ProgramConstForReq& req, const 
                     msg += req.bound.name;
                     msg += "': ";
                     msg += k_Reason;
-                    source.fail("E0806", msg, span);
+                    RecordThreadStop(source, "E0806", std::move(msg), span);
+                    return;
                 }
             }
         }
@@ -74,6 +80,10 @@ void CheckConstForTarget(Program& program, const ProgramConstForReq& req, const 
             (!k_Found->second->generics.empty() && target.params && !target.params->empty())
                 ? substitute_type_params(program, k_Found->second->generics, *target.params, field.type)
                 : field.type;
+        if (HasThreadBail())
+        {
+            return;
+        }
         if (const auto k_Reason = const_for_bound_miss(program, req.bound, k_FieldType); !k_Reason.empty())
         {
             std::string msg = contextPrefix();
@@ -85,7 +95,8 @@ void CheckConstForTarget(Program& program, const ProgramConstForReq& req, const 
             msg += req.bound.name;
             msg += "': ";
             msg += k_Reason;
-            source.fail("E0806", msg, span);
+            RecordThreadStop(source, "E0806", std::move(msg), span);
+            return;
         }
     }
 }

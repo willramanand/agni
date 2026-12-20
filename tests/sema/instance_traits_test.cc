@@ -5,7 +5,7 @@
 
 #include "base/string_hash.h"
 #include "checked_module.h"
-#include "diagnostics/stop.h"
+#include "diagnostics/recovery.h"
 #include "model/declarations.h"
 #include "model/generic_param.h"
 #include "model/program.h"
@@ -57,22 +57,18 @@ void TestDeclaration() {
   Require(
       TryStructuralBound(source, bound, "NoDrop", false) && bound.no_drop_bound,
       "missing structural bound");
-  bool duplicate = false;
-  try {
-    TryStructuralBound(source, bound, "NoDrop", false);
-  } catch (const Stop&) {
-    duplicate = true;
-  }
+  ClearThreadBail();
+  TryStructuralBound(source, bound, "NoDrop", false);
+  const bool duplicate = CurrentThreadBail() == ThreadBailKind::kStop;
+  ClearThreadBail();
   Require(duplicate && source.diagnostics.size() == 1 &&
               source.diagnostics.front().code == "E0101",
           "duplicate bound accepted");
   bound.ref = true;
-  bool invalid = false;
-  try {
-    TryStructuralBound(source, bound, "Owned", false);
-  } catch (const Stop&) {
-    invalid = true;
-  }
+  ClearThreadBail();
+  TryStructuralBound(source, bound, "Owned", false);
+  const bool invalid = CurrentThreadBail() == ThreadBailKind::kStop;
+  ClearThreadBail();
   Require(invalid && source.diagnostics.size() == 2 &&
               source.diagnostics.back().code == "E0102",
           "reference parameter accepted Owned");

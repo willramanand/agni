@@ -2,6 +2,7 @@
 
 #include <string>
 
+#include "diagnostics/recovery.h"
 #include "model/ast.h"
 #include "model/generic_param.h"
 #include "model/type.h"
@@ -23,11 +24,12 @@ Type ConstArgRangeCheck(Source& source, const GenericParam& param,
   const Wide high =
       want.signed_int() ? (Wide{1} << (bits - 1)) - 1 : (Wide{1} << bits) - 1;
   if (value < low || value > high) {
-    source.fail("E0102",
-                "const argument " + const_argument_text(value) +
-                    " is out of range for '" + param.name + ": " + want.name +
-                    "' of '" + owner + "'",
-                span);
+    RecordThreadStop(source, "E0102",
+                     "const argument " + const_argument_text(value) +
+                         " is out of range for '" + param.name + ": " +
+                         want.name + "' of '" + owner + "'",
+                     span);
+    return Type{};
   }
   return Type{const_argument_text(value)};
 }
@@ -44,25 +46,32 @@ Type ConstTypeArgument(Program& program, Unit& unit, const GenericParam& param,
     if (t.form == Type::Named && !t.args) {
       if (const auto* enclosing = ConstParameter(program, t.name.str())) {
         if (enclosing->const_type->name != param.const_type->name) {
-          source.fail("E0102",
-                      "const parameter '" + param.name + "' of '" + owner +
-                          "' has type " + param.const_type->name + ", got '" +
-                          enclosing->name + "' of type " +
-                          enclosing->const_type->name,
-                      written.span);
+          RecordThreadStop(
+              source, "E0102",
+              "const parameter '" + param.name + "' of '" + owner +
+                  "' has type " + param.const_type->name + ", got '" +
+                  enclosing->name + "' of type " +
+                  enclosing->const_type->name,
+              written.span);
+          return Type{};
         }
         return enclosing->type;
       }
-      if (const auto found =
-              FindCheckedIntConstant(program, unit, t.name.str(), written.span,
-                                     locals, "const generic argument", false)) {
+      const auto found =
+          FindCheckedIntConstant(program, unit, t.name.str(), written.span,
+                                 locals, "const generic argument", false);
+      if (HasThreadBail()) {
+        return Type{};
+      }
+      if (found) {
         return ConstArgRangeCheck(source, param, owner, *found, written.span);
       }
     }
-    source.fail("E0102",
-                "const parameter '" + param.name + "' of '" + owner +
-                    "' takes an integer constant, not a type",
-                written.span);
+    RecordThreadStop(source, "E0102",
+                     "const parameter '" + param.name + "' of '" + owner +
+                         "' takes an integer constant, not a type",
+                     written.span);
+    return Type{};
   }
   const Expr& e = *written.value;
   const bool negative = e.kind == Expr::Unary && e.text == "-";
@@ -71,12 +80,16 @@ Type ConstTypeArgument(Program& program, Unit& unit, const GenericParam& param,
     const PlaceholderScope placeholder_scope;
     folded = FoldLengthNode(program, unit, negative ? *e.args[0] : e, locals);
   }
+  if (HasThreadBail()) {
+    return Type{};
+  }
   if (folded.expr) {
-    source.fail(
-        "E0901",
+    RecordThreadStop(
+        source, "E0901",
         "const generic arguments cannot compute arithmetic on enclosing const "
         "parameters yet; pass the const parameter directly",
         written.span);
+    return Type{};
   }
   const Wide value = negative ? -folded.value : folded.value;
   return ConstArgRangeCheck(source, param, owner, value, written.span);

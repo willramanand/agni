@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "diagnostics/recovery.h"
 #include "model/function.h"
 #include "model/generic_param.h"
 #include "model/module.h"
@@ -36,25 +37,31 @@ void ValidateParameter(const Unit& unit, const GenericParam& p,
   auto& source = *unit.source;
   if (p.const_type && (p.const_type->form != Type::Named ||
                        p.const_type->args || !p.const_type->integer())) {
-    source.fail("E0102",
-                "const parameter '" + p.name +
-                    "' needs an integer type (`const " + p.name + ": usize`)",
-                p.span);
+    RecordThreadStop(source, "E0102",
+                     "const parameter '" + p.name +
+                         "' needs an integer type (`const " + p.name +
+                         ": usize`)",
+                     p.span);
+    return;
   }
   if (!names.insert(p.name).second) {
-    source.fail("E0101", "duplicate type parameter '" + p.name + "'", p.span);
+    RecordThreadStop(source, "E0101",
+                     "duplicate type parameter '" + p.name + "'", p.span);
+    return;
   }
   if (function && unit.imports.contains(p.name)) {
     std::string message = "type parameter '";
     message.append(p.name).append("' is named like the module alias '");
     message.append(p.name).append("'; rename one");
-    source.fail("E0101", message, p.span);
+    RecordThreadStop(source, "E0101", std::move(message), p.span);
+    return;
   }
   Type probe{p.name};
   if (probe.bits() || p.name == "void" || p.name == "Self") {
-    source.fail("E0102",
-                "type parameter '" + p.name + "' shadows a builtin type",
-                p.span);
+    RecordThreadStop(
+        source, "E0102",
+        "type parameter '" + p.name + "' shadows a builtin type", p.span);
+    return;
   }
 }
 }  // namespace
@@ -73,8 +80,10 @@ void RefuseMemberGenerics(Source& source,
                           const std::vector<GenericParam>& generics,
                           const char* kind) {
   if (!generics.empty()) {
-    source.fail("E0901", std::string("generic ") + kind + " are not supported",
-                generics.front().span);
+    RecordThreadStop(source, "E0901",
+                     std::string("generic ") + kind + " are not supported",
+                     generics.front().span);
+    return;
   }
 }
 
@@ -88,6 +97,9 @@ void DeclareGenerics(const Unit& unit, Function& f) {
     auto& p = f.generics[i];
 
     ValidateParameter(unit, p, names, /*function=*/true);
+    if (HasThreadBail()) {
+      return;
+    }
     // Lifted closures retain the enclosing parameter's declaration site. A
     // method inherits its owner's declaration unchanged unless it re-spells the
     // bounds (including a narrowing of linear). In that case all owner
@@ -112,12 +124,16 @@ bool DeclareTypeGenerics(const Unit& unit, std::vector<GenericParam>& generics,
     // D484: struct / enum const params take integer types; alias ones wait
     // (c6).
     if (p.const_type && !allow_const) {
-      source.fail("E0901",
-                  "const parameters on generic aliases are not checked yet",
-                  p.span);
+      RecordThreadStop(source, "E0901",
+                       "const parameters on generic aliases are not checked yet",
+                       p.span);
+      return false;
     }
 
     ValidateParameter(unit, p, names, /*function=*/false);
+    if (HasThreadBail()) {
+      return false;
+    }
     p.type = ScopedParameter(unit, p.span, p.name);
   }
   return !generics.empty();
@@ -171,7 +187,8 @@ void MergeOwnerBounds(const Function& f, const std::string& owner,
       message += generics.size() > 1 ? ", ..>." : ">.";
       message += f.name.substr(f.name.find('.') + 1);
       message += "`)";
-      source->fail("E0419", message, f.owner_bounds_span);
+      RecordThreadStop(*source, "E0419", std::move(message),
+                       f.owner_bounds_span);
     }
     return;
   }

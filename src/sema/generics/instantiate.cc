@@ -8,7 +8,7 @@
 #include <vector>
 
 #include "capability_graph.hpp"
-#include "diagnostics/stop.h"
+#include "diagnostics/recovery.h"
 #include "language/lang_items.h"
 #include "model/declarations.h"
 #include "model/display.h"
@@ -177,6 +177,9 @@ Type InstantiateType(Program& program, const Structure* structure,
       CheckInstanceBounds(program, generics, args,
                           (structure ? structure->name : enumeration->name),
                           *use, use_span);
+      if (HasThreadBail()) {
+        return Type{};
+      }
     }
     defer_bounds = bounded && concrete && !program.instance_bounds_ready;
   }
@@ -185,7 +188,8 @@ Type InstantiateType(Program& program, const Structure* structure,
   if (use && !program.navigating &&
       program.is_lang_item(LangItem::Atomic, structure) && args.size() == 1) {
     if (const auto why = AtomicLockFree(program, args[0]); !why.empty()) {
-      ActiveUnitSource(*use).fail("E0860", why, use_span);
+      RecordThreadStop(ActiveUnitSource(*use), "E0860", why, use_span);
+      return Type{};
     }
   }
   std::string name =
@@ -362,7 +366,8 @@ Type InstantiateType(Program& program, const Structure* structure,
   };
   if (auto s = program.structures->find(name); s != program.structures->end()) {
     if (s->second->poisoned && !program.navigating) {
-      throw Poisoned{};
+      RecordThreadPoisoned();
+      return Type{};
     }
     reused_struct(*s->second);
     return s->second->type;
@@ -370,7 +375,8 @@ Type InstantiateType(Program& program, const Structure* structure,
   if (auto e = program.enumerations->find(name);
       e != program.enumerations->end()) {
     if (e->second->poisoned && !program.navigating) {
-      throw Poisoned{};
+      RecordThreadPoisoned();
+      return Type{};
     }
     reused_enum(*e->second);
     return e->second->type;
@@ -380,7 +386,8 @@ Type InstantiateType(Program& program, const Structure* structure,
   // Every instance a source spells was made by checking, so a lookup that
   // misses has nothing to describe.
   if (program.navigating) {
-    throw Poisoned{};
+    RecordThreadPoisoned();
+    return Type{};
   }
   if (active_body_ctx && active_body_ctx->speculative) {
     if (!parametric &&
@@ -408,13 +415,14 @@ Type InstantiateType(Program& program, const Structure* structure,
     auto& unit = use ? *use
                      : *(structure ? structure->generic_unit
                                    : enumeration->generic_unit);
-    unit.source->fail(
-        "E0002",
+    RecordThreadStop(
+        *unit.source, "E0002",
         "generic instance names exceed " +
             std::to_string(Program::type_name_bytes_per_source_byte) +
             " bytes per source byte (at least 64 MiB); a generic type that "
             "instantiates itself with ever larger arguments never ends",
         use ? use_span : (structure ? structure->span : enumeration->span));
+    return Type{};
   }
   // D481: instance args nest through other instances
   // (`Holder<Tag<Holder<..>>>`), which the type nesting limit does not see (an
@@ -431,8 +439,8 @@ Type InstantiateType(Program& program, const Structure* structure,
     auto& unit = use ? *use
                      : *(structure ? structure->generic_unit
                                    : enumeration->generic_unit);
-    unit.source->fail(
-        "E0002",
+    RecordThreadStop(
+        *unit.source, "E0002",
         "generic instance of '" +
             (structure ? structure->name : enumeration->name) +
             "' nests more than " + std::to_string(kGenericInstanceDepthLimit) +
@@ -440,6 +448,7 @@ Type InstantiateType(Program& program, const Structure* structure,
             "instantiates "
             "itself with ever larger arguments never ends",
         use ? use_span : (structure ? structure->span : enumeration->span));
+    return Type{};
   }
   // A root recheck keeps only instances made for other units
   // (forget_root_checking): the unit a phase visits decides (a root use through
@@ -480,11 +489,17 @@ Type InstantiateType(Program& program, const Structure* structure,
       const TypeParameters scope(program, bound);
       resolve_fields();
     }
+    if (HasThreadBail()) {
+      return;
+    }
     if (program.traits_final) {
       settle();
       ActiveUnsettledInstances(program).push_back(name);
       if (ActiveInstanceNesting(program) == 0) {
         SettlePendingInstances(program);
+        if (HasThreadBail()) {
+          return;
+        }
       }
     }
     guard.active = false;
@@ -543,15 +558,30 @@ Type InstantiateType(Program& program, const Structure* structure,
                 return t;
               }
               if (t.form == Type::Named) {
-                return substitute_instance_type(program, t, map);
+                auto mapped = substitute_instance_type(program, t, map);
+                if (HasThreadBail()) {
+                  return t;
+                }
+                return mapped;
               }
               if (t.signature_leaf()) {  // H9.3d: a fn-type field keeps its
                                          // params
-                return t.map_signature(map);
+                auto mapped = t.map_signature(map);
+                if (HasThreadBail()) {
+                  return t;
+                }
+                return mapped;
               }
               auto element = map(*t.element);
+              if (HasThreadBail()) {
+                return t;
+              }
               if (t.form == Type::Result) {
-                return Type::result(std::move(element), map(*t.error));
+                auto err = map(*t.error);
+                if (HasThreadBail()) {
+                  return t;
+                }
+                return Type::result(std::move(element), std::move(err));
               }
               if (t.form == Type::Array) {
                 return rebuild_array_type(std::move(element), t);
@@ -559,9 +589,14 @@ Type InstantiateType(Program& program, const Structure* structure,
               return Type::compose(t.form, std::move(element));
             };
             for (const auto& field : structure->fields) {
+              auto mapped = map(field.type);
+              if (HasThreadBail()) {
+                return;
+              }
               instance.fields.push_back(
-                  {field.name, map(field.type), field.span, field.public_symbol,
-                   field.package_only, field.doc, field.annotations});
+                  {field.name, std::move(mapped), field.span,
+                   field.public_symbol, field.package_only, field.doc,
+                   field.annotations});
               instance.fields.back().has_default = field.has_default;
             }
             return;
@@ -573,6 +608,9 @@ Type InstantiateType(Program& program, const Structure* structure,
             auto resolved =
                 ResolveType(program, *structure->generic_unit,
                             structure->written_fields.at(i), field.span);
+            if (HasThreadBail()) {
+              return;
+            }
             // Match the declaration check after substitution. A generic result
             // may be void, but storing it in an ordinary struct field would
             // emit a store with no operand. Enum payloads such as Poll<void>
@@ -594,6 +632,9 @@ Type InstantiateType(Program& program, const Structure* structure,
           settle_instance_traits(instance, false,
                                  program.strict_capability_promises);
         });
+    if (HasThreadBail()) {
+      return Type{};
+    }
     CopyInstanceAnnotations(instance, *structure);
     return instance.type;
   }
@@ -636,6 +677,9 @@ Type InstantiateType(Program& program, const Structure* structure,
             auto resolved = ResolveType(program, *enumeration->generic_unit,
                                         enumeration->written_fields.at(v).at(i),
                                         field.span);
+            if (HasThreadBail()) {
+              return;
+            }
             copy.fields.push_back({field.name, std::move(resolved), field.span,
                                    field.public_symbol, field.package_only,
                                    field.doc});
@@ -647,6 +691,9 @@ Type InstantiateType(Program& program, const Structure* structure,
       [&] {
         settle_instance_traits(instance, program.strict_capability_promises);
       });
+  if (HasThreadBail()) {
+    return Type{};
+  }
   CopyInstanceAnnotations(instance, *enumeration);
   return instance.type;
 }
@@ -672,7 +719,8 @@ Type MakeTuple(Program& program, Unit* use, std::vector<Type> elements,
   if (auto existing = program.structures->find(name);
       existing != program.structures->end()) {
     if (existing->second->poisoned && !program.navigating) {
-      throw Poisoned{};
+      RecordThreadPoisoned();
+      return Type{};
     }
     const Unit* root_for_use =
         program.units.empty() ? nullptr : program.units[0].get();
@@ -699,7 +747,8 @@ Type MakeTuple(Program& program, Unit* use, std::vector<Type> elements,
     return existing->second->type;
   }
   if (program.navigating) {
-    throw Poisoned{};
+    RecordThreadPoisoned();
+    return Type{};
   }
   const bool parametric = std::ranges::any_of(elements, TypeMentionsParameter);
   if (active_body_ctx && active_body_ctx->speculative) {
@@ -717,12 +766,13 @@ Type MakeTuple(Program& program, Unit* use, std::vector<Type> elements,
       use ? use : (program.units.empty() ? nullptr : program.units[0].get());
   program.instance_name_bytes += name.size();
   if (program.instance_name_bytes > program.type_name_budget && owner) {
-    owner->source->fail(
-        "E0002",
+    RecordThreadStop(
+        *owner->source, "E0002",
         "tuple type names exceed " +
             std::to_string(Program::type_name_bytes_per_source_byte) +
             " bytes per source byte (at least 64 MiB)",
         span);
+    return Type{};
   }
   size_t depth = 0;
   for (const auto& elem : elements) {
@@ -730,11 +780,12 @@ Type MakeTuple(Program& program, Unit* use, std::vector<Type> elements,
   }
   ++depth;
   if (depth > kGenericInstanceDepthLimit && owner) {
-    owner->source->fail("E0002",
-                        "tuple type nests more than " +
-                            std::to_string(kGenericInstanceDepthLimit) +
-                            " levels of generic type arguments",
-                        span);
+    RecordThreadStop(*owner->source, "E0002",
+                     "tuple type nests more than " +
+                         std::to_string(kGenericInstanceDepthLimit) +
+                         " levels of generic type arguments",
+                     span);
+    return Type{};
   }
   const Unit* root = program.units.empty() ? nullptr : program.units[0].get();
   const bool root_made = !use || use == root || !program.checking_unit ||
@@ -771,6 +822,9 @@ Type MakeTuple(Program& program, Unit* use, std::vector<Type> elements,
     program.unsettled_instances.push_back(name);
     if (program.instance_nesting == 0) {
       SettlePendingInstances(program);
+      if (HasThreadBail()) {
+        return Type{};
+      }
     }
   }
   return instance.type;

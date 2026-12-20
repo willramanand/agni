@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "diagnostics/recovery.h"
 #include "language/lang_items.h"
 #include "model/ast.h"
 #include "model/declarations.h"
@@ -348,7 +349,8 @@ void AdoptOwnerGenerics(const Program& program, Unit& unit, Function& f,
         message += f.name.substr(f.name.rfind('.') + 1);
         message += '\'';
       }
-      source->fail("E0416", message, f.span);
+      RecordThreadStop(*source, "E0416", std::move(message), f.span);
+      return;
     }
   }
   std::vector<GenericParam> stmt_owner_params;
@@ -385,17 +387,20 @@ void AdoptOwnerGenerics(const Program& program, Unit& unit, Function& f,
   const bool respell = !f.owner_bounds.empty() && !any_bounds && !any_const;
   if (!f.owner_bounds.empty() && !any_bounds && any_const && !any_linear &&
       source) {
-    source->fail("E0419",
-                 "parameters come from `" + owner + "`; write `fn " + owner +
-                     "." + f.name.substr(f.name.find('.') + 1) + "`",
-                 f.owner_bounds_span);
+    RecordThreadStop(*source, "E0419",
+                     "parameters come from `" + owner + "`; write `fn " +
+                         owner + "." + f.name.substr(f.name.find('.') + 1) +
+                         "`",
+                     f.owner_bounds_span);
+    return;
   }
   if (!owner_params && !f.owner_bounds.empty() && source && !respell) {
     std::string message = "`";
     message += owner;
     message +=
         "` takes no parameters here; a bounded member needs a generic owner";
-    source->fail("E0419", message, f.owner_bounds_span);
+    RecordThreadStop(*source, "E0419", std::move(message), f.owner_bounds_span);
+    return;
   }
   if (!owner_params) {
     // IS1 A2: `Self` in a non-generic `fn T.m` names T. A statement's method
@@ -436,6 +441,9 @@ void AdoptOwnerGenerics(const Program& program, Unit& unit, Function& f,
   }
   if (!f.owner_bounds.empty()) {
     MergeOwnerBounds(f, owner, generics, respell ? nullptr : source);
+    if (HasThreadBail()) {
+      return;
+    }
   }
   f.owner_generics = generics.size();
   for (auto& p : f.generics) {

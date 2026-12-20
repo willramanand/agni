@@ -8,7 +8,7 @@
 
 #include "checked_module.h"
 #include "diagnostics/diagnostic.h"
-#include "diagnostics/stop.h"
+#include "diagnostics/recovery.h"
 #include "model/declarations.h"
 #include "model/generic_param.h"
 #include "model/program.h"
@@ -90,12 +90,10 @@ void TestOriginOrder() {
   Require(BoundOwner(program, params) == program.units[1].get() &&
               !MarkerType(program, outer, MarkerKind::kShare),
           "bound declaration or marker mismatch");
-  bool failed = false;
-  try {
-    CheckInstanceBounds(program, params, {outer}, "Box", unit, {2, 3});
-  } catch (const Stop&) {
-    failed = true;
-  }
+  ClearThreadBail();
+  CheckInstanceBounds(program, params, {outer}, "Box", unit, {2, 3});
+  const bool failed = CurrentThreadBail() == ThreadBailKind::kStop;
+  ClearThreadBail();
   Require(failed && unit.source->diagnostics.size() == 1,
           "missing marker error");
   const auto& diagnostic = unit.source->diagnostics[0];

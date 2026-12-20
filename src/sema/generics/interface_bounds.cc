@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "diagnostics/recovery.h"
 #include "language/lang_items.h"
 #include "model/declarations.h"
 #include "model/display.h"
@@ -277,11 +278,16 @@ bool SatisfiesBound(Program& program, const Type& type,
       }
       // As in project_associated, the checker or partitioner can intern a
       // nested parameterized shape while specializing its owner's arguments.
-      if (rhs.element &&
-          substitute_type_params(program, instance.instance_of->generics,
-                                 instance.instance_args,
-                                 *rhs.element) == required) {
-        return true;
+      if (rhs.element) {
+        const Type substituted = substitute_type_params(
+            program, instance.instance_of->generics, instance.instance_args,
+            *rhs.element);
+        if (HasThreadBail()) {
+          return false;
+        }
+        if (substituted == required) {
+          return true;
+        }
       }
     }
     return false;
@@ -342,19 +348,22 @@ void CheckOutputIsSelf(Program& program, const GenericParam& p, size_t j,
       one.interface_args.empty() ? std::vector<Type>{} : one.interface_args[0];
   const auto output = project_associated(program, one, argument,
                                          projection_type(p.type, "Output"));
+  if (HasThreadBail()) {
+    return;
+  }
   if (output.form == Type::Parameter || output == argument) {
     return;
   }
-  source.fail("E0420",
-              "type " + display_diagnostic_type(program, argument) +
-                  " cannot stand for '" + p.name + "' in " + where + ": its " +
-                  BoundDisplay(program, interface, written) + ".Output is " +
-                  display_diagnostic_type(program, output) +
-                  ", but the bound `" + p.name +
-                  ": ops::" + BoundDisplay(program, interface, written) +
-                  "` means Output = " + p.name +
-                  " in the generic body; use a type whose Output is itself",
-              span);
+  RecordThreadStop(
+      source, "E0420",
+      "type " + display_diagnostic_type(program, argument) +
+          " cannot stand for '" + p.name + "' in " + where + ": its " +
+          BoundDisplay(program, interface, written) + ".Output is " +
+          display_diagnostic_type(program, output) + ", but the bound `" +
+          p.name + ": ops::" + BoundDisplay(program, interface, written) +
+          "` means Output = " + p.name +
+          " in the generic body; use a type whose Output is itself",
+      span);
 }
 
 }  // namespace crux

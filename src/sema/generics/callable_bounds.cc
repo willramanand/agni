@@ -6,6 +6,7 @@
 #include <utility>
 #include <vector>
 
+#include "diagnostics/recovery.h"
 #include "model/declarations.h"
 #include "model/function.h"
 #include "model/generic_param.h"
@@ -40,6 +41,9 @@ std::optional<FnConformance> ClosureFnConformance(Program& program,
                  found->second->instance_of) {
         returned = InstantiateType(program, closure.async_op, nullptr,
                                    found->second->instance_args);
+        if (HasThreadBail()) {
+          return std::nullopt;
+        }
       }
     }
     return FnConformance{
@@ -80,7 +84,11 @@ bool SatisfiesFnBound(Program& program, const GenericParam& p, const Type& sig,
            std::ranges::find(*lit.borrow_sources_more, size_t{0}) !=
                lit.borrow_sources_more->end();
   };
-  if (const auto conforms = ClosureFnConformance(program, argument)) {
+  const auto conforms = ClosureFnConformance(program, argument);
+  if (HasThreadBail()) {
+    return false;
+  }
+  if (conforms) {
     if (!p.fn_bound_lending && conforms->literal &&
         closure_lends_env(*conforms->literal)) {
       return false;
