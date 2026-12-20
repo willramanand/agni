@@ -1,5 +1,6 @@
 #include "lowering/api/lower.h"
 #include <cstddef>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include "ir/builder.h"
@@ -72,6 +73,10 @@ Backend::~Backend()
 auto Backend::Emit() && -> IrCounts
 {
     EmitDefinitions();
+    if (types.has_error())
+    {
+        throw std::logic_error(std::string(types.error()));
+    }
     auto counts = module.counts();
     counts.cross_unit_callees = TakeCrossUnitCallees();
     return counts;

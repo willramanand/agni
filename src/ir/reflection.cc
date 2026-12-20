@@ -120,7 +120,12 @@ std::optional<std::string> ReflectDescriptor(const Program& program,
     std::set<std::string> field_open;
     const auto shape = CheckedIrShape(types, program, field.type, field_open);
     text += field.name + '\0';
-    text += std::to_string(lowering::FieldOffset(types, *laid, {i})) + '\0';
+    const auto field_offset = lowering::FieldOffset(types, *laid, {i});
+    if (!field_offset) {
+      why = std::string(types.error());
+      return std::nullopt;
+    }
+    text += std::to_string(*field_offset) + '\0';
     text += std::to_string(shape ? types.alloc_size(*shape) : 0) + '\0';
     text += std::to_string(ReflectKind(program, field.type)) + '\0';
     // L-7 slice 2: `1` when the field is an optional `X?`, then its

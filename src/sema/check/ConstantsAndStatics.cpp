@@ -8,6 +8,7 @@
 #include <optional>
 #include <ranges>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -18,6 +19,14 @@
 namespace crux {
 
 namespace {
+uint64_t require_field_offset(lowering::IrTypes& types, lowering::IrType shape,
+                              const std::vector<size_t>& indices) {
+    const auto offset = lowering::FieldOffset(types, shape, indices);
+    if (!offset) {
+        throw std::logic_error(std::string(types.error()));
+    }
+    return *offset;
+}
 // `T.from_le_bytes([..])` / `from_be_bytes` / `from_ne_bytes` on an integer T: an array literal
 // argument that folds to a scalar (H7.1), so it is no composite constant.
 static bool int_bytes_call(const Expr& e) {
@@ -538,7 +547,7 @@ bool Checker::static_aggregate(E& init, const Type& type, uint64_t offset, Globa
         }
         g.image[offset] = 1;
         static_image(init->args[0], *type.element,
-                     offset + lowering::FieldOffset(types, *laid, {1}), g);
+                     offset + require_field_offset(types, *laid, {1}), g);
         return true;
     }
     if (init->kind == Expr::Variant && type.form == Type::Named && program.enumerations) {
@@ -569,7 +578,7 @@ bool Checker::static_aggregate(E& init, const Type& type, uint64_t offset, Globa
             const auto& fields = en.variants[vi].fields;
             for (size_t i = 0; i < init->args.size() && i < fields.size(); ++i) {
                 static_image(init->args[i], fields[i].type,
-                             offset + lowering::FieldOffset(types, *laid, {1 + vi, i}), g);
+                             offset + require_field_offset(types, *laid, {1 + vi, i}), g);
             }
             return true;
         }
@@ -620,7 +629,7 @@ bool Checker::static_aggregate(E& init, const Type& type, uint64_t offset, Globa
         }
         given[at] = true;
         static_image(init->args[i], record.fields[at].type,
-                     offset + lowering::FieldOffset(types, *laid, {at}), g);
+                     offset + require_field_offset(types, *laid, {at}), g);
     }
     for (size_t i = 0; i < given.size(); ++i) {
         if (given[i]) {
@@ -628,7 +637,7 @@ bool Checker::static_aggregate(E& init, const Type& type, uint64_t offset, Globa
         }
         if (auto value = field_default(own, i, init->span)) { // RF1.a
             static_image(value, record.fields[i].type,
-                         offset + lowering::FieldOffset(types, *laid, {i}), g);
+                         offset + require_field_offset(types, *laid, {i}), g);
             continue;
         }
         s.fail("E0102", "missing field '" + record.fields[i].name + "' in initializer",
@@ -874,7 +883,7 @@ void Checker::static_const_value(const const_eval::Value& v, const Type& type, u
                 g.image[offset] = 1;
             }
             const uint64_t payload_off =
-                type.null_niche() ? 0 : lowering::FieldOffset(types, *laid, {1});
+                type.null_niche() ? 0 : require_field_offset(types, *laid, {1});
             static_const_value(v.parts[0], *type.element, offset + payload_off, g, span);
             return;
         }
@@ -910,7 +919,7 @@ void Checker::static_const_value(const const_eval::Value& v, const Type& type, u
             const auto& fields = en.variants[vi].fields;
             for (size_t i = 0; i < v.parts.size() && i < fields.size(); ++i) {
                 static_const_value(v.parts[i], fields[i].type,
-                                   offset + lowering::FieldOffset(types, *laid, {1 + vi, i}),
+                                   offset + require_field_offset(types, *laid, {1 + vi, i}),
                                    g, span);
             }
             return;
@@ -923,7 +932,7 @@ void Checker::static_const_value(const const_eval::Value& v, const Type& type, u
             const auto& fields = found->second->fields;
             for (size_t i = 0; i < fields.size(); ++i) {
                 static_const_value(v.parts[i], fields[i].type,
-                                   offset + lowering::FieldOffset(types, *laid, {i}), g, span);
+                                   offset + require_field_offset(types, *laid, {i}), g, span);
             }
             return;
         }

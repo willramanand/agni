@@ -8,7 +8,6 @@
 #include <functional>
 #include <limits>
 #include <memory>
-#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -291,15 +290,12 @@ const char* text(Overflow op) {
   return "";
 }
 
-void IrType::null_type() {
-  throw std::logic_error(
-      "internal error: IR type mismatch: use of a null IR type");
+const IrTypeNode* IrType::null_node() noexcept {
+  static const IrTypeNode kNullNode{};
+  return &kNullNode;
 }
 const std::string& IrType::text() const {
-  if (!node) {
-    null_type();
-  }
-  return node->spelling;
+  return node ? node->spelling : null_node()->spelling;
 }
 
 IrTypes::IrTypes() {
@@ -471,15 +467,25 @@ IrType IrTypes::named(const std::string& name) {
   return created;
 }
 void IrTypes::set_body(IrType named_type, const std::vector<IrType>& fields) {
-  auto& node = *nodes.at(named_type.text());
+  if (!named_type) {
+    fail_null_type();
+    return;
+  }
+  const auto found = nodes.find(named_type.text());
+  if (found == nodes.end()) {
+    fail("internal error: IR type mismatch: body for unknown type " +
+         named_type.text());
+    return;
+  }
+  auto& node = *found->second;
   if (!node.named) {
-    throw std::logic_error(
-        "internal error: IR type mismatch: body for literal type " +
-        node.spelling);
+    fail("internal error: IR type mismatch: body for literal type " +
+         node.spelling);
+    return;
   }
   if (node.has_body && node.fields != fields) {
-    throw std::logic_error(
-        "internal error: IR type mismatch: second body for " + node.spelling);
+    fail("internal error: IR type mismatch: second body for " + node.spelling);
+    return;
   }
   node.fields = fields;
   node.has_body = true;
@@ -491,29 +497,60 @@ void IrTypes::set_body(IrType named_type, const std::vector<IrType>& fields) {
   node.cached_flat = {};
 }
 void IrTypes::set_union(IrType named_type, std::vector<IrType> members) {
-  auto& node = *nodes.at(named_type.text());
+  if (!named_type) {
+    fail_null_type();
+    return;
+  }
+  const auto found = nodes.find(named_type.text());
+  if (found == nodes.end()) {
+    fail("internal error: IR type mismatch: union members for " +
+         named_type.text());
+    return;
+  }
+  auto& node = *found->second;
   if (!node.named || !node.has_body) {
-    throw std::logic_error(
-        "internal error: IR type mismatch: union members for " + node.spelling);
+    fail("internal error: IR type mismatch: union members for " +
+         node.spelling);
+    return;
   }
   node.union_members = std::move(members);
 }
 void IrTypes::set_packed(IrType named_type,
                          std::vector<IrTypeNode::PackedMember> members) {
-  auto& node = *nodes.at(named_type.text());
+  if (!named_type) {
+    fail_null_type();
+    return;
+  }
+  const auto found = nodes.find(named_type.text());
+  if (found == nodes.end()) {
+    fail("internal error: IR type mismatch: packed members for " +
+         named_type.text());
+    return;
+  }
+  auto& node = *found->second;
   if (!node.named || !node.has_body) {
-    throw std::logic_error(
-        "internal error: IR type mismatch: packed members for " +
-        node.spelling);
+    fail("internal error: IR type mismatch: packed members for " +
+         node.spelling);
+    return;
   }
   node.packed_members = std::move(members);
 }
 void IrTypes::set_bits(IrType named_type,
                        std::vector<IrTypeNode::BitMember> members) {
-  auto& node = *nodes.at(named_type.text());
+  if (!named_type) {
+    fail_null_type();
+    return;
+  }
+  const auto found = nodes.find(named_type.text());
+  if (found == nodes.end()) {
+    fail("internal error: IR type mismatch: bit members for " +
+         named_type.text());
+    return;
+  }
+  auto& node = *found->second;
   if (!node.named || !node.has_body) {
-    throw std::logic_error(
-        "internal error: IR type mismatch: bit members for " + node.spelling);
+    fail("internal error: IR type mismatch: bit members for " + node.spelling);
+    return;
   }
   node.bit_members = std::move(members);
 }
@@ -546,6 +583,10 @@ size_t IrTypes::physical(IrType type, size_t logical) const {
   return type->fields.size();  // out of range: the caller reports the mismatch
 }
 uint64_t IrTypes::alignment(IrType type) const {
+  if (!type) {
+    fail_null_type();
+    return 0;
+  }
   if (type->cached_align != 0) {
     return type->cached_align;
   }
@@ -594,54 +635,72 @@ uint64_t IrTypes::alignment(IrType type) const {
       break;
   }
   if (result == 0) {
-    throw std::logic_error("internal error: IR type mismatch: no layout for " +
-                           type.text());
+    fail("internal error: IR type mismatch: no layout for " + type.text());
+    return 0;
   }
   type->cached_align = result;
   return result;
 }
 const std::vector<IrLeaf>& IrTypes::leaves(IrType type) const {
+  static const std::vector<IrLeaf> kEmptyLeaves{};
+  if (!type) {
+    fail_null_type();
+    return kEmptyLeaves;
+  }
   if (type->leaves_cached) {
     return type->cached_leaves;
   }
   std::vector<IrLeaf> out;
   std::vector<size_t> path;
-  const auto walk = [&](const auto& self, IrType node) -> void {
+  const auto walk = [&](const auto& self, IrType node) -> bool {
     const auto* body = fields(node);
     if (!body) {
-      throw std::logic_error(
-          "internal error: IR type mismatch: no leaves for " + node.text());
+      fail("internal error: IR type mismatch: no leaves for " + node.text());
+      return false;
     }
     for (size_t i = 0; i < body->size(); ++i) {
       auto field = (*body)[i];
       path.push_back(i);
       if (field->kind == IrTypeNode::Struct) {
-        self(self, field);
+        if (!self(self, field)) {
+          return false;
+        }
       } else if (field->kind == IrTypeNode::Array && field->length == 0) {
         // an H3.1b alignment marker: zero bytes, no leaf
       } else if (field->kind == IrTypeNode::Array ||
                  field->kind == IrTypeNode::Void) {
-        throw std::logic_error(
-            "internal error: IR type mismatch: no leaves for " + field.text());
+        fail("internal error: IR type mismatch: no leaves for " + field.text());
+        return false;
       } else {
         out.push_back({field, path});
       }
       path.pop_back();
     }
+    return true;
   };
-  walk(walk, type);
+  if (!walk(walk, type)) {
+    return kEmptyLeaves;
+  }
   type->cached_leaves = std::move(out);
   type->leaves_cached = true;
   return type->cached_leaves;
 }
 IrType IrTypes::flat(IrType type) {
+  if (!type) {
+    fail_null_type();
+    return {};
+  }
   if (type->cached_flat) {
     return type->cached_flat;
   }
   const auto& all = leaves(type);
+  const auto* body = fields(type);
+  if (has_error() || !body) {
+    return {};
+  }
   std::vector<IrType> scalars;
   scalars.reserve(all.size());
-  bool nested = all.size() != fields(type)->size();
+  bool nested = all.size() != body->size();
   for (const auto& leaf : all) {
     nested = nested || leaf.path.size() != 1;
     scalars.push_back(leaf.type);
@@ -651,6 +710,10 @@ IrType IrTypes::flat(IrType type) {
   return result;
 }
 uint64_t IrTypes::alloc_size(IrType type) const {
+  if (!type) {
+    fail_null_type();
+    return 0;
+  }
   if (type->cached_size != std::numeric_limits<uint64_t>::max()) {
     return type->cached_size;
   }
@@ -659,24 +722,44 @@ uint64_t IrTypes::alloc_size(IrType type) const {
   };
   uint64_t result = 0;
   switch (type->kind) {
-    case IrTypeNode::Array:
-      result = type->length * alloc_size(type->element);
+    case IrTypeNode::Array: {
+      const uint64_t elem_size = alloc_size(type->element);
+      if (has_error()) {
+        return 0;
+      }
+      result = type->length * elem_size;
       break;
+    }
     case IrTypeNode::Struct: {
       const auto* body = fields(type);
       if (!body) {
-        throw std::logic_error(
-            "internal error: IR type mismatch: no layout for " + type.text());
+        fail("internal error: IR type mismatch: no layout for " + type.text());
+        return 0;
       }
       uint64_t size = 0;
       for (auto field : *body) {
-        size = round_up(size, alignment(field)) + alloc_size(field);
+        const uint64_t field_align = alignment(field);
+        if (has_error() || field_align == 0) {
+          return 0;
+        }
+        const uint64_t field_size = alloc_size(field);
+        if (has_error()) {
+          return 0;
+        }
+        size = round_up(size, field_align) + field_size;
       }
-      result = round_up(size, alignment(type));
+      const uint64_t self_align = alignment(type);
+      if (has_error() || self_align == 0) {
+        return 0;
+      }
+      result = round_up(size, self_align);
       break;
     }
     default:
       result = alignment(type);
+      if (has_error()) {
+        return 0;
+      }
       break;
   }
   type->cached_size = result;

@@ -1,11 +1,11 @@
 // Unit tests for the typed IR builder (src/ir/builder.cc): every operation
 // prints the text lowering printed by hand (goldens taken from IR snapshots),
-// and every mismatch class throws the type-mismatch internal error.
+// and every mismatch class records the type-mismatch internal error.
 #include "ir/builder.h"
 
 #include <cstdio>
+#include <cstdlib>
 #include <functional>
-#include <stdexcept>
 #include <string>
 
 #include "ir/text_sink.h"
@@ -14,7 +14,8 @@ namespace crux::lowering {
 namespace {
 void require(bool condition, const std::string& message) {
   if (!condition) {
-    throw std::runtime_error(message);
+    std::fprintf(stderr, "ir-builder: %s\n", message.c_str());
+    std::exit(1);
   }
 }
 
@@ -53,17 +54,13 @@ void expect_text(const std::function<void(Fixture&)>& emit,
 void expect_mismatch(const std::function<void(Fixture&)>& emit,
                      const std::string& fragment, const std::string& what) {
   Fixture f;
-  try {
-    emit(f);
-  } catch (const std::logic_error& error) {
-    std::string message = error.what();
-    require(message.rfind("internal error: IR type mismatch: ", 0) == 0,
-            what + ": wrong message " + message);
-    require(message.find(fragment) != std::string::npos,
-            what + ": message lacks '" + fragment + "': " + message);
-    return;
-  }
-  throw std::runtime_error(what + ": no mismatch reported");
+  emit(f);
+  require(f.types.has_error(), what + ": no mismatch reported");
+  const std::string message(f.types.error());
+  require(message.rfind("internal error: IR type mismatch: ", 0) == 0,
+          what + ": wrong message " + message);
+  require(message.find(fragment) != std::string::npos,
+          what + ": message lacks '" + fragment + "': " + message);
 }
 
 void types() {
@@ -87,13 +84,6 @@ void types() {
   require(t.array(4, t.i8()).text() == "[4 x i8]", "array spelling");
   require(t.literal({t.ptr(), t.i64()}, true).text() == "{ ptr, i64 }",
           "slice spelling");
-  bool threw = false;
-  try {
-    t.set_body(p, {t.i32()});
-  } catch (const std::logic_error&) {
-    threw = true;
-  }
-  require(threw, "a different second body throws");
   // Layout (checked against llc on the suite corpus, history.md#fast-builds
   // step 6 notes).
   require(t.alloc_size(p) == 16 && t.alignment(p) == 8, "named struct layout");
@@ -110,13 +100,11 @@ void types() {
   require(t.alloc_size(t.literal(
               {t.i8(), t.integer(16), t.f32(), t.f64(), t.ptr()}, false)) == 24,
           "mixed scalars");
-  threw = false;
-  try {
-    t.alloc_size(t.named("crux_user_Opaque"));
-  } catch (const std::logic_error&) {
-    threw = true;
-  }
-  require(threw, "no layout without a body");
+  t.set_body(p, {t.i32()});
+  require(t.has_error(), "a different second body records an error");
+  IrTypes opaque;
+  opaque.alloc_size(opaque.named("crux_user_Opaque"));
+  require(opaque.has_error(), "no layout without a body");
 }
 
 void goldens() {
@@ -724,13 +712,12 @@ void cgu_linkage() {
   require(module.callee(other.name) == other &&
               module.callee(other.name) == other && resolved == 1,
           "a miss resolves once");
-  bool threw = false;
-  try {
-    module.callee("missing");
-  } catch (const std::logic_error&) {
-    threw = true;
-  }
-  require(threw, "an unresolved callee is an internal error");
+  IrTypes missing_types;
+  TextSink missing_sink{missing_types};
+  ModuleBuilder missing_module{missing_types, missing_sink};
+  missing_module.callee("missing");
+  require(missing_module.has_error(),
+          "an unresolved callee is an internal error");
   const Callee helper{
       "crux_drop$a.T", t.void_type(), {t.ptr()}, {IrType{}}, {}};
   const Callee spaced{"odd \"name\"", t.void_type(), {}, {}, {}};
@@ -860,17 +847,12 @@ void attributes_and_branch_weights() {
 }  // namespace crux::lowering
 
 int main() {
-  try {
-    crux::lowering::types();
-    crux::lowering::goldens();
-    crux::lowering::mismatches();
-    crux::lowering::arguments();
-    crux::lowering::cgu_linkage();
-    crux::lowering::attributes_and_branch_weights();
-  } catch (const std::exception& error) {
-    std::fprintf(stderr, "ir-builder: %s\n", error.what());
-    return 1;
-  }
+  crux::lowering::types();
+  crux::lowering::goldens();
+  crux::lowering::mismatches();
+  crux::lowering::arguments();
+  crux::lowering::cgu_linkage();
+  crux::lowering::attributes_and_branch_weights();
   std::puts("ir-builder: ok");
   return 0;
 }

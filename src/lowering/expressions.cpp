@@ -193,17 +193,23 @@ Value Backend::expression(const Expr& e) {
     const auto mark = taken_scratch.size();
     auto value = expression_value(e);
     release_scratch(mark);
+    if (fn.has_error()) {
+        throw std::logic_error(std::string(fn.error()));
+    }
     // The producer's own result type against the Agni type: a producer that emitted the wrong
     // width is a lowering bug, caught here rather than by every consumer.
     if (e.type.name == "void") {
         if (value || value.ref) {
-            type_mismatch("expression", "no value",
-                          value.type ? value.type.text() : std::string("untyped value"),
-                          fn.function());
+            throw std::logic_error(type_mismatch_message(
+                "expression", "no value",
+                value.type ? value.type.text() : std::string("untyped value"),
+                fn.function()));
         }
     } else if (value.type != ir(e.type)) {
-        type_mismatch("expression", ir(e.type).text(),
-                      value.type ? value.type.text() : std::string("no value"), fn.function());
+        throw std::logic_error(type_mismatch_message(
+            "expression", ir(e.type).text(),
+            value.type ? value.type.text() : std::string("no value"),
+            fn.function()));
     }
     if (resource) {
         fn.store(value, resource->pointer);

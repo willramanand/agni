@@ -4,7 +4,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -246,22 +245,34 @@ std::optional<IrType> NamedBody(IrTypes& types, const Program& program,
   }
   return std::nullopt;
 }
-uint64_t FieldOffset(IrTypes& types, IrType shape,
-                     const std::vector<size_t>& indices) {
+std::optional<uint64_t> FieldOffset(IrTypes& types, IrType shape,
+                                    const std::vector<size_t>& indices) {
   uint64_t offset = 0;
   for (const size_t logical : indices) {
+    if (!shape) {
+      types.fail_null_type();
+      return std::nullopt;
+    }
     const auto* body = types.fields(shape);
     const size_t index = body ? types.physical(shape, logical) : logical;
     if (!body || index >= body->size()) {
-      throw std::logic_error("internal error: IR type mismatch: no field " +
-                             std::to_string(index) + " in " + shape.text());
+      types.fail("internal error: IR type mismatch: no field " +
+                 std::to_string(index) + " in " + shape.text());
+      return std::nullopt;
     }
     uint64_t at = 0;
     for (size_t i = 0; i <= index; ++i) {
       const uint64_t align = types.alignment((*body)[i]);
+      if (types.has_error() || align == 0) {
+        return std::nullopt;
+      }
       at = (at + align - 1) / align * align;
       if (i < index) {
-        at += types.alloc_size((*body)[i]);
+        const uint64_t size = types.alloc_size((*body)[i]);
+        if (types.has_error()) {
+          return std::nullopt;
+        }
+        at += size;
       }
     }
     offset += at;

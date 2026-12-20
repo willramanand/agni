@@ -5,10 +5,10 @@
 // its IR type and every address the type of what it points to; each instruction
 // helper checks its operands, then hands the instruction to a Sink (ir/sink.h),
 // which prints it (TextSink) or builds it. A mismatch is a compiler bug: it
-// throws std::logic_error("internal error: IR type mismatch:
-// ..."), which the driver reports as E9000, so a mistyped module never reaches
-// clang. Checks stay on in every build type: types are interned, so a check is
-// a pointer comparison.
+// records "internal error: IR type mismatch: ..." on the module's IrTypes
+// (first error wins) and suppresses further emission, so a mistyped module
+// never reaches clang. Checks stay on in every build type: types are interned,
+// so a check is a pointer comparison.
 #include <array>
 #include <cstdint>
 #include <functional>
@@ -69,14 +69,10 @@ class IrType {
  public:
   IrType() = default;
   explicit IrType(const IrTypeNode* node) : node(node) {}
-  // A default (null) type is a lowering bug: both accessors throw the
-  // type-mismatch internal error rather than crash.
-  const IrTypeNode* operator->() const {
-    if (!node) {
-      null_type();
-    }
-    return node;
-  }
+  // A default (null) type is a lowering bug: checked IR APIs record the
+  // type-mismatch internal error on IrTypes; direct access falls back to a
+  // harmless Void sentinel node instead of dereferencing null.
+  const IrTypeNode* operator->() const { return node ? node : null_node(); }
   bool operator==(IrType other) const { return node == other.node; }
   bool operator!=(IrType other) const { return node != other.node; }
   // An arbitrary but stable order, so types key a std::map (scratch pools).
@@ -88,7 +84,7 @@ class IrType {
   const std::string& text() const;
 
  private:
-  [[noreturn]] static void null_type();
+  static const IrTypeNode* null_node() noexcept;
   const IrTypeNode* node = nullptr;
 };
 
@@ -201,8 +197,19 @@ class IrTypes {
   // the node exists, so it may call named() again, for the same name (returns
   // the node) or for the types of its fields.
   std::function<void(IrType)> on_named;
+  // Sticky internal error state (first error wins).
+  bool has_error() const noexcept { return !internal_error_.empty(); }
+  std::string_view error() const noexcept { return internal_error_; }
+  void fail(std::string message) const {
+    if (internal_error_.empty()) {
+      internal_error_ = std::move(message);
+    }
+  }
+  void fail_null_type() const {
+    fail("internal error: IR type mismatch: use of a null IR type");
+  }
   // Registers the fields of a named struct; registering a different body again
-  // throws.
+  // records an internal error.
   void set_body(IrType named, const std::vector<IrType>& fields);
   // The fields of a literal struct or of a named struct with a body; nullptr
   // otherwise.
@@ -227,7 +234,7 @@ class IrTypes {
   uint64_t alloc_size(IrType type) const;
   uint64_t alignment(IrType type) const;
   // The scalar leaves of a struct in field order (empty structs add none);
-  // arrays throw.
+  // arrays record an internal error and return an empty vector.
   const std::vector<IrLeaf>& leaves(IrType type) const;
   // The IR result type of a Direct value of `type`: `type` itself when its
   // fields are all scalars, else the literal struct of its leaves, so every
@@ -245,6 +252,7 @@ class IrTypes {
   IrType slice_type_, fat_ptr_type_, empty_struct_;
   // integer(bits) for bits <= 128, filled on first use.
   std::array<IrType, 129> small_integers{};
+  mutable std::string internal_error_;
 };
 
 // An operand a Sink produced: an SSA value, a constant, a parameter, an alloca
@@ -463,18 +471,18 @@ struct Init {
   }
 };
 
-// Throws the type-mismatch internal error unless `init` is a valid initializer
-// of a global of `type`: Integer needs an integer type, Floating float or
-// double, Zero any sized type, and a Bytes or Array its length and element
-// type.
-void check_init(const IrTypes& types, IrType type, const Init& init);
+// Records the type-mismatch internal error on `types` and returns false unless
+// `init` is a valid initializer of a global of `type`: Integer needs an integer
+// type, Floating float or double, Zero any sized type, and a Bytes or Array its
+// length and element type.
+bool check_init(const IrTypes& types, IrType type, const Init& init);
 
 // The initializer's spelling as a value of `type`: `5`, `0x3FF0000000000000`,
 // `zeroinitializer`, `c"a\00"`, `[i32 1, i32 2]`. Checks it first (check_init).
 std::string init_text(const IrTypes& types, IrType type, const Init& init);
 // The same spelling without the check, for an initializer check_init already
-// accepted.
-std::string init_spelling(const Init& init);
+// accepted; returns nullopt on an unknown initializer kind.
+std::optional<std::string> init_spelling(const Init& init);
 
 // `<sigil>name`, or `<sigil>"name"` when the name holds a character an unquoted
 // LLVM identifier cannot (a drop helper or a generic instance names its type:
@@ -494,11 +502,15 @@ std::string intrinsic_suffix(IrType type);
 inline const std::string& symbol_of(const Callee& callee) {
   return callee.symbol.empty() ? callee.name : callee.symbol;
 }
-// Throws the type-mismatch internal error.
-[[noreturn]] void type_mismatch(const std::string& op,
-                                const std::string& expected,
-                                const std::string& got,
-                                const std::string& function);
+// Formats the type-mismatch internal error message.
+std::string type_mismatch_message(const std::string& op,
+                                  const std::string& expected,
+                                  const std::string& got,
+                                  const std::string& function);
+// Records the type-mismatch internal error on `types`.
+void type_mismatch(const IrTypes& types, const std::string& op,
+                   const std::string& expected, const std::string& got,
+                   const std::string& function);
 
 class Sink;
 
@@ -509,6 +521,9 @@ class ModuleBuilder {
  public:
   ModuleBuilder(IrTypes& types, Sink& sink) : types(types), sink(sink) {}
   IrTypes& types;
+  bool has_error() const noexcept { return types.has_error(); }
+  std::string_view error() const noexcept { return types.error(); }
+  void fail(std::string message) const { types.fail(std::move(message)); }
   // `define i32 @main()` calling `main`, which takes nothing and returns void
   // or i32 (a void main exits with status 0).
   void entry_point(const Callee& main, const StartupHooks& hooks = {});
@@ -547,17 +562,17 @@ class ModuleBuilder {
   // `%name = type <body>`.
   void define_type(IrType named, IrType body);
   // Records a signature; registering a different one under the same name
-  // throws. Prints nothing: a function is declared by its definition, and the
-  // runtime's by the sink's own preamble.
+  // records an internal error. Prints nothing: a function is declared by its
+  // definition, and the runtime's by the sink's own preamble.
   void declare(const Callee& callee);
   // The registered signature of `name`. On a miss, `resolve` (when set) may
   // supply the signature of a function another CGU defines: it is registered
   // and declared to the sink as an external function (Sink::declare_external).
-  // Otherwise a miss throws.
+  // Otherwise a miss records an internal error and returns a dummy Callee.
   const Callee& callee(const std::string& name);
   // Registers `callee` (a function another CGU defines) and declares it to the
   // sink as an external function, once; registering a different one under the
-  // same name throws.
+  // same name records an internal error.
   const Callee& external(const Callee& callee);
   std::function<std::optional<Callee>(const std::string&)> resolve;
   // Function attributes every definition of this module carries, entry points
@@ -576,6 +591,7 @@ class ModuleBuilder {
   IrCounts counted;
   Sink& sink;
   std::unordered_map<std::string, Callee, StringHash, std::equal_to<>> callees;
+  Callee invalid_callee_{};
   const Callee* memcpy_callee = nullptr;
   const Callee* memset_callee = nullptr;
 };
@@ -668,6 +684,9 @@ class FunctionBuilder {
  public:
   FunctionBuilder(IrTypes& types, ModuleBuilder& module)
       : types(types), module(module), sink(module.sink) {}
+  bool has_error() const noexcept { return types.has_error(); }
+  std::string_view error() const noexcept { return types.error(); }
+  void fail(std::string message) const { types.fail(std::move(message)); }
 
   // Writes `define <linkage> R @name(<params>) <attributes> {` for the
   // registered signature `callee` (R is its result; an sret signature gets `ptr
@@ -850,10 +869,9 @@ class FunctionBuilder {
   std::optional<Value> call_through(const Callee& callee, const Value* target,
                                     const std::vector<Arg>& arguments,
                                     const Addr* sret);
-  [[noreturn]] void mismatch(const std::string& op, IrType expected,
-                             IrType got) const;
-  [[noreturn]] void mismatch(const std::string& op, const std::string& expected,
-                             IrType got) const;
+  void mismatch(const std::string& op, IrType expected, IrType got) const;
+  void mismatch(const std::string& op, const std::string& expected,
+                IrType got) const;
   // The sink, for one instruction line (counted, ModuleBuilder::counts).
   Sink& emit() {
     ++module.counted.instructions;
@@ -863,7 +881,7 @@ class FunctionBuilder {
   Ref gep(IrType source, Ref base,
           const std::vector<std::pair<IrType, Ref>>& indices, bool inbounds);
   // `op` is a literal, so a passing check builds no text.
-  void expect(const char* op, IrType expected, IrType got) const;
+  bool expect(const char* op, IrType expected, IrType got) const;
   IrTypes& types;
   ModuleBuilder& module;
   Sink& sink;

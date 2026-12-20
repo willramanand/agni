@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <optional>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -204,7 +205,11 @@ uint64_t OffsetPath(const Program& program, const Unit& unit, const Type& root,
   if (std::none_of(parents.begin(), parents.end(), [&](const Type& t) {
         return CUnionType(program, t) || bitfield_record(t);
       })) {
-    return lowering::FieldOffset(types, *laid, indices);
+    const auto field_offset = lowering::FieldOffset(types, *laid, indices);
+    if (!field_offset) {
+      throw std::logic_error(std::string(types.error()));
+    }
+    return *field_offset;
   }
   // H3.1b3: a `c union` member sits at offset 0; the other steps add their
   // struct offset.
@@ -231,7 +236,11 @@ uint64_t OffsetPath(const Program& program, const Unit& unit, const Type& root,
     }
     std::set<std::string> step_open;
     const auto parent = CheckedIrShape(types, program, parents[i], step_open);
-    offset += lowering::FieldOffset(types, *parent, {indices[i]});
+    const auto step_offset = lowering::FieldOffset(types, *parent, {indices[i]});
+    if (!step_offset) {
+      throw std::logic_error(std::string(types.error()));
+    }
+    offset += *step_offset;
   }
   return offset;
 }

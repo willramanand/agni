@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cctype>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -86,8 +85,9 @@ std::string TextSink::take_code() {
 }
 const std::string& TextSink::spelling(Ref ref) const {
   if (!ref) {
-    throw std::logic_error(
-        "internal error: IR type mismatch: use of a null IR value");
+    types.fail("internal error: IR type mismatch: use of a null IR value");
+    static const std::string kNullSpelling{};
+    return kNullSpelling;
   }
   return *static_cast<const std::string*>(ref.p);
 }
@@ -121,8 +121,13 @@ void TextSink::named_type(IrType named_struct, IrType struct_body) {
 Ref TextSink::global(const std::string& name, const std::string& linkage,
                      IrType type, const Init& init) {
   // ModuleBuilder::global checked the pair.
-  globals << name << " = " << linkage << ' ' << type.text() << ' '
-          << init_spelling(init) << '\n';
+  const auto spelled = init_spelling(init);
+  if (!spelled) {
+    types.fail("internal error: unknown initializer kind");
+    return {};
+  }
+  globals << name << " = " << linkage << ' ' << type.text() << ' ' << *spelled
+          << '\n';
   return named(name);
 }
 Ref TextSink::external_global(const std::string& name, IrType type,
@@ -141,9 +146,14 @@ Ref TextSink::static_storage(const std::string& name, IrType type,
                       : tls == ThreadLocal::general_dynamic ? "thread_local "
                                                             : "";
   if (init) {
+    const auto spelled = init_spelling(*init);
+    if (!spelled) {
+      types.fail("internal error: unknown initializer kind");
+      return {};
+    }
     globals << name << " = hidden " << model
             << (writable ? "global " : "constant ") << type.text() << ' '
-            << init_spelling(*init);
+            << *spelled;
   } else {
     globals << name << " = external hidden " << model << "global "
             << type.text();

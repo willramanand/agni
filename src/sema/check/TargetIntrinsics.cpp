@@ -7,6 +7,7 @@
 #include <optional>
 #include <set>
 #include <ranges>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <unordered_set>
@@ -259,7 +260,11 @@ uint64_t meta_field_offset(const Program& program, const Type& type, size_t fiel
     if (!laid) {
         return 0;
     }
-    return lowering::FieldOffset(types, *laid, {field_index});
+    const auto offset = lowering::FieldOffset(types, *laid, {field_index});
+    if (!offset) {
+        throw std::logic_error(std::string(types.error()));
+    }
+    return *offset;
 }
 std::string const_for_bound_miss(Program& program, const GenericParam& param,
                                  const Type& field_type) {

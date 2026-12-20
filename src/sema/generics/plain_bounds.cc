@@ -252,7 +252,11 @@ bool PlainRule(const Program& program, const Type& t,
   std::vector<std::pair<uint64_t, size_t>> placed;
   placed.reserve(structure.fields.size());
   for (size_t i = 0; i < structure.fields.size(); ++i) {
-    placed.emplace_back(lowering::FieldOffset(types, *whole, {i}), i);
+    const auto field_offset = lowering::FieldOffset(types, *whole, {i});
+    if (!field_offset) {
+      return fail([&] { return std::string(types.error()); });
+    }
+    placed.emplace_back(*field_offset, i);
   }
   std::sort(placed.begin(), placed.end());
   uint64_t end = 0;

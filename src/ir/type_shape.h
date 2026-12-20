@@ -37,9 +37,10 @@ std::optional<IrType> NamedBody(IrTypes& types, const Program& program,
                                 std::string_view name, const NamedShape& field,
                                 std::vector<IrType>* union_members = nullptr);
 // The byte offset of the field reached by `indices` (one struct field index per
-// level) inside the laid-out struct `shape` (offset_of, D669).
-uint64_t FieldOffset(IrTypes& types, IrType shape,
-                     const std::vector<size_t>& indices);
+// level) inside the laid-out struct `shape` (offset_of, D669); nullopt on an
+// invalid field index (recorded on `types`).
+std::optional<uint64_t> FieldOffset(IrTypes& types, IrType shape,
+                                    const std::vector<size_t>& indices);
 }  // namespace crux::lowering
 
 #endif  // AGNI_SRC_IR_TYPE_SHAPE_H_
