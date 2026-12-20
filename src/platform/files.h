@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -54,6 +55,8 @@ void InternalRaceHook(const char* name);
 std::string ReadWholeFile(const std::filesystem::path& path,
                           size_t limit = size_t{256} * 1024 * 1024);
 bool SamePath(const std::filesystem::path& a, const std::filesystem::path& b);
+[[nodiscard]] std::expected<void, std::string> TryWriteWholeFile(
+    const std::filesystem::path& path, std::string_view text);
 void WriteWholeFile(const std::filesystem::path& path, std::string_view text);
 // Writes a sibling staging file and renames it over `path`: readers see old or
 // new, never partial.
@@ -61,6 +64,9 @@ void ReplaceFileContents(const std::filesystem::path& path,
                          const std::string& text);
 // Renames a fully written staging file over `destination` (same
 // directory/volume).
+[[nodiscard]] std::expected<void, std::string> TryPublishFile(
+    const std::filesystem::path& staged,
+    const std::filesystem::path& destination);
 void PublishFile(const std::filesystem::path& staged,
                  const std::filesystem::path& destination);
 // Creates `staged` exclusively (never following a link: a leftover
@@ -83,6 +89,9 @@ bool RemoveTreeOrWarn(const std::filesystem::path& path);
 // checkout
 // (`.agni/compiler/...`, `.agni/build/...`) before anything is removed, written
 // or read there.
+[[nodiscard]] std::expected<void, std::string> TryRequireNoLinks(
+    const std::filesystem::path& base, const std::filesystem::path& relative,
+    std::string_view what);
 void RequireNoLinks(const std::filesystem::path& base,
                     const std::filesystem::path& relative,
                     std::string_view what);

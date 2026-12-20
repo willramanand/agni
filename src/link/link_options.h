@@ -2,6 +2,7 @@
 #define AGNI_SRC_LINK_LINK_OPTIONS_H_
 
 #include <cstddef>
+#include <expected>
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -12,7 +13,8 @@ namespace crux {
 // H1.5 (D82): the link arguments `--sanitize=<set>` appends (`address`,
 // `fuzzer`, `address,fuzzer`; empty: that set's runtime was not captured on
 // this host).
-std::vector<std::string> SanitizerLinkArguments(std::string_view set);
+[[nodiscard]] std::expected<std::vector<std::string>, std::string>
+SanitizerLinkArguments(std::string_view set);
 // R10.3 / Phase 4B: link tuning per optimization level. At -O0 (dev) and -O1
 // (fast dev release), disables ICF (/OPT:NOICF on Windows, --icf=none on Linux)
 // when the base link line enables it, keeping /OPT:REF / --gc-sections enabled;

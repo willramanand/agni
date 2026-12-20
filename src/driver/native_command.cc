@@ -79,7 +79,10 @@ void NativeCommandPlan::AddCommonOptions(
     // H1.5 (D82): the runtime libs the driver's -fsanitize=<set> line would
     // add.
     const auto extra = SanitizerLinkArguments(file_request.sanitize);
-    link_extra.insert(link_extra.end(), extra.begin(), extra.end());
+    if (!extra) {
+      throw std::runtime_error(extra.error());
+    }
+    link_extra.insert(link_extra.end(), extra->begin(), extra->end());
   }
   // R6a.8 (D988): validated bare names -> `name.lib` / `-lname`, resolved by
   // the linker's own SDK / toolchain search paths only.
@@ -250,7 +253,7 @@ NativeCommand NativeCommandPlan::Prepare(
   // lock). H1.1: a debug build on Windows links its CodeView into
   // `<output>.pdb` (ELF keeps DWARF in the executable). H1.3 makes the PDB a
   // recorded product (D76).
-  auto link_args =
+  auto link_cmd =
       file_request.library_kind == "static"
           ? ArchiveCommand(link_inputs, staged_output.path,
                            staging.path / "link.rsp")
@@ -260,6 +263,10 @@ NativeCommand NativeCommandPlan::Prepare(
                               staging.path / "link.rsp", link_extra)
           : LinkCommand(link_inputs, staged_output.path,
                         staging.path / "link.rsp", link_extra);
+  if (!link_cmd) {
+    throw std::runtime_error(link_cmd.error());
+  }
+  auto link_args = std::move(*link_cmd);
   // Test-only (vendor-cruxc-link ctest): AGNI_INTERNAL_LINK_LINE=<file> records
   // the link arguments, one per line.
   if (const auto line_file = EnvironmentValue("AGNI_INTERNAL_LINK_LINE")) {

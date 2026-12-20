@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <expected>
 #include <filesystem>
 #include <iterator>
 #include <stdexcept>
@@ -64,7 +65,8 @@ bool LinkIncrementalDisabledByEnv() {
   return !value.empty() && value != "0";
 }
 }  // namespace link_internal
-std::vector<std::string> SanitizerLinkArguments(std::string_view set) {
+std::expected<std::vector<std::string>, std::string> SanitizerLinkArguments(
+    std::string_view set) {
   static const char* const kAddress[] = {CRUX_LINK_ASAN_ARGUMENTS nullptr};
   static const char* const kFuzzer[] = {CRUX_LINK_FUZZER_ARGUMENTS nullptr};
   static const char* const kBoth[] = {CRUX_LINK_ASAN_FUZZER_ARGUMENTS nullptr};
@@ -78,7 +80,7 @@ std::vector<std::string> SanitizerLinkArguments(std::string_view set) {
   for (const auto* const* at = captured; at && *at; ++at) {
     auto resolved = native_tools::sanitizer_argument(*at);
     if (!resolved) {
-      throw std::runtime_error("missing compiler-rt for selected AGNI_CLANG");
+      return std::unexpected("missing compiler-rt for selected AGNI_CLANG");
     }
     arguments.push_back(std::move(*resolved));
   }

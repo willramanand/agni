@@ -2,6 +2,7 @@
 #define AGNI_SRC_LINK_RESPONSE_FILE_H_
 
 #include <cstddef>
+#include <expected>
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -20,9 +21,9 @@ std::string ResponseFileArgument(std::string_view argument);
 
 // The joined line, or linker + `@response_file` when it is over
 // LinkResponseThreshold().
-std::vector<std::string> WithResponseFile(
-    std::vector<std::string> arguments,
-    const std::filesystem::path& response_file);
+[[nodiscard]] std::expected<std::vector<std::string>, std::string>
+WithResponseFile(std::vector<std::string> arguments,
+                 const std::filesystem::path& response_file);
 
 }  // namespace crux
 

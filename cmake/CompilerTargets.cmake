@@ -71,7 +71,7 @@ add_library(agni_platform STATIC src/platform/file_stat.cc
   src/platform/crash.cc src/platform/fault_line.cc src/platform/o1_pipeline.cc)
 target_include_directories(agni_platform PUBLIC src)
 target_link_libraries(agni_platform PUBLIC Threads::Threads ${CMAKE_DL_LIBS})
-target_compile_features(agni_platform PRIVATE cxx_std_23)
+target_compile_features(agni_platform PUBLIC cxx_std_23)
 set_target_properties(agni_platform PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_compile_options(agni_platform PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 
@@ -445,7 +445,7 @@ add_library(agni_link STATIC
   src/link/vendor_notices.cc
   src/link/windows_ctor.cc)
 target_link_libraries(agni_link PUBLIC crux_frontend)
-target_compile_features(agni_link PRIVATE cxx_std_23)
+target_compile_features(agni_link PUBLIC cxx_std_23)
 set_target_properties(agni_link PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_compile_options(agni_link PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 

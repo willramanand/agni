@@ -94,8 +94,10 @@ void emit_link_run(const crux::LlvmApi& api, bool optimize) {
     const std::filesystem::path program = directory / ("main-" + level + executable_suffix);
     std::filesystem::remove(program);
     crux::WriteWholeFile(object, emitted.object);
-    const int linked = crux::RunProcess(
-        crux::LinkCommand({object.string()}, program, directory / ("link-" + level + ".rsp")));
+    const auto link_cmd =
+        crux::LinkCommand({object.string()}, program, directory / ("link-" + level + ".rsp"));
+    require(link_cmd.has_value(), link_cmd ? "" : link_cmd.error());
+    const int linked = crux::RunProcess(*link_cmd);
     require(linked == 0, level + " link exit " + std::to_string(linked));
     const int status = crux::RunProcess({program.string()});
     require(status == 42, level + " program exit " + std::to_string(status) + ", want 42");
@@ -256,7 +258,9 @@ int main(int argc, char** argv) {
             return std::string_view(a) == "--icf=safe";
         });
         for (const std::string_view set : {"", "bogus", "address", "fuzzer", "thread"}) {
-            const auto extra = crux::SanitizerLinkArguments(set);
+            const auto extra_res = crux::SanitizerLinkArguments(set);
+            require(extra_res.has_value(), extra_res ? "" : extra_res.error());
+            const auto& extra = *extra_res;
             const bool icf_none = std::ranges::find(extra, "--icf=none") != extra.end();
             const bool runtime =
                 std::ranges::any_of(extra, [](const std::string& a) { return a != "--icf=none"; });

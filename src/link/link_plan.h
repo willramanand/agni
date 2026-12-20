@@ -1,6 +1,7 @@
 #ifndef AGNI_SRC_LINK_LINK_PLAN_H_
 #define AGNI_SRC_LINK_LINK_PLAN_H_
 
+#include <expected>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -20,7 +21,7 @@ namespace crux {
 // its private, link-checked staging directory, written under the output lock.
 // `extra` is appended after the captured arguments (H1.1: the debug link
 // options).
-std::vector<std::string> LinkCommand(
+[[nodiscard]] std::expected<std::vector<std::string>, std::string> LinkCommand(
     const std::vector<std::string>& objects,
     const std::filesystem::path& output,
     const std::filesystem::path& response_file,
@@ -30,20 +31,20 @@ std::vector<std::string> LinkCommand(
 // `/IMPLIB:`; Linux: `-shared`). Unavailable (not captured on this host) when
 // SharedLinkAvailable() is false.
 bool SharedLinkAvailable();
-std::vector<std::string> SharedLinkCommand(
-    const std::vector<std::string>& objects,
-    const std::filesystem::path& output,
-    const std::filesystem::path& response_file,
-    const std::vector<std::string>& extra = {});
+[[nodiscard]] std::expected<std::vector<std::string>, std::string>
+SharedLinkCommand(const std::vector<std::string>& objects,
+                  const std::filesystem::path& output,
+                  const std::filesystem::path& response_file,
+                  const std::vector<std::string>& extra = {});
 // RF2.a1: a static library of `members` (objects + archives, archive members
 // flattened): `lld-link /lib` on Windows, `llvm-ar qcsDL` on Linux;
 // deterministic bytes. The output must not exist (llvm-ar appends). Unavailable
 // when ArchiveAvailable() is false.
 bool ArchiveAvailable();
-std::vector<std::string> ArchiveCommand(
-    const std::vector<std::string>& members,
-    const std::filesystem::path& output,
-    const std::filesystem::path& response_file);
+[[nodiscard]] std::expected<std::vector<std::string>, std::string>
+ArchiveCommand(const std::vector<std::string>& members,
+               const std::filesystem::path& output,
+               const std::filesystem::path& response_file);
 
 }  // namespace crux
 

@@ -2,10 +2,10 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <expected>
 #include <filesystem>
 #include <fstream>
 #include <ios>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -66,18 +66,15 @@ std::string_view HostLinkOs() {
 }  // namespace
 
 namespace {
-std::vector<std::string> ExpandLinkLine(const char* const* captured,
-                                        bool shared,
-                                        const std::vector<std::string>& objects,
-                                        const fs::path& output,
-                                        const fs::path& response_file,
-                                        const std::vector<std::string>& extra);
+std::expected<std::vector<std::string>, std::string> ExpandLinkLine(
+    const char* const* captured, bool shared,
+    const std::vector<std::string>& objects, const fs::path& output,
+    const fs::path& response_file, const std::vector<std::string>& extra);
 }  // namespace
 
-std::vector<std::string> LinkCommand(const std::vector<std::string>& objects,
-                                     const fs::path& output,
-                                     const fs::path& response_file,
-                                     const std::vector<std::string>& extra) {
+std::expected<std::vector<std::string>, std::string> LinkCommand(
+    const std::vector<std::string>& objects, const fs::path& output,
+    const fs::path& response_file, const std::vector<std::string>& extra) {
   static const char* const kCaptured[] = {CRUX_LINK_ARGUMENTS nullptr};
   return ExpandLinkLine(kCaptured, false, objects, output, response_file,
                         extra);
@@ -88,7 +85,7 @@ bool SharedLinkAvailable() {
   return kCaptured[0] != nullptr;
 }
 
-std::vector<std::string> SharedLinkCommand(
+std::expected<std::vector<std::string>, std::string> SharedLinkCommand(
     const std::vector<std::string>& objects, const fs::path& output,
     const fs::path& response_file, const std::vector<std::string>& extra) {
   static const char* const kCaptured[] = {CRUX_LINK_SHARED_ARGUMENTS nullptr};
@@ -97,12 +94,12 @@ std::vector<std::string> SharedLinkCommand(
 
 bool ArchiveAvailable() { return !native_tools::archiver().empty(); }
 
-std::vector<std::string> ArchiveCommand(const std::vector<std::string>& members,
-                                        const fs::path& output,
-                                        const fs::path& response_file) {
+std::expected<std::vector<std::string>, std::string> ArchiveCommand(
+    const std::vector<std::string>& members, const fs::path& output,
+    const fs::path& response_file) {
   const auto archiver = native_tools::archiver();
   if (archiver.empty()) {
-    throw std::runtime_error("missing native archiver (lld-link / llvm-ar)");
+    return std::unexpected("missing native archiver (lld-link / llvm-ar)");
   }
   std::vector<std::string> arguments{archiver.string()};
 #ifdef _WIN32
@@ -120,17 +117,15 @@ std::vector<std::string> ArchiveCommand(const std::vector<std::string>& members,
 }
 
 namespace {
-std::vector<std::string> ExpandLinkLine(const char* const* captured,
-                                        bool shared,
-                                        const std::vector<std::string>& objects,
-                                        const fs::path& output,
-                                        const fs::path& response_file,
-                                        const std::vector<std::string>& extra) {
+std::expected<std::vector<std::string>, std::string> ExpandLinkLine(
+    const char* const* captured, bool shared,
+    const std::vector<std::string>& objects, const fs::path& output,
+    const fs::path& response_file, const std::vector<std::string>& extra) {
   const std::string_view input = CRUX_LINK_INPUT_PLACEHOLDER,
                          placeholder = CRUX_LINK_OUTPUT_PLACEHOLDER;
   const auto linker = native_tools::linker();
   if (linker.empty()) {
-    throw std::runtime_error(
+    return std::unexpected(
         "missing linker (set AGNI_LLD to an absolute path)");
   }
   const bool portable = !native_tools::use_captured_sdk();
@@ -329,7 +324,7 @@ std::vector<std::string> ExpandLinkLine(const char* const* captured,
   if (portable) {
     const auto clang = native_tools::clang();
     if (clang.empty()) {
-      throw std::runtime_error(
+      return std::unexpected(
           "missing driver (set AGNI_CLANG to an absolute path)");
     }
     std::vector<std::string> driver{clang.string(),

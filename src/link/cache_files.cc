@@ -3,7 +3,6 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
-#include <exception>
 #include <filesystem>
 #include <string>
 #include <system_error>
@@ -34,14 +33,12 @@ std::string BundleUniqueSuffix() {
 }
 
 bool PublishBundleBestEffort(const fs::path& staged, const fs::path& dest) {
-  try {
-    PublishFile(staged, dest);
+  if (TryPublishFile(staged, dest)) {
     return true;
-  } catch (const std::exception&) {
-    std::error_code ec;
-    fs::remove(staged, ec);
-    return false;
   }
+  std::error_code ec;
+  fs::remove(staged, ec);
+  return false;
 }
 }  // namespace link_internal
 

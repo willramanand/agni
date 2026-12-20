@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <expected>
 #include <filesystem>
 #include <fstream>
 #include <ios>
@@ -470,9 +471,9 @@ Entry InspectEntry(const std::filesystem::path& path) {
 #endif
 }
 }  // namespace
-void RequireNoLinks(const std::filesystem::path& base,
-                    const std::filesystem::path& relative,
-                    std::string_view what) {
+std::expected<void, std::string> TryRequireNoLinks(
+    const std::filesystem::path& base, const std::filesystem::path& relative,
+    std::string_view what) {
   auto at = base;
   for (const auto& component : relative.relative_path()) {
     if (component.empty() || component == ".") {
@@ -481,19 +482,26 @@ void RequireNoLinks(const std::filesystem::path& base,
     at = at.empty() ? component : at / component;
     switch (InspectEntry(at)) {
       case Entry::kMissing:
-        return;
+        return {};
       case Entry::kLink:
-        throw std::runtime_error("refusing to use " + std::string(what) + " " +
-                                 (base / relative).string() + ": " +
-                                 at.string() +
-                                 " is a symbolic link or junction, which could "
-                                 "redirect writes and deletions "
-                                 "outside this directory; remove it (a build "
-                                 "directory is always a real "
-                                 "directory) or choose another location");
+        return std::unexpected("refusing to use " + std::string(what) + " " +
+                               (base / relative).string() + ": " + at.string() +
+                               " is a symbolic link or junction, which could "
+                               "redirect writes and deletions "
+                               "outside this directory; remove it (a build "
+                               "directory is always a real "
+                               "directory) or choose another location");
       case Entry::kPlain:
         break;
     }
+  }
+  return {};
+}
+void RequireNoLinks(const std::filesystem::path& base,
+                    const std::filesystem::path& relative,
+                    std::string_view what) {
+  if (const auto res = TryRequireNoLinks(base, relative, what); !res) {
+    throw std::runtime_error(res.error());
   }
 }
 bool SamePath(const std::filesystem::path& a, const std::filesystem::path& b) {
@@ -511,9 +519,15 @@ bool SamePath(const std::filesystem::path& a, const std::filesystem::path& b) {
   return std::filesystem::weakly_canonical(a) ==
          std::filesystem::weakly_canonical(b);
 }
-void WriteWholeFile(const std::filesystem::path& path, std::string_view text) {
+std::expected<void, std::string> TryWriteWholeFile(
+    const std::filesystem::path& path, std::string_view text) {
   if (!path.parent_path().empty()) {
-    std::filesystem::create_directories(path.parent_path());
+    std::error_code error;
+    std::filesystem::create_directories(path.parent_path(), error);
+    if (error) {
+      return std::unexpected("cannot create parent directory for " +
+                             path.string() + ": " + error.message());
+    }
   }
   std::ofstream out(path, std::ios::binary);
   out << text;
@@ -521,11 +535,18 @@ void WriteWholeFile(const std::filesystem::path& path, std::string_view text) {
   // silently.
   out.close();
   if (!out) {
-    throw std::runtime_error("cannot write " + path.string());
+    return std::unexpected("cannot write " + path.string());
+  }
+  return {};
+}
+void WriteWholeFile(const std::filesystem::path& path, std::string_view text) {
+  if (const auto res = TryWriteWholeFile(path, text); !res) {
+    throw std::runtime_error(res.error());
   }
 }
-void PublishFile(const std::filesystem::path& staged,
-                 const std::filesystem::path& destination) {
+std::expected<void, std::string> TryPublishFile(
+    const std::filesystem::path& staged,
+    const std::filesystem::path& destination) {
   std::error_code error;
   std::filesystem::rename(staged, destination, error);
 #ifdef _WIN32
@@ -543,8 +564,15 @@ void PublishFile(const std::filesystem::path& staged,
   if (error) {
     std::error_code ignored;
     std::filesystem::remove(staged, ignored);
-    throw std::runtime_error("cannot replace " + destination.string() + ": " +
-                             error.message());
+    return std::unexpected("cannot replace " + destination.string() + ": " +
+                           error.message());
+  }
+  return {};
+}
+void PublishFile(const std::filesystem::path& staged,
+                 const std::filesystem::path& destination) {
+  if (const auto res = TryPublishFile(staged, destination); !res) {
+    throw std::runtime_error(res.error());
   }
 }
 void ReplaceFileContents(const std::filesystem::path& path,

@@ -3,6 +3,7 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdlib>
+#include <expected>
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -118,8 +119,8 @@ std::string ResponseFileArgument(std::string_view argument) {
   return quoted;
 }
 
-std::vector<std::string> WithResponseFile(std::vector<std::string> arguments,
-                                          const fs::path& response_file) {
+std::expected<std::vector<std::string>, std::string> WithResponseFile(
+    std::vector<std::string> arguments, const fs::path& response_file) {
   // The joined length as the command line holds it: each argument quoted,
   // space-separated (the response file's newline separators count the same).
   std::string listed;
@@ -132,8 +133,12 @@ std::vector<std::string> WithResponseFile(std::vector<std::string> arguments,
   if (joined <= LinkResponseThreshold()) {
     return arguments;
   }
-  WriteWholeFile(response_file, ResponseFileBytes(listed));
-  return {arguments[0], "@" + response_file.string()};
+  if (const auto written =
+          TryWriteWholeFile(response_file, ResponseFileBytes(listed));
+      !written) {
+    return std::unexpected(written.error());
+  }
+  return std::vector<std::string>{arguments[0], "@" + response_file.string()};
 }
 
 }  // namespace crux
