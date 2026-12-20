@@ -69,6 +69,7 @@
 #include "sema/body/integer_folding.h"
 #include "sema/body/intrinsic_methods.h"
 #include "sema/body/numeric_literals.h"
+#include "sema/body/schedule.h"
 #include "sema/body/worker_context.h"
 #include "sema/check_program.h"
 #include "sema/context.h"
@@ -35238,44 +35239,8 @@ class Phases {
             }
             set_last_body_check_run_stats(BodyCheckRunStats{0, 1, 0, 0, 0, 0});
         } else {
-            struct UnitPrefixCapture {
-                std::vector<Diagnostic> diags;
-                std::vector<Diagnostic> warns;
-                bool stopped = false;
-                bool entered = false;
-            };
             std::vector<UnitPrefixCapture> prefix_captures(program.units.size());
-            std::vector<std::vector<size_t>> batches;
-            if (program.body_summaries) {
-                std::vector<uint8_t> in_order(program.units.size(), 0);
-                for (size_t idx : order) {
-                    in_order[idx] = 1;
-                }
-                std::vector<size_t> level(program.units.size(), 0);
-                size_t max_level = 0;
-                for (size_t idx : order) {
-                    size_t lvl = 0;
-                    const auto& u = *program.units[idx];
-                    for (const auto& [_, dep] : u.imports) {
-                        if (dep != idx && dep < in_order.size() && in_order[dep]) {
-                            lvl = std::max(lvl, level[dep] + 1);
-                        }
-                    }
-                    for (const auto& [_, sym] : u.imported_symbols) {
-                        if (sym.unit != idx && sym.unit < in_order.size() && in_order[sym.unit]) {
-                            lvl = std::max(lvl, level[sym.unit] + 1);
-                        }
-                    }
-                    level[idx] = lvl;
-                    max_level = std::max(max_level, lvl);
-                }
-                batches.resize(max_level + 1);
-                for (size_t idx : order) {
-                    batches[level[idx]].push_back(idx);
-                }
-            } else {
-                batches.push_back(order);
-            }
+            const auto batches = PlanBodyBatches(program, order);
 
             BodyCheckRunStats total_stats;
             int32_t initial_base_symbol = 1 << 16;
@@ -35300,20 +35265,7 @@ class Phases {
                         prefix_captures[index].stopped = true;
                         any_prefix_stopped = true;
                     }
-                    if (unit.source->diagnostics.size() > diag_start) {
-                        prefix_captures[index].diags.assign(
-                            std::make_move_iterator(unit.source->diagnostics.begin() +
-                                                    static_cast<std::ptrdiff_t>(diag_start)),
-                            std::make_move_iterator(unit.source->diagnostics.end()));
-                        unit.source->diagnostics.resize(diag_start);
-                    }
-                    if (unit.source->warnings.size() > warn_start) {
-                        prefix_captures[index].warns.assign(
-                            std::make_move_iterator(unit.source->warnings.begin() +
-                                                    static_cast<std::ptrdiff_t>(warn_start)),
-                            std::make_move_iterator(unit.source->warnings.end()));
-                        unit.source->warnings.resize(warn_start);
-                    }
+                    prefix_captures[index].Detach(*unit.source, diag_start, warn_start);
                     if (any_prefix_stopped) {
                         break;
                     }
@@ -35582,12 +35534,7 @@ class Phases {
                         program.body_summaries->current = index;
                     }
                     const size_t unit_diag_start = unit.source->diagnostics.size();
-                    for (auto& d : prefix_captures[index].diags) {
-                        unit.source->diagnostics.push_back(std::move(d));
-                    }
-                    for (auto& w : prefix_captures[index].warns) {
-                        unit.source->warnings.push_back(std::move(w));
-                    }
+                    prefix_captures[index].Restore(*unit.source);
                     adopt_failures(*unit.source, unit_diag_start);
                     if (prefix_captures[index].stopped) {
                         set_last_body_check_run_stats(total_stats);

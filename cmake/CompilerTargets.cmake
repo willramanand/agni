@@ -145,6 +145,7 @@ target_sources(crux_frontend PRIVATE src/sema/passes/conformance_declarations.cc
 target_sources(crux_frontend PRIVATE src/model/body_effects.cc)
 target_sources(crux_frontend PRIVATE src/sema/effects/record.cc)
 target_sources(crux_frontend PRIVATE src/sema/effects/replay.cc src/sema/effects/decode.cc)
+target_sources(crux_frontend PRIVATE src/sema/body/schedule.cc)
 target_include_directories(crux_frontend PUBLIC src "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_include_directories(crux_frontend SYSTEM PRIVATE third_party/tomlplusplus)
 target_compile_options(crux_frontend PRIVATE -Wall -Wextra -Wconversion -Wshadow)

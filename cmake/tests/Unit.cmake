@@ -338,6 +338,12 @@ add_test(NAME body-prefix-parallel COMMAND agni-body-prefix-tests)
 set_tests_properties(body-prefix-parallel PROPERTIES
     ENVIRONMENT "AGNI_FRONTEND_THREADS=2;AGNI_PARALLEL_BODIES=on" LABELS fast)
 
+add_executable(agni-body-schedule-tests tests/sema/body_schedule_test.cc)
+target_link_libraries(agni-body-schedule-tests PRIVATE crux_frontend)
+target_compile_options(agni-body-schedule-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME body-schedule COMMAND agni-body-schedule-tests)
+set_tests_properties(body-schedule PROPERTIES LABELS fast)
+
 add_library(agni_x64_fixtures OBJECT tests/backend/x64/object_fixtures_test.cc)
 target_link_libraries(agni_x64_fixtures PRIVATE agni_fast_x64)
 target_compile_options(agni_x64_fixtures PRIVATE -Wall -Wextra -Wconversion -Wshadow)
