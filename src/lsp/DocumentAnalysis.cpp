@@ -26,6 +26,7 @@
 #include "base/cancellation.h"
 #include "borrow/check.h"
 #include "diagnostics/diagnostic.h"
+#include "diagnostics/recovery.h"
 #include "diagnostics/stop.h"
 #include "doc/check.h"
 #include "lint/lint.h"
@@ -96,7 +97,10 @@ void HoldFor(long millis) {
   const auto deadline =
       std::chrono::steady_clock::now() + std::chrono::milliseconds(millis);
   while (std::chrono::steady_clock::now() < deadline) {
-    PollCancellation();
+    if (PollCancellationNonThrowing()) {
+      RecordThreadCancelled();
+      return;
+    }
     std::this_thread::sleep_for(std::chrono::milliseconds(1));
   }
 }
@@ -106,7 +110,7 @@ std::string PathBytes(const fs::path& path) {
   return {text.begin(), text.end()};
 }
 
-enum class Recheck { kRefused, kRerun, kComplete, kStopped };
+enum class Recheck { kRefused, kRerun, kComplete, kStopped, kCancelled };
 
 // The root recheck (D241): when the rules allow, `base`'s program takes the new
 // root `module` in place of its units[0] and checks only that unit. Refused:
@@ -190,11 +194,37 @@ Recheck Recheck(Analysis& result, Analysis& base, Module& module,
     return Recheck::kRerun;
   };
   bool stopped = false, needs_full = false;
+  auto cancel_recheck = [&]() {
+    base.reusable = true;
+    return Recheck::kCancelled;
+  };
+  auto bail_after_step = [&]() -> std::optional<enum Recheck> {
+    if (!HasThreadBail()) {
+      return std::nullopt;
+    }
+    if (CurrentThreadBail() == ThreadBailKind::kCancelled) {
+      return cancel_recheck();
+    }
+    ClearThreadBail();
+    return again("stopped");
+  };
+#if defined(__cpp_exceptions)
+  // Wave R6g-final: auto-eliminated under -fno-exceptions
   try {
+#endif
     forget_root_checking(program);
+    if (auto bailed = bail_after_step()) {
+      return *bailed;
+    }
     std::vector<Span> inactive;
     prepare_root(source, module, context.plan.get(), build, inactive);
+    if (auto bailed = bail_after_step()) {
+      return *bailed;
+    }
     install_root(program, source, std::move(module), std::move(inactive));
+    if (auto bailed = bail_after_step()) {
+      return *bailed;
+    }
     if (!RefuseStdOnly(*program.units[0])) {
       return again("stopped");
     }
@@ -224,24 +254,52 @@ Recheck Recheck(Analysis& result, Analysis& base, Module& module,
     if (auto observer = RecheckHold(source.path, result.index.probing)) {
       hold_observer.emplace(std::move(observer));
     }
+#if defined(__cpp_exceptions)
+    // Wave R6g-final: auto-eliminated under -fno-exceptions
     try {
+#endif
       recheck_root(program, false, needs_full);
-      if (syntax_failed) {
+      if (CurrentThreadBail() == ThreadBailKind::kCancelled) {
+        return cancel_recheck();
+      }
+      if (HasThreadBail()) {
+        ClearThreadBail();
+        stopped = true;
+      } else if (syntax_failed) {
         stopped = true;  // an incomplete file is never borrow-checked (D227)
       } else if (!result.index.probing) {  // probes skip the borrow check (D259)
         uint64_t borrow_work = 0;
-        check_borrows(program, borrow_work, true, &result.facts);
-        check_editor_suspensions(program);
+        if (!TryCheckBorrows(program, borrow_work, true, &result.facts)) {
+          if (CurrentThreadBail() == ThreadBailKind::kCancelled) {
+            return cancel_recheck();
+          }
+          ClearThreadBail();
+          stopped = true;
+        } else {
+          check_editor_suspensions(program);
+          if (CurrentThreadBail() == ThreadBailKind::kCancelled) {
+            return cancel_recheck();
+          }
+          if (HasThreadBail()) {
+            ClearThreadBail();
+            stopped = true;
+          }
+        }
       }
+#if defined(__cpp_exceptions)
     } catch (const Stop&) {
+      ClearThreadBail();
       stopped = true;
     }
   } catch (const AnalysisCancelled&) {
+    RecordThreadCancelled();
     base.reusable = true;
-    throw;
+    return Recheck::kCancelled;
   } catch (const Stop&) {
+    ClearThreadBail();
     return again("stopped");
   }
+#endif
   if (needs_full) {
     return again("shape");  // D242
   }
@@ -295,7 +353,11 @@ std::shared_ptr<Analysis> AnalyzeOnce(
   auto& source = *result->source;
   std::optional<PackageSpellingScope>
       spelling;  // bound for the checker's detail strings
+#if defined(__cpp_exceptions)
+  // Wave R6g-final: auto-eliminated under -fno-exceptions
   try {
+#endif
+    bool analysis_stopped = false;
     if (!source.try_validate()) {
       result->complete = false;
       return result;
@@ -343,6 +405,11 @@ std::shared_ptr<Analysis> AnalyzeOnce(
         base ? Recheck(*result, *base, module, context, build, overlays,
                        syntax_failed, trust_disk, rerun)
              : Recheck::kRefused;
+    if (outcome == Recheck::kCancelled ||
+        CurrentThreadBail() == ThreadBailKind::kCancelled) {
+      RecordThreadCancelled();
+      return nullptr;
+    }
     if (outcome == Recheck::kRerun) {
       return nullptr;
     }
@@ -354,33 +421,67 @@ std::shared_ptr<Analysis> AnalyzeOnce(
       result->program.emplace(LoadProgram(source, std::move(module),
                                           context.root, context.plan.get(),
                                           build, overlays));
-      auto& program = *result->program;
-      result->depends_on_everything = false;
-      for (const auto& unit : program.units) {
-        result->inputs.insert(PathKey(unit->source->path));
+      if (CurrentThreadBail() == ThreadBailKind::kCancelled) {
+        return nullptr;
       }
-      result->units_checked = program.units.size();
-      result->origins =
-          unit_origins(program, overlays);  // right after the reads
-      program.resolutions = &result->index;
-      check(program, false);
-      if (syntax_failed) {
-        result->complete =
-            false;  // an incomplete file is never borrow-checked (D227)
+      if (HasThreadBail()) {
+        ClearThreadBail();
+        result->complete = false;
+        analysis_stopped = true;
       } else {
-        if (!probing) {              // probes skip the borrow check (D259)
-          uint64_t borrow_work = 0;  // the editor reports no timings
-          check_borrows(program, borrow_work, false, &result->facts);
-          check_editor_suspensions(program);
+        auto& program = *result->program;
+        result->depends_on_everything = false;
+        for (const auto& unit : program.units) {
+          result->inputs.insert(PathKey(unit->source->path));
         }
-        result->complete = true;
+        result->units_checked = program.units.size();
+        result->origins =
+            unit_origins(program, overlays);  // right after the reads
+        program.resolutions = &result->index;
+        check(program, false);
+        if (CurrentThreadBail() == ThreadBailKind::kCancelled) {
+          return nullptr;
+        }
+        if (HasThreadBail()) {
+          ClearThreadBail();
+          result->complete = false;
+          analysis_stopped = true;
+        } else if (syntax_failed) {
+          result->complete =
+              false;  // an incomplete file is never borrow-checked (D227)
+        } else {
+          if (!probing) {              // probes skip the borrow check (D259)
+            uint64_t borrow_work = 0;  // the editor reports no timings
+            if (!TryCheckBorrows(program, borrow_work, false, &result->facts)) {
+              if (CurrentThreadBail() == ThreadBailKind::kCancelled) {
+                return nullptr;
+              }
+              ClearThreadBail();
+              result->complete = false;
+              analysis_stopped = true;
+            } else {
+              check_editor_suspensions(program);
+              if (CurrentThreadBail() == ThreadBailKind::kCancelled) {
+                return nullptr;
+              }
+              if (HasThreadBail()) {
+                ClearThreadBail();
+                result->complete = false;
+                analysis_stopped = true;
+              }
+            }
+          }
+          if (!analysis_stopped) {
+            result->complete = true;
+          }
+        }
       }
     }
     // D347: the open file's doc checks (`agni check --doc-check`) as warnings,
     // once the program checked clean; W0700 (missing docs) stays a CI lint, not
     // an as-you-type one.
-    if (!probing && result->complete && source.diagnostics.empty() &&
-        result->program) {
+    if (!analysis_stopped && !probing && result->complete &&
+        source.diagnostics.empty() && result->program) {
       // D-C219: lints of the open file (W0920 counting `for`, with a quick
       // fix).
       auto lints = try_lint_with_policy(*result->program, &source, false,
@@ -404,12 +505,16 @@ std::shared_ptr<Analysis> AnalyzeOnce(
         }
       }
     }
+#if defined(__cpp_exceptions)
   } catch (const Stop&) {
+    ClearThreadBail();
     result->complete =
         false;  // first error already recorded in source.diagnostics
   } catch (const AnalysisCancelled&) {
-    throw;  // superseded (D212): the worker drops it
+    RecordThreadCancelled();
+    return nullptr;  // superseded (D212): the worker drops it
   }
+#endif
   if (!probing && result->program && !result->program->units.empty() &&
       result->program->structures) {
     index_declarations(*result->program, 0, result->index);
@@ -499,17 +604,34 @@ std::shared_ptr<Analysis> Analyze(const fs::path& path, const std::string& text,
                                   const std::shared_ptr<Analysis>& base,
                                   std::optional<size_t> focus, bool trust_disk,
                                   bool test_build) {
-  PollCancellation();  // superseded before it started
+  ClearThreadBail();
+  if (PollCancellationNonThrowing()) {  // superseded before it started
+    RecordThreadCancelled();
+    return nullptr;
+  }
   StallForTests(path, probing);
+  if (CurrentThreadBail() == ThreadBailKind::kCancelled) {
+    return nullptr;
+  }
   std::string rerun;
   auto result = AnalyzeOnce(path, text, version, overlays, target, probing,
                             base.get(), focus, trust_disk, test_build, rerun);
+  if (CurrentThreadBail() == ThreadBailKind::kCancelled) {
+    return nullptr;
+  }
   if (!result) {
     result = AnalyzeOnce(path, text, version, overlays, target, probing,
                          nullptr, focus, false, test_build, rerun);
-    result->fallback = rerun;
+    if (CurrentThreadBail() == ThreadBailKind::kCancelled) {
+      return nullptr;
+    }
+    if (result) {
+      result->fallback = rerun;
+    }
   }
-  result->interned_type_name_bytes = interned_type_name_bytes();
+  if (result) {
+    result->interned_type_name_bytes = interned_type_name_bytes();
+  }
   return result;
 }
 

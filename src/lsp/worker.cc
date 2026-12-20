@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "base/cancellation.h"
+#include "diagnostics/recovery.h"
 #include "lsp/documents.h"
 #include "lsp/workspace.h"
 #include "stack.hpp"
@@ -61,18 +62,37 @@ void AnalysisWorker::Loop() {
     }
     AnalysisDone result;
     result.ticket = job->ticket;
-    try {
+    ClearThreadBail();
+    {
       const CancellationScope cancellation(job->cancel.get());
-      if (job->workspace) {
-        result.workspace = BuildWorkspace(*job->workspace);
-      } else {
-        result.analysis =
-            Analyze(job->path, *job->text, job->version, *job->overlays,
-                    *job->target, job->probing, job->base, job->focus,
-                    job->trust_disk, job->test_build);
+#if defined(__cpp_exceptions)
+      // Wave R6g-final: auto-eliminated under -fno-exceptions
+      try {
+#endif
+        if (job->workspace) {
+          result.workspace = BuildWorkspace(*job->workspace);
+        } else {
+          result.analysis =
+              Analyze(job->path, *job->text, job->version, *job->overlays,
+                      *job->target, job->probing, job->base, job->focus,
+                      job->trust_disk, job->test_build);
+        }
+        if (CurrentThreadBail() == ThreadBailKind::kCancelled) {
+          result.cancelled = true;
+          result.analysis.reset();
+          result.workspace.reset();
+          ClearThreadBail();
+        } else if (HasThreadBail()) {
+          ClearThreadBail();
+        }
+#if defined(__cpp_exceptions)
+      } catch (const AnalysisCancelled&) {
+        ClearThreadBail();
+        result.cancelled = true;
+        result.analysis.reset();
+        result.workspace.reset();
       }
-    } catch (const AnalysisCancelled&) {
-      result.cancelled = true;
+#endif
     }
     job.reset();  // the snapshots die here, not on the main thread's watch
     {

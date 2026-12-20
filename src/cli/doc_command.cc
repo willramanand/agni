@@ -24,6 +24,7 @@
 #include "cli/project_build.h"
 #include "cli/project_options.h"
 #include "cli/project_report.h"
+#include "diagnostics/recovery.h"
 #include "diagnostics/stop.h"
 #include "doc/check.h"
 #include "model/module.h"
@@ -102,9 +103,18 @@ std::expected<bool, project::Error> EmitConventionViolations(
   }
   const std::string& plan_text = *plan_text_res;
   std::vector<crux::Diagnostic> findings;
-  // Wave R6f: remove once LoadProgram/check/check_borrows/CheckConventions
-  // eliminate Stop
+  crux::ClearThreadBail();
+  const auto bail_error = []() {
+    const bool cancelled =
+        crux::CurrentThreadBail() == crux::ThreadBailKind::kCancelled;
+    crux::ClearThreadBail();
+    return std::unexpected(project::Error(
+        "PKG0002", cancelled ? "compilation cancelled" : "compilation stopped"));
+  };
+#if defined(__cpp_exceptions)
+  // Wave R6g-final: auto-eliminated under -fno-exceptions
   try {
+#endif
     crux::Source src{entry_pkg.entry.string(), read.text, {}};
     if (!src.try_validate()) {
       return std::unexpected(project::Error("PKG0002", "compilation stopped"));
@@ -121,13 +131,27 @@ std::expected<bool, project::Error> EmitConventionViolations(
     auto prog =
         crux::LoadProgram(src, std::move(mod), entry_pkg.entry.parent_path(),
                           sp.get(), build.selected);
+    if (crux::HasThreadBail()) {
+      return bail_error();
+    }
     crux::check(prog, false);
+    if (crux::HasThreadBail()) {
+      return bail_error();
+    }
     uint64_t borrow_work = 0;
-    crux::check_borrows(prog, borrow_work);
+    if (!crux::TryCheckBorrows(prog, borrow_work) || crux::HasThreadBail()) {
+      return bail_error();
+    }
     findings = crux::doc::CheckConventions(prog);
+    if (crux::HasThreadBail()) {
+      return bail_error();
+    }
+#if defined(__cpp_exceptions)
   } catch (const crux::Stop& e) {
+    crux::ClearThreadBail();
     return std::unexpected(project::Error("PKG0002", e.what()));
   }
+#endif
   if (findings.empty()) {
     return false;
   }
