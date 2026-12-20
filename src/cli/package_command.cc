@@ -236,31 +236,34 @@ void RunUpgrade(const ProjectOptions& options, ProjectReport& report) {
   opts.repo = options.upgrade.repo;
   opts.api_url = options.upgrade.api_url;
   auto res = cp::run_upgrade(opts);
+  if (!res) {
+    throw res.error();
+  }
   if (!report.json && !report.quiet) {
-    if (res.check_only) {
-      if (res.update_available) {
-        std::cout << "Update available: " << res.current_version << " -> "
-                  << res.target_version << " (" << res.asset_name << ")\n";
+    if (res->check_only) {
+      if (res->update_available) {
+        std::cout << "Update available: " << res->current_version << " -> "
+                  << res->target_version << " (" << res->asset_name << ")\n";
       } else if (!opts.version.empty() &&
-                 res.target_version != res.current_version) {
-        std::cout << "Release " << res.target_version
-                  << " is available (current: " << res.current_version
-                  << ", asset: " << res.asset_name << ")\n";
+                 res->target_version != res->current_version) {
+        std::cout << "Release " << res->target_version
+                  << " is available (current: " << res->current_version
+                  << ", asset: " << res->asset_name << ")\n";
       } else {
-        std::cout << crux::tool_name << " " << res.current_version
-                  << " is already up to date (latest: " << res.target_version
+        std::cout << crux::tool_name << " " << res->current_version
+                  << " is already up to date (latest: " << res->target_version
                   << ")\n";
       }
-    } else if (!res.upgraded) {
-      std::cout << crux::tool_name << " " << res.current_version
+    } else if (!res->upgraded) {
+      std::cout << crux::tool_name << " " << res->current_version
                 << " is already up to date (use --force to reinstall)\n";
     } else {
       std::cout << "Upgraded " << crux::tool_name << " from "
-                << res.current_version << " to " << res.target_version << " in "
-                << res.install_root << "\n";
+                << res->current_version << " to " << res->target_version
+                << " in " << res->install_root << "\n";
     }
   }
-  report.upgrade_result = std::move(res);
+  report.upgrade_result = std::move(*res);
 }
 
 void RunAdd(const ProjectOptions& options, ProjectReport& report) {

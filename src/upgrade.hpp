@@ -1,6 +1,9 @@
 #pragma once
 
+#include <expected>
 #include <string>
+
+#include "package/error.h"
 
 namespace crux::project {
 
@@ -28,7 +31,7 @@ struct UpgradeResult {
     bool forced = false;
 };
 
-// Executes agni upgrade. Throws cp::Error on invalid input or failure.
-UpgradeResult run_upgrade(const UpgradeOptions& options);
+// Executes agni upgrade. Returns Error on invalid input or failure.
+[[nodiscard]] std::expected<UpgradeResult, Error> run_upgrade(const UpgradeOptions& options);
 
 } // namespace crux::project

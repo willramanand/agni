@@ -63,7 +63,10 @@ ProjectPlan::ProjectPlan(ProjectOptions& options, ProjectReport& report,
                               : profile_chain.front(),
         options.build.release ? 2 : 0, options.build.release ? "none" : "full",
         report.offline ? cp::GitFetch::offline : cp::GitFetch::allowed, false);
-    cp::RecordCSourceLock(root, cs_fetch.lock_rows, report.locked);
+    if (!cs_fetch) {
+      throw cs_fetch.error();
+    }
+    cp::RecordCSourceLock(root, cs_fetch->lock_rows, report.locked);
     return;
   }
   for (const auto& [id, package] : report.graph->packages) {
@@ -151,7 +154,7 @@ void ProjectPlan::PrepareSources(const ProjectOptions& options,
                              : !cs_manifest_dbg.empty()   ? cs_manifest_dbg
                              : options.build.release      ? "none"
                                                           : "full";
-  cs_build = cp::prepare_c_sources(
+  auto cs_res = cp::prepare_c_sources(
       *report.graph, feature_sets, *report.target,
       profile_chain.empty() ? (options.build.release ? "release" : "dev")
                             : profile_chain.front(),
@@ -160,6 +163,10 @@ void ProjectPlan::PrepareSources(const ProjectOptions& options,
       : report.offline ? cp::GitFetch::offline
                        : cp::GitFetch::allowed,
       prepare, custom_cache_root.empty() ? nullptr : &custom_cache_root);
+  if (!cs_res) {
+    throw cs_res.error();
+  }
+  cs_build = std::move(*cs_res);
   if (prepare || !cs_build.lock_rows.empty()) {
     cp::RecordCSourceLock(root, cs_build.lock_rows, report.locked);
   }

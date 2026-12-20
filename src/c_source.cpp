@@ -19,19 +19,22 @@
 #include <algorithm>
 #include <cctype>
 #include <charconv>
+#include <expected>
 #include <fstream>
 #include <map>
 #include <mutex>
 #include <optional>
 #include <set>
 #include <sstream>
+#include <system_error>
+#include <utility>
 
 namespace crux::project {
 namespace fs = std::filesystem;
 namespace {
 
-[[noreturn]] void fail_cs(const std::string& code, const std::string& message) {
-    throw Error(code, message);
+std::unexpected<Error> make_cs_error(const std::string& code, const std::string& message) {
+    return std::unexpected(Error(code, message));
 }
 
 std::string sanitize_error_output(std::string_view text) {
@@ -45,31 +48,34 @@ std::string sanitize_error_output(std::string_view text) {
     return out;
 }
 
-fs::path confine_existing_path(const fs::path& base, const fs::path& rel, bool is_dir,
-                               const std::string& where) {
+std::expected<fs::path, Error> confine_existing_path(const fs::path& base, const fs::path& rel,
+                                                     bool is_dir, const std::string& where) {
     if (rel.empty() || rel.is_absolute() || rel.has_root_name() || rel.has_root_directory()) {
-        fail_cs("PKG0001", where + " path must be relative to its dependency root");
+        return make_cs_error("PKG0001", where + " path must be relative to its dependency root");
     }
     for (const auto& part : rel) {
         if (part == "..") {
-            fail_cs("PKG0001", where + " path cannot contain '..'");
+            return make_cs_error("PKG0001", where + " path cannot contain '..'");
         }
     }
     std::error_code ec;
     const auto canon_base = fs::canonical(base, ec);
     if (ec || canon_base.empty()) {
-        fail_cs("PKG0002", where + " base directory is unavailable");
+        return make_cs_error("PKG0002", where + " base directory is unavailable");
     }
     // Check no symlink along the path inside base.
-    RequireNoLinks(canon_base, rel, where);
+    if (const auto ok = TryRequireNoLinks(canon_base, rel, where); !ok) {
+        return make_cs_error("PKG0001", ok.error());
+    }
     const auto full = fs::weakly_canonical(canon_base / rel, ec);
     const auto relative = full.lexically_relative(canon_base);
     if (ec || full.empty() || relative.empty() || *relative.begin() == ".." ||
         relative.is_absolute()) {
-        fail_cs("PKG0001", where + " path resolves outside its dependency root");
+        return make_cs_error("PKG0001", where + " path resolves outside its dependency root");
     }
     if (is_dir ? !fs::is_directory(full, ec) : !fs::is_regular_file(full, ec)) {
-        fail_cs("PKG0002", where + (is_dir ? " directory does not exist" : " file does not exist"));
+        return make_cs_error("PKG0002",
+                             where + (is_dir ? " directory does not exist" : " file does not exist"));
     }
     return full;
 }
@@ -232,7 +238,9 @@ std::string spec_identity(const CSource& cs, const fs::path& base, const std::st
         << "\ngit=" << cs.git << "\nrev=" << cs.rev << "\nchecksum=" << git_checksum
         << "\nsubdir=" << cs.subdir.generic_string() << "\nprefix=" << cs.symbol_prefix;
     if (cs.git.empty()) {
-        out << "\nbase=" << fs::weakly_canonical(base).generic_string();
+        std::error_code ec;
+        const auto canon_base = fs::weakly_canonical(base, ec);
+        out << "\nbase=" << (ec ? base : canon_base).generic_string();
     }
     for (const auto& f : cs.files) {
         out << "\nfile=" << f.generic_string();
@@ -250,10 +258,10 @@ std::string spec_identity(const CSource& cs, const fs::path& base, const std::st
     return fingerprint(out.str());
 }
 
-void write_archive(const std::vector<fs::path>& objects, const fs::path& archive_path,
-                   const std::string& where) {
+std::expected<void, Error> write_archive(const std::vector<fs::path>& objects,
+                                         const fs::path& archive_path, const std::string& where) {
     if (native_tools::archiver().empty()) {
-        fail_cs("PKG0002", where + ": no archiver (lld-link / llvm-ar) configured");
+        return make_cs_error("PKG0002", where + ": no archiver (lld-link / llvm-ar) configured");
     }
     const auto staged = archive_path.parent_path() / (archive_path.filename().string() + ".staged");
     std::error_code ec;
@@ -270,17 +278,23 @@ void write_archive(const std::vector<fs::path>& objects, const fs::path& archive
     for (const auto& obj : objects) {
         args.push_back(obj.string());
     }
-    const auto res = CaptureProcess(args, 65536, false, c_source_compile_timeout_ms);
-    if (res.exit_code != 0) {
+    const auto res = TryCaptureProcess(args, 65536, false, c_source_compile_timeout_ms);
+    if (!res) {
         fs::remove(staged, ec);
-        fail_cs("PKG0001",
-                where + " archiver failed:\n" + sanitize_error_output(res.err + res.out));
+        return make_cs_error("PKG0001", where + " archiver failed:\n" +
+                                            sanitize_error_output(res.error()));
+    }
+    if (res->exit_code != 0) {
+        fs::remove(staged, ec);
+        return make_cs_error("PKG0001", where + " archiver failed:\n" +
+                                            sanitize_error_output(res->err + res->out));
     }
     fs::rename(staged, archive_path, ec);
     if (ec) {
         fs::remove(staged, ec);
-        fail_cs("PKG0003", where + ": failed to publish static archive");
+        return make_cs_error("PKG0003", where + ": failed to publish static archive");
     }
+    return {};
 }
 
 bool depfile_meta_matches(const fs::path& meta_path, const fs::path& obj_path,
@@ -318,7 +332,8 @@ bool depfile_meta_matches(const fs::path& meta_path, const fs::path& obj_path,
                          [&](const fs::path& r) { return is_under_root(dep, r); })) {
             return false;
         }
-        if (file_fingerprint(dep) != digest) {
+        const auto dep_digest = try_file_fingerprint(dep);
+        if (!dep_digest || *dep_digest != digest) {
             return false;
         }
     }
@@ -327,13 +342,14 @@ bool depfile_meta_matches(const fs::path& meta_path, const fs::path& obj_path,
 
 } // namespace
 
-std::vector<fs::path> parse_c_source_depfile(std::string_view content, const fs::path& source_base,
-                                             const std::vector<fs::path>& system_roots) {
+std::expected<std::vector<fs::path>, Error>
+parse_c_source_depfile(std::string_view content, const fs::path& source_base,
+                       const std::vector<fs::path>& system_roots) {
     if (content.size() > max_c_source_depfile_bytes) {
-        fail_cs("PKG0001", "[c-source] depfile exceeds 1 MiB safety limit");
+        return make_cs_error("PKG0001", "[c-source] depfile exceeds 1 MiB safety limit");
     }
     if (content.find('\0') != std::string_view::npos) {
-        fail_cs("PKG0001", "[c-source] depfile contains NUL byte");
+        return make_cs_error("PKG0001", "[c-source] depfile contains NUL byte");
     }
     // Unfold backslash line continuations (both `\\\r\n` and `\\\n`).
     std::string flat;
@@ -364,7 +380,7 @@ std::vector<fs::path> parse_c_source_depfile(std::string_view content, const fs:
         }
     }
     if (colon == std::string::npos) {
-        fail_cs("PKG0001", "[c-source] malformed depfile (missing ':' separator)");
+        return make_cs_error("PKG0001", "[c-source] malformed depfile (missing ':' separator)");
     }
 
     std::vector<fs::path> deps;
@@ -396,28 +412,29 @@ std::vector<fs::path> parse_c_source_depfile(std::string_view content, const fs:
             continue;
         }
         if (deps.size() >= max_c_source_depfile_deps) {
-            fail_cs("PKG0001", "[c-source] depfile exceeds max dependency limit (" +
-                                   std::to_string(max_c_source_depfile_deps) + ")");
+            return make_cs_error("PKG0001", "[c-source] depfile exceeds max dependency limit (" +
+                                                std::to_string(max_c_source_depfile_deps) + ")");
         }
         const fs::path raw_dep(token);
         const fs::path candidate = raw_dep.is_absolute() ? raw_dep : (source_base / raw_dep);
         std::error_code ec;
         const auto canon = fs::weakly_canonical(candidate, ec);
         if (ec || canon.empty()) {
-            fail_cs("PKG0001", "[c-source] depfile references unresolvable path");
+            return make_cs_error("PKG0001", "[c-source] depfile references unresolvable path");
         }
         const bool in_source = is_under_root(canon, source_base);
         const bool in_system =
             std::any_of(system_roots.begin(), system_roots.end(),
                         [&](const fs::path& r) { return is_under_root(canon, r); });
         if (!in_source && !in_system) {
-            fail_cs("PKG0001",
-                    "[c-source] header escapes dependency root: " + sanitize_error_output(token));
+            return make_cs_error("PKG0001", "[c-source] header escapes dependency root: " +
+                                                sanitize_error_output(token));
         }
         if (!raw_dep.is_absolute() || !in_system) {
             for (const auto& seg : raw_dep) {
                 if (seg == "..") {
-                    fail_cs("PKG0001", "[c-source] depfile contains parent traversal '..'");
+                    return make_cs_error("PKG0001",
+                                         "[c-source] depfile contains parent traversal '..'");
                 }
             }
         }
@@ -428,12 +445,17 @@ std::vector<fs::path> parse_c_source_depfile(std::string_view content, const fs:
     return deps;
 }
 
-CSourceBuildResult prepare_c_sources(const Graph& graph, const FeatureSets& feature_sets,
-                                     const TargetDescription& target, const std::string& profile,
-                                     int opt_level, const std::string& debug_level, GitFetch fetch,
-                                     bool compile, const fs::path* cache_dir) {
+std::expected<CSourceBuildResult, Error>
+prepare_c_sources(const Graph& graph, const FeatureSets& feature_sets,
+                  const TargetDescription& target, const std::string& profile, int opt_level,
+                  const std::string& debug_level, GitFetch fetch, bool compile,
+                  const fs::path* cache_dir) {
     CSourceBuildResult out;
-    const auto& entry = graph.packages.at(graph.entry);
+    const auto entry_it = graph.packages.find(graph.entry);
+    if (entry_it == graph.packages.end()) {
+        return make_cs_error("PKG0002", "[c-source] entry package missing from graph");
+    }
+    const auto& entry = entry_it->second;
     const auto sys_roots = host_system_include_roots();
     const bool custom_cache = cache_dir != nullptr && !cache_dir->empty();
     const auto state_dir = std::string(".agni");
@@ -441,13 +463,29 @@ CSourceBuildResult prepare_c_sources(const Graph& graph, const FeatureSets& feat
         custom_cache ? (*cache_dir / "c-source") : (entry.root / state_dir / "c-source");
 
     if (compile) {
+        std::error_code dir_ec;
         if (custom_cache) {
-            fs::create_directories(*cache_dir);
-            RequireNoLinks(*cache_dir, fs::path("c-source"), "c-source cache");
+            fs::create_directories(*cache_dir, dir_ec);
+            if (dir_ec) {
+                return make_cs_error("PKG0003", "c-source cache directory unavailable: " +
+                                                    dir_ec.message());
+            }
+            if (const auto ok = TryRequireNoLinks(*cache_dir, fs::path("c-source"), "c-source cache");
+                !ok) {
+                return make_cs_error("PKG0001", ok.error());
+            }
         } else {
-            RequireNoLinks(entry.root, fs::path(state_dir) / "c-source", "c-source cache");
+            if (const auto ok = TryRequireNoLinks(entry.root, fs::path(state_dir) / "c-source",
+                                                  "c-source cache");
+                !ok) {
+                return make_cs_error("PKG0001", ok.error());
+            }
         }
-        fs::create_directories(cache_root);
+        fs::create_directories(cache_root, dir_ec);
+        if (dir_ec) {
+            return make_cs_error("PKG0003",
+                                 "c-source cache directory unavailable: " + dir_ec.message());
+        }
     }
 
     struct Seen {
@@ -484,20 +522,39 @@ CSourceBuildResult prepare_c_sources(const Graph& graph, const FeatureSets& feat
                     // Check without network? Callers using check still validate checkout existence
                     // when git_checkout is invoked with offline/unprepared.
                 }
-                const auto checkout = git_checkout(cs.git, cs.rev, fetch);
+                fs::path checkout;
+                // Wave R6: remove once callees switch to Try*
+                try {
+                    checkout = git_checkout(cs.git, cs.rev, fetch);
+                } catch (const Error& e) {
+                    return std::unexpected(e);
+                } catch (const std::exception& e) {
+                    return make_cs_error("PKG0002", e.what());
+                }
                 if (const auto* origin = git_origin(checkout)) {
                     git_checksum = origin->checksum;
                 }
-                base = cs.subdir.empty()
-                           ? checkout
-                           : confine_existing_path(checkout, cs.subdir, true, where + " subdir");
+                if (cs.subdir.empty()) {
+                    base = checkout;
+                } else {
+                    auto resolved = confine_existing_path(checkout, cs.subdir, true,
+                                                          where + " subdir");
+                    if (!resolved) {
+                        return std::unexpected(resolved.error());
+                    }
+                    base = std::move(*resolved);
+                }
             } else if (!cs.path.empty()) {
-                base = confine_existing_path(pkg.root, cs.path, true, where + " path");
+                auto resolved = confine_existing_path(pkg.root, cs.path, true, where + " path");
+                if (!resolved) {
+                    return std::unexpected(resolved.error());
+                }
+                base = std::move(*resolved);
             } else {
                 std::error_code ec;
                 base = fs::canonical(pkg.root, ec);
                 if (ec || base.empty()) {
-                    fail_cs("PKG0002", where + ": package root unavailable");
+                    return make_cs_error("PKG0002", where + ": package root unavailable");
                 }
             }
 
@@ -520,7 +577,7 @@ CSourceBuildResult prepare_c_sources(const Graph& graph, const FeatureSets& feat
                     std::string message = where;
                     message.append(" conflicts with another package's [c-source.").append(cs_name);
                     message.append("] (different source, files, or defines)");
-                    fail_cs("PKG0001", message);
+                    return make_cs_error("PKG0001", message);
                 }
                 continue; // identical spec deduplicates
             }
@@ -539,24 +596,39 @@ CSourceBuildResult prepare_c_sources(const Graph& graph, const FeatureSets& feat
 
             // Validate notice file if declared.
             if (!cs.notice.empty()) {
-                (void)confine_existing_path(base, cs.notice, false, where + " notice");
+                if (auto notice = confine_existing_path(base, cs.notice, false, where + " notice");
+                    !notice) {
+                    return std::unexpected(notice.error());
+                }
             }
 
             // Confine all files, includes, and headers strictly inside `base`.
             std::vector<fs::path> src_files;
             src_files.reserve(cs.files.size());
             for (const auto& f : cs.files) {
-                src_files.push_back(confine_existing_path(base, f, false, where + " files"));
+                auto resolved = confine_existing_path(base, f, false, where + " files");
+                if (!resolved) {
+                    return std::unexpected(resolved.error());
+                }
+                src_files.push_back(std::move(*resolved));
             }
             std::vector<fs::path> inc_dirs;
             inc_dirs.reserve(cs.includes.size());
             for (const auto& inc : cs.includes) {
-                inc_dirs.push_back(confine_existing_path(base, inc, true, where + " includes"));
+                auto resolved = confine_existing_path(base, inc, true, where + " includes");
+                if (!resolved) {
+                    return std::unexpected(resolved.error());
+                }
+                inc_dirs.push_back(std::move(*resolved));
             }
             std::vector<fs::path> hdr_files;
             hdr_files.reserve(cs.headers.size());
             for (const auto& h : cs.headers) {
-                hdr_files.push_back(confine_existing_path(base, h, false, where + " headers"));
+                auto resolved = confine_existing_path(base, h, false, where + " headers");
+                if (!resolved) {
+                    return std::unexpected(resolved.error());
+                }
+                hdr_files.push_back(std::move(*resolved));
             }
 
             // Append target links cleanly.
@@ -575,7 +647,7 @@ CSourceBuildResult prepare_c_sources(const Graph& graph, const FeatureSets& feat
                     std::string message = where;
                     message.append(" module '").append(mod_name);
                     message.append("' duplicates another c-source module");
-                    fail_cs("PKG0001", message);
+                    return make_cs_error("PKG0001", message);
                 }
                 CImport synth;
                 synth.name = "csource_" + cs_name;
@@ -590,18 +662,37 @@ CSourceBuildResult prepare_c_sources(const Graph& graph, const FeatureSets& feat
                     synth.header = hdr_files[0];
                 } else {
                     if (compile) {
-                        RequireNoLinks(cache_root, cs_name, "c-source cache directory");
-                        fs::create_directories(cs_cache);
+                        if (const auto ok = TryRequireNoLinks(cache_root, cs_name,
+                                                              "c-source cache directory");
+                            !ok) {
+                            return make_cs_error("PKG0001", ok.error());
+                        }
+                        std::error_code dir_ec;
+                        fs::create_directories(cs_cache, dir_ec);
+                        if (dir_ec) {
+                            return make_cs_error("PKG0003", where + ": cache directory failed: " +
+                                                                dir_ec.message());
+                        }
                         std::string umbrella;
                         for (const auto& h : hdr_files) {
                             umbrella += "#include \"" + h.generic_string() + "\"\n";
                         }
                         const auto umb_path = cs_cache / "umbrella.h";
-                        RequireNoLinks(cache_root, fs::path(cs_name) / "umbrella.h",
-                                       "umbrella header");
-                        WriteWholeFile(umb_path, umbrella);
+                        if (const auto ok = TryRequireNoLinks(cache_root,
+                                                              fs::path(cs_name) / "umbrella.h",
+                                                              "umbrella header");
+                            !ok) {
+                            return make_cs_error("PKG0001", ok.error());
+                        }
+                        if (const auto ok = TryWriteWholeFile(umb_path, umbrella); !ok) {
+                            return make_cs_error("PKG0003", ok.error());
+                        }
                         synth.header = umb_path;
-                        synth.env_bases.push_back(fs::canonical(cs_cache));
+                        const auto canon_cache = fs::canonical(cs_cache, dir_ec);
+                        if (dir_ec || canon_cache.empty()) {
+                            return make_cs_error("PKG0003", where + ": cache directory unavailable");
+                        }
+                        synth.env_bases.push_back(canon_cache);
                     } else {
                         synth.header = hdr_files[0];
                     }
@@ -614,10 +705,19 @@ CSourceBuildResult prepare_c_sources(const Graph& graph, const FeatureSets& feat
             }
 
             if (native_tools::clang().empty()) {
-                fail_cs("PKG0002", where + ": no clang binary configured for C compilation");
+                return make_cs_error("PKG0002",
+                                     where + ": no clang binary configured for C compilation");
             }
-            RequireNoLinks(cache_root, cs_name, "c-source cache directory");
-            fs::create_directories(cs_cache);
+            if (const auto ok = TryRequireNoLinks(cache_root, cs_name, "c-source cache directory");
+                !ok) {
+                return make_cs_error("PKG0001", ok.error());
+            }
+            std::error_code dir_ec;
+            fs::create_directories(cs_cache, dir_ec);
+            if (dir_ec) {
+                return make_cs_error("PKG0003",
+                                     where + ": cache directory failed: " + dir_ec.message());
+            }
 
             // Compile each translation unit with object cache (`crux-cobj-2`) & bounded depfile.
             std::vector<fs::path> objects(src_files.size());
@@ -645,7 +745,11 @@ CSourceBuildResult prepare_c_sources(const Graph& graph, const FeatureSets& feat
 
             for (size_t idx = 0; idx < src_files.size(); ++idx) {
                 const auto& src = src_files[idx];
-                const auto src_digest = file_fingerprint(src);
+                const auto src_digest_res = try_file_fingerprint(src);
+                if (!src_digest_res) {
+                    return make_cs_error("PKG0002", src_digest_res.error());
+                }
+                const auto& src_digest = *src_digest_res;
                 std::ostringstream key_buf;
                 key_buf << "crux-cobj-2|" << tools << "|" << profile << "|" << target.llvm_triple
                         << "|" << opt_flag << "|" << debug_level << "|" << cs.lang << "|"
@@ -745,54 +849,64 @@ CSourceBuildResult prepare_c_sources(const Graph& graph, const FeatureSets& feat
 
                 auto compile_tu = [&](size_t p_idx) -> bool {
                     const auto& item = pending[p_idx];
-                    try {
-                        std::vector<std::string> argv = base_argv;
-                        argv.emplace_back("-MF");
-                        argv.push_back(item.dep_path.string());
-                        argv.push_back(item.src.string());
-                        argv.emplace_back("-o");
-                        argv.push_back(item.obj_path.string());
+                    std::vector<std::string> argv = base_argv;
+                    argv.emplace_back("-MF");
+                    argv.push_back(item.dep_path.string());
+                    argv.push_back(item.src.string());
+                    argv.emplace_back("-o");
+                    argv.push_back(item.obj_path.string());
 
-                        const auto res =
-                            CaptureProcess(argv, 65536, false, c_source_compile_timeout_ms);
-                        if (res.exit_code != 0) {
-                            record_error(item.idx, "PKG0001",
-                                         where + " compilation failed for " +
-                                             item.src.filename().string() + ":\n" +
-                                             sanitize_error_output(res.err + res.out));
-                            return false;
-                        }
-
-                        // Read & strictly confine depfile before caching metadata.
-                        const auto dep_read =
-                            ReadBounded(item.dep_path, max_c_source_depfile_bytes);
-                        if (dep_read.status != BoundedRead::kOk) {
-                            record_error(item.idx, "PKG0001",
-                                         where + ": missing or oversized depfile after compile");
-                            return false;
-                        }
-                        const auto deps = parse_c_source_depfile(dep_read.text, base, sys_roots);
-                        std::ostringstream meta_out;
-                        meta_out << "crux-cobj-2\n" << item.compile_key << "\n";
-                        meta_out << item.src_digest << "\t" << item.src.string() << "\n";
-                        for (const auto& d : deps) {
-                            std::error_code dep_ec;
-                            if (!fs::is_regular_file(d, dep_ec)) {
-                                record_error(item.idx, "PKG0001",
-                                             where + ": depfile entry missing");
-                                return false;
-                            }
-                            meta_out << file_fingerprint(d) << "\t" << d.string() << "\n";
-                        }
-                        WriteWholeFile(item.meta_path, meta_out.str());
-                        return true;
-                    } catch (const Error& e) {
-                        record_error(item.idx, e.code, e.what());
-                        return false;
-                    } catch (const std::exception& e) {
-                        record_error(item.idx, "PKG0001", e.what());
+                    const auto res =
+                        TryCaptureProcess(argv, 65536, false, c_source_compile_timeout_ms);
+                    if (!res) {
+                        record_error(item.idx, "PKG0001",
+                                     where + " compilation failed for " +
+                                         item.src.filename().string() + ":\n" +
+                                         sanitize_error_output(res.error()));
                         return false;
                     }
+                    if (res->exit_code != 0) {
+                        record_error(item.idx, "PKG0001",
+                                     where + " compilation failed for " +
+                                         item.src.filename().string() + ":\n" +
+                                         sanitize_error_output(res->err + res->out));
+                        return false;
+                    }
+
+                    // Read & strictly confine depfile before caching metadata.
+                    const auto dep_read =
+                        ReadBounded(item.dep_path, max_c_source_depfile_bytes);
+                    if (dep_read.status != BoundedRead::kOk) {
+                        record_error(item.idx, "PKG0001",
+                                     where + ": missing or oversized depfile after compile");
+                        return false;
+                    }
+                    const auto deps = parse_c_source_depfile(dep_read.text, base, sys_roots);
+                    if (!deps) {
+                        record_error(item.idx, deps.error().code, deps.error().what());
+                        return false;
+                    }
+                    std::ostringstream meta_out;
+                    meta_out << "crux-cobj-2\n" << item.compile_key << "\n";
+                    meta_out << item.src_digest << "\t" << item.src.string() << "\n";
+                    for (const auto& d : *deps) {
+                        std::error_code dep_ec;
+                        if (!fs::is_regular_file(d, dep_ec)) {
+                            record_error(item.idx, "PKG0001", where + ": depfile entry missing");
+                            return false;
+                        }
+                        const auto dep_digest = try_file_fingerprint(d);
+                        if (!dep_digest) {
+                            record_error(item.idx, "PKG0002", dep_digest.error());
+                            return false;
+                        }
+                        meta_out << *dep_digest << "\t" << d.string() << "\n";
+                    }
+                    if (const auto ok = TryWriteWholeFile(item.meta_path, meta_out.str()); !ok) {
+                        record_error(item.idx, "PKG0003", ok.error());
+                        return false;
+                    }
+                    return true;
                 };
 
                 if (pending.size() >= 2) {
@@ -800,7 +914,8 @@ CSourceBuildResult prepare_c_sources(const Graph& graph, const FeatureSets& feat
                         RunPool(DefaultWorkers(pending.size()), pending.size(), compile_tu);
                     for (const auto& ex : exceptions) {
                         if (ex) {
-                            std::rethrow_exception(ex);
+                            record_error(0, "PKG0001", where + ": internal worker failure");
+                            break;
                         }
                     }
                 } else {
@@ -808,7 +923,7 @@ CSourceBuildResult prepare_c_sources(const Graph& graph, const FeatureSets& feat
                 }
 
                 if (err_tu_idx != SIZE_MAX) {
-                    fail_cs(err_code, err_msg);
+                    return make_cs_error(err_code, err_msg);
                 }
             }
 
@@ -817,8 +932,11 @@ CSourceBuildResult prepare_c_sources(const Graph& graph, const FeatureSets& feat
             // Objects are keyed by toolchain, but the public archive name is stable.
             // A -> B -> A must re-archive the original cached objects on the third build.
             const auto inputs = cs_cache / ("lib" + cs_name + ".a.inputs");
-            RequireNoLinks(cache_root, fs::path(cs_name) / inputs.filename(),
-                           "c-source archive inputs");
+            if (const auto ok = TryRequireNoLinks(cache_root, fs::path(cs_name) / inputs.filename(),
+                                                  "c-source archive inputs");
+                !ok) {
+                return make_cs_error("PKG0001", ok.error());
+            }
             const auto expected_inputs = fingerprint(archive_inputs);
             std::string previous_inputs;
             if (fs::is_regular_file(inputs, ec) &&
@@ -828,14 +946,31 @@ CSourceBuildResult prepare_c_sources(const Graph& graph, const FeatureSets& feat
             }
             if (any_recompiled || previous_inputs != expected_inputs ||
                 !fs::is_regular_file(archive_path, ec)) {
-                RequireNoLinks(cache_root, fs::path(cs_name) / ("lib" + cs_name + ".a"),
-                               "c-source archive");
-                WriteWholeFile(inputs, "");
-                write_archive(objects, archive_path, where);
-                WriteWholeFile(inputs, expected_inputs);
+                if (const auto ok = TryRequireNoLinks(
+                        cache_root, fs::path(cs_name) / ("lib" + cs_name + ".a"),
+                        "c-source archive");
+                    !ok) {
+                    return make_cs_error("PKG0001", ok.error());
+                }
+                if (const auto ok = TryWriteWholeFile(inputs, ""); !ok) {
+                    return make_cs_error("PKG0003", ok.error());
+                }
+                if (const auto ok = write_archive(objects, archive_path, where); !ok) {
+                    return std::unexpected(ok.error());
+                }
+                if (const auto ok = TryWriteWholeFile(inputs, expected_inputs); !ok) {
+                    return make_cs_error("PKG0003", ok.error());
+                }
             }
-            const auto archive_abs = fs::canonical(archive_path);
-            out.input_digests.push_back(archive_abs.string() + "=" + file_fingerprint(archive_abs));
+            const auto archive_abs = fs::canonical(archive_path, ec);
+            if (ec || archive_abs.empty()) {
+                return make_cs_error("PKG0003", where + ": failed to resolve static archive");
+            }
+            const auto archive_digest = try_file_fingerprint(archive_abs);
+            if (!archive_digest) {
+                return make_cs_error("PKG0002", archive_digest.error());
+            }
+            out.input_digests.push_back(archive_abs.string() + "=" + *archive_digest);
             out.archives.push_back(archive_abs);
         }
     }

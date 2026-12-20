@@ -2,8 +2,10 @@
 
 #include "git_source.hpp"
 #include "package/c_inputs.h"
+#include "package/error.h"
 #include "package/features.h"
 #include "package/package_graph.h"
+#include <expected>
 #include <filesystem>
 #include <string_view>
 #include "target.hpp"
@@ -32,17 +34,19 @@ struct CSourceBuildResult {
 // Validates and parses a Makefile `.d` depfile under untrusted-input bounds: rejects oversized or
 // cyclic/escaping paths (any `..`, any path outside `source_base` and allowed system include
 // roots). Exposed cleanly so tests can exercise hostile depfiles directly too.
-std::vector<std::filesystem::path> parse_c_source_depfile(std::string_view content, const std::filesystem::path& source_base,
-                                             const std::vector<std::filesystem::path>& system_roots);
+[[nodiscard]] std::expected<std::vector<std::filesystem::path>, Error>
+parse_c_source_depfile(std::string_view content, const std::filesystem::path& source_base,
+                       const std::vector<std::filesystem::path>& system_roots);
 
 // Fetches git `[c-source]` entries (when `fetch != GitFetch::unprepared`), verifies / compiles /
 // caches objects into `<cache_dir>/c-source/<name>` (or `<root>/.agni/c-source/<name>` when
 // `cache_dir` is null/empty) when `compile == true`, checks cross-graph dedup/clash rules, prepares
 // synthetic `[c-import]` specs for any entry declaring `headers`, and collects target-specific
 // `links` + static archives.
-CSourceBuildResult prepare_c_sources(const Graph& graph, const FeatureSets& feature_sets,
-                                     const TargetDescription& target, const std::string& profile,
-                                     int opt_level, const std::string& debug_level, GitFetch fetch,
-                                     bool compile, const std::filesystem::path* cache_dir = nullptr);
+[[nodiscard]] std::expected<CSourceBuildResult, Error>
+prepare_c_sources(const Graph& graph, const FeatureSets& feature_sets,
+                  const TargetDescription& target, const std::string& profile,
+                  int opt_level, const std::string& debug_level, GitFetch fetch,
+                  bool compile, const std::filesystem::path* cache_dir = nullptr);
 
 } // namespace crux::project
