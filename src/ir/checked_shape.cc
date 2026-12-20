@@ -5,7 +5,7 @@
 #include <string>
 
 #include "ir/type_shape.h"
-#include "lowering/builder.hpp"
+#include "ir/builder.h"
 #include "model/program.h"
 #include "model/type.h"
 

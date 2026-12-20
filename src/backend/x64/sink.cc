@@ -15,8 +15,8 @@
 #include "backend/x64/object.h"
 #include "backend/x64/unsupported.h"
 #include "backend/x64/value_types.h"
-#include "lowering/builder.hpp"
-#include "lowering/sink.hpp"
+#include "ir/builder.h"
+#include "ir/sink.h"
 
 namespace crux::x64 {
 

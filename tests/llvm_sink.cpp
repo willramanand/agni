@@ -5,7 +5,7 @@
 
 #include "backend/llvm/sink_check.h"
 #include "ir/text_sink.h"
-#include "lowering/builder.hpp"
+#include "ir/builder.h"
 #include "target.hpp"
 
 #include <cstdio>

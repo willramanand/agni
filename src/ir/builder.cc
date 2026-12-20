@@ -1,6 +1,6 @@
-#include "lowering/builder.hpp"
+#include "ir/builder.h"
 
-#include "lowering/sink.hpp"
+#include "ir/sink.h"
 #include "model/function.h"
 
 #include <algorithm>

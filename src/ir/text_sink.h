@@ -13,8 +13,8 @@
 #include <utility>
 #include <vector>
 
-#include "lowering/builder.hpp"
-#include "lowering/sink.hpp"
+#include "ir/builder.h"
+#include "ir/sink.h"
 #include "target/object_format.h"
 
 namespace crux::lowering {

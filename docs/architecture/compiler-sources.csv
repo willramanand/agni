@@ -148,8 +148,6 @@ src/lowering/abi.cpp,src/lowering/abi.cpp,lowering,src/lowering/abi.cc,7,all,cru
 src/lowering/arch.cpp,src/lowering/arch.cpp,lowering,src/lowering/arch.cc,7,all,crux_frontend,relocate or retain
 src/lowering/async.cpp,src/lowering/async.cpp,lowering,src/lowering/async.cc,7,all,crux_frontend,relocate or retain
 src/lowering/backend.hpp,src/lowering/backend.hpp,lowering,src/lowering/backend.h,7,all,,relocate or retain
-src/lowering/builder.cpp,src/lowering/builder.cpp,ir,src/ir/builder.cc,3,all,crux_frontend,relocate or retain
-src/lowering/builder.hpp,src/lowering/builder.hpp,ir,src/ir/builder.h,3,all,,relocate or retain
 src/lowering/c_abi.cpp,src/lowering/c_abi.cpp,lowering,src/lowering/c_abi.cc,7,all,crux_frontend,relocate or retain
 src/lowering/debug_types.cpp,src/lowering/debug_types.cpp,lowering,src/lowering/debug_types.cc,7,all,crux_frontend,relocate or retain
 src/lowering/expressions.cpp,src/lowering/expressions.cpp,lowering,src/lowering/expressions.cc,7,all,crux_frontend,split by responsibility
@@ -157,9 +155,7 @@ src/lowering/layout.hpp,src/ir/type_shape.h,ir,src/ir/type_shape.h,3,all,,reloca
 src/lowering/math_fast.cpp,src/lowering/math_fast.cpp,lowering,src/lowering/math_fast.cc,7,all,crux_frontend,relocate or retain
 src/lowering/module.cpp,src/lowering/module.cpp,lowering,src/lowering/module.cc,7,all,crux_frontend,relocate or retain
 src/lowering/simd.cpp,src/lowering/simd.cpp,lowering,src/lowering/simd.cc,7,all,crux_frontend,relocate or retain
-src/lowering/sink.hpp,src/lowering/sink.hpp,ir,src/ir/sink.h,3,all,,relocate or retain
 src/lowering/statements.cpp,src/lowering/statements.cpp,lowering,src/lowering/statements.cc,7,all,crux_frontend,relocate or retain
-src/lowering/text_sink.cpp,src/lowering/text_sink.cpp,ir,src/ir/text_sink.cc,3,all,crux_frontend,relocate or retain
 src/lowering/types.cpp,src/lowering/types.cpp,lowering,src/lowering/types.cc,7,all,crux_frontend,relocate or retain
 src/lsp.hpp,src/lsp/language_server.h,lsp,src/lsp/language_server.h,3,all,,relocated
 src/lsp/bounds.hpp,src/lsp/bounds.h,lsp,src/lsp/bounds.h,3,all,,relocated
@@ -1057,3 +1053,7 @@ src/cache/snapshot/snapshot_store.h,src/source/export_route.h,source,src/source/
 src/target.cpp,src/target/object_format.h,target,src/target/object_format.h,7,all,,object format and COMDAT policy
 src/lowering/sink.hpp,src/lowering/api/lower.h,lowering,src/lowering/api/lower.h,7,all,,checked IR lowering entrypoint
 src/lowering/sink.hpp,src/ir/text_sink.h,ir,src/ir/text_sink.h,7,all,,text rendering sink
+src/lowering/builder.cpp,src/ir/builder.cc,ir,src/ir/builder.cc,3,all,crux_frontend,relocate or retain
+src/lowering/builder.hpp,src/ir/builder.h,ir,src/ir/builder.h,3,all,,relocate or retain
+src/lowering/sink.hpp,src/ir/sink.h,ir,src/ir/sink.h,3,all,,relocate or retain
+src/lowering/text_sink.cpp,src/ir/text_sink.cc,ir,src/ir/text_sink.cc,3,all,crux_frontend,relocate or retain

@@ -12,7 +12,7 @@
 #include <string_view>
 #include <vector>
 
-#include "lowering/builder.hpp"
+#include "ir/builder.h"
 
 namespace crux {
 struct Program;

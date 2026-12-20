@@ -12,7 +12,7 @@
 #include "lowering/api/error_traces.h"
 #include "lowering/api/lower.h"
 #include "lowering/api/options.h"
-#include "lowering/builder.hpp"
+#include "ir/builder.h"
 #include "model/program.h"
 #include "partition/partition.h"
 #include "target.hpp"

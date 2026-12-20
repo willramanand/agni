@@ -10,7 +10,7 @@
 #include "backend/x64/object.h"
 #include "backend/x64/registers.h"
 #include "backend/x64/sink.h"
-#include "lowering/builder.hpp"
+#include "ir/builder.h"
 
 namespace crux::x64 {
 

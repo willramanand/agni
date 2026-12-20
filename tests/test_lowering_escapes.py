@@ -56,8 +56,11 @@ class LoweringEscapesTests(unittest.TestCase):
         self.write("../ir/abi.cpp", "Addr::assume(ptr);")
         self.write("../ir/nested/builder.cc", "fn.line(text);")
         self.write("../ir/text_sink.cpp", "code << text;")
+        self.write("../ir/builder.cc", "fn.line(text);")
+        self.write("ir/builder.cc", "fn.line(text);")
+        self.write("ir/text_sink.cc", "code << text;")
         self.check("nested/probe.cpp: escapes", "ir/foo.cc: escapes", "ir/abi.cpp: escapes",
-                   "ir/nested/builder.cc: escapes", "ir/text_sink.cpp: escapes")
+                   "ir/nested/builder.cc: escapes", "ir/builder.cc: escapes", "ir/text_sink.cc: escapes")
         self.assertIn("ir/foo.cc: assume 1", self.check(report=True))
 
     def test_each_compiler_directory_requires_implementations(self):
@@ -108,9 +111,10 @@ class LoweringEscapesTests(unittest.TestCase):
         self.write("nested/builder.cpp", "fn.line(text);")
         self.write("nested/text_sink.cc", "code << text;")
         self.write("abi.cpp.cc", "Addr::assume(ptr);")
-        self.check("nested/abi.cc: escapes", "other/abi.cpp: escapes", "nested/builder.cpp: escapes",
+        self.check("builder.cc: escapes", "text_sink.cpp: escapes",
+                   "nested/abi.cc: escapes", "other/abi.cpp: escapes", "nested/builder.cpp: escapes",
                    "nested/text_sink.cc: escapes", "abi.cpp.cc: escapes")
-        self.assertEqual(len(self.check(report=True).splitlines()), 6)
+        self.assertEqual(len(self.check(report=True).splitlines()), 8)
 
     def test_suffix_aliases_cannot_duplicate_an_allowance(self):
         for stem in ("abi", "builder", "text_sink"):
@@ -120,11 +124,21 @@ class LoweringEscapesTests(unittest.TestCase):
                 for path in paths:
                     path.unlink()
 
+    def test_exemptions_require_exact_ir_paths_and_cannot_duplicate(self):
+        self.root /= "src/lowering"
+        self.write("types.cc", "int i;")
+        self.write("../ir/builder.cc", "fn.Line(t);")
+        self.write("../ir/text_sink.cc", "code << text;")
+        self.check("no shared IR implementations")
+        self.write("../ir/checked_shape.cc", "int i;")
+        self.check()
+        self.write("../ir/builder.cpp", "fn.Line(t);")
+        self.check("duplicate lowering implementation: ir/builder.cc and ir/builder.cpp")
+
     def test_no_checked_implementations(self):
         self.check("no lowering implementations")
         self.write("nested/source.cpp.bak", "Addr::assume(ptr);")
         self.write("nested/source.h", "struct Header {};")
-        self.write("builder.cc", "fn.line(text);")
         self.check("no lowering implementations", report=True)
         self.root /= "absent"
         self.check("no lowering implementations")

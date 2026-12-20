@@ -12,8 +12,8 @@
 
 #include "backend/llvm/llvm_sink.h"
 #include "lowering/api/options.h"
-#include "lowering/builder.hpp"
-#include "lowering/sink.hpp"
+#include "ir/builder.h"
+#include "ir/sink.h"
 #include "support/tool_name.h"
 
 namespace crux {

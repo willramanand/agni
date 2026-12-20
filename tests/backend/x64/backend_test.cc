@@ -16,7 +16,7 @@
 #include "base/hash.h"
 #include "lowering/api/error_traces.h"
 #include "lowering/api/options.h"
-#include "lowering/builder.hpp"
+#include "ir/builder.h"
 #include "object_fixtures_test.h"
 #include "partition/partition.h"
 #include "target.hpp"

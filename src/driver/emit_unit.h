@@ -8,7 +8,7 @@
 #include <string>
 
 #include "base/digest.h"
-#include "lowering/builder.hpp"
+#include "ir/builder.h"
 
 namespace crux {
 struct FileRequest;

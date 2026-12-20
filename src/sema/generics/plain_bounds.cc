@@ -13,7 +13,7 @@
 #include "ir/record_layout.h"
 #include "ir/type_shape.h"
 #include "language/capabilities.h"
-#include "lowering/builder.hpp"
+#include "ir/builder.h"
 #include "model/declarations.h"
 #include "model/display.h"
 #include "model/generic_param.h"

@@ -6,7 +6,7 @@
 #include <vector>
 
 #include "ir/checked_shape.h"
-#include "lowering/builder.hpp"
+#include "ir/builder.h"
 #include "model/declarations.h"
 #include "model/display.h"
 #include "model/function.h"

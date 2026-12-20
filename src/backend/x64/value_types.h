@@ -6,7 +6,7 @@
 #include <string>
 #include <utility>
 
-#include "lowering/builder.hpp"
+#include "ir/builder.h"
 
 namespace crux::x64 {
 

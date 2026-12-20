@@ -9,7 +9,7 @@
 
 #include "backend/llvm/llvm_sink.h"
 #include "backend/llvm/sink_support.h"
-#include "lowering/builder.hpp"
+#include "ir/builder.h"
 
 namespace crux {
 

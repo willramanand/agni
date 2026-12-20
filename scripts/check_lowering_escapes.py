@@ -46,7 +46,7 @@ MAXIMUM = {
     "types.cpp": {},
 }
 # The builder and the TextSink (which prints the IR) are the only places raw text is allowed.
-EXEMPT = {"builder.cpp", "text_sink.cpp"}
+IR_EXEMPT = {"ir/builder.cpp", "ir/text_sink.cpp"}
 
 
 LEXEME = re.compile(
@@ -90,7 +90,7 @@ def check_directory(root, *, shared, report):
         if key in seen:
             failures.append(f"duplicate lowering implementation: {seen[key]} and {name}")
         seen[key] = name
-        if key in EXEMPT:
+        if shared and key in IR_EXEMPT:
             continue
         checked += 1
         counts = count(path)

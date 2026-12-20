@@ -11,7 +11,7 @@
 
 #include "backend/x64/bytes.h"
 #include "backend/x64/unsupported.h"
-#include "lowering/builder.hpp"
+#include "ir/builder.h"
 
 namespace crux::x64 {
 

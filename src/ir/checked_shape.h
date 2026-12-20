@@ -5,7 +5,7 @@
 #include <set>
 #include <string>
 
-#include "lowering/builder.hpp"
+#include "ir/builder.h"
 
 namespace crux {
 

@@ -1,8 +1,9 @@
-#pragma once
+#ifndef AGNI_SRC_IR_BUILDER_H_
+#define AGNI_SRC_IR_BUILDER_H_
 
 // Typed LLVM IR builder (docs/history.md#typed-ir-builder). Every value carries its IR type
 // and every address the type of what it points to; each instruction helper checks its operands,
-// then hands the instruction to a Sink (sink.hpp), which prints it (TextSink) or builds it. A
+// then hands the instruction to a Sink (ir/sink.h), which prints it (TextSink) or builds it. A
 // mismatch is a compiler bug: it throws std::logic_error("internal error: IR type mismatch:
 // ..."), which the driver reports as E9000, so a mistyped module never reaches clang. Checks
 // stay on in every build type: types are interned, so a check is a pointer comparison.
@@ -259,7 +260,7 @@ class IrTypes {
 };
 
 // An operand a Sink produced: an SSA value, a constant, a parameter, an alloca or a global. Opaque
-// here: only the Sink that made it knows what it points at (sink.hpp). Two Refs are equal when
+// here: only the Sink that made it knows what it points at (ir/sink.h). Two Refs are equal when
 // they name the same operand; a default Ref names none.
 struct Ref {
     const void* p = nullptr;
@@ -818,3 +819,5 @@ class FunctionBuilder {
     std::vector<std::pair<IrType, Ref>> gep_indices_buf;
 };
 } // namespace crux::lowering
+
+#endif  // AGNI_SRC_IR_BUILDER_H_

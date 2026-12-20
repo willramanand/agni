@@ -8,7 +8,7 @@
 
 #include "backend/x64/function_ir.h"
 #include "backend/x64/object.h"
-#include "lowering/builder.hpp"
+#include "ir/builder.h"
 
 namespace crux::x64 {
 

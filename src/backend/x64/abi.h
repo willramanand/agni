@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <vector>
 
-#include "lowering/builder.hpp"
+#include "ir/builder.h"
 
 namespace crux::x64 {
 

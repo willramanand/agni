@@ -1,5 +1,5 @@
 #include "ir/text_sink.h"
-#include "lowering/builder.hpp"
+#include "ir/builder.h"
 #include "model/function.h"
 
 #include <algorithm>

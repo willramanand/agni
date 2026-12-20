@@ -1,11 +1,12 @@
-#pragma once
+#ifndef AGNI_SRC_IR_SINK_H_
+#define AGNI_SRC_IR_SINK_H_
 
-// Where the typed builder's instructions go. FunctionBuilder / ModuleBuilder (builder.hpp) check
+// Where the typed builder's instructions go. FunctionBuilder / ModuleBuilder (ir/builder.h) check
 // every operand and compute every type, label and composite operation; a Sink only records one
 // already-checked instruction or declaration and returns the Ref of its result. TextSink prints
 // the textual IR; a Sink that builds LLVM objects implements the same interface (fast-builds
 // P1b step 10). Refs belong to the Sink that made them.
-#include "lowering/builder.hpp"
+#include "ir/builder.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -220,3 +221,5 @@ class Sink {
 };
 
 } // namespace crux::lowering
+
+#endif  // AGNI_SRC_IR_SINK_H_

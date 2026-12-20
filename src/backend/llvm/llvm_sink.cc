@@ -10,7 +10,7 @@
 
 #include "backend/llvm/llvm_api.h"
 #include "backend/llvm/sink_support.h"
-#include "lowering/builder.hpp"
+#include "ir/builder.h"
 #include "target.hpp"
 #include "target/object_format.h"
 
