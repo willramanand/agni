@@ -1,11 +1,15 @@
+#include <cstdint>
+#include <cstdlib>
 #include <exception>
 #include <iostream>
-#include <stdexcept>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "backend/x64/abi.h"
+#include "backend/x64/assembler.h"
 #include "backend/x64/emit_x64.h"
+#include "backend/x64/object.h"
 #include "backend/x64/registers.h"
 #include "backend/x64/unsupported.h"
 #include "codegen/cgu.hpp"
@@ -13,14 +17,15 @@
 #include "lowering/api/options.h"
 #include "lowering/builder.hpp"
 #include "lowering/ir.hpp"
-#include "object_fixtures.h"
+#include "object_fixtures_test.h"
 #include "target.hpp"
 
 namespace {
 
 void Require(bool ok, std::string_view what) {
   if (!ok) {
-    throw std::runtime_error(std::string(what));
+    std::cerr << what << '\n';
+    std::exit(EXIT_FAILURE);
   }
 }
 
@@ -128,8 +133,7 @@ void CheckUnsupportedSignatures() {
       Require(error.reason == reason, error.reason);
       return;
     }
-    throw std::runtime_error("missing x64 rejection for " +
-                             std::string(reason));
+    Require(false, "missing x64 rejection for " + std::string(reason));
   };
   rejected(types.f16(), "f16/bf16 not supported in fast_x64");
   rejected(types.bf16(), "f16/bf16 not supported in fast_x64");
@@ -138,12 +142,50 @@ void CheckUnsupportedSignatures() {
   rejected(types.array(2, types.integer(17)), "unsupported integer width i17");
 }
 
+void CheckAssembler() {
+  namespace x64 = crux::x64;
+  x64::X64Asm assembler;
+  const auto entry = assembler.NewLabel();
+  const auto done = assembler.NewLabel();
+  assembler.Bind(entry);
+  assembler.Jmp(done);
+  assembler.Ret();
+  assembler.Bind(done);
+  assembler.Jmp(entry);
+  assembler.FinalizeLabels();
+  // rel32 displacements are relative to the next instruction. The first
+  // jump skips one byte, the second jumps back eleven bytes.
+  const std::vector<uint8_t> expected = {0xe9, 1,    0,    0,    0,   0xc3,
+                                         0xe9, 0xf5, 0xff, 0xff, 0xff};
+  Require(assembler.Code() == expected, "signed branch displacements");
+  assembler.Jmp(assembler.NewLabel());
+  try {
+    assembler.FinalizeLabels();
+    Require(false, "accepted an unbound label");
+  } catch (const x64::FastX64Unsupported& error) {
+    Require(error.reason == "branch to unbound label", error.reason);
+  }
+}
+
+void CheckDuplicateSymbol() {
+  namespace x64 = crux::x64;
+  x64::ObjBuilder object;
+  const auto text = object.AddSection(".text", x64::ObjSectionKind::kText, 16);
+  object.AddSymbol("entry", text, 0, 0, x64::ObjLinkage::kExternal, true);
+  try {
+    object.AddSymbol("entry", text, 0, 0, x64::ObjLinkage::kLocal, true);
+    Require(false, "accepted a duplicate object symbol");
+  } catch (const x64::FastX64Unsupported& error) {
+    Require(error.reason == "duplicate symbol definition: entry", error.reason);
+    Require(object.symbols.size() == 1, "registered duplicate object symbol");
+  }
+}
+
 void CheckBytes(std::string_view fixture, const std::string& bytes,
                 std::string_view expected) {
   const auto actual = crux::hash_hex(bytes);
   if (actual != expected) {
-    throw std::runtime_error(std::string(fixture) + " bytes changed, got " +
-                             actual);
+    Require(false, std::string(fixture) + " bytes changed, got " + actual);
   }
 }
 
@@ -189,6 +231,8 @@ int main() {
     CheckEligibility();
     CheckCallingConventions();
     CheckUnsupportedSignatures();
+    CheckAssembler();
+    CheckDuplicateSymbol();
     CheckObjects();
     return 0;
   } catch (const std::exception& error) {

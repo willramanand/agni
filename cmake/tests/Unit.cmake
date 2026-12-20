@@ -260,7 +260,7 @@ target_compile_options(agni-declaration-recovery-tests PRIVATE -Wall -Wextra -Wc
 add_test(NAME declaration-recovery COMMAND agni-declaration-recovery-tests)
 set_tests_properties(declaration-recovery PROPERTIES LABELS fast)
 
-add_library(agni_x64_fixtures OBJECT tests/backend/x64/object_fixtures.cc)
+add_library(agni_x64_fixtures OBJECT tests/backend/x64/object_fixtures_test.cc)
 target_link_libraries(agni_x64_fixtures PRIVATE agni_fast_x64)
 target_compile_options(agni_x64_fixtures PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 add_executable(agni-fast-x64-tests tests/backend/x64/backend_test.cc)

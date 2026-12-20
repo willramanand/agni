@@ -17,7 +17,7 @@
 #include "base/digest.h"
 #include "borrow/check.h"
 #include "build_cache.hpp"
-#include "backend/x64/object_fixtures.h"
+#include "backend/x64/object_fixtures_test.h"
 #include "codegen/link.hpp"
 #include "codegen/pool.hpp"
 #include "codegen/reachability.hpp"
