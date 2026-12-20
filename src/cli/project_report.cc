@@ -1,8 +1,10 @@
 #include "cli/project_report.h"
 
+#include <chrono>
 #include <cstddef>
 #include <iostream>
 #include <optional>
+#include <ratio>
 #include <sstream>
 #include <string>
 
@@ -16,6 +18,12 @@
 #include "target.hpp"
 
 namespace crux::cli {
+double ElapsedMilliseconds(std::chrono::steady_clock::time_point start) {
+  return std::chrono::duration<double, std::milli>(
+             std::chrono::steady_clock::now() - start)
+      .count();
+}
+
 void ProjectReport::Emit(int code, const std::string& diagnostic,
                          const std::string& message) const {
   crux::progress::stop();  // the report never lands on the progress line

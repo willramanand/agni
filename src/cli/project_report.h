@@ -1,6 +1,7 @@
 #ifndef AGNI_SRC_CLI_PROJECT_REPORT_H_
 #define AGNI_SRC_CLI_PROJECT_REPORT_H_
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -22,6 +23,18 @@ struct ProjectPhase {
   double milliseconds;
   std::optional<bool> cache_hit;
 };
+// Each compilation owns its result. Parallel test workers merge these on
+// the driver thread in input order.
+struct CompileResult {
+  std::optional<crux::ProcessOutput> compiler;
+  std::optional<crux::ProcessOutput> program;
+  std::vector<ProjectPhase> phases;
+  std::vector<std::string> copied_artifacts;
+  int exit_code = 0;
+};
+
+double ElapsedMilliseconds(std::chrono::steady_clock::time_point start);
+
 struct TestResult {
   std::string path;
   int exit_code;

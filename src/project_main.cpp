@@ -6,6 +6,7 @@
 #include "build_id.hpp"
 #include "c_source.hpp"
 #include "cli/clean_command.h"
+#include "cli/program_run.h"
 #include "cli/compiler_inputs.h"
 #include "cli/fix_command.h"
 #include "cli/project_options.h"
@@ -60,15 +61,7 @@
 #include <thread>
 #ifdef _WIN32
 #include <process.h>
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#include <windows.h>
 #else
-#include <csignal>
 #include <fcntl.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -82,10 +75,6 @@ constexpr const char* executable_suffix = ".exe";
 #else
 constexpr const char* executable_suffix = "";
 #endif
-// The user's program is not ours: a print loop must not grow `agni` without bound while its
-// output is buffered for the report. Past this, the report says program_output_truncated.
-// (Compiler output is captured whole; see capture_process.)
-constexpr size_t program_output_limit = size_t{4} * 1024 * 1024;
 // R6a.9e slice 3 (D791): the agni.lock row of one generated (or vendored) output: its bind-c
 // manifest (untrusted, bounded reader) names every header opened; only inputs under the package
 // root count toward `headers` (SDK / system roots differ per machine), `output` = BLAKE3 of the
@@ -1491,43 +1480,6 @@ CInteropPrepared prepare_c_interops(cp::Graph& graph, const crux::TargetDescript
     }
     return out;
 }
-#ifdef _WIN32
-BOOL WINAPI ignore_interrupt(DWORD event) {
-    return event == CTRL_C_EVENT || event == CTRL_BREAK_EVENT;
-}
-#else
-void ignore_interrupt(int) {}
-#endif
-// Ctrl-C in the console reaches both Agni and an inheriting child (libFuzzer): Agni keeps
-// waiting while the child writes its final report, then returns the child's status. A handler,
-// not SIG_IGN / a NULL console handler, so the child does not inherit the ignore.
-class InterruptGuard {
-#ifndef _WIN32
-    struct sigaction previous{};
-#endif
-
-  public:
-    InterruptGuard() {
-#ifdef _WIN32
-        SetConsoleCtrlHandler(ignore_interrupt, TRUE);
-#else
-        struct sigaction action{};
-        action.sa_handler = ignore_interrupt;
-        action.sa_flags = SA_RESTART;
-        sigemptyset(&action.sa_mask);
-        sigaction(SIGINT, &action, &previous);
-#endif
-    }
-    InterruptGuard(const InterruptGuard&) = delete;
-    InterruptGuard& operator=(const InterruptGuard&) = delete;
-    ~InterruptGuard() {
-#ifdef _WIN32
-        SetConsoleCtrlHandler(ignore_interrupt, FALSE);
-#else
-        sigaction(SIGINT, &previous, nullptr);
-#endif
-    }
-};
 // `agni doc --open`: hands `target` to the desktop opener and returns at once. The opener is
 // never waited on (xdg-open may block until the browser exits); POSIX double-forks so no zombie
 // is left, Windows spawns detached. False = Windows could not spawn it, or the POSIX fork failed;
@@ -1570,7 +1522,6 @@ struct UnitTestOptions {
     // caller runs tests/*.agni programs too and reports every failure at once.
     bool emit_failure = true;
 };
-double elapsed(std::chrono::steady_clock::time_point start);
 // The `agni test` progress summary (stderr, progress on only): counts, wall time, and the
 // slowest tests by begin-to-end time as the watch saw it.
 void print_test_summary(
@@ -1627,7 +1578,7 @@ int run_unit_tests(crux::cli::ProjectReport& report, Compile& compile, bool& uni
     report.compiler.reset();
     report.unit_ran = true;
     const auto listing =
-        crux::CaptureProcess({binary.string(), "--crux-test-list"}, program_output_limit);
+        crux::CaptureProcess({binary.string(), "--crux-test-list"}, crux::cli::kProgramOutputLimit);
     if (listing.exit_code) {
         throw cp::Error("PKG0010", "test binary did not list its tests: " + listing.err);
     }
@@ -1837,7 +1788,7 @@ int run_unit_tests(crux::cli::ProjectReport& report, Compile& compile, bool& uni
                 run.push_back(std::move(index));
             }
             auto result =
-                crux::CaptureProcess(run, program_output_limit, false, 0, nullptr, nullptr, nullptr,
+                crux::CaptureProcess(run, crux::cli::kProgramOutputLimit, false, 0, nullptr, nullptr, nullptr,
                                      live ? &watch : nullptr, false, true);
             const auto run_ended = Clock::now();
             std::optional<size_t> current;
@@ -1958,7 +1909,7 @@ int run_unit_tests(crux::cli::ProjectReport& report, Compile& compile, bool& uni
     for (const size_t index : pending) {
         report.unit_tests.push_back(std::move(all[index]));
     }
-    report.phases.push_back({"unit_tests", elapsed(start), std::nullopt});
+    report.phases.push_back({"unit_tests", crux::cli::ElapsedMilliseconds(start), std::nullopt});
     size_t failed = 0, skips = 0;
     for (const auto& test : report.unit_tests) {
         failed += test.status == "fail" ? 1 : 0;
@@ -1998,7 +1949,7 @@ struct BenchSampleRun {
 };
 std::vector<BenchEntry> list_bench_entries(const fs::path& binary) {
     const auto listing =
-        crux::CaptureProcess({binary.string(), "--crux-bench-list"}, program_output_limit);
+        crux::CaptureProcess({binary.string(), "--crux-bench-list"}, crux::cli::kProgramOutputLimit);
     if (listing.exit_code) {
         throw cp::Error("PKG0010", "bench binary did not list its benches: " + listing.err);
     }
@@ -2024,7 +1975,7 @@ BenchSampleRun run_bench_process(const fs::path& binary, size_t index, size_t wa
     auto res = crux::CaptureProcess(
         {binary.string(), "--crux-bench-run", std::to_string(index), "--warmup-ms",
          std::to_string(warmup_ms), "--samples", std::to_string(samples)},
-        program_output_limit, false, 0, nullptr, nullptr, nullptr, nullptr, false, true);
+        crux::cli::kProgramOutputLimit, false, 0, nullptr, nullptr, nullptr, nullptr, false, true);
     if (res.exit_code != 0) {
         throw cp::Error("PKG0010", "bench #" + std::to_string(index) + " failed: " + res.err);
     }
@@ -2214,10 +2165,6 @@ int run_benchmarks(crux::cli::ProjectReport& report, Compile& compile, bool& ben
     }
     report.Emit(0);
     return 0;
-}
-double elapsed(std::chrono::steady_clock::time_point start) {
-    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start)
-        .count();
 }
 // D70: run the compiler cache check in the project driver (src/noop.hpp).
 // A hit returns the same report without starting a compiler request.
@@ -2807,7 +2754,7 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
         }
         report.phases.push_back(
             {report.graph->reused_lock ? "locked_graph_validation" : "local_resolution",
-             elapsed(start), report.graph->reused_lock});
+             crux::cli::ElapsedMilliseconds(start), report.graph->reused_lock});
         if (report.command == "fetch") {
             const auto cs_fetch = cp::prepare_c_sources(
                 *report.graph, feature_sets, *selected,
@@ -2930,7 +2877,7 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
         if (report.graph->project_inputs.contains(report.graph->entry)) {
             const auto began = std::chrono::steady_clock::now();
             ui = cp::PrepareProjectInputs(*report.graph, options.build.release, selected->name);
-            report.phases.push_back({ui->phase, elapsed(began), ui->cached});
+            report.phases.push_back({ui->phase, crux::cli::ElapsedMilliseconds(began), ui->cached});
         }
         const auto compiler = crux::ExecutablePath();
         bool strict_build = false;
@@ -2996,13 +2943,6 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
         bool unit_tests = options.check.check_tests;
         bool bench_build = false;
         const auto root_state_dir = std::string(".agni");
-        struct CompileResult {
-            std::optional<crux::ProcessOutput> compiler;
-            std::optional<crux::ProcessOutput> program;
-            std::vector<ProjectPhase> phases;
-            std::vector<std::string> copied_artifacts;
-            int exit_code = 0;
-        };
         std::mutex verbose_mu;
         const std::vector<std::pair<std::string, std::string>> suppressed_progress_environment{
             {"AGNI_PROGRESS", "never"}, {"AGNI_INTERNAL_PROGRESS_CONSOLE", ""}};
@@ -3313,7 +3253,7 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                         options.build.explain_cache, noop_explain, invocation.started);
                     hit && crux::compiler_has_identity(compiler, CRUX_BUILD_ID)) {
                     out.compiler = std::move(hit->output);
-                    out.phases.push_back({"input_manifest", elapsed(phase_start), true});
+                    out.phases.push_back({"input_manifest", crux::cli::ElapsedMilliseconds(phase_start), true});
                     destination = hit->executable;
                     if (options.verbose && !report.json) {
                         const std::lock_guard<std::mutex> lock(verbose_mu);
@@ -3568,7 +3508,7 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
 #endif
                 }
                 out.phases.push_back({checking ? "compiler_check" : "compiler_build_and_link",
-                                      elapsed(phase_start), std::nullopt});
+                                      crux::cli::ElapsedMilliseconds(phase_start), std::nullopt});
             }
             if (out.compiler->exit_code) {
                 out.exit_code = out.compiler->exit_code;
@@ -3742,73 +3682,9 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                     throw;
                 }
             }
-            if (report.command == "run" || report.command == "test") {
-                phase_start = std::chrono::steady_clock::now();
-                std::vector<std::string> run{destination.string()};
-                run.insert(run.end(), options.program_arguments.begin(),
-                           options.program_arguments.end());
-                out.program = crux::CaptureProcess(run, program_output_limit, false, 0, nullptr,
-                                                   nullptr, nullptr, nullptr, false, true);
-                out.phases.push_back({"execution", elapsed(phase_start), std::nullopt});
-                // H1.6 (D85): a panic trace in stderr is symbolized against the exe just run.
-                if (out.program->err.find("crux-frame ") != std::string::npos) {
-                    std::string warning;
-                    try {
-                        out.program->err =
-                            cp::symbolize_log(destination, out.program->err, warning);
-                    } catch (const std::exception& error) {
-                        warning = error.what();
-                    }
-                    if (!warning.empty()) {
-                        out.program->err +=
-                            std::string(crux::tool_name) + ": warning: " + warning + "\n";
-                    }
-                }
-                out.exit_code = out.program->exit_code;
-                return out.exit_code;
-            }
-            if (fuzz) {
-                // Slice 5e (D518): libFuzzer keeps its corpus in target/fuzz/<M.F>/corpus and
-                // writes findings (crash-<sha1>) to target/fuzz/<M.F>/artifacts/; a finding is a
-                // non-zero exit. The user's `-- args` follow ours (libFuzzer: last flag wins).
-                const auto base = root / "target" / "fuzz" / fuzz_directory;
-                const auto inside = fs::path("target") / "fuzz" / fuzz_directory;
-                crux::RequireNoLinks(root, inside, "fuzz directory");
-                fs::create_directories(base / "corpus");
-                fs::create_directories(base / "artifacts");
-                crux::RequireNoLinks(root, inside / "corpus", "fuzz corpus directory");
-                crux::RequireNoLinks(root, inside / "artifacts", "fuzz artifact directory");
-                std::vector<std::string> run{destination.string(),
-                                             "-artifact_prefix=" +
-                                                 ((base / "artifacts").string() + "/")};
-                run.insert(run.end(), options.program_arguments.begin(),
-                           options.program_arguments.end());
-                run.push_back((base / "corpus").string());
-                phase_start = std::chrono::steady_clock::now();
-                if (report.json) {
-                    // The envelope carries the output; keep its tail (the final crash report).
-                    out.program = crux::CaptureProcess(run, program_output_limit, true, 0, nullptr,
-                                                       nullptr, nullptr, nullptr, false, true);
-                    out.phases.push_back({"execution", elapsed(phase_start), std::nullopt});
-                    out.exit_code = out.program->exit_code;
-                    return out.exit_code;
-                }
-                // Text: the fuzzer inherits stdout / stderr, so its progress shows live and
-                // Ctrl-C loses nothing. The build output prints first, then is not re-emitted.
-                crux::cli::Relay(std::cout, out.compiler->out);
-                crux::cli::Relay(std::cerr, out.compiler->err);
-                out.compiler.reset();
-                std::cout.flush();
-                std::cerr.flush();
-                std::fflush(nullptr);
-                InterruptGuard interrupt;
-                const int code = crux::RunProcess(run);
-                out.phases.push_back({"execution", elapsed(phase_start), std::nullopt});
-                out.exit_code = code;
-                return code;
-            }
-            out.exit_code = 0;
-            return 0;
+            const ProgramRun run{report.command, report.json, destination, options.program_arguments,
+                                 root, fuzz_directory};
+            return run.Execute(out);
         };
         auto compile = [&](const cp::Graph& graph, fs::path destination) {
             CompileResult local;
@@ -3893,7 +3769,7 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
             start = std::chrono::steady_clock::now();
             report.compiler = crux::CaptureProcess(command, SIZE_MAX, false, 0, nullptr, nullptr,
                                                    &diag_environment);
-            report.phases.push_back({"compiler_doc", elapsed(start), std::nullopt});
+            report.phases.push_back({"compiler_doc", crux::cli::ElapsedMilliseconds(start), std::nullopt});
             int code = report.compiler->exit_code;
             if (code == 0 && options.open_site) {
                 // Hand index.html to the desktop's default browser, detached (never waited on).
@@ -4252,10 +4128,10 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                             outcome.result.program = crux::CaptureProcess(
                                 {bundle_exe.string(),
                                  "--agni-run-prog=" + std::to_string(*bundle_slots[idx])},
-                                program_output_limit, false, 0, nullptr, nullptr, nullptr, nullptr,
+                                crux::cli::kProgramOutputLimit, false, 0, nullptr, nullptr, nullptr, nullptr,
                                 false, true);
                             outcome.result.phases.push_back(
-                                {"execution", elapsed(phase_start), std::nullopt});
+                                {"execution", crux::cli::ElapsedMilliseconds(phase_start), std::nullopt});
                             if (outcome.result.program->err.find("crux-frame ") !=
                                 std::string::npos) {
                                 std::string warning;
