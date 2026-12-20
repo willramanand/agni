@@ -182,13 +182,14 @@ add_library(agni_link STATIC
   src/link/metadata.cc
   src/link/response_file.cc
   src/link/std_bundle.cc
+  src/link/thin_lto.cc
   src/link/vendor_notices.cc
   src/link/windows_ctor.cc)
 target_link_libraries(agni_link PUBLIC crux_frontend)
 target_compile_options(agni_link PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 
 # In-process LLVM (fast-builds P1b): headers vendored in third_party/llvm, library loaded at run time.
-add_library(crux_codegen STATIC src/backend/llvm/llvm_api.cc src/codegen/lto.cpp src/codegen/emit.cpp src/backend/llvm/llvm_sink.cc src/backend/llvm/lower.cc src/backend/llvm/sink_attributes.cc src/backend/llvm/sink_calls.cc src/backend/llvm/sink_check.cc src/backend/llvm/sink_debug.cc src/backend/llvm/sink_diff.cc src/backend/llvm/sink_entry.cc src/backend/llvm/sink_function.cc src/backend/llvm/sink_memory.cc src/backend/llvm/sink_resources.cc src/backend/llvm/sink_support.cc src/backend/llvm/sink_types.cc src/backend/llvm/sink_values.cc src/codegen/cgu.cpp src/codegen/instances.cpp src/codegen/reachability.cpp src/codegen/panic_gate.cpp src/stdlib_cache.cpp)
+add_library(crux_codegen STATIC src/backend/llvm/llvm_api.cc src/codegen/emit.cpp src/backend/llvm/llvm_sink.cc src/backend/llvm/lower.cc src/backend/llvm/sink_attributes.cc src/backend/llvm/sink_calls.cc src/backend/llvm/sink_check.cc src/backend/llvm/sink_debug.cc src/backend/llvm/sink_diff.cc src/backend/llvm/sink_entry.cc src/backend/llvm/sink_function.cc src/backend/llvm/sink_memory.cc src/backend/llvm/sink_resources.cc src/backend/llvm/sink_support.cc src/backend/llvm/sink_types.cc src/backend/llvm/sink_values.cc src/codegen/cgu.cpp src/codegen/instances.cpp src/codegen/reachability.cpp src/codegen/panic_gate.cpp src/stdlib_cache.cpp)
 target_include_directories(crux_codegen PUBLIC src "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_include_directories(crux_codegen SYSTEM PUBLIC third_party/llvm/include)
 target_link_libraries(crux_codegen PUBLIC crux_frontend crux_noop ${CMAKE_DL_LIBS})

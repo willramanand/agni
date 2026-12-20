@@ -83,8 +83,6 @@ src/codegen/link.hpp,src/link/windows_ctor.h,link,src/link/windows_ctor.h,7,all,
 src/codegen/llvm_api.cpp,src/backend/llvm/llvm_api.cc,backend/llvm,src/backend/llvm/llvm_api.cc,7,all,crux_codegen,relocate or retain
 src/codegen/llvm_api.def,src/backend/llvm/llvm_api.inc,backend/llvm,src/backend/llvm/llvm_api.inc,7,all,,change input and consumers together
 src/codegen/llvm_api.hpp,src/backend/llvm/llvm_api.h,backend/llvm,src/backend/llvm/llvm_api.h,7,all,,relocate or retain
-src/codegen/lto.cpp,src/codegen/lto.cpp,backend/llvm,src/backend/llvm/lto.cc,7,all,crux_codegen,relocate or retain
-src/codegen/lto.hpp,src/codegen/lto.hpp,backend/llvm,src/backend/llvm/lto.h,7,all,,relocate or retain
 src/codegen/panic_gate.cpp,src/codegen/panic_gate.cpp,partition,src/partition/panic_gate.cc,7,all,crux_codegen,relocate or retain
 src/codegen/panic_gate.hpp,src/codegen/panic_gate.hpp,partition,src/partition/panic_gate.h,7,all,,relocate or retain
 src/codegen/pool.cpp,src/codegen/pool.cpp,base/concurrency,src/base/concurrency/worker_pool.cc,3,all,crux_frontend,relocate or retain
@@ -700,3 +698,5 @@ src/codegen/llvm_sink.cpp,src/backend/llvm/sink_support.cc,backend/llvm,src/back
 src/codegen/llvm_sink.hpp,src/backend/llvm/sink_support.h,backend/llvm,src/backend/llvm/sink_support.h,7,all,,private LLVM backend
 src/codegen/llvm_sink.cpp,src/backend/llvm/sink_types.cc,backend/llvm,src/backend/llvm/sink_types.cc,7,all,crux_codegen,private LLVM backend
 src/codegen/llvm_sink.cpp,src/backend/llvm/sink_values.cc,backend/llvm,src/backend/llvm/sink_values.cc,7,all,crux_codegen,private LLVM backend
+src/codegen/lto.cpp,src/link/thin_lto.cc,link,src/link/thin_lto.cc,7,all,agni_link,ThinLTO linker options
+src/codegen/lto.hpp,src/link/thin_lto.h,link,src/link/thin_lto.h,7,all,,ThinLTO linker options

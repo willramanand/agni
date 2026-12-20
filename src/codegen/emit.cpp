@@ -2,7 +2,6 @@
 
 #include "backend/llvm/llvm_api.h"
 #include "backend/llvm/ownership.h"
-#include "codegen/lto.hpp"
 #include "crash.hpp"
 #include "daemon.hpp"
 #include "daemon_cache.hpp"
@@ -25,6 +24,18 @@
 
 namespace crux {
 namespace {
+// LLVM 23 new pass manager pipeline string for ThinLTO pre-link at optimization level `opt_level`
+// (1 -> thinlto-pre-link<O1>, 2 -> thinlto-pre-link<O2>, 3 -> thinlto-pre-link<O3>).
+std::string thin_lto_pipeline(int opt_level) {
+    if (opt_level == 1) {
+        return "thinlto-pre-link<O1>";
+    }
+    if (opt_level >= 3) {
+        return "thinlto-pre-link<O3>";
+    }
+    return "thinlto-pre-link<O2>";
+}
+
 struct HostCpuInfo {
     std::string name;
     std::string features;

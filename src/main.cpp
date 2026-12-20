@@ -17,7 +17,7 @@
 #include "link/std_bundle.h"
 #include "link/vendor_notices.h"
 #include "platform/vendor_catalog.h"
-#include "codegen/lto.hpp"
+#include "link/thin_lto.h"
 #include "codegen/pool.hpp"
 #include "codegen/reachability.hpp"
 #include "compiler_identity.hpp"
@@ -932,7 +932,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                 if (file_plan.thin_lto) {
                     const auto thinlto_cache = cache / "thinlto-cache";
                     fs::create_directories(thinlto_cache);
-                    const auto lto_args = thin_lto_link_arguments(file_plan.selected->os, thinlto_cache,
+                    const auto lto_args = ThinLtoLinkArguments(file_plan.selected->os, thinlto_cache,
                                                                   file_request.opt_level, final_link_threads);
                     link_extra.insert(link_extra.end(), lto_args.begin(), lto_args.end());
                 }
