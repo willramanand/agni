@@ -559,11 +559,7 @@ void DaemonNoteAstSkipMismatch(const std::filesystem::path& canonical_path) {
 }
 
 bool DaemonAstFaultInjectionActive() noexcept {
-  try {
-    return !AstFaultMode().empty();
-  } catch (...) {
-    return false;
-  }
+  return !AstFaultMode().empty();
 }
 
 // --- 2. Warm StatIndex Cache ---

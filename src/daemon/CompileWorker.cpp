@@ -1,9 +1,7 @@
 #include "daemon/CompileWorker.hpp"
 
 #include "daemon/Transport.hpp"
-#include "support/tool_name.h"
 
-#include <exception>
 #include <string>
 #include <utility>
 
@@ -16,10 +14,7 @@ namespace crux::daemon_internal {
 CompileWorker::CompileWorker(CompileWorkerContext ctx) : ctx_(std::move(ctx)) {}
 
 CompileWorker::~CompileWorker() {
-    try {
-        stop_and_join();
-    } catch (...) { // NOLINT(bugprone-empty-catch): destructor must not throw
-    }
+    stop_and_join();
 }
 
 int64_t CompileWorker::elapsed_since_start_ms() const {
@@ -125,55 +120,36 @@ void CompileWorker::run() {
                     self.ctx_.inflight_compiles.fetch_sub(1, std::memory_order_acq_rel);
                 }
             } inflight_guard{item, *this};
-            DaemonCompileResp cresp;
-            try {
-                cresp = ctx_.handler(item.req);
-            } catch (const std::exception& ex) {
-                cresp.exit_code = 1;
-                cresp.stderr_bytes =
-                    std::string(tool_name) + ": daemon internal error: " + ex.what() + "\n";
-            } catch (...) {
-                cresp.exit_code = 1;
-                cresp.stderr_bytes =
-                    std::string(tool_name) + ": daemon internal error: unknown exception\n";
-            }
-            try {
-                const uint64_t served =
-                    ctx_.requests_served.fetch_add(1, std::memory_order_acq_rel) + 1;
-                cresp.requests_served = served;
-                cresp.rss_mib = daemon_current_rss_mib();
-                cresp.cache_entries = ctx_.cache_count ? ctx_.cache_count() : 0;
-                if (const auto body = encode_compile_resp(cresp)) {
-                    if (const auto resp_bytes =
-                            encode_daemon_frame(DaemonMsgType::CompileResp, *body)) {
+            DaemonCompileResp cresp = ctx_.handler(item.req);
+            const uint64_t served =
+                ctx_.requests_served.fetch_add(1, std::memory_order_acq_rel) + 1;
+            cresp.requests_served = served;
+            cresp.rss_mib = daemon_current_rss_mib();
+            cresp.cache_entries = ctx_.cache_count ? ctx_.cache_count() : 0;
+            if (const auto body = encode_compile_resp(cresp)) {
+                if (const auto resp_bytes =
+                        encode_daemon_frame(DaemonMsgType::CompileResp, *body)) {
 #ifdef _WIN32
-                        if (pipe_write_exact_overlapped(item.pipe, resp_bytes->data(),
-                                                        resp_bytes->size(), 30000)) {
-                            pipe_wait_client_close_bounded(item.pipe, 500);
-                        }
-#else
-                        (void)fd_write_exact(item.client_fd, resp_bytes->data(),
-                                             resp_bytes->size(), 30000);
-#endif
+                    if (pipe_write_exact_overlapped(item.pipe, resp_bytes->data(),
+                                                    resp_bytes->size(), 30000)) {
+                        pipe_wait_client_close_bounded(item.pipe, 500);
                     }
+#else
+                    (void)fd_write_exact(item.client_fd, resp_bytes->data(),
+                                         resp_bytes->size(), 30000);
+#endif
                 }
-            } catch (...) { // NOLINT(bugprone-empty-catch): best-effort reply; InflightGuard
-                            // cleans up
-                // Best-effort reply; InflightGuard closes the handle and decrements inflight.
             }
         }
-        try {
-            if (!ctx_.stop_requested.load(std::memory_order_acquire) &&
-                ctx_.check_rss_guardrail()) {
-                ctx_.stop_requested.store(true, std::memory_order_release);
-                queue_cv_.notify_all();
+        if (!ctx_.stop_requested.load(std::memory_order_acquire) &&
+            ctx_.check_rss_guardrail()) {
+            ctx_.stop_requested.store(true, std::memory_order_release);
+            queue_cv_.notify_all();
 #ifdef _WIN32
-                if (HANDLE ev = ctx_.stop_event.load(std::memory_order_acquire)) {
-                    SetEvent(ev);
-                }
-#endif
+            if (HANDLE ev = ctx_.stop_event.load(std::memory_order_acquire)) {
+                SetEvent(ev);
             }
-        } catch (...) { // NOLINT(bugprone-empty-catch): best-effort RSS check
+#endif
         }
     }
 }
