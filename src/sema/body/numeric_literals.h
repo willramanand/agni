@@ -2,6 +2,7 @@
 #define AGNI_SRC_SEMA_BODY_NUMERIC_LITERALS_H_
 
 #include <optional>
+#include <string>
 
 #include "model/arena.h"
 #include "model/ast.h"
@@ -12,6 +13,7 @@ namespace crux {
 struct Program;
 struct Source;
 struct Type;
+std::string WideDecimal(Wide value);
 
 // A null report checks candidate payloads without emitting a diagnostic.
 // Both paths use the destination's exact conversion and rounding rules.

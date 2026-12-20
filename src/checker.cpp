@@ -763,21 +763,6 @@ const Structure* packed_record(const Program& program, const Type& t) {
                ? found->second
                : nullptr;
 }
-std::string wide_decimal(Wide n) {
-    if (n == 0) {
-        return "0";
-    }
-    const bool negative = n < 0;
-    std::string digits;
-    for (; n != 0; n /= 10) {
-        auto digit = static_cast<int>(n % 10);
-        digits.push_back(static_cast<char>('0' + (digit < 0 ? -digit : digit)));
-    }
-    if (negative) {
-        digits.push_back('-');
-    }
-    return {digits.rbegin(), digits.rend()};
-}
 // L2 match exhaustiveness (E0310): pattern-matrix usefulness (Maranget, "Warnings for pattern
 // matching", 2007). A row is one unguarded arm's pattern, split into columns; each column has a
 // type. Column constructors: bool `false` / `true`; the disjoint segments of an integer / char
@@ -1077,7 +1062,7 @@ class Space {
             return character_text(ctor.value);
         }
         if (type.integer()) {
-            return wide_decimal(ctor.value);
+            return WideDecimal(ctor.value);
         }
         if (const Structure* product = structure(type)) {
             if (product->tuple) {
@@ -2192,7 +2177,7 @@ void structural_layout_key(const Program& program, const Type& t, std::set<std::
                 out += v.name;
                 if (v.has_discriminant) {
                     out += '=';
-                    out += wide_decimal(v.discriminant_value);
+                    out += WideDecimal(v.discriminant_value);
                 }
                 out += '(';
                 for (size_t i = 0; i < v.fields.size(); ++i) {
@@ -6407,14 +6392,14 @@ class Checker {
             if (pattern.exclusive) {
                 if (low >= high) {
                     s.fail("E0312",
-                           "half-open range pattern '" + wide_decimal(low) + ".." +
-                               wide_decimal(high) + "' is empty (needs start < end)",
+                           "half-open range pattern '" + WideDecimal(low) + ".." +
+                               WideDecimal(high) + "' is empty (needs start < end)",
                            pattern.span);
                 }
                 ranges.push_back({low, high - 1});
             } else if (low > high) {
                 s.fail("E0312",
-                       "range pattern '" + wide_decimal(low) + "..=" + wide_decimal(high) +
+                       "range pattern '" + WideDecimal(low) + "..=" + WideDecimal(high) +
                            "' is empty (start > end)",
                        pattern.span);
             } else {
@@ -7750,15 +7735,15 @@ class Checker {
                     // L8 (D-C220): `a..b` stops before `b`; fold to the inclusive last value.
                     if (high <= low) {
                         s.fail("E0312",
-                               "empty range pattern: " + wide_decimal(low) + ".." +
-                                   wide_decimal(high) + " matches no value",
+                               "empty range pattern: " + WideDecimal(low) + ".." +
+                                   WideDecimal(high) + " matches no value",
                                pattern.span);
                     }
                     high -= 1; // == pattern.last(); the AST bound stays as written
                 } else if (high < low) {
                     s.fail("E0312",
-                           "empty range pattern: " + wide_decimal(low) + " is above " +
-                               wide_decimal(high),
+                           "empty range pattern: " + WideDecimal(low) + " is above " +
+                               WideDecimal(high),
                            pattern.span);
                 }
                 if (!arm->guard) { // D649: a guarded arm neither covers nor overlaps
@@ -7795,7 +7780,7 @@ class Checker {
                 const bool next_later = next.span.start > previous.span.start;
                 const auto& later = next_later ? next : previous;
                 const auto& earlier = next_later ? previous : next;
-                const auto value = wide_decimal(next.low);
+                const auto value = WideDecimal(next.low);
                 if (!overlap) {
                     primary = later.arm;
                     overlap = Diagnostic{
@@ -7841,7 +7826,7 @@ class Checker {
                        "a " + display_type(type) +
                            " match must cover every value or include a `_` catch-all (first "
                            "uncovered value " +
-                           wide_decimal(cursor) + ")",
+                           WideDecimal(cursor) + ")",
                        e.span);
             }
         }
@@ -11375,9 +11360,9 @@ class Checker {
         const Wide high = is_signed ? (Wide{1} << (width - 1)) - 1 : (Wide{1} << width) - 1;
         if (*value.constant < low || *value.constant > high) {
             s.fail("E0842",
-                   "constant " + wide_decimal(*value.constant) + " does not fit bitfield " +
+                   "constant " + WideDecimal(*value.constant) + " does not fit bitfield " +
                        field.name + " bits(" + std::to_string(width) + ") (range " +
-                       wide_decimal(low) + " to " + wide_decimal(high) + ")",
+                       WideDecimal(low) + " to " + WideDecimal(high) + ")",
                    value.span);
         }
     }
@@ -23496,7 +23481,7 @@ class Checker {
                 val = *disc->constant;
                 if (val < lo || val > hi) {
                     s.fail("E0501",
-                           "enum discriminant " + wide_decimal(val) + " for '" + en.name + "." +
+                           "enum discriminant " + WideDecimal(val) + " for '" + en.name + "." +
                                variant.name + "' is outside range of '" + display_type(repr) + "'",
                            disc->span);
                 }
@@ -23513,14 +23498,14 @@ class Checker {
             if (!inserted) {
                 Diagnostic diag{
                     "E0101",
-                    "duplicate discriminant value " + wide_decimal(val) + " for variant '" +
+                    "duplicate discriminant value " + WideDecimal(val) + " for variant '" +
                         variant.name + "' in enum '" + en.name + "'",
                     variant.span,
                     s.locate(variant.span),
                 };
                 diag.related.push_back({s.locate(en.variants[it->second].span),
                                         "variant '" + en.variants[it->second].name +
-                                            "' already uses " + wide_decimal(val)});
+                                            "' already uses " + WideDecimal(val)});
                 s.fail(std::move(diag));
             }
             variant.discriminant_value = val;
@@ -23871,7 +23856,7 @@ class Checker {
             e->kind = Expr::Integer;
             e->literal = Expr::Literal::Char;
             e->constant = v.bits;
-            e->text = wide_decimal(v.bits);
+            e->text = WideDecimal(v.bits);
             return e;
         }
         if (type.form == Type::Named && type.string_view() && v.text) {
@@ -23885,7 +23870,7 @@ class Checker {
             e->literal = Expr::Literal::Number;
             e->constant = v.bits;
             e->text = type.name == "bool" ? (v.bits != 0 ? "true" : "false")
-                                          : wide_decimal(v.bits); // u64 / i128 / u128 too
+                                          : WideDecimal(v.bits); // u64 / i128 / u128 too
             return e;
         }
         if (type.form == Type::Named && type.floating()) {
@@ -24996,7 +24981,7 @@ class Checker {
                 return;
             }
             if (type.integer()) {
-                out << 'i' << type.name << ':' << wide_decimal(v.bits);
+                out << 'i' << type.name << ':' << WideDecimal(v.bits);
                 return;
             }
             if (type.floating()) {
@@ -25009,7 +24994,7 @@ class Checker {
                 return;
             }
             if (program.enumerations->contains(type.name)) {
-                out << 'e' << type.name << ':' << wide_decimal(v.bits);
+                out << 'e' << type.name << ':' << WideDecimal(v.bits);
                 return;
             }
             if (const auto st = program.structures->find(type.name);
@@ -25055,7 +25040,7 @@ class Checker {
                 return;
             }
             if (type.integer()) {
-                out << wide_decimal(v.bits);
+                out << WideDecimal(v.bits);
                 return;
             }
             if (type.floating()) {
