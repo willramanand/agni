@@ -542,6 +542,24 @@ void OptionalTypeValueContracts(const char* self_path) {
   }
 }
 
+void WideRangeContracts(const char* self_path) {
+  Require(crux::minimum(Type{"bool"}) == 0 && crux::maximum(Type{"bool"}) == 1,
+          "bool range mismatch");
+  Require(crux::minimum(Type{"i8"}) == -128 && crux::maximum(Type{"i8"}) == 127,
+          "i8 range mismatch");
+  Require(crux::minimum(Type{"u8"}) == 0 && crux::maximum(Type{"u8"}) == 255,
+          "u8 range mismatch");
+  for (const char* flag : {"--expect-non-integer-min",
+                           "--expect-non-integer-max"}) {
+    const auto out = crux::CaptureProcess({self_path, flag});
+    Require(out.exit_code != 0,
+            "non-integer range query must abort with a non-zero exit code");
+    Require(out.err.find("integer range queried for a non-integer type") !=
+                std::string::npos,
+            "non-integer range query must report the fatal invariant");
+  }
+}
+
 void SuppressAbortDialogForProbe() {
 #ifdef _WIN32
   _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
@@ -569,6 +587,16 @@ int main(int argc, char** argv) {
       (void)empty.value();
       return 0;
     }
+    if (mode == "--expect-non-integer-min") {
+      SuppressAbortDialogForProbe();
+      (void)crux::minimum(Type{"f64"});
+      return 0;
+    }
+    if (mode == "--expect-non-integer-max") {
+      SuppressAbortDialogForProbe();
+      (void)crux::maximum(Type{"f64"});
+      return 0;
+    }
   }
   try {
     CheckDepthLimits();
@@ -580,6 +608,7 @@ int main(int argc, char** argv) {
     PackageSpellingsFollowTheirPlan();
     MergedDiagnosticsOnBothPaths();
     OptionalTypeValueContracts(argv[0]);
+    WideRangeContracts(argv[0]);
     std::puts("Type and compiler-storage tests passed.");
     return 0;
   } catch (const std::exception& error) {

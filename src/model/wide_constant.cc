@@ -3,28 +3,38 @@
 #include <bit>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <iomanip>
 #include <limits>
 #include <optional>
 #include <sstream>
-#include <stdexcept>
 #include <string>
 
 #include "model/type.h"
 
 namespace crux {
 
+namespace {
+[[noreturn]] void fail_non_integer_range() noexcept {
+  std::fputs("internal error: integer range queried for a non-integer type\n",
+             stderr);
+  std::fflush(stderr);
+  std::abort();
+}
+}  // namespace
+
 Wide minimum(const Type& t) {
   int bits = t.bits();
   if (bits < 1 || bits > 128 || (!t.integer() && t.name != "bool")) {
-    throw std::logic_error("integer range queried for a non-integer type");
+    fail_non_integer_range();
   }
   return t.signed_int() ? -(Wide{1} << (bits - 1)) : 0;
 }
 Wide maximum(const Type& t) {
   int bits = t.bits();
   if (bits < 1 || bits > 128 || (!t.integer() && t.name != "bool")) {
-    throw std::logic_error("integer range queried for a non-integer type");
+    fail_non_integer_range();
   }
   return (Wide{1} << (bits - (t.signed_int() ? 1 : 0))) - 1;
 }
