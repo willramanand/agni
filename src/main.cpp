@@ -39,6 +39,7 @@
 #include "driver/file_plan.h"
 #include "driver/file_request.h"
 #include "driver/file_session.h"
+#include "driver/module_load.h"
 #include "driver/noop_probe.h"
 #include "driver/link_demands.h"
 #include "driver/link_staging.h"
@@ -65,7 +66,6 @@
 #include "model/surface_hash.h"
 #include "model/type.h"
 #include "model/unit.h"
-#include "modules/load.h"
 #include "modules/source_plan.h"
 #include "native_tools.hpp"
 #include "natvis.hpp"
@@ -255,14 +255,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
         if (file_plan.source_plan) {
             register_package_names(*file_plan.source_plan); // D237: the CLI holds one plan
         }
-        // L3: a root-package module nothing imports still has its tests run; the entry gets a
-        // synthetic import of each (the editor workspace entry does the same).
-        for (size_t i = 0; i < file_plan.test_modules.size(); ++i) {
-            Import import;
-            import.path = file_plan.test_modules[i];
-            import.alias = "__crux_t" + std::to_string(i);
-            module.imports.push_back(std::move(import));
-        }
+        AppendTestImports(file_plan, module);
         const bool is_exec = file_request.command != "check" && !file_request.test_build && !file_request.bench_build && !file_plan.library;
         auto warm = TryWarmRecheck(*this, file_plan, build_identity, module,
                                    {is_exec, retry, syntax_failed, fault});
@@ -277,115 +270,8 @@ int crux::FileSession::Execute(FileAttempt attempt) {
             models = exporter.open(source, file_request.file_export.selector);
         }
         Program program;
-        size_t std_hydrated_units = 0;
-        size_t pkg_hydrated_units = 0;
-        const bool decl_only_std = file_request.command == "check" && !file_request.doc_check && !file_request.doc_command &&
-                                   !file_request.check_conventions && !file_request.lint_check && file_request.std_root.empty() &&
-                                   file_request.layout_path.empty() && file_request.panic_gate.entries.empty() &&
-                                   file_request.panic_gate.allowlist_path.empty();
-        if (warm.reused) {
-            timings.counters.daemon_program_hit = 1;
-            program = std::move(*warm.cached->program);
-        } else {
-            program = timings.measure("load_modules", [&] {
-                if (models) {
-                    return models->Load(source, std::move(module), file_request.module_root, file_plan.build);
-                }
-                Program loaded = load_program_with_pkg_snapshots(
-                    source, std::move(module), file_request.module_root, file_plan.source_plan ? &*file_plan.source_plan : nullptr,
-                    file_plan.build, summaries ? &*summaries : nullptr,
-                    snapshots.std_snapshot ? &*snapshots.std_snapshot : nullptr,
-                    snapshots.active_pkg_snapshots.empty() ? nullptr : &snapshots.active_pkg_snapshots,
-                    snapshots.pkg_roots.empty() ? nullptr : &snapshots.pkg_roots, decl_only_std);
-                bool std_hydrate_failed = false;
-                if (snapshots.std_snapshot) {
-                    const bool any_attempted = std::ranges::any_of(loaded.units, [](const auto& u) {
-                        return u && u->shipped_std && u->snapshot_hydrated;
-                    });
-                    {
-                        StageScope hydrate_scope("load_modules.std_hydrate");
-                        std_hydrated_units = hydrate_std_snapshot_program(loaded, *snapshots.std_snapshot);
-                    }
-                    if (any_attempted && std_hydrated_units == 0) {
-                        std_hydrate_failed = true;
-                    } else if (std_hydrated_units > 0) {
-                        timings.counters.std_snapshot_hit = 1;
-                    }
-                }
-                bool pkg_hydrate_failed = false;
-                if (!std_hydrate_failed && !snapshots.active_pkg_snapshots.empty()) {
-                    StageScope hydrate_scope("load_modules.pkg_hydrate");
-                    for (const auto& dep_id : snapshots.pkg_topo_order) {
-                        const auto sit = snapshots.active_pkg_snapshots.find(dep_id);
-                        if (sit == snapshots.active_pkg_snapshots.end()) {
-                            continue;
-                        }
-                        const bool any_pkg = std::ranges::any_of(loaded.units, [&](const auto& u) {
-                            return u && !u->shipped_std && u->package_id == dep_id &&
-                                   u->snapshot_hydrated;
-                        });
-                        if (!any_pkg) {
-                            continue;
-                        }
-                        const size_t hydrated_n = hydrate_package_snapshot_program(
-                            loaded, *sit->second, snapshots.pkg_upstream_states, true);
-                        if (hydrated_n == 0) {
-                            pkg_hydrate_failed = true;
-                            break;
-                        }
-                        pkg_hydrated_units += hydrated_n;
-                    }
-                }
-                if (std_hydrate_failed || pkg_hydrate_failed) {
-                    if (summaries) {
-                        summaries->clear_source_keys();
-                    }
-                    if (std_hydrate_failed) {
-                        snapshots.std_snapshot.reset();
-                        std_hydrated_units = 0;
-                        timings.counters.std_snapshot_hit = 0;
-                    }
-                    // Reset package hydration on fallback too so no unit retains unapplied fixups.
-                    snapshots.active_pkg_snapshots.clear();
-                    pkg_hydrated_units = 0;
-                    auto fresh_tokens = lex(source);
-                    auto fresh_root = parse(source, fresh_tokens);
-                    for (size_t i = 0; i < file_plan.test_modules.size(); ++i) {
-                        Import imp;
-                        imp.path = file_plan.test_modules[i];
-                        imp.alias = "__crux_t" + std::to_string(i);
-                        fresh_root.imports.push_back(std::move(imp));
-                    }
-                    loaded = load_program_with_pkg_snapshots(
-                        source, std::move(fresh_root), file_request.module_root,
-                        file_plan.source_plan ? &*file_plan.source_plan : nullptr, file_plan.build,
-                        summaries ? &*summaries : nullptr, snapshots.std_snapshot ? &*snapshots.std_snapshot : nullptr,
-                        nullptr, nullptr, decl_only_std);
-                    if (snapshots.std_snapshot && !std_hydrate_failed) {
-                        std_hydrated_units = hydrate_std_snapshot_program(loaded, *snapshots.std_snapshot);
-                        if (std_hydrated_units > 0) {
-                            timings.counters.std_snapshot_hit = 1;
-                        }
-                    }
-                }
-                timings.counters.pkg_snapshot_hydrated_modules = pkg_hydrated_units;
-                return loaded;
-            });
-            if (file_request.explain_cache && snapshots.std_snapshot_want && snapshots.std_cache && snapshots.std_cache->enabled()) {
-                const progress::Hold quiet;
-                if (std_hydrated_units > 0) {
-                    std::cerr << "[cache] std snapshot hit: " << std_hydrated_units
-                              << " stdlib units hydrated\n";
-                } else {
-                    std::cerr << "[cache] std snapshot miss\n";
-                }
-            }
-            if (summaries) {
-                summaries->begin(program);
-                program.body_summaries = &*summaries;
-            }
-            checks[active] = syntax_failed ? "failed" : "passed";
-        }
+        ModuleLoad modules;
+        modules.Load(*this, file_plan, module, warm, snapshots, summaries ? &*summaries : nullptr, program, syntax_failed);
         OutputGuard output_guard(file_request, file_plan.source_plan.get(), program);
         if (!file_request.timings_path.empty() && output_guard.Protects(file_request.timings_path)) {
             source.fail("E0005", "timings must not overwrite an input source", {0, 0});
@@ -464,42 +350,14 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                 timings.counters.parallel_body_tasks = bstats.tasks;
                 timings.counters.parallel_body_workers = bstats.workers;
                 timings.counters.parallel_body_fallbacks = bstats.fallbacks;
-                if (!((std_hydrated_units > 0 || pkg_hydrated_units > 0) &&
+                if (!((modules.std_hydrated_units > 0 || modules.pkg_hydrated_units > 0) &&
                       program.snapshot_reclaim_failed)) {
                     throw;
                 }
             }
-            if ((std_hydrated_units > 0 || pkg_hydrated_units > 0) &&
+            if ((modules.std_hydrated_units > 0 || modules.pkg_hydrated_units > 0) &&
                 program.snapshot_reclaim_failed) {
-                source.diagnostics.clear();
-                source.warnings.clear();
-                std_hydrated_units = 0;
-                pkg_hydrated_units = 0;
-                timings.counters.pkg_snapshot_hydrated_modules = 0;
-                timings.counters.std_snapshot_hit = 0;
-                snapshots.std_snapshot.reset();
-                snapshots.active_pkg_snapshots.clear();
-                if (summaries) {
-                    summaries->clear_source_keys();
-                }
-                auto fresh_tokens = lex(source);
-                auto fresh_root = parse(source, fresh_tokens);
-                for (size_t i = 0; i < file_plan.test_modules.size(); ++i) {
-                    Import imp;
-                    imp.path = file_plan.test_modules[i];
-                    imp.alias = "__crux_t" + std::to_string(i);
-                    fresh_root.imports.push_back(std::move(imp));
-                }
-                program = timings.measure("load_modules", [&] {
-                    return load_program(source, std::move(fresh_root), file_request.module_root,
-                                        file_plan.source_plan ? &*file_plan.source_plan : nullptr, file_plan.build,
-                                        summaries ? &*summaries : nullptr, nullptr, decl_only_std);
-                });
-                if (summaries) {
-                    summaries->begin(program);
-                    program.body_summaries = &*summaries;
-                }
-                program.library_build = file_plan.library;
+                modules.ReloadFromSource(*this, file_plan, snapshots, summaries ? &*summaries : nullptr, program);
                 set_last_body_check_run_stats({});
                 timings.measure("resolve_and_typecheck", [&] { check(program, is_exec); });
             }
@@ -509,7 +367,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                 timings.counters.parallel_body_workers = bstats.workers;
                 timings.counters.parallel_body_fallbacks = bstats.fallbacks;
             }
-            const size_t total_hydrated = std_hydrated_units + pkg_hydrated_units;
+            const size_t total_hydrated = modules.std_hydrated_units + modules.pkg_hydrated_units;
             timings.counters.modules_checked =
                 program.units.size() > total_hydrated ? (program.units.size() - total_hydrated) : 0;
             if (file_plan.library && !syntax_failed) {
@@ -566,7 +424,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
             // Phase 8A: best-effort atomic publish/merge of checked `shipped_std` units into
             // `<std_cache>/snapshot/<ctx_key>.cxmod` whenever any `shipped_std` unit was checked
             // fresh (zero write cost when all imported stdlib units hit the snapshot!).
-            if (snapshots.std_snapshot_want && !decl_only_std && !snapshots.std_root_canon.empty() && snapshots.std_cache &&
+            if (snapshots.std_snapshot_want && !modules.decl_only_std && !snapshots.std_root_canon.empty() && snapshots.std_cache &&
                 snapshots.std_cache->enabled() && program.phases_complete && program.borrows_checked &&
                 !program.units.empty() && !program.units[0]->shipped_std) {
                 size_t total_std = 0;
@@ -575,7 +433,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                         ++total_std;
                     }
                 }
-                if (total_std > std_hydrated_units) {
+                if (total_std > modules.std_hydrated_units) {
                     timings.measure("std_snapshot_write", [&] {
                         snapshots.std_cache->publish_snapshot(snapshots.std_snap_key, snapshots.std_snap_ctx_digest, program,
                                                     snapshots.std_root_canon);
