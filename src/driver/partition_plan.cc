@@ -16,6 +16,7 @@
 #include "cache/summary.h"
 #include "codegen/instances.hpp"
 #include "driver/instance_verdict.h"
+#include "driver/partition_strategy.h"
 #include "hash.hpp"
 #include "model/program.h"
 #include "model/unit.h"
@@ -42,13 +43,15 @@ Partition PlanPartition(Program& program, int opt_level,
       active_work ? InstanceCounters{&active_work->user, &active_work->standard}
                   : InstanceCounters{};
   const bool optimize = opt_level > 0;
-  const bool whole_program = optimize && o2_cgus() == O2Cgus::whole;
-  const bool cross_unit = opt_level >= 2 && o2_cgus() == O2Cgus::module;
+  const bool whole_program = optimize && GetO2Cgus() == O2Cgus::kWhole;
+  const bool cross_unit = opt_level >= 2 && GetO2Cgus() == O2Cgus::kModule;
   const auto strategy = whole_program ? PartitionStrategy::kWholeProgram
                         : cross_unit  ? PartitionStrategy::kCrossUnit
                                       : PartitionStrategy::kPerUnit;
   Partition result;
-  InitializePartition(program, result, strategy);
+  const auto placement =
+      whole_program ? InstancePlacement::kCopies : GetInstancePlacement();
+  InitializePartition(program, result, strategy, placement);
 
   const bool pruning = ReachabilityEnabled(reach_opts);
   const bool use_memo =
@@ -121,13 +124,13 @@ Partition PlanPartition(Program& program, int opt_level,
               std::cerr << "[partition-memo] miss\n";
             }
           }
-          DiscardPartitionReplay(program, result, strategy);
+          DiscardPartitionReplay(program, result, strategy, placement);
         }
       } catch (const std::exception&) {
         if (trace_memo) {
           std::cerr << "[partition-memo] invalid_or_tampered\n";
         }
-        DiscardPartitionReplay(program, result, strategy);
+        DiscardPartitionReplay(program, result, strategy, placement);
       }
     }
   }

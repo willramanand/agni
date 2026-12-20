@@ -1765,12 +1765,12 @@ bool materialize_partition_memo(Program& program, const PartitionMemo& memo,
 
         if (result.cross_unit_inline) {
             result.unit_buckets.assign(n_units, 1);
-            result.unit_origins.resize(n_units, CopyOrigin::root);
+            result.unit_origins.resize(n_units, CopyOrigin::kRoot);
             for (size_t u = 0; u < n_units; ++u) {
                 const auto& unit = *program.units[u];
-                result.unit_origins[u] = unit.shipped_std                        ? CopyOrigin::std
-                                         : same_package(unit, *program.units[0]) ? CopyOrigin::root
-                                                                                 : CopyOrigin::dep;
+                result.unit_origins[u] = unit.shipped_std                        ? CopyOrigin::kStandard
+                                         : same_package(unit, *program.units[0]) ? CopyOrigin::kRoot
+                                                                                 : CopyOrigin::kDependency;
             }
             for (size_t i = 0; i < result.instances.size(); ++i) {
                 result.function_units.emplace(result.instances[i].get(), result.instance_units[i]);

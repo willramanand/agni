@@ -154,7 +154,7 @@ class Backend {
     // the pointer names the original definition: the same in every CGU.
     Value function_pointer(const std::string& name);
     // P2 a4: the link name of each function of another unit a reference resolved to (copied or
-    // called), in first-use order. The build cache keys the CGU on what partition/partition.h
+    // called), in first-use order. The build cache keys the CGU on what partition/cross_unit.h
     // CopiedFrom answers for each (cache/cgu_keys.h copy_key).
     std::vector<std::string> cross_unit_callees;
     uint64_t owned_temporary_id = 0, scratch_id = 0; // per function; 64-bit, cannot overflow

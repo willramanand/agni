@@ -166,11 +166,12 @@ void MarkConformanceExports(const Program& program, Partition& result) {
 }
 
 void InitializePartition(const Program& program, Partition& result,
-                         PartitionStrategy strategy) {
+                         PartitionStrategy strategy,
+                         InstancePlacement placement) {
   result.instances_owned = strategy != PartitionStrategy::kWholeProgram &&
-                           instance_placement() == InstancePlacement::owned;
+                           placement == InstancePlacement::kOwned;
   result.cross_unit_inline = strategy == PartitionStrategy::kCrossUnit;
-  result.cross_unit_budget = cross_unit_inline_budget();
+  result.cross_unit_budget = {};
   size_t est_fns = 0, est_consts = 0, est_globals = 0;
   for (const auto& unit : program.units) {
     est_fns +=
@@ -221,7 +222,8 @@ void InitializePartition(const Program& program, Partition& result,
 }
 
 void DiscardPartitionReplay(Program& program, Partition& result,
-                            PartitionStrategy strategy) {
+                            PartitionStrategy strategy,
+                            InstancePlacement placement) {
   // Concrete generic async frames live in Program, but their async_fn
   // points into the partition. A failed replay can leave even a partially
   // transformed frame behind. Restore the template-only state before
@@ -237,7 +239,7 @@ void DiscardPartitionReplay(Program& program, Partition& result,
     }
   }
   result = Partition{};
-  InitializePartition(program, result, strategy);
+  InitializePartition(program, result, strategy, placement);
 }
 
 void BuildCodegenUnits(const Program& program, Partition& result,
@@ -296,13 +298,13 @@ void BuildCodegenUnits(const Program& program, Partition& result,
     result.unit_buckets.assign(program.units.size(), 1);
     // G0.3 A3: a single-file build gives the root and its modules an empty
     // package id, so only std is not the root there.
-    result.unit_origins.resize(program.units.size(), CopyOrigin::root);
+    result.unit_origins.resize(program.units.size(), CopyOrigin::kRoot);
     for (size_t index = 0; index < program.units.size(); ++index) {
       const auto& unit = *program.units[index];
-      result.unit_origins[index] = unit.shipped_std ? CopyOrigin::std
+      result.unit_origins[index] = unit.shipped_std ? CopyOrigin::kStandard
                                    : same_package(unit, *program.units[0])
-                                       ? CopyOrigin::root
-                                       : CopyOrigin::dep;
+                                       ? CopyOrigin::kRoot
+                                       : CopyOrigin::kDependency;
     }
   }
   for (size_t index : program.order) {

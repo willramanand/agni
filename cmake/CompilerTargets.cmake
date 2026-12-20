@@ -274,7 +274,7 @@ target_link_libraries(agni_llvm PUBLIC crux_frontend)
 target_include_directories(agni_llvm SYSTEM PRIVATE third_party/llvm/include)
 target_compile_options(agni_llvm PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 
-add_library(crux_codegen STATIC src/codegen/cgu.cpp src/codegen/instances.cpp src/cache/stdlib_cache.cc src/cache/stdlib_files.cc src/cache/stdlib_objects.cc src/cache/stdlib_eligibility.cc src/cache/stdlib_summaries.cc)
+add_library(crux_codegen STATIC src/driver/partition_strategy.cc src/codegen/instances.cpp src/cache/stdlib_cache.cc src/cache/stdlib_files.cc src/cache/stdlib_objects.cc src/cache/stdlib_eligibility.cc src/cache/stdlib_summaries.cc)
 target_sources(crux_codegen PRIVATE
   src/driver/instance_verdict.cc
   src/driver/partition_plan.cc

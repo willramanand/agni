@@ -11,7 +11,7 @@ struct Program;
 struct ReachabilityOptions;
 struct SummaryReachMap;
 
-// D33 / D-P2.30: O0, O1, and O2 (default `O2Cgus::module`) -> one CGU per live
+// D33 / D-P2.30: O0, O1, and O2 (default `O2Cgus::kModule`) -> one CGU per live
 // unit, in program.order (or per bucket of a unit over 64 KB, D36); order =
 // (program.order position, bucket). Dead units (with 0 reachable non-generic
 // functions and 0 reachable statics, except unit 0) emit 0 CGUs when

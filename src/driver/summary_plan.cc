@@ -18,10 +18,10 @@
 #include "driver/file_plan.h"
 #include "driver/file_request.h"
 #include "driver/noop_probe.h"
+#include "driver/partition_strategy.h"
 #include "driver/snapshot_plan.h"
 #include "hash.hpp"
 #include "noop.hpp"
-#include "partition/partition.h"
 #include "platform/environment.h"
 #include "platform/files.h"
 #include "progress.hpp"
@@ -48,7 +48,7 @@ void SummaryPlan::Read(const FileRequest& file_request,
   // runs without them. P2 a4b (D-P2.32): --release too, keeping the bodies O2
   // per-module CGUs copied checked.
   if (!options.warm && file_request.command != "check" &&
-      !(file_plan.optimize && o2_cgus() == O2Cgus::whole) &&
+      !(file_plan.optimize && GetO2Cgus() == O2Cgus::kWhole) &&
       !file_request.emit_obj && !file_request.emit_llvm &&
       options.fault == IrFault::None && !file_plan.library &&
       file_request.header_path.empty() && file_request.layout_path.empty() &&
@@ -76,7 +76,7 @@ void SummaryPlan::Read(const FileRequest& file_request,
         "\nconditions=" + build_conditions_key(file_plan.build) +
         "\nsanitize=" + file_plan.sanitize_key +
         "\nunsafe=" + file_plan.unsafe_checks_key +
-        "\nrelease=" + (file_plan.optimize ? o2_cgus_name(o2_cgus()) : "0") +
+        "\nrelease=" + (file_plan.optimize ? O2CgusName(GetO2Cgus()) : "0") +
         (file_request.opt_level == 1 || file_request.opt_level == 3
              ? "\nopt=" + file_plan.option
              : std::string()) +

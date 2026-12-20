@@ -25,6 +25,7 @@
 #include "driver/file_plan.h"
 #include "driver/file_request.h"
 #include "driver/file_session.h"
+#include "driver/partition_strategy.h"
 #include "driver/pinning_report.h"
 #include "hash.hpp"
 #include "model/declarations.h"
@@ -33,7 +34,7 @@
 #include "model/program.h"
 #include "model/unit.h"
 #include "noop.hpp"
-#include "partition/partition.h"
+#include "partition/codegen_units.h"
 #include "platform/environment.h"
 #include "sema/check_program.h"
 #include "source/package_plan.h"
@@ -105,9 +106,9 @@ std::string BuildWarmKey(const FileRequest& file_request,
   add_field(std::to_string(build_identity.request.borrow_work_scale));
   add_field(std::to_string(error_limit()));
   add_field(file_plan.option);
-  add_field(o2_cgus_name(o2_cgus()));
-  add_field(instance_placement() == InstancePlacement::owned ? "owned"
-                                                             : "copies");
+  add_field(O2CgusName(GetO2Cgus()));
+  add_field(GetInstancePlacement() == InstancePlacement::kOwned ? "owned"
+                                                                : "copies");
   add_field(file_plan.debug_name);
   add_field(file_plan.remap_text);
   add_field(file_request.trace_resources ? "1" : "0");

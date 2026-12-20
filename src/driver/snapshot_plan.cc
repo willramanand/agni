@@ -14,6 +14,7 @@
 
 #include "backend/ir_failure.h"
 #include "base/digest.h"
+#include "base/file_metadata.h"
 #include "borrow/check.h"
 #include "cache/snapshot/package_store.h"
 #include "cache/snapshot/package_surface.h"
@@ -26,6 +27,7 @@
 #include "driver/file_plan.h"
 #include "driver/file_request.h"
 #include "driver/noop_probe.h"
+#include "driver/partition_strategy.h"
 #include "driver/pinning_report.h"
 #include "hash.hpp"
 #include "model/function.h"
@@ -35,9 +37,8 @@
 #include "model/unit.h"
 #include "modules/load.h"
 #include "noop.hpp"
-#include "partition/partition.h"
+#include "partition/codegen_units.h"
 #include "platform/environment.h"
-#include "platform/file_stat.h"
 #include "platform/files.h"
 #include "sema/check_program.h"
 #include "source/package_plan.h"
@@ -210,20 +211,21 @@ std::string StdSummaryContext(const FileRequest& file_request,
     ctx += p;
     ctx += ',';
   }
-  ctx +=
-      "\nsanitize=" + file_plan.sanitize_key +
-      "\nunsafe=" + file_plan.unsafe_checks_key +
-      "\nrelease=" + (file_plan.optimize ? o2_cgus_name(o2_cgus()) : "0") +
-      "\nopt=" + file_plan.option +
-      (file_plan.lto_key.empty() ? std::string()
-                                 : "\nlto=" + file_plan.lto_key) +
-      "\ndebug=" + file_plan.debug_name +
-      "\nremap=" + std::to_string(file_plan.remap_text.size()) + ':' +
-      file_plan.remap_text +
-      "\ntrace=" + (file_request.trace_resources ? "1" : "0") + "\ninstances=" +
-      (instance_placement() == InstancePlacement::owned ? "owned" : "copies") +
-      "\nborrow-work-scale=" +
-      std::to_string(build_identity.request.borrow_work_scale);
+  ctx += "\nsanitize=" + file_plan.sanitize_key +
+         "\nunsafe=" + file_plan.unsafe_checks_key +
+         "\nrelease=" + (file_plan.optimize ? O2CgusName(GetO2Cgus()) : "0") +
+         "\nopt=" + file_plan.option +
+         (file_plan.lto_key.empty() ? std::string()
+                                    : "\nlto=" + file_plan.lto_key) +
+         "\ndebug=" + file_plan.debug_name +
+         "\nremap=" + std::to_string(file_plan.remap_text.size()) + ':' +
+         file_plan.remap_text +
+         "\ntrace=" + (file_request.trace_resources ? "1" : "0") +
+         "\ninstances=" +
+         (GetInstancePlacement() == InstancePlacement::kOwned ? "owned"
+                                                              : "copies") +
+         "\nborrow-work-scale=" +
+         std::to_string(build_identity.request.borrow_work_scale);
   for (const auto* name :
        {"AGNI_INTERNAL_SOURCE_LIMIT", "AGNI_INTERNAL_METADATA_LIMIT",
         "AGNI_INTERNAL_EMBED_LIMIT", "AGNI_INTERNAL_LINK_RSP_THRESHOLD",

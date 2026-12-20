@@ -33,7 +33,7 @@ bool IsSmall(const Partition& partition, const Function& f, CopyOrigin origin,
   if (f.inline_hint == "noinline") {
     return false;
   }
-  if (bytes <= budget.callee_max_bytes(origin)) {
+  if (bytes <= budget.CalleeMaxBytes(origin)) {
     return true;
   }
   return loop_hot && depth == 0 && bytes <= budget.loop_hot_max_bytes;
@@ -155,7 +155,7 @@ std::optional<size_t> CopiedFrom(const Partition& partition, const Function& f,
       !CguVisible(partition, f, partition.unit_buckets[unit->second]);
   const CopyOrigin origin = unit->second < partition.unit_origins.size()
                                 ? partition.unit_origins[unit->second]
-                                : CopyOrigin::root;
+                                : CopyOrigin::kRoot;
   if (!must_copy_instance && !must_copy_internal &&
       !(IsCopyable(f) && IsSmall(partition, f, origin, loop_hot, depth))) {
     return std::nullopt;

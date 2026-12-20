@@ -30,6 +30,7 @@
 #include "driver/cgu_artifacts.h"
 #include "driver/file_plan.h"
 #include "driver/file_request.h"
+#include "driver/partition_strategy.h"
 #include "driver/snapshot_plan.h"
 #include "driver/warm_recheck.h"
 #include "link/dev_deps.h"
@@ -70,7 +71,7 @@ struct ValidationPass final : ArtifactValidation {
          library_header.abi_symbol.empty()
              ? file_request.library_kind
              : file_request.library_kind + " " + library_header.abi_symbol,
-         o2_cgus_name(o2_cgus()), file_request.test_build,
+         O2CgusName(GetO2Cgus()), file_request.test_build,
          file_request.bench_build, file_plan.lto_key, file_plan.backend_key},
         program, cgus, unit_input);
     // P2 b8: no manifest = no reuse and no early cutoff (its interface-keyed

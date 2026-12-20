@@ -42,7 +42,6 @@ src/checker.cpp,src/sema/declaration_index.h,sema,src/sema/declaration_index.h,6
 src/checker.cpp,src/sema/declaration_index.cc,sema,src/sema/declaration_index.cc,6,all,crux_frontend,separate declaration lookup from check lifetime
 src/cli_help.cpp,src/cli_help.cpp,cli,src/cli/cli_help.cc,5,all,agni_compiler,relocate or retain
 src/cli_help.hpp,src/cli_help.hpp,cli,src/cli/cli_help.h,5,all,,relocate or retain
-src/codegen/cgu.cpp,src/codegen/cgu.cpp,partition,src/partition/partition.cc,7,all,crux_codegen,relocate or retain
 src/codegen/instances.cpp,src/codegen/instances.cpp,partition,src/partition/instance_plan.cc,7,all,crux_codegen,split by responsibility
 src/codegen/instances.cpp,src/partition/async_instance.cc,partition,src/partition/async_instance.cc,7,all,crux_codegen,generic specialization
 src/codegen/instances.cpp,src/partition/clone_expression.cc,partition,src/partition/clone_expression.cc,7,all,crux_codegen,generic specialization
@@ -979,3 +978,5 @@ src/checker.cpp,src/sema/body/pattern_values.cc,sema,src/sema/body/pattern_value
 src/checker.cpp,src/sema/body/match_intervals.h,sema,src/sema/body/match_intervals.h,6,all,,retain source-ordered overlap diagnostics while checking scalar coverage
 src/checker.cpp,src/sema/body/match_intervals.cc,sema,src/sema/body/match_intervals.cc,6,all,crux_frontend,retain source-ordered overlap diagnostics while checking scalar coverage
 src/codegen/cgu.hpp,src/partition/partition.h,partition,src/partition/partition.h,7,all,,partition state and codegen unit contracts
+src/codegen/cgu.cpp,src/driver/partition_strategy.h,driver,src/driver/partition_strategy.h,7,all,,driver-selected optimization and placement strategy
+src/codegen/cgu.cpp,src/driver/partition_strategy.cc,driver,src/driver/partition_strategy.cc,7,all,crux_codegen,read optimization and placement controls

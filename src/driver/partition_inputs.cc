@@ -25,6 +25,7 @@
 #include "driver/noop_probe.h"
 #include "driver/output_plan.h"
 #include "driver/partition_plan.h"
+#include "driver/partition_strategy.h"
 #include "driver/snapshot_plan.h"
 #include "driver/summary_plan.h"
 #include "driver/warm_recheck.h"
@@ -52,7 +53,7 @@ ReachabilityOptions ReachOptions(const FileRequest& file_request,
   opts.library = file_plan.library;
   opts.test_build = file_request.test_build;
   opts.bench_build = file_request.bench_build;
-  opts.whole_program = file_plan.optimize && o2_cgus() == O2Cgus::whole;
+  opts.whole_program = file_plan.optimize && GetO2Cgus() == O2Cgus::kWhole;
   if (file_plan.fuzzer) {
     opts.fuzz_target =
         FuzzTargetFunction(program, file_request.fuzz_target)->link_name;

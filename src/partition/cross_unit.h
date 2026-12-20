@@ -14,8 +14,7 @@ struct Cgu;
 struct Partition;
 
 size_t FunctionSourceBytes(const Function& f);
-// Whether `f`'s own unit CGU (of `buckets` buckets) defines it `hidden` (other
-// CGUs may call it) rather than `internal`.
+// Whether other units can call the function through a hidden symbol.
 bool CguVisible(const Partition& partition, const Function& f, size_t buckets);
 // Lowering prefixes a cross-unit callee with '*' for a loop call. The marker
 // affects the copy decision, but is never part of the function's link name.
@@ -27,13 +26,8 @@ inline CrossUnitCallee DecodeCrossUnitCallee(std::string_view entry) {
   const bool loop_hot = entry.starts_with('*');
   return {loop_hot ? entry.substr(1) : entry, loop_hot};
 }
-// P2 a3 / a4 (D-P2.30): with cross_unit_inline, the unit whose body a CGU
-// calling `f` from another unit lowers as its own copy (lowering/module.cpp
-// import_body): an instance no own function placed, a private function reached
-// from a copy, or a small (<= 1 KB source or `inline`, not `noinline`) copyable
-// one. Nothing = a call to the external symbol. The build cache keys each CGU
-// on these answers (cache/cgu_keys.h copy_key), so this is the one place that
-// decides.
+// Return the source unit when the callee needs a local copy. Lowering and
+// cache keys must agree on private linkage, ownership and inlining thresholds.
 std::optional<size_t> CopiedFrom(const Partition& partition, const Function& f);
 // G0.3 A4: overload considering depth-0 loop-hot eligibility (`loop_called`
 // callee <= loop_hot_max_bytes).

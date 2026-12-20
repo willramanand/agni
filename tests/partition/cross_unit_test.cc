@@ -20,7 +20,7 @@ void CheckCopies() {
   crux::Partition units;
   units.function_units.emplace(&f, 1);
   units.unit_buckets = {1, 1};
-  units.unit_origins = {crux::CopyOrigin::root, crux::CopyOrigin::dep};
+  units.unit_origins = {crux::CopyOrigin::kRoot, crux::CopyOrigin::kDependency};
   if (crux::CopiedFrom(units, f)) {
     throw std::runtime_error("cross-unit disabled");
   }
@@ -33,7 +33,7 @@ void CheckCopies() {
       crux::CopiedFrom(units, f, true, 1)) {
     throw std::runtime_error("loop bonus outside direct call");
   }
-  units.unit_origins[1] = crux::CopyOrigin::std;
+  units.unit_origins[1] = crux::CopyOrigin::kStandard;
   if (crux::CopiedFrom(units, f) != 1) {
     throw std::runtime_error("standard library threshold");
   }

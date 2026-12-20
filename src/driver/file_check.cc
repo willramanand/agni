@@ -19,6 +19,7 @@
 #include "driver/file_session.h"
 #include "driver/link_demands.h"
 #include "driver/module_load.h"
+#include "driver/partition_strategy.h"
 #include "driver/pinning_report.h"
 #include "driver/snapshot_plan.h"
 #include "hash.hpp"
@@ -28,7 +29,6 @@
 #include "model/program.h"
 #include "model/unit.h"
 #include "noop.hpp"
-#include "partition/partition.h"
 #include "platform/environment.h"
 #include "platform/files.h"
 #include "protocol/json_string.h"
@@ -69,9 +69,9 @@ void RestoreInstanceVerdicts(const FileRequest& file_request,
   if (summaries && summaries->read && InstanceVerdictCacheEnabled() &&
       recheck_val != "fault" && !program.units.empty()) {
     if (const auto dir = InstanceVerdictCacheDirectory()) {
-      const bool wp = file_plan.optimize && o2_cgus() == O2Cgus::whole;
+      const bool wp = file_plan.optimize && GetO2Cgus() == O2Cgus::kWhole;
       const bool cui =
-          file_request.opt_level >= 2 && o2_cgus() == O2Cgus::module;
+          file_request.opt_level >= 2 && GetO2Cgus() == O2Cgus::kModule;
       const bool recheck = !recheck_val.empty();
       const Digest slot_key = ComputeInstanceVerdictSlotKey(
           summaries->secret, program, wp, cui, recheck);

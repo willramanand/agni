@@ -855,13 +855,13 @@ void Backend::run() {
                         const auto& budget = partition.cross_unit_budget;
                         const CopyOrigin origin = unit->second < partition.unit_origins.size()
                                                       ? partition.unit_origins[unit->second]
-                                                      : CopyOrigin::root;
+                                                      : CopyOrigin::kRoot;
                         const bool explicit_inline = f.inline_hint == "inline";
                         const bool loop_hot_copy =
                             !explicit_inline && loop_hot && current_depth == 0 &&
-                            FunctionSourceBytes(f) > budget.callee_max_bytes(origin);
+                            FunctionSourceBytes(f) > budget.CalleeMaxBytes(origin);
                         const bool use_hot_pool = explicit_inline || loop_hot_copy;
-                        const size_t max_depth = budget.max_depth(origin);
+                        const size_t max_depth = budget.MaxDepth(origin);
                         const size_t fn_bytes = FunctionSourceBytes(f);
                         const CopyPool* pool = pool_of(f, loop_hot_copy);
                         const size_t clone_cap = use_hot_pool ? budget.hot_max_clones_per_cgu
@@ -896,11 +896,11 @@ void Backend::run() {
                     !CguVisible(partition, imported, partition.unit_buckets[imported_unit]);
                 const CopyOrigin origin = imported_unit < partition.unit_origins.size()
                                               ? partition.unit_origins[imported_unit]
-                                              : CopyOrigin::root;
+                                              : CopyOrigin::kRoot;
                 const bool loop_hot_copy = imported.inline_hint != "inline" && loop_hot &&
                                            current_depth == 0 &&
                                            FunctionSourceBytes(imported) >
-                                               partition.cross_unit_budget.callee_max_bytes(origin);
+                                               partition.cross_unit_budget.CalleeMaxBytes(origin);
                 if (CopyPool* pool = pool_of(imported, loop_hot_copy);
                     pool && !must_copy_internal && !must_copy_instance) {
                     ++pool->clones;
