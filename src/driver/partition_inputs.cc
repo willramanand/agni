@@ -144,8 +144,8 @@ void LoadReachability(PartitionInputs& inputs, const FileRequest& file_request,
       }
     }
     if (summaries->std_skipped_units > 0 && snapshots.std_cache &&
-        snapshots.std_cache->enabled()) {
-      std_reach = snapshots.std_cache->load_reach(snapshots.std_ctx_key);
+        snapshots.std_cache->Enabled()) {
+      std_reach = snapshots.std_cache->LoadReach(snapshots.std_ctx_key);
       if (std_reach) {
         if (!summary_reach) {
           summary_reach.emplace();

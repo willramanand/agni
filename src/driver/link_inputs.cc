@@ -41,8 +41,7 @@ std::vector<std::string> OrderLinkInputs(const SharedDependencyPlan& plan,
       plan.file_request.sanitize.empty()) {
     std::vector<StdBundleMember> std_members;
     for (size_t i = 0; i < cgu_count; ++i) {
-      if (is_std_cache_eligible(plan.program, plan.cgus, i) &&
-          !shared.units[i]) {
+      if (IsStdCacheEligible(plan.program, plan.cgus, i) && !shared.units[i]) {
         std_members.push_back(StdBundleMember{plan.artifacts.keys[i],
                                               plan.artifacts.digests[i],
                                               plan.artifacts.objects[i]});
@@ -60,7 +59,7 @@ std::vector<std::string> OrderLinkInputs(const SharedDependencyPlan& plan,
           coff_indexed_bundle);
       if (std_bundle_path) {
         for (size_t i = 0; i < cgu_count; ++i) {
-          if (is_std_cache_eligible(plan.program, plan.cgus, i) &&
+          if (IsStdCacheEligible(plan.program, plan.cgus, i) &&
               !shared.units[i]) {
             bundled_cgu[i] = true;
           }

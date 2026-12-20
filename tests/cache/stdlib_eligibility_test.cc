@@ -20,9 +20,9 @@ bool EligibleUnits() {
   crux::Partition partition;
   auto& cgu = partition.cgus.emplace_back();
   auto eligible = [&] {
-    return crux::is_std_cache_eligible(program, partition, 0);
+    return crux::IsStdCacheEligible(program, partition, 0);
   };
-  if (eligible() || crux::is_std_cache_eligible(program, partition, 1))
+  if (eligible() || crux::IsStdCacheEligible(program, partition, 1))
     return false;
   cgu.unit = 1;
   if (!eligible()) return false;

@@ -43,7 +43,7 @@ namespace crux::stdlib_internal {
 
 namespace fs = std::filesystem;
 
-std::string unique_temp_suffix() {
+std::string UniqueTempSuffix() {
   static std::atomic<uint64_t> counter{0};
 #ifdef _WIN32
   const auto pid = static_cast<unsigned long long>(_getpid());
@@ -53,11 +53,10 @@ std::string unique_temp_suffix() {
   return std::to_string(pid) + "-" + std::to_string(++counter);
 }
 
-std::optional<DualHash> stream_regular_file(const fs::path& file,
-                                            uint64_t limit,
-                                            const Digest* product_secret,
-                                            const fs::path* copy_to,
-                                            uint64_t* bytes_streamed) {
+std::optional<DualHash> StreamRegularFile(const fs::path& file, uint64_t limit,
+                                          const Digest* product_secret,
+                                          const fs::path* copy_to,
+                                          uint64_t* bytes_streamed) {
   Hasher raw;
   std::optional<Hasher> prod;
   if (product_secret) {
@@ -99,14 +98,14 @@ std::optional<DualHash> stream_regular_file(const fs::path& file,
     }
     out_closer.h = out_handle;
   }
-  constexpr DWORD block = DWORD{1} << 20;
-  thread_local const std::unique_ptr<char[]> buffer(new char[block]);
+  constexpr DWORD kBlock = DWORD{1} << 20;
+  thread_local const std::unique_ptr<char[]> kBuffer(new char[kBlock]);
   uint64_t total = 0;
   while (total < limit) {
     const auto want =
-        static_cast<DWORD>(std::min<uint64_t>(block, limit - total));
+        static_cast<DWORD>(std::min<uint64_t>(kBlock, limit - total));
     DWORD got = 0;
-    if (!ReadFile(handle, buffer.get(), want, &got, nullptr)) {
+    if (!ReadFile(handle, kBuffer.get(), want, &got, nullptr)) {
       return std::nullopt;
     }
     if (got == 0) {
@@ -116,15 +115,15 @@ std::optional<DualHash> stream_regular_file(const fs::path& file,
     if (bytes_streamed) {
       *bytes_streamed += got;
     }
-    raw.update(buffer.get(), got);
+    raw.update(kBuffer.get(), got);
     if (prod) {
-      prod->update(buffer.get(), got);
+      prod->update(kBuffer.get(), got);
     }
     if (out_handle != INVALID_HANDLE_VALUE) {
       DWORD written_total = 0;
       while (written_total < got) {
         DWORD chunk = 0;
-        if (!WriteFile(out_handle, buffer.get() + written_total,
+        if (!WriteFile(out_handle, kBuffer.get() + written_total,
                        got - written_total, &chunk, nullptr) ||
             chunk == 0) {
           return std::nullopt;
@@ -252,13 +251,13 @@ std::optional<DualHash> stream_regular_file(const fs::path& file,
 #endif
 }
 
-std::optional<DualHash> hash_regular_file(const fs::path& file, uint64_t limit,
-                                          const Digest* product_secret) {
-  return stream_regular_file(file, limit, product_secret, nullptr);
+std::optional<DualHash> HashRegularFile(const fs::path& file, uint64_t limit,
+                                        const Digest* product_secret) {
+  return StreamRegularFile(file, limit, product_secret, nullptr);
 }
 
-bool atomic_publish_best_effort(const fs::path& staged,
-                                const fs::path& destination) {
+bool AtomicPublishBestEffort(const fs::path& staged,
+                             const fs::path& destination) {
   std::error_code ec;
   for (int attempt = 0;; ++attempt) {
     fs::rename(staged, destination, ec);
@@ -286,8 +285,8 @@ bool atomic_publish_best_effort(const fs::path& staged,
   }
 }
 
-bool write_and_publish_best_effort(const fs::path& destination,
-                                   const std::string& content) {
+bool WriteAndPublishBestEffort(const fs::path& destination,
+                               const std::string& content) {
   std::error_code ec;
   fs::create_directories(destination.parent_path(), ec);
   if (ec) {
@@ -295,7 +294,7 @@ bool write_and_publish_best_effort(const fs::path& destination,
   }
   const fs::path staged =
       destination.parent_path() /
-      ("." + destination.filename().string() + ".tmp-" + unique_temp_suffix());
+      ("." + destination.filename().string() + ".tmp-" + UniqueTempSuffix());
   try {
     StageFile(staged, content, destination);
   } catch (const std::exception&) {
@@ -303,12 +302,12 @@ bool write_and_publish_best_effort(const fs::path& destination,
     fs::remove(staged, ignored);
     return false;
   }
-  return atomic_publish_best_effort(staged, destination);
+  return AtomicPublishBestEffort(staged, destination);
 }
 
 // Symlink-safe best-effort mtime touch so actively used cache entries stay hot
 // for LRU eviction.
-void touch_mtime_best_effort(const fs::path& file) {
+void TouchMtimeBestEffort(const fs::path& file) {
 #ifdef _WIN32
   const HANDLE handle = CreateFileW(
       file.c_str(), FILE_WRITE_ATTRIBUTES,
@@ -333,8 +332,8 @@ void touch_mtime_best_effort(const fs::path& file) {
 #endif
 }
 
-std::optional<std::string> read_regular_file_bounded(const fs::path& file,
-                                                     size_t limit) {
+std::optional<std::string> ReadRegularFileBounded(const fs::path& file,
+                                                  size_t limit) {
 #ifdef _WIN32
   const HANDLE handle = CreateFileW(
       file.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,

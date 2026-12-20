@@ -49,7 +49,7 @@ void PublishBuiltObjects(const Program& program, const Partition& cgus,
     }
     // Phase 3A: best-effort atomic publish of freshly built `shipped_std` CGUs
     // into the global shared stdlib cache (never user/project units).
-    if (snapshots.std_cache && snapshots.std_cache->enabled()) {
+    if (snapshots.std_cache && snapshots.std_cache->Enabled()) {
       std::unordered_set<const Function*> std_instance_fns;
       if (copying) {
         for (const auto& c : cgus.cgus) {
@@ -85,8 +85,7 @@ void PublishBuiltObjects(const Program& program, const Partition& cgus,
       };
       std::vector<size_t> std_built;
       for (const size_t cgu : artifacts.misses) {
-        if (is_std_cache_eligible(program, cgus, cgu) &&
-            callees_pure_std(cgu)) {
+        if (IsStdCacheEligible(program, cgus, cgu) && callees_pure_std(cgu)) {
           std_built.push_back(cgu);
         }
       }
@@ -95,12 +94,12 @@ void PublishBuiltObjects(const Program& program, const Partition& cgus,
                                         : DefaultWorkers(std_built.size());
         (void)RunPool(pub_workers, std_built.size(), [&](size_t idx) {
           const size_t cgu = std_built[idx];
-          snapshots.std_cache->publish_object(artifacts.keys[cgu],
-                                              artifacts.objects[cgu],
-                                              artifacts.sizes[cgu]);
+          snapshots.std_cache->PublishObject(artifacts.keys[cgu],
+                                             artifacts.objects[cgu],
+                                             artifacts.sizes[cgu]);
           if (copying && artifacts.callees[cgu]) {
-            snapshots.std_cache->publish_callees(artifacts.base_keys[cgu],
-                                                 *artifacts.callees[cgu]);
+            snapshots.std_cache->PublishCallees(artifacts.base_keys[cgu],
+                                                *artifacts.callees[cgu]);
           }
           return true;
         });

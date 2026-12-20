@@ -22,23 +22,23 @@ namespace crux {
 
 namespace fs = std::filesystem;
 
-using stdlib_internal::atomic_publish_best_effort;
-using stdlib_internal::hash_regular_file;
-using stdlib_internal::stream_regular_file;
-using stdlib_internal::touch_mtime_best_effort;
-using stdlib_internal::unique_temp_suffix;
-using stdlib_internal::write_and_publish_best_effort;
+using stdlib_internal::AtomicPublishBestEffort;
+using stdlib_internal::HashRegularFile;
+using stdlib_internal::StreamRegularFile;
+using stdlib_internal::TouchMtimeBestEffort;
+using stdlib_internal::UniqueTempSuffix;
+using stdlib_internal::WriteAndPublishBestEffort;
 
-std::optional<FileDigest> StdlibCache::materialize_object(
+std::optional<FileDigest> StdlibCache::MaterializeObject(
     const Digest& cgu_key, const fs::path& local_dest,
     uint64_t* bytes_streamed) const {
   if (!enabled_) {
     return std::nullopt;
   }
   try {
-    const std::string hex = to_hex(object_key(secret_, cgu_key));
+    const std::string hex = to_hex(ObjectKey(secret_, cgu_key));
     const fs::path shard = fs::path("obj") / hex.substr(0, 2);
-    if (!check_dir_safe(shard)) {
+    if (!CheckDirSafe(shard)) {
       return std::nullopt;
     }
     const fs::path meta_file = root_ / shard / (hex + ".sha");
@@ -47,11 +47,11 @@ std::optional<FileDigest> StdlibCache::materialize_object(
     if (!fs::is_regular_file(fs::symlink_status(meta_file, ec)) || ec) {
       return std::nullopt;
     }
-    const auto meta_read = ReadBounded(meta_file, std_cache_max_meta_bytes);
+    const auto meta_read = ReadBounded(meta_file, kStdCacheMaxMetaBytes);
     if (meta_read.status != BoundedRead::kOk) {
       return std::nullopt;
     }
-    const auto meta = parse_std_object_meta(secret_, meta_read.text);
+    const auto meta = ParseStdObjectMeta(secret_, meta_read.text);
     if (!meta) {
       return std::nullopt;
     }
@@ -67,19 +67,19 @@ std::optional<FileDigest> StdlibCache::materialize_object(
     }
     const fs::path staged =
         local_dest.parent_path() /
-        ("." + local_dest.filename().string() + ".std-" + unique_temp_suffix());
-    const auto hashed = stream_regular_file(obj_file, meta->size, &secret_,
-                                            &staged, bytes_streamed);
+        ("." + local_dest.filename().string() + ".std-" + UniqueTempSuffix());
+    const auto hashed = StreamRegularFile(obj_file, meta->size, &secret_,
+                                          &staged, bytes_streamed);
     if (!hashed || hashed->size != meta->size ||
         !DigestEqual(hashed->raw, meta->blake3)) {
       fs::remove(staged, ec);
       return std::nullopt;
     }
-    if (!atomic_publish_best_effort(staged, local_dest)) {
+    if (!AtomicPublishBestEffort(staged, local_dest)) {
       // Concurrent writer may have already published the exact same content at
       // `local_dest`.
-      const auto existing = stream_regular_file(
-          local_dest, meta->size, &secret_, nullptr, bytes_streamed);
+      const auto existing = StreamRegularFile(local_dest, meta->size, &secret_,
+                                              nullptr, bytes_streamed);
       if (!existing || existing->size != meta->size ||
           !DigestEqual(existing->raw, meta->blake3)) {
         return std::nullopt;
@@ -87,23 +87,23 @@ std::optional<FileDigest> StdlibCache::materialize_object(
     }
     // Touch only `.sha` (1 syscall instead of 2): LRU group age uses max(mtime)
     // across files.
-    touch_mtime_best_effort(meta_file);
+    TouchMtimeBestEffort(meta_file);
     return FileDigest{hashed->product, meta->size};
   } catch (const std::exception&) {
     return std::nullopt;
   }
 }
 
-void StdlibCache::publish_object(const Digest& cgu_key,
-                                 const fs::path& local_object,
-                                 uint64_t expected_size) const {
-  if (!enabled_ || expected_size > std_cache_max_obj_bytes) {
+void StdlibCache::PublishObject(const Digest& cgu_key,
+                                const fs::path& local_object,
+                                uint64_t expected_size) const {
+  if (!enabled_ || expected_size > kStdCacheMaxObjBytes) {
     return;
   }
   try {
-    const std::string hex = to_hex(object_key(secret_, cgu_key));
+    const std::string hex = to_hex(ObjectKey(secret_, cgu_key));
     const fs::path shard = fs::path("obj") / hex.substr(0, 2);
-    if (!check_dir_safe(shard)) {
+    if (!CheckDirSafe(shard)) {
       return;
     }
     const fs::path dir = root_ / shard;
@@ -116,12 +116,12 @@ void StdlibCache::publish_object(const Digest& cgu_key,
     if (fs::is_regular_file(fs::symlink_status(meta_file, ec)) && !ec &&
         fs::is_regular_file(fs::symlink_status(obj_file, ec)) && !ec &&
         fs::file_size(obj_file, ec) == expected_size && !ec) {
-      const auto meta_read = ReadBounded(meta_file, std_cache_max_meta_bytes);
+      const auto meta_read = ReadBounded(meta_file, kStdCacheMaxMetaBytes);
       if (meta_read.status == BoundedRead::kOk) {
-        if (const auto meta = parse_std_object_meta(secret_, meta_read.text);
+        if (const auto meta = ParseStdObjectMeta(secret_, meta_read.text);
             meta && meta->size == expected_size) {
           const auto existing =
-              hash_regular_file(obj_file, expected_size, nullptr);
+              HashRegularFile(obj_file, expected_size, nullptr);
           if (existing && existing->size == expected_size &&
               DigestEqual(existing->raw, meta->blake3)) {
             return;
@@ -134,20 +134,20 @@ void StdlibCache::publish_object(const Digest& cgu_key,
       return;
     }
     const fs::path staged_obj =
-        dir / ("." + hex + ".obj.tmp-" + unique_temp_suffix());
+        dir / ("." + hex + ".obj.tmp-" + UniqueTempSuffix());
     const auto hashed =
-        stream_regular_file(local_object, expected_size, nullptr, &staged_obj);
+        StreamRegularFile(local_object, expected_size, nullptr, &staged_obj);
     if (!hashed || hashed->size != expected_size) {
       fs::remove(staged_obj, ec);
       return;
     }
-    if (!atomic_publish_best_effort(staged_obj, obj_file)) {
+    if (!AtomicPublishBestEffort(staged_obj, obj_file)) {
       return;
     }
-    const std::string meta_text = format_std_object_meta(
-        secret_, StdObjectMeta{expected_size, hashed->raw});
-    if (write_and_publish_best_effort(meta_file, meta_text)) {
-      const uint64_t budget = resolve_stdlib_cache_max_bytes();
+    const std::string meta_text =
+        FormatStdObjectMeta(secret_, StdObjectMeta{expected_size, hashed->raw});
+    if (WriteAndPublishBestEffort(meta_file, meta_text)) {
+      const uint64_t budget = ResolveStdlibCacheMaxBytes();
       if (budget > 0) {
         const uint64_t threshold = std::min<uint64_t>(
             std::max<uint64_t>(budget / 4, uint64_t{64} << 10),
@@ -157,7 +157,7 @@ void StdlibCache::publish_object(const Digest& cgu_key,
             expected_size;
         if (acc >= threshold) {
           written_bytes_.store(0, std::memory_order_relaxed);
-          maybe_trim();
+          MaybeTrim();
         }
       }
     }
@@ -168,15 +168,15 @@ void StdlibCache::publish_object(const Digest& cgu_key,
   }
 }
 
-std::optional<std::vector<std::string>> StdlibCache::get_callees(
+std::optional<std::vector<std::string>> StdlibCache::GetCallees(
     const Digest& base_key) const {
   if (!enabled_) {
     return std::nullopt;
   }
   try {
-    const std::string hex = to_hex(object_key(secret_, base_key));
+    const std::string hex = to_hex(ObjectKey(secret_, base_key));
     const fs::path shard = fs::path("copy") / hex.substr(0, 2);
-    if (!check_dir_safe(shard)) {
+    if (!CheckDirSafe(shard)) {
       return std::nullopt;
     }
     const fs::path file = root_ / shard / (hex + ".callees");
@@ -184,14 +184,13 @@ std::optional<std::vector<std::string>> StdlibCache::get_callees(
     if (!fs::is_regular_file(fs::symlink_status(file, ec)) || ec) {
       return std::nullopt;
     }
-    const auto read = ReadBounded(file, std_cache_max_callees_bytes);
+    const auto read = ReadBounded(file, kStdCacheMaxCalleesBytes);
     if (read.status != BoundedRead::kOk) {
       return std::nullopt;
     }
-    auto parsed =
-        parse_std_callees(secret_, read.text, std_cache_max_callees_bytes);
+    auto parsed = ParseStdCallees(secret_, read.text, kStdCacheMaxCalleesBytes);
     if (parsed) {
-      touch_mtime_best_effort(file);
+      TouchMtimeBestEffort(file);
     }
     return parsed;
   } catch (const std::exception&) {
@@ -199,7 +198,7 @@ std::optional<std::vector<std::string>> StdlibCache::get_callees(
   }
 }
 
-void StdlibCache::publish_callees(
+void StdlibCache::PublishCallees(
     const Digest& base_key, const std::vector<std::string>& callees) const {
   if (!enabled_) {
     return;
@@ -211,13 +210,13 @@ void StdlibCache::publish_callees(
         return;
       }
     }
-    const std::string text = format_std_callees(secret_, callees);
-    if (text.size() > std_cache_max_callees_bytes) {
+    const std::string text = FormatStdCallees(secret_, callees);
+    if (text.size() > kStdCacheMaxCalleesBytes) {
       return;
     }
-    const std::string hex = to_hex(object_key(secret_, base_key));
+    const std::string hex = to_hex(ObjectKey(secret_, base_key));
     const fs::path shard = fs::path("copy") / hex.substr(0, 2);
-    if (!check_dir_safe(shard)) {
+    if (!CheckDirSafe(shard)) {
       return;
     }
     const fs::path file = root_ / shard / (hex + ".callees");
@@ -228,7 +227,7 @@ void StdlibCache::publish_callees(
         return;
       }
     }
-    (void)write_and_publish_best_effort(file, text);
+    (void)WriteAndPublishBestEffort(file, text);
   } catch (const std::exception&) {  // NOLINT(bugprone-empty-catch):
                                      // best-effort callees cache
                                      // Best effort.

@@ -2309,8 +2309,8 @@ int stdlib_cache_tests(const fs::path& scratch) {
     const Digest secret = hash_bytes("stdlib-cache-unit-test-secret");
     // 1. Metadata & callees parser mitigations.
     const StdObjectMeta meta{4096, hash_bytes("object-bytes")};
-    const std::string meta_text = format_std_object_meta(secret, meta);
-    const auto parsed_meta = parse_std_object_meta(secret, meta_text);
+    const std::string meta_text = FormatStdObjectMeta(secret, meta);
+    const auto parsed_meta = ParseStdObjectMeta(secret, meta_text);
     require(parsed_meta.has_value() && parsed_meta->size == meta.size &&
                 DigestEqual(parsed_meta->blake3, meta.blake3),
             "stdlib-cache: meta round-trip failed");
@@ -2318,20 +2318,20 @@ int stdlib_cache_tests(const fs::path& scratch) {
         std::string bad = meta_text;
         const auto pos = bad.find("mac ");
         bad[pos + 4] = bad[pos + 4] == 'a' ? 'b' : 'a';
-        require(!parse_std_object_meta(secret, bad).has_value(),
+        require(!ParseStdObjectMeta(secret, bad).has_value(),
                 "stdlib-cache: tampered meta MAC accepted");
     }
-    require(!parse_std_object_meta(secret, std::string_view(meta_text).substr(0, 20)).has_value(),
+    require(!ParseStdObjectMeta(secret, std::string_view(meta_text).substr(0, 20)).has_value(),
             "stdlib-cache: truncated meta accepted");
     {
-        const std::string over = meta_text + std::string(std_cache_max_meta_bytes + 10, ' ');
-        require(!parse_std_object_meta(secret, over).has_value(),
+        const std::string over = meta_text + std::string(kStdCacheMaxMetaBytes + 10, ' ');
+        require(!ParseStdObjectMeta(secret, over).has_value(),
                 "stdlib-cache: oversized meta accepted");
     }
     // Callees format / parse + forged count mitigation.
     const std::vector<std::string> callees{"a::f", "b::g", "c::h"};
-    const std::string cal_text = format_std_callees(secret, callees);
-    const auto parsed_cal = parse_std_callees(secret, cal_text);
+    const std::string cal_text = FormatStdCallees(secret, callees);
+    const auto parsed_cal = ParseStdCallees(secret, cal_text);
     require(parsed_cal.has_value() && *parsed_cal == callees,
             "stdlib-cache: callees round-trip failed");
     {
@@ -2339,26 +2339,26 @@ int stdlib_cache_tests(const fs::path& scratch) {
         Hasher mac(secret);
         mac.update("crux-std-callees-mac-1\n").update(body);
         const std::string forged = "crux-std-callees-1\nmac " + mac.hex_digest() + '\n' + body;
-        require(!parse_std_callees(secret, forged).has_value(),
+        require(!ParseStdCallees(secret, forged).has_value(),
                 "stdlib-cache: forged huge callees count accepted");
     }
     // 2. Live StdlibCache publish, materialize, and corruption fallback.
     const fs::path cache_root = scratch / "std-cache";
     const StdlibCache cache(cache_root, secret);
-    require(cache.enabled(), "stdlib-cache: expected enabled");
+    require(cache.Enabled(), "stdlib-cache: expected enabled");
     const Digest cgu_key = hash_bytes("std-json-cgu-key");
     const fs::path src_obj = scratch / "local.o";
     const std::string payload = "fake-coff-object-bytes-for-std-json-1234567890";
     write_bytes(src_obj, payload);
-    cache.publish_object(cgu_key, src_obj, payload.size());
+    cache.PublishObject(cgu_key, src_obj, payload.size());
     const fs::path dest_obj = scratch / "new-project" / "objects" / "out.o";
-    const auto mat = cache.materialize_object(cgu_key, dest_obj);
+    const auto mat = cache.MaterializeObject(cgu_key, dest_obj);
     require(mat.has_value() && mat->size == payload.size() &&
                 DigestEqual(mat->digest, product_digest(secret, payload)) &&
                 file_bytes(dest_obj) == payload,
             "stdlib-cache: materialize failed on valid object");
     // Materialized file must be an independent copy, never hardlinked to the global cache.
-    const fs::path cached_obj = cache.object_path(cgu_key);
+    const fs::path cached_obj = cache.ObjectPath(cgu_key);
     {
         write_bytes(dest_obj, "mutated-local-copy-must-not-affect-global-cache");
         require(file_bytes(cached_obj) == payload,
@@ -2369,53 +2369,53 @@ int stdlib_cache_tests(const fs::path& scratch) {
         std::string tampered = payload;
         tampered[0] ^= 0x01;
         write_bytes(cached_obj, tampered);
-        require(!cache.materialize_object(cgu_key, scratch / "dest_bad1.o").has_value(),
+        require(!cache.MaterializeObject(cgu_key, scratch / "dest_bad1.o").has_value(),
                 "stdlib-cache: tampered .obj accepted");
-        cache.publish_object(cgu_key, src_obj, payload.size());
-        const auto healed = cache.materialize_object(cgu_key, scratch / "dest_healed.o");
+        cache.PublishObject(cgu_key, src_obj, payload.size());
+        const auto healed = cache.MaterializeObject(cgu_key, scratch / "dest_healed.o");
         require(healed.has_value() && file_bytes(scratch / "dest_healed.o") == payload,
                 "stdlib-cache: publish_object failed to self-heal same-size corrupted .obj");
     }
     // Truncate cached .obj -> must reject!
     {
         write_bytes(cached_obj, payload.substr(0, 10));
-        require(!cache.materialize_object(cgu_key, scratch / "dest_bad2.o").has_value(),
+        require(!cache.MaterializeObject(cgu_key, scratch / "dest_bad2.o").has_value(),
                 "stdlib-cache: truncated .obj accepted");
     }
     // Restore valid .obj, then tamper .sha -> must reject!
     write_bytes(cached_obj, payload);
-    const fs::path cached_meta = cache.object_meta_path(cgu_key);
+    const fs::path cached_meta = cache.ObjectMetaPath(cgu_key);
     {
         std::string bad_meta = file_bytes(cached_meta);
         bad_meta[bad_meta.size() - 2] = bad_meta[bad_meta.size() - 2] == '0' ? '1' : '0';
         write_bytes(cached_meta, bad_meta);
-        require(!cache.materialize_object(cgu_key, scratch / "dest_bad3.o").has_value(),
+        require(!cache.MaterializeObject(cgu_key, scratch / "dest_bad3.o").has_value(),
                 "stdlib-cache: tampered .sha accepted");
     }
     // 3. Env & flag disabling + AGNI_STD_CACHE_MAX_MIB parsing (0, invalid, valid, > 1 TiB).
-    require(!resolve_stdlib_cache_dir(true, false).has_value(),
+    require(!ResolveStdlibCacheDir(true, false).has_value(),
             "stdlib-cache: must disable under --no-incremental");
-    require(!resolve_stdlib_cache_dir(false, true).has_value(),
+    require(!ResolveStdlibCacheDir(false, true).has_value(),
             "stdlib-cache: must disable under --verify-incremental");
     {
         const auto saved_agni = EnvironmentValue("AGNI_STD_CACHE_MAX_MIB");
         const auto saved_crux = EnvironmentValue("CRUX_STD_CACHE_MAX_MIB");
         set_env_var("CRUX_STD_CACHE_MAX_MIB", nullptr);
         set_env_var("AGNI_STD_CACHE_MAX_MIB", nullptr);
-        require(resolve_stdlib_cache_max_bytes() == std_cache_default_max_bytes,
+        require(ResolveStdlibCacheMaxBytes() == kStdCacheDefaultMaxBytes,
                 "stdlib-cache: unset MAX_MIB must return default");
         set_env_var("AGNI_STD_CACHE_MAX_MIB", "0");
-        require(resolve_stdlib_cache_max_bytes() == 0,
+        require(ResolveStdlibCacheMaxBytes() == 0,
                 "stdlib-cache: MAX_MIB=0 must disable cap (unlimited)");
         set_env_var("AGNI_STD_CACHE_MAX_MIB", "16");
-        require(resolve_stdlib_cache_max_bytes() == (uint64_t{16} << 20),
+        require(ResolveStdlibCacheMaxBytes() == (uint64_t{16} << 20),
                 "stdlib-cache: MAX_MIB=16 must return 16 MiB");
         set_env_var("AGNI_STD_CACHE_MAX_MIB", "1048576"); // exactly 1 TiB (allowed upper bound)
-        require(resolve_stdlib_cache_max_bytes() == (uint64_t{1048576} << 20),
+        require(ResolveStdlibCacheMaxBytes() == (uint64_t{1048576} << 20),
                 "stdlib-cache: MAX_MIB=1048576 (1 TiB) must succeed");
         for (const char* bad : {"abc", "-5", "1048577", "99999999999999999999", "016"}) {
             set_env_var("AGNI_STD_CACHE_MAX_MIB", bad);
-            require(resolve_stdlib_cache_max_bytes() == std_cache_default_max_bytes,
+            require(ResolveStdlibCacheMaxBytes() == kStdCacheDefaultMaxBytes,
                     std::string("stdlib-cache: invalid/over-1TiB MAX_MIB '") + bad +
                         "' must fall back to default");
         }
@@ -2841,27 +2841,27 @@ int stdlib_cache_tests(const fs::path& scratch) {
         write_bytes(f1, blob1);
         write_bytes(f2, blob2);
         write_bytes(f3, blob3);
-        lru.publish_object(k1, f1, blob1.size());
-        lru.publish_object(k2, f2, blob2.size());
-        lru.publish_object(k3, f3, blob3.size());
+        lru.PublishObject(k1, f1, blob1.size());
+        lru.PublishObject(k2, f2, blob2.size());
+        lru.PublishObject(k3, f3, blob3.size());
         // Age k1 (oldest), k2 (middle), k3 (newest).
         const auto now = fs::file_time_type::clock::now();
-        fs::last_write_time(lru.object_path(k1), now - std::chrono::seconds(300));
-        fs::last_write_time(lru.object_meta_path(k1), now - std::chrono::seconds(300));
-        fs::last_write_time(lru.object_path(k2), now - std::chrono::seconds(200));
-        fs::last_write_time(lru.object_meta_path(k2), now - std::chrono::seconds(200));
-        fs::last_write_time(lru.object_path(k3), now - std::chrono::seconds(100));
-        fs::last_write_time(lru.object_meta_path(k3), now - std::chrono::seconds(100));
+        fs::last_write_time(lru.ObjectPath(k1), now - std::chrono::seconds(300));
+        fs::last_write_time(lru.ObjectMetaPath(k1), now - std::chrono::seconds(300));
+        fs::last_write_time(lru.ObjectPath(k2), now - std::chrono::seconds(200));
+        fs::last_write_time(lru.ObjectMetaPath(k2), now - std::chrono::seconds(200));
+        fs::last_write_time(lru.ObjectPath(k3), now - std::chrono::seconds(100));
+        fs::last_write_time(lru.ObjectMetaPath(k3), now - std::chrono::seconds(100));
         // Touch k1 via a cache hit so k2 becomes the oldest entry!
-        require(lru.materialize_object(k1, scratch / "lru_hit1.o").has_value(),
+        require(lru.MaterializeObject(k1, scratch / "lru_hit1.o").has_value(),
                 "stdlib-cache: LRU hit on k1 failed");
         // Each entry is ~2048 + ~190 bytes (~2240 B); budget 5000 B fits 2 entries, must evict k2.
-        lru.trim_to_budget(5000);
-        require(!fs::exists(lru.object_path(k2)) && !fs::exists(lru.object_meta_path(k2)),
+        lru.TrimToBudget(5000);
+        require(!fs::exists(lru.ObjectPath(k2)) && !fs::exists(lru.ObjectMetaPath(k2)),
                 "stdlib-cache: LRU eviction must remove oldest untouched entry k2");
-        require(lru.materialize_object(k1, scratch / "lru_after1.o").has_value(),
+        require(lru.MaterializeObject(k1, scratch / "lru_after1.o").has_value(),
                 "stdlib-cache: recently used entry k1 must survive LRU trim");
-        require(lru.materialize_object(k3, scratch / "lru_after3.o").has_value(),
+        require(lru.MaterializeObject(k3, scratch / "lru_after3.o").has_value(),
                 "stdlib-cache: newest entry k3 must survive LRU trim");
     }
     std::printf("ok stdlib-cache\n");
@@ -4169,10 +4169,10 @@ int std_snapshot_tests(const fs::path& scratch) {
             "std-snapshot: payload > max_bytes accepted");
     const fs::path cache_root = scratch / "std-cache";
     const StdlibCache cache(cache_root, secret);
-    require(cache.enabled(), "std-snapshot: StdlibCache expected enabled");
-    const Digest ctx_key_over = StdlibCache::summary_context_key(secret, "oversize-ctx");
+    require(cache.Enabled(), "std-snapshot: StdlibCache expected enabled");
+    const Digest ctx_key_over = StdlibCache::SummaryContextKey(secret, "oversize-ctx");
     {
-        const fs::path over_path = cache.snapshot_path(ctx_key_over);
+        const fs::path over_path = cache.SnapshotPath(ctx_key_over);
         fs::create_directories(over_path.parent_path());
         std::ofstream out(over_path, std::ios::binary | std::ios::trunc);
         require(static_cast<bool>(out), "std-snapshot: failed to create >64 MiB test file");
@@ -4182,26 +4182,26 @@ int std_snapshot_tests(const fs::path& scratch) {
         }
         out.put('X'); // 64 MiB + 1 byte
         out.close();
-        require(!cache.load_snapshot(ctx_key_over, ctx_digest).has_value(),
+        require(!cache.LoadSnapshot(ctx_key_over, ctx_digest).has_value(),
                 "std-snapshot: >64 MiB file accepted by StdlibCache::load_snapshot");
         fs::remove(over_path);
     }
 
     // 7. StdlibCache::publish_snapshot + load_snapshot round-trip + LRU GC eviction of snapshot/.
-    const Digest ctx_key_old = StdlibCache::summary_context_key(secret, "ctx-old");
-    const Digest ctx_key_new = StdlibCache::summary_context_key(secret, "ctx-new");
-    cache.publish_snapshot(ctx_key_old, ctx_digest, prog, canon_std);
-    cache.publish_snapshot(ctx_key_new, ctx_digest, prog, canon_std);
-    const fs::path path_old = cache.snapshot_path(ctx_key_old);
-    const fs::path path_new = cache.snapshot_path(ctx_key_new);
+    const Digest ctx_key_old = StdlibCache::SummaryContextKey(secret, "ctx-old");
+    const Digest ctx_key_new = StdlibCache::SummaryContextKey(secret, "ctx-new");
+    cache.PublishSnapshot(ctx_key_old, ctx_digest, prog, canon_std);
+    cache.PublishSnapshot(ctx_key_new, ctx_digest, prog, canon_std);
+    const fs::path path_old = cache.SnapshotPath(ctx_key_old);
+    const fs::path path_new = cache.SnapshotPath(ctx_key_new);
     require(fs::exists(path_old) && fs::exists(path_new),
             "std-snapshot: publish_snapshot did not write .cxmod files");
-    require(cache.load_snapshot(ctx_key_old, ctx_digest).has_value(),
+    require(cache.LoadSnapshot(ctx_key_old, ctx_digest).has_value(),
             "std-snapshot: load_snapshot failed on published file");
     const uint64_t one_size = fs::file_size(path_new);
     // Backdate path_old by 2 hours so LRU GC evicts it when budget fits only 1 file.
     fs::last_write_time(path_old, fs::last_write_time(path_new) - std::chrono::hours(2));
-    cache.trim_to_budget(one_size + 64);
+    cache.TrimToBudget(one_size + 64);
     require(!fs::exists(path_old) && fs::exists(path_new),
             "std-snapshot: LRU GC did not evict older .cxmod while retaining newer");
 

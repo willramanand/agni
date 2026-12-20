@@ -27,9 +27,9 @@
 namespace crux {
 
 using cache_internal::digest_bytes;
-SummaryFile collect_std_summaries(const Program& program, const Partition& cgus,
-                                  const std::vector<std::string>& inputs,
-                                  const SummaryCopies* copies) {
+SummaryFile CollectStdSummaries(const Program& program, const Partition& cgus,
+                                const std::vector<std::string>& inputs,
+                                const SummaryCopies* copies) {
   SummaryFile file;
   const auto* summaries = program.body_summaries;
   if (!summaries || summaries->std_context.empty() ||
@@ -57,7 +57,7 @@ SummaryFile collect_std_summaries(const Program& program, const Partition& cgus,
     }
     const auto& functions = unit_ptr->module.functions;
     if (functions.size() > summary_function_limit ||
-        file.units.size() >= std_cache_max_summary_units) {
+        file.units.size() >= kStdCacheMaxSummaryUnits) {
       continue;
     }
     bool fits = true;
@@ -123,10 +123,10 @@ SummaryFile collect_std_summaries(const Program& program, const Partition& cgus,
   return file;
 }
 
-SummaryReachMap collect_std_summary_reach(const Program& program,
-                                          const BodySummaries& summaries,
-                                          const SummaryReachMap* previous_local,
-                                          const SummaryReachMap* previous_std) {
+SummaryReachMap CollectStdSummaryReach(const Program& program,
+                                       const BodySummaries& summaries,
+                                       const SummaryReachMap* previous_local,
+                                       const SummaryReachMap* previous_std) {
   SummaryReachMap out;
   if (summaries.std_context.empty() ||
       summaries.std_predict.size() != program.units.size()) {

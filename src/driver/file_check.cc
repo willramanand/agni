@@ -219,7 +219,7 @@ void PublishCheckedStd(const ModuleLoad& modules, SnapshotPlan& snapshots,
   // snapshot!).
   if (snapshots.std_snapshot_want && !modules.decl_only_std &&
       !snapshots.std_root_canon.empty() && snapshots.std_cache &&
-      snapshots.std_cache->enabled() && program.phases_complete &&
+      snapshots.std_cache->Enabled() && program.phases_complete &&
       program.borrows_checked && !program.units.empty() &&
       !program.units[0]->shipped_std) {
     std::size_t total_std = 0;
@@ -230,9 +230,9 @@ void PublishCheckedStd(const ModuleLoad& modules, SnapshotPlan& snapshots,
     }
     if (total_std > modules.std_hydrated_units) {
       timings.measure("std_snapshot_write", [&] {
-        snapshots.std_cache->publish_snapshot(
-            snapshots.std_snap_key, snapshots.std_snap_ctx_digest, program,
-            snapshots.std_root_canon);
+        snapshots.std_cache->PublishSnapshot(snapshots.std_snap_key,
+                                             snapshots.std_snap_ctx_digest,
+                                             program, snapshots.std_root_canon);
       });
     }
   }

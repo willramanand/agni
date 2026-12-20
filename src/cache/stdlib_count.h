@@ -9,8 +9,7 @@
 
 namespace crux::cache_internal {
 
-inline std::optional<uint64_t> parse_u64(std::string_view text,
-                                         uint64_t limit) {
+inline std::optional<uint64_t> ParseU64(std::string_view text, uint64_t limit) {
   if (text.empty() || text.size() > 20 || (text.size() > 1 && text[0] == '0')) {
     return std::nullopt;
   }

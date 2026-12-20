@@ -12,10 +12,10 @@
 
 namespace crux {
 
-constexpr size_t std_cache_max_obj_bytes = size_t{64}
-                                           << 20;  // 64 MiB per stdlib object
-constexpr size_t std_cache_max_meta_bytes = 512;   // .sha integrity sidecar
-constexpr size_t std_cache_max_callees_bytes =
+constexpr size_t kStdCacheMaxObjBytes = size_t{64}
+                                        << 20;  // 64 MiB per stdlib object
+constexpr size_t kStdCacheMaxMetaBytes = 512;   // .sha integrity sidecar
+constexpr size_t kStdCacheMaxCalleesBytes =
     size_t{1} << 20;  // 1 MiB per O2 copy callees file
 
 // Integrity metadata companion for a cached stdlib object (`<key>.sha`).
@@ -23,18 +23,18 @@ struct StdObjectMeta {
   uint64_t size = 0;
   Digest blake3{};
 };
-std::string format_std_object_meta(const Digest& secret,
-                                   const StdObjectMeta& meta);
-std::optional<StdObjectMeta> parse_std_object_meta(const Digest& secret,
-                                                   std::string_view bytes);
+std::string FormatStdObjectMeta(const Digest& secret,
+                                const StdObjectMeta& meta);
+std::optional<StdObjectMeta> ParseStdObjectMeta(const Digest& secret,
+                                                std::string_view bytes);
 
 // Integrity-checked O2 `cross_unit_inline` callees record for a `shipped_std`
 // CGU.
-std::string format_std_callees(const Digest& secret,
-                               const std::vector<std::string>& callees);
-std::optional<std::vector<std::string>> parse_std_callees(
+std::string FormatStdCallees(const Digest& secret,
+                             const std::vector<std::string>& callees);
+std::optional<std::vector<std::string>> ParseStdCallees(
     const Digest& secret, std::string_view bytes,
-    size_t max_bytes = std_cache_max_callees_bytes);
+    size_t max_bytes = kStdCacheMaxCalleesBytes);
 
 }  // namespace crux
 

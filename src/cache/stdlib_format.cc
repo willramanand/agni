@@ -14,17 +14,17 @@
 
 namespace crux {
 
-using cache_internal::parse_u64;
+using cache_internal::ParseU64;
 namespace {
 
-constexpr std::string_view obj_meta_header = "crux-std-obj-1\n";
-constexpr std::string_view obj_meta_mac_domain = "crux-std-obj-mac-1\n";
-constexpr std::string_view callees_header = "crux-std-callees-1\n";
-constexpr std::string_view callees_mac_domain = "crux-std-callees-mac-1\n";
-constexpr size_t hex_size = 2 * hash_size;
+constexpr std::string_view kObjMetaHeader = "crux-std-obj-1\n";
+constexpr std::string_view kObjMetaMacDomain = "crux-std-obj-mac-1\n";
+constexpr std::string_view kCalleesHeader = "crux-std-callees-1\n";
+constexpr std::string_view kCalleesMacDomain = "crux-std-callees-mac-1\n";
+constexpr size_t kHexSize = 2 * hash_size;
 
-std::optional<Digest> parse_hex64(std::string_view text) {
-  if (text.size() != hex_size) {
+std::optional<Digest> ParseHex64(std::string_view text) {
+  if (text.size() != kHexSize) {
     return std::nullopt;
   }
   Digest out{};
@@ -47,7 +47,7 @@ std::optional<Digest> parse_hex64(std::string_view text) {
   return out;
 }
 
-std::optional<std::string_view> next_line(std::string_view& rest) {
+std::optional<std::string_view> NextLine(std::string_view& rest) {
   const auto nl = rest.find('\n');
   if (nl == std::string_view::npos) {
     return std::nullopt;
@@ -57,108 +57,109 @@ std::optional<std::string_view> next_line(std::string_view& rest) {
   return line;
 }
 
-Digest obj_meta_mac(const Digest& secret, std::string_view body) {
+Digest ObjMetaMac(const Digest& secret, std::string_view body) {
   Hasher h(secret);
-  h.update(obj_meta_mac_domain).update(body);
+  h.update(kObjMetaMacDomain).update(body);
   return h.digest();
 }
 
-Digest callees_mac(const Digest& secret, std::string_view body) {
+Digest CalleesMac(const Digest& secret, std::string_view body) {
   Hasher h(secret);
-  h.update(callees_mac_domain).update(body);
+  h.update(kCalleesMacDomain).update(body);
   return h.digest();
 }
 
 }  // namespace
 
-std::string format_std_object_meta(const Digest& secret,
-                                   const StdObjectMeta& meta) {
+std::string FormatStdObjectMeta(const Digest& secret,
+                                const StdObjectMeta& meta) {
   const std::string body = "size " + std::to_string(meta.size) + "\nblake3 " +
                            to_hex(meta.blake3) + '\n';
-  return std::string(obj_meta_header) + "mac " +
-         to_hex(obj_meta_mac(secret, body)) + '\n' + body;
+  return std::string(kObjMetaHeader) + "mac " +
+         to_hex(ObjMetaMac(secret, body)) + '\n' + body;
 }
 
-std::optional<StdObjectMeta> parse_std_object_meta(const Digest& secret,
-                                                   std::string_view bytes) {
-  if (bytes.size() > std_cache_max_meta_bytes ||
-      !bytes.starts_with(obj_meta_header)) {
+std::optional<StdObjectMeta> ParseStdObjectMeta(const Digest& secret,
+                                                std::string_view bytes) {
+  if (bytes.size() > kStdCacheMaxMetaBytes ||
+      !bytes.starts_with(kObjMetaHeader)) {
     return std::nullopt;
   }
-  bytes.remove_prefix(obj_meta_header.size());
-  constexpr std::string_view mac_tag = "mac ";
-  if (bytes.size() < mac_tag.size() + hex_size + 1 ||
-      !bytes.starts_with(mac_tag) || bytes[mac_tag.size() + hex_size] != '\n') {
+  bytes.remove_prefix(kObjMetaHeader.size());
+  constexpr std::string_view kMacTag = "mac ";
+  if (bytes.size() < kMacTag.size() + kHexSize + 1 ||
+      !bytes.starts_with(kMacTag) || bytes[kMacTag.size() + kHexSize] != '\n') {
     return std::nullopt;
   }
-  const auto recorded_mac = parse_hex64(bytes.substr(mac_tag.size(), hex_size));
+  const auto recorded_mac = ParseHex64(bytes.substr(kMacTag.size(), kHexSize));
   if (!recorded_mac) {
     return std::nullopt;
   }
-  bytes.remove_prefix(mac_tag.size() + hex_size + 1);
-  if (!DigestEqual(*recorded_mac, obj_meta_mac(secret, bytes))) {
+  bytes.remove_prefix(kMacTag.size() + kHexSize + 1);
+  if (!DigestEqual(*recorded_mac, ObjMetaMac(secret, bytes))) {
     return std::nullopt;
   }
-  const auto size_line = next_line(bytes);
-  const auto hash_line = next_line(bytes);
+  const auto size_line = NextLine(bytes);
+  const auto hash_line = NextLine(bytes);
   if (!size_line || !hash_line || !bytes.empty() ||
       !size_line->starts_with("size ") || !hash_line->starts_with("blake3 ")) {
     return std::nullopt;
   }
-  const auto size = parse_u64(size_line->substr(5), std_cache_max_obj_bytes);
-  const auto blake3 = parse_hex64(hash_line->substr(7));
+  const auto size = ParseU64(size_line->substr(5), kStdCacheMaxObjBytes);
+  const auto blake3 = ParseHex64(hash_line->substr(7));
   if (!size || !blake3) {
     return std::nullopt;
   }
   return StdObjectMeta{*size, *blake3};
 }
 
-std::string format_std_callees(const Digest& secret,
-                               const std::vector<std::string>& callees) {
+std::string FormatStdCallees(const Digest& secret,
+                             const std::vector<std::string>& callees) {
   std::string body = "count " + std::to_string(callees.size()) + '\n';
   for (const auto& name : callees) {
     body += "fn ";
     body += name;
     body += '\n';
   }
-  return std::string(callees_header) + "mac " +
-         to_hex(callees_mac(secret, body)) + '\n' + body;
+  return std::string(kCalleesHeader) + "mac " +
+         to_hex(CalleesMac(secret, body)) + '\n' + body;
 }
 
-std::optional<std::vector<std::string>> parse_std_callees(
-    const Digest& secret, std::string_view bytes, size_t max_bytes) {
-  const size_t limit = std::min(max_bytes, std_cache_max_callees_bytes);
-  if (bytes.size() > limit || !bytes.starts_with(callees_header)) {
+std::optional<std::vector<std::string>> ParseStdCallees(const Digest& secret,
+                                                        std::string_view bytes,
+                                                        size_t max_bytes) {
+  const size_t limit = std::min(max_bytes, kStdCacheMaxCalleesBytes);
+  if (bytes.size() > limit || !bytes.starts_with(kCalleesHeader)) {
     return std::nullopt;
   }
-  bytes.remove_prefix(callees_header.size());
-  constexpr std::string_view mac_tag = "mac ";
-  if (bytes.size() < mac_tag.size() + hex_size + 1 ||
-      !bytes.starts_with(mac_tag) || bytes[mac_tag.size() + hex_size] != '\n') {
+  bytes.remove_prefix(kCalleesHeader.size());
+  constexpr std::string_view kMacTag = "mac ";
+  if (bytes.size() < kMacTag.size() + kHexSize + 1 ||
+      !bytes.starts_with(kMacTag) || bytes[kMacTag.size() + kHexSize] != '\n') {
     return std::nullopt;
   }
-  const auto recorded_mac = parse_hex64(bytes.substr(mac_tag.size(), hex_size));
+  const auto recorded_mac = ParseHex64(bytes.substr(kMacTag.size(), kHexSize));
   if (!recorded_mac) {
     return std::nullopt;
   }
-  bytes.remove_prefix(mac_tag.size() + hex_size + 1);
-  if (!DigestEqual(*recorded_mac, callees_mac(secret, bytes))) {
+  bytes.remove_prefix(kMacTag.size() + kHexSize + 1);
+  if (!DigestEqual(*recorded_mac, CalleesMac(secret, bytes))) {
     return std::nullopt;
   }
-  const auto count_line = next_line(bytes);
+  const auto count_line = NextLine(bytes);
   if (!count_line || !count_line->starts_with("count ")) {
     return std::nullopt;
   }
   // Every `fn <name>\n` line is at least 5 bytes ("fn x\n"); bound before
   // reserving.
-  const auto count = parse_u64(count_line->substr(6), bytes.size() / 5);
+  const auto count = ParseU64(count_line->substr(6), bytes.size() / 5);
   if (!count) {
     return std::nullopt;
   }
   std::vector<std::string> out;
   out.reserve(static_cast<size_t>(*count));
   for (uint64_t i = 0; i < *count; ++i) {
-    const auto line = next_line(bytes);
+    const auto line = NextLine(bytes);
     if (!line || !line->starts_with("fn ") || line->size() == 3) {
       return std::nullopt;
     }

@@ -129,16 +129,16 @@ void CheckFormats() {
   // Captured before moving the shared stdlib cache at 8a0f610d1.
   CheckRecord(
       "stdlib object metadata",
-      crux::format_std_object_meta(key, {19, executable}),
+      crux::FormatStdObjectMeta(key, {19, executable}),
       "643c917a15330d3710adc7fb85cca69e52cfac906013cebb284b993db983d25c",
       [&](std::string_view data) {
-        return crux::parse_std_object_meta(key, data);
+        return crux::ParseStdObjectMeta(key, data);
       });
   CheckRecord(
-      "stdlib callees", crux::format_std_callees(key, {"a", "z"}),
+      "stdlib callees", crux::FormatStdCallees(key, {"a", "z"}),
       "00f0e673f2529560dfc3666fc6dae2fe3a84c901b1918ed62c4e314b1b182820",
       [&](std::string_view data) {
-        return crux::parse_std_callees(key, data, data.size());
+        return crux::ParseStdCallees(key, data, data.size());
       });
 }
 }  // namespace

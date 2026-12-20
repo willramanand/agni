@@ -48,7 +48,7 @@ void SharedDependencyPlan::PrepareWindows(SharedDependencies& shared) const {
   std::vector<CoffSymbolSummary> exe_summaries;
   bool exe_ok = true;
   for (size_t i = 0; i < cgu_count && exe_ok; ++i) {
-    if (is_std_cache_eligible(program, cgus, i)) {
+    if (IsStdCacheEligible(program, cgus, i)) {
       continue;
     }
     CoffSymbolSummary sum;
@@ -80,7 +80,7 @@ void SharedDependencyPlan::PrepareWindows(SharedDependencies& shared) const {
     std::vector<std::string> vendor_digests(runtime.vendored.archives.size());
     auto all_cand_key = Key(true);
     for (size_t i = 0; i < cgu_count; ++i) {
-      if (!is_std_cache_eligible(program, cgus, i)) {
+      if (!IsStdCacheEligible(program, cgus, i)) {
         continue;
       }
       cand_cgu_idx.push_back(i);

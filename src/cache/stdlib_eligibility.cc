@@ -8,8 +8,8 @@
 
 namespace crux {
 
-bool is_std_cache_eligible(const Program& program, const Partition& cgus,
-                           size_t index) {
+bool IsStdCacheEligible(const Program& program, const Partition& cgus,
+                        size_t index) {
   if (index >= cgus.cgus.size()) {
     return false;
   }

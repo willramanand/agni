@@ -92,7 +92,7 @@ void SummaryPlan::Read(const FileRequest& file_request,
     summaries->std_context =
         StdSummaryContext(file_request, file_plan, build_identity);
     snapshots.EnsureStdCache(file_request, summaries->secret);
-    snapshots.std_ctx_key = StdlibCache::summary_context_key(
+    snapshots.std_ctx_key = StdlibCache::SummaryContextKey(
         summaries->secret, summaries->std_context);
     // Slice 2: read before the load, so recorded body spans can skip lexing.
     if (summaries->read) {
@@ -115,10 +115,10 @@ void SummaryPlan::Read(const FileRequest& file_request,
         // unhydrated stdlib units check with complete bodies and publish a 100%
         // self-contained snapshot (avoiding partial/skipped bodies in
         // `std.cxmod`).
-        if (snapshots.std_cache && snapshots.std_cache->enabled() &&
+        if (snapshots.std_cache && snapshots.std_cache->Enabled() &&
             !snapshots.std_snapshot_want) {
           if (auto std_sum =
-                  snapshots.std_cache->load_summaries(snapshots.std_ctx_key)) {
+                  snapshots.std_cache->LoadSummaries(snapshots.std_ctx_key)) {
             summaries->std_loaded = std::move(*std_sum);
           }
         }
@@ -179,15 +179,15 @@ void SummaryPlan::Publish(const FileRequest& file_request,
                               *parsed_reach);
     }
     if (products.use_store && snapshots.std_cache &&
-        snapshots.std_cache->enabled()) {
-      const auto fresh_std_sum = collect_std_summaries(
+        snapshots.std_cache->Enabled()) {
+      const auto fresh_std_sum = CollectStdSummaries(
           products.program, products.cgus, products.unit_inputs, &copied);
       if (!fresh_std_sum.units.empty()) {
-        const auto fresh_std_reach = collect_std_summary_reach(
-            products.program, *summaries, products.summary_reach,
-            products.std_reach);
-        snapshots.std_cache->publish_summaries(snapshots.std_ctx_key,
-                                               fresh_std_sum, fresh_std_reach);
+        const auto fresh_std_reach =
+            CollectStdSummaryReach(products.program, *summaries,
+                                   products.summary_reach, products.std_reach);
+        snapshots.std_cache->PublishSummaries(snapshots.std_ctx_key,
+                                              fresh_std_sum, fresh_std_reach);
       }
     }
   });

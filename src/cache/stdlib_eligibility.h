@@ -13,8 +13,8 @@ struct Partition;
 // shard; never entry, whole_program, user units, or user-dependent
 // `<instances>` shards, and every provider / template / function unit is
 // `shipped_std`).
-bool is_std_cache_eligible(const Program& program, const Partition& cgus,
-                           size_t index);
+bool IsStdCacheEligible(const Program& program, const Partition& cgus,
+                        size_t index);
 
 }  // namespace crux
 

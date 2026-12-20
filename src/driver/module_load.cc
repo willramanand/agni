@@ -150,7 +150,7 @@ void ModuleLoad::Load(FileSession& session, const FilePlan& file_plan,
       return loaded;
     });
     if (file_request.explain_cache && snapshots.std_snapshot_want &&
-        snapshots.std_cache && snapshots.std_cache->enabled()) {
+        snapshots.std_cache && snapshots.std_cache->Enabled()) {
       const progress::Hold quiet;
       if (std_hydrated_units > 0) {
         std::cerr << "[cache] std snapshot hit: " << std_hydrated_units

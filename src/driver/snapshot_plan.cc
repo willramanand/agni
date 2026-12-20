@@ -238,8 +238,8 @@ std::string StdSummaryContext(const FileRequest& file_request,
 void SnapshotPlan::EnsureStdCache(const FileRequest& file_request,
                                   const Digest& sec) {
   if (!std_cache) {
-    std_cache.emplace(
-        resolve_stdlib_cache_dir(file_request.no_incremental, false), sec);
+    std_cache.emplace(ResolveStdlibCacheDir(file_request.no_incremental, false),
+                      sec);
   }
 }
 SnapshotPlan::SnapshotPlan(const FileRequest& file_request,
@@ -265,21 +265,21 @@ SnapshotPlan::SnapshotPlan(const FileRequest& file_request,
     EnsureStdCache(file_request, sec);
     const std::string std_ctx_str =
         StdSummaryContext(file_request, file_plan, build_identity);
-    std_ctx_key = StdlibCache::summary_context_key(sec, std_ctx_str);
+    std_ctx_key = StdlibCache::SummaryContextKey(sec, std_ctx_str);
     std_snap_ctx_digest = StdSnapshotContextDigest(std_ctx_str, std_root_canon);
     // Key `.cxmod` filename by `std_snap_ctx_digest` (which binds
     // `std_root_canon`) so distinct worktrees sharing `AGNI_STD_CACHE` never
     // overwrite each other's snapshot.
-    std_snap_key = StdlibCache::summary_context_key(
+    std_snap_key = StdlibCache::SummaryContextKey(
         sec, std::string_view(
                  reinterpret_cast<const char*>(std_snap_ctx_digest.data()),
                  hash_size));
-    if (std_cache && std_cache->enabled()) {
+    if (std_cache && std_cache->Enabled()) {
       // The main loader starts later. Include this lookup in its total too.
       StageScope load_scope("load_modules");
       timings.measure("load_modules.std_snapshot", [&] {
         std_snapshot =
-            std_cache->load_snapshot(std_snap_key, std_snap_ctx_digest);
+            std_cache->LoadSnapshot(std_snap_key, std_snap_ctx_digest);
       });
     }
   }
@@ -331,7 +331,7 @@ SnapshotPlan::SnapshotPlan(const FileRequest& file_request,
         const Digest base_ctx_digest =
             PackageSnapshotContextDigest(pkg_ctx, dep_id, dep_canon_root, {});
         pkg_surface_keys[dep_id] = base_ctx_digest;
-        const Digest slot_key = StdlibCache::summary_context_key(
+        const Digest slot_key = StdlibCache::SummaryContextKey(
             sec, std::string_view(
                      reinterpret_cast<const char*>(base_ctx_digest.data()),
                      hash_size));
@@ -465,11 +465,11 @@ SnapshotPlan::SnapshotPlan(const FileRequest& file_request,
           // package so subsequent packages in the same build reuse stdlib
           // instantly.
           if (!std_snapshot && std_snapshot_want && !std_root_canon.empty() &&
-              std_cache && std_cache->enabled()) {
-            std_cache->publish_snapshot(std_snap_key, std_snap_ctx_digest,
-                                        dep_program, std_root_canon);
+              std_cache && std_cache->Enabled()) {
+            std_cache->PublishSnapshot(std_snap_key, std_snap_ctx_digest,
+                                       dep_program, std_root_canon);
             std_snapshot =
-                std_cache->load_snapshot(std_snap_key, std_snap_ctx_digest);
+                std_cache->LoadSnapshot(std_snap_key, std_snap_ctx_digest);
           }
           const SplitSurfaceHash surf =
               ComputePackageSplitSurface(dep_program, dep_id);

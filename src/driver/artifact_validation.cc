@@ -110,10 +110,10 @@ struct ValidationPass final : ArtifactValidation {
             copy_key(cache_state.secret, artifacts.base_keys[i], program, cgus,
                      *artifacts.callees[i], unit_input, cgu_unit);
       } else if (cache_state.use_store && !file_request.no_incremental &&
-                 snapshots.std_cache && snapshots.std_cache->enabled() &&
-                 is_std_cache_eligible(program, cgus, i)) {
+                 snapshots.std_cache && snapshots.std_cache->Enabled() &&
+                 IsStdCacheEligible(program, cgus, i)) {
         if (auto std_callees =
-                snapshots.std_cache->get_callees(artifacts.base_keys[i])) {
+                snapshots.std_cache->GetCallees(artifacts.base_keys[i])) {
           artifacts.callees[i] = std::move(*std_callees);
           const size_t cgu_unit =
               (cgus.cgus[i].whole_program || cgus.cgus[i].instances)
@@ -132,11 +132,11 @@ struct ValidationPass final : ArtifactValidation {
     // Phase 3A: on local miss for a `shipped_std` CGU, check the global stdlib
     // cache.
     if (cache_state.use_store && !file_request.no_incremental &&
-        snapshots.std_cache && snapshots.std_cache->enabled()) {
+        snapshots.std_cache && snapshots.std_cache->Enabled()) {
       std::vector<size_t> std_candidates;
       for (size_t i = 0; i < cgu_count; ++i) {
         if (present[i] == 0 && (!copying || artifacts.callees[i]) &&
-            is_std_cache_eligible(program, cgus, i)) {
+            IsStdCacheEligible(program, cgus, i)) {
           std_candidates.push_back(i);
         }
       }
@@ -148,7 +148,7 @@ struct ValidationPass final : ArtifactValidation {
         const auto std_escaped =
             RunPool(std_workers, std_candidates.size(), [&](size_t idx) {
               const size_t i = std_candidates[idx];
-              std_hits[i] = snapshots.std_cache->materialize_object(
+              std_hits[i] = snapshots.std_cache->MaterializeObject(
                   artifacts.keys[i], cache_state.store.path(artifacts.keys[i]),
                   &reads[i].bytes_streamed);
               return true;
