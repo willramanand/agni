@@ -16,7 +16,7 @@
 #include "base/concurrency/worker_limits.h"
 #include "base/concurrency/worker_pool.h"
 #include "base/digest.h"
-#include "c_header.hpp"
+#include "ffi/c_header.h"
 #include "cache/cgu_keys.h"
 #include "cache/manifest.h"
 #include "cache/object_store.h"

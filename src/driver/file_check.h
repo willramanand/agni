@@ -1,6 +1,6 @@
 #ifndef AGNI_SRC_DRIVER_FILE_CHECK_H_
 #define AGNI_SRC_DRIVER_FILE_CHECK_H_
-#include "c_header.hpp"
+#include "ffi/c_header.h"
 namespace crux {
 struct FileSession;
 struct FilePlan;

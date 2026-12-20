@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-#include "c_header.hpp"
+#include "ffi/c_header.h"
 #include "daemon.hpp"
 #include "driver/file_plan.h"
 #include "driver/file_request.h"

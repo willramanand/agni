@@ -5,7 +5,7 @@
 #include <string>
 #include <string_view>
 
-#include "bind_c/bind_c.hpp"
+#include "ffi/bind_c/bind_c.h"
 #include "cli/cli_help.h"
 #include "cli/command_route.h"
 #include "cli/daemon_command.h"

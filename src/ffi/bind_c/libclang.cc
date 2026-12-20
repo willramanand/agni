@@ -1,4 +1,4 @@
-#include "bind_c/libclang.hpp"
+#include "ffi/bind_c/libclang.h"
 
 #include "config.hpp"
 #include "model/function.h"
@@ -55,7 +55,7 @@ const LibClang* libclang(std::string& error) {
     } else if (s.error.empty()) {                                                                  \
         s.error = "libclang " + library.string() + " lacks " #name;                                \
     }
-#include "bind_c/libclang.def"
+#include "ffi/bind_c/libclang.inc"
 #undef CRUX_CLANG_FN
         // NOLINTEND(bugprone-macro-parentheses)
         // libclang has always retained a successful OS load for process life.

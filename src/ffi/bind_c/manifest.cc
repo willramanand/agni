@@ -1,7 +1,7 @@
-#include "bind_c/manifest.hpp"
+#include "ffi/bind_c/manifest.h"
 
-#include "bind_c/c_import_cache.hpp"
-#include "bind_c/c_interop_config.hpp"
+#include "ffi/bind_c/c_import_cache.h"
+#include "ffi/c_interop_config.h"
 #include "base/hash.h"
 #include "platform/environment.h"
 #include "platform/files.h"

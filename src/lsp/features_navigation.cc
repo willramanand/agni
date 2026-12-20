@@ -17,7 +17,7 @@
 
 #include "analysis/resolution.h"
 #include "analysis/resolution_index.h"
-#include "bind_c/bind_c.hpp"
+#include "ffi/bind_c/bind_c.h"
 #include "doc/model.h"
 #include "language/capabilities.h"
 #include "lsp/bounds.h"

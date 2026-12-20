@@ -10,7 +10,7 @@
 #include "base/hash.h"
 #include "borrow/check.h"
 #include "borrow/facts.h"
-#include "c_header.hpp"
+#include "ffi/c_header.h"
 #include "cache/instance_verdict.h"
 #include "cache/stdlib_cache.h"
 #include "cache/summary.h"

@@ -1,4 +1,4 @@
-#include "c_header.hpp"
+#include "ffi/c_header.h"
 
 #include "ir/data_layout.h"
 #include "ir/record_layout.h"

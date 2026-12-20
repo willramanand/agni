@@ -21,7 +21,7 @@
 #include "backend/x64/emit_x64.h"
 #include "base/concurrency/worker_limits.h"
 #include "base/concurrency/worker_pool.h"
-#include "c_header.hpp"
+#include "ffi/c_header.h"
 #include "cache/cgu_keys.h"
 #include "cache/products.h"
 #include "driver/cgu_artifacts.h"

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "bind_c/manifest.hpp"
+#include "ffi/bind_c/manifest.h"
 
 #include <filesystem>
 #include <optional>

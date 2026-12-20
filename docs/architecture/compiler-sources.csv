@@ -7,18 +7,18 @@ src/arena.hpp,src/model/arena.h,model,src/model/arena.h,3,all,,relocate or retai
 src/associated_projection.hpp,src/associated_projection.hpp,sema,src/sema/associated_projection.h,6,all,,relocate or retain
 src/async_checks.hpp,src/async_checks.hpp,sema,src/sema/async_checks.h,6,all,,relocate or retain
 src/async_transform.cpp,src/async_transform.cpp,transform,src/transform/async_transform.cc,6,all,crux_frontend,relocate or retain
-src/bind_c/bind_c.cpp,src/bind_c/bind_c.cpp,ffi/bind_c,src/ffi/bind_c/bind_c.cc,3,all,agni,split by responsibility
-src/bind_c/bind_c.hpp,src/bind_c/bind_c.hpp,ffi/bind_c,src/ffi/bind_c/bind_c.h,3,all,,split by responsibility
-src/bind_c/c_import_cache.hpp,src/bind_c/c_import_cache.hpp,ffi/bind_c,src/ffi/bind_c/c_import_cache.h,3,all,,relocate or retain
-src/bind_c/c_interop_config.hpp,src/bind_c/c_interop_config.hpp,ffi,src/ffi/c_interop_config.h,3,all,,relocate or retain
-src/bind_c/clang_fallback.hpp,src/bind_c/clang_fallback.hpp,ffi/bind_c,src/ffi/bind_c/clang_fallback.h,3,all,,relocate or retain
-src/bind_c/libclang.cpp,src/bind_c/libclang.cpp,ffi/bind_c,src/ffi/bind_c/libclang.cc,3,all,agni,relocate or retain
-src/bind_c/libclang.def,src/bind_c/libclang.def,ffi/bind_c,src/ffi/bind_c/libclang.inc,3,all,,change input and consumers together
-src/bind_c/libclang.hpp,src/bind_c/libclang.hpp,ffi/bind_c,src/ffi/bind_c/libclang.h,3,all,,relocate or retain
-src/bind_c/manifest.cpp,src/bind_c/manifest.cpp,ffi/bind_c,src/ffi/bind_c/manifest.cc,3,all,agni,relocate or retain
-src/bind_c/manifest.hpp,src/bind_c/manifest.hpp,ffi/bind_c,src/ffi/bind_c/manifest.h,3,all,,relocate or retain
-src/bind_c/overlay.cpp,src/bind_c/overlay.cpp,ffi/bind_c,src/ffi/bind_c/overlay.cc,3,all,agni,relocate or retain
-src/bind_c/overlay.hpp,src/bind_c/overlay.hpp,ffi/bind_c,src/ffi/bind_c/overlay.h,3,all,,relocate or retain
+src/bind_c/bind_c.cpp,src/ffi/bind_c/bind_c.cc,ffi/bind_c,src/ffi/bind_c/bind_c.cc,3,all,agni,relocated
+src/bind_c/bind_c.hpp,src/ffi/bind_c/bind_c.h,ffi/bind_c,src/ffi/bind_c/bind_c.h,3,all,,relocated
+src/bind_c/c_import_cache.hpp,src/ffi/bind_c/c_import_cache.h,ffi/bind_c,src/ffi/bind_c/c_import_cache.h,3,all,,relocated
+src/bind_c/c_interop_config.hpp,src/ffi/c_interop_config.h,ffi,src/ffi/c_interop_config.h,3,all,,relocated
+src/bind_c/clang_fallback.hpp,src/ffi/bind_c/clang_fallback.h,ffi/bind_c,src/ffi/bind_c/clang_fallback.h,3,all,,relocated
+src/bind_c/libclang.cpp,src/ffi/bind_c/libclang.cc,ffi/bind_c,src/ffi/bind_c/libclang.cc,3,all,agni,relocated
+src/bind_c/libclang.def,src/ffi/bind_c/libclang.inc,ffi/bind_c,src/ffi/bind_c/libclang.inc,3,all,,relocated
+src/bind_c/libclang.hpp,src/ffi/bind_c/libclang.h,ffi/bind_c,src/ffi/bind_c/libclang.h,3,all,,relocated
+src/bind_c/manifest.cpp,src/ffi/bind_c/manifest.cc,ffi/bind_c,src/ffi/bind_c/manifest.cc,3,all,agni,relocated
+src/bind_c/manifest.hpp,src/ffi/bind_c/manifest.h,ffi/bind_c,src/ffi/bind_c/manifest.h,3,all,,relocated
+src/bind_c/overlay.cpp,src/ffi/bind_c/overlay.cc,ffi/bind_c,src/ffi/bind_c/overlay.cc,3,all,agni,relocated
+src/bind_c/overlay.hpp,src/ffi/bind_c/overlay.h,ffi/bind_c,src/ffi/bind_c/overlay.h,3,all,,relocated
 src/body_result.hpp,src/sema/body/task_plan.h,sema,src/sema/body/task_plan.h,6,all,,Per function task plan
 src/body_result.hpp,src/sema/body/task_plan.cc,sema,src/sema/body/task_plan.cc,6,all,crux_frontend,Per function task plan
 src/body_result.hpp,src/sema/body/result.h,sema,src/sema/body/result.h,6,all,,Per function result
@@ -27,8 +27,8 @@ src/body_result.hpp,src/sema/body/merge.cc,sema,src/sema/body/merge.cc,6,all,cru
 src/body_result.hpp,src/sema/body/dispatch.h,sema,src/sema/body/dispatch.h,6,all,,Per function dispatch
 src/bootstrap.cpp,src/cli/bootstrap_main.cc,cli,src/cli/bootstrap_main.cc,5,all,agni_bootstrap,relocated
 src/builtin_roles.hpp,src/language/builtin_roles.h,language,src/language/builtin_roles.h,3,all,,relocate or retain
-src/c_header.cpp,src/c_header.cpp,ffi,src/ffi/c_header.cc,3,all,crux_frontend,relocate or retain
-src/c_header.hpp,src/c_header.hpp,ffi,src/ffi/c_header.h,3,all,,relocate or retain
+src/c_header.cpp,src/ffi/c_header.cc,ffi,src/ffi/c_header.cc,3,all,crux_frontend,relocated
+src/c_header.hpp,src/ffi/c_header.h,ffi,src/ffi/c_header.h,3,all,,relocated
 src/c_source.cpp,src/c_source.cpp,package,src/package/c_source.cc,5,all,crux_tool,relocate or retain
 src/c_source.hpp,src/c_source.hpp,package,src/package/c_source.h,5,all,,relocate or retain
 src/capabilities.def,src/language/capabilities.inc,language,src/language/capabilities.inc,3,all,,change input and consumers together

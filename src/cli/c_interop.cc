@@ -13,10 +13,10 @@
 #include <vector>
 
 #include "base/hash.h"
-#include "bind_c/bind_c.hpp"
-#include "bind_c/c_import_cache.hpp"
-#include "bind_c/c_interop_config.hpp"
-#include "bind_c/manifest.hpp"
+#include "ffi/bind_c/bind_c.h"
+#include "ffi/bind_c/c_import_cache.h"
+#include "ffi/c_interop_config.h"
+#include "ffi/bind_c/manifest.h"
 #include "cli/compiler_inputs.h"
 #include "cli/manifest_bindings.h"
 #include "diagnostics/stop.h"

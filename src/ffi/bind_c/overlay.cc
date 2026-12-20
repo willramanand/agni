@@ -1,4 +1,4 @@
-#include "bind_c/overlay.hpp"
+#include "ffi/bind_c/overlay.h"
 
 #include "platform/files.h"
 #include "toml_include.hpp"

@@ -992,7 +992,7 @@ void Backend::run() {
     };
     const bool entry = cgu.entry;
     if (entry && !options.abi_symbol.empty()) {
-        // The generated C header's ABI tie (c_header.hpp): exported like an `export C fn`.
+        // The generated C header's ABI tie (ffi/c_header.h): exported like an `export C fn`.
         module.global("@" + options.abi_symbol,
                       options.dll_export ? "dllexport constant" : "constant", types.i8(),
                       Init::integer("1"));

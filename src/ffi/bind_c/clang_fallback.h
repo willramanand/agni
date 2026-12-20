@@ -1,7 +1,7 @@
 #pragma once
 
-#include "bind_c/c_interop_config.hpp"
-#include "bind_c/manifest.hpp"
+#include "ffi/c_interop_config.h"
+#include "ffi/bind_c/manifest.h"
 #include "base/hash.h"
 #include "protocol/json.h"
 #include "model/type.h"
