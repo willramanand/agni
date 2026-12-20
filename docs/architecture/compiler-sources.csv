@@ -58,6 +58,7 @@ src/checker.cpp,src/sema/CheckerInternal.hpp,sema,src/sema/CheckerInternal.hpp,6
 src/checker.cpp,src/sema/check/MatchChecking.cpp,sema,src/sema/check/MatchChecking.cpp,6,all,crux_frontend,match pattern if expression and statement form checking
 src/checker.cpp,src/sema/check/InterfaceCoercion.cpp,sema,src/sema/check/InterfaceCoercion.cpp,6,all,crux_frontend,interface bound dyn dispatch and closure coercion checking
 src/checker.cpp,src/sema/check/GenericCalls.cpp,sema,src/sema/check/GenericCalls.cpp,6,all,crux_frontend,generic type unification substitution bound satisfaction and call checking
+src/checker.cpp,src/sema/check/MethodLookup.cpp,sema,src/sema/check/MethodLookup.cpp,6,all,crux_frontend,name expansion qualified paths literal inference field and method lookup
 src/checker.cpp,src/sema/context.h,sema,src/sema/context.h,6,all,,separate declaration lookup from check lifetime
 src/checker.cpp,src/sema/context.cc,sema,src/sema/context.cc,6,all,crux_frontend,separate declaration lookup from check lifetime
 src/checker.cpp,src/sema/declaration_index.h,sema,src/sema/declaration_index.h,6,all,,separate declaration lookup from check lifetime

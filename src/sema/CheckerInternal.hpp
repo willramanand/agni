@@ -257,6 +257,10 @@ struct ExpectedType {
     }
 };
 
+// R4b b7 (D745): whether place `e` is reached through a shared reference (`self.m` with
+// `self: &M`): a `&mut` field read there grants no write access (`&` of `&mut` is shared).
+bool through_shared(const Expr& e);
+
 class Checker : private FunctionContext {
 
     const SemanticOptions options_;
