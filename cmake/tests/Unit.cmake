@@ -538,6 +538,12 @@ target_compile_options(agni-concrete-calls-tests PRIVATE -Wall -Wextra -Wconvers
 add_test(NAME concrete-calls COMMAND agni-concrete-calls-tests)
 set_tests_properties(concrete-calls PROPERTIES LABELS fast)
 
+add_executable(agni-interface-requirements-tests tests/sema/RequirementsTests.cpp)
+target_link_libraries(agni-interface-requirements-tests PRIVATE crux_frontend)
+target_compile_options(agni-interface-requirements-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME interface-requirements COMMAND agni-interface-requirements-tests)
+set_tests_properties(interface-requirements PROPERTIES LABELS fast)
+
 add_library(agni_x64_fixtures OBJECT tests/backend/x64/object_fixtures_test.cc)
 target_link_libraries(agni_x64_fixtures PRIVATE agni_fast_x64)
 target_compile_options(agni_x64_fixtures PRIVATE -Wall -Wextra -Wconversion -Wshadow)
