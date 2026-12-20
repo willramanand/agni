@@ -25,7 +25,7 @@ struct TargetPredicate {
   Kind kind = Leaf;
 };
 // H3.1a: one non-target built-in directive (`@layout::align(16)`), checked
-// against the src/annotations.hpp registry at parse; number / text = its
+// against the src/syntax/annotations.h registry at parse; number / text = its
 // literal argument, if any.
 struct BuiltinAnnotation {
   std::string space, name;

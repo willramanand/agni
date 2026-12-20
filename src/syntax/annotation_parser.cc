@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-#include "annotations.hpp"
+#include "syntax/annotations.h"
 #include "model/annotation.h"
 #include "model/arena.h"
 #include "model/ast.h"

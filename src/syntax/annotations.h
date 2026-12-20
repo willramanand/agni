@@ -1,9 +1,11 @@
-#pragma once
+#ifndef AGNI_SRC_SYNTAX_ANNOTATIONS_H_
+#define AGNI_SRC_SYNTAX_ANNOTATIONS_H_
 
 // H3.1a (history.md#layout-control "Built-in annotation framework", spec section 0 "Built-in
 // annotations"): one registry of the compiler's `@ns::name(args)` directives. The parser reads
 // every `@ns::name(args)` through it; later phases add rows, not parsing.
 
+#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <string>
@@ -87,3 +89,5 @@ bool parse_leading_deprecation(std::string_view source_text, size_t start, size_
                                DeprecationInfo& out);
 
 } // namespace crux::annotations
+
+#endif  // AGNI_SRC_SYNTAX_ANNOTATIONS_H_

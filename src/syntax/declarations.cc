@@ -8,7 +8,7 @@
 #include <utility>
 #include <vector>
 
-#include "annotations.hpp"
+#include "syntax/annotations.h"
 #include "diagnostic_rules.hpp"
 #include "diagnostics/stop.h"
 #include "language/lang_items.h"

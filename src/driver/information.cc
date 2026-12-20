@@ -6,7 +6,7 @@
 #include <string_view>
 #include <vector>
 
-#include "annotations.hpp"
+#include "syntax/annotations.h"
 #include "cli_help.hpp"
 #include "config.hpp"
 #include "driver/file_request.h"

@@ -1,7 +1,7 @@
 // textDocument/completion (history.md#editor-tooling-r3 R3b.6, D207, D208, D232): the text is
 // re-analyzed with the probe identifier at the cursor; the checker records what it knew where
 // that lookup failed (CompletionProbe) and the candidates are read from the checked Program.
-#include "../annotations.hpp"
+#include "syntax/annotations.h"
 #include "../memory_ops.hpp"
 #include "analysis/resolution.h"
 #include "analysis/resolution_index.h"

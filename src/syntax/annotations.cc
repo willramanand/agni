@@ -1,9 +1,14 @@
-#include "annotations.hpp"
+#include "syntax/annotations.h"
 
 #include "language/lang_items.h"
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
 
 namespace crux::annotations {
 namespace {

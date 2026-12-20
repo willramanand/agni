@@ -1,8 +1,6 @@
 original,current,owner,destination,wave,platform,baseline_targets,action
 src/analysis_session.cpp,src/analysis_session.cpp,analysis,src/analysis/analysis_session.cc,6,all,crux_frontend,relocate or retain
 src/analysis_session.hpp,src/analysis_session.hpp,analysis,src/analysis/analysis_session.h,6,all,,relocate or retain
-src/annotations.cpp,src/annotations.cpp,syntax,src/syntax/annotations.cc,6,all,crux-type-tests crux_frontend,relocate or retain
-src/annotations.hpp,src/annotations.hpp,syntax,src/syntax/annotations.h,6,all,,relocate or retain
 src/arch_intrinsics.cpp,src/arch_intrinsics.cpp,target,src/target/arch_intrinsics.cc,3,all,crux_frontend,relocate or retain
 src/arch_intrinsics.hpp,src/arch_intrinsics.hpp,target,src/target/arch_intrinsics.h,3,all,,relocate or retain
 src/arena.cpp,src/model/arena.cc,model,src/model/arena.cc,3,all,crux-type-tests crux_frontend,relocate or retain
@@ -445,3 +443,5 @@ src/project_main.cpp,src/cli/project_build.cc,cli,src/cli/project_build.cc,5,all
 src/project_main.cpp,src/cli/project_build.h,cli,src/cli/project_build.h,5,all,,extract project build
 src/main.cpp,src/driver/file_plan.cc,driver,src/driver/file_plan.cc,5,all,,resolve configuration and object identity inputs
 src/main.cpp,src/driver/file_plan.h,driver,src/driver/file_plan.h,5,all,,resolve configuration and object identity inputs
+src/annotations.cpp,src/syntax/annotations.cc,syntax,src/syntax/annotations.cc,6,all,crux-type-tests crux_frontend,relocate or retain
+src/annotations.hpp,src/syntax/annotations.h,syntax,src/syntax/annotations.h,6,all,,relocate or retain

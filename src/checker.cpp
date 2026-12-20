@@ -1,7 +1,7 @@
 #include "analysis/recheck.h"
 #include "analysis/resolution.h"
 #include "analysis/resolution_index.h"
-#include "annotations.hpp"
+#include "syntax/annotations.h"
 #include "arch_intrinsics.hpp"
 #include "async_checks.hpp"
 #include "base/depth_limits.h"
