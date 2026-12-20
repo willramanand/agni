@@ -259,6 +259,8 @@ struct ExpectedType {
 
 // Non-replayable body effect (e.g. Closure) that still taints plain functions conservatively.
 void record_body_effect(Program& program, SummaryEffect effect);
+// P2 b4: grows whenever a body check adds program-wide state (every registry a body may add to).
+uint64_t registry_effect_mark(const Program& program);
 // R4b b7 (D745): whether place `e` is reached through a shared reference (`self.m` with
 // `self: &M`): a `&mut` field read there grants no write access (`&` of `&mut` is shared).
 bool through_shared(const Expr& e);
@@ -1699,6 +1701,12 @@ class Checker : private FunctionContext {
     void prepare_for_body_recheck();
 
     void check_plain_body(Function& f);
+    static void schedule_bodies(Program& program, const PhaseUnits& phase_units,
+                                std::vector<std::unique_ptr<Checker>>& checkers,
+                                DeclarationRecovery& recovery, AssociatedChecks& associated_checks,
+                                std::vector<DefaultConformanceUse>& default_conformance_uses,
+                                CheckIndex& check_scope, BodyCheckRunStats& total_stats,
+                                const PassReport* report, bool executable);
 };
 
 }  // namespace crux

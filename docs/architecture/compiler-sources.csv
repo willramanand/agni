@@ -66,6 +66,7 @@ src/checker.cpp,src/sema/check/ExpressionChecking.cpp,sema,src/sema/check/Expres
 src/checker.cpp,src/sema/check/StatementChecking.cpp,sema,src/sema/check/StatementChecking.cpp,6,all,crux_frontend,print statements for-in lowering ignored result checks and statement checking
 src/checker.cpp,src/sema/check/ConstantsAndStatics.cpp,sema,src/sema/check/ConstantsAndStatics.cpp,6,all,crux_frontend,constants const fn evaluation enum discriminant ranges and static initializer images
 src/checker.cpp,src/sema/check/TargetIntrinsics.cpp,sema,src/sema/check/TargetIntrinsics.cpp,6,all,crux_frontend,target features vendor intrinsics fast math enum variants and checker display helpers
+src/checker.cpp,src/sema/check/BodyScheduling.cpp,sema,src/sema/check/BodyScheduling.cpp,6,all,crux_frontend,serial and speculative parallel worker body checking scheduler and deferred wave commit
 src/checker.cpp,src/sema/context.h,sema,src/sema/context.h,6,all,,separate declaration lookup from check lifetime
 src/checker.cpp,src/sema/context.cc,sema,src/sema/context.cc,6,all,crux_frontend,separate declaration lookup from check lifetime
 src/checker.cpp,src/sema/declaration_index.h,sema,src/sema/declaration_index.h,6,all,,separate declaration lookup from check lifetime
