@@ -267,6 +267,7 @@ void check_borrow_functions(Program& program, uint64_t& work, bool root_only,
         }
       };
       Replay replay;
+      // Stop-only boundary: source.fail() / recover() still throw Stop until Wave R6.
       try {
         recover(*unit.source, [&] {
           check_body(*unit.source, function, program, policy, runs, replay,
@@ -402,9 +403,10 @@ void check_borrow_functions(Program& program, uint64_t& work, bool root_only,
     const MeterPause saved;
     borrow_work() = 0;
     borrow_budget() = work_budget(UINT64_MAX, borrow_work_scale());
-    try {
-      borrow_results::validate(program, result_calls, charge);
-    } catch (const WorkBudgetExceeded&) {
+    borrow_abort() = BorrowAbort::none;
+    borrow_results::validate(program, result_calls, charge);
+    if (borrow_abort() == BorrowAbort::work_budget) {
+      borrow_abort() = BorrowAbort::none;
       program.units.front()->source->fail(
           "E0002", "generic result obligations exceed the borrow work budget",
           {});
@@ -517,6 +519,7 @@ static void recheck_instance_borrows(
   Replay replay;
   std::optional<Diagnostic> broken;
   borrow_work() = 0;
+  // Stop-only boundary: source.fail() / recover() still throw Stop until Wave R6.
   try {
     recover(source, [&] {
       check_body(source, instance, program, policy,
@@ -572,12 +575,7 @@ void check_borrows(Program& program, uint64_t& work, bool root_only,
     ~Sink() {
       borrow_facts_sink() = outer;
       if (facts) {
-        try {
-          dedupe_borrow_facts(*facts);
-        } catch (
-            ...) {  // a destructor never throws: out of memory leaves raw facts
-          facts->uses.clear();
-        }
+        dedupe_borrow_facts(*facts);
       }
     }
   } const sink(facts);
@@ -602,6 +600,7 @@ void check_borrows(Program& program, uint64_t& work, bool root_only,
   for (const auto& unit : program.units) {
     starts.emplace_back(unit->source, unit->source->diagnostics.size());
   }
+  // Stop-only boundary: source.fail() / recover() still throw Stop until Wave R6.
   try {
     if (!root_only) {
       program.borrows_checked = false;
@@ -643,6 +642,7 @@ void check_borrows_units(Program& program, const std::vector<size_t>& units,
   for (const auto& unit : program.units) {
     starts.emplace_back(unit->source, unit->source->diagnostics.size());
   }
+  // Stop-only boundary: source.fail() / recover() still throw Stop until Wave R6.
   try {
     check_borrow_functions(program, work, false, report, &units);
   } catch (const Stop&) {

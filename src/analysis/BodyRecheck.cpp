@@ -502,6 +502,7 @@ UnitBodyRecheckOutcome recheck_non_root_bodies(Program& program, const std::vect
     // Step 5: Run borrow checking for ONLY `ordered_dirty`!
     const auto borrow_t0 = borrow_ms_out ? Clock::now() : Clock::time_point{};
     bool borrow_stopped = false;
+    // Stop-only boundary: source.fail() / recover() still throw Stop until Wave R6.
     try
     {
         check_borrows_units(program, ordered_dirty, borrow_work, report);
