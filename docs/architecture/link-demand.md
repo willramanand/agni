@@ -47,7 +47,7 @@ source with `@link::library(...)`.
 - `collect_program_link_demands` inspects `Partition::reached_extern_functions` and
   `Partition::reached_extern_globals`:
   - Shipped `std::sys::vendor::*` declarations or libraries with an installed `<vendor_root>/<lib>/DEPS`
-    manifest feed `vendor_needed` (`vendor_link_inputs` + `<output>.THIRD_PARTY_NOTICES.txt`), plus
+    manifest feed `vendor_needed` (`VendorLinkInputs` + `<output>.THIRD_PARTY_NOTICES.txt`), plus
     `AGNI_INTERNAL_VENDOR_LINKS` test fixture overrides when set.
   - All other `@link::library` names feed `system_links` (`link_library_argument`), joined by any OS
     system libraries (`vendor_archive_system_links`) required by the linked `vendored.libs` closure

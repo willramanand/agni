@@ -88,7 +88,7 @@ Run matched A/B comparisons on identical hardware, compiler SHA, dependencies, c
 
 #### `AS-17` — Profile Incremental Linking Latency & Unexplained Build Time
 - **Stage:** Investigation. **Status:** **Investigated — no change needed** (historical `970 ms` reproduced as host contention: busy `2,082 ms` vs quiet `39.3 ms`; PDB + `capture_linker` `39.3 ms` beats `--debug=none` `52.2 ms`; `windows-debug-link.md` affinity cap kept intact; `--verify-incremental` passed). **Approval:** Independent.
-- **Paths:** `src/{main.cpp,codegen/link.cpp}`, `docs/architecture/windows-debug-link.md`.
+- **Paths:** `src/{main.cpp,link/link_plan.cc}`, `docs/architecture/windows-debug-link.md`.
 - **Dependencies:** `AS-01`.
 - **Change:** Reproduce `dev_priv_edit` (`970 ms` link vs `4.7 ms` codegen) on matching `HEAD`; separate `lld-link` startup, affinity-capped thread count (`capture_linker`), object input volume, PDB/debug emission, project-tool overhead, and validation. Distinguish wall time from summed parallel worker CPU time.
 - **Tests / Perf / Rollback:** Matched A/B on `bench_app` and large multi-CGU builds (Win64 PDB + Linux `lld`); preserve cross-`-j` PDB determinism. Revert any linker flag causing non-determinism or debug-info regression.

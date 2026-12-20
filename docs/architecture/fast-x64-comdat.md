@@ -39,8 +39,8 @@ See [fast x64 emission](fast-x64.md) for the backend entry points and object che
    - `ObjBuilder::EmitElf64` switches to extended ELF64 section numbering
      (`e_shnum == 0` -> section 0 `sh_size`, `e_shstrndx == SHN_XINDEX` -> section
      0 `sh_link`, and `SHT_SYMTAB_SHNDX`) when `elf_secs.size() >= 0xFF00`.
-3. **Linker GC flags (`src/codegen/link.cpp`, `src/main.cpp`).**
-   - `dead_strip_link_arguments` appends `/OPT:REF` on Windows when `/DEBUG`
+3. **Linker GC flags (`src/link/link_options.cc`, `src/main.cpp`).**
+   - `DeadStripLinkArguments` appends `/OPT:REF` on Windows when `/DEBUG`
      could override earlier defaults or when omitted from captured flags, and
      appends `--gc-sections` on Linux when omitted from captured flags.
 
