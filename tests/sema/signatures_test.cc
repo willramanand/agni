@@ -8,6 +8,7 @@
 
 #include "diagnostics/diagnostic.h"
 #include "diagnostics/stop.h"
+#include "model/ast.h"
 #include "model/function.h"
 #include "model/generic_param.h"
 #include "model/module.h"
@@ -15,6 +16,7 @@
 #include "model/type.h"
 #include "model/unit.h"
 #include "sema/check_program.h"
+#include "sema/name_lookup.h"
 #include "source/source_file.h"
 #include "source/span.h"
 #include "syntax/lexer.h"
@@ -119,6 +121,61 @@ void TestBinders() {
       "E0419", 46, 49,
       "parameters come from `struct Cell<T>`; write `fn Cell.view`");
 }
+void TestOwners() {
+  Program associated;
+  AddUnit(associated, R"(module one;
+interface Get { type Item; fn get(self:&Self):Self.Item; }
+struct First impl Get { item:i32; }
+type First.Item=i32;
+fn First.get(self:&Self):Self.Item{return self.item;}
+struct Second impl Get { item:u32; }
+type Second.Item=u32;
+fn Second.get(self:&Self):Self.Item{return self.item;}
+)");
+  check(associated, false);
+  const auto& methods = associated.units.front()->module.functions;
+  Require(methods.at(0).result.name.str() == "i32" &&
+              methods.at(1).result.name.str() == "u32",
+          "associated type escaped its method owner");
+
+  Program generic;
+  AddUnit(generic, R"(module one;
+struct Cell<T>{item:T;}
+fn Cell.make(value:T):Self{return Self{item:value};}
+fn mk():Cell<i32>{return Cell<i32>.make(42);}
+)");
+  check(generic, false);
+  const auto& functions = generic.units.front()->module.functions;
+  const auto& factory = functions.at(0);
+  Require(factory.body && factory.body->statements.at(0)->expr &&
+              factory.body->statements.front()->expr->text == "Cell" &&
+              functions.at(1).result.name.str() == "one.Cell<i32>",
+          "generic Self initializer lost its owner");
+}
+
+void TestLookupOrder() {
+  Program program;
+  AddUnit(program, "module here;");
+  AddUnit(program, "module remote;");
+  auto& local = *program.units.front();
+  local.package_id = "pkg";
+  local.module.name = "pkg.here";
+  local.imports = {{"here", 1}, {"alias", 1}};
+  local.import_paths = {{"alias", 0}, {"pkg.remote", 1}};
+  const auto* remote = program.units.back().get();
+  Require(exact_unit(program, local, "here") == &local &&
+              exact_unit(program, local, "alias") == remote &&
+              exact_unit(program, local, "pkg.remote") == remote &&
+              exact_unit(program, local, "missing") == nullptr,
+          "logical name, alias or path precedence changed");
+  // An imported type alias can refer to its target's defining module without a
+  // user-visible alias. Only a valid hidden index can name it this way.
+  Require(exact_unit(program, local, "\0011") == remote &&
+              !exact_unit(program, local, "\0012") &&
+              !exact_unit(program, local, "\001x"),
+          "hidden module prefix accepted an invalid index");
+}
+
 }  // namespace
 }  // namespace crux
 
@@ -126,6 +183,8 @@ int main() {
   try {
     crux::TestCSymbols();
     crux::TestBinders();
+    crux::TestOwners();
+    crux::TestLookupOrder();
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;
