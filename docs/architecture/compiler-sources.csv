@@ -632,3 +632,5 @@ src/main.cpp,src/driver/ir_fault_plan.cc,driver,src/driver/ir_fault_plan.cc,5,al
 src/main.cpp,src/driver/ir_fault_plan.h,driver,src/driver/ir_fault_plan.h,5,all,,isolate the first-unit IR parser and internal fault input
 src/checker.cpp,src/sema/member_lookup.h,sema,src/sema/member_lookup.h,6,all,,resolve qualified names and re-exported symbols
 src/checker.cpp,src/sema/member_lookup.cc,sema,src/sema/member_lookup.cc,6,all,crux_frontend,resolve qualified names and re-exported symbols
+src/checker.cpp,src/sema/types/aliases.h,sema,src/sema/types/aliases.h,6,all,,look up visible aliases and recover written C type spelling
+src/checker.cpp,src/sema/types/aliases.cc,sema,src/sema/types/aliases.cc,6,all,crux_frontend,look up visible aliases and recover written C type spelling

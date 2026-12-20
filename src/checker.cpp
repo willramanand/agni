@@ -88,6 +88,7 @@
 #include "sema/receiver_view.h"
 #include "sema/reflection.h"
 #include "sema/substitution.h"
+#include "sema/types/aliases.h"
 #include "sema/types/nominal_layout.h"
 #include "sema/surface/dependencies.h"
 #include "source/package_spelling.h"
@@ -780,13 +781,6 @@ Constant* find_constant(Module& module, const std::string& name) {
     }
     auto found = module.constant_index->find(name);
     return found == module.constant_index->end() ? nullptr : &module.constants[found->second];
-}
-TypeAlias* find_alias(Module& module, const std::string& name) {
-    if (!module.alias_index) {
-        throw std::logic_error("type alias lookup before the declare pass");
-    }
-    auto found = module.alias_index->find(name);
-    return found == module.alias_index->end() ? nullptr : &module.aliases[found->second];
 }
 namespace {
 thread_local int deprecated_suppress_depth = 0;
@@ -4564,65 +4558,6 @@ Type embed_dir_type(Program& program, Unit& unit, Span span) {
                                          : make_tuple(program, &unit, {sv, bytes}, span);
     return Type::compose(Type::SharedReference, Type::array(pair, Type::unsized));
 }
-Unit& owner_unit(Program& program, const Module& module) {
-    for (auto& unit : program.units) {
-        if (&unit->module == &module) {
-            return *unit;
-        }
-    }
-    throw std::logic_error("type alias module has no unit");
-}
-// The type alias that `name` spells from `unit` (a local, imported or qualified one) with its
-// defining unit; a private alias of another module is not visible. Resolves and reports nothing.
-struct VisibleAlias {
-    const Unit& owner;
-    const TypeAlias& alias;
-};
-std::optional<VisibleAlias> visible_alias(Program& program, Unit& unit, const std::string& name) {
-    Module* target = &unit.module;
-    std::string member = name;
-    if (auto selected = FindModuleMember(program, unit, name)) {
-        target = selected->first;
-        member = selected->second;
-    } else if (name.find('.') != std::string::npos) {
-        return {};
-    }
-    if (!target->alias_index) {
-        return {};
-    }
-    const auto* alias = find_alias(*target, member);
-    if (!alias || (target != &unit.module && !alias->public_symbol)) {
-        return {};
-    }
-    return VisibleAlias{owner_unit(program, *target), *alias};
-}
-// HX1.5 (L339): a written C-boundary type with its non-generic type aliases expanded
-// (`type B = bool;`, `m::B`, `type BA = bool[2];`), with the unit the result is spelled in.
-// Runs after resolution, so the alias chain is finite.
-struct WrittenType {
-    const Type* type;
-    Unit* scope;
-};
-WrittenType expand_written_alias(Program& program, Unit& unit, const Type& written) {
-    WrittenType current{&written, &unit};
-    for (;;) {
-        if (current.type->form != Type::Named || current.type->args ||
-            current.type->name == "bool") {
-            return current;
-        }
-        auto alias = visible_alias(program, *current.scope, current.type->name.str());
-        if (!alias || !alias->alias.generics.empty()) {
-            return current;
-        }
-        current = {&alias->alias.target, const_cast<Unit*>(&alias->owner)};
-    }
-}
-// Whether a written C-boundary type is native `bool`, spelled directly or through type aliases;
-// `c_bool` (bool inside Agni, `_Bool` at the boundary) and its aliases are not.
-bool spells_native_bool(Program& program, Unit& unit, const Type& written) {
-    const Type& type = *expand_written_alias(program, unit, written).type;
-    return type.form == Type::Named && !type.args && type.name == "bool";
-}
 // Diagnostics show both spellings of an aliased type (top level only): `Bytes (= u8[4])`.
 std::string display_with_alias(const Program& program, const Type& type) {
     auto shown = display_diagnostic_type(program, type);
@@ -5298,7 +5233,7 @@ Type instantiate_type(Program& program, Unit& unit, const Type& type, Span span,
         throw Poisoned{};
     }
     if (alias) {
-        if (const auto& owner = owner_unit(program, *target); owner.source) {
+        if (const auto& owner = OwnerUnit(program, *target); owner.source) {
             annotations::DeprecationInfo info;
             if (annotations::ParseLeadingDeprecation(owner.source->text, alias->span.start,
                                                        alias->span.end, info)) {
@@ -5329,7 +5264,7 @@ Type instantiate_type(Program& program, Unit& unit, const Type& type, Span span,
         if (program.navigating) {
             throw Poisoned{};
         }
-        resolve_alias(program, owner_unit(program, *target), *alias);
+        resolve_alias(program, OwnerUnit(program, *target), *alias);
     }
     const auto& generics = structure     ? structure->generics
                            : enumeration ? enumeration->generics
@@ -5415,7 +5350,7 @@ Type instantiate_type(Program& program, Unit& unit, const Type& type, Span span,
                 program.alias_bound_checks.emplace_back(alias, args, &unit, span);
             }
         }
-        return expand_generic_alias(program, owner_unit(program, *target), *alias, std::move(args),
+        return expand_generic_alias(program, OwnerUnit(program, *target), *alias, std::move(args),
                                     type);
     }
     return make_instance(program, structure, enumeration, std::move(args), &unit, span);
@@ -5461,7 +5396,7 @@ TypeAlias* find_generic_alias(Program& program, Unit& unit, const std::string& n
     } else if (member.find('.') != std::string::npos) {
         return nullptr;
     }
-    auto* found = find_alias(*target, member);
+    auto* found = FindAlias(*target, member);
     if (!found || (found->generics.empty() && !any)) {
         return nullptr;
     }
@@ -7164,7 +7099,7 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
             // `spelled` is the written part: native `bool` is refused, `c_bool` (which resolves
             // to bool) is the C one, as in an `export C fn` signature.
             const auto c_part = [&](const Type& t, const Type& spelled, bool is_result) {
-                const bool native_bool = spells_native_bool(program, unit, spelled);
+                const bool native_bool = SpellsNativeBool(program, unit, spelled);
                 const bool scalar = t.form == Type::Named && !t.character() && t.bits() != 0 &&
                                     t.bits() <= 64 && !native_bool;
                 if (scalar || t.pointer() || t.c_fn_pointer() || c_nullable(t) ||
@@ -7519,7 +7454,7 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
                                           "'; '::' selects modules and '.' selects type members",
                                       span);
     }
-    if (TypeAlias* found_alias = find_alias(*target, member)) {
+    if (TypeAlias* found_alias = FindAlias(*target, member)) {
         TypeAlias& alias = *found_alias;
         // Poison gates checking only: an editor lookup still reaches a resolved target (D224).
         if (alias.poisoned && !(program.navigating && alias.resolved)) {
@@ -7548,9 +7483,9 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
             if (program.navigating) {
                 throw Poisoned{};
             }
-            resolve_alias(program, owner_unit(program, *target), alias);
+            resolve_alias(program, OwnerUnit(program, *target), alias);
         }
-        if (const auto& owner = owner_unit(program, *target); owner.source) {
+        if (const auto& owner = OwnerUnit(program, *target); owner.source) {
             annotations::DeprecationInfo info;
             if (annotations::ParseLeadingDeprecation(owner.source->text, alias.span.start,
                                                        alias.span.end, info)) {
@@ -10795,7 +10730,7 @@ class Checker {
         } else if (name.find('.') != std::string::npos) {
             return nullptr;
         }
-        if (find_alias(*target, member)) {
+        if (FindAlias(*target, member)) {
             // `Alias.variant` qualifies through the alias like any other type use; a generic
             // alias takes the path's args (`OptA<u8>.some`, D477).
             Type written{name};
@@ -19172,7 +19107,7 @@ class Checker {
         }
         // `type V3 = Simd<f32, 3>;` names a Simd of any lane count (spec SIMD rule 1): the only
         // spelling with static members when N is not a `TxN` name.
-        if (const auto named = visible_alias(program, unit, root);
+        if (const auto named = FindVisibleAlias(program, unit, root);
             named && named->alias.generics.empty() && named->alias.resolved &&
             named->alias.resolved->simd()) {
             return std::pair{*named->alias.resolved, std::move(member)};
@@ -27326,7 +27261,7 @@ class Checker {
         } else if (name.find('.') != std::string::npos) {
             return {};
         }
-        if (const auto alias = visible_alias(program, unit, name); alias && alias->alias.resolved) {
+        if (const auto alias = FindVisibleAlias(program, unit, name); alias && alias->alias.resolved) {
             return describe(alias->owner, alias->alias);
         }
         const auto key = target->name + '.' + member;
@@ -27628,7 +27563,7 @@ class Checker {
             const auto segments = index_qualifiers(e.text, e.span);
             if (!segments.empty()) {
                 // `P { .. }` with `type P = Point;` names the alias, as a type position does.
-                const auto alias = visible_alias(program, unit, e.text);
+                const auto alias = FindVisibleAlias(program, unit, e.text);
                 auto target = alias && alias->alias.resolved ? describe(alias->owner, alias->alias)
                                                              : describe(*owner, *found->second);
                 // c-c5g-ed (D485, D-C101): a bare generic literal `Pair { a: 1 as u8, b: 2 }`
@@ -27672,7 +27607,7 @@ class Checker {
     // Completion probe hooks (D207): called on lookup failure paths before the failure reports.
     // A type-qualifier (`Struct`, `m::Enum`, an alias of either) as a nominal key; empty if none.
     std::string probe_nominal(const std::string& name) {
-        if (const auto alias = visible_alias(program, unit, name); alias && alias->alias.resolved) {
+        if (const auto alias = FindVisibleAlias(program, unit, name); alias && alias->alias.resolved) {
             return alias->alias.resolved->name;
         }
         Module* target = &module;
@@ -32064,14 +31999,14 @@ class Phases {
         if (resolved.form == Type::Array) {
             // An alias of an array (`type BA = bool[2];`) is expanded first, in its own unit,
             // so the element is the one the alias writes.
-            const auto [expanded, scope] = expand_written_alias(program, unit, written);
+            const auto [expanded, scope] = ExpandWrittenAlias(program, unit, written);
             return resolved.length != Type::unsized && resolved.element &&
                    c_storage_fits(*scope, *resolved.element,
                                   expanded->form == Type::Array && expanded->element
                                       ? *expanded->element
                                       : *expanded);
         }
-        const bool native_bool = spells_native_bool(program, unit, written);
+        const bool native_bool = SpellsNativeBool(program, unit, written);
         const bool scalar = resolved.form == Type::Named && !resolved.character() &&
                             resolved.bits() != 0 && resolved.bits() <= 128;
         if ((scalar && !native_bool) || resolved.pointer() || resolved.c_fn_pointer() ||
@@ -32091,7 +32026,7 @@ class Phases {
     // parameter types then the result, before resolution: a written native `bool` is refused.
     static void check_c_signature_type(Program& program, Unit& unit, Abi abi, const Type& resolved,
                                        const Type& spelled, Span span, bool result) {
-        const bool native_bool = spells_native_bool(program, unit, spelled);
+        const bool native_bool = SpellsNativeBool(program, unit, spelled);
         const bool scalar = resolved.form == Type::Named && !resolved.character() &&
                             resolved.bits() != 0 && resolved.bits() <= 64;
         if ((scalar && !native_bool) || resolved.pointer() || resolved.c_fn_pointer() ||
@@ -40814,7 +40749,7 @@ std::optional<SymbolReference> resolve_type_reference(Program& program, size_t u
     try {
         // A name that spells a type alias navigates to the alias, not through it to its target
         // (R3b.4). Only an alias checking resolved: this never resolves one (see above).
-        if (const auto found = visible_alias(program, unit, name); found && found->alias.resolved) {
+        if (const auto found = FindVisibleAlias(program, unit, name); found && found->alias.resolved) {
             return describe(found->owner, found->alias);
         }
         const auto type = resolve_type(program, unit, Type{name}, {0, 0});
