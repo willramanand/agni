@@ -1,11 +1,11 @@
 // Panic-trace log parser harness (H1.6b, history.md#debug-sanitizers "H1.6 slices"). `crux
 // symbolize` reads an untrusted log, an untrusted executable and the symbolizer's output:
-// scan_trace, rewrite_trace and executable_build_id must never crash, hang or read past their
+// ScanTrace, RewriteTrace and ExecutableBuildId must never crash, hang or read past their
 // bounds.
 //
 // Input = log bytes, then optionally the line `--crux-symbolizer--` and fake symbolizer output.
 // The whole input is also parsed as an executable image. Contract checked per input:
-// - frames <= symbolize_limits::frames, each frame's span inside the log;
+// - frames <= SymbolizeLimits::kFrames, each frame's span inside the log;
 // - nothing resolved -> the rewritten log equals the log, byte for byte;
 // - no frames -> the rewritten log equals the log.
 //
@@ -40,8 +40,8 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     const auto log = input.substr(0, split);
     const auto output = split == std::string_view::npos ? std::string_view()
                                                         : input.substr(split + separator.size());
-    const auto scan = cli::scan_trace(log);
-    require(scan.frames.size() <= cli::symbolize_limits::frames, "frame bound");
+    const auto scan = cli::ScanTrace(log);
+    require(scan.frames.size() <= cli::SymbolizeLimits::kFrames, "frame bound");
     size_t previous = 0;
     for (const auto& frame : scan.frames) {
         require(frame.begin >= previous && frame.begin < frame.end && frame.end <= log.size(),
@@ -49,10 +49,10 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         previous = frame.end;
     }
     bool resolved = true;
-    const auto rewritten = cli::rewrite_trace(log, scan, output, resolved);
+    const auto rewritten = cli::RewriteTrace(log, scan, output, resolved);
     require(resolved || rewritten == log, "unresolved rewrite changed the log");
     require(!scan.frames.empty() || rewritten == log, "frameless rewrite changed the log");
-    const auto id = cli::executable_build_id(input);
+    const auto id = cli::ExecutableBuildId(input);
     require(id.size() % 2 == 0, "build id hex");
     return 0;
 }

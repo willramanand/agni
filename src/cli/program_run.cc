@@ -87,7 +87,7 @@ int ProgramRun::Execute(CompileResult& out) const {
       std::string warning;
       try {
         out.program->err =
-            symbolize_log(destination, out.program->err, warning);
+            SymbolizeLog(destination, out.program->err, warning);
       } catch (const std::exception& error) {
         warning = error.what();
       }

@@ -90,7 +90,7 @@ CompileResult RunBundledProgram(const fs::path& executable, size_t slot) {
     std::string warning;
     try {
       result.program->err =
-          symbolize_log(executable, result.program->err, warning);
+          SymbolizeLog(executable, result.program->err, warning);
     } catch (const std::exception& error) {
       warning = error.what();
     }

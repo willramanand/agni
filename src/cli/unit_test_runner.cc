@@ -403,7 +403,7 @@ int RunUnitTests(ProjectReport& report, const ProjectBuild& build,
       if (err.find("crux-frame ") != std::string::npos) {
         std::string warning;
         try {
-          err = symbolize_log(binary, err, warning);
+          err = SymbolizeLog(binary, err, warning);
         } catch (const std::exception& error) {
           warning = error.what();
         }
