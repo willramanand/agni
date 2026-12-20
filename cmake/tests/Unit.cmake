@@ -482,6 +482,12 @@ target_compile_options(agni-generic-bounds-tests PRIVATE -Wall -Wextra -Wconvers
 add_test(NAME generic-bounds COMMAND agni-generic-bounds-tests)
 set_tests_properties(generic-bounds PROPERTIES LABELS fast)
 
+add_executable(agni-alias-resolution-tests tests/sema/resolve_alias_test.cc)
+target_link_libraries(agni-alias-resolution-tests PRIVATE crux_frontend)
+target_compile_options(agni-alias-resolution-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME alias-resolution COMMAND agni-alias-resolution-tests)
+set_tests_properties(alias-resolution PROPERTIES LABELS fast)
+
 add_library(agni_x64_fixtures OBJECT tests/backend/x64/object_fixtures_test.cc)
 target_link_libraries(agni_x64_fixtures PRIVATE agni_fast_x64)
 target_compile_options(agni_x64_fixtures PRIVATE -Wall -Wextra -Wconversion -Wshadow)
