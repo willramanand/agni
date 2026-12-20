@@ -1097,3 +1097,5 @@ src/checker.cpp,src/sema/types/FrameLayout.cpp,sema,src/sema/types/FrameLayout.c
 src/checker.cpp,src/sema/types/FrameLayout.hpp,sema,src/sema/types/FrameLayout.hpp,7,all,,async operation layout invalidation and measurement
 src/checker.cpp,src/driver/layout_report.cc,driver,src/driver/layout_report.cc,7,all,agni_compiler,layout report JSON output
 src/checker.cpp,src/driver/layout_report.h,driver,src/driver/layout_report.h,7,all,,layout report JSON output
+src/checker.cpp,src/sema/generics/VerdictBypass.hpp,sema,src/sema/generics/VerdictBypass.hpp,6,all,,verify upstream predictions and concrete call dependencies before reusing generic verdicts
+src/checker.cpp,src/sema/generics/VerdictBypass.cpp,sema,src/sema/generics/VerdictBypass.cpp,6,all,crux_frontend,verify upstream predictions and concrete call dependencies before reusing generic verdicts
