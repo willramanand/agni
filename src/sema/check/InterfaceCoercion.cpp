@@ -62,23 +62,32 @@ Type Checker::bound_signature_type(const Type& want, const Type& self, Unit& own
                                transfer_proj, reload_safe_proj);
     }
     if (want.form == Type::Named && want.args && MentionsRequirementSelf(want)) {
-        return ResolveSelfArgs(program, owner, bound, want, self,
-                                 span); // `Poll<Self.Output>`
+        auto out = ResolveSelfArgs(program, owner, bound, want, self,
+                                   span); // `Poll<Self.Output>`
+        return aborted() ? Type{} : out;
     }
     if (want.form == Type::Named || !(want.element && MentionsRequirementSelf(want))) {
-        return ResolveType(program, owner, want, span);
+        auto out = ResolveType(program, owner, want, span);
+        return aborted() ? Type{} : out;
     }
     auto element = bound_signature_type(*want.element, self, owner, span, bound);
+    if (aborted()) {
+        return Type{};
+    }
     if (want.form == Type::Result) {
-        return Type::result(std::move(element),
-                            bound_signature_type(*want.error, self, owner, span, bound));
+        auto error = bound_signature_type(*want.error, self, owner, span, bound);
+        if (aborted()) {
+            return Type{};
+        }
+        return Type::result(std::move(element), std::move(error));
     }
     if (want.form == Type::Array) {
         // RF2.d.7 (F-047): `Slice<Self.Item>` / `Self.Item[N]` (requirement_type refused a
         // bare `Self` element); the length folds in the interface's unit.
         if (want.length != Type::unsized && want.length_expr) {
-            return ResolveArrayType(program, owner, std::move(element), *want.length_expr,
-                                      nullptr);
+            auto out = ResolveArrayType(program, owner, std::move(element), *want.length_expr,
+                                        nullptr);
+            return aborted() ? Type{} : out;
         }
         return Type::array(std::move(element), want.length);
     }
@@ -169,7 +178,9 @@ Function* Checker::bound_method(const Type& type, const std::string& name, Span 
         if (!fail_missing) {
             return nullptr;
         }
-        s.fail("E0102", "type parameter '" + type.name + "' has no methods here", span);
+        fail_nonthrowing(s, "E0102", "type parameter '" + type.name + "' has no methods here",
+                         span);
+        return nullptr;
     }
     auto& slot = bound_methods[{param, qualified ? *qualified : name}];
     if (slot) {
@@ -201,7 +212,8 @@ Function* Checker::bound_method(const Type& type, const std::string& name, Span 
                 message.append(bound->name).append(".").append(name).append("(..)' or '");
                 message.append(param->name).append(".").append(interface->name);
                 message.append(".").append(name).append("(..)'");
-                s.fail("E0416", message, span);
+                fail_nonthrowing(s, "E0416", message, span);
+                return nullptr;
             }
             requirement = &r;
             bound = interface;
@@ -213,18 +225,21 @@ Function* Checker::bound_method(const Type& type, const std::string& name, Span 
         if (!fail_missing) {
             return nullptr;
         }
-        s.fail("E0102",
-               "type parameter '" + param->name + "' has no bound '" + interface_name + "'",
-               span);
+        fail_nonthrowing(s, "E0102",
+                         "type parameter '" + param->name + "' has no bound '" + interface_name +
+                             "'",
+                         span);
+        return nullptr;
     }
     if (!requirement) {
         if (!fail_missing) {
             return nullptr;
         }
-        s.fail("E0102",
-               "type parameter '" + param->name + "' has no method '" + name +
-                   "': add a bound whose interface declares it",
-               span);
+        fail_nonthrowing(s, "E0102",
+                         "type parameter '" + param->name + "' has no method '" + name +
+                             "': add a bound whose interface declares it",
+                         span);
+        return nullptr;
     }
     auto f = std::make_unique<Function>();
     f->name = param->name + '.' + (qualified ? *qualified : name);
@@ -289,8 +304,15 @@ Function* Checker::bound_method(const Type& type, const std::string& name, Span 
                 return t.map_signature(defaults);
             }
             auto element = defaults(*t.element);
+            if (aborted()) {
+                return Type{};
+            }
             if (t.form == Type::Result) {
-                return Type::result(std::move(element), defaults(*t.error));
+                auto error = defaults(*t.error);
+                if (aborted()) {
+                    return Type{};
+                }
+                return Type::result(std::move(element), std::move(error));
             }
             if (t.form == Type::Array) {
                 return rebuild_array_type(std::move(element), t);
@@ -300,6 +322,9 @@ Function* Checker::bound_method(const Type& type, const std::string& name, Span 
         for (const auto& p : requirement->parameters) {
             auto copy = p;
             copy.type = defaults(p.type);
+            if (aborted()) {
+                return nullptr;
+            }
             f->parameters.push_back(std::move(copy));
         }
         if (requirement->async_function) {
@@ -309,6 +334,9 @@ Function* Checker::bound_method(const Type& type, const std::string& name, Span 
         } else {
             f->result =
                 bound_signature_type(requirement->result, param->type, *owner, span, bound);
+            if (aborted()) {
+                return nullptr;
+            }
         }
     }
     // c7 slice 4: a returned borrow (`index(self: &Self, ..): &Self.Output`) comes from
@@ -371,9 +399,11 @@ Unit& Checker::interface_unit(const Interface& interface) {
 // the vtable slot of requirement `m`); its receiver parameter is the receiver's own type.
 Function* Checker::dyn_method(const Type& receiver, const std::string& name, Span span) {
     if (receiver.element->fn_interface()) {
-        s.fail("E0102",
-               display(receiver) + " has no method '" + name + "'; call the closure as `f(..)`",
-               span);
+        fail_nonthrowing(s, "E0102",
+                         display(receiver) + " has no method '" + name +
+                             "'; call the closure as `f(..)`",
+                         span);
+        return nullptr;
     }
     const Interface* interface = InterfaceOf(program, *receiver.element);
     if (!interface) {
@@ -391,20 +421,25 @@ Function* Checker::dyn_method(const Type& receiver, const std::string& name, Spa
     }
     const std::string shown = display(*receiver.element);
     if (!requirement) {
-        s.fail("E0102", "interface '" + shown + "' has no method '" + name + "'", span);
+        fail_nonthrowing(s, "E0102", "interface '" + shown + "' has no method '" + name + "'",
+                         span);
+        return nullptr;
     }
     if (const auto why = dyn_refusal(*requirement); !why.empty()) {
-        s.fail("E0421",
-               "method '" + name + "' of interface '" + shown + "' " + why +
-                   ", so it is not callable through `&" + shown + "` (spec 11 Object safety)",
-               span);
+        fail_nonthrowing(s, "E0421",
+                         "method '" + name + "' of interface '" + shown + "' " + why +
+                             ", so it is not callable through `&" + shown +
+                             "` (spec 11 Object safety)",
+                         span);
+        return nullptr;
     }
     if (requirement->parameters[0].type.form == Type::MutableReference &&
         receiver.form != Type::MutableReference) {
-        s.fail("E0102",
-               "method '" + name + "' takes `self: &mut Self`; call it through `&mut " + shown +
-                   "`",
-               span);
+        fail_nonthrowing(s, "E0102",
+                         "method '" + name + "' takes `self: &mut Self`; call it through `&mut " +
+                             shown + "`",
+                         span);
+        return nullptr;
     }
     for (const auto& made : dyn_methods) {
         if (made->dyn_interface == interface && made->dyn_slot == slot &&
@@ -434,9 +469,15 @@ Function* Checker::dyn_method(const Type& receiver, const std::string& name, Spa
         for (size_t i = 0; i < requirement->parameters.size(); ++i) {
             auto copy = requirement->parameters[i];
             copy.type = i == 0 ? receiver : ResolveType(program, owner, copy.type, span);
+            if (aborted()) {
+                return nullptr;
+            }
             f->parameters.push_back(std::move(copy));
         }
         f->result = ResolveType(program, owner, requirement->result, span);
+        if (aborted()) {
+            return nullptr;
+        }
     }
     requirement_borrow_sources(*f, *requirement);
     f->replaces_parameters.assign(f->parameters.size(), false);
@@ -497,7 +538,8 @@ void Checker::fn_interface_coercion(E& e, const Type& target) {
             same = params[i] == (*sig.params)[i];
         }
         if (!same) {
-            s.fail("E0423", mismatch + ": the signature differs", e->span);
+            fail_nonthrowing(s, "E0423", mismatch + ": the signature differs", e->span);
+            return;
         }
     };
     const auto erased_cast = [&](std::string_view link) {
@@ -532,8 +574,10 @@ void Checker::fn_interface_coercion(E& e, const Type& target) {
     };
     const auto exclusive = [&] {
         if (target.form == Type::MutableReference && e->type.form != Type::MutableReference) {
-            s.fail("E0423", mismatch + ": a shared reference cannot give exclusive access",
-                   e->span);
+            fail_nonthrowing(s, "E0423",
+                             mismatch + ": a shared reference cannot give exclusive access",
+                             e->span);
+            return;
         }
     };
     const auto check_transfer = [&](const Type& checked) {
@@ -541,10 +585,11 @@ void Checker::fn_interface_coercion(E& e, const Type& target) {
             !MarkerType(program, checked, MarkerKind::kTransfer)) {
             const std::string tail =
                 MarkerFailureTail(program, checked, MarkerKind::kTransfer);
-            s.fail("E0423",
-                   mismatch + ": closure captures do not implement `Transfer`" +
-                       (tail.empty() ? std::string{} : " (" + tail + ")"),
-                   e->span);
+            fail_nonthrowing(s, "E0423",
+                             mismatch + ": closure captures do not implement `Transfer`" +
+                                 (tail.empty() ? std::string{} : " (" + tail + ")"),
+                             e->span);
+            return;
         }
     };
     // Borrow an already erased owner just like a direct call (D753). The Cast keeps
@@ -552,26 +597,38 @@ void Checker::fn_interface_coercion(E& e, const Type& target) {
     if (concrete.owned_closure() && target.reference()) {
         const auto& owned = *concrete.element;
         if (owned.fn_interface_once() && !sig.fn_interface_once()) {
-            s.fail("E0423", mismatch + ": FnOnce consumes its closure; pass it by value",
-                   e->span);
+            fail_nonthrowing(
+                s, "E0423", mismatch + ": FnOnce consumes its closure; pass it by value", e->span);
+            return;
         }
         if (owned.fn_interface_mutable() && !sig.fn_interface_mutable() &&
             !sig.fn_interface_once()) {
-            s.fail("E0423", mismatch + ": FnMut needs exclusive access; use `&mut FnMut(..)`",
-                   e->span);
+            fail_nonthrowing(
+                s, "E0423", mismatch + ": FnMut needs exclusive access; use `&mut FnMut(..)`",
+                e->span);
+            return;
         }
         exclusive();
+        if (aborted()) {
+            return;
+        }
         same_signature(*owned.params, *owned.element);
+        if (aborted()) {
+            return;
+        }
         if (sig.fn_interface_transfer() && !owned.fn_interface_transfer()) {
-            s.fail("E0423", mismatch + ": the closure does not implement `Transfer`", e->span);
+            fail_nonthrowing(s, "E0423", mismatch + ": the closure does not implement `Transfer`",
+                             e->span);
+            return;
         }
         if (sig.fn_interface_once()) {
             if (e->kind != Expr::Borrow || e->args.empty() ||
                 (e->args[0]->kind != Expr::Name && e->args[0]->kind != Expr::Temporary) ||
                 e->args[0]->symbol < 0) {
-                s.fail("E0423",
-                       mismatch + ": coerce directly from a closure binding (`&mut f`)",
-                       e->span);
+                fail_nonthrowing(s, "E0423",
+                                 mismatch + ": coerce directly from a closure binding (`&mut f`)",
+                                 e->span);
+                return;
             }
             erased_cast(ref_once_vtable);
             e->field_names = {owned.fn_interface_once() ? "1" : "0"};
@@ -587,19 +644,28 @@ void Checker::fn_interface_coercion(E& e, const Type& target) {
         const auto& bound = *fn_bounded(concrete);
         if (target.form == Type::Owner || bound.fn_bound_once ||
             (bound.fn_bound_mutable && !sig.fn_interface_mutable())) {
-            s.fail("E0423",
-                   mismatch + ": a `" + concrete.name.str() + ": " +
-                       (bound.fn_bound_once ? "FnOnce" : "FnMut") +
-                       "` parameter may need exclusive or consuming access; take it as `" +
-                       (bound.fn_bound_once ? "f: F` and call it" : "&mut FnMut(..)`"),
-                   e->span);
+            fail_nonthrowing(s, "E0423",
+                             mismatch + ": a `" + concrete.name.str() + ": " +
+                                 (bound.fn_bound_once ? "FnOnce" : "FnMut") +
+                                 "` parameter may need exclusive or consuming access; take it as `" +
+                                 (bound.fn_bound_once ? "f: F` and call it" : "&mut FnMut(..)`"),
+                             e->span);
+            return;
         }
         exclusive();
+        if (aborted()) {
+            return;
+        }
         same_signature(*bound.fn_signature->params, *bound.fn_signature->element);
+        if (aborted()) {
+            return;
+        }
         if (sig.fn_interface_transfer() && !bound.transfer_bound) {
-            s.fail("E0423",
-                   mismatch + ": parameter `" + concrete.name.str() + "` lacks `+ Transfer`",
-                   e->span);
+            fail_nonthrowing(s, "E0423",
+                             mismatch + ": parameter `" + concrete.name.str() +
+                                 "` lacks `+ Transfer`",
+                             e->span);
+            return;
         }
         erased_cast({});
         return;
@@ -610,14 +676,18 @@ void Checker::fn_interface_coercion(E& e, const Type& target) {
     // that loads it and calls through it.
     if (concrete.fn_pointer()) {
         if (concrete.c_fn_pointer()) {
-            s.fail("E0423",
-                   mismatch +
-                       ": an `extern C fn(..)` pointer does not conform to `Fn`; call it in "
-                       "`unsafe`",
-                   e->span);
+            fail_nonthrowing(s, "E0423",
+                             mismatch +
+                                 ": an `extern C fn(..)` pointer does not conform to `Fn`; call it in "
+                                 "`unsafe`",
+                             e->span);
+            return;
         }
         if (target.form == Type::Owner) {
             same_signature(*concrete.params, *concrete.element);
+            if (aborted()) {
+                return;
+            }
             if (e->kind == Expr::Name && e->symbol == -1 && !e->link_name.empty()) {
                 const InternedString target_link = e->link_name;
                 erased_cast(static_fn_vtable);
@@ -628,33 +698,48 @@ void Checker::fn_interface_coercion(E& e, const Type& target) {
             return;
         }
         exclusive();
+        if (aborted()) {
+            return;
+        }
         same_signature(*concrete.params, *concrete.element);
+        if (aborted()) {
+            return;
+        }
         erased_cast(fn_pointer_vtable);
         return;
     }
     if (concrete.form != Type::Named || found == program.structures->end() ||
         !found->second->closure) {
-        s.fail("E0423",
-               mismatch + ": only a closure or a `fn(..)` pointer conforms to " +
-                   display(target),
-               e->span);
+        fail_nonthrowing(s, "E0423",
+                         mismatch + ": only a closure or a `fn(..)` pointer conforms to " +
+                             display(target),
+                         e->span);
+        return;
     }
     exclusive();
+    if (aborted()) {
+        return;
+    }
     check_transfer(concrete);
+    if (aborted()) {
+        return;
+    }
     const Function& closure = *found->second->closure;
     // d4 slice 4 (D756): a body-FnOnce env meets `own FnOnce(..)` (lowering's GetOnceThunk
     // loads the env from the box as slot 0); every other target needs repeat calls.
     if (found->second->closure_once && !sig.fn_interface_once()) {
-        s.fail("E0423",
-               mismatch + ": the closure moves a capture out (FnOnce); call it directly",
-               e->span);
+        fail_nonthrowing(
+            s, "E0423",
+            mismatch + ": the closure moves a capture out (FnOnce); call it directly", e->span);
+        return;
     }
     if (found->second->closure_mutable && !sig.fn_interface_mutable() &&
         !sig.fn_interface_once()) {
-        s.fail("E0423",
-               mismatch + ": the closure mutates its captures (FnMut); take it as `" +
-                   (target.form == Type::Owner ? "own" : "&mut") + " FnMut(..)`",
-               e->span);
+        fail_nonthrowing(s, "E0423",
+                         mismatch + ": the closure mutates its captures (FnMut); take it as `" +
+                             (target.form == Type::Owner ? "own" : "&mut") + " FnMut(..)`",
+                         e->span);
+        return;
     }
     bool same =
         closure.parameters.size() == sig.params->size() + 1 && closure.result == *sig.element;
@@ -662,7 +747,8 @@ void Checker::fn_interface_coercion(E& e, const Type& target) {
         same = closure.parameters[i].type == (*sig.params)[i - 1];
     }
     if (!same) {
-        s.fail("E0423", mismatch + ": the closure's signature differs", e->span);
+        fail_nonthrowing(s, "E0423", mismatch + ": the closure's signature differs", e->span);
+        return;
     }
     auto cast = make_expr();
     cast->kind = Expr::Cast;
@@ -671,14 +757,18 @@ void Checker::fn_interface_coercion(E& e, const Type& target) {
     cast->span = e->span;
     if (target.form == Type::MutableReference && sig.fn_interface_once()) {
         if (!closure.generics.empty()) {
-            s.fail("E0901", "`&mut FnOnce(..)` from a generic closure is not implemented",
-                   e->span);
+            fail_nonthrowing(s, "E0901",
+                             "`&mut FnOnce(..)` from a generic closure is not implemented",
+                             e->span);
+            return;
         }
         if (e->kind != Expr::Borrow || e->args.empty() ||
             (e->args[0]->kind != Expr::Name && e->args[0]->kind != Expr::Temporary) ||
             e->args[0]->symbol < 0) {
-            s.fail("E0423", mismatch + ": coerce directly from a closure binding (`&mut f`)",
-                   e->span);
+            fail_nonthrowing(s, "E0423",
+                             mismatch + ": coerce directly from a closure binding (`&mut f`)",
+                             e->span);
+            return;
         }
         cast->link_name = ref_once_vtable;
         cast->field_names = {closure.link_name};
@@ -718,6 +808,9 @@ void Checker::boxed_closure(E& e, ExpectedType expected, ExpectedType callback_r
         } restore{owning_closure_context, prev_owning};
         expression(e->args[0], {}, callback_result);
     }
+    if (aborted()) {
+        return;
+    }
     // L-DX.4: a capture-free closure needs no heap box; unwrap to its `fn(..)` value so it
     // coerces to `own Fn..` with null env and zero heap allocations.
     if (e->args[0]->type.fn_pointer()) {
@@ -728,10 +821,11 @@ void Checker::boxed_closure(E& e, ExpectedType expected, ExpectedType callback_r
     const auto found = program.structures->find(env.name.str());
     if (env.form != Type::Named || found == program.structures->end() ||
         !found->second->closure) {
-        s.fail("E0423",
-               "`new fn ..` boxes a capturing closure's env; a closure that captures "
-               "nothing is a `fn(..)` pointer and needs no box",
-               e->span);
+        fail_nonthrowing(s, "E0423",
+                         "`new fn ..` boxes a capturing closure's env; a closure that captures "
+                         "nothing is a `fn(..)` pointer and needs no box",
+                         e->span);
+        return;
     }
     std::string borrowed;
     for (const auto& field : found->second->fields) {
@@ -740,45 +834,63 @@ void Checker::boxed_closure(E& e, ExpectedType expected, ExpectedType callback_r
         }
     }
     if (!borrowed.empty()) {
-        diagnostic_rules::fail(
+        auto diagnostic = diagnostic_rules::error(
             s, diagnostic_rules::storage_boxed_capture, e->span,
             "a boxed closure must own its captures (all-owned rule), but it borrows " +
                 borrowed + "; move them in with `fn [move x, ..]`",
             "box-closure",
-            "Keep the closure local or capture owned data that can leave this scope.", {},
-            {{"capture", e->args[0]->span, "this closure borrows " + borrowed}});
+            "Keep the closure local or capture owned data that can leave this scope.");
+        if (e->args[0]->span.start < e->args[0]->span.end &&
+            e->args[0]->span.end <= s.text.size()) {
+            diagnostic.facts->origin.push_back(
+                {"capture", s.locate(e->args[0]->span), "this closure borrows " + borrowed});
+        }
+        record_stop(s, std::move(diagnostic));
+        return;
     }
     // Like any other `new`, the box can be dropped without consuming its
     // payload. Check captured fields before erasing the environment.
     if (env.contains_linear()) {
-        diagnostic_rules::fail(
+        auto diagnostic = diagnostic_rules::error(
             s, diagnostic_rules::linear_storage, e->span,
             "a boxed closure cannot own a linear capture", "box-closure",
-            "Consume the value outside the closure and capture only non-linear data.", {},
-            {{"capture", e->args[0]->span, "this closure owns a linear value"}});
+            "Consume the value outside the closure and capture only non-linear data.");
+        if (e->args[0]->span.start < e->args[0]->span.end &&
+            e->args[0]->span.end <= s.text.size()) {
+            diagnostic.facts->origin.push_back(
+                {"capture", s.locate(e->args[0]->span), "this closure owns a linear value"});
+        }
+        record_stop(s, std::move(diagnostic));
+        return;
     }
     e->type = Type::compose(Type::Owner, env);
 }
 void Checker::owned_interface_coercion(E& e, const Type& target) {
     const Type concrete = *e->type.element;
     if (concrete.contains_ref_struct()) {
-        diagnostic_rules::fail(s, diagnostic_rules::storage_owned_ref_struct, e->span,
-                               "a ref struct cannot be placed in owned interface storage" +
-                                   BorrowedInstanceNote(program, concrete),
-                               "allocate",
-                               "Store an owned value and borrow it locally when needed.");
+        record_stop(s, diagnostic_rules::error(
+                           s, diagnostic_rules::storage_owned_ref_struct, e->span,
+                           "a ref struct cannot be placed in owned interface storage" +
+                               BorrowedInstanceNote(program, concrete),
+                           "allocate",
+                           "Store an owned value and borrow it locally when needed."));
+        return;
     } else if (stores_borrow(concrete)) {
-        diagnostic_rules::fail(s, diagnostic_rules::storage_owned_borrow, e->span,
-                               "owned interface storage cannot contain borrowed references",
-                               "allocate",
-                               "Store an owned value and borrow it locally when needed.");
+        record_stop(s, diagnostic_rules::error(
+                           s, diagnostic_rules::storage_owned_borrow, e->span,
+                           "owned interface storage cannot contain borrowed references",
+                           "allocate",
+                           "Store an owned value and borrow it locally when needed."));
+        return;
     }
     if (concrete.contains_linear()) {
         std::string message = "a linear value cannot be placed in owned interface storage";
         message += LinearConsumeHint(program, concrete);
-        diagnostic_rules::fail(
-            s, diagnostic_rules::linear_storage, e->span, std::move(message), "allocate",
-            "Keep this value outside owned interface storage and consume it explicitly.");
+        record_stop(s, diagnostic_rules::error(
+                           s, diagnostic_rules::linear_storage, e->span, std::move(message),
+                           "allocate",
+                           "Keep this value outside owned interface storage and consume it explicitly."));
+        return;
     }
     interface_coercion(e, target);
 }
@@ -797,6 +909,9 @@ void Checker::owned_closure_coercion(E& e, const Type& target) {
         moved->args.push_back(std::move(name));
         e = std::move(moved);
         expression(e);
+        if (aborted()) {
+            return;
+        }
     }
     fn_interface_coercion(e, target);
 }
@@ -813,17 +928,19 @@ void Checker::interface_coercion(E& e, const Type& target) {
         std::abort();
     }
     if (target.form == Type::MutableReference && e->type.form != Type::MutableReference) {
-        s.fail("E0102",
-               "expected " + display(target) + ", found " + display(e->type) +
-                   ": a shared reference cannot give exclusive access",
-               e->span);
+        fail_nonthrowing(s, "E0102",
+                         "expected " + display(target) + ", found " + display(e->type) +
+                             ": a shared reference cannot give exclusive access",
+                         e->span);
+        return;
     }
     if ((concrete.form != Type::Named && concrete.form != Type::Parameter) ||
         !satisfies(concrete, interface)) {
-        s.fail("E0102",
-               "expected " + display(target) + ", found " + display(e->type) + ": " +
-                   display(concrete) + " does not implement " + shown,
-               e->span);
+        fail_nonthrowing(s, "E0102",
+                         "expected " + display(target) + ", found " + display(e->type) + ": " +
+                             display(concrete) + " does not implement " + shown,
+                         e->span);
+        return;
     }
     auto cast = make_expr();
     cast->kind = Expr::Cast;
@@ -868,15 +985,20 @@ void Checker::interface_coercion(E& e, const Type& target) {
         }
         if (!method) {
             method = find_method(concrete, r.name, e->span);
+            if (aborted()) {
+                return;
+            }
         }
         const size_t owner_params = instance_args ? instance_args->size() : 0;
         if (!method || method->link_name.empty() || method->generics.size() != owner_params ||
             (instance_args && !method->generics.empty() &&
              method->owner_generics != owner_params)) {
-            s.fail("E0901",
-                   "method '" + r.name + "' of " + display(concrete) + " for `&" + shown +
-                       "` is not implemented yet (a default body or a built-in operator)",
-                   e->span);
+            fail_nonthrowing(s, "E0901",
+                             "method '" + r.name + "' of " + display(concrete) + " for `&" +
+                                 shown +
+                                 "` is not implemented yet (a default body or a built-in operator)",
+                             e->span);
+            return;
         }
         if (method->generics.empty()) {
             slots.push_back(method->link_name);

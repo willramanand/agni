@@ -21,6 +21,9 @@ namespace crux {
 uint64_t Checker::natural_alignment(const Type& type) {
     std::set<std::string> open;
     const auto laid = layout_type(type, open);
+    if (aborted()) {
+        return 1;
+    }
     return laid ? layout_types.alignment(*laid) : 1;
 }
 // H3.3a (history.md#layout-control "Bitfields", L18): a constant written to a
@@ -34,36 +37,42 @@ void Checker::bit_constant(uint64_t width, const Type& field, const Expr& value)
     const Wide low = is_signed ? -(Wide{1} << (width - 1)) : Wide{0};
     const Wide high = is_signed ? (Wide{1} << (width - 1)) - 1 : (Wide{1} << width) - 1;
     if (*value.constant < low || *value.constant > high) {
-        s.fail("E0842",
-               "constant " + WideDecimal(*value.constant) + " does not fit bitfield " +
-                   field.name + " bits(" + std::to_string(width) + ") (range " +
-                   WideDecimal(low) + " to " + WideDecimal(high) + ")",
-               value.span);
+        fail_nonthrowing(s, "E0842",
+                         "constant " + WideDecimal(*value.constant) + " does not fit bitfield " +
+                             field.name + " bits(" + std::to_string(width) + ") (range " +
+                             WideDecimal(low) + " to " + WideDecimal(high) + ")",
+                         value.span);
+        return;
     }
 }
 // H3.3a (L19): a bitfield shares its storage unit's bytes, so it has no address.
 void Checker::refuse_bitfield_borrow(const Expr& place, const std::string& what) {
     if (place.bit_width != 0) {
-        s.fail("E0833",
-               "cannot take " + what + " of bitfield '" + place.text +
-                   "': it has no address of its own; copy the field out (`let v = s." +
-                   place.text + ";`)",
-               place.span);
+        fail_nonthrowing(s, "E0833",
+                         "cannot take " + what + " of bitfield '" + place.text +
+                             "': it has no address of its own; copy the field out (`let v = s." +
+                             place.text + ";`)",
+                         place.span);
+        return;
     }
 }
 void Checker::refuse_packed_borrow(const Expr& place, const std::string& what) {
     refuse_bitfield_borrow(place, what);
-    if (place.packed_align == 0) {
+    if (aborted() || place.packed_align == 0) {
         return;
     }
     const std::string name =
         place.kind == Expr::Member ? "field '" + place.text + "'" : "place";
-    s.fail("E0833",
-           "cannot borrow packed " + name + " for " + what + ": its type needs alignment " +
-               std::to_string(natural_alignment(place.type)) + ", the packed place has " +
-               std::to_string(place.packed_align) +
-               "; copy the field out (`let v = s.f;`) or use `&raw`",
-           place.span);
+    const uint64_t align = natural_alignment(place.type);
+    if (aborted()) {
+        return;
+    }
+    fail_nonthrowing(s, "E0833",
+                     "cannot borrow packed " + name + " for " + what + ": its type needs alignment " +
+                         std::to_string(align) + ", the packed place has " +
+                         std::to_string(place.packed_align) +
+                         "; copy the field out (`let v = s.f;`) or use `&raw`",
+                     place.span);
 }
 void Checker::receiver(E& e, const Type& expected) {
     if (expected.form == Type::Owner) {
@@ -74,7 +83,15 @@ void Checker::receiver(E& e, const Type& expected) {
         *e->type.element == *expected.element) {
         if (expected.form == Type::MutableReference && e->is_place && !e->mutable_place &&
             !mutable_index(*e)) {
-            s.fail("E0104", "exclusive receiver borrow requires a mutable place", e->span);
+            if (aborted()) {
+                return;
+            }
+            fail_nonthrowing(s, "E0104", "exclusive receiver borrow requires a mutable place",
+                             e->span);
+            return;
+        }
+        if (aborted()) {
+            return;
         }
         if (!e->is_place) {
             auto temporary = make_expr();
@@ -99,10 +116,19 @@ void Checker::receiver(E& e, const Type& expected) {
     }
     if (e->type.form == Type::Owner) {
         dereference(e);
+        if (aborted()) {
+            return;
+        }
     }
     if (!expected.reference()) {
         raw_value_check(*e);
+        if (aborted()) {
+            return;
+        }
         dereference(e);
+        if (aborted()) {
+            return;
+        }
         coerce(e, expected);
         return;
     }
@@ -111,9 +137,14 @@ void Checker::receiver(E& e, const Type& expected) {
     }
     if (e->type.reference()) {
         if (expected.form == Type::MutableReference && e->type.form != Type::MutableReference) {
-            s.fail("E0102", "a shared receiver cannot provide exclusive access", e->span);
+            fail_nonthrowing(s, "E0102", "a shared receiver cannot provide exclusive access",
+                             e->span);
+            return;
         }
         dereference(e);
+        if (aborted()) {
+            return;
+        }
     }
     // R5c.1: a sized array receiver of a sealed view method auto-views (`xs.reverse()` is
     // `(&mut xs).reverse()`): borrow the array, then coerce the borrow to the view.
@@ -122,7 +153,8 @@ void Checker::receiver(E& e, const Type& expected) {
                            e->type.form == Type::Array && e->type.length != Type::unsized &&
                            *e->type.element == *want.element;
     if (e->type != want && !auto_view) {
-        s.fail("E0102", "receiver type does not match its method", e->span);
+        fail_nonthrowing(s, "E0102", "receiver type does not match its method", e->span);
+        return;
     }
     if (!e->is_place) {
         auto temporary = make_expr();
@@ -135,9 +167,20 @@ void Checker::receiver(E& e, const Type& expected) {
         e = std::move(temporary);
     }
     if (expected.form == Type::MutableReference && !e->mutable_place && !mutable_index(*e)) {
-        s.fail("E0104", "exclusive receiver borrow requires a mutable place", e->span);
+        if (aborted()) {
+            return;
+        }
+        fail_nonthrowing(s, "E0104", "exclusive receiver borrow requires a mutable place",
+                         e->span);
+        return;
+    }
+    if (aborted()) {
+        return;
     }
     refuse_packed_borrow(*e, "the method receiver");
+    if (aborted()) {
+        return;
+    }
     auto borrow = make_expr();
     borrow->kind = Expr::Borrow;
     borrow->autoref = true;
@@ -154,11 +197,12 @@ void Checker::receiver(E& e, const Type& expected) {
 // binds only a direct call (memory_intrinsic). A fn value or any other reference is refused.
 void Checker::refuse_builtin_reference(const Function& f, Span span) {
     if (f.builtin) {
-        s.fail("E0102",
-               "'" + f.name +
-                   "' is a compiler-provided operation (@runtime::builtin): call it "
-                   "directly, it cannot be used as a function value",
-               span);
+        fail_nonthrowing(s, "E0102",
+                         "'" + f.name +
+                             "' is a compiler-provided operation (@runtime::builtin): call it "
+                             "directly, it cannot be used as a function value",
+                         span);
+        return;
     }
 }
 // R4d d2 (spec 11 Function pointers): a non-local name that names a function (not a
@@ -180,6 +224,9 @@ Function* Checker::named_function_value(const std::string& name, Span span) {
         return find_function(name, span); // `Type.method` of this module
     }
     auto [target, member] = qualified(name, span);
+    if (aborted() || !target) {
+        return nullptr;
+    }
     if (LookupConstantOrAbort(*target, member) ||
         member.find('.') != std::string::npos) {
         return nullptr;
@@ -197,6 +244,9 @@ Function* Checker::named_function_value(const std::string& name, Span span) {
 // pointer type is the substituted signature.
 Type Checker::generic_function_value(E& e, const Function& f) {
     generic_call(e, f, std::nullopt, false);
+    if (aborted()) {
+        return Type{};
+    }
     Bindings bound;
     if (e->instance_call) {
         for (const auto& argument : e->instance_call->args) {
@@ -210,11 +260,15 @@ Type Checker::generic_function_value(E& e, const Function& f) {
 // `bound` = a generic fn's instance args (D-C369).
 Type Checker::function_pointer_of(const Function& f, Span span, const Bindings* bound) {
     target_feature_use(f, span, "the address of");
+    if (aborted()) {
+        return Type{};
+    }
     if (!f.generics.empty() && !bound) {
-        s.fail("E0901",
-               "a generic function cannot become a function pointer yet; wrap one instance "
-               "in a non-generic fn",
-               span);
+        fail_nonthrowing(s, "E0901",
+                         "a generic function cannot become a function pointer yet; wrap one instance "
+                         "in a non-generic fn",
+                         span);
+        return Type{};
     }
     // R6a.7: an `extern C fn` is unsafe to call, but its address is a plain value (calls
     // through any `extern C fn(..)` pointer need `unsafe`, D-C239). A body-form
@@ -223,12 +277,15 @@ Type Checker::function_pointer_of(const Function& f, Span span, const Bindings* 
          f.c_abi != Function::CAbi::Local) ||
         f.dyn_interface || f.bound_interface || !f.destructor_target.empty() || f.test ||
         f.bench) {
-        s.fail("E0901", "function '" + f.name + "' cannot become a function pointer", span);
+        fail_nonthrowing(s, "E0901", "function '" + f.name + "' cannot become a function pointer",
+                         span);
+        return Type{};
     }
     if (std::ranges::find(f.replaces_parameters, true) != f.replaces_parameters.end()) {
-        s.fail("E0901",
-               "a function with replaced parameters cannot become a function pointer yet",
-               span);
+        fail_nonthrowing(s, "E0901",
+                         "a function with replaced parameters cannot become a function pointer yet",
+                         span);
+        return Type{};
     }
     // R4-5 (D1025): a container store's callee keeps loans only because every caller places
     // them (store_call); a call through a pointer carries no store plan, so the pointer
@@ -250,7 +307,8 @@ Type Checker::function_pointer_of(const Function& f, Span span, const Bindings* 
             diagnostic.facts->origin.push_back({"contract", owner->source->locate(at),
                                                 "this function may store a borrowed argument"});
         }
-        s.fail(std::move(diagnostic));
+        record_stop(s, std::move(diagnostic));
+        return Type{};
     }
     Type returned = f.result;
     if (bound) {
@@ -267,13 +325,21 @@ Type Checker::function_pointer_of(const Function& f, Span span, const Bindings* 
     } else if (f.async_function) {
         returned = EnsureAsyncOperation(program, unit, s, f);
     }
+    if (aborted()) {
+        return Type{};
+    }
     if (returned.contains_borrow() || f.borrow_source) {
-        s.fail("E0901", "a function pointer returning a borrow is not implemented", span);
+        fail_nonthrowing(s, "E0901", "a function pointer returning a borrow is not implemented",
+                         span);
+        return Type{};
     }
     std::vector<Type> params;
     params.reserve(f.parameters.size());
     for (const auto& p : f.parameters) {
         params.push_back(bound ? substitute(f, p.type, *bound) : p.type);
+        if (aborted()) {
+            return Type{};
+        }
     }
     // R6a.7: a C-convention fn is an `extern C fn(A): R` (a native `fn(A): R` call would
     // use the Agni signature lowering: sret / aggregates differ).
@@ -286,6 +352,9 @@ Type Checker::function_pointer_of(const Function& f, Span span, const Bindings* 
 void Checker::check_closure_bound_call(E& e, const Type& sig, bool lending) {
     for (size_t i = 0; i < sig.params->size(); ++i) {
         expression(e->args[i + 1], (*sig.params)[i]);
+        if (aborted()) {
+            return;
+        }
     }
     e->type = *sig.element;
     e->link_name = std::string(closure_bound_call);
@@ -322,10 +391,11 @@ void Checker::check_closure_bound_call(E& e, const Type& sig, bool lending) {
         e->borrow_sources_more = std::make_shared<const std::vector<size_t>>(std::move(more));
     }
     if (!e->borrow_source && !static_text_result(e->type)) {
-        diagnostic_rules::fail(
-            s, diagnostic_rules::borrow_missing_input, e->span,
-            "a returned borrow requires a borrowed input", "call",
-            "Return an owned value or borrow from an input that lives long enough.");
+        record_stop(s, diagnostic_rules::error(
+                           s, diagnostic_rules::borrow_missing_input, e->span,
+                           "a returned borrow requires a borrowed input", "call",
+                           "Return an owned value or borrow from an input that lives long enough."));
+        return;
     }
     if (e->type.contains_mutable_borrow() && !exclusive) {
         std::string place;
@@ -338,12 +408,17 @@ void Checker::check_closure_bound_call(E& e, const Type& sig, bool lending) {
             }
             contract_span = bs_arg.span;
         }
-        diagnostic_rules::fail(
+        auto diagnostic = diagnostic_rules::error(
             s, diagnostic_rules::borrow_exclusive_input, e->span,
             "a mutable returned borrow requires an exclusive input", "call",
-            "Return a shared view for read-only access or borrow from an exclusive input.",
-            std::move(place),
-            {{"contract", contract_span, "the result borrows from this input"}});
+            "Return a shared view for read-only access or borrow from an exclusive input.");
+        diagnostic.facts->place = std::move(place);
+        if (contract_span.start < contract_span.end && contract_span.end <= s.text.size()) {
+            diagnostic.facts->origin.push_back(
+                {"contract", s.locate(contract_span), "the result borrows from this input"});
+        }
+        record_stop(s, std::move(diagnostic));
+        return;
     }
 }
 // R4d d2: `f(x)` through a local fn pointer, `(e)(x)` / `a[i](x)` (parser: text "", args[0]
@@ -366,6 +441,9 @@ bool Checker::fn_pointer_call(E& e, bool callee_checked) {
     }
     if (!callee_checked) {
         expression(e->args[0]);
+        if (aborted()) {
+            return false;
+        }
     }
     // L1442: `h(x)` on `h: &own Fn(..)` / `&mut own FnMut(..)` calls `(*h)(x)`.
     // R4-5 slice 3b (finding 4): `r(x)` on `r: &mut C` / `&C` of a closure type C (an
@@ -428,6 +506,9 @@ bool Checker::fn_pointer_call(E& e, bool callee_checked) {
     for (size_t deref_steps = 0;
          !is_callable_now(e->args[0]->type) && deref_steps < max_deref_steps; ++deref_steps) {
         if (!try_deref_step(e->args[0], e->span)) {
+            if (aborted()) {
+                return false;
+            }
             break;
         }
         unwrap_callable_refs();
@@ -438,9 +519,10 @@ bool Checker::fn_pointer_call(E& e, bool callee_checked) {
     // type's fn (or a call through a `fn(A): R` argument), see Instantiator::clone.
     if (const auto* bound = fn_bounded(pointer)) {
         if (e->args[0]->kind != Expr::Name && !e->args[0]->is_place) {
-            s.fail("E0901",
-                   "calling a closure parameter needs its name (`f(x)`); bind it first",
-                   e->args[0]->span);
+            fail_nonthrowing(s, "E0901",
+                             "calling a closure parameter needs its name (`f(x)`); bind it first",
+                             e->args[0]->span);
+            return false;
         }
         const auto& sig = *bound->fn_signature;
         if (e->args[0]->kind != Expr::Name) {
@@ -453,11 +535,16 @@ bool Checker::fn_pointer_call(E& e, bool callee_checked) {
                 view->text = "move";
                 view->type = pointer;
                 record_partial_move(*e->args[0]);
+                if (aborted()) {
+                    return false;
+                }
             } else {
                 view->kind = Expr::Borrow;
                 view->text = bound->fn_bound_mutable ? "&mut" : "&";
                 if (bound->fn_bound_mutable && !e->args[0]->mutable_place) {
-                    s.fail("E0104", "an exclusive borrow requires a mutable place", view->span);
+                    fail_nonthrowing(s, "E0104", "an exclusive borrow requires a mutable place",
+                                     view->span);
+                    return false;
                 }
                 view->type = Type::compose(bound->fn_bound_mutable ? Type::MutableReference
                                                                    : Type::SharedReference,
@@ -472,11 +559,12 @@ bool Checker::fn_pointer_call(E& e, bool callee_checked) {
             e->args.push_back(make_caller(e->span, sig.params->back()));
         }
         if (e->args.size() - 1 != sig.params->size()) {
-            s.fail("E0102",
-                   "wrong argument count for closure '" + e->args[0]->text + "': expected " +
-                       std::to_string(sig.params->size()) + ", found " +
-                       std::to_string(e->args.size() - 1),
-                   e->span);
+            fail_nonthrowing(s, "E0102",
+                             "wrong argument count for closure '" + e->args[0]->text +
+                                 "': expected " + std::to_string(sig.params->size()) +
+                                 ", found " + std::to_string(e->args.size() - 1),
+                             e->span);
+            return false;
         }
         if (e->args[0]->kind == Expr::Name) {
             auto name = make_expr();
@@ -493,9 +581,12 @@ bool Checker::fn_pointer_call(E& e, bool callee_checked) {
             borrow->args.push_back(std::move(name));
             e->args[0] = std::move(borrow);
             expression(e->args[0]);
+            if (aborted()) {
+                return false;
+            }
         }
         check_closure_bound_call(e, sig, bound->fn_bound_lending);
-        return true;
+        return !aborted();
     }
     // R4d d3: calling a closure value calls its fn with `&v` (Fn) / `&mut v` (FnMut).
     if (auto found = program.structures->find(pointer.name.str());
@@ -530,17 +621,20 @@ bool Checker::fn_pointer_call(E& e, bool callee_checked) {
     if (const auto* bound =
             pointer.reference() && pointer.element ? fn_bounded(*pointer.element) : nullptr) {
         if (bound->fn_bound_once) {
-            s.fail("E0423",
-                   "closure '" + display(*pointer.element) +
-                       "' is FnOnce: a call consumes it, so call it by value (`f: " +
-                       display(*pointer.element) + "`), not through a reference",
-                   e->args[0]->span);
+            fail_nonthrowing(s, "E0423",
+                             "closure '" + display(*pointer.element) +
+                                 "' is FnOnce: a call consumes it, so call it by value (`f: " +
+                                 display(*pointer.element) + "`), not through a reference",
+                             e->args[0]->span);
+            return false;
         }
         if (bound->fn_bound_mutable && pointer.form != Type::MutableReference) {
-            s.fail("E0423",
-                   "closure '" + display(*pointer.element) +
-                       "' is FnMut: call it through `&mut " + display(*pointer.element) + "`",
-                   e->args[0]->span);
+            fail_nonthrowing(s, "E0423",
+                             "closure '" + display(*pointer.element) +
+                                 "' is FnMut: call it through `&mut " +
+                                 display(*pointer.element) + "`",
+                             e->args[0]->span);
+            return false;
         }
         if (pointer.form == Type::MutableReference && e->args[0]->kind != Expr::Name &&
             e->args[0]->is_place) {
@@ -563,14 +657,15 @@ bool Checker::fn_pointer_call(E& e, bool callee_checked) {
         }
         const auto& sig = *bound->fn_signature;
         if (e->args.size() - 1 != sig.params->size()) {
-            s.fail("E0102",
-                   "wrong argument count for closure call: expected " +
-                       std::to_string(sig.params->size()) + ", found " +
-                       std::to_string(e->args.size() - 1),
-                   e->span);
+            fail_nonthrowing(s, "E0102",
+                             "wrong argument count for closure call: expected " +
+                                 std::to_string(sig.params->size()) + ", found " +
+                                 std::to_string(e->args.size() - 1),
+                             e->span);
+            return false;
         }
         check_closure_bound_call(e, sig, bound->fn_bound_lending);
-        return true;
+        return !aborted();
     }
     // R4d d4 slice 3 (D753): `f(a)` on `f: own Fn(..)` / `own FnMut(..)` calls through a
     // borrowed view of the fat owner (`&f` / `&mut f` cast to `&Fn` / `&mut FnMut`, same
@@ -578,11 +673,12 @@ bool Checker::fn_pointer_call(E& e, bool callee_checked) {
     if (pointer.owned_closure()) {
         const Type& sig = *pointer.element;
         if (!e->args[0]->is_place) {
-            s.fail("E0901",
-                   "calling an `own " + display(sig) +
-                       "` needs a place (`f(x)`); bind it "
-                       "first",
-                   e->args[0]->span);
+            fail_nonthrowing(s, "E0901",
+                             "calling an `own " + display(sig) +
+                                 "` needs a place (`f(x)`); bind it "
+                                 "first",
+                             e->args[0]->span);
+            return false;
         }
         // The callee place is checked already: wrap it as the checker's own Borrow / Move
         // nodes would come out (a closure's `$env.f` capture included).
@@ -593,11 +689,16 @@ bool Checker::fn_pointer_call(E& e, bool callee_checked) {
             view->text = "move";
             view->type = pointer;
             record_partial_move(*e->args[0]);
+            if (aborted()) {
+                return false;
+            }
         } else {
             view->kind = Expr::Borrow;
             view->text = sig.fn_interface_mutable() ? "&mut" : "&";
             if (sig.fn_interface_mutable() && !e->args[0]->mutable_place) {
-                s.fail("E0104", "an exclusive borrow requires a mutable place", view->span);
+                fail_nonthrowing(s, "E0104", "an exclusive borrow requires a mutable place",
+                                 view->span);
+                return false;
             }
             view->type = Type::compose(sig.fn_interface_mutable() ? Type::MutableReference
                                                                   : Type::SharedReference,
@@ -622,14 +723,18 @@ bool Checker::fn_pointer_call(E& e, bool callee_checked) {
             e->args.push_back(make_caller(e->span, sig.params->back()));
         }
         if (e->args.size() - 1 != sig.params->size()) {
-            s.fail("E0102",
-                   "wrong argument count for a call through " + display(pointer) +
-                       ": expected " + std::to_string(sig.params->size()) + ", found " +
-                       std::to_string(e->args.size() - 1),
-                   e->span);
+            fail_nonthrowing(s, "E0102",
+                             "wrong argument count for a call through " + display(pointer) +
+                                 ": expected " + std::to_string(sig.params->size()) + ", found " +
+                                 std::to_string(e->args.size() - 1),
+                             e->span);
+            return false;
         }
         for (size_t i = 0; i < sig.params->size(); ++i) {
             expression(e->args[i + 1], (*sig.params)[i]);
+            if (aborted()) {
+                return false;
+            }
         }
         e->type = *sig.element;
         e->link_name.clear();
@@ -643,13 +748,14 @@ bool Checker::fn_pointer_call(E& e, bool callee_checked) {
         const Type& sig = *pointer.element;
         if ((sig.fn_interface_mutable() || sig.fn_interface_once()) &&
             pointer.form != Type::MutableReference) {
-            s.fail("E0423",
-                   "a " + display(sig) +
-                       (sig.fn_interface_once()
-                            ? " closure can be called only once: call it through `&mut "
-                            : " closure mutates its captures: call it through `&mut ") +
-                       display(sig) + "`",
-                   e->args[0]->span);
+            fail_nonthrowing(s, "E0423",
+                             "a " + display(sig) +
+                                 (sig.fn_interface_once()
+                                      ? " closure can be called only once: call it through `&mut "
+                                      : " closure mutates its captures: call it through `&mut ") +
+                                 display(sig) + "`",
+                             e->args[0]->span);
+            return false;
         }
         if (sig.fn_interface_once() && e->args[0]->is_place && e->args[0]->kind != Expr::Move) {
             auto view = make_expr();
@@ -658,6 +764,9 @@ bool Checker::fn_pointer_call(E& e, bool callee_checked) {
             view->type = pointer;
             view->span = e->args[0]->span;
             record_partial_move(*e->args[0]);
+            if (aborted()) {
+                return false;
+            }
             view->args.push_back(std::move(e->args[0]));
             e->args[0] = std::move(view);
         }
@@ -667,14 +776,18 @@ bool Checker::fn_pointer_call(E& e, bool callee_checked) {
             e->args.push_back(make_caller(e->span, sig.params->back()));
         }
         if (e->args.size() - 1 != sig.params->size()) {
-            s.fail("E0102",
-                   "wrong argument count for a call through " + display(pointer) +
-                       ": expected " + std::to_string(sig.params->size()) + ", found " +
-                       std::to_string(e->args.size() - 1),
-                   e->span);
+            fail_nonthrowing(s, "E0102",
+                             "wrong argument count for a call through " + display(pointer) +
+                                 ": expected " + std::to_string(sig.params->size()) + ", found " +
+                                 std::to_string(e->args.size() - 1),
+                             e->span);
+            return false;
         }
         for (size_t i = 0; i < sig.params->size(); ++i) {
             expression(e->args[i + 1], (*sig.params)[i]);
+            if (aborted()) {
+                return false;
+            }
         }
         e->type = *sig.element;
         e->link_name.clear();
@@ -683,22 +796,28 @@ bool Checker::fn_pointer_call(E& e, bool callee_checked) {
         return true;
     }
     if (!pointer.fn_pointer()) {
-        s.fail("E0102",
-               e->args[0]->kind == Expr::Name
-                   ? "binding '" + e->args[0]->text + "' is not callable"
-                   : "a value of type " + display(pointer) +
-                         " is not callable (only fn pointers are)",
-               e->args[0]->span);
+        fail_nonthrowing(s, "E0102",
+                         e->args[0]->kind == Expr::Name
+                             ? "binding '" + e->args[0]->text + "' is not callable"
+                             : "a value of type " + display(pointer) +
+                                   " is not callable (only fn pointers are)",
+                         e->args[0]->span);
+        return false;
     }
     if (e->type_args) {
-        s.fail("E0102", "a call through a function pointer takes no type arguments", e->span);
+        fail_nonthrowing(s, "E0102",
+                         "a call through a function pointer takes no type arguments", e->span);
+        return false;
     }
     if (pointer.c_fn_pointer() && unsafe_depth == 0) {
-        diagnostic_rules::require_unsafe(
-            s,
-            "a call through C function pointer " + display(pointer) +
-                " requires an `unsafe { }` block (the caller upholds its contract)",
-            e->span);
+        record_stop(
+            s, diagnostic_rules::error(
+                   s, diagnostic_rules::missing_unsafe, e->span,
+                   "a call through C function pointer " + display(pointer) +
+                       " requires an `unsafe { }` block (the caller upholds its contract)",
+                   "unsafe-operation",
+                   "Verify the operation's safety requirements before introducing an unsafe block."));
+        return false;
     }
     const auto& params = *pointer.params;
     const bool variadic = pointer.c_variadic();
@@ -707,17 +826,25 @@ bool Checker::fn_pointer_call(E& e, bool callee_checked) {
         e->args.push_back(make_caller(e->span, params.back()));
     }
     if (variadic ? e->args.size() - 1 < params.size() : e->args.size() - 1 != params.size()) {
-        s.fail("E0102",
-               "wrong argument count for a call through " + display(pointer) + ": expected " +
-                   (variadic ? "at least " : "") + std::to_string(params.size()) + ", found " +
-                   std::to_string(e->args.size() - 1),
-               e->span);
+        fail_nonthrowing(s, "E0102",
+                         "wrong argument count for a call through " + display(pointer) +
+                             ": expected " + (variadic ? "at least " : "") +
+                             std::to_string(params.size()) + ", found " +
+                             std::to_string(e->args.size() - 1),
+                         e->span);
+        return false;
     }
     for (size_t i = 0; i < params.size(); ++i) {
         expression(e->args[i + 1], params[i]);
+        if (aborted()) {
+            return false;
+        }
     }
     for (size_t i = params.size() + 1; i < e->args.size(); ++i) {
         variadic_argument(e->args[i]); // H9.1a (D-C78)
+        if (aborted()) {
+            return false;
+        }
     }
     e->type = *pointer.element;
     e->link_name.clear();
@@ -728,26 +855,35 @@ bool Checker::fn_pointer_call(E& e, bool callee_checked) {
 // C default-promoted type; Agni never promotes implicitly (E0870 names the explicit fix).
 void Checker::variadic_argument(E& arg) {
     if (arg->kind == Expr::Null) {
-        s.fail("E0870",
-               "untyped `null` cannot be a C variadic argument (its type is unknown); pass a "
-               "typed null such as `let none: void*? = null;`",
-               arg->span);
+        fail_nonthrowing(
+            s, "E0870",
+            "untyped `null` cannot be a C variadic argument (its type is unknown); pass a "
+            "typed null such as `let none: void*? = null;`",
+            arg->span);
+        return;
     }
     const bool literal = arg->kind == Expr::Integer && arg->literal == Expr::Literal::Number;
     if (literal) {
         // An integer literal types to `c_int` there; a larger one needs its C type.
         expression(arg, Type{"u64"});
+        if (aborted()) {
+            return;
+        }
         if (arg->constant && *arg->constant > maximum(Type{"i32"})) {
-            s.fail("E0870",
-                   "integer literal does not fit `c_int` in a C variadic slot; give it a C "
-                   "type first: `let v: c_longlong = " +
-                       arg->text + ";` (or the C type the format expects)",
-                   arg->span);
+            fail_nonthrowing(s, "E0870",
+                             "integer literal does not fit `c_int` in a C variadic slot; give it a C "
+                             "type first: `let v: c_longlong = " +
+                                 arg->text + ";` (or the C type the format expects)",
+                             arg->span);
+            return;
         }
         arg->type = Type{"i32"};
         return;
     }
     expression(arg);
+    if (aborted()) {
+        return;
+    }
     const Type& t = arg->type;
     std::string fix;
     if (t.form == Type::Named && t.name == "f32") {
@@ -770,12 +906,16 @@ void Checker::variadic_argument(E& arg) {
     } else {
         fix = "a C scalar or raw pointer (aggregates and Agni-only types do not cross `...`)";
     }
-    s.fail("E0870",
-           "argument of type '" + display(t) + "' cannot be passed to a C variadic; use " + fix,
-           arg->span);
+    fail_nonthrowing(
+        s, "E0870",
+        "argument of type '" + display(t) + "' cannot be passed to a C variadic; use " + fix,
+        arg->span);
 }
 Binding Checker::lookup(const std::string& name, Span span) {
     refuse_capture(name, span);
+    if (aborted()) {
+        return {};
+    }
     if (name.find('.') != std::string::npos) {
         auto dot = name.find('.');
         auto root = name.substr(0, dot);
@@ -792,6 +932,9 @@ Binding Checker::lookup(const std::string& name, Span span) {
                     b.type = *b.type.element;
                 }
                 auto f = field(b.type, name.substr(begin, dot - begin), span).first;
+                if (aborted() || !f) {
+                    return {};
+                }
                 if (const auto info = FindDeprecation(f->annotations)) {
                     std::string label = f->name;
                     if (auto st = program.structures->find(b.type.name);
@@ -809,16 +952,25 @@ Binding Checker::lookup(const std::string& name, Span span) {
             return b;
         }
         auto [target, member] = qualified(name, span);
+        if (aborted() || !target) {
+            return {};
+        }
         if (const Constant* found = LookupConstantOrAbort(*target, member)) {
             const Constant& c = *found;
             if (target != &module && !c.public_symbol) {
-                s.fail(diagnostic_rules::with_subject(
-                    s, "E0111", "constant '" + name + "' is private to module " + target->name,
-                    span, PrivateDeclaration{target->name, c.name, c.span}));
+                record_stop(s, diagnostic_rules::with_subject(
+                                   s, "E0111",
+                                   "constant '" + name + "' is private to module " + target->name,
+                                   span, PrivateDeclaration{target->name, c.name, c.span}));
+                return {};
             }
             RequireVisibleMember(program, unit, *target, member, name, span);
+            if (aborted()) {
+                return {};
+            }
             if (c.poisoned) {
-                throw Poisoned{};
+                record_poisoned();
+                return {};
             }
             WarnConstantDeprecated(program, unit, s, FindUnitByModule(program, target->name), c, span);
             Binding b{c.type,     c.symbol, false, c.expr->constant, c.expr->floating_constant,
@@ -833,25 +985,33 @@ Binding Checker::lookup(const std::string& name, Span span) {
             }
             // H4.3: another module's static (`m::TICKS`).
             if (target != &module && !g.public_symbol) {
-                s.fail("E0111", "static '" + name + "' is private to module " + target->name,
-                       span);
+                fail_nonthrowing(s, "E0111",
+                                 "static '" + name + "' is private to module " + target->name,
+                                 span);
+                return {};
             }
             RequireVisibleMember(program, unit, *target, member, name, span);
+            if (aborted()) {
+                return {};
+            }
             if (g.poisoned) {
-                throw Poisoned{};
+                record_poisoned();
+                return {};
             }
             WarnGlobalDeprecated(program, unit, s, g, span);
             return {g.type, -1, false, {}, {}, g.link_name};
         }
         ProbeName(program, unit, scopes, symbols_, name);
-        s.fail(MissingName(s, diagnostic_rules::unknown_constant, name, span,
-                            "unknown constant '" + name + "'", "resolve-constant"));
+        record_stop(s, MissingName(s, diagnostic_rules::unknown_constant, name, span,
+                                   "unknown constant '" + name + "'", "resolve-constant"));
+        return {};
     }
     for (auto i = scopes.ReverseBegin(); i != scopes.ReverseEnd(); ++i) {
         if (i->contains(name)) {
             const auto& found_binding = i->at(name);
             if (found_binding.poisoned) {
-                throw Poisoned{};
+                record_poisoned();
+                return {};
             }
             if (const auto* global = symbols_.GlobalFor(found_binding.id)) {
                 WarnGlobalDeprecated(program, unit, s, *global, span);
@@ -867,7 +1027,8 @@ Binding Checker::lookup(const std::string& name, Span span) {
         for (const auto& constant : constants) {
             if (constant.name == symbol->name) {
                 if (constant.poisoned) {
-                    throw Poisoned{};
+                    record_poisoned();
+                    return {};
                 }
                 WarnConstantDeprecated(program, unit, s, program.units[symbol->unit].get(), constant, span);
                 Binding b{constant.type,
@@ -883,8 +1044,9 @@ Binding Checker::lookup(const std::string& name, Span span) {
         }
     }
     ProbeName(program, unit, scopes, symbols_, name);
-    s.fail(MissingName(s, diagnostic_rules::unknown_binding, name, span,
-                        "unknown binding '" + name + "'", "resolve-binding"));
+    record_stop(s, MissingName(s, diagnostic_rules::unknown_binding, name, span,
+                               "unknown binding '" + name + "'", "resolve-binding"));
+    return {};
 }
 // R4d d2: a name (or the root of `a.b`) inside a closure literal that names an enclosing
 // param / local and is not bound in the closure's own scopes. Checked before any module
@@ -902,11 +1064,12 @@ void Checker::refuse_capture(const std::string& name, Span span) {
                 return;
             }
         }
-        s.fail("E0901",
-               "closure captures '" + root +
-                   "' where captures are not supported yet (a capturing closure inside a "
-                   "closure or a generic fn); pass it as a parameter",
-               span);
+        fail_nonthrowing(s, "E0901",
+                         "closure captures '" + root +
+                             "' where captures are not supported yet (a capturing closure inside a "
+                             "closure or a generic fn); pass it as a parameter",
+                         span);
+        return;
     }
 }
 // RF2.d.7 (Veyl): a non-capturing literal generic over the enclosing fn's parameters (the
@@ -924,7 +1087,7 @@ Function* Checker::capturing_closure(const std::string& name, Span span) {
         DeferNonInstanceTask();
     }
     auto* f = find_function(name, span);
-    if (!f || !f->closure) {
+    if (aborted() || !f || !f->closure) {
         return nullptr;
     }
     if (!f->closure_scanned) {
@@ -932,12 +1095,16 @@ Function* Checker::capturing_closure(const std::string& name, Span span) {
         f->closure_scanned = true; // before the scan: a nested literal never loops back
         ScanClosure(*f, rebound,
                      [&](const std::string& inner) { return capturing_closure(inner, span); });
+        if (aborted()) {
+            return nullptr;
+        }
         for (const auto& c : f->closure_captures) {
             if (std::ranges::find(rebound, c.name) != rebound.end()) {
-                s.fail("E0901",
-                       "closure rebinds captured name '" + c.name +
-                           "' in its body; rename the inner binding",
-                       f->span);
+                fail_nonthrowing(s, "E0901",
+                                 "closure rebinds captured name '" + c.name +
+                                     "' in its body; rename the inner binding",
+                                 f->span);
+                return nullptr;
             }
         }
     }
@@ -967,6 +1134,9 @@ void Checker::infer_closure(Function& f, ExpectedType output, bool force_body) {
         }
         if (f.result.contains_borrow()) {
             ValidateClosureBorrowResult(s, f, f.result);
+            if (aborted()) {
+                return;
+            }
         }
         body(f);
         return;
@@ -976,6 +1146,9 @@ void Checker::infer_closure(Function& f, ExpectedType output, bool force_body) {
     if (output && output->name != "void") {
         if (output->contains_borrow()) {
             ValidateClosureBorrowResult(s, f, *output);
+            if (aborted()) {
+                return;
+            }
         }
         f.result = *output;
         f.body->statements.front()->kind = Stmt::Return;
@@ -992,6 +1165,9 @@ void Checker::closure_value(E& e, Function& closure, const std::optional<Type>& 
                    ExpectedType output) {
     const ClosureContext ctx = ClosureContextOf(expected ? &*expected : nullptr, output.ptr);
     const bool filled_params = FillClosureContext(s, current_function, closure, ctx, e->span);
+    if (aborted()) {
+        return;
+    }
     const ExpectedType inferred_out =
         ctx.result ? ExpectedType(&*ctx.result)
                    : (output && !output->signature_leaf() ? output : ExpectedType{});
@@ -1032,14 +1208,18 @@ void Checker::closure_value(E& e, Function& closure, const std::optional<Type>& 
                 }
             }
             if (!local) {
-                s.fail("E0901",
-                       "closure nested in a closure captures '" + name +
-                           "' that the enclosing closure does not capture; copy or borrow "
-                           "it into a local of the enclosing closure first",
-                       e->span);
+                fail_nonthrowing(s, "E0901",
+                                 "closure nested in a closure captures '" + name +
+                                     "' that the enclosing closure does not capture; copy or borrow "
+                                     "it into a local of the enclosing closure first",
+                                 e->span);
+                return {};
             }
         }
-        const auto& b = lookup(name, e->span);
+        const auto b = lookup(name, e->span);
+        if (aborted()) {
+            return {};
+        }
         return {b.type, b.mut, false, false};
     };
     const auto source_place = [&](const Source& src, const std::string& name) -> E {
@@ -1061,6 +1241,9 @@ void Checker::closure_value(E& e, Function& closure, const std::optional<Type>& 
     sources.reserve(closure.closure_captures.size());
     for (const auto& c : closure.closure_captures) {
         sources.push_back(source_of(c.name));
+        if (aborted()) {
+            return;
+        }
     }
     // d3 slice 7 (D755): in a generic fn the closure fn and its env are generic over the
     // enclosing fn's parameters: the env is a template whose parametric instance (`Env<T>`)
@@ -1070,11 +1253,13 @@ void Checker::closure_value(E& e, Function& closure, const std::optional<Type>& 
         closure.generics = current_function->generics;
     }
     if (expected && expected->fn_pointer()) {
-        s.fail("E0423",
-               "a capturing closure cannot become a function pointer " + display(*expected) +
-                   " (it borrows '" + closure.closure_captures.front().name +
-                   "'); call it directly, or capture nothing",
-               e->span);
+        fail_nonthrowing(s, "E0423",
+                         "a capturing closure cannot become a function pointer " +
+                             display(*expected) + " (it borrows '" +
+                             closure.closure_captures.front().name +
+                             "'); call it directly, or capture nothing",
+                         e->span);
+        return;
     }
     auto made = std::make_unique<Structure>();
     auto& env = *made;
@@ -1133,16 +1318,21 @@ void Checker::closure_value(E& e, Function& closure, const std::optional<Type>& 
         } else if (!c.moved && owning_closure_context && b.type.copyable() &&
                    !b.type.contains_borrow()) {
             if (mut_body) {
-                diagnostic_rules::fail(
+                auto diagnostic = diagnostic_rules::error(
                     s, diagnostic_rules::storage_boxed_capture, e->span,
                     "closure mutates '" + c.name +
                         "' in an owning closure, which would only mutate an inferred copy; "
                         "write `new fn [move " +
                         c.name + "](..)` to mutate an explicit copy",
                     "box-closure",
-                    "Write `[move " + c.name + "]` if an independent copy should mutate.",
-                    c.name,
-                    {{"capture", e->span, "mutated copyable capture without `[move]`"}});
+                    "Write `[move " + c.name + "]` if an independent copy should mutate.");
+                diagnostic.facts->place = c.name;
+                if (e->span.start < e->span.end && e->span.end <= s.text.size()) {
+                    diagnostic.facts->origin.push_back(
+                        {"capture", s.locate(e->span), "mutated copyable capture without `[move]`"});
+                }
+                record_stop(s, std::move(diagnostic));
+                return;
             }
             c.moved = true;
             inferred_moves[ci] = true;
@@ -1155,12 +1345,13 @@ void Checker::closure_value(E& e, Function& closure, const std::optional<Type>& 
             // initializer `move $env.x` is a partial move of it.
             if (b.chained && !b.type.copyable() &&
                 current_function->parameters[0].type.element) {
-                s.fail("E0901",
-                       "closure nested in a closure moves '" + c.name +
-                           "', which the enclosing closure captures by reference; move it "
-                           "into the enclosing closure first with `fn [move " +
-                           c.name + "](..)`",
-                       e->span);
+                fail_nonthrowing(s, "E0901",
+                                 "closure nested in a closure moves '" + c.name +
+                                     "', which the enclosing closure captures by reference; move it "
+                                     "into the enclosing closure first with `fn [move " +
+                                     c.name + "](..)`",
+                                 e->span);
+                return;
             }
             bool mut = c.assigned || c.written_through || mutating_call ||
                        (inferred_moves[ci] ? (c.receiver && b.mut) : c.receiver);
@@ -1184,11 +1375,12 @@ void Checker::closure_value(E& e, Function& closure, const std::optional<Type>& 
         // is captured by reference like an owned value (`&f` / `&mut f` env field); its
         // opaque loans sit one carried level below the env's (src/borrow/engine.h, D767).
         if (c.consumed && !b.type.copyable() && (!b.type.contains_borrow() || opaque)) {
-            s.fail("E0205",
-                   "closure moves captured '" + c.name +
-                       "' out of its borrow; capture it by value with `fn [move " + c.name +
-                       "](..)`",
-                   e->span);
+            fail_nonthrowing(s, "E0205",
+                             "closure moves captured '" + c.name +
+                                 "' out of its borrow; capture it by value with `fn [move " +
+                                 c.name + "](..)`",
+                             e->span);
+            return;
         }
         any_borrow = true;
         if (b.type.form == Type::MutableReference && !b.type.interface_reference()) {
@@ -1197,12 +1389,13 @@ void Checker::closure_value(E& e, Function& closure, const std::optional<Type>& 
             // exclusive loan) when it assigns / takes `&mut` / calls a mutating method.
             const auto& pointee = *b.type.element;
             if (c.assigned && !c.written_through) {
-                s.fail("E0901",
-                       "closure assigns captured reference '" + c.name +
-                           "' itself; rebinding a captured borrow is not supported, "
-                           "assign through it ('*" +
-                           c.name + " = ..') or pass it as a parameter",
-                       e->span);
+                fail_nonthrowing(s, "E0901",
+                                 "closure assigns captured reference '" + c.name +
+                                     "' itself; rebinding a captured borrow is not supported, "
+                                     "assign through it ('*" +
+                                     c.name + " = ..') or pass it as a parameter",
+                                 e->span);
+                return;
             }
             bool mut = c.assigned || c.written_through || c.receiver || mutating_call;
             for (const auto& m : c.methods) {
@@ -1227,19 +1420,22 @@ void Checker::closure_value(E& e, Function& closure, const std::optional<Type>& 
             // d3 slice 4 (D749): any copyable borrow-holding value (a shared-only ref
             // struct too) copies the same way.
             if (!b.type.copyable()) {
-                s.fail("E0901",
-                       "closure captures '" + c.name + "' of borrowed type " + display(b.type) +
-                           ": borrowing a noncopyable ref struct or `&mut` interface "
-                           "reference into a closure is not supported; move it in with "
-                           "`fn [move " +
-                           c.name + "](..)` or pass it as a parameter",
-                       e->span);
+                fail_nonthrowing(s, "E0901",
+                                 "closure captures '" + c.name + "' of borrowed type " +
+                                     display(b.type) +
+                                     ": borrowing a noncopyable ref struct or `&mut` interface "
+                                     "reference into a closure is not supported; move it in with "
+                                     "`fn [move " +
+                                     c.name + "](..)` or pass it as a parameter",
+                                 e->span);
+                return;
             } else if (c.assigned) {
-                s.fail("E0901",
-                       "closure assigns captured borrow '" + c.name +
-                           "'; rebinding a captured borrow is not supported, pass it as a "
-                           "parameter",
-                       e->span);
+                fail_nonthrowing(s, "E0901",
+                                 "closure assigns captured borrow '" + c.name +
+                                     "'; rebinding a captured borrow is not supported, pass it as a "
+                                     "parameter",
+                                 e->span);
+                return;
             }
             c.by_copy = true;
             Field field;
@@ -1267,16 +1463,22 @@ void Checker::closure_value(E& e, Function& closure, const std::optional<Type>& 
     if (!closure.closure_rewritten) {
         closure.closure_rewritten = true;
         RewriteClosure(closure, env, inferred_out.ptr,
-                       [this](const Type& type, const std::string& member_name, Span span) {
+                       [this](const Type& type, const std::string& member_name, Span span) -> const Type* {
                            const auto* member = field(type, member_name, span, false).first;
-                           return member ? &member->type : nullptr;
+                           return !aborted() && member ? &member->type : nullptr;
                        });
+        if (aborted()) {
+            return;
+        }
     }
     // d4 (D751): an env of only owned (moved) captures borrows nothing: an ordinary struct
     // (may outlive the frame, drops its captures once).
     env.ref_struct = any_borrow;
     env.type.traits->borrows = any_borrow;
     settle_fields(env);
+    if (aborted()) {
+        return;
+    }
     if (env.closure_once) {
         env.type.traits->copyable = false;
     }
@@ -1294,9 +1496,15 @@ void Checker::closure_value(E& e, Function& closure, const std::optional<Type>& 
             identity.push_back(g.type);
         }
         env_type = InstantiateType(program, &env, nullptr, std::move(identity), &unit, e->span);
+        if (aborted()) {
+            return;
+        }
     } else {
         std::set<std::string> active;
         MeasureLayout(program, ActiveWorkerLayouts(), active, env_type, s, e->span);
+        if (aborted()) {
+            return;
+        }
     }
     const Type param_type =
         once_env ? env_type
@@ -1357,13 +1565,22 @@ void Checker::closure_value(E& e, Function& closure, const std::optional<Type>& 
     if (closure.result.contains_borrow() && !closure.borrow_source &&
         !closure.infer_closure_result) {
         ValidateClosureBorrowResult(s, closure, closure.result);
+        if (aborted()) {
+            return;
+        }
     }
     if (closure.async_function && !closure.async_op &&
         !(closure.infer_closure_result ||
           (closure.result.form == Type::Named && closure.result.name.empty()))) {
         async_signature(closure);
+        if (aborted()) {
+            return;
+        }
     }
     infer_closure(closure, inferred_out, filled_params);
+    if (aborted()) {
+        return;
+    }
     e->kind = Expr::Initializer;
     e->text.clear();
     e->field_names.clear();
@@ -1411,14 +1628,18 @@ void Checker::closure_value(E& e, Function& closure, const std::optional<Type>& 
         e->args.push_back(std::move(borrow));
     }
     expression(e, env_type);
+    if (aborted()) {
+        return;
+    }
     // HX1.4: a borrowing closure literal is never an owning `own Fn..` value (an array
     // literal slot took its env as the fat owner's bits); `new fn [..]` makes one.
     if (expected && expected->owned_closure()) {
-        s.fail("E0102",
-               "expected " + display(*expected) +
-                   ", found a closure that borrows its captures; note: write `new fn [..] "
-                   "(..) { .. }`",
-               e->span);
+        fail_nonthrowing(s, "E0102",
+                         "expected " + display(*expected) +
+                             ", found a closure that borrows its captures; note: write `new fn [..] "
+                             "(..) { .. }`",
+                         e->span);
+        return;
     }
 }
 bool Checker::mutating_method(const Type& type, const std::string& name) {
@@ -1651,7 +1872,8 @@ void Checker::reject_mismatch(const E& value, const Type& target, std::string me
         wrap ? "Choose ok for a success value or err for a failure value."
              : "Check the expected type and the value supplied here.");
     if (span.start >= span.end || span.end > s.text.size()) {
-        s.fail(std::move(diagnostic));
+        record_stop(s, std::move(diagnostic));
+        return;
     }
     auto& reviews = diagnostic.facts->reviews;
     const auto offer = [&](std::string title, const std::string& prefix,
@@ -1673,7 +1895,8 @@ void Checker::reject_mismatch(const E& value, const Type& target, std::string me
         // wrapping it would still need a separate move decision.
         if (!constructor && e.is_place && !e.type.copyable() &&
             (!returning || !return_move_place(e))) {
-            s.fail(std::move(diagnostic));
+            record_stop(s, std::move(diagnostic));
+            return;
         }
         const auto accepts = [&](const Type& arm) {
             return constructor ? variant_payload(e, arm, declared) : matches_payload(e, arm);
@@ -1714,7 +1937,8 @@ void Checker::reject_mismatch(const E& value, const Type& target, std::string me
             offer("Dereference with '*'", "*");
         }
     }
-    s.fail(std::move(diagnostic));
+    record_stop(s, std::move(diagnostic));
+    return;
 }
 void Checker::coerce(E& e, const Type& target) {
     if (e.get() == cast_site.value && e->kind == Expr::Cast && e->type == target &&
@@ -1782,13 +2006,15 @@ void Checker::coerce(E& e, const Type& target) {
             if (*e->type.element->element != *target.element) {
                 reject_mismatch(e, target,
                                 "expected " + display(target) + ", found " + display(e->type));
+                return;
             }
             if (target.form == Type::MutableReference &&
                 e->type.form != Type::MutableReference) {
-                s.fail("E0102",
-                       "expected " + display(target) + ", found " + display(e->type) +
-                           ": a shared reference cannot give exclusive access",
-                       e->span);
+                fail_nonthrowing(s, "E0102",
+                                 "expected " + display(target) + ", found " + display(e->type) +
+                                     ": a shared reference cannot give exclusive access",
+                                 e->span);
+                return;
             }
             auto cast = make_expr();
             cast->kind = Expr::Cast;
@@ -1838,6 +2064,9 @@ void Checker::coerce(E& e, const Type& target) {
             call->args.push_back(std::move(e));
             expression(call, target);
             raw->prechecked = was_prechecked;
+            if (aborted()) {
+                return;
+            }
             e = std::move(call);
         };
         if (is_owned_string_type(*e->type.element) && target.string_view()) {
@@ -1868,9 +2097,13 @@ void Checker::coerce(E& e, const Type& target) {
     }
     reject_mismatch(e, target,
                     "expected " + display(target) + ", found " + display(e->type) + advice);
+    return;
 }
 Wide Checker::integer(const Expr& e, const Type& t, bool negative) {
-    return *IntegerLiteralValue(e, t, negative, &s);
+    if (const auto value = IntegerLiteralValue(e, t, negative, &s)) {
+        return *value;
+    }
+    return Wide{0};
 }
 // c7 slice 5 (D738): may `e` be checked before its sibling literal, with no expected type?
 // Yes when it holds no untyped number literal, or when it is (a member of) a call to a
@@ -1890,7 +2123,7 @@ bool Checker::checkable_first(const E& e) {
         return false;
     }
     const auto* f = find_function(base->text, base->span);
-    if (!f || f->generics.empty()) {
+    if (aborted() || !f || f->generics.empty()) {
         return false;
     }
     if (projection_parts(f->result)) {
@@ -1906,7 +2139,10 @@ bool Checker::checkable_first(const E& e) {
            });
 }
 double Checker::floating(const Expr& e, const Type& target) {
-    return *FloatingLiteralValue(program, e, target, &s);
+    if (const auto value = FloatingLiteralValue(program, e, target, &s)) {
+        return *value;
+    }
+    return 0.0;
 }
 
 }  // namespace crux

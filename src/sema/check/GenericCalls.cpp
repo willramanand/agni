@@ -320,11 +320,13 @@ Type Checker::generic_call(E& e, const Function& f, const std::optional<Type>& e
         const bool bind_all = written.size() == all_want;
         if (!bind_all && written.size() != want) {
             // D459: D115 names an E04xx code, not indexed yet; E0102 until it lands.
-            s.fail("E0102",
-                   "'" + e->text + "' takes " + std::to_string(want) + " type argument" +
-                       (want == 1 ? "" : "s") + (e->type_args_on_type ? " on its type" : "") +
-                       ", got " + std::to_string(written.size()),
-                   GenericNameSpan(s, *e));
+            fail_nonthrowing(s, "E0102",
+                             "'" + e->text + "' takes " + std::to_string(want) + " type argument" +
+                                 (want == 1 ? "" : "s") +
+                                 (e->type_args_on_type ? " on its type" : "") + ", got " +
+                                 std::to_string(written.size()),
+                             GenericNameSpan(s, *e));
+            return {};
         }
         size_t wi = 0;
         for (size_t slot = first; wi < written.size() && slot < f.generics.size(); ++slot) {
@@ -339,15 +341,19 @@ Type Checker::generic_call(E& e, const Function& f, const std::optional<Type>& e
                     const LocalNames locals = LocalBindingNames(scopes);
                     bound[slot] = ConstTypeArgument(program, unit, param, e->text,
                                                       written[wi], &locals);
+                    if (aborted()) {
+                        return {};
+                    }
                 }
                 ++wi;
                 continue;
             }
             if (written[wi].value) {
-                s.fail("E0102",
-                       "type parameter '" + param.name + "' of '" + e->text +
-                           "' takes a type, not a constant",
-                       written[wi].span);
+                fail_nonthrowing(s, "E0102",
+                                 "type parameter '" + param.name + "' of '" + e->text +
+                                     "' takes a type, not a constant",
+                                 written[wi].span);
+                return {};
             }
             const bool uninit_arg =
                 e->type_args_on_type && ((f.method_type && f.method_type->traits &&
@@ -357,6 +363,9 @@ Type Checker::generic_call(E& e, const Function& f, const std::optional<Type>& e
             bound[slot] = written[wi].resolved
                               ? written[wi].type
                               : ResolveLocalType(program, unit, scopes, written[wi].type, written[wi].span);
+            if (aborted()) {
+                return {};
+            }
             ++wi;
         }
     }
@@ -374,10 +383,11 @@ Type Checker::generic_call(E& e, const Function& f, const std::optional<Type>& e
             told = Type::array(*told.element, Type::unsized); // R5c.1: arrays auto-view
         }
         if (!unify(f, pattern, told, bound)) {
-            s.fail("E0102",
-                   "receiver of '" + e->text + "' is " + display_type(e->args[0]->type) +
-                       ", which does not fit " + display_type(f.parameters[0].type),
-                   e->args[0]->span);
+            fail_nonthrowing(s, "E0102",
+                             "receiver of '" + e->text + "' is " + display_type(e->args[0]->type) +
+                                 ", which does not fit " + display_type(f.parameters[0].type),
+                             e->args[0]->span);
+            return {};
         }
     }
     if (expected && mentions_unbound(f, f.result, bound)) {
@@ -423,6 +433,9 @@ Type Checker::generic_call(E& e, const Function& f, const std::optional<Type>& e
             HintScope scope(infer_hint);
             told = hint(e->args[i]);
         }
+        if (aborted()) {
+            return false;
+        }
         if (told && unify(f, pattern, *told, trial)) {
             bound = std::move(trial);
         }
@@ -431,6 +444,9 @@ Type Checker::generic_call(E& e, const Function& f, const std::optional<Type>& e
         }
         if (deferrable && bare_generic_call(e->args[i])) {
             return true;
+        }
+        if (aborted()) {
+            return false;
         }
         // L7.3: an immediate callable parameter (generic `F: Fn..`, `fn(A): R`, `&Fn(A): R`,
         // `own Fn(A): R`) supplies parameter types (and concrete output if bound) to a
@@ -515,13 +531,17 @@ Type Checker::generic_call(E& e, const Function& f, const std::optional<Type>& e
         }
         expression(e->args[i], closure_expected,
                    callback_result ? ExpectedType(&*callback_result) : ExpectedType{});
+        if (aborted()) {
+            return false;
+        }
         checked[i] = true;
         if (!unify(f, pattern, e->args[i]->type, bound)) {
-            s.fail("E0102",
-                   "argument " + std::to_string(i + 1) + " of '" + e->text + "' is " +
-                       display_type(e->args[i]->type) + ", which does not fit " +
-                       display_type(pattern),
-                   e->args[i]->span);
+            fail_nonthrowing(s, "E0102",
+                             "argument " + std::to_string(i + 1) + " of '" + e->text + "' is " +
+                                 display_type(e->args[i]->type) + ", which does not fit " +
+                                 display_type(pattern),
+                             e->args[i]->span);
+            return false;
         }
         return false;
     };
@@ -530,9 +550,15 @@ Type Checker::generic_call(E& e, const Function& f, const std::optional<Type>& e
         if (infer_from(i, true)) {
             deferred.push_back(i);
         }
+        if (aborted()) {
+            return {};
+        }
     }
     for (size_t i : deferred) {
         infer_from(i, false);
+        if (aborted()) {
+            return {};
+        }
     }
     // R8.1 (D861): `F: FnOnce(): R` bound to a closure or fn pointer tells the parameters
     // its signature mentions (`spawn(fn (): i32 { .. })` binds R = i32).
@@ -550,25 +576,31 @@ Type Checker::generic_call(E& e, const Function& f, const std::optional<Type>& e
     for (size_t i = 0; i < f.generics.size(); ++i) {
         if (!bound[i]) {
             // D459: D115 names an E04xx code, not indexed yet.
-            s.fail("E0102",
-                   std::string("cannot infer ") +
-                       (f.generics[i].const_type ? "const" : "type") + " parameter '" +
-                       f.generics[i].name + "' of '" + e->text +
-                       "'; write it explicitly: " + e->text + "<..>(..)",
-                   e->span);
+            fail_nonthrowing(s, "E0102",
+                             std::string("cannot infer ") +
+                                 (f.generics[i].const_type ? "const" : "type") + " parameter '" +
+                                 f.generics[i].name + "' of '" + e->text +
+                                 "'; write it explicitly: " + e->text + "<..>(..)",
+                             e->span);
+            return {};
         }
         const auto& p = f.generics[i];
         const Type& argument = *bound[i];
         if (p.const_type) {
             if (IsConstArgument(argument)) {
                 ConstArgRangeCheck(s, p, e->text, const_argument_value(argument), e->span);
+                if (aborted()) {
+                    return {};
+                }
             } else if (const auto* enclosing = ConstParameter(program, argument.name.str());
                        enclosing && enclosing->const_type->name != p.const_type->name) {
-                s.fail("E0102",
-                       "const parameter '" + p.name + "' of '" + e->text + "' has type " +
-                           p.const_type->name + ", got '" + enclosing->name + "' of type " +
-                           enclosing->const_type->name,
-                       e->span);
+                fail_nonthrowing(s, "E0102",
+                                 "const parameter '" + p.name + "' of '" + e->text +
+                                     "' has type " + p.const_type->name + ", got '" +
+                                     enclosing->name + "' of type " +
+                                     enclosing->const_type->name,
+                                 e->span);
+                return {};
             }
             continue;
         }
@@ -614,7 +646,8 @@ Type Checker::generic_call(E& e, const Function& f, const std::optional<Type>& e
             message += hint;
             message += DeclaredBoundHelp(program, f);
             if (!callback) {
-                s.fail(code, message, e->span);
+                fail_nonthrowing(s, code, message, e->span);
+                return;
             }
             // The argument belongs to the caller. A separately bound literal
             // and a requirement in another module each own their own span.
@@ -632,18 +665,19 @@ Type Checker::generic_call(E& e, const Function& f, const std::optional<Type>& e
                 diagnostic.related.push_back(
                     {owner->source->locate(p.span), "callable bound declared here"});
             }
-            s.fail(std::move(diagnostic));
+            record_stop(s, std::move(diagnostic));
         };
         // R6a.7 slice 3 (spec 14): a c opaque type has no size or value, so `rd<T>(p: T*)`
         // inferred from a `Tally*` must not bind T to it (the body reads and binds a T).
         if (argument.form == Type::Named && !argument.args) {
             if (const auto opaque = program.structures->find(argument.name);
                 opaque != program.structures->end() && opaque->second->c_opaque) {
-                s.fail("E0607",
-                       "c opaque type '" + opaque->second->name +
-                           "' has no size or value; it cannot bind type parameter '" + p.name +
-                           "' of '" + e->text + "' (use it behind a pointer)",
-                       e->span);
+                fail_nonthrowing(s, "E0607",
+                                 "c opaque type '" + opaque->second->name +
+                                     "' has no size or value; it cannot bind type parameter '" +
+                                     p.name + "' of '" + e->text + "' (use it behind a pointer)",
+                                 e->span);
+                return {};
             }
         }
         // SA.6: a type parameter argument is Copy when its own declaration says so (Copy or
@@ -654,6 +688,7 @@ Type Checker::generic_call(E& e, const Function& f, const std::optional<Type>& e
         if (p.copy_bound &&
             !(declared ? declared->copy_bound || declared->plain_bound : argument.copyable())) {
             unmet("Copy", "E0102");
+            return {};
         }
         if (p.fn_signature) {
             const auto required = substitute_signature(f, *p.fn_signature, bound);
@@ -665,69 +700,89 @@ Type Checker::generic_call(E& e, const Function& f, const std::optional<Type>& e
                           display_type(required).substr(2) +
                           (p.fn_bound_lending ? " from self" : ""),
                       "E0414", {}, callback ? &*callback : nullptr);
+                return {};
             }
         }
         if (p.plain_bound && !PlainType(program, argument)) {
             unmet("Plain", "E0832");
+            return {};
         }
         if (p.share_bound && !MarkerType(program, argument, true)) {
             unmet("Share", "E0863");
+            return {};
         }
         if (p.transfer_bound && !MarkerType(program, argument, false)) {
             unmet("Transfer", "E0863");
+            return {};
         }
         if (p.reload_safe_bound && !MarkerType(program, argument, MarkerKind::kReloadSafe)) {
             unmet("ReloadSafe", "E0864");
+            return {};
         }
         if (p.record_bound && !is_meta_record(program, argument) &&
             !is_self_record_ok(argument)) {
             unmet("meta::Record", "E0102");
+            return {};
         }
         if (p.enum_bound && !is_meta_enum(program, argument) && !is_self_enum_ok(argument)) {
             unmet("meta::Enum", "E0102");
+            return {};
         }
         if (p.no_drop_bound && !SatisfiesNoDrop(argument, declared)) {
             unmet("NoDrop", "E0102");
+            return {};
         }
         if (p.owned_bound && !SatisfiesOwned(argument, declared)) {
             unmet("Owned", "E0102");
+            return {};
         }
         // H9.2 (spec 14): a dylib symbol is a C code pointer or a raw data pointer; any other
         // F would read the address as a value of the wrong shape. A parameter argument (a
         // generic body) is checked where its instance is made.
         if (f.foreign_symbol && argument.form != Type::Parameter && !argument.c_fn_pointer() &&
             !argument.pointer()) {
-            s.fail("E0872",
-                   "type " + display_type(argument) + " cannot be a dylib symbol: '" + e->text +
-                       "' takes an `extern C fn(..)` pointer type or a raw pointer "
-                       "(`T*` / `const T*`)",
-                   e->span);
+            fail_nonthrowing(s, "E0872",
+                             "type " + display_type(argument) + " cannot be a dylib symbol: '" +
+                                 e->text +
+                                 "' takes an `extern C fn(..)` pointer type or a raw pointer "
+                                 "(`T*` / `const T*`)",
+                             e->span);
+            return {};
         }
         if (f.foreign_table && argument.form != Type::Parameter) {
             link_table_check(argument, e->span, e->text);
+            if (aborted()) {
+                return {};
+            }
         }
         if (program.reflect_role(f) == ReflectRole::Query && argument.form != Type::Parameter) {
             reflect_check(argument, e->span);
+            if (aborted()) {
+                return {};
+            }
         }
         // R4-5 slice 3: a closure view type inferred from the expected result
         // (`let f: &mut FnMut(..) = arena.create(fn ..)`) is no value type.
         if (argument.fn_interface()) {
-            s.fail("E0901",
-                   "a closure type " + display_type(argument) +
-                       " cannot be the type argument '" + p.name + "' of '" + e->text +
-                       "' (only usable behind `&` / `&mut` / `own`); bind the call's result "
-                       "first, then convert it",
-                   e->span);
+            fail_nonthrowing(s, "E0901",
+                             "a closure type " + display_type(argument) +
+                                 " cannot be the type argument '" + p.name + "' of '" + e->text +
+                                 "' (only usable behind `&` / `&mut` / `own`); bind the call's result "
+                                 "first, then convert it",
+                             e->span);
+            return {};
         }
         // D-C216 / D824: a Linear argument needs a `<linear P>` parameter; a plain one may
         // drop or leak it (`Shared.new(move v)` with a `<linear T>` v).
         if (std::optional<std::unordered_set<std::string_view>> seen;
             !p.linear && holds_linear(argument, seen)) {
-            s.fail("E0126",
-                   "type " + display_type(argument) + " is linear, but '" + p.name + "' in '" +
-                       e->text + "' does not admit linear types (declare `<linear " + p.name +
-                       ">`)",
-                   e->span);
+            fail_nonthrowing(s, "E0126",
+                             "type " + display_type(argument) + " is linear, but '" + p.name +
+                                 "' in '" + e->text +
+                                 "' does not admit linear types (declare `<linear " + p.name +
+                                 ">`)",
+                             e->span);
+            return {};
         }
         for (size_t j = 0; j < p.interfaces.size(); ++j) {
             const auto* interface = p.interfaces[j].second;
@@ -736,8 +791,12 @@ Type Checker::generic_call(E& e, const Function& f, const std::optional<Type>& e
             if (!SatisfiesBound(program, argument, interface, written)) {
                 unmet(BoundDisplay(program, interface, written), "E0414",
                       MissingBoundHint(program, argument, interface));
+                return {};
             }
             CheckOutputIsSelf(program, p, j, argument, "'" + e->text + "'", s, e->span);
+            if (aborted()) {
+                return {};
+            }
         }
         // DF.3a (D122): a borrowed argument needs a `<ref P>` parameter (a plain one may
         // store it anywhere). A closure bound implies `ref` (D122, d3). After the bound
@@ -754,10 +813,13 @@ Type Checker::generic_call(E& e, const Function& f, const std::optional<Type>& e
             message += e->text;
             message += "' borrows its captures, but a Transfer closure may outlive this frame "
                        "(another thread runs it); move them in with `fn [move x, ..]`";
-            diagnostic_rules::fail(
-                s, diagnostic_rules::borrow_transfer_capture, e->span, message, "pass-closure",
-                "Pass a closure whose captures own their data for the lifetime of the task.",
-                p.name);
+            auto diagnostic = diagnostic_rules::error(
+                s, diagnostic_rules::borrow_transfer_capture, e->span, std::move(message),
+                "pass-closure",
+                "Pass a closure whose captures own their data for the lifetime of the task.");
+            diagnostic.facts->place = p.name;
+            record_stop(s, std::move(diagnostic));
+            return {};
         }
     }
     for (size_t i = 0; i < e->args.size(); ++i) {
@@ -769,14 +831,24 @@ Type Checker::generic_call(E& e, const Function& f, const std::optional<Type>& e
         } else if (operands && want.reference()) {
             // R5c.1 slice 3: `a == b` on a generic instance (`ArrayList<i32>`) passes `b`
             // as `&b`, as the non-generic operator path does.
-            if (const auto given = hint(e->args[i]); given && given->reference()) {
+            const auto given = hint(e->args[i]);
+            if (aborted()) {
+                return {};
+            }
+            if (given && given->reference()) {
                 expression(e->args[i]);
             } else {
                 expression(e->args[i], *want.element);
             }
+            if (aborted()) {
+                return {};
+            }
             receiver(e->args[i], want);
         } else {
             expression(e->args[i], want);
+        }
+        if (aborted()) {
+            return {};
         }
     }
     // R4c c4 (D116): record the instance; a concrete one links by its mangled name now, one
@@ -805,8 +877,14 @@ Type Checker::generic_call(E& e, const Function& f, const std::optional<Type>& e
         e->instance_call = std::move(call);
     }
     Type made = substitute_call_result(*e, f, bound);
+    if (aborted()) {
+        return {};
+    }
     if (!NeedsSubstitution(made) && !f.generics.empty()) {
         ValidateInstantiatedBorrowResult(program, s, e->span, f, made);
+        if (aborted()) {
+            return {};
+        }
     }
     // R8.1: `R fails E` with R bound here names a result shape nothing spelled yet
     // (`Result<i32, i32>`); register it so a match on the call finds its enum. Also when it
@@ -814,13 +892,17 @@ Type Checker::generic_call(E& e, const Function& f, const std::optional<Type>& e
     // E9000 "invalid map<K, T> key" at the match before r8-3).
     if (made.form == Type::Result && !program.enumerations->contains(made.name)) {
         made = ResolveResultShape(program, unit, made, e->span);
+        if (aborted()) {
+            return {};
+        }
     }
     // H4.2: `Atomic<f32>.new(..)` makes its instance here, with no written `Atomic<f32>`
     // type for make_instance to check (the only way to a value, so E0860 stays complete).
     if (const Structure* atomic = atomic_structure(made)) {
         if (const auto why = AtomicLockFree(program, atomic->instance_args[0]);
             !why.empty()) {
-            s.fail("E0860", why, e->span);
+            fail_nonthrowing(s, "E0860", why, e->span);
+            return {};
         }
     }
     return made;

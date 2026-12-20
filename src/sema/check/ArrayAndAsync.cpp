@@ -14,17 +14,21 @@ void Checker::array_base(E& e) {
     allow_unsized = true;
     expression(e);
     allow_unsized = false;
+    if (aborted()) {
+        return;
+    }
     if (e->type.pointer()) {
         pointer_operator(e->span);
+        return;
     }
     array_place(e);
 }
 // Spec 15 Raw memory rule 10: no pointer operators (`p + n`, `p[i]`); one spelling.
 void Checker::pointer_operator(Span span) {
-    s.fail("E0830",
-           "raw pointers have no operators; note: use `p.add(n)` (unsafe) to offset and "
-           "`*p` in `unsafe { }` to access",
-           span);
+    fail_nonthrowing(s, "E0830",
+                     "raw pointers have no operators; note: use `p.add(n)` (unsafe) to offset and "
+                     "`*p` in `unsafe { }` to access",
+                     span);
 }
 // `base.slice(start, end)`. A view operand keeps its mutability unless a Slice is expected
 // (shared reborrow); an array place gives a Slice unless a SliceMut is expected and the place
@@ -38,20 +42,30 @@ void Checker::subslice(E& e, const std::optional<Type>& expected, int access) {
         expression(e->args[0]);
     }
     allow_unsized = false;
+    if (aborted()) {
+        return;
+    }
     if (viewed_text(e->args[0]->type)) {
         text_slice(e, access);
         return;
     }
     const Type operand = e->args[0]->type;
     array_place(e->args[0]);
+    if (aborted()) {
+        return;
+    }
     if (!operand.reference()) {
         refuse_packed_borrow(*e->args[0], "a view (`slice`)");
+        if (aborted()) {
+            return;
+        }
         if (foreign_root(*e->args[0]) >= 0) {
             // The view is a safe reference to C storage (spec 14): same rule as `&g`.
-            s.fail("E0601",
-                   "a safe view of C storage cannot be formed; take `&raw` / `&raw mut` in "
-                   "an `unsafe { }` block",
-                   e->span);
+            fail_nonthrowing(s, "E0601",
+                             "a safe view of C storage cannot be formed; take `&raw` / `&raw mut` in "
+                             "an `unsafe { }` block",
+                             e->span);
+            return;
         }
     }
     const Type base = e->args[0]->type;
@@ -69,12 +83,25 @@ void Checker::subslice(E& e, const std::optional<Type>& expected, int access) {
         const bool writable = operand.reference() ? operand.form == Type::MutableReference
                                                   : e->args[0]->mutable_place;
         if (mutable_view && !writable && !mutable_index(*e->args[0])) {
-            s.fail("E0104", "an exclusive view requires a mutable place", e->span);
+            if (aborted()) {
+                return;
+            }
+            fail_nonthrowing(s, "E0104", "an exclusive view requires a mutable place", e->span);
+            return;
+        }
+        if (aborted()) {
+            return;
         }
     }
     check_index_operand(e->args[1]);
+    if (aborted()) {
+        return;
+    }
     if (e->args.size() > 2) {
         check_index_operand(e->args[2]);
+        if (aborted()) {
+            return;
+        }
     }
     if (base.length != Type::unsized) {
         const auto length = static_cast<Wide>(base.length);
@@ -83,7 +110,9 @@ void Checker::subslice(E& e, const std::optional<Type>& expected, int access) {
             e->args.size() > 2 ? e->args[2]->constant : WideConstant{length};
         if ((start && *start > length) || (end && *end > length) ||
             (start && end && *start > *end)) {
-            s.fail("E0501", "constant slice range is out of bounds for " + base.name, e->span);
+            fail_nonthrowing(s, "E0501",
+                             "constant slice range is out of bounds for " + base.name, e->span);
+            return;
         }
     }
     e->kind = Expr::Subslice;
@@ -103,10 +132,15 @@ bool Checker::viewed_text(const Type& type) {
 // scalar boundary (else P0006, like an out-of-range bound). Text views are read-only.
 void Checker::text_slice(E& e, int access) {
     if (access == 1) {
-        s.fail("E0104", "a `StringView` is read-only; `&mut s[a..b]` has no text form",
-               e->span);
+        fail_nonthrowing(s, "E0104",
+                         "a `StringView` is read-only; `&mut s[a..b]` has no text form",
+                         e->span);
+        return;
     }
     dereference(e->args[0]);
+    if (aborted()) {
+        return;
+    }
     const Type text = e->args[0]->type;
     auto bytes = make_expr();
     bytes->kind = Expr::Cast;
@@ -115,9 +149,18 @@ void Checker::text_slice(E& e, int access) {
     bytes->args.push_back(std::move(e->args[0]));
     e->args[0] = std::move(bytes);
     dereference_one(e->args[0]);
+    if (aborted()) {
+        return;
+    }
     check_index_operand(e->args[1]);
+    if (aborted()) {
+        return;
+    }
     if (e->args.size() > 2) {
         check_index_operand(e->args[2]);
+        if (aborted()) {
+            return;
+        }
     }
     e->kind = Expr::Subslice;
     e->text = "utf8";
@@ -144,19 +187,28 @@ void Checker::params_arguments(E& e, const Function& f) {
                 // HX1.4 (L422): the pack is a shared view; a written `&mut [..]` would
                 // silently turn shared, so it is refused.
                 if (arg->text == "&mut") {
-                    s.fail("E0102",
-                           "a `params` argument list is a shared view; note: write `&[..]`",
-                           arg->span);
+                    fail_nonthrowing(
+                        s, "E0102",
+                        "a `params` argument list is a shared view; note: write `&[..]`",
+                        arg->span);
+                    return;
                 }
                 arg->params_pack = true; // `f(&[a, b])`: the written element form
                 return;
             }
-            if (const auto told = hint(arg->args[0]);
-                told && told->form == Type::Array && told->length != Type::unsized) {
+            const auto told = hint(arg->args[0]);
+            if (aborted()) {
+                return;
+            }
+            if (told && told->form == Type::Array && told->length != Type::unsized) {
                 return; // `f(&arr)` (pass-through wins over a slice element, D616)
             }
         }
-        if (const auto told = hint(arg)) {
+        const auto told = hint(arg);
+        if (aborted()) {
+            return;
+        }
+        if (told) {
             if (told->slice() && (!element.slice() || *told == view)) {
                 return; // `f(view)`
             }
@@ -165,7 +217,8 @@ void Checker::params_arguments(E& e, const Function& f) {
                 std::string message = "a fixed array is not a `params` view; note: write `&";
                 message += arg->kind == Expr::Name ? arg->text : std::string("arr");
                 message += "` to pass it";
-                s.fail("E0102", message, arg->span);
+                fail_nonthrowing(s, "E0102", message, arg->span);
+                return;
             }
         }
     }
@@ -199,15 +252,20 @@ void Checker::params_pack(E& e, const std::optional<Type>& expected) {
     }
     for (auto& item : literal->args) {
         expression(item, element);
+        if (aborted()) {
+            return;
+        }
         if (!element) {
             element = item->type;
         }
     }
     if (!element) {
-        s.fail("E0102",
-               "cannot infer the element type of an empty `params` argument list; write the "
-               "type argument explicitly",
-               e->span);
+        fail_nonthrowing(
+            s, "E0102",
+            "cannot infer the element type of an empty `params` argument list; write the "
+            "type argument explicitly",
+            e->span);
+        return;
     }
     literal->type = Type::array(*element, literal->args.size());
     auto temporary = make_expr();
@@ -224,13 +282,24 @@ void Checker::params_pack(E& e, const std::optional<Type>& expected) {
 void Checker::array_place(E& e) {
     for (size_t deref_steps = 0;; ++deref_steps) {
         dereference(e);
+        if (aborted()) {
+            return;
+        }
         // H7.3: `v[i]` reads / writes lane i of a Simd (spec SIMD rule 2).
         if (e->type.form == Type::Array || e->type.simd()) {
             break;
         }
         if (deref_steps >= max_deref_steps || !try_deref_step(e, e->span)) {
-            s.fail("E0102", "type '" + display_type(e->type) + "' is not an array or slice",
-                   e->span);
+            if (aborted()) {
+                return;
+            }
+            fail_nonthrowing(s, "E0102",
+                             "type '" + display_type(e->type) + "' is not an array or slice",
+                             e->span);
+            return;
+        }
+        if (aborted()) {
+            return;
         }
     }
     if (!e->is_place) {
@@ -268,12 +337,14 @@ int Checker::wrap_variant(const Type& outer, const Type& inner, Span span) {
         const auto* middle = variant.wraps ? wrapping_enum(variant.fields[0].type) : nullptr;
         for (const auto& step : middle ? middle->variants : std::vector<Variant>{}) {
             if (step.wraps && step.fields[0].type == inner) {
-                s.fail("E0305",
-                       "wrapping is one step only: `" + display_type(outer) + "." +
-                           variant.name + "` wraps " + display_type(variant.fields[0].type) +
-                           ", which wraps " + display_type(inner) +
-                           "; map the error explicitly (.map_error)",
-                       span);
+                fail_nonthrowing(s, "E0305",
+                                 "wrapping is one step only: `" + display_type(outer) + "." +
+                                     variant.name + "` wraps " +
+                                     display_type(variant.fields[0].type) + ", which wraps " +
+                                     display_type(inner) +
+                                     "; map the error explicitly (.map_error)",
+                                 span);
+                return -1;
             }
         }
     }
@@ -295,9 +366,12 @@ bool Checker::wrap_return(Stmt& st) {
         return false;
     }
     const auto given = hint(st.expr);
-    if (!given || given->form != Type::Result || *given->element != *result.element ||
-        *given->error == *result.error ||
-        wrap_variant(*result.error, *given->error, st.expr->span) < 0) {
+    if (aborted() || !given || given->form != Type::Result || *given->element != *result.element ||
+        *given->error == *result.error) {
+        return false;
+    }
+    const int wrap = wrap_variant(*result.error, *given->error, st.expr->span);
+    if (aborted() || wrap < 0) {
         return false;
     }
     const auto span = st.expr->span;
@@ -351,7 +425,8 @@ void Checker::site_expression(E& e, const Type& type, const Function* callee,
 void Checker::check_move(Expr& move) {
     const auto& value = *move.args[0];
     if (!value.type.copyable() && !value.is_place) {
-        s.fail("E0106", "move requires an existing noncopyable place", move.span);
+        fail_nonthrowing(s, "E0106", "move requires an existing noncopyable place", move.span);
+        return;
     }
     move.type = value.type;
     move.constant = value.constant;
@@ -362,7 +437,7 @@ void Checker::check_move(Expr& move) {
 // ok or err stays a call and a copyable projection of an owner stays a copy.
 void Checker::move_return_value(E& e) {
     visit_return_move_targets(e, [&](E& leaf) {
-        if (!leaf->is_place || leaf->type.copyable() || !return_move_place(*leaf)) {
+        if (aborted() || !leaf->is_place || leaf->type.copyable() || !return_move_place(*leaf)) {
             return;
         }
         auto move = make_expr();
@@ -371,6 +446,9 @@ void Checker::move_return_value(E& e) {
         move->span = leaf->span;
         move->args.push_back(std::move(leaf));
         check_move(*move);
+        if (aborted()) {
+            return;
+        }
         leaf = std::move(move);
     });
 }
@@ -378,9 +456,11 @@ void Checker::move_return_value(E& e) {
 // transform handles it; its body checks like a sync body with `result` = the declared one.
 void Checker::async_signature(const Function& f) {
     if (f.result.contains_borrow()) {
-        s.fail("E0901",
-               "an `async fn` returning a borrow is not implemented yet; return an owned value",
-               f.span);
+        fail_nonthrowing(
+            s, "E0901",
+            "an `async fn` returning a borrow is not implemented yet; return an owned value",
+            f.span);
+        return;
     }
     EnsureAsyncOperation(program, unit, s, f); // the transform lays out every async fn's frame, called or not
 }
@@ -412,8 +492,14 @@ void Checker::resolve_operation(const Type& op, Span expr_span, Span err_span, c
                 bound.emplace_back(argument);
             }
             Type made = substitute(async_fn, async_fn.result, bound);
+            if (aborted()) {
+                return;
+            }
             if (made.form == Type::Result && !program.enumerations->contains(made.name)) {
                 made = ResolveResultShape(program, unit, made, expr_span);
+                if (aborted()) {
+                    return;
+                }
             }
             out_type = std::move(made);
             if (const auto* poll = async_fn.async_poll) {
@@ -459,6 +545,9 @@ void Checker::resolve_operation(const Type& op, Span expr_span, Span err_span, c
                     }
                     if (!poll) {
                         poll = find_method(op, "poll", expr_span);
+                        if (aborted()) {
+                            return;
+                        }
                     }
                 }
                 if (poll && !poll->link_name.empty() &&
@@ -477,10 +566,12 @@ void Checker::resolve_operation(const Type& op, Span expr_span, Span err_span, c
                         }
                     }
                 } else if (structure.instance_of || !structure.generics.empty()) {
-                    s.fail("E0901",
-                           "awaiting an instance of a generic operation type is not "
-                           "implemented yet; bind it in a non-generic leaf",
-                           expr_span);
+                    fail_nonthrowing(
+                        s, "E0901",
+                        "awaiting an instance of a generic operation type is not "
+                        "implemented yet; bind it in a non-generic leaf",
+                        expr_span);
+                    return;
                 }
             }
             GenericParam bound;
@@ -506,12 +597,12 @@ void Checker::resolve_operation(const Type& op, Span expr_span, Span err_span, c
             return;
         }
     }
-    s.fail("E0921",
-           std::string("`") + construct +
-               "` needs an operation (an `async fn` call or a std::task::Operation value), "
-               "found " +
-               display(op),
-           err_span);
+    fail_nonthrowing(s, "E0921",
+                     std::string("`") + construct +
+                         "` needs an operation (an `async fn` call or a std::task::Operation value), "
+                         "found " +
+                         display(op),
+                     err_span);
 }
 E Checker::make_async_let_condition(Type out_type, InternedString out_link,
                            std::shared_ptr<const InstanceCall> out_call, Span span) {
@@ -571,10 +662,12 @@ E Checker::make_async_let_condition(Type out_type, InternedString out_link,
 // (`R fails E` stays a result: `try await`).
 void Checker::await_expression(E& e) {
     if (!current_function || !current_function->async_function) {
-        s.fail("E0920",
-               "`await` is allowed only in an `async fn`; a sync caller runs the operation "
-               "with an executor (`task::block_on(op)`)",
-               e->span);
+        fail_nonthrowing(
+            s, "E0920",
+            "`await` is allowed only in an `async fn`; a sync caller runs the operation "
+            "with an executor (`task::block_on(op)`)",
+            e->span);
+        return;
     }
     const bool saved_allow_al = allow_async_let_await;
     struct AllowGuard {
@@ -585,9 +678,15 @@ void Checker::await_expression(E& e) {
     allow_async_let_await = e->args[0] && e->args[0]->kind == Expr::Name;
     expression(e->args[0]);
     allow_async_let_await = saved_allow_al;
+    if (aborted()) {
+        return;
+    }
     const Type op = e->args[0]->type;
     resolve_operation(op, e->span, e->args[0]->span, "await", e->type, e->link_name,
                       e->instance_call);
+    if (aborted()) {
+        return;
+    }
     if (e->args[0]->kind == Expr::Name && async_let_polls.contains(e->args[0]->symbol)) {
         auto move = make_expr();
         move->kind = Expr::Move;
@@ -595,6 +694,9 @@ void Checker::await_expression(E& e) {
         move->span = e->args[0]->span;
         move->args.push_back(std::move(e->args[0]));
         check_move(*move);
+        if (aborted()) {
+            return;
+        }
         e->args[0] = std::move(move);
     }
 }

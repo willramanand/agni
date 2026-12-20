@@ -21,11 +21,15 @@ bool Checker::text_operand(const Expr& e) {
 // `+` refuses it for good (D601); interpolation waits for R5 handlers (D600, D562).
 void Checker::concatenate_text(E& e) {
     const Type view = StringViewType(program, s, e->span);
+    if (aborted()) {
+        return;
+    }
     if (e->interpolation && !e->link_name.empty()) {
-        s.fail("E0901",
-               "interpolation alignment and format need a handler target such as "
-               "`buf.try_write($\"...\")`",
-               {e->field_indices[0], e->field_indices[1]});
+        fail_nonthrowing(s, "E0901",
+                         "interpolation alignment and format need a handler target such as "
+                         "`buf.try_write($\"...\")`",
+                         {e->field_indices[0], e->field_indices[1]});
+        return;
     }
     for (auto& operand : e->args) {
         if (e->interpolation) {
@@ -33,20 +37,25 @@ void Checker::concatenate_text(E& e) {
         } else {
             expression(operand, view);
         }
+        if (aborted()) {
+            return;
+        }
         if (operand->kind == Expr::Integer && operand->literal == Expr::Literal::Text) {
             continue;
         }
         if (e->interpolation) {
-            s.fail("E0901",
-                   "runtime interpolation needs a handler target such as "
-                   "`buf.try_write($\"...\")`; $\"...\" folds only when every hole is "
-                   "constant text",
-                   operand->span);
+            fail_nonthrowing(s, "E0901",
+                             "runtime interpolation needs a handler target such as "
+                             "`buf.try_write($\"...\")`; $\"...\" folds only when every hole is "
+                             "constant text",
+                             operand->span);
+            return;
         }
-        s.fail("E0102",
-               "'+' joins only constant text; runtime text needs $\"{a}{b}\" into a "
-               "target or String.append",
-               operand->span);
+        fail_nonthrowing(s, "E0102",
+                         "'+' joins only constant text; runtime text needs $\"{a}{b}\" into a "
+                         "target or String.append",
+                         operand->span);
+        return;
     }
     // Grow the longer side in place: a long left chain folds in linear time, and a deep
     // `$"{...}"` nest moves its inner text up instead of copying it per level.
@@ -130,9 +139,10 @@ Checker::HoleFormat Checker::hole_format(const Expr& join) {
             std::from_chars(align.data(), align.data() + align.size(), magnitude);
         if (align.empty() || error != std::errc{} || end != align.data() + align.size() ||
             magnitude > 999999999) {
-            s.fail("E0125",
-                   "interpolation alignment must be an integer literal within +-999999999",
-                   span);
+            fail_nonthrowing(s, "E0125",
+                             "interpolation alignment must be an integer literal within +-999999999",
+                             span);
+            return out;
         }
         out.align =
             negative ? -static_cast<int64_t>(magnitude) : static_cast<int64_t>(magnitude);
@@ -144,14 +154,16 @@ Checker::HoleFormat Checker::hole_format(const Expr& join) {
     if (format.empty() || std::string_view("DXxBF").find(format[0]) == std::string_view::npos) {
         if (!format.empty() &&
             std::string_view("EeG").find(format[0]) != std::string_view::npos) {
-            s.fail("E0901",
-                   "float format specifiers `E e G` are not implemented yet; floats take "
-                   "`F[n]` or no specifier",
-                   span);
+            fail_nonthrowing(s, "E0901",
+                             "float format specifiers `E e G` are not implemented yet; floats take "
+                             "`F[n]` or no specifier",
+                             span);
+            return out;
         }
-        s.fail("E0125",
-               "unknown format specifier; integers take `D`, `X`, `x` or `B`, floats `F`",
-               span);
+        fail_nonthrowing(
+            s, "E0125",
+            "unknown format specifier; integers take `D`, `X`, `x` or `B`, floats `F`", span);
+        return out;
     }
     out.spec = format[0];
     const auto digits = format.substr(1);
@@ -161,8 +173,10 @@ Checker::HoleFormat Checker::hole_format(const Expr& join) {
             std::from_chars(digits.data(), digits.data() + digits.size(), out.digits);
         if (error != std::errc{} || end != digits.data() + digits.size() ||
             out.digits > 999999999) {
-            s.fail("E0125", "format precision must be a decimal number from 0 to 999999999",
-                   span);
+            fail_nonthrowing(s, "E0125",
+                             "format precision must be a decimal number from 0 to 999999999",
+                             span);
+            return out;
         }
     }
     return out;
@@ -243,6 +257,9 @@ bool Checker::interpolation_handler(E& e) {
         }
         E probe = dotted_receiver();
         expression(probe);
+        if (aborted()) {
+            return false;
+        }
         const Type* target = &probe->type;
         while (target->reference() || target->form == Type::Owner) {
             target = target->element.get();
@@ -265,6 +282,9 @@ bool Checker::interpolation_handler(E& e) {
             return false;
         }
         expression(probe);
+        if (aborted()) {
+            return false;
+        }
         const Type* target = &probe->type;
         while (target->reference() || target->form == Type::Owner) {
             target = target->element.get();
@@ -284,7 +304,11 @@ bool Checker::interpolation_handler(E& e) {
     std::vector<std::pair<E, HoleFormat>> pieces;
     E* node = &chain;
     while ((*node)->kind == Expr::Binary && (*node)->interpolation) {
-        pieces.emplace_back(std::move((*node)->args[1]), hole_format(**node));
+        auto fmt = hole_format(**node);
+        if (aborted()) {
+            return false;
+        }
+        pieces.emplace_back(std::move((*node)->args[1]), fmt);
         node = &(*node)->args[0];
     }
     pieces.emplace_back(std::move(*node), HoleFormat{});
@@ -314,6 +338,9 @@ bool Checker::interpolation_handler(E& e) {
         }
         const Span at = value->span;
         expression(value);
+        if (aborted()) {
+            return false;
+        }
         value->prechecked = true;
         const Type type = value->type;
         const auto align = [&](Expr& call) {
@@ -331,11 +358,15 @@ bool Checker::interpolation_handler(E& e) {
         };
         if (type.form == Type::Named && type.integer()) {
             if (type.bits() > 64) {
-                s.fail("E0901", "128-bit interpolation holes are not implemented yet", at);
+                fail_nonthrowing(s, "E0901", "128-bit interpolation holes are not implemented yet",
+                                 at);
+                return false;
             }
             if (format.spec == 'F') {
-                s.fail("E0125",
-                       "`F` formats float holes; integer holes take `D`, `X`, `x` or `B`", at);
+                fail_nonthrowing(
+                    s, "E0125",
+                    "`F` formats float holes; integer holes take `D`, `X`, `x` or `B`", at);
+                return false;
             }
             const char spec = format.spec ? format.spec : 'D';
             // Signed: std prints `X` / `x` / `B` as the two's-complement bits of the
@@ -356,10 +387,11 @@ bool Checker::interpolation_handler(E& e) {
         // = `F2` (.NET); f32 travels as its exact f64 with its width, for its own digits.
         if (type.form == Type::Named && type.floating()) {
             if (format.spec != 0 && format.spec != 'F') {
-                s.fail("E0125",
-                       "float holes take `F[n]` or no specifier; `D`, `X`, `x` and `B` "
-                       "format integers",
-                       at);
+                fail_nonthrowing(s, "E0125",
+                                 "float holes take `F[n]` or no specifier; `D`, `X`, `x` and `B` "
+                                 "format integers",
+                                 at);
+                return false;
             }
             const bool single = type == Type{"f32"};
             auto call = step("fmt_float");
@@ -381,10 +413,11 @@ bool Checker::interpolation_handler(E& e) {
         const bool described = describe && satisfies(type, describe);
         const bool text = type.string_view() || described;
         if (format.spec != 0 && (text || type == Type{"bool"} || type.character())) {
-            s.fail("E0125",
-                   "format specifiers apply to integer and float holes only; bool, char "
-                   "and text holes take an alignment alone",
-                   at);
+            fail_nonthrowing(s, "E0125",
+                             "format specifiers apply to integer and float holes only; bool, char "
+                             "and text holes take an alignment alone",
+                             at);
+            return false;
         }
         if (text) {
             if (described) {
@@ -409,15 +442,18 @@ bool Checker::interpolation_handler(E& e) {
             continue;
         }
         if (value->kind == Expr::Name && value->text == "$e") {
-            s.fail("E0107",
-                   "main's error type cannot be printed: 'fails E' needs an integer, bool, "
-                   "char, text or a type conforming to 'fmt::Describe'",
-                   at);
+            fail_nonthrowing(
+                s, "E0107",
+                "main's error type cannot be printed: 'fails E' needs an integer, bool, "
+                "char, text or a type conforming to 'fmt::Describe'",
+                at);
+            return false;
         }
-        s.fail("E0102",
-               "this hole type cannot be formatted: holes take integers, floats, bool, "
-               "char, StringView or a type conforming to 'fmt::Describe'",
-               at);
+        fail_nonthrowing(s, "E0102",
+                         "this hole type cannot be formatted: holes take integers, floats, bool, "
+                         "char, StringView or a type conforming to 'fmt::Describe'",
+                         at);
+        return false;
     }
     // The steps travel as one `Slice<bool>` view of a caller temp array (the R5.8a pack
     // form; std spells no `params`, which tools/fmt-cx does not parse yet).
@@ -555,7 +591,8 @@ void Checker::reject_try(diagnostic_rules::Rule rule, const Expr& attempt,
                                    : "this function has no failure contract"});
         }
     }
-    s.fail(std::move(diagnostic));
+    record_stop(s, std::move(diagnostic));
+    return;
 }
 
 }  // namespace crux

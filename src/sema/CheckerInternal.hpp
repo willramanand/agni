@@ -1047,7 +1047,7 @@ class Checker : private FunctionContext {
     // Never attach a conversion to that operand in place of the whole RHS.
     bool whole_conversion(Span span) const;
     bool return_borrow_input(const Expr& e) const;
-    [[noreturn]] void reject_mismatch(const E& value, const Type& target, std::string message,
+    void reject_mismatch(const E& value, const Type& target, std::string message,
                                       bool constructor = false,
                                       const Enumeration* declared = nullptr);
     void coerce(E& e, const Type& target);
@@ -1287,7 +1287,7 @@ class Checker : private FunctionContext {
     void clear_hint_cache();
     void array_base(E& e);
     // Spec 15 Raw memory rule 10: no pointer operators (`p + n`, `p[i]`); one spelling.
-    [[noreturn]] void pointer_operator(Span span);
+    void pointer_operator(Span span);
     // `base.slice(start, end)`. A view operand keeps its mutability unless a Slice is expected
     // (shared reborrow); an array place gives a Slice unless a SliceMut is expected and the place
     // is mutable. Statically bad ranges on fixed arrays are E0501, others panic at run time.
@@ -1448,7 +1448,7 @@ class Checker : private FunctionContext {
     bool interpolation_handler(E& e);
     // Only name the operand type once expression checking has resolved it. A missing
     // enclosing failure contract is diagnosed before inspecting the operand.
-    [[noreturn]] void reject_try(diagnostic_rules::Rule rule, const Expr& attempt,
+    void reject_try(diagnostic_rules::Rule rule, const Expr& attempt,
                                  std::string message, std::string note,
                                  const Expr* operand = nullptr);
     // Every value borrow analysis and lowering track spends its result positions here.

@@ -115,11 +115,15 @@ void Checker::constants() {
             continue;
         }
         check_constant(c);
+        if (aborted()) {
+            return;
+        }
     }
 }
 void Checker::check_constant(Constant& c) {
     clear_hint_cache();
-    if (!c.placeholder && (c.poisoned || recover(s, [&] { constant(c); }))) {
+    if (!c.placeholder &&
+        (c.poisoned || recover_nonthrowing(s, [&] { constant(c); }))) {
         clear_hint_cache();
         return;
     }
@@ -180,8 +184,9 @@ void Checker::run_const_calls(E& e, const std::string& what, bool always) {
     const auto outcome = const_eval::expression(
         *e, [&](const Expr& call) { return const_callee(call, false); }, &hooks);
     if (!outcome.error.empty()) {
-        s.fail("E0835", what + ": " + outcome.error,
-               outcome.at.end > outcome.at.start ? outcome.at : e->span);
+        fail_nonthrowing(s, "E0835", what + ": " + outcome.error,
+                         outcome.at.end > outcome.at.start ? outcome.at : e->span);
+        return;
     }
     if (outcome.value && e->type.form == Type::Named &&
         (e->type.integer() || e->type.name == "bool")) {
@@ -205,10 +210,11 @@ void Checker::const_fn_subset(Function& f) {
     // type parameter are not runnable (the Subset refuses them), layout queries are.
     if (const auto refused = const_eval::refused_construct(
             f, [&](const Expr& call) { return const_callee(call, true); }, &program)) {
-        s.fail("E0901",
-               "const fn '" + f.name + "' uses " + refused->second +
-                   ", which cannot run at compile time",
-               refused->first);
+        fail_nonthrowing(s, "E0901",
+                         "const fn '" + f.name + "' uses " + refused->second +
+                             ", which cannot run at compile time",
+                         refused->first);
+        return;
     }
     f.const_ready = true;
 }
@@ -343,6 +349,9 @@ void Checker::c_enum_ranges(const Structure& d) {
     for (const auto& member : d.c_enum_members) {
         auto literal = c_enum_literal(member, member.span);
         expression(literal, d.fields[0].type);
+        if (aborted()) {
+            return;
+        }
     }
 }
 E Checker::clone_parsed_expr(const Expr& src) {
@@ -377,25 +386,32 @@ void Checker::backed_enum_ranges(Enumeration& en) {
                 constant_initializer = true;
                 expression(disc, repr);
             }
+            if (aborted()) {
+                return;
+            }
             if (!disc->constant) {
-                s.fail("E0501",
-                       "enum discriminant for '" + en.name + "." + variant.name +
-                           "' must be a constant integer expression",
-                       disc->span);
+                fail_nonthrowing(s, "E0501",
+                                 "enum discriminant for '" + en.name + "." + variant.name +
+                                     "' must be a constant integer expression",
+                                 disc->span);
+                return;
             }
             val = *disc->constant;
             if (val < lo || val > hi) {
-                s.fail("E0501",
-                       "enum discriminant " + WideDecimal(val) + " for '" + en.name + "." +
-                           variant.name + "' is outside range of '" + display_type(repr) + "'",
-                       disc->span);
+                fail_nonthrowing(s, "E0501",
+                                 "enum discriminant " + WideDecimal(val) + " for '" + en.name +
+                                     "." + variant.name + "' is outside range of '" +
+                                     display_type(repr) + "'",
+                                 disc->span);
+                return;
             }
         } else {
             if (overflowed) {
-                s.fail("E0501",
-                       "enum discriminant for '" + en.name + "." + variant.name +
-                           "' overflows backing type '" + display_type(repr) + "'",
-                       variant.span);
+                fail_nonthrowing(s, "E0501",
+                                 "enum discriminant for '" + en.name + "." + variant.name +
+                                     "' overflows backing type '" + display_type(repr) + "'",
+                                 variant.span);
+                return;
             }
             val = next;
         }
@@ -411,7 +427,8 @@ void Checker::backed_enum_ranges(Enumeration& en) {
             diag.related.push_back({s.locate(en.variants[it->second].span),
                                     "variant '" + en.variants[it->second].name +
                                         "' already uses " + WideDecimal(val)});
-            s.fail(std::move(diag));
+            record_stop(s, std::move(diag));
+            return;
         }
         variant.discriminant_value = val;
         variant.has_discriminant = true;
@@ -440,11 +457,17 @@ void Checker::layout_constants() {
                 continue;
             }
             check_constant(*c);
+            if (aborted()) {
+                return;
+            }
             pending_names.erase(c->name);
         }
         if (blocked.size() == pending.size()) {
             for (Constant* c : blocked) {
                 check_constant(*c);
+                if (aborted()) {
+                    return;
+                }
             }
             break;
         }
@@ -468,24 +491,27 @@ void Checker::static_value(GlobalDeclaration& g) {
     // R8.5: a `thread_local static` is never shared (each thread has its own copy), but no
     // thread-exit destructor runs, so its type has no cleanup.
     if (g.per_thread && g.type.needs_cleanup()) {
-        s.fail("E0862",
-               "thread_local static type '" + display_type(g.type) +
-                   "' needs cleanup; no destructor runs at thread exit",
-               g.span);
+        fail_nonthrowing(s, "E0862",
+                         "thread_local static type '" + display_type(g.type) +
+                             "' needs cleanup; no destructor runs at thread exit",
+                         g.span);
+        return;
     }
     if (!g.per_thread && !MarkerType(program, g.type, true)) {
-        s.fail("E0862",
-               "static type '" + display_type(g.type) + "' is not Share" +
-                   MarkerFailureTail(program, g.type, true) +
-                   "; wrap the state in a synchronized type (`Atomic`, `Mutex`)",
-               g.span);
+        fail_nonthrowing(s, "E0862",
+                         "static type '" + display_type(g.type) + "' is not Share" +
+                             MarkerFailureTail(program, g.type, true) +
+                             "; wrap the state in a synchronized type (`Atomic`, `Mutex`)",
+                         g.span);
+        return;
     }
     lowering::IrTypes types;
     std::set<std::string> open;
     const auto laid = CheckedIrShape(types, program, g.type, open);
     if (!laid) {
-        s.fail("E0862", "static type '" + display_type(g.type) + "' has no fixed layout",
-               g.span);
+        fail_nonthrowing(s, "E0862",
+                         "static type '" + display_type(g.type) + "' has no fixed layout", g.span);
+        return;
     }
     g.size = types.alloc_size(*laid);
     g.align = std::max<uint64_t>(types.alignment(*laid), 1);
@@ -497,6 +523,9 @@ void Checker::static_value(GlobalDeclaration& g) {
     g.writable = g.type.traits && g.type.traits->interior;
     g.image.assign(g.size, '\0');
     static_image(g.initializer, g.type, 0, g);
+    if (aborted()) {
+        return;
+    }
     if (std::ranges::all_of(g.image, [](char byte) { return byte == 0; })) {
         g.image.clear();
     }
@@ -513,23 +542,35 @@ bool Checker::static_aggregate(E& init, const Type& type, uint64_t offset, Globa
         const uint64_t width = element ? types.alloc_size(*element) : 0;
         if (init->kind == Expr::ArrayLiteral) {
             if (init->args.size() != type.length) {
-                s.fail("E0102",
-                       "array literal has " + std::to_string(init->args.size()) +
-                           " elements; expected " + std::to_string(type.length),
-                       init->span);
+                fail_nonthrowing(s, "E0102",
+                                 "array literal has " + std::to_string(init->args.size()) +
+                                     " elements; expected " + std::to_string(type.length),
+                                 init->span);
+                return false;
             }
             for (size_t i = 0; i < init->args.size(); ++i) {
                 static_image(init->args[i], *type.element, offset + i * width, g);
+                if (aborted()) {
+                    return false;
+                }
             }
         } else {
             const LocalNames locals = LocalBindingNames(scopes);
-            if (FoldLength(program, unit, *init->count, &locals) != type.length) {
-                s.fail("E0102",
-                       "repeat literal count must equal the array length " +
-                           std::to_string(type.length),
-                       init->count->span);
+            const auto count = FoldLength(program, unit, *init->count, &locals);
+            if (aborted()) {
+                return false;
+            }
+            if (count != type.length) {
+                fail_nonthrowing(s, "E0102",
+                                 "repeat literal count must equal the array length " +
+                                     std::to_string(type.length),
+                                 init->count->span);
+                return false;
             }
             static_image(init->args[0], *type.element, offset, g);
+            if (aborted()) {
+                return false;
+            }
             for (uint64_t i = 1; i < type.length && width > 0; ++i) {
                 std::memcpy(g.image.data() + offset + i * width, g.image.data() + offset,
                             width);
@@ -544,7 +585,7 @@ bool Checker::static_aggregate(E& init, const Type& type, uint64_t offset, Globa
         !init->args.empty()) {
         if (type.null_niche()) {
             static_image(init->args[0], *type.element, offset, g);
-            return true;
+            return !aborted();
         }
         const auto laid = CheckedIrShape(types, program, type, open);
         if (!laid) {
@@ -553,7 +594,7 @@ bool Checker::static_aggregate(E& init, const Type& type, uint64_t offset, Globa
         g.image[offset] = 1;
         static_image(init->args[0], *type.element,
                      offset + require_field_offset(types, *laid, {1}), g);
-        return true;
+        return !aborted();
     }
     if (init->kind == Expr::Variant && type.form == Type::Named && program.enumerations) {
         const auto found = program.enumerations->find(type.name);
@@ -584,6 +625,9 @@ bool Checker::static_aggregate(E& init, const Type& type, uint64_t offset, Globa
             for (size_t i = 0; i < init->args.size() && i < fields.size(); ++i) {
                 static_image(init->args[i], fields[i].type,
                              offset + require_field_offset(types, *laid, {1 + vi, i}), g);
+                if (aborted()) {
+                    return false;
+                }
             }
             return true;
         }
@@ -617,36 +661,53 @@ bool Checker::static_aggregate(E& init, const Type& type, uint64_t offset, Globa
         const auto& name = init->field_names[i];
         const size_t at = field_at(name);
         if (at == record.fields.size()) {
-            s.fail("E0102",
-                   "struct '" + own.name + "' has no field '" + name + "' to initialize here",
-                   init->args[i]->span);
+            fail_nonthrowing(s, "E0102",
+                             "struct '" + own.name + "' has no field '" + name +
+                                 "' to initialize here",
+                             init->args[i]->span);
+            return false;
         }
         if (given[at]) {
-            s.fail("E0101", "duplicate field '" + name + "' in '" + own.name + "' initializer",
-                   init->args[i]->span);
+            fail_nonthrowing(s, "E0101",
+                             "duplicate field '" + name + "' in '" + own.name + "' initializer",
+                             init->args[i]->span);
+            return false;
         }
         if (check_privacy &&
             (!record.fields[at].public_symbol ||
              PackageHidden(program, unit, record.fields[at], own.module_name)) &&
             own.module_name != unit.module.name) {
-            s.fail("E0111", "field '" + name + "' of '" + own.name + "' is private",
-                   init->args[i]->span);
+            fail_nonthrowing(s, "E0111", "field '" + name + "' of '" + own.name + "' is private",
+                             init->args[i]->span);
+            return false;
         }
         given[at] = true;
         static_image(init->args[i], record.fields[at].type,
                      offset + require_field_offset(types, *laid, {at}), g);
+        if (aborted()) {
+            return false;
+        }
     }
     for (size_t i = 0; i < given.size(); ++i) {
         if (given[i]) {
             continue;
         }
-        if (auto value = field_default(own, i, init->span)) { // RF1.a
+        auto value = field_default(own, i, init->span);
+        if (aborted()) {
+            return false;
+        }
+        if (value) { // RF1.a
             static_image(value, record.fields[i].type,
                          offset + require_field_offset(types, *laid, {i}), g);
+            if (aborted()) {
+                return false;
+            }
             continue;
         }
-        s.fail("E0102", "missing field '" + record.fields[i].name + "' in initializer",
-               init->span);
+        fail_nonthrowing(s, "E0102",
+                         "missing field '" + record.fields[i].name + "' in initializer",
+                         init->span);
+        return false;
     }
     return true;
 }
@@ -667,7 +728,8 @@ E Checker::field_default(const Structure& structure, size_t index, Span span) {
             return nullptr;
         }
         if (found->poisoned) {
-            throw Poisoned{};
+            record_poisoned();
+            return nullptr;
         }
         auto e = make_expr();
         e->kind = Expr::Name;
@@ -852,11 +914,14 @@ void Checker::static_const_value(const const_eval::Value& v, const Type& type, u
     std::set<std::string> open;
     const auto laid = CheckedIrShape(types, program, type, open);
     if (!laid) {
-        s.fail("E0862", "static type '" + display_type(type) + "' has no fixed layout", span);
+        fail_nonthrowing(s, "E0862", "static type '" + display_type(type) + "' has no fixed layout",
+                         span);
+        return;
     }
     const uint64_t width = types.alloc_size(*laid);
     if (offset + width > g.image.size()) {
-        s.fail("E0862", "static initializer does not fit its type", span);
+        fail_nonthrowing(s, "E0862", "static initializer does not fit its type", span);
+        return;
     }
     if (type.form == Type::Named &&
         (type.integer() || type.character() || type.name == "bool")) {
@@ -898,6 +963,9 @@ void Checker::static_const_value(const const_eval::Value& v, const Type& type, u
         const uint64_t elem_width = elem ? types.alloc_size(*elem) : 0;
         for (size_t i = 0; i < v.parts.size() && i < type.length; ++i) {
             static_const_value(v.parts[i], *type.element, offset + i * elem_width, g, span);
+            if (aborted()) {
+                return;
+            }
         }
         return;
     }
@@ -926,6 +994,9 @@ void Checker::static_const_value(const const_eval::Value& v, const Type& type, u
                 static_const_value(v.parts[i], fields[i].type,
                                    offset + require_field_offset(types, *laid, {1 + vi, i}),
                                    g, span);
+                if (aborted()) {
+                    return;
+                }
             }
             return;
         }
@@ -938,17 +1009,21 @@ void Checker::static_const_value(const const_eval::Value& v, const Type& type, u
             for (size_t i = 0; i < fields.size(); ++i) {
                 static_const_value(v.parts[i], fields[i].type,
                                    offset + require_field_offset(types, *laid, {i}), g, span);
+                if (aborted()) {
+                    return;
+                }
             }
             return;
         }
     }
-    s.fail("E0862", "static initializer: a `const fn` result holds a value no constant can",
-           span);
+    fail_nonthrowing(s, "E0862",
+                     "static initializer: a `const fn` result holds a value no constant can",
+                     span);
 }
 // Writes the constant `init` of `type` into `g.image` at `offset`, evaluating literals,
 // composite constants, and checked `const fn` initializers uniformly via `const_eval`.
 void Checker::static_image(E& init, const Type& type, uint64_t offset, GlobalDeclaration& g) {
-    if (static_aggregate(init, type, offset, g)) {
+    if (static_aggregate(init, type, offset, g) || aborted()) {
         return;
     }
     if (init->kind == Expr::Call) {
@@ -960,14 +1035,18 @@ void Checker::static_image(E& init, const Type& type, uint64_t offset, GlobalDec
         repeat_in_static_or_const = true;
         expression(init, type);
         repeat_in_static_or_const = repeat_guard.saved;
+        if (aborted()) {
+            return;
+        }
         if (calls_const_fn(*init)) {
             auto hooks = const_generics();
             hooks.allow_uninit_raw = true;
             const auto outcome = const_eval::expression(
                 *init, [&](const Expr& call) { return const_callee(call, false); }, &hooks);
             if (!outcome.error.empty()) {
-                s.fail("E0835", "static initializer: " + outcome.error,
-                       outcome.at.end > outcome.at.start ? outcome.at : init->span);
+                fail_nonthrowing(s, "E0835", "static initializer: " + outcome.error,
+                                 outcome.at.end > outcome.at.start ? outcome.at : init->span);
+                return;
             }
             if (outcome.full) {
                 static_const_value(*outcome.full, type, offset, g, init->span);
@@ -979,21 +1058,26 @@ void Checker::static_image(E& init, const Type& type, uint64_t offset, GlobalDec
                 return;
             }
         }
-        s.fail("E0862",
-               "static initializer is not constant; use literals, const items, or `const fn` "
-               "calls",
-               init->span);
+        fail_nonthrowing(s, "E0862",
+                         "static initializer is not constant; use literals, const items, or `const fn` "
+                         "calls",
+                         init->span);
+        return;
     }
     if (composite_value(*init)) {
-        s.fail("E0901",
-               "this static initializer is not implemented yet; use scalars, const items, "
-               "struct / array literals of them, or a `const fn` constructor",
-               init->span);
+        fail_nonthrowing(s, "E0901",
+                         "this static initializer is not implemented yet; use scalars, const items, "
+                         "struct / array literals of them, or a `const fn` constructor",
+                         init->span);
+        return;
     }
     constant_initializer = true;
     expression(init, type);
     constant_initializer = false;
-    if (static_aggregate(init, type, offset, g, false)) {
+    if (aborted()) {
+        return;
+    }
+    if (static_aggregate(init, type, offset, g, false) || aborted()) {
         return;
     }
     if (init->kind == Expr::Null && type.null_niche()) {
@@ -1004,7 +1088,8 @@ void Checker::static_image(E& init, const Type& type, uint64_t offset, GlobalDec
     const auto laid = CheckedIrShape(types, program, type, open);
     const uint64_t width = laid ? types.alloc_size(*laid) : 0;
     if (offset + width > g.image.size()) {
-        s.fail("E0862", "static initializer does not fit its type", init->span);
+        fail_nonthrowing(s, "E0862", "static initializer does not fit its type", init->span);
+        return;
     }
     if (init->constant) {
         const Wide value = *init->constant;
@@ -1021,10 +1106,11 @@ void Checker::static_image(E& init, const Type& type, uint64_t offset, GlobalDec
             std::memcpy(g.image.data() + offset, &value, sizeof value);
         }
     } else {
-        s.fail("E0862",
-               "static initializer is not constant; use literals, const items, or `const fn` "
-               "calls",
-               init->span);
+        fail_nonthrowing(s, "E0862",
+                         "static initializer is not constant; use literals, const items, or `const fn` "
+                         "calls",
+                         init->span);
+        return;
     }
 }
 void Checker::constant(Constant& c) {
@@ -1034,19 +1120,27 @@ void Checker::constant(Constant& c) {
                                                               c.span.end, dep_info);
     const DeprecatedSuppressGuard dep_guard(self_dep);
     if (functions.contains(c.name)) {
-        s.fail("E0101", "constant conflicts with function '" + c.name + "'", c.span);
+        fail_nonthrowing(s, "E0101", "constant conflicts with function '" + c.name + "'", c.span);
+        return;
     }
     c.type = ResolveType(program, unit, c.type, c.span);
+    if (aborted()) {
+        return;
+    }
     if (static_view_literal(c)) {
         // RF1.c (D1029): static read-only data; each use is the literal itself.
         constant_initializer = true;
         expression(c.expr, c.type);
         constant_initializer = false;
+        if (aborted()) {
+            return;
+        }
         if (c.expr->type != c.type) {
-            s.fail("E0102",
-                   "constant '" + c.name + "' has type `" + display_type(c.type) +
-                       "` but its literal is `" + display_type(c.expr->type) + "`",
-                   c.expr->span);
+            fail_nonthrowing(s, "E0102",
+                             "constant '" + c.name + "' has type `" + display_type(c.type) +
+                                 "` but its literal is `" + display_type(c.expr->type) + "`",
+                             c.expr->span);
+            return;
         }
         c.symbol = symbols_.Bind(c.name, c.type, false, c.span);
         symbols_.RecordConstant(c);
@@ -1055,17 +1149,21 @@ void Checker::constant(Constant& c) {
         return;
     }
     if (c.type.contains_ref_struct()) {
-        diagnostic_rules::fail(s, diagnostic_rules::storage_global_ref_struct, c.span,
-                               "a ref struct cannot be stored in a global" +
-                                   BorrowedInstanceNote(program, c.type),
-                               "declare-global",
-                               "Store an owned value and borrow it locally when needed.",
-                               c.name);
+        auto diagnostic = diagnostic_rules::error(
+            s, diagnostic_rules::storage_global_ref_struct, c.span,
+            "a ref struct cannot be stored in a global" + BorrowedInstanceNote(program, c.type),
+            "declare-global", "Store an owned value and borrow it locally when needed.");
+        diagnostic.facts->place = c.name;
+        record_stop(s, std::move(diagnostic));
+        return;
     } else if (c.type.contains_borrow()) {
-        diagnostic_rules::fail(
+        auto diagnostic = diagnostic_rules::error(
             s, diagnostic_rules::storage_global_borrow, c.span,
             "borrowed references cannot be stored in globals", "declare-global",
-            "Store an owned value and borrow it locally when needed.", c.name);
+            "Store an owned value and borrow it locally when needed.");
+        diagnostic.facts->place = c.name;
+        record_stop(s, std::move(diagnostic));
+        return;
     }
     // PF1.c (P-007): an array / struct literal of constants, checked late (struct fields
     // resolved); each use is a copy of the checked tree (composite_use).
@@ -1075,17 +1173,22 @@ void Checker::constant(Constant& c) {
         constant_initializer = true;
         expression(c.expr, c.type);
         constant_initializer = false;
+        if (aborted()) {
+            return;
+        }
         if (!composite_constant(c)) { // `const B: S = A` with A no composite constant
-            s.fail("E0901",
-                   "constant requires a scalar constant expression; a composite constant "
-                   "needs an array / struct literal",
-                   c.span);
+            fail_nonthrowing(s, "E0901",
+                             "constant requires a scalar constant expression; a composite constant "
+                             "needs an array / struct literal",
+                             c.span);
+            return;
         }
         if (const Expr* bad = non_constant_element(*c.expr)) {
-            s.fail("E0901",
-                   "composite constant element is not a constant; use literals, const "
-                   "items and array / struct literals of them",
-                   bad->span);
+            fail_nonthrowing(s, "E0901",
+                             "composite constant element is not a constant; use literals, const "
+                             "items and array / struct literals of them",
+                             bad->span);
+            return;
         }
         c.symbol = symbols_.Bind(c.name, c.type, false, c.span);
         symbols_.RecordConstant(c);
@@ -1099,20 +1202,33 @@ void Checker::constant(Constant& c) {
         (c.type.form == Type::Array || c.type.form == Type::Optional ||
          (c.type.form == Type::Named && c.type.bits() == 0))) {
         expression(c.expr, c.type);
+        if (aborted()) {
+            return;
+        }
         const auto hooks = const_generics();
         const auto outcome = const_eval::expression(
             *c.expr, [&](const Expr& call) { return const_callee(call, false); }, &hooks);
         if (!outcome.error.empty()) {
-            s.fail("E0835", "constant '" + c.name + "': " + outcome.error,
-                   outcome.at.end > outcome.at.start ? outcome.at : c.expr->span);
+            fail_nonthrowing(s, "E0835", "constant '" + c.name + "': " + outcome.error,
+                             outcome.at.end > outcome.at.start ? outcome.at : c.expr->span);
+            return;
+        }
+        if (!outcome.full) {
+            fail_nonthrowing(s, "E0901",
+                             "constant '" + c.name +
+                                 "': a const fn result holds a value no constant "
+                                 "can (scalars, structs and arrays of them)",
+                             c.expr->span);
+            return;
         }
         c.expr = constant_tree(*outcome.full, c.type, c.expr->span);
         if (const Expr* bad = non_constant_element(*c.expr)) {
-            s.fail("E0901",
-                   "constant '" + c.name +
-                       "': a const fn result holds a value no constant "
-                       "can (scalars, structs and arrays of them)",
-                   bad->span);
+            fail_nonthrowing(s, "E0901",
+                             "constant '" + c.name +
+                                 "': a const fn result holds a value no constant "
+                                 "can (scalars, structs and arrays of them)",
+                             bad->span);
+            return;
         }
         c.symbol = symbols_.Bind(c.name, c.type, false, c.span);
         symbols_.RecordConstant(c);
@@ -1125,10 +1241,11 @@ void Checker::constant(Constant& c) {
     if (c.type.form != Type::Named || c.type.bits() == 0 ||
         (composite_value(*c.expr) && !holds_layout_query(*c.expr) &&
          !call_names.contains(c.name))) { // L-7 s4b: `sum([1, 2])` runs in the Machine
-        s.fail("E0901",
-               "constant requires a scalar constant expression; composite constants are "
-               "not implemented",
-               c.span);
+        fail_nonthrowing(s, "E0901",
+                         "constant requires a scalar constant expression; composite constants are "
+                         "not implemented",
+                         c.span);
+        return;
     }
     // L-7 slice 3: an initializer calling a const fn checks as ordinary code (its calls
     // resolve), then the interpreter runs it.
@@ -1136,14 +1253,21 @@ void Checker::constant(Constant& c) {
     constant_initializer = !calls;
     expression(c.expr, c.type);
     constant_initializer = false;
+    if (aborted()) {
+        return;
+    }
     if (calls) {
         run_const_calls(c.expr, "constant '" + c.name + "'", true);
+        if (aborted()) {
+            return;
+        }
     }
     if (!c.expr->constant && !c.expr->floating_constant) {
-        s.fail("E0901",
-               "constant requires a scalar constant expression; function evaluation is not "
-               "implemented",
-               c.span);
+        fail_nonthrowing(s, "E0901",
+                         "constant requires a scalar constant expression; function evaluation is not "
+                         "implemented",
+                         c.span);
+        return;
     }
     c.symbol = symbols_.Bind(c.name, c.type, false, c.span, c.expr->constant, c.expr->floating_constant);
     symbols_.RecordConstant(c);
