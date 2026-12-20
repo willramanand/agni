@@ -933,3 +933,5 @@ src/checker.cpp,src/sema/generics/parameter_lookup.h,sema,src/sema/generics/para
 src/checker.cpp,src/sema/generics/parameter_lookup.cc,sema,src/sema/generics/parameter_lookup.cc,6,all,crux_frontend,resolve type parameters by name and projection scope
 src/checker.cpp,src/sema/generics/plain_bounds.h,sema,src/sema/generics/plain_bounds.h,6,all,,check Plain and zero validity against concrete layouts
 src/checker.cpp,src/sema/generics/plain_bounds.cc,sema,src/sema/generics/plain_bounds.cc,6,all,crux_frontend,check Plain and zero validity against concrete layouts
+src/checker.cpp,src/sema/generics/marker_bounds.h,sema,src/sema/generics/marker_bounds.h,6,all,,validate thread markers and retain failing declaration origins
+src/checker.cpp,src/sema/generics/marker_bounds.cc,sema,src/sema/generics/marker_bounds.cc,6,all,crux_frontend,validate thread markers and retain failing declaration origins
