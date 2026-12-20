@@ -48,14 +48,17 @@ ModuleLoader::ModuleLoader(Source& entry, Module module, const fs::path& root,
                            const SourcePlan* plan, const BuildConfig& build,
                            const ModuleReuse& callbacks, LoadObserver& reports,
                            SnapshotProvider& session,
-                           const SourceProvider* provider)
+                           const DiscoveryInputs& inputs)
     : entry_(entry),
       root_(fs::canonical(root)),
       source_plan_(plan),
       reuse_(callbacks),
       observer_(reports),
-      sources_(provider),
-      snapshots_(session) {
+      sources_(inputs.sources),
+      body_skips_(inputs.skips),
+      snapshots_(session),
+      decl_only_std_(inputs.decl_only_std),
+      partial_(inputs.keep_partial) {
   program_.build = build;
   program_.target = build.target;
   RecordProbe(program_.inputs_log, InputProbe::Canonical, root, ProbePathBytes(this->root_));
@@ -86,6 +89,11 @@ ModuleLoader::ModuleLoader(Source& entry, Module module, const fs::path& root,
   }
   names_[unit->module.name] = 0;
   program_.units.push_back(std::move(unit));
+
+  // Preserve admission before session initialization. No snapshot or worker
+  // should see an entry that failed target selection or root validation.
+  snapshots_.Start();
+  root_pkg_label_override_ = std::string(inputs.label_override);
 }
 
 std::string ModuleLoader::RuntimePath(const Unit& unit) {
@@ -140,8 +148,7 @@ void ModuleLoader::CaptureStdOverlays() {
   }
 }
 
-Program ModuleLoader::Run(bool keep_partial) {
-  partial_ = keep_partial;
+Program ModuleLoader::Run() {
   const size_t entry_start = entry_.diagnostics.size();
   // Total unknown until the walk ends; the entry unit is loaded already.
   const LoadProgress stage(observer_, program_.units.size());
@@ -179,11 +186,8 @@ Program DiscoverModules(Source& entry, Module module, const fs::path& root,
                         const DiscoveryInputs& inputs) {
   modules_internal::ModuleLoader loader(entry, std::move(module), root, plan,
                                         build, reuse, observer, snapshots,
-                                        inputs.sources);
-  loader.SkipBodies(inputs.skips);
-  loader.PrepareSnapshots(inputs.label_override);
-  loader.SetDeclOnlyStd(inputs.decl_only_std);
-  return loader.Run(inputs.keep_partial);
+                                        inputs);
+  return loader.Run();
 }
 
 }  // namespace crux

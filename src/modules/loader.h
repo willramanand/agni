@@ -50,13 +50,13 @@ class ModuleLoader final {
   std::set<size_t> active_, complete_;
   const ModuleReuse& reuse_;
   LoadObserver& observer_;
-  const SourceProvider* sources_ = nullptr;
+  const SourceProvider* const sources_;
   // P2 b4 slice 2: bodies an import's module summary lets the loader leave
   // unlexed.
-  const BodySkips* body_skips_ = nullptr;
+  const BodySkips* const body_skips_;
   SnapshotProvider& snapshots_;
   std::string root_pkg_label_override_;
-  bool decl_only_std_ = false;
+  const bool decl_only_std_;
   // Lexes + parses an imported file, its summarized bodies left lazy when it
   // can; any surprise there (a diagnostic, an unconsumed skip) falls back to
   // the full parse. Touches only `source` and `module` (and body_skips' locked
@@ -67,7 +67,7 @@ class ModuleLoader final {
   // LoadProgramPartial (D245): an import that stops in the module it loads (a
   // syntax error there, an error reported in that unit) is dropped like any
   // failed import, not fatal.
-  bool partial_ = false;
+  const bool partial_;
   // P2 b3 (D-P2.40): parallel load. Before the import walk, waves of frontend
   // worker threads read, validate, lex and parse every file the imports may
   // name (paths guessed without probing or logging), and answer the walk's
@@ -326,16 +326,10 @@ class ModuleLoader final {
   void VisitImports(size_t root_index);
 
  public:
-  void SkipBodies(const BodySkips* skips) { body_skips_ = skips; }
-  void SetDeclOnlyStd(bool enabled) { decl_only_std_ = enabled; }
-  void PrepareSnapshots(std::string_view label_override) {
-    snapshots_.Start();
-    root_pkg_label_override_ = std::string(label_override);
-  }
   ModuleLoader(Source& entry, Module module, const fs::path& root,
                const SourcePlan* plan, const BuildConfig& build,
                const ModuleReuse& callbacks, LoadObserver& reports,
-               SnapshotProvider& session, const SourceProvider* provider);
+               SnapshotProvider& session, const DiscoveryInputs& inputs);
 
  private:
   // The path panics print for `unit`: relative to its module root with `/`
@@ -355,7 +349,7 @@ class ModuleLoader final {
 
  public:
   // `partial`: return what loaded even after errors (LoadProgramPartial).
-  Program Run(bool keep_partial = false);
+  Program Run();
 };
 
 }  // namespace crux::modules_internal
