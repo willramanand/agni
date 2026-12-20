@@ -208,7 +208,7 @@ target_sources(crux_frontend PRIVATE src/cache/snapshot/manifest.cc src/cache/sn
 target_sources(crux_frontend PRIVATE src/model/type_identity.cc src/model/type_display.cc)
 target_sources(crux_frontend PRIVATE src/model/type_encoding.cc src/model/type_decoding.cc)
 target_sources(crux_frontend PRIVATE src/cache/products.cc src/cache/stat_index.cc src/cache/object_store.cc src/cache/files.cc src/cache/manifest.cc src/cache/input_manifest.cc)
-target_sources(crux_frontend PRIVATE src/cache/cgu_keys.cc src/cache/instance_verdict.cc src/cache/partition_effects.cc src/cache/partition_memo.cc src/cache/surface_dependencies.cc)
+target_sources(crux_frontend PRIVATE src/cache/cgu_keys.cc src/cache/CguKeysContext.cpp src/cache/instance_verdict.cc src/cache/partition_effects.cc src/cache/partition_memo.cc src/cache/surface_dependencies.cc)
 target_sources(crux_frontend PRIVATE src/cache/summary_format.cc src/cache/summary_files.cc)
 target_sources(crux_frontend PRIVATE src/cache/stdlib_format.cc)
 if(WIN32)
