@@ -769,6 +769,11 @@ src/main.cpp,src/driver/build_metadata.h,driver,src/driver/build_metadata.h,5,al
 src/arena.cpp,src/model/arena.cc,model,src/model/arena.cc,3,all,agni_ast_arena,relocate or retain
 src/ast_codec.cpp,src/cache/snapshot/syntax_codec.cc,cache/snapshot,src/cache/snapshot/syntax_codec.cc,7,all,agni_syntax_codec,split by responsibility
 src/ast_codec.cpp,src/cache/snapshot/syntax_writer.cc,cache/snapshot,src/cache/snapshot/syntax_writer.cc,7,all,agni_syntax_codec,split by responsibility
+src/cache/snapshot/syntax_writer.cc,src/cache/snapshot/SyntaxWriterInternal.hpp,cache/snapshot,src/cache/snapshot/SyntaxWriterInternal.hpp,7,all,,codec writer and encoder declarations shared by syntax writer units
+src/cache/snapshot/syntax_writer.cc,src/cache/snapshot/SyntaxWriterTypes.cpp,cache/snapshot,src/cache/snapshot/SyntaxWriterTypes.cpp,7,all,agni_syntax_codec,encode target predicates annotations types and generic params
+src/cache/snapshot/syntax_writer.cc,src/cache/snapshot/SyntaxWriterExprs.cpp,cache/snapshot,src/cache/snapshot/SyntaxWriterExprs.cpp,7,all,agni_syntax_codec,encode match patterns arms expressions and statements
+src/cache/snapshot/syntax_writer.cc,src/cache/snapshot/SyntaxWriterFunctions.cpp,cache/snapshot,src/cache/snapshot/SyntaxWriterFunctions.cpp,7,all,agni_syntax_codec,encode receiver views and functions
+src/cache/snapshot/syntax_writer.cc,src/cache/snapshot/SyntaxWriterDecls.cpp,cache/snapshot,src/cache/snapshot/SyntaxWriterDecls.cpp,7,all,agni_syntax_codec,encode fields associated types and module declarations
 src/ast_codec.cpp,src/cache/snapshot/syntax_reader.cc,cache/snapshot,src/cache/snapshot/syntax_reader.cc,7,all,agni_syntax_codec,split by responsibility
 src/cache/snapshot/syntax_reader.cc,src/cache/snapshot/SyntaxReaderInternal.hpp,cache/snapshot,src/cache/snapshot/SyntaxReaderInternal.hpp,7,all,,bounds-checked codec reader and decoder declarations shared by syntax reader units
 src/cache/snapshot/syntax_reader.cc,src/cache/snapshot/SyntaxReaderTypes.cpp,cache/snapshot,src/cache/snapshot/SyntaxReaderTypes.cpp,7,all,agni_syntax_codec,decode target predicates annotations types and generic params

@@ -194,7 +194,9 @@ def check_snapshot_libraries(graph, owners):
         (codec, "agni-syntax-codec-wire-tests",
          {"syntax_codec.cc", "syntax_reader.cc", "syntax_writer.cc",
           "SyntaxReaderTypes.cpp", "SyntaxReaderExprs.cpp",
-          "SyntaxReaderFunctions.cpp", "SyntaxReaderDecls.cpp"}, syntax_support),
+          "SyntaxReaderFunctions.cpp", "SyntaxReaderDecls.cpp",
+          "SyntaxWriterTypes.cpp", "SyntaxWriterExprs.cpp",
+          "SyntaxWriterFunctions.cpp", "SyntaxWriterDecls.cpp"}, syntax_support),
     )
     frontend = closure(graph, "crux_frontend")
     for name, test, files, support in cases:

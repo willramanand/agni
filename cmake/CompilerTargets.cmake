@@ -118,7 +118,11 @@ add_library(agni_syntax_codec STATIC src/cache/snapshot/syntax_codec.cc
   src/cache/snapshot/syntax_reader.cc src/cache/snapshot/SyntaxReaderTypes.cpp
   src/cache/snapshot/SyntaxReaderExprs.cpp
   src/cache/snapshot/SyntaxReaderFunctions.cpp
-  src/cache/snapshot/SyntaxReaderDecls.cpp src/cache/snapshot/syntax_writer.cc)
+  src/cache/snapshot/SyntaxReaderDecls.cpp src/cache/snapshot/syntax_writer.cc
+  src/cache/snapshot/SyntaxWriterTypes.cpp
+  src/cache/snapshot/SyntaxWriterExprs.cpp
+  src/cache/snapshot/SyntaxWriterFunctions.cpp
+  src/cache/snapshot/SyntaxWriterDecls.cpp)
 target_include_directories(agni_syntax_codec PUBLIC src)
 target_link_libraries(agni_syntax_codec PUBLIC agni_ast_arena PRIVATE agni_cache_hash)
 target_compile_options(agni_syntax_codec PRIVATE -Wall -Wextra -Wconversion -Wshadow)
