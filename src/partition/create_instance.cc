@@ -55,6 +55,9 @@ size_t TypeDepth(const Type& t) {
 }
 }  // namespace
 size_t Instantiator::Create(const InstantiationRequest& request) {
+  if (Bailed()) {
+    return 0;
+  }
   const auto& call = *request.call;
   if (call.generic->builtin) {
     // SA.6 slice 3: the checker binds a builtin by its direct call only; no
@@ -123,6 +126,18 @@ size_t Instantiator::Create(const InstantiationRequest& request) {
     templates_.push_back(call.generic);
     args_of_.push_back(call.args);
   }
+  auto rollback_slot = [&] {
+    if (!memo_replay_) {
+      by_name_.erase(link);
+      if (index + 1 == owners_.size()) {
+        callees_.pop_back();
+        callee_units_.pop_back();
+        owners_.pop_back();
+        templates_.pop_back();
+        args_of_.pop_back();
+      }
+    }
+  };
   generic_ = call.generic;
   arguments_ = &call.args;
   current_ = index;
@@ -172,12 +187,14 @@ size_t Instantiator::Create(const InstantiationRequest& request) {
   f->result =
       RecheckMode() == "fault" && index == 0 ? g.result : Substitute(g.result);
   if (Bailed()) {
+    rollback_slot();
     return 0;
   }
   for (const auto& p : g.parameters) {
     auto copy = p;
     copy.type = Substitute(p.type);
     if (Bailed()) {
+      rollback_slot();
       return 0;
     }
     f->parameters.push_back(std::move(copy));
@@ -201,6 +218,7 @@ size_t Instantiator::Create(const InstantiationRequest& request) {
   if (f->receiver_view_written) {
     if (!writable_program_) {
       RequestSerialBail("rcv");
+      rollback_slot();
       return 0;
     }
     resolve_receiver_view(*program_.units[current_unit_]->source, program_, *f);
@@ -219,6 +237,7 @@ size_t Instantiator::Create(const InstantiationRequest& request) {
   f->body = Clone(*g.body);
   active_partial_moves_ = nullptr;
   if (Bailed()) {
+    rollback_slot();
     return 0;
   }
   auto async_poll =

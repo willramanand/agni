@@ -76,6 +76,10 @@ std::expected<Partition, ReachabilityError> TryPlanPartition(
       whole_program ? InstancePlacement::kCopies : GetInstancePlacement();
   InitializePartition(program, result, strategy, placement);
 
+  const auto has_unit_error = [&] {
+    return !program.units.empty() && program.units[0]->source &&
+           !program.units[0]->source->diagnostics.empty();
+  };
   const bool pruning = ReachabilityEnabled(reach_opts);
   const bool use_memo =
       !whole_program && pruning && PartitionMemoEnabled() &&
@@ -145,6 +149,9 @@ std::expected<Partition, ReachabilityError> TryPlanPartition(
               }
               return result;
             }
+            if (has_unit_error()) {
+              return result;
+            }
             if (trace_memo) {
               size_t mismatch_u = SIZE_MAX;
               for (size_t u = 0; u < program.units.size() &&
@@ -182,10 +189,6 @@ std::expected<Partition, ReachabilityError> TryPlanPartition(
   }
   std::optional<ReachablePlan> plan;
   const Reachability* reach = nullptr;
-  const auto has_unit_error = [&] {
-    return !program.units.empty() && program.units[0]->source &&
-           !program.units[0]->source->diagnostics.empty();
-  };
   if (pruning) {
     auto planned =
         PlanReachableInstances(program, result, reach_opts, replay, counters);

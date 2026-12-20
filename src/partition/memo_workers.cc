@@ -50,7 +50,9 @@ size_t MemoBodyJobs::RunParallel(Program& program, Partition& result,
 
   if (workers == 1) {
     for (const auto& job : parallel) {
-      CloneBody(job, result, instantiator);
+      if (!CloneBody(job, result, instantiator)) {
+        break;
+      }
     }
     return workers;
   }
@@ -121,7 +123,9 @@ size_t MemoBodyJobs::RunParallel(Program& program, Partition& result,
 void MemoBodyJobs::RunSerial(Partition& result,
                              Instantiator& instantiator) const {
   for (const auto& job : serial) {
-    CloneBody(job, result, instantiator);
+    if (!CloneBody(job, result, instantiator)) {
+      break;
+    }
   }
 }
 

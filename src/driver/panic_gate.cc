@@ -247,6 +247,9 @@ std::expected<void, SummaryStale> CheckPanicReachability(
     fail("E9000", planned_cgus.error().message);
     return {};
   }
+  if (!report.diagnostics.empty()) {
+    return {};
+  }
   const auto cgus = std::move(*planned_cgus);
   SettleLoweringMemos(program);
   PanicGraph graph;

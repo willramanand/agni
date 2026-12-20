@@ -111,7 +111,8 @@ std::optional<size_t> Instantiator::CreateMemoized(
   call->args = std::move(args);
   unit_of_[tmpl] = owner_unit;
   const size_t idx = Create({call, tmpl->span, owner_unit, 1});
-  if (idx >= result_.instances.size() ||
+  if (Bailed() || idx >= result_.instances.size() ||
+      !result_.instances[idx] ||
       result_.instances[idx]->link_name != expected_link) {
     return std::nullopt;
   }

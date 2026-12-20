@@ -4,6 +4,7 @@
 #include <string>
 #include <system_error>
 #include <string_view>
+#include <utility>
 
 #include "config.hpp"
 #include "diagnostics/diagnostic.h"

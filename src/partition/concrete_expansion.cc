@@ -27,6 +27,9 @@
 namespace crux {
 
 const Function* Instantiator::ExpandConcrete(const Function& g, size_t unit) {
+  if (Bailed()) {
+    return &g;
+  }
   generic_ = nullptr;
   arguments_ = nullptr;
   current_ = 0;
@@ -82,6 +85,9 @@ const Function* Instantiator::ExpandConcrete(const Function& g, size_t unit) {
   active_partial_moves_ = &f->partial_moves;
   f->body = Clone(*g.body);
   active_partial_moves_ = nullptr;
+  if (Bailed()) {
+    return &g;
+  }
   const Function* ptr = f.get();
   result_.expanded_functions.push_back(std::move(f));
   result_.expanded_units.push_back(unit);

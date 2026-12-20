@@ -485,6 +485,9 @@ void CollectGenericDestructorsForFn(
           roots.push_back(instantiator.Instantiate(
               call, call->generic->span,
               instantiator.UnitDeclaring(call->generic)));
+          if (instantiator.Bailed()) {
+            return;
+          }
         }
         for (const auto& field : s->fields) {
           push_type(field.type);
@@ -507,6 +510,9 @@ void CollectGenericDestructorsForFn(
           roots.push_back(instantiator.Instantiate(
               call, call->generic->span,
               instantiator.UnitDeclaring(call->generic)));
+          if (instantiator.Bailed()) {
+            return;
+          }
         }
         if (en->repr_type) {
           push_type(*en->repr_type);
@@ -557,6 +563,9 @@ void FinalizeReachableInstances(Program& program, Partition& result,
         CollectGenericDestructorsForFn(program, *function, unit, plan.reach,
                                        replay, instantiator, seen_nominals,
                                        roots);
+        if (instantiator.Bailed()) {
+          return;
+        }
         if (function->summary_skipped) {
           auto place_calls =
               [&](std::span<const ReachabilityReplay::Call> calls) {
@@ -612,10 +621,16 @@ void FinalizeReachableInstances(Program& program, Partition& result,
       }
 
       PlaceRoots(result, cgu, instantiator, roots, [&](size_t index) {
+        if (instantiator.Bailed()) {
+          return;
+        }
         CollectGenericDestructorsForFn(
             program, *result.instances[index], result.instance_units[index],
             plan.reach, replay, instantiator, seen_nominals, roots);
       });
+      if (instantiator.Bailed()) {
+        return;
+      }
     }
     FinishPlacement(program, instantiator, result, check, borrow_work);
   };

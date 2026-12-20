@@ -318,6 +318,9 @@ struct ReplayPreparation {
           instantiator.PrewarmMemoTypes(*tmpl, args, spec.unit,
                                         meta.param_types, spec.encoded_args,
                                         warmed_single);
+          if (instantiator.Bailed()) {
+            return false;
+          }
         }
         result.instances.push_back(nullptr);
         result.instance_units.push_back(spec.unit);
@@ -376,6 +379,9 @@ bool MaterializePartitionMemo(Program& program, const PartitionMemo& memo,
       }
       const Function* orig = fit->second;
       const Function* exp = instantiator.ExpandConcrete(*orig, ref.unit);
+      if (instantiator.Bailed()) {
+        return;
+      }
       if (result.exported.contains(orig)) {
         result.exported.insert(exp);
       }
@@ -406,9 +412,15 @@ bool MaterializePartitionMemo(Program& program, const PartitionMemo& memo,
                                : std::chrono::steady_clock::time_point{};
     const size_t par_workers =
         jobs.RunParallel(program, result, instantiator, trace_mat);
+    if (instantiator.Bailed()) {
+      return;
+    }
     const auto mt_par = trace_mat ? std::chrono::steady_clock::now()
                                   : std::chrono::steady_clock::time_point{};
     jobs.RunSerial(result, instantiator);
+    if (instantiator.Bailed()) {
+      return;
+    }
     const auto mt_ser = trace_mat ? std::chrono::steady_clock::now()
                                   : std::chrono::steady_clock::time_point{};
     instantiator.FinishFrameLayouts();

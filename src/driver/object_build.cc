@@ -72,6 +72,9 @@ std::expected<int, SummaryStale> EmitObjects(FileSession& session,
     }
     return fail("E9000", planned_cgus.error().message);
   }
+  if (!source.diagnostics.empty()) {
+    return 1;
+  }
   const auto cgus = std::move(*planned_cgus);
   const LoweringOptions lowering_options{file_request.trace_resources,
                                          false,
