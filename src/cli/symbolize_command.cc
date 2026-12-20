@@ -13,7 +13,7 @@
 #include <io.h>  // IWYU pragma: keep
 #include <stdio.h>
 #endif
-#include "project.hpp"
+#include "cli/symbolize_support.h"
 #include "support/tool_name.h"
 
 namespace crux::cli {
@@ -45,14 +45,14 @@ int RunSymbolizeCommand(int argc, const char* const* argv) {
     while (in) {
       in.read(chunk.data(), static_cast<std::streamsize>(chunk.size()));
       log.append(chunk.data(), static_cast<std::size_t>(in.gcount()));
-      if (log.size() > project::symbolize_limits::log) {
+      if (log.size() > symbolize_limits::log) {
         throw std::runtime_error(
-            "log over " + std::to_string(project::symbolize_limits::log >> 20) +
+            "log over " + std::to_string(symbolize_limits::log >> 20) +
             " MiB");
       }
     }
     std::string warning;
-    std::cout << project::symbolize_log(std::filesystem::path(argv[2]), log,
+    std::cout << symbolize_log(std::filesystem::path(argv[2]), log,
                                         warning);
     std::cout.flush();
     if (!warning.empty()) {

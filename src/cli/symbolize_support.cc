@@ -7,24 +7,29 @@
 // output are all untrusted bytes. Every count is bounded (symbolize_limits), every read is
 // bounds-checked, and any failure leaves the log as it was plus a warning. The pure parts
 // (scan_trace, rewrite_trace, executable_build_id) are what tests/fuzz/fuzz_symbolize.cpp fuzzes.
+#include "cli/symbolize_support.h"
+
 #include "config.hpp"
 #include "native_tools.hpp"
 #include "platform/environment.h"
 #include "platform/subprocess.h"
-#include "project.hpp"
 #include "source/package_spelling.h"
 #include "platform/input_limits.h"
 
 #include <algorithm>
 #include <charconv>
 #include <cstdint>
+#include <filesystem>
 #include <fstream>
+#include <system_error>
+#include <cstddef>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
-namespace crux::project {
+namespace crux::cli {
+namespace fs = std::filesystem;
 namespace {
 std::string_view trimmed(std::string_view line) {
     while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) {
@@ -453,4 +458,4 @@ std::string symbolize_log(const fs::path& executable, const std::string& log,
     }
     return rewritten;
 }
-} // namespace crux::project
+} // namespace crux::cli

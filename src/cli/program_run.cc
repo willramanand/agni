@@ -25,7 +25,7 @@
 #include "cli/relay.h"
 #include "platform/files.h"
 #include "platform/subprocess.h"
-#include "project.hpp"
+#include "cli/symbolize_support.h"
 #include "support/tool_name.h"
 
 namespace crux::cli {
@@ -87,7 +87,7 @@ int ProgramRun::Execute(CompileResult& out) const {
       std::string warning;
       try {
         out.program->err =
-            project::symbolize_log(destination, out.program->err, warning);
+            symbolize_log(destination, out.program->err, warning);
       } catch (const std::exception& error) {
         warning = error.what();
       }

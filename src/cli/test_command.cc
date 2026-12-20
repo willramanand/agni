@@ -30,6 +30,7 @@
 #include "platform/files.h"
 #include "platform/subprocess.h"
 #include "progress.hpp"
+#include "cli/symbolize_support.h"
 #include "project.hpp"
 #include "support/parse_count.h"
 #include "support/tool_name.h"
@@ -89,7 +90,7 @@ CompileResult RunBundledProgram(const fs::path& executable, size_t slot) {
     std::string warning;
     try {
       result.program->err =
-          cp::symbolize_log(executable, result.program->err, warning);
+          symbolize_log(executable, result.program->err, warning);
     } catch (const std::exception& error) {
       warning = error.what();
     }

@@ -12,7 +12,7 @@
 // With CRUX_LIBFUZZER this is a libFuzzer target (Linux, CRUX_FUZZ=ON). Without it a replay main
 // runs every file of the given directories (ctest fuzz-replay-symbolize over tests/fuzz/h1/).
 
-#include "project.hpp"
+#include "cli/symbolize_support.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -33,15 +33,15 @@ void require(bool condition, const char* what) {
 } // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
-    namespace cp = crux::project;
+    namespace cli = crux::cli;
     const std::string_view input(reinterpret_cast<const char*>(data), size);
     constexpr std::string_view separator = "\n--crux-symbolizer--\n";
     const auto split = input.find(separator);
     const auto log = input.substr(0, split);
     const auto output = split == std::string_view::npos ? std::string_view()
                                                         : input.substr(split + separator.size());
-    const auto scan = cp::scan_trace(log);
-    require(scan.frames.size() <= cp::symbolize_limits::frames, "frame bound");
+    const auto scan = cli::scan_trace(log);
+    require(scan.frames.size() <= cli::symbolize_limits::frames, "frame bound");
     size_t previous = 0;
     for (const auto& frame : scan.frames) {
         require(frame.begin >= previous && frame.begin < frame.end && frame.end <= log.size(),
@@ -49,10 +49,10 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         previous = frame.end;
     }
     bool resolved = true;
-    const auto rewritten = cp::rewrite_trace(log, scan, output, resolved);
+    const auto rewritten = cli::rewrite_trace(log, scan, output, resolved);
     require(resolved || rewritten == log, "unresolved rewrite changed the log");
     require(!scan.frames.empty() || rewritten == log, "frameless rewrite changed the log");
-    const auto id = cp::executable_build_id(input);
+    const auto id = cli::executable_build_id(input);
     require(id.size() % 2 == 0, "build id hex");
     return 0;
 }

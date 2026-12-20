@@ -25,6 +25,7 @@
 #include "diagnostic_render.hpp"
 #include "platform/subprocess.h"
 #include "progress.hpp"
+#include "cli/symbolize_support.h"
 #include "project.hpp"
 #include "support/parse_count.h"
 
@@ -402,7 +403,7 @@ int RunUnitTests(ProjectReport& report, const ProjectBuild& build,
       if (err.find("crux-frame ") != std::string::npos) {
         std::string warning;
         try {
-          err = cp::symbolize_log(binary, err, warning);
+          err = symbolize_log(binary, err, warning);
         } catch (const std::exception& error) {
           warning = error.what();
         }

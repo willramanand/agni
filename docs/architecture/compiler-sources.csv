@@ -283,7 +283,8 @@ src/project.cpp,src/package/workspace.cc,package,src/package/workspace.cc,5,all,
 src/project.cpp,src/package/workspace.h,package,src/package/workspace.h,5,all,,Workspace scope and package membership
 src/project.hpp,src/project.hpp,package,src/package/package_graph.h,5,all,,split by responsibility
 src/project_main.cpp,src/cli/project_command.cc,cli,src/cli/project_command.cc,5,all,agni,split by responsibility
-src/project_symbolize.cpp,src/project_symbolize.cpp,cli,src/cli/symbolize_support.cc,5,all,agni crux-fuzz-symbolize,relocate or retain
+src/project_symbolize.cpp,src/cli/symbolize_support.cc,cli,src/cli/symbolize_support.cc,5,all,agni crux-fuzz-symbolize,Trace decoding and symbolizer invocation
+src/project.hpp,src/cli/symbolize_support.h,cli,src/cli/symbolize_support.h,5,all,,Trace model and image identity
 src/qualified_member.hpp,src/model/qualified_member.h,model,src/model/qualified_member.h,6,all,,relocate or retain
 src/registry_source.cpp,src/registry_source.cpp,package,src/package/registry_source.cc,5,all,crux_tool,split by responsibility
 src/registry_source.hpp,src/registry_source.hpp,package,src/package/registry_source.h,5,all,,split by responsibility
