@@ -664,3 +664,5 @@ src/main.cpp,src/driver/cache_state.cc,driver,src/driver/cache_state.cc,5,all,,k
 src/main.cpp,src/driver/cache_state.h,driver,src/driver/cache_state.h,5,all,,keep cache state across validation and publication
 src/checker.cpp,src/sema/passes/marker_declarations.h,sema,src/sema/passes/marker_declarations.h,6,all,,register capability promises and conditional marker overrides
 src/checker.cpp,src/sema/passes/marker_declarations.cc,sema,src/sema/passes/marker_declarations.cc,6,all,crux_frontend,register capability promises and conditional marker overrides
+src/checker.cpp,src/sema/passes/conformance_declarations.h,sema,src/sema/passes/conformance_declarations.h,6,all,,bind conformance statements and qualified method owners
+src/checker.cpp,src/sema/passes/conformance_declarations.cc,sema,src/sema/passes/conformance_declarations.cc,6,all,crux_frontend,bind conformance statements and qualified method owners
