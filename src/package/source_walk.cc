@@ -95,14 +95,14 @@ std::vector<fs::path> DirectorySources(const fs::path& directory) {
   return {sources.begin(), sources.end()};
 }
 
-std::expected<std::vector<fs::path>, std::string> TryDiscoverPackageSources(
-    const fs::path& start) {
+std::expected<std::vector<fs::path>, SourceWalkError>
+TryDiscoverPackageSources(const fs::path& start) {
   try {
     return PackageSources(Discover(start));
   } catch (const Error& error) {
-    return std::unexpected(std::string(error.what()));
+    return std::unexpected(SourceWalkError{true, std::string(error.what())});
   } catch (const std::exception& error) {
-    return std::unexpected(std::string(error.what()));
+    return std::unexpected(SourceWalkError{false, std::string(error.what())});
   }
 }
 

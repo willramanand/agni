@@ -26,6 +26,7 @@ struct FailureMark {
 };
 FailureMark last_failure();
 
+#if defined(__cpp_exceptions)
 // Per-declaration recovery (D201, D204). Normal completion returns true even
 // after RecordFailure. A Poisoned use or a Stop after a new error in this
 // source returns false so the caller can poison the declaration. A bare
@@ -91,6 +92,7 @@ void with_merged_diagnostics(Source& root, const Units& units, Work&& work) {
   }
   merge_diagnostics(root, root_start, starts);
 }
+#endif  // defined(__cpp_exceptions)
 
 }  // namespace crux
 

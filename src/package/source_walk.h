@@ -21,7 +21,11 @@ std::vector<std::filesystem::path> PackageSources(
 std::vector<std::filesystem::path> ModuleSources(const Package& package);
 std::vector<std::filesystem::path> DirectorySources(
     const std::filesystem::path& directory);
-std::expected<std::vector<std::filesystem::path>, std::string>
+struct SourceWalkError {
+  bool is_project_error = false;
+  std::string message;
+};
+std::expected<std::vector<std::filesystem::path>, SourceWalkError>
 TryDiscoverPackageSources(const std::filesystem::path& start);
 std::expected<std::vector<std::filesystem::path>, std::string>
 TryDirectorySources(const std::filesystem::path& directory);

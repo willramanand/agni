@@ -24,12 +24,21 @@
 namespace crux {
 std::expected<toml::table, TomlParseError> TryParseToml(std::string_view text,
                                                         std::string_view source_path) {
+#if TOML_EXCEPTIONS
     try {
         return toml::parse(text, source_path);
     } catch (const toml::parse_error& error) {
         return std::unexpected(
             TomlParseError{std::string(error.description()), error.source().begin.line});
     }
+#else
+    toml::parse_result parsed = toml::parse(text, source_path);
+    if (!parsed) {
+        return std::unexpected(TomlParseError{std::string(parsed.error().description()),
+                                              parsed.error().source().begin.line});
+    }
+    return std::move(parsed).table();
+#endif
 }
 namespace fs = std::filesystem;
 namespace {

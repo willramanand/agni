@@ -5,12 +5,79 @@
 #include <string>
 #include <system_error>
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
+
 #include "format/formatter.h"
 #include "platform/files.h"
 #include "toml_include.hpp"
 
 namespace crux {
 namespace fs = std::filesystem;
+
+std::expected<std::string, FormatError> DisplayFormatPath(
+    const fs::path& path) {
+#ifdef _WIN32
+  const std::wstring& wide = path.native();
+  if (wide.empty()) {
+    return std::string();
+  }
+  for (size_t i = 0; i < wide.size(); ++i) {
+    const wchar_t c = wide[i];
+    if (c >= 0xd800 && c <= 0xdbff) {
+      if (i + 1 >= wide.size() || wide[i + 1] < 0xdc00 ||
+          wide[i + 1] > 0xdfff) {
+        return std::unexpected(FormatError(
+            "FMT0002",
+            "No mapping for the Unicode character exists in the target "
+            "multi-byte code page."));
+      }
+      ++i;
+    } else if (c >= 0xdc00 && c <= 0xdfff) {
+      return std::unexpected(FormatError(
+          "FMT0002",
+          "No mapping for the Unicode character exists in the target "
+          "multi-byte code page."));
+    }
+  }
+  const UINT codepage = AreFileApisANSI() ? GetACP() : GetOEMCP();
+  const bool is_utf8 = codepage == CP_UTF8;
+  const DWORD flags = is_utf8 ? WC_ERR_INVALID_CHARS : WC_NO_BEST_FIT_CHARS;
+  BOOL unmapped = FALSE;
+  BOOL* used_default = is_utf8 ? nullptr : &unmapped;
+  const int size = WideCharToMultiByte(codepage, flags, wide.data(),
+                                       static_cast<int>(wide.size()), nullptr,
+                                       0, nullptr, used_default);
+  if (size <= 0 || unmapped) {
+    return std::unexpected(FormatError(
+        "FMT0002",
+        "No mapping for the Unicode character exists in the target multi-byte "
+        "code page."));
+  }
+  std::string out(static_cast<size_t>(size), '\0');
+  const int written =
+      WideCharToMultiByte(codepage, flags, wide.data(),
+                          static_cast<int>(wide.size()), out.data(), size,
+                          nullptr, used_default);
+  if (written <= 0 || unmapped) {
+    return std::unexpected(FormatError(
+        "FMT0002",
+        "No mapping for the Unicode character exists in the target multi-byte "
+        "code page."));
+  }
+  return out;
+#else
+  return path.string();
+#endif
+}
+
 std::expected<FormatConfiguration, FormatError> ReadFormatConfiguration(
     const fs::path& logical_file, const fs::path& explicit_config) {
   FormatConfiguration result;
@@ -21,10 +88,19 @@ std::expected<FormatConfiguration, FormatError> ReadFormatConfiguration(
       return std::unexpected(FormatError("FMT0002", ec.message()));
     }
     result.path = abs.lexically_normal();
-    if (!fs::is_regular_file(result.path, ec)) {
-      return std::unexpected(FormatError("FMT0001",
-                                         "missing formatter configuration: " +
-                                             result.path.string()));
+    const bool is_file = fs::is_regular_file(result.path, ec);
+    if (ec && ec != std::errc::no_such_file_or_directory &&
+        ec != std::errc::not_a_directory) {
+      return std::unexpected(FormatError("FMT0002", ec.message()));
+    }
+    if (!is_file) {
+      const auto path_text = DisplayFormatPath(result.path);
+      if (!path_text) {
+        return std::unexpected(path_text.error());
+      }
+      return std::unexpected(
+          FormatError("FMT0001", "missing formatter configuration: " +
+                                     *path_text));
     }
   } else {
     const auto abs = fs::absolute(logical_file, ec);
@@ -39,10 +115,19 @@ std::expected<FormatConfiguration, FormatError> ReadFormatConfiguration(
         return std::unexpected(FormatError("FMT0002", ec.message()));
       }
       if (exists) {
-        if (!fs::is_regular_file(candidate, ec) || ec) {
+        const bool is_file = fs::is_regular_file(candidate, ec);
+        if (ec && ec != std::errc::no_such_file_or_directory &&
+            ec != std::errc::not_a_directory) {
+          return std::unexpected(FormatError("FMT0002", ec.message()));
+        }
+        if (!is_file) {
+          const auto path_text = DisplayFormatPath(candidate);
+          if (!path_text) {
+            return std::unexpected(path_text.error());
+          }
           return std::unexpected(FormatError(
               "FMT0001",
-              "formatter configuration is not a file: " + candidate.string()));
+              "formatter configuration is not a file: " + *path_text));
         }
         result.path = candidate;
         break;
@@ -57,20 +142,22 @@ std::expected<FormatConfiguration, FormatError> ReadFormatConfiguration(
   if (result.path.empty()) {
     return result;
   }
+  const auto path_text = DisplayFormatPath(result.path);
+  if (!path_text) {
+    return std::unexpected(path_text.error());
+  }
   // Bounded by the bytes read, not the stat size (a /proc-style file reports
   // 0).
   const auto input = ReadBounded(result.path, 65536);
   if (input.status == BoundedRead::kTooLarge) {
-    return std::unexpected(FormatError("FMT0001",
-                                       "formatter configuration exceeds 64 KiB: " +
-                                           result.path.string()));
+    return std::unexpected(FormatError(
+        "FMT0001", "formatter configuration exceeds 64 KiB: " + *path_text));
   }
   if (input.status != BoundedRead::kOk) {
-    return std::unexpected(FormatError("FMT0001",
-                                       "cannot read formatter configuration: " +
-                                           result.path.string()));
+    return std::unexpected(FormatError(
+        "FMT0001", "cannot read formatter configuration: " + *path_text));
   }
-  auto parsed = TryParseToml(input.text, result.path.string());
+  auto parsed = TryParseToml(input.text, *path_text);
   if (!parsed) {
     return std::unexpected(FormatError(
         "FMT0001", "invalid formatter TOML: " + parsed.error().description));
@@ -79,9 +166,9 @@ std::expected<FormatConfiguration, FormatError> ReadFormatConfiguration(
   for (const auto& [key, value] : table) {
     const std::string name{key.str()};
     auto invalid = [&]() {
-      return std::unexpected(
-          FormatError("FMT0001", "invalid formatter setting '" + name +
-                                     "' in " + result.path.string()));
+      return std::unexpected(FormatError(
+          "FMT0001",
+          "invalid formatter setting '" + name + "' in " + *path_text));
     };
     if (name == "indent_width" || name == "line_width") {
       const auto number = value.value<int64_t>();
@@ -132,9 +219,9 @@ std::expected<FormatConfiguration, FormatError> ReadFormatConfiguration(
                                : *text == "lf" ? FormatOptions::kLf
                                                : FormatOptions::kCrlf;
     } else {
-      return std::unexpected(
-          FormatError("FMT0001", "unknown formatter setting '" + name +
-                                     "' in " + result.path.string()));
+      return std::unexpected(FormatError(
+          "FMT0001",
+          "unknown formatter setting '" + name + "' in " + *path_text));
     }
   }
   return result;

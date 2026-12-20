@@ -141,6 +141,11 @@ void run_stage(crux::Source& source) {
 #else
             const auto formatted = FormatSource(source);
             if (!formatted) {
+                if (formatted.error().code == "FMT0002") {
+                    std::fprintf(stderr, "formatter internal error: %s\n",
+                                 formatted.error().message.c_str());
+                    crash();
+                }
                 for (const auto& diagnostic : source.diagnostics) {
                     if (diagnostic.code == "F0001") {
                         std::fprintf(stderr, "formatter self-check failed: %s\n",

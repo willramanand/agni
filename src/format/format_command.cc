@@ -57,59 +57,6 @@ struct FileEdit {
   bool written = false;
   bool Changed() const { return original != formatted; }
 };
-// Converts a filesystem path to the active narrow encoding without throwing.
-// On Windows, lone UTF-16 surrogates or characters unrepresentable in the ACP
-// fail with FMT0002 instead of throwing std::system_error.
-std::expected<std::string, FormatError> DisplayPath(const fs::path& path) {
-#ifdef _WIN32
-  const std::wstring& wide = path.native();
-  if (wide.empty()) {
-    return std::string();
-  }
-  for (size_t i = 0; i < wide.size(); ++i) {
-    const wchar_t c = wide[i];
-    if (c >= 0xd800 && c <= 0xdbff) {
-      if (i + 1 >= wide.size() || wide[i + 1] < 0xdc00 ||
-          wide[i + 1] > 0xdfff) {
-        return std::unexpected(FormatError(
-            "FMT0002",
-            "No mapping for the Unicode character exists in the target "
-            "multi-byte code page."));
-      }
-      ++i;
-    } else if (c >= 0xdc00 && c <= 0xdfff) {
-      return std::unexpected(FormatError(
-          "FMT0002",
-          "No mapping for the Unicode character exists in the target "
-          "multi-byte code page."));
-    }
-  }
-  const UINT codepage = AreFileApisANSI() ? CP_ACP : CP_OEMCP;
-  BOOL unmapped = FALSE;
-  const int size = WideCharToMultiByte(
-      codepage, WC_NO_BEST_FIT_CHARS, wide.data(),
-      static_cast<int>(wide.size()), nullptr, 0, nullptr, &unmapped);
-  if (size <= 0 || unmapped) {
-    return std::unexpected(FormatError(
-        "FMT0002",
-        "No mapping for the Unicode character exists in the target multi-byte "
-        "code page."));
-  }
-  std::string out(static_cast<size_t>(size), '\0');
-  const int written = WideCharToMultiByte(
-      codepage, WC_NO_BEST_FIT_CHARS, wide.data(),
-      static_cast<int>(wide.size()), out.data(), size, nullptr, &unmapped);
-  if (written <= 0 || unmapped) {
-    return std::unexpected(FormatError(
-        "FMT0002",
-        "No mapping for the Unicode character exists in the target multi-byte "
-        "code page."));
-  }
-  return out;
-#else
-  return path.string();
-#endif
-}
 // Source reads are bounded by the bytes read, not the stat size, which a
 // growing file or a /proc-style file (size 0) understates.
 std::expected<std::string, FormatError> SourceText(const FileEdit& edit) {
@@ -590,10 +537,13 @@ int RunFormatter(int argc, char** argv) {
     }
     auto sources = project::TryDiscoverPackageSources(cwd);
     if (!sources) {
-      return fail(FormatError("FMT0001",
-                              sources.error() +
-                                  "; outside a package, name files, directories "
-                                  "or @FILE lists"));
+      if (sources.error().is_project_error) {
+        return fail(FormatError(
+            "FMT0001", sources.error().message +
+                           "; outside a package, name files, directories "
+                           "or @FILE lists"));
+      }
+      return fail(FormatError("FMT0002", sources.error().message));
     }
     LintResolver policies({}, project::kGeneratedSourceTree);
     for (auto& source : *sources) {
@@ -635,12 +585,17 @@ int RunFormatter(int argc, char** argv) {
       return fail(FormatError("FMT0002", ec.message()));
     }
     edit.logical = abs.lexically_normal();
-    const auto logical_text = DisplayPath(edit.logical);
+    const auto logical_text = DisplayFormatPath(edit.logical);
     if (!logical_text) {
       return fail(logical_text.error());
     }
     if (!stdin_mode) {
-      if (!fs::is_regular_file(edit.logical, ec)) {
+      const bool is_file = fs::is_regular_file(edit.logical, ec);
+      if (ec && ec != std::errc::no_such_file_or_directory &&
+          ec != std::errc::not_a_directory) {
+        return fail(FormatError("FMT0002", ec.message()));
+      }
+      if (!is_file) {
         return fail(
             FormatError("FMT0002", "source is not a file: " + *logical_text));
       }
@@ -663,7 +618,7 @@ int RunFormatter(int argc, char** argv) {
       return fail(configuration.error());
     }
     edit.config = configuration->path;
-    if (const auto config_text = DisplayPath(edit.config); !config_text) {
+    if (const auto config_text = DisplayFormatPath(edit.config); !config_text) {
       return fail(config_text.error());
     }
     if (stdin_mode) {

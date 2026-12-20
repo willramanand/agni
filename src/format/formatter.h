@@ -31,6 +31,8 @@ struct FormatError {
       : code(std::move(code)), message(std::move(message)) {}
   const char* what() const noexcept { return message.c_str(); }
 };
+std::expected<std::string, FormatError> DisplayFormatPath(
+    const std::filesystem::path& path);
 std::expected<FormatConfiguration, FormatError> ReadFormatConfiguration(
     const std::filesystem::path& logical_file,
     const std::filesystem::path& explicit_config = {});
