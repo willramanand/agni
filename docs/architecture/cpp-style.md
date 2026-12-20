@@ -40,8 +40,11 @@ graph and both gates on every pull request and branch push.
   `_test.cc` tests. When a matching header exists, include it before any
   other directive or code. Test executables need no corresponding header.
   Derive the guard from the repository path, e.g. `AGNI_SRC_BASE_INTERNER_H_`.
-  Each pilot header needs a matching implementation or, for a header-only
-  library, a test under the corresponding `tests/` path that includes it first.
+  A matching implementation or test must include its own header first.
+  For headers with neither, the gate follows direct and transitive includes
+  to compiled consumers. It compiles each header alone and runs tidy on an
+  unconditional include under every distinct consumer configuration. An
+  unresolved graph or a header with no compiled consumer fails the check.
   The checker parses it alone with the flags from each owning compile command.
 - Use Google's clang-format profile, two spaces, LF endings and the 80-column
   setting. The gate checks that a second format pass leaves the file unchanged.

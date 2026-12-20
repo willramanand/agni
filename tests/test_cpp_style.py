@@ -185,6 +185,30 @@ class Style(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "no migrated C[+][+] files"):
                 style.check(args, {})
 
+    def test_standalone_header_uses_every_consumer_configuration(self):
+        args = self.pilot()
+        standalone = self.header.with_name("detail.h")
+        body = self.valid.replace("SAMPLE", "DETAIL").replace("Sample", "Detail")
+        standalone.write_bytes(body.encode())
+        self.header.write_bytes(self.valid.replace(
+            "struct Sample {};", '#include "base/detail.h"\n\nstruct Sample {\n  Detail data;\n};'
+        ).encode())
+        commands = self.root / "compile_commands.json"
+        rows = json.loads(commands.read_text(encoding="utf-8"))
+        other = dict(rows[0], arguments=[*rows[0]["arguments"], "-DSECOND_CONFIG"])
+        commands.write_text(json.dumps([*rows, other]), encoding="utf-8")
+        with mock.patch.object(style, "ROOT", self.root), mock.patch.object(style, "Tools", return_value=TOOLS):
+            report = {}
+            style.check(args, report)
+            self.assertEqual(report["standalone"]["src/base/detail.h"], 2)
+            failure = "#ifdef SECOND_CONFIG\nstruct bad_name {};\n#endif\n\nstruct Detail {};"
+            standalone.write_bytes(body.replace("struct Detail {};", failure).encode())
+            with self.assertRaisesRegex(RuntimeError, "bad_name"):
+                style.check(args, {})
+            self.header.write_bytes(self.valid.encode())
+            with self.assertRaisesRegex(RuntimeError, "no compiled consumer"):
+                style.check(args, {})
+
     def test_all_migrated_headers_are_checked(self):
         headers = ("src/platform", "tests/platform", "src/driver", "src/integrations/veyl", "src/package",
                    "tests/driver", "src/cli", "tests/cli", "src/backend/llvm", "tests/backend/llvm")

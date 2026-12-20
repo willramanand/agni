@@ -7,6 +7,7 @@ import re
 import shlex
 import subprocess
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -90,7 +91,8 @@ def validate_paths(files, root):
             relative = header.relative_to(root / "src")
             owner = root / "tests" / relative.with_name(header.stem + "_test.cc")
         if owner not in files:
-            raise RuntimeError(f"{header}: no owning implementation or matching test")
+            owners[header] = None
+            continue
         # A matching include in a disabled branch would leave header
         # diagnostics invisible to tidy. Require it before any directive.
         text = owner.read_text(encoding="utf-8")
@@ -131,18 +133,69 @@ def arguments(row):
         ctypes.windll.kernel32.LocalFree(argv)
 
 
-def check_header(tools, header, row):
-    """Compile the header alone with its owner's definitions, include paths and language options."""
+def header_flags(header, row):
     args = iter(arguments(row)[1:])
     flags = []
     for arg in args:
         if arg == "-o":
             next(args, None)
-        elif arg in ("-include", "-include-pch"):
+        elif arg.startswith(("-include", "/FI", "-FI")):
             raise RuntimeError(f"{header}: forced includes can hide missing prerequisites")
         elif arg != "-c" and Path(arg) != Path(row["file"]):
             flags.append(arg)
+    return flags
+
+
+def check_header(tools, header, row):
+    """Compile the header alone with its owner's definitions, include paths and language options."""
+    flags = header_flags(header, row)
     run([tools.cxx, *flags, "-fsyntax-only", "-x", "c++", str(header)], cwd=row["directory"])
+
+
+def standalone_configurations(owners, commands):
+    """Follow all local includes, even conditional ones. Fail closed on unknown edges."""
+    headers = [path for path, owner in owners.items() if owner is None]
+    if not headers:
+        return {}
+    rows = {}
+    for row in commands:
+        source = Path(row["directory"], row["file"]).resolve()
+        if source.suffix in {".cc", ".cpp"} and source.is_file() and any(
+                source.is_relative_to(ROOT / name) for name in ("src", "tests")):
+            rows.setdefault(source, []).append(row)
+    consumers = check_cpp.include_graph(rows, ROOT)
+    if consumers is None:
+        raise RuntimeError("unresolved includes while finding standalone header consumers")
+    result = {}
+    for header in headers:
+        configs = {}
+        pending = [header]
+        seen = set()
+        while pending:
+            path = pending.pop()
+            if path in seen:
+                continue
+            seen.add(path)
+            pending.extend(consumers.get(path, ()))
+            for row in rows.get(path, ()):
+                key = (row["directory"], tuple(header_flags(header, row)))
+                configs.setdefault(key, row)
+        if not configs:
+            raise RuntimeError(f"{header}: no compiled consumer")
+        result[header] = configs
+    return result
+
+
+def check_standalone(tools, header, configs):
+    # A real translation unit forces the include to be active even when
+    # every normal consumer hides it under a preprocessor condition.
+    with tempfile.TemporaryDirectory(prefix="agni-header-") as directory:
+        probe = Path(directory) / "probe.cc"
+        # The generated probe deliberately has no uses beyond this include.
+        probe.write_bytes(f'#include "{header.as_posix()}"  // IWYU pragma: keep\n'.encode())
+        for (cwd, flags), row in configs.items():
+            check_header(tools, header, row)
+            run([*tools.tidy_command(), str(probe), "--", *flags], cwd=cwd)
 
 
 def check(args, report):
@@ -170,7 +223,13 @@ def check(args, report):
     for path in files:
         check_format(tools, path)
     with check_cpp.compile_database(build, tools.cache, args.config) as (database, commands):
+        configurations = standalone_configurations(owners, commands)
+        report["standalone"] = {path.relative_to(ROOT).as_posix(): len(configs)
+                                for path, configs in configurations.items()}
         for path in files:
+            if path in configurations:
+                check_standalone(tools, path, configurations[path])
+                continue
             owner = owners.get(path, path)
             rows = [row for row in commands if Path(row["directory"], row["file"]).resolve() == owner]
             if not rows:
