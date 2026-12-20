@@ -94,6 +94,7 @@
 #include "sema/body/worker_context.h"
 #include "sema/body/worker_outcome.h"
 #include "sema/check_program.h"
+#include "sema/conformance/InterfaceResolution.hpp"
 #include "sema/conformance/Requirements.hpp"
 #include "sema/conformance/Targets.hpp"
 #include "sema/context.h"
@@ -21343,180 +21344,6 @@ class Phases {
         }
     }
     RequirementMatcher requirements_{program};
-    // An interface reference (`I`, `m::I`, `I<A>`) of an impl or a conformance item: the
-    // interface, its module and unit, and its resolved type arguments (D571).
-    // NOLINTNEXTLINE(bugprone-exception-escape): std::map move allocates on MSVC (Conformance)
-    struct ResolvedInterface {
-        Interface* interface = nullptr;
-        Module* home = nullptr;
-        Unit* owner = nullptr;
-        std::string instance;
-        std::map<std::string, Type> arguments;
-        std::vector<Type> instance_arguments;
-        bool local_argument = false;
-    };
-    // `self_type` yields the implementing type for a defaulted `Rhs = Self` argument (c7).
-    // R5.7b (D840): a conformance's `impl unsafe I` must match I's safety. Implementing an
-    // `unsafe interface` is the unsafe act (its callers trust the contract), so a plain
-    // `impl I` is E0422; `unsafe` on a safe interface is E0102 (D703; Share / Transfer are
-    // E0901 before this, at the written name). Both report and continue: the conformance still
-    // registers, so its uses stay quiet (one diagnostic per mistake).
-    static void check_conformance_safety(Source& source, bool unsafe_marker,
-                                         const Interface& interface, Span span) {
-        if (interface.unsafe_interface == unsafe_marker) {
-            return;
-        }
-        std::string message;
-        if (interface.unsafe_interface) {
-            message = "interface ";
-            message += interface.name;
-            message += " is an unsafe interface; write `impl unsafe ";
-            message += interface.name;
-            message += "` and keep its documented contract";
-        } else {
-            message = "'unsafe' marks only a conformance to an unsafe interface or ";
-            message += "Share / Transfer; interface ";
-            message += interface.name;
-            message += " is safe";
-        }
-        try {
-            source.fail(interface.unsafe_interface ? "E0422" : "E0102", message, span);
-        } catch (const Stop&) { // NOLINT(bugprone-empty-catch): reported; checking goes on
-        }
-    }
-    ResolvedInterface resolve_interface(Unit& unit, const Type& written, Span span,
-                                        const std::function<Type()>& self_type = {}) {
-        auto& module = unit.module;
-        auto& source = *unit.source;
-        const std::string path = written.name;
-        if (written.form != Type::Named) {
-            source.fail("E0102", "an impl names an interface", span);
-        }
-        Module* home = &module;
-        std::string name = path;
-        if (auto dot = path.rfind('.'); dot != std::string::npos) {
-            std::tie(home, name) =
-                ExactMember(program, unit, path.substr(0, dot), path.substr(dot + 1));
-            if (!home) {
-                source.fail("E0102", "unknown interface '" + path + "'", span);
-            }
-        } else if (Module* imported = FindImportedInterface(program, unit, name)) {
-            home = imported;
-        }
-        Interface* interface = nullptr;
-        for (auto& candidate : home->interfaces) {
-            if (candidate.name == name) {
-                interface = &candidate;
-            }
-        }
-        if (!interface && path == "Plain") {
-            // D575: Plain holds exactly when inferred (spec section 15 rule 7).
-            source.fail("E0832",
-                        "'Plain' is inferred from the type's layout and cannot be "
-                        "implemented",
-                        span);
-        }
-        if (!interface) {
-            source.fail("E0102", "unknown interface '" + path + "'", span);
-        }
-        if (interface->poisoned) {
-            throw Poisoned{};
-        }
-        if (const auto info = FindDeprecation(interface->annotations)) {
-            EmitDeprecationWarning(program, unit, source, span, interface->name, *info,
-                                     interface);
-        }
-        if (program.is_lang_item(LangItem::Record, interface)) {
-            source.fail("E0102",
-                        "'meta::Record' is inferred for struct and c struct types and cannot be "
-                        "implemented manually",
-                        span);
-        }
-        if (program.is_lang_item(LangItem::Enum, interface)) {
-            source.fail("E0102",
-                        "'meta::Enum' is inferred for enum types and cannot be implemented "
-                        "manually",
-                        span);
-        }
-        // D571: `impl I<A, B> for T` binds each interface parameter to a resolved type.
-        std::map<std::string, Type> arguments;
-        const std::string instance = home->name + '.' + interface->name;
-        // Resolved types compare structurally, so `I<i32?>` and `I<u8?>` stay apart.
-        std::vector<Type> instance_arguments;
-        bool local_argument = false;
-        const size_t given = written.args ? written.args->size() : 0;
-        // R4c c7: trailing parameters with a default (`Rhs = Self`) may be left out.
-        size_t required = interface->generics.size();
-        while (required > 0 && interface->generics[required - 1].default_type) {
-            --required;
-        }
-        if (given < required || given > interface->generics.size()) {
-            source.fail("E0102",
-                        "interface " + path + " takes " +
-                            std::to_string(interface->generics.size()) + " type argument(s), " +
-                            std::to_string(given) + " given",
-                        span);
-        }
-        for (size_t i = 0; i < given; ++i) {
-            const auto& argument = (*written.args)[i];
-            if (argument.value) {
-                source.fail("E0102", "interface type arguments are types", span);
-            }
-            auto resolved = ResolveType(program, unit, argument.type, span);
-            instance_arguments.push_back(resolved);
-            if (auto s = program.structures->find(resolved.name); s != program.structures->end()) {
-                local_argument = local_argument || s->second->module_name == module.name;
-            }
-            if (auto e = program.enumerations->find(resolved.name);
-                e != program.enumerations->end()) {
-                local_argument = local_argument || e->second->module_name == module.name;
-            }
-            arguments.emplace(interface->generics[i].name, std::move(resolved));
-        }
-        for (size_t i = given; i < interface->generics.size(); ++i) {
-            const auto& fallback = *interface->generics[i].default_type;
-            Type resolved;
-            if (fallback.form == Type::Named && fallback.name == "Self" && !fallback.args) {
-                if (!self_type) {
-                    source.fail("E0102",
-                                "interface " + path + " needs its type argument(s) written here",
-                                span);
-                }
-                resolved = self_type();
-            } else {
-                // A concrete default resolves where the interface is declared.
-                Unit* declaring = &unit;
-                for (auto& u : program.units) {
-                    if (&u->module == home) {
-                        declaring = u.get();
-                    }
-                }
-                resolved = ResolveType(program, *declaring, fallback, span);
-            }
-            instance_arguments.push_back(resolved);
-            arguments.emplace(interface->generics[i].name, std::move(resolved));
-        }
-        if (home != &module && !interface->public_symbol) {
-            source.fail("E0111", "interface '" + path + "' is private to module " + home->name,
-                        span);
-        }
-        Unit* owner = nullptr;
-        for (auto& u : program.units) {
-            if (&u->module == home) {
-                owner = u.get();
-            }
-        }
-        return {interface,
-                home,
-                owner,
-                instance,
-                std::move(arguments),
-                std::move(instance_arguments),
-                local_argument};
-    }
-    // A method meets requirement r of conformance c: parameter count, `unsafe`, every
-    // parameter / result type once Self / Self.Name / interface args are c's, and the
-    // returned borrow's source (spec 11).
     // (interface module.name, target) -> the type argument lists declared in the unit being
     // checked, by its impls and its list conformances alike (one conformance each, E0418).
     std::map<std::pair<std::string, std::string>, std::vector<std::vector<Type>>> declared;
@@ -21541,23 +21368,6 @@ class Phases {
                     "define-associated-type",
                     "Use an owned type or declare a `ref type` in the interface.", name);
             }
-        }
-    }
-    // E0418 across modules: at most one (I, args, T) conformance in the whole program.
-    void claim_conformance(Source& source, const Interface* interface, const std::string& key,
-                           const std::vector<Type>& arguments, const Module& module, Span span,
-                           const std::string& path, const Type& target) {
-        std::string text;
-        for (const auto& a : arguments) {
-            text += display_type(a) + ',';
-        }
-        auto [found, fresh] = program.conformance_homes.emplace(
-            std::tuple<const Interface*, std::string, std::string>{interface, key, text}, &module);
-        if (!fresh && found->second != &module) {
-            source.fail("E0418",
-                        "interface " + path + " is already declared for " + display_type(target) +
-                            " in module " + found->second->name,
-                        span);
         }
     }
     // R4-11 (D1011): an interface const's type, resolved once in the interface's unit (no
@@ -21779,16 +21589,16 @@ class Phases {
             auto& impl = module.statement_records[index];
             recovery_.Check(source, impl, [&] {
                 const std::string path = impl.interface_type.name;
-                auto resolved = resolve_interface(unit, impl.interface_type, impl.interface_span,
+                auto resolved = ResolveInterface(program, unit, impl.interface_type, impl.interface_span,
                                                   [&] { return *impl.resolved_target; });
-                Interface* interface = resolved.interface;
-                check_conformance_safety(source, impl.unsafe_marker, *interface, impl.span);
-                Module* home = resolved.home;
-                Unit* owner = resolved.owner;
-                const std::string& instance = resolved.instance;
-                auto& arguments = resolved.arguments;
-                auto& instance_arguments = resolved.instance_arguments;
-                const bool local_argument = resolved.local_argument;
+                Interface* interface = resolved.m_Interface;
+                CheckConformanceSafety(source, impl.unsafe_marker, *interface, impl.span);
+                Module* home = resolved.m_Home;
+                Unit* owner = resolved.m_Owner;
+                const std::string& instance = resolved.m_Instance;
+                auto& arguments = resolved.m_Arguments;
+                auto& instance_arguments = resolved.m_InstanceArguments;
+                const bool local_argument = resolved.m_LocalArgument;
                 const auto& target = *impl.resolved_target;
                 const bool is_option = target.form == Type::Optional;
                 const bool is_result = target.form == Type::Result;
@@ -21874,7 +21684,7 @@ class Phases {
                                     display_type(target),
                                 impl.span);
                 }
-                claim_conformance(source, interface, key, instance_arguments, module, impl.span,
+                ClaimConformance(program, source, interface, key, instance_arguments, module, impl.span,
                                   path, target);
                 // IS1 A6 slice 3: the conformance_methods args text (check_conformances').
                 std::string arguments_text;
@@ -22383,15 +22193,15 @@ class Phases {
                 continue;
             }
             recovery_.Enter(source, f, [&] {
-                auto resolved = resolve_interface(unit, *f.conformance_qualifier, f.span, [&] {
+                auto resolved = ResolveInterface(program, unit, *f.conformance_qualifier, f.span, [&] {
                     return ResolveConformanceTarget(program, unit, *f.receiver_path, f.span);
                 });
                 std::string arguments;
-                for (const auto& a : resolved.instance_arguments) {
+                for (const auto& a : resolved.m_InstanceArguments) {
                     arguments += display_type(a) + ',';
                 }
                 const auto dot = f.name.rfind('.');
-                qualified[{f.name.substr(0, dot), resolved.interface, arguments,
+                qualified[{f.name.substr(0, dot), resolved.m_Interface, arguments,
                            f.name.substr(dot + 1)}] = &f;
             });
         }
@@ -22441,37 +22251,37 @@ class Phases {
                     if (generics && !generics->empty()) {
                         scope.emplace(program, *generics);
                     }
-                    return resolve_interface(unit, decl.interface_type, decl.interface_span, [&] {
+                    return ResolveInterface(program, unit, decl.interface_type, decl.interface_span, [&] {
                         return ResolveConformanceTarget(program, unit, decl.target, decl.target_span);
                     });
                 }();
                 resolving = false;
-                check_conformance_safety(source, decl.unsafe_marker, *resolved.interface,
+                CheckConformanceSafety(source, decl.unsafe_marker, *resolved.m_Interface,
                                          decl.span);
                 decl.resolved_target = ResolveConformanceTarget(program, unit, decl.target, decl.target_span);
                 const auto& target = *decl.resolved_target;
-                auto& lists = declared[{resolved.instance, target.name.str()}];
-                if (std::ranges::find(lists, resolved.instance_arguments) != lists.end()) {
+                auto& lists = declared[{resolved.m_Instance, target.name.str()}];
+                if (std::ranges::find(lists, resolved.m_InstanceArguments) != lists.end()) {
                     source.fail("E0418",
                                 "interface " + path + " is already declared for " +
                                     display_type(target),
                                 decl.span);
                 }
                 const auto key = ConformanceKey(program, target); // D479: template's name
-                claim_conformance(source, resolved.interface, key, resolved.instance_arguments,
+                ClaimConformance(program, source, resolved.m_Interface, key, resolved.m_InstanceArguments,
                                   module, decl.span, path, target);
-                lists.push_back(resolved.instance_arguments);
-                if (program.conformances.emplace(resolved.interface, key).second &&
+                lists.push_back(resolved.m_InstanceArguments);
+                if (program.conformances.emplace(resolved.m_Interface, key).second &&
                     &unit == program.units[0].get()) {
-                    program.root_conformances.emplace(resolved.interface, key);
+                    program.root_conformances.emplace(resolved.m_Interface, key);
                 }
                 std::string arguments;
-                for (const auto& a : resolved.instance_arguments) {
+                for (const auto& a : resolved.m_InstanceArguments) {
                     arguments += display_type(a) + ',';
                 }
-                register_conditions_for(unit, decl.statement_generics, resolved.interface, key,
+                register_conditions_for(unit, decl.statement_generics, resolved.m_Interface, key,
                                         arguments);
-                RequirementBindings c{resolved.owner, &target, {}, resolved.interface, resolved.arguments};
+                RequirementBindings c{resolved.m_Owner, &target, {}, resolved.m_Interface, resolved.m_Arguments};
                 list.push_back({&decl, std::move(resolved), std::move(c), key, arguments});
             });
             note_failure();
@@ -22488,7 +22298,7 @@ class Phases {
             recovery_.Check(source, d, [&] {
                 std::optional<ResolvedInterface> qualifier;
                 if (d.interface) {
-                    qualifier = resolve_interface(unit, *d.interface, d.span, [&] {
+                    qualifier = ResolveInterface(program, unit, *d.interface, d.span, [&] {
                         return ResolveConformanceTarget(program, unit, d.owner, d.span);
                     });
                 }
@@ -22497,11 +22307,11 @@ class Phases {
                     if (entry.decl->poisoned || entry.decl->target.name != d.owner.name) {
                         continue;
                     }
-                    if (qualifier ? entry.interface.interface == qualifier->interface &&
-                                        entry.interface.instance_arguments ==
-                                            qualifier->instance_arguments
+                    if (qualifier ? entry.interface.m_Interface == qualifier->m_Interface &&
+                                        entry.interface.m_InstanceArguments ==
+                                            qualifier->m_InstanceArguments
                                   : std::ranges::any_of(
-                                        entry.interface.interface->types,
+                                        entry.interface.m_Interface->types,
                                         [&](const auto& a) { return a.name == d.name; })) {
                         found.push_back(&entry);
                     }
@@ -22524,10 +22334,10 @@ class Phases {
                     if (qualifier || found.size() != 2) {
                         return false;
                     }
-                    const Interface* a = found[0]->interface.interface;
-                    const Interface* b = found[1]->interface.interface;
-                    if (found[0]->interface.instance_arguments !=
-                        found[1]->interface.instance_arguments) {
+                    const Interface* a = found[0]->interface.m_Interface;
+                    const Interface* b = found[1]->interface.m_Interface;
+                    if (found[0]->interface.m_InstanceArguments !=
+                        found[1]->interface.m_InstanceArguments) {
                         return false;
                     }
                     return (program.is_lang_item(LangItem::Index, a) &&
@@ -22553,8 +22363,8 @@ class Phases {
                                 d.span);
                 }
                 auto& entry = *found.front();
-                if (!entry.interface.interface->types.empty() &&
-                    !std::ranges::any_of(entry.interface.interface->types,
+                if (!entry.interface.m_Interface->types.empty() &&
+                    !std::ranges::any_of(entry.interface.m_Interface->types,
                                          [&](const auto& a) { return a.name == d.name; })) {
                     source.fail("E0413",
                                 "'" + d.name + "' is not an associated type of " +
@@ -22576,10 +22386,10 @@ class Phases {
                     source.fail("E0101", "duplicate associated type '" + d.name + "'", d.span);
                 }
                 // After the emplace: a refused type still answers `Self.Name` (no cascade).
-                associated_capability_fails(source, *entry.interface.interface, d.name, *d.resolved,
+                associated_capability_fails(source, *entry.interface.m_Interface, d.name, *d.resolved,
                                             d.span);
-                pending_associated_bounds.push_back({&unit, entry.interface.owner,
-                                                     entry.interface.interface, d.name, *d.resolved,
+                pending_associated_bounds.push_back({&unit, entry.interface.m_Owner,
+                                                     entry.interface.m_Interface, d.name, *d.resolved,
                                                      d.span});
             });
             if (d.poisoned) {
@@ -22592,12 +22402,12 @@ class Phases {
                 continue;
             }
             recovery_.Check(source, decl, [&] {
-                const Interface& interface = *entry.interface.interface;
+                const Interface& interface = *entry.interface.m_Interface;
                 const auto& target = *decl.resolved_target;
                 const std::string path = decl.interface_type.name;
                 auto requirement_site = [&](Diagnostic d, Span span, const char* what) {
-                    if (entry.interface.owner) {
-                        d.related.push_back({entry.interface.owner->source->locate(span), what});
+                    if (entry.interface.m_Owner) {
+                        d.related.push_back({entry.interface.m_Owner->source->locate(span), what});
                     }
                     source.fail(std::move(d));
                 };
@@ -22624,7 +22434,7 @@ class Phases {
                             r.span, "associated type declared here");
                     }
                 }
-                check_associated_consts(unit, entry.interface.owner, interface,
+                check_associated_consts(unit, entry.interface.m_Owner, interface,
                                         decl.target.name.str(), entry.key,
                                         display_type(target) + " impl " + path, decl.span);
                 // Keyed by the template for a generic target (project_associated maps it).
@@ -22676,15 +22486,15 @@ class Phases {
                         for (const auto& other : list) {
                             if (&other == &entry || other.decl->poisoned ||
                                 other.decl->target.name != decl.target.name ||
-                                !other.interface.interface) {
+                                !other.interface.m_Interface) {
                                 continue;
                             }
                             if (qualified.contains({decl.target.name.str(),
-                                                    other.interface.interface, other.arguments,
+                                                    other.interface.m_Interface, other.arguments,
                                                     r.name})) {
                                 continue;
                             }
-                            for (const auto& o : other.interface.interface->requirements) {
+                            for (const auto& o : other.interface.m_Interface->requirements) {
                                 if (o.name == r.name && o.default_template) {
                                     source.fail(
                                         "E0416",
@@ -22702,7 +22512,7 @@ class Phases {
                                                  decl.target.name.str() + '.' + r.name;
                         f = synthesize_default_method(
                             unit, interface, r, target, decl.target.name.str(), link, decl.span,
-                            exposed, owner_generics, entry.interface.instance_arguments,
+                            exposed, owner_generics, entry.interface.m_InstanceArguments,
                             entry.c.m_Types);
                         if (auto st_it = program.structures->find(entry.key);
                             st_it != program.structures->end()) {
@@ -22755,10 +22565,10 @@ class Phases {
                                 break;
                             }
                             if (&other == &entry || other.decl->target.name != decl.target.name ||
-                                !other.interface.interface) {
+                                !other.interface.m_Interface) {
                                 continue;
                             }
-                            for (const auto& o : other.interface.interface->requirements) {
+                            for (const auto& o : other.interface.m_Interface->requirements) {
                                 if (o.name == r.name) {
                                     source.fail(
                                         "E0416",
