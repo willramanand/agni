@@ -5,15 +5,15 @@
 #include <vector>
 
 #include "diagnostics/Recovery.hpp"
-#include "model/annotation.h"
-#include "model/ast.h"
-#include "model/declarations.h"
-#include "model/display.h"
-#include "model/type.h"
-#include "model/wide_constant.h"
-#include "model/wide_decimal.h"
+#include "model/Annotation.hpp"
+#include "model/Ast.hpp"
+#include "model/Declarations.hpp"
+#include "model/Display.hpp"
+#include "model/Type.hpp"
+#include "model/WideConstant.hpp"
+#include "model/WideDecimal.hpp"
 #include "source/SourceFile.hpp"
-#include "syntax/selection.h"
+#include "syntax/Selection.hpp"
 
 namespace Agni {
 

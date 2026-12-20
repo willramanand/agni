@@ -12,15 +12,15 @@
 #include "import_insertion.hpp"
 #include "diagnostics/Recovery.hpp"
 #include "language/LangItems.hpp"
-#include "model/ast.h"
-#include "model/program.h"
-#include "model/type.h"
-#include "model/unit.h"
+#include "model/Ast.hpp"
+#include "model/Program.hpp"
+#include "model/Type.hpp"
+#include "model/Unit.hpp"
 #include "sema/body/worker_context.h"
 #include "sema/context.h"
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"
-#include "syntax/path_spans.h"
+#include "syntax/PathSpans.hpp"
 
 namespace Agni {
 

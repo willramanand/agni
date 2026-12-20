@@ -3,10 +3,10 @@
 // only the open document's unit (units[0]) of its previous analysis's program; every unit it
 // imports stays loaded and checked. The rules here decide when that equals a full analysis; any
 // doubt runs the full analysis instead, with the reason recorded.
-#include "model/module.h"
-#include "model/program.h"
+#include "model/Module.hpp"
+#include "model/Program.hpp"
 #include "source/PackagePlan.hpp"
-#include "modules/source_provider.h"
+#include "modules/SourceProvider.hpp"
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"
 #include "target.hpp"

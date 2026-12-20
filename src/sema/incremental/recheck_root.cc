@@ -8,11 +8,11 @@
 #include <unordered_set>
 #include <vector>
 
-#include "analysis/recheck.h"
-#include "model/declarations.h"
-#include "model/function.h"
-#include "model/program.h"
-#include "model/unit.h"
+#include "analysis/Recheck.hpp"
+#include "model/Declarations.hpp"
+#include "model/Function.hpp"
+#include "model/Program.hpp"
+#include "model/Unit.hpp"
 
 namespace Agni {
 

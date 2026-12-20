@@ -15,7 +15,7 @@
 #include "noop.hpp"
 #include "support/json_escape/JsonEscape.hpp"
 #include "source/SourceFile.hpp"
-#include "syntax/annotations.h"
+#include "syntax/Annotations.hpp"
 #include "target.hpp"
 
 namespace Agni {

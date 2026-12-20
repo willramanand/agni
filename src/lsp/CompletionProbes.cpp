@@ -1,6 +1,6 @@
 #include "lsp/CompletionInternal.hpp"
 
-#include "analysis/resolution_index.h"
+#include "analysis/ResolutionIndex.hpp"
 #include "lsp/text_scan.h"
 #include "sema/name_lookup.h"
 

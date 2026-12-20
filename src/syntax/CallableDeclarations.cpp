@@ -5,18 +5,18 @@
 #include <utility>
 #include <vector>
 
-#include "model/annotation.h"
-#include "model/ast.h"
-#include "model/declarations.h"
-#include "model/function.h"
-#include "model/generic_param.h"
-#include "model/module.h"
-#include "model/type.h"
+#include "model/Annotation.hpp"
+#include "model/Ast.hpp"
+#include "model/Declarations.hpp"
+#include "model/Function.hpp"
+#include "model/GenericParam.hpp"
+#include "model/Module.hpp"
+#include "model/Type.hpp"
 #include "source/Span.hpp"
-#include "syntax/annotations.h"
-#include "syntax/literals.h"
-#include "syntax/parser_internal.h"
-#include "syntax/token.h"
+#include "syntax/Annotations.hpp"
+#include "syntax/Literals.hpp"
+#include "syntax/ParserInternal.hpp"
+#include "syntax/Token.hpp"
 #include "target.hpp"
 
 namespace Agni::syntax_internal {

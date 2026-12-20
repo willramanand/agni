@@ -7,7 +7,7 @@
 #include <string_view>
 #include <vector>
 
-#include "model/ast.h"
+#include "model/Ast.hpp"
 #include "source/Span.hpp"
 
 namespace Agni {

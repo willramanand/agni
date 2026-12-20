@@ -1,7 +1,7 @@
 #include "sema/capability/FormulaGraph.hpp"
 
 #include "language/Capabilities.hpp"
-#include "model/type.h"
+#include "model/Type.hpp"
 
 #include <array>
 #include <cstddef>

@@ -18,7 +18,7 @@
 #include <utility>
 #include <vector>
 
-#include "analysis/resolution_index.h"
+#include "analysis/ResolutionIndex.hpp"
 #include "language/LangItems.hpp"
 #include "lsp/bounds.h"
 #include "lsp/documents.h"
@@ -27,7 +27,7 @@
 #include "lsp/protocol.h"
 #include "lsp/server.h"
 #include "lsp/text_scan.h"
-#include "model/ast.h"
+#include "model/Ast.hpp"
 #include "protocol/Json.hpp"
 #include "sema/reflection.h"
 

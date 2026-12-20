@@ -7,8 +7,8 @@
 #include <string>
 #include <vector>
 
-#include "model/program.h"
-#include "model/unit.h"
+#include "model/Program.hpp"
+#include "model/Unit.hpp"
 
 namespace Agni {
 

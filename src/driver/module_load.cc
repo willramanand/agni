@@ -18,16 +18,16 @@
 #include "driver/module_session.h"
 #include "driver/snapshot_plan.h"
 #include "driver/warm_recheck.h"
-#include "model/body_summaries.h"
-#include "model/declarations.h"
-#include "model/module.h"
-#include "model/program.h"
+#include "model/BodySummaries.hpp"
+#include "model/Declarations.hpp"
+#include "model/Module.hpp"
+#include "model/Program.hpp"
 #include "noop.hpp"
 #include "progress.hpp"
 #include "source/SourceFile.hpp"
 #include "stage_timer.hpp"
-#include "syntax/lexer.h"
-#include "syntax/parser.h"
+#include "syntax/Lexer.hpp"
+#include "syntax/Parser.hpp"
 
 namespace Agni {
 void AppendTestImports(const FilePlan& file_plan, Module& module) {

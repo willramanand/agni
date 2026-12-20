@@ -1,8 +1,8 @@
 #pragma once
 
 #include "diagnostics/Diagnostic.hpp"
-#include "model/program.h"
-#include "model/type.h"
+#include "model/Program.hpp"
+#include "model/Type.hpp"
 #include "source/SourceFile.hpp"
 
 #include <ostream>

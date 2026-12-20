@@ -4,9 +4,9 @@
 #include <optional>
 #include <string>
 
-#include "model/module.h"
-#include "model/program.h"
-#include "model/unit.h"
+#include "model/Module.hpp"
+#include "model/Program.hpp"
+#include "model/Unit.hpp"
 
 namespace Agni {
 

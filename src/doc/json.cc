@@ -16,13 +16,13 @@
 #include "doc/doc_comment.h"
 #include "doc/model.h"
 #include "doc/source_texts.h"
-#include "model/program.h"
-#include "model/qualified_member.h"
-#include "model/unit.h"
+#include "model/Program.hpp"
+#include "model/QualifiedMember.hpp"
+#include "model/Unit.hpp"
 #include "support/json_escape/JsonEscape.hpp"
 #include "source/PackagePlan.hpp"
 #include "source/Span.hpp"
-#include "syntax/selection.h"
+#include "syntax/Selection.hpp"
 
 namespace Agni::doc {
 namespace {

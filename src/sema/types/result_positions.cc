@@ -7,10 +7,10 @@
 #include <utility>
 
 #include "diagnostics/Recovery.hpp"
-#include "model/program.h"
-#include "model/type.h"
-#include "model/type_facts.h"
-#include "model/type_name.h"
+#include "model/Program.hpp"
+#include "model/Type.hpp"
+#include "model/TypeFacts.hpp"
+#include "model/TypeName.hpp"
 #include "sema/body/worker_context.h"
 #include "sema/types/facts.h"
 #include "source/SourceFile.hpp"

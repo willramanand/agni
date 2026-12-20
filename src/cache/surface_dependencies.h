@@ -12,7 +12,7 @@
 #include <vector>
 
 #include "base/Digest.hpp"
-#include "model/surface_hash.h"
+#include "model/SurfaceHash.hpp"
 
 namespace Agni {
 

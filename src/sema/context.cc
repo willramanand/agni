@@ -4,7 +4,7 @@
 #include <string>
 
 #include "diagnostic_render.hpp"
-#include "model/program.h"
+#include "model/Program.hpp"
 #include "source/SourceFile.hpp"
 
 namespace Agni {

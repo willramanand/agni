@@ -3,7 +3,7 @@
 #include <algorithm>
 
 #include "lint/SourceIndex.hpp"
-#include "model/ast.h"
+#include "model/Ast.hpp"
 #include "source/SourceFile.hpp"
 
 namespace Agni {

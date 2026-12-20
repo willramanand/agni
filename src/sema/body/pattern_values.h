@@ -1,8 +1,8 @@
 #ifndef AGNI_SRC_SEMA_BODY_PATTERN_VALUES_H_
 #define AGNI_SRC_SEMA_BODY_PATTERN_VALUES_H_
 
-#include "model/ast.h"
-#include "model/wide_constant.h"
+#include "model/Ast.hpp"
+#include "model/WideConstant.hpp"
 
 namespace Agni {
 

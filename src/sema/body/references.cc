@@ -5,9 +5,9 @@
 #include <string>
 #include <utility>
 
-#include "analysis/resolution_index.h"
-#include "model/program.h"
-#include "model/unit.h"
+#include "analysis/ResolutionIndex.hpp"
+#include "model/Program.hpp"
+#include "model/Unit.hpp"
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"
 

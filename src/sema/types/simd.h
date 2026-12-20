@@ -6,7 +6,7 @@
 #include <string>
 #include <utility>
 
-#include "model/wide_constant.h"
+#include "model/WideConstant.hpp"
 #include "source/Span.hpp"
 
 namespace Agni {

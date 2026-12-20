@@ -62,11 +62,11 @@ def enforce(owners, edges, allowed):
                         f"analysis may only use the neutral stage timer: {source} -> {dep}")
             if group == "partition" and target == "transform":
                 require((source, dep) == ("src/partition/async_instance.cc",
-                                          "src/transform/async_transform.h"),
+                                          "src/transform/AsyncTransform.hpp"),
                         f"specialization may not schedule this transform: {source} -> {dep}")
             if group == "partition" and target == "borrow":
                 require((source, dep) == ("src/partition/instance_recheck.cc",
-                                          "src/borrow/check.h"),
+                                          "src/borrow/Check.hpp"),
                         f"specialization may not schedule this borrow check: {source} -> {dep}")
             require(group == target or target in allowed[group],
                     f"{source} ({group}) may not include {dep} ({target})")

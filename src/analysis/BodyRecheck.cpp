@@ -1,4 +1,4 @@
-#include "analysis/recheck.h"
+#include "analysis/Recheck.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -11,20 +11,20 @@
 #include <utility>
 #include <vector>
 
-#include "borrow/check.h"
+#include "borrow/Check.hpp"
 #include "diagnostics/Diagnostic.hpp"
 #include "diagnostics/ItemPaths.hpp"
 #include "diagnostics/Recovery.hpp"
-#include "model/arena.h"
-#include "model/ast.h"
-#include "model/declarations.h"
-#include "model/function.h"
-#include "model/interface.h"
-#include "model/module.h"
-#include "model/program.h"
-#include "model/type.h"
-#include "model/type_facts.h"
-#include "model/unit.h"
+#include "model/Arena.hpp"
+#include "model/Ast.hpp"
+#include "model/Declarations.hpp"
+#include "model/Function.hpp"
+#include "model/Interface.hpp"
+#include "model/Module.hpp"
+#include "model/Program.hpp"
+#include "model/Type.hpp"
+#include "model/TypeFacts.hpp"
+#include "model/Unit.hpp"
 #include "sema/incremental/CheckDirtyBodies.hpp"
 #include "sema/incremental/stage_bodies.h"
 #include "source/SourceFile.hpp"

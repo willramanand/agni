@@ -6,8 +6,8 @@
 
 #include "checked_module.h"
 #include "diagnostics/Recovery.hpp"
-#include "model/program.h"
-#include "model/unit.h"
+#include "model/Program.hpp"
+#include "model/Unit.hpp"
 #include "sema/check_program.h"
 namespace Agni {
 namespace {

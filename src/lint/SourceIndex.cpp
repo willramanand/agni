@@ -4,8 +4,8 @@
 #include <cctype>
 
 #include "source/SourceFile.hpp"
-#include "syntax/lexer.h"
-#include "syntax/token.h"
+#include "syntax/Lexer.hpp"
+#include "syntax/Token.hpp"
 
 namespace Agni {
 namespace {

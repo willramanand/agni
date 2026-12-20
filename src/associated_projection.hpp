@@ -1,8 +1,8 @@
 #pragma once
 
-#include "model/declarations.h"
-#include "model/generic_param.h"
-#include "model/type.h"
+#include "model/Declarations.hpp"
+#include "model/GenericParam.hpp"
+#include "model/Type.hpp"
 
 #include <optional>
 #include <string>

@@ -9,8 +9,8 @@
 #include "cache/snapshot/syntax_codec.h"
 #include "language/BuiltinRoles.hpp"
 #include "language/LangItems.hpp"
-#include "model/function.h"
-#include "model/type.h"
+#include "model/Function.hpp"
+#include "model/Type.hpp"
 
 namespace Agni::syntax_codec_internal {
 

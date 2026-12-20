@@ -8,7 +8,7 @@
 #include "daemon.hpp"
 #include "daemon/daemon_cache.h"
 #include "diagnostics/Diagnostic.hpp"
-#include "model/program.h"
+#include "model/Program.hpp"
 
 namespace {
 std::unique_ptr<Agni::WarmProgramEntry> Entry(std::string key,

@@ -5,19 +5,19 @@
 // a `$state` word plus a value field (and a drop flag when it needs cleanup) per local symbol.
 #include "sema/async/AsyncInternal.hpp"
 #include "sema/types/FrameLayout.hpp"
-#include "transform/async_transform.h"
+#include "transform/AsyncTransform.hpp"
 
 #include "base/Cancellation.hpp"
 #include "base/OriginWork.hpp"
 #include "diagnostics/Diagnostic.hpp"
 #include "diagnostics/Recovery.hpp"
-#include "model/arena.h"
-#include "model/ast.h"
-#include "model/clone.h"
-#include "model/declarations.h"
-#include "model/function.h"
-#include "model/program.h"
-#include "model/unit.h"
+#include "model/Arena.hpp"
+#include "model/Ast.hpp"
+#include "model/Clone.hpp"
+#include "model/Declarations.hpp"
+#include "model/Function.hpp"
+#include "model/Program.hpp"
+#include "model/Unit.hpp"
 #include "source/SourceFile.hpp"
 
 #include <algorithm>

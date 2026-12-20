@@ -7,16 +7,16 @@
 #include <string_view>
 #include <vector>
 
-#include "analysis/recheck.h"
+#include "analysis/Recheck.hpp"
 #include "base/Hash.hpp"
-#include "model/interface.h"
-#include "model/program.h"
-#include "model/surface_hash.h"
-#include "model/unit.h"
+#include "model/Interface.hpp"
+#include "model/Program.hpp"
+#include "model/SurfaceHash.hpp"
+#include "model/Unit.hpp"
 #include "sema/check_program.h"
 #include "source/SourceFile.hpp"
-#include "syntax/lexer.h"
-#include "syntax/parser.h"
+#include "syntax/Lexer.hpp"
+#include "syntax/Parser.hpp"
 
 namespace Agni {
 namespace {

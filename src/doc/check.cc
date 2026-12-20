@@ -15,14 +15,14 @@
 
 #include "doc/doc_comment.h"
 #include "doc/model.h"
-#include "model/declarations.h"
-#include "model/function.h"
-#include "model/generic_param.h"
-#include "model/program.h"
-#include "model/type.h"
-#include "model/unit.h"
+#include "model/Declarations.hpp"
+#include "model/Function.hpp"
+#include "model/GenericParam.hpp"
+#include "model/Program.hpp"
+#include "model/Type.hpp"
+#include "model/Unit.hpp"
 #include "source/Span.hpp"
-#include "syntax/lexer.h"
+#include "syntax/Lexer.hpp"
 
 namespace Agni::doc {
 namespace {

@@ -5,7 +5,7 @@
 
 #include "diagnostics/Diagnostic.hpp"
 #include "diagnostics/Recovery.hpp"
-#include "model/generic_param.h"
+#include "model/GenericParam.hpp"
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"
 

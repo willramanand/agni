@@ -2,18 +2,18 @@
 #define AGNI_SRC_LSP_DOCUMENTS_H_
 
 // Documents and analysis.
-#include "analysis/resolution_index.h"
+#include "analysis/ResolutionIndex.hpp"
 #include "analysis_session.hpp"
-#include "borrow/facts.h"
+#include "borrow/Facts.hpp"
 #include "lsp/interval_index.h"
 #include "lsp/positions.h"
 #include "lsp/project_navigation.h"
-#include "model/program.h"
-#include "modules/source_provider.h"
+#include "model/Program.hpp"
+#include "modules/SourceProvider.hpp"
 #include "protocol/Json.hpp"
 #include "source/PackagePlan.hpp"
 #include "source/PackageSpelling.hpp"
-#include "syntax/layout.h"
+#include "syntax/Layout.hpp"
 
 namespace Agni::lsp {
 // Every open document's text as an immutable snapshot (D212): an analysis on

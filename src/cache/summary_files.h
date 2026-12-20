@@ -6,8 +6,8 @@
 #include <optional>
 
 #include "base/Digest.hpp"
-#include "model/body_summary.h"
-#include "model/summary_stale.h"
+#include "model/BodySummary.hpp"
+#include "model/SummaryStale.hpp"
 
 namespace Agni {
 

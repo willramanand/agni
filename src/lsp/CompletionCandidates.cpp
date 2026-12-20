@@ -1,19 +1,19 @@
 #include "lsp/CompletionInternal.hpp"
 
-#include "analysis/resolution.h"
-#include "analysis/resolution_index.h"
+#include "analysis/Resolution.hpp"
+#include "analysis/ResolutionIndex.hpp"
 #include "language/LangItems.hpp"
 #include "lsp/docs.h"
 #include "memory_ops.hpp"
-#include "model/declarations.h"
-#include "model/display.h"
-#include "model/function.h"
-#include "model/program.h"
-#include "model/type.h"
-#include "model/unit.h"
+#include "model/Declarations.hpp"
+#include "model/Display.hpp"
+#include "model/Function.hpp"
+#include "model/Program.hpp"
+#include "model/Type.hpp"
+#include "model/Unit.hpp"
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"
-#include "syntax/path_spans.h"
+#include "syntax/PathSpans.hpp"
 
 #include <algorithm>
 #include <array>

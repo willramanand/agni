@@ -5,7 +5,7 @@
 #include "base/Digest.hpp"
 #include "cache/snapshot/SyntaxWriterInternal.hpp"
 #include "cache/snapshot/syntax_codec.h"
-#include "model/module.h"
+#include "model/Module.hpp"
 
 namespace Agni {
 

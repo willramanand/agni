@@ -21,8 +21,8 @@
 #include "protocol/Json.hpp"
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"
-#include "syntax/lexer.h"
-#include "syntax/token.h"
+#include "syntax/Lexer.hpp"
+#include "syntax/Token.hpp"
 
 namespace Agni::project {
 namespace fs = std::filesystem;

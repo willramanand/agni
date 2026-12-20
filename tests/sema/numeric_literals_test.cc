@@ -7,8 +7,8 @@
 
 #include "checked_module.h"
 #include "diagnostics/Diagnostic.hpp"
-#include "model/unit.h"
-#include "model/wide_constant.h"
+#include "model/Unit.hpp"
+#include "model/WideConstant.hpp"
 #include "source/SourceFile.hpp"
 
 namespace Agni {

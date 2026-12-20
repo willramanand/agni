@@ -9,8 +9,8 @@
 #include <unordered_map>
 #include <vector>
 
-#include "model/ast.h"
-#include "model/type.h"
+#include "model/Ast.hpp"
+#include "model/Type.hpp"
 #include "sema/body/binding_scopes.h"
 #include "source/Span.hpp"
 

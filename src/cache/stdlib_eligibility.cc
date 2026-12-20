@@ -2,8 +2,8 @@
 
 #include <cstddef>
 
-#include "model/program.h"
-#include "model/unit.h"
+#include "model/Program.hpp"
+#include "model/Unit.hpp"
 #include "partition/partition.h"
 
 namespace Agni {

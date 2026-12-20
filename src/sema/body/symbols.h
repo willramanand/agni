@@ -7,8 +7,8 @@
 #include <unordered_map>
 #include <unordered_set>
 
-#include "analysis/resolution_index.h"
-#include "model/wide_constant.h"
+#include "analysis/ResolutionIndex.hpp"
+#include "model/WideConstant.hpp"
 #include "source/Span.hpp"
 
 namespace Agni {

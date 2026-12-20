@@ -4,7 +4,7 @@
 #include <cstdint>
 
 #include "language/LangItems.hpp"
-#include "model/traits.h"
+#include "model/Traits.hpp"
 
 namespace Agni::syntax_codec_internal {
 

@@ -8,10 +8,10 @@
 #include <vector>
 
 #include "diagnostics/Recovery.hpp"
-#include "model/ast.h"
-#include "model/function.h"
-#include "model/generic_param.h"
-#include "model/type.h"
+#include "model/Ast.hpp"
+#include "model/Function.hpp"
+#include "model/GenericParam.hpp"
+#include "model/Type.hpp"
 #include "sema/associated_types.h"
 #include "sema/generics/parameters.h"
 #include "sema/instance_types.h"

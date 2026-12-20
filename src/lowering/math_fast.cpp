@@ -7,9 +7,9 @@
 // are the Cephes single-precision ones (Moshier, public domain via netlib), with Cody-Waite
 // reductions; the documented error bounds live in stdlib/std/math/fast.agni.
 #include "lowering/backend.hpp"
-#include "model/ast.h"
-#include "model/type.h"
-#include "model/wide_constant.h"
+#include "model/Ast.hpp"
+#include "model/Type.hpp"
+#include "model/WideConstant.hpp"
 
 #include <cstdint>
 #include <functional>

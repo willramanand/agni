@@ -8,8 +8,8 @@
 #include <utility>
 
 #include "diagnostics/Recovery.hpp"
-#include "model/program.h"
-#include "model/unit.h"
+#include "model/Program.hpp"
+#include "model/Unit.hpp"
 #include "sema/body/instance_request.h"
 #include "source/SourceFile.hpp"
 

@@ -1,5 +1,5 @@
 #include "lowering/backend.hpp"
-#include "model/type.h"
+#include "model/Type.hpp"
 #include "source/Span.hpp"
 
 #include <algorithm>

@@ -7,12 +7,12 @@
 #include <unordered_set>
 #include <vector>
 
-#include "model/borrow_traits.h"
-#include "model/declarations.h"
-#include "model/display.h"
-#include "model/generic_param.h"
-#include "model/program.h"
-#include "model/type.h"
+#include "model/BorrowTraits.hpp"
+#include "model/Declarations.hpp"
+#include "model/Display.hpp"
+#include "model/GenericParam.hpp"
+#include "model/Program.hpp"
+#include "model/Type.hpp"
 
 namespace Agni {
 

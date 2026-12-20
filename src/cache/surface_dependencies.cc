@@ -18,7 +18,7 @@
 #include "base/Hash.hpp"
 #include "cache/files.h"
 #include "cache/record_fields.h"
-#include "model/surface_hash.h"
+#include "model/SurfaceHash.hpp"
 #include "platform/Files.hpp"
 
 namespace Agni {

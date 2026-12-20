@@ -4,9 +4,9 @@
 #include <algorithm>
 #include <cstdint>
 
-#include "model/return_move.h"
-#include "model/storage_layout.h"
-#include "model/type.h"
+#include "model/ReturnMove.hpp"
+#include "model/StorageLayout.hpp"
+#include "model/Type.hpp"
 
 namespace Agni {
 

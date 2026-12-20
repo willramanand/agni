@@ -1,8 +1,8 @@
 #include "sema/types/enum_backing.h"
 
-#include "model/declarations.h"
-#include "model/program.h"
-#include "model/type.h"
+#include "model/Declarations.hpp"
+#include "model/Program.hpp"
+#include "model/Type.hpp"
 
 namespace Agni {
 

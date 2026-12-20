@@ -4,12 +4,12 @@
 #include <string>
 
 #include "diagnostic_rules.hpp"
-#include "model/declarations.h"
-#include "model/display.h"
-#include "model/module.h"
-#include "model/program.h"
-#include "model/type.h"
-#include "model/unit.h"
+#include "model/Declarations.hpp"
+#include "model/Display.hpp"
+#include "model/Module.hpp"
+#include "model/Program.hpp"
+#include "model/Type.hpp"
+#include "model/Unit.hpp"
 #include "sema/body/symbols.h"
 #include "sema/generics/instance_borrows.h"
 #include "sema/passes/c_signatures.h"

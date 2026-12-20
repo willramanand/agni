@@ -8,14 +8,14 @@
 #include <utility>
 #include <vector>
 
-#include "model/declarations.h"
-#include "model/function.h"
-#include "model/generic_param.h"
-#include "model/module.h"
-#include "model/program.h"
-#include "model/qualified_member.h"
-#include "model/type.h"
-#include "model/unit.h"
+#include "model/Declarations.hpp"
+#include "model/Function.hpp"
+#include "model/GenericParam.hpp"
+#include "model/Module.hpp"
+#include "model/Program.hpp"
+#include "model/QualifiedMember.hpp"
+#include "model/Type.hpp"
+#include "model/Unit.hpp"
 #include "sema/member_lookup.h"
 #include "sema/passes/declaration_recovery.h"
 #include "sema/passes/marker_declarations.h"

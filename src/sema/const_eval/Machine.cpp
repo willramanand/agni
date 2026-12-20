@@ -1,6 +1,6 @@
 #include "sema/const_eval/Internal.hpp"
 
-#include "model/type_identity.h"
+#include "model/TypeIdentity.hpp"
 #include "sema/reflection.h"
 
 #include <algorithm>

@@ -3,7 +3,7 @@
 
 #include <string>
 
-#include "analysis/resolution_index.h"
+#include "analysis/ResolutionIndex.hpp"
 #include "lsp/documents.h"
 
 namespace Agni::lsp {

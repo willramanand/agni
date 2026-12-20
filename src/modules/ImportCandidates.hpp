@@ -4,7 +4,7 @@
 #include <string>
 #include <vector>
 
-#include "modules/candidate.h"
+#include "modules/Candidate.hpp"
 
 namespace Agni
 {

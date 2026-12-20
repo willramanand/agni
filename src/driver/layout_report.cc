@@ -5,12 +5,12 @@
 #include <string>
 
 #include "ir/data_layout.h"
-#include "model/declarations.h"
-#include "model/module.h"
-#include "model/program.h"
-#include "model/type.h"
-#include "model/type_name.h"
-#include "model/unit.h"
+#include "model/Declarations.hpp"
+#include "model/Module.hpp"
+#include "model/Program.hpp"
+#include "model/Type.hpp"
+#include "model/TypeName.hpp"
+#include "model/Unit.hpp"
 #include "support/json_escape/JsonEscape.hpp"
 
 namespace Agni {

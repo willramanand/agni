@@ -7,8 +7,8 @@
 #include <string>
 #include <string_view>
 
-#include "model/type.h"
-#include "model/type_name.h"
+#include "model/Type.hpp"
+#include "model/TypeName.hpp"
 
 namespace Agni {
 

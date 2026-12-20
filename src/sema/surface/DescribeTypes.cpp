@@ -6,14 +6,14 @@
 #include <string>
 #include <vector>
 
-#include "model/ast.h"
-#include "model/declarations.h"
-#include "model/display.h"
-#include "model/function.h"
-#include "model/generic_param.h"
-#include "model/projection.h"
-#include "model/type.h"
-#include "model/wide_constant.h"
+#include "model/Ast.hpp"
+#include "model/Declarations.hpp"
+#include "model/Display.hpp"
+#include "model/Function.hpp"
+#include "model/GenericParam.hpp"
+#include "model/Projection.hpp"
+#include "model/Type.hpp"
+#include "model/WideConstant.hpp"
 #include "support/Fingerprint.hpp"
 
 namespace Agni {

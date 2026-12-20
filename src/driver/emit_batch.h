@@ -5,7 +5,7 @@
 #include <optional>
 
 #include "base/Digest.hpp"
-#include "model/summary_stale.h"
+#include "model/SummaryStale.hpp"
 #include "progress.hpp"
 
 namespace Agni {

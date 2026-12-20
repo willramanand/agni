@@ -10,9 +10,9 @@
 #include "checked_module.h"
 #include "diagnostics/Diagnostic.hpp"
 #include "diagnostics/Recovery.hpp"
-#include "model/function.h"
-#include "model/generic_param.h"
-#include "model/type.h"
+#include "model/Function.hpp"
+#include "model/GenericParam.hpp"
+#include "model/Type.hpp"
 #include "sema/body/closure_borrows.h"
 #include "source/SourceFile.hpp"
 

@@ -16,9 +16,9 @@
 #include "base/StringHash.hpp"
 #include "cache/snapshot/format.h"
 #include "language/LangItems.hpp"
-#include "model/traits.h"
-#include "model/type_name.h"
-#include "model/wide_constant.h"
+#include "model/Traits.hpp"
+#include "model/TypeName.hpp"
+#include "model/WideConstant.hpp"
 #include "source/Span.hpp"
 
 namespace Agni::snapshot_internal {

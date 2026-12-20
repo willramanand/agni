@@ -3,18 +3,18 @@
 #include <iostream>
 #include <memory>
 
-#include "model/arena.h"
-#include "model/body_effects.h"
-#include "model/body_summaries.h"
-#include "model/body_summary.h"
-#include "model/function.h"
-#include "model/program.h"
-#include "model/summary_stale.h"
-#include "model/unit.h"
+#include "model/Arena.hpp"
+#include "model/BodyEffects.hpp"
+#include "model/BodySummaries.hpp"
+#include "model/BodySummary.hpp"
+#include "model/Function.hpp"
+#include "model/Program.hpp"
+#include "model/SummaryStale.hpp"
+#include "model/Unit.hpp"
 #include "source/BodySkips.hpp"
 #include "source/SourceFile.hpp"
-#include "syntax/lexer.h"
-#include "syntax/parser.h"
+#include "syntax/Lexer.hpp"
+#include "syntax/Parser.hpp"
 
 namespace {
 bool CheckEffectCommit() {

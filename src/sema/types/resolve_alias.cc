@@ -8,12 +8,12 @@
 
 #include "base/DepthLimits.hpp"
 #include "diagnostics/Recovery.hpp"
-#include "model/declarations.h"
-#include "model/generic_param.h"
-#include "model/module.h"
-#include "model/program.h"
-#include "model/type.h"
-#include "model/unit.h"
+#include "model/Declarations.hpp"
+#include "model/GenericParam.hpp"
+#include "model/Module.hpp"
+#include "model/Program.hpp"
+#include "model/Type.hpp"
+#include "model/Unit.hpp"
 #include "sema/body/worker_context.h"
 #include "sema/generics/type_parameters.h"
 #include "sema/member_lookup.h"
@@ -23,7 +23,7 @@
 #include "sema/types/result_positions.h"
 #include "sema/types/type_limits.h"
 #include "source/SourceFile.hpp"
-#include "syntax/annotations.h"
+#include "syntax/Annotations.hpp"
 
 namespace Agni {
 

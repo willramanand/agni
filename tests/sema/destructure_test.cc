@@ -5,16 +5,16 @@
 #include <memory>
 #include <string>
 
-#include "analysis/resolution_index.h"
+#include "analysis/ResolutionIndex.hpp"
 #include "checked_module.h"
 #include "diagnostics/Diagnostic.hpp"
 #include "diagnostics/Recovery.hpp"
-#include "model/arena.h"
-#include "model/ast.h"
-#include "model/declarations.h"
-#include "model/program.h"
-#include "model/type.h"
-#include "model/unit.h"
+#include "model/Arena.hpp"
+#include "model/Ast.hpp"
+#include "model/Declarations.hpp"
+#include "model/Program.hpp"
+#include "model/Type.hpp"
+#include "model/Unit.hpp"
 #include "sema/body/binding_scopes.h"
 #include "sema/body/linear_use.h"
 #include "sema/body/local_types.h"

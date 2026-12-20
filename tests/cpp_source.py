@@ -18,7 +18,7 @@ def borrow_sources(root):
     paths = source_paths(root)
     drivers = [p for p in paths if p.relative_to(root).as_posix() in
                ("borrowing.cpp", "borrowing.cc", "borrow/check_borrows.cpp", "borrow/check_borrows.cc",
-                "analysis/borrow_pass.cc")]
+                "analysis/BorrowPass.cpp")]
     if len(drivers) != 1:
         raise AssertionError(f"Expected one borrow implementation, got {drivers}")
     return [p for p in paths if p == drivers[0] or p.relative_to(root).parts[0] == "borrow"]
@@ -29,7 +29,7 @@ def parser_sources(root):
     paths = source_paths(root)
     names = [p.relative_to(root).as_posix() for p in paths]
     drivers = [name for name in names if name in
-               ("parser.cpp", "parser.cc", "syntax/parser.cpp", "syntax/parser.cc")]
+               ("parser.cpp", "parser.cc", "syntax/parser.cpp", "syntax/Parser.cpp")]
     if len(drivers) != 1:
         raise AssertionError(f"Expected one parser implementation, got {drivers}")
     return [name for name in names if name == drivers[0] or name.startswith("syntax/")]

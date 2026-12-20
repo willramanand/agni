@@ -7,11 +7,11 @@
 #include <vector>
 
 #include "diagnostics/Recovery.hpp"
-#include "model/declarations.h"
-#include "model/function.h"
-#include "model/generic_param.h"
-#include "model/program.h"
-#include "model/type.h"
+#include "model/Declarations.hpp"
+#include "model/Function.hpp"
+#include "model/GenericParam.hpp"
+#include "model/Program.hpp"
+#include "model/Type.hpp"
 #include "sema/generics/parameter_lookup.h"
 #include "sema/types/construction.h"
 

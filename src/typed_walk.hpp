@@ -1,7 +1,7 @@
 #pragma once
 
-#include "model/ast.h"
-#include "model/type.h"
+#include "model/Ast.hpp"
+#include "model/Type.hpp"
 #include "source/Span.hpp"
 
 // The checker and reachability analysis both inspect checked bodies, including

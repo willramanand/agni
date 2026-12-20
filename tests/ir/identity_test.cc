@@ -5,10 +5,10 @@
 #include <string_view>
 #include <utility>
 
-#include "model/link_name.h"
-#include "model/program.h"
-#include "model/type.h"
-#include "model/type_identity.h"
+#include "model/LinkName.hpp"
+#include "model/Program.hpp"
+#include "model/Type.hpp"
+#include "model/TypeIdentity.hpp"
 #include "target.hpp"
 
 namespace {

@@ -8,10 +8,10 @@
 #include <stdexcept>
 #include <vector>
 
-#include "model/arena.h"
-#include "model/module.h"
-#include "model/program.h"
-#include "model/unit.h"
+#include "model/Arena.hpp"
+#include "model/Module.hpp"
+#include "model/Program.hpp"
+#include "model/Unit.hpp"
 #include "sema/passes/prepare.h"
 #include "source/SourceFile.hpp"
 

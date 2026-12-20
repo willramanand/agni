@@ -10,8 +10,8 @@
 
 #include "driver/file_export.h"
 #include "driver/file_request.h"
-#include "model/program.h"
-#include "model/unit.h"
+#include "model/Program.hpp"
+#include "model/Unit.hpp"
 #include "platform/Files.hpp"
 #include "source/PackagePlan.hpp"
 #include "source/SourceFile.hpp"

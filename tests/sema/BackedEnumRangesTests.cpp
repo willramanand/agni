@@ -8,7 +8,7 @@
 #include "checked_module.h"
 #include "diagnostics/Diagnostic.hpp"
 #include "diagnostics/Recovery.hpp"
-#include "model/program.h"
+#include "model/Program.hpp"
 #include "sema/check_program.h"
 #include "source/SourceFile.hpp"
 

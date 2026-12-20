@@ -1,7 +1,7 @@
 #include "sema/async/AsyncInternal.hpp"
 
-#include "model/ast.h"
-#include "model/type.h"
+#include "model/Ast.hpp"
+#include "model/Type.hpp"
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"
 

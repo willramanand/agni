@@ -4,7 +4,7 @@
 #include <cstdint>
 
 #include "cache/snapshot/binary.h"
-#include "model/ast.h"
+#include "model/Ast.hpp"
 
 namespace Agni::snapshot_internal {
 

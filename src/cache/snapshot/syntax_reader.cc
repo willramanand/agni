@@ -7,8 +7,8 @@
 #include "base/Digest.hpp"
 #include "cache/snapshot/SyntaxReaderInternal.hpp"
 #include "cache/snapshot/syntax_codec.h"
-#include "model/arena.h"
-#include "model/module.h"
+#include "model/Arena.hpp"
+#include "model/Module.hpp"
 
 namespace Agni {
 

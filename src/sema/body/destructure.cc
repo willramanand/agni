@@ -7,15 +7,15 @@
 #include <utility>
 #include <vector>
 
-#include "analysis/resolution.h"
+#include "analysis/Resolution.hpp"
 #include "diagnostic_rules.hpp"
 #include "diagnostics/Recovery.hpp"
-#include "model/ast.h"
-#include "model/declarations.h"
-#include "model/display.h"
-#include "model/program.h"
-#include "model/type.h"
-#include "model/unit.h"
+#include "model/Ast.hpp"
+#include "model/Declarations.hpp"
+#include "model/Display.hpp"
+#include "model/Program.hpp"
+#include "model/Type.hpp"
+#include "model/Unit.hpp"
 #include "sema/body/linear_use.h"
 #include "sema/body/local_types.h"
 #include "sema/body/references.h"

@@ -16,11 +16,11 @@
 #include "lsp/documents.h"
 #include "lsp/server.h"
 #include "lsp/text_scan.h"
-#include "model/type.h"
+#include "model/Type.hpp"
 #include "sema/name_lookup.h"
 #include "source/Span.hpp"
-#include "syntax/lexer.h"
-#include "syntax/token.h"
+#include "syntax/Lexer.hpp"
+#include "syntax/Token.hpp"
 
 namespace Agni::lsp {
 namespace {

@@ -19,11 +19,11 @@
 #include "base/Hash.hpp"
 #include "cache/digest_bytes.h"
 #include "cache/summary_limits.h"
-#include "model/body_effects.h"
-#include "model/body_summary.h"
-#include "model/function.h"
-#include "model/summary_stale.h"
-#include "model/surface_hash.h"
+#include "model/BodyEffects.hpp"
+#include "model/BodySummary.hpp"
+#include "model/Function.hpp"
+#include "model/SummaryStale.hpp"
+#include "model/SurfaceHash.hpp"
 
 namespace Agni {
 

@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-#include "model/body_summaries.h"
+#include "model/BodySummaries.hpp"
 
 namespace Agni {
 struct FileRequest;

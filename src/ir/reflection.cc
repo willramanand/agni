@@ -14,12 +14,12 @@
 #include "ir/checked_shape.h"
 #include "ir/record_layout.h"
 #include "ir/type_shape.h"
-#include "model/annotation.h"
-#include "model/declarations.h"
-#include "model/display.h"
-#include "model/program.h"
-#include "model/type.h"
-#include "model/type_name.h"
+#include "model/Annotation.hpp"
+#include "model/Declarations.hpp"
+#include "model/Display.hpp"
+#include "model/Program.hpp"
+#include "model/Type.hpp"
+#include "model/TypeName.hpp"
 #include "target.hpp"
 
 namespace Agni {

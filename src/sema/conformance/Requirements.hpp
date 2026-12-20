@@ -5,7 +5,7 @@
 #include <string>
 #include <utility>
 
-#include "model/type.h"
+#include "model/Type.hpp"
 #include "sema/passes/declaration_recovery.h"
 #include "sema/passes/signatures.h"
 #include "source/Span.hpp"

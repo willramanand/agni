@@ -1,0 +1,16 @@
+#pragma once
+
+#include <cstdint>
+#include <utility>
+
+namespace Agni {
+
+struct Program;
+struct Type;
+
+// Stable 128-bit identities returned by std::reflect, high word first.
+std::pair<uint64_t, uint64_t> ReflectTypeId(const Type& type);
+std::pair<uint64_t, uint64_t> ReflectLayoutId(const Program& program,
+                                              const Type& type);
+
+}  // namespace Agni

@@ -7,7 +7,7 @@
 #include <vector>
 
 #include "source/Span.hpp"
-#include "syntax/annotations.h"
+#include "syntax/Annotations.hpp"
 
 namespace Agni {
 

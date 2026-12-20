@@ -2,9 +2,9 @@
 
 #include <utility>
 
-#include "model/declarations.h"
-#include "model/program.h"
-#include "model/unit.h"
+#include "model/Declarations.hpp"
+#include "model/Program.hpp"
+#include "model/Unit.hpp"
 #include "sema/associated_types.h"
 #include "sema/generics/instance_bounds.h"
 #include "sema/passes/declaration_recovery.h"

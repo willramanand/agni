@@ -1,8 +1,8 @@
 #include "lowering/api/error_traces.h"
 #include "lowering/backend.hpp"
-#include "model/ast.h"
-#include "model/link_name.h"
-#include "model/type.h"
+#include "model/Ast.hpp"
+#include "model/LinkName.hpp"
+#include "model/Type.hpp"
 
 #include <cstddef>
 #include <cstdint>

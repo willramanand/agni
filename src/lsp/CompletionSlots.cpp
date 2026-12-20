@@ -1,15 +1,15 @@
 #include "lsp/CompletionInternal.hpp"
 
-#include "analysis/resolution.h"
+#include "analysis/Resolution.hpp"
 #include "lsp/docs.h"
 #include "lsp/documents.h"
 #include "lsp/text_scan.h"
-#include "model/declarations.h"
-#include "model/program.h"
-#include "model/unit.h"
+#include "model/Declarations.hpp"
+#include "model/Program.hpp"
+#include "model/Unit.hpp"
 #include "sema/name_lookup.h"
 #include "source/SourceFile.hpp"
-#include "syntax/annotations.h"
+#include "syntax/Annotations.hpp"
 
 #include <algorithm>
 #include <cstddef>

@@ -45,14 +45,14 @@ class SourceTests(unittest.TestCase):
         old = self.write("parser.cpp", "Module parse() {}")
         self.assertEqual(parser_sources(self.root), ["parser.cpp"])
         self.write("syntax/nested/expressions.cc", "diagnostic_rules::unsafe_use")
-        self.write("syntax/parser_internal.h", "class Parser {};")
+        self.write("syntax/ParserInternal.hpp", "class Parser {};")
         old.unlink()
         with self.assertRaises(AssertionError):
             parser_sources(self.root)
-        self.write("syntax/parser.cc", "Module parse() {}")
+        self.write("syntax/Parser.cpp", "Module parse() {}")
         self.write("tools/parser.cc", "Module parse() {}")
         self.assertCountEqual(parser_sources(self.root), [
-            "syntax/parser.cc", "syntax/nested/expressions.cc", "syntax/parser_internal.h"])
+            "syntax/Parser.cpp", "syntax/nested/expressions.cc", "syntax/ParserInternal.hpp"])
         self.write("parser.cpp", "Module parse() {}")
         with self.assertRaises(AssertionError):
             parser_sources(self.root)

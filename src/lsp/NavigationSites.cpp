@@ -8,16 +8,16 @@
 #include <utility>
 #include <vector>
 
-#include "analysis/resolution.h"
+#include "analysis/Resolution.hpp"
 #include "lsp/documents.h"
 #include "lsp/server.h"
 #include "lsp/systems.h"
-#include "model/ast.h"
-#include "model/declarations.h"
+#include "model/Ast.hpp"
+#include "model/Declarations.hpp"
 #include "source/Span.hpp"
-#include "syntax/lexer.h"
-#include "syntax/literals.h"
-#include "syntax/token.h"
+#include "syntax/Lexer.hpp"
+#include "syntax/Literals.hpp"
+#include "syntax/Token.hpp"
 
 namespace Agni::lsp {
 namespace {

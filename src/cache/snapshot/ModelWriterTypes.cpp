@@ -4,10 +4,10 @@
 #include <vector>
 
 #include "cache/snapshot/binary.h"
-#include "model/annotation.h"
-#include "model/generic_param.h"
-#include "model/store_plan.h"
-#include "model/type.h"
+#include "model/Annotation.hpp"
+#include "model/GenericParam.hpp"
+#include "model/StorePlan.hpp"
+#include "model/Type.hpp"
 
 namespace Agni::snapshot_internal {
 

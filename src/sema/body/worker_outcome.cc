@@ -5,12 +5,12 @@
 #include <memory>
 #include <utility>
 
-#include "model/ast.h"
-#include "model/clone.h"
-#include "model/declarations.h"
-#include "model/function.h"
-#include "model/program.h"
-#include "model/unit.h"
+#include "model/Ast.hpp"
+#include "model/Clone.hpp"
+#include "model/Declarations.hpp"
+#include "model/Function.hpp"
+#include "model/Program.hpp"
+#include "model/Unit.hpp"
 
 namespace Agni {
 

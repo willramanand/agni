@@ -3,7 +3,7 @@
 // none, a later identifier `module` (`s.module::x`) must not be taken as the declaration
 // (import_insertion put the new import mid-body).
 #include "source/Span.hpp"
-#include "syntax/path_spans.h"
+#include "syntax/PathSpans.hpp"
 
 #include <cstdio>
 #include <exception>

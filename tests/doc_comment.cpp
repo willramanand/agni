@@ -6,13 +6,13 @@
 #include "doc/editor.h"
 #include "doc/model.h"
 #include "lsp/docs.h"
-#include "model/module.h"
+#include "model/Module.hpp"
 #include "platform/Environment.hpp"
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"
-#include "syntax/lexer.h"
-#include "syntax/parser.h"
-#include "syntax/trivia.h"
+#include "syntax/Lexer.hpp"
+#include "syntax/Parser.hpp"
+#include "syntax/Trivia.hpp"
 
 #include <algorithm>
 #include <chrono>

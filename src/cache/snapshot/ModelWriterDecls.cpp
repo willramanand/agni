@@ -9,7 +9,7 @@
 #include "cache/snapshot/binary.h"
 #include "cache/snapshot/pointer_lookup.h"
 #include "language/Capabilities.hpp"
-#include "model/declarations.h"
+#include "model/Declarations.hpp"
 
 namespace Agni::snapshot_internal {
 

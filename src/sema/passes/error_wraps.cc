@@ -3,9 +3,9 @@
 #include <cstddef>
 #include <vector>
 
-#include "model/declarations.h"
-#include "model/display.h"
-#include "model/type.h"
+#include "model/Declarations.hpp"
+#include "model/Display.hpp"
+#include "model/Type.hpp"
 #include "source/SourceFile.hpp"
 
 namespace Agni {

@@ -6,11 +6,11 @@
 #include <utility>
 #include <vector>
 
-#include "model/declarations.h"
-#include "model/function.h"
-#include "model/program.h"
-#include "model/type.h"
-#include "model/unit.h"
+#include "model/Declarations.hpp"
+#include "model/Function.hpp"
+#include "model/Program.hpp"
+#include "model/Type.hpp"
+#include "model/Unit.hpp"
 #include "partition/partition.h"
 #include "partition/reachability.h"
 #include "source/SourceFile.hpp"

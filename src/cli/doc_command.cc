@@ -18,7 +18,7 @@
 #include <unistd.h>
 #endif
 
-#include "borrow/check.h"
+#include "borrow/Check.hpp"
 #include "cli/compiler_inputs.h"
 #include "cli/compiler_transport.h"
 #include "cli/project_build.h"
@@ -26,17 +26,17 @@
 #include "cli/project_report.h"
 #include "diagnostics/Recovery.hpp"
 #include "doc/check.h"
-#include "model/module.h"
-#include "modules/load.h"
+#include "model/Module.hpp"
+#include "modules/Load.hpp"
 #include "modules/SourcePlan.hpp"
 #include "package/features.h"
 #include "platform/Files.hpp"
 #include "platform/Subprocess.hpp"
 #include "sema/check_program.h"
 #include "source/SourceFile.hpp"
-#include "syntax/lexer.h"
-#include "syntax/parser.h"
-#include "syntax/token.h"
+#include "syntax/Lexer.hpp"
+#include "syntax/Parser.hpp"
+#include "syntax/Token.hpp"
 #include "target.hpp"
 
 namespace Agni::cli {

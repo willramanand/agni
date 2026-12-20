@@ -6,8 +6,8 @@
 
 #include "diagnostic_rules.hpp"
 #include "diagnostics/Recovery.hpp"
-#include "model/ast.h"
-#include "model/type.h"
+#include "model/Ast.hpp"
+#include "model/Type.hpp"
 #include "sema/generics/parameters.h"
 #include "sema/linear.h"
 #include "source/Span.hpp"

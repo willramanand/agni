@@ -26,10 +26,10 @@
 #include <vector>
 
 #include "base/Digest.hpp"
-#include "model/body_summary.h"
-#include "model/function.h"
-#include "model/summary_stale.h"
-#include "model/surface_hash.h"
+#include "model/BodySummary.hpp"
+#include "model/Function.hpp"
+#include "model/SummaryStale.hpp"
+#include "model/SurfaceHash.hpp"
 #include "source/SourceFile.hpp"
 
 namespace Agni {

@@ -3,7 +3,7 @@
 #include <expected>
 
 #include "ffi/c_header.h"
-#include "model/summary_stale.h"
+#include "model/SummaryStale.hpp"
 namespace Agni {
 struct FileSession;
 struct FilePlan;

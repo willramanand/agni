@@ -6,8 +6,8 @@
 #include <string>
 #include <string_view>
 
-#include "model/ast.h"
-#include "model/wide_constant.h"
+#include "model/Ast.hpp"
+#include "model/WideConstant.hpp"
 #include "sema/types/resolve.h"
 #include "source/Span.hpp"
 

@@ -4,7 +4,7 @@
 #include <utility>
 #include <vector>
 
-#include "model/type.h"
+#include "model/Type.hpp"
 #include "sema/passes/declaration_recovery.h"
 #include "source/Span.hpp"
 

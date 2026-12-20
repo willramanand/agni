@@ -6,7 +6,7 @@
 #include "ir/text_sink.h"
 #include "lowering/api/lower.h"
 #include "lowering/api/options.h"
-#include "model/program.h"
+#include "model/Program.hpp"
 #include "target.hpp"
 
 namespace Agni

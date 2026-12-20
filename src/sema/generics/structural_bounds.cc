@@ -5,8 +5,8 @@
 
 #include "diagnostics/Recovery.hpp"
 #include "language/Capabilities.hpp"
-#include "model/generic_param.h"
-#include "model/type.h"
+#include "model/GenericParam.hpp"
+#include "model/Type.hpp"
 #include "sema/generics/parameters.h"
 #include "source/SourceFile.hpp"
 

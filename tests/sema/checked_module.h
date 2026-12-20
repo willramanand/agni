@@ -7,13 +7,13 @@
 #include <string_view>
 
 #include "diagnostics/Recovery.hpp"
-#include "model/ast.h"
-#include "model/program.h"
-#include "model/unit.h"
+#include "model/Ast.hpp"
+#include "model/Program.hpp"
+#include "model/Unit.hpp"
 #include "sema/check_program.h"
 #include "source/SourceFile.hpp"
-#include "syntax/lexer.h"
-#include "syntax/parser.h"
+#include "syntax/Lexer.hpp"
+#include "syntax/Parser.hpp"
 
 namespace Agni {
 

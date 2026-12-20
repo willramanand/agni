@@ -5,9 +5,9 @@
 #include <type_traits>
 
 #include "checked_module.h"
-#include "model/function.h"
-#include "model/traits.h"
-#include "model/type.h"
+#include "model/Function.hpp"
+#include "model/Traits.hpp"
+#include "model/Type.hpp"
 #include "sema/body/binding_scopes.h"
 #include "sema/body/function_context.h"
 #include "sema/body/worker_context.h"

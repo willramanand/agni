@@ -12,7 +12,7 @@
 #include "cache/snapshot/package_store.h"
 #include "cache/snapshot/snapshot_store.h"
 #include "cache/stdlib_cache.h"
-#include "model/surface_hash.h"
+#include "model/SurfaceHash.hpp"
 namespace Agni {
 struct FilePlan;
 struct FileRequest;

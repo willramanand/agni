@@ -9,16 +9,16 @@
 #include <unordered_set>
 #include <vector>
 
-#include "borrow/cfg.h"
-#include "borrow/pinning.h"
+#include "borrow/Cfg.hpp"
+#include "borrow/Pinning.hpp"
 #include "diagnostic_rules.hpp"
-#include "model/annotation.h"
-#include "model/ast.h"
-#include "model/declarations.h"
-#include "model/function.h"
-#include "model/generic_param.h"
-#include "model/program.h"
-#include "model/type.h"
+#include "model/Annotation.hpp"
+#include "model/Ast.hpp"
+#include "model/Declarations.hpp"
+#include "model/Function.hpp"
+#include "model/GenericParam.hpp"
+#include "model/Program.hpp"
+#include "model/Type.hpp"
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"
 

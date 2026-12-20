@@ -7,8 +7,8 @@
 
 #include "checked_module.h"
 #include "diagnostics/Diagnostic.hpp"
-#include "model/program.h"
-#include "model/unit.h"
+#include "model/Program.hpp"
+#include "model/Unit.hpp"
 #include "sema/body/worker_outcome.h"
 #include "source/SourceFile.hpp"
 namespace Agni {

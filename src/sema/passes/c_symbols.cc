@@ -7,12 +7,12 @@
 #include <vector>
 
 #include "diagnostics/Recovery.hpp"
-#include "model/annotation.h"
-#include "model/declarations.h"
-#include "model/function.h"
-#include "model/module.h"
-#include "model/type.h"
-#include "model/unit.h"
+#include "model/Annotation.hpp"
+#include "model/Declarations.hpp"
+#include "model/Function.hpp"
+#include "model/Module.hpp"
+#include "model/Type.hpp"
+#include "model/Unit.hpp"
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"
 #include "target.hpp"

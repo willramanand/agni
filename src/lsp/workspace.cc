@@ -15,22 +15,22 @@
 #include <utility>
 #include <vector>
 
-#include "analysis/resolution.h"
-#include "analysis/resolution_index.h"
+#include "analysis/Resolution.hpp"
+#include "analysis/ResolutionIndex.hpp"
 #include "base/Cancellation.hpp"
 #include "diagnostics/Recovery.hpp"
 #include "lsp/documents.h"
 #include "lsp/internal/project_context.h"
 #include "lsp/positions.h"
-#include "model/declarations.h"
-#include "model/module.h"
-#include "modules/load.h"
+#include "model/Declarations.hpp"
+#include "model/Module.hpp"
+#include "modules/Load.hpp"
 #include "platform/Files.hpp"
 #include "sema/check_program.h"
 #include "source/PackageSpelling.hpp"
 #include "source/SourceLimits.hpp"
 #include "source/Span.hpp"
-#include "syntax/path_spans.h"
+#include "syntax/PathSpans.hpp"
 #include "target.hpp"
 
 namespace Agni::lsp {

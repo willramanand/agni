@@ -7,18 +7,18 @@
 #include <string>
 #include <vector>
 
-#include "model/ast.h"
-#include "model/declarations.h"
-#include "model/display.h"
-#include "model/module.h"
-#include "model/program.h"
-#include "model/type.h"
-#include "model/unit.h"
+#include "model/Ast.hpp"
+#include "model/Declarations.hpp"
+#include "model/Display.hpp"
+#include "model/Module.hpp"
+#include "model/Program.hpp"
+#include "model/Type.hpp"
+#include "model/Unit.hpp"
 #include "sema/member_lookup.h"
 #include "sema/passes/declaration_recovery.h"
 #include "sema/passes/units.h"
 #include "source/SourceFile.hpp"
-#include "syntax/annotations.h"
+#include "syntax/Annotations.hpp"
 
 namespace Agni
 {

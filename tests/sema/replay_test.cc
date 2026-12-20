@@ -6,11 +6,11 @@
 #include <vector>
 
 #include "checked_module.h"
-#include "model/body_effects.h"
-#include "model/body_summaries.h"
-#include "model/body_summary.h"
-#include "model/program.h"
-#include "model/unit.h"
+#include "model/BodyEffects.hpp"
+#include "model/BodySummaries.hpp"
+#include "model/BodySummary.hpp"
+#include "model/Program.hpp"
+#include "model/Unit.hpp"
 #include "sema/check_program.h"
 
 namespace Agni {

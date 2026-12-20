@@ -80,7 +80,7 @@ target_compile_options(agni-summary-retry-tests PRIVATE -Wall -Wextra -Wconversi
 add_test(NAME summary-retry COMMAND agni-summary-retry-tests)
 set_tests_properties(summary-retry PROPERTIES LABELS fast)
 
-add_executable(agni-model-tests tests/model/model_lifetime_test.cc)
+add_executable(agni-model-tests tests/model/ModelLifetimeTests.cpp)
 target_link_libraries(agni-model-tests PRIVATE crux_frontend)
 target_compile_options(agni-model-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 add_test(NAME model-lifetime COMMAND agni-model-tests)
@@ -105,7 +105,7 @@ set_tests_properties(digest-equality PROPERTIES LABELS fast)
 
 add_executable(agni-cache-record-tests
   tests/platform/FileStatTests.cpp
-  tests/model/surface_hash_test.cc
+  tests/model/SurfaceHashTests.cpp
   tests/source/InputProbeTests.cpp)
 target_include_directories(agni-cache-record-tests PRIVATE src)
 set_target_properties(agni-cache-record-tests PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
@@ -161,10 +161,10 @@ target_link_libraries(agni-json-tests PRIVATE agni_protocol)
 add_test(NAME protocol-json COMMAND agni-json-tests)
 set_tests_properties(protocol-json PROPERTIES LABELS fast)
 
-add_executable(crux-type-tests tests/syntax/type_parser_test.cc src/source/SourceFile.cpp src/syntax/literals.cc src/support/Fingerprint.cpp src/source/ShippedStd.cpp src/diagnostics/Report.cpp src/diagnostics/Recovery.cpp src/modules/package_spelling.cc src/source/PackageSpelling.cpp src/model/type.cc src/model/wide_constant.cc src/diagnostic_render.cpp src/diagnostic_index.cpp src/progress.cpp src/syntax/parser.cc src/syntax/parser_cursor.cc src/syntax/annotation_parser.cc src/syntax/declarations.cc src/syntax/TypeDeclarations.cpp src/syntax/CallableDeclarations.cpp src/syntax/types.cc src/syntax/expressions.cc src/syntax/MatchPatterns.cpp src/syntax/PrimaryExpressions.cpp src/syntax/statements.cc src/syntax/lexer.cc src/syntax/entry.cc src/syntax/annotations.cc src/target.cpp src/syntax/selection.cc)
-target_sources(crux-type-tests PRIVATE tests/syntax/parser_test.cc
-  src/syntax/path_spans.cc tests/syntax/path_spans_test.cc
-  tests/syntax/annotations_test.cc tests/base/DepthLimitsTests.cpp)
+add_executable(crux-type-tests tests/syntax/TypeParserTests.cpp src/source/SourceFile.cpp src/syntax/Literals.cpp src/support/Fingerprint.cpp src/source/ShippedStd.cpp src/diagnostics/Report.cpp src/diagnostics/Recovery.cpp src/modules/PackageSpelling.cpp src/source/PackageSpelling.cpp src/model/Type.cpp src/model/WideConstant.cpp src/diagnostic_render.cpp src/diagnostic_index.cpp src/progress.cpp src/syntax/Parser.cpp src/syntax/ParserCursor.cpp src/syntax/AnnotationParser.cpp src/syntax/Declarations.cpp src/syntax/TypeDeclarations.cpp src/syntax/CallableDeclarations.cpp src/syntax/Types.cpp src/syntax/Expressions.cpp src/syntax/MatchPatterns.cpp src/syntax/PrimaryExpressions.cpp src/syntax/Statements.cpp src/syntax/Lexer.cpp src/syntax/Entry.cpp src/syntax/Annotations.cpp src/target.cpp src/syntax/Selection.cpp)
+target_sources(crux-type-tests PRIVATE tests/syntax/ParserTests.cpp
+  src/syntax/PathSpans.cpp tests/syntax/PathSpansTests.cpp
+  tests/syntax/AnnotationsTests.cpp tests/base/DepthLimitsTests.cpp)
 target_include_directories(crux-type-tests PRIVATE src "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(crux-type-tests PRIVATE agni_abi agni_protocol agni_diagnostic_options agni_base agni_platform Threads::Threads
   agni_ast_arena agni_stack agni_cache_hash)
@@ -212,7 +212,7 @@ add_executable(crux-utf8-tests tests/utf8.cpp)
 target_include_directories(crux-utf8-tests PRIVATE src)
 target_compile_options(crux-utf8-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 add_test(NAME utf8-core COMMAND crux-utf8-tests)
-add_executable(crux-borrow-regions-tests tests/borrow/sparse_test.cc)
+add_executable(crux-borrow-regions-tests tests/borrow/SparseTests.cpp)
 target_include_directories(crux-borrow-regions-tests PRIVATE src)
 target_compile_options(crux-borrow-regions-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 add_test(NAME borrow-regions COMMAND crux-borrow-regions-tests)
@@ -230,7 +230,7 @@ target_include_directories(crux-utf8-probe PRIVATE src)
 target_compile_options(crux-utf8-probe PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 add_test(NAME utf8-oracle COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_utf8.py" "$<TARGET_FILE:crux-utf8-probe>" "${CMAKE_CURRENT_BINARY_DIR}/test-utf8-work")
 # S1 slice 1 (history.md#crux-fmt-s1): Agni formatter lexer (tools/fmt-cx) vs the C++ token stream.
-add_executable(crux-lex-probe tests/syntax/lex_probe_test.cc)
+add_executable(crux-lex-probe tests/syntax/LexProbeTests.cpp)
 target_link_libraries(crux-lex-probe PRIVATE crux_frontend)
 target_compile_options(crux-lex-probe PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 add_test(NAME fmt-cx-lexer COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_fmt_cx.py" "$<TARGET_FILE:agni>" "$<TARGET_FILE:crux-lex-probe>" "${CMAKE_CURRENT_BINARY_DIR}/test-fmt-cx-work")
@@ -740,7 +740,7 @@ set_target_properties(agni-program-tables-tests PROPERTIES CXX_STANDARD 23 CXX_S
 target_compile_options(agni-program-tables-tests PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
 add_test(NAME snapshot-program-tables COMMAND agni-program-tables-tests)
 
-add_executable(agni-module-load-tests tests/modules/load_test.cc)
+add_executable(agni-module-load-tests tests/modules/LoadTests.cpp)
 target_link_libraries(agni-module-load-tests PRIVATE crux_frontend crux_noop)
 target_compile_options(agni-module-load-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 add_test(NAME module-load COMMAND agni-module-load-tests)

@@ -6,15 +6,15 @@
 #include <utility>
 #include <vector>
 
-#include "model/arena.h"
-#include "model/ast.h"
+#include "model/Arena.hpp"
+#include "model/Ast.hpp"
 #include "source/Span.hpp"
-#include "syntax/identifier.h"
-#include "syntax/layout.h"
-#include "syntax/lexer_internal.h"
-#include "syntax/literals.h"
-#include "syntax/parser_internal.h"
-#include "syntax/token.h"
+#include "syntax/Identifier.hpp"
+#include "syntax/Layout.hpp"
+#include "syntax/LexerInternal.hpp"
+#include "syntax/Literals.hpp"
+#include "syntax/ParserInternal.hpp"
+#include "syntax/Token.hpp"
 
 namespace Agni::syntax_internal {
 

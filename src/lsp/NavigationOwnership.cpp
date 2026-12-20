@@ -10,17 +10,17 @@
 #include <utility>
 #include <vector>
 
-#include "analysis/resolution.h"
-#include "analysis/resolution_index.h"
+#include "analysis/Resolution.hpp"
+#include "analysis/ResolutionIndex.hpp"
 #include "doc/model.h"
 #include "lsp/documents.h"
-#include "model/ast.h"
-#include "model/declarations.h"
-#include "model/display.h"
-#include "model/type.h"
+#include "model/Ast.hpp"
+#include "model/Declarations.hpp"
+#include "model/Display.hpp"
+#include "model/Type.hpp"
 #include "sema/receiver_view.h"
 #include "source/Span.hpp"
-#include "syntax/path_spans.h"
+#include "syntax/PathSpans.hpp"
 
 namespace Agni::lsp {
 namespace {

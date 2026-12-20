@@ -6,11 +6,11 @@
 #include <string>
 
 #include "checked_module.h"
-#include "model/declarations.h"
-#include "model/generic_param.h"
-#include "model/program.h"
-#include "model/type.h"
-#include "model/unit.h"
+#include "model/Declarations.hpp"
+#include "model/GenericParam.hpp"
+#include "model/Program.hpp"
+#include "model/Type.hpp"
+#include "model/Unit.hpp"
 #include "sema/generics/parameter_lookup.h"
 #include "sema/generics/parameters.h"
 #include "sema/instance_types.h"

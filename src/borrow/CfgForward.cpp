@@ -1,4 +1,4 @@
-#include "borrow/cfg.h"
+#include "borrow/Cfg.hpp"
 #include "borrow/CfgInternal.hpp"
 
 #include <algorithm>
@@ -7,9 +7,9 @@
 #include <utility>
 #include <vector>
 
-#include "model/arena.h"
-#include "model/ast.h"
-#include "model/type.h"
+#include "model/Arena.hpp"
+#include "model/Ast.hpp"
+#include "model/Type.hpp"
 
 namespace Agni::borrow_cfg {
 

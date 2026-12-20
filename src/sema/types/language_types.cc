@@ -4,9 +4,9 @@
 
 #include "diagnostics/Recovery.hpp"
 #include "language/LangItems.hpp"
-#include "model/declarations.h"
-#include "model/program.h"
-#include "model/type.h"
+#include "model/Declarations.hpp"
+#include "model/Program.hpp"
+#include "model/Type.hpp"
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"
 

@@ -7,7 +7,7 @@
 #include <utility>
 
 #include "base/StringHash.hpp"
-#include "model/storage_layout.h"
+#include "model/StorageLayout.hpp"
 #include "source/Span.hpp"
 
 namespace Agni {

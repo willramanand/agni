@@ -7,8 +7,8 @@
 #include <utility>
 
 #include "base/Digest.hpp"
-#include "model/function.h"
-#include "model/program.h"
+#include "model/Function.hpp"
+#include "model/Program.hpp"
 #include "partition/instantiator.h"
 #include "partition/partition.h"
 #include "partition/verdict_dependencies.h"

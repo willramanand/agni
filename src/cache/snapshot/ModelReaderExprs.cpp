@@ -11,11 +11,11 @@
 #include "cache/snapshot/binary.h"
 #include "cache/snapshot/format.h"
 #include "cache/snapshot/references.h"
-#include "model/arena.h"
-#include "model/ast.h"
-#include "model/generic_param.h"
-#include "model/store_plan.h"
-#include "model/type.h"
+#include "model/Arena.hpp"
+#include "model/Ast.hpp"
+#include "model/GenericParam.hpp"
+#include "model/StorePlan.hpp"
+#include "model/Type.hpp"
 #include "source/Span.hpp"
 
 namespace Agni::snapshot_internal {

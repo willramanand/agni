@@ -3,7 +3,7 @@
 
 #include <utility>
 
-#include "model/generic_param.h"
+#include "model/GenericParam.hpp"
 #include "source/Span.hpp"
 
 namespace Agni {

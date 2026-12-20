@@ -1,11 +1,11 @@
 #include "ir/ArrayPassing.hpp"
 #include "base/StringHash.hpp"
 #include "ir/record_layout.h"
-#include "model/declarations.h"
-#include "model/program.h"
-#include "model/traits.h"
-#include "model/type.h"
-#include "model/type_name.h"
+#include "model/Declarations.hpp"
+#include "model/Program.hpp"
+#include "model/Traits.hpp"
+#include "model/Type.hpp"
+#include "model/TypeName.hpp"
 #include <string>
 
 namespace Agni

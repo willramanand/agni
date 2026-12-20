@@ -7,9 +7,9 @@
 
 #include "base/StringHash.hpp"
 #include "diagnostics/Recovery.hpp"
-#include "model/program.h"
-#include "model/storage_layout.h"
-#include "model/unit.h"
+#include "model/Program.hpp"
+#include "model/StorageLayout.hpp"
+#include "model/Unit.hpp"
 #include "sema/gpu_layout.h"
 #include "sema/passes/declaration_recovery.h"
 #include "sema/passes/units.h"

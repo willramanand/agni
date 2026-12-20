@@ -5,7 +5,7 @@
 #include <unordered_set>
 #include <vector>
 
-#include "model/body_checks.h"
+#include "model/BodyChecks.hpp"
 #include "sema/generics/VerdictBypass.hpp"
 
 namespace Agni

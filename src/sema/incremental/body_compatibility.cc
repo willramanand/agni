@@ -7,16 +7,16 @@
 #include <utility>
 #include <vector>
 
-#include "model/arena.h"
-#include "model/ast.h"
-#include "model/declarations.h"
-#include "model/function.h"
-#include "model/module.h"
-#include "model/unit.h"
+#include "model/Arena.hpp"
+#include "model/Ast.hpp"
+#include "model/Declarations.hpp"
+#include "model/Function.hpp"
+#include "model/Module.hpp"
+#include "model/Unit.hpp"
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"
-#include "syntax/lexer.h"
-#include "syntax/token.h"
+#include "syntax/Lexer.hpp"
+#include "syntax/Token.hpp"
 
 namespace Agni {
 

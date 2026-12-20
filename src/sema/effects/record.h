@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-#include "model/body_effects.h"
+#include "model/BodyEffects.hpp"
 
 namespace Agni {
 

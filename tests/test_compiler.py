@@ -33950,7 +33950,7 @@ test "unannotated_always_checked" {{
                        42, drops=[])
 
     def test_builtin_layout_annotations_registry(self):
-        # H3.1a: every non-target directive goes through src/syntax/annotations.cc. Before it all of
+        # H3.1a: every non-target directive goes through src/syntax/Annotations.cpp. Before it all of
         # these were E0901 (only @target parsed). D695: a valid layout directive whose engine has
         # not landed is refused (E0901 naming the step), never accepted with no effect.
         # H3.1b: align is effective on struct, H3.1b2 on fields, H4.3 on `static` (a module

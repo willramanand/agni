@@ -7,9 +7,9 @@
 #include <vector>
 
 #include "cache/snapshot/syntax_codec.h"
-#include "model/arena.h"
-#include "model/ast.h"
-#include "model/type.h"
+#include "model/Arena.hpp"
+#include "model/Ast.hpp"
+#include "model/Type.hpp"
 
 namespace Agni::syntax_codec_internal {
 

@@ -20,7 +20,7 @@
 #include "ffi/bind_c/c_import_cache.h"
 #include "ffi/bind_c/manifest.h"
 #include "ffi/c_interop_config.h"
-#include "model/module.h"
+#include "model/Module.hpp"
 #include "package/c_imports.h"
 #include "package/c_inputs.h"
 #include "package/error.h"
@@ -31,10 +31,10 @@
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"
 #include "support/ToolName.hpp"
-#include "syntax/lexer.h"
-#include "syntax/parser.h"
-#include "syntax/selection.h"
-#include "syntax/token.h"
+#include "syntax/Lexer.hpp"
+#include "syntax/Parser.hpp"
+#include "syntax/Selection.hpp"
+#include "syntax/Token.hpp"
 #include "target.hpp"
 
 namespace Agni::cli {

@@ -8,8 +8,8 @@
 #include <utility>
 #include <vector>
 
-#include "analysis/resolution.h"
-#include "analysis/resolution_index.h"
+#include "analysis/Resolution.hpp"
+#include "analysis/ResolutionIndex.hpp"
 #include "doc/model.h"
 #include "ffi/bind_c/bind_c.h"
 #include "lsp/NavigationConformance.hpp"
@@ -23,13 +23,13 @@
 #include "lsp/project_navigation.h"
 #include "lsp/server.h"
 #include "lsp/systems.h"
-#include "model/annotation.h"
-#include "model/declarations.h"
+#include "model/Annotation.hpp"
+#include "model/Declarations.hpp"
 #include "protocol/Json.hpp"
 #include "source/Span.hpp"
 #include "support/ToolName.hpp"
-#include "syntax/path_spans.h"
-#include "syntax/token.h"
+#include "syntax/PathSpans.hpp"
+#include "syntax/Token.hpp"
 
 namespace Agni::lsp {
 using Agni::Protocol::Json;

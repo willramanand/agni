@@ -3,7 +3,7 @@
 #include <cstddef>
 #include <string>
 
-#include "model/type.h"
+#include "model/Type.hpp"
 #include "sema/body/binding_scopes.h"
 #include "sema/types/resolve.h"
 #include "source/Span.hpp"

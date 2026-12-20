@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-#include "analysis/resolution_index.h"
+#include "analysis/ResolutionIndex.hpp"
 #include "lsp/CompletionInternal.hpp"
 #include "lsp/bounds.h"
 #include "lsp/documents.h"

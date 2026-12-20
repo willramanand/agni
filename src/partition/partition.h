@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-#include "model/arena.h"
+#include "model/Arena.hpp"
 
 namespace Agni {
 

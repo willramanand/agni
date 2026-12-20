@@ -3,9 +3,9 @@
 
 #include <optional>
 
-#include "model/arena.h"
-#include "model/ast.h"
-#include "model/wide_constant.h"
+#include "model/Arena.hpp"
+#include "model/Ast.hpp"
+#include "model/WideConstant.hpp"
 
 namespace Agni {
 

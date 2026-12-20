@@ -1,11 +1,11 @@
 #include "sema/capability/TemplateFormulas.hpp"
 
 #include "language/Capabilities.hpp"
-#include "model/declarations.h"
-#include "model/function.h"
-#include "model/generic_param.h"
-#include "model/traits.h"
-#include "model/type.h"
+#include "model/Declarations.hpp"
+#include "model/Function.hpp"
+#include "model/GenericParam.hpp"
+#include "model/Traits.hpp"
+#include "model/Type.hpp"
 #include "sema/capability/InstanceTraits.hpp"
 
 #include <array>

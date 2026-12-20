@@ -22,7 +22,7 @@
 #include "cache/snapshot/program_tables.h"
 #include "cache/snapshot/snapshot_store.h"
 #include "cache/snapshot/source_stamp.h"
-#include "model/program.h"
+#include "model/Program.hpp"
 #include "source/ExportRoute.hpp"
 
 namespace Agni::snapshot_internal {

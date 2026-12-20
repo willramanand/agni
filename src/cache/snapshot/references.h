@@ -9,10 +9,10 @@
 #include <utility>
 #include <vector>
 
-#include "model/ast.h"
-#include "model/function.h"
-#include "model/generic_param.h"
-#include "model/type.h"
+#include "model/Ast.hpp"
+#include "model/Function.hpp"
+#include "model/GenericParam.hpp"
+#include "model/Type.hpp"
 
 namespace Agni {
 

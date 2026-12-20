@@ -14,16 +14,16 @@
 #include <utility>
 #include <vector>
 
-#include "analysis/resolution.h"
-#include "analysis/resolution_index.h"
+#include "analysis/Resolution.hpp"
+#include "analysis/ResolutionIndex.hpp"
 #include "lsp/documents.h"
 #include "lsp/positions.h"
 #include "lsp/protocol.h"
 #include "lsp/server.h"
 #include "protocol/Json.hpp"
-#include "syntax/lexer.h"
-#include "syntax/path_spans.h"
-#include "syntax/token.h"
+#include "syntax/Lexer.hpp"
+#include "syntax/PathSpans.hpp"
+#include "syntax/Token.hpp"
 
 namespace Agni::lsp {
 using Agni::Protocol::Json;

@@ -10,12 +10,12 @@
 
 #include "cache/snapshot/binary.h"
 #include "cache/snapshot/model_writer.h"
-#include "model/ast.h"
-#include "model/declarations.h"
-#include "model/function.h"
-#include "model/module.h"
-#include "model/program.h"
-#include "model/type.h"
+#include "model/Ast.hpp"
+#include "model/Declarations.hpp"
+#include "model/Function.hpp"
+#include "model/Module.hpp"
+#include "model/Program.hpp"
+#include "model/Type.hpp"
 
 namespace Agni::snapshot_internal {
 

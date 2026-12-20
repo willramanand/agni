@@ -10,13 +10,13 @@
 #include <utility>
 #include <vector>
 
-#include "model/declarations.h"
-#include "model/function.h"
-#include "model/generic_param.h"
-#include "model/program.h"
-#include "model/store_plan.h"
-#include "model/traits.h"
-#include "model/type.h"
+#include "model/Declarations.hpp"
+#include "model/Function.hpp"
+#include "model/GenericParam.hpp"
+#include "model/Program.hpp"
+#include "model/StorePlan.hpp"
+#include "model/Traits.hpp"
+#include "model/Type.hpp"
 
 namespace Agni
 {

@@ -10,12 +10,12 @@
 
 #include "language/BuiltinRoles.hpp"
 #include "language/LangItems.hpp"
-#include "model/annotation.h"
-#include "model/declarations.h"
-#include "model/function.h"
-#include "model/program.h"
-#include "model/type.h"
-#include "model/unit.h"
+#include "model/Annotation.hpp"
+#include "model/Declarations.hpp"
+#include "model/Function.hpp"
+#include "model/Program.hpp"
+#include "model/Type.hpp"
+#include "model/Unit.hpp"
 #include "sema/passes/declaration_recovery.h"
 #include "source/SourceFile.hpp"
 

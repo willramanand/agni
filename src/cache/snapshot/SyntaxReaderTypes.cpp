@@ -9,12 +9,12 @@
 #include "cache/snapshot/syntax_codec.h"
 #include "cache/snapshot/syntax_traits.h"
 #include "language/LangItems.hpp"
-#include "model/annotation.h"
-#include "model/arena.h"
-#include "model/ast.h"
-#include "model/generic_param.h"
-#include "model/traits.h"
-#include "model/type.h"
+#include "model/Annotation.hpp"
+#include "model/Arena.hpp"
+#include "model/Ast.hpp"
+#include "model/GenericParam.hpp"
+#include "model/Traits.hpp"
+#include "model/Type.hpp"
 #include "target.hpp"
 
 namespace Agni::syntax_codec_internal {

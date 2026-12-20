@@ -3,12 +3,12 @@
 // hook, so these polls are guarded here: each case fails when its poll is removed.
 #include "base/Cancellation.hpp"
 #include "diagnostics/Recovery.hpp"
-#include "model/module.h"
-#include "modules/load.h"
+#include "model/Module.hpp"
+#include "modules/Load.hpp"
 #include "sema/check_program.h"
 #include "source/SourceFile.hpp"
-#include "syntax/lexer.h"
-#include "syntax/parser.h"
+#include "syntax/Lexer.hpp"
+#include "syntax/Parser.hpp"
 
 #include <atomic>
 #include <cstdio>

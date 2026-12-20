@@ -727,7 +727,7 @@ def check_state_access(case, root):
         case.assertIsNone(re.search(r"\b(?:struct|class) State\b", source), str(path))
         # Only the dense view itself owns these fields. A nested file
         # with the same basename is still a consumer.
-        if path == root / "borrow/view.h":
+        if path == root / "borrow/View.hpp":
             continue
         if hit := member.search(source):
             case.fail(f"{path}: State member use outside borrow/view.h: {hit[0]}")
@@ -769,13 +769,13 @@ class BorrowSourceTests(unittest.TestCase):
             old.unlink()
             header.write_text("// " + budget.replace("\n", " ") + "\n" + budget, encoding="utf-8")
             self.assertEqual(borrow_sources(src), [new, header])
-            coordinator = src / "analysis/borrow_pass.cc"
+            coordinator = src / "analysis/BorrowPass.cpp"
             coordinator.parent.mkdir()
             coordinator.write_text("", encoding="utf-8")
             with self.assertRaises(AssertionError):
                 borrow_sources(src)
-            new.rename(src / "borrow/run.cc")
-            self.assertCountEqual(borrow_sources(src), [coordinator, src / "borrow/run.cc", header])
+            new.rename(src / "borrow/Run.cpp")
+            self.assertCountEqual(borrow_sources(src), [coordinator, src / "borrow/Run.cpp", header])
             self.assertEqual(borrow_calibrate.compiler_constant("borrow_work_floor", root), 5200000)
             with self.assertRaises(SystemExit):
                 borrow_calibrate.compiler_constant("missing", root)
@@ -789,7 +789,7 @@ class BorrowSourceTests(unittest.TestCase):
             nested = src / "borrow/engine"
             nested.mkdir(parents=True)
             (src / "borrow/check_borrows.cc").write_text(
-                '#include "borrow/facts.h"\nvoid check_borrows(BorrowFacts* facts) {}', encoding="utf-8")
+                '#include "borrow/Facts.hpp"\nvoid check_borrows(BorrowFacts* facts) {}', encoding="utf-8")
             state = nested / "state.h"
             alias = "using State = borrow_view::Dense<StateTraits>;"
             state.write_text(alias, encoding="utf-8")
@@ -798,7 +798,7 @@ class BorrowSourceTests(unittest.TestCase):
             loan = ("record_loan(source, loan.span, loan.mut);\n"
                     "record_loan_use(source, loan.span, loan.mut, e.span);\nfail_local_moved();\n")
             visitor.write_text(loan + move * 2, encoding="utf-8")
-            owner = src / "borrow/view.h"
+            owner = src / "borrow/View.hpp"
             owner.write_text("return access.held_;", encoding="utf-8")
             check_state_access(self, src)
             nested_view = nested / "view.h"
@@ -825,7 +825,7 @@ class SeamTests(unittest.TestCase):
 
     def test_borrow_seam(self):
         check_state_access(self, ROOT / "src")
-        view = (ROOT / "src" / "borrow/view.h").read_text(encoding="utf-8")
+        view = (ROOT / "src" / "borrow/View.hpp").read_text(encoding="utf-8")
         private = compact(view).split("private:", 1)[1].split("public:", 1)[0]
         for member in ("Locals storage;", "Ids borrowers_;", "std::vector<Held> held_;", "bool reachable_"):
             self.assertIn(compact(member), private)

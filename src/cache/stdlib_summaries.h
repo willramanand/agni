@@ -6,8 +6,8 @@
 #include <vector>
 
 #include "cache/summary.h"
-#include "model/body_summaries.h"
-#include "model/body_summary.h"
+#include "model/BodySummaries.hpp"
+#include "model/BodySummary.hpp"
 #include "partition/reachability.h"
 
 namespace Agni {

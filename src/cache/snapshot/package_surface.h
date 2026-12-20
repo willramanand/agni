@@ -10,8 +10,8 @@
 
 #include "base/Digest.hpp"
 #include "cache/surface_dependencies.h"
-#include "model/program.h"
-#include "model/surface_hash.h"
+#include "model/Program.hpp"
+#include "model/SurfaceHash.hpp"
 
 namespace Agni {
 

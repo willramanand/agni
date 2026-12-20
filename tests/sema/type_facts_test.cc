@@ -1,4 +1,4 @@
-#include "model/type_facts.h"
+#include "model/TypeFacts.hpp"
 
 #include <cstdint>
 #include <exception>
@@ -9,11 +9,11 @@
 
 #include "checked_module.h"
 #include "diagnostics/Recovery.hpp"
-#include "model/generic_param.h"
-#include "model/program.h"
-#include "model/storage_layout.h"
-#include "model/type.h"
-#include "model/unit.h"
+#include "model/GenericParam.hpp"
+#include "model/Program.hpp"
+#include "model/StorageLayout.hpp"
+#include "model/Type.hpp"
+#include "model/Unit.hpp"
 #include "sema/body/worker_context.h"
 #include "sema/generics/type_parameters.h"
 #include "sema/types/array_storage.h"

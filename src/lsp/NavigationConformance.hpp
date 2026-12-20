@@ -7,9 +7,9 @@
 #include <utility>
 #include <vector>
 
-#include "analysis/resolution_index.h"
+#include "analysis/ResolutionIndex.hpp"
 #include "lsp/documents.h"
-#include "model/declarations.h"
+#include "model/Declarations.hpp"
 #include "source/Span.hpp"
 
 namespace Agni::lsp {

@@ -15,7 +15,7 @@
 #include "package/c_inputs.h"
 #include "package/diagnostic.h"
 #include "package/manifest_path_options.h"
-#include "syntax/identifier.h"
+#include "syntax/Identifier.hpp"
 #include "toml_include.hpp"
 
 namespace Agni::project::internal {

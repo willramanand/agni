@@ -11,12 +11,12 @@
 
 #include "base/StringHash.hpp"
 #include "diagnostics/Recovery.hpp"
-#include "model/body_effects.h"
-#include "model/deferred_checks.h"
-#include "model/program.h"
-#include "model/type_facts.h"
-#include "model/type_name.h"
-#include "model/unit.h"
+#include "model/BodyEffects.hpp"
+#include "model/DeferredChecks.hpp"
+#include "model/Program.hpp"
+#include "model/TypeFacts.hpp"
+#include "model/TypeName.hpp"
+#include "model/Unit.hpp"
 #include "sema/body/instance_request.h"
 #include "sema/types/nominal_layout.h"
 

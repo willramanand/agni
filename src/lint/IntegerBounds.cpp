@@ -5,8 +5,8 @@
 #include <string_view>
 #include <utility>
 
-#include "model/ast.h"
-#include "model/type.h"
+#include "model/Ast.hpp"
+#include "model/Type.hpp"
 
 namespace Agni {
 

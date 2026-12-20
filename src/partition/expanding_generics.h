@@ -3,8 +3,8 @@
 
 #include <unordered_set>
 
-#include "model/function.h"
-#include "model/program.h"
+#include "model/Function.hpp"
+#include "model/Program.hpp"
 
 namespace Agni {
 

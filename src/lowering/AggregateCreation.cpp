@@ -1,13 +1,13 @@
 #include "ir/reflection.h"
 #include "lowering/backend.hpp"
-#include "model/annotation.h"
-#include "model/ast.h"
-#include "model/declarations.h"
-#include "model/display.h"
-#include "model/type.h"
-#include "model/type_identity.h"
-#include "model/wide_constant.h"
-#include "model/wide_decimal.h"
+#include "model/Annotation.hpp"
+#include "model/Ast.hpp"
+#include "model/Declarations.hpp"
+#include "model/Display.hpp"
+#include "model/Type.hpp"
+#include "model/TypeIdentity.hpp"
+#include "model/WideConstant.hpp"
+#include "model/WideDecimal.hpp"
 
 #include <algorithm>
 #include <cstddef>

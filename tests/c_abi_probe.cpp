@@ -3,18 +3,18 @@
 // native build for a target the host cannot link (E0901), so test_c_scalars.py reads the C ABI
 // extension attributes (`signext` / `zeroext`, R6a.1 c_abi.cpp) of all six targets here and
 // compares them with `clang --target=<triple> -S -emit-llvm` of the same C prototypes.
-#include "borrow/check.h"
+#include "borrow/Check.hpp"
 #include "partition/partition.h"
 #include "driver/partition_plan.h"
 #include "lowering/api/emit.h"
-#include "model/program.h"
-#include "modules/load.h"
+#include "model/Program.hpp"
+#include "modules/Load.hpp"
 #include "platform/Files.hpp"
 #include "sema/check_program.h"
 #include "source/SourceFile.hpp"
 #include "stack.hpp"
-#include "syntax/lexer.h"
-#include "syntax/parser.h"
+#include "syntax/Lexer.hpp"
+#include "syntax/Parser.hpp"
 #include "target.hpp"
 
 #include <cstdio>

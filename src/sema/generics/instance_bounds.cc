@@ -7,11 +7,11 @@
 #include <vector>
 
 #include "diagnostics/Recovery.hpp"
-#include "model/display.h"
-#include "model/generic_param.h"
-#include "model/program.h"
-#include "model/type.h"
-#include "model/unit.h"
+#include "model/Display.hpp"
+#include "model/GenericParam.hpp"
+#include "model/Program.hpp"
+#include "model/Type.hpp"
+#include "model/Unit.hpp"
 #include "sema/body/worker_context.h"
 #include "sema/generics/bound_diagnostics.h"
 #include "sema/generics/callable_bounds.h"

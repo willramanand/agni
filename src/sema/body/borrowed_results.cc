@@ -4,9 +4,9 @@
 #include "diagnostics/Recovery.hpp"
 #include "language/BuiltinRoles.hpp"
 #include "language/LangItems.hpp"
-#include "model/function.h"
-#include "model/program.h"
-#include "model/type.h"
+#include "model/Function.hpp"
+#include "model/Program.hpp"
+#include "model/Type.hpp"
 #include "sema/types/facts.h"
 #include "source/Span.hpp"
 

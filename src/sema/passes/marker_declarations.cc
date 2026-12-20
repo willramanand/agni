@@ -10,12 +10,12 @@
 #include <vector>
 
 #include "diagnostic_rules.hpp"
-#include "model/declarations.h"
-#include "model/generic_param.h"
-#include "model/module.h"
-#include "model/qualified_member.h"
-#include "model/type.h"
-#include "model/unit.h"
+#include "model/Declarations.hpp"
+#include "model/GenericParam.hpp"
+#include "model/Module.hpp"
+#include "model/QualifiedMember.hpp"
+#include "model/Type.hpp"
+#include "model/Unit.hpp"
 #include "sema/generics/parameters.h"
 #include "sema/imported_symbols.h"
 #include "sema/passes/declaration_recovery.h"

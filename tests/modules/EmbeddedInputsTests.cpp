@@ -1,4 +1,4 @@
-#include "modules/load.h"
+#include "modules/Load.hpp"
 
 #include <chrono>
 #include <cstdio>
@@ -9,15 +9,15 @@
 #include <system_error>
 
 #include "diagnostics/Diagnostic.hpp"
-#include "model/ast.h"
-#include "model/module.h"
-#include "model/program.h"
-#include "model/unit.h"
-#include "modules/source_provider.h"
+#include "model/Ast.hpp"
+#include "model/Module.hpp"
+#include "model/Program.hpp"
+#include "model/Unit.hpp"
+#include "modules/SourceProvider.hpp"
 #include "source/InputProbe.hpp"
 #include "source/SourceFile.hpp"
-#include "syntax/lexer.h"
-#include "syntax/parser.h"
+#include "syntax/Lexer.hpp"
+#include "syntax/Parser.hpp"
 #include "target.hpp"
 
 namespace

@@ -5,8 +5,8 @@
 #include <string>
 
 #include "cache/snapshot/syntax_codec.h"
-#include "model/declarations.h"
-#include "model/module.h"
+#include "model/Declarations.hpp"
+#include "model/Module.hpp"
 
 namespace Agni::syntax_codec_internal {
 

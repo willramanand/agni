@@ -6,8 +6,8 @@
 
 #include "ir/builder.h"
 #include "ir/type_shape.h"
-#include "model/program.h"
-#include "model/type.h"
+#include "model/Program.hpp"
+#include "model/Type.hpp"
 
 namespace Agni {
 

@@ -9,13 +9,13 @@
 #include "lsp/documents.h"
 #include "lsp/positions.h"
 #include "lsp/server.h"
-#include "model/display.h"
-#include "model/module.h"
-#include "model/type.h"
+#include "model/Display.hpp"
+#include "model/Module.hpp"
+#include "model/Type.hpp"
 #include "protocol/Json.hpp"
 #include "source/Span.hpp"
-#include "syntax/parser.h"
-#include "syntax/path_spans.h"
+#include "syntax/Parser.hpp"
+#include "syntax/PathSpans.hpp"
 
 namespace Agni::lsp {
 using Agni::Protocol::Json;

@@ -5,11 +5,11 @@
 
 #include "ir/type_storage.h"
 #include "language/Capabilities.hpp"
-#include "model/declarations.h"
-#include "model/program.h"
-#include "model/storage_layout.h"
-#include "model/type.h"
-#include "model/type_facts.h"
+#include "model/Declarations.hpp"
+#include "model/Program.hpp"
+#include "model/StorageLayout.hpp"
+#include "model/Type.hpp"
+#include "model/TypeFacts.hpp"
 #include "sema/body/worker_context.h"
 namespace Agni {
 

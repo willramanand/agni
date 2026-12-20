@@ -3,12 +3,12 @@
 
 #include <string_view>
 
-#include "model/ast.h"
-#include "model/declarations.h"
-#include "model/function.h"
-#include "model/interface.h"
-#include "model/program.h"
-#include "model/type.h"
+#include "model/Ast.hpp"
+#include "model/Declarations.hpp"
+#include "model/Function.hpp"
+#include "model/Interface.hpp"
+#include "model/Program.hpp"
+#include "model/Type.hpp"
 #include "partition/reachability.h"
 
 namespace Agni {

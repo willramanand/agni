@@ -6,7 +6,7 @@
 #include <string_view>
 #include <vector>
 
-#include "model/generic_param.h"
+#include "model/GenericParam.hpp"
 
 namespace Agni {
 

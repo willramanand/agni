@@ -7,11 +7,11 @@
 #include <vector>
 
 #include "diagnostics/Recovery.hpp"
-#include "model/function.h"
-#include "model/generic_param.h"
-#include "model/module.h"
-#include "model/type.h"
-#include "model/unit.h"
+#include "model/Function.hpp"
+#include "model/GenericParam.hpp"
+#include "model/Module.hpp"
+#include "model/Type.hpp"
+#include "model/Unit.hpp"
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"
 

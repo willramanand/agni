@@ -4,8 +4,8 @@
 #include <cstddef>
 #include <vector>
 
-#include "borrow/cfg.h"
-#include "model/ast.h"
+#include "borrow/Cfg.hpp"
+#include "model/Ast.hpp"
 
 namespace Agni::borrow_cfg {
 

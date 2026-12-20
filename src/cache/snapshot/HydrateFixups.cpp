@@ -12,12 +12,12 @@
 #include "cache/snapshot/program_tables.h"
 #include "cache/snapshot/references.h"
 #include "cache/snapshot/snapshot_store.h"
-#include "model/declarations.h"
-#include "model/function.h"
-#include "model/program.h"
-#include "model/storage_layout.h"
-#include "model/type_name.h"
-#include "model/unit.h"
+#include "model/Declarations.hpp"
+#include "model/Function.hpp"
+#include "model/Program.hpp"
+#include "model/StorageLayout.hpp"
+#include "model/TypeName.hpp"
+#include "model/Unit.hpp"
 
 namespace Agni::snapshot_internal {
 

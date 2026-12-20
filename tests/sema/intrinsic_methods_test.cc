@@ -5,10 +5,10 @@
 #include <string_view>
 
 #include "checked_module.h"
-#include "model/ast.h"
-#include "model/display.h"
-#include "model/unit.h"
-#include "model/wide_constant.h"
+#include "model/Ast.hpp"
+#include "model/Display.hpp"
+#include "model/Unit.hpp"
+#include "model/WideConstant.hpp"
 #include "source/SourceFile.hpp"
 
 namespace Agni {

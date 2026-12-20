@@ -5,9 +5,9 @@
 #include <string_view>
 #include <vector>
 
-#include "model/declarations.h"
-#include "model/program.h"
-#include "model/type.h"
+#include "model/Declarations.hpp"
+#include "model/Program.hpp"
+#include "model/Type.hpp"
 #include "target.hpp"
 
 namespace Agni {

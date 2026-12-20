@@ -15,14 +15,14 @@
 #include <unordered_set>
 #include <vector>
 
-#include "analysis/resolution_index.h"
+#include "analysis/ResolutionIndex.hpp"
 #include "import_insertion.hpp"
 #include "lsp/documents.h"
 #include "lsp/protocol.h"
 #include "lsp/transport.h"
 #include "lsp/worker.h"
 #include "protocol/Json.hpp"
-#include "syntax/token.h"
+#include "syntax/Token.hpp"
 
 namespace Agni::lsp {
 class Server {

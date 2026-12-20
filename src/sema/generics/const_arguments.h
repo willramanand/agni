@@ -3,7 +3,7 @@
 
 #include <string>
 
-#include "model/wide_constant.h"
+#include "model/WideConstant.hpp"
 #include "sema/types/resolve.h"
 #include "source/Span.hpp"
 

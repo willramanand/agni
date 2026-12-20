@@ -6,10 +6,10 @@
 #include <memory>
 
 #include "base/StringHash.hpp"
-#include "model/declarations.h"
-#include "model/program.h"
-#include "model/type.h"
-#include "model/unit.h"
+#include "model/Declarations.hpp"
+#include "model/Program.hpp"
+#include "model/Type.hpp"
+#include "model/Unit.hpp"
 #include "sema/passes/units.h"
 #include "source/SourceFile.hpp"
 

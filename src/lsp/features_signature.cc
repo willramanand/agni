@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-#include "analysis/resolution_index.h"
+#include "analysis/ResolutionIndex.hpp"
 #include "doc/editor.h"
 #include "lsp/bounds.h"
 #include "lsp/docs.h"
@@ -22,8 +22,8 @@
 #include "lsp/positions.h"
 #include "lsp/server.h"
 #include "lsp/text_scan.h"
-#include "model/display.h"
-#include "model/program.h"
+#include "model/Display.hpp"
+#include "model/Program.hpp"
 #include "protocol/Json.hpp"
 #include "source/Span.hpp"
 

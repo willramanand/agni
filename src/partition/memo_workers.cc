@@ -14,8 +14,8 @@
 
 #include "base/concurrency/WorkerLimits.hpp"
 #include "base/concurrency/WorkerPool.hpp"
-#include "model/arena.h"
-#include "model/program.h"
+#include "model/Arena.hpp"
+#include "model/Program.hpp"
 #include "partition/instance_counters.h"
 #include "partition/instantiator.h"
 #include "partition/partition.h"

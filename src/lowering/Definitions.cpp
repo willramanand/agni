@@ -7,16 +7,16 @@
 #include "ir/builder.h"
 #include "ir/sink.h"
 #include "lowering/api/options.h"
-#include "model/function.h"
-#include "model/program.h"
+#include "model/Function.hpp"
+#include "model/Program.hpp"
 #include "partition/partition.h"
 #include <cstdint>
 #include <unordered_map>
 #include <unordered_set>
 #include "lowering/CopyBudget.hpp"
 #include "lowering/SourcePaths.hpp"
-#include "model/ast.h"
-#include "model/unit.h"
+#include "model/Ast.hpp"
+#include "model/Unit.hpp"
 #include "partition/cross_unit.h"
 #include "source/SourceFile.hpp"
 

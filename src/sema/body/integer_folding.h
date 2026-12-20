@@ -4,7 +4,7 @@
 #include <optional>
 #include <string_view>
 
-#include "model/wide_constant.h"
+#include "model/WideConstant.hpp"
 #include "source/Span.hpp"
 
 namespace Agni {

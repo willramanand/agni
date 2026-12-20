@@ -10,10 +10,10 @@
 #include <vector>
 
 #include "cache/snapshot/pointer_lookup.h"
-#include "model/declarations.h"
-#include "model/function.h"
-#include "model/program.h"
-#include "model/type.h"
+#include "model/Declarations.hpp"
+#include "model/Function.hpp"
+#include "model/Program.hpp"
+#include "model/Type.hpp"
 
 namespace Agni::snapshot_internal {
 

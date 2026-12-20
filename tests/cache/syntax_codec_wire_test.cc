@@ -4,9 +4,9 @@
 #include <string_view>
 
 #include "cache/snapshot/syntax_codec.h"
-#include "model/function.h"
-#include "model/module.h"
-#include "model/type.h"
+#include "model/Function.hpp"
+#include "model/Module.hpp"
+#include "model/Type.hpp"
 
 namespace {
 static_assert(Agni::kAstCodecVersion == 6);

@@ -4,7 +4,7 @@
 #include <string>
 #include <string_view>
 
-#include "model/type.h"
+#include "model/Type.hpp"
 #include "source/Span.hpp"
 
 namespace Agni {

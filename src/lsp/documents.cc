@@ -18,7 +18,7 @@
 #include "lsp/protocol.h"
 #include "lsp/server.h"
 #include "lsp/worker.h"
-#include "model/display.h"
+#include "model/Display.hpp"
 #include "protocol/Json.hpp"
 #include "source/PackageSpelling.hpp"
 #include "source/Span.hpp"

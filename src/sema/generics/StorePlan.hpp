@@ -1,6 +1,6 @@
 #pragma once
 
-#include "model/store_plan.h"
+#include "model/StorePlan.hpp"
 
 namespace Agni
 {

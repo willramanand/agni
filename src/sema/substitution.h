@@ -6,9 +6,9 @@
 #include <string_view>
 #include <vector>
 
-#include "model/generic_param.h"
-#include "model/type.h"
-#include "model/wide_constant.h"
+#include "model/GenericParam.hpp"
+#include "model/Type.hpp"
+#include "model/WideConstant.hpp"
 #include "source/Span.hpp"
 
 namespace Agni {

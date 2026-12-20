@@ -8,10 +8,10 @@
 #include <unordered_set>
 
 #include "base/Hash.hpp"
-#include "model/function.h"
-#include "model/store_plan.h"
-#include "model/type.h"
-#include "model/wide_constant.h"
+#include "model/Function.hpp"
+#include "model/StorePlan.hpp"
+#include "model/Type.hpp"
+#include "model/WideConstant.hpp"
 
 namespace Agni {
 

@@ -3,9 +3,9 @@
 #include <cstddef>
 #include <vector>
 
-#include "model/arena.h"
-#include "model/program.h"
-#include "model/unit.h"
+#include "model/Arena.hpp"
+#include "model/Program.hpp"
+#include "model/Unit.hpp"
 
 namespace Agni {
 

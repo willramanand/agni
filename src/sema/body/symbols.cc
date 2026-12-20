@@ -5,24 +5,24 @@
 #include <string>
 #include <utility>
 
-#include "analysis/resolution.h"
-#include "analysis/resolution_index.h"
+#include "analysis/Resolution.hpp"
+#include "analysis/ResolutionIndex.hpp"
 #include "diagnostic_rules.hpp"
 #include "diagnostics/Diagnostic.hpp"
 #include "diagnostics/Recovery.hpp"
-#include "model/declarations.h"
-#include "model/display.h"
-#include "model/program.h"
-#include "model/type.h"
-#include "model/unit.h"
-#include "model/wide_constant.h"
+#include "model/Declarations.hpp"
+#include "model/Display.hpp"
+#include "model/Program.hpp"
+#include "model/Type.hpp"
+#include "model/Unit.hpp"
+#include "model/WideConstant.hpp"
 #include "sema/body/binding_scopes.h"
 #include "sema/body/references.h"
 #include "sema/body/result.h"
 #include "sema/body/worker_context.h"
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"
-#include "syntax/path_spans.h"
+#include "syntax/PathSpans.hpp"
 
 namespace Agni {
 

@@ -1,7 +1,7 @@
 #pragma once
 
-#include "model/clone.h"
-#include "model/program.h"
+#include "model/Clone.hpp"
+#include "model/Program.hpp"
 
 namespace Agni {
 // The editor retains checked trees for navigation and incremental rechecks.

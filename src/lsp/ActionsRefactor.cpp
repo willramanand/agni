@@ -9,13 +9,13 @@
 #include <vector>
 
 #include "lsp/documents.h"
-#include "model/ast.h"
-#include "model/function.h"
-#include "model/unit.h"
+#include "model/Ast.hpp"
+#include "model/Function.hpp"
+#include "model/Unit.hpp"
 #include "sema/receiver_view.h"
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"
-#include "syntax/token.h"
+#include "syntax/Token.hpp"
 
 namespace Agni::lsp {
 

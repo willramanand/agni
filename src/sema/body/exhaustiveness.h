@@ -8,7 +8,7 @@
 #include <utility>
 #include <vector>
 
-#include "model/wide_constant.h"
+#include "model/WideConstant.hpp"
 
 namespace Agni {
 

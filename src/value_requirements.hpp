@@ -1,12 +1,12 @@
 #pragma once
 
-#include "model/ast.h"
-#include "model/body_checks.h"
-#include "model/function.h"
-#include "model/generic_param.h"
-#include "model/program.h"
-#include "model/type.h"
-#include "model/unit.h"
+#include "model/Ast.hpp"
+#include "model/BodyChecks.hpp"
+#include "model/Function.hpp"
+#include "model/GenericParam.hpp"
+#include "model/Program.hpp"
+#include "model/Type.hpp"
+#include "model/Unit.hpp"
 #include "source/Span.hpp"
 #include "typed_walk.hpp"
 

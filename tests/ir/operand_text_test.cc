@@ -5,8 +5,8 @@
 #include <stdexcept>
 #include <string>
 
-#include "model/wide_constant.h"
-#include "model/wide_decimal.h"
+#include "model/WideConstant.hpp"
+#include "model/WideDecimal.hpp"
 
 int main() try {
   const Agni::Wide bit = 1;

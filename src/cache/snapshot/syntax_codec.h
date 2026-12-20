@@ -21,7 +21,7 @@
 #include <string_view>
 
 #include "base/Digest.hpp"
-#include "model/module.h"
+#include "model/Module.hpp"
 
 namespace Agni {
 

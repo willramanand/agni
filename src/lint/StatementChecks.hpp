@@ -1,7 +1,7 @@
 #pragma once
 
-#include "borrow/results.h"
-#include "model/ast.h"
+#include "borrow/Results.hpp"
+#include "model/Ast.hpp"
 #include "source/Span.hpp"
 
 #include <optional>

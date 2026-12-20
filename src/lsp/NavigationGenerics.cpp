@@ -11,15 +11,15 @@
 #include <utility>
 #include <vector>
 
-#include "analysis/resolution_index.h"
+#include "analysis/ResolutionIndex.hpp"
 #include "lsp/NavigationConformance.hpp"
 #include "lsp/documents.h"
 #include "lsp/server.h"
-#include "model/declarations.h"
-#include "model/display.h"
-#include "model/generic_param.h"
+#include "model/Declarations.hpp"
+#include "model/Display.hpp"
+#include "model/GenericParam.hpp"
 #include "source/Span.hpp"
-#include "syntax/token.h"
+#include "syntax/Token.hpp"
 
 namespace Agni::lsp {
 namespace {

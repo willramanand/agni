@@ -1,6 +1,6 @@
 #pragma once
 #include "diagnostics/Diagnostic.hpp"
-#include "model/program.h"
+#include "model/Program.hpp"
 #include "source/PackagePlan.hpp"
 #include "source/SourceFile.hpp"
 

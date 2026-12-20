@@ -4,10 +4,10 @@
 #include <set>
 #include <utility>
 
-#include "model/declarations.h"
-#include "model/program.h"
-#include "model/type.h"
-#include "model/unit.h"
+#include "model/Declarations.hpp"
+#include "model/Program.hpp"
+#include "model/Type.hpp"
+#include "model/Unit.hpp"
 #include "sema/body/instance_request.h"
 #include "sema/body/worker_context.h"
 #include "sema/effects/capture.h"

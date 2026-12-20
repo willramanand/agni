@@ -3,10 +3,10 @@
 #include <cstddef>
 
 #include "diagnostics/Recovery.hpp"
-#include "model/declarations.h"
-#include "model/module.h"
-#include "model/program.h"
-#include "model/unit.h"
+#include "model/Declarations.hpp"
+#include "model/Module.hpp"
+#include "model/Program.hpp"
+#include "model/Unit.hpp"
 #include "sema/generics/bounds.h"
 #include "sema/generics/type_parameters.h"
 #include "sema/passes/declaration_recovery.h"

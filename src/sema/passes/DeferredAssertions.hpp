@@ -5,7 +5,7 @@
 #include <utility>
 #include <vector>
 
-#include "model/body_checks.h"
+#include "model/BodyChecks.hpp"
 #include "sema/body/worker_outcome.h"
 #include "sema/conformance/DefaultMethods.hpp"
 #include "sema/passes/declaration_recovery.h"

@@ -3,7 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "model/function.h"
+#include "model/Function.hpp"
 
 namespace Agni::syntax_codec_internal {
 

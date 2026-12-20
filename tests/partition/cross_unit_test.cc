@@ -6,9 +6,9 @@
 #include <string>
 #include <unordered_set>
 
-#include "model/arena.h"
-#include "model/ast.h"
-#include "model/function.h"
+#include "model/Arena.hpp"
+#include "model/Ast.hpp"
+#include "model/Function.hpp"
 #include "partition/partition.h"
 
 namespace {

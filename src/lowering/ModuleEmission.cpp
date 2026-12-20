@@ -6,7 +6,7 @@
 #include "ir/sink.h"
 #include "lowering/api/options.h"
 #include "lowering/backend.hpp"
-#include "model/program.h"
+#include "model/Program.hpp"
 #include "partition/partition.h"
 #include "target.hpp"
 

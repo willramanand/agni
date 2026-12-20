@@ -3,7 +3,7 @@
 
 #include <vector>
 
-#include "model/function.h"
+#include "model/Function.hpp"
 #include "sema/body/worker_context.h"
 
 namespace Agni {

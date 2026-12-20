@@ -9,7 +9,7 @@
 #include <vector>
 
 #include "base/FileMetadata.hpp"
-#include "model/module.h"
+#include "model/Module.hpp"
 #include "source/ModuleLookup.hpp"
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"

@@ -3,10 +3,10 @@
 #include <string>
 
 #include "diagnostics/Recovery.hpp"
-#include "model/ast.h"
-#include "model/generic_param.h"
-#include "model/type.h"
-#include "model/wide_constant.h"
+#include "model/Ast.hpp"
+#include "model/GenericParam.hpp"
+#include "model/Type.hpp"
+#include "model/WideConstant.hpp"
 #include "sema/body/worker_context.h"
 #include "sema/substitution.h"
 #include "sema/types/length_folding.h"

@@ -11,12 +11,12 @@
 #include <utility>
 #include <vector>
 
-#include "analysis/resolution.h"
-#include "analysis/resolution_index.h"
+#include "analysis/Resolution.hpp"
+#include "analysis/ResolutionIndex.hpp"
 #include "lsp/documents.h"
 #include "lsp/server.h"
-#include "model/declarations.h"
-#include "model/display.h"
+#include "model/Declarations.hpp"
+#include "model/Display.hpp"
 #include "sema/name_lookup.h"
 #include "source/Span.hpp"
 

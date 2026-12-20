@@ -7,8 +7,8 @@
 #include <utility>
 #include <vector>
 
-#include "model/ast.h"
-#include "model/function.h"
+#include "model/Ast.hpp"
+#include "model/Function.hpp"
 
 namespace Agni {
 

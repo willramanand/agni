@@ -1,7 +1,7 @@
 #include "ir/operand_text.h"
 #include "lowering/backend.hpp"
-#include "model/ast.h"
-#include "model/type.h"
+#include "model/Ast.hpp"
+#include "model/Type.hpp"
 
 #include <algorithm>
 #include <optional>

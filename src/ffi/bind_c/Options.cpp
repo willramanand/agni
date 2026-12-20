@@ -6,9 +6,9 @@
 #include <system_error>
 #include <utility>
 
-#include "model/type.h"
+#include "model/Type.hpp"
 #include "support/ToolName.hpp"
-#include "syntax/identifier.h"
+#include "syntax/Identifier.hpp"
 
 namespace Agni::bind_c {
 

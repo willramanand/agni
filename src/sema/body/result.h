@@ -9,12 +9,12 @@
 #include <vector>
 
 #include "diagnostics/Diagnostic.hpp"
-#include "model/body_checks.h"
-#include "model/body_effects.h"
-#include "model/declarations.h"
-#include "model/function.h"
-#include "model/surface_hash.h"
-#include "model/type.h"
+#include "model/BodyChecks.hpp"
+#include "model/BodyEffects.hpp"
+#include "model/Declarations.hpp"
+#include "model/Function.hpp"
+#include "model/SurfaceHash.hpp"
+#include "model/Type.hpp"
 #include "sema/body/instance_request.h"
 #include "sema/body/task_plan.h"
 

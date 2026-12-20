@@ -1,12 +1,12 @@
 #include "sema/async/AsyncInternal.hpp"
 
-#include "model/annotation.h"
-#include "model/ast.h"
-#include "model/declarations.h"
-#include "model/display.h"
-#include "model/function.h"
-#include "model/program.h"
-#include "model/type.h"
+#include "model/Annotation.hpp"
+#include "model/Ast.hpp"
+#include "model/Declarations.hpp"
+#include "model/Display.hpp"
+#include "model/Function.hpp"
+#include "model/Program.hpp"
+#include "model/Type.hpp"
 
 #include <algorithm>
 #include <functional>

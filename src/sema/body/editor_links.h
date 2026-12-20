@@ -10,8 +10,8 @@
 #include <utility>
 #include <vector>
 
-#include "analysis/resolution_index.h"
-#include "model/type.h"
+#include "analysis/ResolutionIndex.hpp"
+#include "model/Type.hpp"
 #include "source/Span.hpp"
 
 namespace Agni {

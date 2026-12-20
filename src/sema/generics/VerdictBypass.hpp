@@ -7,7 +7,7 @@
 #include <unordered_set>
 #include <vector>
 
-#include "model/body_checks.h"
+#include "model/BodyChecks.hpp"
 
 namespace Agni
 {

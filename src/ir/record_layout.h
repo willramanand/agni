@@ -14,7 +14,7 @@
 #include <cstdint>
 #include <vector>
 
-#include "model/storage_layout.h"
+#include "model/StorageLayout.hpp"
 
 namespace Agni {
 struct BuiltinAnnotation;

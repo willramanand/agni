@@ -9,25 +9,25 @@
 #include <string_view>
 #include <vector>
 
-#include "analysis/recheck.h"
+#include "analysis/Recheck.hpp"
 #include "base/Cancellation.hpp"
-#include "borrow/check.h"
+#include "borrow/Check.hpp"
 #include "diagnostics/Diagnostic.hpp"
 #include "diagnostics/ItemPaths.hpp"
 #include "diagnostics/Recovery.hpp"
-#include "model/ast.h"
-#include "model/interface.h"
-#include "model/module.h"
-#include "model/program.h"
-#include "model/unit.h"
-#include "model/wide_constant.h"
+#include "model/Ast.hpp"
+#include "model/Interface.hpp"
+#include "model/Module.hpp"
+#include "model/Program.hpp"
+#include "model/Unit.hpp"
+#include "model/WideConstant.hpp"
 #include "sema/body/run_stats.h"
 #include "sema/check_program.h"
 #include "source/SourceFile.hpp"
 #include "source/SourceLimits.hpp"
 #include "source/Span.hpp"
-#include "syntax/lexer.h"
-#include "syntax/parser.h"
+#include "syntax/Lexer.hpp"
+#include "syntax/Parser.hpp"
 
 namespace Agni {
 namespace {

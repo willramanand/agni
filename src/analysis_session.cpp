@@ -2,7 +2,7 @@
 #include "analysis_session.hpp"
 
 #include "source/FilesystemProbe.hpp"
-#include "syntax/selection.h"
+#include "syntax/Selection.hpp"
 
 #include <set>
 

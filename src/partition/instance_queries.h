@@ -3,9 +3,9 @@
 
 #include <string>
 
-#include "model/function.h"
-#include "model/program.h"
-#include "model/type.h"
+#include "model/Function.hpp"
+#include "model/Program.hpp"
+#include "model/Type.hpp"
 
 namespace Agni {
 

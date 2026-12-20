@@ -5,13 +5,13 @@
 #include <iostream>
 #include <string>
 
-#include "analysis/resolution_index.h"
+#include "analysis/ResolutionIndex.hpp"
 #include "checked_module.h"
 #include "diagnostics/Recovery.hpp"
-#include "model/declarations.h"
-#include "model/program.h"
-#include "model/type.h"
-#include "model/unit.h"
+#include "model/Declarations.hpp"
+#include "model/Program.hpp"
+#include "model/Type.hpp"
+#include "model/Unit.hpp"
 #include "sema/body/binding_scopes.h"
 #include "sema/body/closure_scope.h"
 #include "sema/body/function_context.h"

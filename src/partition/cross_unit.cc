@@ -5,8 +5,8 @@
 #include <string>
 #include <unordered_set>
 
-#include "model/ast.h"
-#include "model/function.h"
+#include "model/Ast.hpp"
+#include "model/Function.hpp"
 #include "partition/partition.h"
 
 namespace Agni {

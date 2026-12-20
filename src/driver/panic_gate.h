@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-#include "model/summary_stale.h"
+#include "model/SummaryStale.hpp"
 
 namespace Agni {
 struct Program;

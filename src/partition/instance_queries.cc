@@ -3,13 +3,13 @@
 #include <algorithm>
 #include <string>
 
-#include "model/arena.h"
-#include "model/ast.h"
-#include "model/function.h"
-#include "model/program.h"
-#include "model/storage_layout.h"
-#include "model/type.h"
-#include "model/type_name.h"
+#include "model/Arena.hpp"
+#include "model/Ast.hpp"
+#include "model/Function.hpp"
+#include "model/Program.hpp"
+#include "model/StorageLayout.hpp"
+#include "model/Type.hpp"
+#include "model/TypeName.hpp"
 #include "partition/reachability.h"
 #include "platform/Environment.hpp"
 #include "sema/instance_types.h"

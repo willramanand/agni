@@ -5,7 +5,7 @@
 #include <string_view>
 
 #include "checked_module.h"
-#include "model/unit.h"
+#include "model/Unit.hpp"
 #include "source/SourceFile.hpp"
 
 namespace Agni {

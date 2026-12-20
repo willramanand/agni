@@ -12,7 +12,7 @@
 #include "base/StringHash.hpp"
 #include "cache/snapshot/binary.h"
 #include "cache/snapshot/format.h"
-#include "model/storage_layout.h"
+#include "model/StorageLayout.hpp"
 
 namespace Agni::snapshot_internal {
 

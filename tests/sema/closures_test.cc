@@ -4,10 +4,10 @@
 #include <string_view>
 
 #include "checked_module.h"
-#include "model/declarations.h"
-#include "model/function.h"
-#include "model/program.h"
-#include "model/unit.h"
+#include "model/Declarations.hpp"
+#include "model/Function.hpp"
+#include "model/Program.hpp"
+#include "model/Unit.hpp"
 #include "source/SourceFile.hpp"
 
 namespace Agni {

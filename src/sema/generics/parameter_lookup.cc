@@ -1,7 +1,7 @@
 #include "sema/generics/parameter_lookup.h"
 
-#include "model/generic_param.h"
-#include "model/type.h"
+#include "model/GenericParam.hpp"
+#include "model/Type.hpp"
 #include "sema/body/worker_context.h"
 
 namespace Agni {

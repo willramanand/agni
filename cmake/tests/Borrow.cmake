@@ -1,10 +1,10 @@
-add_executable(agni-borrow-options-tests tests/borrow/options_test.cc)
+add_executable(agni-borrow-options-tests tests/borrow/OptionsTests.cpp)
 target_link_libraries(agni-borrow-options-tests PRIVATE agni_borrow_options agni_platform Threads::Threads)
 target_compile_options(agni-borrow-options-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 add_test(NAME borrow-options COMMAND agni-borrow-options-tests)
 set_tests_properties(borrow-options PROPERTIES LABELS fast)
 
-add_executable(agni-borrow-tests tests/borrow/check_borrows_test.cc)
+add_executable(agni-borrow-tests tests/borrow/CheckBorrowsTests.cpp)
 target_link_libraries(agni-borrow-tests PRIVATE crux_frontend)
 target_compile_options(agni-borrow-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 add_test(NAME borrow-contracts COMMAND agni-borrow-tests)

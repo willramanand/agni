@@ -3,7 +3,7 @@
 #include <filesystem>
 #include <vector>
 
-#include "modules/discovery.h"
+#include "modules/Discovery.hpp"
 #include "source/InputProbe.hpp"
 
 namespace Agni

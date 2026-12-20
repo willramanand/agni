@@ -10,9 +10,9 @@
 
 #include "diagnostic_rules.hpp"
 #include "diagnostics/Recovery.hpp"
-#include "model/borrow_traits.h"
-#include "model/function.h"
-#include "model/type.h"
+#include "model/BorrowTraits.hpp"
+#include "model/Function.hpp"
+#include "model/Type.hpp"
 #include "sema/body/borrowed_results.h"
 #include "source/Span.hpp"
 

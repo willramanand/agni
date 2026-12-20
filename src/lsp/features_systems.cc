@@ -11,16 +11,16 @@
 #include <string_view>
 #include <vector>
 
-#include "analysis/resolution_index.h"
+#include "analysis/ResolutionIndex.hpp"
 #include "ir/type_storage.h"
 #include "lsp/documents.h"
 #include "lsp/systems.h"
-#include "model/storage_layout.h"
-#include "model/unit.h"
-#include "model/wide_constant.h"
+#include "model/StorageLayout.hpp"
+#include "model/Unit.hpp"
+#include "model/WideConstant.hpp"
 #include "sema/receiver_view.h"
 #include "source/Span.hpp"
-#include "syntax/selection.h"
+#include "syntax/Selection.hpp"
 
 namespace Agni::lsp {
 namespace {

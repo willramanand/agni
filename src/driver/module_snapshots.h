@@ -11,9 +11,9 @@
 #include <unordered_map>
 #include <vector>
 
-#include "model/program.h"
-#include "modules/candidate.h"
-#include "modules/snapshot_provider.h"
+#include "model/Program.hpp"
+#include "modules/Candidate.hpp"
+#include "modules/SnapshotProvider.hpp"
 #include "source/ExportRoute.hpp"
 
 namespace Agni {

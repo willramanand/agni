@@ -15,14 +15,14 @@
 #include <utility>
 #include <vector>
 
-#include "model/ast.h"
-#include "model/declarations.h"
-#include "model/function.h"
-#include "model/link_name.h"
-#include "model/program.h"
-#include "model/statement_queries.h"
-#include "model/type.h"
-#include "model/unit.h"
+#include "model/Ast.hpp"
+#include "model/Declarations.hpp"
+#include "model/Function.hpp"
+#include "model/LinkName.hpp"
+#include "model/Program.hpp"
+#include "model/StatementQueries.hpp"
+#include "model/Type.hpp"
+#include "model/Unit.hpp"
 #include "partition/partition.h"
 #include "partition/reach_walk.h"
 #include "platform/Environment.hpp"

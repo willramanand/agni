@@ -4,12 +4,12 @@
 #include <set>
 #include <string>
 
-#include "model/declarations.h"
-#include "model/display.h"
-#include "model/module.h"
-#include "model/type.h"
-#include "model/unit.h"
-#include "model/wide_constant.h"
+#include "model/Declarations.hpp"
+#include "model/Display.hpp"
+#include "model/Module.hpp"
+#include "model/Type.hpp"
+#include "model/Unit.hpp"
+#include "model/WideConstant.hpp"
 #include "sema/passes/declaration_recovery.h"
 #include "source/SourceFile.hpp"
 

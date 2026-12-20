@@ -5,7 +5,7 @@
 // allocation sizes, all for the configured target only.
 #include <string_view>
 
-#include "analysis/resolution_index.h"
+#include "analysis/ResolutionIndex.hpp"
 #include "lsp/documents.h"
 
 namespace Agni::lsp {

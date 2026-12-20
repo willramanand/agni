@@ -7,9 +7,9 @@
 #include <string_view>
 #include <vector>
 
-#include "model/annotation.h"
-#include "model/declarations.h"
-#include "model/storage_layout.h"
+#include "model/Annotation.hpp"
+#include "model/Declarations.hpp"
+#include "model/StorageLayout.hpp"
 #include "target.hpp"
 
 namespace Agni::layout {

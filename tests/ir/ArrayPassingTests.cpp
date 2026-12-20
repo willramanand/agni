@@ -1,10 +1,10 @@
 #include "base/StringHash.hpp"
 #include "ir/ArrayPassing.hpp"
-#include "model/annotation.h"
-#include "model/declarations.h"
-#include "model/program.h"
-#include "model/traits.h"
-#include "model/type.h"
+#include "model/Annotation.hpp"
+#include "model/Declarations.hpp"
+#include "model/Program.hpp"
+#include "model/Traits.hpp"
+#include "model/Type.hpp"
 #include <cstdio>
 #include <memory>
 

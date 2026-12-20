@@ -9,11 +9,11 @@
 #include "const_eval.hpp"
 #include "ir/builder.h"
 #include "ir/checked_shape.h"
-#include "model/ast.h"
-#include "model/function.h"
-#include "model/program.h"
-#include "model/type.h"
-#include "model/wide_constant.h"
+#include "model/Ast.hpp"
+#include "model/Function.hpp"
+#include "model/Program.hpp"
+#include "model/Type.hpp"
+#include "model/WideConstant.hpp"
 #include "sema/substitution.h"
 
 namespace Agni {

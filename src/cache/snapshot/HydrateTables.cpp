@@ -12,13 +12,13 @@
 #include "cache/snapshot/model_reader.h"
 #include "cache/snapshot/program_tables.h"
 #include "cache/snapshot/references.h"
-#include "model/arena.h"
-#include "model/body_checks.h"
-#include "model/declarations.h"
-#include "model/function.h"
-#include "model/program.h"
-#include "model/type.h"
-#include "model/unit.h"
+#include "model/Arena.hpp"
+#include "model/BodyChecks.hpp"
+#include "model/Declarations.hpp"
+#include "model/Function.hpp"
+#include "model/Program.hpp"
+#include "model/Type.hpp"
+#include "model/Unit.hpp"
 
 namespace Agni::snapshot_internal {
 

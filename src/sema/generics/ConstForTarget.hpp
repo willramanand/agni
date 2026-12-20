@@ -3,11 +3,11 @@
 #include <string>
 
 #include "diagnostics/Recovery.hpp"
-#include "model/body_checks.h"
-#include "model/declarations.h"
-#include "model/display.h"
-#include "model/program.h"
-#include "model/type.h"
+#include "model/BodyChecks.hpp"
+#include "model/Declarations.hpp"
+#include "model/Display.hpp"
+#include "model/Program.hpp"
+#include "model/Type.hpp"
 #include "sema/reflection.h"
 #include "sema/substitution.h"
 #include "source/SourceFile.hpp"

@@ -4,10 +4,10 @@
 
 #include "base/StringHash.hpp"
 #include "checked_module.h"
-#include "model/declarations.h"
+#include "model/Declarations.hpp"
 #include "diagnostics/Recovery.hpp"
-#include "model/program.h"
-#include "model/type.h"
+#include "model/Program.hpp"
+#include "model/Type.hpp"
 #include "sema/body/instance_request.h"
 #include "sema/body/worker_context.h"
 #include "sema/effects/capture.h"

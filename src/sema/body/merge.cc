@@ -10,11 +10,11 @@
 #include <vector>
 
 #include "diagnostics/Diagnostic.hpp"
-#include "model/body_checks.h"
-#include "model/declarations.h"
-#include "model/function.h"
-#include "model/program.h"
-#include "model/unit.h"
+#include "model/BodyChecks.hpp"
+#include "model/Declarations.hpp"
+#include "model/Function.hpp"
+#include "model/Program.hpp"
+#include "model/Unit.hpp"
 #include "sema/body/instance_request.h"
 #include "sema/body/result.h"
 #include "source/SourceFile.hpp"

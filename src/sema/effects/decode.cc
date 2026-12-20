@@ -8,11 +8,11 @@
 #include <utility>
 #include <vector>
 
-#include "model/body_effects.h"
-#include "model/declarations.h"
-#include "model/program.h"
-#include "model/type.h"
-#include "model/type_name.h"
+#include "model/BodyEffects.hpp"
+#include "model/Declarations.hpp"
+#include "model/Program.hpp"
+#include "model/Type.hpp"
+#include "model/TypeName.hpp"
 #include "sema/effects/replay.h"
 #include "sema/generics/parameters.h"
 #include "sema/types/construction.h"

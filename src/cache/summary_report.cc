@@ -5,10 +5,10 @@
 #include <string>
 #include <string_view>
 
-#include "model/body_effects.h"
-#include "model/body_summaries.h"
-#include "model/program.h"
-#include "model/unit.h"
+#include "model/BodyEffects.hpp"
+#include "model/BodySummaries.hpp"
+#include "model/Program.hpp"
+#include "model/Unit.hpp"
 #include "support/json_escape/JsonEscape.hpp"
 
 namespace Agni {

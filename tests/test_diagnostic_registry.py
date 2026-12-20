@@ -189,7 +189,7 @@ class Registry(unittest.TestCase):
         # A split pass can emit diagnostics without going through the driver.
         passes = [path for path in source_paths(root)
                   if path.relative_to(root).parts[0] in {"sema", "borrow", "analysis"}]
-        results = [root / "borrow/results.h"]
+        results = [root / "borrow/Results.hpp"]
         self.assertTrue(results[0].is_file(), str(results[0]))
         for path in sorted(set(borrowing + checker + passes + parser)):
             self.assertNotRegex(path.read_text(encoding="utf-8"), r'\bfail\s*\(\s*"E020[347]"', str(path))
@@ -199,28 +199,28 @@ class Registry(unittest.TestCase):
     def test_typed_sites_during_move(self):
         with tempfile.TemporaryDirectory() as raw:
             root = Path(raw)
-            for name in ("borrow/check_borrows.cc", "borrow/results.h", "syntax/parser.cc",
+            for name in ("borrow/check_borrows.cc", "borrow/Results.hpp", "syntax/Parser.cpp",
                          "checker.cpp", "sema/check_program.cc", "other/checker.cc",
-                         "sema/passes/signatures.cc", "syntax/declarations.cc", "borrow/impl/loan.h"):
+                         "sema/passes/signatures.cc", "syntax/Declarations.cpp", "borrow/impl/loan.h"):
                 path = root / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.touch()
             self.check_typed_sites(root)
-            coordinator = root / "analysis/borrow_pass.cc"
+            coordinator = root / "analysis/BorrowPass.cpp"
             coordinator.parent.mkdir()
             (root / "borrow/check_borrows.cc").rename(coordinator)
             self.check_typed_sites(root)
             for name, code in (("other/checker.cc", 'fail("E0203");'),
-                               ("analysis/borrow_pass.cc", '"E0902"'),
-                               ("borrow/results.h", '"E0902"'),
+                               ("analysis/BorrowPass.cpp", '"E0902"'),
+                               ("borrow/Results.hpp", '"E0902"'),
                                ("sema/passes/signatures.cc", '"E0202"'),
-                               ("syntax/declarations.cc", 'fail("E0204");'),
+                               ("syntax/Declarations.cpp", 'fail("E0204");'),
                                ("borrow/impl/loan.h", 'fail("E0207");')):
                 (root / name).write_text(code, encoding="utf-8")
                 with self.assertRaisesRegex(AssertionError, Path(name).name):
                     self.check_typed_sites(root)
                 (root / name).write_text("", encoding="utf-8")
-            (root / "syntax/parser.cc").unlink()
+            (root / "syntax/Parser.cpp").unlink()
             with self.assertRaisesRegex(AssertionError, "parser"):
                 self.check_typed_sites(root)
 

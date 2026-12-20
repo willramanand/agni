@@ -6,10 +6,10 @@
 #include <utility>
 #include <vector>
 #include "ir/builder.h"
-#include "model/ast.h"
-#include "model/function.h"
-#include "model/program.h"
-#include "model/unit.h"
+#include "model/Ast.hpp"
+#include "model/Function.hpp"
+#include "model/Program.hpp"
+#include "model/Unit.hpp"
 #include "partition/cross_unit.h"
 #include "partition/partition.h"
 #include "source/SourceFile.hpp"

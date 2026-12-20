@@ -411,9 +411,9 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
         gate.check_borrow_options(fixture(), owners)
         for target, field, value, pattern in (
             (archive, "dependencies", "agni_borrow_options", f"{archive} dependencies"),
-            (archive, "sources", "src/analysis/borrow_policy.cc", f"{archive} sources"),
+            (archive, "sources", "src/analysis/BorrowPolicy.cpp", f"{archive} sources"),
             (probe, "dependencies", "agni_borrow_options", f"{archive} test dependencies"),
-            (probe, "sources", "tests/borrow/options_test.cc", f"{archive} test sources"),
+            (probe, "sources", "tests/borrow/OptionsTests.cpp", f"{archive} test sources"),
             (probe, "libraries", "agni_borrow_options.lib", f"{archive} linked libraries"),
             (probe, "libraries", "/usr/lib/libLLVMCore.a", f"{archive} linked libraries"),
         ):

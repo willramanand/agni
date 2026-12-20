@@ -1,7 +1,7 @@
 #include "lowering/CopyBudget.hpp"
 #include <cstddef>
 #include <optional>
-#include "model/function.h"
+#include "model/Function.hpp"
 #include "partition/cross_unit.h"
 #include "partition/partition.h"
 

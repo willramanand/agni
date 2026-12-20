@@ -5,9 +5,9 @@
 #include <vector>
 
 #include "checked_module.h"
-#include "model/body_summaries.h"
-#include "model/program.h"
-#include "model/unit.h"
+#include "model/BodySummaries.hpp"
+#include "model/Program.hpp"
+#include "model/Unit.hpp"
 #include "sema/body/schedule.h"
 #include "source/SourceFile.hpp"
 

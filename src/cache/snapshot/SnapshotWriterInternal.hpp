@@ -18,9 +18,9 @@
 #include "cache/snapshot/pointer_lookup.h"
 #include "cache/snapshot/program_tables.h"
 #include "cache/snapshot/snapshot_store.h"
-#include "model/declarations.h"
-#include "model/program.h"
-#include "model/type.h"
+#include "model/Declarations.hpp"
+#include "model/Program.hpp"
+#include "model/Type.hpp"
 
 namespace Agni::snapshot_internal {
 

@@ -5,7 +5,7 @@
 #include <utility>
 #include <vector>
 
-#include "model/type.h"
+#include "model/Type.hpp"
 #include "sema/conformance/AssociatedConstants.hpp"
 
 namespace Agni

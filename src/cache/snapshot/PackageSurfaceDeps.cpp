@@ -12,14 +12,14 @@
 
 #include "base/Digest.hpp"
 #include "cache/surface_dependencies.h"
-#include "model/ast.h"
-#include "model/declarations.h"
-#include "model/function.h"
-#include "model/module.h"
-#include "model/program.h"
-#include "model/surface_hash.h"
-#include "model/type.h"
-#include "model/unit.h"
+#include "model/Ast.hpp"
+#include "model/Declarations.hpp"
+#include "model/Function.hpp"
+#include "model/Module.hpp"
+#include "model/Program.hpp"
+#include "model/SurfaceHash.hpp"
+#include "model/Type.hpp"
+#include "model/Unit.hpp"
 
 namespace Agni {
 

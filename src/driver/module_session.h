@@ -6,8 +6,8 @@
 #include <string_view>
 #include <unordered_map>
 
-#include "model/module.h"
-#include "model/program.h"
+#include "model/Module.hpp"
+#include "model/Program.hpp"
 #include "target.hpp"
 
 namespace Agni {

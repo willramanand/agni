@@ -7,7 +7,7 @@
 #include <unordered_map>
 #include <vector>
 
-#include "model/module.h"
+#include "model/Module.hpp"
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"
 

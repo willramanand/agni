@@ -10,12 +10,12 @@
 #include <utility>
 #include <vector>
 
-#include "model/ast.h"
-#include "model/declarations.h"
-#include "model/program.h"
-#include "model/type.h"
-#include "model/wide_constant.h"
-#include "model/wide_decimal.h"
+#include "model/Ast.hpp"
+#include "model/Declarations.hpp"
+#include "model/Program.hpp"
+#include "model/Type.hpp"
+#include "model/WideConstant.hpp"
+#include "model/WideDecimal.hpp"
 #include "sema/types/facts.h"
 
 namespace Agni {

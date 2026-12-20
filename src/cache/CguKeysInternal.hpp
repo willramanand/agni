@@ -7,8 +7,8 @@
 #include <vector>
 
 #include "base/Hash.hpp"
-#include "model/ast.h"
-#include "model/program.h"
+#include "model/Ast.hpp"
+#include "model/Program.hpp"
 
 namespace Agni::cache_internal {
 

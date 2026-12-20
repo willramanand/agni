@@ -1,4 +1,4 @@
-#include "borrow/pinning.h"
+#include "borrow/Pinning.hpp"
 
 #include <cstdint>
 #include <cstdio>
@@ -13,15 +13,15 @@
 #include <utility>
 #include <vector>
 
-#include "borrow/check.h"
+#include "borrow/Check.hpp"
 #include "diagnostics/Diagnostic.hpp"
 #include "diagnostics/Recovery.hpp"
-#include "model/program.h"
-#include "modules/load.h"
+#include "model/Program.hpp"
+#include "modules/Load.hpp"
 #include "sema/check_program.h"
 #include "source/SourceFile.hpp"
-#include "syntax/lexer.h"
-#include "syntax/parser.h"
+#include "syntax/Lexer.hpp"
+#include "syntax/Parser.hpp"
 #include "target.hpp"
 
 namespace fs = std::filesystem;

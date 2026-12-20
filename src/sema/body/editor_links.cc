@@ -8,17 +8,17 @@
 #include <utility>
 #include <vector>
 
-#include "analysis/resolution.h"
-#include "analysis/resolution_index.h"
+#include "analysis/Resolution.hpp"
+#include "analysis/ResolutionIndex.hpp"
 #include "language/LangItems.hpp"
-#include "model/ast.h"
-#include "model/declarations.h"
-#include "model/display.h"
-#include "model/function.h"
-#include "model/module.h"
-#include "model/program.h"
-#include "model/type.h"
-#include "model/unit.h"
+#include "model/Ast.hpp"
+#include "model/Declarations.hpp"
+#include "model/Display.hpp"
+#include "model/Function.hpp"
+#include "model/Module.hpp"
+#include "model/Program.hpp"
+#include "model/Type.hpp"
+#include "model/Unit.hpp"
 #include "sema/body/binding_scopes.h"
 #include "sema/body/declaration_owner.h"
 #include "sema/body/references.h"
@@ -27,7 +27,7 @@
 #include "sema/types/aliases.h"
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"
-#include "syntax/path_spans.h"
+#include "syntax/PathSpans.hpp"
 
 namespace Agni {
 

@@ -3,14 +3,14 @@
 #include <utility>
 #include <vector>
 
-#include "borrow/engine.h"
-#include "borrow/facts.h"
-#include "borrow/flow_state.h"
-#include "borrow/loan_set.h"
-#include "borrow/places.h"
-#include "borrow/work.h"
-#include "model/ast.h"
-#include "model/type.h"
+#include "borrow/Engine.hpp"
+#include "borrow/Facts.hpp"
+#include "borrow/FlowState.hpp"
+#include "borrow/LoanSet.hpp"
+#include "borrow/Places.hpp"
+#include "borrow/Work.hpp"
+#include "model/Ast.hpp"
+#include "model/Type.hpp"
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"
 

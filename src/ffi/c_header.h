@@ -12,7 +12,7 @@
 
 #include <string>
 
-#include "model/program.h"
+#include "model/Program.hpp"
 
 namespace Agni {
 

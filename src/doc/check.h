@@ -9,7 +9,7 @@
 #include <vector>
 
 #include "diagnostics/Diagnostic.hpp"
-#include "model/program.h"
+#include "model/Program.hpp"
 #include "source/SourceFile.hpp"
 
 namespace Agni::doc {

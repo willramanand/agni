@@ -6,7 +6,7 @@
 #include <string_view>
 
 #include "base/Digest.hpp"
-#include "model/program.h"
+#include "model/Program.hpp"
 #include "partition/reachability.h"
 
 namespace Agni::cache_internal {

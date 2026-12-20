@@ -10,7 +10,7 @@
 #include <vector>
 
 #include "ir/sink.h"
-#include "model/function.h"
+#include "model/Function.hpp"
 
 namespace Agni::lowering {
 namespace {

@@ -42,7 +42,7 @@
 #include "base/Digest.hpp"
 #include "cache/products.h"
 #include "cache/snapshot/snapshot_store.h"
-#include "model/body_summary.h"
+#include "model/BodySummary.hpp"
 #include "partition/reachability.h"
 
 namespace Agni {

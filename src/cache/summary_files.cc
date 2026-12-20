@@ -9,8 +9,8 @@
 #include "base/Digest.hpp"
 #include "cache/summary_format.h"
 #include "cache/summary_limits.h"
-#include "model/body_summary.h"
-#include "model/summary_stale.h"
+#include "model/BodySummary.hpp"
+#include "model/SummaryStale.hpp"
 #include "platform/Files.hpp"
 
 namespace Agni {

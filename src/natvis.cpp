@@ -1,6 +1,6 @@
 #include "natvis.hpp"
 
-#include "model/display.h"
+#include "model/Display.hpp"
 
 namespace Agni {
 namespace {

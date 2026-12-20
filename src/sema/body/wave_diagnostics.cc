@@ -5,8 +5,8 @@
 #include <vector>
 
 #include "diagnostics/Diagnostic.hpp"
-#include "model/program.h"
-#include "model/unit.h"
+#include "model/Program.hpp"
+#include "model/Unit.hpp"
 #include "sema/body/worker_outcome.h"
 
 namespace Agni {

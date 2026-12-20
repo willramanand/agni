@@ -5,11 +5,11 @@
 #include <string_view>
 
 #include "diagnostics/Recovery.hpp"
-#include "model/ast.h"
-#include "model/display.h"
-#include "model/program.h"
-#include "model/type.h"
-#include "model/wide_constant.h"
+#include "model/Ast.hpp"
+#include "model/Display.hpp"
+#include "model/Program.hpp"
+#include "model/Type.hpp"
+#include "model/WideConstant.hpp"
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"
 

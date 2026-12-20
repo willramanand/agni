@@ -101,7 +101,7 @@ target_include_directories(agni_concurrency PUBLIC src)
 target_link_libraries(agni_concurrency PRIVATE agni_count agni_stack agni_base agni_platform Threads::Threads)
 agni_host_core(agni_concurrency)
 
-add_library(agni_ast_arena STATIC src/model/arena.cc)
+add_library(agni_ast_arena STATIC src/model/Arena.cpp)
 target_include_directories(agni_ast_arena PUBLIC src)
 target_link_libraries(agni_ast_arena PUBLIC agni_base PRIVATE agni_stack)
 target_compile_features(agni_ast_arena PRIVATE cxx_std_23)
@@ -168,44 +168,44 @@ target_include_directories(agni_protocol PUBLIC src)
 target_link_libraries(agni_protocol PUBLIC agni_json_escape)
 agni_host_core(agni_protocol)
 
-add_library(crux_frontend STATIC src/source/SourceFile.cpp src/syntax/literals.cc src/support/Fingerprint.cpp src/source/ShippedStd.cpp src/diagnostics/Report.cpp src/diagnostics/Recovery.cpp src/modules/package_spelling.cc src/source/PackageSpelling.cpp src/model/type.cc src/model/wide_constant.cc src/diagnostic_render.cpp src/progress.cpp src/cache/summary.cc src/cache/summary_report.cc src/daemon.cpp src/daemon/ClientSession.cpp src/daemon/CompileWorker.cpp src/daemon/ServerLoop.cpp src/daemon/ServerSpawn.cpp src/daemon/Transport.cpp src/daemon/WireProtocol.cpp src/daemon/daemon_cache.cc src/daemon/warm_program.cc src/modules/SourcePlan.cpp src/ir_failure.cpp src/syntax/parser.cc src/syntax/parser_cursor.cc src/syntax/annotation_parser.cc src/syntax/declarations.cc src/syntax/TypeDeclarations.cpp src/syntax/CallableDeclarations.cpp src/syntax/types.cc src/syntax/expressions.cc src/syntax/MatchPatterns.cpp src/syntax/PrimaryExpressions.cpp src/syntax/statements.cc src/syntax/lexer.cc src/syntax/entry.cc src/syntax/annotations.cc src/ir/type_shape.cc src/sema/gpu_layout.cc src/ffi/c_header.cc src/checker.cpp src/const_eval.cpp src/sema/const_eval/Machine.cpp src/sema/const_eval/MetaEval.cpp src/sema/const_eval/SubsetCheck.cpp src/lint.cpp src/lint_policy.cpp src/borrow/run.cc src/analysis/borrow_pass.cc src/borrow/pinning.cc src/borrow/PinningContracts.cpp src/borrow/PinningFlow.cpp src/async_transform.cpp src/sema/async/AsyncQueries.cpp src/sema/async/AsyncLifting.cpp src/sema/async/AsyncFrame.cpp src/natvis.cpp src/format/Formatter.cpp src/format/FormatterConfig.cpp src/target.cpp src/syntax/selection.cc src/arch_intrinsics.cpp src/resolution.cpp src/borrow/cfg.cc src/borrow/CfgBackward.cpp src/borrow/CfgForward.cpp src/borrow/place_index.cc src/borrow/ssa.cc src/analysis_session.cpp src/diagnostic_index.cpp)
-target_sources(crux_frontend PRIVATE src/syntax/path_spans.cc)
+add_library(crux_frontend STATIC src/source/SourceFile.cpp src/syntax/Literals.cpp src/support/Fingerprint.cpp src/source/ShippedStd.cpp src/diagnostics/Report.cpp src/diagnostics/Recovery.cpp src/modules/PackageSpelling.cpp src/source/PackageSpelling.cpp src/model/Type.cpp src/model/WideConstant.cpp src/diagnostic_render.cpp src/progress.cpp src/cache/summary.cc src/cache/summary_report.cc src/daemon.cpp src/daemon/ClientSession.cpp src/daemon/CompileWorker.cpp src/daemon/ServerLoop.cpp src/daemon/ServerSpawn.cpp src/daemon/Transport.cpp src/daemon/WireProtocol.cpp src/daemon/daemon_cache.cc src/daemon/warm_program.cc src/modules/SourcePlan.cpp src/ir_failure.cpp src/syntax/Parser.cpp src/syntax/ParserCursor.cpp src/syntax/AnnotationParser.cpp src/syntax/Declarations.cpp src/syntax/TypeDeclarations.cpp src/syntax/CallableDeclarations.cpp src/syntax/Types.cpp src/syntax/Expressions.cpp src/syntax/MatchPatterns.cpp src/syntax/PrimaryExpressions.cpp src/syntax/Statements.cpp src/syntax/Lexer.cpp src/syntax/Entry.cpp src/syntax/Annotations.cpp src/ir/type_shape.cc src/sema/gpu_layout.cc src/ffi/c_header.cc src/checker.cpp src/const_eval.cpp src/sema/const_eval/Machine.cpp src/sema/const_eval/MetaEval.cpp src/sema/const_eval/SubsetCheck.cpp src/lint.cpp src/lint_policy.cpp src/borrow/Run.cpp src/analysis/BorrowPass.cpp src/borrow/Pinning.cpp src/borrow/PinningContracts.cpp src/borrow/PinningFlow.cpp src/async_transform.cpp src/sema/async/AsyncQueries.cpp src/sema/async/AsyncLifting.cpp src/sema/async/AsyncFrame.cpp src/natvis.cpp src/format/Formatter.cpp src/format/FormatterConfig.cpp src/target.cpp src/syntax/Selection.cpp src/arch_intrinsics.cpp src/resolution.cpp src/borrow/Cfg.cpp src/borrow/CfgBackward.cpp src/borrow/CfgForward.cpp src/borrow/PlaceIndex.cpp src/borrow/Ssa.cpp src/analysis_session.cpp src/diagnostic_index.cpp)
+target_sources(crux_frontend PRIVATE src/syntax/PathSpans.cpp)
 target_sources(crux_frontend PRIVATE src/driver/module_snapshots.cc)
 target_sources(crux_frontend PRIVATE
-  src/modules/discovery.cc
-  src/modules/prefetch.cc
+  src/modules/Discovery.cpp
+  src/modules/Prefetch.cpp
   src/modules/ImportCandidates.cpp
   src/modules/EmbeddedInputs.cpp
-  src/modules/paths.cc
-  src/modules/open_unit.cc
-  src/modules/exports.cc
-  src/modules/import_walk.cc)
+  src/modules/Paths.cpp
+  src/modules/OpenUnit.cpp
+  src/modules/Exports.cpp
+  src/modules/ImportWalk.cpp)
 target_sources(crux_frontend PRIVATE src/driver/module_session.cc)
-target_sources(crux_frontend PRIVATE src/analysis/module_admission.cc)
+target_sources(crux_frontend PRIVATE src/analysis/ModuleAdmission.cpp)
 target_sources(crux_frontend PRIVATE src/analysis/BodyRecheck.cpp)
 target_sources(crux_frontend PRIVATE src/capability_graph.cpp src/sema/capability/FormulaGraph.cpp src/sema/capability/InstanceTraits.cpp src/sema/capability/TemplateFormulas.cpp src/source/FilesystemProbe.cpp)
-target_sources(crux_frontend PRIVATE src/borrow/receiver_views.cc)
+target_sources(crux_frontend PRIVATE src/borrow/ReceiverViews.cpp)
 # A pass captures its switches before launching the first worker.
-add_library(agni_borrow_options STATIC src/analysis/borrow_policy.cc)
+add_library(agni_borrow_options STATIC src/analysis/BorrowPolicy.cpp)
 target_include_directories(agni_borrow_options PUBLIC src)
 target_link_libraries(agni_borrow_options PUBLIC agni_borrow_options_core PRIVATE agni_platform)
 target_compile_features(agni_borrow_options PRIVATE cxx_std_23)
 set_target_properties(agni_borrow_options PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_compile_options(agni_borrow_options PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
 target_link_libraries(crux_frontend PUBLIC agni_borrow_options)
-target_sources(crux_frontend PRIVATE src/borrow/places.cc)
-target_sources(crux_frontend PRIVATE src/borrow/loan_set.cc)
-target_sources(crux_frontend PRIVATE src/borrow/flow_state.cc)
-target_sources(crux_frontend PRIVATE src/borrow/static_defs.cc)
-target_sources(crux_frontend PRIVATE src/borrow/access.cc src/borrow/result_paths.cc src/borrow/store_loans.cc src/borrow/return_loans.cc src/borrow/local_state.cc src/borrow/loan_regions.cc src/borrow/scope_exit.cc src/borrow/store_values.cc src/borrow/moves.cc src/borrow/evaluate.cc src/borrow/EvaluateCalls.cpp src/borrow/EvaluatePlaces.cpp src/borrow/EvaluateIntrinsics.cpp src/borrow/transfer.cc src/borrow/branch_join.cc)
-target_sources(crux_frontend PRIVATE src/borrow/replay.cc)
+target_sources(crux_frontend PRIVATE src/borrow/Places.cpp)
+target_sources(crux_frontend PRIVATE src/borrow/LoanSet.cpp)
+target_sources(crux_frontend PRIVATE src/borrow/FlowState.cpp)
+target_sources(crux_frontend PRIVATE src/borrow/StaticDefs.cpp)
+target_sources(crux_frontend PRIVATE src/borrow/Access.cpp src/borrow/ResultPaths.cpp src/borrow/StoreLoans.cpp src/borrow/ReturnLoans.cpp src/borrow/LocalState.cpp src/borrow/LoanRegions.cpp src/borrow/ScopeExit.cpp src/borrow/StoreValues.cpp src/borrow/Moves.cpp src/borrow/Evaluate.cpp src/borrow/EvaluateCalls.cpp src/borrow/EvaluatePlaces.cpp src/borrow/EvaluateIntrinsics.cpp src/borrow/Transfer.cpp src/borrow/BranchJoin.cpp)
+target_sources(crux_frontend PRIVATE src/borrow/Replay.cpp)
 target_link_libraries(crux_frontend PRIVATE agni_snapshot_format agni_syntax_codec
   agni_cache_hash agni_ast_arena agni_stack)
 target_sources(crux_frontend PRIVATE src/cache/snapshot/pointer_lookup.cc src/cache/snapshot/model_writer.cc src/cache/snapshot/ModelWriterTypes.cpp src/cache/snapshot/ModelWriterExprs.cpp src/cache/snapshot/ModelWriterFunctions.cpp src/cache/snapshot/ModelWriterDecls.cpp src/cache/snapshot/model_reader.cc src/cache/snapshot/ModelReaderTypes.cpp src/cache/snapshot/ModelReaderExprs.cpp src/cache/snapshot/ModelReaderFunctions.cpp src/cache/snapshot/ModelReaderDecls.cpp)
 target_sources(crux_frontend PRIVATE src/cache/snapshot/package_surface.cc src/cache/snapshot/PackageSurfaceWrite.cpp src/cache/snapshot/PackageSurfaceDeps.cpp src/cache/snapshot/hydrate.cc src/cache/snapshot/HydrateFixups.cpp src/cache/snapshot/HydrateTables.cpp)
 target_sources(crux_frontend PRIVATE src/cache/snapshot/manifest.cc src/cache/snapshot/snapshot_store.cc src/cache/snapshot/snapshot_writer.cc src/cache/snapshot/SnapshotWriterDeps.cpp src/cache/snapshot/SnapshotWriterTables.cpp src/cache/snapshot/SnapshotWriterMerge.cpp src/cache/snapshot/package_store.cc)
-target_sources(crux_frontend PRIVATE src/model/type_identity.cc src/model/type_display.cc)
-target_sources(crux_frontend PRIVATE src/model/type_encoding.cc src/model/type_decoding.cc)
+target_sources(crux_frontend PRIVATE src/model/TypeIdentity.cpp src/model/TypeDisplay.cpp)
+target_sources(crux_frontend PRIVATE src/model/TypeEncoding.cpp src/model/TypeDecoding.cpp)
 target_sources(crux_frontend PRIVATE src/cache/products.cc src/cache/stat_index.cc src/cache/object_store.cc src/cache/files.cc src/cache/manifest.cc src/cache/input_manifest.cc)
 target_sources(crux_frontend PRIVATE src/cache/cgu_keys.cc src/cache/CguKeysContext.cpp src/cache/instance_verdict.cc src/cache/partition_effects.cc src/cache/partition_memo.cc src/cache/surface_dependencies.cc)
 target_sources(crux_frontend PRIVATE src/cache/summary_format.cc src/cache/summary_files.cc)
@@ -252,7 +252,7 @@ target_sources(crux_frontend PRIVATE src/sema/passes/language_items.cc)
 target_sources(crux_frontend PRIVATE src/sema/passes/declare.cc)
 target_sources(crux_frontend PRIVATE src/sema/passes/marker_declarations.cc)
 target_sources(crux_frontend PRIVATE src/sema/passes/conformance_declarations.cc)
-target_sources(crux_frontend PRIVATE src/model/body_effects.cc src/model/body_summaries.cc src/model/statement_queries.cc)
+target_sources(crux_frontend PRIVATE src/model/BodyEffects.cpp src/model/BodySummaries.cpp src/model/StatementQueries.cpp)
 target_sources(crux_frontend PRIVATE src/sema/effects/record.cc)
 target_sources(crux_frontend PRIVATE src/sema/effects/replay.cc src/sema/effects/decode.cc)
 target_sources(crux_frontend PRIVATE src/sema/body/schedule.cc

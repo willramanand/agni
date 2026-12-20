@@ -13,9 +13,9 @@
 #include <vector>
 
 #include "doc/source_texts.h"
-#include "model/function.h"
-#include "model/program.h"
-#include "model/unit.h"
+#include "model/Function.hpp"
+#include "model/Program.hpp"
+#include "model/Unit.hpp"
 #include "source/PackagePlan.hpp"
 #include "source/Span.hpp"
 

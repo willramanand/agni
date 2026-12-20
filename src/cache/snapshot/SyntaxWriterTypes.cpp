@@ -4,9 +4,9 @@
 #include <vector>
 
 #include "cache/snapshot/syntax_traits.h"
-#include "model/annotation.h"
-#include "model/generic_param.h"
-#include "model/type.h"
+#include "model/Annotation.hpp"
+#include "model/GenericParam.hpp"
+#include "model/Type.hpp"
 
 namespace Agni::syntax_codec_internal {
 

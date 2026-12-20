@@ -4,13 +4,13 @@
 #include <iostream>
 #include <string>
 
-#include "analysis/resolution_index.h"
+#include "analysis/ResolutionIndex.hpp"
 #include "checked_module.h"
-#include "model/ast.h"
-#include "model/declarations.h"
-#include "model/program.h"
-#include "model/type.h"
-#include "model/unit.h"
+#include "model/Ast.hpp"
+#include "model/Declarations.hpp"
+#include "model/Program.hpp"
+#include "model/Type.hpp"
+#include "model/Unit.hpp"
 #include "sema/body/binding_scopes.h"
 #include "sema/body/symbols.h"
 #include "source/SourceFile.hpp"

@@ -37,12 +37,12 @@
 #include "ir/record_layout.h"
 #include "ir/data_layout.h"
 #include "lowering/backend.hpp"
-#include "model/ast.h"
-#include "model/declarations.h"
-#include "model/display.h"
-#include "model/function.h"
-#include "model/storage_layout.h"
-#include "model/type.h"
+#include "model/Ast.hpp"
+#include "model/Declarations.hpp"
+#include "model/Display.hpp"
+#include "model/Function.hpp"
+#include "model/StorageLayout.hpp"
+#include "model/Type.hpp"
 #include "target.hpp"
 
 #include <algorithm>

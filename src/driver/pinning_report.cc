@@ -4,9 +4,9 @@
 #include <unordered_set>
 #include <vector>
 
-#include "borrow/pinning.h"
-#include "model/program.h"
-#include "model/unit.h"
+#include "borrow/Pinning.hpp"
+#include "model/Program.hpp"
+#include "model/Unit.hpp"
 #include "source/SourceFile.hpp"
 
 namespace Agni {

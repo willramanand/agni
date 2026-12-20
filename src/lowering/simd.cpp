@@ -3,11 +3,11 @@
 // integer checks OR-reduce their i1 lanes into one guard. f16 / bf16 lanes compute in f32 and
 // round once per operation, like the scalars (H7.2).
 #include "lowering/backend.hpp"
-#include "model/arena.h"
-#include "model/ast.h"
-#include "model/type.h"
-#include "model/wide_constant.h"
-#include "model/wide_decimal.h"
+#include "model/Arena.hpp"
+#include "model/Ast.hpp"
+#include "model/Type.hpp"
+#include "model/WideConstant.hpp"
+#include "model/WideDecimal.hpp"
 
 #include <string>
 #include <string_view>

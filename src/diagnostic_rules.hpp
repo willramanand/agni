@@ -1,7 +1,7 @@
 #pragma once
 
 #include "diagnostics/Diagnostic.hpp"
-#include "model/function.h"
+#include "model/Function.hpp"
 #include "source/PackageSpelling.hpp"
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"

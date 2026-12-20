@@ -1,14 +1,14 @@
 #pragma once
 
 #include "const_eval.hpp"
-#include "model/annotation.h"
-#include "model/ast.h"
-#include "model/declarations.h"
-#include "model/display.h"
-#include "model/function.h"
-#include "model/program.h"
-#include "model/type.h"
-#include "model/wide_constant.h"
+#include "model/Annotation.hpp"
+#include "model/Ast.hpp"
+#include "model/Declarations.hpp"
+#include "model/Display.hpp"
+#include "model/Function.hpp"
+#include "model/Program.hpp"
+#include "model/Type.hpp"
+#include "model/WideConstant.hpp"
 #include "source/Span.hpp"
 
 #include <algorithm>

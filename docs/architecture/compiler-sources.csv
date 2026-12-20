@@ -3,7 +3,7 @@ src/analysis_session.cpp,src/analysis_session.cpp,analysis,src/analysis/analysis
 src/analysis_session.hpp,src/analysis_session.hpp,analysis,src/analysis/analysis_session.h,6,all,,relocate or retain
 src/arch_intrinsics.cpp,src/arch_intrinsics.cpp,target,src/target/arch_intrinsics.cc,3,all,crux_frontend,relocate or retain
 src/arch_intrinsics.hpp,src/arch_intrinsics.hpp,target,src/target/arch_intrinsics.h,3,all,,relocate or retain
-src/arena.hpp,src/model/arena.h,model,src/model/arena.h,3,all,,relocate or retain
+src/arena.hpp,src/model/Arena.hpp,model,src/model/Arena.hpp,3,all,,relocate or retain
 src/associated_projection.hpp,src/associated_projection.hpp,sema,src/sema/associated_projection.h,6,all,,relocate or retain
 src/async_checks.hpp,src/async_checks.hpp,sema,src/sema/async_checks.h,6,all,,relocate or retain
 src/async_transform.cpp,src/async_transform.cpp,transform,src/transform/async_transform.cc,6,all,crux_frontend,async transform entry points and recursive frame checks
@@ -351,7 +351,7 @@ src/project.cpp,src/package/workspace.h,package,src/package/workspace.h,5,all,,W
 src/project_main.cpp,src/cli/project_command.cc,cli,src/cli/project_command.cc,5,all,agni,split by responsibility
 src/project_symbolize.cpp,src/cli/symbolize_support.cc,cli,src/cli/symbolize_support.cc,5,all,agni crux-fuzz-symbolize,Trace decoding and symbolizer invocation
 src/project.hpp,src/cli/symbolize_support.h,cli,src/cli/symbolize_support.h,5,all,,Trace model and image identity
-src/qualified_member.hpp,src/model/qualified_member.h,model,src/model/qualified_member.h,6,all,,relocate or retain
+src/qualified_member.hpp,src/model/QualifiedMember.hpp,model,src/model/QualifiedMember.hpp,6,all,,relocate or retain
 src/registry_source.cpp,src/registry_source.cpp,package,src/package/registry_source.cc,5,all,agni_package,split by responsibility
 src/registry_source.hpp,src/registry_source.hpp,package,src/package/registry_source.h,5,all,,split by responsibility
 src/registry_source.cpp,src/package/registry/GzipCodec.hpp,package,src/package/registry/GzipCodec.hpp,5,all,,bounded gzip inflate and deterministic gzip encoder
@@ -397,7 +397,7 @@ src/crux.hpp,src/source/SourceFile.hpp,source,src/source/SourceFile.hpp,3,all,,e
 src/crux.hpp,src/source/Span.hpp,source,src/source/Span.hpp,3,all,,extract record
 src/hash.hpp,src/base/Digest.hpp,base,src/base/Digest.hpp,3,all,,extract record
 src/build_cache.hpp,src/platform/FileStat.hpp,platform,src/platform/FileStat.hpp,3,all,,extract record
-src/build_cache.hpp,src/model/surface_hash.h,model,src/model/surface_hash.h,3,all,,extract record
+src/build_cache.hpp,src/model/SurfaceHash.hpp,model,src/model/SurfaceHash.hpp,3,all,,extract record
 src/build_cache.hpp,src/source/InputProbe.hpp,source,src/source/InputProbe.hpp,3,all,,extract record
 src/source.cpp,src/platform/Environment.cpp,platform,src/platform/Environment.cpp,3,all,,extract platform contracts
 src/source.cpp,src/platform/Environment.hpp,platform,src/platform/Environment.hpp,3,all,,extract platform contracts
@@ -431,66 +431,66 @@ src/crux.hpp,src/support/count/ParseCount.hpp,support,src/support/count/ParseCou
 src/crux.hpp,src/support/json_escape/JsonEscape.hpp,protocol,src/support/json_escape/JsonEscape.hpp,3,all,,promoted to agni_host_core leaf
 src/crux.hpp,src/support/Fingerprint.hpp,support,src/support/Fingerprint.hpp,3,all,,extract support contracts
 src/crux.hpp,src/source/ShippedStd.hpp,source,src/source/ShippedStd.hpp,3,all,,extract source contracts
-src/crux.hpp,src/syntax/token.h,syntax,src/syntax/token.h,3,all,,extract syntax contracts
-src/crux.hpp,src/syntax/literals.h,syntax,src/syntax/literals.h,3,all,,extract syntax contracts
-src/crux.hpp,src/model/annotation.h,model,src/model/annotation.h,3,all,,extract model contracts
-src/crux.hpp,src/syntax/trivia.h,syntax,src/syntax/trivia.h,3,all,,extract syntax contracts
-src/crux.hpp,src/syntax/lexer.h,syntax,src/syntax/lexer.h,3,all,,extract syntax contracts
-src/crux.hpp,src/syntax/layout.h,syntax,src/syntax/layout.h,3,all,,extract syntax contracts
+src/crux.hpp,src/syntax/Token.hpp,syntax,src/syntax/Token.hpp,3,all,,extract syntax contracts
+src/crux.hpp,src/syntax/Literals.hpp,syntax,src/syntax/Literals.hpp,3,all,,extract syntax contracts
+src/crux.hpp,src/model/Annotation.hpp,model,src/model/Annotation.hpp,3,all,,extract model contracts
+src/crux.hpp,src/syntax/Trivia.hpp,syntax,src/syntax/Trivia.hpp,3,all,,extract syntax contracts
+src/crux.hpp,src/syntax/Lexer.hpp,syntax,src/syntax/Lexer.hpp,3,all,,extract syntax contracts
+src/crux.hpp,src/syntax/Layout.hpp,syntax,src/syntax/Layout.hpp,3,all,,extract syntax contracts
 src/source.cpp,src/base/Cancellation.cpp,base,src/base/Cancellation.cpp,3,all,,extract base contracts
-src/crux.hpp,src/model/traits.h,model,src/model/traits.h,3,all,,extract model contracts
-src/crux.hpp,src/model/type_name.h,model,src/model/type_name.h,3,all,,extract model contracts
-src/crux.hpp,src/model/type.h,model,src/model/type.h,3,all,,extract model contracts
-src/crux.hpp,src/model/generic_param.h,model,src/model/generic_param.h,3,all,,extract model contracts
-src/crux.hpp,src/model/wide_constant.h,model,src/model/wide_constant.h,3,all,,extract model contracts
-src/crux.hpp,src/model/storage_layout.h,model,src/model/storage_layout.h,3,all,,extract model contracts
-src/source.cpp,src/model/type.cc,model,src/model/type.cc,3,all,,extract model contracts
-src/source.cpp,src/model/wide_constant.cc,model,src/model/wide_constant.cc,3,all,,extract model contracts
-src/crux.hpp,src/model/borrow_traits.h,model,src/model/borrow_traits.h,3,all,,extract model contracts
-src/crux.hpp,src/model/link_name.h,model,src/model/link_name.h,3,all,,extract model contracts
-src/crux.hpp,src/model/store_plan.h,model,src/model/store_plan.h,3,all,,extract model contracts
-src/crux.hpp,src/model/ast.h,model,src/model/ast.h,3,all,,extract model contracts
-src/crux.hpp,src/model/return_move.h,model,src/model/return_move.h,3,all,,extract model contracts
-src/crux.hpp,src/model/function.h,model,src/model/function.h,3,all,,extract model contracts
-src/crux.hpp,src/model/declarations.h,model,src/model/declarations.h,3,all,,extract model contracts
-src/crux.hpp,src/model/clone.h,model,src/model/clone.h,3,all,,extract model contracts
-src/crux.hpp,src/model/module.h,model,src/model/module.h,3,all,,extract model contracts
-src/crux.hpp,src/model/unit.h,model,src/model/unit.h,3,all,,extract model contracts
+src/crux.hpp,src/model/Traits.hpp,model,src/model/Traits.hpp,3,all,,extract model contracts
+src/crux.hpp,src/model/TypeName.hpp,model,src/model/TypeName.hpp,3,all,,extract model contracts
+src/crux.hpp,src/model/Type.hpp,model,src/model/Type.hpp,3,all,,extract model contracts
+src/crux.hpp,src/model/GenericParam.hpp,model,src/model/GenericParam.hpp,3,all,,extract model contracts
+src/crux.hpp,src/model/WideConstant.hpp,model,src/model/WideConstant.hpp,3,all,,extract model contracts
+src/crux.hpp,src/model/StorageLayout.hpp,model,src/model/StorageLayout.hpp,3,all,,extract model contracts
+src/source.cpp,src/model/Type.cpp,model,src/model/Type.cpp,3,all,,extract model contracts
+src/source.cpp,src/model/WideConstant.cpp,model,src/model/WideConstant.cpp,3,all,,extract model contracts
+src/crux.hpp,src/model/BorrowTraits.hpp,model,src/model/BorrowTraits.hpp,3,all,,extract model contracts
+src/crux.hpp,src/model/LinkName.hpp,model,src/model/LinkName.hpp,3,all,,extract model contracts
+src/crux.hpp,src/model/StorePlan.hpp,model,src/model/StorePlan.hpp,3,all,,extract model contracts
+src/crux.hpp,src/model/Ast.hpp,model,src/model/Ast.hpp,3,all,,extract model contracts
+src/crux.hpp,src/model/ReturnMove.hpp,model,src/model/ReturnMove.hpp,3,all,,extract model contracts
+src/crux.hpp,src/model/Function.hpp,model,src/model/Function.hpp,3,all,,extract model contracts
+src/crux.hpp,src/model/Declarations.hpp,model,src/model/Declarations.hpp,3,all,,extract model contracts
+src/crux.hpp,src/model/Clone.hpp,model,src/model/Clone.hpp,3,all,,extract model contracts
+src/crux.hpp,src/model/Module.hpp,model,src/model/Module.hpp,3,all,,extract model contracts
+src/crux.hpp,src/model/Unit.hpp,model,src/model/Unit.hpp,3,all,,extract model contracts
 src/crux.hpp,src/source/PackageSpelling.hpp,source,src/source/PackageSpelling.hpp,3,all,,extract source contracts
-src/crux.hpp,src/model/type_facts.h,model,src/model/type_facts.h,3,all,,extract model contracts
-src/crux.hpp,src/model/deferred_checks.h,model,src/model/deferred_checks.h,3,all,,extract model contracts
-src/crux.hpp,src/model/body_checks.h,model,src/model/body_checks.h,3,all,,extract model contracts
-src/crux.hpp,src/model/program.h,model,src/model/program.h,3,all,,extract model contracts
-src/crux.hpp,src/modules/source_provider.h,modules,src/modules/source_provider.h,3,all,,extract modules contracts
+src/crux.hpp,src/model/TypeFacts.hpp,model,src/model/TypeFacts.hpp,3,all,,extract model contracts
+src/crux.hpp,src/model/DeferredChecks.hpp,model,src/model/DeferredChecks.hpp,3,all,,extract model contracts
+src/crux.hpp,src/model/BodyChecks.hpp,model,src/model/BodyChecks.hpp,3,all,,extract model contracts
+src/crux.hpp,src/model/Program.hpp,model,src/model/Program.hpp,3,all,,extract model contracts
+src/crux.hpp,src/modules/SourceProvider.hpp,modules,src/modules/SourceProvider.hpp,3,all,,extract modules contracts
 src/crux.hpp,src/sema/name_lookup.h,sema,src/sema/name_lookup.h,3,all,,extract sema contracts
 src/crux.hpp,src/ir/data_layout.h,ir,src/ir/data_layout.h,3,all,,extract ir contracts
 src/crux.hpp,src/sema/substitution.h,sema,src/sema/substitution.h,3,all,,extract sema contracts
-src/crux.hpp,src/syntax/parser.h,syntax,src/syntax/parser.h,3,all,,extract syntax contracts
-src/crux.hpp,src/syntax/identifier.h,syntax,src/syntax/identifier.h,3,all,,extract syntax contracts
-src/crux.hpp,src/modules/load.h,modules,src/modules/load.h,3,all,,extract modules contracts
-src/crux.hpp,src/syntax/selection.h,syntax,src/syntax/selection.h,3,all,,extract syntax contracts
+src/crux.hpp,src/syntax/Parser.hpp,syntax,src/syntax/Parser.hpp,3,all,,extract syntax contracts
+src/crux.hpp,src/syntax/Identifier.hpp,syntax,src/syntax/Identifier.hpp,3,all,,extract syntax contracts
+src/crux.hpp,src/modules/Load.hpp,modules,src/modules/Load.hpp,3,all,,extract modules contracts
+src/crux.hpp,src/syntax/Selection.hpp,syntax,src/syntax/Selection.hpp,3,all,,extract syntax contracts
 src/crux.hpp,src/sema/check_program.h,sema,src/sema/check_program.h,3,all,,extract sema contracts
 src/crux.hpp,src/lint/lint.h,lint,src/lint/lint.h,3,all,,extract lint contracts
 src/crux.hpp,src/diagnostics/ItemPaths.hpp,diagnostics,src/diagnostics/ItemPaths.hpp,3,all,,extract diagnostics contracts
-src/crux.hpp,src/analysis/recheck.h,analysis,src/analysis/recheck.h,3,all,,extract analysis contracts
-src/crux.hpp,src/borrow/check.h,borrow,src/borrow/check.h,3,all,,extract borrow contracts
-src/crux.hpp,src/transform/async_transform.h,transform,src/transform/async_transform.h,3,all,,extract transform contracts
+src/crux.hpp,src/analysis/Recheck.hpp,analysis,src/analysis/Recheck.hpp,3,all,,extract analysis contracts
+src/crux.hpp,src/borrow/Check.hpp,borrow,src/borrow/Check.hpp,3,all,,extract borrow contracts
+src/crux.hpp,src/transform/AsyncTransform.hpp,transform,src/transform/AsyncTransform.hpp,3,all,,extract transform contracts
 src/crux.hpp,src/sema/instance_types.h,sema,src/sema/instance_types.h,3,all,,extract sema contracts
 src/crux.hpp,src/sema/associated_types.h,sema,src/sema/associated_types.h,3,all,,extract sema contracts
 src/crux.hpp,src/lowering/api/options.h,lowering,src/lowering/api/options.h,3,all,,extract lowering contracts
 src/crux.hpp,src/lowering/api/emit.h,lowering,src/lowering/api/emit.h,3,all,,extract lowering contracts
 src/crux.hpp,src/backend/ir_failure.h,backend,src/backend/ir_failure.h,3,all,,extract backend contracts
 src/crux.hpp,src/sema/receiver_view.h,sema,src/sema/receiver_view.h,3,all,,extract sema contracts
-src/crux.hpp,src/model/projection.h,model,src/model/projection.h,3,all,,extract model contracts
-src/crux.hpp,src/model/interface.h,model,src/model/interface.h,3,all,,extract model contracts
-src/crux.hpp,src/analysis/resolution_index.h,analysis,src/analysis/resolution_index.h,3,all,,extract analysis contracts
-src/crux.hpp,src/model/display.h,model,src/model/display.h,3,all,,extract model contracts
+src/crux.hpp,src/model/Projection.hpp,model,src/model/Projection.hpp,3,all,,extract model contracts
+src/crux.hpp,src/model/Interface.hpp,model,src/model/Interface.hpp,3,all,,extract model contracts
+src/crux.hpp,src/analysis/ResolutionIndex.hpp,analysis,src/analysis/ResolutionIndex.hpp,3,all,,extract analysis contracts
+src/crux.hpp,src/model/Display.hpp,model,src/model/Display.hpp,3,all,,extract model contracts
 src/crux.hpp,src/sema/reflection.h,sema,src/sema/reflection.h,3,all,,extract sema contracts
 src/crux.hpp,src/sema/linear.h,sema,src/sema/linear.h,3,all,,extract sema contracts
-src/crux.hpp,src/syntax/path_spans.h,syntax,src/syntax/path_spans.h,3,all,,extract syntax contracts
-src/crux.hpp,src/analysis/resolution.h,analysis,src/analysis/resolution.h,3,all,,extract analysis contracts
-src/target.cpp,src/syntax/selection.cc,syntax,src/syntax/selection.cc,3,all,,extract syntax contracts
-src/summary.hpp,src/model/summary_stale.h,model,src/model/summary_stale.h,5,all,,share invalidation signal
+src/crux.hpp,src/syntax/PathSpans.hpp,syntax,src/syntax/PathSpans.hpp,3,all,,extract syntax contracts
+src/crux.hpp,src/analysis/Resolution.hpp,analysis,src/analysis/Resolution.hpp,3,all,,extract analysis contracts
+src/target.cpp,src/syntax/Selection.cpp,syntax,src/syntax/Selection.cpp,3,all,,extract syntax contracts
+src/summary.hpp,src/model/SummaryStale.hpp,model,src/model/SummaryStale.hpp,5,all,,share invalidation signal
 src/main.cpp,src/driver/summary_retry.h,driver,src/driver/summary_retry.h,5,all,,scope retries to one request
 src/command_route.hpp,src/cli/command_route.cc,cli,src/cli/command_route.cc,5,all,,extract command route
 src/project_main.cpp,src/cli/main.cc,cli,src/cli/main.cc,5,all,,extract main
@@ -509,12 +509,12 @@ src/layout.cpp,src/sema/gpu_layout.cc,sema,src/sema/gpu_layout.cc,3,all,crux_fro
 src/layout.hpp,src/sema/gpu_layout.h,sema,src/sema/gpu_layout.h,3,all,,validate GPU layout constraints
 src/source.cpp,src/support/count/ParseCount.cpp,support,src/support/count/ParseCount.cpp,3,all,agni_count,shared bounded decimal parser
 src/source.cpp,src/support/json_escape/JsonEscape.cpp,protocol,src/support/json_escape/JsonEscape.cpp,3,all,agni_json_escape,promoted to agni_host_core leaf
-src/source.cpp,src/syntax/literals.cc,syntax,src/syntax/literals.cc,3,all,crux-type-tests crux_frontend,split by responsibility
+src/source.cpp,src/syntax/Literals.cpp,syntax,src/syntax/Literals.cpp,3,all,crux-type-tests crux_frontend,split by responsibility
 src/source.cpp,src/support/Fingerprint.cpp,support,src/support/Fingerprint.cpp,3,all,crux-type-tests crux_frontend,split by responsibility
 src/source.cpp,src/source/ShippedStd.cpp,source,src/source/ShippedStd.cpp,3,all,crux-type-tests crux_frontend,split by responsibility
 src/source.cpp,src/diagnostics/Report.cpp,diagnostics,src/diagnostics/Report.cpp,3,all,crux-type-tests crux_frontend,split by responsibility
 src/source.cpp,src/diagnostics/Recovery.cpp,diagnostics,src/diagnostics/Recovery.cpp,3,all,crux-type-tests crux_frontend,split by responsibility
-src/source.cpp,src/modules/package_spelling.cc,modules,src/modules/package_spelling.cc,3,all,crux-type-tests crux_frontend,split by responsibility
+src/source.cpp,src/modules/PackageSpelling.cpp,modules,src/modules/PackageSpelling.cpp,3,all,crux-type-tests crux_frontend,split by responsibility
 src/source.cpp,src/source/PackageSpelling.cpp,source,src/source/PackageSpelling.cpp,3,all,crux-type-tests crux_frontend,split by responsibility
 src/main.cpp,src/driver/file_invocation.cc,driver,src/driver/file_invocation.cc,5,all,,extract file invocation
 src/main.cpp,src/driver/file_invocation.h,driver,src/driver/file_invocation.h,5,all,,extract file invocation
@@ -553,22 +553,22 @@ src/checker.cpp,src/sema/passes/c_symbols.cc,sema,src/sema/passes/c_symbols.cc,6
 src/checker.cpp,src/sema/generics/parameters.h,sema,src/sema/generics/parameters.h,6,all,,bind generic declaration parameters
 src/checker.cpp,src/sema/generics/parameters.cc,sema,src/sema/generics/parameters.cc,6,all,crux_frontend,bind generic declaration parameters
 src/stack.hpp,src/base/DepthLimits.hpp,base,src/base/DepthLimits.hpp,3,all,,share recursion guard contracts
-src/parser.cpp,src/syntax/lexer.cc,syntax,src/syntax/lexer.cc,6,all,crux-type-tests crux_frontend,split by responsibility
-src/parser.cpp,src/syntax/lexer_internal.h,syntax,src/syntax/lexer_internal.h,6,all,,split by responsibility
-src/parser.cpp,src/syntax/entry.h,syntax,src/syntax/entry.h,6,all,,split by responsibility
-src/parser.cpp,src/syntax/entry.cc,syntax,src/syntax/entry.cc,6,all,crux-type-tests crux_frontend,split by responsibility
-src/parser.cpp,src/syntax/parser.cc,syntax,src/syntax/parser.cc,6,all,crux-type-tests crux_frontend,split by responsibility
-src/parser.cpp,src/syntax/parser_internal.h,syntax,src/syntax/parser_internal.h,6,all,,split by responsibility
-src/parser.cpp,src/syntax/parser_cursor.cc,syntax,src/syntax/parser_cursor.cc,6,all,crux-type-tests crux_frontend,split by responsibility
-src/parser.cpp,src/syntax/annotation_parser.cc,syntax,src/syntax/annotation_parser.cc,6,all,crux-type-tests crux_frontend,split by responsibility
-src/parser.cpp,src/syntax/declarations.cc,syntax,src/syntax/declarations.cc,6,all,crux-type-tests crux_frontend,split by responsibility
+src/parser.cpp,src/syntax/Lexer.cpp,syntax,src/syntax/Lexer.cpp,6,all,crux-type-tests crux_frontend,split by responsibility
+src/parser.cpp,src/syntax/LexerInternal.hpp,syntax,src/syntax/LexerInternal.hpp,6,all,,split by responsibility
+src/parser.cpp,src/syntax/Entry.hpp,syntax,src/syntax/Entry.hpp,6,all,,split by responsibility
+src/parser.cpp,src/syntax/Entry.cpp,syntax,src/syntax/Entry.cpp,6,all,crux-type-tests crux_frontend,split by responsibility
+src/parser.cpp,src/syntax/Parser.cpp,syntax,src/syntax/Parser.cpp,6,all,crux-type-tests crux_frontend,split by responsibility
+src/parser.cpp,src/syntax/ParserInternal.hpp,syntax,src/syntax/ParserInternal.hpp,6,all,,split by responsibility
+src/parser.cpp,src/syntax/ParserCursor.cpp,syntax,src/syntax/ParserCursor.cpp,6,all,crux-type-tests crux_frontend,split by responsibility
+src/parser.cpp,src/syntax/AnnotationParser.cpp,syntax,src/syntax/AnnotationParser.cpp,6,all,crux-type-tests crux_frontend,split by responsibility
+src/parser.cpp,src/syntax/Declarations.cpp,syntax,src/syntax/Declarations.cpp,6,all,crux-type-tests crux_frontend,split by responsibility
 src/parser.cpp,src/syntax/TypeDeclarations.cpp,syntax,src/syntax/TypeDeclarations.cpp,6,all,crux-type-tests crux_frontend,const alias associated type enum distinct C type struct and interface declaration parsers
 src/parser.cpp,src/syntax/CallableDeclarations.cpp,syntax,src/syntax/CallableDeclarations.cpp,6,all,crux-type-tests crux_frontend,extern export globals conformance statements function test and bench declaration parsers
-src/parser.cpp,src/syntax/types.cc,syntax,src/syntax/types.cc,6,all,crux-type-tests crux_frontend,split by responsibility
-src/parser.cpp,src/syntax/expressions.cc,syntax,src/syntax/expressions.cc,6,all,crux-type-tests crux_frontend,split by responsibility
+src/parser.cpp,src/syntax/Types.cpp,syntax,src/syntax/Types.cpp,6,all,crux-type-tests crux_frontend,split by responsibility
+src/parser.cpp,src/syntax/Expressions.cpp,syntax,src/syntax/Expressions.cpp,6,all,crux-type-tests crux_frontend,split by responsibility
 src/parser.cpp,src/syntax/MatchPatterns.cpp,syntax,src/syntax/MatchPatterns.cpp,6,all,crux-type-tests crux_frontend,value tuple struct variant and arm match pattern parsers
 src/parser.cpp,src/syntax/PrimaryExpressions.cpp,syntax,src/syntax/PrimaryExpressions.cpp,6,all,crux-type-tests crux_frontend,primary prefix postfix and binary operator expression parser
-src/parser.cpp,src/syntax/statements.cc,syntax,src/syntax/statements.cc,6,all,crux-type-tests crux_frontend,split by responsibility
+src/parser.cpp,src/syntax/Statements.cpp,syntax,src/syntax/Statements.cpp,6,all,crux-type-tests crux_frontend,split by responsibility
 src/checker.cpp,src/sema/name_lookup.cc,sema,src/sema/name_lookup.cc,6,all,crux_frontend,match package names and imported declarations
 src/checker.cpp,src/sema/imported_symbols.h,sema,src/sema/imported_symbols.h,6,all,,match package names and imported declarations
 src/checker.cpp,src/sema/imported_symbols.cc,sema,src/sema/imported_symbols.cc,6,all,crux_frontend,match package names and imported declarations
@@ -578,8 +578,8 @@ src/project_main.cpp,src/cli/project_build.cc,cli,src/cli/project_build.cc,5,all
 src/project_main.cpp,src/cli/project_build.h,cli,src/cli/project_build.h,5,all,,extract project build
 src/main.cpp,src/driver/file_plan.cc,driver,src/driver/file_plan.cc,5,all,,resolve configuration and object identity inputs
 src/main.cpp,src/driver/file_plan.h,driver,src/driver/file_plan.h,5,all,,resolve configuration and object identity inputs
-src/annotations.cpp,src/syntax/annotations.cc,syntax,src/syntax/annotations.cc,6,all,crux-type-tests crux_frontend,relocate or retain
-src/annotations.hpp,src/syntax/annotations.h,syntax,src/syntax/annotations.h,6,all,,relocate or retain
+src/annotations.cpp,src/syntax/Annotations.cpp,syntax,src/syntax/Annotations.cpp,6,all,crux-type-tests crux_frontend,relocate or retain
+src/annotations.hpp,src/syntax/Annotations.hpp,syntax,src/syntax/Annotations.hpp,6,all,,relocate or retain
 src/checker.cpp,src/sema/passes/units.h,sema,src/sema/passes/units.h,6,all,,select pass units and prepare check budgets
 src/checker.cpp,src/sema/passes/units.cc,sema,src/sema/passes/units.cc,6,all,crux_frontend,select pass units and prepare check budgets
 src/checker.cpp,src/sema/passes/prepare.h,sema,src/sema/passes/prepare.h,6,all,,select pass units and prepare check budgets
@@ -618,8 +618,8 @@ src/project_main.cpp,src/cli/c_interop.cc,cli,src/cli/c_interop.cc,5,all,,extrac
 src/project_main.cpp,src/cli/c_interop.h,cli,src/cli/c_interop.h,5,all,,extract c interop
 src/noop.cpp,src/platform/ToolState.hpp,platform,src/platform/ToolState.hpp,7,all,,observe LLVM mapping without loading the toolchain
 src/noop.cpp,src/platform/ToolState.cpp,platform,src/platform/ToolState.cpp,7,all,,observe LLVM mapping without loading the toolchain
-src/borrowing.cpp,src/borrow/receiver_views.cc,borrow,src/borrow/receiver_views.cc,6,all,crux_frontend,split by responsibility
-src/borrowing.cpp,src/borrow/receiver_views.h,borrow,src/borrow/receiver_views.h,6,all,,split by responsibility
+src/borrowing.cpp,src/borrow/ReceiverViews.cpp,borrow,src/borrow/ReceiverViews.cpp,6,all,crux_frontend,split by responsibility
+src/borrowing.cpp,src/borrow/ReceiverViews.hpp,borrow,src/borrow/ReceiverViews.hpp,6,all,,split by responsibility
 src/checker.cpp,src/sema/incremental/recheck_root.cc,sema,src/sema/incremental/recheck_root.cc,6,all,crux_frontend,forget stale root checks
 src/checker.cpp,src/sema/incremental/stage_bodies.cc,sema,src/sema/incremental/stage_bodies.cc,6,all,crux_frontend,stage source edits before body checks
 src/checker.cpp,src/sema/incremental/stage_bodies.h,sema,src/sema/incremental/stage_bodies.h,6,all,,stage source edits before body checks
@@ -629,13 +629,13 @@ src/project_main.cpp,src/cli/project_plan.cc,cli,src/cli/project_plan.cc,5,all,,
 src/project_main.cpp,src/cli/project_plan.h,cli,src/cli/project_plan.h,5,all,,extract project plan
 src/borrowing.cpp,src/borrow/options/BorrowOptions.hpp,borrow,src/borrow/options/BorrowOptions.hpp,6,all,,split by responsibility
 src/borrowing.cpp,src/borrow/options/BorrowOptions.cpp,borrow,src/borrow/options/BorrowOptions.cpp,6,all,agni_borrow_options_core,split by responsibility
-src/borrowing.cpp,src/borrow/work.h,borrow,src/borrow/work.h,6,all,,split by responsibility
-src/borrowing.cpp,src/borrow/places.h,borrow,src/borrow/places.h,6,all,,split by responsibility
-src/borrowing.cpp,src/borrow/places.cc,borrow,src/borrow/places.cc,6,all,crux_frontend,split by responsibility
-src/borrowing.cpp,src/borrow/loan_set.h,borrow,src/borrow/loan_set.h,6,all,,split by responsibility
-src/borrowing.cpp,src/borrow/loan_set.cc,borrow,src/borrow/loan_set.cc,6,all,crux_frontend,split by responsibility
-src/borrowing.cpp,src/borrow/flow_state.h,borrow,src/borrow/flow_state.h,6,all,,split by responsibility
-src/borrowing.cpp,src/borrow/flow_state.cc,borrow,src/borrow/flow_state.cc,6,all,crux_frontend,split by responsibility
+src/borrowing.cpp,src/borrow/Work.hpp,borrow,src/borrow/Work.hpp,6,all,,split by responsibility
+src/borrowing.cpp,src/borrow/Places.hpp,borrow,src/borrow/Places.hpp,6,all,,split by responsibility
+src/borrowing.cpp,src/borrow/Places.cpp,borrow,src/borrow/Places.cpp,6,all,crux_frontend,split by responsibility
+src/borrowing.cpp,src/borrow/LoanSet.hpp,borrow,src/borrow/LoanSet.hpp,6,all,,split by responsibility
+src/borrowing.cpp,src/borrow/LoanSet.cpp,borrow,src/borrow/LoanSet.cpp,6,all,crux_frontend,split by responsibility
+src/borrowing.cpp,src/borrow/FlowState.hpp,borrow,src/borrow/FlowState.hpp,6,all,,split by responsibility
+src/borrowing.cpp,src/borrow/FlowState.cpp,borrow,src/borrow/FlowState.cpp,6,all,crux_frontend,split by responsibility
 src/main.cpp,src/backend/llvm/ownership.h,backend/llvm,src/backend/llvm/ownership.h,7,all,,own LLVM result lifetime
 src/checker.cpp,src/sema/body/closure_scan.cc,sema,src/sema/body/closure_scan.cc,6,all,crux_frontend,scan nested capture uses and shadowing
 src/checker.cpp,src/sema/body/closure_scan.h,sema,src/sema/body/closure_scan.h,6,all,,scan nested capture uses and shadowing
@@ -647,28 +647,28 @@ src/main.cpp,src/driver/output_plan.cc,driver,src/driver/output_plan.cc,5,all,,r
 src/main.cpp,src/driver/output_plan.h,driver,src/driver/output_plan.h,5,all,,resolve requested products after the frontend
 src/main.cpp,src/driver/object_build.cc,driver,src/driver/object_build.cc,5,all,,emit objects without a final link
 src/main.cpp,src/driver/object_build.h,driver,src/driver/object_build.h,5,all,,emit objects without a final link
-src/borrowing.cpp,src/borrow/static_defs.h,borrow,src/borrow/static_defs.h,6,all,,split by responsibility
-src/borrowing.cpp,src/borrow/static_defs.cc,borrow,src/borrow/static_defs.cc,6,all,crux_frontend,split by responsibility
-src/borrowing.cpp,src/borrow/tables.h,borrow,src/borrow/tables.h,6,all,,split by responsibility
-src/borrowing.cpp,src/borrow/engine.h,borrow,src/borrow/engine.h,6,all,,split by responsibility
-src/borrowing.cpp,src/borrow/access.cc,borrow,src/borrow/access.cc,6,all,crux_frontend,split by responsibility
-src/borrowing.cpp,src/borrow/result_paths.cc,borrow,src/borrow/result_paths.cc,6,all,crux_frontend,split by responsibility
-src/borrowing.cpp,src/borrow/store_loans.cc,borrow,src/borrow/store_loans.cc,6,all,crux_frontend,split by responsibility
-src/borrowing.cpp,src/borrow/return_loans.cc,borrow,src/borrow/return_loans.cc,6,all,crux_frontend,split by responsibility
-src/borrowing.cpp,src/borrow/local_state.cc,borrow,src/borrow/local_state.cc,6,all,crux_frontend,split by responsibility
-src/borrowing.cpp,src/borrow/loan_regions.cc,borrow,src/borrow/loan_regions.cc,6,all,crux_frontend,split by responsibility
-src/borrowing.cpp,src/borrow/scope_exit.cc,borrow,src/borrow/scope_exit.cc,6,all,crux_frontend,split by responsibility
-src/borrowing.cpp,src/borrow/store_values.cc,borrow,src/borrow/store_values.cc,6,all,crux_frontend,split by responsibility
-src/borrowing.cpp,src/borrow/moves.cc,borrow,src/borrow/moves.cc,6,all,crux_frontend,split by responsibility
-src/borrowing.cpp,src/borrow/evaluate.cc,borrow,src/borrow/evaluate.cc,6,all,crux_frontend,split by responsibility
+src/borrowing.cpp,src/borrow/StaticDefs.hpp,borrow,src/borrow/StaticDefs.hpp,6,all,,split by responsibility
+src/borrowing.cpp,src/borrow/StaticDefs.cpp,borrow,src/borrow/StaticDefs.cpp,6,all,crux_frontend,split by responsibility
+src/borrowing.cpp,src/borrow/Tables.hpp,borrow,src/borrow/Tables.hpp,6,all,,split by responsibility
+src/borrowing.cpp,src/borrow/Engine.hpp,borrow,src/borrow/Engine.hpp,6,all,,split by responsibility
+src/borrowing.cpp,src/borrow/Access.cpp,borrow,src/borrow/Access.cpp,6,all,crux_frontend,split by responsibility
+src/borrowing.cpp,src/borrow/ResultPaths.cpp,borrow,src/borrow/ResultPaths.cpp,6,all,crux_frontend,split by responsibility
+src/borrowing.cpp,src/borrow/StoreLoans.cpp,borrow,src/borrow/StoreLoans.cpp,6,all,crux_frontend,split by responsibility
+src/borrowing.cpp,src/borrow/ReturnLoans.cpp,borrow,src/borrow/ReturnLoans.cpp,6,all,crux_frontend,split by responsibility
+src/borrowing.cpp,src/borrow/LocalState.cpp,borrow,src/borrow/LocalState.cpp,6,all,crux_frontend,split by responsibility
+src/borrowing.cpp,src/borrow/LoanRegions.cpp,borrow,src/borrow/LoanRegions.cpp,6,all,crux_frontend,split by responsibility
+src/borrowing.cpp,src/borrow/ScopeExit.cpp,borrow,src/borrow/ScopeExit.cpp,6,all,crux_frontend,split by responsibility
+src/borrowing.cpp,src/borrow/StoreValues.cpp,borrow,src/borrow/StoreValues.cpp,6,all,crux_frontend,split by responsibility
+src/borrowing.cpp,src/borrow/Moves.cpp,borrow,src/borrow/Moves.cpp,6,all,crux_frontend,split by responsibility
+src/borrowing.cpp,src/borrow/Evaluate.cpp,borrow,src/borrow/Evaluate.cpp,6,all,crux_frontend,split by responsibility
 src/borrowing.cpp,src/borrow/EvaluateCalls.cpp,borrow,src/borrow/EvaluateCalls.cpp,6,all,crux_frontend,call evaluation two-phase reborrows receiver views and return loans
 src/borrowing.cpp,src/borrow/EvaluatePlaces.cpp,borrow,src/borrow/EvaluatePlaces.cpp,6,all,crux_frontend,place move borrow evaluation and move or discard diagnostics
 src/borrowing.cpp,src/borrow/EvaluateIntrinsics.cpp,borrow,src/borrow/EvaluateIntrinsics.cpp,6,all,crux_frontend,cast raw view static annotation and pointer intrinsic evaluation
-src/borrowing.cpp,src/borrow/transfer.cc,borrow,src/borrow/transfer.cc,6,all,crux_frontend,split by responsibility
-src/borrowing.cpp,src/borrow/branch_join.cc,borrow,src/borrow/branch_join.cc,6,all,crux_frontend,split by responsibility
-src/borrowing.cpp,src/borrow/replay.h,borrow,src/borrow/replay.h,6,all,,split by responsibility
-src/borrowing.cpp,src/borrow/replay.cc,borrow,src/borrow/replay.cc,6,all,crux_frontend,split by responsibility
-src/borrowing.cpp,src/borrow/run.cc,borrow,src/borrow/run.cc,6,all,crux_frontend,per-body checker run
+src/borrowing.cpp,src/borrow/Transfer.cpp,borrow,src/borrow/Transfer.cpp,6,all,crux_frontend,split by responsibility
+src/borrowing.cpp,src/borrow/BranchJoin.cpp,borrow,src/borrow/BranchJoin.cpp,6,all,crux_frontend,split by responsibility
+src/borrowing.cpp,src/borrow/Replay.hpp,borrow,src/borrow/Replay.hpp,6,all,,split by responsibility
+src/borrowing.cpp,src/borrow/Replay.cpp,borrow,src/borrow/Replay.cpp,6,all,crux_frontend,split by responsibility
+src/borrowing.cpp,src/borrow/Run.cpp,borrow,src/borrow/Run.cpp,6,all,crux_frontend,per-body checker run
 src/main.cpp,src/driver/pinning_report.cc,driver,src/driver/pinning_report.cc,5,all,,route pinning diagnostics for full and snapshot checks
 src/main.cpp,src/driver/pinning_report.h,driver,src/driver/pinning_report.h,5,all,,route pinning diagnostics for full and snapshot checks
 src/main.cpp,src/driver/warm_recheck.cc,driver,src/driver/warm_recheck.cc,5,all,,plan and execute warm daemon rechecks
@@ -681,25 +681,25 @@ src/checker.cpp,src/sema/body/intrinsic_methods.cc,sema,src/sema/body/intrinsic_
 src/checker.cpp,src/sema/body/intrinsic_methods.h,sema,src/sema/body/intrinsic_methods.h,6,all,,resolve integer float and SIMD receiver signatures
 src/main.cpp,src/driver/snapshot_plan.cc,driver,src/driver/snapshot_plan.cc,5,all,,own snapshot loading and package dependency order
 src/main.cpp,src/driver/snapshot_plan.h,driver,src/driver/snapshot_plan.h,5,all,,own snapshot loading and package dependency order
-src/borrow_cfg.cpp,src/borrow/cfg.cc,borrow,src/borrow/cfg.cc,6,all,crux_frontend,relocate
+src/borrow_cfg.cpp,src/borrow/Cfg.cpp,borrow,src/borrow/Cfg.cpp,6,all,crux_frontend,relocate
 src/borrow_cfg.cpp,src/borrow/CfgInternal.hpp,borrow,src/borrow/CfgInternal.hpp,6,all,,internal borrow CFG loop target helper and referent collector declaration
 src/borrow_cfg.cpp,src/borrow/CfgBackward.cpp,borrow,src/borrow/CfgBackward.cpp,6,all,crux_frontend,backward borrow CFG builder
 src/borrow_cfg.cpp,src/borrow/CfgForward.cpp,borrow,src/borrow/CfgForward.cpp,6,all,crux_frontend,forward borrow CFG builder
-src/borrow_cfg.hpp,src/borrow/cfg.h,borrow,src/borrow/cfg.h,6,all,,relocate
-src/borrow_facts.hpp,src/borrow/facts.h,borrow,src/borrow/facts.h,6,all,,relocate
-src/borrow_results.hpp,src/borrow/results.h,borrow,src/borrow/results.h,6,all,,relocate
-src/borrow_sparse.hpp,src/borrow/sparse.h,borrow,src/borrow/sparse.h,6,all,,relocate
-src/borrow_ssa.cpp,src/borrow/ssa.cc,borrow,src/borrow/ssa.cc,6,all,crux_frontend,relocate
-src/borrow_ssa.hpp,src/borrow/ssa.h,borrow,src/borrow/ssa.h,6,all,,relocate
-src/borrow_undo.hpp,src/borrow/undo.h,borrow,src/borrow/undo.h,6,all,,relocate
-src/borrow_view.hpp,src/borrow/view.h,borrow,src/borrow/view.h,6,all,,relocate
-src/pinning.cpp,src/borrow/pinning.cc,borrow,src/borrow/pinning.cc,6,all,crux_frontend,relocate
+src/borrow_cfg.hpp,src/borrow/Cfg.hpp,borrow,src/borrow/Cfg.hpp,6,all,,relocate
+src/borrow_facts.hpp,src/borrow/Facts.hpp,borrow,src/borrow/Facts.hpp,6,all,,relocate
+src/borrow_results.hpp,src/borrow/Results.hpp,borrow,src/borrow/Results.hpp,6,all,,relocate
+src/borrow_sparse.hpp,src/borrow/Sparse.hpp,borrow,src/borrow/Sparse.hpp,6,all,,relocate
+src/borrow_ssa.cpp,src/borrow/Ssa.cpp,borrow,src/borrow/Ssa.cpp,6,all,crux_frontend,relocate
+src/borrow_ssa.hpp,src/borrow/Ssa.hpp,borrow,src/borrow/Ssa.hpp,6,all,,relocate
+src/borrow_undo.hpp,src/borrow/Undo.hpp,borrow,src/borrow/Undo.hpp,6,all,,relocate
+src/borrow_view.hpp,src/borrow/View.hpp,borrow,src/borrow/View.hpp,6,all,,relocate
+src/pinning.cpp,src/borrow/Pinning.cpp,borrow,src/borrow/Pinning.cpp,6,all,crux_frontend,relocate
 src/pinning.cpp,src/borrow/PinningInternal.hpp,borrow,src/borrow/PinningInternal.hpp,6,all,,internal pinning types and FunctionPinChecker declaration
 src/pinning.cpp,src/borrow/PinningContracts.cpp,borrow,src/borrow/PinningContracts.cpp,6,all,crux_frontend,fixed type classification tracked place geometry and flow state lattice
 src/pinning.cpp,src/borrow/PinningFlow.cpp,borrow,src/borrow/PinningFlow.cpp,6,all,crux_frontend,FunctionPinChecker CFG flow analysis expression and statement checking
-src/pinning.hpp,src/borrow/pinning.h,borrow,src/borrow/pinning.h,6,all,,relocate
-src/borrow_place.cpp,src/borrow/place_index.cc,borrow,src/borrow/place_index.cc,6,all,crux_frontend,relocate
-src/borrow_place.hpp,src/borrow/place_index.h,borrow,src/borrow/place_index.h,6,all,,relocate
+src/pinning.hpp,src/borrow/Pinning.hpp,borrow,src/borrow/Pinning.hpp,6,all,,relocate
+src/borrow_place.cpp,src/borrow/PlaceIndex.cpp,borrow,src/borrow/PlaceIndex.cpp,6,all,crux_frontend,relocate
+src/borrow_place.hpp,src/borrow/PlaceIndex.hpp,borrow,src/borrow/PlaceIndex.hpp,6,all,,relocate
 src/checker.cpp,src/sema/passes/declaration_recovery.h,sema,src/sema/passes/declaration_recovery.h,6,all,,propagate failed declarations across passes
 src/checker.cpp,src/sema/passes/declaration_recovery.cc,sema,src/sema/passes/declaration_recovery.cc,6,all,crux_frontend,propagate failed declarations across passes
 src/checker.cpp,src/sema/passes/error_wraps.cc,sema,src/sema/passes/error_wraps.cc,6,all,crux_frontend,validate nominal error wrappers
@@ -748,7 +748,7 @@ src/checker.cpp,src/sema/types/nominal_layout.cc,sema,src/sema/types/nominal_lay
 src/checker.cpp,src/sema/types/nominal_layout.h,sema,src/sema/types/nominal_layout.h,6,all,,measure nominal storage with explicit worker-local caches
 src/checker.cpp,src/sema/passes/layouts.h,sema,src/sema/passes/layouts.h,6,all,,validate checked layouts in phase order
 src/checker.cpp,src/sema/passes/layouts.cc,sema,src/sema/passes/layouts.cc,6,all,crux_frontend,validate checked layouts in phase order
-src/resolution.cpp,src/syntax/path_spans.cc,syntax,src/syntax/path_spans.cc,5,all,crux_frontend,split by responsibility
+src/resolution.cpp,src/syntax/PathSpans.cpp,syntax,src/syntax/PathSpans.cpp,5,all,crux_frontend,split by responsibility
 src/checker.cpp,src/sema/passes/annotation_declarations.h,sema,src/sema/passes/annotation_declarations.h,6,all,,validate annotation targets and field representations
 src/checker.cpp,src/sema/passes/annotation_declarations.cc,sema,src/sema/passes/annotation_declarations.cc,6,all,crux_frontend,validate annotation targets and field representations
 src/main.cpp,src/driver/file_check.cc,driver,src/driver/file_check.cc,5,all,,check and replay types before ownership and dependent surfaces
@@ -834,7 +834,7 @@ src/main.cpp,src/driver/artifact_publication.cc,driver,src/driver/artifact_publi
 src/main.cpp,src/driver/artifact_publication.h,driver,src/driver/artifact_publication.h,5,all,,Object store and manifest publication
 src/main.cpp,src/driver/build_metadata.cc,driver,src/driver/build_metadata.cc,5,all,,Module fingerprints and build records
 src/main.cpp,src/driver/build_metadata.h,driver,src/driver/build_metadata.h,5,all,,Module fingerprints and build records
-src/arena.cpp,src/model/arena.cc,model,src/model/arena.cc,3,all,agni_ast_arena,relocate or retain
+src/arena.cpp,src/model/Arena.cpp,model,src/model/Arena.cpp,3,all,agni_ast_arena,relocate or retain
 src/ast_codec.cpp,src/cache/snapshot/syntax_codec.cc,cache/snapshot,src/cache/snapshot/syntax_codec.cc,7,all,agni_syntax_codec,split by responsibility
 src/ast_codec.cpp,src/cache/snapshot/syntax_writer.cc,cache/snapshot,src/cache/snapshot/syntax_writer.cc,7,all,agni_syntax_codec,split by responsibility
 src/cache/snapshot/syntax_writer.cc,src/cache/snapshot/SyntaxWriterInternal.hpp,cache/snapshot,src/cache/snapshot/SyntaxWriterInternal.hpp,7,all,,codec writer and encoder declarations shared by syntax writer units
@@ -850,8 +850,8 @@ src/cache/snapshot/syntax_reader.cc,src/cache/snapshot/SyntaxReaderFunctions.cpp
 src/cache/snapshot/syntax_reader.cc,src/cache/snapshot/SyntaxReaderDecls.cpp,cache/snapshot,src/cache/snapshot/SyntaxReaderDecls.cpp,7,all,agni_syntax_codec,decode fields associated types and module declarations
 src/stack.cpp,src/stack.cpp,base/concurrency,src/base/concurrency/stack.cc,3,all,agni_stack,relocate or retain
 src/source.cpp,src/source/SourceLimits.cpp,source,src/source/SourceLimits.cpp,3,all,agni_stack,extract source contracts
-src/summary.hpp,src/model/body_effects.h,model,src/model/body_effects.h,6,all,,share effect records with checker and cache
-src/summary.cpp,src/model/body_effects.cc,model,src/model/body_effects.cc,6,all,crux_frontend,validate bounded effect records
+src/summary.hpp,src/model/BodyEffects.hpp,model,src/model/BodyEffects.hpp,6,all,,share effect records with checker and cache
+src/summary.cpp,src/model/BodyEffects.cpp,model,src/model/BodyEffects.cpp,6,all,crux_frontend,validate bounded effect records
 src/codegen/emit.cpp,src/backend/llvm/emit.cc,backend/llvm,src/backend/llvm/emit.cc,7,all,agni_llvm,private LLVM backend
 src/codegen/emit.hpp,src/backend/llvm/emit.h,backend/llvm,src/backend/llvm/emit.h,7,all,,private LLVM backend
 src/codegen/llvm_sink.cpp,src/backend/llvm/llvm_sink.cc,backend/llvm,src/backend/llvm/llvm_sink.cc,7,all,agni_llvm,private LLVM backend
@@ -911,8 +911,8 @@ src/main.cpp,src/driver/identity_record.h,driver,src/driver/identity_record.h,5,
 src/build_cache.cpp,src/base/Digest.cpp,base,src/base/Digest.cpp,3,all,agni_base,split by responsibility
 src/build_cache.cpp,src/platform/FileStat.cpp,platform,src/platform/FileStat.cpp,3,all,agni_platform,split by responsibility
 src/build_cache.cpp,src/base/LengthPrefix.hpp,base,src/base/LengthPrefix.hpp,3,all,,split by responsibility
-src/build_cache.cpp,src/model/type_encoding.h,model,src/model/type_encoding.h,3,all,,split by responsibility
-src/build_cache.cpp,src/model/type_encoding.cc,model,src/model/type_encoding.cc,3,all,crux_frontend,split by responsibility
+src/build_cache.cpp,src/model/TypeEncoding.hpp,model,src/model/TypeEncoding.hpp,3,all,,split by responsibility
+src/build_cache.cpp,src/model/TypeEncoding.cpp,model,src/model/TypeEncoding.cpp,3,all,crux_frontend,split by responsibility
 src/codegen/arch_intrinsics.inc,src/target/arch_intrinsics.inc,target,src/target/arch_intrinsics.inc,3,all,,pinned Clang table
 src/codegen/arch_intrinsics_aarch64.inc,src/target/arch_intrinsics_aarch64.inc,target,src/target/arch_intrinsics_aarch64.inc,3,all,,pinned Clang table
 src/checker.cpp,src/sema/types/construction.h,sema,src/sema/types/construction.h,6,all,,construct nominal instances and structural tuple and result types
@@ -989,8 +989,8 @@ src/checker.cpp,src/sema/generics/instance_borrows.h,sema,src/sema/generics/inst
 src/checker.cpp,src/sema/generics/instance_borrows.cc,sema,src/sema/generics/instance_borrows.cc,6,all,crux_frontend,infer borrow traits and provenance for concrete instances
 src/checker.cpp,src/sema/effects/capture.h,sema,src/sema/effects/capture.h,6,all,,scope registry deltas and active body effect capture
 src/checker.cpp,src/sema/types/result_shape.cc,sema,src/sema/types/result_shape.cc,6,all,crux_frontend,resolve and reclaim concrete result shapes
-src/summary.cpp,src/model/statement_queries.cc,model,src/model/statement_queries.cc,7,all,crux_frontend,query checked statement trees
-src/summary.hpp,src/model/statement_queries.h,model,src/model/statement_queries.h,7,all,,query checked statement trees
+src/summary.cpp,src/model/StatementQueries.cpp,model,src/model/StatementQueries.cpp,7,all,crux_frontend,query checked statement trees
+src/summary.hpp,src/model/StatementQueries.hpp,model,src/model/StatementQueries.hpp,7,all,,query checked statement trees
 src/stdlib_cache.cpp,src/cache/stdlib_eligibility.cc,cache,src/cache/stdlib_eligibility.cc,7,all,crux_codegen,split by responsibility
 src/stdlib_cache.cpp,src/cache/stdlib_summaries.cc,cache,src/cache/stdlib_summaries.cc,7,all,crux_codegen,split by responsibility
 src/stdlib_cache.hpp,src/cache/stdlib_eligibility.h,cache,src/cache/stdlib_eligibility.h,7,all,,split by responsibility
@@ -1069,7 +1069,7 @@ src/checker.cpp,src/sema/body/closure_context.h,sema,src/sema/body/closure_conte
 src/checker.cpp,src/sema/body/closure_context.cc,sema,src/sema/body/closure_context.cc,6,all,crux_frontend,resolve omitted closure parameters from expected callable types
 src/checker.cpp,src/sema/body/closure_borrows.h,sema,src/sema/body/closure_borrows.h,6,all,,validate inferred closure loan origins and exclusive access
 src/checker.cpp,src/sema/body/closure_borrows.cc,sema,src/sema/body/closure_borrows.cc,6,all,crux_frontend,validate inferred closure loan origins and exclusive access
-src/build_cache.cpp,src/model/type_decoding.cc,model,src/model/type_decoding.cc,7,all,crux_frontend,resolve persisted type identities
+src/build_cache.cpp,src/model/TypeDecoding.cpp,model,src/model/TypeDecoding.cpp,7,all,crux_frontend,resolve persisted type identities
 src/build_cache.hpp,src/partition/memo.h,partition,src/partition/memo.h,7,all,,replayable placement records
 src/codegen/instances.cpp,src/partition/instance_counters.h,partition,src/partition/instance_counters.h,7,all,,request counters for placement and replay
 src/checker.cpp,src/sema/body/exhaustiveness.h,sema,src/sema/body/exhaustiveness.h,6,all,,decide pattern matrix coverage and render missing witnesses
@@ -1093,10 +1093,10 @@ src/codegen/instances.cpp,src/partition/instance_origins.h,partition,src/partiti
 src/codegen/instances.cpp,src/partition/instance_shards.h,partition,src/partition/instance_shards.h,7,all,,assign instance shards and providers
 src/codegen/instances.hpp,src/partition/instance_plan.h,partition,src/partition/instance_plan.h,7,all,,instance placement and reachability plan
 src/codegen/instances.hpp,src/partition/instance_memo.h,partition,src/partition/instance_memo.h,7,all,,capture and materialize placement records
-src/summary.hpp,src/model/body_summary.h,model,src/model/body_summary.h,6,all,,in-memory body summary records
+src/summary.hpp,src/model/BodySummary.hpp,model,src/model/BodySummary.hpp,6,all,,in-memory body summary records
 src/summary.hpp,src/cache/summary_limits.h,cache,src/cache/summary_limits.h,7,all,,bound untrusted summary input
-src/summary.cpp,src/model/body_summaries.cc,model,src/model/body_summaries.cc,6,all,crux_frontend,body eligibility and effects
-src/summary.hpp,src/model/body_summaries.h,model,src/model/body_summaries.h,6,all,,per-build semantic and borrow summary state
+src/summary.cpp,src/model/BodySummaries.cpp,model,src/model/BodySummaries.cpp,6,all,crux_frontend,body eligibility and effects
+src/summary.hpp,src/model/BodySummaries.hpp,model,src/model/BodySummaries.hpp,6,all,,per-build semantic and borrow summary state
 src/checker.cpp,src/sema/body/local_types.h,sema,src/sema/body/local_types.h,6,all,,resolve type annotations against active lexical scopes
 src/checker.cpp,src/sema/body/local_types.cc,sema,src/sema/body/local_types.cc,6,all,crux_frontend,resolve type annotations against active lexical scopes
 src/checker.cpp,src/sema/body/references.h,sema,src/sema/body/references.h,6,all,,record resolved declarations and use spans without a second lookup
@@ -1165,36 +1165,36 @@ src/checker.cpp,src/sema/generics/self_types.cc,sema,src/sema/generics/self_type
 src/checker.cpp,src/sema/generics/bounds.h,sema,src/sema/generics/bounds.h,6,all,,resolve declaration and local generic bounds with explicit source and closure policies
 src/checker.cpp,src/sema/generics/bounds.cc,sema,src/sema/generics/bounds.cc,6,all,crux_frontend,resolve declaration and local generic bounds with explicit source and closure policies
 src/layout.cpp,src/ir/record_layout.cc,ir,src/ir/record_layout.cc,3,all,agni_ir,shared record layout policy
-src/checker.cpp,src/model/wide_decimal.h,model,src/model/wide_decimal.h,7,all,,decimal spelling of wide constants
+src/checker.cpp,src/model/WideDecimal.hpp,model,src/model/WideDecimal.hpp,7,all,,decimal spelling of wide constants
 src/lowering/ir.cpp,src/ir/operand_text.cc,ir,src/ir/operand_text.cc,7,all,agni_ir,SSA slot names
 src/lowering/ir.hpp,src/ir/operand_text.h,ir,src/ir/operand_text.h,7,all,,SSA slot names
-src/checker.cpp,src/model/type_identity.cc,model,src/model/type_identity.cc,7,all,crux_frontend,type and layout identities
-src/checker.cpp,src/model/type_identity.h,model,src/model/type_identity.h,7,all,,type and layout identities
+src/checker.cpp,src/model/TypeIdentity.cpp,model,src/model/TypeIdentity.cpp,7,all,crux_frontend,type and layout identities
+src/checker.cpp,src/model/TypeIdentity.hpp,model,src/model/TypeIdentity.hpp,7,all,,type and layout identities
 src/checker.cpp,src/sema/types/type_limits.h,sema,src/sema/types/type_limits.h,6,all,,account for type names across interning and root rechecks
 src/checker.cpp,src/sema/types/type_limits.cc,sema,src/sema/types/type_limits.cc,6,all,crux_frontend,account for type names across interning and root rechecks
 src/checker.cpp,src/sema/types/resolve_alias.h,sema,src/sema/types/resolve_alias.h,6,all,,resolve alias targets once and expand generic aliases in the defining scope
 src/checker.cpp,src/sema/types/resolve_alias.cc,sema,src/sema/types/resolve_alias.cc,6,all,crux_frontend,resolve alias targets once and expand generic aliases in the defining scope
-src/resolution.cpp,src/model/type_display.cc,model,src/model/type_display.cc,7,all,crux_frontend,source and diagnostic type names
-src/modules.cpp,src/analysis/module_admission.h,analysis,src/analysis/module_admission.h,5,all,,shipped module admission
-src/modules.cpp,src/analysis/module_admission.cc,analysis,src/analysis/module_admission.cc,5,all,crux_frontend,shipped module admission
+src/resolution.cpp,src/model/TypeDisplay.cpp,model,src/model/TypeDisplay.cpp,7,all,crux_frontend,source and diagnostic type names
+src/modules.cpp,src/analysis/ModuleAdmission.hpp,analysis,src/analysis/ModuleAdmission.hpp,5,all,,shipped module admission
+src/modules.cpp,src/analysis/ModuleAdmission.cpp,analysis,src/analysis/ModuleAdmission.cpp,5,all,crux_frontend,shipped module admission
 src/checker.cpp,src/ir/reflection.cc,ir,src/ir/reflection.cc,7,all,crux_frontend,runtime reflection descriptors
 src/checker.cpp,src/ir/reflection.h,ir,src/ir/reflection.h,7,all,,runtime reflection descriptors
 src/checker.cpp,src/sema/visibility.h,sema,src/sema/visibility.h,6,all,,check standard and package visibility in the requesting source
 src/checker.cpp,src/sema/visibility.cc,sema,src/sema/visibility.cc,6,all,crux_frontend,check standard and package visibility in the requesting source
 src/checker.cpp,src/sema/types/language_types.h,sema,src/sema/types/language_types.h,6,all,,resolve shipped language declarations and enforce their literal roles
 src/checker.cpp,src/sema/types/language_types.cc,sema,src/sema/types/language_types.cc,6,all,crux_frontend,resolve shipped language declarations and enforce their literal roles
-src/borrowing.cpp,src/analysis/borrow_pass.cc,analysis,src/analysis/borrow_pass.cc,6,all,crux_frontend,coordinate checking and ordered replay
+src/borrowing.cpp,src/analysis/BorrowPass.cpp,analysis,src/analysis/BorrowPass.cpp,6,all,crux_frontend,coordinate checking and ordered replay
 src/modules.cpp,src/driver/module_session.h,driver,src/driver/module_session.h,5,all,,bind module reuse to session
 src/modules.cpp,src/driver/module_session.cc,driver,src/driver/module_session.cc,5,all,crux_frontend,bind module reuse to session
-src/modules.cpp,src/modules/discovery.h,modules,src/modules/discovery.h,5,all,,session inputs for module discovery
+src/modules.cpp,src/modules/Discovery.hpp,modules,src/modules/Discovery.hpp,5,all,,session inputs for module discovery
 src/daemon/module_cache.h,src/source/ModuleLookup.hpp,source,src/source/ModuleLookup.hpp,5,all,,per-file reuse observation
-src/borrowing.cpp,src/analysis/borrow_policy.h,analysis,src/analysis/borrow_policy.h,6,all,,borrow policy capture
-src/borrowing.cpp,src/analysis/borrow_policy.cc,analysis,src/analysis/borrow_policy.cc,6,all,agni_borrow_options,borrow policy capture
+src/borrowing.cpp,src/analysis/BorrowPolicy.hpp,analysis,src/analysis/BorrowPolicy.hpp,6,all,,borrow policy capture
+src/borrowing.cpp,src/analysis/BorrowPolicy.cpp,analysis,src/analysis/BorrowPolicy.cpp,6,all,agni_borrow_options,borrow policy capture
 src/checker.cpp,src/sema/lookup_diagnostics.h,sema,src/sema/lookup_diagnostics.h,6,all,,report unresolved names and identify safe reviewed import edits
 src/checker.cpp,src/sema/lookup_diagnostics.cc,sema,src/sema/lookup_diagnostics.cc,6,all,crux_frontend,report unresolved names and identify safe reviewed import edits
 src/checker.cpp,src/sema/types/layout_queries.h,sema,src/sema/types/layout_queries.h,6,all,,share builtin layout queries between expressions and array length folding
 src/checker.cpp,src/sema/types/layout_queries.cc,sema,src/sema/types/layout_queries.cc,6,all,crux_frontend,share builtin layout queries between expressions and array length folding
-src/modules.cpp,src/modules/load_observer.h,modules,src/modules/load_observer.h,5,all,,scoped reporting during module discovery
+src/modules.cpp,src/modules/LoadObserver.hpp,modules,src/modules/LoadObserver.hpp,5,all,,scoped reporting during module discovery
 src/stage_timer.hpp,src/support/StageTimer.hpp,support,src/support/StageTimer.hpp,5,all,,explicit timing sink
 src/cache/snapshot/snapshot_store.h,src/source/ExportRoute.hpp,source,src/source/ExportRoute.hpp,5,all,,bypassed module source observations
 src/target.cpp,src/target/ObjectFormat.hpp,target,src/target/ObjectFormat.hpp,7,all,,object format and COMDAT policy
@@ -1217,21 +1217,21 @@ src/checker.cpp,src/sema/generics/const_arguments.h,sema,src/sema/generics/const
 src/checker.cpp,src/sema/generics/const_arguments.cc,sema,src/sema/generics/const_arguments.cc,6,all,crux_frontend,check integer const arguments against declaration ranges and enclosing parameters
 src/modules.cpp,src/driver/module_snapshots.cc,driver,src/driver/module_snapshots.cc,5,all,crux_frontend,snapshot loading and publication
 src/modules.cpp,src/driver/module_snapshots.h,driver,src/driver/module_snapshots.h,5,all,,snapshot loading and publication
-src/modules.cpp,src/modules/snapshot_provider.h,modules,src/modules/snapshot_provider.h,5,all,,snapshot observations and ordered attachment
-src/modules.cpp,src/modules/candidate.h,modules,src/modules/candidate.h,5,all,,import candidates
-src/modules.cpp,src/modules/path_scope.h,modules,src/modules/path_scope.h,5,all,,root containment
+src/modules.cpp,src/modules/SnapshotProvider.hpp,modules,src/modules/SnapshotProvider.hpp,5,all,,snapshot observations and ordered attachment
+src/modules.cpp,src/modules/Candidate.hpp,modules,src/modules/Candidate.hpp,5,all,,import candidates
+src/modules.cpp,src/modules/PathScope.hpp,modules,src/modules/PathScope.hpp,5,all,,root containment
 src/checker.cpp,src/sema/types/template_resolution.h,sema,src/sema/types/template_resolution.h,6,all,,resolve generic templates by written path before materializing instances
 src/checker.cpp,src/sema/types/template_resolution.cc,sema,src/sema/types/template_resolution.cc,6,all,crux_frontend,resolve generic templates by written path before materializing instances
 src/checker.cpp,src/sema/types/simd.h,sema,src/sema/types/simd.h,6,all,,resolve SIMD lane counts and precedence of local declarations
 src/checker.cpp,src/sema/types/simd.cc,sema,src/sema/types/simd.cc,6,all,crux_frontend,resolve SIMD lane counts and precedence of local declarations
 src/checker.cpp,src/sema/types/resolve.cc,sema,src/sema/types/resolve.cc,6,all,crux_frontend,resolve recursive type shapes with worker budgets and deferred storage
-src/modules.cpp,src/modules/import_walk.cc,modules,src/modules/import_walk.cc,5,all,crux_frontend,split by responsibility
-src/modules.cpp,src/modules/exports.cc,modules,src/modules/exports.cc,5,all,crux_frontend,split by responsibility
-src/modules.cpp,src/modules/open_unit.cc,modules,src/modules/open_unit.cc,5,all,crux_frontend,split by responsibility
-src/modules.cpp,src/modules/paths.cc,modules,src/modules/paths.cc,5,all,crux_frontend,split by responsibility
-src/modules.cpp,src/modules/prefetch.cc,modules,src/modules/prefetch.cc,5,all,crux_frontend,split by responsibility
-src/modules.cpp,src/modules/discovery.cc,modules,src/modules/discovery.cc,5,all,crux_frontend,split by responsibility
-src/modules.cpp,src/modules/loader.h,modules,src/modules/loader.h,5,all,,split by responsibility
+src/modules.cpp,src/modules/ImportWalk.cpp,modules,src/modules/ImportWalk.cpp,5,all,crux_frontend,split by responsibility
+src/modules.cpp,src/modules/Exports.cpp,modules,src/modules/Exports.cpp,5,all,crux_frontend,split by responsibility
+src/modules.cpp,src/modules/OpenUnit.cpp,modules,src/modules/OpenUnit.cpp,5,all,crux_frontend,split by responsibility
+src/modules.cpp,src/modules/Paths.cpp,modules,src/modules/Paths.cpp,5,all,crux_frontend,split by responsibility
+src/modules.cpp,src/modules/Prefetch.cpp,modules,src/modules/Prefetch.cpp,5,all,crux_frontend,split by responsibility
+src/modules.cpp,src/modules/Discovery.cpp,modules,src/modules/Discovery.cpp,5,all,crux_frontend,split by responsibility
+src/modules.cpp,src/modules/Loader.hpp,modules,src/modules/Loader.hpp,5,all,,split by responsibility
 src/target.hpp,src/abi/CallingConvention.hpp,abi,src/abi/CallingConvention.hpp,3,all,,stable calling convention values
 src/checker.cpp,src/sema/InstanceTypes.cpp,sema,src/sema/InstanceTypes.cpp,6,all,crux_frontend,materialize substituted type instances and check concrete atomic and cast operands
 src/checker.cpp,src/sema/AssociatedTypes.cpp,sema,src/sema/AssociatedTypes.cpp,6,all,crux_frontend,resolve associated projections and refresh early instance fields after conformance registration

@@ -10,7 +10,7 @@
 #include <vector>
 
 #include "base/StringHash.hpp"
-#include "model/storage_layout.h"
+#include "model/StorageLayout.hpp"
 
 namespace Agni::snapshot_internal {
 

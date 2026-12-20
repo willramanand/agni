@@ -45,7 +45,7 @@ class LayersTest(unittest.TestCase):
 
     def test_analysis_reporting_support_is_limited_to_the_timer(self):
         report = "src/analysis/PassReport.hpp"
-        caller = "src/analysis/borrow_pass.cc"
+        caller = "src/analysis/BorrowPass.cpp"
         timer = "src/support/StageTimer.hpp"
         other = "src/support/other.h"
         owners = {report: "analysis", caller: "analysis", timer: "support", other: "support"}
@@ -57,18 +57,18 @@ class LayersTest(unittest.TestCase):
 
     def test_no_exemptions_for_migrated_owners(self):
         rules = {"allowed": {"sema": "", "borrow": ""}}
-        owners = {"checker.cpp": "sema", "borrow/check.h": "borrow"}
-        edges = defaultdict(set, {"checker.cpp": {"borrow/check.h"}})
+        owners = {"checker.cpp": "sema", "borrow/Check.hpp": "borrow"}
+        edges = defaultdict(set, {"checker.cpp": {"borrow/Check.hpp"}})
         with self.assertRaisesRegex(ValueError, "may not include"):
             layers.enforce(owners, edges, layers.layer_rules(rules))
-        for obsolete in ({}, {"checker.cpp": {"borrow/check.h": "temporary"}}):
+        for obsolete in ({}, {"checker.cpp": {"borrow/Check.hpp": "temporary"}}):
             with self.assertRaisesRegex(ValueError, "no per-file exemptions"):
                 layers.layer_rules(dict(rules, debt=obsolete))
 
     def test_partition_schedules_only_the_async_pass(self):
         caller = "src/partition/async_instance.cc"
         other = "src/partition/clone_statement.cc"
-        api = "src/transform/async_transform.h"
+        api = "src/transform/AsyncTransform.hpp"
         private = "src/transform/frames.h"
         owners = {caller: "partition", other: "partition", api: "transform", private: "transform"}
         rules = {"partition": {"transform"}, "transform": set()}
@@ -81,8 +81,8 @@ class LayersTest(unittest.TestCase):
     def test_partition_rechecks_only_through_the_borrow_entry_point(self):
         caller = "src/partition/instance_recheck.cc"
         other = "src/partition/clone_statement.cc"
-        api = "src/borrow/check.h"
-        private = "src/borrow/results.h"
+        api = "src/borrow/Check.hpp"
+        private = "src/borrow/Results.hpp"
         owners = {caller: "partition", other: "partition", api: "borrow", private: "borrow"}
         rules = {"partition": {"borrow"}, "borrow": set()}
         layers.enforce(owners, defaultdict(set, {caller: {api}}), rules)

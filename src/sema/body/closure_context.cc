@@ -6,8 +6,8 @@
 #include <string>
 
 #include "diagnostics/Recovery.hpp"
-#include "model/function.h"
-#include "model/type.h"
+#include "model/Function.hpp"
+#include "model/Type.hpp"
 #include "sema/generics/parameters.h"
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"

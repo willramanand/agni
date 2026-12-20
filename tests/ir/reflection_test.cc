@@ -10,10 +10,10 @@
 #include <string_view>
 
 #include "base/StringHash.hpp"
-#include "model/annotation.h"
-#include "model/declarations.h"
-#include "model/program.h"
-#include "model/type.h"
+#include "model/Annotation.hpp"
+#include "model/Declarations.hpp"
+#include "model/Program.hpp"
+#include "model/Type.hpp"
 #include "target.hpp"
 
 namespace {

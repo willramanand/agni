@@ -8,7 +8,7 @@
 #include <vector>
 
 #include "ir/builder.h"
-#include "model/function.h"
+#include "model/Function.hpp"
 
 namespace Agni::lowering {
 namespace {

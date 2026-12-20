@@ -1,22 +1,22 @@
 // Editor resolution support: precise identifier spans and declaration rendering.
 // The checker records use sites through these helpers; diagnostics can also render generated types.
-#include "analysis/resolution.h"
+#include "analysis/Resolution.hpp"
 
-#include "analysis/resolution_index.h"
+#include "analysis/ResolutionIndex.hpp"
 #include "diagnostics/Diagnostic.hpp"
 #include "import_insertion.hpp"
-#include "model/declarations.h"
-#include "model/display.h"
-#include "model/function.h"
-#include "model/module.h"
-#include "model/program.h"
-#include "model/type.h"
-#include "model/unit.h"
-#include "model/wide_constant.h"
+#include "model/Declarations.hpp"
+#include "model/Display.hpp"
+#include "model/Function.hpp"
+#include "model/Module.hpp"
+#include "model/Program.hpp"
+#include "model/Type.hpp"
+#include "model/Unit.hpp"
+#include "model/WideConstant.hpp"
 #include "source/PackageSpelling.hpp"
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"
-#include "syntax/path_spans.h"
+#include "syntax/PathSpans.hpp"
 
 #include <algorithm>
 #include <optional>

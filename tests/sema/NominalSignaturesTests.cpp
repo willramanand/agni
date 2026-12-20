@@ -4,12 +4,12 @@
 #include <iostream>
 
 #include "checked_module.h"
-#include "model/declarations.h"
-#include "model/function.h"
-#include "model/module.h"
-#include "model/program.h"
-#include "model/type.h"
-#include "model/unit.h"
+#include "model/Declarations.hpp"
+#include "model/Function.hpp"
+#include "model/Module.hpp"
+#include "model/Program.hpp"
+#include "model/Type.hpp"
+#include "model/Unit.hpp"
 #include "sema/body/worker_context.h"
 #include "source/SourceFile.hpp"
 namespace Agni

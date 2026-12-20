@@ -8,7 +8,7 @@
 
 #include "driver/file_export.h"
 #include "driver/file_request.h"
-#include "model/summary_stale.h"
+#include "model/SummaryStale.hpp"
 #include "noop.hpp"
 #include "source/SourceFile.hpp"
 

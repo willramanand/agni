@@ -8,16 +8,16 @@
 #include <utility>
 #include <vector>
 
-#include "analysis/module_admission.h"
-#include "analysis/recheck.h"
-#include "model/program.h"
-#include "model/unit.h"
+#include "analysis/ModuleAdmission.hpp"
+#include "analysis/Recheck.hpp"
+#include "model/Program.hpp"
+#include "model/Unit.hpp"
 #include "sema/incremental/body_compatibility.h"
 #include "source/SourceFile.hpp"
-#include "syntax/lexer.h"
-#include "syntax/parser.h"
-#include "syntax/selection.h"
-#include "syntax/token.h"
+#include "syntax/Lexer.hpp"
+#include "syntax/Parser.hpp"
+#include "syntax/Selection.hpp"
+#include "syntax/Token.hpp"
 #include "target.hpp"
 
 namespace Agni {

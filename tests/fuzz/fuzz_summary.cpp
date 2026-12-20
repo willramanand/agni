@@ -24,9 +24,9 @@
 #include "source/Span.hpp"
 #include "cache/summary_format.h"
 #include "cache/summary_limits.h"
-#include "model/body_summary.h"
-#include "syntax/parser.h"
-#include "syntax/token.h"
+#include "model/BodySummary.hpp"
+#include "syntax/Parser.hpp"
+#include "syntax/Token.hpp"
 
 #include <cstdint>
 #include <cstdio>

@@ -31,7 +31,7 @@
 #include "source/SourceLimits.hpp"
 #include "support/GeneratedSourceTree.hpp"
 #include "support/ToolName.hpp"
-#include "syntax/parser.h"
+#include "syntax/Parser.hpp"
 #include "utf8.h"
 #ifdef _WIN32
 #include <fcntl.h>

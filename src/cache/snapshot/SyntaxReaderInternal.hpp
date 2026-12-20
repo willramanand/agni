@@ -10,15 +10,15 @@
 #include <vector>
 
 #include "cache/snapshot/syntax_codec.h"
-#include "model/annotation.h"
-#include "model/ast.h"
-#include "model/declarations.h"
-#include "model/function.h"
-#include "model/generic_param.h"
-#include "model/module.h"
-#include "model/type.h"
-#include "model/type_name.h"
-#include "model/wide_constant.h"
+#include "model/Annotation.hpp"
+#include "model/Ast.hpp"
+#include "model/Declarations.hpp"
+#include "model/Function.hpp"
+#include "model/GenericParam.hpp"
+#include "model/Module.hpp"
+#include "model/Type.hpp"
+#include "model/TypeName.hpp"
+#include "model/WideConstant.hpp"
 #include "source/Span.hpp"
 
 namespace Agni::syntax_codec_internal {

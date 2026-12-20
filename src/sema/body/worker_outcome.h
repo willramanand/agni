@@ -9,10 +9,10 @@
 #include <utility>
 #include <vector>
 
-#include "model/body_checks.h"
-#include "model/body_effects.h"
-#include "model/function.h"
-#include "model/type.h"
+#include "model/BodyChecks.hpp"
+#include "model/BodyEffects.hpp"
+#include "model/Function.hpp"
+#include "model/Type.hpp"
 #include "sema/body/instance_request.h"
 #include "source/Span.hpp"
 

@@ -22,7 +22,7 @@
 #include "driver/noop_probe.h"
 #include "driver/partition_strategy.h"
 #include "driver/snapshot_plan.h"
-#include "model/body_summaries.h"
+#include "model/BodySummaries.hpp"
 #include "noop.hpp"
 #include "platform/Environment.hpp"
 #include "platform/Files.hpp"

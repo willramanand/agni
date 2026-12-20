@@ -38,12 +38,12 @@
 #include "ffi/bind_c/manifest.h"
 #include "ffi/bind_c/overlay.h"
 #include "ffi/c_interop_config.h"
-#include "model/type.h"
+#include "model/Type.hpp"
 #include "native_tools.hpp"
 #include "platform/CacheLocation.hpp"
 #include "platform/Files.hpp"
 #include "support/ToolName.hpp"
-#include "syntax/identifier.h"
+#include "syntax/Identifier.hpp"
 #include "target.hpp"
 
 namespace Agni::bind_c {

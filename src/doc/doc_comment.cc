@@ -10,12 +10,12 @@
 #include <vector>
 
 #include "diagnostics/Diagnostic.hpp"
-#include "model/declarations.h"
-#include "model/module.h"
+#include "model/Declarations.hpp"
+#include "model/Module.hpp"
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"
-#include "syntax/token.h"
-#include "syntax/trivia.h"
+#include "syntax/Token.hpp"
+#include "syntax/Trivia.hpp"
 
 namespace Agni::doc {
 namespace {

@@ -4,10 +4,10 @@
 #include "ir/data_layout.h"
 #include "lowering/api/options.h"
 #include "lowering/backend.hpp"
-#include "model/declarations.h"
-#include "model/display.h"
-#include "model/storage_layout.h"
-#include "model/type.h"
+#include "model/Declarations.hpp"
+#include "model/Display.hpp"
+#include "model/StorageLayout.hpp"
+#include "model/Type.hpp"
 #include "source/PackageSpelling.hpp"
 
 #include <algorithm>

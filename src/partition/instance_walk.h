@@ -1,8 +1,8 @@
 #ifndef AGNI_SRC_PARTITION_INSTANCE_WALK_H_
 #define AGNI_SRC_PARTITION_INSTANCE_WALK_H_
 
-#include "model/arena.h"
-#include "model/ast.h"
+#include "model/Arena.hpp"
+#include "model/Ast.hpp"
 
 namespace Agni {
 

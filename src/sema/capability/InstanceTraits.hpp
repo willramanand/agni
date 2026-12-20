@@ -1,8 +1,8 @@
 #pragma once
 
 #include "language/Capabilities.hpp"
-#include "model/declarations.h"
-#include "model/type.h"
+#include "model/Declarations.hpp"
+#include "model/Type.hpp"
 
 #include <cstddef>
 #include <cstdint>

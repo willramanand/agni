@@ -8,12 +8,12 @@
 #include <string>
 #include <vector>
 
-#include "model/arena.h"
-#include "model/ast.h"
-#include "model/function.h"
-#include "model/program.h"
-#include "model/type.h"
-#include "model/unit.h"
+#include "model/Arena.hpp"
+#include "model/Ast.hpp"
+#include "model/Function.hpp"
+#include "model/Program.hpp"
+#include "model/Type.hpp"
+#include "model/Unit.hpp"
 #include "partition/instance_counters.h"
 #include "partition/instantiator.h"
 #include "partition/partition.h"

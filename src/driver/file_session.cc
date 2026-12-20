@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-#include "analysis/recheck.h"
+#include "analysis/Recheck.hpp"
 #include "base/concurrency/WorkerLimits.hpp"
 #include "base/Digest.hpp"
 #include "base/Hash.hpp"
@@ -66,9 +66,9 @@
 #include "link/vendor_notices.h"
 #include "lowering/api/emit.h"
 #include "lowering/api/error_traces.h"
-#include "model/body_summaries.h"
-#include "model/interface.h"
-#include "model/program.h"
+#include "model/BodySummaries.hpp"
+#include "model/Interface.hpp"
+#include "model/Program.hpp"
 #include "native_tools.hpp"
 #include "noop.hpp"
 #include "partition/partition.h"
@@ -83,8 +83,8 @@
 #include "source/SourceLimits.hpp"
 #include "stage_timer.hpp"
 #include "support/ToolName.hpp"
-#include "syntax/lexer.h"
-#include "syntax/parser.h"
+#include "syntax/Lexer.hpp"
+#include "syntax/Parser.hpp"
 #include "target.hpp"
 #include "work_counts.hpp"
 

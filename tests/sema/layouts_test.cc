@@ -6,7 +6,7 @@
 
 #include "checked_module.h"
 #include "ir/data_layout.h"
-#include "model/unit.h"
+#include "model/Unit.hpp"
 #include "sema/types/nominal_layout.h"
 #include "source/SourceFile.hpp"
 

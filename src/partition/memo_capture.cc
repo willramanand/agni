@@ -7,10 +7,10 @@
 #include <utility>
 #include <vector>
 
-#include "model/declarations.h"
-#include "model/function.h"
-#include "model/program.h"
-#include "model/type_encoding.h"
+#include "model/Declarations.hpp"
+#include "model/Function.hpp"
+#include "model/Program.hpp"
+#include "model/TypeEncoding.hpp"
 #include "partition/instance_memo.h"
 #include "partition/instance_plan.h"
 #include "partition/instantiator.h"

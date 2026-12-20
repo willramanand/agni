@@ -9,8 +9,8 @@
 #include <vector>
 
 #include "base/StringHash.hpp"
-#include "model/type.h"
-#include "model/wide_constant.h"
+#include "model/Type.hpp"
+#include "model/WideConstant.hpp"
 
 namespace Agni {
 

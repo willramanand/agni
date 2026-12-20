@@ -7,9 +7,9 @@
 
 #include "checked_module.h"
 #include "diagnostics/Recovery.hpp"
-#include "model/function.h"
-#include "model/generic_param.h"
-#include "model/program.h"
+#include "model/Function.hpp"
+#include "model/GenericParam.hpp"
+#include "model/Program.hpp"
 #include "sema/body/worker_context.h"
 
 namespace Agni {

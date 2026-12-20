@@ -21,7 +21,7 @@
 #include "driver/ir_fault_plan.h"
 #include "driver/llvm_session.h"
 #include "lowering/api/emit.h"
-#include "model/summary_stale.h"
+#include "model/SummaryStale.hpp"
 #include "noop.hpp"
 #include "platform/Crash.hpp"
 #include "platform/Environment.hpp"

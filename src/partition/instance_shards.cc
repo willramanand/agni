@@ -9,11 +9,11 @@
 #include <utility>
 #include <vector>
 
-#include "model/function.h"
-#include "model/link_name.h"
-#include "model/program.h"
-#include "model/type.h"
-#include "model/unit.h"
+#include "model/Function.hpp"
+#include "model/LinkName.hpp"
+#include "model/Program.hpp"
+#include "model/Type.hpp"
+#include "model/Unit.hpp"
 #include "partition/instance_origins.h"
 #include "partition/instantiator.h"
 #include "partition/partition.h"

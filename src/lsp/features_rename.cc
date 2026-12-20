@@ -16,7 +16,7 @@
 #include <utility>
 #include <vector>
 
-#include "analysis/resolution_index.h"
+#include "analysis/ResolutionIndex.hpp"
 #include "lsp/bounds.h"
 #include "lsp/documents.h"
 #include "lsp/positions.h"
@@ -25,11 +25,11 @@
 #include "lsp/server.h"
 #include "lsp/text_scan.h"
 #include "lsp/workspace.h"
-#include "model/module.h"
-#include "model/unit.h"
+#include "model/Module.hpp"
+#include "model/Unit.hpp"
 #include "protocol/Json.hpp"
 #include "source/Span.hpp"
-#include "syntax/identifier.h"
+#include "syntax/Identifier.hpp"
 
 namespace Agni::lsp {
 using Agni::Protocol::Json;

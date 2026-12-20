@@ -3,8 +3,8 @@
 #include <cstdint>
 #include <string>
 
-#include "model/declarations.h"
-#include "model/module.h"
+#include "model/Declarations.hpp"
+#include "model/Module.hpp"
 
 namespace Agni::syntax_codec_internal {
 

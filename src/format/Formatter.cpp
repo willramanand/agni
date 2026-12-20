@@ -14,15 +14,15 @@
 
 #include "diagnostics/Diagnostic.hpp"
 #include "diagnostics/Recovery.hpp"
-#include "model/ast.h"
+#include "model/Ast.hpp"
 #include "source/SourceFile.hpp"
 #include "source/SourceLimits.hpp"
 #include "source/Span.hpp"
-#include "syntax/layout.h"
-#include "syntax/lexer.h"
-#include "syntax/parser.h"
-#include "syntax/token.h"
-#include "syntax/trivia.h"
+#include "syntax/Layout.hpp"
+#include "syntax/Lexer.hpp"
+#include "syntax/Parser.hpp"
+#include "syntax/Token.hpp"
+#include "syntax/Trivia.hpp"
 
 namespace Agni
 {

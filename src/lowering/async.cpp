@@ -9,10 +9,10 @@
 #include "lowering/SourcePaths.hpp"
 #include "lowering/api/options.h"
 #include "lowering/backend.hpp"
-#include "model/ast.h"
-#include "model/declarations.h"
-#include "model/function.h"
-#include "model/type.h"
+#include "model/Ast.hpp"
+#include "model/Declarations.hpp"
+#include "model/Function.hpp"
+#include "model/Type.hpp"
 #include "source/SourceFile.hpp"
 
 #include <algorithm>
