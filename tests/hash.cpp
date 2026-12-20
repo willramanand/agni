@@ -3239,27 +3239,27 @@ int daemon_tests(const fs::path& scratch) {
             std::vector<const char*> vec(args);
             return daemon_should_bypass(static_cast<int>(vec.size()), vec.data());
         };
-        require(!Bypassed({"agni", "build", "main.agni", "-o", "app.exe"}),
+        require(!bypassed({"agni", "build", "main.agni", "-o", "app.exe"}),
                 "daemon: normal build must not bypass");
-        require(!Bypassed({"agni", "check", "main.agni"}), "daemon: normal check must not bypass");
-        require(Bypassed({"agni", "build", "main.agni", "--no-daemon"}),
+        require(!bypassed({"agni", "check", "main.agni"}), "daemon: normal check must not bypass");
+        require(bypassed({"agni", "build", "main.agni", "--no-daemon"}),
                 "daemon: --no-daemon must bypass");
-        require(Bypassed({"agni", "build", "main.agni", "--no-incremental"}),
+        require(bypassed({"agni", "build", "main.agni", "--no-incremental"}),
                 "daemon: --no-incremental must bypass");
-        require(Bypassed({"agni", "build", "main.agni", "--verify-incremental"}),
+        require(bypassed({"agni", "build", "main.agni", "--verify-incremental"}),
                 "daemon: --verify-incremental must bypass");
-        require(Bypassed({"agni", "build", "main.agni", "--emit-llvm"}),
+        require(bypassed({"agni", "build", "main.agni", "--emit-llvm"}),
                 "daemon: --emit-llvm must bypass");
-        require(Bypassed({"agni", "build", "main.agni", "--dump-ast"}),
+        require(bypassed({"agni", "build", "main.agni", "--dump-ast"}),
                 "daemon: --dump-* must bypass");
-        require(Bypassed({"agni", "--daemon-serve"}), "daemon: --daemon-serve must bypass");
-        require(Bypassed({"agni", "--daemon-status"}), "daemon: --daemon-status must bypass");
-        require(Bypassed({"agni", "--daemon-stop"}), "daemon: --daemon-stop must bypass");
-        require(Bypassed({"agni", "--help"}), "daemon: --help must bypass");
-        require(Bypassed({"agni", "--version"}), "daemon: --version must bypass");
-        require(Bypassed({"agni", "--lsp"}), "daemon: --lsp must bypass");
-        require(Bypassed({"agni", "run", "main.agni"}), "daemon: run must bypass");
-        require(Bypassed({"agni", "check", "-"}), "daemon: stdin - must bypass");
+        require(bypassed({"agni", "--daemon-serve"}), "daemon: --daemon-serve must bypass");
+        require(bypassed({"agni", "--daemon-status"}), "daemon: --daemon-status must bypass");
+        require(bypassed({"agni", "--daemon-stop"}), "daemon: --daemon-stop must bypass");
+        require(bypassed({"agni", "--help"}), "daemon: --help must bypass");
+        require(bypassed({"agni", "--version"}), "daemon: --version must bypass");
+        require(bypassed({"agni", "--lsp"}), "daemon: --lsp must bypass");
+        require(bypassed({"agni", "run", "main.agni"}), "daemon: run must bypass");
+        require(bypassed({"agni", "check", "-"}), "daemon: stdin - must bypass");
     }
 
     // 6. DaemonLru entry-count & byte-budget eviction + MRU promotion.

@@ -90,8 +90,8 @@ struct ValidationPass final : ArtifactValidation {
     if (cache_state.use_store &&
         !file_request.no_incremental) {  // P2 b8: as the manifest
       cache_state.copy_records =
-          ReadCopies(cache_state.secret, cache_state.copies_file,
-                     CopiesSizeBound(cgu_count));
+          crux::ReadCopies(cache_state.secret, cache_state.copies_file,
+                           CopiesSizeBound(cgu_count));
     }
     std::map<Digest, const CopyRecord*> by_base;
     if (cache_state.copy_records) {
