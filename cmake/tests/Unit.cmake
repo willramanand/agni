@@ -260,6 +260,12 @@ target_compile_options(agni-declaration-recovery-tests PRIVATE -Wall -Wextra -Wc
 add_test(NAME declaration-recovery COMMAND agni-declaration-recovery-tests)
 set_tests_properties(declaration-recovery PROPERTIES LABELS fast)
 
+add_executable(agni-fast-x64-tests tests/backend/x64/backend_test.cc)
+target_link_libraries(agni-fast-x64-tests PRIVATE crux_codegen)
+target_compile_options(agni-fast-x64-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME fast-x64-contract COMMAND agni-fast-x64-tests)
+set_tests_properties(fast-x64-contract PROPERTIES LABELS fast)
+
 # BLAKE3 vectors, streaming, cache secret, deep interface hash (fast-builds P1c 14a).
 add_executable(crux-hash-tests tests/hash.cpp)
 target_link_libraries(crux-hash-tests PRIVATE crux_frontend crux_codegen crux_noop)
