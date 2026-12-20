@@ -9,6 +9,7 @@
 #include "analysis/resolution_index.h"
 #include "diagnostic_rules.hpp"
 #include "diagnostics/diagnostic.h"
+#include "diagnostics/recovery.h"
 #include "model/declarations.h"
 #include "model/display.h"
 #include "model/program.h"
@@ -37,9 +38,10 @@ int BodySymbols::FreshId(Span span) {
     return id;
   }
   if (next_id_ == INT32_MAX) {
-    source_.fail("E0002",
-                 "module has more than 2^31 - 1 local bindings and temporaries",
-                 span);
+    RecordThreadStop(
+        source_, "E0002",
+        "module has more than 2^31 - 1 local bindings and temporaries", span);
+    return -1;
   }
   return next_id_++;
 }
@@ -49,9 +51,14 @@ int BodySymbols::FreshId(Span span) {
 void BodySymbols::BindForeign(const GlobalDeclaration& g) {
   auto& scope = scopes_.ModuleScope();
   if (scope.contains(g.name)) {
-    source_.fail("E0101", "duplicate module item '" + g.name + "'", g.span);
+    RecordThreadStop(source_, "E0101", "duplicate module item '" + g.name + "'",
+                     g.span);
+    return;
   }
   const int id = FreshId(g.span);
+  if (HasThreadBail() || id < 0) {
+    return;
+  }
   scope[g.name] = {g.type, id,  g.mutable_binding, {}, {}, g.link_name,
                    false,  true};
   foreign_symbols_.insert(id);
@@ -65,9 +72,14 @@ void BodySymbols::BindStatic(const GlobalDeclaration& g,
                              const std::string& name, Span span) {
   auto& scope = scopes_.ModuleScope();
   if (scope.contains(name)) {
-    source_.fail("E0101", "duplicate module item '" + name + "'", span);
+    RecordThreadStop(source_, "E0101", "duplicate module item '" + name + "'",
+                     span);
+    return;
   }
   const int id = FreshId(span);
+  if (HasThreadBail() || id < 0) {
+    return;
+  }
   scope[name] = {g.type, id, false, {}, {}, g.link_name};
   static_symbols_.insert(id);
   global_decls_by_symbol_[id] = &g;
@@ -77,14 +89,23 @@ int BodySymbols::Bind(const std::string& name, const Type& type, bool mut,
                       Span span, WideConstant constant,
                       std::optional<double> floating_constant) {
   if (type.name == "void") {
-    source_.fail("E0102", "void cannot be used as a value type", span);
+    RecordThreadStop(source_, "E0102", "void cannot be used as a value type",
+                     span);
+    return -1;
   }
   if (scopes_.Current().contains(name)) {
-    source_.fail(diagnostic_rules::with_subject(
-        source_, "E0101", "duplicate name in the same block: '" + name + "'",
-        span, DuplicateBinding{name}));
+    RecordThreadStop(
+        source_,
+        diagnostic_rules::with_subject(
+            source_, "E0101",
+            "duplicate name in the same block: '" + name + "'", span,
+            DuplicateBinding{name}));
+    return -1;
   }
   int id = FreshId(span);
+  if (HasThreadBail() || id < 0) {
+    return -1;
+  }
   scopes_.Current()[name] = {
       type, id, mut, std::move(constant), floating_constant, {}};
   IndexBinding(name, type, mut, span, id);

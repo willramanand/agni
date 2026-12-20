@@ -7,6 +7,7 @@
 
 #include "analysis/resolution_index.h"
 #include "checked_module.h"
+#include "diagnostics/recovery.h"
 #include "diagnostics/stop.h"
 #include "model/declarations.h"
 #include "model/program.h"
@@ -59,12 +60,10 @@ void TestBindings() {
               index.references[0].file == source.path &&
               index.references[0].span.start == 4,
           "reference did not use override buffer");
-  bool failed = false;
-  try {
-    symbols.Bind("value", Type{"u32"}, false, {4, 9});
-  } catch (const Stop&) {
-    failed = true;
-  }
+  ClearThreadBail();
+  symbols.Bind("value", Type{"u32"}, false, {4, 9});
+  const bool failed = CurrentThreadBail() == ThreadBailKind::kStop;
+  ClearThreadBail();
   Require(failed && source.diagnostics.at(0).code == "E0101" &&
               symbols.NextId() == 3 &&
               local.scopes.Current().at("value").id == id,
@@ -94,12 +93,10 @@ void TestBudgets() {
   BodySymbols symbols(program, unit, source, scopes);
   symbols.SerialCursor() = INT32_MAX - 1;
   Require(symbols.FreshId({}) == INT32_MAX - 1, "last serial ID rejected");
-  bool failed = false;
-  try {
-    symbols.FreshId({});
-  } catch (const Stop&) {
-    failed = true;
-  }
+  ClearThreadBail();
+  (void)symbols.FreshId({});
+  const bool failed = CurrentThreadBail() == ThreadBailKind::kStop;
+  ClearThreadBail();
   Require(failed && source.diagnostics.at(0).code == "E0002" &&
               symbols.NextId() == INT32_MAX,
           "serial exhaustion wrapped");

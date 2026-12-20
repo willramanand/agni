@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "diagnostic_rules.hpp"
+#include "diagnostics/recovery.h"
 #include "model/borrow_traits.h"
 #include "model/function.h"
 #include "model/type.h"
@@ -19,16 +20,19 @@ namespace crux {
 
 void ValidateClosureBorrowResult(Source& s, Function& f, const Type& out) {
   if (ReferencesBorrowing(out)) {
-    diagnostic_rules::fail(
-        s, diagnostic_rules::closure_reference, f.span,
-        "returning a reference to a ref struct is not supported yet",
-        "return-from-closure",
-        "The checker cannot track a closure result's nested loans. Return "
-        "an owned value or a reference to an individual borrowed field "
-        "instead.",
-        {},
-        {{"contract", diagnostic_rules::signature(f),
-          "this closure would return a reference carrying other loans"}});
+    RecordThreadStop(
+        s, diagnostic_rules::make_diagnostic(
+               s, diagnostic_rules::closure_reference, f.span,
+               "returning a reference to a ref struct is not supported yet",
+               "return-from-closure",
+               "The checker cannot track a closure result's nested loans. "
+               "Return an owned value or a reference to an individual borrowed "
+               "field instead.",
+               {},
+               {{"contract", diagnostic_rules::signature(f),
+                 "this closure would return a reference carrying other "
+                 "loans"}}));
+    return;
   }
   // Only a user parameter (or `self` -> inserted `$env` under `from self`) can
   // supply a closure's returned loan.
@@ -47,14 +51,19 @@ void ValidateClosureBorrowResult(Source& s, Function& f, const Type& out) {
       }
       if (!f.borrow_source ||
           !f.parameters[*f.borrow_source].type.contains_borrow()) {
-        diagnostic_rules::fail(
-            s, diagnostic_rules::borrow_invalid_input, f.span,
-            "'from' must name a borrowed input", "declare-source",
-            "Name a borrowed parameter that can supply the returned reference.",
-            f.borrow_from,
-            {{"declaration",
-              f.borrow_source ? f.parameters[*f.borrow_source].span : Span{},
-              "this parameter does not carry a borrow"}});
+        RecordThreadStop(
+            s,
+            diagnostic_rules::make_diagnostic(
+                s, diagnostic_rules::borrow_invalid_input, f.span,
+                "'from' must name a borrowed input", "declare-source",
+                "Name a borrowed parameter that can supply the returned "
+                "reference.",
+                f.borrow_from,
+                {{"declaration",
+                  f.borrow_source ? f.parameters[*f.borrow_source].span
+                                  : Span{},
+                  "this parameter does not carry a borrow"}}));
+        return;
       }
       if (!f.borrow_from_more.empty()) {
         auto more = std::make_shared<std::vector<size_t>>();
@@ -67,23 +76,28 @@ void ValidateClosureBorrowResult(Source& s, Function& f, const Type& out) {
             }
           }
           if (!index || !f.parameters[*index].type.contains_borrow()) {
-            diagnostic_rules::fail(
-                s, diagnostic_rules::borrow_invalid_input, f.span,
-                "'from' must name a borrowed input", "declare-source",
-                "Name a borrowed parameter that can supply the returned "
-                "reference.",
-                name,
-                {{"declaration", index ? f.parameters[*index].span : Span{},
-                  "this parameter does not carry a borrow"}});
+            RecordThreadStop(
+                s,
+                diagnostic_rules::make_diagnostic(
+                    s, diagnostic_rules::borrow_invalid_input, f.span,
+                    "'from' must name a borrowed input", "declare-source",
+                    "Name a borrowed parameter that can supply the returned "
+                    "reference.",
+                    name,
+                    {{"declaration", index ? f.parameters[*index].span : Span{},
+                      "this parameter does not carry a borrow"}}));
+            return;
           }
           if (*index == *f.borrow_source ||
               std::find(more->begin(), more->end(), *index) != more->end()) {
-            diagnostic_rules::fail(
-                s, diagnostic_rules::borrow_duplicate_input, f.span,
-                "'from' names an input more than once", "declare-source",
-                "List each borrowed input only once.", name,
-                {{"declaration", f.parameters[*index].span,
-                  "this input was already listed"}});
+            RecordThreadStop(
+                s, diagnostic_rules::make_diagnostic(
+                       s, diagnostic_rules::borrow_duplicate_input, f.span,
+                       "'from' names an input more than once", "declare-source",
+                       "List each borrowed input only once.", name,
+                       {{"declaration", f.parameters[*index].span,
+                         "this input was already listed"}}));
+            return;
           }
           more->push_back(*index);
         }
@@ -108,11 +122,13 @@ void ValidateClosureBorrowResult(Source& s, Function& f, const Type& out) {
     }
   }
   if (!f.borrow_source && !static_text_result(out)) {
-    diagnostic_rules::fail(s, diagnostic_rules::borrow_missing_input, f.span,
-                           "a returned borrow requires a borrowed input",
-                           "declare-result",
-                           "Return an owned value or borrow from an input that "
-                           "lives long enough.");
+    RecordThreadStop(
+        s, diagnostic_rules::make_diagnostic(
+               s, diagnostic_rules::borrow_missing_input, f.span,
+               "a returned borrow requires a borrowed input", "declare-result",
+               "Return an owned value or borrow from an input that lives long "
+               "enough."));
+    return;
   }
   bool exclusive_source =
       f.borrow_source &&
@@ -133,13 +149,15 @@ void ValidateClosureBorrowResult(Source& s, Function& f, const Type& out) {
       contract_span = bp.span;
       contract_msg = "the result borrows from this input";
     }
-    diagnostic_rules::fail(
-        s, diagnostic_rules::borrow_exclusive_input, f.span,
-        "a mutable returned borrow requires an exclusive input",
-        "declare-result",
-        "Return a shared view for read-only access or borrow "
-        "from an exclusive input.",
-        std::move(place), {{"contract", contract_span, contract_msg}});
+    RecordThreadStop(
+        s, diagnostic_rules::make_diagnostic(
+               s, diagnostic_rules::borrow_exclusive_input, f.span,
+               "a mutable returned borrow requires an exclusive input",
+               "declare-result",
+               "Return a shared view for read-only access or borrow "
+               "from an exclusive input.",
+               std::move(place), {{"contract", contract_span, contract_msg}}));
+    return;
   }
 }
 

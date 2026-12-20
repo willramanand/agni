@@ -5,6 +5,7 @@
 #include <optional>
 #include <string>
 
+#include "diagnostics/recovery.h"
 #include "model/function.h"
 #include "model/type.h"
 #include "sema/generics/parameters.h"
@@ -72,11 +73,12 @@ bool FillClosureContext(Source& s, const Function* current_function,
       });
   if (ctx.params && any_omitted) {
     if (ctx.params->size() != user_count) {
-      s.fail("E0102",
-             "closure takes " + std::to_string(user_count) + " parameter" +
-                 (user_count == 1 ? "" : "s") + ", expected " +
-                 std::to_string(ctx.params->size()),
-             literal_span);
+      RecordThreadStop(s, "E0102",
+                       "closure takes " + std::to_string(user_count) +
+                           " parameter" + (user_count == 1 ? "" : "s") +
+                           ", expected " + std::to_string(ctx.params->size()),
+                       literal_span);
+      return false;
     }
     for (size_t i = 0; i < user_count; ++i) {
       auto& p = f.parameters[i];
@@ -86,7 +88,9 @@ bool FillClosureContext(Source& s, const Function* current_function,
           continue;
         }
         if (fill.name == "void") {
-          s.fail("E0102", "parameters cannot have type void", p.span);
+          RecordThreadStop(s, "E0102", "parameters cannot have type void",
+                           p.span);
+          return false;
         }
         p.type = fill;
         filled = true;
@@ -99,11 +103,12 @@ bool FillClosureContext(Source& s, const Function* current_function,
   }
   for (const auto& p : f.parameters) {
     if (p.type.form == Type::Named && p.type.name.empty()) {
-      s.fail("E0102",
-             "closure parameter '" + p.name +
-                 "' requires a type annotation (no immediate expected callable "
-                 "type)",
-             p.span);
+      RecordThreadStop(s, "E0102",
+                       "closure parameter '" + p.name +
+                           "' requires a type annotation (no immediate "
+                           "expected callable type)",
+                       p.span);
+      return false;
     }
   }
   return filled;

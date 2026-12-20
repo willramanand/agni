@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 
+#include "diagnostics/recovery.h"
 #include "model/annotation.h"
 #include "model/ast.h"
 #include "model/declarations.h"
@@ -38,23 +39,28 @@ void CheckVariantGate(Source& s, const MatchArm& arm, const Variant& variant) {
     for (const auto& text : wanted) {
       needs += (needs.empty() ? "" : " ") + text;
     }
-    s.fail("E0122",
-           "an arm for gated variant '" + variant.name +
-               "' repeats its conditions: " + needs,
-           arm.span);
+    RecordThreadStop(s, "E0122",
+                     "an arm for gated variant '" + variant.name +
+                         "' repeats its conditions: " + needs,
+                     arm.span);
+    return;
   }
 }
 Wide PatternConstant(const Program& program, Source& s, const Type& type,
                      const Expr& value) {
   if (value.type != type) {
-    s.fail("E0102",
-           "pattern of type '" + display_diagnostic_type(program, value.type) +
-               "' cannot match a '" + display_diagnostic_type(program, type) +
-               "' value",
-           value.span);
+    RecordThreadStop(
+        s, "E0102",
+        "pattern of type '" + display_diagnostic_type(program, value.type) +
+            "' cannot match a '" + display_diagnostic_type(program, type) +
+            "' value",
+        value.span);
+    return Wide{0};
   }
   if (!value.constant) {
-    s.fail("E0102", "a match pattern must be a constant literal", value.span);
+    RecordThreadStop(s, "E0102", "a match pattern must be a constant literal",
+                     value.span);
+    return Wide{0};
   }
   return *value.constant;
 }
@@ -63,17 +69,19 @@ MatchArm::FieldTest::Range SubpatternRange(Source& s,
                                            Wide low, Wide high) {
   if (pattern.exclusive) {
     if (low >= high) {
-      s.fail("E0312",
-             "half-open range pattern '" + WideDecimal(low) + ".." +
-                 WideDecimal(high) + "' is empty (needs start < end)",
-             pattern.span);
+      RecordThreadStop(s, "E0312",
+                       "half-open range pattern '" + WideDecimal(low) + ".." +
+                           WideDecimal(high) + "' is empty (needs start < end)",
+                       pattern.span);
+      return {low, low};
     }
     return {low, high - 1};
   } else if (low > high) {
-    s.fail("E0312",
-           "range pattern '" + WideDecimal(low) + "..=" + WideDecimal(high) +
-               "' is empty (start > end)",
-           pattern.span);
+    RecordThreadStop(s, "E0312",
+                     "range pattern '" + WideDecimal(low) + "..=" +
+                         WideDecimal(high) + "' is empty (start > end)",
+                     pattern.span);
+    return {low, low};
   } else {
     return {low, high};
   }

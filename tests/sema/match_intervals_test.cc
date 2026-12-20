@@ -7,7 +7,7 @@
 
 #include "checked_module.h"
 #include "diagnostics/diagnostic.h"
-#include "diagnostics/stop.h"
+#include "diagnostics/recovery.h"
 #include "model/annotation.h"
 #include "model/ast.h"
 #include "model/declarations.h"
@@ -23,12 +23,10 @@ using testing::Require;
 template <typename Check>
 const Diagnostic& Reject(Source& source, std::string_view code, Check check) {
   auto before = source.diagnostics.size();
-  bool failed = false;
-  try {
-    check();
-  } catch (const Stop&) {
-    failed = true;
-  }
+  ClearThreadBail();
+  check();
+  const bool failed = CurrentThreadBail() == ThreadBailKind::kStop;
+  ClearThreadBail();
   Require(failed && source.diagnostics.size() == before + 1 &&
               source.diagnostics.back().code == code,
           "unexpected pattern diagnostic");

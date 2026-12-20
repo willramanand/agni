@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "capability_graph.hpp"
+#include "diagnostics/recovery.h"
 #include "language/lang_items.h"
 #include "model/declarations.h"
 #include "model/function.h"
@@ -41,11 +42,12 @@ void MakePollMethod(Program& program, Unit& unit, Source& source, Function& f, S
     const auto* context = program.lang_struct(LangItem::Context);
     if (!operation || !poll || !context)
     {
-        source.fail("E0901",
-                    "an `async fn` needs std::task in the program (`import "
-                    "std::task;`): its "
-                    "operation implements std::task::Operation",
-                    f.span);
+        RecordThreadStop(source, "E0901",
+                         "an `async fn` needs std::task in the program (`import "
+                         "std::task;`): its "
+                         "operation implements std::task::Operation",
+                         f.span);
+        return;
     }
     auto made = std::make_unique<Function>();
     auto& p = *made;
@@ -73,7 +75,12 @@ void MakePollMethod(Program& program, Unit& unit, Source& source, Function& f, S
         {
             own.push_back(g.type);
         }
-        self.type = Type::compose(Type::MutableReference, InstantiateType(program, &op, nullptr, own));
+        const Type instance = InstantiateType(program, &op, nullptr, own);
+        if (HasThreadBail())
+        {
+            return;
+        }
+        self.type = Type::compose(Type::MutableReference, instance);
         p.method_type = *self.type.element;
     }
     self.span = f.span;
@@ -86,6 +93,10 @@ void MakePollMethod(Program& program, Unit& unit, Source& source, Function& f, S
     p.parameters.push_back(std::move(self));
     p.parameters.push_back(std::move(cx));
     p.result = InstantiateType(program, nullptr, poll, {f.result}, &unit, f.span);
+    if (HasThreadBail())
+    {
+        return;
+    }
     f.async_poll = &p;
     program.async_polls.push_back(std::move(made));
     program.conformances.insert({operation, op.type.name.str()});
@@ -115,6 +126,10 @@ auto EnsureAsyncOperation(Program& program, Unit& unit, Source& source, const Fu
         if (f.generics.empty() && program.nominal_layouts && !program.nominal_layouts->contains(name))
         {
             MeasureAsyncFrame(program, *found->second, source);
+            if (HasThreadBail())
+            {
+                return {};
+            }
             settle_fields(*found->second);
         }
         return found->second->type;
@@ -177,6 +192,10 @@ auto EnsureAsyncOperation(Program& program, Unit& unit, Source& source, const Fu
     if (f.generics.empty() && program.nominal_layouts)
     {
         MeasureAsyncFrame(program, op, source);
+        if (HasThreadBail())
+        {
+            return op.type;
+        }
         settle_fields(op);
     }
     else
@@ -193,6 +212,10 @@ auto InstantiateAsyncOperation(Program& program, Unit& unit, Source& source, con
                                const std::vector<Type>& args, Span span) -> Type
 {
     EnsureAsyncOperation(program, unit, source, f);
+    if (HasThreadBail())
+    {
+        return {};
+    }
     return InstantiateType(program, f.async_op, nullptr, args, &unit, span);
 }
 
@@ -204,6 +227,10 @@ void RecordAssociatedOperation(Program& program, Unit& unit, Source* operationSo
         return;
     }
     Type operationType = EnsureAsyncOperation(program, unit, *operationSource, fn);
+    if (HasThreadBail())
+    {
+        return;
+    }
     if (!fn.generics.empty() && fn.async_op)
     {
         std::vector<Type> identity;
@@ -213,6 +240,10 @@ void RecordAssociatedOperation(Program& program, Unit& unit, Source* operationSo
             identity.push_back(g.type);
         }
         operationType = InstantiateType(program, fn.async_op, nullptr, identity, &unit, fn.span);
+        if (HasThreadBail())
+        {
+            return;
+        }
     }
     types[method + ".Op"] = std::move(operationType);
 }

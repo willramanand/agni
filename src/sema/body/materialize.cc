@@ -2,6 +2,7 @@
 
 #include <cstddef>
 
+#include "diagnostics/recovery.h"
 #include "diagnostics/stop.h"
 #include "model/declarations.h"
 #include "model/program.h"
@@ -32,6 +33,8 @@ bool InstanceMaterializer::Try(Unit& unit,
   const size_t unsettled0 = program_.unsettled_instances.size();
   const size_t ibc0 = program_.instance_bound_checks.size();
   const size_t abc0 = program_.alias_bound_checks.size();
+  const ThreadBailKind saved_bail = CurrentThreadBail();
+  ClearThreadBail();
   bool mat_failed = false;
   try {
     switch (request.kind) {
@@ -67,6 +70,10 @@ bool InstanceMaterializer::Try(Unit& unit,
   } catch (const Poisoned&) {
     mat_failed = true;
   }
+  if (HasThreadBail()) {
+    mat_failed = true;
+  }
+  SetThreadBail(saved_bail);
   bool emitted = false;
   for (size_t k = 0; k < program_.units.size(); ++k) {
     const auto* src = program_.units[k] ? program_.units[k]->source : nullptr;

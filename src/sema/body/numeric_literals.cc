@@ -13,6 +13,7 @@
 #include <system_error>
 #include <utility>
 
+#include "diagnostics/recovery.h"
 #include "model/arena.h"
 #include "model/ast.h"
 #include "model/display.h"
@@ -92,7 +93,7 @@ std::optional<Wide> IntegerLiteralValue(const Expr& e, const Type& t,
   const auto invalid = [&](std::string code,
                            std::string message) -> std::optional<Wide> {
     if (report) {
-      report->fail(std::move(code), std::move(message), e.span);
+      RecordThreadStop(*report, std::move(code), std::move(message), e.span);
     }
     return std::nullopt;
   };
@@ -145,7 +146,7 @@ std::optional<double> FloatingLiteralValue(const Program& program,
   const auto invalid = [&](std::string code,
                            std::string message) -> std::optional<double> {
     if (report) {
-      report->fail(std::move(code), std::move(message), e.span);
+      RecordThreadStop(*report, std::move(code), std::move(message), e.span);
     }
     return std::nullopt;
   };

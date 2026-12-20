@@ -9,6 +9,7 @@
 
 #include "analysis/resolution.h"
 #include "diagnostic_rules.hpp"
+#include "diagnostics/recovery.h"
 #include "model/ast.h"
 #include "model/declarations.h"
 #include "model/display.h"
@@ -33,20 +34,23 @@ void CheckDestructure(Program& program, Unit& unit, Source& s,
   if (pattern.tuple) {
     const Structure* tup = TupleStructure(program, target);
     if (!tup) {
-      s.fail("E0102",
-             "tuple destructuring requires a tuple value, found " +
-                 display_diagnostic_type(program, st.type),
-             st.expr->span);
+      RecordThreadStop(s, "E0102",
+                       "tuple destructuring requires a tuple value, found " +
+                           display_diagnostic_type(program, st.type),
+                       st.expr->span);
+      return;
     }
     const bool arity_ok = pattern.rest ? (tup->fields.size() >= pattern.arity)
                                        : (tup->fields.size() == pattern.arity);
     if (!arity_ok) {
-      s.fail("E0102",
-             "tuple destructuring pattern has " +
-                 std::to_string(pattern.arity) +
-                 (pattern.rest ? "+ elements" : " elements") +
-                 ", but the tuple has " + std::to_string(tup->fields.size()),
-             st.span);
+      RecordThreadStop(s, "E0102",
+                       "tuple destructuring pattern has " +
+                           std::to_string(pattern.arity) +
+                           (pattern.rest ? "+ elements" : " elements") +
+                           ", but the tuple has " +
+                           std::to_string(tup->fields.size()),
+                       st.span);
+      return;
     }
     std::vector<bool> listed(tup->fields.size(), false);
     for (const size_t idx : pattern.indices) {
@@ -59,20 +63,23 @@ void CheckDestructure(Program& program, Unit& unit, Source& s,
       const auto& field = tup->fields[i];
       const char* how = i < pattern.arity ? "`_`" : "`..`";
       if (field.type.contains_linear()) {
-        diagnostic_rules::fail(
-            s, diagnostic_rules::linear_pattern, st.span,
-            std::string(how) + " cannot drop linear tuple element ." +
-                std::to_string(i) + "; bind it and consume it",
-            "destructure", "Bind and consume the linear element.", {},
-            {{"expression", st.expr->span,
-              "this tuple carries a linear value"}});
+        RecordThreadStop(
+            s, diagnostic_rules::make_diagnostic(
+                   s, diagnostic_rules::linear_pattern, st.span,
+                   std::string(how) + " cannot drop linear tuple element ." +
+                       std::to_string(i) + "; bind it and consume it",
+                   "destructure", "Bind and consume the linear element.", {},
+                   {{"expression", st.expr->span,
+                     "this tuple carries a linear value"}}));
+        return;
       }
       if (field.type.contains_result()) {
-        s.fail("E0301",
-               std::string(how) + " cannot drop tuple element ." +
-                   std::to_string(i) +
-                   " holding a result; bind it and handle it",
-               st.span);
+        RecordThreadStop(s, "E0301",
+                         std::string(how) + " cannot drop tuple element ." +
+                             std::to_string(i) +
+                             " holding a result; bind it and handle it",
+                         st.span);
+        return;
       }
     }
     return;
@@ -84,7 +91,8 @@ void CheckDestructure(Program& program, Unit& unit, Source& s,
   if (found == program.structures->end() || found->second->tuple) {
     std::string message = "a destructuring `let` needs a struct value, found ";
     message += display_diagnostic_type(program, st.type);
-    s.fail("E0102", message, st.expr->span);
+    RecordThreadStop(s, "E0102", message, st.expr->span);
+    return;
   }
   const Structure& structure = *found->second;
   if (!pattern.type.name.empty() && pattern.type.name != "void") {
@@ -95,16 +103,20 @@ void CheckDestructure(Program& program, Unit& unit, Source& s,
     }
     bool same = written == structure.name;
     if (same && pattern.type.args) {
-      same =
-          ResolveLocalType(program, unit, scopes, pattern.type, st.span).name ==
-          target.name;
+      const Type resolved =
+          ResolveLocalType(program, unit, scopes, pattern.type, st.span);
+      if (HasThreadBail()) {
+        return;
+      }
+      same = resolved.name == target.name;
     }
     if (!same) {
       std::string message = "this pattern destructures '";
       message += pattern.type.name.str();
       message += "', but the value is ";
       message += display_diagnostic_type(program, st.type);
-      s.fail("E0102", message, st.span);
+      RecordThreadStop(s, "E0102", message, st.span);
+      return;
     }
   }
   const bool foreign = structure.module_name != unit.module.name;
@@ -116,6 +128,7 @@ void CheckDestructure(Program& program, Unit& unit, Source& s,
         program, s, target,
         "a linear struct can be destructured only in its defining module",
         st.span);
+    return;
   }
   if (!by_ref && foreign && structure.has_destructor()) {
     std::string message = "destructuring '";
@@ -123,7 +136,8 @@ void CheckDestructure(Program& program, Unit& unit, Source& s,
     message +=
         "' would skip its destructor; only its defining module may (move the "
         "whole value instead)";
-    s.fail("E0206", message, st.span);
+    RecordThreadStop(s, "E0206", message, st.span);
+    return;
   }
   std::vector<bool> listed(structure.fields.size(), false);
   for (size_t i = 0; i < pattern.fields.size(); ++i) {
@@ -136,14 +150,16 @@ void CheckDestructure(Program& program, Unit& unit, Source& s,
       message += "' has no field '";
       message += pattern.fields[i];
       message += '\'';
-      s.fail("E0102", message, pattern.spans[i]);
+      RecordThreadStop(s, "E0102", message, pattern.spans[i]);
+      return;
     }
     const auto index = static_cast<size_t>(field - structure.fields.begin());
     if (listed[index]) {
       std::string message = "field '";
       message += pattern.fields[i];
       message += "' is listed twice";
-      s.fail("E0102", message, pattern.spans[i]);
+      RecordThreadStop(s, "E0102", message, pattern.spans[i]);
+      return;
     }
     listed[index] = true;
     if (pattern.names[i] != pattern.fields[i]) {
@@ -155,20 +171,25 @@ void CheckDestructure(Program& program, Unit& unit, Source& s,
     }
     if (!by_ref && pattern.names[i] == "_") {
       if (structure.fields[index].type.contains_linear()) {
-        diagnostic_rules::fail(
-            s, diagnostic_rules::linear_pattern, pattern.spans[i],
-            "`_` cannot drop linear field '" + structure.fields[index].name +
-                "'; bind it and consume it",
-            "destructure", "Bind and consume the linear field.",
-            structure.fields[index].name,
-            {{"expression", st.expr->span,
-              "this value contains the linear field"}});
+        RecordThreadStop(
+            s, diagnostic_rules::make_diagnostic(
+                   s, diagnostic_rules::linear_pattern, pattern.spans[i],
+                   "`_` cannot drop linear field '" +
+                       structure.fields[index].name +
+                       "'; bind it and consume it",
+                   "destructure", "Bind and consume the linear field.",
+                   structure.fields[index].name,
+                   {{"expression", st.expr->span,
+                     "this value contains the linear field"}}));
+        return;
       }
       if (structure.fields[index].type.contains_result()) {
-        s.fail("E0301",
-               "`_` cannot drop field '" + structure.fields[index].name +
-                   "' holding a result; bind it and handle it",
-               pattern.spans[i]);
+        RecordThreadStop(
+            s, "E0301",
+            "`_` cannot drop field '" + structure.fields[index].name +
+                "' holding a result; bind it and handle it",
+            pattern.spans[i]);
+        return;
       }
     }
   }
@@ -183,23 +204,28 @@ void CheckDestructure(Program& program, Unit& unit, Source& s,
       message += "' of '";
       message += structure.name;
       message += "'; bind it or end the pattern with `..`";
-      s.fail("E0102", message, st.span);
+      RecordThreadStop(s, "E0102", message, st.span);
+      return;
     }
     if (!by_ref && field.type.contains_linear()) {
       std::string message = "`..` cannot drop the linear field '";
       message += field.name;
       message += "'; bind it and consume it";
-      diagnostic_rules::fail(s, diagnostic_rules::linear_pattern, st.span,
-                             std::move(message), "destructure",
-                             "Bind and consume the linear field.", field.name,
-                             {{"expression", st.expr->span,
-                               "this value contains the linear field"}});
+      RecordThreadStop(
+          s, diagnostic_rules::make_diagnostic(
+                 s, diagnostic_rules::linear_pattern, st.span,
+                 std::move(message), "destructure",
+                 "Bind and consume the linear field.", field.name,
+                 {{"expression", st.expr->span,
+                   "this value contains the linear field"}}));
+      return;
     }
     if (!by_ref && field.type.contains_result()) {
       std::string message = "`..` cannot drop the field '";
       message += field.name;
       message += "' holding a result; bind it and handle it";
-      s.fail("E0301", message, st.span);
+      RecordThreadStop(s, "E0301", message, st.span);
+      return;
     }
   }
 }

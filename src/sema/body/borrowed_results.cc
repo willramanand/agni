@@ -1,6 +1,7 @@
 #include "sema/body/borrowed_results.h"
 
 #include "diagnostic_rules.hpp"
+#include "diagnostics/recovery.h"
 #include "language/builtin_roles.h"
 #include "language/lang_items.h"
 #include "model/function.h"
@@ -50,29 +51,34 @@ void ValidateInstantiatedBorrowResult(const Program& program, Source& s,
       made.form == Type::SharedReference && made.element->form == Type::Named &&
       made.element->ref_struct() && !TupleStructure(program, *made.element);
   if (ReferencesBorrowing(made) && !allowed_shared_carrier) {
-    diagnostic_rules::fail(
-        s, diagnostic_rules::nested_result, span,
-        "only a top-level shared reference to a ref struct or ref enum can be "
-        "returned",
-        "declare-result",
-        "The checker cannot track nested loans in this result. Return the "
-        "borrowed record by value or a direct shared reference with only "
-        "shared loans.",
-        {},
-        {{"contract", diagnostic_rules::signature(f),
-          "this call returns a reference carrying other loans"}});
+    RecordThreadStop(
+        s, diagnostic_rules::make_diagnostic(
+               s, diagnostic_rules::nested_result, span,
+               "only a top-level shared reference to a ref struct or ref enum "
+               "can be returned",
+               "declare-result",
+               "The checker cannot track nested loans in this result. Return "
+               "the borrowed record by value or a direct shared reference with "
+               "only shared loans.",
+               {},
+               {{"contract", diagnostic_rules::signature(f),
+                 "this call returns a reference carrying other loans"}}));
+    return;
   }
   if (allowed_shared_carrier && made.element->contains_mutable_borrow()) {
-    diagnostic_rules::fail(
-        s, diagnostic_rules::mutable_carrier, span,
-        "a returned shared reference to a ref struct or ref enum cannot carry "
-        "mutable borrows yet",
-        "declare-result",
-        "The checker cannot preserve exclusive access through a shared result. "
-        "Return a shared view of just the data the caller needs.",
-        {},
-        {{"contract", diagnostic_rules::signature(f),
-          "the referenced result type contains a mutable borrow"}});
+    RecordThreadStop(
+        s, diagnostic_rules::make_diagnostic(
+               s, diagnostic_rules::mutable_carrier, span,
+               "a returned shared reference to a ref struct or ref enum cannot "
+               "carry mutable borrows yet",
+               "declare-result",
+               "The checker cannot preserve exclusive access through a shared "
+               "result. Return a shared view of just the data the caller "
+               "needs.",
+               {},
+               {{"contract", diagnostic_rules::signature(f),
+                 "the referenced result type contains a mutable borrow"}}));
+    return;
   }
 }
 

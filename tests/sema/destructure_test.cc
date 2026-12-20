@@ -8,7 +8,7 @@
 #include "analysis/resolution_index.h"
 #include "checked_module.h"
 #include "diagnostics/diagnostic.h"
-#include "diagnostics/stop.h"
+#include "diagnostics/recovery.h"
 #include "model/arena.h"
 #include "model/ast.h"
 #include "model/declarations.h"
@@ -68,12 +68,10 @@ void TestDestructure() {
       !IndexLink(program, source, {3, 3}, {}) && index.references.size() == 1,
       "empty reference indexed");
   pattern->fields = {"a", "a"};
-  bool failed = false;
-  try {
-    CheckDestructure(program, unit, source, scopes, stmt);
-  } catch (const Stop&) {
-    failed = true;
-  }
+  ClearThreadBail();
+  CheckDestructure(program, unit, source, scopes, stmt);
+  const bool failed = CurrentThreadBail() == ThreadBailKind::kStop;
+  ClearThreadBail();
   Require(failed && source.diagnostics.back().code == "E0102" &&
               source.diagnostics.back().span.start == 5,
           "duplicate field diagnostic moved");
@@ -87,12 +85,10 @@ void TestLinearUse() {
               .ends_with(" or with finish / release"),
           "consumer list changed");
   auto& source = *unit.source;
-  bool failed = false;
-  try {
-    FailUnconsumed(program, source, ticket.type, "missing input", {1, 4});
-  } catch (const Stop&) {
-    failed = true;
-  }
+  ClearThreadBail();
+  FailUnconsumed(program, source, ticket.type, "missing input", {1, 4});
+  const bool failed = CurrentThreadBail() == ThreadBailKind::kStop;
+  ClearThreadBail();
   Require(failed && source.diagnostics.back().facts &&
               source.diagnostics.back().facts->rule == "linear.pattern",
           "linear violation changed");

@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "diagnostics/diagnostic.h"
+#include "diagnostics/recovery.h"
 #include "model/ast.h"
 #include "model/display.h"
 #include "model/type.h"
@@ -23,17 +24,19 @@ void MatchIntervals::Add(Source& s, const MatchValuePattern& pattern, Wide low,
   if (pattern.exclusive) {
     // L8 (D-C220): `a..b` stops before `b`; fold to the inclusive last value.
     if (high <= low) {
-      s.fail("E0312",
-             "empty range pattern: " + WideDecimal(low) + ".." +
-                 WideDecimal(high) + " matches no value",
-             pattern.span);
+      RecordThreadStop(s, "E0312",
+                       "empty range pattern: " + WideDecimal(low) + ".." +
+                           WideDecimal(high) + " matches no value",
+                       pattern.span);
+      return;
     }
     high -= 1;  // == pattern.last(); the AST bound stays as written
   } else if (high < low) {
-    s.fail("E0312",
-           "empty range pattern: " + WideDecimal(low) + " is above " +
-               WideDecimal(high),
-           pattern.span);
+    RecordThreadStop(s, "E0312",
+                     "empty range pattern: " + WideDecimal(low) +
+                         " is above " + WideDecimal(high),
+                     pattern.span);
+    return;
   }
   if (!guarded) {  // D649: a guarded arm neither covers nor overlaps
     intervals_.push_back({low, high, pattern.span, arm_index});
@@ -87,7 +90,8 @@ void MatchIntervals::Check(const Program& program, Source& s, const Type& type,
     }
   }
   if (overlap) {
-    s.fail(std::move(*overlap));
+    RecordThreadStop(s, std::move(*overlap));
+    return;
   }
   if (!wildcard) {
     // Domain gaps: char excludes the surrogates 0xD800..=0xDFFF.
@@ -111,13 +115,14 @@ void MatchIntervals::Check(const Program& program, Source& s, const Type& type,
       }
     }
     if (cursor <= last) {
-      s.fail(
-          "E0310",
+      RecordThreadStop(
+          s, "E0310",
           "a " + display_diagnostic_type(program, type) +
               " match must cover every value or include a `_` catch-all (first "
               "uncovered value " +
               WideDecimal(cursor) + ")",
           span);
+      return;
     }
   }
 }

@@ -9,7 +9,7 @@
 
 #include "checked_module.h"
 #include "diagnostics/diagnostic.h"
-#include "diagnostics/stop.h"
+#include "diagnostics/recovery.h"
 #include "model/function.h"
 #include "model/generic_param.h"
 #include "model/type.h"
@@ -60,12 +60,10 @@ void TestInference() {
   Function mismatch;
   mismatch.parameters.resize(2);
   mismatch.parameters[0].type = Type{""};
-  bool stopped = false;
-  try {
-    FillClosureContext(source, nullptr, mismatch, context, {1, 3});
-  } catch (const Stop&) {
-    stopped = true;
-  }
+  ClearThreadBail();
+  FillClosureContext(source, nullptr, mismatch, context, {1, 3});
+  const bool stopped = CurrentThreadBail() == ThreadBailKind::kStop;
+  ClearThreadBail();
   Require(stopped && source.diagnostics.at(0).code == "E0102" &&
               source.diagnostics[0].span.start == 1,
           "arity diagnostic changed");
@@ -74,12 +72,10 @@ void ExpectRejected(Function& closure, const Type& result,
                     std::string_view rule) {
   Source source;
   source.text = "closure";
-  bool stopped = false;
-  try {
-    ValidateClosureBorrowResult(source, closure, result);
-  } catch (const Stop&) {
-    stopped = true;
-  }
+  ClearThreadBail();
+  ValidateClosureBorrowResult(source, closure, result);
+  const bool stopped = CurrentThreadBail() == ThreadBailKind::kStop;
+  ClearThreadBail();
   Require(stopped && source.diagnostics.size() == 1 &&
               source.diagnostics[0].facts &&
               source.diagnostics[0].facts->rule == rule,

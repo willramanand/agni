@@ -4,6 +4,7 @@
 #include <optional>
 #include <string_view>
 
+#include "diagnostics/recovery.h"
 #include "model/ast.h"
 #include "model/display.h"
 #include "model/program.h"
@@ -79,10 +80,12 @@ std::optional<Wide> FoldIntegerMethod(const Program& program, Source& source,
       p <<= 1;
     }
     if (p > mask) {
-      source.fail("E0501",
-                  "invalid constant arithmetic: next_power_of_two overflows " +
-                      display_diagnostic_type(program, t),
-                  span);
+      RecordThreadStop(
+          source, "E0501",
+          "invalid constant arithmetic: next_power_of_two overflows " +
+              display_diagnostic_type(program, t),
+          span);
+      return std::nullopt;
     }
     return static_cast<Wide>(p);
   }
