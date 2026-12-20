@@ -406,7 +406,7 @@ struct Context {
   std::string title;
 };
 
-Context Context() {
+Context ReadMenuContext() {
   constexpr int kHelp = 5;
   fs::path root;
   try {
@@ -584,7 +584,7 @@ MenuResult TerminalMenu(std::string_view color_flag) {
     return {"--help", 0};
   }
   const bool color = resolve_color(color_flag, false, true);
-  const auto page = Context();
+  const auto page = ReadMenuContext();
   Size size{};
   int selected = page.first, hover = -1;
   bool dirty = true, guide = false, clear = false;

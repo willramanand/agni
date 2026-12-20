@@ -15,7 +15,7 @@ namespace crux::lsp {
 // Shared formatter; unsafe or unsupported input yields no edits and a message.
 std::optional<std::string> Server::Formatted(const Document& document) {
   try {
-    auto configuration = FormatConfiguration(document.path);
+    auto configuration = ReadFormatConfiguration(document.path);
     Source source{DisplayPath(document.path), document.text, {}};
     return FormatSource(source, configuration.options);
   } catch (const FormatError& error) {

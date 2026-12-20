@@ -8,8 +8,8 @@
 
 namespace crux {
 namespace fs = std::filesystem;
-FormatConfiguration FormatConfiguration(const fs::path& logical_file,
-                                        const fs::path& explicit_config) {
+FormatConfiguration ReadFormatConfiguration(const fs::path& logical_file,
+                                            const fs::path& explicit_config) {
   FormatConfiguration result;
   if (!explicit_config.empty()) {
     result.path = fs::absolute(explicit_config).lexically_normal();

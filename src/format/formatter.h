@@ -29,7 +29,7 @@ struct FormatError : std::runtime_error {
   FormatError(std::string code, const std::string& message)
       : std::runtime_error(message), code(std::move(code)) {}
 };
-FormatConfiguration FormatConfiguration(
+FormatConfiguration ReadFormatConfiguration(
     const std::filesystem::path& logical_file,
     const std::filesystem::path& explicit_config = {});
 // Parses syntax only. On failure Source retains diagnostics and no edit is

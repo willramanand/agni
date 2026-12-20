@@ -47,9 +47,9 @@
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
+#include <windows.h>  // IWYU pragma: keep
 // Shell declarations require the types and macros from windows.h.
 #include <shellapi.h>
-#include <windows.h>  // IWYU pragma: keep
 #else
 #include <csignal>
 #endif
@@ -525,7 +525,7 @@ int RunFormatter(int argc, char** argv) {
           continue;
         }
       }
-      auto configuration = FormatConfiguration(edit.logical, config);
+      auto configuration = ReadFormatConfiguration(edit.logical, config);
       edit.config = configuration.path;
       edit.original = stdin_mode ? *standard_input : SourceText(edit);
       Source source{edit.logical.string(), edit.original, {}};
@@ -540,7 +540,7 @@ int RunFormatter(int argc, char** argv) {
     }
     const bool changed =
         std::any_of(edits.begin(), edits.end(),
-                    [](const auto& edit) { return edit.changed(); });
+                    [](const auto& edit) { return edit.Changed(); });
     const int code = check && changed ? 1 : 0;
     if (!check && !stdin_mode) {
       for (const auto& edit : edits) {

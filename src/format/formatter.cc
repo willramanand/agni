@@ -74,7 +74,7 @@ void StatementEnds(const Stmt& statement, std::vector<size_t>& ends) {
     }
   }
 }
-Syntax Syntax(Source& source) {
+Syntax ParseSyntax(Source& source) {
   source.validate();
   Syntax result;
   auto tokens = Lex(source, &result.trivia);
@@ -242,8 +242,11 @@ class Writer {
     pending_lines_ = 0;
   }
 
+  size_t depth_ = 0;
+
  public:
-  size_t depth = 0;
+  void Indent() { ++depth_; }
+  void Unindent() { --depth_; }
   explicit Writer(const FormatOptions& options) : options_(options) {}
   void Space() { pending_space_ = true; }
   void Tight() { pending_space_ = false; }
@@ -259,7 +262,7 @@ class Writer {
   }
   bool Fits(size_t length) const {
     const size_t start = pending_lines_ || column_ == 0
-                             ? depth * options_.indent_width
+                             ? depth_ * options_.indent_width
                              : column_ + (pending_space_ ? 1 : 0);
     return start + length <= options_.line_width;
   }
@@ -267,10 +270,11 @@ class Writer {
   void Write(const std::string& text) {
     FlushLines();
     if (column_ == 0) {
-      Budget(options_.use_tabs ? depth : depth * options_.indent_width);
-      output_.append(options_.use_tabs ? depth : depth * options_.indent_width,
-                     options_.use_tabs ? '\t' : ' ');
-      column_ = depth * options_.indent_width;
+      Budget(options_.use_tabs ? depth_ : depth_ * options_.indent_width);
+      output_.append(
+          options_.use_tabs ? depth_ : depth_ * options_.indent_width,
+          options_.use_tabs ? '\t' : ' ');
+      column_ = depth_ * options_.indent_width;
     } else if (pending_space_ && !output_.empty() && output_.back() != ' ' &&
                output_.back() != '\t') {
       Budget(1);
@@ -707,7 +711,7 @@ class Formatter {
             !(previous && (previous->text == "::" || previous->text == "."));
         if (wrapped) {
           out_.Line();
-          ++out_.depth;
+          out_.Indent();
           if (options_.commas == FormatOptions::kMultiline &&
               (item.role == SyntaxLayout::kList ||
                item.role == SyntaxLayout::kEnum)) {
@@ -725,7 +729,7 @@ class Formatter {
         }
         Render(i + 1, last, item.role, wrapped);
         if (wrapped) {
-          --out_.depth;
+          out_.Unindent();
           out_.Line();
         } else {
           out_.Tight();
@@ -753,13 +757,13 @@ class Formatter {
           LogicalContext(context) && (item.text == "&&" || item.text == "||") &&
           !out_.Fits(1 + LogicalClauseWidth(i, end, multi))) {
         if (!expr_cont) {
-          ++out_.depth;
+          out_.Indent();
           expr_cont = true;
         }
         out_.Line();
       } else if (item.text == ";") {
         if (expr_cont) {
-          --out_.depth;
+          out_.Unindent();
           expr_cont = false;
         }
         // `for (init; condition; step)` and repeat literals `[value; count]`
@@ -778,7 +782,7 @@ class Formatter {
         }
       } else if (item.statement_end) {
         if (expr_cont) {
-          --out_.depth;
+          out_.Unindent();
           expr_cont = false;
         }
         const auto next = i + 1 < end ? items_[i + 1].text : "";
@@ -789,7 +793,7 @@ class Formatter {
       previous = &item;
     }
     if (expr_cont) {
-      --out_.depth;
+      out_.Unindent();
     }
   }
 
@@ -910,7 +914,7 @@ std::string FormatSource(Source& source, const FormatOptions& options) {
        options.newline != FormatOptions::kCrlf)) {
     source.fail("E0005", "invalid formatter configuration", {0, 0});
   }
-  auto original = Syntax(source);
+  auto original = ParseSyntax(source);
   // The output carries one line end everywhere outside comments, so the
   // reformat below
   // (`auto` again, on the output) picks the same one.
@@ -928,7 +932,7 @@ std::string FormatSource(Source& source, const FormatOptions& options) {
   }
   Source formatted{source.path, result, {}};
   try {
-    auto checked = Syntax(formatted);
+    auto checked = ParseSyntax(formatted);
     if (Signature(source, original) == Signature(formatted, checked) &&
         Formatter(formatted, checked, resolve(formatted, checked)).Run() ==
             result) {
