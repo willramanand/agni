@@ -935,3 +935,5 @@ src/checker.cpp,src/sema/generics/plain_bounds.h,sema,src/sema/generics/plain_bo
 src/checker.cpp,src/sema/generics/plain_bounds.cc,sema,src/sema/generics/plain_bounds.cc,6,all,crux_frontend,check Plain and zero validity against concrete layouts
 src/checker.cpp,src/sema/generics/marker_bounds.h,sema,src/sema/generics/marker_bounds.h,6,all,,validate thread markers and retain failing declaration origins
 src/checker.cpp,src/sema/generics/marker_bounds.cc,sema,src/sema/generics/marker_bounds.cc,6,all,crux_frontend,validate thread markers and retain failing declaration origins
+src/checker.cpp,src/sema/generics/bound_diagnostics.h,sema,src/sema/generics/bound_diagnostics.h,6,all,,explain failed generic obligations with the defining declaration
+src/checker.cpp,src/sema/generics/bound_diagnostics.cc,sema,src/sema/generics/bound_diagnostics.cc,6,all,crux_frontend,explain failed generic obligations with the defining declaration

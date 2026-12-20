@@ -85,6 +85,7 @@
 #include "sema/generics/instance_bounds.h"
 #include "sema/generics/settle_instances.h"
 #include "sema/generics/parameters.h"
+#include "sema/generics/bound_diagnostics.h"
 #include "sema/generics/marker_bounds.h"
 #include "sema/generics/plain_bounds.h"
 #include "sema/generics/parameter_lookup.h"
@@ -266,25 +267,6 @@ EffectCaptureScope::~EffectCaptureScope() {
 }
 
 namespace {
-// D555: a StringView may view borrowed bytes (`utf8::view`), so it is a borrowed type like
-// `Slice<u8>` (spec section 6 `ref struct` storage rule): locals, parameters and returns only,
-// never a struct / enum field, `own` payload or array element. The borrow engine still sees
-// StringView as a plain value; the storage ban is what keeps a borrowed view from escaping.
-// `stores_borrow` lives in model/borrow_traits.h (D665 instance check shares it).
-// DF.3a (D122): E0213 text for a borrowed argument bound to a plain `T` (hint: `<ref T>`).
-std::string borrowed_argument_message(const Program& program, const GenericParam& p,
-                                      const Type& argument, std::string_view owner) {
-    std::string message = "generic type arguments cannot be borrowed references: type ";
-    message += display_diagnostic_type(program, argument);
-    message += " borrows, but '";
-    message += p.name;
-    message += "' in '";
-    message += owner;
-    message += "' does not admit borrowed types (declare `<ref ";
-    message += p.name;
-    message += ">`)";
-    return message;
-}
 // The completion probe to fill when `name` (a '.'-joined path) ends in the probe identifier
 // inside the root unit and nothing was recorded yet (D207); null otherwise.
 CompletionProbe* open_probe(const Program& program, const Unit& unit, std::string_view name) {
@@ -1132,227 +1114,6 @@ class Space {
     }
 };
 } // namespace exhaustive
-// The instance may have been requested in another module, or through a type alias.
-// Resolve the actual parameter list by identity, never by matching the type name.
-const Unit* bound_owner(const Program& program, const std::vector<GenericParam>& parameters) {
-    const auto owns = [&](const auto& decl) { return &decl.generics == &parameters; };
-    for (const auto& unit : program.units) {
-        const auto& module = unit->module;
-        if (std::ranges::any_of(module.structures, owns) ||
-            std::ranges::any_of(module.enumerations, owns) ||
-            std::ranges::any_of(module.aliases, owns)) {
-            return unit.get();
-        }
-    }
-    return nullptr;
-}
-[[noreturn]] void reject_borrowed_argument(const Program& program, Source& source, Span span,
-                                           const GenericParam& parameter, const Type& argument,
-                                           std::string_view name, const Unit* owner, bool call,
-                                           std::optional<Span> input = {}) {
-    auto diagnostic = diagnostic_rules::error(
-        source, call ? diagnostic_rules::borrowed_call : diagnostic_rules::borrowed_type, span,
-        borrowed_argument_message(program, parameter, argument, name),
-        call ? "call" : "instantiate-type",
-        "Pass owned data or review the entire borrowing design. A struct that stores borrowed "
-        "fields must be a ref struct, and a returned borrow needs a source.");
-    auto& origins = diagnostic.facts->origin;
-    if (owner && parameter.span.start < parameter.span.end &&
-        parameter.span.end <= owner->source->text.size()) {
-        origins.push_back(
-            {"contract", owner->source->locate(parameter.span),
-             "'" + parameter.name +
-                 "' excludes borrowed types here. Check result storage before admitting borrows."});
-    }
-    if (input && input->start < input->end && input->end <= source.text.size()) {
-        origins.push_back({"argument", source.locate(*input),
-                           "this argument corresponds to '" + parameter.name + "'"});
-    }
-    source.fail(std::move(diagnostic));
-}
-// R4-10 (D1010): why `t` does not copy, naming the first failing part ("" when it copies or
-// no part explains it). Mirrors copy eligibility (spec 9): linear, owners, `&mut`, a
-// destructor, an unbounded parameter, then fields / payloads in order. Depth-capped (a
-// by-value cycle is a layout error reported elsewhere).
-std::string copy_reason(const Program& program, const Type& t, int depth = 0) {
-    if (depth > 32 || t.copyable()) {
-        return {};
-    }
-    const auto shown = "`" + display_diagnostic_type(program, t) + "`";
-    const auto part = [&](const Type& inner) {
-        auto why = copy_reason(program, inner, depth + 1);
-        return why.empty() ? "`" + display_diagnostic_type(program, inner) + "` does not copy"
-                           : why;
-    };
-    switch (t.form) {
-    case Type::Owner:
-        return shown + " is an owner (it moves)";
-    case Type::MutableReference:
-        return shown + " is an exclusive reference";
-    case Type::Parameter:
-        return shown + " has no `" + display_diagnostic_type(program, t) + ": Copy` bound";
-    case Type::Array:
-    case Type::Optional:
-        return t.element ? "its element " + part(*t.element) : std::string();
-    case Type::Result:
-        return t.element && !t.element->copyable() ? "its value " + part(*t.element)
-               : t.error                           ? "its error " + part(*t.error)
-                                                   : std::string();
-    default:
-        break;
-    }
-    if (t.form != Type::Named) {
-        return {};
-    }
-    if (t.traits && t.traits->linear) {
-        return shown + " is linear";
-    }
-    const std::vector<Field>* fields = nullptr;
-    if (auto s = program.structures->find(t.name); s != program.structures->end()) {
-        const auto* root = s->second->instance_of ? s->second->instance_of : s->second;
-        if (root->not_copy) {
-            const std::string at =
-                LocateDeclSpan(program, root->module_name, root->not_copy_span);
-            return shown + " opted out of Copy" + (at.empty() ? std::string() : " at " + at);
-        }
-        if (program.strict_capability_promises && root->public_symbol && !root->tuple &&
-            !root->promised_copy && !root->promised_plain) {
-            return shown + " is a public type without `impl Copy`";
-        }
-        if (s->second->has_destructor()) {
-            return shown + " has a destructor";
-        }
-        fields = &s->second->fields;
-    }
-    if (fields) {
-        for (const auto& field : *fields) {
-            if (!field.type.copyable()) {
-                return "field `" + field.name + ": " +
-                       display_diagnostic_type(program, field.type) + "`: " + part(field.type);
-            }
-        }
-    }
-    if (auto e = program.enumerations->find(t.name); e != program.enumerations->end()) {
-        const auto* root = e->second->instance_of ? e->second->instance_of : e->second;
-        if (root->not_copy) {
-            const std::string at =
-                LocateDeclSpan(program, root->module_name, root->not_copy_span);
-            return shown + " opted out of Copy" + (at.empty() ? std::string() : " at " + at);
-        }
-        if (program.strict_capability_promises && root->public_symbol && !root->promised_copy &&
-            !root->promised_plain) {
-            return shown + " is a public type without `impl Copy`";
-        }
-        if (e->second->has_destructor()) {
-            return shown + " has a destructor";
-        }
-        for (const auto& variant : e->second->variants) {
-            for (const auto& field : variant.fields) {
-                if (!field.type.copyable()) {
-                    return "variant `" + variant.name + "` payload `" +
-                           display_diagnostic_type(program, field.type) + "`: " + part(field.type);
-                }
-            }
-        }
-    }
-    return {};
-}
-// The unmet-bound message tail for the builtin structural bounds (Copy, Plain, Share,
-// Transfer).
-std::string bound_failure_tail(const Program& program, const std::string& bound_name,
-                               const Type& argument) {
-    if (bound_name == "Copy") {
-        const auto why = copy_reason(program, argument);
-        return why.empty() ? std::string() : ": " + why;
-    }
-    if (bound_name == "Plain") {
-        return PlainFailureTail(program, argument);
-    }
-    if (bound_name == "Share" || bound_name == "Transfer") {
-        return MarkerFailureTail(program, argument, bound_name == "Share");
-    }
-    if (bound_name == "ReloadSafe") {
-        return MarkerFailureTail(program, argument, MarkerKind::kReloadSafe);
-    }
-    return {};
-}
-// SA.6: a `/// help: <text>` line in a function's doc block is its own unmet-bound hint
-// ("; <text>"), so std says what to call instead without a checker name check
-// (`fn Cell<T: Copy>.get`: "use `replace` or `into_inner`"). Empty when it has none.
-// The checker sees no attached docs (doc tooling attaches them), so the `///` block is read
-// from the source lines directly above the declaration.
-std::string declared_bound_help(const Program& program, const Function& f) {
-    constexpr std::string_view tag = "/// help: ";
-    for (const auto& unit : program.units) {
-        const std::string_view text = unit->source->text;
-        for (const auto& declared : unit->module.functions) {
-            if (declared.name != f.name || declared.span.start != f.span.start ||
-                f.span.start > text.size()) {
-                continue;
-            }
-            size_t end = text.rfind('\n', f.span.start == 0 ? 0 : f.span.start - 1);
-            while (end != std::string_view::npos && end > 0) {
-                const size_t begin = text.rfind('\n', end - 1);
-                const size_t from = begin == std::string_view::npos ? 0 : begin + 1;
-                auto line = text.substr(from, end - from);
-                line.remove_prefix(std::min(line.find_first_not_of(" \t"), line.size()));
-                if (line.ends_with('\r')) {
-                    line.remove_suffix(1);
-                }
-                if (!line.starts_with("///")) {
-                    break;
-                }
-                if (line.starts_with(tag)) {
-                    std::string hint = "; ";
-                    hint += line.substr(tag.size());
-                    return hint;
-                }
-                end = begin;
-            }
-            return {};
-        }
-    }
-    return {};
-}
-// R5c.1 X2 (history.md#collections-r5c): the E0414 tail for a nominal type that lacks an interface
-// bound: how to declare it (Agni has no derive): "; add `struct P impl ops::Eq;` + `fn P.eq`".
-// Empty for generic instances, built-in types and interfaces without requirements.
-std::string missing_bound_hint(const Program& program, const Type& argument,
-                               const Interface* interface) {
-    if (!interface || interface->requirements.empty() || argument.form != Type::Named ||
-        argument.args) {
-        return {};
-    }
-    const char* keyword = nullptr;
-    if (const auto found = program.structures->find(argument.name);
-        found != program.structures->end() && !found->second->instance_of) {
-        keyword = "struct ";
-    } else if (program.enumerations->contains(argument.name)) {
-        keyword = "enum ";
-    }
-    if (!keyword) {
-        return {};
-    }
-    std::string type = argument.name;
-    type = type.substr(type.rfind('.') + 1);
-    std::string path = interface->module_name;
-    path = path.substr(path.rfind('.') + 1);
-    path += "::";
-    path += interface->name;
-    std::string method = interface->requirements[0].name;
-    method = method.substr(method.rfind('.') + 1);
-    std::string hint = "; add `";
-    hint += keyword;
-    hint += type;
-    hint += " impl ";
-    hint += path;
-    hint += "` and `fn ";
-    hint += type;
-    hint += '.';
-    hint += method;
-    hint += "(..)`";
-    return hint;
-}
 // Builtin type arguments must be types. A constant in a type slot is a type
 // mismatch even when the count is right. Check value arity here only for calls
 // that validate both lists at the same point.
@@ -3352,8 +3113,8 @@ Type instantiate_type(Program& program, Unit& unit, const Type& type, Span span,
                                 ValueRequirement::TypeArgument);
         }
         if (!param.ref && !param.owned_bound && !param.fn_signature && stores_borrow(arg)) {
-            reject_borrowed_argument(program, ActiveUnitSource(unit), written[i].span, param, arg,
-                                     type.name.str(), bound_owner(program, generics), false);
+            RejectBorrowedArgument(program, ActiveUnitSource(unit), written[i].span, param, arg,
+                                     type.name.str(), BoundOwner(program, generics), false);
         } else if (!param.ref && param.fn_signature && param.transfer_bound && stores_borrow(arg)) {
             diagnostic_rules::fail(
                 ActiveUnitSource(unit), diagnostic_rules::borrow_transfer_capture,
@@ -3884,10 +3645,10 @@ void check_instance_bound_param(Program& program, const std::vector<GenericParam
         auto& err_src = ActiveUnitSource(use);
         auto message = instance_bound_message(program, argument, bound_name, p.name, name);
         if (std::string_view(code) == "E0863" || std::string_view(code) == "E0864") {
-            RejectMarkerBound(program, err_src, span, argument, p, bound_owner(program, generics),
+            RejectMarkerBound(program, err_src, span, argument, p, BoundOwner(program, generics),
                                 bound_name, "instantiate-type", std::move(message), hint);
         }
-        message += bound_failure_tail(program, bound_name, argument);
+        message += BoundFailureTail(program, bound_name, argument);
         message += hint;
         err_src.fail(code, message, span);
     };
@@ -3949,7 +3710,7 @@ void check_instance_bound_param(Program& program, const std::vector<GenericParam
             j < p.interface_args.size() ? p.interface_args[j] : std::vector<Type>{};
         if (!satisfies_bound(program, argument, interface, written)) {
             unmet(bound_display(program, interface, written), "E0414",
-                  missing_bound_hint(program, argument, interface));
+                  MissingBoundHint(program, argument, interface));
         }
         check_output_is_self(program, p, j, argument, display_diagnostic_type(program, Type{name}),
                              ActiveUnitSource(use), span);
@@ -5241,7 +5002,7 @@ std::string associated_bound_miss(const Program& program, const GenericParam& pa
                        display_diagnostic_type(program, argument) + " is `" +
                        display_diagnostic_type(program, projected) + "`, which is not " + marker +
                        " (its bound in the interface)" +
-                       bound_failure_tail(program, marker, projected);
+                       BoundFailureTail(program, marker, projected);
             }
             for (size_t j = 0; j < bound.interfaces.size(); ++j) {
                 const auto* interface = bound.interfaces[j].second;
@@ -8916,8 +8677,8 @@ class Checker {
             }
             if (!shape.generics[i].ref && !shape.generics[i].owned_bound &&
                 !shape.generics[i].fn_signature && stores_borrow(*bound[i])) {
-                reject_borrowed_argument(program, s, e->span, generics[i], *bound[i], template_name,
-                                         bound_owner(program, generics), false);
+                RejectBorrowedArgument(program, s, e->span, generics[i], *bound[i], template_name,
+                                         BoundOwner(program, generics), false);
             } else if (!shape.generics[i].ref && shape.generics[i].fn_signature &&
                        shape.generics[i].transfer_bound && stores_borrow(*bound[i])) {
                 diagnostic_rules::fail(
@@ -11336,11 +11097,11 @@ class Checker {
                 if (std::string_view(code) == "E0863" || std::string_view(code) == "E0864") {
                     RejectMarkerBound(program, s, e->span, argument, p,
                                         unit_owning(f, &Module::functions), bound_name, "call",
-                                        std::move(message), hint + declared_bound_help(program, f));
+                                        std::move(message), hint + DeclaredBoundHelp(program, f));
                 }
-                message += bound_failure_tail(program, bound_name, argument);
+                message += BoundFailureTail(program, bound_name, argument);
                 message += hint;
-                message += declared_bound_help(program, f);
+                message += DeclaredBoundHelp(program, f);
                 if (!callback) {
                     s.fail(code, message, e->span);
                 }
@@ -11463,7 +11224,7 @@ class Checker {
                     j < p.interface_args.size() ? p.interface_args[j] : std::vector<Type>{};
                 if (!satisfies_bound(program, argument, interface, written)) {
                     unmet(bound_display(program, interface, written), "E0414",
-                          missing_bound_hint(program, argument, interface));
+                          MissingBoundHint(program, argument, interface));
                 }
                 check_output_is_self(program, p, j, argument, "'" + e->text + "'", s, e->span);
             }
@@ -11471,7 +11232,7 @@ class Checker {
             // store it anywhere). A closure bound implies `ref` (D122, d3). After the bound
             // checks (D762): an argument that meets no bound reports that first (E0414).
             if (!p.ref && !p.owned_bound && !p.fn_signature && stores_borrow(argument)) {
-                reject_borrowed_argument(program, s, e->span, p, argument, e->text,
+                RejectBorrowedArgument(program, s, e->span, p, argument, e->text,
                                          unit_owning(f, &Module::functions), true,
                                          callable_argument_span(*e, f, p));
             } else if (!p.ref && p.fn_signature && p.transfer_bound && stores_borrow(argument)) {
@@ -26577,7 +26338,7 @@ bool verify_copy_promise_type(const Program& program, const Type& t,
         if (t.copyable()) {
             return true;
         }
-        why = copy_reason(program, t);
+        why = CopyReason(program, t);
         if (why.empty()) {
             why = "`" + display_diagnostic_type(program, t) + "` does not copy";
         }
@@ -26830,7 +26591,7 @@ std::string verify_copy_promise(const Program& program, const Structure& decl) {
     if (decl.generics.empty()) {
         for (const auto& field : decl.fields) {
             if (!field.type.copyable()) {
-                std::string inner = copy_reason(program, field.type);
+                std::string inner = CopyReason(program, field.type);
                 if (inner.empty()) {
                     inner = "`" + display_diagnostic_type(program, field.type) + "` does not copy";
                 }
@@ -26875,7 +26636,7 @@ std::string verify_copy_promise(const Program& program, const Enumeration& decl)
         for (const auto& variant : decl.variants) {
             for (const auto& field : variant.fields) {
                 if (!field.type.copyable()) {
-                    std::string inner = copy_reason(program, field.type);
+                    std::string inner = CopyReason(program, field.type);
                     if (inner.empty()) {
                         inner =
                             "`" + display_diagnostic_type(program, field.type) + "` does not copy";
@@ -30598,7 +30359,7 @@ class Phases {
                         "associated type '" + b.name + "' of " + b.interface->name + " is `" +
                             display_diagnostic_type(program, b.type) + "`, which is not " + marker +
                             " (its bound in the interface)" +
-                            bound_failure_tail(program, marker, b.type),
+                            BoundFailureTail(program, marker, b.type),
                         b.span);
                 }
             });
