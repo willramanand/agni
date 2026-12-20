@@ -996,3 +996,5 @@ src/checker.cpp,src/sema/body/references.cc,sema,src/sema/body/references.cc,6,a
 src/checker.cpp,src/sema/linear.cc,sema,src/sema/linear.cc,6,all,crux_frontend,explain valid consumers of a nested linear value
 src/checker.cpp,src/sema/body/linear_use.h,sema,src/sema/body/linear_use.h,6,all,,enforce linear drop and foreign destructuring constraints
 src/checker.cpp,src/sema/body/linear_use.cc,sema,src/sema/body/linear_use.cc,6,all,crux_frontend,enforce linear drop and foreign destructuring constraints
+src/checker.cpp,src/sema/body/destructure.h,sema,src/sema/body/destructure.h,6,all,,validate destructuring patterns before their generated bindings
+src/checker.cpp,src/sema/body/destructure.cc,sema,src/sema/body/destructure.cc,6,all,crux_frontend,validate destructuring patterns before their generated bindings
