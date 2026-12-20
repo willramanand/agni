@@ -18,7 +18,7 @@ Large adversarial bodies (--large, byte sizes): live borrowers scaled to each si
 the whole per-byte budget (D449: the ceiling bounds it). Same columns as the refusals.
 
 --floor / --per-byte only change the printed budget columns; they default to the compiler's constants, read from
-src/borrowing.cpp `borrow_work_floor` / `borrow_work_per_byte` (D449 `borrow_work_ceiling` caps the column).
+the borrow sources `borrow_work_floor` / `borrow_work_per_byte` (D449 `borrow_work_ceiling` caps the column).
 Legit rows that errored are counted at the end and make the exit code 1.
 """
 
@@ -39,20 +39,22 @@ sys.path.insert(0, str(ROOT / "tests"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import borrow_shapes  # noqa: E402
+from cpp_source import borrow_sources, compact  # noqa: E402
 from borrow_bench import cpu_seconds  # noqa: E402
 
 TIMEOUT_S = 1800
 D87_CPU_S = 10.0
 
 
-def compiler_constant(name):
-    """-> the integer value of `constexpr uint64_t <name> = <v>;` in src/borrowing.cpp (fails loudly)."""
+def compiler_constant(name, root=ROOT):
+    """Read exactly one numeric constexpr from the borrow implementation."""
     import re
-    text = (ROOT / "src" / "borrowing.cpp").read_text(encoding="utf-8")
-    match = re.search(r"constexpr uint64_t " + name + r" = ([0-9']+);", text)
-    if not match:
-        raise SystemExit(f"borrow_calibrate: {name} not found in src/borrowing.cpp")
-    return int(match.group(1).replace("'", ""))
+    pattern = re.compile(r"\bconstexpr uint64_t " + re.escape(name) + r"=([0-9']+);")
+    matches = [value for path in borrow_sources(root / "src")
+               for value in pattern.findall(compact(path.read_text(encoding="utf-8")))]
+    if len(matches) != 1:
+        raise SystemExit(f"borrow_calibrate: expected one {name} definition, found {len(matches)}")
+    return int(matches[0].replace("'", ""))
 
 
 def clean_env(log=None):

@@ -13,6 +13,16 @@ def source_paths(root, suffixes=CPP_SUFFIXES):
     return paths
 
 
+def borrow_sources(root):
+    """Check one borrow entry point and every private rule in its directory."""
+    paths = source_paths(root)
+    drivers = [p for p in paths if p.relative_to(root).as_posix() in
+               ("borrowing.cpp", "borrowing.cc", "borrow/check_borrows.cpp", "borrow/check_borrows.cc")]
+    if len(drivers) != 1:
+        raise AssertionError(f"Expected one borrow implementation, got {drivers}")
+    return [p for p in paths if p == drivers[0] or p.relative_to(root).parts[0] == "borrow"]
+
+
 def parser_sources(root):
     """Producer paths for diagnostics, including private syntax helpers."""
     paths = source_paths(root)
