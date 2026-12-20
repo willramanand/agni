@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "base/file_metadata.h"
+#include "base/hash.h"
 #include "cache/snapshot/package_store.h"
 #include "cache/snapshot/snapshot_store.h"
 #include "daemon.hpp"
@@ -239,7 +240,7 @@ void Reuse() {
   daemon_set_server_process(false);
 }
 
-void StalePackage() {
+void PackageReuse() {
   Files files;
   files.Write("child.agni", "module child;");
   Source entry = files.Entry("module app; import child;");
@@ -248,23 +249,53 @@ void StalePackage() {
   auto& package = plan.packages["root"];
   package.root = package.source_root = files.root;
   package.entry = entry.path;
-  PackageSnapshot snapshot;
-  auto& index = snapshot.bundle.units.emplace_back();
-  index.rel_path = "child.agni";
-  index.module_name = "root.child";
-  snapshot.bundle.by_rel_path.emplace(index.rel_path, 0);
-  snapshot.bundle.by_module_name.emplace(index.module_name, 0);
+  auto original =
+      LoadProgram(entry, Read(entry), files.root, &plan, host_target());
+  // Empty test modules have no semantic work. Use the real writer and reader
+  // so a successful load has resolved source metadata and deferred links.
+  original.phases_complete = true;
+  original.borrows_checked = true;
+  const auto secret = HashBytes("module loader test");
+  const auto context = HashBytes("module context");
+  auto encoded = SerializePackageSnapshot(secret, context, "root", files.root,
+                                          {}, {}, original);
+  Require(encoded.has_value(), "write module fixture");
+  auto snapshot =
+      ParsePackageSnapshot(secret, "root", context, std::move(*encoded));
+  Require(snapshot.has_value(), "read module fixture");
   const std::unordered_map<std::string, const PackageSnapshot*> snapshots{
-      {"root", &snapshot}};
+      {"root", &*snapshot}};
   const std::unordered_map<std::string, fs::path> roots{{"root", files.root}};
-  const Program program = LoadProgramWithPkgSnapshots(
-      entry, Read(entry), files.root, &plan, BuildConfig{&host_target()},
-      nullptr, nullptr, &snapshots, &roots);
+  auto load = [&](Source& source, bool with_roots = true) {
+    return LoadProgramWithPkgSnapshots(
+        source, Read(source), files.root, &plan, BuildConfig{&host_target()},
+        nullptr, nullptr, &snapshots, with_roots ? &roots : nullptr);
+  };
+  Source live = files.Entry(entry.text);
+  const Program reused = load(live);
+  Require(reused.snapshot_hydration &&
+              !reused.snapshot_hydration->any_stale_on_disk &&
+              reused.units.size() == 2 && reused.units[1]->snapshot_hydrated,
+          "hydrate current package source");
+  Require(!reused.snapshot_hydration->unit_fixups.at(0) &&
+              reused.snapshot_hydration->unit_fixups.at(1) &&
+              reused.units[1]->module.name == "root.child",
+          "attach only the imported unit at its walk index");
+  Source unbound = files.Entry(entry.text);
+  const Program local = load(unbound, false);
+  Require(local.units.size() == 2 && !local.units[1]->snapshot_hydrated &&
+              local.snapshot_hydration &&
+              !local.snapshot_hydration->any_stale_on_disk,
+          "missing package root falls back without claiming stale data");
+  files.Write("child.agni", "module child; // edited");
+  Source edited = files.Entry(entry.text);
+  const Program program = load(edited);
   Require(program.snapshot_hydration &&
               program.snapshot_hydration->any_stale_on_disk,
           "record stale package snapshot");
   Require(program.units.size() == 2 && !program.units[1]->snapshot_hydrated &&
               program.units[1]->module.name == "root.child" &&
+              program.units[1]->source->text == "module child; // edited" &&
               !program.snapshot_hydration->unit_fixups.at(1),
           "stale package reads source without snapshot fixups");
 }
@@ -279,7 +310,7 @@ int main() {
     crux::Reject("module std::bad; pub fn hidden() {}", "E0116");
     crux::Reject("module local; pub fn hidden() {}", "E0111");
     crux::Reuse();
-    crux::StalePackage();
+    crux::PackageReuse();
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;
