@@ -1,7 +1,8 @@
 // Unit tests for the typed IR builder (src/lowering/builder.cpp): every operation prints the
 // text lowering printed by hand (goldens taken from IR snapshots), and every mismatch class throws
 // the type-mismatch internal error.
-#include "lowering/sink.hpp"
+#include "ir/text_sink.h"
+#include "lowering/builder.hpp"
 
 #include <cstdio>
 #include <functional>

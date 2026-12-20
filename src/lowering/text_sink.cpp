@@ -1,4 +1,5 @@
-#include "lowering/sink.hpp"
+#include "ir/text_sink.h"
+#include "lowering/builder.hpp"
 #include "model/function.h"
 
 #include <algorithm>

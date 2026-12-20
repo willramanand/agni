@@ -4,7 +4,8 @@
 #include "backend/llvm/llvm_sink.h"
 
 #include "backend/llvm/sink_check.h"
-#include "lowering/sink.hpp"
+#include "ir/text_sink.h"
+#include "lowering/builder.hpp"
 #include "target.hpp"
 
 #include <cstdio>
