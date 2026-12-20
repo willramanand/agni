@@ -309,6 +309,7 @@ target_sources(crux_codegen PRIVATE
   src/partition/instantiator.cc
   src/partition/memo_capture.cc
   src/partition/memo_template.cc
+  src/partition/memo_workers.cc
   src/partition/memo_clone.cc
   src/partition/meta_fields.cc
   src/partition/meta_methods.cc

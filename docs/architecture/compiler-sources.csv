@@ -1003,3 +1003,5 @@ src/checker.cpp,src/sema/body/symbols.h,sema,src/sema/body/symbols.h,6,all,,own 
 src/checker.cpp,src/sema/body/symbols.cc,sema,src/sema/body/symbols.cc,6,all,crux_frontend,own local and module symbol IDs, binding lookup and editor links
 src/codegen/instances.cpp,src/partition/memo_template.cc,partition,src/partition/memo_template.cc,7,all,crux_codegen,analyze templates for placement replay
 src/codegen/instances.cpp,src/partition/memo_template.h,partition,src/partition/memo_template.h,7,all,,analyze templates for placement replay
+src/codegen/instances.cpp,src/partition/memo_workers.cc,partition,src/partition/memo_workers.cc,7,all,crux_codegen,join replay workers and retry deferred jobs in order
+src/codegen/instances.cpp,src/partition/memo_workers.h,partition,src/partition/memo_workers.h,7,all,,join replay workers and retry deferred jobs in order

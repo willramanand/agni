@@ -10,6 +10,7 @@
 #include "base/string_hash.h"
 #include "partition/memo.h"
 #include "partition/memo_template.h"
+#include "partition/memo_workers.h"
 #include "const_eval.hpp"
 #include "diagnostic_rules.hpp"
 #include "diagnostics/recovery.h"
@@ -191,17 +192,8 @@ bool MaterializePartitionMemo(Program& program, const PartitionMemo& memo,
         result.instances.reserve(k);
         result.instance_units.reserve(k);
         result.instance_layout_types.resize(k);
-        struct BodyJob {
-            size_t idx = 0;
-            const Function* tmpl = nullptr;
-            std::vector<Type> args;
-            size_t unit = 0;
-            std::string_view link_name;
-            int next_sym = 0;
-        };
-        std::vector<BodyJob> parallel_jobs;
-        std::vector<BodyJob> serial_jobs;
-        parallel_jobs.reserve(k);
+        MemoBodyJobs jobs;
+        jobs.parallel.reserve(k);
         std::unordered_map<const Function*, MemoTemplate> tmpl_meta;
         auto get_tmpl_meta = [&](const Function& tmpl) -> const MemoTemplate& {
             if (const auto it = tmpl_meta.find(&tmpl); it != tmpl_meta.end()) {
@@ -268,7 +260,7 @@ bool MaterializePartitionMemo(Program& program, const PartitionMemo& memo,
                 }
                 result.instances.push_back(nullptr);
                 result.instance_units.push_back(spec.unit);
-                auto& dst = meta.parallel ? parallel_jobs : serial_jobs;
+                auto& dst = meta.parallel ? jobs.parallel : jobs.serial;
                 dst.push_back({i, tmpl, std::move(args), spec.unit, spec.link_name, meta.next_sym});
             }
             const auto dt2 = trace_mat ? std::chrono::steady_clock::now()
@@ -284,88 +276,10 @@ bool MaterializePartitionMemo(Program& program, const PartitionMemo& memo,
         }
         const auto mt1 =
             trace_mat ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
-        size_t par_workers = 0;
-        if (!parallel_jobs.empty()) {
-            const size_t max_w = std::max<size_t>(1, PhysicalCpus());
-            const size_t by_size = std::max<size_t>(1, parallel_jobs.size() / 256);
-            const size_t workers = parallel_jobs.size() < 256 ? 1 : std::min(max_w, by_size);
-            par_workers = workers;
-            if (workers == 1) {
-                for (const auto& job : parallel_jobs) {
-                    auto f =
-                        instantiator.CreateMemoShell(*job.tmpl, job.args, job.unit, job.link_name);
-                    instantiator.CloneMemoBody(*f, *job.tmpl, job.args, job.unit, job.next_sym);
-                    result.instances[job.idx] = std::move(f);
-                }
-            } else {
-                std::vector<std::shared_ptr<AstArena>> worker_arenas(workers);
-                std::vector<std::unique_ptr<Instantiator>> worker_insts(workers);
-                std::vector<uint8_t> needs_serial(parallel_jobs.size(), 0);
-                std::vector<const char*> bail_why(parallel_jobs.size(), nullptr);
-                const size_t total_jobs = parallel_jobs.size();
-                const auto escaped = RunPool(workers, workers, [&](size_t w) {
-                    const size_t lo = (total_jobs * w) / workers;
-                    const size_t hi = (total_jobs * (w + 1)) / workers;
-                    auto arena = std::make_shared<AstArena>();
-                    AstArenaScope scope(arena.get());
-                    auto w_inst = std::make_unique<Instantiator>(
-                        program, result, InstanceCounters{},
-                        Instantiator::Mode::kParallelReplay);
-                    w_inst->SetHasGenericFrames(instantiator.GetHasGenericFrames());
-                    for (size_t j = lo; j < hi; ++j) {
-                        const auto& job = parallel_jobs[j];
-                        try {
-                            auto f = w_inst->CreateMemoShell(*job.tmpl, job.args, job.unit,
-                                                             job.link_name);
-                            w_inst->CloneMemoBody(*f, *job.tmpl, job.args, job.unit, job.next_sym);
-                            result.instances[job.idx] = std::move(f);
-                        } catch (const Instantiator::MemoNeedsSerial& ex) {
-                            needs_serial[j] = 1;
-                            bail_why[j] = ex.why;
-                        }
-                    }
-                    worker_arenas[w] = std::move(arena);
-                    worker_insts[w] = std::move(w_inst);
-                    return true;
-                });
-                for (const auto& error : escaped) {
-                    if (error) {
-                        std::rethrow_exception(error);
-                    }
-                }
-                for (size_t w = 0; w < workers; ++w) {
-                    if (worker_arenas[w]) {
-                        result.retained_arenas.push_back(std::move(worker_arenas[w]));
-                    }
-                    if (worker_insts[w]) {
-                        instantiator.MergeStorage(*worker_insts[w]);
-                    }
-                }
-                for (size_t j = 0; j < total_jobs; ++j) {
-                    if (needs_serial[j]) {
-                        serial_jobs.push_back(std::move(parallel_jobs[j]));
-                    }
-                }
-                if (trace_mat) {
-                    std::unordered_map<std::string_view, size_t> why_counts;
-                    for (size_t j = 0; j < total_jobs; ++j) {
-                        if (needs_serial[j] && bail_why[j]) {
-                            ++why_counts[bail_why[j]];
-                        }
-                    }
-                    for (const auto& [rw, rc] : why_counts) {
-                        std::cerr << "  bail " << rw << "=" << rc << "\n";
-                    }
-                }
-            }
-        }
+        const size_t par_workers = jobs.RunParallel(program, result, instantiator, trace_mat);
         const auto mt_par =
             trace_mat ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
-        for (const auto& job : serial_jobs) {
-            auto f = instantiator.CreateMemoShell(*job.tmpl, job.args, job.unit, job.link_name);
-            instantiator.CloneMemoBody(*f, *job.tmpl, job.args, job.unit, job.next_sym);
-            result.instances[job.idx] = std::move(f);
-        }
+        jobs.RunSerial(result, instantiator);
         const auto mt_ser =
             trace_mat ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
         instantiator.FinishFrameLayouts();
@@ -461,8 +375,8 @@ bool MaterializePartitionMemo(Program& program, const PartitionMemo& memo,
             std::cerr << "[partition-memo-mat] init=" << ms(mt0, mt0) << " decode=" << decode_ms
                       << " create=" << create_ms << " par_ms=" << ms(mt1, mt_par)
                       << " ser_ms=" << ms(mt_par, mt_ser) << " fn_map=" << ms(mt_ser, mt2)
-                      << " cgus=" << ms(mt2, mt3) << " par=" << parallel_jobs.size()
-                      << " ser=" << serial_jobs.size() << " workers=" << par_workers << "\n";
+                      << " cgus=" << ms(mt2, mt3) << " par=" << jobs.parallel.size()
+                      << " ser=" << jobs.serial.size() << " workers=" << par_workers << "\n";
         }
         materialized = true;
     };
