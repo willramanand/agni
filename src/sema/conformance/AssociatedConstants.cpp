@@ -127,8 +127,9 @@ void AssociatedConstants::Check(Program& program, Unit& unit, Unit* interfaceUni
 {
     if (CheckNonThrowing(program, unit, interfaceUnit, interface, written, key, what, span) != SemaBailKind::kNone)
     {
+        ClearThreadBail();
 #if defined(__cpp_exceptions)
-        // Wave R6e: remove once tests/sema/RegistrationTests.cpp checks SemaBailKind
+        // Wave R6g: remove once tests/sema/RegistrationTests.cpp checks SemaBailKind
         throw Stop{};
 #endif
     }

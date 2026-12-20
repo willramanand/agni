@@ -621,6 +621,7 @@ Type InstantiateType(Program& program, const Structure* structure,
             if (resolved.name == "void") {
               VoidResultUse::Fail(program, *structure->generic_unit->source,
                                   field.span, ValueRequirement::Field);
+              return;
             }
             instance.fields.push_back({field.name, std::move(resolved),
                                        field.span, field.public_symbol,

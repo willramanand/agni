@@ -1509,8 +1509,16 @@ void CheckDeferredBodyObligations(Program& program, const PhaseUnits& units,
                            for (const auto& entry : unitChecks)
                            {
                                pass.Check(entry.concreteCalls);
+                               if (HasThreadBail())
+                               {
+                                   return;
+                               }
                            }
                        });
+    if (bridge_bail(CurrentThreadBail()))
+    {
+        return;
+    }
     if (bridge_bail(CheckGenericCExports(program, units, unitChecks, edgesByFn)))
     {
         return;
@@ -1565,9 +1573,13 @@ auto CheckDirtyDeferredObligations(Program& program,
                            for (const auto& calls : concreteCallLists)
                            {
                                pass.Check(calls);
+                               if (HasThreadBail())
+                               {
+                                   return;
+                               }
                            }
                        });
-    return SemaBailKind::kNone;
+    return CurrentThreadBail();
 }
 
 } // namespace crux

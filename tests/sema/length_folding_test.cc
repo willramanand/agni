@@ -117,12 +117,10 @@ void TestConstRange() {
   Require(ConstArgRangeCheck(source, p, "Box", -128, {0, 1}).name == "-128" &&
               ConstArgRangeCheck(source, p, "Box", 127, {0, 1}).name == "127",
           "signed const boundaries changed");
-  bool rejected = false;
-  try {
-    ConstArgRangeCheck(source, p, "Box", 128, {0, 1});
-  } catch (const Stop&) {
-    rejected = true;
-  }
+  ClearThreadBail();
+  ConstArgRangeCheck(source, p, "Box", 128, {0, 1});
+  const bool rejected = CurrentThreadBail() == ThreadBailKind::kStop;
+  ClearThreadBail();
   Require(rejected && source.diagnostics.at(0).code == "E0102",
           "unrepresentable constant admitted");
 }

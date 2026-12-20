@@ -36,6 +36,7 @@ void Checker::check_void_calls() {
                                                 callback ? callback->bound : nullptr,
                                                 site.declaration);
                     VoidResultUse::Fail(program, *req->unit->source, req->span, req->kind);
+                    return;
                 }
             }
         });
