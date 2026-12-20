@@ -39,6 +39,7 @@
 #include "driver/information.h"
 #include "driver/link_demands.h"
 #include "driver/link_staging.h"
+#include "driver/output_guard.h"
 #include "driver/summary_retry.h"
 #include "ir/data_layout.h"
 #include "lint_policy.hpp"
@@ -1503,130 +1504,11 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
             }
             checks[active] = syntax_failed ? "failed" : "passed";
         }
-        // P2 a2b: cache input file identities and size buckets across output_guard calls so
-        // checking timings, layout, doc pages and output avoids per-unit weakly_canonical walks.
-        struct GuardEntry {
-            fs::path path;
-            bool probed = false;
-            bool exists = false;
-            std::optional<FileIdentity> id;
-            std::optional<fs::path> weak;
-        };
-        struct {
-            bool ready = false;
-            bool sizes_ready = false;
-            std::vector<GuardEntry> always;
-            std::unordered_map<uintmax_t, std::vector<size_t>> units_by_size;
-            std::vector<std::optional<FileIdentity>> unit_ids;
-            std::vector<uint8_t> unit_probed;
-        } output_guard_cache;
-        auto protects_input = [&](const fs::path& destination) {
-            StageScope guard("output_guard");
-            if (!output_guard_cache.ready) {
-                output_guard_cache.ready = true;
-                std::unordered_set<std::string> seen;
-                auto add_always = [&](const fs::path& path) {
-                    if (!path.empty() && seen.insert(path.string()).second) {
-                        output_guard_cache.always.push_back(
-                            GuardEntry{path, false, false, std::nullopt, std::nullopt});
-                    }
-                };
-                add_always(file_request.source_plan_path);
-                add_always(file_request.file_export.selector);
-                if (file_plan.source_plan) {
-                    for (const auto& [id, package] : file_plan.source_plan->packages) {
-                        (void)id;
-                        add_always(package.entry);
-                    }
-                }
-                add_always(program.units.front()->source->path);
-            }
-            auto probe_always = [&](GuardEntry& entry) {
-                if (!entry.probed) {
-                    entry.probed = true;
-                    std::error_code entry_ec;
-                    entry.exists = fs::exists(entry.path, entry_ec) && !entry_ec;
-                    if (entry.exists) {
-                        entry.id = GetFileIdentity(entry.path);
-                    }
-                }
-            };
-            std::error_code dest_ec;
-            const auto dest_status = fs::status(destination, dest_ec);
-            const bool dest_exists = !dest_ec && fs::exists(dest_status);
-            if (!dest_exists) {
-                std::optional<fs::path> dest_weak;
-                for (auto& entry : output_guard_cache.always) {
-                    probe_always(entry);
-                    if (entry.exists) {
-                        continue;
-                    }
-                    if (!dest_weak) {
-                        dest_weak = fs::weakly_canonical(destination);
-                    }
-                    if (!entry.weak) {
-                        entry.weak = fs::weakly_canonical(entry.path);
-                    }
-                    if (*dest_weak == *entry.weak) {
-                        return true;
-                    }
-                }
-                return false;
-            }
-            const auto dest_id = GetFileIdentity(destination);
-            for (auto& entry : output_guard_cache.always) {
-                probe_always(entry);
-                if (!entry.exists) {
-                    continue;
-                }
-                if (dest_id && entry.id) {
-                    if (*dest_id == *entry.id) {
-                        return true;
-                    }
-                } else if (SamePath(destination, entry.path)) {
-                    return true;
-                }
-            }
-            std::error_code size_ec;
-            const auto size = fs::is_regular_file(dest_status)
-                                  ? std::optional<uintmax_t>{fs::file_size(destination, size_ec)}
-                                  : std::nullopt;
-            if (!size || size_ec || program.units.size() <= 1) {
-                return false;
-            }
-            if (!output_guard_cache.sizes_ready) {
-                output_guard_cache.sizes_ready = true;
-                output_guard_cache.unit_ids.resize(program.units.size());
-                output_guard_cache.unit_probed.resize(program.units.size(), 0);
-                for (size_t i = 1; i < program.units.size(); ++i) {
-                    output_guard_cache.units_by_size[program.units[i]->source->text.size()]
-                        .push_back(i);
-                }
-            }
-            const auto bucket = output_guard_cache.units_by_size.find(*size);
-            if (bucket == output_guard_cache.units_by_size.end()) {
-                return false;
-            }
-            for (const size_t idx : bucket->second) {
-                if (!output_guard_cache.unit_probed[idx]) {
-                    output_guard_cache.unit_probed[idx] = 1;
-                    output_guard_cache.unit_ids[idx] =
-                        GetFileIdentity(program.units[idx]->source->path);
-                }
-                if (dest_id && output_guard_cache.unit_ids[idx]) {
-                    if (*dest_id == *output_guard_cache.unit_ids[idx]) {
-                        return true;
-                    }
-                } else if (SamePath(destination, program.units[idx]->source->path)) {
-                    return true;
-                }
-            }
-            return false;
-        };
-        if (!file_request.timings_path.empty() && protects_input(file_request.timings_path)) {
+        OutputGuard output_guard(file_request, file_plan.source_plan.get(), program);
+        if (!file_request.timings_path.empty() && output_guard.Protects(file_request.timings_path)) {
             source.fail("E0005", "timings must not overwrite an input source", {0, 0});
         }
-        if (!file_request.emit_deps_path.empty() && protects_input(file_request.emit_deps_path)) {
+        if (!file_request.emit_deps_path.empty() && output_guard.Protects(file_request.emit_deps_path)) {
             source.fail("E0005", "depfile must not overwrite an input source", {0, 0});
         }
         auto collect_program_deps = [&](const std::vector<InputFile>& extra_files = {},
@@ -1662,7 +1544,7 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
             }
             return deps;
         };
-        if (!file_request.layout_path.empty() && protects_input(file_request.layout_path)) {
+        if (!file_request.layout_path.empty() && output_guard.Protects(file_request.layout_path)) {
             source.fail("E0005", "layout report must not overwrite an input source", {0, 0});
         }
         if (!used_warm_program) {
@@ -1938,7 +1820,7 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
                                     "doc page path leaves the output directory: " + page.path,
                                     {0, 0});
                     }
-                    if (protects_input(place)) {
+                    if (output_guard.Protects(place)) {
                         source.fail("E0005", "doc output must not overwrite an input source",
                                     {0, 0});
                     }
@@ -1952,7 +1834,7 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
                 std::cout << text;
             } else {
                 file_request.doc_out = fs::absolute(file_request.doc_out).lexically_normal();
-                if (protects_input(file_request.doc_out)) {
+                if (output_guard.Protects(file_request.doc_out)) {
                     source.fail("E0005", "doc output must not overwrite an input source", {0, 0});
                 }
                 WriteWholeFile(file_request.doc_out, text);
@@ -1970,7 +1852,7 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
                 const auto artifacts = models->Render(program);
                 for (const auto& [name, bytes] : artifacts) {
                     const auto path = file_request.file_export.output / name;
-                    if (protects_input(path) ||
+                    if (output_guard.Protects(path) ||
                         (!file_request.timings_path.empty() && SamePath(path, file_request.timings_path)) ||
                         (!file_request.emit_deps_path.empty() && SamePath(path, file_request.emit_deps_path)) ||
                         (!file_request.layout_path.empty() && SamePath(path, file_request.layout_path))) {
@@ -2107,7 +1989,7 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
             RequireNoLinks({}, file_request.output.parent_path(), "build output directory");
         }
         file_request.output = fs::absolute(file_request.output).lexically_normal();
-        if (protects_input(file_request.output)) {
+        if (output_guard.Protects(file_request.output)) {
             source.fail("E0005", "output must not overwrite an input source", {0, 0});
         }
         if (!file_request.timings_path.empty() && SamePath(file_request.output, file_request.timings_path)) {
