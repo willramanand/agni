@@ -19,6 +19,26 @@
 
 namespace crux {
 
+namespace {
+Unit* LookupUnit(const Program& program, const Module& module) {
+  if (program.check_index) {
+    return program.check_index->Declarations().UnitFor(module);
+  }
+  for (auto& u : program.units) {
+    if (&u->module == &module) {
+      return u.get();
+    }
+  }
+  return nullptr;
+}
+}  // namespace
+Unit* FindDeclaringUnit(Program& program, const Module& module) {
+  return LookupUnit(program, module);
+}
+const Unit* FindDeclaringUnit(const Program& program, const Module& module) {
+  return LookupUnit(program, module);
+}
+
 Module* ExactModule(Program& program, Unit& unit, const std::string& prefix) {
   // Every unit is owned mutable by `program`; exact_unit is const only to serve
   // the LSP.

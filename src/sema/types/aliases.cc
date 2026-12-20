@@ -1,5 +1,6 @@
 #include "sema/types/aliases.h"
 
+#include <algorithm>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -77,4 +78,85 @@ bool SpellsNativeBool(Program& program, Unit& unit, const Type& written) {
   return type.form == Type::Named && !type.args && type.name == "bool";
 }
 
+namespace {
+// IS1 A7 slice 2 (D726): one spelling-independent text per written type, so a
+// qualifier read through an import alias, a module path or a type alias
+// (`o::Mul<F>`, `m::Vec3`) compares equal to its declaration's (`Mul<f32>`).
+// Unresolved names keep their text; a const value argument has no canonical
+// text (nullopt: only the written spelling matches).
+std::optional<std::string> SpellingKeyAtDepth(Program& program, Unit& unit,
+                                              const Type& type, int depth) {
+  if (depth > 64) {
+    return std::nullopt;  // an alias cycle; resolve_type reports it
+  }
+  if (type.form != Type::Named) {
+    // A leaf form keeps its name (`T` / `U` of Type::Parameter differ).
+    std::string text =
+        std::to_string(static_cast<int>(type.form)) + '(' + type.name.str();
+    if (type.element) {
+      auto element =
+          SpellingKeyAtDepth(program, unit, *type.element, depth + 1);
+      if (!element) {
+        return std::nullopt;
+      }
+      text += *element;
+    }
+    if (type.error) {
+      auto error = SpellingKeyAtDepth(program, unit, *type.error, depth + 1);
+      if (!error) {
+        return std::nullopt;
+      }
+      text += ',' + *error;
+    }
+    if (type.form == Type::Array) {
+      text += '[' +
+              (type.length_text.empty() ? std::to_string(type.length)
+                                        : type.length_text.str()) +
+              ']';
+    }
+    return text + ')';
+  }
+  std::string args;
+  if (type.args) {
+    for (const auto& a : *type.args) {
+      if (a.value) {
+        return std::nullopt;
+      }
+      auto text = SpellingKeyAtDepth(program, unit, a.type, depth + 1);
+      if (!text) {
+        return std::nullopt;
+      }
+      args += (args.empty() ? "<" : ",") + *text;
+    }
+    args += args.empty() ? "" : ">";
+  }
+  const std::string name = type.name.str();
+  const auto member = FindModuleMember(program, unit, name);
+  const Module* home = member ? member->first : &unit.module;
+  const std::string& local = member ? member->second : name;
+  for (const auto& alias : home->aliases) {
+    if (alias.name == local && alias.generics.empty() && !type.args) {
+      Unit* owner = FindDeclaringUnit(program, *home);
+      return owner
+                 ? SpellingKeyAtDepth(program, *owner, alias.target, depth + 1)
+                 : std::nullopt;
+    }
+  }
+  const bool declared =
+      std::ranges::any_of(home->structures,
+                          [&](const auto& s) { return s.name == local; }) ||
+      std::ranges::any_of(home->enumerations,
+                          [&](const auto& e) { return e.name == local; }) ||
+      std::ranges::any_of(home->interfaces,
+                          [&](const auto& i) { return i.name == local; });
+  if (declared || home != &unit.module) {
+    return home->name + "::" + local + args;
+  }
+  return name + args;  // a primitive or an unknown name
+}
+}  // namespace
+std::optional<std::string> SpellingKey(Program& program, Unit& unit,
+                                       const Type& type) {
+  return SpellingKeyAtDepth(program, unit, type, 0);
+}
 }  // namespace crux

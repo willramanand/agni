@@ -1109,106 +1109,14 @@ const Interface* interface_of(const Program& program, const Type& referent) {
     }
     return nullptr;
 }
-Unit* unit_of(Program& program, const Module& module) {
-    if (program.check_index) {
-        return program.check_index->Declarations().UnitFor(module);
-    }
-    for (auto& u : program.units) {
-        if (&u->module == &module) {
-            return u.get();
-        }
-    }
-    return nullptr;
-}
-// IS1 A7 slice 2 (D726): one spelling-independent text per written type, so a qualifier
-// read through an import alias, a module path or a type alias (`o::Mul<F>`, `m::Vec3`)
-// compares equal to its declaration's (`Mul<f32>`). Unresolved names keep their text; a
-// const value argument has no canonical text (nullopt: only the written spelling matches).
-std::optional<std::string> spelling_key(Program& program, Unit& unit, const Type& type,
-                                        int depth = 0) {
-    if (depth > 64) {
-        return std::nullopt; // an alias cycle; resolve_type reports it
-    }
-    if (type.form != Type::Named) {
-        // A leaf form keeps its name (`T` / `U` of Type::Parameter differ).
-        std::string text = std::to_string(static_cast<int>(type.form)) + '(' + type.name.str();
-        if (type.element) {
-            auto element = spelling_key(program, unit, *type.element, depth + 1);
-            if (!element) {
-                return std::nullopt;
-            }
-            text += *element;
-        }
-        if (type.error) {
-            auto error = spelling_key(program, unit, *type.error, depth + 1);
-            if (!error) {
-                return std::nullopt;
-            }
-            text += ',' + *error;
-        }
-        if (type.form == Type::Array) {
-            text +=
-                '[' +
-                (type.length_text.empty() ? std::to_string(type.length) : type.length_text.str()) +
-                ']';
-        }
-        return text + ')';
-    }
-    std::string args;
-    if (type.args) {
-        for (const auto& a : *type.args) {
-            if (a.value) {
-                return std::nullopt;
-            }
-            auto text = spelling_key(program, unit, a.type, depth + 1);
-            if (!text) {
-                return std::nullopt;
-            }
-            args += (args.empty() ? "<" : ",") + *text;
-        }
-        args += args.empty() ? "" : ">";
-    }
-    const std::string name = type.name.str();
-    Module* home = &unit.module;
-    std::string local = name;
-    if (auto member = FindModuleMember(program, unit, name)) {
-        home = member->first;
-        local = member->second;
-    }
-    for (const auto& alias : home->aliases) {
-        if (alias.name == local && alias.generics.empty() && !type.args) {
-            Unit* owner = unit_of(program, *home);
-            return owner ? spelling_key(program, *owner, alias.target, depth + 1) : std::nullopt;
-        }
-    }
-    const bool declared =
-        std::ranges::any_of(home->structures, [&](const auto& s) { return s.name == local; }) ||
-        std::ranges::any_of(home->enumerations, [&](const auto& e) { return e.name == local; }) ||
-        std::ranges::any_of(home->interfaces, [&](const auto& i) { return i.name == local; });
-    if (declared || home != &unit.module) {
-        return home->name + "::" + local + args;
-    }
-    return name + args; // a primitive or an unknown name
-}
 // SO.2 D939: a `pub(std)` member of `target` named from a unit outside the shipped std.
 // D1106: a `pub(pkg)` member of `target` named from a unit of another package.
-static const Unit* unit_of(const Program& program, const Module& module) {
-    if (program.check_index) {
-        return program.check_index->Declarations().UnitFor(module);
-    }
-    for (const auto& unit : program.units) {
-        if (&unit->module == &module) {
-            return unit.get();
-        }
-    }
-    return nullptr;
-}
 static void refuse_package_internal(const Program& program, const Unit& from, const Module& target,
                                     std::string_view member, const std::string& shown, Span span) {
     if (&target == &from.module || !target.is_pkg_only(member)) {
         return;
     }
-    if (const auto* home = unit_of(program, target); home && !same_package(*home, from)) {
+    if (const auto* home = FindDeclaringUnit(program, target); home && !same_package(*home, from)) {
         active_unit_source(from).fail(
             "E0111", "'" + shown + "' is package-internal (pub(pkg)) in module " + target.name,
             span);
@@ -9490,7 +9398,7 @@ class Checker {
         if (!f.package_only) {
             return false;
         }
-        const auto* owner = unit_of(program, home);
+        const auto* owner = FindDeclaringUnit(program, home);
         return owner && !same_package(*owner, unit);
     }
 
@@ -12353,11 +12261,11 @@ class Checker {
     // of one canonical owner + qualifier in two modules -> E0416.
     std::string resolved_qualified_call(const std::string& owner_text, const Type& qualifier,
                                         const std::string& method, Span span) {
-        const auto owner = spelling_key(program, unit, Type{owner_text});
+        const auto owner = SpellingKey(program, unit, Type{owner_text});
         if (!owner) {
             return {};
         }
-        const auto wanted = spelling_key(program, unit, qualifier);
+        const auto wanted = SpellingKey(program, unit, qualifier);
         const bool caller_interface = [&] {
             const std::string name = qualifier.name.str();
             const Module* home = &unit.module;
@@ -12374,10 +12282,10 @@ class Checker {
         std::optional<std::string> wanted_there;
         if (auto member =
                 caller_interface ? std::nullopt : FindModuleMember(program, unit, owner_text)) {
-            Unit* there = unit_of(program, *member->first);
+            Unit* there = FindDeclaringUnit(program, *member->first);
             auto name =
-                there ? spelling_key(program, *there, Type{qualifier.name.str()}) : std::nullopt;
-            auto args = spelling_key(program, unit, qualifier);
+                there ? SpellingKey(program, *there, Type{qualifier.name.str()}) : std::nullopt;
+            auto args = SpellingKey(program, unit, qualifier);
             const auto open = args ? args->find('<') : std::string::npos;
             if (name && args) {
                 wanted_there = *name + (open == std::string::npos ? "" : args->substr(open));
@@ -12390,10 +12298,10 @@ class Checker {
                 }
                 const auto dot = f.name.rfind('.');
                 if (dot == std::string::npos || f.name.substr(dot + 1) != method ||
-                    spelling_key(program, u, Type{f.name.substr(0, dot)}) != owner) {
+                    SpellingKey(program, u, Type{f.name.substr(0, dot)}) != owner) {
                     continue;
                 }
-                const auto q = spelling_key(program, u, *f.conformance_qualifier);
+                const auto q = SpellingKey(program, u, *f.conformance_qualifier);
                 if (q && (q == wanted || (wanted_there && q == wanted_there))) {
                     return prefix + qualified_member_name(f);
                 }
@@ -21168,7 +21076,7 @@ class Checker {
                 if (!g.conformance_statement || !fits || g.parameters.size() != 2) {
                     return;
                 }
-                auto* owner = unit_of(program, *home);
+                auto* owner = FindDeclaringUnit(program, *home);
                 const auto implements = [&](size_t index) {
                     if (!owner || index >= home->statement_records.size()) {
                         return false;
@@ -34750,19 +34658,19 @@ class Phases {
             const auto* wanted = FindWrittenInterface(program, unit, *f.conformance_qualifier);
             const auto text = qualifier_text(*f.conformance_qualifier);
             // D726: else the same type + interface + args read through any alias / path.
-            const auto canonical_target = spelling_key(program, unit, Type{target});
-            const auto canonical_qualifier = spelling_key(program, unit, *f.conformance_qualifier);
+            const auto canonical_target = SpellingKey(program, unit, Type{target});
+            const auto canonical_qualifier = SpellingKey(program, unit, *f.conformance_qualifier);
             for (const auto& [spelled, index] : made) {
                 const auto& written = module.statement_records[index].interface_type;
                 const bool same_target =
                     spelled == target ||
                     (canonical_target &&
-                     spelling_key(program, unit, Type{spelled}) == canonical_target);
+                     SpellingKey(program, unit, Type{spelled}) == canonical_target);
                 const bool same_qualifier =
                     (wanted && FindWrittenInterface(program, unit, written) == wanted &&
                      qualifier_text(written) == text) ||
                     (canonical_qualifier &&
-                     spelling_key(program, unit, written) == canonical_qualifier);
+                     SpellingKey(program, unit, written) == canonical_qualifier);
                 if (same_target && same_qualifier) {
                     f.conformance_statement = index;
                     claimed.emplace(index, f.name.substr(dot + 1));

@@ -36,6 +36,10 @@ WrittenType ExpandWrittenAlias(Program& program, Unit& unit,
                                const Type& written);
 bool SpellsNativeBool(Program& program, Unit& unit, const Type& written);
 
+// Interface qualifiers compare by declaration, including an owner's aliases.
+// Value arguments have no canonical spelling and require an exact match.
+std::optional<std::string> SpellingKey(Program& program, Unit& unit,
+                                       const Type& type);
 }  // namespace crux
 
 #endif  // AGNI_SRC_SEMA_TYPES_ALIASES_H_

@@ -12,6 +12,8 @@ struct Type;
 struct Module;
 struct Program;
 struct Unit;
+Unit* FindDeclaringUnit(Program& program, const Module& module);
+const Unit* FindDeclaringUnit(const Program& program, const Module& module);
 Module* ExactModule(Program& program, Unit& unit, const std::string& prefix);
 // A qualified name follows a public re-export to the defining declaration.
 std::pair<Module*, std::string> ExactMember(Program& program, Unit& unit,
