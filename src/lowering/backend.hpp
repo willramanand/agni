@@ -2,7 +2,7 @@
 
 // Internal to src/lowering: the typed LLVM IR emitter behind crux::llvm_ir().
 #include "arch_intrinsics.hpp"
-#include "codegen/cgu.hpp"
+#include "partition/partition.h"
 #include "lowering/api/options.h"
 #include "lowering/builder.hpp"
 #include "lowering/ir.hpp"
@@ -27,7 +27,7 @@ namespace crux::lowering {
 // The IR type of an Agni type, interned in `types`.
 IrType ir_type(IrTypes& types, const Program& program, const Type& t);
 
-// Lowers one CGU (codegen/cgu.hpp): its functions, the drop helpers they need, the named types,
+// Lowers one CGU (partition/partition.h): its functions, the drop helpers they need, the named types,
 // constants and external declarations they touch, and the entry point when the CGU holds unit 0.
 class Backend {
     Source* source = nullptr;
@@ -154,7 +154,7 @@ class Backend {
     // the pointer names the original definition: the same in every CGU.
     Value function_pointer(const std::string& name);
     // P2 a4: the link name of each function of another unit a reference resolved to (copied or
-    // called), in first-use order. The build cache keys the CGU on what codegen/cgu.hpp
+    // called), in first-use order. The build cache keys the CGU on what partition/partition.h
     // CopiedFrom answers for each (cache/cgu_keys.h copy_key).
     std::vector<std::string> cross_unit_callees;
     uint64_t owned_temporary_id = 0, scratch_id = 0; // per function; 64-bit, cannot overflow

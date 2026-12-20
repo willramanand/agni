@@ -12,7 +12,6 @@
 
 #include "base/concurrency/worker_limits.h"
 #include "base/concurrency/worker_pool.h"
-#include "codegen/cgu.hpp"
 #include "config.hpp"
 #include "daemon/warm_program.h"
 #include "driver/cache_state.h"
@@ -26,6 +25,7 @@
 #include "model/program.h"
 #include "model/unit.h"
 #include "noop.hpp"
+#include "partition/partition.h"
 #include "platform/environment.h"
 #include "platform/files.h"
 #include "protocol/json_string.h"

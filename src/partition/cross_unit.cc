@@ -5,9 +5,9 @@
 #include <string>
 #include <unordered_set>
 
-#include "codegen/cgu.hpp"
 #include "model/ast.h"
 #include "model/function.h"
+#include "partition/partition.h"
 
 namespace crux {
 

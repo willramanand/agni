@@ -6,12 +6,12 @@
 #include <utility>
 #include <vector>
 
-#include "codegen/cgu.hpp"
 #include "model/declarations.h"
 #include "model/function.h"
 #include "model/program.h"
 #include "model/type.h"
 #include "model/unit.h"
+#include "partition/partition.h"
 #include "partition/reachability.h"
 #include "source/source_file.h"
 

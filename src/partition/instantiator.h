@@ -16,7 +16,6 @@
 #include <utility>
 #include <vector>
 
-#include "codegen/cgu.hpp"
 #include "model/arena.h"
 #include "model/ast.h"
 #include "model/declarations.h"
@@ -26,6 +25,7 @@
 #include "model/type.h"
 #include "model/type_name.h"
 #include "partition/instance_counters.h"
+#include "partition/partition.h"
 #include "source/span.h"
 
 namespace crux {

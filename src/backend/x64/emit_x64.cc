@@ -9,12 +9,12 @@
 
 #include "backend/x64/sink.h"
 #include "backend/x64/unsupported.h"
-#include "codegen/cgu.hpp"
 #include "lowering/api/options.h"
 #include "lowering/builder.hpp"
 #include "lowering/ir.hpp"
 #include "lowering/sink.hpp"
 #include "model/program.h"
+#include "partition/partition.h"
 #include "target.hpp"
 
 namespace crux {

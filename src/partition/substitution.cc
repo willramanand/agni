@@ -11,7 +11,6 @@
 #include <vector>
 
 #include "associated_projection.hpp"
-#include "codegen/cgu.hpp"
 #include "ir/data_layout.h"
 #include "language/lang_items.h"
 #include "model/ast.h"
@@ -27,6 +26,7 @@
 #include "model/unit.h"
 #include "model/wide_constant.h"
 #include "partition/instantiator.h"
+#include "partition/partition.h"
 #include "partition/reachability.h"
 #include "sema/associated_types.h"
 #include "sema/instance_types.h"

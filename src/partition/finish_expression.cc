@@ -7,7 +7,6 @@
 #include <utility>
 #include <vector>
 
-#include "codegen/cgu.hpp"
 #include "diagnostic_render.hpp"
 #include "diagnostic_rules.hpp"
 #include "ir/data_layout.h"
@@ -30,6 +29,7 @@
 #include "model/unit.h"
 #include "model/wide_constant.h"
 #include "partition/instantiator.h"
+#include "partition/partition.h"
 #include "partition/reachability.h"
 #include "sema/associated_types.h"
 #include "sema/instance_types.h"

@@ -6,10 +6,10 @@
 #include <string>
 #include <unordered_set>
 
-#include "codegen/cgu.hpp"
 #include "model/arena.h"
 #include "model/ast.h"
 #include "model/function.h"
+#include "partition/partition.h"
 
 namespace {
 void CheckCopies() {

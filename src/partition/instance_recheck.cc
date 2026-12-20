@@ -6,7 +6,6 @@
 #include <string>
 
 #include "borrow/check.h"
-#include "codegen/cgu.hpp"
 #include "diagnostic_render.hpp"
 #include "model/ast.h"
 #include "model/function.h"
@@ -15,6 +14,7 @@
 #include "model/unit.h"
 #include "partition/instance_queries.h"
 #include "partition/instance_walk.h"
+#include "partition/partition.h"
 #include "partition/reachability.h"
 #include "source/source_file.h"
 #include "source/span.h"

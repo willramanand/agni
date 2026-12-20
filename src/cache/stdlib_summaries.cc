@@ -14,7 +14,6 @@
 #include "cache/digest_bytes.h"
 #include "cache/summary.h"
 #include "cache/summary_records.h"
-#include "codegen/cgu.hpp"
 #include "hash.hpp"
 #include "model/ast.h"
 #include "model/body_effects.h"
@@ -22,6 +21,7 @@
 #include "model/program.h"
 #include "model/unit.h"
 #include "partition/cross_unit.h"
+#include "partition/partition.h"
 #include "partition/reachability.h"
 #include "source/span.h"
 

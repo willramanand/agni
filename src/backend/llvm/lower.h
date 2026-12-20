@@ -13,7 +13,7 @@ struct LoweringOptions;
 namespace lowering {
 struct IrCounts;
 }
-// Lowers CGU `cgu` of `partition` (codegen/cgu.hpp) into a new module of
+// Lowers CGU `cgu` of `partition` (partition/partition.h) into a new module of
 // `context` through an LlvmSink (`keep_names`: as above); `counts`, when given,
 // receives what lowering emitted. Keep the LLVM C API types local to the sink
 // interface.

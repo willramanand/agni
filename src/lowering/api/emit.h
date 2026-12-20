@@ -10,7 +10,7 @@ namespace crux {
 
 struct Program;
 struct Partition;
-// The textual IR of CGU `cgu` of `partition` (codegen/cgu.hpp): what
+// The textual IR of CGU `cgu` of `partition` (partition/partition.h): what
 // --emit-llvm writes as `ir/<cgu>.ll` and the sink check compares with the
 // module LLVM built.
 std::string llvm_ir(const Program& program, const Partition& partition,

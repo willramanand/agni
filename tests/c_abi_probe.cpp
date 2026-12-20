@@ -4,7 +4,7 @@
 // extension attributes (`signext` / `zeroext`, R6a.1 c_abi.cpp) of all six targets here and
 // compares them with `clang --target=<triple> -S -emit-llvm` of the same C prototypes.
 #include "borrow/check.h"
-#include "codegen/cgu.hpp"
+#include "partition/partition.h"
 #include "driver/partition_plan.h"
 #include "lowering/api/emit.h"
 #include "model/program.h"

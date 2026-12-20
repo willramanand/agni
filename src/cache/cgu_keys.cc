@@ -18,7 +18,6 @@
 #include "base/digest.h"
 #include "cache/record_fields.h"
 #include "cache/surface_dependencies.h"
-#include "codegen/cgu.hpp"
 #include "hash.hpp"
 #include "model/annotation.h"
 #include "model/ast.h"
@@ -34,6 +33,7 @@
 #include "model/unit.h"
 #include "model/wide_constant.h"
 #include "partition/cross_unit.h"
+#include "partition/partition.h"
 #include "work_counts.hpp"
 
 namespace crux {

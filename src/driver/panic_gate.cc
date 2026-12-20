@@ -11,7 +11,6 @@
 #include <utility>
 #include <vector>
 
-#include "codegen/cgu.hpp"
 #include "diagnostics/diagnostic.h"
 #include "driver/partition_plan.h"
 #include "lowering/api/emit.h"
@@ -20,6 +19,7 @@
 #include "model/program.h"
 #include "model/unit.h"
 #include "partition/panic_graph.h"
+#include "partition/partition.h"
 #include "platform/files.h"
 #include "source/package_spelling.h"
 #include "source/source_file.h"

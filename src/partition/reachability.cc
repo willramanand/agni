@@ -14,7 +14,6 @@
 #include <utility>
 #include <vector>
 
-#include "codegen/cgu.hpp"
 #include "model/ast.h"
 #include "model/declarations.h"
 #include "model/function.h"
@@ -24,6 +23,7 @@
 #include "model/summary_stale.h"
 #include "model/type.h"
 #include "model/unit.h"
+#include "partition/partition.h"
 #include "partition/reach_walk.h"
 #include "platform/environment.h"
 #include "source/span.h"

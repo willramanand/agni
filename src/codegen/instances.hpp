@@ -1,7 +1,7 @@
 // R4c c4 (D116, D117): generic fn instances, placed into the CGUs that use them.
 #pragma once
 
-#include "codegen/cgu.hpp"
+#include "partition/partition.h"
 #include "partition/reachability.h"
 
 #include <cstdint>

@@ -8,7 +8,6 @@
 #include <vector>
 
 #include "cache/stdlib_eligibility.h"
-#include "codegen/cgu.hpp"
 #include "driver/cache_state.h"
 #include "driver/cgu_artifacts.h"
 #include "driver/file_plan.h"
@@ -18,6 +17,7 @@
 #include "driver/shared_dependencies.h"
 #include "link/std_bundle.h"
 #include "noop.hpp"
+#include "partition/partition.h"
 #include "stage_timer.hpp"
 #include "target.hpp"
 

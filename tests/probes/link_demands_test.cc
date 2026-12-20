@@ -9,11 +9,11 @@
 #include <utility>
 #include <vector>
 
-#include "codegen/cgu.hpp"
 #include "diagnostics/stop.h"
 #include "model/function.h"
 #include "model/program.h"
 #include "model/unit.h"
+#include "partition/partition.h"
 #include "source/source_file.h"
 
 namespace {

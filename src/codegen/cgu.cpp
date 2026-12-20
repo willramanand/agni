@@ -1,4 +1,4 @@
-#include "codegen/cgu.hpp"
+#include "partition/partition.h"
 
 #include "platform/environment.h"
 

@@ -13,12 +13,12 @@
 #include "backend/x64/object.h"
 #include "backend/x64/registers.h"
 #include "backend/x64/unsupported.h"
-#include "codegen/cgu.hpp"
 #include "hash.hpp"
 #include "lowering/api/options.h"
 #include "lowering/builder.hpp"
 #include "lowering/ir.hpp"
 #include "object_fixtures_test.h"
+#include "partition/partition.h"
 #include "target.hpp"
 
 namespace {

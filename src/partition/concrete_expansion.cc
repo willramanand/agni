@@ -6,7 +6,6 @@
 #include <utility>
 #include <vector>
 
-#include "codegen/cgu.hpp"
 #include "ir/data_layout.h"
 #include "model/ast.h"
 #include "model/display.h"
@@ -19,6 +18,7 @@
 #include "model/wide_constant.h"
 #include "partition/instance_queries.h"
 #include "partition/instantiator.h"
+#include "partition/partition.h"
 #include "sema/receiver_view.h"
 #include "sema/reflection.h"
 #include "sema/substitution.h"

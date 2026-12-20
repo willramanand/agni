@@ -8,7 +8,6 @@
 
 #include "cache/manifest.h"
 #include "cache/stdlib_eligibility.h"
-#include "codegen/cgu.hpp"
 #include "driver/build_identity.h"
 #include "driver/cache_state.h"
 #include "driver/cgu_artifacts.h"
@@ -24,6 +23,7 @@
 #include "link/dev_partition.h"
 #include "link/std_bundle.h"
 #include "noop.hpp"
+#include "partition/partition.h"
 #include "stage_timer.hpp"
 #include "target.hpp"
 

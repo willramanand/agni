@@ -5,7 +5,6 @@
 #include <utility>
 #include <vector>
 
-#include "codegen/cgu.hpp"
 #include "ir/data_layout.h"
 #include "model/annotation.h"
 #include "model/arena.h"
@@ -21,6 +20,7 @@
 #include "model/unit.h"
 #include "model/wide_constant.h"
 #include "partition/instantiator.h"
+#include "partition/partition.h"
 #include "sema/associated_types.h"
 #include "sema/instance_types.h"
 #include "sema/receiver_view.h"

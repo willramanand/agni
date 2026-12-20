@@ -2,9 +2,9 @@
 
 #include <cstddef>
 
-#include "codegen/cgu.hpp"
 #include "model/program.h"
 #include "model/unit.h"
+#include "partition/partition.h"
 
 namespace crux {
 

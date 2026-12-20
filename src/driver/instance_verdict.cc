@@ -17,13 +17,13 @@
 #include "base/digest.h"
 #include "cache/instance_verdict.h"
 #include "cache/summary.h"
-#include "codegen/cgu.hpp"
 #include "hash.hpp"
 #include "model/program.h"
 #include "partition/instance_queries.h"
 #include "partition/instance_recheck.h"
 #include "partition/instance_verdict.h"
 #include "partition/instantiator.h"
+#include "partition/partition.h"
 #include "platform/environment.h"
 
 namespace crux {

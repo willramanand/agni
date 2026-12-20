@@ -7,10 +7,10 @@
 #include <utility>
 
 #include "base/digest.h"
-#include "codegen/cgu.hpp"
 #include "model/function.h"
 #include "model/program.h"
 #include "partition/instantiator.h"
+#include "partition/partition.h"
 #include "partition/verdict_dependencies.h"
 #include "partition/verdict_inputs.h"
 

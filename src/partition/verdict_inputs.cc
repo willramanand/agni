@@ -9,7 +9,6 @@
 #include <vector>
 
 #include "base/digest.h"
-#include "codegen/cgu.hpp"
 #include "hash.hpp"
 #include "model/ast.h"
 #include "model/declarations.h"
@@ -20,6 +19,7 @@
 #include "model/unit.h"
 #include "partition/instance_walk.h"
 #include "partition/instantiator.h"
+#include "partition/partition.h"
 #include "partition/verdict_contract.h"
 #include "partition/verdict_dependencies.h"
 #include "partition/verdict_fields.h"

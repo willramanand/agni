@@ -3,7 +3,7 @@
 
 #include <cstdint>
 
-#include "codegen/cgu.hpp"
+#include "partition/partition.h"
 
 namespace crux {
 
