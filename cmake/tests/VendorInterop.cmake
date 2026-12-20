@@ -260,7 +260,7 @@ endif()
 # R6a.1 fix: the C ABI extension attributes of all six targets vs clang's IR (no linking, so
 # the targets this host cannot build are covered too).
 add_executable(crux-c-abi-probe tests/c_abi_probe.cpp)
-target_link_libraries(crux-c-abi-probe PRIVATE crux_frontend crux_codegen)
+target_link_libraries(crux-c-abi-probe PRIVATE crux_frontend crux_codegen agni_lowering)
 target_compile_options(crux-c-abi-probe PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 add_test(NAME c-abi-ir COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_twins/test_c_scalars.py"
   --ir-only "$<TARGET_FILE:crux-c-abi-probe>" "${CMAKE_CURRENT_BINARY_DIR}/test-c-abi-ir")

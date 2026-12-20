@@ -144,19 +144,8 @@ src/lint_policy.cpp,src/lint_policy.cpp,lint,src/lint/lint_policy.cc,6,all,crux_
 src/lint_policy.hpp,src/lint_policy.hpp,lint,src/lint/lint_policy.h,6,all,,relocate or retain
 src/lint_quality.def,src/lint_quality.def,lint,src/lint/lint_quality.def,6,all,,relocate or retain
 src/lint_quality.inc,src/lint_quality.inc,lint,src/lint/lint_quality.inc,6,all,,relocate or retain
-src/lowering/abi.cpp,src/lowering/abi.cpp,lowering,src/lowering/abi.cc,7,all,crux_frontend,relocate or retain
-src/lowering/arch.cpp,src/lowering/arch.cpp,lowering,src/lowering/arch.cc,7,all,crux_frontend,relocate or retain
-src/lowering/async.cpp,src/lowering/async.cpp,lowering,src/lowering/async.cc,7,all,crux_frontend,relocate or retain
 src/lowering/backend.hpp,src/lowering/backend.hpp,lowering,src/lowering/backend.h,7,all,,relocate or retain
-src/lowering/c_abi.cpp,src/lowering/c_abi.cpp,lowering,src/lowering/c_abi.cc,7,all,crux_frontend,relocate or retain
-src/lowering/debug_types.cpp,src/lowering/debug_types.cpp,lowering,src/lowering/debug_types.cc,7,all,crux_frontend,relocate or retain
-src/lowering/expressions.cpp,src/lowering/expressions.cpp,lowering,src/lowering/expressions.cc,7,all,crux_frontend,split by responsibility
 src/lowering/layout.hpp,src/ir/type_shape.h,ir,src/ir/type_shape.h,3,all,,relocate or retain
-src/lowering/math_fast.cpp,src/lowering/math_fast.cpp,lowering,src/lowering/math_fast.cc,7,all,crux_frontend,relocate or retain
-src/lowering/module.cpp,src/lowering/module.cpp,lowering,src/lowering/module.cc,7,all,crux_frontend,relocate or retain
-src/lowering/simd.cpp,src/lowering/simd.cpp,lowering,src/lowering/simd.cc,7,all,crux_frontend,relocate or retain
-src/lowering/statements.cpp,src/lowering/statements.cpp,lowering,src/lowering/statements.cc,7,all,crux_frontend,relocate or retain
-src/lowering/types.cpp,src/lowering/types.cpp,lowering,src/lowering/types.cc,7,all,crux_frontend,relocate or retain
 src/lsp.hpp,src/lsp/language_server.h,lsp,src/lsp/language_server.h,3,all,,relocated
 src/lsp/bounds.hpp,src/lsp/bounds.h,lsp,src/lsp/bounds.h,3,all,,relocated
 src/lsp/diagnostics.cpp,src/lsp/diagnostics.cc,lsp,src/lsp/diagnostics.cc,3,all,crux_tool,relocated
@@ -1004,9 +993,7 @@ src/checker.cpp,src/sema/passes/deprecation.h,sema,src/sema/passes/deprecation.h
 src/checker.cpp,src/sema/passes/deprecation.cc,sema,src/sema/passes/deprecation.cc,6,all,crux_frontend,identify deprecated declarations and suppress or report W0937 at use sites
 src/hash.cpp,src/cache/key_file.cc,cache,src/cache/key_file.cc,7,all,agni_cache_key,persist local user cache key
 src/hash.hpp,src/cache/key_file.h,cache,src/cache/key_file.h,7,all,,cache key storage contract
-src/lowering/module.cpp,src/lowering/api/error_traces.cc,lowering,src/lowering/api/error_traces.cc,7,all,crux_frontend,share the emission trace setting with codegen workers
 src/lowering/ir.hpp,src/lowering/api/error_traces.h,lowering,src/lowering/api/error_traces.h,7,all,,scope the emission trace setting to a batch
-src/lowering/ir.cpp,src/lowering/function_state.cpp,lowering,src/lowering/function_state.cc,7,all,crux_frontend,function checks and scratch slot lifetimes
 src/lsp/features_format.cpp,src/lsp/internal/formatter.cc,lsp/internal,src/lsp/internal/formatter.cc,6,all,crux_tool,extract formatter invocation and refusal handling
 src/hash.hpp,src/base/hash.h,base,src/base/hash.h,3,all,,hashing interface
 src/hash.cpp,src/base/hash.cc,base,src/base/hash.cc,3,all,agni_cache_hash,streaming and one-shot hashing
@@ -1111,3 +1098,16 @@ src/checker.cpp,src/sema/conformance/Requirements.cpp,sema,src/sema/conformance/
 src/checker.cpp,src/sema/conformance/InterfaceResolution.hpp,sema,src/sema/conformance/InterfaceResolution.hpp,6,all,,resolve interface references and enforce conformance safety and ownership across modules
 src/checker.cpp,src/sema/conformance/InterfaceResolution.cpp,sema,src/sema/conformance/InterfaceResolution.cpp,6,all,crux_frontend,resolve interface references and enforce conformance safety and ownership across modules
 src/progress.hpp,src/analysis/PassReport.hpp,analysis,src/analysis/PassReport.hpp,5,all,,request-scoped pass progress and work sinks
+src/lowering/abi.cpp,src/lowering/abi.cpp,lowering,src/lowering/abi.cc,7,all,agni_lowering,relocate or retain
+src/lowering/arch.cpp,src/lowering/arch.cpp,lowering,src/lowering/arch.cc,7,all,agni_lowering,relocate or retain
+src/lowering/async.cpp,src/lowering/async.cpp,lowering,src/lowering/async.cc,7,all,agni_lowering,relocate or retain
+src/lowering/c_abi.cpp,src/lowering/c_abi.cpp,lowering,src/lowering/c_abi.cc,7,all,agni_lowering,relocate or retain
+src/lowering/debug_types.cpp,src/lowering/debug_types.cpp,lowering,src/lowering/debug_types.cc,7,all,agni_lowering,relocate or retain
+src/lowering/expressions.cpp,src/lowering/expressions.cpp,lowering,src/lowering/expressions.cc,7,all,agni_lowering,split by responsibility
+src/lowering/math_fast.cpp,src/lowering/math_fast.cpp,lowering,src/lowering/math_fast.cc,7,all,agni_lowering,relocate or retain
+src/lowering/module.cpp,src/lowering/module.cpp,lowering,src/lowering/module.cc,7,all,agni_lowering,relocate or retain
+src/lowering/simd.cpp,src/lowering/simd.cpp,lowering,src/lowering/simd.cc,7,all,agni_lowering,relocate or retain
+src/lowering/statements.cpp,src/lowering/statements.cpp,lowering,src/lowering/statements.cc,7,all,agni_lowering,relocate or retain
+src/lowering/types.cpp,src/lowering/types.cpp,lowering,src/lowering/types.cc,7,all,agni_lowering,relocate or retain
+src/lowering/module.cpp,src/lowering/api/error_traces.cc,lowering,src/lowering/api/error_traces.cc,7,all,agni_lowering,share the emission trace setting with codegen workers
+src/lowering/ir.cpp,src/lowering/function_state.cpp,lowering,src/lowering/function_state.cc,7,all,agni_lowering,function checks and scratch slot lifetimes

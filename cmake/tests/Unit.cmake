@@ -771,7 +771,7 @@ target_link_libraries(crux-ir-failure-tests PRIVATE crux_frontend)
 target_compile_options(crux-ir-failure-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 add_test(NAME ir-failure COMMAND crux-ir-failure-tests "${CMAKE_CURRENT_BINARY_DIR}/test-ir-failure")
 add_executable(agni-lowering-tests tests/lowering/LoweringTests.cpp)
-target_link_libraries(agni-lowering-tests PRIVATE crux_frontend)
+target_link_libraries(agni-lowering-tests PRIVATE agni_lowering)
 target_compile_options(agni-lowering-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 add_test(NAME lowering-unit COMMAND agni-lowering-tests)
 

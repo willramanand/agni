@@ -53,7 +53,7 @@ add_test(NAME std-index-imports COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURR
 set_tests_properties(std-index std-index-imports PROPERTIES LABELS fast)
 # H1 debug-info unit checks: remap_path (D294).
 add_executable(crux-debug-unit-tests tests/debug_unit.cpp)
-target_link_libraries(crux-debug-unit-tests PRIVATE crux_frontend)
+target_link_libraries(crux-debug-unit-tests PRIVATE agni_lowering)
 target_compile_options(crux-debug-unit-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 add_test(NAME debug-unit COMMAND crux-debug-unit-tests)
 set_tests_properties(debug-unit PROPERTIES LABELS fast)

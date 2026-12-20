@@ -273,8 +273,8 @@ def check_fast_x64(graph, owners, rows):
     # LLVM implementation, linker, project tool or Veyl adapters.
     frontend = closure(graph, "crux_frontend")
     require(not frontend.intersection({target, fixtures, probe}), "frontend reaches fast x64")
-    compare(closure(graph, target), frontend | {target}, "fast x64 dependencies")
-    compare(closure(graph, probe), frontend | {target, fixtures, probe}, "fast x64 test dependencies")
+    compare(closure(graph, target), frontend | {"agni_lowering", target}, "fast x64 dependencies")
+    compare(closure(graph, probe), frontend | {"agni_lowering", target, fixtures, probe}, "fast x64 test dependencies")
     blocked = {r["current"] for r in rows if r["owner"] in
                {"backend/llvm", "link", "integrations/veyl", "cli", "package"}}
     for node in closure(graph, probe):
@@ -337,6 +337,36 @@ def check_ir_builder(graph, owners):
     compare(set(graph[probe]["sources"]), {"tests/ir/builder_test.cc"}, "IR builder test sources")
     compare(closure(graph, probe), {probe, target}, "IR builder test dependencies")
     compare(compiler_archives(graph, probe), {target}, "IR builder linked libraries")
+
+
+def check_lowering(graph, owners, rows):
+    target = "agni_lowering"
+    probe = "agni-lowering-tests"
+    archive = graph.get(target)
+    require(archive and archive["type"] == "STATIC_LIBRARY", "missing lowering archive")
+    units = {path for path in owners if path.startswith("src/lowering/")}
+    require(units, "empty lowering inventory")
+    compare(set(archive["sources"]), units, "lowering sources")
+    for path in sorted(units):
+        require(owners[path] == [target], f"{path} must belong only to {target}")
+
+    frontend = closure(graph, "crux_frontend")
+    require(target not in frontend, "frontend reaches lowering")
+    expected = frontend | {target}
+    compare(closure(graph, target), expected, "lowering dependencies")
+    compare(closure(graph, probe), expected | {probe}, "lowering test dependencies")
+    compare(set(graph[probe]["sources"]), {"tests/lowering/LoweringTests.cpp"}, "lowering test sources")
+    blocked = {row["current"] for row in rows if row["owner"] in
+               {"backend/llvm", "backend/x64", "link", "integrations/veyl", "cli", "package"}}
+    for name in expected | {probe}:
+        require(not blocked.intersection(graph[name]["sources"]), f"{name} mixes lowering and backend sources")
+        require(not compiler_archives(graph, name) - expected, f"{name} links outside lowering dependencies")
+    for name in ("agni_compiler", "agni_fast_x64", "agni_llvm"):
+        require(target in graph[name]["dependencies"], f"{name} missing lowering dependency")
+    for name in (probe, "agni", "agni_bootstrap", "crux-c-abi-probe", "crux-debug-unit-tests",
+                 "agni-fast-x64-tests", "agni-llvm-emission-tests"):
+        require(target in closure(graph, name) and target in compiler_archives(graph, name),
+                f"{name} missing lowering archive")
 
 
 def check_partition_policy(graph, owners):
@@ -438,12 +468,12 @@ def check_llvm(graph, owners, rows):
     require(target in graph["agni_compiler"]["dependencies"], "compiler missing LLVM backend")
     frontend = closure(graph, "crux_frontend")
     require(target not in frontend, "frontend reaches LLVM backend")
-    compare(closure(graph, target), frontend | {target}, "LLVM backend dependencies")
+    compare(closure(graph, target), frontend | {"agni_lowering", target}, "LLVM backend dependencies")
     probes = {"agni-llvm-emission-tests", "agni-llvm-sink-resources-tests", "crux-llvm-sink-tests"}
     for probe in sorted(probes):
-        compare(closure(graph, probe), frontend | {target, probe}, f"{probe} dependencies")
-    compare(closure(graph, "crux-llvm-smoke"), frontend | {target, "crux-llvm-smoke", "agni_link"},
-            "LLVM smoke dependencies")
+        compare(closure(graph, probe), frontend | {"agni_lowering", target, probe}, f"{probe} dependencies")
+    compare(closure(graph, "crux-llvm-smoke"),
+            frontend | {"agni_lowering", target, "crux-llvm-smoke", "agni_link"}, "LLVM smoke dependencies")
     consumers = probes | {"crux-llvm-smoke", "agni", "agni_bootstrap"}
     for name in sorted(consumers):
         libraries = {lib.replace("\\", "/").strip('"').split("/")[-1].lower()
@@ -525,6 +555,7 @@ def check_veyl(graph, owners, rows):
             "crux_frontend", "crux-cancel-tests", "agni_veyl_navigation", "veyl-symbol-tests"}
         if frontend_only:
             require(not reachable.intersection({"crux_codegen", "agni_fast_x64", "agni_link", "agni_llvm",
+                                                "agni_lowering", "agni_partition",
                                                 "agni_compiler", "crux_tool"}),
                     f"{consumer} reaches a backend or driver")
         for target in reachable:
@@ -536,7 +567,8 @@ def check_veyl(graph, owners, rows):
                 if package_only or editor:
                     require(not re.fullmatch(r"(?:-l:?)?(?:lib)?(?:agni_fmt|crux_tool)(?:\.(?:lib|a|so))?",
                                              name, re.I), f"{consumer} links {name}")
-                match = re.fullmatch(r"(?:-l:?)?(?:lib)?(agni_veyl_\w+|crux_codegen|agni_fast_x64|agni_link|agni_llvm|llvm\w*)"
+                match = re.fullmatch(r"(?:-l:?)?(?:lib)?(agni_veyl_\w+|crux_codegen|agni_fast_x64|agni_link|"
+                                     r"agni_llvm|agni_lowering|agni_partition|llvm\w*)"
                                      r"(?:\.(?:lib|a|so))?", name, re.I)
                 if match:
                     key = match[1].lower()
@@ -580,6 +612,7 @@ def audit(build, config, src, tests, rows, windows):
     check_fast_x64(graph, owners, rows)
     check_documentation(graph, owners)
     check_ir_builder(graph, owners)
+    check_lowering(graph, owners, rows)
     check_partition_policy(graph, owners)
     check_partition(graph, owners)
     check_native_link(graph, owners, rows)

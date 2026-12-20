@@ -115,7 +115,7 @@ add_library(agni_protocol STATIC src/protocol/json.cc src/protocol/json_string.c
 target_include_directories(agni_protocol PUBLIC src)
 target_compile_options(agni_protocol PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 
-add_library(crux_frontend STATIC src/source/source_file.cc src/syntax/literals.cc src/support/fingerprint.cc src/source/shipped_std.cc src/diagnostics/report.cc src/diagnostics/recovery.cc src/modules/package_spelling.cc src/source/package_spelling.cc src/model/type.cc src/model/wide_constant.cc src/diagnostic_render.cpp src/progress.cpp src/cache/summary.cc src/cache/summary_report.cc src/daemon.cpp src/daemon/daemon_cache.cc src/daemon/warm_program.cc src/modules/SourcePlan.cpp src/ir_failure.cpp src/syntax/parser.cc src/syntax/parser_cursor.cc src/syntax/annotation_parser.cc src/syntax/declarations.cc src/syntax/types.cc src/syntax/expressions.cc src/syntax/statements.cc src/syntax/lexer.cc src/syntax/entry.cc src/syntax/annotations.cc src/ir/type_shape.cc src/sema/gpu_layout.cc src/ffi/c_header.cc src/checker.cpp src/const_eval.cpp src/lint.cpp src/lint_policy.cpp src/borrow/run.cc src/analysis/borrow_pass.cc src/borrow/pinning.cc src/async_transform.cpp src/lowering/function_state.cpp src/lowering/types.cpp src/lowering/abi.cpp src/lowering/c_abi.cpp src/lowering/expressions.cpp src/lowering/simd.cpp src/lowering/math_fast.cpp src/lowering/arch.cpp src/lowering/statements.cpp src/lowering/async.cpp src/lowering/module.cpp src/lowering/debug_types.cpp src/natvis.cpp src/format/formatter.cc src/format/formatter_config.cc src/target.cpp src/syntax/selection.cc src/arch_intrinsics.cpp src/resolution.cpp src/borrow/cfg.cc src/borrow/place_index.cc src/borrow/ssa.cc src/analysis_session.cpp src/diagnostic_index.cpp)
+add_library(crux_frontend STATIC src/source/source_file.cc src/syntax/literals.cc src/support/fingerprint.cc src/source/shipped_std.cc src/diagnostics/report.cc src/diagnostics/recovery.cc src/modules/package_spelling.cc src/source/package_spelling.cc src/model/type.cc src/model/wide_constant.cc src/diagnostic_render.cpp src/progress.cpp src/cache/summary.cc src/cache/summary_report.cc src/daemon.cpp src/daemon/daemon_cache.cc src/daemon/warm_program.cc src/modules/SourcePlan.cpp src/ir_failure.cpp src/syntax/parser.cc src/syntax/parser_cursor.cc src/syntax/annotation_parser.cc src/syntax/declarations.cc src/syntax/types.cc src/syntax/expressions.cc src/syntax/statements.cc src/syntax/lexer.cc src/syntax/entry.cc src/syntax/annotations.cc src/ir/type_shape.cc src/sema/gpu_layout.cc src/ffi/c_header.cc src/checker.cpp src/const_eval.cpp src/lint.cpp src/lint_policy.cpp src/borrow/run.cc src/analysis/borrow_pass.cc src/borrow/pinning.cc src/async_transform.cpp src/natvis.cpp src/format/formatter.cc src/format/formatter_config.cc src/target.cpp src/syntax/selection.cc src/arch_intrinsics.cpp src/resolution.cpp src/borrow/cfg.cc src/borrow/place_index.cc src/borrow/ssa.cc src/analysis_session.cpp src/diagnostic_index.cpp)
 target_sources(crux_frontend PRIVATE src/syntax/path_spans.cc)
 target_sources(crux_frontend PRIVATE src/driver/module_snapshots.cc)
 target_sources(crux_frontend PRIVATE
@@ -183,7 +183,6 @@ target_sources(crux_frontend PRIVATE src/sema/body/intrinsic_methods.cc)
 target_sources(crux_frontend PRIVATE src/sema/passes/declaration_recovery.cc)
 target_sources(crux_frontend PRIVATE src/sema/passes/error_wraps.cc)
 target_sources(crux_frontend PRIVATE src/ir/data_layout.cc src/ir/ArrayPassing.cpp)
-target_sources(crux_frontend PRIVATE src/lowering/api/error_traces.cc)
 target_sources(crux_frontend PRIVATE src/sema/types/nominal_layout.cc src/sema/types/FrameLayout.cpp)
 target_sources(crux_frontend PRIVATE src/sema/passes/layouts.cc)
 target_sources(crux_frontend PRIVATE src/sema/passes/annotation_declarations.cc)
@@ -271,6 +270,25 @@ target_compile_options(crux_frontend PRIVATE -Wall -Wextra -Wconversion -Wshadow
 add_library(crux_noop STATIC src/noop.cpp src/compiler_identity.cpp)
 target_link_libraries(crux_noop PUBLIC crux_frontend PRIVATE agni_cache_key)
 target_compile_options(crux_noop PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+# Lower checked functions into a typed sink. Both native backends and the
+# textual IR path share this producer. The editor only needs the frontend.
+add_library(agni_lowering STATIC
+  src/lowering/function_state.cpp
+  src/lowering/types.cpp
+  src/lowering/abi.cpp
+  src/lowering/c_abi.cpp
+  src/lowering/expressions.cpp
+  src/lowering/simd.cpp
+  src/lowering/math_fast.cpp
+  src/lowering/arch.cpp
+  src/lowering/statements.cpp
+  src/lowering/async.cpp
+  src/lowering/module.cpp
+  src/lowering/debug_types.cpp
+  src/lowering/api/error_traces.cc)
+target_link_libraries(agni_lowering PUBLIC crux_frontend)
+target_compile_options(agni_lowering PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+
 # The x64 encoder consumes typed lowering directly. It does not inherit the
 # LLVM include directory, linker, or dynamically loaded backend.
 add_library(agni_fast_x64 STATIC
@@ -294,7 +312,7 @@ add_library(agni_fast_x64 STATIC
   src/backend/x64/sink.cc
   src/backend/x64/value_types.cc
   src/backend/x64/values.cc)
-target_link_libraries(agni_fast_x64 PUBLIC crux_frontend)
+target_link_libraries(agni_fast_x64 PUBLIC crux_frontend agni_lowering)
 target_compile_options(agni_fast_x64 PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 
 # Native commands, COFF inspection and verified archive reuse. Both compiler
@@ -342,7 +360,7 @@ add_library(agni_llvm STATIC
   src/backend/llvm/target_pool.cc
   src/backend/llvm/targets.cc
   src/backend/llvm/warmup.cc)
-target_link_libraries(agni_llvm PUBLIC crux_frontend)
+target_link_libraries(agni_llvm PUBLIC crux_frontend agni_lowering)
 target_include_directories(agni_llvm SYSTEM PRIVATE third_party/llvm/include)
 target_compile_options(agni_llvm PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 
@@ -421,7 +439,7 @@ target_compile_options(agni_doc PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 add_library(agni_compiler OBJECT src/driver/file_session.cc src/driver/file_invocation.cc src/driver/daemon_request.cc src/driver/request_scope.cc src/driver/file_export.cc src/driver/file_request.cc src/driver/file_plan.cc src/driver/build_identity.cc src/driver/information.cc src/driver/link_demands.cc src/driver/link_staging.cc src/driver/output_guard.cc src/driver/identity_record.cc src/driver/link_publication.cc src/driver/native_command.cc src/driver/link_inputs.cc src/driver/shared_dependencies.cc src/driver/link_runtime.cc src/driver/input_publication.cc src/driver/build_metadata.cc src/driver/artifact_publication.cc src/driver/artifact_validation.cc src/driver/cache_state.cc src/driver/emit_batch.cc src/driver/emit_unit.cc src/driver/ir_fault_plan.cc src/driver/partition_inputs.cc src/driver/checked_actions.cc src/driver/file_check.cc src/driver/module_load.cc src/driver/summary_plan.cc src/driver/coff_cache.cc src/driver/snapshot_plan.cc src/driver/warm_store.cc src/driver/warm_recheck.cc src/driver/pinning_report.cc src/driver/llvm_session.cc src/driver/object_build.cc src/driver/output_plan.cc src/driver/dependencies.cc src/driver/noop_probe.cc src/driver/file_attempt.cc src/cli/cli_help.cc src/verify_incremental.cpp)
 target_sources(agni_compiler PRIVATE src/driver/panic_gate.cc src/driver/layout_report.cc)
 target_include_directories(agni_compiler SYSTEM PRIVATE third_party/llvm/include)
-target_link_libraries(agni_compiler PUBLIC agni_doc crux_frontend crux_codegen agni_llvm agni_fast_x64 agni_link crux_runtime PRIVATE agni_cache_key)
+target_link_libraries(agni_compiler PUBLIC agni_doc crux_frontend crux_codegen agni_lowering agni_llvm agni_fast_x64 agni_link crux_runtime PRIVATE agni_cache_key)
 target_compile_options(agni_compiler PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 # Both entry points support SDK-free model export. The frontend and
 # generic compiler objects have no dependency on the concrete provider.

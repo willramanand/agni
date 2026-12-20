@@ -141,6 +141,8 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
                 ("agni-package-resolution-tests", "dependencies", "crux_tool"),
                 ("agni-package-resolution-tests", "libraries", "C:/build/LLVM.lib"),
                 ("agni_lsp", "dependencies", "agni_compiler"),
+                ("crux-fuzz-lsp", "libraries", "-l:libagni_lowering.a"),
+                ("agni-package-resolution-tests", "libraries", "agni_partition.lib"),
                 ("agni_lsp", "dependencies", "agni_veyl_project"),
                 ("crux-fuzz-lsp", "dependencies", "crux_tool"),
                 ("crux-fuzz-lsp", "libraries", "-l:libagni_fmt.a"),
@@ -171,7 +173,8 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
             for node in graph.values():
                 node["sources"] = []
             graph[archive] = dict(type="STATIC_LIBRARY", sources=[unit],
-                                  dependencies=["crux_frontend"], libraries=[])
+                                  dependencies=["agni_lowering"], libraries=[])
+            graph["agni_lowering"] = dict(dependencies=["crux_frontend"], sources=[], libraries=[])
             graph["crux_frontend"] = dict(dependencies=[], sources=[], libraries=[])
             graph["crux_codegen"] = dict(dependencies=[], sources=[], libraries=[])
             graph["agni_compiler"]["dependencies"].append(archive)
@@ -326,6 +329,51 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
         with self.assertRaisesRegex(ValueError, "must belong only"):
             gate.check_ir_builder(fixture(), {**owners, units[0]: [archive, "crux_frontend"]})
 
+    def test_lowering_boundary(self):
+        unit = "src/lowering/module.cpp"
+        archive = "agni_lowering"
+        probe = "agni-lowering-tests"
+        consumers = ("agni_compiler", "agni_fast_x64", "agni_llvm")
+        executables = (probe, "agni", "agni_bootstrap", "crux-c-abi-probe", "crux-debug-unit-tests",
+                       "agni-fast-x64-tests", "agni-llvm-emission-tests")
+
+        def fixture():
+            graph = {"crux_frontend": dict(sources=[], dependencies=[], libraries=[]),
+                     archive: dict(type="STATIC_LIBRARY", sources=[unit], dependencies=["crux_frontend"], libraries=[])}
+            for name in consumers + executables:
+                graph[name] = dict(sources=[], dependencies=[archive], libraries=[])
+            for name in executables:
+                graph[name]["libraries"].append(r"C:\build\agni_lowering.lib")
+            graph[probe].update(sources=["tests/lowering/LoweringTests.cpp"],
+                                libraries=['"path with spaces/libagni_lowering.a"', "-lcrux_frontend"])
+            return graph, {unit: [archive]}, [dict(owner="backend/x64", current="src/backend/x64/elf.cc")]
+
+        gate.check_lowering(*fixture())
+        for name, field, value in (
+                ("crux_frontend", "dependencies", archive),
+                ("crux_frontend", "sources", "src/backend/x64/elf.cc"),
+                (archive, "sources", "tests/extra.cc"),
+                (archive, "dependencies", "agni_llvm"),
+                (probe, "dependencies", "agni_fast_x64"),
+                (probe, "sources", "tests/extra.cc"),
+                (probe, "libraries", "-l:libagni_partition.a"),
+                (probe, "libraries", r"C:\tools\LLVM-C.lib"),
+                (probe, "libraries", "-lagni_veyl_project"),
+                (probe, "libraries", "libagni_link.a")):
+            graph, owners, rows = fixture()
+            graph[name][field].append(value)
+            with self.subTest(name=name, value=value), self.assertRaises(ValueError):
+                gate.check_lowering(graph, owners, rows)
+        for name in consumers + executables:
+            graph, owners, rows = fixture()
+            graph[name]["dependencies" if name in consumers else "libraries"].clear()
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "missing lowering"):
+                gate.check_lowering(graph, owners, rows)
+        graph, owners, rows = fixture()
+        owners[unit].append("crux_frontend")
+        with self.assertRaisesRegex(ValueError, "must belong only"):
+            gate.check_lowering(graph, owners, rows)
+
     def test_partition_policy_boundary(self):
         archive = "agni_partition_policy"
         probe = "agni-cross-unit-tests"
@@ -468,7 +516,8 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
             graph = graph_fixture()
             for node in graph.values():
                 node.update(sources=[], include_dirs=[])
-            graph[target] = dict(type="STATIC_LIBRARY", sources=[unit], dependencies=["crux_frontend"],
+            graph["agni_lowering"] = dict(dependencies=["crux_frontend"], sources=[], libraries=[], include_dirs=[])
+            graph[target] = dict(type="STATIC_LIBRARY", sources=[unit], dependencies=["agni_lowering"],
                                  libraries=[], include_dirs=[include])
             graph["agni_compiler"]["dependencies"].append(target)
             graph["agni_compiler"]["include_dirs"].append(include)
