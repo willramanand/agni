@@ -9,6 +9,34 @@ import unittest
 
 
 class FileRequest(unittest.TestCase):
+    def test_build_plan_diagnostics(self):
+        cases = [
+            (["--target", "missing"], "E0901", "unknown target profile 'missing'"),
+            (["--source-plan", "absent", "--profile=dev"], "E0005",
+             "--profile / --feature / --declare-feature are single-file options; "
+             "a source plan carries the profile and package features"),
+            (["--source-plan", "absent", "--module-root", "."], "E0005",
+             "--source-plan and --module-root cannot be combined"),
+            (["--fuzz-target=go"], "E0005",
+             "--fuzz-target needs --sanitize=fuzzer or --sanitize=address,fuzzer"),
+            (["--test-modules", "absent"], "E0005", "--test-modules needs --test or --bench"),
+        ]
+        with tempfile.TemporaryDirectory() as root:
+            for cli in COMPILERS:
+                for options, code, message in cases:
+                    with self.subTest(compiler=cli, options=options):
+                        result = subprocess.run([cli, "check", "input.agni", "--format", "json", *options],
+                                                cwd=root, env=dict(os.environ, AGNI_DAEMON="off"),
+                                                capture_output=True, timeout=30)
+                        self.assertEqual(result.returncode, 1, result)
+                        self.assertEqual(result.stderr, b"")
+                        response = json.loads(result.stdout)
+                        self.assertEqual(response["checks"], dict(ownership="not_run", syntax="not_run",
+                                                                 types="not_run"))
+                        diagnostic, = response["diagnostics"]
+                        self.assertEqual((diagnostic["code"], diagnostic["message"]), (code, message))
+                        self.assertEqual(Path(diagnostic["primary_span"]["file"]), Path(root) / "input.agni")
+
     def test_early_diagnostics(self):
         cases = [
             (["--unknown", "--format", "json", "--diagnostics-version", "1.2"],
