@@ -453,3 +453,7 @@ src/project_main.cpp,src/cli/package_command.cc,cli,src/cli/package_command.cc,5
 src/project_main.cpp,src/cli/package_command.h,cli,src/cli/package_command.h,5,all,,extract package command
 src/main.cpp,src/driver/build_identity.cc,driver,src/driver/build_identity.cc,5,all,,construct manifest request and link identities
 src/main.cpp,src/driver/build_identity.h,driver,src/driver/build_identity.h,5,all,,construct manifest request and link identities
+src/project_main.cpp,src/cli/bench_runner.cc,cli,src/cli/bench_runner.cc,5,all,,extract bench runner
+src/project_main.cpp,src/cli/bench_runner.h,cli,src/cli/bench_runner.h,5,all,,extract bench runner
+src/project_main.cpp,src/cli/unit_test_runner.cc,cli,src/cli/unit_test_runner.cc,5,all,,extract unit test runner
+src/project_main.cpp,src/cli/unit_test_runner.h,cli,src/cli/unit_test_runner.h,5,all,,extract unit test runner
