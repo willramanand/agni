@@ -14,11 +14,10 @@ import uuid
 TESTS = Path(__file__).resolve().parent
 sys.path.insert(0, str(TESTS))
 from compiler_pair import daemon_environment
-from cpp_source import parser_sources
 from diagnostic_parity_cases import CASES, LIMIT_EVIDENCE, RESTORE
 from host_timing import SCALE
 from schema_check import validate
-from test_diagnostic_registry import declared_rules
+from test_diagnostic_registry import declared_rules, producer_references
 import test_diagnostics_a7 as a7
 
 ROOT = TESTS.parent
@@ -114,19 +113,8 @@ def examples_by_rule():
 def inventory(examples):
     # Report examples separately from producer references. Finding a reference
     # in the source does not establish that an example executed that branch.
-    references = {}
-    for filename in ("async_transform.cpp", "borrow_results.hpp", "borrowing.cpp", "checker.cpp",
-                     "codegen/instances.cpp", "diagnostic_rules.hpp", "modules.cpp",
-                     *parser_sources(ROOT / "src")):
-        lines = (ROOT / "src" / filename).read_text(encoding="utf-8").splitlines()
-        for number, line in enumerate(lines, 1):
-            # require_unsafe lives beside the rule declarations. Only count
-            # arguments to fail here, never the declaration or its renderer.
-            pattern = (r"\bfail\(source, (\w+)," if filename == "diagnostic_rules.hpp"
-                       else r"diagnostic_rules::(\w+)")
-            for symbol in re.findall(pattern, line):
-                references.setdefault(symbol, []).append(f"{filename}:{number}")
     rules = declared_rules()
+    references = producer_references(ROOT / "src", {symbol for symbol, *_ in rules})
     for symbol, code, kind, rule in sorted(rules, key=lambda row: row[1:]):
         cases = examples.get((code, kind, rule), ["GAP"])
         print(code, kind, rule, ",".join(cases), *references.get(symbol, ["no direct reference"]))

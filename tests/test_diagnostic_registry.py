@@ -8,7 +8,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from cpp_source import CPP_SUFFIXES, source_paths  # noqa: E402
+from cpp_source import CPP_SUFFIXES, LEXEME, parser_sources, source_paths  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location("registry", ROOT / "scripts" / "gen_diagnostic_index.py")
@@ -53,7 +53,62 @@ def declared_rules():
     return rules
 
 
+def producer_references(root, symbols):
+    """Map declared rules to producer sites while preserving physical line numbers."""
+    # Rules can be passed to an emitter or assigned into a report. Readers
+    # comparing a code or name (for instance, editor actions) are not emitters.
+    qualified = re.compile(
+        r"(?P<assignment>(?<![!=<>])=\s*)?\bdiagnostic_rules\s*::\s*"
+        r"(?P<symbol>\w+)\b(?P<field>\s*\.)?")
+    # require_unsafe calls fail inside the rules namespace.
+    local = re.compile(r"\bfail\s*\(\s*source\s*,\s*(?P<symbol>\w+)\s*,")
+    references = {}
+    for path in source_paths(root):
+        text = path.read_text(encoding="utf-8")
+        if "diagnostic_rules" not in text and path.stem != "diagnostic_rules":
+            continue
+        code = LEXEME.sub(lambda token: " " + "\n" * token[0].count("\n"), text)
+        patterns = (qualified, local) if path.stem == "diagnostic_rules" else (qualified,)
+        name = path.relative_to(root).as_posix()
+        for pattern in patterns:
+            line, start = 1, 0
+            for match in pattern.finditer(code):
+                symbol = match["symbol"]
+                if symbol not in symbols:
+                    continue
+                if pattern is qualified and match["field"] and not match["assignment"]:
+                    continue
+                offset = match.start("symbol")
+                line += code.count("\n", start, offset)
+                start = offset
+                references.setdefault(symbol, []).append(f"{name}:{line}")
+    if not references:
+        raise AssertionError(f"No diagnostic producer references under {root}")
+    return references
+
+
 class Registry(unittest.TestCase):
+    def test_producer_references_follow_moved_sources(self):
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            nested = root / "sema/passes"
+            nested.mkdir(parents=True)
+            (root / "checker.cpp").write_text(
+                'if (x == diagnostic_rules::rule.code) {}\n'
+                'const char* s = "diagnostic_rules::rule";\n'
+                '/* diagnostic_rules::rule */\n', encoding="utf-8")
+            with self.assertRaisesRegex(AssertionError, "No diagnostic producer"):
+                producer_references(root, {"rule"})
+            (nested / "checker.cc").write_text(
+                '/* a\nb */\nemit(diagnostic_rules::\n  rule, span);\n', encoding="utf-8")
+            (nested / "diagnostic_rules.h").write_text(
+                'report.code = diagnostic_rules::rule.code;\n', encoding="utf-8")
+            (root / "diagnostic_rules.h").write_text(
+                'inline constexpr Rule rule{};\nfail(source,\n  rule, span);\n', encoding="utf-8")
+            self.assertEqual(producer_references(root, {"rule"}), {
+                "rule": ["diagnostic_rules.h:3", "sema/passes/checker.cc:4",
+                         "sema/passes/diagnostic_rules.h:1"]})
+
     def test_source_discovery(self):
         with tempfile.TemporaryDirectory() as raw:
             root = Path(raw)
@@ -130,22 +185,31 @@ class Registry(unittest.TestCase):
         borrowing = rule_files(root, ("borrowing", "check_borrows"), implementations)
         checker = rule_files(root, ("checker", "check_program"), implementations)
         parser = rule_files(root, ("parser",), implementations)
+        parser.extend(root / name for name in parser_sources(root))
+        # A split pass can emit diagnostics without going through the driver.
+        passes = [path for path in source_paths(root)
+                  if path.relative_to(root).parts[0] in {"sema", "borrow"}]
         results = rule_files(root, ("borrow_results",), {".hpp", ".h"})
-        for path in borrowing + checker + parser:
+        for path in sorted(set(borrowing + checker + passes + parser)):
             self.assertNotRegex(path.read_text(encoding="utf-8"), r'\bfail\s*\(\s*"E020[347]"', str(path))
-        for path in borrowing + checker + results:
+        for path in sorted(set(borrowing + checker + passes + results)):
             self.assertNotRegex(path.read_text(encoding="utf-8"), r'"E0[29]02"', str(path))
 
     def test_typed_sites_during_move(self):
         with tempfile.TemporaryDirectory() as raw:
             root = Path(raw)
             for name in ("borrow/check_borrows.cc", "borrow/borrow_results.h", "syntax/parser.cc",
-                         "checker.cpp", "sema/check_program.cc", "other/checker.cc"):
+                         "checker.cpp", "sema/check_program.cc", "other/checker.cc",
+                         "sema/passes/signatures.cc", "syntax/declarations.cc", "borrow/impl/loan.h"):
                 path = root / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.touch()
             self.check_typed_sites(root)
-            for name, code in (("other/checker.cc", 'fail("E0203");'), ("borrow/borrow_results.h", '"E0902"')):
+            for name, code in (("other/checker.cc", 'fail("E0203");'),
+                               ("borrow/borrow_results.h", '"E0902"'),
+                               ("sema/passes/signatures.cc", '"E0202"'),
+                               ("syntax/declarations.cc", 'fail("E0204");'),
+                               ("borrow/impl/loan.h", 'fail("E0207");')):
                 (root / name).write_text(code, encoding="utf-8")
                 with self.assertRaisesRegex(AssertionError, Path(name).name):
                     self.check_typed_sites(root)
