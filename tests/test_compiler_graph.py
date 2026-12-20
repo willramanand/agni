@@ -258,6 +258,53 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
         with self.assertRaisesRegex(ValueError, "must belong only"):
             gate.check_partition_policy(fixture(), {unit: [archive, "crux_frontend"]})
 
+    def test_partition_boundary(self):
+        archive = "agni_partition"
+        unit = "src/partition/instance_plan.cc"
+        policy = "src/partition/cross_unit.cc"
+        owners = {unit: [archive], policy: ["agni_partition_policy"]}
+        probe = "agni-memo-template-tests"
+
+        def fixture():
+            graph = {
+                archive: dict(type="STATIC_LIBRARY", sources=[unit], dependencies=["crux_frontend"]),
+                "crux_frontend": dict(dependencies=["agni_partition_policy"]),
+                "agni_partition_policy": dict(dependencies=[]),
+                "crux_codegen": dict(dependencies=[archive]),
+                "agni_link": dict(dependencies=[]),
+            }
+            for name, stem in (("memo-template", "memo_template"), ("instance-origin", "instance_origins"),
+                               ("panic-graph", "panic_graph"), ("verdict-dependency", "verdict")):
+                graph[f"agni-{name}-tests"] = dict(
+                    sources=[f"tests/partition/{stem}_test.cc"], dependencies=[archive],
+                    libraries=['"path with spaces/libagni_partition.a"'])
+            graph[probe]["libraries"] = [r"Release\agni_partition.lib"]
+            return graph
+
+        gate.check_partition(fixture(), owners)
+        for target, field, value in (
+            ("crux_frontend", "dependencies", archive),
+            (archive, "dependencies", "agni_link"),
+            (archive, "sources", policy),
+            (probe, "dependencies", "crux_codegen"),
+            (probe, "sources", "src/driver/instance_verdict.cc"),
+            (probe, "libraries", "-l:libcrux_codegen.a"),
+            ("agni-panic-graph-tests", "libraries", "LLVM-23.so"),
+        ):
+            with self.subTest(target=target, field=field, value=value), self.assertRaises(ValueError):
+                graph = fixture()
+                graph[target][field].append(value)
+                gate.check_partition(graph, owners)
+        for target, field in (("crux_codegen", "dependencies"), (probe, "libraries")):
+            with self.subTest(missing=target), self.assertRaises(ValueError):
+                graph = fixture()
+                graph[target][field].clear()
+                gate.check_partition(graph, owners)
+        with self.assertRaisesRegex(ValueError, "must belong only"):
+            gate.check_partition(fixture(), {unit: [archive, "crux_frontend"]})
+        with self.assertRaisesRegex(ValueError, "empty partition"):
+            gate.check_partition(fixture(), {policy: ["agni_partition_policy"]})
+
     def test_native_link_boundary(self):
         unit = "src/link/archive.cc"
         archive = "agni_link"

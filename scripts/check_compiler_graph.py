@@ -295,6 +295,40 @@ def check_partition_policy(graph, owners):
     compare(archives, {target, "agni_base"}, "partition policy test linked libraries")
 
 
+def check_partition(graph, owners):
+    target = "agni_partition"
+    archive = graph.get(target)
+    require(archive and archive["type"] == "STATIC_LIBRARY", "missing partition archive")
+    units = {path for path in owners if path.startswith("src/partition/")}
+    units.discard("src/partition/cross_unit.cc")  # independent policy library
+    require(units, "empty partition implementation inventory")
+    compare(set(archive["sources"]), units, "partition sources")
+    for path in sorted(units):
+        require(owners[path] == [target], f"{path} must belong only to {target}")
+    require(target in graph["crux_codegen"]["dependencies"], "driver missing partition library")
+    frontend = closure(graph, "crux_frontend")
+    require(not frontend.intersection({target, "crux_codegen", "agni_link", "agni_fast_x64", "agni_llvm"}),
+            "frontend reaches partition, driver or backend")
+    compare(closure(graph, target), frontend | {target}, "partition dependencies")
+    probes = {
+        "agni-memo-template-tests": "memo_template_test.cc",
+        "agni-instance-origin-tests": "instance_origins_test.cc",
+        "agni-panic-graph-tests": "panic_graph_test.cc",
+        "agni-verdict-dependency-tests": "verdict_test.cc",
+    }
+    for probe, source in probes.items():
+        compare(closure(graph, probe), frontend | {target, probe}, f"{probe} dependencies")
+        compare(set(graph[probe]["sources"]), {f"tests/partition/{source}"}, f"{probe} sources")
+        libraries = {item.replace("\\", "/").strip('"').split("/")[-1].lower()
+                     for item in graph[probe]["libraries"]}
+        require(libraries.intersection({"agni_partition.lib", "libagni_partition.a"}),
+                f"{probe} missing partition archive")
+        for name in libraries:
+            require(not re.fullmatch(r"(?:-l:?)?(?:lib)?(?:llvm[\w.-]*|crux_codegen|agni_link|agni_fast_x64|"
+                                     r"agni_llvm|agni_veyl_\w+|agni_package)(?:\.(?:lib|a|so))?", name, re.I),
+                    f"{probe} links {name}")
+
+
 def check_native_link(graph, owners, rows):
     target = "agni_link"
     archive = graph.get(target)
@@ -478,6 +512,7 @@ def audit(build, config, src, tests, rows, windows):
     check_concurrency(graph, owners)
     check_fast_x64(graph, owners, rows)
     check_partition_policy(graph, owners)
+    check_partition(graph, owners)
     check_native_link(graph, owners, rows)
     check_llvm(graph, owners, rows)
     check_veyl(graph, owners, rows)
