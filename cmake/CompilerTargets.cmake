@@ -73,7 +73,7 @@ target_include_directories(agni_platform PUBLIC src)
 target_link_libraries(agni_platform PUBLIC Threads::Threads ${CMAKE_DL_LIBS})
 target_compile_features(agni_platform PUBLIC cxx_std_23)
 set_target_properties(agni_platform PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-target_compile_options(agni_platform PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+target_compile_options(agni_platform PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
 
 add_library(agni_diagnostic_options STATIC
   src/diagnostics/scan_report.cc src/diagnostics/semantic_options.cc)
