@@ -5,12 +5,12 @@
 
 #include "ir/type_storage.h"
 #include "language/capabilities.h"
+#include "model/declarations.h"
 #include "model/program.h"
 #include "model/storage_layout.h"
 #include "model/type.h"
 #include "model/type_facts.h"
 #include "sema/body/worker_context.h"
-
 namespace crux {
 
 // Trait-dependent facts of one distinct type, built from its parts' memoized
@@ -122,6 +122,17 @@ StorageLayout MemoizedLayout(const Program& program, const Type& type) {
         });
   }
   return *facts.layout;
+}
+
+// L2.1 (D633): the canonical anonymous tuple structure `t` names, else null.
+const Structure* TupleStructure(const Program& program, const Type& t) {
+  if (t.form != Type::Named || !program.structures || !t.params) {
+    return nullptr;
+  }
+  const auto found = program.structures->find(t.name.str());
+  return found != program.structures->end() && found->second->tuple
+             ? found->second
+             : nullptr;
 }
 
 }  // namespace crux

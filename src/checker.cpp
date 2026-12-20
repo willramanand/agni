@@ -760,14 +760,6 @@ const Structure* packed_record(const Program& program, const Type& t) {
                ? found->second
                : nullptr;
 }
-// L2.1 (D633): the canonical anonymous tuple structure `t` names, else null.
-const Structure* is_tuple(const Program& program, const Type& t) {
-    if (t.form != Type::Named || !program.structures || !t.params) {
-        return nullptr;
-    }
-    const auto found = program.structures->find(t.name.str());
-    return found != program.structures->end() && found->second->tuple ? found->second : nullptr;
-}
 std::string wide_decimal(Wide n) {
     if (n == 0) {
         return "0";
@@ -944,7 +936,7 @@ class Space {
   private:
     const Program& program;
     const Structure* structure(const Type& type) const {
-        if (const Structure* tuple = is_tuple(program, type)) {
+        if (const Structure* tuple = TupleStructure(program, type)) {
             return tuple;
         }
         if (type.form != Type::Named || !type.traits || type.traits->enumeration ||
@@ -4782,7 +4774,7 @@ static void validate_instantiated_borrow_result(const Program& program, Source& 
     }
     const bool allowed_shared_carrier =
         made.form == Type::SharedReference && made.element->form == Type::Named &&
-        made.element->ref_struct() && !is_tuple(program, *made.element);
+        made.element->ref_struct() && !TupleStructure(program, *made.element);
     if (references_borrowing(made) && !allowed_shared_carrier) {
         diagnostic_rules::fail(
             s, diagnostic_rules::nested_result, span,
@@ -6547,7 +6539,7 @@ class Checker {
             return;
         }
         case MatchPattern::Kind::Tuple: {
-            const Structure* tup = is_tuple(program, expected_type);
+            const Structure* tup = TupleStructure(program, expected_type);
             if (!tup) {
                 s.fail("E0102",
                        "tuple pattern requires a tuple value, found " + display_type(expected_type),
@@ -7370,7 +7362,7 @@ class Checker {
             check_value_match(e, repr, std::move(expected), statement_context);
             return;
         }
-        if (is_tuple(program, type) ||
+        if (TupleStructure(program, type) ||
             (type.form == Type::Named && (!type.traits || !type.traits->enumeration) &&
              (!d || !d->c_enum) && program.structures && program.structures->contains(type.name))) {
             check_struct_match(e, type, borrowed, std::move(expected), statement_context);
@@ -15117,7 +15109,7 @@ class Checker {
         const bool by_ref = pattern.allow_ref && st.type.reference();
         const Type& target = by_ref ? *st.type.element : st.type;
         if (pattern.tuple) {
-            const Structure* tup = is_tuple(program, target);
+            const Structure* tup = TupleStructure(program, target);
             if (!tup) {
                 s.fail("E0102",
                        "tuple destructuring requires a tuple value, found " + display_type(st.type),
@@ -19943,7 +19935,7 @@ class Checker {
         }
         case Expr::Initializer: {
             if (e->text == "$tuple") {
-                const Structure* want = expected ? is_tuple(program, *expected) : nullptr;
+                const Structure* want = expected ? TupleStructure(program, *expected) : nullptr;
                 if (want && want->fields.size() != e->args.size()) {
                     s.fail("E0102",
                            "tuple literal has " + std::to_string(e->args.size()) +
@@ -27916,7 +27908,7 @@ class Phases {
                         !is_deferred_param_ref_result(f) &&
                         !(f.result.form == Type::SharedReference &&
                           f.result.element->form == Type::Named && f.result.element->ref_struct() &&
-                          !is_tuple(program, *f.result.element))) {
+                          !TupleStructure(program, *f.result.element))) {
                         diagnostic_rules::fail(
                             *unit->source, diagnostic_rules::nested_result, f.span,
                             "only a top-level shared reference to a ref struct or ref enum can be "

@@ -16,6 +16,8 @@ TypeFacts& LookupTypeFacts(const Program& program, const Type& type,
 Caps TypeCapabilities(const Program& program, const Type& type);
 StorageLayout MemoizedLayout(const Program& program, const Type& type);
 
+struct Structure;
+const Structure* TupleStructure(const Program& program, const Type& type);
 }  // namespace crux
 
 #endif  // AGNI_SRC_SEMA_TYPES_FACTS_H_
