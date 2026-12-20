@@ -9,6 +9,39 @@ import unittest
 
 
 class FileRequest(unittest.TestCase):
+    def test_depfile_preserves_loaded_inputs(self):
+        with tempfile.TemporaryDirectory() as root:
+            directory = Path(root)
+            entry = directory / "main.agni"
+            helper = directory / "helper.agni"
+            asset = directory / "greeting.txt"
+            alias = directory / "alias.txt"
+            entry.write_text("module app; import helper; fn main(): i32 { return helper::size(); }",
+                             encoding="utf-8")
+            helper.write_text('module helper; pub fn size(): i32 { let s = '
+                              '@build::embed_text("greeting.txt"); return s.byte_len() as i32; }',
+                              encoding="utf-8")
+            asset.write_text("hello", encoding="utf-8")
+            os.link(helper, alias)
+            for cli in COMPILERS:
+                args = [cli, "check", entry, "--format", "json", "--emit-deps"]
+                env = dict(os.environ, AGNI_DAEMON="off")
+                depfile = directory / "ok.d"
+                depfile.write_bytes(b"other")
+                control = subprocess.run([*args, depfile], cwd=root, env=env, capture_output=True, timeout=30)
+                self.assertEqual(control.returncode, 0, control)
+                self.assertIn(b"greeting.txt", depfile.read_bytes())
+                for target in (helper, alias, asset):
+                    with self.subTest(compiler=cli, target=target):
+                        original = target.read_bytes()
+                        result = subprocess.run([*args, target], cwd=root, env=env,
+                                                capture_output=True, timeout=30)
+                        self.assertEqual(target.read_bytes(), original)
+                        self.assertEqual(result.returncode, 1, result)
+                        diagnostic, = json.loads(result.stdout)["diagnostics"]
+                        self.assertEqual((diagnostic["code"], diagnostic["message"]),
+                                         ("E0005", "depfile must not overwrite an input source"))
+
     def test_build_plan_diagnostics(self):
         cases = [
             (["--target", "missing"], "E0901", "unknown target profile 'missing'"),

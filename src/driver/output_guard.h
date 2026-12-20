@@ -34,6 +34,14 @@ class OutputGuard {
     std::optional<std::filesystem::path> weak;
   };
 
+  struct LoadedInput {
+    std::size_t unit;
+    // No index means the unit source. The root source is already in always_.
+    std::optional<std::size_t> embedded;
+    bool probed = false;
+    std::optional<FileIdentity> id = std::nullopt;
+  };
+
   void IndexRequiredInputs();
   static void Probe(GuardEntry& entry);
   bool MatchesLoadedInput(const std::filesystem::path& destination,
@@ -46,9 +54,7 @@ class OutputGuard {
   bool ready_ = false;
   bool sizes_ready_ = false;
   std::vector<GuardEntry> always_;
-  std::unordered_map<std::uintmax_t, std::vector<std::size_t>> units_by_size_;
-  std::vector<std::optional<FileIdentity>> unit_ids_;
-  std::vector<std::uint8_t> unit_probed_;
+  std::unordered_map<std::uintmax_t, std::vector<LoadedInput>> inputs_by_size_;
 };
 }  // namespace crux
 #endif  // AGNI_SRC_DRIVER_OUTPUT_GUARD_H_

@@ -93,37 +93,45 @@ bool OutputGuard::Protects(const fs::path& destination) {
       fs::is_regular_file(dest_status)
           ? std::optional<std::uintmax_t>{fs::file_size(destination, size_ec)}
           : std::nullopt;
-  if (!size || size_ec || program_.units.size() <= 1) {
+  if (!size || size_ec) {
     return false;
   }
 
   return MatchesLoadedInput(destination, dest_id, *size);
 }
+
 bool OutputGuard::MatchesLoadedInput(const fs::path& destination,
                                      const std::optional<FileIdentity>& dest_id,
                                      std::uintmax_t size) {
   if (!sizes_ready_) {
     sizes_ready_ = true;
-    unit_ids_.resize(program_.units.size());
-    unit_probed_.resize(program_.units.size(), 0);
-    for (std::size_t i = 1; i < program_.units.size(); ++i) {
-      units_by_size_[program_.units[i]->source->text.size()].push_back(i);
+    for (std::size_t i = 0; i < program_.units.size(); ++i) {
+      const auto& unit = *program_.units[i];
+      if (i != 0) {
+        inputs_by_size_[unit.source->text.size()].push_back({i, std::nullopt});
+      }
+      for (std::size_t j = 0; j < unit.embedded.size(); ++j) {
+        inputs_by_size_[unit.embedded[j].bytes.size()].push_back({i, j});
+      }
     }
   }
-  const auto bucket = units_by_size_.find(size);
-  if (bucket == units_by_size_.end()) {
+  const auto bucket = inputs_by_size_.find(size);
+  if (bucket == inputs_by_size_.end()) {
     return false;
   }
-  for (const std::size_t idx : bucket->second) {
-    if (!unit_probed_[idx]) {
-      unit_probed_[idx] = 1;
-      unit_ids_[idx] = GetFileIdentity(program_.units[idx]->source->path);
+  for (auto& input : bucket->second) {
+    const auto& unit = *program_.units[input.unit];
+    const auto& path = input.embedded ? unit.embedded[*input.embedded].path
+                                      : unit.source->path;
+    if (!input.probed) {
+      input.probed = true;
+      input.id = GetFileIdentity(path);
     }
-    if (dest_id && unit_ids_[idx]) {
-      if (*dest_id == *unit_ids_[idx]) {
+    if (dest_id && input.id) {
+      if (*dest_id == *input.id) {
         return true;
       }
-    } else if (SamePath(destination, program_.units[idx]->source->path)) {
+    } else if (SamePath(destination, path)) {
       return true;
     }
   }
