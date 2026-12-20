@@ -1,10 +1,12 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdio>
+#include <cstdlib>
 #include <exception>
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -16,6 +18,7 @@
 #include "model/traits.h"
 #include "model/type.h"
 #include "model/wide_constant.h"
+#include "platform/subprocess.h"
 #include "sema/check_program.h"
 #include "source/package_plan.h"
 #include "source/package_spelling.h"
@@ -517,6 +520,33 @@ void MergedDiagnosticsOnBothPaths() {
       root.diagnostics.size() == 2 && root.diagnostics[1].message == "stopped",
       "a diagnostic that stops the pass must reach the root source");
 }
+
+void OptionalTypeValueContracts(const char* self_path) {
+  crux::OptionalType empty;
+  static_assert(noexcept(empty.value()));
+  static_assert(noexcept(std::as_const(empty).value()));
+  crux::OptionalType present{Type{"i32"}};
+  Require(present.value() == Type{"i32"},
+          "OptionalType::value() must return the stored type");
+  present.value() = Type{"u64"};
+  Require(std::as_const(present).value() == Type{"u64"},
+          "const OptionalType::value() must observe mutations");
+  for (const char* flag : {"--expect-empty-optional-type-value",
+                           "--expect-empty-const-optional-type-value"}) {
+    const auto out = crux::CaptureProcess({self_path, flag});
+    Require(out.exit_code != 0,
+            "empty OptionalType::value() must abort with a non-zero exit code");
+    Require(out.err.find("OptionalType::value() on empty value") !=
+                std::string::npos,
+            "empty OptionalType::value() must report the fatal invariant");
+  }
+}
+
+void SuppressAbortDialogForProbe() {
+#ifdef _WIN32
+  _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
+#endif
+}
 }  // namespace
 
 void CheckBuiltinAnnotations();
@@ -524,7 +554,22 @@ void CheckParserContracts();
 void CheckPathSpans();
 void CheckDepthLimits();
 
-int main() {
+int main(int argc, char** argv) {
+  if (argc == 2) {
+    const std::string_view mode = argv[1];
+    if (mode == "--expect-empty-optional-type-value") {
+      SuppressAbortDialogForProbe();
+      crux::OptionalType empty;
+      (void)empty.value();
+      return 0;
+    }
+    if (mode == "--expect-empty-const-optional-type-value") {
+      SuppressAbortDialogForProbe();
+      const crux::OptionalType empty;
+      (void)empty.value();
+      return 0;
+    }
+  }
   try {
     CheckDepthLimits();
     CheckBuiltinAnnotations();
@@ -534,6 +579,7 @@ int main() {
     StorageCapabilities();
     PackageSpellingsFollowTheirPlan();
     MergedDiagnosticsOnBothPaths();
+    OptionalTypeValueContracts(argv[0]);
     std::puts("Type and compiler-storage tests passed.");
     return 0;
   } catch (const std::exception& error) {

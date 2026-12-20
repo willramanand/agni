@@ -5,6 +5,8 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -633,15 +635,21 @@ class OptionalType {
   Type&& operator*() && noexcept { return std::move(*ptr); }
   Type* operator->() noexcept { return ptr.get(); }
   const Type* operator->() const noexcept { return ptr.get(); }
-  Type& value() & {
+  Type& value() & noexcept {
     if (!ptr) {
-      throw std::bad_optional_access{};
+      std::fputs("internal error: OptionalType::value() on empty value\n",
+                 stderr);
+      std::fflush(stderr);
+      std::abort();
     }
     return *ptr;
   }
-  const Type& value() const& {
+  const Type& value() const& noexcept {
     if (!ptr) {
-      throw std::bad_optional_access{};
+      std::fputs("internal error: OptionalType::value() on empty value\n",
+                 stderr);
+      std::fflush(stderr);
+      std::abort();
     }
     return *ptr;
   }
