@@ -64,7 +64,7 @@
 #include "ir/data_layout.h"
 #include "link/vendor_notices.h"
 #include "lowering/api/emit.h"
-#include "lowering/ir.hpp"
+#include "lowering/api/error_traces.h"
 #include "model/body_summaries.h"
 #include "model/interface.h"
 #include "model/program.h"

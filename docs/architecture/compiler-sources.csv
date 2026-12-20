@@ -1017,3 +1017,5 @@ src/checker.cpp,src/sema/passes/deprecation.h,sema,src/sema/passes/deprecation.h
 src/checker.cpp,src/sema/passes/deprecation.cc,sema,src/sema/passes/deprecation.cc,6,all,crux_frontend,identify deprecated declarations and suppress or report W0937 at use sites
 src/hash.cpp,src/cache/key_file.cc,cache,src/cache/key_file.cc,7,all,agni_cache_key,persist local user cache key
 src/hash.hpp,src/cache/key_file.h,cache,src/cache/key_file.h,7,all,,cache key storage contract
+src/lowering/module.cpp,src/lowering/api/error_traces.cc,lowering,src/lowering/api/error_traces.cc,7,all,crux_frontend,share the emission trace setting with codegen workers
+src/lowering/ir.hpp,src/lowering/api/error_traces.h,lowering,src/lowering/api/error_traces.h,7,all,,scope the emission trace setting to a batch

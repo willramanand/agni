@@ -1,3 +1,4 @@
+#include "lowering/api/error_traces.h"
 #include "lowering/api/options.h"
 #include "lowering/backend.hpp"
 #include "model/annotation.h"
@@ -2410,7 +2411,7 @@ Value Backend::attempt(const Expr& e, const Addr& dest) {
 }
 
 void Backend::record_error_trace(uint32_t kind, size_t offset) {
-    if (!error_traces_enabled() || current_function_name.empty() || !source || fn.ended()) {
+    if (!ErrorTracesEnabled() || current_function_name.empty() || !source || fn.ended()) {
         return;
     }
     const auto [line, column] = source->position(offset);

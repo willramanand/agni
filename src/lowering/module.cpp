@@ -12,7 +12,6 @@
 #include "target.hpp"
 
 #include <algorithm>
-#include <atomic>
 #include <cctype>
 #include <functional>
 #include <optional>
@@ -79,7 +78,6 @@ Callee make_env_thunk_callee(const Callee& target, const std::string& name, cons
 }
 // G0.3 A3 (C5): appended to the symbol of an optional cross-unit copy (import_body).
 constexpr char copy_suffix[] = ".copy";
-std::atomic<bool> g_error_traces_enabled{false};
 // G0.3 A4: passes loop-hot / depth context from resolve() into import_body() on the active CGU
 // worker.
 thread_local bool tl_resolve_loop_hot = false;
@@ -100,13 +98,6 @@ struct ResolveContextGuard {
 };
 } // namespace
 
-bool error_traces_enabled() {
-    return g_error_traces_enabled.load(std::memory_order_relaxed);
-}
-
-void set_error_traces_enabled(bool enabled) {
-    g_error_traces_enabled.store(enabled, std::memory_order_relaxed);
-}
 std::string Backend::fn_pointer_thunk(const Type& pointer) {
     auto target = signature(fn_pointer_shape(pointer, "fnptr"));
     const std::string name = mangle_fn_thunk(

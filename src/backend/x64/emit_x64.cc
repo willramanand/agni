@@ -9,9 +9,9 @@
 
 #include "backend/x64/sink.h"
 #include "backend/x64/unsupported.h"
+#include "lowering/api/error_traces.h"
 #include "lowering/api/options.h"
 #include "lowering/builder.hpp"
-#include "lowering/ir.hpp"
 #include "lowering/sink.hpp"
 #include "model/program.h"
 #include "partition/partition.h"
@@ -37,7 +37,7 @@ bool FastX64Eligible(const TargetDescription& target, int opt_level,
       !options.fuzz_target.empty() || options.dll_export ||
       options.type_fault || options.width_fault || options.verify_fault ||
       options.fatal_fault || !options.abi_symbol.empty() ||
-      lowering::error_traces_enabled()) {
+      lowering::ErrorTracesEnabled()) {
     return false;
   }
   if (cgu.whole_program) {
