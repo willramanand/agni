@@ -44,6 +44,10 @@ auto ResolveResultBorrows(const Program& program, Source& sourceFile, Function& 
         return RecordStop(sourceFile, std::move(d));
     };
     resolve_receiver_view(sourceFile, program, f);
+    if (HasThreadBail())
+    {
+        return CurrentThreadBail();
+    }
     if (f.async_function && !f.result.contains_borrow() && f.borrow_from.empty())
     {
         // R9 step 5 (D1088): a call's operation carries the loans of every

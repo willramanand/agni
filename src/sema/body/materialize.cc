@@ -66,7 +66,9 @@ bool InstanceMaterializer::Try(Unit& unit,
   if (HasThreadBail()) {
     mat_failed = true;
   }
-  SetThreadBail(saved_bail);
+  if (CurrentThreadBail() != ThreadBailKind::kCancelled) {
+    SetThreadBail(saved_bail);
+  }
   bool emitted = false;
   for (size_t k = 0; k < program_.units.size(); ++k) {
     const auto* src = program_.units[k] ? program_.units[k]->source : nullptr;

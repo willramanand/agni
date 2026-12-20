@@ -273,6 +273,9 @@ void Checker::params_pack(E& e, const std::optional<Type>& expected) {
     temporary->span = literal->span;
     temporary->type = literal->type;
     temporary->symbol = symbols_.FreshId(temporary->span);
+    if (aborted() || temporary->symbol < 0) {
+        return;
+    }
     temporary->is_place = true;
     temporary->args.push_back(std::move(literal));
     e->args[0] = std::move(temporary);
@@ -308,6 +311,9 @@ void Checker::array_place(E& e) {
         temporary->span = e->span;
         temporary->type = e->type;
         temporary->symbol = symbols_.FreshId(temporary->span);
+        if (aborted() || temporary->symbol < 0) {
+            return;
+        }
         temporary->is_place = true;
         temporary->args.push_back(std::move(e));
         e = std::move(temporary);

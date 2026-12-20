@@ -56,6 +56,9 @@ Type Checker::bound_signature_type(const Type& want, const Type& self, Unit& own
                     transfer_proj = transfer_proj || b->transfer_bound;
                     reload_safe_proj = reload_safe_proj || b->reload_safe_bound;
                 }
+                if (aborted()) {
+                    return Type{};
+                }
             }
         }
         return projection_type(self, name, borrows, copies, plain_proj, share_proj,

@@ -81,6 +81,7 @@ static bool concrete_body(const Function& f) {
 }
 
 void check_editor_suspensions(Program& program) {
+    ClearThreadBail();
     if (program.async_polls.empty() || program.units.empty() ||
         program.units.front()->snapshot_hydrated) {
         return;
@@ -123,6 +124,9 @@ void check_editor_suspensions(Program& program) {
                 break;
             }
         }
+    }
+    if (CurrentThreadBail() != ThreadBailKind::kCancelled) {
+        ClearThreadBail();
     }
     (void)failed;
 }
@@ -207,6 +211,7 @@ bool transform_bodies_nonthrowing(Program& program, bool root_only, OriginCounte
     return true;
 }
 void async_transform(Program& program, bool root_only, OriginCounters counters) {
+    ClearThreadBail();
     bool ok = true;
     if (root_only || program.units.empty()) {
         ok = transform_bodies_nonthrowing(program, root_only, counters);
@@ -214,13 +219,20 @@ void async_transform(Program& program, bool root_only, OriginCounters counters) 
         with_merged_diagnostics(*program.units.front()->source, program.units,
                                 [&] { ok = transform_bodies_nonthrowing(program, false, counters); });
     }
+    if (CurrentThreadBail() != ThreadBailKind::kCancelled) {
+        ClearThreadBail();
+    }
     (void)ok;
 }
 void async_transform_instance(Program& program, Source& source, Function& f,
                               OriginCounters counters) {
+    ClearThreadBail();
     async_internal::Transform transform(program, source, f);
     transform.run(counters);
     if (transform.aborted()) {
+        if (CurrentThreadBail() != ThreadBailKind::kCancelled) {
+            ClearThreadBail();
+        }
         return;
     }
     std::set<const Structure*> open;
@@ -228,8 +240,14 @@ void async_transform_instance(Program& program, Source& source, Function& f,
     for (const auto& field : f.async_op->fields) {
         if (async_internal::frame_holds_self(field.type, *f.async_op, open, program)) {
             fail_recursive_async(source, f);
+            if (CurrentThreadBail() != ThreadBailKind::kCancelled) {
+                ClearThreadBail();
+            }
             return;
         }
+    }
+    if (CurrentThreadBail() != ThreadBailKind::kCancelled) {
+        ClearThreadBail();
     }
 }
 

@@ -192,6 +192,7 @@ class Phases {
     bool aborted_ = false;
   public:
     bool aborted() const noexcept { return aborted_ || recovery_.stopped(); }
+    SemaBailKind stopped_bail() const noexcept { return recovery_.stopped_bail(); }
     void propagate() { recovery_.Propagate(program); }
     Phases(Program& program, bool executable, CheckScope scope, SemanticOptions options,
            const PassReport* report)
@@ -486,7 +487,9 @@ void run_phases(Program& program, bool executable, CheckScope scope,
     }
     merge_diagnostics(root, root_start, starts);
     spell_item_paths(program, root, root_start);
-    if (CurrentThreadBail() != ThreadBailKind::kCancelled) {
+    if (phases.stopped_bail() == ThreadBailKind::kCancelled) {
+        RecordThreadCancelled();
+    } else if (CurrentThreadBail() != ThreadBailKind::kCancelled) {
         ClearThreadBail();
     }
     (void)stopped;

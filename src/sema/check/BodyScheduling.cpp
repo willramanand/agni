@@ -1167,8 +1167,11 @@ std::expected<void, SummaryStale> Checker::schedule_bodies(
     }
     associated_checks.CheckMarkers(program);
     if (HasThreadBail()) {
-        recovery.Stop(CurrentThreadBail());
-        ClearThreadBail();
+        const ThreadBailKind bail = CurrentThreadBail();
+        recovery.Stop(bail);
+        if (bail != ThreadBailKind::kCancelled) {
+            ClearThreadBail();
+        }
         return {};
     }
     struct ReplaySession {
@@ -1191,7 +1194,9 @@ std::expected<void, SummaryStale> Checker::schedule_bodies(
             const size_t unit_idx = summaries->current;
             auto action = replay->Apply(fx, unit_idx);
             if (HasThreadBail()) {
-                ClearThreadBail();
+                if (CurrentThreadBail() != ThreadBailKind::kCancelled) {
+                    ClearThreadBail();
+                }
                 return false;
             }
             if (auto* call = std::get_if<ReplayGenericCall>(&action)) {
@@ -1199,7 +1204,9 @@ std::expected<void, SummaryStale> Checker::schedule_bodies(
                     checkers[unit_idx]->replay_concrete_generic_call(
                         call->callee, std::move(call->args), call->use, call->callee->span);
                     if (checkers[unit_idx]->aborted()) {
-                        checkers[unit_idx]->clear_bail();
+                        if (checkers[unit_idx]->bail_kind() != ThreadBailKind::kCancelled) {
+                            checkers[unit_idx]->clear_bail();
+                        }
                         return false;
                     }
                 }
@@ -1212,7 +1219,9 @@ std::expected<void, SummaryStale> Checker::schedule_bodies(
                 auto& owner = *owner_.units[op->owner];
                 EnsureAsyncOperation(owner_, owner, *owner.source, *op->target);
                 if (HasThreadBail()) {
-                    ClearThreadBail();
+                    if (CurrentThreadBail() != ThreadBailKind::kCancelled) {
+                        ClearThreadBail();
+                    }
                     return false;
                 }
                 return true;
@@ -1282,8 +1291,11 @@ std::expected<void, SummaryStale> Checker::schedule_bodies(
             }
             CheckResultLayouts(program, unit, ActiveWorkerLayouts());
             if (HasThreadBail()) {
-                recovery.Stop(CurrentThreadBail());
-                ClearThreadBail();
+                const ThreadBailKind bail = CurrentThreadBail();
+                recovery.Stop(bail);
+                if (bail != ThreadBailKind::kCancelled) {
+                    ClearThreadBail();
+                }
                 return {};
             }
         }
@@ -1312,6 +1324,9 @@ std::expected<void, SummaryStale> Checker::schedule_bodies(
                 } else {
                     checkers[index]->run_serial_prefix(executable && index == 0);
                     if (checkers[index]->aborted()) {
+                        if (checkers[index]->bail_kind() != ThreadBailKind::kCancelled) {
+                            checkers[index]->clear_bail();
+                        }
                         prefix_captures[index].stopped = true;
                         any_prefix_stopped = true;
                     } else {
@@ -1524,8 +1539,11 @@ std::expected<void, SummaryStale> Checker::schedule_bodies(
                 }
                 CheckResultLayouts(program, unit, ActiveWorkerLayouts());
                 if (HasThreadBail()) {
-                    recovery.Stop(CurrentThreadBail());
-                    ClearThreadBail();
+                    const ThreadBailKind bail = CurrentThreadBail();
+                    recovery.Stop(bail);
+                    if (bail != ThreadBailKind::kCancelled) {
+                        ClearThreadBail();
+                    }
                     return {};
                 }
                 initial_base_symbol =
@@ -1554,8 +1572,11 @@ std::expected<void, SummaryStale> Checker::schedule_bodies(
     CheckDeferredBodyObligations(program, phase_units, default_conformance_uses,
                                  deferred_checks);
     if (HasThreadBail()) {
-        recovery.Stop(CurrentThreadBail());
-        ClearThreadBail();
+        const ThreadBailKind bail = CurrentThreadBail();
+        recovery.Stop(bail);
+        if (bail != ThreadBailKind::kCancelled) {
+            ClearThreadBail();
+        }
         return {};
     }
     return {};

@@ -223,14 +223,28 @@ auto RequirementMatcher::MatchesType(const Type& want, const Type& got, const Re
             }
             if (t.form == Type::Named && NeedsSubstitution(t))
             {
-                return substitute_instance_type(m_Program, t, map);
+                Type mapped = substitute_instance_type(m_Program, t, map);
+                if (HasThreadBail())
+                {
+                    bail = CurrentThreadBail();
+                }
+                return mapped;
             }
             if (t.element && t.form != Type::Named && !t.signature_leaf())
             {
                 auto element = map(*t.element);
+                if (bail != SemaBailKind::kNone)
+                {
+                    return Type{};
+                }
                 if (t.form == Type::Result)
                 {
-                    return Type::result(std::move(element), map(*t.error));
+                    auto error = map(*t.error);
+                    if (bail != SemaBailKind::kNone)
+                    {
+                        return Type{};
+                    }
+                    return Type::result(std::move(element), std::move(error));
                 }
                 if (t.form == Type::Array)
                 {
@@ -240,7 +254,16 @@ auto RequirementMatcher::MatchesType(const Type& want, const Type& got, const Re
             }
             return t;
         };
-        return map(parametric) == got;
+        const Type mapped = map(parametric);
+        if (bail != SemaBailKind::kNone || HasThreadBail())
+        {
+            if (bail == SemaBailKind::kNone)
+            {
+                bail = CurrentThreadBail();
+            }
+            return false;
+        }
+        return mapped == got;
     }
     if (want.form == Type::Named)
     {

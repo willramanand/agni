@@ -490,6 +490,9 @@ Type ResolveTypeShape(Program& program, Unit& unit, const Type& type, Span span,
               transfer_proj = transfer_proj || b->transfer_bound;
               reload_safe_proj = reload_safe_proj || b->reload_safe_bound;
             }
+            if (HasThreadBail()) {
+              return Type{};
+            }
           }
         }
         if (!declared && name.ends_with(".Op")) {

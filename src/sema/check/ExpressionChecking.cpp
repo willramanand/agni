@@ -578,6 +578,9 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
                 temporary->span = e->args[0]->span;
                 temporary->type = e->args[0]->type;
                 temporary->symbol = symbols_.FreshId(temporary->span);
+                if (aborted() || temporary->symbol < 0) {
+                    return;
+                }
                 temporary->is_place = true;
                 temporary->args.push_back(std::move(e->args[0]));
                 e->args[0] = std::move(temporary);
@@ -2751,6 +2754,9 @@ void Checker::member_of_checked_base(E& e) {
         temporary->span = e->args[0]->span;
         temporary->type = e->args[0]->type;
         temporary->symbol = symbols_.FreshId(temporary->span);
+        if (aborted() || temporary->symbol < 0) {
+            return;
+        }
         temporary->is_place = true;
         temporary->args.push_back(std::move(e->args[0]));
         e->args[0] = std::move(temporary);

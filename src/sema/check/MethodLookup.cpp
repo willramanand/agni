@@ -785,6 +785,9 @@ void Checker::dereference_one(E& e) {
         temporary->span = e->span;
         temporary->type = e->type;
         temporary->symbol = symbols_.FreshId(temporary->span);
+        if (aborted() || temporary->symbol < 0) {
+            return;
+        }
         temporary->is_place = temporary->mutable_place = true;
         temporary->args.push_back(std::move(e));
         e = std::move(temporary);

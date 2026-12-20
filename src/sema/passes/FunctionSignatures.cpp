@@ -255,6 +255,11 @@ void ResolveFunctionSignatures(Program& program, Unit& unit, DeclarationRecovery
             if (fp->async_function && prepareOperations)
             {
                 EnsureAsyncOperation(program, unit, *unit.source, *fp);
+                if (HasThreadBail())
+                {
+                    recovery.Stop(CurrentThreadBail());
+                    return;
+                }
             }
         }
     }
