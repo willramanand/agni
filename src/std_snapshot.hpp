@@ -34,8 +34,6 @@
 #include "platform/file_stat.h"
 #include "source/source_file.h"
 #include "source/span.h"
-#include "syntax/layout.h"
-#include "syntax/token.h"
 #include "target.hpp"
 
 #include <cstddef>
@@ -418,8 +416,6 @@ Program load_program_with_pkg_snapshots(
     bool decl_only_std = false, std::string_view root_pkg_label_override = {});
 
 // Internal frontend hooks for declaration-only loading.
-Module parse_decl_only(Source& source, const std::vector<Token>& tokens,
-                       SyntaxLayout* layout = nullptr);
 Program load_program_decl_only_std(Source& entry, Module module, const std::filesystem::path& root,
                                    const SourcePlan* source_plan, const BuildConfig& build,
                                    const BodySkips* skips = nullptr,

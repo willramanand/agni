@@ -49,7 +49,7 @@ driver = "driver/exports driver/link analysis backend backend/llvm backend/x64 b
 "hash.cpp" = { "platform/environment.h" = "Move user configuration into cache setup", "platform/files.h" = "Separate persistent cache key storage from hashing" }
 "crash.cpp" = { "progress.hpp" = "Inject the reporting sink" }
 "lowering/ir.cpp" = { "lowering/backend.hpp" = "Separate shared IR contracts from the lowering context" }
-"parser.cpp" = { "platform/environment.h" = "Pass parser options with the syntax request", "stack.hpp" = "Separate recursion limits from worker scheduling", "std_snapshot.hpp" = "Move restoration into the loader" }
+"parser.cpp" = { "platform/environment.h" = "Pass parser options with the syntax request", "stack.hpp" = "Separate recursion limits from worker scheduling" }
 "modules.cpp" = { "daemon_cache.hpp" = "Inject source provider", "progress.hpp" = "Pass reporting sink", "stage_timer.hpp" = "Supply timing observer", "std_snapshot.hpp" = "Separate snapshot reuse from module resolution", "sema/check_program.h" = "Move semantic admission out of module discovery" }
 "body_result.hpp" = { "platform/environment.h" = "Pass analysis options through the checking session", "summary.hpp" = "Extract surface dependency facts" }
 "borrowing.cpp" = { "platform/environment.h" = "Pass engine selection through borrow options", "progress.hpp" = "Supply reporting observer", "summary.hpp" = "Separate borrow facts from storage", "work_counts.hpp" = "Inject counters" }
@@ -71,6 +71,6 @@ driver = "driver/exports driver/link analysis backend backend/llvm backend/x64 b
 "summary.cpp" = { "syntax/parser.h" = "Move lazy body parsing to the frontend" }
 "summary.hpp" = { "modules/body_skips.h" = "Move body skip planning to the loader" }
 "noop.hpp" = { "modules/source_plan.h" = "Pass immutable package identities to the no-op check" }
-"std_snapshot.hpp" = { "modules/body_skips.h" = "Store snapshot input records independently of the loader", "modules/source_plan.h" = "Store snapshot input records independently of the loader", "syntax/layout.h" = "Separate parsed tokens from persisted snapshot facts", "syntax/token.h" = "Separate parsed tokens from persisted snapshot facts" }
+"std_snapshot.hpp" = { "modules/body_skips.h" = "Store snapshot input records independently of the loader", "modules/source_plan.h" = "Store snapshot input records independently of the loader" }
 "ast_codec.cpp" = { "syntax/lexer.h" = "Restore parsed syntax in the loader", "syntax/parser.h" = "Restore parsed syntax in the loader" }
 "codegen/panic_gate.cpp" = { "lowering/api/emit.h" = "Move panic IR generation into the emission driver", "lowering/api/options.h" = "Move panic IR generation into the emission driver" }

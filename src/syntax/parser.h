@@ -19,6 +19,9 @@ struct SyntaxLayout;
 struct Function;
 Module parse(Source& source, const std::vector<Token>& tokens,
              SyntaxLayout* layout = nullptr);
+// Parse declarations and retain body spans for eligible free functions.
+Module parse_decl_only(Source& source, const std::vector<Token>& tokens,
+                       SyntaxLayout* layout = nullptr);
 // HX1.4 (L627): makes a counting `a..=b` loop stop at `b` without stepping past
 // it (`b` = the type's max overflowed the step). `loop` = `for (; c <= e; c +=
 // 1)`; it becomes `for (; flag && c <= e; if (c < e) { c += 1; } else { flag =

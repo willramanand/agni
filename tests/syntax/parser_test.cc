@@ -16,7 +16,6 @@
 #include "source/source_file.h"
 #include "source/span.h"
 #include "stack.hpp"
-#include "std_snapshot.hpp"
 #include "syntax/layout.h"
 #include "syntax/lexer.h"
 #include "syntax/token.h"

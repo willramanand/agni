@@ -19,7 +19,6 @@
 #include "source/source_limits.h"
 #include "source/span.h"
 #include "stack.hpp"
-#include "std_snapshot.hpp"
 #include "syntax/identifier.h"
 #include "syntax/layout.h"
 #include "syntax/lexer.h"
