@@ -27,7 +27,7 @@ struct BodyMergeStats {
     BodyTelemetry telemetry{};
 };
 
-BodyMergeStats merge_body_results(Program& program, std::vector<BodyResult>& results,
+BodyMergeStats MergeBodyResults(Program& program, std::vector<BodyResult>& results,
                    const std::function<void(const BodyResult&, const DeferredInstanceRequest&)>&
                        on_unique_instance = {},
                    const std::function<void(const BodyResult&)>& on_unit_effects = {});

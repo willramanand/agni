@@ -54,7 +54,7 @@ BuiltFixture make_program() {
     unit->source = unit->storage.get();
     unit->module.name = "u" + std::to_string(ui);
     if (ui == 1) {
-      unit->snapshot_hydrated = true;  // must be skipped by plan_body_tasks
+      unit->snapshot_hydrated = true;  // must be skipped by PlanBodyTasks
     }
     for (size_t fi = 0; fi < 5; ++fi) {
       Function fn;
@@ -144,13 +144,13 @@ void run_parity_check(size_t jobs, std::string& out_serialized) {
 
   // A diagnostic can stop the serial prefix before any unit is ready for
   // workers.
-  require(plan_body_tasks(fix.program, {}, 1000, 64, true).empty(),
+  require(PlanBodyTasks(fix.program, {}, 1000, 64, true).empty(),
           "an empty active batch must not schedule uninitialized units");
 
-  // Reverse unit order deliberately passed in to verify plan_body_tasks
+  // Reverse unit order deliberately passed in to verify PlanBodyTasks
   // normalizes it.
   std::vector<BodyTaskKey> keys =
-      plan_body_tasks(fix.program, {3, 2, 1, 0}, 1000, 64, true);
+      PlanBodyTasks(fix.program, {3, 2, 1, 0}, 1000, 64, true);
 
   require(!keys.empty(), "expected planned body tasks");
   for (size_t i = 0; i < keys.size(); ++i) {
@@ -169,7 +169,7 @@ void run_parity_check(size_t jobs, std::string& out_serialized) {
   std::vector<std::string> merged_effects;
   std::vector<BodyResult> raw_results;
 
-  BodyMergeStats stats = run_parallel_body_checks(
+  BodyMergeStats stats = RunParallelBodyChecks(
       fix.program, keys, ReadBodyWorkerPolicy(jobs),
       [&](BodyResult& br) {
         // Reversed sleep jitter so later tasks often finish earlier under
@@ -179,8 +179,8 @@ void run_parity_check(size_t jobs, std::string& out_serialized) {
         if (jobs > 1 && delay_ms > 0) {
           std::this_thread::sleep_for(std::chrono::milliseconds(delay_ms));
         }
-        const int32_t s0 = br.alloc_symbol();
-        const int32_t s1 = br.alloc_symbol();
+        const int32_t s0 = br.AllocSymbol();
+        const int32_t s1 = br.AllocSymbol();
         require(s0 == br.key.base_symbol && s1 == br.key.base_symbol + 1,
                 "unexpected local symbol assignment");
         require(!br.symbol_budget_exhausted,
@@ -190,7 +190,7 @@ void run_parity_check(size_t jobs, std::string& out_serialized) {
         br.telemetry.borrow_runs = 1;
         br.telemetry.borrow_work = 10 + br.key.unit_index + br.key.decl_index;
 
-        br.record_diagnostic(Diagnostic{
+        br.RecordDiagnostic(Diagnostic{
             "E0301",
             "diag_" + std::to_string(br.key.unit_index) + "_" +
                 std::to_string(br.key.decl_index) + "_" +
@@ -199,7 +199,7 @@ void run_parity_check(size_t jobs, std::string& out_serialized) {
             {},
         });
         if (br.key.decl_index % 2 == 0) {
-          br.record_warning(Diagnostic{"W0001", "warn", Span{0, 1}, {}});
+          br.RecordWarning(Diagnostic{"W0001", "warn", Span{0, 1}, {}});
         }
 
         // Intentional canonical instance collision across workers (dedup winner
@@ -209,7 +209,7 @@ void run_parity_check(size_t jobs, std::string& out_serialized) {
         req.canonical_key =
             "Res<shared_" +
             std::to_string((br.key.unit_index + br.key.decl_index) % 3) + ">";
-        br.record_instance(std::move(req));
+        br.RecordInstance(std::move(req));
 
         auto env = std::make_unique<Structure>();
         env->name = "Closure_" + std::to_string(br.key.unit_index) + "_" +
@@ -221,7 +221,7 @@ void run_parity_check(size_t jobs, std::string& out_serialized) {
         loans.borrow_work = br.telemetry.borrow_work;
         br.loans = std::move(loans);
 
-        br.record_effect(RecordedEffect{
+        br.RecordEffect(RecordedEffect{
             SummaryEffect::kTuple,
             "u" + std::to_string(br.key.unit_index),
             "m" + std::to_string(br.key.decl_index),
@@ -260,23 +260,23 @@ static int RunProbe() {
   // cleanly.
   {
     BodyResult r;
-    r.reset_for(BodyTaskKey{0, 0, false, 500, 2});
-    require(r.alloc_symbol() == 500, "first alloc mismatch");
-    require(r.alloc_symbol() == 501, "second alloc mismatch");
+    r.ResetFor(BodyTaskKey{0, 0, false, 500, 2});
+    require(r.AllocSymbol() == 500, "first alloc mismatch");
+    require(r.AllocSymbol() == 501, "second alloc mismatch");
     require(!r.symbol_budget_exhausted, "premature overflow");
-    require(r.alloc_symbol() == -1, "overflow did not clamp");
+    require(r.AllocSymbol() == -1, "overflow did not clamp");
     require(r.symbol_budget_exhausted, "overflow flag not set");
 
     BodyResult hi;
-    hi.reset_for(BodyTaskKey{0, 0, false, INT32_MAX - 1, 1000});
-    require(hi.alloc_symbol() == INT32_MAX - 1, "INT32_MAX-1 alloc failed");
+    hi.ResetFor(BodyTaskKey{0, 0, false, INT32_MAX - 1, 1000});
+    require(hi.AllocSymbol() == INT32_MAX - 1, "INT32_MAX-1 alloc failed");
     require(!hi.symbol_budget_exhausted, "premature overflow near INT32_MAX");
-    require(hi.alloc_symbol() == -1, "INT32_MAX cap did not stop safely");
+    require(hi.AllocSymbol() == -1, "INT32_MAX cap did not stop safely");
     require(hi.symbol_budget_exhausted, "INT32_MAX overflow flag not set");
 
     BodyResult neg;
-    neg.reset_for(BodyTaskKey{0, 0, false, -5, 10});
-    require(neg.alloc_symbol() == -1 && neg.symbol_budget_exhausted,
+    neg.ResetFor(BodyTaskKey{0, 0, false, -5, 10});
+    require(neg.AllocSymbol() == -1 && neg.symbol_budget_exhausted,
             "negative base must fail");
   }
 
@@ -285,13 +285,13 @@ static int RunProbe() {
   {
     BuiltFixture tight_fix = make_program();
     const auto shrunk =
-        plan_body_tasks(tight_fix.program, {0}, INT32_MAX - 10, 64, false);
+        PlanBodyTasks(tight_fix.program, {0}, INT32_MAX - 10, 64, false);
     require(shrunk.size() == 4, "tight range must not silently drop tasks");
     require(shrunk[0].symbol_stride == 2,
             "expected dynamically shrunk stride=2");
     bool bad_arg = false;
     try {
-      (void)plan_body_tasks(tight_fix.program, {0}, -1, 64, false);
+      (void)PlanBodyTasks(tight_fix.program, {0}, -1, 64, false);
     } catch (const std::invalid_argument&) {
       bad_arg = true;
     }
@@ -331,10 +331,10 @@ static int RunProbe() {
       "request worker selection changed after the environment was restored");
   BuiltFixture err_fix = make_program();
   std::vector<BodyTaskKey> err_keys =
-      plan_body_tasks(err_fix.program, {0}, 100, 16, false);
+      PlanBodyTasks(err_fix.program, {0}, 100, 16, false);
   bool caught_runtime = false;
   try {
-    (void)run_parallel_body_checks(err_fix.program, err_keys,
+    (void)RunParallelBodyChecks(err_fix.program, err_keys,
                                    ReadBodyWorkerPolicy(4), [](BodyResult& br) {
                                      if (br.key.decl_index == 2) {
                                        throw std::runtime_error("boom_l4_10");

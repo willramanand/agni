@@ -24,7 +24,7 @@
 namespace crux {
 
 namespace {
-void sort_body_results(std::vector<BodyResult>& results) {
+void SortBodyResults(std::vector<BodyResult>& results) {
     std::stable_sort(results.begin(), results.end(),
                      [](const BodyResult& a, const BodyResult& b) { return a.key < b.key; });
     for (auto& r : results) {
@@ -37,16 +37,16 @@ void sort_body_results(std::vector<BodyResult>& results) {
     }
 }
 
-std::string canonical_instance_request_id(const DeferredInstanceRequest& req) {
+std::string CanonicalInstanceRequestId(const DeferredInstanceRequest& req) {
     return std::to_string(static_cast<unsigned>(req.kind)) + ":" + req.canonical_key;
 }
 }  // namespace
 
-BodyMergeStats merge_body_results(Program& program, std::vector<BodyResult>& results,
+BodyMergeStats MergeBodyResults(Program& program, std::vector<BodyResult>& results,
                    const std::function<void(const BodyResult&, const DeferredInstanceRequest&)>&
                        on_unique_instance,
                    const std::function<void(const BodyResult&)>& on_unit_effects) {
-    sort_body_results(results);
+    SortBodyResults(results);
 
     uint64_t next_diag_seq = 0;
     uint64_t next_warn_seq = 0;
@@ -113,7 +113,7 @@ BodyMergeStats merge_body_results(Program& program, std::vector<BodyResult>& res
         }
 
         for (const auto& req : r.instance_requests) {
-            const std::string dedup_id = canonical_instance_request_id(req);
+            const std::string dedup_id = CanonicalInstanceRequestId(req);
             if (!seen_instances.insert(dedup_id).second) {
                 ++stats.duplicate_instances_deduped;
                 continue;

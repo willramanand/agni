@@ -25,7 +25,7 @@ struct Program;
 // Each body-check worker operates strictly on its own pre-allocated `BodyResult` slot,
 // accumulating diagnostics, warnings, local symbol allocations, L4.2 effects, L4.4 surface
 // dependencies, and canonical instance/poll/check requests without mutating shared `Program`
-// or `Source` containers concurrently. After the frontend worker pool joins, `merge_body_results`
+// or `Source` containers concurrently. After the frontend worker pool joins, `MergeBodyResults`
 // commits all outputs in fixed `(unit_index, is_synthesized, decl_index)` order so diagnostics,
 // instance deduplication, symbols, and effect logs remain byte-identical across `--jobs 1` and
 // `--jobs N`.
@@ -34,7 +34,7 @@ struct Program;
 // each task into its disjoint pre-allocated `BodyResult` slot, rethrowing any non-`Stop` failure in
 // task order, and merging deterministically in `(unit_index, is_synthesized, decl_index)` order.
 template <typename TaskFn>
-BodyMergeStats run_parallel_body_checks(
+BodyMergeStats RunParallelBodyChecks(
     Program& program, const std::vector<BodyTaskKey>& keys, BodyWorkerPolicy policy,
     TaskFn&& run_one,
     std::vector<BodyResult>* out_results = nullptr,
@@ -43,7 +43,7 @@ BodyMergeStats run_parallel_body_checks(
     const std::function<void(const BodyResult&)>& on_unit_effects = {}) {
     std::vector<BodyResult> local_results(keys.size());
     for (size_t i = 0; i < keys.size(); ++i) {
-        local_results[i].reset_for(keys[i]);
+        local_results[i].ResetFor(keys[i]);
     }
 
     const size_t workers = policy.Workers(keys.size());
@@ -64,7 +64,7 @@ BodyMergeStats run_parallel_body_checks(
     }
 
     BodyMergeStats stats =
-        merge_body_results(program, local_results, on_unique_instance, on_unit_effects);
+        MergeBodyResults(program, local_results, on_unique_instance, on_unit_effects);
     if (out_results) {
         *out_results = std::move(local_results);
     }

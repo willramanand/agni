@@ -5510,7 +5510,7 @@ class Checker {
     // module can never wrap them (a module of at most source_size_limit() bytes stays far below).
     int fresh_id(Span span) {
         if (auto* ctx = active_body_ctx; ctx && ctx->result) {
-            const int32_t id = ctx->result->alloc_symbol();
+            const int32_t id = ctx->result->AllocSymbol();
             if (id < 0 || ctx->result->symbol_budget_exhausted) {
                 DeferNonInstanceTask();
             }
@@ -25144,7 +25144,7 @@ class Checker {
             out.defer_non_instance = ctx.defer_non_instance;
             out.miss_request = std::move(ctx.miss_request);
             if (out.miss_request) {
-                br.record_instance(*out.miss_request);
+                br.RecordInstance(*out.miss_request);
             }
             return out;
         } catch (const Stop&) {
@@ -25199,10 +25199,10 @@ class Checker {
         out.diag_count = worker_source.diagnostics.size();
         out.warn_count = worker_source.warnings.size();
         for (auto& d : worker_source.diagnostics) {
-            br.record_diagnostic(std::move(d));
+            br.RecordDiagnostic(std::move(d));
         }
         for (auto& w : worker_source.warnings) {
-            br.record_warning(std::move(w));
+            br.RecordWarning(std::move(w));
         }
         return out;
     }
@@ -31379,7 +31379,7 @@ class Phases {
         std::vector<BodyTaskKey> planned_tasks;
         size_t planned_workers = 1;
         if (allow_parallel) {
-            planned_tasks = plan_body_tasks(program, order, 1, 1 << 16, true);
+            planned_tasks = PlanBodyTasks(program, order, 1, 1 << 16, true);
             planned_workers = body_policy.Workers(planned_tasks.size());
         }
         if (planned_workers <= 1) {
@@ -31433,7 +31433,7 @@ class Phases {
                     }
                 }
                 std::vector<BodyTaskKey> keys =
-                    plan_body_tasks(program, active_units, initial_base_symbol, 1 << 16, true);
+                    PlanBodyTasks(program, active_units, initial_base_symbol, 1 << 16, true);
                 std::vector<WorkerOutcome> outcomes(keys.size());
                 std::vector<BodyResult> committed_results(keys.size());
 
@@ -31454,7 +31454,7 @@ class Phases {
                     }
                     WaveDiagnostics diagnostics(program);
                     std::vector<BodyResult> wave_results;
-                    const BodyMergeStats mstats = run_parallel_body_checks(
+                    const BodyMergeStats mstats = RunParallelBodyChecks(
                         program, wave_keys, body_policy,
                         [&](BodyResult& br) {
                             const size_t slot = slot_of(br.key);
@@ -31466,7 +31466,7 @@ class Phases {
                     stats_accum.unique_instances += mstats.unique_instances_committed;
                     stats_accum.deduped_instances += mstats.duplicate_instances_deduped;
 
-                    // Detach diagnostics/warnings merged by run_parallel_body_checks per slot so
+                    // Detach diagnostics/warnings merged by RunParallelBodyChecks per slot so
                     // Step 3 adopts diagnostics in exact topological `order` + `decl_index`.
                     for (size_t wi = 0; wi < wave_results.size(); ++wi) {
                         const size_t slot = slot_of(wave_results[wi].key);

@@ -56,7 +56,7 @@ struct BodyResult {
     std::vector<SurfaceDependency> surface_deps;
     BodyTelemetry telemetry{};
 
-    void reset_for(const BodyTaskKey& task_key) {
+    void ResetFor(const BodyTaskKey& task_key) {
         key = task_key;
         next_local_symbol = task_key.base_symbol;
         symbol_budget_exhausted = false;
@@ -75,7 +75,7 @@ struct BodyResult {
         telemetry = {};
     }
 
-    int32_t alloc_symbol() noexcept {
+    int32_t AllocSymbol() noexcept {
         if (key.base_symbol < 0 || key.symbol_stride <= 0 || next_local_symbol < 0) {
             symbol_budget_exhausted = true;
             return -1;
@@ -90,22 +90,22 @@ struct BodyResult {
         return next_local_symbol++;
     }
 
-    void record_diagnostic(Diagnostic diagnostic) {
+    void RecordDiagnostic(Diagnostic diagnostic) {
         diagnostic.sequence = diagnostics.size() + 1;
         diagnostics.push_back(std::move(diagnostic));
     }
 
-    void record_warning(Diagnostic warning) {
+    void RecordWarning(Diagnostic warning) {
         warning.sequence = warnings.size() + 1;
         warnings.push_back(std::move(warning));
     }
 
-    void record_instance(DeferredInstanceRequest req) {
+    void RecordInstance(DeferredInstanceRequest req) {
         ++telemetry.instances_requested;
         instance_requests.push_back(std::move(req));
     }
 
-    void record_effect(RecordedEffect effect) {
+    void RecordEffect(RecordedEffect effect) {
         effects.push_back(std::move(effect));
     }
 };

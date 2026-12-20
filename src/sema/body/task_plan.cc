@@ -13,7 +13,7 @@ namespace crux {
 
 // Assigns non-overlapping local symbol intervals `[base_symbol, base_symbol + stride)` in fixed
 // `(unit_index, is_synthesized, decl_index)` order for all eligible functions in `unit_order`.
-std::vector<BodyTaskKey> plan_body_tasks(const Program& program,
+std::vector<BodyTaskKey> PlanBodyTasks(const Program& program,
                                                 const std::vector<size_t>& unit_order,
                                                 int32_t initial_base_symbol,
                                                 int32_t symbol_stride,
