@@ -13,12 +13,12 @@
 #include <utility>
 #include <vector>
 
+#include "abi/CallingConvention.hpp"
 #include "language/capabilities.h"
 #include "language/lang_items.h"
 #include "model/traits.h"
 #include "model/type_name.h"
 #include "source/span.h"
-#include "target.hpp"
 
 namespace crux {
 

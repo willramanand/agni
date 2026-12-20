@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "abi/CallingConvention.hpp"
 #include "language/builtin_roles.h"
 #include "model/annotation.h"
 #include "model/ast.h"
@@ -17,7 +18,6 @@
 #include "model/store_plan.h"
 #include "model/type.h"
 #include "source/span.h"
-#include "target.hpp"
 
 namespace crux {
 

@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "abi/CallingConvention.hpp"
 #include "ir/data_layout.h"
 #include "ir/record_layout.h"
 #include "model/function.h"
@@ -20,7 +21,6 @@
 #include "source/package_spelling.h"
 #include "support/fingerprint.h"
 #include "support/tool_name.h"
-#include "target.hpp"
 
 namespace crux {
 namespace {
