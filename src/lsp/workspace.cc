@@ -26,7 +26,7 @@
 #include "model/Module.hpp"
 #include "modules/Load.hpp"
 #include "platform/Files.hpp"
-#include "sema/check_program.h"
+#include "sema/CheckProgram.hpp"
 #include "source/PackageSpelling.hpp"
 #include "source/SourceLimits.hpp"
 #include "source/Span.hpp"

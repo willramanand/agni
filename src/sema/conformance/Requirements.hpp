@@ -6,8 +6,8 @@
 #include <utility>
 
 #include "model/Type.hpp"
-#include "sema/passes/declaration_recovery.h"
-#include "sema/passes/signatures.h"
+#include "sema/passes/DeclarationRecovery.hpp"
+#include "sema/passes/Signatures.hpp"
 #include "source/Span.hpp"
 
 namespace Agni

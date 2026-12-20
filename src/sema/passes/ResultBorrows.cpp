@@ -15,8 +15,8 @@
 #include "model/Program.hpp"
 #include "model/StorePlan.hpp"
 #include "model/Type.hpp"
-#include "sema/body/borrowed_results.h"
-#include "sema/receiver_view.h"
+#include "sema/body/BorrowedResults.hpp"
+#include "sema/ReceiverView.hpp"
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"
 

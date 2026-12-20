@@ -10,7 +10,7 @@
 #include "model/Program.hpp"
 #include "modules/Load.hpp"
 #include "platform/Files.hpp"
-#include "sema/check_program.h"
+#include "sema/CheckProgram.hpp"
 #include "source/SourceFile.hpp"
 #include "stack.hpp"
 #include "syntax/Lexer.hpp"

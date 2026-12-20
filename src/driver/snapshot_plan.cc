@@ -45,7 +45,7 @@
 #include "platform/Environment.hpp"
 #include "platform/Files.hpp"
 #include "progress.hpp"
-#include "sema/check_program.h"
+#include "sema/CheckProgram.hpp"
 #include "source/PackagePlan.hpp"
 #include "source/ShippedStd.hpp"
 #include "source/SourceFile.hpp"

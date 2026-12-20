@@ -4,7 +4,7 @@
 #include <iostream>
 #include <string>
 
-#include "checked_module.h"
+#include "CheckedModule.hpp"
 #include "model/Declarations.hpp"
 #include "model/Function.hpp"
 #include "model/Module.hpp"

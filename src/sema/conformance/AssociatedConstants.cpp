@@ -15,8 +15,8 @@
 #include "model/Unit.hpp"
 #include "sema/conformance/Requirements.hpp"
 #include "sema/conformance/Rules.hpp"
-#include "sema/passes/declaration_recovery.h"
-#include "sema/types/resolve.h"
+#include "sema/passes/DeclarationRecovery.hpp"
+#include "sema/types/Resolve.hpp"
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"
 

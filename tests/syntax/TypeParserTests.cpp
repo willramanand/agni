@@ -16,7 +16,7 @@
 #include "model/Type.hpp"
 #include "model/WideConstant.hpp"
 #include "platform/Subprocess.hpp"
-#include "sema/check_program.h"
+#include "sema/CheckProgram.hpp"
 #include "source/PackagePlan.hpp"
 #include "source/PackageSpelling.hpp"
 #include "source/SourceFile.hpp"

@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-#include "checked_module.h"
+#include "CheckedModule.hpp"
 #include "diagnostics/Recovery.hpp"
 #include "model/Declarations.hpp"
 #include "model/Function.hpp"
@@ -16,9 +16,9 @@
 #include "model/Type.hpp"
 #include "model/Unit.hpp"
 #include "sema/body/AsyncOperations.hpp"
-#include "sema/body/worker_context.h"
+#include "sema/body/WorkerContext.hpp"
 #include "sema/conformance/AssociatedConstants.hpp"
-#include "sema/generics/type_parameters.h"
+#include "sema/generics/TypeParameters.hpp"
 #include "source/SourceFile.hpp"
 
 namespace Agni

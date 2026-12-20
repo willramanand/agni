@@ -15,8 +15,8 @@
 #include "model/TypeEncoding.hpp"
 #include "model/WideConstant.hpp"
 #include "partition/instantiator.h"
-#include "sema/reflection.h"
-#include "sema/substitution.h"
+#include "sema/Reflection.hpp"
+#include "sema/Substitution.hpp"
 #include "source/Span.hpp"
 
 namespace Agni {

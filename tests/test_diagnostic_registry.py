@@ -201,7 +201,7 @@ class Registry(unittest.TestCase):
             root = Path(raw)
             for name in ("borrow/check_borrows.cc", "borrow/Results.hpp", "syntax/Parser.cpp",
                          "checker.cpp", "sema/check_program.cc", "other/checker.cc",
-                         "sema/passes/signatures.cc", "syntax/Declarations.cpp", "borrow/impl/loan.h"):
+                         "sema/passes/Signatures.cpp", "syntax/Declarations.cpp", "borrow/impl/loan.h"):
                 path = root / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.touch()
@@ -213,7 +213,7 @@ class Registry(unittest.TestCase):
             for name, code in (("other/checker.cc", 'fail("E0203");'),
                                ("analysis/BorrowPass.cpp", '"E0902"'),
                                ("borrow/Results.hpp", '"E0902"'),
-                               ("sema/passes/signatures.cc", '"E0202"'),
+                               ("sema/passes/Signatures.cpp", '"E0202"'),
                                ("syntax/Declarations.cpp", 'fail("E0204");'),
                                ("borrow/impl/loan.h", 'fail("E0207");')):
                 (root / name).write_text(code, encoding="utf-8")

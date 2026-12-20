@@ -1,4 +1,4 @@
-#include "sema/substitution.h"
+#include "sema/Substitution.hpp"
 
 #include <cstddef>
 #include <functional>
@@ -30,10 +30,10 @@
 #include "partition/instantiator.h"
 #include "partition/partition.h"
 #include "partition/reachability.h"
-#include "sema/associated_types.h"
-#include "sema/instance_types.h"
-#include "sema/receiver_view.h"
-#include "sema/reflection.h"
+#include "sema/AssociatedTypes.hpp"
+#include "sema/InstanceTypes.hpp"
+#include "sema/ReceiverView.hpp"
+#include "sema/Reflection.hpp"
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"
 

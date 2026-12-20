@@ -1,4 +1,4 @@
-#include "sema/associated_types.h"
+#include "sema/AssociatedTypes.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -18,18 +18,18 @@
 #include "model/Traits.hpp"
 #include "model/Type.hpp"
 #include "model/Unit.hpp"
-#include "sema/body/worker_context.h"
-#include "sema/generics/bound_diagnostics.h"
-#include "sema/generics/interface_bounds.h"
-#include "sema/generics/marker_bounds.h"
-#include "sema/generics/parameter_lookup.h"
-#include "sema/generics/parameters.h"
-#include "sema/generics/plain_bounds.h"
-#include "sema/generics/structural_bounds.h"
-#include "sema/instance_types.h"
-#include "sema/passes/deprecation_scope.h"
-#include "sema/substitution.h"
-#include "sema/types/resolve.h"
+#include "sema/body/WorkerContext.hpp"
+#include "sema/generics/BoundDiagnostics.hpp"
+#include "sema/generics/InterfaceBounds.hpp"
+#include "sema/generics/MarkerBounds.hpp"
+#include "sema/generics/ParameterLookup.hpp"
+#include "sema/generics/Parameters.hpp"
+#include "sema/generics/PlainBounds.hpp"
+#include "sema/generics/StructuralBounds.hpp"
+#include "sema/InstanceTypes.hpp"
+#include "sema/passes/DeprecationScope.hpp"
+#include "sema/Substitution.hpp"
+#include "sema/types/Resolve.hpp"
 
 namespace Agni
 {

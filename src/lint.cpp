@@ -27,7 +27,7 @@
 #include "model/Type.hpp"
 #include "model/Unit.hpp"
 #include "platform/Environment.hpp"
-#include "sema/check_program.h"
+#include "sema/CheckProgram.hpp"
 #include "source/PackagePlan.hpp"
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"

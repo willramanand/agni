@@ -1,0 +1,137 @@
+#include "sema/types/LengthFolding.hpp"
+
+#include <exception>
+#include <iostream>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "CheckedModule.hpp"
+#include "diagnostics/Recovery.hpp"
+#include "model/Arena.hpp"
+#include "model/Ast.hpp"
+#include "model/Function.hpp"
+#include "model/GenericParam.hpp"
+#include "model/Program.hpp"
+#include "model/Type.hpp"
+#include "model/Unit.hpp"
+#include "sema/generics/Bindings.hpp"
+#include "sema/generics/ConstArguments.hpp"
+#include "sema/generics/Parameters.hpp"
+#include "sema/generics/TypeParameters.hpp"
+#include "sema/Substitution.hpp"
+#include "source/SourceFile.hpp"
+
+namespace Agni {
+namespace {
+using testing::Require;
+E Leaf(Expr::Kind kind, std::string text) {
+  auto expr = MakeExpr();
+  expr->m_Kind = kind;
+  expr->m_Text = std::move(text);
+  expr->m_Span = {0, 1};
+  return expr;
+}
+E Binary(E left, std::string op, E right) {
+  auto expr = Leaf(Expr::Kind::Binary, std::move(op));
+  expr->m_Args.push_back(std::move(left));
+  expr->m_Args.push_back(std::move(right));
+  return expr;
+}
+void TestArithmetic() {
+  auto program = testing::CheckModule("");
+  auto& unit = *program.m_Units.front();
+  auto valid =
+      Binary(Leaf(Expr::Kind::Integer, "0x1_0"), "*", Leaf(Expr::Kind::Integer, "0b10"));
+  Require(FoldLength(program, unit, *valid, nullptr) == 32,
+          "binary and hex literal folding changed");
+  auto reject = [&](E expr, const char* code) {
+    ClearThreadBail();
+    FoldLength(program, unit, *expr, nullptr);
+    const bool stopped = CurrentThreadBail() == ThreadBailKind::Stop;
+    ClearThreadBail();
+    Require(stopped && unit.m_Source->m_Diagnostics.back().m_Code == code,
+            "wrong length diagnostic");
+  };
+  reject(Leaf(Expr::Kind::Integer, "1__2"), "E0003");
+  reject(Leaf(Expr::Kind::Integer, "18446744073709551616"), "E0501");
+  reject(Leaf(Expr::Kind::Integer, "9223372036854775808"), "E0002");
+  reject(Binary(Leaf(Expr::Kind::Integer, "3"), "/", Leaf(Expr::Kind::Integer, "0")),
+         "E0501");
+  reject(Binary(Leaf(Expr::Kind::Integer, "1"), "-", Leaf(Expr::Kind::Integer, "2")),
+         "E0501");
+  Require(FoldLength(program, unit, *valid, nullptr) == 32,
+          "a failed fold poisoned subsequent work");
+}
+void TestSubstitution() {
+  auto program = testing::CheckModule("");
+  auto& unit = *program.m_Units.front();
+  Function function;
+  auto& param = function.m_Generics.emplace_back();
+  param.m_Name = "N";
+  param.m_ConstType = Type{"u32"};
+  param.m_Type = ScopedParameter(unit, {0, 1}, "N");
+  Type array;
+  {
+    AstArena arena;
+    const AstArenaScope active(&arena);
+    const TypeParameters params(program, function);
+    const auto count =
+        Binary(Leaf(Expr::Kind::Name, "N"), "-", Leaf(Expr::Kind::Integer, "2"));
+    array = ResolveArrayType(program, unit, Type{"u8"}, *count, nullptr);
+    Require(
+        g_CurrentAstArena == &arena && array.m_LengthExpr && array.m_Length == 1,
+        "parametric fold lost active arena or placeholder");
+  }
+  Require(canonical_length_text(*array.m_LengthExpr) == "(N - 2)",
+          "retained expression depended on a released arena");
+  Bindings args(1);
+  const auto pending = SubstituteGeneric(program, function, array, args);
+  Require(pending.m_LengthExpr &&
+              canonical_length_text(*pending.m_LengthExpr) == "(N - 2)",
+          "unbound parameter was folded");
+  args[0] = Type{"7"};
+  const auto concrete = SubstituteGeneric(program, function, array, args);
+  Require(!concrete.m_LengthExpr && concrete.m_Length == 5 &&
+              concrete.m_Element->m_Name == "u8",
+          "partial substitution lost array length");
+  const auto final_type =
+      substitute_type_params(program, function.m_Generics, {Type{"9"}}, array);
+  Require(!final_type.m_LengthExpr && final_type.m_Length == 7,
+          "full substitution missed the length binding");
+  args[0] = Type{"1"};
+  ClearThreadBail();
+  SubstituteGeneric(program, function, array, args);
+  const bool rejected = CurrentThreadBail() == ThreadBailKind::Stop;
+  ClearThreadBail();
+  Require(rejected && unit.m_Source->m_Diagnostics.back().m_Code == "E0501",
+          "negative instantiated array size accepted");
+}
+void TestConstRange() {
+  Source source;
+  source.m_Text = "N";
+  GenericParam p;
+  p.m_Name = "N";
+  p.m_ConstType = Type{"i8"};
+  Require(ConstArgRangeCheck(source, p, "Box", -128, {0, 1}).m_Name == "-128" &&
+              ConstArgRangeCheck(source, p, "Box", 127, {0, 1}).m_Name == "127",
+          "signed const boundaries changed");
+  ClearThreadBail();
+  ConstArgRangeCheck(source, p, "Box", 128, {0, 1});
+  const bool rejected = CurrentThreadBail() == ThreadBailKind::Stop;
+  ClearThreadBail();
+  Require(rejected && source.m_Diagnostics.at(0).m_Code == "E0102",
+          "unrepresentable constant admitted");
+}
+}  // namespace
+}  // namespace Agni
+int main() {
+  try {
+    Agni::TestArithmetic();
+    Agni::TestSubstitution();
+    Agni::TestConstRange();
+  } catch (const std::exception& error) {
+    std::cerr << error.what() << '\n';
+    return 1;
+  }
+}

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "sema/passes/declare.h"
+#include "sema/passes/Declare.hpp"
 
 namespace Agni
 {

@@ -24,9 +24,9 @@
 #include "model/GenericParam.hpp"
 #include "model/Program.hpp"
 #include "model/Type.hpp"
-#include "sema/associated_types.h"
-#include "sema/instance_types.h"
-#include "sema/substitution.h"
+#include "sema/AssociatedTypes.hpp"
+#include "sema/InstanceTypes.hpp"
+#include "sema/Substitution.hpp"
 #include "source/SourceFile.hpp"
 
 namespace Agni::BorrowResults

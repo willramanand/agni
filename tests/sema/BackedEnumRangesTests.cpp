@@ -5,11 +5,11 @@
 #include <string_view>
 #include <vector>
 
-#include "checked_module.h"
+#include "CheckedModule.hpp"
 #include "diagnostics/Diagnostic.hpp"
 #include "diagnostics/Recovery.hpp"
 #include "model/Program.hpp"
-#include "sema/check_program.h"
+#include "sema/CheckProgram.hpp"
 #include "source/SourceFile.hpp"
 
 namespace Agni

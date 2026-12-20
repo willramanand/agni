@@ -1,0 +1,27 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+
+namespace Agni {
+
+struct Program;
+struct Unit;
+struct Type;
+struct Structure;
+struct Expr;
+bool CUnionType(const Program& program, const Type& type);
+const Structure* PackedRecord(const Program& program, const Type& type);
+const char* BuiltinArgumentError(const Expr& call, size_t types,
+                                 std::optional<size_t> values = {});
+bool ModuleShadowsName(const Unit& unit, std::string_view name);
+bool MemoryLayoutQuery(std::string_view name);
+std::optional<std::string> LayoutQueryName(Program& program, Unit& unit,
+                                           const Expr& e);
+uint64_t OffsetPath(const Program& program, const Unit& unit, const Type& root,
+                    const Expr& call);
+
+}  // namespace Agni

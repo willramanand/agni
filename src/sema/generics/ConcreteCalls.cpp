@@ -17,13 +17,13 @@
 #include "model/Program.hpp"
 #include "model/Type.hpp"
 #include "model/Unit.hpp"
-#include "sema/body/borrowed_results.h"
-#include "sema/body/worker_outcome.h"
-#include "sema/generics/bindings.h"
+#include "sema/body/BorrowedResults.hpp"
+#include "sema/body/WorkerOutcome.hpp"
+#include "sema/generics/Bindings.hpp"
 #include "sema/generics/ConstForTarget.hpp"
-#include "sema/generics/parameters.h"
+#include "sema/generics/Parameters.hpp"
 #include "sema/generics/VerdictBypass.hpp"
-#include "sema/passes/declaration_recovery.h"
+#include "sema/passes/DeclarationRecovery.hpp"
 #include "source/SourceFile.hpp"
 
 namespace Agni

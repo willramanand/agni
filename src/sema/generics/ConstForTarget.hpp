@@ -8,8 +8,8 @@
 #include "model/Display.hpp"
 #include "model/Program.hpp"
 #include "model/Type.hpp"
-#include "sema/reflection.h"
-#include "sema/substitution.h"
+#include "sema/Reflection.hpp"
+#include "sema/Substitution.hpp"
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"
 

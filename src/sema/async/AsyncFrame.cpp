@@ -11,7 +11,7 @@
 #include "model/Function.hpp"
 #include "model/Program.hpp"
 #include "model/Type.hpp"
-#include "sema/check_program.h"
+#include "sema/CheckProgram.hpp"
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"
 

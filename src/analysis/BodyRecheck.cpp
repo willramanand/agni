@@ -26,7 +26,7 @@
 #include "model/TypeFacts.hpp"
 #include "model/Unit.hpp"
 #include "sema/incremental/CheckDirtyBodies.hpp"
-#include "sema/incremental/stage_bodies.h"
+#include "sema/incremental/StageBodies.hpp"
 #include "source/SourceFile.hpp"
 #include "source/SourceOrigin.hpp"
 #include "source/Span.hpp"

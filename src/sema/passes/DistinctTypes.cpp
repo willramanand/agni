@@ -10,7 +10,7 @@
 #include "model/Type.hpp"
 #include "model/Unit.hpp"
 #include "model/WideConstant.hpp"
-#include "sema/passes/declaration_recovery.h"
+#include "sema/passes/DeclarationRecovery.hpp"
 #include "source/SourceFile.hpp"
 
 namespace Agni

@@ -1,4 +1,4 @@
-#include "sema/instance_types.h"
+#include "sema/InstanceTypes.hpp"
 
 #include <cstddef>
 #include <functional>
@@ -16,9 +16,9 @@
 #include "model/Program.hpp"
 #include "model/Type.hpp"
 #include "model/Unit.hpp"
-#include "sema/body/worker_context.h"
-#include "sema/generics/plain_bounds.h"
-#include "sema/types/construction.h"
+#include "sema/body/WorkerContext.hpp"
+#include "sema/generics/PlainBounds.hpp"
+#include "sema/types/Construction.hpp"
 #include "source/Span.hpp"
 
 namespace Agni

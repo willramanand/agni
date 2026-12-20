@@ -1,19 +1,19 @@
-#include "sema/associated_types.h"
+#include "sema/AssociatedTypes.hpp"
 
 #include <cstddef>
 #include <exception>
 #include <iostream>
 #include <string>
 
-#include "checked_module.h"
+#include "CheckedModule.hpp"
 #include "model/Declarations.hpp"
 #include "model/GenericParam.hpp"
 #include "model/Program.hpp"
 #include "model/Type.hpp"
 #include "model/Unit.hpp"
-#include "sema/generics/parameter_lookup.h"
-#include "sema/generics/parameters.h"
-#include "sema/instance_types.h"
+#include "sema/generics/ParameterLookup.hpp"
+#include "sema/generics/Parameters.hpp"
+#include "sema/InstanceTypes.hpp"
 #include "sema/passes/CapabilityPromises.hpp"
 #include "sema/types/PromisePadding.hpp"
 #include "source/SourceFile.hpp"

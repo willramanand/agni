@@ -1,7 +1,7 @@
 #include "sema/const_eval/Internal.hpp"
 
 #include "model/TypeIdentity.hpp"
-#include "sema/reflection.h"
+#include "sema/Reflection.hpp"
 
 #include <algorithm>
 #include <cmath>

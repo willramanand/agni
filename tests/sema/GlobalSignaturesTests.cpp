@@ -4,14 +4,14 @@
 #include <iostream>
 #include <vector>
 
-#include "checked_module.h"
+#include "CheckedModule.hpp"
 #include "model/Declarations.hpp"
 #include "model/Module.hpp"
 #include "model/Program.hpp"
 #include "model/Type.hpp"
 #include "model/Unit.hpp"
-#include "sema/body/binding_scopes.h"
-#include "sema/body/symbols.h"
+#include "sema/body/BindingScopes.hpp"
+#include "sema/body/Symbols.hpp"
 #include "sema/passes/SignatureBounds.hpp"
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"

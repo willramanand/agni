@@ -5,7 +5,7 @@
 #include "diagnostics/Recovery.hpp"
 #include "model/Module.hpp"
 #include "modules/Load.hpp"
-#include "sema/check_program.h"
+#include "sema/CheckProgram.hpp"
 #include "source/SourceFile.hpp"
 #include "syntax/Lexer.hpp"
 #include "syntax/Parser.hpp"

@@ -33,7 +33,7 @@
 #include "model/Function.hpp"
 #include "model/Program.hpp"
 #include "model/Type.hpp"
-#include "sema/linear.h"
+#include "sema/Linear.hpp"
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"
 

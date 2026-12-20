@@ -17,7 +17,7 @@
 #include "lsp/server.h"
 #include "model/Declarations.hpp"
 #include "model/Display.hpp"
-#include "sema/name_lookup.h"
+#include "sema/NameLookup.hpp"
 #include "source/Span.hpp"
 
 namespace Agni::lsp {

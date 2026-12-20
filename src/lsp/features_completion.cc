@@ -20,7 +20,7 @@
 #include "lsp/positions.h"
 #include "lsp/server.h"
 #include "protocol/Json.hpp"
-#include "sema/name_lookup.h"
+#include "sema/NameLookup.hpp"
 #include "source/PackageSpelling.hpp"
 #include "source/Span.hpp"
 

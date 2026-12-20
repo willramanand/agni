@@ -58,7 +58,7 @@
 #include "platform/Environment.hpp"
 #include "platform/FileStat.hpp"
 #include "platform/Files.hpp"
-#include "sema/check_program.h"
+#include "sema/CheckProgram.hpp"
 #include "source/FilesystemProbe.hpp"
 #include "source/InputProbe.hpp"
 #include "source/SourceFile.hpp"

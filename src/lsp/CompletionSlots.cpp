@@ -7,7 +7,7 @@
 #include "model/Declarations.hpp"
 #include "model/Program.hpp"
 #include "model/Unit.hpp"
-#include "sema/name_lookup.h"
+#include "sema/NameLookup.hpp"
 #include "source/SourceFile.hpp"
 #include "syntax/Annotations.hpp"
 

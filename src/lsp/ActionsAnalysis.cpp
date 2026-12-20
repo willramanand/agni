@@ -22,7 +22,7 @@
 #include "model/Program.hpp"
 #include "model/Type.hpp"
 #include "model/Unit.hpp"
-#include "sema/name_lookup.h"
+#include "sema/NameLookup.hpp"
 #include "source/PackageSpelling.hpp"
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"

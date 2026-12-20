@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-#include "checked_module.h"
+#include "CheckedModule.hpp"
 #include "model/BodyChecks.hpp"
 #include "model/Declarations.hpp"
 #include "model/Function.hpp"
@@ -16,9 +16,9 @@
 #include "model/Traits.hpp"
 #include "model/Type.hpp"
 #include "model/Unit.hpp"
-#include "sema/body/worker_outcome.h"
+#include "sema/body/WorkerOutcome.hpp"
 #include "sema/generics/ConstForTarget.hpp"
-#include "sema/generics/parameters.h"
+#include "sema/generics/Parameters.hpp"
 #include "sema/generics/VerdictBypass.hpp"
 #include "source/SourceFile.hpp"
 

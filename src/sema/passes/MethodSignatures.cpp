@@ -19,8 +19,8 @@
 #include "model/Type.hpp"
 #include "model/Unit.hpp"
 #include "sema/conformance/Targets.hpp"
-#include "sema/generics/owner.h"
-#include "sema/types/resolve.h"
+#include "sema/generics/Owner.hpp"
+#include "sema/types/Resolve.hpp"
 #include "source/SourceFile.hpp"
 
 namespace Agni

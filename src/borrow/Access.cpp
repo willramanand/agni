@@ -25,7 +25,7 @@
 #include "model/Program.hpp"
 #include "model/Type.hpp"
 #include "model/Unit.hpp"
-#include "sema/receiver_view.h"
+#include "sema/ReceiverView.hpp"
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"
 #include "syntax/Identifier.hpp"

@@ -33,7 +33,7 @@
 #include "model/Type.hpp"
 #include "model/Unit.hpp"
 #include "modules/Load.hpp"
-#include "sema/check_program.h"
+#include "sema/CheckProgram.hpp"
 #include "source/ExportRoute.hpp"
 #include "source/SourceFile.hpp"
 #include "stack.hpp"

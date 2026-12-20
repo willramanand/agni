@@ -18,7 +18,7 @@
 #include "model/StorageLayout.hpp"
 #include "model/Unit.hpp"
 #include "model/WideConstant.hpp"
-#include "sema/receiver_view.h"
+#include "sema/ReceiverView.hpp"
 #include "source/Span.hpp"
 #include "syntax/Selection.hpp"
 

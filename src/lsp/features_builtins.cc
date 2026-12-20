@@ -17,7 +17,7 @@
 #include "lsp/server.h"
 #include "lsp/text_scan.h"
 #include "model/Type.hpp"
-#include "sema/name_lookup.h"
+#include "sema/NameLookup.hpp"
 #include "source/Span.hpp"
 #include "syntax/Lexer.hpp"
 #include "syntax/Token.hpp"

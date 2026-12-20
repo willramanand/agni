@@ -8,7 +8,7 @@
 #include <string>
 
 #include "base/Cancellation.hpp"
-#include "checked_module.h"
+#include "CheckedModule.hpp"
 #include "diagnostics/Diagnostic.hpp"
 #include "diagnostics/Recovery.hpp"
 #include "model/Declarations.hpp"

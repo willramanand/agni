@@ -19,7 +19,7 @@
 #include "model/Program.hpp"
 #include "model/Unit.hpp"
 #include "progress.hpp"
-#include "sema/check_program.h"
+#include "sema/CheckProgram.hpp"
 #include "source/SourceFile.hpp"
 #include "source/SourceLimits.hpp"
 #include "stage_timer.hpp"

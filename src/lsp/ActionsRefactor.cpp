@@ -12,7 +12,7 @@
 #include "model/Ast.hpp"
 #include "model/Function.hpp"
 #include "model/Unit.hpp"
-#include "sema/receiver_view.h"
+#include "sema/ReceiverView.hpp"
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"
 #include "syntax/Token.hpp"

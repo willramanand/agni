@@ -12,7 +12,7 @@
 #include "partition/instance_counters.h"
 #include "partition/instantiator.h"
 #include "partition/partition.h"
-#include "sema/reflection.h"
+#include "sema/Reflection.hpp"
 
 int main() try {
   Agni::Program program;

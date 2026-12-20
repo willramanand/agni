@@ -35,12 +35,12 @@ src/bind_c/manifest.cpp,src/ffi/bind_c/manifest.cc,ffi/bind_c,src/ffi/bind_c/man
 src/bind_c/manifest.hpp,src/ffi/bind_c/manifest.h,ffi/bind_c,src/ffi/bind_c/manifest.h,3,all,,relocated
 src/bind_c/overlay.cpp,src/ffi/bind_c/overlay.cc,ffi/bind_c,src/ffi/bind_c/overlay.cc,3,all,agni,relocated
 src/bind_c/overlay.hpp,src/ffi/bind_c/overlay.h,ffi/bind_c,src/ffi/bind_c/overlay.h,3,all,,relocated
-src/body_result.hpp,src/sema/body/task_plan.h,sema,src/sema/body/task_plan.h,6,all,,Per function task plan
-src/body_result.hpp,src/sema/body/task_plan.cc,sema,src/sema/body/task_plan.cc,6,all,crux_frontend,Per function task plan
-src/body_result.hpp,src/sema/body/result.h,sema,src/sema/body/result.h,6,all,,Per function result
-src/body_result.hpp,src/sema/body/merge.h,sema,src/sema/body/merge.h,6,all,,Per function merge
-src/body_result.hpp,src/sema/body/merge.cc,sema,src/sema/body/merge.cc,6,all,crux_frontend,Per function merge
-src/body_result.hpp,src/sema/body/dispatch.h,sema,src/sema/body/dispatch.h,6,all,,Per function dispatch
+src/body_result.hpp,src/sema/body/TaskPlan.hpp,sema,src/sema/body/TaskPlan.hpp,6,all,,Per function task plan
+src/body_result.hpp,src/sema/body/TaskPlan.cpp,sema,src/sema/body/TaskPlan.cpp,6,all,crux_frontend,Per function task plan
+src/body_result.hpp,src/sema/body/Result.hpp,sema,src/sema/body/Result.hpp,6,all,,Per function result
+src/body_result.hpp,src/sema/body/Merge.hpp,sema,src/sema/body/Merge.hpp,6,all,,Per function merge
+src/body_result.hpp,src/sema/body/Merge.cpp,sema,src/sema/body/Merge.cpp,6,all,crux_frontend,Per function merge
+src/body_result.hpp,src/sema/body/Dispatch.hpp,sema,src/sema/body/Dispatch.hpp,6,all,,Per function dispatch
 src/bootstrap.cpp,src/cli/bootstrap_main.cc,cli,src/cli/bootstrap_main.cc,5,all,agni_bootstrap,relocated
 src/builtin_roles.hpp,src/language/BuiltinRoles.hpp,language,src/language/BuiltinRoles.hpp,3,all,,relocate or retain
 src/c_header.cpp,src/ffi/c_header.cc,ffi,src/ffi/c_header.cc,3,all,crux_frontend,relocated
@@ -76,10 +76,10 @@ src/checker.cpp,src/sema/check/StatementChecking.cpp,sema,src/sema/check/Stateme
 src/checker.cpp,src/sema/check/ConstantsAndStatics.cpp,sema,src/sema/check/ConstantsAndStatics.cpp,6,all,crux_frontend,constants const fn evaluation enum discriminant ranges and static initializer images
 src/checker.cpp,src/sema/check/TargetIntrinsics.cpp,sema,src/sema/check/TargetIntrinsics.cpp,6,all,crux_frontend,target features vendor intrinsics fast math enum variants and checker display helpers
 src/checker.cpp,src/sema/check/BodyScheduling.cpp,sema,src/sema/check/BodyScheduling.cpp,6,all,crux_frontend,serial and speculative parallel worker body checking scheduler and deferred wave commit
-src/checker.cpp,src/sema/context.h,sema,src/sema/context.h,6,all,,separate declaration lookup from check lifetime
-src/checker.cpp,src/sema/context.cc,sema,src/sema/context.cc,6,all,crux_frontend,separate declaration lookup from check lifetime
-src/checker.cpp,src/sema/declaration_index.h,sema,src/sema/declaration_index.h,6,all,,separate declaration lookup from check lifetime
-src/checker.cpp,src/sema/declaration_index.cc,sema,src/sema/declaration_index.cc,6,all,crux_frontend,separate declaration lookup from check lifetime
+src/checker.cpp,src/sema/Context.hpp,sema,src/sema/Context.hpp,6,all,,separate declaration lookup from check lifetime
+src/checker.cpp,src/sema/Context.cpp,sema,src/sema/Context.cpp,6,all,crux_frontend,separate declaration lookup from check lifetime
+src/checker.cpp,src/sema/DeclarationIndex.hpp,sema,src/sema/DeclarationIndex.hpp,6,all,,separate declaration lookup from check lifetime
+src/checker.cpp,src/sema/DeclarationIndex.cpp,sema,src/sema/DeclarationIndex.cpp,6,all,crux_frontend,separate declaration lookup from check lifetime
 src/cli_help.cpp,src/cli/cli_help.cc,cli,src/cli/cli_help.cc,5,all,agni_compiler,relocated
 src/cli_help.hpp,src/cli/cli_help.h,cli,src/cli/cli_help.h,5,all,,relocated
 src/codegen/instances.cpp,src/partition/expanding_generics.h,partition,src/partition/expanding_generics.h,7,all,,generic specialization
@@ -462,31 +462,31 @@ src/crux.hpp,src/model/DeferredChecks.hpp,model,src/model/DeferredChecks.hpp,3,a
 src/crux.hpp,src/model/BodyChecks.hpp,model,src/model/BodyChecks.hpp,3,all,,extract model contracts
 src/crux.hpp,src/model/Program.hpp,model,src/model/Program.hpp,3,all,,extract model contracts
 src/crux.hpp,src/modules/SourceProvider.hpp,modules,src/modules/SourceProvider.hpp,3,all,,extract modules contracts
-src/crux.hpp,src/sema/name_lookup.h,sema,src/sema/name_lookup.h,3,all,,extract sema contracts
+src/crux.hpp,src/sema/NameLookup.hpp,sema,src/sema/NameLookup.hpp,3,all,,extract sema contracts
 src/crux.hpp,src/ir/data_layout.h,ir,src/ir/data_layout.h,3,all,,extract ir contracts
-src/crux.hpp,src/sema/substitution.h,sema,src/sema/substitution.h,3,all,,extract sema contracts
+src/crux.hpp,src/sema/Substitution.hpp,sema,src/sema/Substitution.hpp,3,all,,extract sema contracts
 src/crux.hpp,src/syntax/Parser.hpp,syntax,src/syntax/Parser.hpp,3,all,,extract syntax contracts
 src/crux.hpp,src/syntax/Identifier.hpp,syntax,src/syntax/Identifier.hpp,3,all,,extract syntax contracts
 src/crux.hpp,src/modules/Load.hpp,modules,src/modules/Load.hpp,3,all,,extract modules contracts
 src/crux.hpp,src/syntax/Selection.hpp,syntax,src/syntax/Selection.hpp,3,all,,extract syntax contracts
-src/crux.hpp,src/sema/check_program.h,sema,src/sema/check_program.h,3,all,,extract sema contracts
+src/crux.hpp,src/sema/CheckProgram.hpp,sema,src/sema/CheckProgram.hpp,3,all,,extract sema contracts
 src/crux.hpp,src/lint/lint.h,lint,src/lint/lint.h,3,all,,extract lint contracts
 src/crux.hpp,src/diagnostics/ItemPaths.hpp,diagnostics,src/diagnostics/ItemPaths.hpp,3,all,,extract diagnostics contracts
 src/crux.hpp,src/analysis/Recheck.hpp,analysis,src/analysis/Recheck.hpp,3,all,,extract analysis contracts
 src/crux.hpp,src/borrow/Check.hpp,borrow,src/borrow/Check.hpp,3,all,,extract borrow contracts
 src/crux.hpp,src/transform/AsyncTransform.hpp,transform,src/transform/AsyncTransform.hpp,3,all,,extract transform contracts
-src/crux.hpp,src/sema/instance_types.h,sema,src/sema/instance_types.h,3,all,,extract sema contracts
-src/crux.hpp,src/sema/associated_types.h,sema,src/sema/associated_types.h,3,all,,extract sema contracts
+src/crux.hpp,src/sema/InstanceTypes.hpp,sema,src/sema/InstanceTypes.hpp,3,all,,extract sema contracts
+src/crux.hpp,src/sema/AssociatedTypes.hpp,sema,src/sema/AssociatedTypes.hpp,3,all,,extract sema contracts
 src/crux.hpp,src/lowering/api/options.h,lowering,src/lowering/api/options.h,3,all,,extract lowering contracts
 src/crux.hpp,src/lowering/api/emit.h,lowering,src/lowering/api/emit.h,3,all,,extract lowering contracts
 src/crux.hpp,src/backend/ir_failure.h,backend,src/backend/ir_failure.h,3,all,,extract backend contracts
-src/crux.hpp,src/sema/receiver_view.h,sema,src/sema/receiver_view.h,3,all,,extract sema contracts
+src/crux.hpp,src/sema/ReceiverView.hpp,sema,src/sema/ReceiverView.hpp,3,all,,extract sema contracts
 src/crux.hpp,src/model/Projection.hpp,model,src/model/Projection.hpp,3,all,,extract model contracts
 src/crux.hpp,src/model/Interface.hpp,model,src/model/Interface.hpp,3,all,,extract model contracts
 src/crux.hpp,src/analysis/ResolutionIndex.hpp,analysis,src/analysis/ResolutionIndex.hpp,3,all,,extract analysis contracts
 src/crux.hpp,src/model/Display.hpp,model,src/model/Display.hpp,3,all,,extract model contracts
-src/crux.hpp,src/sema/reflection.h,sema,src/sema/reflection.h,3,all,,extract sema contracts
-src/crux.hpp,src/sema/linear.h,sema,src/sema/linear.h,3,all,,extract sema contracts
+src/crux.hpp,src/sema/Reflection.hpp,sema,src/sema/Reflection.hpp,3,all,,extract sema contracts
+src/crux.hpp,src/sema/Linear.hpp,sema,src/sema/Linear.hpp,3,all,,extract sema contracts
 src/crux.hpp,src/syntax/PathSpans.hpp,syntax,src/syntax/PathSpans.hpp,3,all,,extract syntax contracts
 src/crux.hpp,src/analysis/Resolution.hpp,analysis,src/analysis/Resolution.hpp,3,all,,extract analysis contracts
 src/target.cpp,src/syntax/Selection.cpp,syntax,src/syntax/Selection.cpp,3,all,,extract syntax contracts
@@ -505,8 +505,8 @@ src/project_main.cpp,src/cli/symbolize_command.h,cli,src/cli/symbolize_command.h
 src/project_main.cpp,src/cli/project_options.cc,cli,src/cli/project_options.cc,5,all,,extract project options
 src/project_main.cpp,src/cli/project_options.h,cli,src/cli/project_options.h,5,all,,extract project options
 src/lowering/types.cpp,src/ir/type_shape.cc,ir,src/ir/type_shape.cc,3,all,crux_frontend,share type shape queries
-src/layout.cpp,src/sema/gpu_layout.cc,sema,src/sema/gpu_layout.cc,3,all,crux_frontend,validate GPU layout constraints
-src/layout.hpp,src/sema/gpu_layout.h,sema,src/sema/gpu_layout.h,3,all,,validate GPU layout constraints
+src/layout.cpp,src/sema/GpuLayout.cpp,sema,src/sema/GpuLayout.cpp,3,all,crux_frontend,validate GPU layout constraints
+src/layout.hpp,src/sema/GpuLayout.hpp,sema,src/sema/GpuLayout.hpp,3,all,,validate GPU layout constraints
 src/source.cpp,src/support/count/ParseCount.cpp,support,src/support/count/ParseCount.cpp,3,all,agni_count,shared bounded decimal parser
 src/source.cpp,src/support/json_escape/JsonEscape.cpp,protocol,src/support/json_escape/JsonEscape.cpp,3,all,agni_json_escape,promoted to agni_host_core leaf
 src/source.cpp,src/syntax/Literals.cpp,syntax,src/syntax/Literals.cpp,3,all,crux-type-tests crux_frontend,split by responsibility
@@ -528,14 +528,14 @@ src/project_main.cpp,src/cli/clean_command.cc,cli,src/cli/clean_command.cc,5,all
 src/project_main.cpp,src/cli/clean_command.h,cli,src/cli/clean_command.h,5,all,,extract clean command
 src/project_main.cpp,src/cli/fix_command.cc,cli,src/cli/fix_command.cc,5,all,,extract fix command
 src/project_main.cpp,src/cli/fix_command.h,cli,src/cli/fix_command.h,5,all,,extract fix command
-src/checker.cpp,src/sema/surface/describe.h,sema,src/sema/surface/describe.h,6,all,,extract interface surface
-src/checker.cpp,src/sema/surface/describe.cc,sema,src/sema/surface/describe.cc,6,all,crux_frontend,extract interface surface
+src/checker.cpp,src/sema/surface/Describe.hpp,sema,src/sema/surface/Describe.hpp,6,all,,extract interface surface
+src/checker.cpp,src/sema/surface/Describe.cpp,sema,src/sema/surface/Describe.cpp,6,all,crux_frontend,extract interface surface
 src/checker.cpp,src/sema/surface/DescribeInternal.hpp,sema,src/sema/surface/DescribeInternal.hpp,6,all,,shared interface surface formatting helpers and const fn speller
 src/checker.cpp,src/sema/surface/DescribeTypes.cpp,sema,src/sema/surface/DescribeTypes.cpp,6,all,crux_frontend,generic names constant values const fn speller and inline projections
 src/checker.cpp,src/sema/surface/DescribeDecls.cpp,sema,src/sema/surface/DescribeDecls.cpp,6,all,crux_frontend,full module interface text emission
-src/checker.cpp,src/sema/surface/dependencies.h,sema,src/sema/surface/dependencies.h,6,all,,extract interface surface
-src/checker.cpp,src/sema/surface/dependencies.cc,sema,src/sema/surface/dependencies.cc,6,all,crux_frontend,extract interface surface
-src/checker.cpp,src/sema/surface/hash.cc,sema,src/sema/surface/hash.cc,6,all,crux_frontend,extract interface surface
+src/checker.cpp,src/sema/surface/Dependencies.hpp,sema,src/sema/surface/Dependencies.hpp,6,all,,extract interface surface
+src/checker.cpp,src/sema/surface/Dependencies.cpp,sema,src/sema/surface/Dependencies.cpp,6,all,crux_frontend,extract interface surface
+src/checker.cpp,src/sema/surface/Hash.cpp,sema,src/sema/surface/Hash.cpp,6,all,crux_frontend,extract interface surface
 src/main.cpp,src/driver/request_scope.cc,driver,src/driver/request_scope.cc,5,all,,isolate per-request process state
 src/main.cpp,src/driver/request_scope.h,driver,src/driver/request_scope.h,5,all,,isolate per-request process state
 src/main.cpp,src/driver/link_staging.h,driver,src/driver/link_staging.h,5,all,,manage staged link outputs
@@ -548,10 +548,10 @@ src/project_main.cpp,src/cli/compiler_transport.cc,cli,src/cli/compiler_transpor
 src/project_main.cpp,src/cli/compiler_transport.h,cli,src/cli/compiler_transport.h,5,all,,extract compiler transport
 src/main.cpp,src/driver/information.cc,driver,src/driver/information.cc,5,all,,render help version and capabilities
 src/main.cpp,src/driver/information.h,driver,src/driver/information.h,5,all,,render help version and capabilities
-src/checker.cpp,src/sema/passes/c_symbols.h,sema,src/sema/passes/c_symbols.h,6,all,,collect and compare C symbols
-src/checker.cpp,src/sema/passes/c_symbols.cc,sema,src/sema/passes/c_symbols.cc,6,all,crux_frontend,collect and compare C symbols
-src/checker.cpp,src/sema/generics/parameters.h,sema,src/sema/generics/parameters.h,6,all,,bind generic declaration parameters
-src/checker.cpp,src/sema/generics/parameters.cc,sema,src/sema/generics/parameters.cc,6,all,crux_frontend,bind generic declaration parameters
+src/checker.cpp,src/sema/passes/CSymbols.hpp,sema,src/sema/passes/CSymbols.hpp,6,all,,collect and compare C symbols
+src/checker.cpp,src/sema/passes/CSymbols.cpp,sema,src/sema/passes/CSymbols.cpp,6,all,crux_frontend,collect and compare C symbols
+src/checker.cpp,src/sema/generics/Parameters.hpp,sema,src/sema/generics/Parameters.hpp,6,all,,bind generic declaration parameters
+src/checker.cpp,src/sema/generics/Parameters.cpp,sema,src/sema/generics/Parameters.cpp,6,all,crux_frontend,bind generic declaration parameters
 src/stack.hpp,src/base/DepthLimits.hpp,base,src/base/DepthLimits.hpp,3,all,,share recursion guard contracts
 src/parser.cpp,src/syntax/Lexer.cpp,syntax,src/syntax/Lexer.cpp,6,all,crux-type-tests crux_frontend,split by responsibility
 src/parser.cpp,src/syntax/LexerInternal.hpp,syntax,src/syntax/LexerInternal.hpp,6,all,,split by responsibility
@@ -569,21 +569,21 @@ src/parser.cpp,src/syntax/Expressions.cpp,syntax,src/syntax/Expressions.cpp,6,al
 src/parser.cpp,src/syntax/MatchPatterns.cpp,syntax,src/syntax/MatchPatterns.cpp,6,all,crux-type-tests crux_frontend,value tuple struct variant and arm match pattern parsers
 src/parser.cpp,src/syntax/PrimaryExpressions.cpp,syntax,src/syntax/PrimaryExpressions.cpp,6,all,crux-type-tests crux_frontend,primary prefix postfix and binary operator expression parser
 src/parser.cpp,src/syntax/Statements.cpp,syntax,src/syntax/Statements.cpp,6,all,crux-type-tests crux_frontend,split by responsibility
-src/checker.cpp,src/sema/name_lookup.cc,sema,src/sema/name_lookup.cc,6,all,crux_frontend,match package names and imported declarations
-src/checker.cpp,src/sema/imported_symbols.h,sema,src/sema/imported_symbols.h,6,all,,match package names and imported declarations
-src/checker.cpp,src/sema/imported_symbols.cc,sema,src/sema/imported_symbols.cc,6,all,crux_frontend,match package names and imported declarations
-src/checker.cpp,src/sema/generics/owner.h,sema,src/sema/generics/owner.h,6,all,,bind method owners and rewrite Self
-src/checker.cpp,src/sema/generics/owner.cc,sema,src/sema/generics/owner.cc,6,all,crux_frontend,bind method owners and rewrite Self
+src/checker.cpp,src/sema/NameLookup.cpp,sema,src/sema/NameLookup.cpp,6,all,crux_frontend,match package names and imported declarations
+src/checker.cpp,src/sema/ImportedSymbols.hpp,sema,src/sema/ImportedSymbols.hpp,6,all,,match package names and imported declarations
+src/checker.cpp,src/sema/ImportedSymbols.cpp,sema,src/sema/ImportedSymbols.cpp,6,all,crux_frontend,match package names and imported declarations
+src/checker.cpp,src/sema/generics/Owner.hpp,sema,src/sema/generics/Owner.hpp,6,all,,bind method owners and rewrite Self
+src/checker.cpp,src/sema/generics/Owner.cpp,sema,src/sema/generics/Owner.cpp,6,all,crux_frontend,bind method owners and rewrite Self
 src/project_main.cpp,src/cli/project_build.cc,cli,src/cli/project_build.cc,5,all,,extract project build
 src/project_main.cpp,src/cli/project_build.h,cli,src/cli/project_build.h,5,all,,extract project build
 src/main.cpp,src/driver/file_plan.cc,driver,src/driver/file_plan.cc,5,all,,resolve configuration and object identity inputs
 src/main.cpp,src/driver/file_plan.h,driver,src/driver/file_plan.h,5,all,,resolve configuration and object identity inputs
 src/annotations.cpp,src/syntax/Annotations.cpp,syntax,src/syntax/Annotations.cpp,6,all,crux-type-tests crux_frontend,relocate or retain
 src/annotations.hpp,src/syntax/Annotations.hpp,syntax,src/syntax/Annotations.hpp,6,all,,relocate or retain
-src/checker.cpp,src/sema/passes/units.h,sema,src/sema/passes/units.h,6,all,,select pass units and prepare check budgets
-src/checker.cpp,src/sema/passes/units.cc,sema,src/sema/passes/units.cc,6,all,crux_frontend,select pass units and prepare check budgets
-src/checker.cpp,src/sema/passes/prepare.h,sema,src/sema/passes/prepare.h,6,all,,select pass units and prepare check budgets
-src/checker.cpp,src/sema/passes/prepare.cc,sema,src/sema/passes/prepare.cc,6,all,crux_frontend,select pass units and prepare check budgets
+src/checker.cpp,src/sema/passes/Units.hpp,sema,src/sema/passes/Units.hpp,6,all,,select pass units and prepare check budgets
+src/checker.cpp,src/sema/passes/Units.cpp,sema,src/sema/passes/Units.cpp,6,all,crux_frontend,select pass units and prepare check budgets
+src/checker.cpp,src/sema/passes/Prepare.hpp,sema,src/sema/passes/Prepare.hpp,6,all,,select pass units and prepare check budgets
+src/checker.cpp,src/sema/passes/Prepare.cpp,sema,src/sema/passes/Prepare.cpp,6,all,crux_frontend,select pass units and prepare check budgets
 src/project_main.cpp,src/cli/package_command.cc,cli,src/cli/package_command.cc,5,all,,extract package command
 src/project_main.cpp,src/cli/package_command.h,cli,src/cli/package_command.h,5,all,,extract package command
 src/main.cpp,src/driver/build_identity.cc,driver,src/driver/build_identity.cc,5,all,,construct manifest request and link identities
@@ -594,8 +594,8 @@ src/project_main.cpp,src/cli/unit_test_runner.cc,cli,src/cli/unit_test_runner.cc
 src/project_main.cpp,src/cli/unit_test_runner.h,cli,src/cli/unit_test_runner.h,5,all,,extract unit test runner
 src/main.cpp,src/driver/output_guard.cc,driver,src/driver/output_guard.cc,5,all,,check destinations against loaded inputs
 src/main.cpp,src/driver/output_guard.h,driver,src/driver/output_guard.h,5,all,,check destinations against loaded inputs
-src/checker.cpp,src/sema/passes/signatures.h,sema,src/sema/passes/signatures.h,6,all,,check callable and lending signatures
-src/checker.cpp,src/sema/passes/signatures.cc,sema,src/sema/passes/signatures.cc,6,all,crux_frontend,check callable and lending signatures
+src/checker.cpp,src/sema/passes/Signatures.hpp,sema,src/sema/passes/Signatures.hpp,6,all,,check callable and lending signatures
+src/checker.cpp,src/sema/passes/Signatures.cpp,sema,src/sema/passes/Signatures.cpp,6,all,crux_frontend,check callable and lending signatures
 src/project_main.cpp,src/cli/test_inputs.cc,cli,src/cli/test_inputs.cc,5,all,,extract test inputs
 src/project_main.cpp,src/cli/test_inputs.h,cli,src/cli/test_inputs.h,5,all,,extract test inputs
 src/project_main.cpp,src/cli/test_bundle.cc,cli,src/cli/test_bundle.cc,5,all,,extract test bundle
@@ -609,8 +609,8 @@ src/main.cpp,src/driver/noop_probe.cc,driver,src/driver/noop_probe.cc,5,all,,gat
 src/main.cpp,src/driver/noop_probe.h,driver,src/driver/noop_probe.h,5,all,,gate no-op probes and reuse validated products
 src/main.cpp,src/driver/dependencies.cc,driver,src/driver/dependencies.cc,5,all,,describe and publish source dependencies
 src/main.cpp,src/driver/dependencies.h,driver,src/driver/dependencies.h,5,all,,describe and publish source dependencies
-src/checker.cpp,src/sema/incremental/body_compatibility.h,sema,src/sema/incremental/body_compatibility.h,6,all,,verify incremental body replacement
-src/checker.cpp,src/sema/incremental/body_compatibility.cc,sema,src/sema/incremental/body_compatibility.cc,6,all,crux_frontend,verify incremental body replacement
+src/checker.cpp,src/sema/incremental/BodyCompatibility.hpp,sema,src/sema/incremental/BodyCompatibility.hpp,6,all,,verify incremental body replacement
+src/checker.cpp,src/sema/incremental/BodyCompatibility.cpp,sema,src/sema/incremental/BodyCompatibility.cpp,6,all,crux_frontend,verify incremental body replacement
 src/checker.cpp,src/diagnostics/ItemPaths.cpp,diagnostics,src/diagnostics/ItemPaths.cpp,6,all,crux_frontend,spell diagnostic item paths
 src/project_main.cpp,src/cli/manifest_bindings.cc,cli,src/cli/manifest_bindings.cc,5,all,,extract manifest bindings
 src/project_main.cpp,src/cli/manifest_bindings.h,cli,src/cli/manifest_bindings.h,5,all,,extract manifest bindings
@@ -620,9 +620,9 @@ src/noop.cpp,src/platform/ToolState.hpp,platform,src/platform/ToolState.hpp,7,al
 src/noop.cpp,src/platform/ToolState.cpp,platform,src/platform/ToolState.cpp,7,all,,observe LLVM mapping without loading the toolchain
 src/borrowing.cpp,src/borrow/ReceiverViews.cpp,borrow,src/borrow/ReceiverViews.cpp,6,all,crux_frontend,split by responsibility
 src/borrowing.cpp,src/borrow/ReceiverViews.hpp,borrow,src/borrow/ReceiverViews.hpp,6,all,,split by responsibility
-src/checker.cpp,src/sema/incremental/recheck_root.cc,sema,src/sema/incremental/recheck_root.cc,6,all,crux_frontend,forget stale root checks
-src/checker.cpp,src/sema/incremental/stage_bodies.cc,sema,src/sema/incremental/stage_bodies.cc,6,all,crux_frontend,stage source edits before body checks
-src/checker.cpp,src/sema/incremental/stage_bodies.h,sema,src/sema/incremental/stage_bodies.h,6,all,,stage source edits before body checks
+src/checker.cpp,src/sema/incremental/RecheckRoot.cpp,sema,src/sema/incremental/RecheckRoot.cpp,6,all,crux_frontend,forget stale root checks
+src/checker.cpp,src/sema/incremental/StageBodies.cpp,sema,src/sema/incremental/StageBodies.cpp,6,all,crux_frontend,stage source edits before body checks
+src/checker.cpp,src/sema/incremental/StageBodies.hpp,sema,src/sema/incremental/StageBodies.hpp,6,all,,stage source edits before body checks
 src/project_main.cpp,src/cli/doc_command.cc,cli,src/cli/doc_command.cc,5,all,,extract doc command
 src/project_main.cpp,src/cli/doc_command.h,cli,src/cli/doc_command.h,5,all,,extract doc command
 src/project_main.cpp,src/cli/project_plan.cc,cli,src/cli/project_plan.cc,5,all,,extract project plan
@@ -637,12 +637,12 @@ src/borrowing.cpp,src/borrow/LoanSet.cpp,borrow,src/borrow/LoanSet.cpp,6,all,cru
 src/borrowing.cpp,src/borrow/FlowState.hpp,borrow,src/borrow/FlowState.hpp,6,all,,split by responsibility
 src/borrowing.cpp,src/borrow/FlowState.cpp,borrow,src/borrow/FlowState.cpp,6,all,crux_frontend,split by responsibility
 src/main.cpp,src/backend/llvm/ownership.h,backend/llvm,src/backend/llvm/ownership.h,7,all,,own LLVM result lifetime
-src/checker.cpp,src/sema/body/closure_scan.cc,sema,src/sema/body/closure_scan.cc,6,all,crux_frontend,scan nested capture uses and shadowing
-src/checker.cpp,src/sema/body/closure_scan.h,sema,src/sema/body/closure_scan.h,6,all,,scan nested capture uses and shadowing
-src/checker.cpp,src/sema/body/closure_rewrite.cc,sema,src/sema/body/closure_rewrite.cc,6,all,crux_frontend,rewrite captured uses and result projections
-src/checker.cpp,src/sema/body/closure_rewrite.h,sema,src/sema/body/closure_rewrite.h,6,all,,rewrite captured uses and result projections
-src/checker.cpp,src/sema/body/numeric_literals.cc,sema,src/sema/body/numeric_literals.cc,6,all,crux_frontend,check literal values and silent variant candidates
-src/checker.cpp,src/sema/body/numeric_literals.h,sema,src/sema/body/numeric_literals.h,6,all,,check literal values and silent variant candidates
+src/checker.cpp,src/sema/body/ClosureScan.cpp,sema,src/sema/body/ClosureScan.cpp,6,all,crux_frontend,scan nested capture uses and shadowing
+src/checker.cpp,src/sema/body/ClosureScan.hpp,sema,src/sema/body/ClosureScan.hpp,6,all,,scan nested capture uses and shadowing
+src/checker.cpp,src/sema/body/ClosureRewrite.cpp,sema,src/sema/body/ClosureRewrite.cpp,6,all,crux_frontend,rewrite captured uses and result projections
+src/checker.cpp,src/sema/body/ClosureRewrite.hpp,sema,src/sema/body/ClosureRewrite.hpp,6,all,,rewrite captured uses and result projections
+src/checker.cpp,src/sema/body/NumericLiterals.cpp,sema,src/sema/body/NumericLiterals.cpp,6,all,crux_frontend,check literal values and silent variant candidates
+src/checker.cpp,src/sema/body/NumericLiterals.hpp,sema,src/sema/body/NumericLiterals.hpp,6,all,,check literal values and silent variant candidates
 src/main.cpp,src/driver/output_plan.cc,driver,src/driver/output_plan.cc,5,all,,resolve requested products after the frontend
 src/main.cpp,src/driver/output_plan.h,driver,src/driver/output_plan.h,5,all,,resolve requested products after the frontend
 src/main.cpp,src/driver/object_build.cc,driver,src/driver/object_build.cc,5,all,,emit objects without a final link
@@ -673,12 +673,12 @@ src/main.cpp,src/driver/pinning_report.cc,driver,src/driver/pinning_report.cc,5,
 src/main.cpp,src/driver/pinning_report.h,driver,src/driver/pinning_report.h,5,all,,route pinning diagnostics for full and snapshot checks
 src/main.cpp,src/driver/warm_recheck.cc,driver,src/driver/warm_recheck.cc,5,all,,plan and execute warm daemon rechecks
 src/main.cpp,src/driver/warm_recheck.h,driver,src/driver/warm_recheck.h,5,all,,plan and execute warm daemon rechecks
-src/checker.cpp,src/sema/body/integer_folding.cc,sema,src/sema/body/integer_folding.cc,6,all,crux_frontend,fold integer intrinsic constants and preserve overflow spans
-src/checker.cpp,src/sema/body/integer_folding.h,sema,src/sema/body/integer_folding.h,6,all,,fold integer intrinsic constants and preserve overflow spans
+src/checker.cpp,src/sema/body/IntegerFolding.cpp,sema,src/sema/body/IntegerFolding.cpp,6,all,crux_frontend,fold integer intrinsic constants and preserve overflow spans
+src/checker.cpp,src/sema/body/IntegerFolding.hpp,sema,src/sema/body/IntegerFolding.hpp,6,all,,fold integer intrinsic constants and preserve overflow spans
 src/main.cpp,src/driver/warm_store.cc,driver,src/driver/warm_store.cc,5,all,,publish checked programs to the resident daemon
 src/main.cpp,src/driver/warm_store.h,driver,src/driver/warm_store.h,5,all,,publish checked programs to the resident daemon
-src/checker.cpp,src/sema/body/intrinsic_methods.cc,sema,src/sema/body/intrinsic_methods.cc,6,all,crux_frontend,resolve integer float and SIMD receiver signatures
-src/checker.cpp,src/sema/body/intrinsic_methods.h,sema,src/sema/body/intrinsic_methods.h,6,all,,resolve integer float and SIMD receiver signatures
+src/checker.cpp,src/sema/body/IntrinsicMethods.cpp,sema,src/sema/body/IntrinsicMethods.cpp,6,all,crux_frontend,resolve integer float and SIMD receiver signatures
+src/checker.cpp,src/sema/body/IntrinsicMethods.hpp,sema,src/sema/body/IntrinsicMethods.hpp,6,all,,resolve integer float and SIMD receiver signatures
 src/main.cpp,src/driver/snapshot_plan.cc,driver,src/driver/snapshot_plan.cc,5,all,,own snapshot loading and package dependency order
 src/main.cpp,src/driver/snapshot_plan.h,driver,src/driver/snapshot_plan.h,5,all,,own snapshot loading and package dependency order
 src/borrow_cfg.cpp,src/borrow/Cfg.cpp,borrow,src/borrow/Cfg.cpp,6,all,crux_frontend,relocate
@@ -700,10 +700,10 @@ src/pinning.cpp,src/borrow/PinningFlow.cpp,borrow,src/borrow/PinningFlow.cpp,6,a
 src/pinning.hpp,src/borrow/Pinning.hpp,borrow,src/borrow/Pinning.hpp,6,all,,relocate
 src/borrow_place.cpp,src/borrow/PlaceIndex.cpp,borrow,src/borrow/PlaceIndex.cpp,6,all,crux_frontend,relocate
 src/borrow_place.hpp,src/borrow/PlaceIndex.hpp,borrow,src/borrow/PlaceIndex.hpp,6,all,,relocate
-src/checker.cpp,src/sema/passes/declaration_recovery.h,sema,src/sema/passes/declaration_recovery.h,6,all,,propagate failed declarations across passes
-src/checker.cpp,src/sema/passes/declaration_recovery.cc,sema,src/sema/passes/declaration_recovery.cc,6,all,crux_frontend,propagate failed declarations across passes
-src/checker.cpp,src/sema/passes/error_wraps.cc,sema,src/sema/passes/error_wraps.cc,6,all,crux_frontend,validate nominal error wrappers
-src/checker.cpp,src/sema/passes/error_wraps.h,sema,src/sema/passes/error_wraps.h,6,all,,validate nominal error wrappers
+src/checker.cpp,src/sema/passes/DeclarationRecovery.hpp,sema,src/sema/passes/DeclarationRecovery.hpp,6,all,,propagate failed declarations across passes
+src/checker.cpp,src/sema/passes/DeclarationRecovery.cpp,sema,src/sema/passes/DeclarationRecovery.cpp,6,all,crux_frontend,propagate failed declarations across passes
+src/checker.cpp,src/sema/passes/ErrorWraps.cpp,sema,src/sema/passes/ErrorWraps.cpp,6,all,crux_frontend,validate nominal error wrappers
+src/checker.cpp,src/sema/passes/ErrorWraps.hpp,sema,src/sema/passes/ErrorWraps.hpp,6,all,,validate nominal error wrappers
 src/codegen/fast_x64.hpp,src/backend/x64/emit_x64.h,backend/x64,src/backend/x64/emit_x64.h,7,all,,split by responsibility
 src/codegen/fast_x64.cpp,src/backend/x64/assembler.h,backend/x64,src/backend/x64/assembler.h,7,all,,split by responsibility
 src/codegen/fast_x64.cpp,src/backend/x64/bytes.h,backend/x64,src/backend/x64/bytes.h,7,all,,split by responsibility
@@ -744,13 +744,13 @@ src/main.cpp,src/driver/module_load.cc,driver,src/driver/module_load.cc,5,all,,l
 src/main.cpp,src/driver/module_load.h,driver,src/driver/module_load.h,5,all,,load and replay modules with stable program ownership
 src/checker.cpp,src/ir/type_storage.h,ir,src/ir/type_storage.h,6,all,,share bounded type storage arithmetic
 src/checker.cpp,src/ir/data_layout.cc,ir,src/ir/data_layout.cc,6,all,crux_frontend,query checked storage and record offsets
-src/checker.cpp,src/sema/types/nominal_layout.cc,sema,src/sema/types/nominal_layout.cc,6,all,crux_frontend,measure nominal storage with explicit worker-local caches
-src/checker.cpp,src/sema/types/nominal_layout.h,sema,src/sema/types/nominal_layout.h,6,all,,measure nominal storage with explicit worker-local caches
-src/checker.cpp,src/sema/passes/layouts.h,sema,src/sema/passes/layouts.h,6,all,,validate checked layouts in phase order
-src/checker.cpp,src/sema/passes/layouts.cc,sema,src/sema/passes/layouts.cc,6,all,crux_frontend,validate checked layouts in phase order
+src/checker.cpp,src/sema/types/NominalLayout.cpp,sema,src/sema/types/NominalLayout.cpp,6,all,crux_frontend,measure nominal storage with explicit worker-local caches
+src/checker.cpp,src/sema/types/NominalLayout.hpp,sema,src/sema/types/NominalLayout.hpp,6,all,,measure nominal storage with explicit worker-local caches
+src/checker.cpp,src/sema/passes/Layouts.hpp,sema,src/sema/passes/Layouts.hpp,6,all,,validate checked layouts in phase order
+src/checker.cpp,src/sema/passes/Layouts.cpp,sema,src/sema/passes/Layouts.cpp,6,all,crux_frontend,validate checked layouts in phase order
 src/resolution.cpp,src/syntax/PathSpans.cpp,syntax,src/syntax/PathSpans.cpp,5,all,crux_frontend,split by responsibility
-src/checker.cpp,src/sema/passes/annotation_declarations.h,sema,src/sema/passes/annotation_declarations.h,6,all,,validate annotation targets and field representations
-src/checker.cpp,src/sema/passes/annotation_declarations.cc,sema,src/sema/passes/annotation_declarations.cc,6,all,crux_frontend,validate annotation targets and field representations
+src/checker.cpp,src/sema/passes/AnnotationDeclarations.hpp,sema,src/sema/passes/AnnotationDeclarations.hpp,6,all,,validate annotation targets and field representations
+src/checker.cpp,src/sema/passes/AnnotationDeclarations.cpp,sema,src/sema/passes/AnnotationDeclarations.cpp,6,all,crux_frontend,validate annotation targets and field representations
 src/main.cpp,src/driver/file_check.cc,driver,src/driver/file_check.cc,5,all,,check and replay types before ownership and dependent surfaces
 src/main.cpp,src/driver/file_check.h,driver,src/driver/file_check.h,5,all,,check and replay types before ownership and dependent surfaces
 src/main.cpp,src/driver/checked_actions.cc,driver,src/driver/checked_actions.cc,5,all,,run optional checks and publish check and documentation outputs
@@ -759,16 +759,16 @@ src/main.cpp,src/driver/partition_inputs.cc,driver,src/driver/partition_inputs.c
 src/main.cpp,src/driver/partition_inputs.h,driver,src/driver/partition_inputs.h,5,all,,validate skipped units before reachability and partition
 src/main.cpp,src/driver/ir_fault_plan.cc,driver,src/driver/ir_fault_plan.cc,5,all,,isolate the first-unit IR parser and internal fault input
 src/main.cpp,src/driver/ir_fault_plan.h,driver,src/driver/ir_fault_plan.h,5,all,,isolate the first-unit IR parser and internal fault input
-src/checker.cpp,src/sema/member_lookup.h,sema,src/sema/member_lookup.h,6,all,,resolve qualified names and re-exported symbols
-src/checker.cpp,src/sema/member_lookup.cc,sema,src/sema/member_lookup.cc,6,all,crux_frontend,resolve qualified names and re-exported symbols
-src/checker.cpp,src/sema/types/aliases.h,sema,src/sema/types/aliases.h,6,all,,look up visible aliases and recover written C type spelling
-src/checker.cpp,src/sema/types/aliases.cc,sema,src/sema/types/aliases.cc,6,all,crux_frontend,look up visible aliases and recover written C type spelling
+src/checker.cpp,src/sema/MemberLookup.hpp,sema,src/sema/MemberLookup.hpp,6,all,,resolve qualified names and re-exported symbols
+src/checker.cpp,src/sema/MemberLookup.cpp,sema,src/sema/MemberLookup.cpp,6,all,crux_frontend,resolve qualified names and re-exported symbols
+src/checker.cpp,src/sema/types/Aliases.hpp,sema,src/sema/types/Aliases.hpp,6,all,,look up visible aliases and recover written C type spelling
+src/checker.cpp,src/sema/types/Aliases.cpp,sema,src/sema/types/Aliases.cpp,6,all,crux_frontend,look up visible aliases and recover written C type spelling
 src/checker.cpp,src/ir/checked_shape.h,ir,src/ir/checked_shape.h,6,all,,compute the IR shape of a checked type
 src/checker.cpp,src/ir/checked_shape.cc,ir,src/ir/checked_shape.cc,6,all,crux_frontend,compute the IR shape of a checked type
-src/checker.cpp,src/sema/types/c_representation.h,sema,src/sema/types/c_representation.h,6,all,,classify record fields and distinct C value types
-src/checker.cpp,src/sema/types/c_representation.cc,sema,src/sema/types/c_representation.cc,6,all,crux_frontend,classify record fields and distinct C value types
-src/checker.cpp,src/sema/passes/c_signatures.h,sema,src/sema/passes/c_signatures.h,6,all,,check C calling conventions storage and signatures
-src/checker.cpp,src/sema/passes/c_signatures.cc,sema,src/sema/passes/c_signatures.cc,6,all,crux_frontend,check C calling conventions storage and signatures
+src/checker.cpp,src/sema/types/CRepresentation.hpp,sema,src/sema/types/CRepresentation.hpp,6,all,,classify record fields and distinct C value types
+src/checker.cpp,src/sema/types/CRepresentation.cpp,sema,src/sema/types/CRepresentation.cpp,6,all,crux_frontend,classify record fields and distinct C value types
+src/checker.cpp,src/sema/passes/CSignatures.hpp,sema,src/sema/passes/CSignatures.hpp,6,all,,check C calling conventions storage and signatures
+src/checker.cpp,src/sema/passes/CSignatures.cpp,sema,src/sema/passes/CSignatures.cpp,6,all,crux_frontend,check C calling conventions storage and signatures
 src/main.cpp,src/driver/emit_unit.cc,driver,src/driver/emit_unit.cc,5,all,,emit one LLVM unit with isolated results and fault gates
 src/main.cpp,src/driver/emit_unit.h,driver,src/driver/emit_unit.h,5,all,,emit one LLVM unit with isolated results and fault gates
 src/main.cpp,src/driver/cgu_artifacts.h,driver,src/driver/cgu_artifacts.h,5,all,,own per-unit products from cache validation through publication
@@ -794,16 +794,16 @@ src/cache/snapshot/model_writer.cc,src/cache/snapshot/ModelWriterExprs.cpp,cache
 src/cache/snapshot/model_writer.cc,src/cache/snapshot/ModelWriterFunctions.cpp,cache/snapshot,src/cache/snapshot/ModelWriterFunctions.cpp,7,all,crux_frontend,encode receiver views and functions
 src/cache/snapshot/model_writer.cc,src/cache/snapshot/ModelWriterDecls.cpp,cache/snapshot,src/cache/snapshot/ModelWriterDecls.cpp,7,all,crux_frontend,encode fields structures cap formulas enums and associated items
 src/std_snapshot.hpp,src/cache/snapshot/references.h,cache/snapshot,src/cache/snapshot/references.h,7,all,,split by responsibility
-src/checker.cpp,src/sema/passes/language_items.h,sema,src/sema/passes/language_items.h,6,all,,bind shipped declaration roles before checking units
-src/checker.cpp,src/sema/passes/language_items.cc,sema,src/sema/passes/language_items.cc,6,all,crux_frontend,bind shipped declaration roles before checking units
-src/checker.cpp,src/sema/passes/declare.h,sema,src/sema/passes/declare.h,6,all,,register items and bind lifted functions in each unit
-src/checker.cpp,src/sema/passes/declare.cc,sema,src/sema/passes/declare.cc,6,all,crux_frontend,register items and bind lifted functions in each unit
+src/checker.cpp,src/sema/passes/LanguageItems.hpp,sema,src/sema/passes/LanguageItems.hpp,6,all,,bind shipped declaration roles before checking units
+src/checker.cpp,src/sema/passes/LanguageItems.cpp,sema,src/sema/passes/LanguageItems.cpp,6,all,crux_frontend,bind shipped declaration roles before checking units
+src/checker.cpp,src/sema/passes/Declare.hpp,sema,src/sema/passes/Declare.hpp,6,all,,register items and bind lifted functions in each unit
+src/checker.cpp,src/sema/passes/Declare.cpp,sema,src/sema/passes/Declare.cpp,6,all,crux_frontend,register items and bind lifted functions in each unit
 src/main.cpp,src/driver/cache_state.cc,driver,src/driver/cache_state.cc,5,all,,keep cache state across validation and publication
 src/main.cpp,src/driver/cache_state.h,driver,src/driver/cache_state.h,5,all,,keep cache state across validation and publication
-src/checker.cpp,src/sema/passes/marker_declarations.h,sema,src/sema/passes/marker_declarations.h,6,all,,register capability promises and conditional marker overrides
-src/checker.cpp,src/sema/passes/marker_declarations.cc,sema,src/sema/passes/marker_declarations.cc,6,all,crux_frontend,register capability promises and conditional marker overrides
-src/checker.cpp,src/sema/passes/conformance_declarations.h,sema,src/sema/passes/conformance_declarations.h,6,all,,bind conformance statements and qualified method owners
-src/checker.cpp,src/sema/passes/conformance_declarations.cc,sema,src/sema/passes/conformance_declarations.cc,6,all,crux_frontend,bind conformance statements and qualified method owners
+src/checker.cpp,src/sema/passes/MarkerDeclarations.hpp,sema,src/sema/passes/MarkerDeclarations.hpp,6,all,,register capability promises and conditional marker overrides
+src/checker.cpp,src/sema/passes/MarkerDeclarations.cpp,sema,src/sema/passes/MarkerDeclarations.cpp,6,all,crux_frontend,register capability promises and conditional marker overrides
+src/checker.cpp,src/sema/passes/ConformanceDeclarations.hpp,sema,src/sema/passes/ConformanceDeclarations.hpp,6,all,,bind conformance statements and qualified method owners
+src/checker.cpp,src/sema/passes/ConformanceDeclarations.cpp,sema,src/sema/passes/ConformanceDeclarations.cpp,6,all,crux_frontend,bind conformance statements and qualified method owners
 src/std_snapshot.hpp,src/cache/snapshot/snapshot_store.h,cache/snapshot,src/cache/snapshot/snapshot_store.h,7,all,,split by responsibility
 src/std_snapshot.hpp,src/cache/snapshot/package_store.h,cache/snapshot,src/cache/snapshot/package_store.h,7,all,,split by responsibility
 src/std_snapshot.hpp,src/cache/snapshot/package_surface.h,cache/snapshot,src/cache/snapshot/package_surface.h,7,all,,split by responsibility
@@ -896,10 +896,10 @@ src/main.cpp,src/driver/link_runtime.cc,driver,src/driver/link_runtime.cc,5,all,
 src/main.cpp,src/driver/link_runtime.h,driver,src/driver/link_runtime.h,5,all,,Verified runtime staging and system libraries
 src/main.cpp,src/driver/shared_dependencies.cc,driver,src/driver/shared_dependencies.cc,5,all,,Development shared library selection and platform partitioning
 src/main.cpp,src/driver/shared_dependencies.h,driver,src/driver/shared_dependencies.h,5,all,,Development shared library selection and platform partitioning
-src/body_result.hpp,src/sema/body/instance_request.h,sema,src/sema/body/instance_request.h,6,all,,describe a request for serial instantiation
-src/checker.cpp,src/sema/body/worker_context.h,sema,src/sema/body/worker_context.h,6,all,,route worker-local source and type state
-src/checker.cpp,src/sema/effects/record.h,sema,src/sema/effects/record.h,6,all,,record bounded body effects into a caller-selected destination
-src/checker.cpp,src/sema/effects/record.cc,sema,src/sema/effects/record.cc,6,all,crux_frontend,record bounded body effects into a caller-selected destination
+src/body_result.hpp,src/sema/body/InstanceRequest.hpp,sema,src/sema/body/InstanceRequest.hpp,6,all,,describe a request for serial instantiation
+src/checker.cpp,src/sema/body/WorkerContext.hpp,sema,src/sema/body/WorkerContext.hpp,6,all,,route worker-local source and type state
+src/checker.cpp,src/sema/effects/Record.hpp,sema,src/sema/effects/Record.hpp,6,all,,record bounded body effects into a caller-selected destination
+src/checker.cpp,src/sema/effects/Record.cpp,sema,src/sema/effects/Record.cpp,6,all,crux_frontend,record bounded body effects into a caller-selected destination
 src/main.cpp,src/driver/link_inputs.cc,driver,src/driver/link_inputs.cc,5,all,,Object ordering and optional std bundles
 src/main.cpp,src/driver/link_inputs.h,driver,src/driver/link_inputs.h,5,all,,Object ordering and optional std bundles
 src/main.cpp,src/driver/native_command.cc,driver,src/driver/native_command.cc,5,all,,Native command construction and process execution
@@ -915,10 +915,10 @@ src/build_cache.cpp,src/model/TypeEncoding.hpp,model,src/model/TypeEncoding.hpp,
 src/build_cache.cpp,src/model/TypeEncoding.cpp,model,src/model/TypeEncoding.cpp,3,all,crux_frontend,split by responsibility
 src/codegen/arch_intrinsics.inc,src/target/arch_intrinsics.inc,target,src/target/arch_intrinsics.inc,3,all,,pinned Clang table
 src/codegen/arch_intrinsics_aarch64.inc,src/target/arch_intrinsics_aarch64.inc,target,src/target/arch_intrinsics_aarch64.inc,3,all,,pinned Clang table
-src/checker.cpp,src/sema/types/construction.h,sema,src/sema/types/construction.h,6,all,,construct nominal instances and structural tuple and result types
-src/checker.cpp,src/sema/effects/replay.h,sema,src/sema/effects/replay.h,6,all,,decode and replay ordered body effects
-src/checker.cpp,src/sema/effects/replay.cc,sema,src/sema/effects/replay.cc,6,all,crux_frontend,decode and replay ordered body effects
-src/checker.cpp,src/sema/effects/decode.cc,sema,src/sema/effects/decode.cc,6,all,crux_frontend,decode and replay ordered body effects
+src/checker.cpp,src/sema/types/Construction.hpp,sema,src/sema/types/Construction.hpp,6,all,,construct nominal instances and structural tuple and result types
+src/checker.cpp,src/sema/effects/Replay.hpp,sema,src/sema/effects/Replay.hpp,6,all,,decode and replay ordered body effects
+src/checker.cpp,src/sema/effects/Replay.cpp,sema,src/sema/effects/Replay.cpp,6,all,crux_frontend,decode and replay ordered body effects
+src/checker.cpp,src/sema/effects/Decode.cpp,sema,src/sema/effects/Decode.cpp,6,all,crux_frontend,decode and replay ordered body effects
 src/build_cache.hpp,src/cache/manifest.h,cache,src/cache/manifest.h,7,all,,split by responsibility
 src/build_cache.hpp,src/cache/input_manifest.h,cache,src/cache/input_manifest.h,7,all,,split by responsibility
 src/build_cache.hpp,src/cache/stat_index.h,cache,src/cache/stat_index.h,7,all,,split by responsibility
@@ -928,10 +928,10 @@ src/build_cache.hpp,src/cache/instance_verdict.h,cache,src/cache/instance_verdic
 src/build_cache.hpp,src/cache/surface_dependencies.h,cache,src/cache/surface_dependencies.h,7,all,,split by responsibility
 src/build_cache.hpp,src/cache/files.h,cache,src/cache/files.h,7,all,,split by responsibility
 src/build_cache.hpp,src/cache/cgu_keys.h,cache,src/cache/cgu_keys.h,7,all,,split by responsibility
-src/checker.cpp,src/sema/body/schedule.h,sema,src/sema/body/schedule.h,6,all,,plan body dependency levels and capture unit prefix diagnostics
-src/checker.cpp,src/sema/body/schedule.cc,sema,src/sema/body/schedule.cc,6,all,crux_frontend,plan body dependency levels and capture unit prefix diagnostics
-src/checker.cpp,src/sema/body/materialize.h,sema,src/sema/body/materialize.h,6,all,,materialize deferred body instances between ordered waves
-src/checker.cpp,src/sema/body/materialize.cc,sema,src/sema/body/materialize.cc,6,all,crux_frontend,materialize deferred body instances between ordered waves
+src/checker.cpp,src/sema/body/Schedule.hpp,sema,src/sema/body/Schedule.hpp,6,all,,plan body dependency levels and capture unit prefix diagnostics
+src/checker.cpp,src/sema/body/Schedule.cpp,sema,src/sema/body/Schedule.cpp,6,all,crux_frontend,plan body dependency levels and capture unit prefix diagnostics
+src/checker.cpp,src/sema/body/Materialize.hpp,sema,src/sema/body/Materialize.hpp,6,all,,materialize deferred body instances between ordered waves
+src/checker.cpp,src/sema/body/Materialize.cpp,sema,src/sema/body/Materialize.cpp,6,all,crux_frontend,materialize deferred body instances between ordered waves
 src/build_cache.cpp,src/cache/record_fields.h,cache,src/cache/record_fields.h,7,all,,split by responsibility
 src/build_cache.cpp,src/cache/product_stream.h,cache,src/cache/product_stream.h,7,all,,split by responsibility
 src/build_cache.cpp,src/cache/products.cc,cache,src/cache/products.cc,7,all,crux_frontend,split by responsibility
@@ -948,10 +948,10 @@ src/build_cache.cpp,src/cache/surface_dependencies.cc,cache,src/cache/surface_de
 src/build_cache.cpp,src/cache/cgu_keys.cc,cache,src/cache/cgu_keys.cc,7,all,crux_frontend,split by responsibility
 src/cache/cgu_keys.cc,src/cache/CguKeysInternal.hpp,cache,src/cache/CguKeysInternal.hpp,7,all,,internal CGU key layout surface and call collection declarations
 src/cache/cgu_keys.cc,src/cache/CguKeysContext.cpp,cache,src/cache/CguKeysContext.cpp,7,all,crux_frontend,transitive nominal layout text imported surfaces and provider context digest
-src/checker.cpp,src/sema/body/worker_outcome.h,sema,src/sema/body/worker_outcome.h,6,all,,own speculative drafts and commit local symbols and state
-src/checker.cpp,src/sema/body/worker_outcome.cc,sema,src/sema/body/worker_outcome.cc,6,all,crux_frontend,own speculative drafts and commit local symbols and state
-src/checker.cpp,src/sema/body/wave_diagnostics.h,sema,src/sema/body/wave_diagnostics.h,6,all,,detach merged diagnostics for ordered worker commit
-src/checker.cpp,src/sema/body/wave_diagnostics.cc,sema,src/sema/body/wave_diagnostics.cc,6,all,crux_frontend,detach merged diagnostics for ordered worker commit
+src/checker.cpp,src/sema/body/WorkerOutcome.hpp,sema,src/sema/body/WorkerOutcome.hpp,6,all,,own speculative drafts and commit local symbols and state
+src/checker.cpp,src/sema/body/WorkerOutcome.cpp,sema,src/sema/body/WorkerOutcome.cpp,6,all,crux_frontend,own speculative drafts and commit local symbols and state
+src/checker.cpp,src/sema/body/WaveDiagnostics.hpp,sema,src/sema/body/WaveDiagnostics.hpp,6,all,,detach merged diagnostics for ordered worker commit
+src/checker.cpp,src/sema/body/WaveDiagnostics.cpp,sema,src/sema/body/WaveDiagnostics.cpp,6,all,crux_frontend,detach merged diagnostics for ordered worker commit
 src/summary.cpp,src/cache/digest_bytes.h,cache,src/cache/digest_bytes.h,7,all,,split by responsibility
 src/summary.cpp,src/cache/summary_format.cc,cache,src/cache/summary_format.cc,7,all,crux_frontend,split by responsibility
 src/summary.cpp,src/cache/summary_files.cc,cache,src/cache/summary_files.cc,7,all,crux_frontend,split by responsibility
@@ -962,15 +962,15 @@ src/summary.cpp,src/cache/summary.cc,cache,src/cache/summary.cc,7,all,crux_front
 src/summary.hpp,src/cache/summary.h,cache,src/cache/summary.h,7,all,,split by responsibility
 src/source.cpp,src/platform/InputLimits.hpp,platform,src/platform/InputLimits.hpp,3,all,,Host input bounds shared with package tooling
 src/source.cpp,src/platform/InputLimits.cpp,platform,src/platform/InputLimits.cpp,3,all,agni_platform,Host input bounds shared with package tooling
-src/checker.cpp,src/sema/types/facts.h,sema,src/sema/types/facts.h,6,all,,resolve settled type facts and worker-local storage layouts
-src/checker.cpp,src/sema/types/facts.cc,sema,src/sema/types/facts.cc,6,all,crux_frontend,resolve settled type facts and worker-local storage layouts
-src/checker.cpp,src/sema/types/result_positions.h,sema,src/sema/types/result_positions.h,6,all,,count and charge result positions in serial and speculative checks
-src/checker.cpp,src/sema/types/result_positions.cc,sema,src/sema/types/result_positions.cc,6,all,crux_frontend,count and charge result positions in serial and speculative checks
-src/checker.cpp,src/sema/generics/type_parameters.h,sema,src/sema/generics/type_parameters.h,6,all,,restore active generic and uninitialized array scopes and validate storage
-src/checker.cpp,src/sema/types/array_storage.h,sema,src/sema/types/array_storage.h,6,all,,restore active generic and uninitialized array scopes and validate storage
-src/checker.cpp,src/sema/types/array_storage.cc,sema,src/sema/types/array_storage.cc,6,all,crux_frontend,restore active generic and uninitialized array scopes and validate storage
-src/checker.cpp,src/sema/passes/body_signatures.h,sema,src/sema/passes/body_signatures.h,6,all,,validate settled signature storage and result obligations before bodies
-src/checker.cpp,src/sema/passes/body_signatures.cc,sema,src/sema/passes/body_signatures.cc,6,all,crux_frontend,validate settled signature storage and result obligations before bodies
+src/checker.cpp,src/sema/types/Facts.hpp,sema,src/sema/types/Facts.hpp,6,all,,resolve settled type facts and worker-local storage layouts
+src/checker.cpp,src/sema/types/Facts.cpp,sema,src/sema/types/Facts.cpp,6,all,crux_frontend,resolve settled type facts and worker-local storage layouts
+src/checker.cpp,src/sema/types/ResultPositions.hpp,sema,src/sema/types/ResultPositions.hpp,6,all,,count and charge result positions in serial and speculative checks
+src/checker.cpp,src/sema/types/ResultPositions.cpp,sema,src/sema/types/ResultPositions.cpp,6,all,crux_frontend,count and charge result positions in serial and speculative checks
+src/checker.cpp,src/sema/generics/TypeParameters.hpp,sema,src/sema/generics/TypeParameters.hpp,6,all,,restore active generic and uninitialized array scopes and validate storage
+src/checker.cpp,src/sema/types/ArrayStorage.hpp,sema,src/sema/types/ArrayStorage.hpp,6,all,,restore active generic and uninitialized array scopes and validate storage
+src/checker.cpp,src/sema/types/ArrayStorage.cpp,sema,src/sema/types/ArrayStorage.cpp,6,all,crux_frontend,restore active generic and uninitialized array scopes and validate storage
+src/checker.cpp,src/sema/passes/BodySignatures.hpp,sema,src/sema/passes/BodySignatures.hpp,6,all,,validate settled signature storage and result obligations before bodies
+src/checker.cpp,src/sema/passes/BodySignatures.cpp,sema,src/sema/passes/BodySignatures.cpp,6,all,crux_frontend,validate settled signature storage and result obligations before bodies
 src/daemon_cache.hpp,src/daemon/lru.h,daemon,src/daemon/lru.h,5,all,,split by responsibility
 src/daemon_cache.hpp,src/daemon/module_cache.h,daemon,src/daemon/module_cache.h,5,all,,split by responsibility
 src/daemon_cache.hpp,src/daemon/metadata_cache.h,daemon,src/daemon/metadata_cache.h,5,all,,split by responsibility
@@ -983,12 +983,12 @@ src/daemon_cache.cpp,src/daemon/daemon_cache.cc,daemon,src/daemon/daemon_cache.c
 src/stdlib_cache.cpp,src/cache/stdlib_count.h,cache,src/cache/stdlib_count.h,7,all,,split by responsibility
 src/stdlib_cache.cpp,src/cache/stdlib_format.cc,cache,src/cache/stdlib_format.cc,7,all,crux_frontend,split by responsibility
 src/stdlib_cache.hpp,src/cache/stdlib_format.h,cache,src/cache/stdlib_format.h,7,all,,split by responsibility
-src/checker.cpp,src/sema/generics/structural_bounds.h,sema,src/sema/generics/structural_bounds.h,6,all,,classify deferred nominal reads and validate structural bounds
-src/checker.cpp,src/sema/generics/structural_bounds.cc,sema,src/sema/generics/structural_bounds.cc,6,all,crux_frontend,classify deferred nominal reads and validate structural bounds
-src/checker.cpp,src/sema/generics/instance_borrows.h,sema,src/sema/generics/instance_borrows.h,6,all,,infer borrow traits and provenance for concrete instances
-src/checker.cpp,src/sema/generics/instance_borrows.cc,sema,src/sema/generics/instance_borrows.cc,6,all,crux_frontend,infer borrow traits and provenance for concrete instances
-src/checker.cpp,src/sema/effects/capture.h,sema,src/sema/effects/capture.h,6,all,,scope registry deltas and active body effect capture
-src/checker.cpp,src/sema/types/result_shape.cc,sema,src/sema/types/result_shape.cc,6,all,crux_frontend,resolve and reclaim concrete result shapes
+src/checker.cpp,src/sema/generics/StructuralBounds.hpp,sema,src/sema/generics/StructuralBounds.hpp,6,all,,classify deferred nominal reads and validate structural bounds
+src/checker.cpp,src/sema/generics/StructuralBounds.cpp,sema,src/sema/generics/StructuralBounds.cpp,6,all,crux_frontend,classify deferred nominal reads and validate structural bounds
+src/checker.cpp,src/sema/generics/InstanceBorrows.hpp,sema,src/sema/generics/InstanceBorrows.hpp,6,all,,infer borrow traits and provenance for concrete instances
+src/checker.cpp,src/sema/generics/InstanceBorrows.cpp,sema,src/sema/generics/InstanceBorrows.cpp,6,all,crux_frontend,infer borrow traits and provenance for concrete instances
+src/checker.cpp,src/sema/effects/Capture.hpp,sema,src/sema/effects/Capture.hpp,6,all,,scope registry deltas and active body effect capture
+src/checker.cpp,src/sema/types/ResultShape.cpp,sema,src/sema/types/ResultShape.cpp,6,all,crux_frontend,resolve and reclaim concrete result shapes
 src/summary.cpp,src/model/StatementQueries.cpp,model,src/model/StatementQueries.cpp,7,all,crux_frontend,query checked statement trees
 src/summary.hpp,src/model/StatementQueries.hpp,model,src/model/StatementQueries.hpp,7,all,,query checked statement trees
 src/stdlib_cache.cpp,src/cache/stdlib_eligibility.cc,cache,src/cache/stdlib_eligibility.cc,7,all,crux_codegen,split by responsibility
@@ -1021,14 +1021,14 @@ src/lsp/documents.cpp,src/lsp/internal/project_context.cc,lsp/internal,src/lsp/i
 src/lsp/documents.hpp,src/lsp/internal/project_context.h,lsp/internal,src/lsp/internal/project_context.h,3,all,,Application policy and editor resolution
 src/codegen/instances.cpp,src/partition/instance_recheck.h,partition,src/partition/instance_recheck.h,7,all,,recheck specialized bodies
 src/crux.hpp,src/source/BodySkips.hpp,source,src/source/BodySkips.hpp,3,all,,share source span selection
-src/checker.cpp,src/sema/types/void_result.h,sema,src/sema/types/void_result.h,6,all,,retain nested generic result diagnostics and deprecation context
-src/checker.cpp,src/sema/types/void_result.cc,sema,src/sema/types/void_result.cc,6,all,crux_frontend,retain nested generic result diagnostics and deprecation context
-src/checker.cpp,src/sema/passes/deprecation_scope.h,sema,src/sema/passes/deprecation_scope.h,6,all,,retain nested generic result diagnostics and deprecation context
-src/checker.cpp,src/sema/types/resolve.h,sema,src/sema/types/resolve.h,6,all,,separate type resolution from concrete type construction
-src/checker.cpp,src/sema/generics/instance_bounds.h,sema,src/sema/generics/instance_bounds.h,6,all,,expose initial and deferred generic bound validation
-src/checker.cpp,src/sema/generics/settle_instances.h,sema,src/sema/generics/settle_instances.h,6,all,,settle concrete instance groups and poison failed layouts
-src/checker.cpp,src/sema/generics/settle_instances.cc,sema,src/sema/generics/settle_instances.cc,6,all,crux_frontend,settle concrete instance groups and poison failed layouts
-src/checker.cpp,src/sema/generics/instantiate.cc,sema,src/sema/generics/instantiate.cc,6,all,crux_frontend,instantiate concrete nominal and tuple types
+src/checker.cpp,src/sema/types/VoidResult.hpp,sema,src/sema/types/VoidResult.hpp,6,all,,retain nested generic result diagnostics and deprecation context
+src/checker.cpp,src/sema/types/VoidResult.cpp,sema,src/sema/types/VoidResult.cpp,6,all,crux_frontend,retain nested generic result diagnostics and deprecation context
+src/checker.cpp,src/sema/passes/DeprecationScope.hpp,sema,src/sema/passes/DeprecationScope.hpp,6,all,,retain nested generic result diagnostics and deprecation context
+src/checker.cpp,src/sema/types/Resolve.hpp,sema,src/sema/types/Resolve.hpp,6,all,,separate type resolution from concrete type construction
+src/checker.cpp,src/sema/generics/InstanceBounds.hpp,sema,src/sema/generics/InstanceBounds.hpp,6,all,,expose initial and deferred generic bound validation
+src/checker.cpp,src/sema/generics/SettleInstances.hpp,sema,src/sema/generics/SettleInstances.hpp,6,all,,settle concrete instance groups and poison failed layouts
+src/checker.cpp,src/sema/generics/SettleInstances.cpp,sema,src/sema/generics/SettleInstances.cpp,6,all,crux_frontend,settle concrete instance groups and poison failed layouts
+src/checker.cpp,src/sema/generics/Instantiate.cpp,sema,src/sema/generics/Instantiate.cpp,6,all,crux_frontend,instantiate concrete nominal and tuple types
 src/crux.hpp,src/source/PackagePlan.hpp,source,src/source/PackagePlan.hpp,3,all,,Resolved package identities independent of module loading
 src/build_cache.hpp,src/partition/verdict_dependencies.h,partition,src/partition/verdict_dependencies.h,7,all,,combine instance verdict dependencies
 src/codegen/instances.cpp,src/partition/verdict_fields.h,partition,src/partition/verdict_fields.h,7,all,,combine instance verdict dependencies
@@ -1039,14 +1039,14 @@ src/codegen/instances.cpp,src/partition/verdict_inputs.h,partition,src/partition
 src/parser.cpp,src/diagnostics/ScanReport.hpp,diagnostics,src/diagnostics/ScanReport.hpp,6,all,,Host diagnostic selection for parser scan counts
 src/parser.cpp,src/diagnostics/ScanReport.cpp,diagnostics,src/diagnostics/ScanReport.cpp,6,all,agni_diagnostic_options,Host diagnostic selection for parser scan counts
 src/build_cache.hpp,src/partition/instance_verdict.h,partition,src/partition/instance_verdict.h,7,all,,select reusable instance verdicts
-src/checker.cpp,src/sema/generics/parameter_lookup.h,sema,src/sema/generics/parameter_lookup.h,6,all,,resolve type parameters by name and projection scope
-src/checker.cpp,src/sema/generics/parameter_lookup.cc,sema,src/sema/generics/parameter_lookup.cc,6,all,crux_frontend,resolve type parameters by name and projection scope
-src/checker.cpp,src/sema/generics/plain_bounds.h,sema,src/sema/generics/plain_bounds.h,6,all,,check Plain and zero validity against concrete layouts
-src/checker.cpp,src/sema/generics/plain_bounds.cc,sema,src/sema/generics/plain_bounds.cc,6,all,crux_frontend,check Plain and zero validity against concrete layouts
-src/checker.cpp,src/sema/generics/marker_bounds.h,sema,src/sema/generics/marker_bounds.h,6,all,,validate thread markers and retain failing declaration origins
-src/checker.cpp,src/sema/generics/marker_bounds.cc,sema,src/sema/generics/marker_bounds.cc,6,all,crux_frontend,validate thread markers and retain failing declaration origins
-src/checker.cpp,src/sema/generics/bound_diagnostics.h,sema,src/sema/generics/bound_diagnostics.h,6,all,,explain failed generic obligations with the defining declaration
-src/checker.cpp,src/sema/generics/bound_diagnostics.cc,sema,src/sema/generics/bound_diagnostics.cc,6,all,crux_frontend,explain failed generic obligations with the defining declaration
+src/checker.cpp,src/sema/generics/ParameterLookup.hpp,sema,src/sema/generics/ParameterLookup.hpp,6,all,,resolve type parameters by name and projection scope
+src/checker.cpp,src/sema/generics/ParameterLookup.cpp,sema,src/sema/generics/ParameterLookup.cpp,6,all,crux_frontend,resolve type parameters by name and projection scope
+src/checker.cpp,src/sema/generics/PlainBounds.hpp,sema,src/sema/generics/PlainBounds.hpp,6,all,,check Plain and zero validity against concrete layouts
+src/checker.cpp,src/sema/generics/PlainBounds.cpp,sema,src/sema/generics/PlainBounds.cpp,6,all,crux_frontend,check Plain and zero validity against concrete layouts
+src/checker.cpp,src/sema/generics/MarkerBounds.hpp,sema,src/sema/generics/MarkerBounds.hpp,6,all,,validate thread markers and retain failing declaration origins
+src/checker.cpp,src/sema/generics/MarkerBounds.cpp,sema,src/sema/generics/MarkerBounds.cpp,6,all,crux_frontend,validate thread markers and retain failing declaration origins
+src/checker.cpp,src/sema/generics/BoundDiagnostics.hpp,sema,src/sema/generics/BoundDiagnostics.hpp,6,all,,explain failed generic obligations with the defining declaration
+src/checker.cpp,src/sema/generics/BoundDiagnostics.cpp,sema,src/sema/generics/BoundDiagnostics.cpp,6,all,crux_frontend,explain failed generic obligations with the defining declaration
 src/codegen/panic_gate.cpp,src/driver/panic_gate.cc,driver,src/driver/panic_gate.cc,7,all,agni_compiler,lower panic gate IR and report export diagnostics
 src/codegen/panic_gate.hpp,src/driver/panic_gate.h,driver,src/driver/panic_gate.h,7,all,,specify panic gate inputs
 src/codegen/panic_gate.cpp,src/partition/panic_graph.h,partition,src/partition/panic_graph.h,7,all,,scan call paths in lowered text
@@ -1055,37 +1055,37 @@ src/codegen/instances.cpp,src/driver/instance_verdict.cc,driver,src/driver/insta
 src/codegen/instances.cpp,src/driver/instance_verdict.h,driver,src/driver/instance_verdict.h,7,all,,read verdict records and publish successful checks
 src/codegen/cgu.cpp,src/driver/partition_plan.cc,driver,src/driver/partition_plan.cc,7,all,crux_codegen,coordinate reachability placement and memo replay
 src/codegen/cgu.cpp,src/driver/partition_plan.h,driver,src/driver/partition_plan.h,7,all,,coordinate reachability placement and memo replay
-src/checker.cpp,src/sema/types/enum_backing.h,sema,src/sema/types/enum_backing.h,6,all,,recognize integer representation and backed enums
-src/checker.cpp,src/sema/types/enum_backing.cc,sema,src/sema/types/enum_backing.cc,6,all,crux_frontend,recognize integer representation and backed enums
-src/checker.cpp,src/sema/generics/interface_bounds.h,sema,src/sema/generics/interface_bounds.h,6,all,,match interface bounds and conditional operator specializations
-src/checker.cpp,src/sema/generics/interface_bounds.cc,sema,src/sema/generics/interface_bounds.cc,6,all,crux_frontend,match interface bounds and conditional operator specializations
-src/checker.cpp,src/sema/generics/callable_bounds.h,sema,src/sema/generics/callable_bounds.h,6,all,,validate callable kind and lending requirements
-src/checker.cpp,src/sema/generics/callable_bounds.cc,sema,src/sema/generics/callable_bounds.cc,6,all,crux_frontend,validate callable kind and lending requirements
-src/checker.cpp,src/sema/generics/instance_bounds.cc,sema,src/sema/generics/instance_bounds.cc,6,all,crux_frontend,check concrete instance obligations and defer unresolved traits
-src/body_result.hpp,src/sema/body/run_stats.h,sema,src/sema/body/run_stats.h,6,all,,Per attempt semantic worker statistics
-src/checker.cpp,src/sema/body/borrowed_results.h,sema,src/sema/body/borrowed_results.h,6,all,,check instantiated loans and nested borrow restrictions
-src/checker.cpp,src/sema/body/borrowed_results.cc,sema,src/sema/body/borrowed_results.cc,6,all,crux_frontend,check instantiated loans and nested borrow restrictions
-src/checker.cpp,src/sema/body/closure_context.h,sema,src/sema/body/closure_context.h,6,all,,resolve omitted closure parameters from expected callable types
-src/checker.cpp,src/sema/body/closure_context.cc,sema,src/sema/body/closure_context.cc,6,all,crux_frontend,resolve omitted closure parameters from expected callable types
-src/checker.cpp,src/sema/body/closure_borrows.h,sema,src/sema/body/closure_borrows.h,6,all,,validate inferred closure loan origins and exclusive access
-src/checker.cpp,src/sema/body/closure_borrows.cc,sema,src/sema/body/closure_borrows.cc,6,all,crux_frontend,validate inferred closure loan origins and exclusive access
+src/checker.cpp,src/sema/types/EnumBacking.hpp,sema,src/sema/types/EnumBacking.hpp,6,all,,recognize integer representation and backed enums
+src/checker.cpp,src/sema/types/EnumBacking.cpp,sema,src/sema/types/EnumBacking.cpp,6,all,crux_frontend,recognize integer representation and backed enums
+src/checker.cpp,src/sema/generics/InterfaceBounds.hpp,sema,src/sema/generics/InterfaceBounds.hpp,6,all,,match interface bounds and conditional operator specializations
+src/checker.cpp,src/sema/generics/InterfaceBounds.cpp,sema,src/sema/generics/InterfaceBounds.cpp,6,all,crux_frontend,match interface bounds and conditional operator specializations
+src/checker.cpp,src/sema/generics/CallableBounds.hpp,sema,src/sema/generics/CallableBounds.hpp,6,all,,validate callable kind and lending requirements
+src/checker.cpp,src/sema/generics/CallableBounds.cpp,sema,src/sema/generics/CallableBounds.cpp,6,all,crux_frontend,validate callable kind and lending requirements
+src/checker.cpp,src/sema/generics/InstanceBounds.cpp,sema,src/sema/generics/InstanceBounds.cpp,6,all,crux_frontend,check concrete instance obligations and defer unresolved traits
+src/body_result.hpp,src/sema/body/RunStats.hpp,sema,src/sema/body/RunStats.hpp,6,all,,Per attempt semantic worker statistics
+src/checker.cpp,src/sema/body/BorrowedResults.hpp,sema,src/sema/body/BorrowedResults.hpp,6,all,,check instantiated loans and nested borrow restrictions
+src/checker.cpp,src/sema/body/BorrowedResults.cpp,sema,src/sema/body/BorrowedResults.cpp,6,all,crux_frontend,check instantiated loans and nested borrow restrictions
+src/checker.cpp,src/sema/body/ClosureContext.hpp,sema,src/sema/body/ClosureContext.hpp,6,all,,resolve omitted closure parameters from expected callable types
+src/checker.cpp,src/sema/body/ClosureContext.cpp,sema,src/sema/body/ClosureContext.cpp,6,all,crux_frontend,resolve omitted closure parameters from expected callable types
+src/checker.cpp,src/sema/body/ClosureBorrows.hpp,sema,src/sema/body/ClosureBorrows.hpp,6,all,,validate inferred closure loan origins and exclusive access
+src/checker.cpp,src/sema/body/ClosureBorrows.cpp,sema,src/sema/body/ClosureBorrows.cpp,6,all,crux_frontend,validate inferred closure loan origins and exclusive access
 src/build_cache.cpp,src/model/TypeDecoding.cpp,model,src/model/TypeDecoding.cpp,7,all,crux_frontend,resolve persisted type identities
 src/build_cache.hpp,src/partition/memo.h,partition,src/partition/memo.h,7,all,,replayable placement records
 src/codegen/instances.cpp,src/partition/instance_counters.h,partition,src/partition/instance_counters.h,7,all,,request counters for placement and replay
-src/checker.cpp,src/sema/body/exhaustiveness.h,sema,src/sema/body/exhaustiveness.h,6,all,,decide pattern matrix coverage and render missing witnesses
-src/checker.cpp,src/sema/body/exhaustiveness.cc,sema,src/sema/body/exhaustiveness.cc,6,all,crux_frontend,decide pattern matrix coverage and render missing witnesses
+src/checker.cpp,src/sema/body/Exhaustiveness.hpp,sema,src/sema/body/Exhaustiveness.hpp,6,all,,decide pattern matrix coverage and render missing witnesses
+src/checker.cpp,src/sema/body/Exhaustiveness.cpp,sema,src/sema/body/Exhaustiveness.cpp,6,all,crux_frontend,decide pattern matrix coverage and render missing witnesses
 src/checker.cpp,src/diagnostics/SemanticOptions.cpp,diagnostics,src/diagnostics/SemanticOptions.cpp,6,all,agni_diagnostic_options,Per-check semantic diagnostic settings
 src/checker.cpp,src/diagnostics/SemanticOptions.hpp,diagnostics,src/diagnostics/SemanticOptions.hpp,6,all,,Per-check semantic diagnostic settings
 src/lowering/module.cpp,src/partition/cross_unit.cc,partition,src/partition/cross_unit.cc,7,all,agni_partition_policy,copy and visibility decisions for lowering and cache keys
 src/lowering/module.cpp,src/partition/cross_unit.h,partition,src/partition/cross_unit.h,7,all,,copy and visibility decisions for lowering and cache keys
-src/checker.cpp,src/sema/body/binding_scopes.h,sema,src/sema/body/binding_scopes.h,6,all,,own pooled local bindings and preserve the module scope
-src/checker.cpp,src/sema/body/closure_scope.h,sema,src/sema/body/closure_scope.h,6,all,,save and restore only function-local state while checking closures
-src/checker.cpp,src/sema/body/closure_scope.cc,sema,src/sema/body/closure_scope.cc,6,all,crux_frontend,save and restore only function-local state while checking closures
-src/checker.cpp,src/sema/body/function_context.h,sema,src/sema/body/function_context.h,6,all,,isolate function-local checker state from module ownership
-src/checker.cpp,src/sema/body/pattern_values.h,sema,src/sema/body/pattern_values.h,6,all,,validate variant conditions and checked pattern constants
-src/checker.cpp,src/sema/body/pattern_values.cc,sema,src/sema/body/pattern_values.cc,6,all,crux_frontend,validate variant conditions and checked pattern constants
-src/checker.cpp,src/sema/body/match_intervals.h,sema,src/sema/body/match_intervals.h,6,all,,retain source-ordered overlap diagnostics while checking scalar coverage
-src/checker.cpp,src/sema/body/match_intervals.cc,sema,src/sema/body/match_intervals.cc,6,all,crux_frontend,retain source-ordered overlap diagnostics while checking scalar coverage
+src/checker.cpp,src/sema/body/BindingScopes.hpp,sema,src/sema/body/BindingScopes.hpp,6,all,,own pooled local bindings and preserve the module scope
+src/checker.cpp,src/sema/body/ClosureScope.hpp,sema,src/sema/body/ClosureScope.hpp,6,all,,save and restore only function-local state while checking closures
+src/checker.cpp,src/sema/body/ClosureScope.cpp,sema,src/sema/body/ClosureScope.cpp,6,all,crux_frontend,save and restore only function-local state while checking closures
+src/checker.cpp,src/sema/body/FunctionContext.hpp,sema,src/sema/body/FunctionContext.hpp,6,all,,isolate function-local checker state from module ownership
+src/checker.cpp,src/sema/body/PatternValues.hpp,sema,src/sema/body/PatternValues.hpp,6,all,,validate variant conditions and checked pattern constants
+src/checker.cpp,src/sema/body/PatternValues.cpp,sema,src/sema/body/PatternValues.cpp,6,all,crux_frontend,validate variant conditions and checked pattern constants
+src/checker.cpp,src/sema/body/MatchIntervals.hpp,sema,src/sema/body/MatchIntervals.hpp,6,all,,retain source-ordered overlap diagnostics while checking scalar coverage
+src/checker.cpp,src/sema/body/MatchIntervals.cpp,sema,src/sema/body/MatchIntervals.cpp,6,all,crux_frontend,retain source-ordered overlap diagnostics while checking scalar coverage
 src/codegen/cgu.hpp,src/partition/partition.h,partition,src/partition/partition.h,7,all,,partition state and codegen unit contracts
 src/codegen/cgu.cpp,src/driver/partition_strategy.h,driver,src/driver/partition_strategy.h,7,all,,driver-selected optimization and placement strategy
 src/codegen/cgu.cpp,src/driver/partition_strategy.cc,driver,src/driver/partition_strategy.cc,7,all,crux_codegen,read optimization and placement controls
@@ -1097,17 +1097,17 @@ src/summary.hpp,src/model/BodySummary.hpp,model,src/model/BodySummary.hpp,6,all,
 src/summary.hpp,src/cache/summary_limits.h,cache,src/cache/summary_limits.h,7,all,,bound untrusted summary input
 src/summary.cpp,src/model/BodySummaries.cpp,model,src/model/BodySummaries.cpp,6,all,crux_frontend,body eligibility and effects
 src/summary.hpp,src/model/BodySummaries.hpp,model,src/model/BodySummaries.hpp,6,all,,per-build semantic and borrow summary state
-src/checker.cpp,src/sema/body/local_types.h,sema,src/sema/body/local_types.h,6,all,,resolve type annotations against active lexical scopes
-src/checker.cpp,src/sema/body/local_types.cc,sema,src/sema/body/local_types.cc,6,all,crux_frontend,resolve type annotations against active lexical scopes
-src/checker.cpp,src/sema/body/references.h,sema,src/sema/body/references.h,6,all,,record resolved declarations and use spans without a second lookup
-src/checker.cpp,src/sema/body/references.cc,sema,src/sema/body/references.cc,6,all,crux_frontend,record resolved declarations and use spans without a second lookup
-src/checker.cpp,src/sema/linear.cc,sema,src/sema/linear.cc,6,all,crux_frontend,explain valid consumers of a nested linear value
-src/checker.cpp,src/sema/body/linear_use.h,sema,src/sema/body/linear_use.h,6,all,,enforce linear drop and foreign destructuring constraints
-src/checker.cpp,src/sema/body/linear_use.cc,sema,src/sema/body/linear_use.cc,6,all,crux_frontend,enforce linear drop and foreign destructuring constraints
-src/checker.cpp,src/sema/body/destructure.h,sema,src/sema/body/destructure.h,6,all,,validate destructuring patterns before their generated bindings
-src/checker.cpp,src/sema/body/destructure.cc,sema,src/sema/body/destructure.cc,6,all,crux_frontend,validate destructuring patterns before their generated bindings
-src/checker.cpp,src/sema/body/symbols.h,sema,src/sema/body/symbols.h,6,all,,"own local and module symbol IDs, binding lookup and editor links"
-src/checker.cpp,src/sema/body/symbols.cc,sema,src/sema/body/symbols.cc,6,all,crux_frontend,"own local and module symbol IDs, binding lookup and editor links"
+src/checker.cpp,src/sema/body/LocalTypes.hpp,sema,src/sema/body/LocalTypes.hpp,6,all,,resolve type annotations against active lexical scopes
+src/checker.cpp,src/sema/body/LocalTypes.cpp,sema,src/sema/body/LocalTypes.cpp,6,all,crux_frontend,resolve type annotations against active lexical scopes
+src/checker.cpp,src/sema/body/References.hpp,sema,src/sema/body/References.hpp,6,all,,record resolved declarations and use spans without a second lookup
+src/checker.cpp,src/sema/body/References.cpp,sema,src/sema/body/References.cpp,6,all,crux_frontend,record resolved declarations and use spans without a second lookup
+src/checker.cpp,src/sema/Linear.cpp,sema,src/sema/Linear.cpp,6,all,crux_frontend,explain valid consumers of a nested linear value
+src/checker.cpp,src/sema/body/LinearUse.hpp,sema,src/sema/body/LinearUse.hpp,6,all,,enforce linear drop and foreign destructuring constraints
+src/checker.cpp,src/sema/body/LinearUse.cpp,sema,src/sema/body/LinearUse.cpp,6,all,crux_frontend,enforce linear drop and foreign destructuring constraints
+src/checker.cpp,src/sema/body/Destructure.hpp,sema,src/sema/body/Destructure.hpp,6,all,,validate destructuring patterns before their generated bindings
+src/checker.cpp,src/sema/body/Destructure.cpp,sema,src/sema/body/Destructure.cpp,6,all,crux_frontend,validate destructuring patterns before their generated bindings
+src/checker.cpp,src/sema/body/Symbols.hpp,sema,src/sema/body/Symbols.hpp,6,all,,"own local and module symbol IDs, binding lookup and editor links"
+src/checker.cpp,src/sema/body/Symbols.cpp,sema,src/sema/body/Symbols.cpp,6,all,crux_frontend,"own local and module symbol IDs, binding lookup and editor links"
 src/codegen/instances.cpp,src/partition/memo_template.h,partition,src/partition/memo_template.h,7,all,,analyze templates for placement replay
 src/codegen/instances.cpp,src/partition/memo_workers.h,partition,src/partition/memo_workers.h,7,all,,join replay workers and retry deferred jobs in order
 src/codegen/instances.cpp,src/partition/async_instance.cc,partition,src/partition/async_instance.cc,7,all,agni_partition,generic specialization
@@ -1146,43 +1146,43 @@ src/codegen/instances.cpp,src/partition/memo_workers.cc,partition,src/partition/
 src/codegen/instances.cpp,src/partition/memo_replay.cc,partition,src/partition/memo_replay.cc,7,all,agni_partition,materialize placement replay
 src/hash.cpp,src/platform/CacheLocation.cpp,platform,src/platform/CacheLocation.cpp,3,all,agni_platform,resolve user cache key location
 src/hash.hpp,src/platform/CacheLocation.hpp,platform,src/platform/CacheLocation.hpp,3,all,,trusted root and relative key path
-src/checker.cpp,src/sema/body/completion.h,sema,src/sema/body/completion.h,6,all,,record completion results at failed lookups without changing analysis
-src/checker.cpp,src/sema/body/completion.cc,sema,src/sema/body/completion.cc,6,all,crux_frontend,record completion results at failed lookups without changing analysis
-src/checker.cpp,src/sema/body/declaration_owner.h,sema,src/sema/body/declaration_owner.h,6,all,,resolve exact declaration owners for editing and diagnostics
-src/checker.cpp,src/sema/body/declaration_owner.cc,sema,src/sema/body/declaration_owner.cc,6,all,crux_frontend,resolve exact declaration owners for editing and diagnostics
-src/checker.cpp,src/sema/body/editor_links.h,sema,src/sema/body/editor_links.h,6,all,,link use sites and implicit dereferences to checked declarations
-src/checker.cpp,src/sema/body/editor_links.cc,sema,src/sema/body/editor_links.cc,6,all,crux_frontend,link use sites and implicit dereferences to checked declarations
-src/checker.cpp,src/sema/passes/deprecation.h,sema,src/sema/passes/deprecation.h,6,all,,identify deprecated declarations and suppress or report W0937 at use sites
-src/checker.cpp,src/sema/passes/deprecation.cc,sema,src/sema/passes/deprecation.cc,6,all,crux_frontend,identify deprecated declarations and suppress or report W0937 at use sites
+src/checker.cpp,src/sema/body/Completion.hpp,sema,src/sema/body/Completion.hpp,6,all,,record completion results at failed lookups without changing analysis
+src/checker.cpp,src/sema/body/Completion.cpp,sema,src/sema/body/Completion.cpp,6,all,crux_frontend,record completion results at failed lookups without changing analysis
+src/checker.cpp,src/sema/body/DeclarationOwner.hpp,sema,src/sema/body/DeclarationOwner.hpp,6,all,,resolve exact declaration owners for editing and diagnostics
+src/checker.cpp,src/sema/body/DeclarationOwner.cpp,sema,src/sema/body/DeclarationOwner.cpp,6,all,crux_frontend,resolve exact declaration owners for editing and diagnostics
+src/checker.cpp,src/sema/body/EditorLinks.hpp,sema,src/sema/body/EditorLinks.hpp,6,all,,link use sites and implicit dereferences to checked declarations
+src/checker.cpp,src/sema/body/EditorLinks.cpp,sema,src/sema/body/EditorLinks.cpp,6,all,crux_frontend,link use sites and implicit dereferences to checked declarations
+src/checker.cpp,src/sema/passes/Deprecation.hpp,sema,src/sema/passes/Deprecation.hpp,6,all,,identify deprecated declarations and suppress or report W0937 at use sites
+src/checker.cpp,src/sema/passes/Deprecation.cpp,sema,src/sema/passes/Deprecation.cpp,6,all,crux_frontend,identify deprecated declarations and suppress or report W0937 at use sites
 src/hash.cpp,src/cache/key_file.cc,cache,src/cache/key_file.cc,7,all,agni_cache_key,persist local user cache key
 src/hash.hpp,src/cache/key_file.h,cache,src/cache/key_file.h,7,all,,cache key storage contract
 src/lowering/ir.hpp,src/lowering/api/error_traces.h,lowering,src/lowering/api/error_traces.h,7,all,,scope the emission trace setting to a batch
 src/lsp/features_format.cpp,src/lsp/internal/formatter.cc,lsp/internal,src/lsp/internal/formatter.cc,6,all,crux_tool,extract formatter invocation and refusal handling
 src/hash.hpp,src/base/Hash.hpp,base,src/base/Hash.hpp,3,all,,hashing interface
 src/hash.cpp,src/base/Hash.cpp,base,src/base/Hash.cpp,3,all,agni_cache_hash,streaming and one-shot hashing
-src/checker.cpp,src/sema/generics/self_types.h,sema,src/sema/generics/self_types.h,6,all,,resolve Self and determine borrows for async requirement projections
-src/checker.cpp,src/sema/generics/self_types.cc,sema,src/sema/generics/self_types.cc,6,all,crux_frontend,resolve Self and determine borrows for async requirement projections
-src/checker.cpp,src/sema/generics/bounds.h,sema,src/sema/generics/bounds.h,6,all,,resolve declaration and local generic bounds with explicit source and closure policies
-src/checker.cpp,src/sema/generics/bounds.cc,sema,src/sema/generics/bounds.cc,6,all,crux_frontend,resolve declaration and local generic bounds with explicit source and closure policies
+src/checker.cpp,src/sema/generics/SelfTypes.hpp,sema,src/sema/generics/SelfTypes.hpp,6,all,,resolve Self and determine borrows for async requirement projections
+src/checker.cpp,src/sema/generics/SelfTypes.cpp,sema,src/sema/generics/SelfTypes.cpp,6,all,crux_frontend,resolve Self and determine borrows for async requirement projections
+src/checker.cpp,src/sema/generics/Bounds.hpp,sema,src/sema/generics/Bounds.hpp,6,all,,resolve declaration and local generic bounds with explicit source and closure policies
+src/checker.cpp,src/sema/generics/Bounds.cpp,sema,src/sema/generics/Bounds.cpp,6,all,crux_frontend,resolve declaration and local generic bounds with explicit source and closure policies
 src/layout.cpp,src/ir/record_layout.cc,ir,src/ir/record_layout.cc,3,all,agni_ir,shared record layout policy
 src/checker.cpp,src/model/WideDecimal.hpp,model,src/model/WideDecimal.hpp,7,all,,decimal spelling of wide constants
 src/lowering/ir.cpp,src/ir/operand_text.cc,ir,src/ir/operand_text.cc,7,all,agni_ir,SSA slot names
 src/lowering/ir.hpp,src/ir/operand_text.h,ir,src/ir/operand_text.h,7,all,,SSA slot names
 src/checker.cpp,src/model/TypeIdentity.cpp,model,src/model/TypeIdentity.cpp,7,all,crux_frontend,type and layout identities
 src/checker.cpp,src/model/TypeIdentity.hpp,model,src/model/TypeIdentity.hpp,7,all,,type and layout identities
-src/checker.cpp,src/sema/types/type_limits.h,sema,src/sema/types/type_limits.h,6,all,,account for type names across interning and root rechecks
-src/checker.cpp,src/sema/types/type_limits.cc,sema,src/sema/types/type_limits.cc,6,all,crux_frontend,account for type names across interning and root rechecks
-src/checker.cpp,src/sema/types/resolve_alias.h,sema,src/sema/types/resolve_alias.h,6,all,,resolve alias targets once and expand generic aliases in the defining scope
-src/checker.cpp,src/sema/types/resolve_alias.cc,sema,src/sema/types/resolve_alias.cc,6,all,crux_frontend,resolve alias targets once and expand generic aliases in the defining scope
+src/checker.cpp,src/sema/types/TypeLimits.hpp,sema,src/sema/types/TypeLimits.hpp,6,all,,account for type names across interning and root rechecks
+src/checker.cpp,src/sema/types/TypeLimits.cpp,sema,src/sema/types/TypeLimits.cpp,6,all,crux_frontend,account for type names across interning and root rechecks
+src/checker.cpp,src/sema/types/ResolveAlias.hpp,sema,src/sema/types/ResolveAlias.hpp,6,all,,resolve alias targets once and expand generic aliases in the defining scope
+src/checker.cpp,src/sema/types/ResolveAlias.cpp,sema,src/sema/types/ResolveAlias.cpp,6,all,crux_frontend,resolve alias targets once and expand generic aliases in the defining scope
 src/resolution.cpp,src/model/TypeDisplay.cpp,model,src/model/TypeDisplay.cpp,7,all,crux_frontend,source and diagnostic type names
 src/modules.cpp,src/analysis/ModuleAdmission.hpp,analysis,src/analysis/ModuleAdmission.hpp,5,all,,shipped module admission
 src/modules.cpp,src/analysis/ModuleAdmission.cpp,analysis,src/analysis/ModuleAdmission.cpp,5,all,crux_frontend,shipped module admission
 src/checker.cpp,src/ir/reflection.cc,ir,src/ir/reflection.cc,7,all,crux_frontend,runtime reflection descriptors
 src/checker.cpp,src/ir/reflection.h,ir,src/ir/reflection.h,7,all,,runtime reflection descriptors
-src/checker.cpp,src/sema/visibility.h,sema,src/sema/visibility.h,6,all,,check standard and package visibility in the requesting source
-src/checker.cpp,src/sema/visibility.cc,sema,src/sema/visibility.cc,6,all,crux_frontend,check standard and package visibility in the requesting source
-src/checker.cpp,src/sema/types/language_types.h,sema,src/sema/types/language_types.h,6,all,,resolve shipped language declarations and enforce their literal roles
-src/checker.cpp,src/sema/types/language_types.cc,sema,src/sema/types/language_types.cc,6,all,crux_frontend,resolve shipped language declarations and enforce their literal roles
+src/checker.cpp,src/sema/Visibility.hpp,sema,src/sema/Visibility.hpp,6,all,,check standard and package visibility in the requesting source
+src/checker.cpp,src/sema/Visibility.cpp,sema,src/sema/Visibility.cpp,6,all,crux_frontend,check standard and package visibility in the requesting source
+src/checker.cpp,src/sema/types/LanguageTypes.hpp,sema,src/sema/types/LanguageTypes.hpp,6,all,,resolve shipped language declarations and enforce their literal roles
+src/checker.cpp,src/sema/types/LanguageTypes.cpp,sema,src/sema/types/LanguageTypes.cpp,6,all,crux_frontend,resolve shipped language declarations and enforce their literal roles
 src/borrowing.cpp,src/analysis/BorrowPass.cpp,analysis,src/analysis/BorrowPass.cpp,6,all,crux_frontend,coordinate checking and ordered replay
 src/modules.cpp,src/driver/module_session.h,driver,src/driver/module_session.h,5,all,,bind module reuse to session
 src/modules.cpp,src/driver/module_session.cc,driver,src/driver/module_session.cc,5,all,crux_frontend,bind module reuse to session
@@ -1190,10 +1190,10 @@ src/modules.cpp,src/modules/Discovery.hpp,modules,src/modules/Discovery.hpp,5,al
 src/daemon/module_cache.h,src/source/ModuleLookup.hpp,source,src/source/ModuleLookup.hpp,5,all,,per-file reuse observation
 src/borrowing.cpp,src/analysis/BorrowPolicy.hpp,analysis,src/analysis/BorrowPolicy.hpp,6,all,,borrow policy capture
 src/borrowing.cpp,src/analysis/BorrowPolicy.cpp,analysis,src/analysis/BorrowPolicy.cpp,6,all,agni_borrow_options,borrow policy capture
-src/checker.cpp,src/sema/lookup_diagnostics.h,sema,src/sema/lookup_diagnostics.h,6,all,,report unresolved names and identify safe reviewed import edits
-src/checker.cpp,src/sema/lookup_diagnostics.cc,sema,src/sema/lookup_diagnostics.cc,6,all,crux_frontend,report unresolved names and identify safe reviewed import edits
-src/checker.cpp,src/sema/types/layout_queries.h,sema,src/sema/types/layout_queries.h,6,all,,share builtin layout queries between expressions and array length folding
-src/checker.cpp,src/sema/types/layout_queries.cc,sema,src/sema/types/layout_queries.cc,6,all,crux_frontend,share builtin layout queries between expressions and array length folding
+src/checker.cpp,src/sema/LookupDiagnostics.hpp,sema,src/sema/LookupDiagnostics.hpp,6,all,,report unresolved names and identify safe reviewed import edits
+src/checker.cpp,src/sema/LookupDiagnostics.cpp,sema,src/sema/LookupDiagnostics.cpp,6,all,crux_frontend,report unresolved names and identify safe reviewed import edits
+src/checker.cpp,src/sema/types/LayoutQueries.hpp,sema,src/sema/types/LayoutQueries.hpp,6,all,,share builtin layout queries between expressions and array length folding
+src/checker.cpp,src/sema/types/LayoutQueries.cpp,sema,src/sema/types/LayoutQueries.cpp,6,all,crux_frontend,share builtin layout queries between expressions and array length folding
 src/modules.cpp,src/modules/LoadObserver.hpp,modules,src/modules/LoadObserver.hpp,5,all,,scoped reporting during module discovery
 src/stage_timer.hpp,src/support/StageTimer.hpp,support,src/support/StageTimer.hpp,5,all,,explicit timing sink
 src/cache/snapshot/snapshot_store.h,src/source/ExportRoute.hpp,source,src/source/ExportRoute.hpp,5,all,,bypassed module source observations
@@ -1207,24 +1207,24 @@ src/ir/builder.cc,src/ir/BuilderTypes.cpp,ir,src/ir/BuilderTypes.cpp,3,all,agni_
 src/ir/builder.cc,src/ir/BuilderModule.cpp,ir,src/ir/BuilderModule.cpp,3,all,agni_ir,global initializer checking and ModuleBuilder declarations
 src/ir/builder.cc,src/ir/BuilderMemory.cpp,ir,src/ir/BuilderMemory.cpp,3,all,agni_ir,FunctionBuilder memory addressing and atomic operations
 src/lowering/text_sink.cpp,src/ir/text_sink.cc,ir,src/ir/text_sink.cc,3,all,agni_ir,typed IR construction
-src/checker.cpp,src/sema/generics/bindings.h,sema,src/sema/generics/bindings.h,6,all,,map partial and fully bound type parameters through signatures and instances
-src/checker.cpp,src/sema/generics/bindings.cc,sema,src/sema/generics/bindings.cc,6,all,crux_frontend,map partial and fully bound type parameters through signatures and instances
-src/checker.cpp,src/sema/generics/const_evaluation.h,sema,src/sema/generics/const_evaluation.h,6,all,,bind generic const evaluation to substitution and checked IR layout
-src/checker.cpp,src/sema/generics/const_evaluation.cc,sema,src/sema/generics/const_evaluation.cc,6,all,crux_frontend,bind generic const evaluation to substitution and checked IR layout
-src/checker.cpp,src/sema/types/length_folding.h,sema,src/sema/types/length_folding.h,6,all,,fold and substitute array lengths with checked arithmetic and arena-safe placeholders
-src/checker.cpp,src/sema/types/length_folding.cc,sema,src/sema/types/length_folding.cc,6,all,crux_frontend,fold and substitute array lengths with checked arithmetic and arena-safe placeholders
-src/checker.cpp,src/sema/generics/const_arguments.h,sema,src/sema/generics/const_arguments.h,6,all,,check integer const arguments against declaration ranges and enclosing parameters
-src/checker.cpp,src/sema/generics/const_arguments.cc,sema,src/sema/generics/const_arguments.cc,6,all,crux_frontend,check integer const arguments against declaration ranges and enclosing parameters
+src/checker.cpp,src/sema/generics/Bindings.hpp,sema,src/sema/generics/Bindings.hpp,6,all,,map partial and fully bound type parameters through signatures and instances
+src/checker.cpp,src/sema/generics/Bindings.cpp,sema,src/sema/generics/Bindings.cpp,6,all,crux_frontend,map partial and fully bound type parameters through signatures and instances
+src/checker.cpp,src/sema/generics/ConstEvaluation.hpp,sema,src/sema/generics/ConstEvaluation.hpp,6,all,,bind generic const evaluation to substitution and checked IR layout
+src/checker.cpp,src/sema/generics/ConstEvaluation.cpp,sema,src/sema/generics/ConstEvaluation.cpp,6,all,crux_frontend,bind generic const evaluation to substitution and checked IR layout
+src/checker.cpp,src/sema/types/LengthFolding.hpp,sema,src/sema/types/LengthFolding.hpp,6,all,,fold and substitute array lengths with checked arithmetic and arena-safe placeholders
+src/checker.cpp,src/sema/types/LengthFolding.cpp,sema,src/sema/types/LengthFolding.cpp,6,all,crux_frontend,fold and substitute array lengths with checked arithmetic and arena-safe placeholders
+src/checker.cpp,src/sema/generics/ConstArguments.hpp,sema,src/sema/generics/ConstArguments.hpp,6,all,,check integer const arguments against declaration ranges and enclosing parameters
+src/checker.cpp,src/sema/generics/ConstArguments.cpp,sema,src/sema/generics/ConstArguments.cpp,6,all,crux_frontend,check integer const arguments against declaration ranges and enclosing parameters
 src/modules.cpp,src/driver/module_snapshots.cc,driver,src/driver/module_snapshots.cc,5,all,crux_frontend,snapshot loading and publication
 src/modules.cpp,src/driver/module_snapshots.h,driver,src/driver/module_snapshots.h,5,all,,snapshot loading and publication
 src/modules.cpp,src/modules/SnapshotProvider.hpp,modules,src/modules/SnapshotProvider.hpp,5,all,,snapshot observations and ordered attachment
 src/modules.cpp,src/modules/Candidate.hpp,modules,src/modules/Candidate.hpp,5,all,,import candidates
 src/modules.cpp,src/modules/PathScope.hpp,modules,src/modules/PathScope.hpp,5,all,,root containment
-src/checker.cpp,src/sema/types/template_resolution.h,sema,src/sema/types/template_resolution.h,6,all,,resolve generic templates by written path before materializing instances
-src/checker.cpp,src/sema/types/template_resolution.cc,sema,src/sema/types/template_resolution.cc,6,all,crux_frontend,resolve generic templates by written path before materializing instances
-src/checker.cpp,src/sema/types/simd.h,sema,src/sema/types/simd.h,6,all,,resolve SIMD lane counts and precedence of local declarations
-src/checker.cpp,src/sema/types/simd.cc,sema,src/sema/types/simd.cc,6,all,crux_frontend,resolve SIMD lane counts and precedence of local declarations
-src/checker.cpp,src/sema/types/resolve.cc,sema,src/sema/types/resolve.cc,6,all,crux_frontend,resolve recursive type shapes with worker budgets and deferred storage
+src/checker.cpp,src/sema/types/TemplateResolution.hpp,sema,src/sema/types/TemplateResolution.hpp,6,all,,resolve generic templates by written path before materializing instances
+src/checker.cpp,src/sema/types/TemplateResolution.cpp,sema,src/sema/types/TemplateResolution.cpp,6,all,crux_frontend,resolve generic templates by written path before materializing instances
+src/checker.cpp,src/sema/types/Simd.hpp,sema,src/sema/types/Simd.hpp,6,all,,resolve SIMD lane counts and precedence of local declarations
+src/checker.cpp,src/sema/types/Simd.cpp,sema,src/sema/types/Simd.cpp,6,all,crux_frontend,resolve SIMD lane counts and precedence of local declarations
+src/checker.cpp,src/sema/types/Resolve.cpp,sema,src/sema/types/Resolve.cpp,6,all,crux_frontend,resolve recursive type shapes with worker budgets and deferred storage
 src/modules.cpp,src/modules/ImportWalk.cpp,modules,src/modules/ImportWalk.cpp,5,all,crux_frontend,split by responsibility
 src/modules.cpp,src/modules/Exports.cpp,modules,src/modules/Exports.cpp,5,all,crux_frontend,split by responsibility
 src/modules.cpp,src/modules/OpenUnit.cpp,modules,src/modules/OpenUnit.cpp,5,all,crux_frontend,split by responsibility

@@ -13,14 +13,14 @@
 #include "model/Program.hpp"
 #include "model/TypeFacts.hpp"
 #include "model/Unit.hpp"
-#include "sema/generics/instance_bounds.h"
-#include "sema/generics/settle_instances.h"
+#include "sema/generics/InstanceBounds.hpp"
+#include "sema/generics/SettleInstances.hpp"
 #include "sema/passes/CapabilityPromises.hpp"
 #include "sema/passes/MarkerOverrides.hpp"
 #include "sema/passes/PackedFields.hpp"
-#include "sema/passes/declaration_recovery.h"
-#include "sema/passes/units.h"
-#include "sema/types/array_storage.h"
+#include "sema/passes/DeclarationRecovery.hpp"
+#include "sema/passes/Units.hpp"
+#include "sema/types/ArrayStorage.hpp"
 
 namespace Agni
 {

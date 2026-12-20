@@ -26,8 +26,8 @@
 #include "model/Type.hpp"
 #include "model/TypeEncoding.hpp"
 #include "model/Unit.hpp"
-#include "sema/generics/bindings.h"
-#include "sema/generics/parameters.h"
+#include "sema/generics/Bindings.hpp"
+#include "sema/generics/Parameters.hpp"
 
 namespace Agni
 {

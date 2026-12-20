@@ -18,7 +18,7 @@
 #include "model/Declarations.hpp"
 #include "model/Display.hpp"
 #include "model/Type.hpp"
-#include "sema/receiver_view.h"
+#include "sema/ReceiverView.hpp"
 #include "source/Span.hpp"
 #include "syntax/PathSpans.hpp"
 

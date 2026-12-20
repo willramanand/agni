@@ -12,7 +12,7 @@
 #include "model/TypeName.hpp"
 #include "partition/reachability.h"
 #include "platform/Environment.hpp"
-#include "sema/instance_types.h"
+#include "sema/InstanceTypes.hpp"
 
 namespace Agni {
 

@@ -7,7 +7,7 @@
 #include "model/Traits.hpp"
 #include "model/Type.hpp"
 #include "modules/Load.hpp"
-#include "sema/check_program.h"
+#include "sema/CheckProgram.hpp"
 #include "source/SourceFile.hpp"
 #include "syntax/Lexer.hpp"
 #include "syntax/Parser.hpp"

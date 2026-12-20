@@ -13,7 +13,7 @@
 #include "model/Type.hpp"
 #include "partition/instance_queries.h"
 #include "partition/instantiator.h"
-#include "sema/reflection.h"
+#include "sema/Reflection.hpp"
 
 namespace Agni {
 

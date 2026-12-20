@@ -37,7 +37,7 @@
 #include "model/Type.hpp"
 #include "modules/Load.hpp"
 #include "platform/Environment.hpp"
-#include "sema/check_program.h"
+#include "sema/CheckProgram.hpp"
 #include "source/PackageSpelling.hpp"
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"

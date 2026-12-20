@@ -17,8 +17,8 @@
 #include "model/Program.hpp"
 #include "model/StorageLayout.hpp"
 #include "model/Type.hpp"
-#include "sema/generics/parameter_lookup.h"
-#include "sema/generics/parameters.h"
+#include "sema/generics/ParameterLookup.hpp"
+#include "sema/generics/Parameters.hpp"
 #include "target.hpp"
 
 namespace Agni

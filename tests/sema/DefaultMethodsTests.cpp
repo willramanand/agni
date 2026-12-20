@@ -4,7 +4,7 @@
 #include <iostream>
 #include <vector>
 
-#include "checked_module.h"
+#include "CheckedModule.hpp"
 #include "model/Arena.hpp"
 #include "model/Ast.hpp"
 #include "model/Declarations.hpp"
@@ -16,7 +16,7 @@
 #include "model/Type.hpp"
 #include "model/Unit.hpp"
 #include "sema/conformance/AssociatedChecks.hpp"
-#include "sema/generics/parameters.h"
+#include "sema/generics/Parameters.hpp"
 #include "sema/generics/StorePlan.hpp"
 #include "source/SourceFile.hpp"
 

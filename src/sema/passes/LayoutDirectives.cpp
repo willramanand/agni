@@ -14,9 +14,9 @@
 #include "model/Program.hpp"
 #include "model/Type.hpp"
 #include "model/Unit.hpp"
-#include "sema/member_lookup.h"
-#include "sema/passes/declaration_recovery.h"
-#include "sema/passes/units.h"
+#include "sema/MemberLookup.hpp"
+#include "sema/passes/DeclarationRecovery.hpp"
+#include "sema/passes/Units.hpp"
 #include "source/SourceFile.hpp"
 #include "syntax/Annotations.hpp"
 

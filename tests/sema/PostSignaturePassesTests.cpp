@@ -11,7 +11,7 @@
 #include <string>
 #include <vector>
 
-#include "checked_module.h"
+#include "CheckedModule.hpp"
 #include "language/Capabilities.hpp"
 #include "model/Annotation.hpp"
 #include "model/Ast.hpp"
@@ -24,9 +24,9 @@
 #include "model/Traits.hpp"
 #include "model/Type.hpp"
 #include "model/Unit.hpp"
-#include "sema/body/worker_outcome.h"
-#include "sema/passes/declaration_recovery.h"
-#include "sema/passes/units.h"
+#include "sema/body/WorkerOutcome.hpp"
+#include "sema/passes/DeclarationRecovery.hpp"
+#include "sema/passes/Units.hpp"
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"
 

@@ -2,7 +2,7 @@
 
 #include "analysis/ResolutionIndex.hpp"
 #include "lsp/text_scan.h"
-#include "sema/name_lookup.h"
+#include "sema/NameLookup.hpp"
 
 #include <algorithm>
 #include <cctype>

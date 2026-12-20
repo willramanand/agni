@@ -6,9 +6,9 @@
 #include <vector>
 
 #include "model/BodyChecks.hpp"
-#include "sema/body/worker_outcome.h"
+#include "sema/body/WorkerOutcome.hpp"
 #include "sema/conformance/DefaultMethods.hpp"
-#include "sema/passes/declaration_recovery.h"
+#include "sema/passes/DeclarationRecovery.hpp"
 
 namespace Agni
 {

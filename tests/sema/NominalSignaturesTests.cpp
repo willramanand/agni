@@ -3,14 +3,14 @@
 #include <exception>
 #include <iostream>
 
-#include "checked_module.h"
+#include "CheckedModule.hpp"
 #include "model/Declarations.hpp"
 #include "model/Function.hpp"
 #include "model/Module.hpp"
 #include "model/Program.hpp"
 #include "model/Type.hpp"
 #include "model/Unit.hpp"
-#include "sema/body/worker_context.h"
+#include "sema/body/WorkerContext.hpp"
 #include "source/SourceFile.hpp"
 namespace Agni
 {

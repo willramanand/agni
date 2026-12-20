@@ -8,8 +8,8 @@
 #include "model/Module.hpp"
 #include "model/Type.hpp"
 #include "model/Unit.hpp"
-#include "sema/imported_symbols.h"
-#include "sema/passes/declaration_recovery.h"
+#include "sema/ImportedSymbols.hpp"
+#include "sema/passes/DeclarationRecovery.hpp"
 #include "source/SourceFile.hpp"
 
 namespace Agni

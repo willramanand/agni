@@ -23,7 +23,7 @@
 #include "partition/verdict_contract.h"
 #include "partition/verdict_dependencies.h"
 #include "partition/verdict_fields.h"
-#include "sema/substitution.h"
+#include "sema/Substitution.hpp"
 
 namespace Agni {
 

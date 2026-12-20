@@ -2,7 +2,7 @@
 
 #include <cstddef>
 
-#include "sema/passes/declaration_recovery.h"
+#include "sema/passes/DeclarationRecovery.hpp"
 
 namespace Agni
 {

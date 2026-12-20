@@ -32,7 +32,7 @@
 #include "package/features.h"
 #include "platform/Files.hpp"
 #include "platform/Subprocess.hpp"
-#include "sema/check_program.h"
+#include "sema/CheckProgram.hpp"
 #include "source/SourceFile.hpp"
 #include "syntax/Lexer.hpp"
 #include "syntax/Parser.hpp"

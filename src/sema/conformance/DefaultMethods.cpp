@@ -19,12 +19,12 @@
 #include "model/Program.hpp"
 #include "model/Type.hpp"
 #include "model/Unit.hpp"
-#include "sema/generics/bindings.h"
-#include "sema/generics/parameters.h"
+#include "sema/generics/Bindings.hpp"
+#include "sema/generics/Parameters.hpp"
 #include "sema/generics/StorePlan.hpp"
-#include "sema/instance_types.h"
-#include "sema/substitution.h"
-#include "sema/types/construction.h"
+#include "sema/InstanceTypes.hpp"
+#include "sema/Substitution.hpp"
+#include "sema/types/Construction.hpp"
 #include "source/Span.hpp"
 
 namespace Agni

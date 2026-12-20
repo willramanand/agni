@@ -7,11 +7,11 @@
 #include "model/Module.hpp"
 #include "model/Program.hpp"
 #include "model/Unit.hpp"
-#include "sema/generics/bounds.h"
-#include "sema/generics/type_parameters.h"
-#include "sema/passes/declaration_recovery.h"
-#include "sema/passes/units.h"
-#include "sema/types/resolve_alias.h"
+#include "sema/generics/Bounds.hpp"
+#include "sema/generics/TypeParameters.hpp"
+#include "sema/passes/DeclarationRecovery.hpp"
+#include "sema/passes/Units.hpp"
+#include "sema/types/ResolveAlias.hpp"
 #include "source/SourceFile.hpp"
 
 namespace Agni

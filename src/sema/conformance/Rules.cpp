@@ -16,7 +16,7 @@
 #include "model/Program.hpp"
 #include "model/Type.hpp"
 #include "model/Unit.hpp"
-#include "sema/generics/bounds.h"
+#include "sema/generics/Bounds.hpp"
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"
 

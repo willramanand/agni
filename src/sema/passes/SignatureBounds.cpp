@@ -5,9 +5,9 @@
 #include "model/Declarations.hpp"
 #include "model/Program.hpp"
 #include "model/Unit.hpp"
-#include "sema/associated_types.h"
-#include "sema/generics/instance_bounds.h"
-#include "sema/passes/declaration_recovery.h"
+#include "sema/AssociatedTypes.hpp"
+#include "sema/generics/InstanceBounds.hpp"
+#include "sema/passes/DeclarationRecovery.hpp"
 #include "source/SourceFile.hpp"
 
 namespace Agni

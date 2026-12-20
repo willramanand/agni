@@ -13,12 +13,12 @@
 #include "model/Traits.hpp"
 #include "model/Type.hpp"
 #include "model/Unit.hpp"
-#include "sema/associated_types.h"
-#include "sema/generics/bound_diagnostics.h"
-#include "sema/generics/bounds.h"
-#include "sema/generics/interface_bounds.h"
-#include "sema/generics/parameters.h"
-#include "sema/passes/declaration_recovery.h"
+#include "sema/AssociatedTypes.hpp"
+#include "sema/generics/BoundDiagnostics.hpp"
+#include "sema/generics/Bounds.hpp"
+#include "sema/generics/InterfaceBounds.hpp"
+#include "sema/generics/Parameters.hpp"
+#include "sema/passes/DeclarationRecovery.hpp"
 #include "source/SourceFile.hpp"
 
 namespace Agni

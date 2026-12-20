@@ -29,7 +29,7 @@
 #include "lsp/text_scan.h"
 #include "model/Ast.hpp"
 #include "protocol/Json.hpp"
-#include "sema/reflection.h"
+#include "sema/Reflection.hpp"
 
 namespace Agni::lsp {
 using Agni::Protocol::Json;
