@@ -126,9 +126,6 @@ struct Timings {
     }
     std::string json(bool llvm_loaded) const;
 };
-// Whether the configured LLVM library is mapped into this process (never loads it).
-bool llvm_library_mapped();
-
 // The build environment Agni would compile with, read without running it: the configured LLVM
 // library and linker (path, size / mtime), the toolchain environment variables, and the compiler
 // executable itself (build ID, resolved path, size and modification time).

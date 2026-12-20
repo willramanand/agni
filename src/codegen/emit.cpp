@@ -6,6 +6,7 @@
 #include "daemon.hpp"
 #include "daemon_cache.hpp"
 #include "noop.hpp"
+#include "native_tools.hpp"
 #include "platform/environment.h"
 #include "support/tool_name.h"
 #include "target.hpp"
@@ -317,7 +318,7 @@ struct TargetMachinePool {
             }
             total_pass_opts = 0;
         }
-        if ((!doomed.empty() || !doomed_opts.empty()) && llvm_loaded()) {
+        if ((!doomed.empty() || !doomed_opts.empty()) && native_tools::IsLlvmMapped()) {
             const LlvmApi& llvm = llvm_api();
             for (const PooledMachine& pm : doomed) {
                 if (pm.data_layout) {

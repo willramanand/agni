@@ -2,6 +2,7 @@
 
 #include "config.hpp"
 #include "platform/environment.h"
+#include "platform/tool_state.h"
 
 #include <filesystem>
 #include <optional>
@@ -222,5 +223,10 @@ inline bool sanitizer_available(const char* const* args) {
         }
     }
     return true;
+}
+
+// A timing report must never cause the first load of LLVM.
+inline bool IsLlvmMapped() {
+    return IsLibraryMapped(library(false));
 }
 } // namespace crux::native_tools

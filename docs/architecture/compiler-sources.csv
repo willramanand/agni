@@ -480,3 +480,5 @@ src/project_main.cpp,src/cli/manifest_bindings.cc,cli,src/cli/manifest_bindings.
 src/project_main.cpp,src/cli/manifest_bindings.h,cli,src/cli/manifest_bindings.h,5,all,,extract manifest bindings
 src/project_main.cpp,src/cli/c_interop.cc,cli,src/cli/c_interop.cc,5,all,,extract c interop
 src/project_main.cpp,src/cli/c_interop.h,cli,src/cli/c_interop.h,5,all,,extract c interop
+src/noop.cpp,src/platform/tool_state.h,platform,src/platform/tool_state.h,7,all,,observe LLVM mapping without loading the toolchain
+src/noop.cpp,src/platform/tool_state.cc,platform,src/platform/tool_state.cc,7,all,,observe LLVM mapping without loading the toolchain

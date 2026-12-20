@@ -35,7 +35,6 @@
 // clang-format on
 #else
 #include <cstdio>
-#include <dlfcn.h>
 #include <sys/resource.h>
 #include <unistd.h>
 #endif
@@ -228,24 +227,6 @@ void Timings::adopt_driver_origin() {
     }
     origin = start;
     stages["driver"] += driver_ms;
-}
-
-bool llvm_library_mapped() {
-    const fs::path library = native_tools::library(false);
-    if (library.empty()) {
-        return false;
-    }
-#ifdef _WIN32
-    HMODULE module = nullptr;
-    return ::GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, library.c_str(),
-                                &module) != 0;
-#else
-    void* handle = ::dlopen(library.c_str(), RTLD_NOLOAD | RTLD_LAZY);
-    if (handle) {
-        ::dlclose(handle);
-    }
-    return handle != nullptr;
-#endif
 }
 
 NoopToolchain noop_toolchain(const fs::path& compiler, std::string_view build_id) {

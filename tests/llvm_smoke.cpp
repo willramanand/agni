@@ -7,6 +7,7 @@
 #include "codegen/link.hpp"
 #include "codegen/llvm_api.hpp"
 #include "config.hpp"
+#include "native_tools.hpp"
 #include "platform/environment.h"
 #include "platform/files.h"
 #include "platform/subprocess.h"
@@ -182,9 +183,9 @@ int main(int argc, char** argv) {
             return emit_tool(argv[2], argv[3], argv[4]);
         }
         require(argc == 1, "usage: crux-llvm-smoke [--emit IN.ll OUT.o O0|O2]");
-        require(!crux::llvm_loaded(), "LLVM mapped before the first use");
+        require(!crux::native_tools::IsLlvmMapped(), "LLVM mapped before the first use");
         const crux::LlvmApi& api = crux::llvm_api();
-        require(crux::llvm_loaded(), "LLVM not mapped after llvm_api()");
+        require(crux::native_tools::IsLlvmMapped(), "LLVM not mapped after llvm_api()");
         unsigned major = 0, minor = 0, patch = 0;
         api.LLVMGetVersion(&major, &minor, &patch);
         require(major == 23, "LLVMGetVersion major " + std::to_string(major) + ", want 23");

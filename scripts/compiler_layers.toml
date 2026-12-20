@@ -58,7 +58,6 @@ driver = "driver/exports driver/link analysis backend backend/llvm backend/x64 b
 "codegen/instances.cpp" = { "build_cache.hpp" = "Move specialization reuse to the session", "summary.hpp" = "Pass partition facts", "work_counts.hpp" = "Inject counters", "borrow/check.h" = "Move borrow scheduling into the pass coordinator", "transform/async_transform.h" = "Move async scheduling into the pass coordinator" }
 "codegen/emit.cpp" = { "noop.hpp" = "Move reuse decisions to the driver", "daemon.hpp" = "Pass per-request emission state", "daemon_cache.hpp" = "Move cache updates to the session" }
 "codegen/link.hpp" = { "build_cache.hpp" = "Pass a link plan without cache operations" }
-"codegen/llvm_api.cpp" = { "noop.hpp" = "Supply loader context" }
 "codegen/reachability.cpp" = { "summary.hpp" = "Pass reachability facts" }
 "upgrade.cpp" = { "codegen/link.hpp" = "Extract platform tool discovery" }
 "capability_graph.cpp" = { "platform/environment.h" = "Pass capability options from the checking session" }

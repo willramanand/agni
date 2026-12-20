@@ -41,6 +41,4 @@ std::string check_llvm_version(unsigned major, unsigned minor, unsigned patch);
 // The table for the selected LLVM 23 library, loaded and version-checked once.
 // Throws std::runtime_error with the load / version message on failure.
 const LlvmApi& llvm_api();
-// True once the configured library is mapped into this process (never loads it).
-bool llvm_loaded();
 } // namespace crux

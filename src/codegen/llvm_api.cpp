@@ -2,7 +2,6 @@
 
 #include "config.hpp"
 #include "native_tools.hpp"
-#include "noop.hpp"
 #include "support/tool_name.h"
 
 #include <stdexcept>
@@ -123,7 +122,4 @@ const LlvmApi& llvm_api() {
     return loaded.api;
 }
 
-bool llvm_loaded() {
-    return llvm_library_mapped();
-}
 } // namespace crux

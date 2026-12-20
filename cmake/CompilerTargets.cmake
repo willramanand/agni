@@ -44,9 +44,9 @@ target_compile_options(agni_base PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 # The host platform layer has no compiler model or backend dependencies.
 add_library(agni_platform STATIC
   src/platform/environment.cc src/platform/files.cc src/platform/file_lock.cc
-  src/platform/subprocess.cc src/platform/process_capture.cc src/platform/process_tuning.cc)
+  src/platform/subprocess.cc src/platform/process_capture.cc src/platform/process_tuning.cc src/platform/tool_state.cc)
 target_include_directories(agni_platform PUBLIC src)
-target_link_libraries(agni_platform PUBLIC Threads::Threads)
+target_link_libraries(agni_platform PUBLIC Threads::Threads PRIVATE ${CMAKE_DL_LIBS})
 target_compile_options(agni_platform PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 
 add_library(crux_frontend STATIC src/model/arena.cc src/source/source_file.cc src/support/parse_count.cc src/protocol/json_string.cc src/syntax/literals.cc src/support/fingerprint.cc src/source/shipped_std.cc src/diagnostics/report.cc src/diagnostics/recovery.cc src/modules/package_spelling.cc src/source/package_spelling.cc src/model/type.cc src/model/wide_constant.cc src/source/source_limits.cc src/diagnostic_render.cpp src/progress.cpp src/hash.cpp src/build_cache.cpp src/summary.cpp src/std_snapshot.cpp src/daemon.cpp src/daemon_cache.cpp src/ast_codec.cpp src/source_plan.cpp src/ir_failure.cpp src/syntax/parser.cc src/syntax/parser_cursor.cc src/syntax/annotation_parser.cc src/syntax/declarations.cc src/syntax/types.cc src/syntax/expressions.cc src/syntax/statements.cc src/syntax/lexer.cc src/syntax/entry.cc src/syntax/annotations.cc src/ir/record_layout.cc src/ir/type_shape.cc src/sema/gpu_layout.cc src/c_header.cpp src/modules.cpp src/checker.cpp src/const_eval.cpp src/lint.cpp src/lint_policy.cpp src/borrowing.cpp src/pinning.cpp src/async_transform.cpp src/lowering/builder.cpp src/lowering/text_sink.cpp src/lowering/ir.cpp src/lowering/types.cpp src/lowering/abi.cpp src/lowering/c_abi.cpp src/lowering/expressions.cpp src/lowering/simd.cpp src/lowering/math_fast.cpp src/lowering/arch.cpp src/lowering/statements.cpp src/lowering/async.cpp src/lowering/module.cpp src/lowering/debug_types.cpp src/natvis.cpp src/formatter.cpp src/formatter_config.cpp src/target.cpp src/syntax/selection.cc src/arch_intrinsics.cpp src/stack.cpp src/crash.cpp src/resolution.cpp src/borrow_cfg.cpp src/borrow_place.cpp src/borrow_ssa.cpp src/analysis_session.cpp src/doc/doc_comment.cpp src/doc/check.cpp src/doc/model.cpp src/doc/json.cpp src/doc/markdown.cpp src/doc/html.cpp src/doc/editor.cpp src/lsp_json.cpp src/diagnostic_index.cpp src/codegen/pool.cpp)
@@ -73,7 +73,7 @@ target_compile_options(crux_frontend PRIVATE -Wall -Wextra -Wconversion -Wshadow
 # The no-op build check (P1c 15, D70): shared by file and project builds, no LLVM (the worker pool lives in
 # crux_frontend since P2 b3: the loader prefetches on it).
 add_library(crux_noop STATIC src/noop.cpp src/compiler_identity.cpp)
-target_link_libraries(crux_noop PUBLIC crux_frontend ${CMAKE_DL_LIBS})
+target_link_libraries(crux_noop PUBLIC crux_frontend)
 target_compile_options(crux_noop PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 # In-process LLVM (fast-builds P1b): headers vendored in third_party/llvm, library loaded at run time.
 add_library(crux_codegen STATIC src/codegen/llvm_api.cpp src/codegen/link.cpp src/codegen/lto.cpp src/codegen/emit.cpp src/codegen/llvm_sink.cpp src/codegen/fast_x64.cpp src/codegen/sink_check.cpp src/codegen/cgu.cpp src/codegen/instances.cpp src/codegen/reachability.cpp src/codegen/panic_gate.cpp src/stdlib_cache.cpp)

@@ -1750,7 +1750,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                 timings.counters.split_surface_invalidations =
                     summaries ? summaries->split_surface_invalidations : 0;
                 timings.counters.summary_view_edges = program.summary_view_edges;
-                WriteWholeFile(file_request.timings_path, timings.json(llvm_loaded()));
+                WriteWholeFile(file_request.timings_path, timings.json(native_tools::IsLlvmMapped()));
             }
             if (!file_request.emit_deps_path.empty()) {
                 WriteDepfile(file_request, file_request.emit_deps_path.string(), CollectDependencies(file_request, program, models != nullptr, {}));
@@ -1972,7 +1972,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                 timings.counters.split_surface_invalidations =
                     summaries ? summaries->split_surface_invalidations : 0;
                 timings.counters.summary_view_edges = program.summary_view_edges;
-                WriteWholeFile(file_request.timings_path, timings.json(llvm_loaded()));
+                WriteWholeFile(file_request.timings_path, timings.json(native_tools::IsLlvmMapped()));
             }
             if (!file_request.emit_deps_path.empty()) {
                 WriteDepfile(file_request, file_request.output.string(), CollectDependencies(file_request, program, models != nullptr, {}));
@@ -2963,7 +2963,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                     std::cerr << "[cache] codegen backend=" << file_plan.backend_key
                               << " fast_cgus=" << timings.counters.fast_cgus
                               << " llvm_cgus=" << timings.counters.llvm_cgus
-                              << " llvm_loaded=" << (llvm_loaded() ? "1" : "0") << '\n';
+                              << " llvm_loaded=" << (native_tools::IsLlvmMapped() ? "1" : "0") << '\n';
                     for (const size_t cgu : misses) {
                         if (!outcomes[cgu].fast_fallback_reason.empty()) {
                             std::cerr << "[cache] cgu " << cgu << " fast_x64 fallback -> llvm: "
@@ -4262,7 +4262,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
         staging_scope.reset();
         output_lock.reset();
         if (!file_request.timings_path.empty()) {
-            WriteWholeFile(file_request.timings_path, timings.json(llvm_loaded()));
+            WriteWholeFile(file_request.timings_path, timings.json(native_tools::IsLlvmMapped()));
         }
         if (!file_request.emit_deps_path.empty()) {
             WriteDepfile(file_request, file_request.output.string(),

@@ -24,6 +24,7 @@
 #include "compiler_identity.hpp"
 #include "diagnostics/diagnostic.h"
 #include "modules/source_plan.h"
+#include "native_tools.hpp"
 #include "noop.hpp"
 #include "platform/environment.h"
 #include "platform/files.h"
@@ -412,7 +413,7 @@ std::optional<InProcessHit> BuildPlan::CheckCachedBuild(
     }
     if (!report_path.empty()) {
       crux::WriteWholeFile(report_path,
-                           timings.json(crux::llvm_library_mapped()));
+                           timings.json(crux::native_tools::IsLlvmMapped()));
     }
     auto [out, err] = crux::noop_hit_report(
         request, build.json, build.selected.name, hit->output,

@@ -6,10 +6,10 @@
 #include <string>
 
 #include "backend/ir_failure.h"
-#include "codegen/llvm_api.hpp"
 #include "driver/dependencies.h"
 #include "driver/file_request.h"
 #include "driver/file_session.h"
+#include "native_tools.hpp"
 #include "noop.hpp"
 #include "platform/environment.h"
 #include "platform/files.h"
@@ -66,7 +66,7 @@ int ReuseOutput(const FileSession& session, const NoopRequest& request,
   // are equal.
   if (!file_request.timings_path.empty()) {
     WriteWholeFile(file_request.timings_path,
-                   session.timings.json(llvm_loaded()));
+                   session.timings.json(native_tools::IsLlvmMapped()));
   }
   WriteDepfile(file_request, hit.output.string(), hit.dep_inputs);
   if (const auto record = EnvironmentValue("AGNI_INTERNAL_BUILD_RECORD");
