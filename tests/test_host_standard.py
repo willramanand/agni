@@ -15,9 +15,41 @@ class HostFixtures(unittest.TestCase):
     def test_header_protection(self):
         policy.check_pragma("// licence\n#pragma once\n#ifdef _WIN32\n#endif")
         for source in ("// #pragma once", "#define BEFORE\n#pragma once",
-                       "#pragma once\n#pragma once", "#pragma once\n#ifndef FILE\n#define FILE\n#endif"):
-            with self.assertRaises(RuntimeError):
+                       "#pragma once\n#pragma once",
+                       "#pragma once\nnamespace A {}\n#pragma once\n",
+                       "#pragma once\n#ifndef FILE\n#define FILE\n#endif",
+                       "#ifndef FILE_HPP\n#define FILE_HPP\n#endif",
+                       "#include <string_view>\n",
+                       "#pragma once extra\n"):
+            with self.subTest(source=source), self.assertRaises(RuntimeError):
                 policy.check_pragma(source)
+        for folder, roles in policy.MODULES.items():
+            for name, role in roles.items():
+                if role == "cpp_header":
+                    with self.subTest(header=f"{folder}/{name}"):
+                        policy.check_pragma((ROOT / folder / name).read_text(encoding="utf-8"))
+
+    def test_json_escape_module_registration(self):
+        self.assertEqual(policy.FILES.get("JsonEscapeTests.cpp"), "cpp_test")
+        module = "src/support/json_escape"
+        self.assertEqual(
+            policy.MODULES.get(module),
+            {"JsonEscape.cpp": "cpp_source", "JsonEscape.hpp": "cpp_header"},
+        )
+        expected = (policy.STANDARD / ".clang-format").read_bytes()
+        for folder, roles in policy.MODULES.items():
+            directory = ROOT / folder
+            with self.subTest(folder=folder):
+                self.assertEqual((directory / ".clang-format").read_bytes(), expected)
+                self.assertTrue(policy.inventory(directory, roles))
+        with tempfile.TemporaryDirectory() as raw:
+            copy = Path(raw)
+            (copy / ".clang-format").write_bytes(expected)
+            (copy / "JsonEscape.hpp").touch()
+            (copy / "JsonEscape.cpp").touch()
+            (copy / "Extra.cpp").touch()
+            with self.assertRaisesRegex(RuntimeError, "unclassified"):
+                policy.inventory(copy, policy.MODULES[module])
 
     def test_role_inventory(self):
         with tempfile.TemporaryDirectory() as raw:
@@ -45,13 +77,18 @@ class HostFixtures(unittest.TestCase):
         for arg in flags:
             with self.assertRaisesRegex(RuntimeError, "missing"):
                 policy.validate_flags([flag for flag in flags if flag != arg])
-        for arg in ("-std=c++20", "-fexceptions", "-frtti", "-w", "-Wno-switch-enum", "-include-pch"):
-            with self.assertRaisesRegex(RuntimeError, "conflicting"):
+        for arg in ("-std=c++20", "-std=c++26", "-fexceptions", "-fcxx-exceptions", "-frtti", "-w",
+                    "-Wno-switch-enum", "-Wno-error", "-include-pch", "-include", "/FIforced.h", "-FIforced.h"):
+            with self.subTest(arg=arg), self.assertRaisesRegex(RuntimeError, "conflicting"):
                 policy.validate_flags(flags + [arg])
 
     def test_missing_registration(self):
         with self.assertRaisesRegex(RuntimeError, "missing host command"):
             policy.commands_for(policy.STANDARD / "MissingTests.cpp", [])
+        other = ROOT / "src/support/json_escape/Other.cpp"
+        row = {"directory": str(ROOT), "file": str(other)}
+        with self.assertRaisesRegex(RuntimeError, "missing host command"):
+            policy.commands_for(ROOT / "src/support/json_escape/JsonEscape.cpp", [row])
 
     def test_format(self):
         text = b"template<class T> [[nodiscard]] auto Get( T* items )->T{\n\n\nif( items ){return items[ 0 ];}\nreturn T{};}\n"
@@ -102,6 +139,11 @@ class HostFixtures(unittest.TestCase):
         self.lint("int Read(int byteCount); int Read(int elementCount) { return elementCount; }",
                   "modernize-use-trailing-return-type,readability-inconsistent-declaration-parameter-name",
                   ("modernize-use-trailing-return-type", "readability-inconsistent-declaration-parameter-name"))
+        self.lint("auto Read(int byteCount) -> int; auto Read(int byteCount) -> int { return byteCount; }",
+                  "readability-inconsistent-declaration-parameter-name")
+        self.lint("auto Read(int byteCount) -> int; auto Read(int elementCount) -> int { return elementCount; }",
+                  "readability-inconsistent-declaration-parameter-name",
+                  ("readability-inconsistent-declaration-parameter-name",))
 
     def test_results(self):
         self.lint("""
