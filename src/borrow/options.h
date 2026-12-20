@@ -5,27 +5,35 @@
 #include <optional>
 #include <string>
 
-
 namespace crux {
 struct Function;
 }
 
 namespace crux::borrow_internal {
 
-enum class NoteSite { none, join_deferred, join_local, reinstate, retain, store, defer, field };
+enum class NoteSite {
+  none,
+  join_deferred,
+  join_local,
+  reinstate,
+  retain,
+  store,
+  defer,
+  field
+};
 enum class Engine : uint8_t { dense, sparse };
 enum class Fault {
-    off,
-    on,
-    replay,
-    replay_stop,
-    addressed,
-    close,
-    edges,
-    static_m,
-    permit_fold,
-    oracle,
-    lost
+  off,
+  on,
+  replay,
+  replay_stop,
+  addressed,
+  close,
+  edges,
+  static_m,
+  permit_fold,
+  oracle,
+  lost
 };
 
 NoteSite skipped_note_site();
@@ -42,6 +50,6 @@ bool ReadShareDisabled();
 bool ReadCloseCheck();
 std::optional<std::string> ReadBorrowLogDirectory();
 
-} // namespace crux::borrow_internal
+}  // namespace crux::borrow_internal
 
 #endif  // AGNI_SRC_BORROW_OPTIONS_H_
