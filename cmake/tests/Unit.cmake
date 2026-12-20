@@ -412,6 +412,12 @@ target_link_libraries(agni-cache-wire-tests PRIVATE crux_frontend crux_noop)
 target_compile_options(agni-cache-wire-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 add_test(NAME cache-record-wire COMMAND agni-cache-wire-tests)
 
+add_executable(agni-summary-tests tests/cache/summary_test.cc)
+target_link_libraries(agni-summary-tests PRIVATE crux_frontend crux_noop)
+target_compile_options(agni-summary-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME summary-body-skips COMMAND agni-summary-tests)
+set_tests_properties(summary-body-skips PROPERTIES LABELS fast)
+
 add_executable(agni-stdlib-eligibility-tests tests/cache/stdlib_eligibility_test.cc)
 target_link_libraries(agni-stdlib-eligibility-tests PRIVATE crux_codegen)
 target_compile_options(agni-stdlib-eligibility-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
@@ -438,6 +444,7 @@ add_executable(agni-syntax-codec-wire-tests tests/cache/syntax_codec_wire_test.c
 target_link_libraries(agni-syntax-codec-wire-tests PRIVATE agni_syntax_codec)
 if(WIN32)
   target_link_options(agni-stdlib-eligibility-tests PRIVATE "LINKER:/STACK:8388608")
+  target_link_options(agni-summary-tests PRIVATE "LINKER:/STACK:8388608")
   target_link_options(agni-daemon-cache-tests PRIVATE "LINKER:/STACK:8388608")
   target_link_options(agni-program-tables-tests PRIVATE "LINKER:/STACK:8388608")
   target_link_options(agni-syntax-codec-wire-tests PRIVATE "LINKER:/STACK:8388608")
@@ -575,7 +582,7 @@ add_test(NAME process-capture COMMAND crux-capture-tests)
 if(WIN32 AND NOT AGNI_FUZZ)
   # Each executable running frontend code reserves the 8 MiB main stack (src/stack.hpp).
   set(CRUX_STACK_CHECKED agni_bootstrap agni crux-fuzz-formatter-inject crux-type-tests crux-target-tests
-      agni-stdlib-eligibility-tests agni-daemon-cache-tests agni-program-tables-tests agni-snapshot-format-tests
+      agni-summary-tests agni-stdlib-eligibility-tests agni-daemon-cache-tests agni-program-tables-tests agni-snapshot-format-tests
       agni-syntax-codec-wire-tests crux-ast-codec-tests crux-ir-failure-tests crux-ir-builder-tests crux-llvm-smoke crux-llvm-sink-tests crux-layout-probe)
   foreach(stage IN LISTS CRUX_FUZZ_STAGES)
     list(APPEND CRUX_STACK_CHECKED crux-fuzz-${stage})
