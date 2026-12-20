@@ -17522,9 +17522,11 @@ class Checker : private FunctionContext {
             Wide val = 0;
             if (variant.discriminant) {
                 E disc = clone_parsed_expr(*variant.discriminant);
-                constant_initializer = true;
-                expression(disc, repr);
-                constant_initializer = false;
+                {
+                    const Unwind restore(*this);
+                    constant_initializer = true;
+                    expression(disc, repr);
+                }
                 if (!disc->constant) {
                     s.fail("E0501",
                            "enum discriminant for '" + en.name + "." + variant.name +
