@@ -23,7 +23,7 @@ PATTERNS = {
     "assume": re.compile(r"\bAddr\s*::\s*[aA]ssume\s*\("),
     "constant": re.compile(r"(?:\.|->)\s*[cC]onstant\s*\("),
     "raw": re.compile(r"\b(?:[lL]ine|[iI]nstruction|frame_line|frame_slot|frame_flag|FrameLine|FrameSlot|FrameFlag)\s*\(|"
-                      r"\b(?:code|globals|declarations)\s*<<"),
+                      r"\b(?:code|globals|declarations)_?\s*<<"),
     # Value{} (no value) has no comma and is not counted. A braced argument counts when its
     # second element is an SSA name literal and its first is not a string (a parameter pair).
     "value": re.compile(r"\bValue\s*(?:\w+\s*)?\{[^{}]*,|\(\s*\{\s*[^\"{}\s][^{}]*,\s*\"%"),

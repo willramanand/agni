@@ -95,6 +95,12 @@ class LoweringEscapesTests(unittest.TestCase):
         self.check("abi.cc: assume 2 exceeds the maximum 1", "types.cc: constant 2 exceeds",
                    "types.cc: raw 3 exceeds")
 
+    def test_raw_stream_member_renames_do_not_bypass_the_budget(self):
+        for stream in ("code", "globals", "declarations"):
+            with self.subTest(stream=stream):
+                self.write("types.cc", f"{stream} << text; sink.{stream}_ << text;")
+                self.check("types.cc: raw 2 exceeds the maximum 0")
+
     def test_comments_and_literals_do_not_hide_or_invent_escapes(self):
         self.write("function_state.cc", 'auto url = "https://example"; Addr::assume(ptr);\n'
                    'return/* comment */Addr::assume(ptr);\n'
