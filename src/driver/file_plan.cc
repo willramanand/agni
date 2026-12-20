@@ -6,6 +6,8 @@
 #include <sstream>
 #include <string>
 
+#include "backend/llvm/llvm_api.h"
+#include "backend/llvm/ownership.h"
 #include "driver/file_request.h"
 #include "lowering/api/options.h"
 #include "modules/source_plan.h"
@@ -19,6 +21,20 @@
 
 namespace crux {
 namespace fs = std::filesystem;
+
+void FilePlan::ResolveNativeCpu() {
+  if (build.cpu != "native") return;
+  const auto& api = GetLlvmApi();
+  if (char* name = api.LLVMGetHostCPUName()) {
+    build.resolved_cpu = TakeLlvmMessage(api, name);
+  }
+  if (build.resolved_cpu.empty()) {
+    build.resolved_cpu = default_target_cpu(*selected);
+  }
+  if (char* features = api.LLVMGetHostCPUFeatures()) {
+    build.resolved_features = TakeLlvmMessage(api, features);
+  }
+}
 
 FilePlan::FilePlan(FileRequest& request, Source& source)
     : library(!request.library_kind.empty()),

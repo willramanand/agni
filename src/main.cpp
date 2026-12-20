@@ -1,8 +1,6 @@
 #include "analysis/recheck.h"
 #include "analysis_session.hpp"
 #include "backend/ir_failure.h"
-#include "backend/llvm/llvm_api.h"
-#include "backend/llvm/ownership.h"
 #include "base/digest.h"
 #include "body_result.hpp"
 #include "build_cache.hpp"
@@ -170,18 +168,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
             return ReuseOutput(*this, build_identity.request, *input_probe.hit);
         }
         const WorkScope work_scope(file_request.timings_path.empty() ? nullptr : &timings.counters.work);
-        if (file_plan.build.cpu == "native") {
-            const auto& api = GetLlvmApi();
-            if (char* name = api.LLVMGetHostCPUName()) {
-                file_plan.build.resolved_cpu = TakeLlvmMessage(api, name);
-            }
-            if (file_plan.build.resolved_cpu.empty()) {
-                file_plan.build.resolved_cpu = default_target_cpu(*file_plan.selected);
-            }
-            if (char* feats = api.LLVMGetHostCPUFeatures()) {
-                file_plan.build.resolved_features = TakeLlvmMessage(api, feats);
-            }
-        }
+        file_plan.ResolveNativeCpu();
         auto entry = timings.measure("read", [&] {
             return input_probe.entry_read ? std::move(*input_probe.entry_read) : ReadBounded(file_request.input, source_size_limit());
         });

@@ -20,6 +20,7 @@ struct FilePlan {
   // Normalize defaults in the request before any fast path. Native CPU
   // detection stays after the no-op probe so a hit never loads LLVM.
   FilePlan(FileRequest& request, Source& source);
+  void ResolveNativeCpu();
 
   bool library;
   const TargetDescription* selected;
