@@ -300,6 +300,11 @@ target_link_libraries(crux-hash-tests PRIVATE agni_link agni_x64_fixtures agni_f
 target_compile_options(crux-hash-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 add_test(NAME hash COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_hash.py"
   "$<TARGET_FILE:crux-hash-tests>" "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/test-hash-work")
+add_executable(agni-program-tables-tests tests/cache/program_tables_test.cc)
+target_link_libraries(agni-program-tables-tests PRIVATE agni_snapshot_format)
+target_compile_options(agni-program-tables-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME snapshot-program-tables COMMAND agni-program-tables-tests)
+
 add_executable(agni-snapshot-format-tests tests/cache/snapshot_format_test.cc)
 target_link_libraries(agni-snapshot-format-tests PRIVATE crux_frontend crux_noop)
 target_compile_options(agni-snapshot-format-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
@@ -410,7 +415,8 @@ add_test(NAME process-capture COMMAND crux-capture-tests)
 if(WIN32 AND NOT AGNI_FUZZ)
   # Each executable running frontend code reserves the 8 MiB main stack (src/stack.hpp).
   set(CRUX_STACK_CHECKED agni_bootstrap agni crux-fuzz-formatter-inject crux-type-tests crux-target-tests
-      agni-snapshot-format-tests crux-ast-codec-tests crux-ir-failure-tests crux-ir-builder-tests crux-llvm-smoke crux-llvm-sink-tests crux-layout-probe)
+      agni-program-tables-tests agni-snapshot-format-tests
+      crux-ast-codec-tests crux-ir-failure-tests crux-ir-builder-tests crux-llvm-smoke crux-llvm-sink-tests crux-layout-probe)
   foreach(stage IN LISTS CRUX_FUZZ_STAGES)
     list(APPEND CRUX_STACK_CHECKED crux-fuzz-${stage})
   endforeach()
