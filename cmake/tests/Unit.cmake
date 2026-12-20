@@ -488,6 +488,12 @@ target_compile_options(agni-alias-resolution-tests PRIVATE -Wall -Wextra -Wconve
 add_test(NAME alias-resolution COMMAND agni-alias-resolution-tests)
 set_tests_properties(alias-resolution PROPERTIES LABELS fast)
 
+add_executable(agni-type-parameters-tests tests/sema/type_parameters_test.cc)
+target_link_libraries(agni-type-parameters-tests PRIVATE crux_frontend)
+target_compile_options(agni-type-parameters-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME type-parameters COMMAND agni-type-parameters-tests)
+set_tests_properties(type-parameters PROPERTIES LABELS fast)
+
 add_library(agni_x64_fixtures OBJECT tests/backend/x64/object_fixtures_test.cc)
 target_link_libraries(agni_x64_fixtures PRIVATE agni_fast_x64)
 target_compile_options(agni_x64_fixtures PRIVATE -Wall -Wextra -Wconversion -Wshadow)
