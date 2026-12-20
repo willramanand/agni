@@ -397,7 +397,10 @@ std::vector<Diagnostic> CheckDocs(Program& program,
     }
     const size_t first = out.size();
     std::vector<Trivia> trivia;
-    auto tokens = Lex(*unit->source, &trivia);
+    std::vector<Token> tokens;
+    if (!TryLex(*unit->source, tokens, &trivia)) {
+      continue;
+    }
     for (auto& orphan :
          AttachDocComments(*unit->source, tokens, trivia, unit->module)) {
       // A block above an item `@target` dropped is not an orphan.

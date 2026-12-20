@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "diagnostic_rules.hpp"
+#include "diagnostics/stop.h"
 #include "model/arena.h"
 #include "model/ast.h"
 #include "model/declarations.h"
@@ -180,7 +181,11 @@ E Parser::ParseInterpolated(const Token& t) {
   if (!scans_) {
     scans_ = std::make_shared<InterpolationScans>();
   }
-  ScanInterpolated(source_, t.span.start, &holes, 0, scans_.get());
+  size_t scan_end = 0;
+  if (!TryScanInterpolated(source_, t.span.start, &holes, 0, scans_.get(),
+                           scan_end)) {
+    throw Stop{};
+  }
   std::vector<std::string> segments;
   if (t.text.starts_with("$\"\"\"")) {
     // Each hole reads as one U+0001 byte, so decode_raw sees the line structure
@@ -251,8 +256,11 @@ E Parser::ParseInterpolated(const Token& t) {
   E result = text(std::move(segments[0]));
   for (size_t i = 0; i < holes.size(); ++i) {
     const auto& hole = holes[i];
-    const auto tokens =
-        LexRange(source_, hole.open + 1, hole.split, nullptr, scans_.get());
+    std::vector<Token> tokens;
+    if (!TryLexRange(source_, hole.open + 1, hole.split, nullptr, tokens,
+                     scans_.get())) {
+      throw Stop{};
+    }
     if (tokens.size() == 1) {
       source_.fail("E0007", "an interpolation hole needs an expression",
                    {hole.open, hole.close + 1});

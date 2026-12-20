@@ -23,8 +23,8 @@
 
 namespace crux {
 
-using syntax_internal::LexRange;
 using syntax_internal::Parser;
+using syntax_internal::TryLexRange;
 
 namespace {
 Module ParseImpl(Source& source, const std::vector<Token>& tokens,
@@ -78,8 +78,9 @@ bool ParseLazyBody(Source& source, Function& f) {
                warnings = source.warnings.size();
   S body;
   try {
-    const auto tokens = LexRange(source, span.start, span.end, nullptr);
-    if (tokens.back().span.start == span.end) {
+    std::vector<Token> tokens;
+    if (TryLexRange(source, span.start, span.end, nullptr, tokens) &&
+        tokens.back().span.start == span.end) {
       Parser parser(source, tokens, nullptr);
       body = parser.ParseLazyBody(f);
     }

@@ -10,6 +10,8 @@
 
 namespace crux {
 
+[[nodiscard]] bool TryLex(Source& source, std::vector<Token>& out,
+                          std::vector<Trivia>* trivia = nullptr);
 std::vector<Token> Lex(Source& source, std::vector<Trivia>* trivia = nullptr);
 // One `{expr[,alignment][:format]}` hole of an interpolated literal
 // (history.md#string-format Syntax): `open` / `close` index its braces, the
@@ -23,6 +25,10 @@ struct InterpolationHole {
 // expression [from, to) (a nested
 // `$"` token keeps only its opener as text: read it by span). Both fail like
 // the lexer.
+[[nodiscard]] bool TryInterpolationHoles(Source& source, size_t start,
+                                         std::vector<InterpolationHole>& out);
+[[nodiscard]] bool TryLexInterpolationHole(Source& source, size_t from,
+                                           size_t to, std::vector<Token>& out);
 std::vector<InterpolationHole> InterpolationHoles(Source& source, size_t start);
 std::vector<Token> LexInterpolationHole(Source& source, size_t from, size_t to);
 

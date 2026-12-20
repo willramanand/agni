@@ -25,18 +25,20 @@ struct InterpolationScan {
   std::vector<InterpolationHole> holes;
 };
 using InterpolationScans = std::unordered_map<size_t, InterpolationScan>;
-size_t ScanInterpolated(Source& s, size_t start,
-                        std::vector<InterpolationHole>* holes, size_t depth = 0,
-                        InterpolationScans* scans = nullptr);
+[[nodiscard]] bool TryScanInterpolated(Source& s, size_t start,
+                                       std::vector<InterpolationHole>* holes,
+                                       size_t depth, InterpolationScans* scans,
+                                       size_t& end_out);
 
 // Lexes s.text[i, n): the whole file, or one interpolation hole's expression
 // (history.md#string-format F0; the hole's extent was already scanned, so no
 // token crosses n). With `scans` (a hole), a nested `$"` token keeps only its
 // opener as text: the parser reads it by span, and copying the whole literal at
 // every level would be quadratic.
-std::vector<Token> LexRange(Source& s, size_t i, size_t n,
-                            std::vector<Trivia>* trivia,
-                            InterpolationScans* scans = nullptr);
+[[nodiscard]] bool TryLexRange(Source& s, size_t i, size_t n,
+                               std::vector<Trivia>* trivia,
+                               std::vector<Token>& out,
+                               InterpolationScans* scans = nullptr);
 
 }  // namespace syntax_internal
 }  // namespace crux

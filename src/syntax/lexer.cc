@@ -12,6 +12,9 @@
 #include <vector>
 
 #include "base/depth_limits.h"
+#include "diagnostics/diagnostic.h"
+#include "diagnostics/recovery.h"
+#include "diagnostics/stop.h"
 #include "source/source_file.h"
 #include "source/span.h"
 #include "syntax/identifier.h"
@@ -26,8 +29,8 @@ namespace crux {
 using syntax_internal::Alpha;
 using syntax_internal::Digit;
 using syntax_internal::InterpolationScans;
-using syntax_internal::LexRange;
-using syntax_internal::ScanInterpolated;
+using syntax_internal::TryLexRange;
+using syntax_internal::TryScanInterpolated;
 
 // L-7 slice 1 (D1065): `reflect` is contextual (only before `struct` / `c
 // struct`), so the std module path `std::reflect` is a plain name.
@@ -50,11 +53,16 @@ bool ValidIdentifier(std::string_view word) {
 }
 
 namespace syntax_internal {
+static void FailLex(Source& s, std::string code, std::string message,
+                    Span span) {
+  RecordFailure(s, Diagnostic{std::move(code), std::move(message), span,
+                              s.locate(span)});
+}
 // Extent of the raw literal `"""..."""` starting at `start`
 // (history.md#string-format F0): from the opening run N to the next run of
 // exactly N quotes (a longer run = E0007). DecodeText checks the shape and the
 // indentation rule.
-static size_t ScanRawText(Source& s, size_t start) {
+static bool ScanRawText(Source& s, size_t start, size_t& end_out) {
   const size_t n = s.text.size();
   size_t i = start, quotes = 0;
   while (i < n && s.text[i] == '"') {
@@ -62,7 +70,8 @@ static size_t ScanRawText(Source& s, size_t start) {
   }
   for (;;) {
     if (i >= n) {
-      s.fail("E0007", "unterminated raw text literal", {start, i});
+      FailLex(s, "E0007", "unterminated raw text literal", {start, i});
+      return false;
     }
     if (s.text[i] != '"') {
       ++i;
@@ -73,52 +82,60 @@ static size_t ScanRawText(Source& s, size_t start) {
       ++i, ++run;
     }
     if (run > quotes) {
-      s.fail(
-          "E0007",
+      FailLex(
+          s, "E0007",
           "a raw text literal closes with exactly as many quotes as it opens",
           {i - run, i});
+      return false;
     }
     if (run == quotes) {
-      return i;
+      end_out = i;
+      return true;
     }
   }
 }
 // Extent of the one-line literal `"..."` starting at `start`.
-static size_t ScanPlainText(Source& s, size_t start) {
+static bool ScanPlainText(Source& s, size_t start, size_t& end_out) {
   const size_t n = s.text.size();
   size_t i = start + 1;
   while (i < n && s.text[i] != '"') {
     if (s.text[i] == '\r' || s.text[i] == '\n') {
-      s.fail("E0007", "a text literal cannot contain an unescaped newline",
-             {start, i});
+      FailLex(s, "E0007", "a text literal cannot contain an unescaped newline",
+              {start, i});
+      return false;
     }
     if (s.text[i] == '\\') {
       if (++i >= n) {
         break;
       }
       if (s.text[i] == '\r' || s.text[i] == '\n') {
-        s.fail("E0007", "a text escape cannot continue across a newline",
-               {start, i});
+        FailLex(s, "E0007", "a text escape cannot continue across a newline",
+                {start, i});
+        return false;
       }
     }
     ++i;
   }
   if (i == n) {
-    s.fail("E0007", "unterminated text literal", {start, i});
+    FailLex(s, "E0007", "unterminated text literal", {start, i});
+    return false;
   }
-  return i + 1;
+  end_out = i + 1;
+  return true;
 }
 // Hole starting at its `{` (`at`): skips nested literals and brackets, splits
 // at `,` / `:` at depth 0 (`::` never splits, D604), format text runs to the
 // closing `}` (C#).
-static InterpolationHole ScanHole(Source& s, size_t at, size_t nesting,
-                                  InterpolationScans* scans) {
+static bool ScanHole(Source& s, size_t at, size_t nesting,
+                     InterpolationScans* scans, InterpolationHole& out) {
   const size_t n = s.text.size();
   InterpolationHole hole{at, std::string::npos, 0};
   size_t i = at + 1, depth = 0;
   for (;;) {
     if (i >= n) {
-      s.fail("E0007", "unterminated interpolation hole: expected '}'", {at, i});
+      FailLex(s, "E0007", "unterminated interpolation hole: expected '}'",
+              {at, i});
+      return false;
     }
     const char c = s.text[i];
     if (s.text.compare(i, 2, "//") == 0) {
@@ -130,16 +147,30 @@ static InterpolationHole ScanHole(Source& s, size_t at, size_t nesting,
     } else if (s.text.compare(i, 2, "/*") == 0) {
       const auto end = s.text.find("*/", i + 2);
       if (end == std::string::npos) {
-        s.fail("E0006", "unterminated block comment", {i, n});
+        FailLex(s, "E0006", "unterminated block comment", {i, n});
+        return false;
       }
       i = end + 2;
     } else if (c == '$' && s.text.compare(i, 2, "$\"") == 0) {
-      i = ScanInterpolated(s, i, nullptr, nesting + 1, scans);
+      size_t next = 0;
+      if (!TryScanInterpolated(s, i, nullptr, nesting + 1, scans, next)) {
+        return false;
+      }
+      i = next;
     } else if (c == '"') {
-      i = s.text.compare(i, 3, "\"\"\"") == 0 ? ScanRawText(s, i)
-                                              : ScanPlainText(s, i);
+      size_t next = 0;
+      const bool ok = s.text.compare(i, 3, "\"\"\"") == 0
+                          ? ScanRawText(s, i, next)
+                          : ScanPlainText(s, i, next);
+      if (!ok) {
+        return false;
+      }
+      i = next;
     } else if (c == '\'') {
-      ScanCharLiteral(s, i);
+      uint32_t ch = 0;
+      if (!TryScanCharLiteral(s, i, ch)) {
+        return false;
+      }
     } else if (c == '(' || c == '[' || c == '{') {
       ++depth, ++i;
     } else if ((c == ')' || c == ']') && depth > 0) {
@@ -150,7 +181,8 @@ static InterpolationHole ScanHole(Source& s, size_t at, size_t nesting,
         if (hole.split == std::string::npos) {
           hole.split = i;
         }
-        return hole;
+        out = hole;
+        return true;
       }
       --depth, ++i;
     } else if (c == ':' && s.text.compare(i, 2, "::") == 0) {
@@ -165,8 +197,9 @@ static InterpolationHole ScanHole(Source& s, size_t at, size_t nesting,
         ++i;
       }
       if (i >= n || s.text[i] != '}') {
-        s.fail("E0007", "unterminated interpolation format: expected '}'",
-               {at, i});
+        FailLex(s, "E0007", "unterminated interpolation format: expected '}'",
+                {at, i});
+        return false;
       }
     } else if (depth == 0 && c == ',' && hole.split == std::string::npos) {
       hole.split = i++;
@@ -178,18 +211,20 @@ static InterpolationHole ScanHole(Source& s, size_t at, size_t nesting,
 // Extent of `$"..."` / `$"""..."""` starting at its `$`; records each hole when
 // `holes` is set. Text segments: `{{` / `}}` = literal braces, a lone `}` =
 // E0007; escapes only in `$"..."`.
-static size_t ScanInterpolatedBody(Source& s, size_t start,
-                                   std::vector<InterpolationHole>* holes,
-                                   size_t depth, InterpolationScans* scans) {
+static bool ScanInterpolatedBody(Source& s, size_t start,
+                                 std::vector<InterpolationHole>* holes,
+                                 size_t depth, InterpolationScans* scans,
+                                 size_t& end_out) {
   // Holes nest literals (`$"{$"{...}"}"`): the scan recurses per level and the
   // parser re-scans each level, so the shared stack-derived nesting limit
   // bounds both (E0002).
   if (const size_t limit = GetDepthLimits().nesting; depth > limit) {
-    s.fail("E0002",
-           "interpolated literal nesting exceeds the compiler's stack-derived "
-           "limit of " +
-               std::to_string(limit) + " levels",
-           {start, start + 2});
+    FailLex(s, "E0002",
+            "interpolated literal nesting exceeds the compiler's stack-derived "
+            "limit of " +
+                std::to_string(limit) + " levels",
+            {start, start + 2});
+    return false;
   }
   const size_t n = s.text.size();
   size_t i = start + 1, quotes = 0;
@@ -197,39 +232,46 @@ static size_t ScanInterpolatedBody(Source& s, size_t start,
     ++i, ++quotes;
   }
   if (quotes == 2) {
-    return i;  // `$""`: empty
+    end_out = i;  // `$""`: empty
+    return true;
   }
   const bool raw = quotes >= 3;
   for (;;) {
     if (i >= n) {
-      s.fail("E0007", "unterminated interpolated text literal", {start, i});
+      FailLex(s, "E0007", "unterminated interpolated text literal", {start, i});
+      return false;
     }
     const char c = s.text[i];
     if (c == '"') {
       if (!raw) {
-        return i + 1;
+        end_out = i + 1;
+        return true;
       }
       size_t run = 0;
       while (i < n && s.text[i] == '"') {
         ++i, ++run;
       }
       if (run > quotes) {
-        s.fail(
-            "E0007",
+        FailLex(
+            s, "E0007",
             "a raw text literal closes with exactly as many quotes as it opens",
             {i - run, i});
+        return false;
       }
       if (run == quotes) {
-        return i;
+        end_out = i;
+        return true;
       }
     } else if (!raw && (c == '\r' || c == '\n')) {
-      s.fail("E0007", "a text literal cannot contain an unescaped newline",
-             {start, i});
+      FailLex(s, "E0007", "a text literal cannot contain an unescaped newline",
+              {start, i});
+      return false;
     } else if (!raw && c == '\\') {
       ++i;
       if (i >= n || s.text[i] == '\r' || s.text[i] == '\n') {
-        s.fail("E0007", "a text escape cannot continue across a newline",
-               {start, i});
+        FailLex(s, "E0007", "a text escape cannot continue across a newline",
+                {start, i});
+        return false;
       }
       if (s.text[i] == 'u' && s.text.compare(i, 2, "u{") == 0) {
         while (i < n && s.text[i] != '}' && s.text[i] != '"' &&
@@ -241,11 +283,15 @@ static size_t ScanInterpolatedBody(Source& s, size_t start,
     } else if ((c == '{' || c == '}') && i + 1 < n && s.text[i + 1] == c) {
       i += 2;
     } else if (c == '}') {
-      s.fail("E0007",
-             "a literal '}' in an interpolated text literal is written '}}'",
-             {i, i + 1});
+      FailLex(s, "E0007",
+              "a literal '}' in an interpolated text literal is written '}}'",
+              {i, i + 1});
+      return false;
     } else if (c == '{') {
-      const auto hole = ScanHole(s, i, depth, scans);
+      InterpolationHole hole{};
+      if (!ScanHole(s, i, depth, scans, hole)) {
+        return false;
+      }
       if (holes) {
         holes->push_back(hole);
       }
@@ -255,30 +301,34 @@ static size_t ScanInterpolatedBody(Source& s, size_t start,
     }
   }
 }
-size_t ScanInterpolated(Source& s, size_t start,
-                        std::vector<InterpolationHole>* holes, size_t depth,
-                        InterpolationScans* scans) {
+bool TryScanInterpolated(Source& s, size_t start,
+                         std::vector<InterpolationHole>* holes, size_t depth,
+                         InterpolationScans* scans, size_t& end_out) {
   if (!scans) {
-    return ScanInterpolatedBody(s, start, holes, depth, nullptr);
+    return ScanInterpolatedBody(s, start, holes, depth, nullptr, end_out);
   }
   if (const auto found = scans->find(start); found != scans->end()) {
     if (holes) {
       *holes = found->second.holes;
     }
-    return found->second.end;
+    end_out = found->second.end;
+    return true;
   }
   std::vector<InterpolationHole> own;
-  const size_t end = ScanInterpolatedBody(s, start, &own, depth, scans);
+  size_t end = 0;
+  if (!ScanInterpolatedBody(s, start, &own, depth, scans, end)) {
+    return false;
+  }
   if (holes) {
     *holes = own;
   }
   scans->emplace(start, InterpolationScan{end, std::move(own)});
-  return end;
+  end_out = end;
+  return true;
 }
-std::vector<Token> LexRange(Source& s, size_t i, size_t n,
-                            std::vector<Trivia>* trivia,
-                            InterpolationScans* scans) {
-  std::vector<Token> out;
+bool TryLexRange(Source& s, size_t i, size_t n, std::vector<Trivia>* trivia,
+                 std::vector<Token>& out, InterpolationScans* scans) {
+  out.clear();
   while (i < n) {
     char c = s.text[i];
     size_t start = i;
@@ -306,7 +356,8 @@ std::vector<Token> LexRange(Source& s, size_t i, size_t n,
       i += 2;
       auto end = s.text.find("*/", i);
       if (end == std::string::npos) {
-        s.fail("E0006", "unterminated block comment", {start, n});
+        FailLex(s, "E0006", "unterminated block comment", {start, n});
+        return false;
       }
       i = end + 2;
       if (trivia) {
@@ -320,44 +371,78 @@ std::vector<Token> LexRange(Source& s, size_t i, size_t n,
       // Text token; the parser splits it into text segments and hole
       // expressions.
       kind = Token::kText;
-      i = ScanInterpolated(s, start, nullptr, 0, scans);
+      if (!TryScanInterpolated(s, start, nullptr, 0, scans, i)) {
+        return false;
+      }
     } else if (s.text.compare(i, 3, "\"\"\"") == 0) {
       kind = Token::kText;
-      i = ScanRawText(s, start);
-      DecodeText(s, Token{s.text.substr(start, i - start), {start, i}, kind});
+      if (!ScanRawText(s, start, i)) {
+        return false;
+      }
+      std::string decoded;
+      if (!TryDecodeText(
+              s, Token{s.text.substr(start, i - start), {start, i}, kind},
+              decoded)) {
+        return false;
+      }
     } else if (c == '"') {
       kind = Token::kText;
-      i = ScanPlainText(s, start);
-      DecodeText(s, Token{s.text.substr(start, i - start), {start, i}, kind});
+      if (!ScanPlainText(s, start, i)) {
+        return false;
+      }
+      std::string decoded;
+      if (!TryDecodeText(
+              s, Token{s.text.substr(start, i - start), {start, i}, kind},
+              decoded)) {
+        return false;
+      }
     } else if ((c == 'c' || c == 'w') && i + 1 < n && s.text[i + 1] == '"') {
       // R6a.9f (D-C262 / D-C270): `c"..."` / `w"..."` C string literals; plain
       // escapes only, no raw `c"""` form. One Text token whose text keeps the
       // prefix.
       kind = Token::kText;
       if (s.text.compare(i + 1, 3, "\"\"\"") == 0) {
-        s.fail(
-            "E0007",
+        FailLex(
+            s, "E0007",
             "a C string literal has no raw form; write c\"...\" with escapes",
             {start, i + 4});
+        return false;
       }
-      i = ScanPlainText(s, start + 1);
-      DecodeCText(s, Token{s.text.substr(start, i - start), {start, i}, kind});
+      if (!ScanPlainText(s, start + 1, i)) {
+        return false;
+      }
+      std::string decoded;
+      if (!TryDecodeCText(
+              s, Token{s.text.substr(start, i - start), {start, i}, kind},
+              decoded)) {
+        return false;
+      }
     } else if (c == 'b' && i + 1 < n && s.text[i + 1] == '"') {
       // R6a.9g (D-C280): `b"..."` byte string, a static `Slice<u8>`; no raw
       // form (D-C282).
       kind = Token::kText;
       if (s.text.compare(i + 1, 3, "\"\"\"") == 0) {
-        s.fail("E0007",
-               "a byte string literal has no raw form; write b\"...\" with "
-               "escapes",
-               {start, i + 4});
+        FailLex(s, "E0007",
+                "a byte string literal has no raw form; write b\"...\" with "
+                "escapes",
+                {start, i + 4});
+        return false;
       }
-      i = ScanPlainText(s, start + 1);
-      DecodeByteText(s,
-                     Token{s.text.substr(start, i - start), {start, i}, kind});
+      if (!ScanPlainText(s, start + 1, i)) {
+        return false;
+      }
+      std::string decoded;
+      if (!TryDecodeByteText(
+              s, Token{s.text.substr(start, i - start), {start, i}, kind},
+              decoded)) {
+        return false;
+      }
     } else if (c == '\'' || (c == 'b' && s.text.compare(i, 2, "b'") == 0)) {
       kind = Token::kChar;
-      ScanCharLiteral(s, i);
+      uint32_t ch = 0;
+      if (!TryScanCharLiteral(s, i, ch)) {
+        return false;
+      }
     } else if (Alpha(c)) {
       kind = Token::kWord;
       while (i < n && (Alpha(s.text[i]) || Digit(s.text[i]))) {
@@ -412,11 +497,12 @@ std::vector<Token> LexRange(Source& s, size_t i, size_t n,
       if (!found) {
         if (std::string("{}();,:.+-*/%<>=!~&|^?[]@").find(c) ==
             std::string::npos) {
-          s.fail(c == '"' ? "E0901" : "E0100",
-                 c == '"'
-                     ? "text literals are not implemented in this scalar slice"
-                     : "unexpected source character",
-                 {i, i + 1});
+          FailLex(s, c == '"' ? "E0901" : "E0100",
+                  c == '"'
+                      ? "text literals are not implemented in this scalar slice"
+                      : "unexpected source character",
+                  {i, i + 1});
+          return false;
         }
         ++i;
       }
@@ -427,21 +513,37 @@ std::vector<Token> LexRange(Source& s, size_t i, size_t n,
     out.push_back({s.text.substr(start, kept), {start, i}, kind});
   }
   out.push_back({"<eof>", {i, i}, Token::kEnd});
-  return out;
+  return true;
 }
 
 }  // namespace syntax_internal
+bool TryInterpolationHoles(Source& s, size_t start,
+                           std::vector<InterpolationHole>& out) {
+  out.clear();
+  InterpolationScans scans;
+  size_t end = 0;
+  return TryScanInterpolated(s, start, &out, 0, &scans, end);
+}
 std::vector<InterpolationHole> InterpolationHoles(Source& s, size_t start) {
   std::vector<InterpolationHole> holes;
-  InterpolationScans scans;
-  ScanInterpolated(s, start, &holes, 0, &scans);
+  if (!TryInterpolationHoles(s, start, holes)) {
+    throw Stop{};  // Wave R6e: remove once Stop is eliminated globally
+  }
   return holes;
 }
-std::vector<Token> LexInterpolationHole(Source& s, size_t from, size_t to) {
+bool TryLexInterpolationHole(Source& s, size_t from, size_t to,
+                             std::vector<Token>& out) {
   InterpolationScans scans;
-  return LexRange(s, from, to, nullptr, &scans);
+  return TryLexRange(s, from, to, nullptr, out, &scans);
 }
-std::vector<Token> Lex(Source& s, std::vector<Trivia>* trivia) {
+std::vector<Token> LexInterpolationHole(Source& s, size_t from, size_t to) {
+  std::vector<Token> out;
+  if (!TryLexInterpolationHole(s, from, to, out)) {
+    throw Stop{};  // Wave R6e: remove once Stop is eliminated globally
+  }
+  return out;
+}
+bool TryLex(Source& s, std::vector<Token>& out, std::vector<Trivia>* trivia) {
   size_t i = 0;
   if (s.text.starts_with("\xef\xbb\xbf")) {
     i = 3;
@@ -449,10 +551,14 @@ std::vector<Token> Lex(Source& s, std::vector<Trivia>* trivia) {
       trivia->push_back({Trivia::kByteOrderMark, {0, i}});
     }
   }
-  if (!trivia) {
-    return LexRange(s, i, s.text.size(), nullptr);
+  return TryLexRange(s, i, s.text.size(), trivia, out);
+}
+std::vector<Token> Lex(Source& s, std::vector<Trivia>* trivia) {
+  std::vector<Token> out;
+  if (!TryLex(s, out, trivia)) {
+    throw Stop{};  // Wave R6e: remove once Stop is eliminated globally
   }
-  return LexRange(s, i, s.text.size(), trivia);
+  return out;
 }
 std::optional<std::vector<Token>> LexSkipping(Source& s,
                                               const std::vector<Span>& skips) {
@@ -463,7 +569,10 @@ std::optional<std::vector<Token>> LexSkipping(Source& s,
         s.text[skip.start] != '{' || s.text[skip.end - 1] != '}') {
       return std::nullopt;
     }
-    auto part = LexRange(s, i, skip.start, nullptr);
+    std::vector<Token> part;
+    if (!TryLexRange(s, i, skip.start, nullptr, part)) {
+      throw Stop{};  // Wave R6e: remove once Stop is eliminated globally
+    }
     // The End token sits where the scan stopped: past the span start means a
     // comment or a literal ran across it.
     if (part.back().span.start != skip.start) {
@@ -479,7 +588,10 @@ std::optional<std::vector<Token>> LexSkipping(Source& s,
     out.push_back({std::string(kLazyBodyText), skip, Token::kSymbol});
     i = skip.end;
   }
-  auto rest = LexRange(s, i, s.text.size(), nullptr);
+  std::vector<Token> rest;
+  if (!TryLexRange(s, i, s.text.size(), nullptr, rest)) {
+    throw Stop{};  // Wave R6e: remove once Stop is eliminated globally
+  }
   out.insert(out.end(), std::make_move_iterator(rest.begin()),
              std::make_move_iterator(rest.end()));
   return out;
