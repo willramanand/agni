@@ -42,27 +42,10 @@ src/checker.cpp,src/sema/declaration_index.h,sema,src/sema/declaration_index.h,6
 src/checker.cpp,src/sema/declaration_index.cc,sema,src/sema/declaration_index.cc,6,all,crux_frontend,separate declaration lookup from check lifetime
 src/cli_help.cpp,src/cli_help.cpp,cli,src/cli/cli_help.cc,5,all,agni_compiler,relocate or retain
 src/cli_help.hpp,src/cli_help.hpp,cli,src/cli/cli_help.h,5,all,,relocate or retain
-src/codegen/instances.cpp,src/partition/async_instance.cc,partition,src/partition/async_instance.cc,7,all,crux_codegen,generic specialization
-src/codegen/instances.cpp,src/partition/clone_expression.cc,partition,src/partition/clone_expression.cc,7,all,crux_codegen,generic specialization
-src/codegen/instances.cpp,src/partition/clone_match.cc,partition,src/partition/clone_match.cc,7,all,crux_codegen,generic specialization
-src/codegen/instances.cpp,src/partition/clone_statement.cc,partition,src/partition/clone_statement.cc,7,all,crux_codegen,generic specialization
-src/codegen/instances.cpp,src/partition/closure_dispatch.cc,partition,src/partition/closure_dispatch.cc,7,all,crux_codegen,generic specialization
-src/codegen/instances.cpp,src/partition/concrete_expansion.cc,partition,src/partition/concrete_expansion.cc,7,all,crux_codegen,generic specialization
-src/codegen/instances.cpp,src/partition/create_instance.cc,partition,src/partition/create_instance.cc,7,all,crux_codegen,generic specialization
-src/codegen/instances.cpp,src/partition/expanding_generics.cc,partition,src/partition/expanding_generics.cc,7,all,crux_codegen,generic specialization
 src/codegen/instances.cpp,src/partition/expanding_generics.h,partition,src/partition/expanding_generics.h,7,all,,generic specialization
-src/codegen/instances.cpp,src/partition/finish_expression.cc,partition,src/partition/finish_expression.cc,7,all,crux_codegen,generic specialization
-src/codegen/instances.cpp,src/partition/instance_queries.cc,partition,src/partition/instance_queries.cc,7,all,crux_codegen,generic specialization
 src/codegen/instances.cpp,src/partition/instance_queries.h,partition,src/partition/instance_queries.h,7,all,,generic specialization
 src/codegen/instances.cpp,src/partition/instance_walk.h,partition,src/partition/instance_walk.h,7,all,,generic specialization
-src/codegen/instances.cpp,src/partition/instantiator.cc,partition,src/partition/instantiator.cc,7,all,crux_codegen,generic specialization
 src/codegen/instances.cpp,src/partition/instantiator.h,partition,src/partition/instantiator.h,7,all,,generic specialization
-src/codegen/instances.cpp,src/partition/memo_clone.cc,partition,src/partition/memo_clone.cc,7,all,crux_codegen,generic specialization
-src/codegen/instances.cpp,src/partition/meta_fields.cc,partition,src/partition/meta_fields.cc,7,all,crux_codegen,generic specialization
-src/codegen/instances.cpp,src/partition/meta_methods.cc,partition,src/partition/meta_methods.cc,7,all,crux_codegen,generic specialization
-src/codegen/instances.cpp,src/partition/meta_resolution.cc,partition,src/partition/meta_resolution.cc,7,all,crux_codegen,generic specialization
-src/codegen/instances.cpp,src/partition/method_resolution.cc,partition,src/partition/method_resolution.cc,7,all,crux_codegen,generic specialization
-src/codegen/instances.cpp,src/partition/substitution.cc,partition,src/partition/substitution.cc,7,all,crux_codegen,generic specialization
 src/build_cache.hpp,src/cache/products.h,cache/products,src/cache/products.h,7,all,,bounded product verification
 src/codegen/link.hpp,src/platform/vendor_catalog.h,platform,src/platform/vendor_catalog.h,7,all,,vendor catalog discovery
 src/codegen/link.cpp,src/platform/vendor_catalog.cc,platform,src/platform/vendor_catalog.cc,7,all,agni_platform,vendor catalog discovery
@@ -880,9 +863,7 @@ src/stdlib_cache.cpp,src/cache/stdlib_cache.cc,cache,src/cache/stdlib_cache.cc,7
 src/stdlib_cache.hpp,src/cache/stdlib_cache.h,cache,src/cache/stdlib_cache.h,7,all,,split by responsibility
 src/codegen/reachability.cpp,src/cache/summary_reach.cc,cache,src/cache/summary_reach.cc,7,all,crux_codegen,read and write reachability records
 src/codegen/reachability.hpp,src/cache/summary_reach.h,cache,src/cache/summary_reach.h,7,all,,read and write reachability records
-src/codegen/reachability.cpp,src/partition/reach_edges.cc,partition,src/partition/reach_edges.cc,7,all,crux_codegen,compute reachable functions and generic instances
 src/codegen/reachability.hpp,src/partition/reach_walk.h,partition,src/partition/reach_walk.h,7,all,,compute reachable functions and generic instances
-src/codegen/reachability.cpp,src/partition/reachability.cc,partition,src/partition/reachability.cc,7,all,crux_codegen,compute reachable functions and generic instances
 src/codegen/reachability.hpp,src/partition/reachability.h,partition,src/partition/reachability.h,7,all,,compute reachable functions and generic instances
 src/project.hpp,src/package/error.h,package,src/package/error.h,5,all,,Package error declarations
 src/project.hpp,src/package/c_inputs.h,package,src/package/c_inputs.h,5,all,,Package c inputs declarations
@@ -899,7 +880,6 @@ src/project.hpp,src/package/features.h,package,src/package/features.h,5,all,,Pac
 src/project.hpp,src/support/generated_source_tree.h,support,src/support/generated_source_tree.h,5,all,,Application policy and editor resolution
 src/lsp/documents.cpp,src/lsp/internal/project_context.cc,lsp/internal,src/lsp/internal/project_context.cc,3,all,crux_tool,Application policy and editor resolution
 src/lsp/documents.hpp,src/lsp/internal/project_context.h,lsp/internal,src/lsp/internal/project_context.h,3,all,,Application policy and editor resolution
-src/codegen/instances.cpp,src/partition/instance_recheck.cc,partition,src/partition/instance_recheck.cc,7,all,crux_codegen,recheck specialized bodies
 src/codegen/instances.cpp,src/partition/instance_recheck.h,partition,src/partition/instance_recheck.h,7,all,,recheck specialized bodies
 src/crux.hpp,src/source/body_skips.h,source,src/source/body_skips.h,3,all,,share source span selection
 src/checker.cpp,src/sema/types/void_result.h,sema,src/sema/types/void_result.h,6,all,,retain nested generic result diagnostics and deprecation context
@@ -911,19 +891,14 @@ src/checker.cpp,src/sema/generics/settle_instances.h,sema,src/sema/generics/sett
 src/checker.cpp,src/sema/generics/settle_instances.cc,sema,src/sema/generics/settle_instances.cc,6,all,crux_frontend,settle concrete instance groups and poison failed layouts
 src/checker.cpp,src/sema/generics/instantiate.cc,sema,src/sema/generics/instantiate.cc,6,all,crux_frontend,instantiate concrete nominal and tuple types
 src/crux.hpp,src/source/package_plan.h,source,src/source/package_plan.h,3,all,,Resolved package identities independent of module loading
-src/codegen/instances.cpp,src/partition/verdict_dependencies.cc,partition,src/partition/verdict_dependencies.cc,7,all,crux_codegen,combine instance verdict dependencies
 src/build_cache.hpp,src/partition/verdict_dependencies.h,partition,src/partition/verdict_dependencies.h,7,all,,combine instance verdict dependencies
 src/codegen/instances.cpp,src/partition/verdict_fields.h,partition,src/partition/verdict_fields.h,7,all,,combine instance verdict dependencies
 src/build_cache.hpp,src/base/file_metadata.h,base,src/base/file_metadata.h,3,all,,Observed file identity independent of filesystem access
 src/crux.hpp,src/source/source_origin.h,source,src/source/source_origin.h,3,all,,Editor and cache observations for one source revision
 src/codegen/instances.cpp,src/partition/verdict_contract.h,partition,src/partition/verdict_contract.h,7,all,,compute instance verdict inputs
-src/codegen/instances.cpp,src/partition/verdict_contract.cc,partition,src/partition/verdict_contract.cc,7,all,crux_codegen,compute instance verdict inputs
-src/codegen/instances.cpp,src/partition/verdict_layout.cc,partition,src/partition/verdict_layout.cc,7,all,crux_codegen,compute instance verdict inputs
 src/codegen/instances.cpp,src/partition/verdict_inputs.h,partition,src/partition/verdict_inputs.h,7,all,,compute instance verdict inputs
-src/codegen/instances.cpp,src/partition/verdict_inputs.cc,partition,src/partition/verdict_inputs.cc,7,all,crux_codegen,compute instance verdict inputs
 src/parser.cpp,src/diagnostics/scan_report.h,diagnostics,src/diagnostics/scan_report.h,6,all,,Host diagnostic selection for parser scan counts
 src/parser.cpp,src/diagnostics/scan_report.cc,diagnostics,src/diagnostics/scan_report.cc,6,all,agni_diagnostic_options,Host diagnostic selection for parser scan counts
-src/codegen/instances.cpp,src/partition/instance_verdict.cc,partition,src/partition/instance_verdict.cc,7,all,crux_codegen,select reusable instance verdicts
 src/build_cache.hpp,src/partition/instance_verdict.h,partition,src/partition/instance_verdict.h,7,all,,select reusable instance verdicts
 src/checker.cpp,src/sema/generics/parameter_lookup.h,sema,src/sema/generics/parameter_lookup.h,6,all,,resolve type parameters by name and projection scope
 src/checker.cpp,src/sema/generics/parameter_lookup.cc,sema,src/sema/generics/parameter_lookup.cc,6,all,crux_frontend,resolve type parameters by name and projection scope
@@ -935,9 +910,7 @@ src/checker.cpp,src/sema/generics/bound_diagnostics.h,sema,src/sema/generics/bou
 src/checker.cpp,src/sema/generics/bound_diagnostics.cc,sema,src/sema/generics/bound_diagnostics.cc,6,all,crux_frontend,explain failed generic obligations with the defining declaration
 src/codegen/panic_gate.cpp,src/driver/panic_gate.cc,driver,src/driver/panic_gate.cc,7,all,agni_compiler,lower panic gate IR and report export diagnostics
 src/codegen/panic_gate.hpp,src/driver/panic_gate.h,driver,src/driver/panic_gate.h,7,all,,specify panic gate inputs
-src/codegen/panic_gate.cpp,src/partition/panic_graph.cc,partition,src/partition/panic_graph.cc,7,all,crux_codegen,trace shortest call paths to panic sinks
 src/codegen/panic_gate.cpp,src/partition/panic_graph.h,partition,src/partition/panic_graph.h,7,all,,scan call paths in lowered text
-src/codegen/cgu.cpp,src/partition/codegen_units.cc,partition,src/partition/codegen_units.cc,7,all,crux_codegen,pack functions into codegen units
 src/codegen/cgu.cpp,src/partition/codegen_units.h,partition,src/partition/codegen_units.h,7,all,,pack functions into codegen units
 src/codegen/instances.cpp,src/driver/instance_verdict.cc,driver,src/driver/instance_verdict.cc,7,all,crux_codegen,read verdict records and publish successful checks
 src/codegen/instances.cpp,src/driver/instance_verdict.h,driver,src/driver/instance_verdict.h,7,all,,read verdict records and publish successful checks
@@ -977,13 +950,10 @@ src/checker.cpp,src/sema/body/match_intervals.cc,sema,src/sema/body/match_interv
 src/codegen/cgu.hpp,src/partition/partition.h,partition,src/partition/partition.h,7,all,,partition state and codegen unit contracts
 src/codegen/cgu.cpp,src/driver/partition_strategy.h,driver,src/driver/partition_strategy.h,7,all,,driver-selected optimization and placement strategy
 src/codegen/cgu.cpp,src/driver/partition_strategy.cc,driver,src/driver/partition_strategy.cc,7,all,crux_codegen,read optimization and placement controls
-src/codegen/instances.cpp,src/partition/instance_origins.cc,partition,src/partition/instance_origins.cc,7,all,crux_codegen,standard-library sharing eligibility
 src/codegen/instances.cpp,src/partition/instance_origins.h,partition,src/partition/instance_origins.h,7,all,,standard-library sharing eligibility
-src/codegen/instances.cpp,src/partition/instance_shards.cc,partition,src/partition/instance_shards.cc,7,all,crux_codegen,assign instance shards and providers
 src/codegen/instances.cpp,src/partition/instance_shards.h,partition,src/partition/instance_shards.h,7,all,,assign instance shards and providers
 src/codegen/instances.hpp,src/partition/instance_plan.h,partition,src/partition/instance_plan.h,7,all,,instance placement and reachability plan
 src/codegen/instances.hpp,src/partition/instance_memo.h,partition,src/partition/instance_memo.h,7,all,,capture and materialize placement records
-src/codegen/instances.cpp,src/partition/memo_capture.cc,partition,src/partition/memo_capture.cc,7,all,crux_codegen,capture placement by stable identity
 src/summary.hpp,src/model/body_summary.h,model,src/model/body_summary.h,6,all,,in-memory body summary records
 src/summary.hpp,src/cache/summary_limits.h,cache,src/cache/summary_limits.h,7,all,,bound untrusted summary input
 src/summary.cpp,src/model/body_summaries.cc,model,src/model/body_summaries.cc,6,all,crux_frontend,body eligibility and effects
@@ -997,11 +967,41 @@ src/checker.cpp,src/sema/body/linear_use.h,sema,src/sema/body/linear_use.h,6,all
 src/checker.cpp,src/sema/body/linear_use.cc,sema,src/sema/body/linear_use.cc,6,all,crux_frontend,enforce linear drop and foreign destructuring constraints
 src/checker.cpp,src/sema/body/destructure.h,sema,src/sema/body/destructure.h,6,all,,validate destructuring patterns before their generated bindings
 src/checker.cpp,src/sema/body/destructure.cc,sema,src/sema/body/destructure.cc,6,all,crux_frontend,validate destructuring patterns before their generated bindings
-src/codegen/instances.cpp,src/partition/instance_plan.cc,partition,src/partition/instance_plan.cc,7,all,crux_codegen,place reachable and unpruned instances
 src/checker.cpp,src/sema/body/symbols.h,sema,src/sema/body/symbols.h,6,all,,own local and module symbol IDs, binding lookup and editor links
 src/checker.cpp,src/sema/body/symbols.cc,sema,src/sema/body/symbols.cc,6,all,crux_frontend,own local and module symbol IDs, binding lookup and editor links
-src/codegen/instances.cpp,src/partition/memo_template.cc,partition,src/partition/memo_template.cc,7,all,crux_codegen,analyze templates for placement replay
 src/codegen/instances.cpp,src/partition/memo_template.h,partition,src/partition/memo_template.h,7,all,,analyze templates for placement replay
-src/codegen/instances.cpp,src/partition/memo_workers.cc,partition,src/partition/memo_workers.cc,7,all,crux_codegen,join replay workers and retry deferred jobs in order
 src/codegen/instances.cpp,src/partition/memo_workers.h,partition,src/partition/memo_workers.h,7,all,,join replay workers and retry deferred jobs in order
-src/codegen/instances.cpp,src/partition/memo_replay.cc,partition,src/partition/memo_replay.cc,7,all,crux_codegen,materialize placement replay
+src/codegen/instances.cpp,src/partition/async_instance.cc,partition,src/partition/async_instance.cc,7,all,agni_partition,generic specialization
+src/codegen/instances.cpp,src/partition/clone_expression.cc,partition,src/partition/clone_expression.cc,7,all,agni_partition,generic specialization
+src/codegen/instances.cpp,src/partition/clone_match.cc,partition,src/partition/clone_match.cc,7,all,agni_partition,generic specialization
+src/codegen/instances.cpp,src/partition/clone_statement.cc,partition,src/partition/clone_statement.cc,7,all,agni_partition,generic specialization
+src/codegen/instances.cpp,src/partition/closure_dispatch.cc,partition,src/partition/closure_dispatch.cc,7,all,agni_partition,generic specialization
+src/codegen/instances.cpp,src/partition/concrete_expansion.cc,partition,src/partition/concrete_expansion.cc,7,all,agni_partition,generic specialization
+src/codegen/instances.cpp,src/partition/create_instance.cc,partition,src/partition/create_instance.cc,7,all,agni_partition,generic specialization
+src/codegen/instances.cpp,src/partition/expanding_generics.cc,partition,src/partition/expanding_generics.cc,7,all,agni_partition,generic specialization
+src/codegen/instances.cpp,src/partition/finish_expression.cc,partition,src/partition/finish_expression.cc,7,all,agni_partition,generic specialization
+src/codegen/instances.cpp,src/partition/instance_queries.cc,partition,src/partition/instance_queries.cc,7,all,agni_partition,generic specialization
+src/codegen/instances.cpp,src/partition/instantiator.cc,partition,src/partition/instantiator.cc,7,all,agni_partition,generic specialization
+src/codegen/instances.cpp,src/partition/memo_clone.cc,partition,src/partition/memo_clone.cc,7,all,agni_partition,generic specialization
+src/codegen/instances.cpp,src/partition/meta_fields.cc,partition,src/partition/meta_fields.cc,7,all,agni_partition,generic specialization
+src/codegen/instances.cpp,src/partition/meta_methods.cc,partition,src/partition/meta_methods.cc,7,all,agni_partition,generic specialization
+src/codegen/instances.cpp,src/partition/meta_resolution.cc,partition,src/partition/meta_resolution.cc,7,all,agni_partition,generic specialization
+src/codegen/instances.cpp,src/partition/method_resolution.cc,partition,src/partition/method_resolution.cc,7,all,agni_partition,generic specialization
+src/codegen/instances.cpp,src/partition/substitution.cc,partition,src/partition/substitution.cc,7,all,agni_partition,generic specialization
+src/codegen/reachability.cpp,src/partition/reach_edges.cc,partition,src/partition/reach_edges.cc,7,all,agni_partition,compute reachable functions and generic instances
+src/codegen/reachability.cpp,src/partition/reachability.cc,partition,src/partition/reachability.cc,7,all,agni_partition,compute reachable functions and generic instances
+src/codegen/instances.cpp,src/partition/instance_recheck.cc,partition,src/partition/instance_recheck.cc,7,all,agni_partition,recheck specialized bodies
+src/codegen/instances.cpp,src/partition/verdict_dependencies.cc,partition,src/partition/verdict_dependencies.cc,7,all,agni_partition,combine instance verdict dependencies
+src/codegen/instances.cpp,src/partition/verdict_contract.cc,partition,src/partition/verdict_contract.cc,7,all,agni_partition,compute instance verdict inputs
+src/codegen/instances.cpp,src/partition/verdict_layout.cc,partition,src/partition/verdict_layout.cc,7,all,agni_partition,compute instance verdict inputs
+src/codegen/instances.cpp,src/partition/verdict_inputs.cc,partition,src/partition/verdict_inputs.cc,7,all,agni_partition,compute instance verdict inputs
+src/codegen/instances.cpp,src/partition/instance_verdict.cc,partition,src/partition/instance_verdict.cc,7,all,agni_partition,select reusable instance verdicts
+src/codegen/panic_gate.cpp,src/partition/panic_graph.cc,partition,src/partition/panic_graph.cc,7,all,agni_partition,trace shortest call paths to panic sinks
+src/codegen/cgu.cpp,src/partition/codegen_units.cc,partition,src/partition/codegen_units.cc,7,all,agni_partition,pack functions into codegen units
+src/codegen/instances.cpp,src/partition/instance_origins.cc,partition,src/partition/instance_origins.cc,7,all,agni_partition,standard-library sharing eligibility
+src/codegen/instances.cpp,src/partition/instance_shards.cc,partition,src/partition/instance_shards.cc,7,all,agni_partition,assign instance shards and providers
+src/codegen/instances.cpp,src/partition/memo_capture.cc,partition,src/partition/memo_capture.cc,7,all,agni_partition,capture placement by stable identity
+src/codegen/instances.cpp,src/partition/instance_plan.cc,partition,src/partition/instance_plan.cc,7,all,agni_partition,place reachable and unpruned instances
+src/codegen/instances.cpp,src/partition/memo_template.cc,partition,src/partition/memo_template.cc,7,all,agni_partition,analyze templates for placement replay
+src/codegen/instances.cpp,src/partition/memo_workers.cc,partition,src/partition/memo_workers.cc,7,all,agni_partition,join replay workers and retry deferred jobs in order
+src/codegen/instances.cpp,src/partition/memo_replay.cc,partition,src/partition/memo_replay.cc,7,all,agni_partition,materialize placement replay

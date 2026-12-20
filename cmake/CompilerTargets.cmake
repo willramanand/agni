@@ -285,11 +285,9 @@ target_link_libraries(agni_llvm PUBLIC crux_frontend)
 target_include_directories(agni_llvm SYSTEM PRIVATE third_party/llvm/include)
 target_compile_options(agni_llvm PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 
-add_library(crux_codegen STATIC src/driver/partition_strategy.cc src/cache/stdlib_cache.cc src/cache/stdlib_files.cc src/cache/stdlib_objects.cc src/cache/stdlib_eligibility.cc src/cache/stdlib_summaries.cc)
-target_sources(crux_codegen PRIVATE
-  src/driver/instance_verdict.cc
-  src/driver/partition_plan.cc
-  src/cache/summary_reach.cc
+# Specialization and placement share the checked model, without linking
+# driver orchestration, storage adapters or backend implementations.
+add_library(agni_partition STATIC
   src/partition/async_instance.cc
   src/partition/clone_expression.cc
   src/partition/clone_match.cc
@@ -301,17 +299,17 @@ target_sources(crux_codegen PRIVATE
   src/partition/expanding_generics.cc
   src/partition/finish_expression.cc
   src/partition/instance_origins.cc
-  src/partition/instance_shards.cc
   src/partition/instance_plan.cc
   src/partition/instance_queries.cc
-  src/partition/instance_verdict.cc
   src/partition/instance_recheck.cc
+  src/partition/instance_shards.cc
+  src/partition/instance_verdict.cc
   src/partition/instantiator.cc
   src/partition/memo_capture.cc
-  src/partition/memo_template.cc
-  src/partition/memo_workers.cc
   src/partition/memo_clone.cc
   src/partition/memo_replay.cc
+  src/partition/memo_template.cc
+  src/partition/memo_workers.cc
   src/partition/meta_fields.cc
   src/partition/meta_methods.cc
   src/partition/meta_resolution.cc
@@ -321,11 +319,26 @@ target_sources(crux_codegen PRIVATE
   src/partition/reachability.cc
   src/partition/substitution.cc
   src/partition/verdict_contract.cc
-  src/partition/verdict_layout.cc
+  src/partition/verdict_dependencies.cc
   src/partition/verdict_inputs.cc
-  src/partition/verdict_dependencies.cc)
+  src/partition/verdict_layout.cc)
+target_include_directories(agni_partition PUBLIC src "${CMAKE_CURRENT_BINARY_DIR}/generated")
+target_link_libraries(agni_partition PUBLIC crux_frontend)
+target_compile_options(agni_partition PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+
+# The driver coordinates persisted verdicts, replay and standard artifacts.
+add_library(crux_codegen STATIC
+  src/cache/stdlib_cache.cc
+  src/cache/stdlib_eligibility.cc
+  src/cache/stdlib_files.cc
+  src/cache/stdlib_objects.cc
+  src/cache/stdlib_summaries.cc
+  src/cache/summary_reach.cc
+  src/driver/instance_verdict.cc
+  src/driver/partition_plan.cc
+  src/driver/partition_strategy.cc)
 target_include_directories(crux_codegen PUBLIC src "${CMAKE_CURRENT_BINARY_DIR}/generated")
-target_link_libraries(crux_codegen PUBLIC crux_frontend crux_noop ${CMAKE_DL_LIBS})
+target_link_libraries(crux_codegen PUBLIC agni_partition crux_frontend crux_noop ${CMAKE_DL_LIBS})
 target_compile_options(crux_codegen PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 # Compile the compiler once. A private, build-only entry point compiles the
 # formatter before it can be linked into the installed project and file tool.
