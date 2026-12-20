@@ -68,6 +68,7 @@
 #include "sema/associated_types.h"
 #include "sema/body/closure_rewrite.h"
 #include "sema/body/closure_scan.h"
+#include "sema/body/editor_links.h"
 #include "sema/body/declaration_owner.h"
 #include "sema/body/completion.h"
 #include "sema/body/symbols.h"
@@ -4971,6 +4972,7 @@ class Checker : private FunctionContext {
         }
     }
     BodySymbols symbols_{program, unit, s, scopes};
+    EditorLinks links_{program, unit, s, scopes, symbols_};
     int if_form_locals = 0; // D1121: `$ifN` locals of `return if ..;` statement forms
 
   public:
@@ -6051,7 +6053,7 @@ class Checker : private FunctionContext {
         const Enumeration& enumeration = *variant->first;
         const size_t index = variant->second;
         warn_variant_deprecated(enumeration, index, pat.span);
-        index_variant(written, pat.span, enumeration, index);
+        links_.IndexVariant(written, pat.span, enumeration, index);
         if (!borrowed && enumeration.has_destructor()) {
             s.fail("E0206",
                    "cannot match '" + enumeration.name +
@@ -6756,7 +6758,7 @@ class Checker : private FunctionContext {
                 arm->variant_index = variant->second;
                 warn_variant_deprecated(enumeration, arm->variant_index, arm->span);
                 CheckVariantGate(s,*arm, enumeration.variants[arm->variant_index]);
-                index_variant(arm->variant, arm->span, enumeration, arm->variant_index);
+                links_.IndexVariant(arm->variant, arm->span, enumeration, arm->variant_index);
                 if (type.form == Type::Result &&
                     arm->fields.size() != enumeration.variants[arm->variant_index].fields.size()) {
                     s.fail("E0102", "result pattern payload count does not match its variant",
@@ -8060,7 +8062,7 @@ class Checker : private FunctionContext {
                     ResolveType(program, *declared_unit, declared->type, declared->span);
             }
             if (index) {
-                index_name(e);
+                links_.IndexName(e);
             }
             e.type = *declared->resolved;
             e.bound_interface = owner;
@@ -8079,7 +8081,7 @@ class Checker : private FunctionContext {
         }
         warn_constant_deprecated(&unit, *found, e.span);
         if (index) {
-            index_name(e);
+            links_.IndexName(e);
         }
         if (static_view_literal(*found)) {
             view_constant_use(e, *found);
@@ -8237,9 +8239,6 @@ class Checker : private FunctionContext {
     // requirement's signature with Self = the parameter, synthesized once per (param, name).
     std::map<std::pair<const GenericParam*, std::string>, std::unique_ptr<Function>> bound_methods;
     std::vector<std::unique_ptr<Function>> dyn_methods; // R4d d1: `&I` call callees
-    // Each synthesized bound method's interface requirement + its unit, for the editor index
-    // (c-static-assert-ed4: `x.m()` on a `T: I` goes to I's `fn m`).
-    std::map<const Function*, std::pair<const Unit*, const Function*>> bound_requirements;
     Type bound_signature_type(const Type& want, const Type& self, Unit& owner, Span span,
                               const Interface* bound = nullptr) {
         if (want.form == Type::Named && want.name == "Self") {
@@ -8550,7 +8549,7 @@ class Checker : private FunctionContext {
             f->borrow_carried = true;
         }
         f->replaces_parameters.assign(f->parameters.size(), false);
-        bound_requirements[f.get()] = {owner, requirement};
+        links_.RecordRequirement(f.get(), owner, requirement);
         slot = std::move(f);
         return slot.get();
     }
@@ -8663,7 +8662,7 @@ class Checker : private FunctionContext {
         requirement_borrow_sources(*f, *requirement);
         f->replaces_parameters.assign(f->parameters.size(), false);
         // Hover / go-to-definition link the dynamic call to the requirement, like a bound call.
-        bound_requirements[f.get()] = {&interface_unit(*interface), requirement};
+        links_.RecordRequirement(f.get(), &interface_unit(*interface), requirement);
         dyn_methods.push_back(std::move(f));
         return dyn_methods.back().get();
     }
@@ -14413,7 +14412,7 @@ class Checker : private FunctionContext {
         }
     }
     // c-static-assert-ed4: each `.f` of a checked offset_of path links to its field
-    // declaration (go-to-def / hover / references), like `x.f` (index_member); offset_path
+    // declaration (go-to-def / hover / references), like `x.f` (EditorLinks::IndexMember); offset_path
     // already proved every step a visible struct field.
     void index_offset_path(const Expr& path, Type at) {
         if (!program.resolutions) {
@@ -15390,7 +15389,6 @@ class Checker : private FunctionContext {
     // R4c c7 (spec 11 Operators): MethodCall nodes made from an operator on a user type, each
     // with the std::ops conformance method the operand types chose.
     std::unordered_map<const Expr*, Function*> operator_methods;
-    std::unordered_set<const Expr*> synthetic_deref_calls;
     // L-6 (D1045): the `Flags<E>` instance a `.a | ..` left variant literal is checked as.
     std::unordered_map<const Expr*, Type> flag_receivers;
     void site_expression(E& e, const Type& type, const Function* callee = nullptr,
@@ -15946,7 +15944,7 @@ class Checker : private FunctionContext {
                        e->span);
             }
         }
-        index_variant(e->text, e->span, enumeration, variant->second);
+        links_.IndexVariant(e->text, e->span, enumeration, variant->second);
         auto bits = make_expr();
         bits->kind = Expr::Integer;
         bits->literal = Expr::Literal::Number;
@@ -16424,25 +16422,11 @@ class Checker : private FunctionContext {
         call.type = Type::compose(Type::MutableReference, *call.type.element);
         operator_methods[&call] = write;
         place.mutable_place = true;
-        refresh_deref_notes(&call);
+        links_.RefreshDerefNotes(&call);
         return true;
     }
 
     static constexpr size_t max_deref_steps = 8;
-    struct DerefHop {
-        const Expr* call = nullptr;
-        const Interface* read_iface = nullptr;
-        const Interface* write_iface = nullptr;
-        Type from;
-        Type to;
-    };
-    struct DerefRefTrace {
-        size_t ref_index = 0;
-        std::vector<DerefHop> hops;
-    };
-    std::unordered_map<const Expr*, DerefHop> deref_hops_by_node;
-    std::unordered_map<const Expr*, std::vector<DerefRefTrace>> deref_traces_by_call;
-
     Function* lookup_deref_fn(const Type& base, LangItem role, std::string_view method, Span span,
                               bool fail_ambiguous = true) {
         const Interface* interface = program.lang_interface(role);
@@ -16528,7 +16512,7 @@ class Checker : private FunctionContext {
         call->span = receiver_expr->span;
         call->args.push_back(std::move(receiver_expr));
         operator_methods[call.get()] = read;
-        synthetic_deref_calls.insert(call.get());
+        links_.RecordSyntheticCall(call.get());
         expression(call);
         if (!call->type.reference() || !call->type.element) {
             s.fail("E0102", "deref method must return a reference", span);
@@ -16561,76 +16545,11 @@ class Checker : private FunctionContext {
         deref->mutable_place = false;
         deref->args.push_back(std::move(call));
         index_places[deref.get()] = write;
-        deref_hops_by_node[deref.get()] = {
-            call_ptr,
-            program.lang_interface(LangItem::Deref),
-            program.lang_interface(LangItem::DerefMut),
-            base,
-            deref->type,
-        };
+        links_.RecordDeref(*deref, call_ptr, base);
         receiver_expr = std::move(deref);
         return true;
     }
 
-    std::string format_deref_note(const std::vector<DerefHop>& hops) const {
-        if (hops.empty()) {
-            return {};
-        }
-        std::string note = "Via deref: `" + display_type(hops.front().from) + "`";
-        for (const auto& hop : hops) {
-            const bool is_mut = hop.call && hop.call->text == "deref_mut";
-            const Interface* iface = is_mut && hop.write_iface ? hop.write_iface : hop.read_iface;
-            note += " -> `";
-            if (iface) {
-                note += iface->name;
-                note += "::";
-            }
-            note += hop.call ? hop.call->text : std::string("deref");
-            note += "` -> `";
-            note += display_type(hop.to);
-            note += '`';
-        }
-        return note;
-    }
-
-    void refresh_deref_notes(const Expr* call) {
-        if (!program.resolutions) {
-            return;
-        }
-        const auto found = deref_traces_by_call.find(call);
-        if (found == deref_traces_by_call.end()) {
-            return;
-        }
-        for (const auto& trace : found->second) {
-            if (trace.ref_index < program.resolutions->references.size()) {
-                program.resolutions->references[trace.ref_index].deref_note =
-                    format_deref_note(trace.hops);
-            }
-        }
-    }
-
-    void attach_deref_trace(std::optional<size_t> ref_index, const Expr* receiver_expr) {
-        if (!ref_index || !receiver_expr || deref_hops_by_node.empty()) {
-            return;
-        }
-        std::vector<DerefHop> hops;
-        for (const Expr* cur = receiver_expr; cur;
-             cur = cur->args.empty() ? nullptr : cur->args[0].get()) {
-            if (const auto it = deref_hops_by_node.find(cur); it != deref_hops_by_node.end()) {
-                hops.push_back(it->second);
-            }
-        }
-        if (hops.empty()) {
-            return;
-        }
-        std::reverse(hops.begin(), hops.end());
-        program.resolutions->references[*ref_index].deref_note = format_deref_note(hops);
-        for (const auto& hop : hops) {
-            if (hop.call) {
-                deref_traces_by_call[hop.call].push_back({*ref_index, hops});
-            }
-        }
-    }
     // Whether `place` projects from a `*a.index_mut(i)` (c7 slice 4): the write evaluates its
     // right side first (Stmt::value_first).
     static bool through_index_mut(const Expr* place) {
@@ -18123,7 +18042,7 @@ class Checker : private FunctionContext {
                 }
                 warn_variant_deprecated(*variant->first, variant->second, e->span);
             }
-            index_variant(e->text, e->span, *variant->first, variant->second);
+            links_.IndexVariant(e->text, e->span, *variant->first, variant->second);
             std::set<size_t> seen;
             for (size_t i = 0; i < e->args.size(); ++i) {
                 auto [field, index] = variant_field(*variant->first, variant->second,
@@ -18541,7 +18460,7 @@ class Checker : private FunctionContext {
                 const bool instance = e->type_args && !named->generics.empty();
                 e->type = instance ? generic_function_value(e, *named)
                                    : function_pointer_of(*named, e->span);
-                index_call(*e, *named, false);
+                links_.IndexCall(*e, *named, false);
                 if (const auto info = find_deprecation(named->annotations)) {
                     emit_deprecation_warning(program, unit, s, e->span, named->name, *info, named);
                 }
@@ -18615,7 +18534,7 @@ class Checker : private FunctionContext {
                                        "requirements of the C storage.",
                                        e->text);
             }
-            index_name(*e);
+            links_.IndexName(*e);
             if (b.view) {
                 view_constant_use(*e, *b.view);
                 break;
@@ -18709,7 +18628,7 @@ class Checker : private FunctionContext {
                     emit_deprecation_warning(program, unit, s, e->span, base.name, *info, &base);
                 }
             }
-            index_initializer(*e);
+            links_.IndexInitializer(*e);
             std::set<size_t> seen;
             for (size_t i = 0; i < e->args.size(); ++i) {
                 ProbeInitializer(program, unit, *e, i);
@@ -19230,7 +19149,7 @@ class Checker : private FunctionContext {
             } else {
                 refuse_builtin_reference(*function, e->span);
             }
-            index_call(*e, *function, instance);
+            links_.IndexCall(*e, *function, instance);
             auto& f = *function;
             if (const auto info = find_deprecation(f.annotations)) {
                 Span use_span = e->span;
@@ -19240,7 +19159,7 @@ class Checker : private FunctionContext {
                         use_span = m;
                     }
                 } else if (!instance && f.method_type && e->type_args && e->type_args_on_type) {
-                    const Span m = on_type_member(e->span, f.name.substr(f.name.rfind('.') + 1));
+                    const Span m = links_.OnTypeMember(e->span, f.name.substr(f.name.rfind('.') + 1));
                     if (m.end > m.start) {
                         use_span = m;
                     }
@@ -21512,348 +21431,6 @@ class Checker : private FunctionContext {
         return false;
     }
 
-    // Editor resolution index (optional). When program.resolutions is set, use sites are linked
-    // to the declarations selected above; recording never fails or changes checking.
-    static std::vector<std::string> path_parts(const std::string& name) {
-        std::vector<std::string> parts;
-        size_t start = name.starts_with('.') ? 1 : 0;
-        while (start <= name.size()) {
-            const auto dot = name.find('.', start);
-            parts.push_back(name.substr(start, dot - start));
-            if (dot == std::string::npos) {
-                break;
-            }
-            start = dot + 1;
-        }
-        return parts;
-    }
-    std::optional<SymbolReference> index_nominal(const std::string& name) {
-        Module* target = &module;
-        auto member = name;
-        if (auto selected = FindModuleMember(program, unit, name)) {
-            target = selected->first;
-            member = selected->second;
-        } else if (name.find('.') != std::string::npos) {
-            return {};
-        }
-        if (const auto alias = FindVisibleAlias(program, unit, name); alias && alias->alias.resolved) {
-            return describe(alias->owner, alias->alias);
-        }
-        const auto key = target->name + '.' + member;
-        if (auto found = program.structures->find(key); found != program.structures->end()) {
-            if (const auto* owner = FindUnitByModule(program, found->second->module_name)) {
-                return describe(*owner, *found->second);
-            }
-        }
-        if (auto found = program.enumerations->find(key); found != program.enumerations->end()) {
-            if (const auto* owner = FindUnitByModule(program, found->second->module_name)) {
-                return describe(*owner, *found->second);
-            }
-        }
-        return {};
-    }
-    // Links every qualifier of `name` (modules, then types) and returns the identifier spans.
-    std::vector<Span> index_qualifiers(const std::string& name, Span span) {
-        auto segments = PathSpans(s.text, span.start, span.end);
-        const auto parts = path_parts(name);
-        if (segments.size() == parts.size() + 1 &&
-            s.text.compare(segments.front().start, segments.front().end - segments.front().start,
-                           "new") == 0) {
-            segments.erase(segments.begin());
-        }
-        // The root of an expanded `local.field` path carries the whole path span; keep its prefix.
-        if (segments.size() > parts.size()) {
-            const auto gap_start = segments[parts.size() - 1].end;
-            const auto gap = s.text.substr(gap_start, segments[parts.size()].start - gap_start);
-            if (gap.find(':') == std::string::npos) {
-                segments.resize(parts.size());
-            }
-        }
-        if (segments.size() != parts.size()) {
-            return {};
-        }
-        for (size_t i = 0; i < parts.size(); ++i) {
-            const auto& segment = segments[i];
-            // c-raw-mem-ed4: `Self.make(..)` in a method was rewritten to the owner (D482); the
-            // `Self` segment links to it. A single-segment `Self { .. }` literal never gets here
-            // (a lone `Self` segment is refused by the `i + 1 == parts.size()` rule below); it is
-            // linked outside index_qualifiers.
-            if ((segment.end - segment.start != parts[i].size() ||
-                 s.text.compare(segment.start, segment.end - segment.start, parts[i]) != 0) &&
-                (i + 1 == parts.size() ||
-                 s.text.compare(segment.start, segment.end - segment.start, "Self") != 0)) {
-                return {};
-            }
-        }
-        std::string prefix;
-        for (size_t i = 0; i + 1 < parts.size(); ++i) {
-            prefix += (i ? "." : "") + parts[i];
-            if (scopes.HasLocalRoot(prefix)) {
-                break;
-            }
-            if (auto* target = ExactModule(program, unit, prefix)) {
-                if (const auto* owner = FindUnitByModule(program, target->name)) {
-                    IndexLink(program, s, segments[i], describe_module(*owner));
-                }
-            } else if (auto nominal = index_nominal(prefix)) {
-                IndexLink(program, s, segments[i], std::move(*nominal));
-            }
-        }
-        return segments;
-    }
-    void index_name(const Expr& e) {
-        if (!program.resolutions) {
-            return;
-        }
-        const auto segments = index_qualifiers(e.text, e.span);
-        if (segments.empty()) {
-            return;
-        }
-        if (e.text.find('.') == std::string::npos) {
-            for (auto scope = scopes.ReverseBegin(); scope != scopes.ReverseEnd(); ++scope) {
-                if (auto found = scope->find(e.text); found != scope->end()) {
-                    if (const auto* declared = symbols_.DeclarationFor(found->second.id)) {
-                        IndexLink(program, s, segments.back(), *declared);
-                    }
-                    return;
-                }
-            }
-        }
-        if (auto selected = FindModuleMember(program, unit, e.text)) {
-            for (const auto& constant : selected->first->constants) {
-                if (constant.name == selected->second) {
-                    if (const auto* owner = FindDeclarationOwner(program, constant)) {
-                        IndexLink(program, s, segments.back(), describe(*owner, constant));
-                    }
-                }
-            }
-        }
-    }
-    void index_member(const Expr& e, const Field& f) {
-        if (!program.resolutions || e.args.empty()) {
-            return;
-        }
-        Span at = MemberAfter(s.text, e.args[0]->span.end);
-        if (e.args[0]->span.start == e.span.start && e.args[0]->span.end == e.span.end) {
-            // Expanded `local.field.field` path: every node shares the whole path span.
-            size_t depth = 0;
-            for (const Expr* node = &e; node;
-                 node = node->args.empty() ? nullptr : node->args[0].get()) {
-                if (node->kind == Expr::Member) {
-                    ++depth;
-                } else if (node->kind == Expr::Name) {
-                    break;
-                }
-            }
-            const auto segments = PathSpans(s.text, e.span.start, e.span.end);
-            at = depth < segments.size() ? segments[depth] : Span{};
-        }
-        auto found = program.structures->find(e.args[0]->type.name);
-        if (found == program.structures->end()) {
-            return;
-        }
-        if (found->second->tuple) {
-            if (e.span.end >= e.span.start + f.name.size()) {
-                const Span field_span{e.span.end - f.name.size(), e.span.end};
-                if (s.text.compare(field_span.start, f.name.size(), f.name) == 0) {
-                    SymbolReference ref;
-                    ref.kind = SymbolReference::Field;
-                    ref.detail =
-                        display_type(e.args[0]->type) + "." + f.name + ": " + display_type(f.type);
-                    IndexLink(program, s, field_span, std::move(ref));
-                }
-            }
-            return;
-        }
-        if (const auto* owner = FindUnitByModule(program, found->second->module_name)) {
-            attach_deref_trace(IndexLink(program, s, at, describe(*owner, *found->second, f)),
-                               e.args[0].get());
-        }
-    }
-    void index_call(const Expr& e, const Function& f, bool instance) {
-        if (!program.resolutions || synthetic_deref_calls.contains(&e)) {
-            return;
-        }
-        if (const auto bound = bound_requirements.find(&f); bound != bound_requirements.end()) {
-            // A bound call links to the interface requirement (the LSP adds the impls); a static
-            // `T.make(..)` / `T.I.make(..)` (R4-1 slice 3) on its last path segment.
-            const auto segments = PathSpans(s.text, e.span.start, e.span.end);
-            const auto at = instance && !e.args.empty() && e.args[0]->span.end < e.span.end
-                                ? MemberAfter(s.text, e.args[0]->span.end)
-                            : segments.empty() ? Span{}
-                                               : segments.back();
-            attach_deref_trace(
-                IndexLink(program, s, at, describe(*bound->second.first, *bound->second.second)),
-                instance && !e.args.empty() ? e.args[0].get() : nullptr);
-            return;
-        }
-        const auto* owner = FindDeclarationOwner(program, f);
-        if (!owner) {
-            for (const auto& cand : program.units) {
-                for (const auto& sm : cand->module.synthesized_methods) {
-                    if (sm.get() == &f) {
-                        owner = cand.get();
-                        break;
-                    }
-                }
-                if (owner) {
-                    break;
-                }
-            }
-        }
-        if (!owner) {
-            return;
-        }
-        if (instance && !e.args.empty() && e.args[0]->span.end < e.span.end) {
-            attach_deref_trace(
-                IndexLink(program, s, MemberAfter(s.text, e.args[0]->span.end), describe(*owner, f)),
-                e.args[0].get());
-            return;
-        }
-        const auto segments = instance ? PathSpans(s.text, e.span.start, e.span.end)
-                                       : index_qualifiers(e.text, e.span);
-        if (!segments.empty()) {
-            const auto ref_idx = IndexLink(program, s, segments.back(), describe(*owner, f));
-            if (instance && !e.args.empty()) {
-                attach_deref_trace(ref_idx, e.args[0].get());
-            }
-        } else if (!instance && f.method_type) {
-            if (const auto at = on_type_member(e.span, f.name.substr(f.name.rfind('.') + 1));
-                at.end > at.start) {
-                IndexLink(program, s, at, describe(*owner, f));
-                index_generic_type_path(e);
-            }
-        }
-    }
-    // `m::Pair<u8>.make()`: path_spans stops at `<`, so index_qualifiers never matched; link the
-    // module and type segments before the type args (c-raw-mem-ed2, `memory::Uninit<u32>.new()`).
-    void index_generic_type_path(const Expr& e) {
-        const auto segments = PathSpans(s.text, e.span.start, e.span.end);
-        const auto parts = path_parts(e.text);
-        if (segments.empty() || segments.size() + 1 != parts.size()) {
-            return;
-        }
-        std::string prefix;
-        std::vector<std::string> names;
-        for (size_t i = 0; i < segments.size(); ++i) {
-            const auto& segment = segments[i];
-            names.push_back(s.text.substr(segment.start, segment.end - segment.start));
-            // c-raw-mem-ed4: `Twin<u8>.make()` was rewritten to the alias target (D483); the
-            // type segment keeps its spelling, so it links to the alias.
-            if (names.back() != parts[i] && i + 1 != segments.size()) {
-                return;
-            }
-        }
-        for (size_t i = 0; i < segments.size(); ++i) {
-            prefix += (i ? "." : "") + names[i];
-            if (scopes.HasLocalRoot(prefix)) {
-                return;
-            }
-            if (auto* target = ExactModule(program, unit, prefix)) {
-                if (const auto* owner = FindUnitByModule(program, target->name)) {
-                    IndexLink(program, s, segments[i], describe_module(*owner));
-                }
-            } else if (auto nominal = index_nominal(prefix)) {
-                IndexLink(program, s, segments[i], std::move(*nominal));
-            }
-        }
-    }
-    // `Pair<u8, u64>.make(..)` / `m::Pair<u8>.make(..)` (c5 slice 3): path_spans stops at `<`,
-    // so the method is the member right after the type args' closing `>` (c-generic-methods).
-    Span on_type_member(Span span, const std::string& name) const {
-        const auto& text = s.text;
-        const auto end = std::min(span.end, text.size());
-        int depth = 0;
-        for (size_t i = span.start; i < end; ++i) {
-            const char c = text[i];
-            if (c == '<') {
-                ++depth;
-            } else if (c == '>' && depth > 0) {
-                if (--depth != 0) {
-                    continue;
-                }
-                size_t at = i + 1;
-                while (at < end && (text[at] == ' ' || text[at] == '\t' || text[at] == '\n')) {
-                    ++at;
-                }
-                if (at >= end || text[at] != '.') {
-                    return {};
-                }
-                ++at;
-                while (at < end && (text[at] == ' ' || text[at] == '\t' || text[at] == '\n')) {
-                    ++at;
-                }
-                const auto finish = at + name.size();
-                const bool ident_after =
-                    finish < end &&
-                    (std::isalnum(static_cast<unsigned char>(text[finish])) || text[finish] == '_');
-                if (finish <= end && text.compare(at, name.size(), name) == 0 && !ident_after) {
-                    return {at, finish};
-                }
-                return {};
-            } else if (depth == 0 && (c == '(' || c == '{' || c == ';')) {
-                return {};
-            }
-        }
-        return {};
-    }
-    void index_initializer(const Expr& e) {
-        if (!program.resolutions) {
-            return;
-        }
-        auto found = program.structures->find(e.type.name);
-        if (found == program.structures->end()) {
-            return;
-        }
-        const auto* owner = FindUnitByModule(program, found->second->module_name);
-        if (!owner) {
-            return;
-        }
-        if (!e.text.empty()) {
-            const auto segments = index_qualifiers(e.text, e.span);
-            if (!segments.empty()) {
-                // `P { .. }` with `type P = Point;` names the alias, as a type position does.
-                const auto alias = FindVisibleAlias(program, unit, e.text);
-                auto target = alias && alias->alias.resolved ? describe(alias->owner, alias->alias)
-                                                             : describe(*owner, *found->second);
-                // c-c5g-ed (D485, D-C101): a bare generic literal `Pair { a: 1 as u8, b: 2 }`
-                // hovers the instance its fields inferred (`struct Pair<u8, i32>`), built from
-                // the instance's own args (c-unsafe-ed: nested `Pair<Holder<u8>, i32>` too).
-                const auto& args = found->second->instance_args;
-                if (!alias && found->second->instance_of && !args.empty() &&
-                    e.text.find('<') == std::string::npos &&
-                    target.detail.find('<') == std::string::npos) {
-                    std::string shown = "<";
-                    for (size_t i = 0; i < args.size(); ++i) {
-                        shown += (i ? ", " : "") + display_type(args[i]);
-                    }
-                    target.detail += shown + '>';
-                }
-                IndexLink(program, s, segments.back(), std::move(target));
-            }
-        }
-        for (size_t i = 0; i < e.args.size() && i < e.field_names.size(); ++i) {
-            const auto at = IdentifierBefore(s.text, e.args[i]->span.start, ':');
-            for (const auto& field : found->second->fields) {
-                if (field.name == e.field_names[i] && at.end - at.start == field.name.size() &&
-                    s.text.compare(at.start, at.end - at.start, field.name) == 0) {
-                    IndexLink(program, s, at, describe(*owner, *found->second, field));
-                }
-            }
-        }
-    }
-    void index_variant(const std::string& text, Span span, const Enumeration& enumeration,
-                       size_t variant) {
-        if (!program.resolutions || enumeration.type.form == Type::Result) {
-            return;
-        }
-        const auto* owner = FindUnitByModule(program, enumeration.module_name);
-        const auto segments = index_qualifiers(text, span);
-        if (owner && !segments.empty()) {
-            IndexLink(program, s, segments.back(), describe(*owner, enumeration, variant));
-        }
-    }
-
     // `base.field` once `base` is checked (the Member case; CI.3 a fn-pointer field callee).
     void member_of_checked_base(E& e) {
         const Field* f = nullptr;
@@ -21893,7 +21470,7 @@ class Checker : private FunctionContext {
         if (!c_union_type(program, e->args[0]->type)) {
             e->bit_width = layout::BitWidth(*f); // H3.3a: a bitfield place
         }
-        index_member(*e, *f);
+        links_.IndexMember(*e, *f);
         if (auto found = program.structures->find(e->args[0]->type.name);
             found != program.structures->end() && !found->second->tuple) {
             Span at = (!e->args.empty() && e->args[0]->span.end < e->span.end)

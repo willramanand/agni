@@ -1011,3 +1011,5 @@ src/checker.cpp,src/sema/body/completion.h,sema,src/sema/body/completion.h,6,all
 src/checker.cpp,src/sema/body/completion.cc,sema,src/sema/body/completion.cc,6,all,crux_frontend,record completion results at failed lookups without changing analysis
 src/checker.cpp,src/sema/body/declaration_owner.h,sema,src/sema/body/declaration_owner.h,6,all,,resolve exact declaration owners for editing and diagnostics
 src/checker.cpp,src/sema/body/declaration_owner.cc,sema,src/sema/body/declaration_owner.cc,6,all,crux_frontend,resolve exact declaration owners for editing and diagnostics
+src/checker.cpp,src/sema/body/editor_links.h,sema,src/sema/body/editor_links.h,6,all,,link use sites and implicit dereferences to checked declarations
+src/checker.cpp,src/sema/body/editor_links.cc,sema,src/sema/body/editor_links.cc,6,all,crux_frontend,link use sites and implicit dereferences to checked declarations
