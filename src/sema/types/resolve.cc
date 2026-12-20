@@ -2,9 +2,7 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <cstdint>
 #include <optional>
-#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -57,7 +55,6 @@
 #include "source/span.h"
 #include "syntax/annotations.h"
 #include "target.hpp"
-#include "value_requirements.hpp"
 
 namespace crux {
 
@@ -262,9 +259,9 @@ Type ResolveTypeShape(Program& program, Unit& unit, const Type& type, Span span,
     const bool transfer = type.element->fn_interface_transfer();
     std::string tail = spelled.substr(kind.size());
     if (transfer) {
-      constexpr std::string_view suffix = "+Transfer";
-      if (tail.ends_with(suffix)) {
-        tail.resize(tail.size() - suffix.size());
+      constexpr std::string_view kSuffix = "+Transfer";
+      if (tail.ends_with(kSuffix)) {
+        tail.resize(tail.size() - kSuffix.size());
       }
     }
     Type pointer = *type.element;
