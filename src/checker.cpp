@@ -106,6 +106,7 @@
 #include "sema/types/construction.h"
 #include "sema/types/facts.h"
 #include "sema/types/nominal_layout.h"
+#include "sema/types/result_positions.h"
 #include "sema/surface/dependencies.h"
 #include "source/package_spelling.h"
 #include "source/shipped_std.h"
@@ -689,7 +690,6 @@ static E synthesize_caller(Span span, const Type& caller_type, const Function* c
     return call;
 }
 void validate_array_storage(const Program& program, Source& source, const Type& type, Span span);
-void charge_nominal_results(Program& program, Source& source, const Type& type, Span span);
 // Answers whether a plain name is a local binding where a type is resolved inside a body.
 using LocalNames = std::function<bool(const std::string&)>;
 Type resolve_type(Program& program, Unit& unit, const Type& type, Span span,
@@ -2948,34 +2948,6 @@ size_t type_names_spent(const Program& program) {
     return own > SIZE_MAX - program.type_name_bytes_prior ? SIZE_MAX
                                                           : program.type_name_bytes_prior + own;
 }
-// Spends `amount` positions of the result budget; units[0]'s share is kept apart so a root
-// recheck can give it back (D243).
-void spend_result_positions(Program& program, const Source& source, size_t amount) {
-    const auto add = [](size_t a, size_t b) { return a > SIZE_MAX - b ? SIZE_MAX : a + b; };
-    if (auto* ctx = active_body_ctx) {
-        ctx->delta_alias_result_positions = add(ctx->delta_alias_result_positions, amount);
-        const bool is_root = !program.units.empty() &&
-                             (program.units[0]->source == &source ||
-                              (ctx->unit == program.units[0].get() && ctx->task_source == &source));
-        if (is_root) {
-            ctx->delta_root_result_positions = add(ctx->delta_root_result_positions, amount);
-        }
-        if (ctx->checking_unit && ctx->checking_unit->shipped_std) {
-            ctx->delta_std_result_positions = add(ctx->delta_std_result_positions, amount);
-        }
-        return;
-    }
-    program.alias_result_positions = add(program.alias_result_positions, amount);
-    if (!program.units.empty() && program.units[0]->source == &source) {
-        program.root_result_positions = add(program.root_result_positions, amount);
-    }
-    if (program.checking_unit && program.checking_unit->shipped_std) {
-        program.std_result_positions = add(program.std_result_positions, amount);
-    } else if (amount && program.checking_unit && !program.navigating) {
-        auto& positions = program.checking_unit->package_result_positions;
-        positions = add(positions, amount);
-    }
-}
 // Same type and the same alias spellings throughout (display only, so operator== ignores them).
 // Shared subtrees (element and error may name the same type) are compared once per (a, b)
 // pair: a pair seen before either matched or is being compared further up, where a mismatch
@@ -3645,54 +3617,6 @@ size_t type_depth(const Type& type) {
     }
     return depth + 1;
 }
-// Structural result positions of a type with multiplicity (nominal types are spelled in source,
-// so they are not alias amplification), memoized per distinct type: O(distinct nodes).
-size_t result_positions(Program& program, const Type& type) {
-    if (type.form == Type::Named || type.form == Type::Parameter) {
-        return 0;
-    }
-    if (auto* ctx = active_body_ctx) {
-        const uint64_t key = type.name.memo_key();
-        if (program.result_position_memo) {
-            if (auto found = program.result_position_memo->find(key);
-                found != program.result_position_memo->end()) {
-                return found->second.second;
-            }
-        }
-        if (auto found = ctx->local_result_position_memo.find(key);
-            found != ctx->local_result_position_memo.end()) {
-            return found->second.second;
-        }
-        size_t count = type.form == Type::Result ? 1 : 0;
-        auto add = [&](size_t more) { count = more > SIZE_MAX - count ? SIZE_MAX : count + more; };
-        if (type.element) {
-            add(result_positions(program, *type.element));
-        }
-        if (type.error) {
-            add(result_positions(program, *type.error));
-        }
-        ctx->local_result_position_memo.emplace(key, std::pair{type.name, count});
-        return count;
-    }
-    if (!program.result_position_memo) {
-        program.result_position_memo =
-            std::make_unique<std::unordered_map<uint64_t, std::pair<TypeName, size_t>>>();
-    }
-    auto& memo = *program.result_position_memo;
-    if (auto found = memo.find(type.name.memo_key()); found != memo.end()) {
-        return found->second.second;
-    }
-    size_t count = type.form == Type::Result ? 1 : 0;
-    auto add = [&](size_t more) { count = more > SIZE_MAX - count ? SIZE_MAX : count + more; };
-    if (type.element) {
-        add(result_positions(program, *type.element));
-    }
-    if (type.error) {
-        add(result_positions(program, *type.error));
-    }
-    memo.emplace(type.name.memo_key(), std::pair{type.name, count});
-    return count;
-}
 void finish_alias(Program& program, Unit& owner, TypeAlias& alias, size_t outer_level);
 // Resolves an alias target once, in its declaring unit (imports and constants are the
 // declaring module's). Diagnostics point at the declaration.
@@ -3775,7 +3699,7 @@ void finish_alias(Program& program, Unit& owner, TypeAlias& alias, size_t outer_
         owner.source->fail("E0002", type_nesting_message(), alias.span);
     }
     resolved.spelling.clear();
-    alias.result_positions = result_positions(program, resolved);
+    alias.result_positions = ResultPositions(program, resolved);
     alias.resolved = std::move(resolved);
     alias.active = false;
 }
@@ -6544,7 +6468,7 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
             ActiveUnitSource(unit).fail("E0002", type_nesting_message(), span);
         }
         if (ActiveAliasTargetsResolving(program) == 0) {
-            spend_result_positions(program, ActiveUnitSource(unit), alias.result_positions);
+            SpendResultPositions(program, ActiveUnitSource(unit), alias.result_positions);
         }
         if (ActiveAliasResultPositions(program) > program.alias_result_budget) {
             ActiveUnitSource(unit).fail(
@@ -6766,7 +6690,7 @@ Type resolve_type(Program& program, Unit& unit, const Type& type, Span span,
         validate_array_storage(program, src, resolved, span);
         // One charge per spelled use: the outermost frame, not inside an alias target.
         if (ActiveTypeNesting(program) == 1 && ActiveAliasTargetsResolving(program) == 0) {
-            charge_nominal_results(program, src, resolved, span);
+            ChargeNominalResults(program, src, resolved, span);
         }
     }
     return resolved;
@@ -7566,94 +7490,6 @@ std::string layout_report(const Program& program) {
     return out + "]}\n";
 }
 namespace {
-size_t saturating_add(size_t a, size_t b) {
-    return b > SIZE_MAX - a ? SIZE_MAX : a + b;
-}
-// Result positions reached through struct fields and enum payloads, with multiplicity:
-// `struct L1 { a: L0; b: L0; }` doubles them per level while source grows linearly, the same
-// amplification as a doubling alias (whose own positions result_positions counts). Memoized
-// per distinct type. Counting stops at references (they carry no obligation) and owners: the
-// borrow engine keeps the positions behind an owner as one per-type summary, expanded only
-// where a place projects into it (R4a.7, D105), which also keeps recursive nominal types finite.
-size_t nominal_result_positions(Program& program, const Type& type) {
-    if (type.reference() || type.form == Type::Owner || type.pointer()) {
-        return 0;
-    }
-    TypeFacts ephemeral;
-    auto& facts = LookupTypeFacts(program, type, ephemeral);
-    if (facts.nominal_results) {
-        return *facts.nominal_results;
-    }
-    size_t count = 0;
-    auto add_field = [&](const Type& field) {
-        count = saturating_add(count, saturating_add(result_positions(program, field),
-                                                     nominal_result_positions(program, field)));
-    };
-    if (type.form != Type::Named) {
-        if (type.element) {
-            count = saturating_add(count, nominal_result_positions(program, *type.element));
-        }
-        if (type.error) {
-            count = saturating_add(count, nominal_result_positions(program, *type.error));
-        }
-    } else if (type.traits && type.traits->results) {
-        if (type.traits->enumeration) {
-            if (auto found = program.enumerations->find(type.name);
-                found != program.enumerations->end()) {
-                for (const auto& variant : found->second->variants) {
-                    for (const auto& field : variant.fields) {
-                        add_field(field.type);
-                    }
-                }
-            }
-        } else if (auto found = program.structures->find(type.name);
-                   found != program.structures->end()) {
-            for (const auto& field : found->second->fields) {
-                add_field(field.type);
-            }
-        }
-    }
-    facts.nominal_results = count; // unordered_map references survive the inserts above
-    return count;
-}
-// Each use of a type spends its nominal result positions from the same budget alias uses
-// spend theirs from (one per source byte, at least 2^22): result tracking enumerates every
-// position of every value.
-void charge_nominal_results(Program& program, Source& source, const Type& type, Span span) {
-    if (!active_body_ctx && !program.type_facts) {
-        program.type_facts = std::make_unique<std::unordered_map<uint64_t, TypeFacts>>();
-    }
-    spend_result_positions(program, source, nominal_result_positions(program, type));
-    if (ActiveAliasResultPositions(program) > program.alias_result_budget) {
-        source.fail("E0002",
-                    "type uses reach more nested result positions (through aliases, struct fields "
-                    "and enum payloads) than one per source byte (at least 4 Mi); results are "
-                    "tracked per position",
-                    span);
-    }
-}
-// Values whose type is never spelled where they appear (inferred lets, call results, moves,
-// match and if-let bindings) are tracked per result position too, so each one spends all of
-// its positions, structural and nominal, from the same budget: `let a1 = a0;` copies every
-// position of a0 in a few source bytes.
-void charge_value_results(Program& program, Source& source, const Type& type, Span span) {
-    if (!program.traits_final || !type.contains_result()) {
-        return;
-    }
-    if (!active_body_ctx && !program.type_facts) {
-        program.type_facts = std::make_unique<std::unordered_map<uint64_t, TypeFacts>>();
-    }
-    spend_result_positions(
-        program, source,
-        saturating_add(result_positions(program, type), nominal_result_positions(program, type)));
-    if (ActiveAliasResultPositions(program) > program.alias_result_budget) {
-        source.fail("E0002",
-                    "values reach more nested result positions (through aliases, struct fields "
-                    "and enum payloads) than one per source byte (at least 4 Mi); results are "
-                    "tracked per position",
-                    span);
-    }
-}
 // Whether nominal type `name` (an enumeration or a structure) holds an array by value; memoized
 // once traits are final. A name that is neither has no fields, holds no array and is never
 // memoized, so after settle_lowering_memos every lookup is a read (P1c 13).
@@ -9855,7 +9691,7 @@ class Checker {
         case MatchPattern::Kind::Binding: {
             const Type binding_type =
                 borrowed ? Type::compose(ref_form, expected_type) : expected_type;
-            charge_value_results(program, s, binding_type, pat.span);
+            ChargeValueResults(program, s, binding_type, pat.span);
             out_bindings.push_back(pat.name);
             arm.field_paths.push_back(path);
             arm.types.push_back(binding_type);
@@ -10274,7 +10110,7 @@ class Checker {
         }
         const Type payload = borrowed ? Type::compose(scrutinee.form, *scrutinee.element->element)
                                       : *scrutinee.element;
-        charge_value_results(program, s, payload, e.span);
+        ChargeValueResults(program, s, payload, e.span);
         bool all_return = true;
         std::optional<Type> common = std::move(expected);
         const bool outer_form = std::exchange(if_statement_form_needed, false);
@@ -10859,7 +10695,7 @@ class Checker {
                                                 ? Type::compose(e.args[0]->type.form, field->type)
                                                 : field->type;
                         arm->types.push_back(binding_type);
-                        charge_value_results(program, s, binding_type, arm->span);
+                        ChargeValueResults(program, s, binding_type, arm->span);
                         arm->symbols.push_back(
                             arm->bindings[i] == "_"
                                 ? -1
@@ -22466,7 +22302,7 @@ class Checker {
     // Every value borrow analysis and lowering track spends its result positions here.
     void expression(E& e, ExpectedType expected = {}, ExpectedType callback_result = {}) {
         expression_value(e, expected, callback_result);
-        charge_value_results(program, s, e->type, e->span);
+        ChargeValueResults(program, s, e->type, e->span);
     }
     void expression_value(E& e, ExpectedType expected, ExpectedType callback_result = {}) {
         if (e->prechecked) {
@@ -25567,7 +25403,7 @@ class Checker {
             scopes.emplace_back();
             st.type = borrowed ? Type::compose(scrutinee.form, *scrutinee.element->element)
                                : *scrutinee.element;
-            charge_value_results(program, s, st.type, st.span);
+            ChargeValueResults(program, s, st.type, st.span);
             st.symbol = bind(st.name, st.type, false, st.span);
             bool a = statement(*st.body, false);
             scopes.pop_back();
@@ -34733,13 +34569,13 @@ class Phases {
                     {{"contract", diagnostic_rules::signature(f),
                       "the referenced result type contains a mutable borrow"}});
             }
-            charge_nominal_results(program, *unit.source, f.result, f.span);
+            ChargeNominalResults(program, *unit.source, f.result, f.span);
         };
         for (auto& function : unit.module.functions) {
             recovery_.Check(*unit.source, function, [&] {
                 check_result(function);
                 for (const auto& parameter : function.parameters) {
-                    charge_nominal_results(program, *unit.source, parameter.type,
+                    ChargeNominalResults(program, *unit.source, parameter.type,
                                            parameter.span);
                 }
             });
@@ -34751,7 +34587,7 @@ class Phases {
             recovery_.Check(*unit.source, *fp, [&] {
                 check_result(*fp);
                 for (const auto& parameter : fp->parameters) {
-                    charge_nominal_results(program, *unit.source, parameter.type,
+                    ChargeNominalResults(program, *unit.source, parameter.type,
                                            parameter.span);
                 }
             });
