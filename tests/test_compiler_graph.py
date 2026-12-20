@@ -1,5 +1,6 @@
 """Negative controls for the CMake File API reconciliation gate."""
 
+import re
 import subprocess
 import sys
 import tempfile
@@ -7,7 +8,9 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_compiler_graph as gate
+from cpp_source import source_paths, without_comments
 
 
 def graph_fixture():
@@ -26,6 +29,21 @@ def graph_fixture():
 
 
 class GraphTest(unittest.TestCase):
+    def test_formatter_refusal_callback_has_c_linkage(self):
+        # The bootstrap archive imports this symbol by name. Diagnose an
+        # accidental rename before a full compiler link on either platform.
+        root = Path(__file__).resolve().parents[1]
+        library = (root / "tools/fmt-cx/lib.agni").read_text(encoding="utf-8")
+        self.assertRegex(library, r"\bextern\s+C\s+fn\s+agni_fmt_refused\s*\(")
+        definitions = []
+        for path in source_paths(root / "src", {".cc", ".cpp"}):
+            code = path.read_text(encoding="utf-8")
+            if "agni_fmt_refused" in code:
+                definitions.extend(re.findall(
+                    r'\bextern\s+"C"\s+void\s+agni_fmt_refused\s*\([^;{}]*\)\s*noexcept\s*\{',
+                    without_comments(code)))
+        self.assertEqual(len(definitions), 1, "expected one noexcept C formatter refusal callback")
+
     def test_documentation_and_protocol_ownership(self):
         protocol = "src/protocol/json.cc"
         rendering = "src/doc/markdown.cc"

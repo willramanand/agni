@@ -308,7 +308,7 @@ void Report(int code, bool check, const std::vector<FileEdit>& files,
 }  // namespace
 // Called synchronously before any edit. Reuse the parser's locations on the
 // exact rejected bytes. Do not reopen the file, re-read stdin or apply edits.
-extern "C" void AgniFmtRefused(const uint8_t* name, size_t name_len,
+extern "C" void agni_fmt_refused(const uint8_t* name, size_t name_len,
                                const uint8_t* data, size_t len,
                                uint32_t reason) noexcept {
   try {
