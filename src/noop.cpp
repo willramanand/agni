@@ -13,7 +13,6 @@
 #include "source/package_plan.h"
 #include "source/source_file.h"
 #include "base/digest.h"
-#include <stdexcept>
 #include "cache/input_manifest.h"
 #include "cache/manifest.h"
 #include "cache/products.h"
@@ -27,6 +26,7 @@
 #include <atomic>
 #include <charconv>
 #include <cstdlib>
+#include <expected>
 #include <mutex>
 #include <sstream>
 #include <string_view>
@@ -341,6 +341,32 @@ fs::path cache_slot(const std::string& source_path, const fs::path& destination,
 // created, read or removed there. A relative root is checked from its first component; an
 // absolute (user-chosen) root from its own last component. The slot's ir/ directory
 // (--emit-llvm, D35) and the object store `objects/` (D40) are written through the same way.
+namespace {
+std::expected<void, std::string> try_check_cache_links(const fs::path& cache_root,
+                                                       const fs::path& slot) {
+    for (const auto& leaf :
+         {slot / "staging", slot / "ir", slot / "thinlto-cache", slot / "dev-deps-sidecar",
+          fs::path("objects"), fs::path("bundles"), fs::path("dev-deps"),
+          fs::path("embedded-runtime"), fs::path("stat-index.v1")}) {
+        auto root = cache_root.lexically_normal();
+        if (!root.has_filename() && root.has_relative_path()) {
+            root = root.parent_path(); // "dir/" -> "dir"
+        }
+        std::expected<void, std::string> ok;
+        if (root.is_relative()) {
+            ok = TryRequireNoLinks({}, root / leaf, "cache directory");
+        } else if (root.has_relative_path()) {
+            ok = TryRequireNoLinks(root.parent_path(), root.filename() / leaf, "cache directory");
+        } else {
+            ok = TryRequireNoLinks(root, leaf, "cache directory");
+        }
+        if (!ok) {
+            return ok;
+        }
+    }
+    return {};
+}
+} // namespace
 void check_cache_links(const fs::path& cache_root, const fs::path& slot) {
     for (const auto& leaf :
          {slot / "staging", slot / "ir", slot / "thinlto-cache", slot / "dev-deps-sidecar",
@@ -414,7 +440,7 @@ std::vector<std::string> noop_context_fields(const NoopRequest& request, StatInd
             if (stat_index) {
                 digest = stat_index->RawFingerprintOf(abs).value_or("missing");
             } else {
-                digest = file_fingerprint(abs);
+                digest = try_file_fingerprint(abs).value_or("missing");
             }
         }
         fields.push_back(std::string("archive=").append(archive).append(":").append(digest));
@@ -844,14 +870,18 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
     };
     auto loaded_secret = LoadOrCreateCacheSecret();
     if (!loaded_secret) {
-        throw std::runtime_error(loaded_secret.error());
+        note("noop check failed: " + loaded_secret.error());
+        return std::nullopt;
     }
     secret_value = *loaded_secret;
     const auto& secret = *secret_value;
     const auto request_slot =
         cache_slot(request.source_path, request.requested_output, request.option, request.trace,
                    request.sanitize, request.lto);
-    check_cache_links(request.cache_root, request_slot);
+    if (const auto links_ok = try_check_cache_links(request.cache_root, request_slot); !links_ok) {
+        note("noop check failed: " + links_ok.error());
+        return std::nullopt;
+    }
     const auto manifest_path = noop_manifest_file(request);
     const auto recorded = ReadInputManifest(secret, manifest_path, InputManifestSizeBound());
     if (!recorded) {
@@ -877,7 +907,12 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
     if (request.requested_output.empty()) {
         // The default output (named after the entry module, whose bytes are checked below):
         // refuse a planted link as the slow path does.
-        RequireNoLinks({}, fs::path(".agni") / "build", "build output directory");
+        if (const auto build_ok =
+                TryRequireNoLinks({}, fs::path(".agni") / "build", "build output directory");
+            !build_ok) {
+            note("noop check failed: " + build_ok.error());
+            return std::nullopt;
+        }
     } else if (recorded_output != request.requested_output) {
         note("requested output changed: " + recorded_output.string() + " -> " +
              request.requested_output.string());
@@ -1028,7 +1063,10 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
     }
     const auto slot_now = cache_slot(request.source_path, recorded_output, request.option,
                                      request.trace, request.sanitize, request.lto);
-    check_cache_links(request.cache_root, slot_now);
+    if (const auto links_ok = try_check_cache_links(request.cache_root, slot_now); !links_ok) {
+        note("noop check failed: " + links_ok.error());
+        return std::nullopt;
+    }
     const fs::path cgu_manifest_path = fs::absolute(request.cache_root / slot_now / "manifest");
     const auto cgu_manifest_digest = stat_index.ProductDigestOf(
         cgu_manifest_path, ManifestSizeBound(ManifestReadEntries(recorded->cgu_count)));
@@ -1139,17 +1177,7 @@ std::optional<NoopHit> check_noop(const NoopRequest& request, Timings& timings,
                                   std::optional<Digest>& secret,
                                   std::optional<BoundedRead>& entry_read, std::string* explain) {
     return timings.measure("input_manifest", [&]() -> std::optional<NoopHit> {
-        try {
-            return check(request, timings, secret, entry_read, explain);
-        } catch (const std::exception& error) {
-            // Anything unexpected is a miss: the slow path reports real errors.
-            if (explain) {
-                *explain += "[cache] noop check failed: ";
-                *explain += error.what();
-                *explain += '\n';
-            }
-            return std::nullopt;
-        }
+        return check(request, timings, secret, entry_read, explain);
     });
 }
 

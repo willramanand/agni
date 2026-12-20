@@ -22,14 +22,7 @@ class StageTimer {
   }
   StageTimer(const StageTimer&) = delete;
   StageTimer& operator=(const StageTimer&) = delete;
-  ~StageTimer() {
-    try {
-      Stop();
-    } catch (...) {
-      stages_ = nullptr;  // out of memory while timing: drop this sample, never
-                          // throw here
-    }
-  }
+  ~StageTimer() { Stop(); }
   void Stop() {
     if (stages_) {
       (*stages_)[name_] += std::chrono::duration<double, std::milli>(

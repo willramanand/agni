@@ -399,11 +399,7 @@ bool start(Mode mode, bool console) {
 }
 // Destructors call stop() / end(): a lock or join failure there only loses the last redraw.
 void stop() noexcept {
-    try {
-        stop_progress();
-    } catch (...) {
-        state.on.store(false, std::memory_order_relaxed);
-    }
+    stop_progress();
 }
 namespace {
 void stop_progress() {
@@ -476,15 +472,10 @@ void end(Stage stage) noexcept {
     if (!enabled()) {
         return;
     }
-    try {
-        auto& r = renderer();
-        const std::lock_guard lock(r.mutex);
-        if (state.stage.load(std::memory_order_relaxed) == static_cast<uint8_t>(stage)) {
-            finish_locked(r);
-        }
-    } catch (...) {
-        state.stage.store(static_cast<uint8_t>(Stage::none), std::memory_order_relaxed);
-        state.item.store(nullptr, std::memory_order_relaxed);
+    auto& r = renderer();
+    const std::lock_guard lock(r.mutex);
+    if (state.stage.load(std::memory_order_relaxed) == static_cast<uint8_t>(stage)) {
+        finish_locked(r);
     }
 }
 bool draws_on_stderr() {
@@ -519,12 +510,9 @@ Hold::~Hold() {
     if (!active_) {
         return;
     }
-    try {
-        auto& r = renderer();
-        const std::lock_guard lock(r.mutex);
-        r.holds = std::max(0, r.holds - 1);
-    } catch (...) { // NOLINT(bugprone-empty-catch): a failed unlock only stops redraws
-    }
+    auto& r = renderer();
+    const std::lock_guard lock(r.mutex);
+    r.holds = std::max(0, r.holds - 1);
 }
 void print_line(const std::string& line) {
     auto& r = renderer();

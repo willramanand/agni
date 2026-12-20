@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <filesystem>
 #include <fstream>
 #include <ios>
@@ -37,13 +38,14 @@ std::string fingerprint(std::string_view text) {
   // concatenated fingerprints stay unambiguous.
   return HashHex(text);
 }
-std::string file_fingerprint(const std::filesystem::path& path) {
+std::expected<std::string, std::string> try_file_fingerprint(
+    const std::filesystem::path& path) {
   // Streams the file, so artifacts of any size (large executables) can be
   // fingerprinted without a read limit; equals fingerprint() of the file's
   // bytes.
   std::ifstream in(path, std::ios::binary);
   if (!in) {
-    throw std::runtime_error("cannot read " + path.string());
+    return std::unexpected("cannot read " + path.string());
   }
   Hasher hasher;
   std::vector<char> buffer(size_t{1} << 16);
@@ -52,9 +54,16 @@ std::string file_fingerprint(const std::filesystem::path& path) {
     hasher.Update(buffer.data(), static_cast<size_t>(in.gcount()));
   }
   if (in.bad()) {
-    throw std::runtime_error("cannot read " + path.string());
+    return std::unexpected("cannot read " + path.string());
   }
   return hasher.GetHexDigest();
+}
+std::string file_fingerprint(const std::filesystem::path& path) {
+  auto result = try_file_fingerprint(path);
+  if (!result) {
+    throw std::runtime_error(result.error());
+  }
+  return std::move(*result);
 }
 std::string lock_fingerprint(const std::string& text) {
   // Unpadded legacy spelling, frozen by agni.lock format_version 1 package
