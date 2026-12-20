@@ -6,8 +6,8 @@
 #include <string>
 
 #include "borrow/check.h"
-#include "diagnostic_render.hpp"
 #include "model/ast.h"
+#include "model/display.h"
 #include "model/function.h"
 #include "model/program.h"
 #include "model/type.h"

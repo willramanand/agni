@@ -7,7 +7,6 @@
 #include <utility>
 #include <vector>
 
-#include "diagnostic_render.hpp"
 #include "diagnostic_rules.hpp"
 #include "ir/data_layout.h"
 #include "language/lang_items.h"

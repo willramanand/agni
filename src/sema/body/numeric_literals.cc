@@ -13,9 +13,9 @@
 #include <system_error>
 #include <utility>
 
-#include "diagnostic_render.hpp"
 #include "model/arena.h"
 #include "model/ast.h"
+#include "model/display.h"
 #include "model/program.h"
 #include "model/type.h"
 #include "model/wide_constant.h"

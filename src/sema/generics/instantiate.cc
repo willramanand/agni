@@ -8,10 +8,10 @@
 #include <vector>
 
 #include "capability_graph.hpp"
-#include "diagnostic_render.hpp"
 #include "diagnostics/stop.h"
 #include "language/lang_items.h"
 #include "model/declarations.h"
+#include "model/display.h"
 #include "model/generic_param.h"
 #include "model/program.h"
 #include "model/traits.h"

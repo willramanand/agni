@@ -1031,3 +1031,4 @@ src/checker.cpp,src/sema/types/type_limits.h,sema,src/sema/types/type_limits.h,6
 src/checker.cpp,src/sema/types/type_limits.cc,sema,src/sema/types/type_limits.cc,6,all,crux_frontend,account for type names across interning and root rechecks
 src/checker.cpp,src/sema/types/resolve_alias.h,sema,src/sema/types/resolve_alias.h,6,all,,resolve alias targets once and expand generic aliases in the defining scope
 src/checker.cpp,src/sema/types/resolve_alias.cc,sema,src/sema/types/resolve_alias.cc,6,all,crux_frontend,resolve alias targets once and expand generic aliases in the defining scope
+src/resolution.cpp,src/model/type_display.cc,model,src/model/type_display.cc,7,all,crux_frontend,source and diagnostic type names

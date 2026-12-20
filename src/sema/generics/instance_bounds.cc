@@ -6,7 +6,7 @@
 #include <utility>
 #include <vector>
 
-#include "diagnostic_render.hpp"
+#include "model/display.h"
 #include "model/generic_param.h"
 #include "model/program.h"
 #include "model/type.h"

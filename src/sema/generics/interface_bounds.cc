@@ -5,7 +5,6 @@
 #include <string>
 #include <vector>
 
-#include "diagnostic_render.hpp"
 #include "language/lang_items.h"
 #include "model/declarations.h"
 #include "model/display.h"

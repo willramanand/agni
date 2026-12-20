@@ -9,7 +9,6 @@
 #include <utility>
 #include <vector>
 
-#include "diagnostic_render.hpp"
 #include "ir/data_layout.h"
 #include "language/builtin_roles.h"
 #include "language/lang_items.h"

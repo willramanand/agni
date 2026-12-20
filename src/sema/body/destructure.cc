@@ -8,10 +8,10 @@
 #include <vector>
 
 #include "analysis/resolution.h"
-#include "diagnostic_render.hpp"
 #include "diagnostic_rules.hpp"
 #include "model/ast.h"
 #include "model/declarations.h"
+#include "model/display.h"
 #include "model/program.h"
 #include "model/type.h"
 #include "model/unit.h"

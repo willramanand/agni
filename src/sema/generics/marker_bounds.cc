@@ -8,11 +8,11 @@
 #include <utility>
 #include <vector>
 
-#include "diagnostic_render.hpp"
 #include "diagnostic_rules.hpp"
 #include "diagnostics/diagnostic.h"
 #include "language/capabilities.h"
 #include "model/declarations.h"
+#include "model/display.h"
 #include "model/function.h"
 #include "model/generic_param.h"
 #include "model/program.h"

@@ -8,7 +8,6 @@
 
 #include "borrow/results.h"
 #include "capability_graph.hpp"
-#include "diagnostic_render.hpp"
 #include "diagnostic_rules.hpp"
 #include "diagnostics/diagnostic.h"
 #include "language/capabilities.h"
@@ -16,6 +15,7 @@
 #include "lint_policy.hpp"
 #include "model/ast.h"
 #include "model/declarations.h"
+#include "model/display.h"
 #include "model/function.h"
 #include "model/generic_param.h"
 #include "model/link_name.h"

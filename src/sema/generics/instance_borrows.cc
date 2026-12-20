@@ -7,9 +7,9 @@
 #include <unordered_set>
 #include <vector>
 
-#include "diagnostic_render.hpp"
 #include "model/borrow_traits.h"
 #include "model/declarations.h"
+#include "model/display.h"
 #include "model/generic_param.h"
 #include "model/program.h"
 #include "model/type.h"

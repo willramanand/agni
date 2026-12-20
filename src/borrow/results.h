@@ -16,10 +16,10 @@
 #include <vector>
 
 #include "associated_projection.hpp"
-#include "diagnostic_render.hpp"
 #include "diagnostic_rules.hpp"
 #include "diagnostics/recovery.h"
 #include "model/ast.h"
+#include "model/display.h"
 #include "model/function.h"
 #include "model/generic_param.h"
 #include "model/program.h"

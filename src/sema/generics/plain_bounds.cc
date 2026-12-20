@@ -8,7 +8,6 @@
 #include <utility>
 #include <vector>
 
-#include "diagnostic_render.hpp"
 #include "ir/checked_shape.h"
 #include "ir/data_layout.h"
 #include "ir/record_layout.h"
@@ -16,6 +15,7 @@
 #include "language/capabilities.h"
 #include "lowering/builder.hpp"
 #include "model/declarations.h"
+#include "model/display.h"
 #include "model/generic_param.h"
 #include "model/program.h"
 #include "model/storage_layout.h"

@@ -3,7 +3,6 @@
 #include <utility>
 #include <vector>
 
-#include "diagnostic_render.hpp"
 #include "ir/data_layout.h"
 #include "model/annotation.h"
 #include "model/arena.h"

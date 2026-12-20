@@ -10,10 +10,10 @@
 
 #include "analysis/resolution.h"
 #include "analysis/resolution_index.h"
-#include "diagnostic_render.hpp"
 #include "language/lang_items.h"
 #include "model/ast.h"
 #include "model/declarations.h"
+#include "model/display.h"
 #include "model/function.h"
 #include "model/module.h"
 #include "model/program.h"

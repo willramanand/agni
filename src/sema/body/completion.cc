@@ -9,9 +9,9 @@
 #include <vector>
 
 #include "analysis/resolution_index.h"
-#include "diagnostic_render.hpp"
 #include "model/ast.h"
 #include "model/declarations.h"
+#include "model/display.h"
 #include "model/module.h"
 #include "model/program.h"
 #include "model/type.h"

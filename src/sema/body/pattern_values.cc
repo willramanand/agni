@@ -4,10 +4,10 @@
 #include <string>
 #include <vector>
 
-#include "diagnostic_render.hpp"
 #include "model/annotation.h"
 #include "model/ast.h"
 #include "model/declarations.h"
+#include "model/display.h"
 #include "model/type.h"
 #include "model/wide_constant.h"
 #include "model/wide_decimal.h"

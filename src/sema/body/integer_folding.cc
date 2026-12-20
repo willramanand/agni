@@ -4,8 +4,8 @@
 #include <optional>
 #include <string_view>
 
-#include "diagnostic_render.hpp"
 #include "model/ast.h"
+#include "model/display.h"
 #include "model/program.h"
 #include "model/type.h"
 #include "model/wide_constant.h"

@@ -130,7 +130,7 @@ target_link_libraries(crux_frontend PRIVATE agni_snapshot_format agni_syntax_cod
 target_sources(crux_frontend PRIVATE src/cache/snapshot/pointer_lookup.cc src/cache/snapshot/model_writer.cc src/cache/snapshot/model_reader.cc)
 target_sources(crux_frontend PRIVATE src/cache/snapshot/package_surface.cc src/cache/snapshot/hydrate.cc)
 target_sources(crux_frontend PRIVATE src/cache/snapshot/manifest.cc src/cache/snapshot/snapshot_store.cc src/cache/snapshot/snapshot_writer.cc src/cache/snapshot/package_store.cc)
-target_sources(crux_frontend PRIVATE src/model/type_identity.cc)
+target_sources(crux_frontend PRIVATE src/model/type_identity.cc src/model/type_display.cc)
 target_sources(crux_frontend PRIVATE src/model/type_encoding.cc src/model/type_decoding.cc)
 target_sources(crux_frontend PRIVATE src/cache/products.cc src/cache/stat_index.cc src/cache/object_store.cc src/cache/files.cc src/cache/manifest.cc src/cache/input_manifest.cc)
 target_sources(crux_frontend PRIVATE src/cache/cgu_keys.cc src/cache/instance_verdict.cc src/cache/partition_effects.cc src/cache/partition_memo.cc src/cache/surface_dependencies.cc)

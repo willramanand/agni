@@ -7,9 +7,9 @@
 #include <utility>
 #include <vector>
 
-#include "diagnostic_render.hpp"
 #include "diagnostics/diagnostic.h"
 #include "model/ast.h"
+#include "model/display.h"
 #include "model/type.h"
 #include "model/wide_constant.h"
 #include "model/wide_decimal.h"
