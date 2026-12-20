@@ -462,7 +462,7 @@ std::optional<std::string> serialize_snapshot_impl(
     FileStatMeta st{};
     if (u.read_stat) {
       st = *u.read_stat;
-    } else if (auto q = query_file_stat(fs::path(u.source->path))) {
+    } else if (auto q = QueryFileStat(fs::path(u.source->path))) {
       st = *q;
     } else {
       return fail_snap("no_stat");
@@ -1534,7 +1534,7 @@ std::optional<std::string> serialize_snapshot_impl(
   // 4. Optional union-merge of untouched valid units & Program tables from
   // `existing_to_merge`.
   if (existing_to_merge &&
-      digest_equal(existing_to_merge->context_digest, context_digest)) {
+      DigestEqual(existing_to_merge->context_digest, context_digest)) {
     for (const auto& eu : existing_to_merge->units) {
       if (merged_units.contains(eu.module_name)) {
         continue;

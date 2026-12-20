@@ -4569,7 +4569,7 @@ void evaluate_instance_verdicts(const Program& program, const Instantiator& inst
         const bool existed = fs::exists(file, ec) && !ec;
         prev_cache =
             read_instance_verdict_cache(secret, file, instance_verdict_size_bound(n + 1024));
-        if (prev_cache && digest_equal(prev_cache->slot_key, slot_key)) {
+        if (prev_cache && DigestEqual(prev_cache->slot_key, slot_key)) {
             stats.cache_loaded = true;
         } else {
             if (existed) {
@@ -4836,7 +4836,7 @@ void evaluate_instance_verdicts(const Program& program, const Instantiator& inst
             return std::lexicographical_compare(a.begin(), a.end(), b.begin(), b.end());
         });
         deps.erase(std::unique(deps.begin(), deps.end(),
-                               [](const Digest& a, const Digest& b) { return digest_equal(a, b); }),
+                               [](const Digest& a, const Digest& b) { return DigestEqual(a, b); }),
                    deps.end());
     };
 
@@ -4969,7 +4969,7 @@ void evaluate_instance_verdicts(const Program& program, const Instantiator& inst
             out_status_labels[i] = "new";
         } else {
             const auto& prev = *pit->second;
-            if (prev.passed && digest_equal(prev.verdict_key, entry.verdict_key)) {
+            if (prev.passed && DigestEqual(prev.verdict_key, entry.verdict_key)) {
                 ++stats.reused_count;
                 need_recheck[i] = 0;
                 out_status_labels[i] = "reused";
@@ -4977,22 +4977,22 @@ void evaluate_instance_verdicts(const Program& program, const Instantiator& inst
                 ++stats.invalidated_count;
                 need_recheck[i] = 1;
                 std::string_view reason = "dependency";
-                if (!digest_equal(prev.template_digest, entry.template_digest)) {
+                if (!DigestEqual(prev.template_digest, entry.template_digest)) {
                     ++stats.inv_template;
                     reason = "template";
-                } else if (!digest_equal(prev.substitution_digest, entry.substitution_digest)) {
+                } else if (!DigestEqual(prev.substitution_digest, entry.substitution_digest)) {
                     ++stats.inv_substitution;
                     reason = "substitution";
-                } else if (!digest_equal(prev.layout_digest, entry.layout_digest)) {
+                } else if (!DigestEqual(prev.layout_digest, entry.layout_digest)) {
                     ++stats.inv_layout;
                     reason = "layout";
-                } else if (!digest_equal(prev.impl_digest, entry.impl_digest)) {
+                } else if (!DigestEqual(prev.impl_digest, entry.impl_digest)) {
                     ++stats.inv_impl;
                     reason = "impl";
-                } else if (!digest_equal(prev.const_digest, entry.const_digest)) {
+                } else if (!DigestEqual(prev.const_digest, entry.const_digest)) {
                     ++stats.inv_const;
                     reason = "const";
-                } else if (!digest_equal(prev.receiver_result_digest,
+                } else if (!DigestEqual(prev.receiver_result_digest,
                                          entry.receiver_result_digest)) {
                     ++stats.inv_receiver_result;
                     reason = "receiver_result";

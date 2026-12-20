@@ -17,6 +17,7 @@
 #include "link/coff_bytes.h"
 #include "link/parse_decimal.h"
 #include "link/std_bundle.h"
+#include "platform/file_stat.h"
 #include "platform/files.h"
 
 namespace crux {
@@ -183,7 +184,7 @@ std::optional<FileDigest> WriteStdBundleArchive(
   blobs.reserve(members.size());
   std::uint64_t total_payload = 0;
   for (const auto& m : members) {
-    if (!query_file_stat(m.path)) {
+    if (!QueryFileStat(m.path)) {
       return std::nullopt;
     }
     const std::uint64_t remaining = total_payload < kStdBundleMaxBytes
@@ -193,7 +194,7 @@ std::optional<FileDigest> WriteStdBundleArchive(
     if (read.status != BoundedRead::kOk) {
       return std::nullopt;
     }
-    if (!digest_equal(product_digest(secret, read.text), m.product_digest)) {
+    if (!DigestEqual(product_digest(secret, read.text), m.product_digest)) {
       return std::nullopt;
     }
     total_payload += read.text.size();

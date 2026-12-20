@@ -30557,7 +30557,7 @@ struct VerdictBypassContext {
         }
         // Only treat the unit unchanged for generic verdicts when its full upstream surface
         // prediction matches (`by_predict`), never on a partial `by_source` facet cutoff.
-        return digest_equal(program.body_summaries->used[unit]->predict,
+        return DigestEqual(program.body_summaries->used[unit]->predict,
                             program.body_summaries->predict[unit]);
     }
 

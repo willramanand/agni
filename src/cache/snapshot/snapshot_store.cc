@@ -204,7 +204,7 @@ std::optional<StdSnapshot> parse_std_snapshot(
   // Authenticate entire header + payload in constant time BEFORE parsing any
   // payload byte!
   const Digest computed_mac = compute_snapshot_mac(secret, header16, payload);
-  if (!digest_equal(recorded_mac, computed_mac)) {
+  if (!DigestEqual(recorded_mac, computed_mac)) {
     return std::nullopt;
   }
 
@@ -221,7 +221,7 @@ std::optional<StdSnapshot> parse_std_snapshot(
       !r.read_bytes(snap.manifest_digest.data(), hash_size)) {
     return std::nullopt;
   }
-  if (!digest_equal(snap.context_digest, expected_context_digest)) {
+  if (!DigestEqual(snap.context_digest, expected_context_digest)) {
     return std::nullopt;
   }
   snap.prog_offset = r.u32();
@@ -319,8 +319,8 @@ std::optional<StdSnapshot> parse_std_snapshot(
   if (r.failed) {
     return std::nullopt;
   }
-  if (!digest_equal(snap.manifest_digest,
-                    compute_manifest_digest(snap.units, snap.export_routes))) {
+  if (!DigestEqual(snap.manifest_digest,
+                   compute_manifest_digest(snap.units, snap.export_routes))) {
     return std::nullopt;
   }
   if (daemon_is_server_process()) {
@@ -347,7 +347,7 @@ bool verify_std_snapshot_file_fresh(const Digest& expected_blake3,
                                     int64_t stored_at_ns,
                                     const fs::path& full_path, int64_t now_ns,
                                     FileStatMeta& out_stat) {
-  const auto st = query_file_stat(full_path);
+  const auto st = QueryFileStat(full_path);
   if (!st) {
     return false;
   }
@@ -369,7 +369,7 @@ bool verify_std_snapshot_file_fresh(const Digest& expected_blake3,
   }
   Hasher h;
   h.update(read.text);
-  return digest_equal(h.digest(), expected_blake3);
+  return DigestEqual(h.digest(), expected_blake3);
 }
 
 bool verify_std_snapshot_unit_fresh(const StdSnapshotUnitIndex& entry,

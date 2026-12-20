@@ -43,8 +43,13 @@ add_test(NAME project-dispatch COMMAND "${Python3_EXECUTABLE}" -IB
 set_tests_properties(project-dispatch PROPERTIES LABELS fast)
 
 # Value records have no frontend, backend or hashing library dependencies.
+add_executable(agni-digest-tests tests/base/digest_test.cc)
+target_link_libraries(agni-digest-tests PRIVATE agni_base)
+target_compile_options(agni-digest-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME digest-equality COMMAND agni-digest-tests)
+set_tests_properties(digest-equality PROPERTIES LABELS fast)
+
 add_executable(agni-cache-record-tests
-  tests/base/digest_test.cc
   tests/platform/file_stat_test.cc
   tests/model/surface_hash_test.cc
   tests/source/input_probe_test.cc)

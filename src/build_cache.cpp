@@ -1348,13 +1348,13 @@ bool MatchesCachedProduct(const Digest& secret, StatIndex* stat_index, const fs:
                           std::uint64_t limit, const FileDigest& expected) {
     const auto actual = stat_index ? stat_index->product_digest_of(path, limit)
                                    : file_product_digest(secret, path, limit);
-    return actual && actual->size == expected.size && digest_equal(actual->digest, expected.digest);
+    return actual && actual->size == expected.size && DigestEqual(actual->digest, expected.digest);
 }
 
 bool matches_dev_runtime(const Digest& secret, const fs::path& file, const FileDigest& expected) {
     constexpr uint64_t max_bytes = uint64_t{512} << 20;
     const auto actual = file_product_digest(secret, file, max_bytes);
-    return actual && actual->size == expected.size && digest_equal(actual->digest, expected.digest);
+    return actual && actual->size == expected.size && DigestEqual(actual->digest, expected.digest);
 }
 std::optional<Digest> executable_record(const Digest& secret, std::string_view link_identity,
                                         const std::vector<Digest>& keys, const fs::path& executable,
@@ -1377,13 +1377,6 @@ std::optional<Digest> executable_record(const Digest& secret, std::string_view l
         *product = FileDigest{file.digest(), streamed->size};
     }
     return hasher.digest();
-}
-bool digest_equal(const Digest& a, const Digest& b) {
-    unsigned char difference = 0;
-    for (size_t i = 0; i < hash_size; ++i) {
-        difference = static_cast<unsigned char>(difference | (a[i] ^ b[i]));
-    }
-    return difference == 0;
 }
 
 struct DigestHash {
@@ -1458,7 +1451,7 @@ std::optional<Manifest> parse_manifest(const Digest& secret, std::string_view by
     }
     bytes.remove_prefix(mac_tag.size() + hex_size + 1);
     // Authenticate before parsing: an unauthenticated body is never interpreted.
-    if (!digest_equal(*recorded, manifest_mac(secret, bytes))) {
+    if (!DigestEqual(*recorded, manifest_mac(secret, bytes))) {
         return std::nullopt;
     }
     Manifest manifest;
@@ -1609,7 +1602,7 @@ std::optional<std::vector<CopyRecord>> parse_copies(const Digest& secret, std::s
     }
     bytes.remove_prefix(mac_tag.size() + hex_size + 1);
     // Authenticate before parsing: an unauthenticated body is never interpreted.
-    if (!digest_equal(*recorded, copies_mac(secret, bytes))) {
+    if (!DigestEqual(*recorded, copies_mac(secret, bytes))) {
         return std::nullopt;
     }
     std::vector<CopyRecord> records;
@@ -1798,7 +1791,7 @@ std::optional<InputManifest> parse_input_manifest(const Digest& secret, std::str
     }
     bytes.remove_prefix(mac_tag.size() + hex_size + 1);
     // Authenticate before parsing: an unauthenticated body is never interpreted.
-    if (!digest_equal(*recorded, input_mac(secret, bytes))) {
+    if (!DigestEqual(*recorded, input_mac(secret, bytes))) {
         return std::nullopt;
     }
     InputReader in{bytes};
@@ -1949,109 +1942,6 @@ bool stat_index_bypassed() {
            EnvironmentValue("AGNI_INTERNAL_NO_STAT_CACHE") == std::optional<std::string>("1");
 }
 
-std::optional<FileStatMeta> query_file_stat(const fs::path& file) {
-#ifdef _WIN32
-    const HANDLE handle = CreateFileW(
-        file.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-        nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
-    if (handle == INVALID_HANDLE_VALUE) {
-        return std::nullopt;
-    }
-    struct Closer {
-        HANDLE handle;
-        ~Closer() {
-            CloseHandle(handle);
-        }
-    } closer{handle};
-    FILE_ATTRIBUTE_TAG_INFO tag{};
-    if (!GetFileInformationByHandleEx(handle, FileAttributeTagInfo, &tag, sizeof tag) ||
-        (tag.FileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0 ||
-        ((tag.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 &&
-         IsReparseTagNameSurrogate(tag.ReparseTag))) {
-        return std::nullopt;
-    }
-    BY_HANDLE_FILE_INFORMATION info{};
-    if (!GetFileInformationByHandle(handle, &info) ||
-        (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
-        return std::nullopt;
-    }
-    auto filetime_to_unix_ns = [](uint64_t ft100) -> int64_t {
-        constexpr uint64_t unix_epoch_ticks = 116444736000000000ULL;
-        if (ft100 >= unix_epoch_ticks &&
-            (ft100 - unix_epoch_ticks) <=
-                static_cast<uint64_t>(std::numeric_limits<int64_t>::max()) / 100ULL) {
-            return static_cast<int64_t>((ft100 - unix_epoch_ticks) * 100ULL);
-        }
-        return 0;
-    };
-    FileStatMeta meta;
-    // Prefer 128-bit FILE_ID_INFO (ReFS / NTFS) when supported, falling back to 64-bit
-    // BY_HANDLE_FILE_INFORMATION on older filesystems.
-    FILE_ID_INFO fid{};
-    if (GetFileInformationByHandleEx(handle, FileIdInfo, &fid, sizeof fid)) {
-        meta.dev = static_cast<uint64_t>(fid.VolumeSerialNumber);
-        uint64_t lo = 0;
-        uint64_t hi = 0;
-        for (size_t b = 0; b < 8; ++b) {
-            lo |= static_cast<uint64_t>(fid.FileId.Identifier[b]) << (8U * b);
-            hi |= static_cast<uint64_t>(fid.FileId.Identifier[8 + b]) << (8U * b);
-        }
-        meta.file_id_lo = lo;
-        meta.file_id_hi = hi;
-    } else {
-        meta.dev = static_cast<uint64_t>(info.dwVolumeSerialNumber);
-        meta.file_id_lo = (static_cast<uint64_t>(info.nFileIndexHigh) << 32U) |
-                          static_cast<uint64_t>(info.nFileIndexLow);
-        meta.file_id_hi = 0;
-    }
-    meta.size = (static_cast<uint64_t>(info.nFileSizeHigh) << 32U) |
-                static_cast<uint64_t>(info.nFileSizeLow);
-    FILE_BASIC_INFO basic{};
-    if (GetFileInformationByHandleEx(handle, FileBasicInfo, &basic, sizeof basic)) {
-        meta.mtime_ns =
-            basic.LastWriteTime.QuadPart > 0
-                ? filetime_to_unix_ns(static_cast<uint64_t>(basic.LastWriteTime.QuadPart))
-                : 0;
-        meta.ctime_ns = basic.ChangeTime.QuadPart > 0
-                            ? filetime_to_unix_ns(static_cast<uint64_t>(basic.ChangeTime.QuadPart))
-                            : 0;
-    } else {
-        const uint64_t ft100 = (static_cast<uint64_t>(info.ftLastWriteTime.dwHighDateTime) << 32U) |
-                               static_cast<uint64_t>(info.ftLastWriteTime.dwLowDateTime);
-        meta.mtime_ns = filetime_to_unix_ns(ft100);
-        meta.ctime_ns = 0;
-    }
-    return meta;
-#else
-    struct stat st{};
-    if (::lstat(file.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) {
-        return std::nullopt;
-    }
-    auto timespec_to_ns = [](int64_t sec, int64_t nsec) -> int64_t {
-        if (sec > 0 && sec < std::numeric_limits<int64_t>::max() / 1'000'000'000LL) {
-            return sec * 1'000'000'000LL + nsec;
-        }
-        return 0;
-    };
-    FileStatMeta meta;
-    meta.dev = static_cast<uint64_t>(st.st_dev);
-    meta.file_id_lo = static_cast<uint64_t>(st.st_ino);
-    meta.file_id_hi = 0;
-    meta.size = static_cast<uint64_t>(st.st_size);
-#if defined(__APPLE__)
-    meta.mtime_ns = timespec_to_ns(static_cast<int64_t>(st.st_mtimespec.tv_sec),
-                                   static_cast<int64_t>(st.st_mtimespec.tv_nsec));
-    meta.ctime_ns = timespec_to_ns(static_cast<int64_t>(st.st_ctimespec.tv_sec),
-                                   static_cast<int64_t>(st.st_ctimespec.tv_nsec));
-#else
-    meta.mtime_ns = timespec_to_ns(static_cast<int64_t>(st.st_mtim.tv_sec),
-                                   static_cast<int64_t>(st.st_mtim.tv_nsec));
-    meta.ctime_ns = timespec_to_ns(static_cast<int64_t>(st.st_ctim.tv_sec),
-                                   static_cast<int64_t>(st.st_ctim.tv_nsec));
-#endif
-    return meta;
-#endif
-}
 
 std::optional<std::string> format_stat_index(const Digest& secret,
                                              const std::vector<StatIndexEntry>& entries,
@@ -2100,7 +1990,7 @@ parse_stat_index(const Digest& secret, std::string_view bytes, size_t max_bytes)
         return std::nullopt;
     }
     bytes.remove_prefix(mac_tag.size() + hex_size + 1);
-    if (!digest_equal(*recorded, stat_index_mac(secret, bytes))) {
+    if (!DigestEqual(*recorded, stat_index_mac(secret, bytes))) {
         return std::nullopt;
     }
     const auto count_line = stat_next_line(bytes);
@@ -2203,7 +2093,7 @@ std::optional<StatIndex::DualResult> StatIndex::resolve(const fs::path& file, ui
     std::string key;
     std::optional<FileStatMeta> st_before;
     if (!bypass_) {
-        st_before = query_file_stat(file);
+        st_before = QueryFileStat(file);
         if (st_before) {
             if (st_before->size > limit) {
                 return std::nullopt;
@@ -2233,7 +2123,7 @@ std::optional<StatIndex::DualResult> StatIndex::resolve(const fs::path& file, ui
     const Digest raw_digest = raw.digest();
     const Digest prod_digest = prod.digest();
     if (!bypass_ && st_before) {
-        if (const auto st_after = query_file_stat(file); st_after && *st_before == *st_after &&
+        if (const auto st_after = QueryFileStat(file); st_after && *st_before == *st_after &&
                                                          st_after->size == streamed->size &&
                                                          stat_is_clean(*st_after, wall_now_ns())) {
             if (key.empty()) {
@@ -2275,7 +2165,7 @@ StatIndex::cached_product_digest(const fs::path& file, uint64_t limit,
     if (bypass_) {
         return std::nullopt;
     }
-    const auto st = query_file_stat(file);
+    const auto st = QueryFileStat(file);
     if (observed_stat) {
         *observed_stat = st;
     }
@@ -2296,7 +2186,7 @@ void StatIndex::seed_if_clean(const fs::path& file, const std::optional<FileStat
     if (bypass_ || !st_before || st_before->size != bytes.size()) {
         return;
     }
-    const auto st_after = query_file_stat(file);
+    const auto st_after = QueryFileStat(file);
     if (!st_after || !(*st_before == *st_after) || st_after->size != bytes.size() ||
         !stat_is_clean(*st_after, wall_now_ns())) {
         return;
@@ -2428,7 +2318,7 @@ bool ObjectStore::get(const Digest& key, const Digest& digest, uint64_t size, St
     if (stat_index && !stat_index->bypassed()) {
         const auto got =
             stat_index->product_digest_of(file, size, reads ? &reads->digest_hit : nullptr, bytes);
-        return got && got->size == size && digest_equal(got->digest, digest);
+        return got && got->size == size && DigestEqual(got->digest, digest);
     }
     // Full streaming verification (used when `stat_index` is null or bypassed, e.g. under
     // `--verify-incremental` or `ObjectStore::put`): reads at most `size + 1` bytes of a regular
@@ -2439,7 +2329,7 @@ bool ObjectStore::get(const Digest& key, const Digest& digest, uint64_t size, St
     if (!streamed || streamed->size != size || streamed->more) {
         return false;
     }
-    return digest_equal(hasher.digest(), digest);
+    return DigestEqual(hasher.digest(), digest);
 }
 fs::path ObjectStore::put(const Digest& key, const fs::path& staged, const Digest& digest,
                           uint64_t size) const {
@@ -2939,7 +2829,7 @@ std::string partition_compiler_fingerprint(const Program& program) {
         if (exe.empty()) {
             return std::string();
         }
-        if (const auto st = query_file_stat(exe)) {
+        if (const auto st = QueryFileStat(exe)) {
             return exe.string() + ":" + std::to_string(st->size) + ":" +
                    std::to_string(st->mtime_ns) + ":" + std::to_string(st->ctime_ns);
         }
@@ -3366,11 +3256,11 @@ PartitionMemoKeyInfo compute_partition_memo_key(const Digest& secret, const Prog
     missing_units.reserve(n);
     const bool can_reuse_placements = candidate && candidate->unit_inputs.size() == n &&
                                       candidate->unit_placements.size() == n &&
-                                      digest_equal(candidate->slot_key, info.slot_key);
+                                      DigestEqual(candidate->slot_key, info.slot_key);
     for (size_t u = 0; u < n; ++u) {
         if (can_reuse_placements && program.body_summaries && program.body_summaries->skips(u) &&
             program.body_summaries->used[u] &&
-            digest_equal(program.body_summaries->used[u]->input, candidate->unit_inputs[u])) {
+            DigestEqual(program.body_summaries->used[u]->input, candidate->unit_inputs[u])) {
             info.unit_placements[u] = candidate->unit_placements[u];
         } else {
             missing_units.push_back(u);
@@ -3539,7 +3429,7 @@ std::optional<PartitionMemo> parse_partition_memo(const Digest& secret, std::str
         return std::nullopt;
     }
     bytes.remove_prefix(mac_nl + 1);
-    if (!digest_equal(*recorded_mac, partition_memo_mac(secret, bytes))) {
+    if (!DigestEqual(*recorded_mac, partition_memo_mac(secret, bytes))) {
         return std::nullopt;
     }
 
@@ -4075,7 +3965,7 @@ parse_instance_verdict_cache(const Digest& secret, std::string_view bytes, size_
     Hasher mac_hasher(secret);
     mac_hasher.update(instance_verdict_mac_domain).update(bytes);
     const Digest computed = mac_hasher.digest();
-    if (!digest_equal(*recorded, computed)) {
+    if (!DigestEqual(*recorded, computed)) {
         return std::nullopt;
     }
 
@@ -4265,16 +4155,16 @@ size_t surface_dep_size_bound(size_t entries) {
 
 uint8_t split_surface_changed_mask(const SplitSurfaceHash& prev, const SplitSurfaceHash& next) {
     uint8_t changed = 0;
-    if (!digest_equal(prev.decl, next.decl)) {
+    if (!DigestEqual(prev.decl, next.decl)) {
         changed |= surface_facet_mask(SurfaceFacet::Decl);
     }
-    if (!digest_equal(prev.layout, next.layout)) {
+    if (!DigestEqual(prev.layout, next.layout)) {
         changed |= surface_facet_mask(SurfaceFacet::Layout);
     }
-    if (!digest_equal(prev.borrow_export, next.borrow_export)) {
+    if (!DigestEqual(prev.borrow_export, next.borrow_export)) {
         changed |= surface_facet_mask(SurfaceFacet::BorrowExport);
     }
-    if (!digest_equal(prev.inline_body, next.inline_body)) {
+    if (!DigestEqual(prev.inline_body, next.inline_body)) {
         changed |= surface_facet_mask(SurfaceFacet::Inline);
     }
     return changed;
@@ -4383,7 +4273,7 @@ std::optional<SurfaceDepManifest> parse_surface_deps(const Digest& secret, std::
     bytes.remove_prefix(mac_tag.size() + 64 + 1);
     Hasher mac_hasher(secret);
     mac_hasher.update(surface_deps_mac_domain).update(bytes);
-    if (!digest_equal(*recorded, mac_hasher.digest())) {
+    if (!DigestEqual(*recorded, mac_hasher.digest())) {
         return std::nullopt;
     }
 

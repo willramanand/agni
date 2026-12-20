@@ -20,6 +20,7 @@
 #include "link/link_plan.h"
 #include "link/std_bundle.h"
 #include "link/windows_ctor.h"
+#include "platform/file_stat.h"
 #include "platform/files.h"
 #include "platform/subprocess.h"
 
@@ -87,7 +88,7 @@ std::optional<DevDepsResult> PrepareDevDeps(
 
     auto verify_file = [&](const fs::path& path,
                            const FileDigest& expected) -> bool {
-      if (!query_file_stat(path)) {
+      if (!QueryFileStat(path)) {
         return false;
       }
 
@@ -107,7 +108,7 @@ std::optional<DevDepsResult> PrepareDevDeps(
       return true;
     };
 
-    if (query_file_stat(meta_path)) {
+    if (QueryFileStat(meta_path)) {
       const auto meta_read = ReadBounded(meta_path, kDevDepsMaxMetaBytes);
       if (meta_read.status == BoundedRead::kOk) {
         if (const auto expected = ParseDevDepsMeta(secret, meta_read.text);

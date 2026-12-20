@@ -243,7 +243,7 @@ std::string format_summaries(const Digest& secret, const SummaryFile& file) {
         std::unordered_set<std::string> seen_sdeps;
         seen_sdeps.reserve(unit.surface_deps.size());
         for (const auto& sd : unit.surface_deps) {
-            if (!valid_surface_mask(sd.consumed_mask) || digest_equal(sd.unit_key, unit.predict) ||
+            if (!valid_surface_mask(sd.consumed_mask) || DigestEqual(sd.unit_key, unit.predict) ||
                 !seen_sdeps.emplace(digest_bytes(sd.unit_key)).second) {
                 sdeps_ok = false;
                 break;
@@ -349,7 +349,7 @@ std::optional<SummaryFile> parse_summaries(const Digest& secret, std::string_vie
     }
     bytes.remove_prefix(mac_tag.size() + hex_digits + 1);
     // Authenticate before parsing: an unauthenticated body is never interpreted.
-    if (!digest_equal(*recorded, summary_mac(secret, mac_domain, bytes))) {
+    if (!DigestEqual(*recorded, summary_mac(secret, mac_domain, bytes))) {
         return std::nullopt;
     }
     SummaryFile file;
@@ -527,7 +527,7 @@ std::optional<SummaryFile> parse_summaries(const Digest& secret, std::string_vie
             const auto inline_body = parse_digest(*sd_line);
             if (!unit_key || !mask || !valid_surface_mask(static_cast<uint8_t>(*mask)) ||
                 (*rep_tok != "0" && *rep_tok != "1") || !decl || !layout || !borrow_export ||
-                !inline_body || digest_equal(*unit_key, unit.predict) ||
+                !inline_body || DigestEqual(*unit_key, unit.predict) ||
                 !seen_sdeps.emplace(digest_bytes(*unit_key)).second) {
                 return std::nullopt;
             }
@@ -658,7 +658,7 @@ std::optional<uint64_t> parse_summary_size(const Digest& secret, std::string_vie
     }
     const auto size = parse_count(*size_text, summary_size_bound(uint64_t{1} << 41));
     const auto recorded = parse_digest(bytes);
-    if (!size || !recorded || !digest_equal(*recorded, size_mac(secret, *size))) {
+    if (!size || !recorded || !DigestEqual(*recorded, size_mac(secret, *size))) {
         return std::nullopt;
     }
     return static_cast<uint64_t>(*size);
@@ -1574,7 +1574,7 @@ SummaryFile collect_summaries(const Program& program, const std::vector<std::str
                 }
                 const Digest self_key = unit_self_ctx_key(summaries->secret, *program.units[index]);
                 for (auto& sd : unit.surface_deps) {
-                    if (digest_equal(sd.unit_key, self_key)) {
+                    if (DigestEqual(sd.unit_key, self_key)) {
                         sd.surface = {unit_self_inputs_val(program, index), {}, {}, {}};
                     } else if (const auto it = s_to_idx.find(digest_bytes(sd.unit_key));
                                it != s_to_idx.end()) {
@@ -1595,7 +1595,7 @@ SummaryFile collect_summaries(const Program& program, const std::vector<std::str
                         sd.consumed_mask = mask;
                         sd.replace_bit = unit_has_replace_bit(program, imp);
                         sd.surface = unit_split_surface_hash(program, imp);
-                        if (!digest_equal(sd.unit_key, unit.predict)) {
+                        if (!DigestEqual(sd.unit_key, unit.predict)) {
                             unit.surface_deps.push_back(sd);
                         }
                     }
@@ -1605,7 +1605,7 @@ SummaryFile collect_summaries(const Program& program, const std::vector<std::str
                 self_sd.consumed_mask = surface_facet_mask(SurfaceFacet::Decl);
                 self_sd.replace_bit = false;
                 self_sd.surface = {unit_self_inputs_val(program, index), {}, {}, {}};
-                if (!digest_equal(self_sd.unit_key, unit.predict)) {
+                if (!DigestEqual(self_sd.unit_key, unit.predict)) {
                     unit.surface_deps.push_back(self_sd);
                 }
                 std::sort(unit.surface_deps.begin(), unit.surface_deps.end(),

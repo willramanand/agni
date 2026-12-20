@@ -495,9 +495,9 @@ pub fn main(): i32 {
     const std::vector<PackageSnapshotDep> deps_unconsumed{
         {"upstream_dep", up_key, consumed_dl, false, unconsumed_edit},
     };
-    require(digest_equal(
-                ctx, package_snapshot_context_digest(
-                         "l4-9-ctx-v1", pkg_id, pkg_canon, deps_unconsumed)),
+    require(DigestEqual(ctx,
+                        package_snapshot_context_digest(
+                            "l4-9-ctx-v1", pkg_id, pkg_canon, deps_unconsumed)),
             "unconsumed upstream facets must preserve package snapshot "
             "context_digest");
 
@@ -517,8 +517,8 @@ pub fn main(): i32 {
           {"upstream_dep", up_key, consumed_dl, rep_bit, edited_surf},
       };
       require(
-          !digest_equal(ctx, package_snapshot_context_digest(
-                                 "l4-9-ctx-v1", pkg_id, pkg_canon, deps_bad)),
+          !DigestEqual(ctx, package_snapshot_context_digest(
+                                "l4-9-ctx-v1", pkg_id, pkg_canon, deps_bad)),
           "consumed upstream edit must invalidate context_digest: " + label);
     }
   }

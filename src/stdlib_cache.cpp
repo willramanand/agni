@@ -685,7 +685,7 @@ std::optional<StdObjectMeta> parse_std_object_meta(const Digest& secret, std::st
         return std::nullopt;
     }
     bytes.remove_prefix(mac_tag.size() + hex_size + 1);
-    if (!digest_equal(*recorded_mac, obj_meta_mac(secret, bytes))) {
+    if (!DigestEqual(*recorded_mac, obj_meta_mac(secret, bytes))) {
         return std::nullopt;
     }
     const auto size_line = next_line(bytes);
@@ -729,7 +729,7 @@ parse_std_callees(const Digest& secret, std::string_view bytes, size_t max_bytes
         return std::nullopt;
     }
     bytes.remove_prefix(mac_tag.size() + hex_size + 1);
-    if (!digest_equal(*recorded_mac, callees_mac(secret, bytes))) {
+    if (!DigestEqual(*recorded_mac, callees_mac(secret, bytes))) {
         return std::nullopt;
     }
     const auto count_line = next_line(bytes);
@@ -868,7 +868,7 @@ std::optional<FileDigest> StdlibCache::materialize_object(const Digest& cgu_key,
                                                             ".std-" + unique_temp_suffix());
         const auto hashed =
             stream_regular_file(obj_file, meta->size, &secret_, &staged, bytes_streamed);
-        if (!hashed || hashed->size != meta->size || !digest_equal(hashed->raw, meta->blake3)) {
+        if (!hashed || hashed->size != meta->size || !DigestEqual(hashed->raw, meta->blake3)) {
             fs::remove(staged, ec);
             return std::nullopt;
         }
@@ -877,7 +877,7 @@ std::optional<FileDigest> StdlibCache::materialize_object(const Digest& cgu_key,
             const auto existing =
                 stream_regular_file(local_dest, meta->size, &secret_, nullptr, bytes_streamed);
             if (!existing || existing->size != meta->size ||
-                !digest_equal(existing->raw, meta->blake3)) {
+                !DigestEqual(existing->raw, meta->blake3)) {
                 return std::nullopt;
             }
         }
@@ -915,7 +915,7 @@ void StdlibCache::publish_object(const Digest& cgu_key, const fs::path& local_ob
                     meta && meta->size == expected_size) {
                     const auto existing = hash_regular_file(obj_file, expected_size, nullptr);
                     if (existing && existing->size == expected_size &&
-                        digest_equal(existing->raw, meta->blake3)) {
+                        DigestEqual(existing->raw, meta->blake3)) {
                         return;
                     }
                 }

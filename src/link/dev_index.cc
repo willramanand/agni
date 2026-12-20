@@ -21,6 +21,7 @@
 #include "link/dev_partition.h"
 #include "link/link_plan.h"
 #include "link/std_bundle.h"
+#include "platform/file_stat.h"
 #include "platform/files.h"
 
 namespace crux {
@@ -86,7 +87,7 @@ std::optional<DevDepsResult> TryDevDepsFastHitWindows(
     const std::string idx_name = "idx-" + key32 + ".idx";
     RequireNoLinks(deps_dir, fs::path(idx_name), "dev-deps fast index");
     const fs::path idx_path = deps_dir / idx_name;
-    if (!query_file_stat(idx_path)) {
+    if (!QueryFileStat(idx_path)) {
       return std::nullopt;
     }
     const auto read = ReadBounded(idx_path, kDevDepsIdxTotalBytes + 1U);
@@ -103,7 +104,7 @@ std::optional<DevDepsResult> TryDevDepsFastHitWindows(
                 hash_size);
     const std::string_view payload =
         sv.substr(kDevDepsIdxHeader.size() + hash_size);
-    if (!digest_equal(recorded_mac, DevDepsIdxMac(secret, payload))) {
+    if (!DigestEqual(recorded_mac, DevDepsIdxMac(secret, payload))) {
       return std::nullopt;
     }
     if (payload.substr(0, 32) != key32) {
@@ -145,8 +146,8 @@ std::optional<DevDepsResult> TryDevDepsFastHitWindows(
     const fs::path dll_path = deps_dir / dll_name;
     const fs::path lib_path = deps_dir / lib_name;
     const fs::path meta_path = deps_dir / meta_name;
-    if (!query_file_stat(meta_path) || !query_file_stat(dll_path) ||
-        !query_file_stat(lib_path)) {
+    if (!QueryFileStat(meta_path) || !QueryFileStat(dll_path) ||
+        !QueryFileStat(lib_path)) {
       return std::nullopt;
     }
     const auto meta_read = ReadBounded(meta_path, kDevDepsMaxMetaBytes);

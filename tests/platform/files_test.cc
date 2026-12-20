@@ -10,6 +10,7 @@
 
 #include "platform/environment.h"
 #include "platform/file_lock.h"
+#include "platform/file_stat.h"
 #include "platform/subprocess.h"
 
 namespace {
@@ -28,7 +29,14 @@ void TestFiles(const fs::path& root) {
   const std::string bytes("a\0b", 3);
   {
     crux::FileLock held(lock);
+    Require(
+        !crux::QueryFileStat(root) && !crux::QueryFileStat(root / "missing"),
+        "directories and missing files have no regular file metadata");
     crux::WriteWholeFile(file, bytes);
+    const auto metadata = crux::QueryFileStat(file);
+    Require(metadata && metadata->size == bytes.size() &&
+                crux::QueryFileStat(root / "." / "input.bin") == metadata,
+            "stable metadata and byte count for a regular file");
     Require(crux::ReadBounded(file, 2).status == BoundedRead::kTooLarge,
             "bounded read");
     const auto read = crux::ReadBoundedConfined(file, bytes.size(), root);

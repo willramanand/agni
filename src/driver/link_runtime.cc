@@ -16,6 +16,7 @@
 #include "driver/file_request.h"
 #include "driver/link_demands.h"
 #include "driver/link_staging.h"
+#include "platform/file_stat.h"
 #include "platform/files.h"
 #include "platform/vendor_catalog.h"
 #include "source/source_file.h"
@@ -59,7 +60,7 @@ fs::path Materialize(const fs::path& root, StatIndex& stat_index,
                        "embedded runtime cache file");
         const fs::path cached = rt_dir / cached_name;
         auto verified = [&]() {
-          if (!query_file_stat(cached)) {
+          if (!QueryFileStat(cached)) {
             return false;
           }
           const auto actual =

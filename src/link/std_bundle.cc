@@ -14,6 +14,7 @@
 #include "hash.hpp"
 #include "link/cache_files.h"
 #include "platform/environment.h"
+#include "platform/file_stat.h"
 #include "platform/files.h"
 
 namespace crux {
@@ -76,7 +77,7 @@ std::optional<fs::path> PrepareStdBundle(
     const fs::path meta_path = bundles_dir / meta_name;
 
     auto verify_existing = [&](const FileDigest& expected) -> bool {
-      if (!query_file_stat(bundle_path)) {
+      if (!QueryFileStat(bundle_path)) {
         return false;
       }
 
@@ -84,7 +85,7 @@ std::optional<fs::path> PrepareStdBundle(
                                   kStdBundleMaxBytes, expected);
     };
 
-    if (query_file_stat(meta_path)) {
+    if (QueryFileStat(meta_path)) {
       const auto meta_read = ReadBounded(meta_path, kStdBundleMaxMetaBytes);
       if (meta_read.status == BoundedRead::kOk) {
         if (const auto expected = ParseStdBundleMeta(secret, meta_read.text);

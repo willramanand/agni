@@ -36,6 +36,7 @@
 #include "model/unit.h"
 #include "noop.hpp"
 #include "platform/environment.h"
+#include "platform/file_stat.h"
 #include "platform/files.h"
 #include "progress.hpp"
 #include "stdlib_cache.hpp"
@@ -302,7 +303,7 @@ struct ValidationPass final : ArtifactValidation {
         executable_record(cache_state.secret, build_identity.link_identity,
                           artifacts.keys, file_request.output);
     const bool exe_match =
-        record && digest_equal(*record, cache_state.manifest->executable);
+        record && DigestEqual(*record, cache_state.manifest->executable);
     const bool lib_missing =
         library_products_missing(*file_plan.selected, file_request.library_kind,
                                  "", file_plan.debug_name, file_request.output);
@@ -316,7 +317,7 @@ struct ValidationPass final : ArtifactValidation {
       RequireNoLinks(cache, fs::path("dev-deps-sidecar"), "dev-deps sidecar");
       dev_deps_missing =
           true;  // Fail closed unless MAC-verified sidecar & runtime match.
-      if (query_file_stat(cache_state.dev_deps_sidecar_file)) {
+      if (QueryFileStat(cache_state.dev_deps_sidecar_file)) {
         const auto sc = ReadBounded(cache_state.dev_deps_sidecar_file, 512);
         if (sc.status == BoundedRead::kOk) {
           if (const auto parsed =
@@ -333,7 +334,7 @@ struct ValidationPass final : ArtifactValidation {
                         cache_state.stat_index.product_digest_of(
                             rt_file, kDevDepsMaxBytes);
                     rt_dig && rt_dig->size == parsed->digest.size &&
-                    digest_equal(rt_dig->digest, parsed->digest.digest)) {
+                    DigestEqual(rt_dig->digest, parsed->digest.digest)) {
                   cache_state.placed_dev_deps_runtime = rt_file;
                   cache_state.placed_dev_deps_digest = *rt_dig;
                   dev_deps_missing = false;

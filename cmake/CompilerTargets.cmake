@@ -36,13 +36,13 @@ endif()
 find_package(Threads REQUIRED)
 
 # Small shared value types can be linked and tested without the compiler.
-add_library(agni_base STATIC src/base/interner.cc src/base/cancellation.cc)
+add_library(agni_base STATIC src/base/digest.cc src/base/interner.cc src/base/cancellation.cc)
 target_include_directories(agni_base PUBLIC src)
 target_link_libraries(agni_base PUBLIC Threads::Threads)
 target_compile_options(agni_base PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 
 # The host platform layer has no compiler model or backend dependencies.
-add_library(agni_platform STATIC
+add_library(agni_platform STATIC src/platform/file_stat.cc
   src/platform/environment.cc src/platform/files.cc src/platform/file_lock.cc
   src/platform/subprocess.cc src/platform/process_capture.cc src/platform/process_tuning.cc src/platform/tool_state.cc src/platform/vendor_catalog.cc
   src/platform/o1_pipeline.cc)

@@ -25,6 +25,7 @@
 #include "model/declarations.h"
 #include "model/module.h"
 #include "parsed_module_equivalence.h"
+#include "platform/file_stat.h"
 #include "source/source_file.h"
 #include "syntax/layout.h"
 #include "syntax/lexer.h"
@@ -455,9 +456,9 @@ bool test_daemon_ast_cache_lifecycle() {
   s1.validate();
   auto tok1 = crux::Lex(s1);
   crux::Module m1 = crux::Parse(s1, tok1);
-  const auto st1 = crux::query_file_stat(mod_path);
+  const auto st1 = crux::QueryFileStat(mod_path);
   if (!st1) {
-    std::cerr << "FAIL: query_file_stat returned nullopt\n";
+    std::cerr << "FAIL: QueryFileStat returned nullopt\n";
     fs::remove_all(work, ec);
     return false;
   }

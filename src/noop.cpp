@@ -10,6 +10,7 @@
 #include "protocol/json_string.h"
 #include "source/filesystem_probe.h"
 #include "source/source_file.h"
+#include "base/digest.h"
 #include "support/fingerprint.h"
 
 #include <algorithm>
@@ -723,7 +724,7 @@ std::optional<DevDepsSidecar> parse_dev_deps_sidecar(const Digest& secret, std::
         return std::nullopt;
     }
     bytes.remove_prefix(mac_tag.size() + hex_len + 1U);
-    if (!digest_equal(*recorded_mac, sidecar_mac(secret, bytes))) {
+    if (!DigestEqual(*recorded_mac, sidecar_mac(secret, bytes))) {
         return std::nullopt;
     }
     if (bytes == "none\n") {
@@ -853,7 +854,7 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
             index.save();
         }
     } save_stat_index{stat_index};
-    if (!digest_equal(recorded->context,
+    if (!DigestEqual(recorded->context,
                       input_context(secret, noop_context_fields(request, &stat_index)))) {
         note("request context changed");
         return std::nullopt;
@@ -878,7 +879,7 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
         if (const auto cached_entry = stat_index.cached_product_digest(
                 request.source_path, source_size_limit(), &entry_stat_before)) {
             if (cached_entry->size == first.size &&
-                digest_equal(cached_entry->digest, first.digest)) {
+                DigestEqual(cached_entry->digest, first.digest)) {
                 entry_matched = true;
             }
         }
@@ -887,7 +888,7 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
         entry_read = ReadBounded(request.source_path, source_size_limit());
         if (entry_read->status != BoundedRead::kOk || first.path != request.source_path ||
             first.size != entry_read->text.size() ||
-            !digest_equal(first.digest, product_digest(secret, entry_read->text))) {
+            !DigestEqual(first.digest, product_digest(secret, entry_read->text))) {
             note("source/vendor file changed or exceeded limit: " + request.source_path);
             return std::nullopt;
         }
@@ -916,7 +917,7 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
                 if (file_streamed > 0) {
                     other_bytes_streamed.fetch_add(file_streamed, std::memory_order_relaxed);
                 }
-                equal = now && now->size == file.size && digest_equal(now->digest, file.digest);
+                equal = now && now->size == file.size && DigestEqual(now->digest, file.digest);
                 if (!equal && explain) {
                     const std::lock_guard<std::mutex> lock(explain_mu);
                     if (item < first_mismatch) {
@@ -1001,7 +1002,7 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
     FileLock output_lock(recorded_output.parent_path() /
                          ("." + recorded_output.filename().string() + (".agni-lock")));
     const auto executable = stat_index.product_digest_of(recorded_output, UINT64_MAX);
-    if (!executable || !digest_equal(executable->digest, recorded->executable)) {
+    if (!executable || !DigestEqual(executable->digest, recorded->executable)) {
         note("output binary modified/missing: " + recorded_output.string());
         return std::nullopt;
     }
@@ -1018,7 +1019,7 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
     const auto cgu_manifest_digest = stat_index.product_digest_of(
         cgu_manifest_path, manifest_size_bound(manifest_read_entries(recorded->cgu_count)));
     if (!cgu_manifest_digest ||
-        !digest_equal(cgu_manifest_digest->digest, recorded->cgu_manifest)) {
+        !DigestEqual(cgu_manifest_digest->digest, recorded->cgu_manifest)) {
         note("cgu manifest mismatch");
         return std::nullopt;
     }

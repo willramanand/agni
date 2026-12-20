@@ -2214,12 +2214,12 @@ int stat_index_tests(const fs::path& scratch) {
         StatIndex idx(secret, index_file, false);
         bool hit = true;
         const auto d1 = idx.product_digest_of(target, 1024, &hit);
-        require(d1.has_value() && !hit && digest_equal(d1->digest, product_digest(secret, "hello")),
+        require(d1.has_value() && !hit && DigestEqual(d1->digest, product_digest(secret, "hello")),
                 "stat-index: fresh file must miss and hash accurately");
         // Racily-clean file (< 2s old) must NOT be persisted or trusted on immediate re-check.
         write_bytes(target, "world"); // exact same size, within racily-clean window!
         const auto d2 = idx.product_digest_of(target, 1024, &hit);
-        require(d2.has_value() && !hit && digest_equal(d2->digest, product_digest(secret, "world")),
+        require(d2.has_value() && !hit && DigestEqual(d2->digest, product_digest(secret, "world")),
                 "stat-index: racily-clean same-size edit must invalidate");
         require(MatchesCachedProduct(secret, &idx, target, 5, *d2) &&
                     !MatchesCachedProduct(secret, &idx, target, 5, *d1) &&
@@ -2251,7 +2251,7 @@ int stat_index_tests(const fs::path& scratch) {
         StatIndex idx(secret, index_file, false);
         bool hit = true;
         const auto d1 = idx.product_digest_of(target, 1024, &hit);
-        require(d1.has_value() && !hit && digest_equal(d1->digest, product_digest(secret, "world")),
+        require(d1.has_value() && !hit && DigestEqual(d1->digest, product_digest(secret, "world")),
                 "stat-index: first lookup of clean file should miss and record");
         idx.save();
     }
@@ -2261,7 +2261,7 @@ int stat_index_tests(const fs::path& scratch) {
         StatIndex idx(secret, index_file, false);
         bool hit = false;
         const auto d1 = idx.product_digest_of(target, 1024, &hit);
-        require(d1.has_value() && hit && digest_equal(d1->digest, product_digest(secret, "world")),
+        require(d1.has_value() && hit && DigestEqual(d1->digest, product_digest(secret, "world")),
                 "stat-index: persisted clean file must hit");
         bool raw_hit = false;
         const auto r1 = idx.raw_fingerprint_of(target, 1024, &raw_hit);
@@ -2270,7 +2270,7 @@ int stat_index_tests(const fs::path& scratch) {
         // Modify in-place with same size -> mtime/ctime update to now -> must miss & re-hash!
         write_bytes(target, "WORLD");
         const auto d2 = idx.product_digest_of(target, 1024, &hit);
-        require(d2.has_value() && !hit && digest_equal(d2->digest, product_digest(secret, "WORLD")),
+        require(d2.has_value() && !hit && DigestEqual(d2->digest, product_digest(secret, "WORLD")),
                 "stat-index: edited file must invalidate cached stat entry");
     }
     // Bypass mode must never trust persisted entries.
@@ -2284,7 +2284,7 @@ int stat_index_tests(const fs::path& scratch) {
         StatIndex bypassed_idx(secret, index_file, true);
         bool hit = true;
         const auto d = bypassed_idx.product_digest_of(target, 1024, &hit);
-        require(d.has_value() && !hit && digest_equal(d->digest, product_digest(secret, "WORLD")),
+        require(d.has_value() && !hit && DigestEqual(d->digest, product_digest(secret, "WORLD")),
                 "stat-index: bypassed index must never hit");
     }
     std::printf("ok stat-index\n");
@@ -2300,7 +2300,7 @@ int stdlib_cache_tests(const fs::path& scratch) {
     const std::string meta_text = format_std_object_meta(secret, meta);
     const auto parsed_meta = parse_std_object_meta(secret, meta_text);
     require(parsed_meta.has_value() && parsed_meta->size == meta.size &&
-                digest_equal(parsed_meta->blake3, meta.blake3),
+                DigestEqual(parsed_meta->blake3, meta.blake3),
             "stdlib-cache: meta round-trip failed");
     {
         std::string bad = meta_text;
@@ -2342,7 +2342,7 @@ int stdlib_cache_tests(const fs::path& scratch) {
     const fs::path dest_obj = scratch / "new-project" / "objects" / "out.o";
     const auto mat = cache.materialize_object(cgu_key, dest_obj);
     require(mat.has_value() && mat->size == payload.size() &&
-                digest_equal(mat->digest, product_digest(secret, payload)) &&
+                DigestEqual(mat->digest, product_digest(secret, payload)) &&
                 file_bytes(dest_obj) == payload,
             "stdlib-cache: materialize failed on valid object");
     // Materialized file must be an independent copy, never hardlinked to the global cache.
@@ -2416,7 +2416,7 @@ int stdlib_cache_tests(const fs::path& scratch) {
         const std::string bmeta = FormatStdBundleMeta(secret, fd);
         const auto parsed_bmeta = ParseStdBundleMeta(secret, bmeta);
         require(parsed_bmeta.has_value() && parsed_bmeta->size == fd.size &&
-                    digest_equal(parsed_bmeta->digest, fd.digest),
+                    DigestEqual(parsed_bmeta->digest, fd.digest),
                 "std-bundle: meta round-trip failed");
         std::string bad_bmeta = bmeta;
         const auto pos = bad_bmeta.find("mac ");
@@ -2431,7 +2431,7 @@ int stdlib_cache_tests(const fs::path& scratch) {
         };
         const Digest bk1 = StdBundleKey(secret, "x86_64-pc-windows-msvc", "x86_64", m1);
         const Digest bk2 = StdBundleKey(secret, "x86_64-unknown-linux-gnu", "x86_64", m1);
-        require(!digest_equal(bk1, bk2), "std-bundle: triple must differentiate bundle key");
+        require(!DigestEqual(bk1, bk2), "std-bundle: triple must differentiate bundle key");
 
         // Member product_digest mismatch on disk must be refused before bundling/caching.
         std::vector<StdBundleMember> bad_members;
@@ -2707,7 +2707,7 @@ int stdlib_cache_tests(const fs::path& scratch) {
             require(parsed_sc.has_value() && parsed_sc->has_runtime &&
                         parsed_sc->filename == "dev-deps-0123456789abcdef0123456789abcdef.dll" &&
                         parsed_sc->digest.size == rfd.size &&
-                        digest_equal(parsed_sc->digest.digest, rfd.digest),
+                        DigestEqual(parsed_sc->digest.digest, rfd.digest),
                     "dev-deps-sidecar: valid sidecar round-trip failed");
             const std::string sc_none = format_dev_deps_sidecar_none(secret);
             const auto parsed_none = parse_dev_deps_sidecar(secret, sc_none);
@@ -2733,8 +2733,8 @@ int stdlib_cache_tests(const fs::path& scratch) {
         const auto parsed_dm = ParseDevDepsMeta(secret, dmeta);
         require(parsed_dm.has_value() && parsed_dm->dll.size == dm.dll.size &&
                     parsed_dm->implib.size == dm.implib.size &&
-                    digest_equal(parsed_dm->dll.digest, dm.dll.digest) &&
-                    digest_equal(parsed_dm->implib.digest, dm.implib.digest),
+                    DigestEqual(parsed_dm->dll.digest, dm.dll.digest) &&
+                    DigestEqual(parsed_dm->implib.digest, dm.implib.digest),
                 "dev-deps: meta round-trip failed");
         std::string bad_dm = dmeta;
         const auto mpos = bad_dm.find("mac ");
@@ -2755,7 +2755,7 @@ int stdlib_cache_tests(const fs::path& scratch) {
         ki1.vendor_members.push_back({"sqlite.a", "deadbeef", scratch / "sqlite.a"});
         DevDepsKeyInput ki2 = ki1;
         ki2.debug_name = "lines";
-        require(!digest_equal(DevDepsKey(secret, ki1), DevDepsKey(secret, ki2)),
+        require(!DigestEqual(DevDepsKey(secret, ki1), DevDepsKey(secret, ki2)),
                 "dev-deps: debug level must differentiate key");
 
         // Bloom fast-index: EXE referencing DLL data symbol must miss fast-hit; tampered idx MAC
@@ -3294,7 +3294,7 @@ int daemon_tests(const fs::path& scratch) {
         write_bytes(dep_path, orig_text);
         const auto old_time = fs::file_time_type::clock::now() - std::chrono::seconds(10);
         fs::last_write_time(dep_path, old_time);
-        const auto stat_at_read = query_file_stat(dep_path);
+        const auto stat_at_read = QueryFileStat(dep_path);
         require(stat_at_read.has_value(), "daemon-b1: initial stat failed");
 
         Program prog;
@@ -3319,7 +3319,7 @@ int daemon_tests(const fs::path& scratch) {
         require(daemon_capture_warm_non_root_stamps(prog, size_t{1024} * 1024, stamps),
                 "daemon-b1: clean capture must succeed");
         require(stamps.size() == 1 &&
-                    digest_equal(stamps[0].compiled_raw_digest, hash_bytes(orig_text)),
+                    DigestEqual(stamps[0].compiled_raw_digest, hash_bytes(orig_text)),
                 "daemon-b1: captured stamp must record compiled raw digest");
 
         WarmProgramEntry entry;
@@ -3963,7 +3963,7 @@ int std_snapshot_tests(const fs::path& scratch) {
         std_u->module = Parse(*std_u->source, tokens);
         std_u->module.name = "std.sample";
         std_u->shipped_std = true;
-        std_u->read_stat = query_file_stat(canon_file);
+        std_u->read_stat = QueryFileStat(canon_file);
         prog.units.push_back(std::move(std_u));
     }
     prog.order.push_back(1);
@@ -3985,7 +3985,7 @@ int std_snapshot_tests(const fs::path& scratch) {
     require(snap_a.has_value() && snap_b.has_value(), "std-snapshot: parse valid snapshot failed");
     require(snap_a->units.size() == 1 && snap_b->units.size() == 1,
             "std-snapshot: expected 1 unit");
-    require(digest_equal(snap_a->manifest_digest, snap_b->manifest_digest),
+    require(DigestEqual(snap_a->manifest_digest, snap_b->manifest_digest),
             "std-snapshot: manifest_digest non-deterministic");
     require(snap_a->find_rel_path("std/sample.agni") == std::optional<size_t>{0},
             "std-snapshot: find_rel_path mismatch");

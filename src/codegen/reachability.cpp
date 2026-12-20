@@ -6,6 +6,7 @@
 #include "platform/files.h"
 #include "model/summary_stale.h"
 #include "summary.hpp"
+#include "base/digest.h"
 #include "typed_walk.hpp"
 
 #include <algorithm>
@@ -277,7 +278,7 @@ std::optional<SummaryReachMap> parse_summary_reach(const Digest& secret, std::st
         return std::nullopt;
     }
     bytes.remove_prefix(mac_tag.size() + hex_digits + 1);
-    if (!digest_equal(*recorded, reach_mac(secret, bytes))) {
+    if (!DigestEqual(*recorded, reach_mac(secret, bytes))) {
         return std::nullopt;
     }
     constexpr size_t min_fn_bytes = 9;   // "fn 0: 0 0\n"

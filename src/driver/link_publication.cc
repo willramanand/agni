@@ -27,6 +27,7 @@
 #include "link/link_options.h"
 #include "link/vendor_notices.h"
 #include "noop.hpp"
+#include "platform/file_stat.h"
 #include "platform/files.h"
 #include "source/source_file.h"
 #include "stage_timer.hpp"
@@ -81,7 +82,7 @@ void LinkPublication::PublishRuntime() const {
   if (fs::exists(staged_runtime, ignored)) {
     PublishFile(staged_runtime, cache_state.runtime_object);
   } else {
-    const auto existing_rt = query_file_stat(cache_state.runtime_object)
+    const auto existing_rt = QueryFileStat(cache_state.runtime_object)
                                  ? cache_state.stat_index.raw_fingerprint_of(
                                        cache_state.runtime_object,
                                        file_plan.runtime_bytes.size() + 1)
@@ -163,11 +164,11 @@ void LinkPublication::PublishSharedDependencies(
     const fs::path dst_rt = file_request.output.parent_path() /
                             dev_deps_result->runtime_lib.filename();
     bool need_place = true;
-    if (query_file_stat(dst_rt)) {
+    if (QueryFileStat(dst_rt)) {
       const auto existing =
           cache_state.stat_index.product_digest_of(dst_rt, kDevDepsMaxBytes);
       if (existing && existing->size == dev_deps_result->runtime_digest.size &&
-          digest_equal(existing->digest,
+          DigestEqual(existing->digest,
                        dev_deps_result->runtime_digest.digest)) {
         need_place = false;
       }
@@ -186,7 +187,7 @@ void LinkPublication::PublishSharedDependencies(
             file_product_digest(cache_state.secret, dst_rt, kDevDepsMaxBytes);
         if (!existing ||
             existing->size != dev_deps_result->runtime_digest.size ||
-            !digest_equal(existing->digest,
+            !DigestEqual(existing->digest,
                           dev_deps_result->runtime_digest.digest)) {
           throw;
         }

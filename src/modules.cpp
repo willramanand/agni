@@ -572,7 +572,7 @@ class Loader final {
                     if (const auto identity = GetFileIdentity(package.entry)) {
                         entry_identities.emplace(id, *identity);
                     }
-                    if (const auto st = query_file_stat(package.entry)) {
+                    if (const auto st = QueryFileStat(package.entry)) {
                         entry_stats.emplace(id, *st);
                     }
                 }
@@ -2063,7 +2063,7 @@ class Loader final {
                 FileStatMeta st{};
                 if (stat_meta) {
                     st = *stat_meta;
-                } else if (auto q = query_file_stat(path)) {
+                } else if (auto q = QueryFileStat(path)) {
                     st = *q;
                 }
                 if (st.size == src_ptr->text.size() &&

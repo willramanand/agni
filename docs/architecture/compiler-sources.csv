@@ -735,3 +735,5 @@ src/main.cpp,src/driver/link_publication.cc,driver,src/driver/link_publication.c
 src/main.cpp,src/driver/link_publication.h,driver,src/driver/link_publication.h,5,all,,Staged binary and side product publication
 src/main.cpp,src/driver/identity_record.cc,driver,src/driver/identity_record.cc,5,all,,Compiled identity and retained preflight record
 src/main.cpp,src/driver/identity_record.h,driver,src/driver/identity_record.h,5,all,,Compiled identity and retained preflight record
+src/build_cache.cpp,src/base/digest.cc,base,src/base/digest.cc,3,all,agni_base,split by responsibility
+src/build_cache.cpp,src/platform/file_stat.cc,platform,src/platform/file_stat.cc,3,all,agni_platform,split by responsibility

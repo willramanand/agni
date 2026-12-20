@@ -2,6 +2,8 @@
 #define AGNI_SRC_PLATFORM_FILE_STAT_H_
 
 #include <cstdint>
+#include <filesystem>
+#include <optional>
 
 namespace crux {
 
@@ -18,6 +20,9 @@ struct FileStatMeta {
       0;  // nanoseconds since Unix epoch (ChangeTime / st_ctim)
   bool operator==(const FileStatMeta&) const = default;
 };
+
+// Return metadata only for a regular file. Reject links and directories.
+std::optional<FileStatMeta> QueryFileStat(const std::filesystem::path& file);
 
 }  // namespace crux
 

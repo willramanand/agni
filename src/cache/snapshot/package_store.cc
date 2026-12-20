@@ -107,7 +107,7 @@ bool package_inputs_fresh(const PackageSnapshot& snapshot, const fs::path& root,
   }
   for (const auto& input : snapshot.std_inputs) {
     if (auto it = verified.find(input.rel_path); it != verified.end()) {
-      if (!digest_equal(it->second, input.source_blake3)) {
+      if (!DigestEqual(it->second, input.source_blake3)) {
         return false;
       }
       continue;
@@ -195,13 +195,13 @@ std::optional<std::string> serialize_package_snapshot(
     hash.update(text);
     const Digest digest = hash.digest();
     if (const auto prev = inputs.find(rel); prev != inputs.end()) {
-      return digest_equal(digest, prev->second.source_blake3);
+      return DigestEqual(digest, prev->second.source_blake3);
     }
     // Only metadata captured with the source may authorize a stat-only hit.
     // Facades retained as embedded bytes have no such read-time metadata.
     const int64_t stamp_time = stat ? stored : 0;
     if (!stat) {
-      stat = query_file_stat(path);
+      stat = QueryFileStat(path);
     }
     if (!stat || stat->size != text.size()) {
       return false;
@@ -301,7 +301,7 @@ std::optional<PackageSnapshot> parse_package_snapshot(
                                  bytes.size() - std_snapshot_header_bytes);
   Hasher mh(secret);
   mh.update(pkg_snapshot_mac_domain).update(header16).update(payload);
-  if (!digest_equal(recorded_mac, mh.digest())) {
+  if (!DigestEqual(recorded_mac, mh.digest())) {
     return std::nullopt;
   }
 
@@ -398,12 +398,12 @@ std::optional<PackageSnapshot> read_package_snapshot(
     std::optional<Digest> disk_digest = lookup.fresh_digest;
     std::optional<FileStatMeta> post_stat = lookup.stat;
     if (!raw) {
-      pre_stat = query_file_stat(file);
+      pre_stat = QueryFileStat(file);
       raw = read_regular_cache_file(file, "package snapshot file", max_bytes);
       if (!raw) {
         return std::nullopt;
       }
-      post_stat = query_file_stat(file);
+      post_stat = QueryFileStat(file);
       disk_digest = hash_bytes(*raw);
     } else if (!disk_digest) {
       disk_digest = hash_bytes(*raw);

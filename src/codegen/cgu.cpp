@@ -226,7 +226,7 @@ Partition partition(const Program& program, int opt_level, const ReachabilityOpt
                     const auto key_info = compute_partition_memo_key(
                         *memo_secret, program, opt_level, reach_opts, summary_reach, &*candidate);
                     const auto t2 = std::chrono::steady_clock::now();
-                    if (digest_equal(candidate->program_digest, key_info.program_digest) &&
+                    if (DigestEqual(candidate->program_digest, key_info.program_digest) &&
                         materialize_partition_memo(program, *candidate, result)) {
                         const auto t3 = std::chrono::steady_clock::now();
                         populate_memory_names(program, result);
@@ -248,7 +248,7 @@ Partition partition(const Program& program, int opt_level, const ReachabilityOpt
                              u < program.units.size() && u < candidate->unit_placements.size() &&
                              u < key_info.unit_placements.size();
                              ++u) {
-                            if (!digest_equal(candidate->unit_placements[u],
+                            if (!DigestEqual(candidate->unit_placements[u],
                                               key_info.unit_placements[u])) {
                                 mismatch_u = u;
                                 break;

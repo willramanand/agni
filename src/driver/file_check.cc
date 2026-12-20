@@ -78,7 +78,7 @@ void RestoreInstanceVerdicts(const FileRequest& file_request,
       const fs::path iver_file = *dir / (to_hex(slot_key) + ".iver");
       if (auto prev = read_instance_verdict_cache(summaries->secret, iver_file,
                                                   instance_verdict_max_bytes);
-          prev && digest_equal(prev->slot_key, slot_key)) {
+          prev && DigestEqual(prev->slot_key, slot_key)) {
         std::unordered_set<std::string> passed_verdict_keys;
         passed_verdict_keys.reserve(prev->entries.size());
         for (const auto& ve : prev->entries) {

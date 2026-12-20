@@ -106,7 +106,7 @@ std::optional<FileDigest> ParseStdBundleMeta(const Digest& secret,
     return std::nullopt;
   }
   bytes.remove_prefix(kMacTag.size() + kHexSize + 1);
-  if (!digest_equal(*recorded_mac, StdBundleMetaMac(secret, bytes))) {
+  if (!DigestEqual(*recorded_mac, StdBundleMetaMac(secret, bytes))) {
     return std::nullopt;
   }
   const auto nl1 = bytes.find('\n');
@@ -211,7 +211,7 @@ std::optional<DevDepsMeta> ParseDevDepsMeta(const Digest& secret,
     return std::nullopt;
   }
   bytes.remove_prefix(kMacTag.size() + kHexSize + 1);
-  if (!digest_equal(*recorded_mac, DevDepsMetaMac(secret, bytes))) {
+  if (!DigestEqual(*recorded_mac, DevDepsMetaMac(secret, bytes))) {
     return std::nullopt;
   }
   auto next_line = [&]() -> std::optional<std::string_view> {

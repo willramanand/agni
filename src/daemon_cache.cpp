@@ -6,6 +6,8 @@
 #include "platform/environment.h"
 #include "platform/files.h"
 #include "source/filesystem_probe.h"
+#include "base/digest.h"
+#include "platform/file_stat.h"
 #include "source/source_limits.h"
 
 #include <atomic>
@@ -288,7 +290,7 @@ void store_module_source_impl(const fs::path& canonical_path, const FileStatMeta
         return;
     }
     // Verify the file was not modified concurrently between pre-read stat and store.
-    const auto st_after = query_file_stat(canonical_path);
+    const auto st_after = QueryFileStat(canonical_path);
     if (!st_after || *st_after != stat || stat.size != source.text.size()) {
         return;
     }
@@ -322,7 +324,7 @@ bool daemon_lookup_module_ast(const fs::path& canonical_path, size_t source_limi
     if (!daemon_is_server_process()) {
         return false;
     }
-    const auto cur_stat = query_file_stat(canonical_path);
+    const auto cur_stat = QueryFileStat(canonical_path);
     if (!cur_stat) {
         return false;
     }
@@ -381,7 +383,7 @@ bool daemon_lookup_module_ast(const fs::path& canonical_path, size_t source_limi
     // Inside the 2-second racily-clean window (at store time or lookup time) or mtime-touched with
     // same size: read once from OS page cache and compare bytes.
     auto read = ReadBounded(canonical_path, source_limit);
-    const auto st_after_read = query_file_stat(canonical_path);
+    const auto st_after_read = QueryFileStat(canonical_path);
     if (read.status != BoundedRead::kOk) {
         return false;
     }
@@ -525,7 +527,7 @@ bool daemon_lookup_stat_index(const fs::path& file, const Digest& secret,
         return false;
     }
     const int64_t now_ns = wall_now_ns();
-    const auto cur_stat = query_file_stat(file);
+    const auto cur_stat = QueryFileStat(file);
     if (!cur_stat || !stat_cache_trustworthy(*cur_stat, now_ns)) {
         return false;
     }
@@ -546,7 +548,7 @@ void daemon_store_stat_index(const fs::path& file, const Digest& secret,
     if (!daemon_is_server_process()) {
         return;
     }
-    const auto cur_stat = query_file_stat(file);
+    const auto cur_stat = QueryFileStat(file);
     if (!cur_stat) {
         return;
     }
@@ -564,7 +566,7 @@ std::optional<SummaryFile> daemon_lookup_summary_file(const fs::path& file, cons
         return std::nullopt;
     }
     const int64_t now_ns = wall_now_ns();
-    const auto cur_stat = query_file_stat(file);
+    const auto cur_stat = QueryFileStat(file);
     if (!cur_stat || !stat_cache_trustworthy(*cur_stat, now_ns)) {
         return std::nullopt;
     }
@@ -584,7 +586,7 @@ void daemon_store_summary_file(const fs::path& file, const Digest& secret,
     if (!daemon_is_server_process()) {
         return;
     }
-    const auto cur_stat = query_file_stat(file);
+    const auto cur_stat = QueryFileStat(file);
     if (!cur_stat) {
         return;
     }
@@ -601,7 +603,7 @@ std::optional<SummaryReachMap> daemon_lookup_summary_reach(const fs::path& file,
         return std::nullopt;
     }
     const int64_t now_ns = wall_now_ns();
-    const auto cur_stat = query_file_stat(file);
+    const auto cur_stat = QueryFileStat(file);
     if (!cur_stat || !stat_cache_trustworthy(*cur_stat, now_ns)) {
         return std::nullopt;
     }
@@ -621,7 +623,7 @@ void daemon_store_summary_reach(const fs::path& file, const Digest& secret,
     if (!daemon_is_server_process()) {
         return;
     }
-    const auto cur_stat = query_file_stat(file);
+    const auto cur_stat = QueryFileStat(file);
     if (!cur_stat) {
         return;
     }
@@ -652,7 +654,7 @@ bool daemon_capture_single_warm_stamp(const Unit& u, size_t source_limit, WarmUn
     }
     const int64_t now_ns = wall_now_ns();
     const fs::path upath(u.source->path);
-    const auto st = query_file_stat(upath);
+    const auto st = QueryFileStat(upath);
     if (!st || st->size != u.source->text.size()) {
         return false;
     }
@@ -664,7 +666,7 @@ bool daemon_capture_single_warm_stamp(const Unit& u, size_t source_limit, WarmUn
         u.read_stat && *u.read_stat == *st && stat_outside_racy_window(*st, now_ns);
     if (!fast_verified) {
         const auto disk = ReadBounded(upath, source_limit);
-        const auto st_after = query_file_stat(upath);
+        const auto st_after = QueryFileStat(upath);
         if (disk.status != BoundedRead::kOk || !st_after || *st_after != *st ||
             hash_bytes(disk.text) != compiled_digest) {
             return false;
@@ -676,13 +678,13 @@ bool daemon_capture_single_warm_stamp(const Unit& u, size_t source_limit, WarmUn
     stamp.compiled_raw_digest = compiled_digest;
     for (const auto& emb : u.embedded) {
         const fs::path epath(emb.path);
-        const auto est = query_file_stat(epath);
+        const auto est = QueryFileStat(epath);
         if (!est || est->size != emb.bytes.size()) {
             return false;
         }
         const Digest emb_digest = hash_bytes(emb.bytes);
         const auto disk = ReadBounded(epath, embed_size_limit());
-        const auto est_after = query_file_stat(epath);
+        const auto est_after = QueryFileStat(epath);
         if (disk.status != BoundedRead::kOk || !est_after || *est_after != *est ||
             hash_bytes(disk.text) != emb_digest) {
             return false;
@@ -726,13 +728,13 @@ bool daemon_diff_warm_program(const WarmProgramEntry& entry, const Source& root_
     // safe to reuse. Validate their actual bytes on every edit (no root stamp).
     for (const auto& hop : root.embedded) {
         const fs::path path(hop.path);
-        const auto before = query_file_stat(path);
+        const auto before = QueryFileStat(path);
         if (!before || before->size != hop.bytes.size()) {
             return false;
         }
         const auto disk = ReadBounded(path, source_limit);
         if (disk.status != BoundedRead::kOk || disk.text != hop.bytes ||
-            query_file_stat(path) != before) {
+            QueryFileStat(path) != before) {
             return false;
         }
     }
@@ -766,7 +768,7 @@ bool daemon_diff_warm_program(const WarmProgramEntry& entry, const Source& root_
         }
         for (size_t e = 0; e < stamp.embedded_stats.size(); ++e) {
             const auto& [epath, estat, edigest] = stamp.embedded_stats[e];
-            const auto cur_estat = query_file_stat(fs::path(epath));
+            const auto cur_estat = QueryFileStat(fs::path(epath));
             if (!cur_estat || *cur_estat != estat) {
                 ok.store(false, std::memory_order_relaxed);
                 return false;
@@ -783,7 +785,7 @@ bool daemon_diff_warm_program(const WarmProgramEntry& entry, const Source& root_
         }
 
         const fs::path upath(stamp.canonical_path);
-        const auto cur_stat = query_file_stat(upath);
+        const auto cur_stat = QueryFileStat(upath);
         if (!cur_stat || cur_stat->size > source_limit) {
             ok.store(false, std::memory_order_relaxed);
             return false;
@@ -796,7 +798,7 @@ bool daemon_diff_warm_program(const WarmProgramEntry& entry, const Source& root_
         // Either stat drifted (edit or touch) or inside 2s racily-clean window: read once.
         const int64_t read_start_ns = wall_now_ns();
         auto read = ReadBounded(upath, source_limit);
-        const auto post_stat = query_file_stat(upath);
+        const auto post_stat = QueryFileStat(upath);
         if (read.status != BoundedRead::kOk) {
             ok.store(false, std::memory_order_relaxed);
             return false;
@@ -968,7 +970,7 @@ bool daemon_lookup_package_snapshot(const fs::path& file, const Digest& secret,
     std::error_code ec;
     const fs::path canon = fs::weakly_canonical(file, ec);
     const fs::path& key_path = ec ? file : canon;
-    const auto cur_stat = query_file_stat(key_path);
+    const auto cur_stat = QueryFileStat(key_path);
     if (!cur_stat) {
         return false;
     }
@@ -1023,18 +1025,18 @@ bool daemon_lookup_package_snapshot(const fs::path& file, const Digest& secret,
     // Inside the 2-second racily-clean window or mtime/ctime touched with same size: read once and
     // verify exact BLAKE3 content digest before trusting cache.
     auto raw = read_regular_cache_file(key_path, "package snapshot file", max_bytes);
-    const auto post_stat = query_file_stat(key_path);
+    const auto post_stat = QueryFileStat(key_path);
     if (!raw) {
         const std::lock_guard<std::mutex> lock(state().snapshot_mu);
         state().pkg_snapshots.erase(key);
         return false;
     }
     const Digest disk_digest = hash_bytes(*raw);
-    if (digest_equal(disk_digest, cached.content_digest)) {
+    if (DigestEqual(disk_digest, cached.content_digest)) {
         if (post_stat && *post_stat == *cur_stat) {
             const std::lock_guard<std::mutex> lock(state().snapshot_mu);
             if (auto* entry = state().pkg_snapshots.get(key)) {
-                if (digest_equal(entry->content_digest, disk_digest)) {
+                if (DigestEqual(entry->content_digest, disk_digest)) {
                     entry->stat = *cur_stat;
                     entry->stored_at_ns = now_ns;
                 }
@@ -1053,7 +1055,7 @@ bool daemon_lookup_package_snapshot(const fs::path& file, const Digest& secret,
     {
         const std::lock_guard<std::mutex> lock(state().snapshot_mu);
         if (auto* entry = state().pkg_snapshots.get(key)) {
-            if (digest_equal(entry->content_digest, cached.content_digest)) {
+            if (DigestEqual(entry->content_digest, cached.content_digest)) {
                 state().pkg_snapshots.erase(key);
             }
         }
@@ -1077,7 +1079,7 @@ void daemon_store_package_snapshot(const fs::path& file, const Digest& secret,
     std::error_code ec;
     const fs::path canon = fs::weakly_canonical(file, ec);
     const fs::path& key_path = ec ? file : canon;
-    const auto st_after = query_file_stat(key_path);
+    const auto st_after = QueryFileStat(key_path);
     if (!st_after || *st_after != stat) {
         return;
     }
