@@ -532,6 +532,12 @@ target_compile_options(agni-type-projections-tests PRIVATE -Wall -Wextra -Wconve
 add_test(NAME type-projections COMMAND agni-type-projections-tests)
 set_tests_properties(type-projections PROPERTIES LABELS fast)
 
+add_executable(agni-concrete-calls-tests tests/sema/ConcreteCallsTests.cpp)
+target_link_libraries(agni-concrete-calls-tests PRIVATE crux_frontend)
+target_compile_options(agni-concrete-calls-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME concrete-calls COMMAND agni-concrete-calls-tests)
+set_tests_properties(concrete-calls PROPERTIES LABELS fast)
+
 add_library(agni_x64_fixtures OBJECT tests/backend/x64/object_fixtures_test.cc)
 target_link_libraries(agni_x64_fixtures PRIVATE agni_fast_x64)
 target_compile_options(agni_x64_fixtures PRIVATE -Wall -Wextra -Wconversion -Wshadow)
