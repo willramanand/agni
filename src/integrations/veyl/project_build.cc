@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <exception>
 #include <expected>
 #include <filesystem>
 #include <limits>
@@ -50,13 +49,10 @@ std::expected<std::string, Error> ReadFileText(
 
 std::expected<void, Error> WriteAtomic(const fs::path& path,
                                        const std::string& text) {
-  // Wave R6: replace when platform callers use Try*
-  try {
-    ReplaceFileContents(path, text);
-    return {};
-  } catch (const std::exception& err) {
-    return internal::PackageError("", err.what());
+  if (auto ok = TryReplaceFileContents(path, text); !ok) {
+    return internal::PackageError("", ok.error());
   }
+  return {};
 }
 
 struct Sdk {
@@ -69,10 +65,20 @@ std::expected<Sdk, Error> SdkFor(const std::string& target) {
     return internal::PackageError(
         "PKG0001", "[veyl] requires a native SDK for target " + target);
   }
-  const auto custom = AgniEnv("VEYL_SDK");
-  const auto root =
-      custom ? fs::path(*custom)
-             : ExecutablePath().parent_path().parent_path() / "veyl-sdk";
+  const auto custom = TryAgniEnv("VEYL_SDK");
+  if (!custom) {
+    return internal::PackageError("", custom.error());
+  }
+  fs::path root;
+  if (*custom) {
+    root = fs::path(**custom);
+  } else {
+    const auto exe = TryExecutablePath();
+    if (!exe) {
+      return internal::PackageError("", exe.error());
+    }
+    root = exe->parent_path().parent_path() / "veyl-sdk";
+  }
 #ifdef _WIN32
   const auto cli = root / "bin/veyl.exe";
   const auto runtime = root / "bin/veyl.dll";
@@ -170,9 +176,13 @@ std::expected<std::string, Error> GeneratorKey(const ProjectInputs& options,
   veyl_cache::Part(key, target);
   veyl_cache::Part(key, options.module);
   veyl_cache::Part(key, embed ? "embedded" : "external");
+  const auto exe = TryExecutablePath();
+  if (!exe) {
+    return internal::PackageError("", exe.error());
+  }
   for (const auto& path :
        {sdk.version, sdk.cli, sdk.veneer,
-        sdk.veneer.parent_path() / "veyl_views.agni", ExecutablePath()}) {
+        sdk.veneer.parent_path() / "veyl_views.agni", *exe}) {
     if (auto ok = Watch(key, path); !ok) return std::unexpected(ok.error());
   }
   veyl_cache::Part(key, options.models.generic_string());
@@ -414,8 +424,12 @@ std::expected<void, Error> Generate(const Package& package,
           "[veyl].models requires a source in the project source tree and "
           "matching generated module");
     }
+    const auto exe = TryExecutablePath();
+    if (!exe) {
+      return internal::PackageError("", exe.error());
+    }
     const auto models = revision / "models";
-    if (auto ok = Run({ExecutablePath().string(), "check", source.string(),
+    if (auto ok = Run({exe->string(), "check", source.string(),
                        "--module-root", package.source_root.string(),
                        "--veyl-export", options.models.string(), "--veyl-out",
                        models.string()},
@@ -474,7 +488,11 @@ std::expected<void, Error> AttachAndVerify(Graph& graph,
     auto rendered = TryRenderSourcePlan(check, {}, {});
     if (!rendered) return std::unexpected(rendered.error());
     if (auto ok = WriteAtomic(plan, *rendered); !ok) return ok;
-    auto run = Run({ExecutablePath().string(), "check",
+    const auto exe = TryExecutablePath();
+    if (!exe) {
+      return internal::PackageError("", exe.error());
+    }
+    auto run = Run({exe->string(), "check",
                     (src / "lib.agni").string(), "--source-plan",
                     plan.string()},
                    "binding check");
@@ -510,12 +528,9 @@ std::expected<ProjectArtifacts, Error> TryPrepareProjectInputs(
   std::error_code ec;
   fs::create_directories(cache, ec);
   if (ec) return internal::PackageError("", ec.message());
-  std::optional<FileLock> lock;
-  // Wave R6: replace when platform callers use Try*
-  try {
-    lock.emplace(cache / "generation.lock");
-  } catch (const std::exception& err) {
-    return internal::PackageError("", err.what());
+  auto lock = FileLock::TryAcquire(cache / "generation.lock");
+  if (!lock) {
+    return internal::PackageError("", lock.error());
   }
   const auto pointer = cache / "current.json";
   Json current;

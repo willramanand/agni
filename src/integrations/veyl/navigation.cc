@@ -1,9 +1,11 @@
 #include <cstddef>
+#include <expected>
 #include <filesystem>
 #include <functional>
 #include <map>
 #include <optional>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -273,10 +275,30 @@ std::optional<Json> Query(const fs::path& index, const NavigationQuery& query) {
 }
 }  // namespace
 
+std::expected<std::optional<ProjectNavigation>, project::Error>
+TryLoadProjectNavigation(project::Graph& graph,
+                         const std::function<void(const fs::path&)>& watch) {
+  auto index = project::TryAttachProjectCache(graph, watch);
+  if (!index) {
+    return std::unexpected(index.error());
+  }
+  if (index->empty()) {
+    return std::optional<ProjectNavigation>{std::nullopt};
+  }
+  return std::optional<ProjectNavigation>{
+      ProjectNavigation{std::move(*index), Query}};
+}
+
+// Wave R6: remove once cli/lsp switch to Try*
 std::optional<ProjectNavigation> LoadProjectNavigation(
     project::Graph& graph, const std::function<void(const fs::path&)>& watch) {
-  auto index = project::AttachProjectCache(graph, watch);
-  if (index.empty()) return std::nullopt;
-  return ProjectNavigation{std::move(index), Query};
+  auto result = TryLoadProjectNavigation(graph, watch);
+  if (!result) {
+    if (result.error().code.empty()) {
+      throw std::runtime_error(result.error().what());
+    }
+    throw result.error();
+  }
+  return std::move(*result);
 }
 }  // namespace crux::lsp

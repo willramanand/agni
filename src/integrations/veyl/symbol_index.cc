@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <exception>
 #include <expected>
 #include <filesystem>
 #include <map>
@@ -264,7 +263,7 @@ struct Index {
       uix.push_back(key);
     } else {
       Source source{key, std::move(doc.text), {}};
-      // Wave R6: replace when platform callers use Try*
+      // Wave R6: replace when Lex returns std::expected
       try {
         doc.tokens = Lex(source);
       } catch (const Stop&) {
@@ -850,11 +849,8 @@ std::expected<bool, std::string> TryIndexSymbols(const Package& owner,
       return false;
     }
   }
-  // Wave R6: replace when platform callers use Try*
-  try {
-    ReplaceFileContents(path, report);
-  } catch (const std::exception& err) {
-    return std::unexpected(err.what());
+  if (auto ok = TryReplaceFileContents(path, report); !ok) {
+    return std::unexpected(ok.error());
   }
   return true;
 }

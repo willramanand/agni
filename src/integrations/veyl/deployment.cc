@@ -1,6 +1,5 @@
 #include <expected>
 #include <filesystem>
-#include <optional>
 #include <stdexcept>
 #include <string>
 #include <system_error>
@@ -28,13 +27,10 @@ std::expected<std::string, Error> ReadFileText(
 
 std::expected<void, Error> WriteAtomic(const fs::path& path,
                                        const std::string& text) {
-  // Wave R6: replace when platform callers use Try*
-  try {
-    ReplaceFileContents(path, text);
-    return {};
-  } catch (const std::exception& err) {
-    return internal::PackageError("", err.what());
+  if (auto ok = TryReplaceFileContents(path, text); !ok) {
+    return internal::PackageError("", ok.error());
   }
+  return {};
 }
 
 struct Payload {
@@ -105,12 +101,9 @@ std::expected<void, Error> Deployment(const ProjectArtifacts& build,
                                       const fs::path& binary,
                                       const fs::path& copy_to,
                                       std::vector<std::string>* copied) {
-  std::optional<FileLock> lock;
-  // Wave R6: replace when platform callers use Try*
-  try {
-    lock.emplace(build.cache / "deploy.lock");
-  } catch (const std::exception& err) {
-    return internal::PackageError("", err.what());
+  auto lock = FileLock::TryAcquire(build.cache / "deploy.lock");
+  if (!lock) {
+    return internal::PackageError("", lock.error());
   }
   Payload runtime(build.runtime), bundle(build.bundle);
   std::vector<Change> changes;
