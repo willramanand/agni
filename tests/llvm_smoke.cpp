@@ -11,6 +11,7 @@
 #include "platform/environment.h"
 #include "platform/files.h"
 #include "platform/subprocess.h"
+#include "platform/tool_state.h"
 #include "target.hpp"
 
 #include <algorithm>
@@ -221,10 +222,13 @@ int main(int argc, char** argv) {
         crux::LlvmApi foreign;
         const std::filesystem::path foreign_path = non_llvm_library();
         require(foreign_path.is_absolute(), "non-LLVM library path not absolute");
+        const bool mapped_before = crux::IsLibraryMapped(foreign_path);
         const std::string lacks = crux::load_llvm_api(foreign_path, foreign);
         require(lacks.find("lacks LLVMGetVersion") != std::string::npos,
                 "non-LLVM library error: '" + lacks + "'");
         require(foreign.LLVMGetVersion == nullptr, "table not reset after a missing symbol");
+        require(crux::IsLibraryMapped(foreign_path) == mapped_before,
+                "a rejected library changed the set of loaded tools");
 
         require(!crux::check_llvm_version(22, 1, 0).empty(), "22.1.0 accepted");
         require(crux::check_llvm_version(23, 1, 6).empty(), "23.1.6 refused");

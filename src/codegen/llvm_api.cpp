@@ -2,58 +2,13 @@
 
 #include "config.hpp"
 #include "native_tools.hpp"
+#include "platform/tool_state.h"
 #include "support/tool_name.h"
 
 #include <stdexcept>
-#include <system_error>
-
-#ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#include <windows.h>
-#else
-#include <dlfcn.h>
-#endif
 
 namespace crux {
 namespace {
-// Win: LoadLibraryExW with an explicit directory + System32 search (no PATH, no cwd); POSIX:
-// dlopen of the absolute path, never RTLD_GLOBAL. Returns null and fills `error` on failure.
-void* open_library(const std::filesystem::path& library, std::string& error) {
-#ifdef _WIN32
-    HMODULE module = ::LoadLibraryExW(
-        library.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
-    if (!module) {
-        error = std::system_category().message(static_cast<int>(::GetLastError()));
-    }
-    return reinterpret_cast<void*>(module);
-#else
-    void* handle = ::dlopen(library.c_str(), RTLD_NOW | RTLD_LOCAL);
-    if (!handle) {
-        const char* message = ::dlerror();
-        error = message ? message : "unknown error";
-    }
-    return handle;
-#endif
-}
-void* find_symbol(void* library, const char* name) {
-#ifdef _WIN32
-    return reinterpret_cast<void*>(::GetProcAddress(reinterpret_cast<HMODULE>(library), name));
-#else
-    return ::dlsym(library, name);
-#endif
-}
-void close_library(void* library) {
-#ifdef _WIN32
-    ::FreeLibrary(reinterpret_cast<HMODULE>(library));
-#else
-    ::dlclose(library);
-#endif
-}
 template <class Function> void bind(Function& slot, void* address) {
     slot = reinterpret_cast<Function>(address);
 }
@@ -86,22 +41,22 @@ std::string load_llvm_api(const std::filesystem::path& library, LlvmApi& api) {
         return "cannot load LLVM library " + shown +
                ": the path is not absolute (set AGNI_LLVM_LIBRARY)";
     }
-    void* handle = library.empty() ? nullptr : open_library(library, os_error);
+    ToolLibrary handle(library, ToolLibrary::DialogMode::kInherit, os_error);
     if (!handle) {
         return "cannot load LLVM library " + shown + ": " +
                (library.empty() ? "no LLVM library was configured (AGNI_LLVM_LIBRARY)" : os_error);
     }
     LlvmApi loaded;
 #define CRUX_LLVM_FN(name)                                                                         \
-    if (void* symbol = find_symbol(handle, #name)) {                                               \
+    if (void* symbol = handle.Find(#name)) {                                               \
         bind(loaded.name, symbol);                                                                 \
     } else {                                                                                       \
-        close_library(handle);                                                                     \
         api = LlvmApi{};                                                                           \
         return "LLVM library " + shown + " lacks " #name;                                          \
     }
 #define CRUX_LLVM_INIT(name) CRUX_LLVM_FN(name)
 #include "codegen/llvm_api.def"
+    handle.KeepLoaded();
     api = loaded;
     return "";
 }
