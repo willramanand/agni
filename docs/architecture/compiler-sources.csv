@@ -906,3 +906,6 @@ src/lsp/documents.hpp,src/lsp/internal/project_context.h,lsp/internal,src/lsp/in
 src/codegen/instances.cpp,src/partition/instance_recheck.cc,partition,src/partition/instance_recheck.cc,7,all,crux_codegen,recheck specialized bodies
 src/codegen/instances.cpp,src/partition/instance_recheck.h,partition,src/partition/instance_recheck.h,7,all,,recheck specialized bodies
 src/crux.hpp,src/source/body_skips.h,source,src/source/body_skips.h,3,all,,share source span selection
+src/checker.cpp,src/sema/types/void_result.h,sema,src/sema/types/void_result.h,6,all,,retain nested generic result diagnostics and deprecation context
+src/checker.cpp,src/sema/types/void_result.cc,sema,src/sema/types/void_result.cc,6,all,crux_frontend,retain nested generic result diagnostics and deprecation context
+src/checker.cpp,src/sema/passes/deprecation_scope.h,sema,src/sema/passes/deprecation_scope.h,6,all,,retain nested generic result diagnostics and deprecation context

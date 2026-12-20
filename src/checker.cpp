@@ -97,6 +97,7 @@
 #include "sema/passes/body_signatures.h"
 #include "sema/passes/declare.h"
 #include "sema/passes/declaration_recovery.h"
+#include "sema/passes/deprecation_scope.h"
 #include "sema/passes/error_wraps.h"
 #include "sema/passes/layouts.h"
 #include "sema/passes/marker_declarations.h"
@@ -113,6 +114,7 @@
 #include "sema/types/facts.h"
 #include "sema/types/nominal_layout.h"
 #include "sema/types/result_positions.h"
+#include "sema/types/void_result.h"
 #include "sema/surface/dependencies.h"
 #include "source/package_spelling.h"
 #include "source/shipped_std.h"
@@ -297,39 +299,6 @@ Constant* find_constant(Module& module, const std::string& name) {
     return found == module.constant_index->end() ? nullptr : &module.constants[found->second];
 }
 namespace {
-thread_local int deprecated_suppress_depth = 0;
-thread_local const void* deprecated_self_owner = nullptr;
-
-struct DeprecatedSuppressGuard {
-    bool active;
-    explicit DeprecatedSuppressGuard(bool enable = true) noexcept : active(enable) {
-        if (active) {
-            ++deprecated_suppress_depth;
-        }
-    }
-    DeprecatedSuppressGuard(const DeprecatedSuppressGuard&) = delete;
-    DeprecatedSuppressGuard& operator=(const DeprecatedSuppressGuard&) = delete;
-    ~DeprecatedSuppressGuard() {
-        if (active) {
-            --deprecated_suppress_depth;
-        }
-    }
-};
-
-struct DeprecatedOwnerGuard {
-    const void* prev;
-    explicit DeprecatedOwnerGuard(const void* owner) noexcept : prev(deprecated_self_owner) {
-        if (owner) {
-            deprecated_self_owner = owner;
-        }
-    }
-    DeprecatedOwnerGuard(const DeprecatedOwnerGuard&) = delete;
-    DeprecatedOwnerGuard& operator=(const DeprecatedOwnerGuard&) = delete;
-    ~DeprecatedOwnerGuard() {
-        deprecated_self_owner = prev;
-    }
-};
-
 std::optional<annotations::DeprecationInfo>
 find_deprecation(const std::vector<BuiltinAnnotation>& annotations) {
     for (const auto& a : annotations) {
@@ -508,11 +477,11 @@ bool is_w0937_suppressed(const Source& source, Span span) {
 void emit_deprecation_warning(const Program& program, const Unit& unit, Source& src, Span span,
                               std::string_view item_name, const annotations::DeprecationInfo& info,
                               const void* decl_ptr = nullptr) {
-    if (deprecated_suppress_depth > 0 || program.navigating || unit.shipped_std ||
+    if (DeprecatedSuppressGuard::Suppressed() || program.navigating || unit.shipped_std ||
         unit.snapshot_hydrated) {
         return;
     }
-    if (decl_ptr && decl_ptr == deprecated_self_owner) {
+    if (decl_ptr && decl_ptr == DeprecatedOwnerGuard::Owner()) {
         return;
     }
     if (span.start >= span.end || span.end > src.text.size()) {
@@ -2292,73 +2261,6 @@ const GenericParam* const_parameter(const Program& program, std::string_view nam
 // Set when a fold reached a template's own const parameter (placeholder 1): arithmetic over it
 // is checked per instance, not on the template (`u8[N - 2]` is valid for N >= 2).
 thread_local bool fold_placeholder = false;
-// A generic result can require storage several fields into another unit's template.
-// Keep the caller available only while substituting that result. A bare void result,
-// including a scope body that returns nothing, needs no such storage.
-struct VoidResultUse {
-    static inline thread_local const VoidResultUse* current = nullptr;
-    const Program& program;
-    Source& caller;
-    Span use;
-    const GenericParam* callback;
-    const Source* declaration;
-    const VoidResultUse* previous;
-
-    VoidResultUse(const Program& p, Source& source, Span span, const GenericParam* param,
-                  const Source* owner)
-        : program(p), caller(source), use(span), callback(param), declaration(owner),
-          previous(std::exchange(current, this)) {}
-    VoidResultUse(const VoidResultUse&) = delete;
-    VoidResultUse& operator=(const VoidResultUse&) = delete;
-    ~VoidResultUse() {
-        current = previous;
-    }
-
-    static const char* explanation(ValueRequirement::Kind kind) {
-        switch (kind) {
-        case ValueRequirement::Field:
-            return "struct fields cannot have type void";
-        case ValueRequirement::TypeArgument:
-            return "a type argument must be a value type";
-        case ValueRequirement::FunctionParameter:
-            return "a function pointer parameter must be a value type";
-        case ValueRequirement::TupleElement:
-            return "tuple elements must be value types";
-        case ValueRequirement::ResultError:
-            return "a result requires a non-void error type";
-        case ValueRequirement::ArrayElement:
-            return "array elements must be value types";
-        case ValueRequirement::OptionalPayload:
-            return "optional payload must be a value type";
-        case ValueRequirement::ReferencePayload:
-            return "reference payload must be a value type";
-        case ValueRequirement::OwnerPayload:
-            return "owning pointers require a value payload";
-        }
-        return "a value type is required";
-    }
-
-    [[noreturn]] static void fail(const Program& p, Source& source, Span span,
-                                  ValueRequirement::Kind kind) {
-        std::string reason = explanation(kind);
-        const auto* site = current;
-        if (!site || &site->program != &p) {
-            source.fail("E0102", std::move(reason), span);
-        }
-        const std::string message =
-            site->callback ? "this callback returns `void`. Return a value so the call can store "
-                             "its result"
-                           : "this call requires a value type for its result, but received `void`";
-        Diagnostic diagnostic{"E0102", message, site->use, site->caller.locate(site->use)};
-        if (site->callback && site->declaration) {
-            diagnostic.related.push_back(
-                {site->declaration->locate(site->callback->span), "callable bound declared here"});
-        }
-        diagnostic.related.push_back({source.locate(span), std::move(reason)});
-        site->caller.fail(std::move(diagnostic));
-    }
-};
-
 // Top-level fold entries clear the flag and restore it on exit, so a fold that reaches a bare
 // const-parameter leaf (no Unary / Binary around it) never leaks the flag into a later fold.
 struct PlaceholderScope {
@@ -4213,7 +4115,7 @@ Type instantiate_type(Program& program, Unit& unit, const Type& type, Span span,
                        ? written[i].type
                        : resolve_type(program, unit, written[i].type, written[i].span, locals);
         if (arg.name == "void") {
-            VoidResultUse::fail(program, ActiveUnitSource(unit), written[i].span,
+            VoidResultUse::Fail(program, ActiveUnitSource(unit), written[i].span,
                                 ValueRequirement::TypeArgument);
         }
         if (!param.ref && !param.owned_bound && !param.fn_signature && stores_borrow(arg)) {
@@ -5327,7 +5229,7 @@ Type InstantiateType(Program& program, const Structure* structure, const Enumera
                     // be void, but storing it in an ordinary struct field would emit a
                     // store with no operand. Enum payloads such as Poll<void> are separate.
                     if (resolved.name == "void") {
-                        VoidResultUse::fail(program, *structure->generic_unit->source, field.span,
+                        VoidResultUse::Fail(program, *structure->generic_unit->source, field.span,
                                             ValueRequirement::Field);
                     }
                     instance.fields.push_back({field.name, std::move(resolved), field.span,
@@ -5586,7 +5488,7 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
         for (const auto& param : *type.params) {
             auto resolved = resolve_type(program, unit, param, span, locals);
             if (resolved.name == "void") {
-                VoidResultUse::fail(program, ActiveUnitSource(unit), span,
+                VoidResultUse::Fail(program, ActiveUnitSource(unit), span,
                                     ValueRequirement::FunctionParameter);
             }
             params.push_back(std::move(resolved));
@@ -5687,7 +5589,7 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
             for (const auto& elem : *type.params) {
                 auto part = resolve_type(program, unit, elem, span, locals);
                 if (part.name == "void") {
-                    VoidResultUse::fail(program, ActiveUnitSource(unit), span,
+                    VoidResultUse::Fail(program, ActiveUnitSource(unit), span,
                                         ValueRequirement::TupleElement);
                 }
                 resolved.push_back(std::move(part));
@@ -5699,7 +5601,7 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
         auto value = resolve_type(program, unit, *type.element, span, locals);
         auto error = resolve_type(program, unit, *type.error, span, locals);
         if (error.name == "void") {
-            VoidResultUse::fail(program, ActiveUnitSource(unit), span,
+            VoidResultUse::Fail(program, ActiveUnitSource(unit), span,
                                 ValueRequirement::ResultError);
         }
         auto result = Type::result(std::move(value), std::move(error));
@@ -5708,7 +5610,7 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
     if (type.form == Type::Array) {
         auto element = resolve_type(program, unit, *type.element, span, locals);
         if (element.name == "void") {
-            VoidResultUse::fail(program, ActiveUnitSource(unit), span,
+            VoidResultUse::Fail(program, ActiveUnitSource(unit), span,
                                 ValueRequirement::ArrayElement);
         }
         // PF1.b (D1036): arrays and slices of borrowed elements (`StringView[N]`,
@@ -5726,7 +5628,7 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
     if (type.form == Type::Optional) {
         auto element = resolve_type(program, unit, *type.element, span, locals);
         if (element.name == "void") {
-            VoidResultUse::fail(program, ActiveUnitSource(unit), span,
+            VoidResultUse::Fail(program, ActiveUnitSource(unit), span,
                                 ValueRequirement::OptionalPayload);
         }
         return Type::compose(Type::Optional, std::move(element));
@@ -5779,7 +5681,7 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
         }
         auto element = resolve_type(program, unit, *type.element, span, locals);
         if (element.name == "void") {
-            VoidResultUse::fail(program, ActiveUnitSource(unit), span,
+            VoidResultUse::Fail(program, ActiveUnitSource(unit), span,
                                 ValueRequirement::ReferencePayload);
         }
         // R4b b7 (D745) + DF.3b slice 3 (D765, spec 6): a reference to any borrow-carrying
@@ -5814,7 +5716,7 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
                                    "Store an owned value and borrow it locally when needed.");
         }
         if (element.name == "void") {
-            VoidResultUse::fail(program, ActiveUnitSource(unit), span,
+            VoidResultUse::Fail(program, ActiveUnitSource(unit), span,
                                 ValueRequirement::OwnerPayload);
         }
         return Type::compose(Type::Owner, std::move(element));
@@ -26989,7 +26891,7 @@ class Checker {
                         const VoidResultUse context(program, s, callback ? callback->use : site.use,
                                                     callback ? callback->bound : nullptr,
                                                     site.declaration);
-                        VoidResultUse::fail(program, *req->unit->source, req->span, req->kind);
+                        VoidResultUse::Fail(program, *req->unit->source, req->span, req->kind);
                     }
                 }
             });
