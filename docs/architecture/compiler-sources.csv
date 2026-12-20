@@ -401,3 +401,5 @@ src/project_main.cpp,src/cli/fix_command.cc,cli,src/cli/fix_command.cc,5,all,,ex
 src/project_main.cpp,src/cli/fix_command.h,cli,src/cli/fix_command.h,5,all,,extract fix command
 src/checker.cpp,src/sema/surface/describe.h,sema,src/sema/surface/describe.h,6,all,,extract interface surface
 src/checker.cpp,src/sema/surface/describe.cc,sema,src/sema/surface/describe.cc,6,all,crux_frontend,extract interface surface
+src/checker.cpp,src/sema/surface/dependencies.h,sema,src/sema/surface/dependencies.h,6,all,,extract interface surface
+src/checker.cpp,src/sema/surface/dependencies.cc,sema,src/sema/surface/dependencies.cc,6,all,crux_frontend,extract interface surface
