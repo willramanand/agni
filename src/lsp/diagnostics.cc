@@ -42,7 +42,7 @@ const std::string* Server::UnitText(const Analysis& analysis,
   }
   return nullptr;
 }
-Json Server::Location(const Analysis& analysis, const Location& where,
+Json Server::LocationJson(const Analysis& analysis, const Location& where,
                       LocationLines* indices) const {
   Json range;
   if (const auto* text = UnitText(analysis, where.file)) {
@@ -186,14 +186,14 @@ Json Server::Diagnostics(const Analysis& analysis) const {
         message.insert(0, prefix);
       }
       related.Push(Json::Object()
-                       .Set("location", Location(analysis, where, &indices))
+                       .Set("location", LocationJson(analysis, where, &indices))
                        .Set("message", Json::String(summary)));
     }
     for_each_related(
         diagnostic, origin_locations_,
         [&](const Location& at, const std::string& note) {
           related.Push(Json::Object()
-                           .Set("location", Location(analysis, at, &indices))
+                           .Set("location", LocationJson(analysis, at, &indices))
                            .Set("message", Json::String(user_text(note))));
         });
     item.Set("severity", Json::Number(1))
@@ -283,7 +283,7 @@ Json Server::Diagnostics(const Analysis& analysis) const {
                        "file "
                        "out")));
     } else if (UnderFolders(path, folders_)) {
-      if (const auto bad = ModulePath(source.text, path).mismatch) {
+      if (const auto bad = ResolveModulePath(source.text, path).mismatch) {
         diagnostics.Push(
             Json::Object()
                 .Set("range", lines.Range(*bad, utf8_))

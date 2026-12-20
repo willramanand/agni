@@ -5,7 +5,7 @@
 
 #ifdef _WIN32
 #include <fcntl.h>
-#include <io.h>
+#include <io.h>  // IWYU pragma: keep
 #include <stdio.h>
 #endif
 

@@ -596,7 +596,7 @@ class Collector {
   }
 
  public:
-  bool call_snippets =
+  bool call_snippets_ =
       false;  // the text after the cursor does not already open a call
   Collector(const Program& analyzed, bool snippet_support)
       : program_(analyzed),
@@ -629,12 +629,12 @@ class Collector {
       Add(Entry(local.name, kVariableItem, kLocals, local.detail));
     }
   }
-  void Function(const Unit& owner, const Function& function,
+  void AddFunction(const Unit& owner, const Function& function,
                 const std::string& label, bool receiver) {
     const bool method = function.name.find('.') != std::string::npos;
     AddDescribed(label, method ? kMethodItem : kFunctionItem, kItems, owner,
                   describe(owner, function),
-                  snippets_ && call_snippets
+                  snippets_ && call_snippets_
                       ? CallSnippet(function, label, receiver)
                       : std::string{});
   }
@@ -646,7 +646,7 @@ class Collector {
         if (item.name.find('.') == std::string::npos &&
             item.destructor_target.empty() && !item.test &&
             Visible(owner, item.public_symbol)) {
-          Function(owner, item, item.name, false);
+          AddFunction(owner, item, item.name, false);
         }
       }
       for (const auto& item : module.constants) {
@@ -711,7 +711,7 @@ class Collector {
         case Kind::Function:
           if (values) {
             if (const auto* item = FunctionNamed(module, symbol.name)) {
-              Function(owner, *item, name, false);
+              AddFunction(owner, *item, name, false);
             }
           }
           break;
@@ -791,13 +791,13 @@ class Collector {
            kItems,
            "fn len(): usize",
            {},
-           snippets_ && call_snippets ? "len()$0" : ""});
+           snippets_ && call_snippets_ ? "len()$0" : ""});
       Add({"enumerate",
            kMethodItem,
            kItems,
            "fn enumerate() (for-in head)",
            {},
-           snippets_ && call_snippets ? "enumerate()$0" : ""});
+           snippets_ && call_snippets_ ? "enumerate()$0" : ""});
     }  // L1 (D-C205): no `slice` method; `xs[a..b]` slices
     if (!static_only) {
       SealedMembers(key, array);
@@ -821,21 +821,21 @@ class Collector {
                    kItems,
                    "fn from_raw(raw: " + repr + "): " + ename + '?',
                    {},
-                   snippets_ && call_snippets ? "from_raw($1)$0" : ""});
+                   snippets_ && call_snippets_ ? "from_raw($1)$0" : ""});
             } else {
               Add({"raw",
                    kMethodItem,
                    kItems,
                    "fn raw(): " + repr,
                    {},
-                   snippets_ && call_snippets ? "raw()$0" : ""});
+                   snippets_ && call_snippets_ ? "raw()$0" : ""});
             }
           }
           const auto prefix = enumeration.name + '.';
           for (const auto& item : owner->module.functions) {
             if (item.name.starts_with(prefix) && item.receiver != static_only &&
                 Visible(*owner, item.public_symbol)) {
-              Function(*owner, item, item.name.substr(prefix.size()),
+              AddFunction(*owner, item, item.name.substr(prefix.size()),
                        item.receiver);
             }
           }
@@ -874,13 +874,13 @@ class Collector {
            kItems,
            "fn enumerate() (for-in head)",
            {},
-           snippets_ && call_snippets ? "enumerate()$0" : ""});
+           snippets_ && call_snippets_ ? "enumerate()$0" : ""});
     }
     const auto prefix = structure.name + '.';
     for (const auto& item : owner->module.functions) {
       if (item.name.starts_with(prefix) && item.receiver != static_only &&
           Visible(*owner, item.public_symbol)) {
-        Function(*owner, item, item.name.substr(prefix.size()), item.receiver);
+        AddFunction(*owner, item, item.name.substr(prefix.size()), item.receiver);
       }
     }
     if (!static_only &&
@@ -946,7 +946,7 @@ class Collector {
           continue;
         }
         if (const auto* owner = UnitHolding(*f)) {
-          Function(*owner, *f, name, true);
+          AddFunction(*owner, *f, name, true);
           break;
         }
       }
@@ -1018,7 +1018,7 @@ bool StartsWithFolded(const std::string& label, const std::string& prefix) {
 // statement) and `fn S.|` (a method of a local type: its unmet requirements
 // first, then its methods).
 enum class ConformanceSlot { kNone, kInterface, kMethod };
-ConformanceSlot ConformanceSlot(const std::string& text, size_t start,
+ConformanceSlot FindConformanceSlot(const std::string& text, size_t start,
                                  std::string* owner) {
   const auto [word, at] = WordBefore(text, start);
   if (word == "impl") {
@@ -1579,7 +1579,7 @@ Json Server::Completion(Document& document, const Json& params) {
   // the checker skips).
   std::string slot_owner;
   if (const auto slot = lexical.open.empty()
-                            ? ConformanceSlot(text, start, &slot_owner)
+                            ? FindConformanceSlot(text, start, &slot_owner)
                             : ConformanceSlot::kNone;
       slot != ConformanceSlot::kNone) {
     auto* base = Current(document);
@@ -1677,7 +1677,7 @@ Json Server::Completion(Document& document, const Json& params) {
         return;
       }
     }
-    const auto place = ImportInsertion(text, imports);
+    const auto place = FindImportInsertion(text, imports);
     // Modules the document already imports whole -> the name each one binds
     // (its alias, else its last path segment): a symbol there is offered
     // qualified, no import edit.
@@ -1689,7 +1689,7 @@ Json Server::Completion(Document& document, const Json& params) {
       return std::any_of(
           index->symbols.begin(), index->symbols.end(), [&](const auto& s) {
             return s.name == name &&
-                   import_module_path(s.module, s.package_entry) == owner;
+                   ImportModulePath(s.module, s.package_entry) == owner;
           });
     };
     for (const auto& [path, where] : imports) {
@@ -1781,7 +1781,7 @@ Json Server::Completion(Document& document, const Json& params) {
   if (analyzed && analyzed->program && !analyzed->program->units.empty() &&
       analyzed->program->structures) {
     Collector collect(*analyzed->program, snippets_);
-    collect.call_snippets = after >= text.size() || text[after] != '(';
+    collect.call_snippets_ = after >= text.size() || text[after] != '(';
     const auto& probe = analyzed->index.probe;
     switch (probe.kind) {
       case CompletionProbe::None:

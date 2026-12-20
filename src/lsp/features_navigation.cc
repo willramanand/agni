@@ -77,7 +77,7 @@ struct OwnerWord {
   std::string owner;
   bool self = false;
 };
-std::optional<OwnerWord> OwnerWord(const Analysis& analysis, size_t offset);
+std::optional<OwnerWord> FindOwnerWord(const Analysis& analysis, size_t offset);
 std::string OwnerWordNote(const OwnerWord& word, const std::string& params);
 std::optional<std::pair<Span, std::string>> UserAnnotationSite(
     const Analysis& analysis, size_t offset, bool full_span) {
@@ -183,7 +183,7 @@ std::optional<SymbolReference> Server::ResolveAt(Analysis& analysis,
       return found;
     }
   }
-  const auto word = OwnerWord(analysis, offset);
+  const auto word = FindOwnerWord(analysis, offset);
   if (!word) {
     return {};
   }
@@ -198,7 +198,7 @@ namespace {
 // c-raw-mem-ed4: `Self` inside a method (D482) and the target of `drop fn
 // Holder(..)` (D480) name the owning struct / enum; the checker records no link
 // for either spelling.
-std::optional<OwnerWord> OwnerWord(const Analysis& analysis, size_t offset) {
+std::optional<OwnerWord> FindOwnerWord(const Analysis& analysis, size_t offset) {
   if (!analysis.program || analysis.program->units.empty()) {
     return std::nullopt;
   }
@@ -1479,7 +1479,7 @@ namespace {
 struct InstanceHover {
   std::string text, facts;
 };
-std::optional<InstanceHover> InstanceHover(const Analysis& analysis,
+std::optional<InstanceHover> DescribeInstance(const Analysis& analysis,
                                             size_t offset,
                                             const SymbolReference& found) {
   if ((found.kind != SymbolReference::Structure &&
@@ -1898,7 +1898,7 @@ std::string InterfaceSummary(const Interface& interface) {
   }
   return needs.empty() ? text : text + "\n\nRequires " + needs + ".";
 }
-std::optional<ConformanceSite> ConformanceSite(const Analysis& analysis,
+std::optional<ConformanceSite> FindConformanceSite(const Analysis& analysis,
                                                 size_t offset) {
   if (!analysis.program || analysis.program->units.empty()) {
     return std::nullopt;
@@ -2344,7 +2344,7 @@ Json Server::Hover(Document& document, const Json& params) {
     // for the target.
     Span at;
     std::string note;
-    if (const auto conformed = ConformanceSite(*analysis, *offset);
+    if (const auto conformed = FindConformanceSite(*analysis, *offset);
         conformed) {
       // IS1 C3: list item / statement interface, `type T.Name`, requirement
       // name.
@@ -2440,7 +2440,7 @@ Json Server::Hover(Document& document, const Json& params) {
   }
   // `Pair<u8, u64>` (c5): the instance's text in the code block, its layout
   // first.
-  if (const auto instance = InstanceHover(*analysis, *offset, *found)) {
+  if (const auto instance = DescribeInstance(*analysis, *offset, *found)) {
     const auto name = instance->text.substr(0, instance->text.find('<'));
     if (detail.ends_with(name)) {
       detail += instance->text.substr(name.size());
@@ -2452,7 +2452,7 @@ Json Server::Hover(Document& document, const Json& params) {
   }
   // c-raw-mem-ed4: `Self` (D482) / `drop fn Holder` (D480): what the owner word
   // stands for.
-  if (const auto word = OwnerWord(*analysis, *offset);
+  if (const auto word = FindOwnerWord(*analysis, *offset);
       word && found->span.start == word->span.start &&
       (found->kind == SymbolReference::Structure ||
        found->kind == SymbolReference::Enumeration)) {
@@ -2689,7 +2689,7 @@ std::vector<Location> Server::RequirementSites(
     methods.insert(methods.begin(), std::move(self));
     return methods;
   }
-  if (auto site = ConformanceSite(analysis, offset);
+  if (auto site = FindConformanceSite(analysis, offset);
       site && site->requirement) {
     return std::move(site->targets);
   }
@@ -2714,16 +2714,16 @@ Json Server::Definition(Document& document, const Json& params) {
     // IS1 C3: a list item / statement interface -> the interface; `type T.Name`
     // -> the interface's `type Name;`; a requirement name -> itself + every
     // method meeting it.
-    if (const auto conformed = ConformanceSite(*analysis, *offset)) {
+    if (const auto conformed = FindConformanceSite(*analysis, *offset)) {
       if (conformed->targets.empty()) {
         return {};
       }
       if (conformed->targets.size() == 1) {
-        return Location(*analysis, conformed->targets.front());
+        return LocationJson(*analysis, conformed->targets.front());
       }
       auto all = Json::Array();
       for (const auto& where : conformed->targets) {
-        all.Push(Location(*analysis, where));
+        all.Push(LocationJson(*analysis, where));
       }
       return all;
     }
@@ -2747,7 +2747,7 @@ Json Server::Definition(Document& document, const Json& params) {
         where.file = bound.file;
         where.bytes = bound.type->span;
       }
-      return Location(*analysis, where);
+      return LocationJson(*analysis, where);
     }
     return {};
   }
@@ -2762,11 +2762,11 @@ Json Server::Definition(Document& document, const Json& params) {
   // (D-C98).
   const auto impls = InterfaceImplMethods(analysis->program, *found);
   if (impls.empty()) {
-    return Location(*analysis, where);
+    return LocationJson(*analysis, where);
   }
-  auto all = Json::Array().Push(Location(*analysis, where));
+  auto all = Json::Array().Push(LocationJson(*analysis, where));
   for (const auto& impl : impls) {
-    all.Push(Location(*analysis, impl));
+    all.Push(LocationJson(*analysis, impl));
   }
   return all;
 }
@@ -2832,7 +2832,7 @@ Json Server::TypeDefinition(Document& document, const Json& params) {
       found->kind == SymbolReference::Alias) {
     where.file = found->target;
     where.bytes = found->declaration;
-    return found->target.empty() ? Json() : Location(*analysis, where);
+    return found->target.empty() ? Json() : LocationJson(*analysis, where);
   }
   const auto type = DetailType(*found);
   auto& program = *analysis->program;
@@ -2878,7 +2878,7 @@ Json Server::TypeDefinition(Document& document, const Json& params) {
           type_reference && !type_reference->target.empty()) {
         where.file = type_reference->target;
         where.bytes = type_reference->declaration;
-        return Location(*analysis, where);
+        return LocationJson(*analysis, where);
       }
     }
   }

@@ -259,7 +259,7 @@ class Server {
     std::string name;
     bool alias = false;
   };
-  std::optional<RenameTarget> RenameTarget(Document& document,
+  std::optional<RenameTarget> FindRenameTarget(Document& document,
                                             const Json& params);
   bool Editable(const std::string& path_key_text) const;
   Json PrepareRename(Document& document, const Json& params);
@@ -272,7 +272,7 @@ class Server {
   const std::string* UnitText(const Analysis& analysis,
                                const std::string& file) const;
   using LocationLines = std::map<std::string, LineIndex>;
-  Json Location(const Analysis& analysis, const Location& where,
+  Json LocationJson(const Analysis& analysis, const Location& where,
                 LocationLines* indices = nullptr) const;
   Span ForeignAnchor(const Analysis& analysis, const std::string& file) const;
   Json Diagnostics(const Analysis& analysis) const;
@@ -405,7 +405,7 @@ std::vector<Span> GenericUses(const std::vector<Token>& tokens,
 // Where an added `import` line goes (code actions, auto-import completion;
 // D253): after the last import line, else after the `module` line, else at the
 // very top.
-ImportInsertion ImportInsertion(
+ImportInsertion FindImportInsertion(
     const std::string& text,
     const std::vector<std::pair<std::string, Span>>& imports);
 // The import path of a workspace module (its display name; another package's

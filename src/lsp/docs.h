@@ -25,17 +25,17 @@ class Docs {
   };
   std::map<const std::string*, std::vector<size_t>> starts_;
   std::map<std::pair<const std::string*, size_t>, Entry> found_;
-  const Entry& Entry(const std::string& text, Span declaration);
+  const Entry& LookupEntry(const std::string& text, Span declaration);
 
  public:
   // Editor Markdown (doc::editor_markdown) of the block directly above
   // `declaration`'s line.
   const std::string& operator()(const std::string& text, Span declaration) {
-    return Entry(text, declaration).markdown;
+    return LookupEntry(text, declaration).markdown;
   }
   // The parsed block (body + tags), e.g. for a parameter's `@param` text.
   const doc::DocComment& Comment(const std::string& text, Span declaration) {
-    return Entry(text, declaration).comment;
+    return LookupEntry(text, declaration).comment;
   }
 };
 }  // namespace crux::lsp

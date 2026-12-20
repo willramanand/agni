@@ -152,7 +152,7 @@ bool Server::Editable(const std::string& key) const {
 }
 // The declaration (or alias binding) under the cursor, or `failure` set with
 // why not.
-std::optional<Server::RenameTarget> Server::RenameTarget(Document& document,
+std::optional<Server::RenameTarget> Server::FindRenameTarget(Document& document,
                                                           const Json& params) {
   const auto refuse = [&](std::string why) -> std::optional<RenameTarget> {
     failure_.emplace(kRequestFailed, "cannot rename: " + std::move(why));
@@ -219,7 +219,7 @@ Json Server::PrepareRename(Document& document, const Json& params) {
           ProjectRequest(document, params, NavigationKind::kPrepareRename)) {
     return std::move(*ui);
   }
-  const auto renamed = RenameTarget(document, params);
+  const auto renamed = FindRenameTarget(document, params);
   if (!renamed) {
     return {};
   }
@@ -249,7 +249,7 @@ Json Server::Rename(Document& document, const Json& params) {
   if (auto ui = ProjectRequest(document, params, NavigationKind::kRename)) {
     return std::move(*ui);
   }
-  const auto renamed = RenameTarget(document, params);
+  const auto renamed = FindRenameTarget(document, params);
   if (!renamed) {
     return {};
   }

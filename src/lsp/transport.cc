@@ -2,7 +2,7 @@
 #include "lsp/transport.h"
 
 #ifdef _WIN32
-#include <io.h>
+#include <io.h>  // IWYU pragma: keep
 #else
 #include <unistd.h>
 #endif

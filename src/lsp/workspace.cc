@@ -51,7 +51,7 @@ bool Under(const fs::path& child, const fs::path& parent) {
   return true;
 }
 }  // namespace
-ModulePath ModulePath(const std::string& text, const fs::path& file) {
+ModulePath ResolveModulePath(const std::string& text, const fs::path& file) {
   ModulePath out{
       KeywordPath(text, {0, text.size()}, "module"), file.parent_path(), {}};
   // module a::b in <root>/a/b.agni: the root is two levels up, and the path
@@ -268,7 +268,7 @@ class Builder {
       }
       text = std::move(read.text);
     }
-    auto [names, root, mismatch] = ModulePath(text, file);
+    auto [names, root, mismatch] = ResolveModulePath(text, file);
     if (names.empty()) {
       index_->notes.push_back(file.string() + ": no module declaration");
       return;

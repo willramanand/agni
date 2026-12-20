@@ -72,7 +72,7 @@ struct StallSpec {
   long millis = 0;
   long poll = 0;  // 0: at the start
 };
-std::optional<StallSpec> StallSpec(const fs::path& path, bool probing) {
+std::optional<StallSpec> ReadStallSpec(const fs::path& path, bool probing) {
   static const std::string kAnalysis =
       EnvironmentValue("AGNI_INTERNAL_ANALYSIS_STALL").value_or(std::string());
   static const std::string kProbe =
@@ -105,7 +105,7 @@ void HoldFor(long millis) {
 // The plan of `graph` with `owner` as the entry package whose entry is `entry`.
 }  // namespace
 void StallForTests(const fs::path& path, bool probing) {
-  if (const auto spec = StallSpec(path, probing); spec && spec->poll == 0) {
+  if (const auto spec = ReadStallSpec(path, probing); spec && spec->poll == 0) {
     HoldFor(spec->millis);
   }
 }
@@ -114,7 +114,7 @@ namespace {
 // above).
 std::function<void()> RecheckHold(const fs::path& path, bool probing) {
   static std::atomic<bool> used{false}, probe_used{false};
-  const auto spec = StallSpec(path, probing);
+  const auto spec = ReadStallSpec(path, probing);
   if (!spec || spec->poll == 0 ||
       (probing ? probe_used : used).exchange(true)) {
     return nullptr;
@@ -131,8 +131,8 @@ int64_t AnalysisHolds() { return holds_begun.load(std::memory_order_relaxed); }
 namespace {
 std::vector<std::string> OverlayKeys(const Overlays& overlays) {
   std::vector<std::string> keys;
-  keys.reserve(overlays.texts.size());
-  for (const auto& [key, text] : overlays.texts) {
+  keys.reserve(overlays.texts_.size());
+  for (const auto& [key, text] : overlays.texts_) {
     (void)text;
     keys.push_back(key);
   }
@@ -621,7 +621,7 @@ void Server::Refuse(Document& document, const std::string& reason) {
 void Server::CollectOverlays(Overlays& result) const {
   static const auto kWithheld = std::make_shared<const std::string>();
   for (const auto& [key, document] : documents_) {
-    result.texts.emplace(
+    result.texts_.emplace(
         key, document.refused.empty() ? document.SharedText() : kWithheld);
   }
 }

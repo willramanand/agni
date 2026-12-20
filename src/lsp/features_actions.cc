@@ -659,7 +659,7 @@ std::optional<std::string> ImportModulePath(const std::string& module,
   }
   return path;
 }
-ImportInsertion ImportInsertion(
+ImportInsertion FindImportInsertion(
     const std::string& text,
     const std::vector<std::pair<std::string, Span>>& imports) {
   size_t last = 0;
@@ -889,7 +889,7 @@ Json Server::CodeActions(Document& document, const Json& params) {
         continue;
       }
       std::set<std::string> paths;
-      const auto place = ImportInsertion(text, analysis->imports);
+      const auto place = FindImportInsertion(text, analysis->imports);
       if (place.top || place.at > span.start) {
         continue;
       }
@@ -1106,7 +1106,7 @@ Json Server::CodeActions(Document& document, const Json& params) {
           paths.insert(*path);
         }
       }
-      const auto place = ImportInsertion(text, analysis->imports);
+      const auto place = FindImportInsertion(text, analysis->imports);
       for (const auto& path : paths) {
         action("Import " + path, source.path, text,
                {{Span{place.at, place.at}, place.line("import " + path + ';')}},

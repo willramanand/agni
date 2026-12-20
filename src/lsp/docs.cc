@@ -17,7 +17,7 @@ namespace {
 // never a wrong block).
 constexpr size_t kMaxAnnotationLines = 64;
 }  // namespace
-const Docs::Entry& Docs::Entry(const std::string& text, Span declaration) {
+const Docs::Entry& Docs::LookupEntry(const std::string& text, Span declaration) {
   auto [lines, fresh] = starts_.try_emplace(&text);
   auto& begin = lines->second;
   if (fresh) {

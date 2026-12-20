@@ -20,10 +20,10 @@ namespace crux::lsp {
 // themselves.
 class Overlays final : public SourceProvider {
  public:
-  std::map<std::string, std::shared_ptr<const std::string>> texts;
+  std::map<std::string, std::shared_ptr<const std::string>> texts_;
   const std::string* text(const fs::path& path) const override {
-    auto found = texts.find(PathKey(path));
-    return found == texts.end() ? nullptr : found->second.get();
+    auto found = texts_.find(PathKey(path));
+    return found == texts_.end() ? nullptr : found->second.get();
   }
 };
 struct HintIndex;  // features_hints.cpp
@@ -157,15 +157,15 @@ struct Document {
   // Immutable copy of `text` handed to analyses; dropped on every text change
   // and made again on first use.
   const std::shared_ptr<const std::string>& SharedText() const {
-    if (!snapshot_) {
-      snapshot_ = std::make_shared<const std::string>(text);
+    if (!text_snapshot) {
+      text_snapshot = std::make_shared<const std::string>(text);
     }
-    return snapshot_;
+    return text_snapshot;
   }
-  void TextChanged() { snapshot_.reset(); }
+  void TextChanged() { text_snapshot.reset(); }
 
  private:
-  mutable std::shared_ptr<const std::string> snapshot_;
+  mutable std::shared_ptr<const std::string> text_snapshot;
 };
 // Cancellable test hold at the start of an analysis or probe of `path`.
 void StallForTests(const fs::path& path, bool probing = false);

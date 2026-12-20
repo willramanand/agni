@@ -97,7 +97,7 @@ struct ModulePath {
   fs::path root;
   std::optional<Span> mismatch;
 };
-ModulePath ModulePath(const std::string& text, const fs::path& file);
+ModulePath ResolveModulePath(const std::string& text, const fs::path& file);
 // True when `file` lies under one of `folders` (all normalized).
 bool UnderFolders(const fs::path& file, const std::vector<fs::path>& folders);
 // Runs on the analysis worker: stops with AnalysisCancelled when the thread's
