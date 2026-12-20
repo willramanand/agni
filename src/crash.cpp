@@ -1,6 +1,6 @@
 #include "crash.hpp"
 
-#include "progress.hpp"
+#include "platform/fault_line.h"
 
 #include <atomic>
 #include <csignal>
@@ -117,7 +117,7 @@ void claim_report() {
 void write_crash() {
     claim_report();
     // The report starts on a clean line, not after a half-drawn progress line.
-    progress::clear_after_fault();
+    ClearFaultLine();
     if (const auto* envelope = active.load()) {
         write_all(envelope->fd, envelope->crash.data(), envelope->crash.size());
     } else {
@@ -313,7 +313,7 @@ void crash_fatal_error(const char* reason) noexcept {
     // run out of memory: nothing here allocates; the envelope was formatted before the guard.
     // A fault already reporting on another thread wins (this thread parks).
     claim_report();
-    progress::clear_after_fault();
+    ClearFaultLine();
     const auto* envelope = active.load();
     int fd = envelope ? envelope->fd : 2;
     if (envelope) {

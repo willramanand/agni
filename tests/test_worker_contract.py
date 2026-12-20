@@ -11,6 +11,7 @@ def main(executable):
     for mode, code, message in [
             ("nested", 0, b""),
             ("fallback", 0, b""),
+            ("line", 0, b"\r" + b" " * 130 + b"\r"),
             ("worker", 70, b"guarded worker\n"),
             ("guarded", 1, b'reason="a\\nb"\n'),
             ("restored", 1, b"agni: LLVM fatal error: a?b\n")]:

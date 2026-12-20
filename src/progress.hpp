@@ -127,9 +127,6 @@ class Hold {
   private:
     bool active_;
 };
-// Crash handlers (crash.cpp): blanks the terminal line before the report and stops every later
-// draw. Async-signal safe: atomics and WriteFile / write only; no lock, no allocation.
-void clear_after_fault() noexcept;
 // Test-only (AGNI_INTERNAL_PROGRESS_CONSOLE=stderr): draws the line at every stage start too,
 // not only on the ticker, so a short build shows it.
 void draw_at_begin(bool on);

@@ -48,7 +48,6 @@ driver = "cache/products driver/exports driver/link analysis backend backend/llv
 # a specific dependency path and a removal condition. Never match by basename.
 [debt]
 "hash.cpp" = { "platform/environment.h" = "Move user configuration into cache setup", "platform/files.h" = "Separate persistent cache key storage from hashing" }
-"crash.cpp" = { "progress.hpp" = "Inject the reporting sink" }
 "lowering/ir.cpp" = { "lowering/backend.hpp" = "Separate shared IR contracts from the lowering context" }
 "syntax/parser.cc" = { "platform/environment.h" = "Pass parser options with the syntax request" }
 "modules.cpp" = { "daemon_cache.hpp" = "Inject source provider", "progress.hpp" = "Pass reporting sink", "stage_timer.hpp" = "Supply timing observer", "cache/snapshot/snapshot_store.h" = "Separate snapshot reuse from module resolution", "cache/snapshot/package_store.h" = "Separate snapshot reuse from module resolution", "cache/snapshot/format.h" = "Pass export hop limit from snapshot reuse", "cache/snapshot/references.h" = "Separate snapshot reuse from module resolution", "sema/check_program.h" = "Move semantic admission out of module discovery" }

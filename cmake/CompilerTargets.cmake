@@ -45,7 +45,7 @@ target_compile_options(agni_base PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 add_library(agni_platform STATIC src/platform/file_stat.cc
   src/platform/environment.cc src/platform/files.cc src/platform/file_lock.cc
   src/platform/subprocess.cc src/platform/process_capture.cc src/platform/process_tuning.cc src/platform/tool_state.cc src/platform/vendor_catalog.cc
-  src/platform/o1_pipeline.cc)
+  src/platform/fault_line.cc src/platform/o1_pipeline.cc)
 target_include_directories(agni_platform PUBLIC src)
 target_link_libraries(agni_platform PUBLIC Threads::Threads ${CMAKE_DL_LIBS})
 target_compile_options(agni_platform PRIVATE -Wall -Wextra -Wconversion -Wshadow)

@@ -6,6 +6,7 @@
 
 #include "codegen/pool.hpp"
 #include "crash.hpp"
+#include "platform/fault_line.h"
 #include "stack.hpp"
 
 namespace {
@@ -39,6 +40,12 @@ int main(int argc, char** argv) {
   const std::string_view mode = argv[1];
   if (mode == "nested" || mode == "fallback")
     return NestedTasks(mode == "fallback") ? 0 : 1;
+  if (mode == "line") {
+    crux::SetFaultLineWidth(130);
+    crux::ClearFaultLine();
+    crux::ClearFaultLine();
+    return crux::FaultReported() ? 0 : 1;
+  }
   crux::CrashEnvelope envelope;
   envelope.crash = "guarded worker\n";
   envelope.fatal_prefix = "reason=\"";
