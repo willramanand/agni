@@ -183,6 +183,10 @@ src/formatter.cpp,src/format/formatter.cc,format,src/format/formatter.cc,5,all,c
 src/formatter.hpp,src/format/formatter.h,format,src/format/formatter.h,5,all,,relocated
 src/formatter_config.cpp,src/format/formatter_config.cc,format,src/format/formatter_config.cc,5,all,crux_frontend,relocated
 src/git_source.cpp,src/git_source.cpp,package,src/package/git_source.cc,5,all,agni_package,relocate or retain
+src/git_source.cpp,src/package/git/Internal.hpp,package,src/package/git/Internal.hpp,5,all,,shared git subprocess cache scratch and validation declarations
+src/git_source.cpp,src/package/git/Process.cpp,package,src/package/git/Process.cpp,5,all,agni_package,clean git subprocess runner scratch cleanup cache open and tree checksum
+src/git_source.cpp,src/package/git/SemVer.cpp,package,src/package/git/SemVer.cpp,5,all,agni_package,SemVer parsing comparator matching and git tag selection
+src/git_source.cpp,src/package/git/Validation.cpp,package,src/package/git/Validation.cpp,5,all,agni_package,git URL SSH authority commit rev ref subdir and package name validation
 src/git_source.hpp,src/git_source.hpp,package,src/package/git_source.h,5,all,,relocate or retain
 src/import_insertion.hpp,src/import_insertion.hpp,analysis,src/analysis/import_insertion.h,6,all,,relocate or retain
 src/interner.cpp,src/base/interner.cc,base,src/base/interner.cc,2,all,crux-type-tests crux_frontend,relocate or retain

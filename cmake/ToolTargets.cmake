@@ -5,6 +5,9 @@ add_library(crux_tool STATIC src/c_source.cpp src/upgrade.cpp src/format/format_
 # editor navigation or code generation in its build closure.
 add_library(agni_package STATIC
   src/git_source.cpp
+  src/package/git/Process.cpp
+  src/package/git/SemVer.cpp
+  src/package/git/Validation.cpp
   src/registry_source.cpp
   src/package/registry/GzipCodec.cpp
   src/package/registry/HttpClient.cpp
