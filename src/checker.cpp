@@ -59,7 +59,7 @@
 #include "model/wide_constant.h"
 #include "owned_string.hpp"
 #include "platform/environment.h"
-#include "platform/file_stat.h"
+#include "source/source_origin.h"
 #include "progress.hpp"
 #include "protocol/json_string.h"
 #include "sema/associated_types.h"
@@ -34436,8 +34436,7 @@ UnitBodyRecheckOutcome recheck_non_root_bodies(Program& program,
         std::string old_iface;
         std::unique_ptr<Source> storage;
         Source* source = nullptr;
-        std::optional<FileStatMeta> read_stat;
-        std::optional<Unit::DiskStamp> disk_stamp;
+        SourceOrigin origin;
         std::vector<const Module*> implicit_import_uses;
         std::vector<Span> inactive_spans;
         std::vector<Span> import_spans, struct_spans, enum_spans, alias_spans, iface_spans,
@@ -34483,8 +34482,7 @@ UnitBodyRecheckOutcome recheck_non_root_bodies(Program& program,
         snap.old_iface = interface_text(unit.module);
         snap.storage = std::move(unit.storage);
         snap.source = unit.source;
-        snap.read_stat = unit.read_stat;
-        snap.disk_stamp = unit.disk_stamp;
+        snap.origin = unit.origin;
         snap.implicit_import_uses = unit.implicit_import_uses;
         snap.inactive_spans = std::move(unit.inactive_spans);
         snap.import_spans.reserve(unit.module.imports.size());
@@ -34587,8 +34585,7 @@ UnitBodyRecheckOutcome recheck_non_root_bodies(Program& program,
         }
         unit.storage = std::move(p.source);
         unit.source = unit.storage.get();
-        unit.read_stat = dirty_units[input].read_stat;
-        unit.disk_stamp.reset();
+        unit.origin = {std::nullopt, dirty_units[input].read_stat};
         unit.inactive_spans = std::move(p.inactive);
         snapshots.push_back(std::move(snap));
     }
@@ -34664,8 +34661,7 @@ UnitBodyRecheckOutcome recheck_non_root_bodies(Program& program,
             auto& unit = *program.units[snap.unit_index];
             unit.storage = std::move(snap.storage);
             unit.source = snap.source;
-            unit.read_stat = snap.read_stat;
-            unit.disk_stamp = snap.disk_stamp;
+            unit.origin = snap.origin;
             unit.implicit_import_uses = std::move(snap.implicit_import_uses);
             unit.inactive_spans = std::move(snap.inactive_spans);
             for (size_t i = 0; i < snap.import_spans.size(); ++i) {

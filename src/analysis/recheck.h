@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-#include "platform/file_stat.h"
+#include "base/file_metadata.h"
 
 namespace crux {
 

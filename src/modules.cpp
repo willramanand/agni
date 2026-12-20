@@ -24,6 +24,7 @@
 #include "modules/source_provider.h"
 #include "platform/environment.h"
 #include "platform/file_stat.h"
+#include "source/source_origin.h"
 #include "platform/files.h"
 #include "progress.hpp"
 #include "sema/check_program.h"
@@ -1368,9 +1369,9 @@ class Loader final {
               const fs::path& other = {}) {
         note(kind, path, std::string(result ? "1" : "0"), other);
     }
-    static std::optional<Unit::DiskStamp> disk_stamp(const fs::path& path) {
+    static std::optional<SourceOrigin::DiskStamp> disk_stamp(const fs::path& path) {
         std::error_code error;
-        Unit::DiskStamp stamp;
+        SourceOrigin::DiskStamp stamp;
         stamp.size = fs::file_size(path, error);
         if (!error) {
             stamp.time = fs::last_write_time(path, error);
@@ -1536,10 +1537,10 @@ class Loader final {
             loaded->storage->indexed_size = loaded->storage->text.size();
         }
         loaded->source = loaded->storage.get();
-        loaded->read_stat = hit ? hit->read_stat : cached.stat;
+        loaded->origin.read_stat = hit ? hit->read_stat : cached.stat;
         if (before && after && before->size == after->size && before->time == after->time &&
             after->size == loaded->source->text.size()) {
-            loaded->disk_stamp = after;
+            loaded->origin.disk_stamp = after;
         }
         dependency = program.units.size();
         program.units.push_back(std::move(loaded));

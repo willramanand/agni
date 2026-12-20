@@ -458,8 +458,8 @@ std::optional<std::string> serialize_snapshot_impl(
       return fail_snap("bad_rel_path");
     }
     FileStatMeta st{};
-    if (u.read_stat) {
-      st = *u.read_stat;
+    if (u.origin.read_stat) {
+      st = *u.origin.read_stat;
     } else if (auto q = QueryFileStat(fs::path(u.source->path))) {
       st = *q;
     } else {

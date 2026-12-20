@@ -45,7 +45,7 @@ bool daemon_capture_single_warm_stamp(const Unit& u, size_t source_limit,
   // AND it still matches `st` AND `st` is safely outside the 2s mtime/ctime
   // racy window, re-read disk bytes right now and confirm both content digest
   // and post-read stat match!
-  const bool fast_verified = u.read_stat && *u.read_stat == *st &&
+  const bool fast_verified = u.origin.read_stat && *u.origin.read_stat == *st &&
                              stat_outside_racy_window(*st, now_ns);
   if (!fast_verified) {
     const auto disk = ReadBounded(upath, source_limit);

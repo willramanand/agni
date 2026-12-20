@@ -2,10 +2,8 @@
 #define AGNI_SRC_MODEL_UNIT_H_
 
 #include <cstddef>
-#include <filesystem>
 #include <map>
 #include <memory>
-#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -13,7 +11,7 @@
 #include "model/declarations.h"
 #include "model/function.h"
 #include "model/module.h"
-#include "platform/file_stat.h"
+#include "source/source_origin.h"
 #include "source/source_file.h"
 
 namespace crux {
@@ -62,18 +60,7 @@ struct Unit {
   // The path runtime panics print: relative to the unit's module root, `/`
   // separators (load_program fills it; empty -> lowering uses source->path).
   std::string runtime_path;
-  // Editor loads only (a SourceProvider given): the disk file's (size, write
-  // time), equal just before and just after the loader read it, so a write
-  // during the read cannot hide behind a later stamp (D241 root recheck base).
-  // Unset for open documents, the CLI, or when the two stamps differ.
-  struct DiskStamp {
-    uintmax_t size = 0;
-    std::filesystem::file_time_type time{};
-  };
-  std::optional<DiskStamp> disk_stamp;
-  // Phase 4A: FileStatMeta captured when this unit's bytes were read (for
-  // mid-build edit detection before storing into WarmProgramCache).
-  std::optional<FileStatMeta> read_stat;
+  SourceOrigin origin;
   // L4 (D642): the files this unit's `@build::embed` literals read (canonical
   // path, bytes), in source order. Their bytes join the unit's CGU key and the
   // no-op input manifest.

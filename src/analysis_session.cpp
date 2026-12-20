@@ -101,10 +101,10 @@ std::vector<UnitOrigin> unit_origins(const Program& program, const SourceProvide
         origin.path = unit.source->path;
         // The loader's stamp around its read (equal before and after, size = the text's);
         // without one the stamp proves nothing (unstamped: the next edit runs full).
-        if (!loader_overlay(program, origin.path, sources) && unit.disk_stamp) {
+        if (!loader_overlay(program, origin.path, sources) && unit.origin.disk_stamp) {
             origin.stamped = true;
-            origin.size = unit.disk_stamp->size;
-            origin.time = unit.disk_stamp->time;
+            origin.size = unit.origin.disk_stamp->size;
+            origin.time = unit.origin.disk_stamp->time;
         }
         origins.push_back(std::move(origin));
     }

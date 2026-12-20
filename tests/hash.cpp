@@ -3323,7 +3323,7 @@ int daemon_tests(const fs::path& scratch) {
         auto dep = std::make_unique<Unit>();
         dep->source = &dep_src;
         dep->module.name = "dep";
-        dep->read_stat = stat_at_read;
+        dep->origin.read_stat = stat_at_read;
         prog.units.push_back(std::move(dep));
 
         std::vector<WarmUnitStamp> stamps;
@@ -3975,7 +3975,7 @@ int std_snapshot_tests(const fs::path& scratch) {
         std_u->module = Parse(*std_u->source, tokens);
         std_u->module.name = "std.sample";
         std_u->shipped_std = true;
-        std_u->read_stat = QueryFileStat(canon_file);
+        std_u->origin.read_stat = QueryFileStat(canon_file);
         prog.units.push_back(std::move(std_u));
     }
     prog.order.push_back(1);

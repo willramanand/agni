@@ -44,8 +44,8 @@ void CheckSnapshot(bool package) {
   unit->source = unit->storage.get();
   unit->source->text = "module std::sample;\npub fn answer(): i32;\n";
   unit->source->path = file.string();
-  unit->read_stat = crux::FileStatMeta{};
-  unit->read_stat->size = unit->source->text.size();
+  unit->origin.read_stat = crux::FileStatMeta{};
+  unit->origin.read_stat->size = unit->source->text.size();
   unit->module.name = "std.sample";
   unit->shipped_std = !package;
   if (package) unit->package_id = "demo";

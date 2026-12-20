@@ -213,7 +213,7 @@ std::optional<std::string> serialize_package_snapshot(
   for (const auto& u : program.units) {
     if (u->shipped_std &&
         (!u->source || !add_input(std_inputs, std_root, u->source->path,
-                                  u->source->text, u->read_stat))) {
+                                  u->source->text, u->origin.read_stat))) {
       return std::nullopt;
     }
     for (const auto& file : u->embedded) {
