@@ -77,6 +77,7 @@
 #include "sema/check_program.h"
 #include "sema/context.h"
 #include "sema/declaration_index.h"
+#include "sema/effects/capture.h"
 #include "sema/effects/record.h"
 #include "sema/effects/replay.h"
 #include "sema/generics/owner.h"
@@ -203,66 +204,60 @@ uint64_t registry_effect_mark(const Program& program) {
     return mark;
 }
 
-struct EffectCaptureScope {
-    const Program& program;
-    BodySummaries* summaries = nullptr;
-    BodyCheckContext* ctx = nullptr;
-    bool entered = false;
+}  // namespace
 
-    explicit EffectCaptureScope(const Program& p) : program(p) {
-        if (auto* active = active_body_ctx) {
-            if (!active->recording_plain || active->replaying_effects) {
-                return;
-            }
-            ctx = active;
-            entered = true;
-            ++ctx->effect_scope_depth;
+EffectCaptureScope::EffectCaptureScope(const Program& p) : program_(p) {
+    if (auto* active = active_body_ctx) {
+        if (!active->recording_plain || active->replaying_effects) {
             return;
         }
-        auto* s = p.body_summaries;
-        if (!s || !s->recording_plain || s->replaying_effects) {
-            return;
-        }
-        summaries = s;
-        entered = true;
-        if (s->effect_scope_depth == 0) {
-            s->scope_entry_reg = registry_effect_mark(p);
-        }
-        ++s->effect_scope_depth;
+        ctx_ = active;
+        entered_ = true;
+        ++ctx_->effect_scope_depth;
+        return;
     }
-    // Nested operations contribute to the outer registry delta. Recording
-    // them again would replay the same effect twice.
-    std::optional<EffectRecorder> Recorder() const {
-        if (ctx && !ctx->capture_failed && ctx->effect_scope_depth == 1) {
-            return EffectRecorder(program, ctx->current_plain_fn, ctx->capture_failed,
-                                  ctx->result ? &ctx->result->effects : nullptr,
-                                  ctx->trace_effects ? &ctx->active_effects : nullptr);
-        }
-        if (summaries && !summaries->capture_failed && summaries->effect_scope_depth == 1) {
-            return EffectRecorder(program, summaries->current_plain_fn, summaries->capture_failed,
-                                  &summaries->pending_effects,
-                                  summaries->trace ? &summaries->active_effects : nullptr);
-        }
-        return std::nullopt;
+    auto* s = p.body_summaries;
+    if (!s || !s->recording_plain || s->replaying_effects) {
+        return;
     }
-    EffectCaptureScope(const EffectCaptureScope&) = delete;
-    EffectCaptureScope& operator=(const EffectCaptureScope&) = delete;
-    ~EffectCaptureScope() {
-        if (!entered) {
-            return;
-        }
-        if (ctx) {
-            --ctx->effect_scope_depth;
-            return;
-        }
-        --summaries->effect_scope_depth;
-        if (summaries->effect_scope_depth == 0) {
-            summaries->scope_reg_delta +=
-                registry_effect_mark(program) - summaries->scope_entry_reg;
-        }
+    summaries_ = s;
+    entered_ = true;
+    if (s->effect_scope_depth == 0) {
+        s->scope_entry_reg = registry_effect_mark(p);
     }
-};
+    ++s->effect_scope_depth;
+}
+// Nested operations contribute to the outer registry delta. Recording
+// them again would replay the same effect twice.
+std::optional<EffectRecorder> EffectCaptureScope::Recorder() const {
+    if (ctx_ && !ctx_->capture_failed && ctx_->effect_scope_depth == 1) {
+        return EffectRecorder(program_, ctx_->current_plain_fn, ctx_->capture_failed,
+                              ctx_->result ? &ctx_->result->effects : nullptr,
+                              ctx_->trace_effects ? &ctx_->active_effects : nullptr);
+    }
+    if (summaries_ && !summaries_->capture_failed && summaries_->effect_scope_depth == 1) {
+        return EffectRecorder(program_, summaries_->current_plain_fn, summaries_->capture_failed,
+                              &summaries_->pending_effects,
+                              summaries_->trace ? &summaries_->active_effects : nullptr);
+    }
+    return std::nullopt;
+}
+EffectCaptureScope::~EffectCaptureScope() {
+    if (!entered_) {
+        return;
+    }
+    if (ctx_) {
+        --ctx_->effect_scope_depth;
+        return;
+    }
+    --summaries_->effect_scope_depth;
+    if (summaries_->effect_scope_depth == 0) {
+        summaries_->scope_reg_delta +=
+            registry_effect_mark(program_) - summaries_->scope_entry_reg;
+    }
+}
 
+namespace {
 // D555: a StringView may view borrowed bytes (`utf8::view`), so it is a borrowed type like
 // `Slice<u8>` (spec section 6 `ref struct` storage rule): locals, parameters and returns only,
 // never a struct / enum field, `own` payload or array element. The borrow engine still sees

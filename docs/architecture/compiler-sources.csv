@@ -874,3 +874,4 @@ src/checker.cpp,src/sema/generics/structural_bounds.h,sema,src/sema/generics/str
 src/checker.cpp,src/sema/generics/structural_bounds.cc,sema,src/sema/generics/structural_bounds.cc,6,all,crux_frontend,classify deferred nominal reads and validate structural bounds
 src/checker.cpp,src/sema/generics/instance_borrows.h,sema,src/sema/generics/instance_borrows.h,6,all,,infer borrow traits and provenance for concrete instances
 src/checker.cpp,src/sema/generics/instance_borrows.cc,sema,src/sema/generics/instance_borrows.cc,6,all,crux_frontend,infer borrow traits and provenance for concrete instances
+src/checker.cpp,src/sema/effects/capture.h,sema,src/sema/effects/capture.h,6,all,,scope registry deltas and active body effect capture
