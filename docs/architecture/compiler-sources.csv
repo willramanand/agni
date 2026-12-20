@@ -1121,3 +1121,5 @@ src/checker.cpp,src/sema/conformance/AssociatedChecks.cpp,sema,src/sema/conforma
 src/lowering/module.cpp,src/lowering/TextEmission.cpp,lowering,src/lowering/TextEmission.cpp,7,all,agni_lowering,text sink adapter for typed emission
 src/lowering/module.cpp,src/lowering/SourcePaths.hpp,lowering,src/lowering/SourcePaths.hpp,7,all,,source remapping query for panic and debug paths
 src/lowering/module.cpp,src/lowering/SourcePaths.cpp,lowering,src/lowering/SourcePaths.cpp,7,all,agni_lowering,component-aware platform source path remapping
+src/checker.cpp,src/sema/body/AsyncOperations.hpp,sema,src/sema/body/AsyncOperations.hpp,6,all,,create async operations and poll methods for direct calls and conformance replay
+src/checker.cpp,src/sema/body/AsyncOperations.cpp,sema,src/sema/body/AsyncOperations.cpp,6,all,crux_frontend,create async operations and poll methods for direct calls and conformance replay

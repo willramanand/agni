@@ -84,6 +84,7 @@
 #include "sema/body/closure_borrows.h"
 #include "sema/body/closure_context.h"
 #include "sema/body/borrowed_results.h"
+#include "sema/body/AsyncOperations.hpp"
 #include "sema/body/instance_request.h"
 #include "sema/body/integer_folding.h"
 #include "sema/body/intrinsic_methods.h"
@@ -6728,12 +6729,12 @@ class Checker : private FunctionContext {
                 for (const auto& b : *bound) {
                     iargs.push_back(b.value_or(Type{}));
                 }
-                returned = async_operation_instance(f, iargs, span);
+                returned = InstantiateAsyncOperation(program, unit, s, f, iargs, span);
             } else {
                 returned = substitute(f, f.result, *bound);
             }
         } else if (f.async_function) {
-            returned = async_operation(f);
+            returned = EnsureAsyncOperation(program, unit, s, f);
         }
         if (returned.contains_borrow() || f.borrow_source) {
             s.fail("E0901", "a function pointer returning a borrow is not implemented", span);
@@ -11332,158 +11333,7 @@ class Checker : private FunctionContext {
                    "an `async fn` returning a borrow is not implemented yet; return an owned value",
                    f.span);
         }
-        async_operation(f); // the transform lays out every async fn's frame, called or not
-    }
-    // The operation type a call of async fn `f` returns: `<module>.<f>$op`, noncopyable, made
-    // once per fn (the transform gives it the frame's fields).
-    Type async_operation(const Function& f) {
-        const EffectCaptureScope fx_scope(program);
-        if (auto effect = fx_scope.Recorder()) {
-            effect->AsyncOperation(f);
-        }
-        // The fn's own module (a call may come from another): its link name is
-        // `crux_fn_<module>$<name>`.
-        std::string home = module.name;
-        if (const std::string_view prefix = "crux_fn_";
-            f.link_name.starts_with(prefix) && f.link_name.ends_with("$" + f.name)) {
-            home = f.link_name.substr(prefix.size(),
-                                      f.link_name.size() - prefix.size() - f.name.size() - 1);
-        }
-        const std::string name = home + "." + f.name + "$op";
-        if (auto found = program.structures->find(name); found != program.structures->end()) {
-            if (f.generics.empty() && program.nominal_layouts &&
-                !program.nominal_layouts->contains(name)) {
-                MeasureAsyncFrame(program, *found->second, s);
-                settle_fields(*found->second);
-            }
-            return found->second->type;
-        }
-        if (active_body_ctx && active_body_ctx->speculative) {
-            DeferNonInstanceTask();
-        }
-        auto made = std::make_unique<Structure>();
-        auto& op = *made;
-        op.name = f.name + "$op";
-        op.module_name = home;
-        op.span = f.span;
-        op.async_fn = &f;
-        op.public_symbol = f.public_symbol;
-        // R9 s5: a generic async fn's operation is a template over the fn's parameters; a call
-        // returns its instance (async_operation_instance), whose frame the instantiator lays out.
-        op.generics = f.generics;
-        op.generic_unit = &unit;
-        op.type = Type{name};
-        op.type.traits = std::make_shared<TypeTraits>();
-        op.type.traits->copyable = false;
-        // R9 step 4: a frame may hold resources (live locals, an awaited child), so an operation
-        // always drops through its flagged drop glue (lowering emit_drop).
-        op.type.traits->cleanup = true;
-        // A poll or next may acquire a linear local even if the signature has
-        // no linear argument. Callers cannot see the current state of a frame.
-        op.type.traits->released_linear = true;
-        // R9 step 5 (D1088): the operation holds every borrowed argument's loans until it is
-        // dropped (spec 12), so it is a `ref struct`; until the transform lays out the frame its
-        // fields carry the borrowed parameters, the paths the borrow check puts those loans at.
-        // Generic instances also need the substituted owned types for marker checks at calls.
-        for (const auto& p : f.parameters) {
-            if (p.type.contains_borrow()) {
-                op.ref_struct = true;
-                op.type.traits->borrows = true;
-                op.type.traits->mutable_borrows =
-                    op.type.traits->mutable_borrows || p.type.contains_mutable_borrow();
-            }
-            if (p.type.contains_borrow() || !f.generics.empty()) {
-                Field held;
-                held.name = p.type.contains_borrow() ? p.name : "$arg_" + p.name;
-                held.type = p.type;
-                held.span = p.span;
-                op.fields.push_back(std::move(held));
-            }
-        }
-        (*program.structures)[name] = &op;
-        program.closure_environments.push_back(std::move(made));
-        auto& async_fn = const_cast<Function&>(f); // the checker owns every unit's functions
-        async_fn.async_op = &op;
-        // A generic field such as T* validates its pointee before the async
-        // transform. Give a non-generic operation the same provisional layout
-        // as an operation instance. The transform remeasures the actual frame.
-        if (f.generics.empty() && program.nominal_layouts) {
-            MeasureAsyncFrame(program, op, s);
-            settle_fields(op);
-        } else {
-            op.type.traits->reload_safe = false;
-        }
-        async_poll_method(async_fn, op);
-        return op.type;
-    }
-    // R9 s5: the operation a call `f<A..>(..)` of a generic async fn returns: the instance of
-    // f's operation template for the call's bound args (parametric inside a generic body).
-    Type async_operation_instance(const Function& f, const std::vector<Type>& args, Span span) {
-        async_operation(f);
-        return InstantiateType(program, f.async_op, nullptr, args, &unit, span);
-    }
-
-  public:
-    Type replay_async_operation(const Function& f) {
-        return async_operation(f);
-    }
-
-  private:
-    // R9 step 4: `fn <f>$op.poll(self: &mut Self, cx: &mut task::Context): task::Poll<R>`, whose
-    // body lowering makes from f's (Function::async_body), and the operation's
-    // std::task::Operation conformance with `Output = R`, so an executor (`block_on`) drives it
-    // like a hand-written leaf.
-    void async_poll_method(Function& f, Structure& op) {
-        const auto* operation = program.lang_interface(LangItem::Operation);
-        const auto* poll = program.lang_enum(LangItem::Poll);
-        const auto* context = program.lang_struct(LangItem::Context);
-        if (!operation || !poll || !context) {
-            s.fail("E0901",
-                   "an `async fn` needs std::task in the program (`import std::task;`): its "
-                   "operation implements std::task::Operation",
-                   f.span);
-        }
-        auto made = std::make_unique<Function>();
-        auto& p = *made;
-        p.name = f.name + "$poll";
-        p.link_name = "crux_fn_" + op.module_name + '$' + op.name + ".poll";
-        p.span = f.span;
-        p.public_symbol = f.public_symbol;
-        p.receiver = true;
-        p.method_type = op.type;
-        p.async_body = &f;
-        Parameter self;
-        self.name = "self";
-        self.type = Type::compose(Type::MutableReference, op.type);
-        if (!f.generics.empty()) {
-            // R9 s5: a generic async fn's poll is a method of its operation template (owner
-            // generics = the fn's), so `op.poll(cx)` on an instance binds them like any
-            // template method; Self is the template's instance over its own parameters.
-            p.generics = f.generics;
-            p.owner_generics = f.generics.size();
-            std::vector<Type> own;
-            own.reserve(f.generics.size());
-            for (const auto& g : f.generics) {
-                own.push_back(g.type);
-            }
-            self.type =
-                Type::compose(Type::MutableReference, InstantiateType(program, &op, nullptr, own));
-            p.method_type = *self.type.element;
-        }
-        self.span = f.span;
-        self.mutable_binding = false;
-        Parameter cx;
-        cx.name = "cx";
-        cx.type = Type::compose(Type::MutableReference, context->type);
-        cx.span = f.span;
-        cx.mutable_binding = false;
-        p.parameters.push_back(std::move(self));
-        p.parameters.push_back(std::move(cx));
-        p.result = InstantiateType(program, nullptr, poll, {f.result}, &unit, f.span);
-        f.async_poll = &p;
-        program.async_polls.push_back(std::move(made));
-        program.conformances.insert({operation, op.type.name.str()});
-        program.associated_types[{operation, op.type.name.str()}]["Output"] = f.result;
+        EnsureAsyncOperation(program, unit, s, f); // the transform lays out every async fn's frame, called or not
     }
     // L10.6b: resolve an Operation type (`async fn` frame, generic instance, or
     // `std::task::Operation` impl) into its Output type, poll link_name, and optional InstanceCall.
@@ -12856,7 +12706,7 @@ class Checker : private FunctionContext {
                 }
             } else if (f) {
                 // R9 step 4: an async fn call is its operation (`block_on(run())`).
-                return f->async_function ? async_operation(*f) : f->result;
+                return f->async_function ? EnsureAsyncOperation(program, unit, s, *f) : f->result;
             }
         }
         if (e->kind == Expr::MethodCall) {
@@ -14282,7 +14132,7 @@ class Checker : private FunctionContext {
                     infer_closure(*named, ctx.result ? ExpectedType(&*ctx.result) : ExpectedType{},
                                   filled_params);
                     if (named->async_function && !(expected && expected->fn_pointer()) &&
-                        async_operation(*named).contains_borrow()) {
+                        EnsureAsyncOperation(program, unit, s, *named).contains_borrow()) {
                         closure_value(e, *named, expected, callback_result);
                         if (expected) {
                             coerce(e, *expected);
@@ -15235,8 +15085,8 @@ class Checker : private FunctionContext {
             }
             e->type = !f.async_function ? result_type
                       : f.generics.empty() || !e->instance_call
-                          ? async_operation(f)
-                          : async_operation_instance(f, e->instance_call->args, e->span);
+                          ? EnsureAsyncOperation(program, unit, s, f)
+                          : InstantiateAsyncOperation(program, unit, s, f, e->instance_call->args, e->span);
             e->kind = Expr::Call;
             // H2.1d: a call to a `never` fn has no value (void) and ends reachability.
             e->terminates = f.never_result;
@@ -21093,7 +20943,7 @@ class Phases {
                 if (fp->default_body_template) {
                     resolve_fn_signature(*fp);
                     if (fp->async_function && checkers[index]) {
-                        checkers[index]->replay_async_operation(*fp);
+                        EnsureAsyncOperation(program, *unit, *unit->source, *fp);
                     }
                 }
             }
@@ -21117,8 +20967,9 @@ class Phases {
         for (size_t index : phase_units.DeclarationOrder()) {
             const ScopedUnitVisit visiting(program, program.units[index].get());
             auto& unit = program.units[index];
-            check_statements(*unit);
-            check_conformances(*unit);
+            Source* operationSource = checkers[index] ? unit->source : nullptr;
+            check_statements(*unit, operationSource);
+            check_conformances(*unit, operationSource);
             check_unclaimed_consts(*unit);
         }
         associated_checks_.CheckBounds(program);
@@ -21328,32 +21179,7 @@ class Phases {
             });
         }
     }
-    Checker* checker_for_unit(const Unit& unit) {
-        for (size_t i = 0; i < program.units.size() && i < checkers.size(); ++i) {
-            if (program.units[i].get() == &unit) {
-                return checkers[i].get();
-            }
-        }
-        return nullptr;
-    }
-    void record_async_op_associated_type(Unit& unit, const Function& fn, const std::string& method,
-                                         std::map<std::string, Type>& types) {
-        Checker* ch = checker_for_unit(unit);
-        if (!ch) {
-            return;
-        }
-        Type op_type = ch->replay_async_operation(fn);
-        if (!fn.generics.empty() && fn.async_op) {
-            std::vector<Type> identity;
-            identity.reserve(fn.generics.size());
-            for (const auto& g : fn.generics) {
-                identity.push_back(g.type);
-            }
-            op_type = InstantiateType(program, fn.async_op, nullptr, identity, &unit, fn.span);
-        }
-        types[method + ".Op"] = std::move(op_type);
-    }
-    void check_statements(Unit& unit) {
+    void check_statements(Unit& unit, Source* operationSource) {
         auto& module = unit.module;
         auto& source = *unit.source;
         declared.clear();
@@ -21573,7 +21399,7 @@ class Phases {
                     program.conformance_methods[{interface, key, arguments_text, method}] = {
                         &f, &module};
                     if (r->async_function) {
-                        record_async_op_associated_type(unit, f, r->name, c.m_Types);
+                        RecordAssociatedOperation(program, unit, operationSource, f, r->name, c.m_Types);
                     }
                 }
                 for (const auto& r : interface->requirements) {
@@ -21591,7 +21417,7 @@ class Phases {
                             program.conformance_methods[{interface, key, arguments_text, r.name}] =
                                 {fn, &module};
                             if (r.async_function) {
-                                record_async_op_associated_type(unit, *fn, r.name, c.m_Types);
+                                RecordAssociatedOperation(program, unit, operationSource, *fn, r.name, c.m_Types);
                             }
                             if (auto st_it = program.structures->find(key);
                                 st_it != program.structures->end()) {
@@ -21739,7 +21565,7 @@ class Phases {
         RequirementBindings c;
         std::string key, arguments;
     };
-    void check_conformances(Unit& unit) {
+    void check_conformances(Unit& unit, Source* operationSource) {
         auto& module = unit.module;
         auto& source = *unit.source;
         // Owner -> its module-scope methods, built once (no impls x fns scan).
@@ -22102,7 +21928,7 @@ class Phases {
                         program.conformance_methods[{&interface, entry.key, entry.arguments,
                                                      r.name}] = {f, &module};
                         if (r.async_function) {
-                            record_async_op_associated_type(unit, *f, r.name, entry.c.m_Types);
+                            RecordAssociatedOperation(program, unit, operationSource, *f, r.name, entry.c.m_Types);
                         }
                         continue;
                     }
@@ -22163,7 +21989,7 @@ class Phases {
                     program.conformance_methods[{&interface, entry.key, entry.arguments, r.name}] =
                         {f, &module};
                     if (r.async_function) {
-                        record_async_op_associated_type(unit, *f, r.name, entry.c.m_Types);
+                        RecordAssociatedOperation(program, unit, operationSource, *f, r.name, entry.c.m_Types);
                     }
                 }
                 program.associated_types[{&interface, entry.key}] = entry.c.m_Types;
@@ -22496,12 +22322,13 @@ class Phases {
         }
         associated_checks_.CheckMarkers(program);
         struct ReplaySession {
+            Program& owner_;
             BodySummaries* summaries;
             std::vector<std::unique_ptr<Checker>>& checkers;
             std::optional<EffectReplay> replay;
 
-            ReplaySession(BodySummaries* s, std::vector<std::unique_ptr<Checker>>& ch)
-                : summaries(s), checkers(ch) {}
+            ReplaySession(Program& owner, std::vector<std::unique_ptr<Checker>>& ch)
+                : owner_(owner), summaries(owner.body_summaries), checkers(ch) {}
             ReplaySession(const ReplaySession&) = delete;
             ReplaySession& operator=(const ReplaySession&) = delete;
             ~ReplaySession() {
@@ -22525,7 +22352,8 @@ class Phases {
                         if (op->owner >= checkers.size() || !checkers[op->owner]) {
                             return false;
                         }
-                        checkers[op->owner]->replay_async_operation(*op->target);
+                        auto& owner = *owner_.units[op->owner];
+                        EnsureAsyncOperation(owner_, owner, *owner.source, *op->target);
                         return true;
                     }
                     return std::get<bool>(action);
@@ -22533,7 +22361,7 @@ class Phases {
                     return false;
                 }
             }
-        } session(program.body_summaries, checkers);
+        } session(program, checkers);
         if (auto* summaries = program.body_summaries) {
             session.replay.emplace(program, summaries->replayed_instance_calls,
                                    summaries->replayed_fn_instance_calls);
