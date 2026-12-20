@@ -47,6 +47,7 @@
 #include "driver/pinning_report.h"
 #include "driver/summary_retry.h"
 #include "driver/warm_recheck.h"
+#include "driver/warm_store.h"
 #include "ir/data_layout.h"
 #include "lint_policy.hpp"
 #include "lowering/api/emit.h"
@@ -1249,61 +1250,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
             if (!file_request.emit_deps_path.empty()) {
                 WriteDepfile(file_request, file_request.emit_deps_path.string(), CollectDependencies(file_request, program, models != nullptr, {}));
             }
-            // Phase 4A: cache the checked Program for warm daemon `check` root-rechecks too
-            // (happens before `partition()`, so zero post-partition mutations!).
-            auto program_has_async = [&]() {
-                if (program.partition_mutated_async) {
-                    return true;
-                }
-                for (const auto& u : program.units) {
-                    for (const auto& f : u->module.functions) {
-                        if (f.async_function) {
-                            return true;
-                        }
-                    }
-                }
-                return false;
-            };
-            if (warm.eligible && !warm.key.empty() && program.units.size() > 1 &&
-                program.phases_complete && program.borrows_checked && !program_has_async()) {
-                bool can_store = true;
-                auto warm_store =
-                    warm.cached ? std::move(warm.cached) : std::make_unique<WarmProgramEntry>();
-                warm_store->context_key = warm.key;
-                if (!warm.reused) {
-                    can_store = daemon_capture_warm_non_root_stamps(program, source_size_limit(),
-                                                                    warm_store->non_root_stamps);
-                    if (can_store) {
-                        warm_store->unique_probes = UniqueInputProbes(program);
-                        warm_store->unit_had_skipped_bodies.assign(program.units.size(), 0);
-                        CaptureUnitWarnings(program, source, warm_store->unit_warnings,
-                                              warm_store->extra_non_root_warnings);
-                    }
-                } else {
-                    for (const size_t u : warm.dirty_units) {
-                        if (u >= 1 && u - 1 < warm_store->non_root_stamps.size()) {
-                            if (!daemon_capture_single_warm_stamp(
-                                    *program.units[u], source_size_limit(),
-                                    warm_store->non_root_stamps[u - 1])) {
-                                can_store = false;
-                                break;
-                            }
-                            if (u < warm_store->unit_had_skipped_bodies.size() &&
-                                !UnitHasSkippedBody(*program.units[u])) {
-                                warm_store->unit_had_skipped_bodies[u] = 0;
-                            }
-                        }
-                    }
-                }
-                if (can_store) {
-                    program.body_summaries = nullptr;
-                    warm_store->root_stubbed = false;
-                    warm_store->root_source = std::make_unique<Source>(std::move(source));
-                    warm_store->program = std::make_unique<Program>(std::move(program));
-                    warm_store->program->units[0]->source = warm_store->root_source.get();
-                    daemon_store_warm_program(std::move(warm_store));
-                }
-            }
+            StoreWarmProgram(warm, source, program);
             return denied_warnings ? 1 : 0;
         }
         checks["code_generation"] = "not_run";
@@ -3593,122 +3540,9 @@ int crux::FileSession::Execute(FileAttempt attempt) {
         if (!file_request.json) {
             std::cout << "Built " << file_request.output.string() << (hit ? " (cache hit)" : "") << '\n';
         }
-        // Phase 4A: preserve the cleanly checked & borrow-checked Program in the daemon's
-        // WarmProgramCache so subsequent edits to the root module (`units[0]`) skip loading,
-        // checking, borrowing, and hashing all unchanged imported/stdlib units!
-        // Refuse caching whenever `partition()` mutated async frame pointers into transient
-        // `Partition::instances` or when any unit contains an `async fn`.
-        auto program_has_async = [&]() {
-            if (program.partition_mutated_async) {
-                return true;
-            }
-            for (const auto& u : program.units) {
-                for (const auto& f : u->module.functions) {
-                    if (f.async_function) {
-                        return true;
-                    }
-                }
-            }
-            return false;
-        };
-        if (warm.eligible && !warm.key.empty() && program.units.size() > 1 &&
-            program.phases_complete && program.borrows_checked && !program_has_async()) {
-            bool can_store = true;
-            auto warm_store =
-                warm.cached ? std::move(warm.cached) : std::make_unique<WarmProgramEntry>();
-            warm_store->context_key = warm.key;
-            if (!warm.reused) {
-                can_store = daemon_capture_warm_non_root_stamps(program, source_size_limit(),
-                                                                warm_store->non_root_stamps);
-                if (can_store) {
-                    warm_store->unique_probes = UniqueInputProbes(program);
-                    warm_store->unit_had_skipped_bodies.assign(program.units.size(), 0);
-                    if (summaries) {
-                        for (size_t i = 0; i < program.units.size(); ++i) {
-                            warm_store->unit_had_skipped_bodies[i] = summaries->skips(i) ? 1 : 0;
-                        }
-                    }
-                    warm_store->secret = secret;
-                    if (!unit_inputs.empty() && unit_inputs.size() == program.units.size()) {
-                        warm_store->unit_inputs = std::move(unit_inputs);
-                    } else {
-                        warm_store->unit_inputs.clear();
-                    }
-                    warm_store->source_fingerprints = std::move(source_fingerprints);
-                    warm_store->source_digests = std::move(saved_source_digests);
-                    if (program.interface_surfaces) {
-                        warm_store->interface_surface_hashes = program.interface_surfaces->hashes;
-                        warm_store->interface_fingerprints =
-                            program.interface_surfaces->interface_fingerprints;
-                        warm_store->units_by_module = program.interface_surfaces->units_by_module;
-                    }
-                    warm_store->cached_summary_reach = std::move(summary_reach);
-                    if (summaries && summaries->skipped_units > 0 && !summaries->predict.empty()) {
-                        auto bs = std::make_unique<BodySummaries>();
-                        bs->predict = summaries->predict;
-                        warm_store->cached_body_summaries = std::move(bs);
-                    } else {
-                        warm_store->cached_body_summaries.reset();
-                    }
-                    CaptureUnitWarnings(program, source, warm_store->unit_warnings,
-                                          warm_store->extra_non_root_warnings);
-                }
-            } else {
-                // Phase 7A: Refresh stamps and per-unit cached hashes for every dirty unit so the
-                // next warm hit sees the updated state with zero stale entries.
-                for (const size_t u : warm.dirty_units) {
-                    if (u >= 1 && u - 1 < warm_store->non_root_stamps.size()) {
-                        if (!daemon_capture_single_warm_stamp(*program.units[u],
-                                                              source_size_limit(),
-                                                              warm_store->non_root_stamps[u - 1])) {
-                            can_store = false;
-                            break;
-                        }
-                        if (u < warm_store->unit_had_skipped_bodies.size() &&
-                            !UnitHasSkippedBody(*program.units[u])) {
-                            warm_store->unit_had_skipped_bodies[u] = 0;
-                        }
-                    }
-                    if (!unit_inputs.empty() && u < unit_inputs.size() &&
-                        u < warm_store->unit_inputs.size()) {
-                        warm_store->unit_inputs[u] = unit_inputs[u];
-                    }
-                    if (u < source_fingerprints.size() &&
-                        u < warm_store->source_fingerprints.size()) {
-                        warm_store->source_fingerprints[u] = source_fingerprints[u];
-                    }
-                    if (warm_store->secret == secret && u < saved_source_digests.size() &&
-                        u < warm_store->source_digests.size()) {
-                        warm_store->source_digests[u] = saved_source_digests[u];
-                    }
-                }
-                if (can_store && warm.root_dirty && !warm_store->interface_surface_hashes.empty()) {
-                    if (program.interface_surfaces && !program.interface_surfaces->hashes.empty()) {
-                        warm_store->interface_surface_hashes[0] =
-                            program.interface_surfaces->hashes[0];
-                    } else {
-                        warm_store->interface_surface_hashes[0].clear();
-                    }
-                    if (!warm_store->interface_fingerprints.empty()) {
-                        if (program.interface_surfaces &&
-                            !program.interface_surfaces->interface_fingerprints.empty()) {
-                            warm_store->interface_fingerprints[0] =
-                                program.interface_surfaces->interface_fingerprints[0];
-                        } else {
-                            warm_store->interface_fingerprints[0] = {};
-                        }
-                    }
-                }
-            }
-            if (can_store) {
-                program.body_summaries = nullptr;
-                warm_store->root_stubbed = false;
-                warm_store->root_source = std::make_unique<Source>(std::move(source));
-                warm_store->program = std::make_unique<Program>(std::move(program));
-                warm_store->program->units[0]->source = warm_store->root_source.get();
-                daemon_store_warm_program(std::move(warm_store));
-            }
-        }
+        WarmBuildData warm_data{secret, unit_inputs, source_fingerprints, saved_source_digests,
+                                summary_reach, summaries ? &*summaries : nullptr};
+        StoreWarmProgram(warm, source, program, &warm_data);
         // In daemon mode, NEVER call std::_Exit(0): return cleanly to the server loop!
         if (daemon_is_server_process()) {
             return 0;

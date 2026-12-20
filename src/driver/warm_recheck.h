@@ -7,15 +7,12 @@
 #include <vector>
 
 #include "daemon_cache.hpp"
-#include "diagnostics/diagnostic.h"
 
 namespace crux {
 struct BuildIdentity;
 struct FileSession;
 struct FilePlan;
 struct Module;
-struct Program;
-struct Source;
 struct Unit;
 enum class IrFault;
 
@@ -42,9 +39,6 @@ WarmRecheck TryWarmRecheck(FileSession& session, const FilePlan& file_plan,
                            const BuildIdentity& build_identity, Module& module,
                            RecheckOptions options);
 
-void CaptureUnitWarnings(const Program& program, const Source& source,
-                         std::vector<std::vector<Diagnostic>>& units,
-                         std::vector<Diagnostic>& extra);
 bool UnitHasSkippedBody(const Unit& unit);
 }  // namespace crux
 

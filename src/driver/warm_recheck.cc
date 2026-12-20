@@ -6,7 +6,6 @@
 #include <memory>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -185,38 +184,6 @@ void ReturnWarmCandidate(std::unique_ptr<WarmProgramEntry>& cand,
 }
 
 }  // namespace
-
-void CaptureUnitWarnings(const Program& prog, const Source& root_src,
-                         std::vector<std::vector<Diagnostic>>& out_units,
-                         std::vector<Diagnostic>& out_extra) {
-  const std::size_t n = prog.units.size();
-  out_units.assign(n, {});
-  out_extra.clear();
-  std::unordered_map<std::string, std::size_t> unit_order;
-  unit_order.reserve(n);
-  for (std::size_t i = 0; i < n; ++i) {
-    unit_order.emplace(prog.units[i]->source->path, i);
-  }
-  for (const auto& w : root_src.warnings) {
-    if (!w.location || w.location->file == root_src.path) {
-      if (n > 0) {
-        out_units[0].push_back(w);
-      }
-    } else {
-      const auto it = unit_order.find(w.location->file);
-      if (it != unit_order.end()) {
-        out_units[it->second].push_back(w);
-      } else {
-        out_extra.push_back(w);
-      }
-    }
-  }
-  for (std::size_t i = 1; i < n; ++i) {
-    for (const auto& w : prog.units[i]->source->warnings) {
-      out_units[i].push_back(w);
-    }
-  }
-}
 
 bool UnitHasSkippedBody(const Unit& u) {
   return std::any_of(u.module.functions.begin(), u.module.functions.end(),
