@@ -1,17 +1,17 @@
 #include "cli/terminal_menu.h"
 
-#include "diagnostic_render.hpp"
-#include "platform/environment.h"
-#include "package/discovery.h"
-#include "package/error.h"
-#include <filesystem>
-
 #include <algorithm>
 #include <array>
 #include <charconv>
 #include <cstddef>
 #include <cstdio>
+#include <filesystem>
 #include <string>
+
+#include "diagnostic_render.hpp"
+#include "package/discovery.h"
+#include "package/error.h"
+#include "platform/environment.h"
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -22,12 +22,13 @@
 #endif
 #include <windows.h>
 #else
-#include <cerrno>
-#include <csignal>
 #include <poll.h>
 #include <sys/ioctl.h>
 #include <termios.h>
 #include <unistd.h>
+
+#include <cerrno>
+#include <csignal>
 #endif
 
 namespace crux::project {

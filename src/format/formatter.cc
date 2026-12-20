@@ -1,5 +1,15 @@
 #include "format/formatter.h"
 
+#include <algorithm>
+#include <array>
+#include <optional>
+#include <set>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
 #include "diagnostics/stop.h"
 #include "model/ast.h"
 #include "model/wide_constant.h"
@@ -11,16 +21,6 @@
 #include "syntax/parser.h"
 #include "syntax/token.h"
 #include "syntax/trivia.h"
-
-#include <algorithm>
-#include <array>
-#include <optional>
-#include <set>
-#include <stdexcept>
-#include <string>
-#include <string_view>
-#include <utility>
-#include <vector>
 
 namespace crux {
 namespace {

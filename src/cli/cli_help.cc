@@ -1,9 +1,9 @@
 #include "cli/cli_help.h"
 
+#include <iostream>
+
 #include "config.hpp"
 #include "diagnostic_render.hpp"
-
-#include <iostream>
 
 namespace crux {
 namespace {

@@ -1,12 +1,12 @@
 #ifndef AGNI_SRC_FORMAT_FORMATTER_H_
 #define AGNI_SRC_FORMAT_FORMATTER_H_
 
-#include "source/source_file.h"
-
 #include <filesystem>
 #include <stdexcept>
 #include <string>
 #include <utility>
+
+#include "source/source_file.h"
 
 namespace crux {
 struct FormatOptions {

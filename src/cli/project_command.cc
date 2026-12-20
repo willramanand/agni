@@ -14,6 +14,7 @@
 
 #include "cli/bench_runner.h"
 #include "cli/clean_command.h"
+#include "cli/cli_help.h"
 #include "cli/compiler_transport.h"
 #include "cli/doc_command.h"
 #include "cli/fix_command.h"
@@ -26,7 +27,6 @@
 #include "cli/relay.h"
 #include "cli/test_command.h"
 #include "cli/test_inputs.h"
-#include "cli/cli_help.h"
 #include "config.hpp"
 #include "diagnostic_render.hpp"
 #include "lint_policy.hpp"

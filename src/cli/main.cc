@@ -6,11 +6,12 @@
 #include <string_view>
 
 #include "bind_c/bind_c.hpp"
+#include "cli/cli_help.h"
 #include "cli/command_route.h"
 #include "cli/daemon_command.h"
 #include "cli/project_request.h"
 #include "cli/symbolize_command.h"
-#include "cli/cli_help.h"
+#include "cli/terminal_menu.h"
 #include "diagnostic_index.hpp"
 #include "driver/file_invocation.h"
 #include "format/formatter.h"
@@ -19,7 +20,6 @@
 #include "platform/process_tuning.h"
 #include "stack.hpp"
 #include "support/tool_name.h"
-#include "cli/terminal_menu.h"
 
 int main(int argc, char** argv) {
   if (const auto result = crux::try_cli_help(argc, argv)) {
