@@ -77,6 +77,7 @@ void TestBatch() {
   DirtyUnitInput second{2, "module extra; pub fn other():i32{return 4;}", {}};
   first.read_stat.emplace().size = 100;
   second.read_stat.emplace().size = 200;
+  program.units[1]->disk_stamp.emplace().size = kPlain.size();
   const auto* old_first = program.units[1]->source;
   const auto* old_second = program.units[2]->source;
   const auto reject = [&](const DirtyUnitInput& invalid) {
@@ -86,6 +87,8 @@ void TestBatch() {
                 outcome.checked_units.empty() &&
                 program.units[1]->source == old_first &&
                 program.units[2]->source == old_second &&
+                program.units[1]->disk_stamp &&
+                program.units[1]->disk_stamp->size == kPlain.size() &&
                 !program.units[1]->read_stat && !program.units[2]->read_stat,
             "rejected batch installed a partial edit");
   };
@@ -102,6 +105,8 @@ void TestBatch() {
               program.units[1]->read_stat == first.read_stat &&
               program.units[2]->read_stat == second.read_stat,
           "batch did not retain edit metadata or follow dependency order");
+  Require(!program.units[1]->disk_stamp,
+          "replacement source retained a previous revision's editor stamp");
 }
 
 void TestBodyEdit() {
