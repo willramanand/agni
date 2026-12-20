@@ -145,6 +145,7 @@
 #include "sema/reflection.h"
 #include "sema/substitution.h"
 #include "sema/types/aliases.h"
+#include "sema/types/simd.h"
 #include "sema/types/template_resolution.h"
 #include "sema/types/length_folding.h"
 #include "sema/types/layout_queries.h"
@@ -676,73 +677,6 @@ StorePlan store_plan(const Program& program, const Function& f, const Type* boun
     }
     return std::make_shared<const std::vector<StoreInto>>(std::move(plan));
 }
-// H7.3 (spec SIMD rule 1): `TxN` names `Simd<T, N>` when N * bits(T) is 64, 128, 256 or 512
-// and T is an integer, float or half lane type; nullopt for every other name.
-std::optional<std::pair<std::string, uint64_t>> simd_alias(const std::string& name) {
-    const auto x = name.find('x');
-    if (x == std::string::npos || x < 2 || x + 1 >= name.size() || name.size() > 8) {
-        return std::nullopt;
-    }
-    const std::string lane = name.substr(0, x);
-    uint64_t lanes = 0;
-    for (size_t i = x + 1; i < name.size(); ++i) {
-        if (name[i] < '0' || name[i] > '9' || (i == x + 1 && name[i] == '0')) {
-            return std::nullopt;
-        }
-        lanes = lanes * 10 + static_cast<uint64_t>(name[i] - '0');
-    }
-    const Type t{TypeName(lane)};
-    if (!(t.integer() || t.floating()) || t.character()) {
-        return std::nullopt;
-    }
-    const uint64_t total = lanes * static_cast<uint64_t>(t.bits());
-    if (total != 64 && total != 128 && total != 256 && total != 512) {
-        return std::nullopt;
-    }
-    return std::pair{lane, lanes};
-}
-// The unqualified SIMD spellings are fallbacks. Look up an existing binding
-// without resolving it, so a private or malformed type keeps its own diagnostic.
-bool shadows_simd(const Program& program, const Unit& unit, const std::string& name) {
-    if (unit.builtin_types.contains(name) || FindImportedSymbol(unit, name) ||
-        unit.imports.contains(name) ||
-        (unit.module.alias_index && unit.module.alias_index->contains(name))) {
-        return true;
-    }
-    if (ActiveTypeParameters(program)) {
-        for (const auto& parameter : *ActiveTypeParameters(program)) {
-            if (parameter.name == name && !parameter.const_type) {
-                return true;
-            }
-        }
-    }
-    const auto key = unit.module.name + "." + name;
-    return program.structures->contains(key) || program.enumerations->contains(key) ||
-           std::any_of(unit.module.interfaces.begin(), unit.module.interfaces.end(),
-                       [&](const auto& i) { return i.name == name; });
-}
-bool simd_template(Program& program, Unit& unit, const std::string& name) {
-    if (name == "simd.Simd") {
-        // A symbol-only import also makes its full path available, including
-        // a re-export or an item imported under another name.
-        return !FindModuleMember(program, unit, name) && !shadows_simd(program, unit, "simd");
-    }
-    return name == "std.simd.Simd" || (name == "Simd" && !shadows_simd(program, unit, name));
-}
-// `Simd<lane, lanes>` after the D-H7.1 checks (E0850).
-Type simd_type(Source& source, const Type& lane, Wide lanes, Span span) {
-    if (lane.form != Type::Named || !(lane.integer() || lane.floating()) || lane.character()) {
-        source.fail("E0850",
-                    "Simd lane type must be an integer, float, f16 or bf16 type, found " +
-                        display_type(lane),
-                    span);
-    }
-    if (lanes < 1 || lanes > 64) {
-        source.fail("E0850", "Simd lane count must be 1 to 64, found " + const_argument_text(lanes),
-                    span);
-    }
-    return Type::simd_of(lane, static_cast<uint64_t>(lanes));
-}
 Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span span,
                         const LocalNames* locals) {
     if (type.fn_pointer()) {
@@ -821,7 +755,7 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
         }
         return made;
     }
-    if (type.form == Type::Named && type.args && simd_template(program, unit, type.name.str())) {
+    if (type.form == Type::Named && type.args && SimdTemplate(program, unit, type.name.str())) {
         // H7.3 (spec SIMD rule 1): compiler-known, no import (like Slice / Result; D907).
         const auto& written = *type.args;
         if (written.size() != 2 || written[0].value || !written[1].value) {
@@ -834,11 +768,11 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
             const PlaceholderScope placeholder_scope;
             lanes = FoldLengthValue(program, unit, *written[1].value, locals);
         }
-        return simd_type(ActiveUnitSource(unit), lane, lanes, written[1].span);
+        return SimdType(ActiveUnitSource(unit), lane, lanes, written[1].span);
     }
     if (type.form == Type::Named && !type.args) {
-        if (const auto alias = simd_alias(type.name.str());
-            alias && !shadows_simd(program, unit, type.name.str())) {
+        if (const auto alias = SimdAlias(type.name.str());
+            alias && !ShadowsSimd(program, unit, type.name.str())) {
             return Type::simd_of(canonical_type(alias->first), alias->second);
         }
     }
@@ -2776,7 +2710,7 @@ class Checker : private FunctionContext {
             const auto decl = std::find_if(owner.structures.begin(), owner.structures.end(),
                                            [&](const auto& d) { return d.name == spelled; });
             const auto repr =
-                spec == arch_vectors.end() ? std::nullopt : simd_alias(std::string(spec->repr));
+                spec == arch_vectors.end() ? std::nullopt : SimdAlias(std::string(spec->repr));
             if (!repr || decl == owner.structures.end() || !decl->public_symbol ||
                 !decl->distinct || decl->poisoned || decl->fields.size() != 1 ||
                 decl->fields.front().type !=
@@ -2786,7 +2720,7 @@ class Checker : private FunctionContext {
                        span);
             }
             t = decl->type;
-        } else if (const auto alias = simd_alias(std::string(spelled))) {
+        } else if (const auto alias = SimdAlias(std::string(spelled))) {
             t = Type::simd_of(canonical_type(alias->first), alias->second); // D-C394
         }
         return pointer ? Type::compose(is_const ? Type::ConstPointer : Type::Pointer, t) : t;
@@ -10974,7 +10908,7 @@ class Checker : private FunctionContext {
         if (member != "splat" && member != "from_array" && member != "load") {
             return std::nullopt;
         }
-        if (const auto alias = simd_alias(root); alias && !shadows_simd(program, unit, root)) {
+        if (const auto alias = SimdAlias(root); alias && !ShadowsSimd(program, unit, root)) {
             return std::pair{Type::simd_of(canonical_type(alias->first), alias->second),
                              std::move(member)};
         }
