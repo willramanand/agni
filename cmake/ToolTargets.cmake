@@ -119,7 +119,7 @@ add_executable(agni src/cli/main.cc src/cli/daemon_command.cc src/cli/symbolize_
   src/cli/doc_command.cc
   src/cli/project_plan.cc
   src/cli/project_command.cc
-  src/cli/terminal_menu.cc src/cli/symbolize_support.cc src/ffi/bind_c/bind_c.cc src/ffi/bind_c/libclang.cc src/ffi/bind_c/manifest.cc src/ffi/bind_c/overlay.cc src/ffi/bind_c/Options.cpp src/ffi/bind_c/Watchdog.cpp src/ffi/bind_c/Cache.cpp src/ffi/bind_c/Generator.cpp src/ffi/bind_c/GeneratorMacros.cpp src/ffi/bind_c/GeneratorTypes.cpp src/ffi/bind_c/GeneratorDecls.cpp)
+  src/cli/terminal_menu.cc src/cli/symbolize_support.cc src/ffi/bind_c/bind_c.cc src/ffi/bind_c/libclang.cc src/ffi/bind_c/manifest.cc src/ffi/bind_c/overlay.cc src/ffi/bind_c/Options.cpp src/ffi/bind_c/Watchdog.cpp src/ffi/bind_c/Cache.cpp src/ffi/bind_c/Generator.cpp src/ffi/bind_c/GeneratorMacros.cpp src/ffi/bind_c/GeneratorTypes.cpp src/ffi/bind_c/GeneratorDecls.cpp src/ffi/bind_c/GeneratorCom.cpp)
 target_link_libraries(agni PRIVATE agni_count agni_cache_key crux_tool agni_compiler agni_veyl_export agni_veyl_project agni_cli_route)
 target_include_directories(agni SYSTEM PRIVATE third_party/tomlplusplus)
 target_compile_options(agni PRIVATE -Wall -Wextra -Wconversion -Wshadow)
