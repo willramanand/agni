@@ -21,7 +21,7 @@
 #include "borrow/facts.h"
 #include "borrow/loan_set.h"
 #include "borrow/options.h"
-#include "borrow/place.h"
+#include "borrow/place_index.h"
 #include "borrow/receiver_views.h"
 #include "borrow/replay.h"
 #include "borrow/results.h"

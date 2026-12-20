@@ -1,5 +1,5 @@
-#ifndef AGNI_SRC_BORROW_PLACE_H_
-#define AGNI_SRC_BORROW_PLACE_H_
+#ifndef AGNI_SRC_BORROW_PLACE_INDEX_H_
+#define AGNI_SRC_BORROW_PLACE_INDEX_H_
 
 // Interned borrow-analysis facts (history.md#borrow-sparse sp2, D172):
 // hash-consed sets of loans / permits and the per-body place index. Every table
@@ -469,4 +469,4 @@ class PlaceIndex {
 
 }  // namespace crux::borrow_place
 
-#endif  // AGNI_SRC_BORROW_PLACE_H_
+#endif  // AGNI_SRC_BORROW_PLACE_INDEX_H_

@@ -13,7 +13,7 @@
 #include <vector>
 
 #include "borrow/options.h"
-#include "borrow/place.h"
+#include "borrow/place_index.h"
 #include "borrow/places.h"
 #include "borrow/sparse.h"
 #include "source/span.h"

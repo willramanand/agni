@@ -531,8 +531,6 @@ src/main.cpp,src/driver/snapshot_plan.h,driver,src/driver/snapshot_plan.h,5,all,
 src/borrow_cfg.cpp,src/borrow/cfg.cc,borrow,src/borrow/cfg.cc,6,all,crux_frontend,relocate
 src/borrow_cfg.hpp,src/borrow/cfg.h,borrow,src/borrow/cfg.h,6,all,,relocate
 src/borrow_facts.hpp,src/borrow/facts.h,borrow,src/borrow/facts.h,6,all,,relocate
-src/borrow_place.cpp,src/borrow/place.cc,borrow,src/borrow/place.cc,6,all,crux_frontend,relocate
-src/borrow_place.hpp,src/borrow/place.h,borrow,src/borrow/place.h,6,all,,relocate
 src/borrow_results.hpp,src/borrow/results.h,borrow,src/borrow/results.h,6,all,,relocate
 src/borrow_sparse.hpp,src/borrow/sparse.h,borrow,src/borrow/sparse.h,6,all,,relocate
 src/borrow_ssa.cpp,src/borrow/ssa.cc,borrow,src/borrow/ssa.cc,6,all,crux_frontend,relocate
@@ -541,3 +539,5 @@ src/borrow_undo.hpp,src/borrow/undo.h,borrow,src/borrow/undo.h,6,all,,relocate
 src/borrow_view.hpp,src/borrow/view.h,borrow,src/borrow/view.h,6,all,,relocate
 src/pinning.cpp,src/borrow/pinning.cc,borrow,src/borrow/pinning.cc,6,all,crux_frontend,relocate
 src/pinning.hpp,src/borrow/pinning.h,borrow,src/borrow/pinning.h,6,all,,relocate
+src/borrow_place.cpp,src/borrow/place_index.cc,borrow,src/borrow/place_index.cc,6,all,crux_frontend,relocate
+src/borrow_place.hpp,src/borrow/place_index.h,borrow,src/borrow/place_index.h,6,all,,relocate

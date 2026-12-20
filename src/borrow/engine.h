@@ -18,7 +18,7 @@
 #include "borrow/flow_state.h"
 #include "borrow/loan_set.h"
 #include "borrow/options.h"
-#include "borrow/place.h"
+#include "borrow/place_index.h"
 #include "borrow/places.h"
 #include "borrow/receiver_views.h"
 #include "borrow/results.h"
