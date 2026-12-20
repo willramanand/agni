@@ -322,6 +322,11 @@ target_link_libraries(agni-snapshot-format-tests PRIVATE crux_frontend crux_noop
 target_compile_options(agni-snapshot-format-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 add_test(NAME snapshot-format COMMAND agni-snapshot-format-tests)
 
+add_executable(agni-syntax-codec-wire-tests tests/cache/syntax_codec_wire_test.cc)
+target_link_libraries(agni-syntax-codec-wire-tests PRIVATE crux_frontend)
+target_compile_options(agni-syntax-codec-wire-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME syntax-codec-wire COMMAND agni-syntax-codec-wire-tests)
+
 add_executable(crux-ast-codec-tests tests/cache/ast_codec_test.cc)
 target_link_libraries(crux-ast-codec-tests PRIVATE crux_frontend crux_noop)
 target_compile_options(crux-ast-codec-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
@@ -428,7 +433,7 @@ if(WIN32 AND NOT AGNI_FUZZ)
   # Each executable running frontend code reserves the 8 MiB main stack (src/stack.hpp).
   set(CRUX_STACK_CHECKED agni_bootstrap agni crux-fuzz-formatter-inject crux-type-tests crux-target-tests
       agni-program-tables-tests agni-snapshot-format-tests
-      crux-ast-codec-tests crux-ir-failure-tests crux-ir-builder-tests crux-llvm-smoke crux-llvm-sink-tests crux-layout-probe)
+      agni-syntax-codec-wire-tests crux-ast-codec-tests crux-ir-failure-tests crux-ir-builder-tests crux-llvm-smoke crux-llvm-sink-tests crux-layout-probe)
   foreach(stage IN LISTS CRUX_FUZZ_STAGES)
     list(APPEND CRUX_STACK_CHECKED crux-fuzz-${stage})
   endforeach()
