@@ -1,10 +1,10 @@
-#include "borrow/check.h"
 #include "c_source.hpp"
 #include "cli/bench_runner.h"
 #include "cli/c_interop.h"
 #include "cli/clean_command.h"
 #include "cli/compiler_inputs.h"
 #include "cli/compiler_transport.h"
+#include "cli/doc_command.h"
 #include "cli/fix_command.h"
 #include "cli/manifest_bindings.h"
 #include "cli/package_command.h"
@@ -21,11 +21,9 @@
 #include "daemon.hpp"
 #include "diagnostic_render.hpp"
 #include "diagnostics/stop.h"
-#include "doc/check.hpp"
 #include "hash.hpp"
 #include "integrations/veyl/project_build.h"
 #include "lint_policy.hpp"
-#include "modules/load.h"
 #include "noop.hpp"
 #include "platform/environment.h"
 #include "platform/files.h"
@@ -34,14 +32,9 @@
 #include "progress.hpp"
 #include "project.hpp"
 #include "protocol/json_string.h"
-#include "sema/check_program.h"
-#include "std_snapshot.hpp"
 #include "support/fingerprint.h"
 #include "support/parse_count.h"
 #include "support/tool_name.h"
-#include "syntax/lexer.h"
-#include "syntax/parser.h"
-#include "syntax/selection.h"
 
 #include <algorithm>
 #include <array>
@@ -58,50 +51,9 @@
 #include <sstream>
 #include <string_view>
 #include <thread>
-#ifdef _WIN32
-#include <process.h>
-#else
-#include <fcntl.h>
-#include <sys/wait.h>
-#include <unistd.h>
-#endif
 
 namespace cp = crux::project;
 namespace fs = std::filesystem;
-namespace {
-// `agni doc --open`: hands `target` to the desktop opener and returns at once. The opener is
-// never waited on (xdg-open may block until the browser exits); POSIX double-forks so no zombie
-// is left, Windows spawns detached. False = Windows could not spawn it, or the POSIX fork failed;
-// an `execlp` failure in the POSIX grandchild is not seen (true), since nothing waits on it.
-bool open_detached(const std::string& opener, const std::string& target) {
-#ifdef _WIN32
-    // The CRT joins argv unquoted; a site path holds no `"` on Windows.
-    const std::string quoted = "\"" + target + "\"";
-    return _spawnlp(_P_DETACH, opener.c_str(), opener.c_str(), quoted.c_str(), nullptr) != -1;
-#else
-    const pid_t child = fork();
-    if (child < 0) {
-        return false;
-    }
-    if (child == 0) {
-        setsid();
-        if (fork() == 0) {
-            const int null = ::open("/dev/null", O_RDWR);
-            if (null >= 0) {
-                dup2(null, 0);
-                dup2(null, 1);
-                dup2(null, 2);
-            }
-            execlp(opener.c_str(), opener.c_str(), target.c_str(), static_cast<char*>(nullptr));
-        }
-        _exit(0);
-    }
-    int status = 0;
-    waitpid(child, &status, 0);
-    return true;
-#endif
-}
-} // namespace
 int crux::cli::RunProject(const ProjectRequest& invocation) {
     const auto argc = static_cast<int>(invocation.arguments.size());
     const auto* argv = invocation.arguments.data();
@@ -521,95 +473,8 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
             .fuzz_target = fuzz_target,
             .transport = transport,
         };
-        auto run_conventions = [&](const cp::Graph& graph, int& exit_code) -> bool {
-            if (exit_code != 0 || !options.check.check_conventions) {
-                return false;
-            }
-            const auto& entry_pkg = graph.packages.at(graph.entry);
-            const std::string plan_text = cp::source_plan(graph, feature_sets, profile_chain);
-            crux::Source src{entry_pkg.entry.string(), crux::ReadWholeFile(entry_pkg.entry), {}};
-            src.validate();
-            const auto sp = crux::read_source_plan(src, fs::path(), &plan_text);
-            auto tokens = crux::lex(src);
-            auto mod = crux::parse(src, tokens);
-            auto prog = crux::load_program(src, std::move(mod), entry_pkg.entry.parent_path(),
-                                           sp.get(), *selected);
-            crux::check(prog, false);
-            uint64_t borrow_work = 0;
-            crux::check_borrows(prog, borrow_work);
-            const auto findings = crux::doc::check_conventions(prog);
-            if (findings.empty()) {
-                return false;
-            }
-            exit_code = 1;
-            std::string first_msg;
-            for (const auto& f : findings) {
-                const std::string line_msg = "error[" + f.code + "]: " + f.message;
-                if (first_msg.empty()) {
-                    first_msg = line_msg;
-                }
-                if (!report.json && !options.quiet) {
-                    std::cerr << line_msg << "\n";
-                }
-            }
-            report.Emit(1, "PKG0010",
-                        std::to_string(findings.size()) + " convention violation(s): " + first_msg);
-            return true;
-        };
         if (report.command == "doc") {
-            const auto& graph = *report.graph;
-            const auto& entry = graph.packages.at(graph.entry);
-            const auto doc_state_dir = std::string(".agni");
-            if (!custom_cache) {
-                crux::RequireNoLinks(root, fs::path(doc_state_dir) / "compiler", "cache directory");
-            }
-            const auto cache_root =
-                custom_cache ? custom_cache_root : (root / doc_state_dir / "compiler");
-            const auto site =
-                (options.doc_out.empty() ? root / "build" / "doc" : fs::absolute(options.doc_out))
-                    .lexically_normal();
-            crux::cli::PlanFile plan(cp::source_plan(graph, feature_sets, profile_chain));
-            std::vector<std::string> command{compiler.string(),
-                                             "doc",
-                                             entry.entry.string(),
-                                             "--source-plan",
-                                             plan.Path().string(),
-                                             "--cache-root",
-                                             cache_root.string(),
-                                             "--target",
-                                             selected->name,
-                                             "--format",
-                                             "html",
-                                             "--out",
-                                             site.string()};
-            if (!options.build.error_limit.empty()) {
-                command.insert(command.end(), {"--error-limit", options.build.error_limit});
-            }
-            if (!options.priority_flag.empty()) {
-                command.push_back("--priority=" + options.priority_flag);
-            }
-            start = std::chrono::steady_clock::now();
-            report.compiler = crux::CaptureProcess(command, SIZE_MAX, false, 0, nullptr, nullptr,
-                                                   &diag_environment);
-            report.phases.push_back({"compiler_doc", crux::cli::ElapsedMilliseconds(start), std::nullopt});
-            int code = report.compiler->exit_code;
-            if (code == 0 && options.open_site) {
-                // Hand index.html to the desktop's default browser, detached (never waited on).
-#ifdef _WIN32
-                const std::string opener = "explorer.exe";
-#elif defined(__APPLE__)
-                const std::string opener = "open";
-#else
-                const std::string opener = "xdg-open";
-#endif
-                // No desktop opener: the site is written; the path is in the report.
-                (void)open_detached(opener, (site / "index.html").string());
-            }
-            if (run_conventions(graph, code)) {
-                return code;
-            }
-            report.Emit(code);
-            return code;
+            return RunDocCommand(project_build, feature_sets, report);
         }
         if (report.command == "test") {
             return RunTestCommand(report, project_build, feature_sets, test_filter);
@@ -712,8 +577,8 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                 }
             }
         }
-        if (run_conventions(*report.graph, code)) {
-            return code;
+        if (code == 0 && EmitConventionViolations(project_build, feature_sets, report)) {
+            return 1;
         }
         report.Emit(code, check_fail_diag, check_fail_msg);
         return code;

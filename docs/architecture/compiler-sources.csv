@@ -487,3 +487,5 @@ src/borrowing.cpp,src/borrow/receiver_views.h,borrow,src/borrow/receiver_views.h
 src/checker.cpp,src/sema/incremental/recheck_root.cc,sema,src/sema/incremental/recheck_root.cc,6,all,crux_frontend,forget stale root checks
 src/checker.cpp,src/sema/incremental/stage_bodies.cc,sema,src/sema/incremental/stage_bodies.cc,6,all,crux_frontend,stage source edits before body checks
 src/checker.cpp,src/sema/incremental/stage_bodies.h,sema,src/sema/incremental/stage_bodies.h,6,all,,stage source edits before body checks
+src/project_main.cpp,src/cli/doc_command.cc,cli,src/cli/doc_command.cc,5,all,,extract doc command
+src/project_main.cpp,src/cli/doc_command.h,cli,src/cli/doc_command.h,5,all,,extract doc command
