@@ -262,6 +262,10 @@ void record_body_effect(Program& program, SummaryEffect effect);
 // R4b b7 (D745): whether place `e` is reached through a shared reference (`self.m` with
 // `self: &M`): a `&mut` field read there grants no write access (`&` of `&mut` is shared).
 bool through_shared(const Expr& e);
+// L4: the type of `@build::embed(...)`: a shared view of static bytes.
+Type embed_bytes_type();
+// L4: the type of `@build::embed_dir(...)`: `Slice<(StringView, Slice<u8>)>`.
+Type embed_dir_type(Program& program, Unit& unit, Span span);
 
 class Checker : private FunctionContext {
 
