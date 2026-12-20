@@ -1,9 +1,5 @@
 #include "doc/check.h"
 
-#include "doc/doc_comment.h"
-#include "doc/model.h"
-#include "syntax/lexer.h"
-
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -13,6 +9,10 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+
+#include "doc/doc_comment.h"
+#include "doc/model.h"
+#include "syntax/lexer.h"
 
 namespace crux::doc {
 namespace {

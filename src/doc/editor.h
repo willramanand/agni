@@ -6,10 +6,10 @@
 // parse as `agni doc` (doc_comment.hpp) so an editor shows what the JSON / HTML
 // docs show.
 
-#include "doc/doc_comment.h"
-
 #include <string>
 #include <string_view>
+
+#include "doc/doc_comment.h"
 
 namespace crux::doc {
 

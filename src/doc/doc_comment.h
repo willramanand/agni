@@ -5,13 +5,13 @@
 // detection from lexer trivia, attachment to the items they sit directly above,
 // and the body + block-tag split.
 
-#include "source/span.h"
-
 #include <cstddef>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
+
+#include "source/span.h"
 
 namespace crux {
 struct Diagnostic;

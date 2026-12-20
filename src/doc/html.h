@@ -7,8 +7,6 @@
 // doc, member tables + details), `src/<file>.html` (escaped source with `#L<n>`
 // anchors). Bodies render through render_markdown; `{@link}` becomes `<a>` to
 // the resolved id's page. Offline: one inline stylesheet, no scripts.
-#include "doc/source_texts.h"
-
 #include <functional>
 #include <map>
 #include <optional>
@@ -16,6 +14,8 @@
 #include <string>
 #include <string_view>
 #include <vector>
+
+#include "doc/source_texts.h"
 
 namespace crux::doc {
 

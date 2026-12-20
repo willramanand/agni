@@ -1,9 +1,9 @@
 #include "protocol/json.h"
 
-#include "utf8.h"
-
 #include <array>
 #include <charconv>
+
+#include "utf8.h"
 
 namespace crux::lsp {
 Json Json::boolean(bool value) {

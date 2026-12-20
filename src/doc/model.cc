@@ -1,15 +1,15 @@
 #include "doc/model.h"
 
-#include "model/qualified_member.h"
-#include "model/type.h"
-#include "source/package_spelling.h"
-
 #include <algorithm>
 #include <cstdint>
 #include <string>
 #include <string_view>
 #include <unordered_set>
 #include <vector>
+
+#include "model/qualified_member.h"
+#include "model/type.h"
+#include "source/package_spelling.h"
 
 namespace crux::doc {
 namespace {

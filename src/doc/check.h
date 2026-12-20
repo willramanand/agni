@@ -5,12 +5,12 @@
 // signatures and missing docs on `pub` items, run by `agni check --doc-check`
 // after the program checks (D309).
 
+#include <filesystem>
+#include <vector>
+
 #include "diagnostics/diagnostic.h"
 #include "model/program.h"
 #include "source/source_file.h"
-
-#include <filesystem>
-#include <vector>
 
 namespace crux::doc {
 

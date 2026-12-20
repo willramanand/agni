@@ -1,12 +1,6 @@
 // `agni doc --format json` (docs/history.md#crux-doc "Model + JSON",
 // schema 1.1).
 
-#include "doc/doc_comment.h"
-#include "doc/model.h"
-#include "model/qualified_member.h"
-#include "protocol/json_string.h"
-#include "syntax/selection.h"
-
 #include <algorithm>
 #include <sstream>
 #include <string>
@@ -15,6 +9,12 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
+
+#include "doc/doc_comment.h"
+#include "doc/model.h"
+#include "model/qualified_member.h"
+#include "protocol/json_string.h"
+#include "syntax/selection.h"
 
 namespace crux::doc {
 namespace {

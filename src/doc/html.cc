@@ -3,11 +3,6 @@
 
 #include "doc/html.h"
 
-#include "doc/editor.h"
-#include "doc/markdown.h"
-#include "protocol/json.h"
-#include "protocol/json_string.h"
-
 #include <algorithm>
 #include <cctype>
 #include <functional>
@@ -18,6 +13,11 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+
+#include "doc/editor.h"
+#include "doc/markdown.h"
+#include "protocol/json.h"
+#include "protocol/json_string.h"
 
 namespace crux::doc {
 namespace {

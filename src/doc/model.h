@@ -5,19 +5,19 @@
 // `{@link}` /
 // `@see` resolution in module scope and `agni doc --format json` (schema 1.1).
 
-#include "doc/source_texts.h"
-#include "model/function.h"
-#include "model/program.h"
-#include "model/unit.h"
-#include "source/package_plan.h"
-#include "source/span.h"
-
 #include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
 #include <vector>
+
+#include "doc/source_texts.h"
+#include "model/function.h"
+#include "model/program.h"
+#include "model/unit.h"
+#include "source/package_plan.h"
+#include "source/span.h"
 
 namespace crux::doc {
 

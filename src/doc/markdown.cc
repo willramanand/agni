@@ -1,7 +1,5 @@
 #include "doc/markdown.h"
 
-#include "utf8.h"
-
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -13,6 +11,8 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+
+#include "utf8.h"
 
 // A line-for-line port of scripts/build_manual.py's Converter: each function
 // names the Python method it mirrors, and regexes are spelled out as scans with
