@@ -718,3 +718,5 @@ src/noop.hpp,src/platform/o1_pipeline.h,platform,src/platform/o1_pipeline.h,7,al
 src/noop.cpp,src/platform/o1_pipeline.cc,platform,src/platform/o1_pipeline.cc,7,all,agni_platform,O1 override validation shared with cache identity
 src/main.cpp,src/driver/input_publication.cc,driver,src/driver/input_publication.cc,5,all,,No-op input manifest and shared source digests
 src/main.cpp,src/driver/input_publication.h,driver,src/driver/input_publication.h,5,all,,No-op input manifest and shared source digests
+src/main.cpp,src/driver/link_runtime.cc,driver,src/driver/link_runtime.cc,5,all,,Verified runtime staging and system libraries
+src/main.cpp,src/driver/link_runtime.h,driver,src/driver/link_runtime.h,5,all,,Verified runtime staging and system libraries

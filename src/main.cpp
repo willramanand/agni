@@ -48,6 +48,7 @@
 #include "driver/module_load.h"
 #include "driver/noop_probe.h"
 #include "driver/link_demands.h"
+#include "driver/link_runtime.h"
 #include "driver/link_staging.h"
 #include "driver/object_build.h"
 #include "driver/output_guard.h"
@@ -362,111 +363,8 @@ int crux::FileSession::Execute(FileAttempt attempt) {
             const bool use_persistent_link_cache = cache_state.use_store && !file_request.no_incremental;
             const bool windows_os = std::string_view(file_plan.selected->os) == "windows";
             const bool coff_indexed_bundle = windows_os;
-            // The embedded runtime + builtins archive: reused content-addressed from
-            // `<cache_root>/embedded-runtime/` when persistent incremental caching is active
-            // (never `<cache_root>/runtime/`, verified via `require_no_links` + `stat_index` or
-            // streaming BLAKE3, atomic temp+publish on miss), falling back to private staging.
-            StageScope runtime_stage("runtime_stage");
-            auto materialize_embedded_blob =
-                [&](const fs::path& staged_fallback, const std::string& cached_name,
-                    std::string_view bytes, const std::string& expected_fp) -> fs::path {
-                if (use_persistent_link_cache) {
-                    fs::path tmp;
-                    std::error_code ec;
-                    try {
-                        RequireNoLinks(file_request.cache_root, fs::path("embedded-runtime"),
-                                       "embedded runtime cache directory");
-                        const fs::path rt_dir = file_request.cache_root / "embedded-runtime";
-                        const auto dir_st = fs::symlink_status(rt_dir, ec);
-                        if (!ec && fs::exists(dir_st) && !fs::is_directory(dir_st)) {
-                            throw std::runtime_error(
-                                "embedded runtime cache dir is not a directory");
-                        }
-                        if (ec || !fs::exists(dir_st)) {
-                            ec.clear();
-                            fs::create_directories(rt_dir, ec);
-                        }
-                        if (!ec) {
-                            RequireNoLinks(file_request.cache_root, fs::path("embedded-runtime"),
-                                           "embedded runtime cache directory");
-                            RequireNoLinks(rt_dir, fs::path(cached_name),
-                                           "embedded runtime cache file");
-                            const fs::path cached = rt_dir / cached_name;
-                            auto verified = [&]() {
-                                if (!query_file_stat(cached)) {
-                                    return false;
-                                }
-                                const auto actual =
-                                    cache_state.stat_index.raw_fingerprint_of(cached, bytes.size() + 1);
-                                return actual && *actual == expected_fp;
-                            };
-                            if (verified()) {
-                                return cached;
-                            }
-                            tmp = rt_dir / ("." + cached_name + ".tmp-" + UniqueStagingSuffix());
-                            WriteWholeFile(tmp, bytes);
-                            try {
-                                PublishFile(tmp, cached);
-                                return cached;
-                            } catch (const std::exception&) {
-                                fs::remove(tmp, ec);
-                                tmp.clear();
-                                if (verified()) {
-                                    return cached;
-                                }
-                            }
-                        }
-                    } catch (const std::exception&) {
-                        if (!tmp.empty()) {
-                            fs::remove(tmp, ec);
-                        }
-                        // Fall back cleanly to private staging.
-                    }
-                }
-                WriteWholeFile(staged_fallback, bytes);
-                return staged_fallback;
-            };
-            const fs::path linked_runtime = materialize_embedded_blob(
-                staged_runtime, "rt-" + build_identity.runtime_fp + ".o", file_plan.runtime_bytes, build_identity.runtime_fp);
-            // Vendored C (history.md#vendored-c step 6 slice 2, D-C35): the used modules' `links`
-            // closure, every library before its deps, each archive once, after the objects that
-            // call them and before the 128-bit helpers. No vendored module -> nothing added and
-            // no file access, so the line is byte-identical to a build without vendored C.
-            const fs::path vendor_dir = vendor_needed.empty() ? fs::path{} : VendorRoot();
-            const auto vendored = VendorLinkInputs(vendor_needed, vendor_dir);
-            if (!vendored.error.empty()) {
-                source.fail("E9002", "cannot link vendored C: " + vendored.error, {0, 0});
-            }
-            // R1d step 2 (D531): the 128-bit helpers, after every object that may call them
-            // (an archive resolves only earlier references) and before the toolchain's own
-            // libraries, so ours win over libgcc / clang_rt.
-            const fs::path linked_int128 = materialize_embedded_blob(
-                staged_int128, "builtins-" + build_identity.int128_fp + ".a", file_plan.int128_bytes, build_identity.int128_fp);
-            runtime_stage.stop();
-
-            // L5.1b: OS import libraries from reached `@link::library` externs plus any OS
-            // system libraries required by linked vendored C static archives, once each, unless
-            // `--link-lib` already named them.
-            std::vector<std::string> system_links;
-            std::vector<std::string> system_link_args;
-            auto add_system_link = [&](std::string_view system) {
-                if (std::find(file_request.link_libraries.begin(), file_request.link_libraries.end(), system) ==
-                        file_request.link_libraries.end() &&
-                    std::find(system_links.begin(), system_links.end(), system) ==
-                        system_links.end()) {
-                    system_links.emplace_back(system);
-                    system_link_args.push_back(link_library_argument(*file_plan.selected, system));
-                }
-            };
-            for (const auto& system : link_demands.system_links) {
-                add_system_link(system);
-            }
-            for (const auto& vlib : vendored.libs) {
-                for (const auto system : VendorArchiveSystemLinks(vlib, file_plan.selected->os)) {
-                    add_system_link(system);
-                }
-            }
-
+            const LinkRuntime runtime(file_request, file_plan, build_identity, cache_state,
+                                      link_demands, source, staged_runtime, staged_int128, use_persistent_link_cache);
             // Phase 8B: `--dev-shared-deps` (`AGNI_DEV_SHARED_DEPS=1`) pre-linked dynamic dev
             // dependencies. On Windows, runs a sound COFF code-vs-data partitioning fixpoint so
             // any object/archive exporting a DATA symbol referenced by EXE objects stays statically
@@ -476,7 +374,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
             const size_t link_threads = default_codegen_workers(SIZE_MAX, file_request.opt_level, file_request.jobs);
             std::optional<DevDepsResult> dev_deps_result;
             std::vector<bool> in_dev_deps_cgu(cgu_count, false);
-            std::vector<bool> in_dev_deps_vendor(vendored.archives.size(), false);
+            std::vector<bool> in_dev_deps_vendor(runtime.vendored.archives.size(), false);
             if (file_plan.dev_shared_deps_active && use_persistent_link_cache && !(windows_os && file_request.link_cpp)) {
                 StageScope dev_deps_stage("dev_deps");
                 if (windows_os) {
@@ -512,7 +410,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                     if (exe_ok) {
                         std::vector<size_t> cand_cgu_idx;
                         std::vector<size_t> cand_vendor_idx;
-                        std::vector<std::string> vendor_digests(vendored.archives.size());
+                        std::vector<std::string> vendor_digests(runtime.vendored.archives.size());
                         DevDepsKeyInput all_cand_key;
                         all_cand_key.triple = file_plan.triple;
                         all_cand_key.arch = file_plan.selected->arch;
@@ -521,7 +419,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                             build_identity.request.toolchain.linker + "\n" + build_identity.request.toolchain.environment;
                         all_cand_key.runtime_fp = build_identity.runtime_fp;
                         all_cand_key.int128_fp = build_identity.int128_fp;
-                        all_cand_key.system_links = system_links;
+                        all_cand_key.system_links = runtime.system_links;
                         all_cand_key.include_runtime = true;
                         for (size_t i = 0; i < cgu_count; ++i) {
                             if (!is_std_cache_eligible(program, cgus, i)) {
@@ -532,15 +430,15 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                                 StdBundleMember{artifacts.keys[i], artifacts.digests[i], artifacts.objects[i]});
                         }
                         bool all_vendor_digests_ok = true;
-                        for (size_t v = 0; v < vendored.archives.size(); ++v) {
+                        for (size_t v = 0; v < runtime.vendored.archives.size(); ++v) {
                             cand_vendor_idx.push_back(v);
-                            const auto raw_dig = cache_state.stat_index.raw_fingerprint_of(vendored.archives[v],
+                            const auto raw_dig = cache_state.stat_index.raw_fingerprint_of(runtime.vendored.archives[v],
                                                                                object_size_limit);
                             if (raw_dig) {
                                 vendor_digests[v] = *raw_dig;
                                 all_cand_key.vendor_members.push_back(
-                                    DevDepsVendorMember{vendored.archives[v].filename().string(),
-                                                        *raw_dig, vendored.archives[v]});
+                                    DevDepsVendorMember{runtime.vendored.archives[v].filename().string(),
+                                                        *raw_dig, runtime.vendored.archives[v]});
                             } else {
                                 all_vendor_digests_ok = false;
                             }
@@ -573,7 +471,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                                 cand.kind = DevDepsCandidate::Kind::kVendorArchive;
                                 if (!vendor_digests[v].empty()) {
                                     cand.eligible = InspectCachedCoff(
-                                        "a:" + vendor_digests[v], vendored.archives[v],
+                                        "a:" + vendor_digests[v], runtime.vendored.archives[v],
                                         object_size_limit, true, cand.symbols);
                                 } else {
                                     cand.eligible = false;
@@ -584,7 +482,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                                 DevDepsCandidate rt_cand;
                                 rt_cand.kind = DevDepsCandidate::Kind::kRuntime;
                                 rt_cand.eligible =
-                                    InspectCachedCoff("rt:" + build_identity.runtime_fp, linked_runtime,
+                                    InspectCachedCoff("rt:" + build_identity.runtime_fp, runtime.linked_runtime,
                                                         object_size_limit, false, rt_cand.symbols);
                                 candidates.push_back(std::move(rt_cand));
                             }
@@ -598,7 +496,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                                     build_identity.request.toolchain.linker + "\n" + build_identity.request.toolchain.environment;
                                 key_in.runtime_fp = build_identity.runtime_fp;
                                 key_in.int128_fp = build_identity.int128_fp;
-                                key_in.system_links = system_links;
+                                key_in.system_links = runtime.system_links;
                                 key_in.include_runtime = true;
                                 std::vector<std::string> export_syms;
                                 bool all_in_dll = all_vendor_digests_ok;
@@ -614,8 +512,8 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                                     } else if (k < vendor_start + cand_vendor_idx.size()) {
                                         const size_t v = cand_vendor_idx[k - vendor_start];
                                         key_in.vendor_members.push_back(DevDepsVendorMember{
-                                            vendored.archives[v].filename().string(),
-                                            vendor_digests[v], vendored.archives[v]});
+                                            runtime.vendored.archives[v].filename().string(),
+                                            vendor_digests[v], runtime.vendored.archives[v]});
                                     }
                                     for (const auto& sym : candidates[k].symbols.defined_code) {
                                         if (IsExportableDevDepsSymbol(sym)) {
@@ -629,8 +527,8 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                                     export_syms.end());
                                 bool spawned_dll_linker = false;
                                 dev_deps_result = PrepareDevDeps(
-                                    cache_state.secret, key_in, export_syms, linked_runtime, linked_int128,
-                                    system_link_args, file_request.cache_root, staging.path, &cache_state.stat_index,
+                                    cache_state.secret, key_in, export_syms, runtime.linked_runtime, runtime.linked_int128,
+                                    runtime.system_link_args, file_request.cache_root, staging.path, &cache_state.stat_index,
                                     /*windows_os=*/true, link_threads, &spawned_dll_linker);
                                 if (spawned_dll_linker) {
                                     ++timings.counters.processes_spawned;
@@ -654,7 +552,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                             }
                         }
                     }
-                } else if (!vendored.archives.empty()) {
+                } else if (!runtime.vendored.archives.empty()) {
                     // Linux ELF64: vendored C archives use STV_DEFAULT visibility and link cleanly
                     // into `libdevdeps-<key32>.so` with `-rpath=$ORIGIN` (both code and data via
                     // PIC/GOT/copy-relocs).
@@ -666,10 +564,10 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                         build_identity.request.toolchain.linker + "\n" + build_identity.request.toolchain.environment;
                     key_in.runtime_fp = build_identity.runtime_fp;
                     key_in.int128_fp = build_identity.int128_fp;
-                    key_in.system_links = system_links;
+                    key_in.system_links = runtime.system_links;
                     key_in.include_runtime = false;
                     bool all_digests_ok = true;
-                    for (const auto& archive : vendored.archives) {
+                    for (const auto& archive : runtime.vendored.archives) {
                         const auto raw_dig =
                             cache_state.stat_index.raw_fingerprint_of(archive, object_size_limit);
                         if (!raw_dig) {
@@ -682,7 +580,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                     if (all_digests_ok) {
                         bool spawned_so_linker = false;
                         dev_deps_result = PrepareDevDeps(
-                            cache_state.secret, key_in, {}, {}, linked_int128, system_link_args, file_request.cache_root,
+                            cache_state.secret, key_in, {}, {}, runtime.linked_int128, runtime.system_link_args, file_request.cache_root,
                             staging.path, &cache_state.stat_index, /*windows_os=*/false, link_threads,
                             &spawned_so_linker);
                         if (spawned_so_linker) {
@@ -747,11 +645,11 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                 link_inputs.push_back(artifacts.objects[i].string());
             }
             if (!dev_deps_result || !dev_deps_result->includes_runtime) {
-                link_inputs.push_back(linked_runtime.string());
+                link_inputs.push_back(runtime.linked_runtime.string());
             }
-            for (size_t v = 0; v < vendored.archives.size(); ++v) {
+            for (size_t v = 0; v < runtime.vendored.archives.size(); ++v) {
                 if (!in_dev_deps_vendor[v]) {
-                    link_inputs.push_back(vendored.archives[v].string());
+                    link_inputs.push_back(runtime.vendored.archives[v].string());
                 }
             }
             // VG G3a (PK.2): compiled host C / C++ archives from [c-source.*].
@@ -761,7 +659,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
             if (dev_deps_result) {
                 link_inputs.push_back(dev_deps_result->link_input.string());
             }
-            link_inputs.push_back(linked_int128.string());
+            link_inputs.push_back(runtime.linked_int128.string());
             for (const size_t size : artifacts.sizes) {
                 timings.counters.link_input_bytes += size;
             }
@@ -820,7 +718,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                     link_extra.emplace_back("-lstdc++");
                 }
             }
-            link_extra.insert(link_extra.end(), system_link_args.begin(), system_link_args.end());
+            link_extra.insert(link_extra.end(), runtime.system_link_args.begin(), runtime.system_link_args.end());
             if (dev_deps_result) {
                 if (windows_os) {
                     const auto crt_args = WindowsDevDepsDynamicCrtArgs();
@@ -1166,7 +1064,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
             // D-C8 / D-C34: `<output>.THIRD_PARTY_NOTICES.txt` when vendored C linked; a build
             // without it retires the one an earlier build wrote.
             if (std::string notices_error;
-                !WriteThirdPartyNotices(file_request.output, vendored.libs, vendor_dir, notices_error)) {
+                !WriteThirdPartyNotices(file_request.output, runtime.vendored.libs, runtime.vendor_dir, notices_error)) {
                 source.fail("E9000", notices_error, {0, 0});
             }
             // A good build retires the slot's earlier failed module.
