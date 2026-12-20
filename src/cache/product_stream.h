@@ -5,7 +5,7 @@
 #include <filesystem>
 #include <optional>
 
-#include "hash.hpp"
+#include "base/hash.h"
 
 namespace crux::cache_internal {
 

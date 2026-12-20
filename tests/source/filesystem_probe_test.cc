@@ -7,7 +7,7 @@
 #include <stdexcept>
 #include <string>
 
-#include "hash.hpp"
+#include "base/hash.h"
 #include "source/input_probe.h"
 
 namespace {
@@ -54,7 +54,7 @@ void CheckProbes(const fs::path& root) {
           "canonical");
   // Independent oracle for the stored directory probe. Sort the two names,
   // append NUL and the entry kind, then prefix each field with its byte count.
-  const auto expected = crux::hash_hex(std::string("7:alpha\0d3:z\0f", 14));
+  const auto expected = crux::HashHex(std::string("7:alpha\0d3:z\0f", 14));
   Require(EvaluateProbe(listing) == expected, "listing bytes");
   Require(crux::DirectoryListingProbe(file) == "!", "file as directory");
   fs::remove(file);

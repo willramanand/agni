@@ -6,8 +6,8 @@
 #include <vector>
 
 #include "base/digest.h"
+#include "base/hash.h"
 #include "cache/products.h"
-#include "hash.hpp"
 #include "link/cache_files.h"
 #include "link/dev_deps.h"
 #include "link/parse_decimal.h"
@@ -18,13 +18,13 @@ namespace crux {
 
 namespace {
 constexpr std::string_view kStdBundleMetaHeader = "crux-std-bundle-meta-1\n";
-constexpr std::size_t kHexSize = hash_size * 2;
+constexpr std::size_t kHexSize = kHashSize * 2;
 
 Digest StdBundleMetaMac(const Digest& secret, std::string_view body) {
   Hasher h(secret);
-  h.update("crux-std-bundle-meta-mac-1\n");
-  h.update(body);
-  return h.digest();
+  h.Update("crux-std-bundle-meta-mac-1\n");
+  h.Update(body);
+  return h.GetDigest();
 }
 
 std::optional<Digest> ParseBundleHex64(std::string_view text) {
@@ -32,7 +32,7 @@ std::optional<Digest> ParseBundleHex64(std::string_view text) {
     return std::nullopt;
   }
   Digest out{};
-  for (std::size_t i = 0; i < hash_size; ++i) {
+  for (std::size_t i = 0; i < kHashSize; ++i) {
     auto nibble = [](char c) -> int {
       if (c >= '0' && c <= '9') {
         return c - '0';
@@ -55,37 +55,37 @@ std::optional<Digest> ParseBundleHex64(std::string_view text) {
 constexpr std::string_view kDevDepsMetaHeader = "crux-dev-deps-meta-1\n";
 Digest DevDepsMetaMac(const Digest& secret, std::string_view body) {
   Hasher h(secret);
-  h.update("crux-dev-deps-meta-mac-1\n");
-  h.update(body);
-  return h.digest();
+  h.Update("crux-dev-deps-meta-mac-1\n");
+  h.Update(body);
+  return h.GetDigest();
 }
 }  // namespace
 Digest StdBundleKey(const Digest& secret, std::string_view triple,
                     std::string_view arch,
                     const std::vector<StdBundleMember>& members) {
   Hasher h(secret);
-  h.update("crux-std-bundle-1\n");
+  h.Update("crux-std-bundle-1\n");
   auto push_field = [&](std::string_view field) {
     const std::string len = std::to_string(field.size());
-    h.update(len).update(":").update(field).update("\n");
+    h.Update(len).Update(":").Update(field).Update("\n");
   };
   push_field(triple);
   push_field(arch);
   const std::string count = std::to_string(members.size());
-  h.update(count).update("\n");
+  h.Update(count).Update("\n");
   for (const auto& m : members) {
-    h.update(m.cgu_key.data(), m.cgu_key.size());
-    h.update(m.product_digest.data(), m.product_digest.size());
+    h.Update(m.cgu_key.data(), m.cgu_key.size());
+    h.Update(m.product_digest.data(), m.product_digest.size());
   }
-  return h.digest();
+  return h.GetDigest();
 }
 
 std::string FormatStdBundleMeta(const Digest& secret,
                                 const FileDigest& digest) {
   const std::string body = "size " + std::to_string(digest.size) +
-                           "\nproduct " + to_hex(digest.digest) + '\n';
+                           "\nproduct " + ToHex(digest.digest) + '\n';
   return std::string(kStdBundleMetaHeader) + "mac " +
-         to_hex(StdBundleMetaMac(secret, body)) + '\n' + body;
+         ToHex(StdBundleMetaMac(secret, body)) + '\n' + body;
 }
 
 std::optional<FileDigest> ParseStdBundleMeta(const Digest& secret,
@@ -134,10 +134,10 @@ std::optional<FileDigest> ParseStdBundleMeta(const Digest& secret,
 
 Digest DevDepsKey(const Digest& secret, const DevDepsKeyInput& input) {
   Hasher h(secret);
-  h.update("crux-dev-deps-3\n");
+  h.Update("crux-dev-deps-3\n");
   auto push_field = [&](std::string_view field) {
     const std::string len = std::to_string(field.size());
-    h.update(len).update(":").update(field).update("\n");
+    h.Update(len).Update(":").Update(field).Update("\n");
   };
   push_field(input.triple);
   push_field(input.arch);
@@ -149,7 +149,7 @@ Digest DevDepsKey(const Digest& secret, const DevDepsKeyInput& input) {
 
   std::vector<std::string> sys_sorted = input.system_links;
   link_internal::SortUniqueStrings(sys_sorted);
-  h.update("sys:").update(std::to_string(sys_sorted.size())).update("\n");
+  h.Update("sys:").Update(std::to_string(sys_sorted.size())).Update("\n");
   for (const auto& s : sys_sorted) {
     push_field(s);
   }
@@ -162,10 +162,10 @@ Digest DevDepsKey(const Digest& secret, const DevDepsKeyInput& input) {
               }
               return a.product_digest < b.product_digest;
             });
-  h.update("std:").update(std::to_string(std_sorted.size())).update("\n");
+  h.Update("std:").Update(std::to_string(std_sorted.size())).Update("\n");
   for (const auto& m : std_sorted) {
-    h.update(m.cgu_key.data(), m.cgu_key.size());
-    h.update(m.product_digest.data(), m.product_digest.size());
+    h.Update(m.cgu_key.data(), m.cgu_key.size());
+    h.Update(m.product_digest.data(), m.product_digest.size());
   }
 
   std::vector<DevDepsVendorMember> vendor_sorted = input.vendor_members;
@@ -176,21 +176,21 @@ Digest DevDepsKey(const Digest& secret, const DevDepsKeyInput& input) {
               }
               return a.raw_digest < b.raw_digest;
             });
-  h.update("vendor:").update(std::to_string(vendor_sorted.size())).update("\n");
+  h.Update("vendor:").Update(std::to_string(vendor_sorted.size())).Update("\n");
   for (const auto& v : vendor_sorted) {
     push_field(v.name);
     push_field(v.raw_digest);
   }
-  return h.digest();
+  return h.GetDigest();
 }
 
 std::string FormatDevDepsMeta(const Digest& secret, const DevDepsMeta& meta) {
   const std::string body = "dll_size " + std::to_string(meta.dll.size) +
-                           "\ndll_product " + to_hex(meta.dll.digest) +
+                           "\ndll_product " + ToHex(meta.dll.digest) +
                            "\nlib_size " + std::to_string(meta.implib.size) +
-                           "\nlib_product " + to_hex(meta.implib.digest) + '\n';
+                           "\nlib_product " + ToHex(meta.implib.digest) + '\n';
   return std::string(kDevDepsMetaHeader) + "mac " +
-         to_hex(DevDepsMetaMac(secret, body)) + '\n' + body;
+         ToHex(DevDepsMetaMac(secret, body)) + '\n' + body;
 }
 
 std::optional<DevDepsMeta> ParseDevDepsMeta(const Digest& secret,

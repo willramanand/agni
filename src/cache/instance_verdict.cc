@@ -14,11 +14,11 @@
 #include <vector>
 
 #include "base/digest.h"
+#include "base/hash.h"
 #include "base/length_prefix.h"
 #include "cache/files.h"
 #include "cache/partition_effects.h"
 #include "cache/record_fields.h"
-#include "hash.hpp"
 #include "model/body_effects.h"
 #include "model/program.h"
 #include "partition/instance_verdict.h"
@@ -76,7 +76,7 @@ Digest ComputeInstanceVerdictSlotKey(const Digest& secret,
                                      bool cross_unit_inline,
                                      bool recheck_borrows) {
   Hasher hasher(secret);
-  hasher.update("crux-instance-verdict-slot-1\n");
+  hasher.Update("crux-instance-verdict-slot-1\n");
   HashField(hasher, PartitionCompilerFingerprint(program));
   HashField(hasher, whole_program ? "1" : "0");
   HashField(hasher, cross_unit_inline ? "1" : "0");
@@ -90,7 +90,7 @@ Digest ComputeInstanceVerdictSlotKey(const Digest& secret,
               program.units[0]->source ? program.units[0]->source->path : "");
     HashField(hasher, program.units[0]->package_id);
   }
-  return hasher.digest();
+  return hasher.GetDigest();
 }
 
 std::optional<std::string> FormatInstanceVerdictCache(
@@ -100,7 +100,7 @@ std::optional<std::string> FormatInstanceVerdictCache(
   }
   std::string body;
   body.reserve(1024 + cache.entries.size() * 640);
-  body += "slot " + to_hex(cache.slot_key) + '\n';
+  body += "slot " + ToHex(cache.slot_key) + '\n';
   body += "entries " + std::to_string(cache.entries.size()) + '\n';
   for (const auto& entry : cache.entries) {
     if (entry.dep_keys.size() > kInstanceVerdictDepLimit ||
@@ -113,16 +113,16 @@ std::optional<std::string> FormatInstanceVerdictCache(
     body += entry.passed ? '1' : '0';
     body += ' ';
     body += entry.is_async ? '1' : '0';
-    body += ' ' + to_hex(entry.verdict_key);
-    body += ' ' + to_hex(entry.template_digest);
-    body += ' ' + to_hex(entry.substitution_digest);
-    body += ' ' + to_hex(entry.layout_digest);
-    body += ' ' + to_hex(entry.impl_digest);
-    body += ' ' + to_hex(entry.const_digest);
-    body += ' ' + to_hex(entry.receiver_result_digest);
+    body += ' ' + ToHex(entry.verdict_key);
+    body += ' ' + ToHex(entry.template_digest);
+    body += ' ' + ToHex(entry.substitution_digest);
+    body += ' ' + ToHex(entry.layout_digest);
+    body += ' ' + ToHex(entry.impl_digest);
+    body += ' ' + ToHex(entry.const_digest);
+    body += ' ' + ToHex(entry.receiver_result_digest);
     body += ' ' + std::to_string(entry.dep_keys.size()) + '\n';
     for (const auto& dep : entry.dep_keys) {
-      body += "d " + to_hex(dep) + '\n';
+      body += "d " + ToHex(dep) + '\n';
     }
   }
   if (kInstanceVerdictHeader.size() + 69 + body.size() >
@@ -130,9 +130,9 @@ std::optional<std::string> FormatInstanceVerdictCache(
     return std::nullopt;
   }
   Hasher mac_hasher(secret);
-  mac_hasher.update(kInstanceVerdictMacDomain).update(body);
+  mac_hasher.Update(kInstanceVerdictMacDomain).Update(body);
   return std::string(kInstanceVerdictHeader) + "mac " +
-         to_hex(mac_hasher.digest()) + '\n' + body;
+         ToHex(mac_hasher.GetDigest()) + '\n' + body;
 }
 
 std::optional<InstanceVerdictCache> ParseInstanceVerdictCache(
@@ -153,8 +153,8 @@ std::optional<InstanceVerdictCache> ParseInstanceVerdictCache(
   }
   bytes.remove_prefix(kMacTag.size() + 64 + 1);
   Hasher mac_hasher(secret);
-  mac_hasher.update(kInstanceVerdictMacDomain).update(bytes);
-  const Digest computed = mac_hasher.digest();
+  mac_hasher.Update(kInstanceVerdictMacDomain).Update(bytes);
+  const Digest computed = mac_hasher.GetDigest();
   if (!DigestEqual(*recorded, computed)) {
     return std::nullopt;
   }
@@ -317,7 +317,7 @@ bool WriteInstanceVerdictCache(const Digest& secret, const fs::path& dir,
     if (!formatted) {
       return false;
     }
-    return AtomicWriteFile(dir, to_hex(cache.slot_key) + ".iver",
+    return AtomicWriteFile(dir, ToHex(cache.slot_key) + ".iver",
                            "instance verdict", *formatted);
   } catch (const std::exception&) {
     return false;

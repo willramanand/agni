@@ -11,10 +11,10 @@
 #include <vector>
 
 #include "base/digest.h"
+#include "base/hash.h"
 #include "cache/digest_bytes.h"
 #include "cache/summary.h"
 #include "cache/summary_limits.h"
-#include "hash.hpp"
 #include "model/ast.h"
 #include "model/body_effects.h"
 #include "model/body_summaries.h"
@@ -44,7 +44,7 @@ SummaryFile CollectStdSummaries(const Program& program, const Partition& cgus,
   for (size_t index = 0; index < program.units.size(); ++index) {
     const auto& unit_ptr = program.units[index];
     if (!unit_ptr->shipped_std || unit_ptr->snapshot_hydrated ||
-        summaries->tainted[index] || inputs[index].size() != hash_size) {
+        summaries->tainted[index] || inputs[index].size() != kHashSize) {
       continue;
     }
     const Digest pred = summaries->std_predict[index];

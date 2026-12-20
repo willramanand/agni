@@ -17,7 +17,7 @@
 #include "cache/manifest.h"
 #include "cache/products.h"
 #include "cache/stat_index.h"
-#include "hash.hpp"
+#include "base/hash.h"
 #include "platform/file_stat.h"
 #include "support/fingerprint.h"
 #include "cache/key_file.h"
@@ -659,17 +659,17 @@ constexpr std::uint64_t sidecar_max_runtime_bytes = std::uint64_t{256} << 20U;
 
 Digest sidecar_mac(const Digest& secret, std::string_view body) {
     Hasher h(secret);
-    h.update("crux-dev-deps-sidecar-mac-1\n");
-    h.update(body);
-    return h.digest();
+    h.Update("crux-dev-deps-sidecar-mac-1\n");
+    h.Update(body);
+    return h.GetDigest();
 }
 
 std::optional<Digest> parse_sidecar_hex64(std::string_view text) {
-    if (text.size() != hash_size * 2U) {
+    if (text.size() != kHashSize * 2U) {
         return std::nullopt;
     }
     Digest out{};
-    for (std::size_t i = 0; i < hash_size; ++i) {
+    for (std::size_t i = 0; i < kHashSize; ++i) {
         auto nib = [](char c) -> int {
             if (c >= '0' && c <= '9') {
                 return c - '0';
@@ -706,14 +706,14 @@ bool valid_sidecar_filename(std::string_view name) {
 std::string format_dev_deps_sidecar(const Digest& secret, std::string_view filename,
                                     const FileDigest& digest) {
     const std::string body = "file " + std::string(filename) + "\nsize " +
-                             std::to_string(digest.size) + "\nproduct " + to_hex(digest.digest) +
+                             std::to_string(digest.size) + "\nproduct " + ToHex(digest.digest) +
                              '\n';
-    return std::string(sidecar_header) + "mac " + to_hex(sidecar_mac(secret, body)) + '\n' + body;
+    return std::string(sidecar_header) + "mac " + ToHex(sidecar_mac(secret, body)) + '\n' + body;
 }
 
 std::string format_dev_deps_sidecar_none(const Digest& secret) {
     constexpr std::string_view body = "none\n";
-    return std::string(sidecar_header) + "mac " + to_hex(sidecar_mac(secret, body)) + '\n' +
+    return std::string(sidecar_header) + "mac " + ToHex(sidecar_mac(secret, body)) + '\n' +
            std::string(body);
 }
 
@@ -723,7 +723,7 @@ std::optional<DevDepsSidecar> parse_dev_deps_sidecar(const Digest& secret, std::
     }
     bytes.remove_prefix(sidecar_header.size());
     constexpr std::string_view mac_tag = "mac ";
-    constexpr std::size_t hex_len = hash_size * 2U;
+    constexpr std::size_t hex_len = kHashSize * 2U;
     if (bytes.size() < mac_tag.size() + hex_len + 1U || !bytes.starts_with(mac_tag) ||
         bytes[mac_tag.size() + hex_len] != '\n') {
         return std::nullopt;

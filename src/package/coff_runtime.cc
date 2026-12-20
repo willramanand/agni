@@ -15,7 +15,7 @@
 #include <system_error>
 #include <vector>
 
-#include "hash.hpp"
+#include "base/hash.h"
 
 namespace crux::project::internal {
 namespace {
@@ -956,7 +956,7 @@ std::optional<std::string> BoundedFileDigest(const std::filesystem::path& file,
     if (total > limit) {
       return std::nullopt;
     }
-    hasher.update(buffer.data(), got);
+    hasher.Update(buffer.data(), got);
     if (dynamic_crt && !*dynamic_crt) {
       window.append(buffer.data(), got);
       std::transform(window.begin(), window.end(), window.begin(), [](char c) {
@@ -978,7 +978,7 @@ std::optional<std::string> BoundedFileDigest(const std::filesystem::path& file,
           ScanCoffArchiveDynamicCrt(in, static_cast<uint64_t>(total));
     }
   }
-  return hasher.hex_digest();
+  return hasher.GetHexDigest();
 }
 
 }  // namespace crux::project::internal

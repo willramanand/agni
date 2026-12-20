@@ -17,6 +17,7 @@
 
 #include "base/digest.h"
 #include "base/file_metadata.h"
+#include "base/hash.h"
 #include "cache/files.h"
 #include "cache/snapshot/package_store.h"
 #include "cache/snapshot/snapshot_store.h"
@@ -30,7 +31,6 @@
 #include "daemon/module_cache.h"
 #include "daemon/snapshot_cache.h"
 #include "daemon/warm_program.h"
-#include "hash.hpp"
 #include "model/body_summary.h"
 #include "model/module.h"
 #include "model/program.h"
@@ -184,7 +184,7 @@ std::string StdSnapshotMemKey(const Digest& secret,
                               const Digest& expected_context_digest,
                               const Digest& content_mac, size_t byte_size) {
   std::string key;
-  key.reserve(hash_size * 3 + sizeof(uint64_t));
+  key.reserve(kHashSize * 3 + sizeof(uint64_t));
   key.append(reinterpret_cast<const char*>(secret.data()), secret.size());
   key.append(reinterpret_cast<const char*>(expected_context_digest.data()),
              expected_context_digest.size());
@@ -201,7 +201,7 @@ std::string PkgSnapshotMemKey(const fs::path& canonical_path,
                               const Digest& expected_context_digest) {
   const std::string path_str = canonical_path.generic_string();
   std::string key;
-  key.reserve(path_str.size() + 2 + hash_size * 2 + expected_package_id.size());
+  key.reserve(path_str.size() + 2 + kHashSize * 2 + expected_package_id.size());
   key.append(path_str);
   key.push_back('\0');
   key.append(reinterpret_cast<const char*>(secret.data()), secret.size());
@@ -839,7 +839,7 @@ bool DaemonLookupPackageSnapshot(const fs::path& file, const Digest& secret,
     State().pkg_snapshots.Erase(key);
     return false;
   }
-  const Digest disk_digest = hash_bytes(*raw);
+  const Digest disk_digest = HashBytes(*raw);
   if (DigestEqual(disk_digest, cached.content_digest)) {
     if (post_stat && *post_stat == *cur_stat) {
       const std::lock_guard<std::mutex> lock(State().snapshot_mu);

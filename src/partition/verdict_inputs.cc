@@ -9,7 +9,7 @@
 #include <vector>
 
 #include "base/digest.h"
-#include "hash.hpp"
+#include "base/hash.h"
 #include "model/ast.h"
 #include "model/declarations.h"
 #include "model/function.h"
@@ -43,7 +43,7 @@ Digest SubstitutionDigest(
     const std::unordered_map<std::string_view, size_t>& fn_unit_map,
     size_t tmpl_unit) {
   Hasher h;
-  h.update("iver-sub-1\n");
+  h.Update("iver-sub-1\n");
   VerdictU64(h, args.size());
   for (const auto& arg : args) {
     VerdictField(h, encode_memo_type(program, arg));
@@ -62,13 +62,13 @@ Digest SubstitutionDigest(
       }
     }
   }
-  return h.digest();
+  return h.GetDigest();
 }
 
 Digest LayoutDigest(const Program& program, const std::vector<Type>& args,
                     const Function& f) {
   Hasher h;
-  h.update("iver-layout-1\n");
+  h.Update("iver-layout-1\n");
   std::unordered_set<std::string> seen_nominals;
   for (const auto& arg : args) {
     HashLayoutAndCaps(program, h, arg, seen_nominals);
@@ -97,7 +97,7 @@ Digest LayoutDigest(const Program& program, const std::vector<Type>& args,
     } nv{program, h, seen_nominals};
     WalkStmt(*f.body, nv);
   }
-  return h.digest();
+  return h.GetDigest();
 }
 
 Digest ImplementationDigest(
@@ -109,7 +109,7 @@ Digest ImplementationDigest(
         non_inst_fn_map,
     const std::unordered_set<const Function*>& instance_fn_set) {
   Hasher h;
-  h.update("iver-impl-1\n");
+  h.Update("iver-impl-1\n");
   for (size_t gi = 0; gi < tmpl.generics.size() && gi < args.size(); ++gi) {
     for (const auto& [iu, iface] : tmpl.generics[gi].interfaces) {
       (void)iu;
@@ -164,12 +164,12 @@ Digest ImplementationDigest(
          {}};
     WalkStmt(*f.body, iv);
   }
-  return h.digest();
+  return h.GetDigest();
 }
 
 Digest ConstantDigest(const std::vector<Type>& args, const Function& f) {
   Hasher h;
-  h.update("iver-const-1\n");
+  h.Update("iver-const-1\n");
   for (size_t ai = 0; ai < args.size(); ++ai) {
     if (IsConstArgument(args[ai])) {
       VerdictU64(h, ai);
@@ -198,12 +198,12 @@ Digest ConstantDigest(const std::vector<Type>& args, const Function& f) {
     } cv{h};
     WalkStmt(*f.body, cv);
   }
-  return h.digest();
+  return h.GetDigest();
 }
 
 Digest ReceiverDigest(const Function& f) {
   Hasher h;
-  h.update("iver-recv-1\n");
+  h.Update("iver-recv-1\n");
   HashTypeStructural(h, f.result);
   VerdictU64(h, f.parameters.size());
   for (const auto& p : f.parameters) {
@@ -222,7 +222,7 @@ Digest ReceiverDigest(const Function& f) {
   VerdictField(h,
                f.async_op ? f.async_op->type.name.str() : std::string_view{});
   VerdictField(h, f.async_body ? f.async_body->link_name : std::string_view{});
-  return h.digest();
+  return h.GetDigest();
 }
 }  // namespace
 
@@ -260,11 +260,11 @@ std::vector<InstanceVerdictKeyInputs> BuildVerdictInputs(
       }
     }
     Hasher h;
-    h.update("iver-tmpl-1\n");
+    h.Update("iver-tmpl-1\n");
     VerdictU64(h, is_poll ? 1u : 0u);
     HashFnContract(h, tmpl);
     HashFnSourceOrAst(program, unit, tmpl, h);
-    const Digest d = h.digest();
+    const Digest d = h.GetDigest();
     if (!is_poll) {
       tmpl_digest_cache.emplace(&tmpl, d);
     }

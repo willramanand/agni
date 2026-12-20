@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "base/hash.h"
 #include "bind_c/bind_c.hpp"
 #include "bind_c/c_import_cache.hpp"
 #include "bind_c/c_interop_config.hpp"
@@ -19,7 +20,6 @@
 #include "cli/compiler_inputs.h"
 #include "cli/manifest_bindings.h"
 #include "diagnostics/stop.h"
-#include "hash.hpp"
 #include "model/module.h"
 #include "package/c_imports.h"
 #include "package/c_inputs.h"
@@ -278,7 +278,7 @@ cp::CImportLock CInteropLockRow(const std::string& lock_name,
   return cp::CImportLock{
       lock_name,
       target.name,
-      crux::hash_hex(recorded),
+      crux::HashHex(recorded),
       crux::bind_c::text_digest(bytes.text),
       manifest.generator,
       "",

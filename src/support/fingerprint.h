@@ -12,7 +12,7 @@ namespace crux {
 // Two FNV-1a lanes: a deterministic partition parameter (CGU buckets, D36), not
 // a security hash.
 std::pair<uint64_t, uint64_t> fnv_pair(std::string_view text);
-// BLAKE3 of `text` as 64 lower-case hex digits (hash.hpp, D39): content
+// BLAKE3 of `text` as 64 lower-case hex digits (base/hash.h, D39): content
 // identity for caches.
 std::string fingerprint(std::string_view text);
 // fingerprint() of a file's bytes, streamed (no size limit); throws if it

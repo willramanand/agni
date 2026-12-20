@@ -4,19 +4,19 @@
 #include <cstdint>
 #include <string_view>
 
-#include "hash.hpp"
+#include "base/hash.h"
 
 namespace crux {
 
 inline void VerdictField(Hasher& h, std::string_view sv) {
   const uint64_t len = static_cast<uint64_t>(sv.size());
-  h.update(&len, sizeof(len));
+  h.Update(&len, sizeof(len));
   if (!sv.empty()) {
-    h.update(sv.data(), sv.size());
+    h.Update(sv.data(), sv.size());
   }
 }
 
-inline void VerdictU64(Hasher& h, uint64_t v) { h.update(&v, sizeof(v)); }
+inline void VerdictU64(Hasher& h, uint64_t v) { h.Update(&v, sizeof(v)); }
 
 }  // namespace crux
 

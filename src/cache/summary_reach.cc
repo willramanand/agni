@@ -13,9 +13,9 @@
 #include <vector>
 
 #include "base/digest.h"
+#include "base/hash.h"
 #include "cache/digest_bytes.h"
 #include "cache/summary_limits.h"
-#include "hash.hpp"
 #include "model/body_summaries.h"
 #include "model/function.h"
 #include "model/program.h"
@@ -30,12 +30,12 @@ using cache_internal::DigestBytes;
 namespace {
 constexpr std::string_view kReachHeader = "crux-summary-reach-1\n";
 constexpr std::string_view kReachMacDomain = "crux-summary-reach-mac-1\n";
-constexpr size_t kHexDigits = 2 * hash_size;
+constexpr size_t kHexDigits = 2 * kHashSize;
 
 Digest ReachMac(const Digest& secret, std::string_view body) {
   Hasher hasher(secret);
-  hasher.update(kReachMacDomain).update(body);
-  return hasher.digest();
+  hasher.Update(kReachMacDomain).Update(body);
+  return hasher.GetDigest();
 }
 
 std::optional<Digest> ParseDigestHex(std::string_view text) {
@@ -43,7 +43,7 @@ std::optional<Digest> ParseDigestHex(std::string_view text) {
     return std::nullopt;
   }
   Digest digest{};
-  for (size_t i = 0; i < hash_size; ++i) {
+  for (size_t i = 0; i < kHashSize; ++i) {
     unsigned value = 0;
     for (size_t j = 0; j < 2; ++j) {
       const char c = text[2 * i + j];
@@ -276,7 +276,7 @@ std::string FormatSummaryReach(const Digest& secret, const Program& program,
     if (!ok) {
       continue;
     }
-    body += "unit " + to_hex(summaries.predict[index]) + ' ' +
+    body += "unit " + ToHex(summaries.predict[index]) + ' ' +
             std::to_string(entries.size()) + '\n';
     for (const auto& e : entries) {
       body += "fn " + std::to_string(e.link_name.size()) + ':' + e.link_name +
@@ -290,7 +290,7 @@ std::string FormatSummaryReach(const Digest& secret, const Program& program,
       }
     }
   }
-  return std::string(kReachHeader) + "mac " + to_hex(ReachMac(secret, body)) +
+  return std::string(kReachHeader) + "mac " + ToHex(ReachMac(secret, body)) +
          '\n' + body;
 }
 

@@ -21,6 +21,7 @@
 
 #include "base/digest.h"
 #include "base/file_metadata.h"
+#include "base/hash.h"
 #include "cache/snapshot/binary.h"
 #include "cache/snapshot/format.h"
 #include "cache/snapshot/manifest.h"
@@ -29,7 +30,6 @@
 #include "cache/snapshot/program_tables.h"
 #include "cache/snapshot/snapshot_store.h"
 #include "cache/snapshot/source_stamp.h"
-#include "hash.hpp"
 #include "model/declarations.h"
 #include "model/function.h"
 #include "model/module.h"
@@ -485,8 +485,8 @@ std::optional<std::string> SerializeSnapshotImpl(
     rec.index.rel_path = rel.generic_string();
     rec.index.runtime_path = u.runtime_path;
     Hasher sh;
-    sh.update(u.source->text);
-    rec.index.source_blake3 = sh.digest();
+    sh.Update(u.source->text);
+    rec.index.source_blake3 = sh.GetDigest();
     rec.index.stat = st;
     rec.index.stored_at_ns = now_ns;
     std::set<std::string> deps;
@@ -1491,14 +1491,14 @@ std::optional<std::string> SerializeSnapshotImpl(
       }
       const std::string payload = bw.FinishWithStrings();
       Hasher kh;
-      kh.update(payload);
+      kh.Update(payload);
       const std::string k = caller_it->second.module_name + ":" +
                             std::to_string(caller_it->second.kind) + ":" +
                             std::to_string(caller_it->second.fn_idx) + "->" +
                             callee_it->second.module_name + ":" +
                             std::to_string(callee_it->second.kind) + ":" +
                             std::to_string(callee_it->second.fn_idx) + ":" +
-                            kh.hex_digest();
+                            kh.GetHexDigest();
       pt.generic_edges.push_back({k, ToSortedVec(deps), payload});
     }
     for (size_t idx = 0; idx < checks.static_assert_reqs.size(); ++idx) {
@@ -1694,8 +1694,8 @@ std::optional<std::string> SerializeSnapshotImpl(
           const std::vector<std::pair<uint32_t, uint32_t>>& src_offs,
           const std::vector<std::pair<uint32_t, uint32_t>>& blob_offs) {
         BinWriter w;
-        w.Bytes(context_digest.data(), hash_size);
-        w.Bytes(manifest_digest.data(), hash_size);
+        w.Bytes(context_digest.data(), kHashSize);
+        w.Bytes(manifest_digest.data(), kHashSize);
         w.WriteU32(prog_off);
         w.WriteU32(static_cast<uint32_t>(prog_blob.size()));
         w.WriteVarUint(ordered.size());
@@ -1760,7 +1760,7 @@ std::optional<std::string> SerializeSnapshotImpl(
   out.append(kStdSnapshotMagic, sizeof(kStdSnapshotMagic));
   AppendU32Le(out, kStdSnapshotVersion);
   AppendU32Le(out, 0u);
-  out.append(hash_size, '\0');  // MAC placeholder at bytes 16..47
+  out.append(kHashSize, '\0');  // MAC placeholder at bytes 16..47
   out.append(final_index);
   out.append(prog_blob);
   for (const auto* rec : ordered) {
@@ -1775,7 +1775,7 @@ std::optional<std::string> SerializeSnapshotImpl(
       secret, std::string_view(out.data(), 16),
       std::string_view(out.data() + kStdSnapshotHeaderBytes,
                        out.size() - kStdSnapshotHeaderBytes));
-  std::memcpy(out.data() + 16, mac.data(), hash_size);
+  std::memcpy(out.data() + 16, mac.data(), kHashSize);
   return out;
 }
 

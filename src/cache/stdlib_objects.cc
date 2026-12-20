@@ -11,11 +11,11 @@
 #include <vector>
 
 #include "base/digest.h"
+#include "base/hash.h"
 #include "cache/products.h"
 #include "cache/stdlib_cache.h"
 #include "cache/stdlib_files.h"
 #include "cache/stdlib_format.h"
-#include "hash.hpp"
 #include "platform/files.h"
 
 namespace crux {
@@ -36,7 +36,7 @@ std::optional<FileDigest> StdlibCache::MaterializeObject(
     return std::nullopt;
   }
   try {
-    const std::string hex = to_hex(ObjectKey(secret_, cgu_key));
+    const std::string hex = ToHex(ObjectKey(secret_, cgu_key));
     const fs::path shard = fs::path("obj") / hex.substr(0, 2);
     if (!CheckDirSafe(shard)) {
       return std::nullopt;
@@ -101,7 +101,7 @@ void StdlibCache::PublishObject(const Digest& cgu_key,
     return;
   }
   try {
-    const std::string hex = to_hex(ObjectKey(secret_, cgu_key));
+    const std::string hex = ToHex(ObjectKey(secret_, cgu_key));
     const fs::path shard = fs::path("obj") / hex.substr(0, 2);
     if (!CheckDirSafe(shard)) {
       return;
@@ -174,7 +174,7 @@ std::optional<std::vector<std::string>> StdlibCache::GetCallees(
     return std::nullopt;
   }
   try {
-    const std::string hex = to_hex(ObjectKey(secret_, base_key));
+    const std::string hex = ToHex(ObjectKey(secret_, base_key));
     const fs::path shard = fs::path("copy") / hex.substr(0, 2);
     if (!CheckDirSafe(shard)) {
       return std::nullopt;
@@ -214,7 +214,7 @@ void StdlibCache::PublishCallees(
     if (text.size() > kStdCacheMaxCalleesBytes) {
       return;
     }
-    const std::string hex = to_hex(ObjectKey(secret_, base_key));
+    const std::string hex = ToHex(ObjectKey(secret_, base_key));
     const fs::path shard = fs::path("copy") / hex.substr(0, 2);
     if (!CheckDirSafe(shard)) {
       return;

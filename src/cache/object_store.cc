@@ -10,11 +10,11 @@
 #include <vector>
 
 #include "base/digest.h"
+#include "base/hash.h"
 #include "cache/product_stream.h"
 #include "cache/products.h"
 #include "cache/record_fields.h"
 #include "cache/stat_index.h"
-#include "hash.hpp"
 
 #ifdef _WIN32
 #include <chrono>
@@ -41,14 +41,14 @@ std::optional<Digest> ExecutableRecord(const Digest& secret,
                                        const fs::path& executable,
                                        FileDigest* product) {
   Hasher hasher(secret);
-  hasher.update("crux-exe-1\n");
+  hasher.Update("crux-exe-1\n");
   HashField(hasher, link_identity);
   HashField(hasher, std::to_string(keys.size()));
   for (const auto& key : keys) {
     HashField(hasher, key);
   }
   Hasher file(secret);
-  file.update("crux-file-1\n");
+  file.Update("crux-file-1\n");
   // No size limit: a large executable must not fail every build.
   const auto streamed =
       StreamFile(hasher, executable, UINT64_MAX, product ? &file : nullptr);
@@ -56,15 +56,15 @@ std::optional<Digest> ExecutableRecord(const Digest& secret,
     return std::nullopt;
   }
   if (product) {
-    *product = FileDigest{file.digest(), streamed->size};
+    *product = FileDigest{file.GetDigest(), streamed->size};
   }
-  return hasher.digest();
+  return hasher.GetDigest();
 }
 
 ObjectStore::ObjectStore(fs::path directory, const Digest& secret)
     : directory_(std::move(directory)), secret_(secret) {}
 fs::path ObjectStore::ObjectPath(const Digest& key) const {
-  return directory_ / (to_hex(key) + ".o");
+  return directory_ / (ToHex(key) + ".o");
 }
 bool ObjectStore::Get(const Digest& key, const Digest& digest, uint64_t size,
                       StatIndex* stat_index, ObjectReads* reads) const {
@@ -87,12 +87,12 @@ bool ObjectStore::Get(const Digest& key, const Digest& digest, uint64_t size,
   // bytes of a regular non-link file and compares the keyed BLAKE3
   // `product_digest` against the MAC'd manifest.
   Hasher hasher(secret_);
-  hasher.update("crux-file-1\n");
+  hasher.Update("crux-file-1\n");
   const auto streamed = StreamFile(hasher, file, size, nullptr, bytes);
   if (!streamed || streamed->size != size || streamed->more) {
     return false;
   }
-  return DigestEqual(hasher.digest(), digest);
+  return DigestEqual(hasher.GetDigest(), digest);
 }
 fs::path ObjectStore::Put(const Digest& key, const fs::path& staged,
                           const Digest& digest, uint64_t size) const {

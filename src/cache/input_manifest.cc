@@ -12,9 +12,9 @@
 #include <vector>
 
 #include "base/digest.h"
+#include "base/hash.h"
 #include "cache/manifest.h"
 #include "cache/record_fields.h"
-#include "hash.hpp"
 #include "platform/files.h"
 #include "platform/input_limits.h"
 #include "source/input_probe.h"
@@ -33,8 +33,8 @@ constexpr std::string_view kInputHeader = "crux-input-manifest 1\n";
 constexpr std::string_view kInputMacDomain = "crux-input-manifest-mac-1\n";
 Digest InputMac(const Digest& secret, std::string_view body) {
   Hasher hasher(secret);
-  hasher.update(kInputMacDomain).update(body);
-  return hasher.digest();
+  hasher.Update(kInputMacDomain).Update(body);
+  return hasher.GetDigest();
 }
 void PutField(std::string& out, std::string_view bytes) {
   out += std::to_string(bytes.size());
@@ -92,12 +92,12 @@ size_t InputManifestSizeBound() { return MetadataSizeLimit(); }
 Digest InputContext(const Digest& secret,
                     const std::vector<std::string>& fields) {
   Hasher hasher(secret);
-  hasher.update("crux-input-context-1\n");
+  hasher.Update("crux-input-context-1\n");
   HashField(hasher, std::to_string(fields.size()));
   for (const auto& value : fields) {
     HashField(hasher, value);
   }
-  return hasher.digest();
+  return hasher.GetDigest();
 }
 std::optional<std::string> FormatInputManifest(const Digest& secret,
                                                const InputManifest& manifest,
@@ -106,17 +106,17 @@ std::optional<std::string> FormatInputManifest(const Digest& secret,
   const size_t est =
       256 + manifest.files.size() * 144 + manifest.probes.size() * 144;
   body.reserve(std::min(max_bytes, est));
-  body += "context " + to_hex(manifest.context) + "\noutput ";
+  body += "context " + ToHex(manifest.context) + "\noutput ";
   PutField(body, manifest.output);
-  body += "\ncgus " + to_hex(manifest.cgu_manifest) + ' ' +
+  body += "\ncgus " + ToHex(manifest.cgu_manifest) + ' ' +
           std::to_string(manifest.cgu_count) + "\nexe " +
-          to_hex(manifest.executable) + '\n';
+          ToHex(manifest.executable) + '\n';
   for (const auto& file : manifest.files) {
     if (file.size > kObjectSizeLimit) {
       return std::nullopt;
     }
     body +=
-        "file " + to_hex(file.digest) + ' ' + std::to_string(file.size) + ' ';
+        "file " + ToHex(file.digest) + ' ' + std::to_string(file.size) + ' ';
     PutField(body, file.path);
     body += '\n';
     if (body.size() > max_bytes) {
@@ -139,7 +139,7 @@ std::optional<std::string> FormatInputManifest(const Digest& secret,
   }
   body += "end\n";
   auto text = std::string(kInputHeader) + "mac " +
-              to_hex(InputMac(secret, body)) + '\n' + body;
+              ToHex(InputMac(secret, body)) + '\n' + body;
   if (text.size() > max_bytes || manifest.files.empty() ||
       manifest.cgu_count > kManifestEntryLimit) {
     return std::nullopt;

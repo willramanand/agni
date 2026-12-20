@@ -9,7 +9,7 @@
 #include "backend/llvm/llvm_api.h"
 #include "backend/llvm/optimization.h"
 #include "backend/llvm/ownership.h"
-#include "hash.hpp"
+#include "base/hash.h"
 #include "platform/environment.h"
 #include "target.hpp"
 
@@ -109,7 +109,7 @@ void CheckRecipes() {
       Require(fresh.error.empty() && fresh.object == cold.object,
               "emission after eviction");
       std::printf("%d %d %s\n", level, thin,
-                  crux::hash_hex(cold.object).c_str());
+                  crux::HashHex(cold.object).c_str());
     }
   }
   options.opt_level = 1;

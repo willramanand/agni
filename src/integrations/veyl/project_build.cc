@@ -13,8 +13,8 @@
 #include <system_error>
 #include <vector>
 
+#include "base/hash.h"
 #include "config.hpp"
-#include "hash.hpp"
 #include "integrations/veyl/cache.h"
 #include "integrations/veyl/manifest.h"
 #include "integrations/veyl/symbol_index.h"
@@ -126,7 +126,7 @@ std::string GeneratorKey(const ProjectInputs& options, const Sdk& sdk,
     Watch(key, path);
   }
   veyl_cache::Part(key, options.models.generic_string());
-  return key.hex_digest();
+  return key.GetHexDigest();
 }
 
 std::string Inputs(const Package& package, const ProjectInputs& options,
@@ -172,7 +172,7 @@ std::string Inputs(const Package& package, const ProjectInputs& options,
       Watch(key, path.Text());
     }
   }
-  return key.hex_digest();
+  return key.GetHexDigest();
 }
 
 std::string Facade(const fs::path& revision, bool embed) {

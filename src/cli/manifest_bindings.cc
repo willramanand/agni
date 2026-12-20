@@ -13,9 +13,9 @@
 #include <utility>
 #include <vector>
 
+#include "base/hash.h"
 #include "bind_c/bind_c.hpp"
 #include "bind_c/manifest.hpp"
-#include "hash.hpp"
 #include "package/c_imports.h"
 #include "package/c_inputs.h"
 #include "package/error.h"
@@ -175,7 +175,7 @@ cp::CImportLock CImportLockRow(const cp::Package& package,
   cp::CImportLock row{
       name,
       target.name,
-      crux::hash_hex(source == LockRowSource::kCached ? live : recorded),
+      crux::HashHex(source == LockRowSource::kCached ? live : recorded),
       crux::bind_c::text_digest(bytes.text),
       manifest->generator,
       ""};

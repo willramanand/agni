@@ -7,6 +7,7 @@
 #include <unordered_set>
 
 #include "base/digest.h"
+#include "base/hash.h"
 #include "borrow/check.h"
 #include "borrow/facts.h"
 #include "c_header.hpp"
@@ -22,7 +23,6 @@
 #include "driver/partition_strategy.h"
 #include "driver/pinning_report.h"
 #include "driver/snapshot_plan.h"
-#include "hash.hpp"
 #include "model/body_summaries.h"
 #include "model/function.h"
 #include "model/interface.h"
@@ -76,7 +76,7 @@ void RestoreInstanceVerdicts(const FileRequest& file_request,
       const bool recheck = !recheck_val.empty();
       const Digest slot_key = ComputeInstanceVerdictSlotKey(
           summaries->secret, program, wp, cui, recheck);
-      const fs::path iver_file = *dir / (to_hex(slot_key) + ".iver");
+      const fs::path iver_file = *dir / (ToHex(slot_key) + ".iver");
       if (auto prev = ReadInstanceVerdictCache(summaries->secret, iver_file,
                                                kInstanceVerdictMaxBytes);
           prev && DigestEqual(prev->slot_key, slot_key)) {

@@ -19,6 +19,7 @@
 #include "analysis/recheck.h"
 #include "base/concurrency/worker_limits.h"
 #include "base/digest.h"
+#include "base/hash.h"
 #include "c_header.hpp"
 #include "cache/cgu_keys.h"
 #include "cache/manifest.h"
@@ -60,7 +61,6 @@
 #include "driver/summary_retry.h"
 #include "driver/warm_recheck.h"
 #include "driver/warm_store.h"
-#include "hash.hpp"
 #include "ir/data_layout.h"
 #include "link/vendor_notices.h"
 #include "lowering/api/emit.h"
@@ -276,7 +276,7 @@ int FileSession::Execute(FileAttempt attempt) {
       const auto digest = cache_state.stat_index.ProductDigestOf(file, limit);
       build_identity.link_identity +=
           "\n" + file.string() + "=" +
-          (digest ? std::to_string(digest->size) + ":" + to_hex(digest->digest)
+          (digest ? std::to_string(digest->size) + ":" + ToHex(digest->digest)
                   : std::string("unreadable"));
       if (digest) {
         timings.counters.bytes_hashed += digest->size;

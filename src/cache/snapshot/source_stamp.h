@@ -4,8 +4,8 @@
 #include <cstddef>
 #include <string_view>
 
+#include "base/hash.h"
 #include "cache/snapshot/binary.h"
-#include "hash.hpp"
 
 namespace crux::snapshot_internal {
 
@@ -45,7 +45,7 @@ void WriteSourceStamp(BinWriter& w, const auto& file) {
   if constexpr (requires { file.runtime_path; }) {
     w.WriteRawString(file.runtime_path);
   }
-  w.Bytes(file.source_blake3.data(), hash_size);
+  w.Bytes(file.source_blake3.data(), kHashSize);
   w.WriteU64(file.stat.dev);
   w.WriteU64(file.stat.file_id_lo);
   w.WriteU64(file.stat.file_id_hi);
@@ -61,7 +61,7 @@ bool ReadSourceStamp(BinReader& r, auto& file) {
     file.runtime_path = r.ReadRawString();
   }
   if (r.failed_ || !ValidExportRelPath(file.rel_path) ||
-      !r.ReadBytes(file.source_blake3.data(), hash_size)) {
+      !r.ReadBytes(file.source_blake3.data(), kHashSize)) {
     return false;
   }
   file.stat.dev = r.ReadU64();

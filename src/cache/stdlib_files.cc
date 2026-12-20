@@ -12,7 +12,7 @@
 #include <system_error>
 
 #include "base/digest.h"
-#include "hash.hpp"
+#include "base/hash.h"
 #include "platform/files.h"
 
 #ifdef _WIN32
@@ -61,7 +61,7 @@ std::optional<DualHash> StreamRegularFile(const fs::path& file, uint64_t limit,
   std::optional<Hasher> prod;
   if (product_secret) {
     prod.emplace(*product_secret);
-    prod->update("crux-file-1\n");
+    prod->Update("crux-file-1\n");
   }
 #ifdef _WIN32
   const HANDLE handle = CreateFileW(
@@ -115,9 +115,9 @@ std::optional<DualHash> StreamRegularFile(const fs::path& file, uint64_t limit,
     if (bytes_streamed) {
       *bytes_streamed += got;
     }
-    raw.update(kBuffer.get(), got);
+    raw.Update(kBuffer.get(), got);
     if (prod) {
-      prod->update(kBuffer.get(), got);
+      prod->Update(kBuffer.get(), got);
     }
     if (out_handle != INVALID_HANDLE_VALUE) {
       DWORD written_total = 0;
@@ -148,9 +148,9 @@ std::optional<DualHash> StreamRegularFile(const fs::path& file, uint64_t limit,
   }
   DualHash out;
   out.size = total;
-  out.raw = raw.digest();
+  out.raw = raw.GetDigest();
   if (prod) {
-    out.product = prod->digest();
+    out.product = prod->GetDigest();
   }
   return out;
 #else
@@ -205,9 +205,9 @@ std::optional<DualHash> StreamRegularFile(const fs::path& file, uint64_t limit,
     if (bytes_streamed) {
       *bytes_streamed += static_cast<uint64_t>(got);
     }
-    raw.update(buffer.data(), static_cast<size_t>(got));
+    raw.Update(buffer.data(), static_cast<size_t>(got));
     if (prod) {
-      prod->update(buffer.data(), static_cast<size_t>(got));
+      prod->Update(buffer.data(), static_cast<size_t>(got));
     }
     if (out_fd >= 0) {
       size_t written_total = 0;
@@ -243,9 +243,9 @@ std::optional<DualHash> StreamRegularFile(const fs::path& file, uint64_t limit,
   }
   DualHash out;
   out.size = total;
-  out.raw = raw.digest();
+  out.raw = raw.GetDigest();
   if (prod) {
-    out.product = prod->digest();
+    out.product = prod->GetDigest();
   }
   return out;
 #endif

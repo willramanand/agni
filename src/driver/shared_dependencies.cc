@@ -6,6 +6,7 @@
 #include <utility>
 #include <vector>
 
+#include "base/hash.h"
 #include "cache/manifest.h"
 #include "cache/stdlib_eligibility.h"
 #include "driver/build_identity.h"
@@ -16,7 +17,6 @@
 #include "driver/file_request.h"
 #include "driver/link_runtime.h"
 #include "driver/link_staging.h"
-#include "hash.hpp"
 #include "link/coff_inspection.h"
 #include "link/dev_deps.h"
 #include "link/dev_index.h"
@@ -52,7 +52,7 @@ void SharedDependencyPlan::PrepareWindows(SharedDependencies& shared) const {
       continue;
     }
     CoffSymbolSummary sum;
-    const std::string key_str = "o:" + to_hex(artifacts.digests[i]);
+    const std::string key_str = "o:" + ToHex(artifacts.digests[i]);
     if (!InspectCachedCoff(key_str, artifacts.objects[i], kObjectSizeLimit,
                            false, sum)) {
       exe_ok = false;
@@ -119,7 +119,7 @@ void SharedDependencyPlan::PrepareWindows(SharedDependencies& shared) const {
       for (const size_t i : cand_cgu_idx) {
         DevDepsCandidate cand;
         cand.kind = DevDepsCandidate::Kind::kStdCgu;
-        const std::string key_str = "o:" + to_hex(artifacts.digests[i]);
+        const std::string key_str = "o:" + ToHex(artifacts.digests[i]);
         cand.eligible =
             InspectCachedCoff(key_str, artifacts.objects[i], kObjectSizeLimit,
                               false, cand.symbols);

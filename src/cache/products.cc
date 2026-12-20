@@ -7,8 +7,8 @@
 #include <string_view>
 
 #include "base/digest.h"
+#include "base/hash.h"
 #include "cache/product_stream.h"
-#include "hash.hpp"
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -86,9 +86,9 @@ std::optional<Streamed> StreamFile(Hasher& hasher, const fs::path& file,
     if (bytes_streamed) {
       *bytes_streamed += got;
     }
-    hasher.update(kBuffer.get(), got);
+    hasher.Update(kBuffer.get(), got);
     if (also) {
-      also->update(kBuffer.get(), got);
+      also->Update(kBuffer.get(), got);
     }
   }
   if (streamed.size == limit) {
@@ -122,9 +122,9 @@ std::optional<Streamed> StreamFile(Hasher& hasher, const fs::path& file,
     if (bytes_streamed) {
       *bytes_streamed += got;
     }
-    hasher.update(buffer.data(), static_cast<size_t>(got));
+    hasher.Update(buffer.data(), static_cast<size_t>(got));
     if (also) {
-      also->update(buffer.data(), static_cast<size_t>(got));
+      also->Update(buffer.data(), static_cast<size_t>(got));
     }
   }
   if (in.bad()) {
@@ -144,19 +144,19 @@ using cache_internal::StreamFile;
 
 Digest ProductDigest(const Digest& secret, std::string_view bytes) {
   Hasher hasher(secret);
-  hasher.update("crux-file-1\n").update(bytes);
-  return hasher.digest();
+  hasher.Update("crux-file-1\n").Update(bytes);
+  return hasher.GetDigest();
 }
 std::optional<FileDigest> FileProductDigest(const Digest& secret,
                                             const fs::path& file,
                                             uint64_t limit) {
   Hasher hasher(secret);
-  hasher.update("crux-file-1\n");
+  hasher.Update("crux-file-1\n");
   const auto streamed = StreamFile(hasher, file, limit);
   if (!streamed || streamed->more) {
     return std::nullopt;
   }
-  return FileDigest{hasher.digest(), streamed->size};
+  return FileDigest{hasher.GetDigest(), streamed->size};
 }
 
 }  // namespace crux

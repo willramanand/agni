@@ -2,7 +2,7 @@
 
 #include "bind_c/c_interop_config.hpp"
 #include "bind_c/manifest.hpp"
-#include "hash.hpp"
+#include "base/hash.h"
 #include "protocol/json.h"
 #include "model/type.h"
 #include "native_tools.hpp"
@@ -72,15 +72,15 @@ inline std::string find_clang_executable(std::string_view explicit_bin) {
 inline std::string digest_tool_file(const fs::path& tool) {
     std::ifstream file(tool, std::ios::binary);
     if (!file) {
-        return hash_hex(tool.generic_string());
+        return HashHex(tool.generic_string());
     }
     Hasher hasher;
     std::vector<char> chunk(size_t{1} << 20);
     while (file) {
         file.read(chunk.data(), static_cast<std::streamsize>(chunk.size()));
-        hasher.update(chunk.data(), static_cast<size_t>(file.gcount()));
+        hasher.Update(chunk.data(), static_cast<size_t>(file.gcount()));
     }
-    return file.bad() ? std::string("?") : hasher.hex_digest();
+    return file.bad() ? std::string("?") : hasher.GetHexDigest();
 }
 
 inline std::string_view trim_view(std::string_view s) {
@@ -981,9 +981,9 @@ class FallbackTranslator {
     std::string compute_fallback_cache_key(const std::vector<ManifestInput>& inputs) const {
         Hasher h;
         const auto f = [&](std::string_view v) {
-            h.update(std::to_string(v.size()));
-            h.update(":");
-            h.update(v);
+            h.Update(std::to_string(v.size()));
+            h.Update(":");
+            h.Update(v);
         };
         f("agni-clang-fb-1");
         f(std::to_string(generator_version));
@@ -996,7 +996,7 @@ class FallbackTranslator {
             f(in.path);
             f(in.digest);
         }
-        return h.hex_digest();
+        return h.GetHexDigest();
     }
 
     void add_skip(std::string_view kind, std::string_view name, std::string_view reason) {

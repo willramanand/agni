@@ -10,10 +10,10 @@
 #include <vector>
 
 #include "base/digest.h"
+#include "base/hash.h"
 #include "base/length_prefix.h"
 #include "cache/cgu_keys.h"
 #include "cache/record_fields.h"
-#include "hash.hpp"
 #include "model/ast.h"
 #include "model/body_effects.h"
 #include "model/body_summaries.h"
@@ -301,12 +301,12 @@ Digest UnitEffectMultisetDigest(const Program& program, size_t index,
 
   std::sort(items.begin(), items.end());
   Hasher hasher;
-  hasher.update("crux-unit-fx-multiset-1\n");
+  hasher.Update("crux-unit-fx-multiset-1\n");
   HashField(hasher, std::to_string(items.size()));
   for (const auto& item : items) {
     HashField(hasher, item);
   }
-  return hasher.digest();
+  return hasher.GetDigest();
 }
 
 }  // namespace
@@ -316,7 +316,7 @@ Digest UnitPlacementDigest(const Digest& secret, const Program& program,
   const auto& unit = *program.units.at(index);
   const auto& text = unit.source->text;
   Hasher hasher(secret);
-  hasher.update("crux-unit-placement-2\n");
+  hasher.Update("crux-unit-placement-2\n");
   HashField(hasher, UnitProviderContextDigest(program, index));
   // PartitionMemo caches the exact per-CGU `non_generic_fns` list, so include
   // every function's link_name (including private helpers and closures omitted
@@ -366,8 +366,7 @@ Digest UnitPlacementDigest(const Digest& secret, const Program& program,
                 std::to_string(body_line) + ':' + std::to_string(body_col));
       const size_t s0 = std::min(tmpl->span.start, tmpl->body->span.start);
       const size_t s1 = std::max(tmpl->span.end, tmpl->body->span.end);
-      HashField(hasher,
-                hash_bytes(std::string_view(text.data() + s0, s1 - s0)));
+      HashField(hasher, HashBytes(std::string_view(text.data() + s0, s1 - s0)));
     }
   }
 
@@ -398,7 +397,7 @@ Digest UnitPlacementDigest(const Digest& secret, const Program& program,
       hash_fn_weight(*fp);
     }
   }
-  return hasher.digest();
+  return hasher.GetDigest();
 }
 
 Digest DigestFromRaw(std::string_view raw) {

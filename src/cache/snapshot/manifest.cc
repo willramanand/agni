@@ -5,8 +5,8 @@
 #include <vector>
 
 #include "base/digest.h"
+#include "base/hash.h"
 #include "cache/snapshot/snapshot_store.h"
-#include "hash.hpp"
 
 namespace crux::snapshot_internal {
 
@@ -21,44 +21,44 @@ constexpr std::string_view kSnapshotManifestDomain =
 Digest ComputeSnapshotMac(const Digest& secret, std::string_view header16,
                           std::string_view payload) {
   Hasher h(secret);
-  h.update(kSnapshotMacDomain).update(header16).update(payload);
-  return h.digest();
+  h.Update(kSnapshotMacDomain).Update(header16).Update(payload);
+  return h.GetDigest();
 }
 
 Digest ComputeManifestDigest(
     const std::vector<StdSnapshotUnitIndex>& units,
     const std::vector<StdSnapshotExportRoute>& routes) {
   Hasher h;
-  h.update(kSnapshotManifestDomain);
+  h.Update(kSnapshotManifestDomain);
   for (const auto& u : units) {
-    h.update(std::to_string(u.rel_path.size()))
-        .update(":")
-        .update(u.rel_path)
-        .update(":");
-    h.update(u.source_blake3.data(), u.source_blake3.size()).update("\n");
+    h.Update(std::to_string(u.rel_path.size()))
+        .Update(":")
+        .Update(u.rel_path)
+        .Update(":");
+    h.Update(u.source_blake3.data(), u.source_blake3.size()).Update("\n");
   }
-  h.update("routes:").update(std::to_string(routes.size())).update("\n");
+  h.Update("routes:").Update(std::to_string(routes.size())).Update("\n");
   for (const auto& route : routes) {
-    h.update(std::to_string(route.from_module.size()))
-        .update(":")
-        .update(route.from_module)
-        .update(":")
-        .update(std::to_string(route.symbol_name.size()))
-        .update(":")
-        .update(route.symbol_name)
-        .update("->")
-        .update(route.target_module)
-        .update(":")
-        .update(route.target_symbol)
-        .update(":")
-        .update(std::to_string(route.hops.size()))
-        .update("\n");
+    h.Update(std::to_string(route.from_module.size()))
+        .Update(":")
+        .Update(route.from_module)
+        .Update(":")
+        .Update(std::to_string(route.symbol_name.size()))
+        .Update(":")
+        .Update(route.symbol_name)
+        .Update("->")
+        .Update(route.target_module)
+        .Update(":")
+        .Update(route.target_symbol)
+        .Update(":")
+        .Update(std::to_string(route.hops.size()))
+        .Update("\n");
     for (const auto& hop : route.hops) {
-      h.update(hop.rel_path).update(":");
-      h.update(hop.source_blake3.data(), hop.source_blake3.size()).update("\n");
+      h.Update(hop.rel_path).Update(":");
+      h.Update(hop.source_blake3.data(), hop.source_blake3.size()).Update("\n");
     }
   }
-  return h.digest();
+  return h.GetDigest();
 }
 
 }  // namespace crux::snapshot_internal

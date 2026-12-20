@@ -12,11 +12,11 @@
 #include <utility>
 
 #include "base/digest.h"
+#include "base/hash.h"
 #include "cache/key_file.h"
 #include "cache/partition_memo.h"
 #include "driver/instance_verdict.h"
 #include "driver/partition_strategy.h"
-#include "hash.hpp"
 #include "model/body_summaries.h"
 #include "model/program.h"
 #include "model/unit.h"
@@ -73,7 +73,7 @@ Partition PlanPartition(Program& program, int opt_level,
                                              : LoadOrCreateCacheSecret();
         const Digest slot_key = ComputePartitionSlotKey(*memo_secret, program,
                                                         opt_level, reach_opts);
-        const fs::path memo_file = *memo_dir / (to_hex(slot_key) + ".pmem");
+        const fs::path memo_file = *memo_dir / (ToHex(slot_key) + ".pmem");
         const auto candidate =
             ReadPartitionMemo(*memo_secret, memo_file,
                               PartitionMemoSizeBound(program.units.size()));
@@ -174,10 +174,9 @@ Partition PlanPartition(Program& program, int opt_level,
       out_memo.unit_placements = std::move(key_info.unit_placements);
       if (CapturePartitionMemo(program, result, *plan, out_memo) &&
           WritePartitionMemo(*memo_secret, *memo_dir, out_memo) && trace_memo) {
-        std::cerr
-            << "[partition-memo] written "
-            << (*memo_dir / (to_hex(out_memo.slot_key) + ".pmem")).string()
-            << "\n";
+        std::cerr << "[partition-memo] written "
+                  << (*memo_dir / (ToHex(out_memo.slot_key) + ".pmem")).string()
+                  << "\n";
       }
     } catch (const std::exception& ex) {
       // Best effort: never fail a build on partition memo write error.

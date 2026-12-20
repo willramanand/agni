@@ -11,11 +11,11 @@
 #include <vector>
 
 #include "base/file_metadata.h"
+#include "base/hash.h"
 #include "cache/snapshot/format.h"
 #include "cache/snapshot/package_store.h"
 #include "cache/snapshot/references.h"
 #include "cache/snapshot/snapshot_store.h"
-#include "hash.hpp"
 #include "model/function.h"
 #include "model/module.h"
 #include "model/program.h"
@@ -58,8 +58,8 @@ void CheckSnapshot(bool package) {
   unit->inactive_spans.push_back({1, 4});
   program.units.push_back(std::move(unit));
 
-  const auto secret = crux::hash_bytes("snapshot fixture");
-  const auto context = crux::hash_bytes("snapshot context");
+  const auto secret = crux::HashBytes("snapshot fixture");
+  const auto context = crux::HashBytes("snapshot context");
   const auto bytes =
       package ? crux::SerializePackageSnapshot(secret, context, "demo", root,
                                                {}, {}, program)
@@ -99,11 +99,11 @@ void CheckSnapshot(bool package) {
       snapshot->RawView().substr(snapshot->prog_offset, snapshot->prog_size);
   // Recorded before splitting std_snapshot.cpp at 127d6316c. The enclosing
   // manifest includes a wall-clock timestamp. These payloads are deterministic.
-  Require(blob.size() == 126 && crux::hash_hex(blob) ==
+  Require(blob.size() == 126 && crux::HashHex(blob) ==
                                     "6bb59470ddbddff3b0bddadf3e8ed81b3b3967105a"
                                     "4aabf0a562d1a459b08b93",
           "unit wire bytes");
-  Require(tables.size() == 19 && crux::hash_hex(tables) ==
+  Require(tables.size() == 19 && crux::HashHex(tables) ==
                                      "8889cccff881662bea300cf9973c7790ccb90002d"
                                      "4fb29ff0860680e6db2582e",
           "program tables wire bytes");

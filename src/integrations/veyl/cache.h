@@ -7,7 +7,7 @@
 #include <string>
 #include <string_view>
 
-#include "hash.hpp"
+#include "base/hash.h"
 #include "protocol/json.h"
 
 namespace crux::project {

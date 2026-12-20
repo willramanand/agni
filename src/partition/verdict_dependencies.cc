@@ -10,7 +10,7 @@
 #include <vector>
 
 #include "base/digest.h"
-#include "hash.hpp"
+#include "base/hash.h"
 #include "partition/verdict_fields.h"
 
 namespace crux {
@@ -107,7 +107,7 @@ void Canonicalize(std::vector<Digest>& deps) {
 
 Digest InstanceVerdictKeyInputs::CombinedKey(const Digest& secret) const {
   Hasher hasher(secret);
-  hasher.update("crux-instance-verdict-key-1\n");
+  hasher.Update("crux-instance-verdict-key-1\n");
   hasher.UpdateField(instance_id);
   const auto append_digest = [&](const Digest& digest) {
     hasher.UpdateField(std::string_view(
@@ -128,7 +128,7 @@ Digest InstanceVerdictKeyInputs::CombinedKey(const Digest& secret) const {
   for (const auto& dep : deps) {
     append_digest(dep);
   }
-  return hasher.digest();
+  return hasher.GetDigest();
 }
 
 std::vector<Digest> ComputeVerdictKeys(
@@ -159,14 +159,14 @@ std::vector<Digest> ComputeVerdictKeys(
       return key_inputs[a].instance_id < key_inputs[b].instance_id;
     });
     Hasher h_scc(secret);
-    h_scc.update("iver-scc-1\n");
+    h_scc.Update("iver-scc-1\n");
     VerdictU64(h_scc, ordered.size());
     for (const size_t u : ordered) {
       const Digest base_u = key_inputs[u].CombinedKey(secret);
       VerdictField(h_scc, key_inputs[u].instance_id);
-      h_scc.update(base_u.data(), base_u.size());
+      h_scc.Update(base_u.data(), base_u.size());
     }
-    const Digest scc_digest = h_scc.digest();
+    const Digest scc_digest = h_scc.GetDigest();
     for (const size_t u : comp) {
       key_inputs[u].dep_keys.push_back(scc_digest);
       Canonicalize(key_inputs[u].dep_keys);

@@ -18,6 +18,7 @@
 
 #include "base/digest.h"
 #include "base/file_metadata.h"
+#include "base/hash.h"
 #include "cache/files.h"
 #include "cache/snapshot/binary.h"
 #include "cache/snapshot/format.h"
@@ -28,7 +29,6 @@
 #include "cache/surface_dependencies.h"
 #include "daemon.hpp"
 #include "daemon/snapshot_cache.h"
-#include "hash.hpp"
 #include "language/capabilities.h"
 #include "model/program.h"
 #include "model/surface_hash.h"
@@ -64,29 +64,29 @@ Digest PackageSnapshotContextDigest(
     const fs::path& package_root,
     const std::vector<PackageSnapshotDep>& upstream_deps) {
   Hasher h;
-  h.update(kPkgSnapshotCtxDomain);
-  h.update(std::to_string(kStdSnapshotVersion)).update("\n");
-  h.update(std::to_string(kPkgSnapshotVersion)).update("\n");
-  h.update(std::to_string(summary_context.size()))
-      .update(":")
-      .update(summary_context)
-      .update("\n");
-  h.update(std::to_string(package_id.size()))
-      .update(":")
-      .update(package_id)
-      .update("\n");
+  h.Update(kPkgSnapshotCtxDomain);
+  h.Update(std::to_string(kStdSnapshotVersion)).Update("\n");
+  h.Update(std::to_string(kPkgSnapshotVersion)).Update("\n");
+  h.Update(std::to_string(summary_context.size()))
+      .Update(":")
+      .Update(summary_context)
+      .Update("\n");
+  h.Update(std::to_string(package_id.size()))
+      .Update(":")
+      .Update(package_id)
+      .Update("\n");
   const std::string root_str = package_root.generic_string();
-  h.update(std::to_string(root_str.size()))
-      .update(":")
-      .update(root_str)
-      .update("\n");
+  h.Update(std::to_string(root_str.size()))
+      .Update(":")
+      .Update(root_str)
+      .Update("\n");
   if (kStrictCapabilityPromises) {
-    h.update("strict_cap_promises=1\n");
+    h.Update("strict_cap_promises=1\n");
   }
   const Digest surface_ctx = PackageSurfaceContextDigest(
       Digest{}, summary_context, package_id, package_root, upstream_deps);
-  h.update(surface_ctx.data(), surface_ctx.size());
-  return h.digest();
+  h.Update(surface_ctx.data(), surface_ctx.size());
+  return h.GetDigest();
 }
 
 bool PackageInputsFresh(const PackageSnapshot& snapshot, const fs::path& root,
@@ -192,8 +192,8 @@ std::optional<std::string> SerializePackageSnapshot(
       return false;
     }
     Hasher hash;
-    hash.update(text);
-    const Digest digest = hash.digest();
+    hash.Update(text);
+    const Digest digest = hash.GetDigest();
     if (const auto prev = inputs.find(rel); prev != inputs.end()) {
       return DigestEqual(digest, prev->second.source_blake3);
     }
@@ -233,20 +233,20 @@ std::optional<std::string> SerializePackageSnapshot(
 
   BinWriter pw;
   pw.WriteRawString(package_id);
-  pw.Bytes(package_surface.decl.data(), hash_size);
-  pw.Bytes(package_surface.layout.data(), hash_size);
-  pw.Bytes(package_surface.borrow_export.data(), hash_size);
-  pw.Bytes(package_surface.inline_body.data(), hash_size);
+  pw.Bytes(package_surface.decl.data(), kHashSize);
+  pw.Bytes(package_surface.layout.data(), kHashSize);
+  pw.Bytes(package_surface.borrow_export.data(), kHashSize);
+  pw.Bytes(package_surface.inline_body.data(), kHashSize);
   pw.WriteVarUint(sorted_deps.size());
   for (const auto& dep : sorted_deps) {
     pw.WriteRawString(dep.package_id);
-    pw.Bytes(dep.surface_key.data(), hash_size);
+    pw.Bytes(dep.surface_key.data(), kHashSize);
     pw.WriteU8(dep.consumed_mask);
     pw.WriteU8(dep.replace_bit ? 1u : 0u);
-    pw.Bytes(dep.surface.decl.data(), hash_size);
-    pw.Bytes(dep.surface.layout.data(), hash_size);
-    pw.Bytes(dep.surface.borrow_export.data(), hash_size);
-    pw.Bytes(dep.surface.inline_body.data(), hash_size);
+    pw.Bytes(dep.surface.decl.data(), kHashSize);
+    pw.Bytes(dep.surface.layout.data(), kHashSize);
+    pw.Bytes(dep.surface.borrow_export.data(), kHashSize);
+    pw.Bytes(dep.surface.inline_body.data(), kHashSize);
   }
   for (const auto* inputs : {&std_inputs, &facade_inputs}) {
     pw.WriteVarUint(inputs->size());
@@ -266,16 +266,16 @@ std::optional<std::string> SerializePackageSnapshot(
   out.append(kPkgSnapshotMagic, sizeof(kPkgSnapshotMagic));
   AppendU32Le(out, kPkgSnapshotVersion);
   AppendU32Le(out, 0u);
-  out.append(hash_size, '\0');
+  out.append(kHashSize, '\0');
   out.append(pw.buf_);
 
   Hasher mh(secret);
-  mh.update(kPkgSnapshotMacDomain)
-      .update(std::string_view(out.data(), 16))
-      .update(std::string_view(out.data() + kStdSnapshotHeaderBytes,
+  mh.Update(kPkgSnapshotMacDomain)
+      .Update(std::string_view(out.data(), 16))
+      .Update(std::string_view(out.data() + kStdSnapshotHeaderBytes,
                                out.size() - kStdSnapshotHeaderBytes));
-  const Digest mac = mh.digest();
-  std::memcpy(out.data() + 16, mac.data(), hash_size);
+  const Digest mac = mh.GetDigest();
+  std::memcpy(out.data() + 16, mac.data(), kHashSize);
   return out;
 }
 
@@ -295,13 +295,13 @@ std::optional<PackageSnapshot> ParsePackageSnapshot(
     return std::nullopt;
   }
   Digest recorded_mac{};
-  std::memcpy(recorded_mac.data(), bytes.data() + 16, hash_size);
+  std::memcpy(recorded_mac.data(), bytes.data() + 16, kHashSize);
   const std::string_view header16(bytes.data(), 16);
   const std::string_view payload(bytes.data() + kStdSnapshotHeaderBytes,
                                  bytes.size() - kStdSnapshotHeaderBytes);
   Hasher mh(secret);
-  mh.update(kPkgSnapshotMacDomain).update(header16).update(payload);
-  if (!DigestEqual(recorded_mac, mh.digest())) {
+  mh.Update(kPkgSnapshotMacDomain).Update(header16).Update(payload);
+  if (!DigestEqual(recorded_mac, mh.GetDigest())) {
     return std::nullopt;
   }
 
@@ -313,10 +313,10 @@ std::optional<PackageSnapshot> ParsePackageSnapshot(
        snap.package_id != expected_package_id)) {
     return std::nullopt;
   }
-  if (!r.ReadBytes(snap.package_surface.decl.data(), hash_size) ||
-      !r.ReadBytes(snap.package_surface.layout.data(), hash_size) ||
-      !r.ReadBytes(snap.package_surface.borrow_export.data(), hash_size) ||
-      !r.ReadBytes(snap.package_surface.inline_body.data(), hash_size)) {
+  if (!r.ReadBytes(snap.package_surface.decl.data(), kHashSize) ||
+      !r.ReadBytes(snap.package_surface.layout.data(), kHashSize) ||
+      !r.ReadBytes(snap.package_surface.borrow_export.data(), kHashSize) ||
+      !r.ReadBytes(snap.package_surface.inline_body.data(), kHashSize)) {
     return std::nullopt;
   }
   const size_t dep_count = r.Count(kPkgSnapshotMaxDeps, 130);
@@ -327,15 +327,15 @@ std::optional<PackageSnapshot> ParsePackageSnapshot(
   for (size_t i = 0; i < dep_count; ++i) {
     auto& dep = snap.upstream_deps[i];
     dep.package_id = r.ReadRawString();
-    if (!r.ReadBytes(dep.surface_key.data(), hash_size)) {
+    if (!r.ReadBytes(dep.surface_key.data(), kHashSize)) {
       return std::nullopt;
     }
     dep.consumed_mask = r.ReadU8();
     const uint8_t rep_byte = r.ReadU8();
-    if (!r.ReadBytes(dep.surface.decl.data(), hash_size) ||
-        !r.ReadBytes(dep.surface.layout.data(), hash_size) ||
-        !r.ReadBytes(dep.surface.borrow_export.data(), hash_size) ||
-        !r.ReadBytes(dep.surface.inline_body.data(), hash_size)) {
+    if (!r.ReadBytes(dep.surface.decl.data(), kHashSize) ||
+        !r.ReadBytes(dep.surface.layout.data(), kHashSize) ||
+        !r.ReadBytes(dep.surface.borrow_export.data(), kHashSize) ||
+        !r.ReadBytes(dep.surface.inline_body.data(), kHashSize)) {
       return std::nullopt;
     }
     if (r.failed_ || dep.package_id.empty() ||
@@ -348,7 +348,7 @@ std::optional<PackageSnapshot> ParsePackageSnapshot(
     dep.replace_bit = (rep_byte == 1);
   }
   for (auto* inputs : {&snap.std_inputs, &snap.facade_inputs}) {
-    const size_t count = r.Count(kStdSnapshotMaxUnits, hash_size + 57);
+    const size_t count = r.Count(kStdSnapshotMaxUnits, kHashSize + 57);
     if (r.failed_) {
       return std::nullopt;
     }
@@ -404,9 +404,9 @@ std::optional<PackageSnapshot> ReadPackageSnapshot(
         return std::nullopt;
       }
       post_stat = QueryFileStat(file);
-      disk_digest = hash_bytes(*raw);
+      disk_digest = HashBytes(*raw);
     } else if (!disk_digest) {
-      disk_digest = hash_bytes(*raw);
+      disk_digest = HashBytes(*raw);
     }
     auto parsed = ParsePackageSnapshot(secret, expected_package_id,
                                        expected_context_digest, std::move(*raw),

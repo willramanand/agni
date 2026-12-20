@@ -1,4 +1,4 @@
-#include "hash.hpp"
+#include "base/hash.h"
 
 #include <algorithm>
 #include <cctype>
@@ -31,8 +31,8 @@ namespace crux {
 namespace {
 Digest HashSurfaceFacet(std::string_view domain, std::string_view text) {
   Hasher hasher;
-  hasher.update(domain).update(text);
-  return hasher.digest();
+  hasher.Update(domain).Update(text);
+  return hasher.GetDigest();
 }
 
 SplitSurfaceHash ComputeUnitSplitSurfaceHash(const Program& program,
@@ -119,18 +119,18 @@ const std::string& deep_interface_hash(const Program& program, size_t unit) {
                       "reexports\n" +
                       imported_symbol_identities(program, at, true);
     Hasher hasher;
-    hasher.update("crux-deep-16\n")
-        .update(std::to_string(text.size()) + '\n')
-        .update(text);
+    hasher.Update("crux-deep-16\n")
+        .Update(std::to_string(text.size()) + '\n')
+        .Update(text);
     for (auto import : imports) {
       if (memo[import].empty()) {
         // Unreachable: every import was pushed above this unit, so it is hashed
         // first.
         throw std::logic_error("deep_interface_hash: import cycle");
       }
-      hasher.update(memo[import]);
+      hasher.Update(memo[import]);
     }
-    memo[at] = hasher.hex_digest();
+    memo[at] = hasher.GetHexDigest();
   }
   return memo[unit];
 }
@@ -155,14 +155,14 @@ Digest unit_surface_key(const Program& program, size_t unit) {
   }
   const auto& here = *program.units[unit];
   Hasher hasher;
-  hasher.update("crux-unit-skey-1\n");
+  hasher.Update("crux-unit-skey-1\n");
   const auto put = [&](std::string_view sv) {
-    hasher.update(std::to_string(sv.size()) + '\n').update(sv);
+    hasher.Update(std::to_string(sv.size()) + '\n').Update(sv);
   };
   put(here.module.name);
   put(here.package_id);
   put(here.source ? here.source->path : std::string_view{});
-  return hasher.digest();
+  return hasher.GetDigest();
 }
 
 namespace {
@@ -283,11 +283,11 @@ void PrepareUnitSurface(const Program& program,
       ec == std::errc{} ? static_cast<size_t>(len_end - len_buf) : 0;
   len_buf[len_chars++] = '\n';
   out.hasher = Hasher{};
-  out.hasher.update("crux-iface-5\n")
-      .update(len_buf, len_chars)
-      .update(surface)
-      .update("reexports\n")
-      .update(reexports);
+  out.hasher.Update("crux-iface-5\n")
+      .Update(len_buf, len_chars)
+      .Update(surface)
+      .Update("reexports\n")
+      .Update(reexports);
   out.named.clear();
   NamedUnits(surfaces, here, surface, out.named);
   for (const auto& binding : here.imported_symbols) {
@@ -397,9 +397,9 @@ void precompute_interface_surfaces(const Program& program, size_t workers) {
         std::ranges::sort(folded);
         folded.erase(std::unique(folded.begin(), folded.end()), folded.end());
         for (const auto digest : folded) {
-          pre[at].hasher.update(digest);
+          pre[at].hasher.Update(digest);
         }
-        memo[at] = pre[at].hasher.hex_digest();
+        memo[at] = pre[at].hasher.GetHexDigest();
       }
     }
   }
@@ -484,15 +484,15 @@ const std::string& interface_surface_hash(const Program& program, size_t unit) {
         ec == std::errc{} ? static_cast<size_t>(len_end - len_buf) : 0;
     len_buf[len_chars++] = '\n';
     Hasher hasher;
-    hasher.update("crux-iface-5\n")
-        .update(len_buf, len_chars)
-        .update(surface)
-        .update("reexports\n")
-        .update(reexports);
+    hasher.Update("crux-iface-5\n")
+        .Update(len_buf, len_chars)
+        .Update(surface)
+        .Update("reexports\n")
+        .Update(reexports);
     for (const auto digest : folded) {
-      hasher.update(digest);
+      hasher.Update(digest);
     }
-    memo[at] = hasher.hex_digest();
+    memo[at] = hasher.GetHexDigest();
   }
   return memo[unit];
 }

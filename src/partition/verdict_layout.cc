@@ -8,7 +8,7 @@
 #include <unordered_set>
 #include <vector>
 
-#include "hash.hpp"
+#include "base/hash.h"
 #include "ir/data_layout.h"
 #include "model/ast.h"
 #include "model/declarations.h"

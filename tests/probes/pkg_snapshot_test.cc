@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "base/digest.h"
+#include "base/hash.h"
 #include "base/string_hash.h"
 #include "borrow/check.h"
 #include "cache/snapshot/format.h"
@@ -25,7 +26,6 @@
 #include "cache/snapshot/snapshot_store.h"
 #include "cache/surface_dependencies.h"
 #include "diagnostics/stop.h"
-#include "hash.hpp"
 #include "model/arena.h"
 #include "model/program.h"
 #include "model/storage_layout.h"
@@ -458,7 +458,7 @@ pub fn main(): i32 {
 
   const fs::path pkg_canon = fs::canonical(pkg_dir);
   const TargetDescription target = host_target();
-  const Digest secret = hash_bytes("l4-9-pkg-snapshot-test-secret");
+  const Digest secret = HashBytes("l4-9-pkg-snapshot-test-secret");
   const std::string pkg_id = "pkg_alpha";
 
   std::unique_ptr<Source> fresh_entry;
@@ -476,7 +476,7 @@ pub fn main(): i32 {
 
   const SplitSurfaceHash up_base = compute_split_surface_hash(
       "up decl", "up layout", "up borrow", "up inline");
-  const Digest up_key = hash_bytes("upstream-pkg-key");
+  const Digest up_key = HashBytes("upstream-pkg-key");
   const uint8_t consumed_dl = surface_facet_mask(SurfaceFacet::Decl) |
                               surface_facet_mask(SurfaceFacet::Layout);
   const std::vector<PackageSnapshotDep> deps{
@@ -709,12 +709,12 @@ pub fn main(): i32 {
 
   // Security & binary corruption checks on ParsePackageSnapshot /
   // ReadPackageSnapshot:
-  require(!ParsePackageSnapshot(hash_bytes("wrong-secret"), pkg_id, ctx, *bytes)
+  require(!ParsePackageSnapshot(HashBytes("wrong-secret"), pkg_id, ctx, *bytes)
                .has_value(),
           "wrong secret accepted");
   require(!ParsePackageSnapshot(secret, "pkg_beta", ctx, *bytes).has_value(),
           "wrong package_id accepted");
-  require(!ParsePackageSnapshot(secret, pkg_id, hash_bytes("wrong-ctx"), *bytes)
+  require(!ParsePackageSnapshot(secret, pkg_id, HashBytes("wrong-ctx"), *bytes)
                .has_value(),
           "wrong context accepted");
   require(!ParsePackageSnapshot(secret, pkg_id, ctx, *bytes + "X").has_value(),
@@ -1192,7 +1192,7 @@ pub fn main(): i32 {
   }
 
   // Junction/symlink test target path written for caller-side link check.
-  write_text(cache_dir / "link_meta.txt", to_hex(ctx) + "\n");
+  write_text(cache_dir / "link_meta.txt", ToHex(ctx) + "\n");
 
   std::printf(
       "ok l4_9_pkg_snapshot (parity=full, strict_completeness=pass, "
@@ -1202,11 +1202,11 @@ pub fn main(): i32 {
 
 int run_refuse_link(const fs::path& linked_dir, const fs::path& real_snap_path,
                     const fs::path& pkg_canon) {
-  const Digest secret = hash_bytes("l4-9-pkg-snapshot-test-secret");
+  const Digest secret = HashBytes("l4-9-pkg-snapshot-test-secret");
   const std::string pkg_id = "pkg_alpha";
   const SplitSurfaceHash up_base = compute_split_surface_hash(
       "up decl", "up layout", "up borrow", "up inline");
-  const Digest up_key = hash_bytes("upstream-pkg-key");
+  const Digest up_key = HashBytes("upstream-pkg-key");
   const uint8_t consumed_dl = surface_facet_mask(SurfaceFacet::Decl) |
                               surface_facet_mask(SurfaceFacet::Layout);
   const std::vector<PackageSnapshotDep> deps{

@@ -16,6 +16,7 @@
 
 #include "base/digest.h"
 #include "base/file_metadata.h"
+#include "base/hash.h"
 #include "base/string_hash.h"
 #include "cache/snapshot/binary.h"
 #include "cache/snapshot/format.h"
@@ -27,7 +28,6 @@
 #include "cache/stat_index.h"
 #include "daemon.hpp"
 #include "daemon/snapshot_cache.h"
-#include "hash.hpp"
 #include "language/capabilities.h"
 #include "model/arena.h"
 #include "model/module.h"
@@ -118,21 +118,21 @@ bool SnapshotStatIsClean(const FileStatMeta& st, int64_t now_ns) {
 Digest StdSnapshotContextDigest(std::string_view std_summary_context,
                                 const fs::path& std_root) {
   Hasher h;
-  h.update(kSnapshotCtxDomain);
-  h.update(std::to_string(kStdSnapshotVersion)).update("\n");
-  h.update(std::to_string(std_summary_context.size()))
-      .update(":")
-      .update(std_summary_context)
-      .update("\n");
+  h.Update(kSnapshotCtxDomain);
+  h.Update(std::to_string(kStdSnapshotVersion)).Update("\n");
+  h.Update(std::to_string(std_summary_context.size()))
+      .Update(":")
+      .Update(std_summary_context)
+      .Update("\n");
   const std::string root_str = std_root.generic_string();
-  h.update(std::to_string(root_str.size()))
-      .update(":")
-      .update(root_str)
-      .update("\n");
+  h.Update(std::to_string(root_str.size()))
+      .Update(":")
+      .Update(root_str)
+      .Update("\n");
   if (kStrictCapabilityPromises) {
-    h.update("strict_cap_promises=1\n");
+    h.Update("strict_cap_promises=1\n");
   }
-  return h.digest();
+  return h.GetDigest();
 }
 
 bool StdSnapshot::DecodeUnit(size_t snap_idx, const fs::path& canonical_path,
@@ -198,7 +198,7 @@ std::optional<StdSnapshot> ParseStdSnapshot(
     return std::nullopt;
   }
   Digest recorded_mac{};
-  std::memcpy(recorded_mac.data(), bytes.data() + 16, hash_size);
+  std::memcpy(recorded_mac.data(), bytes.data() + 16, kHashSize);
   const std::string_view header16(bytes.data(), 16);
   const std::string_view payload(bytes.data() + kStdSnapshotHeaderBytes,
                                  bytes.size() - kStdSnapshotHeaderBytes);
@@ -218,8 +218,8 @@ std::optional<StdSnapshot> ParseStdSnapshot(
 
   BinReader r(payload.data(), payload.size());
   StdSnapshot snap;
-  if (!r.ReadBytes(snap.context_digest.data(), hash_size) ||
-      !r.ReadBytes(snap.manifest_digest.data(), hash_size)) {
+  if (!r.ReadBytes(snap.context_digest.data(), kHashSize) ||
+      !r.ReadBytes(snap.manifest_digest.data(), kHashSize)) {
     return std::nullopt;
   }
   if (!DigestEqual(snap.context_digest, expected_context_digest)) {
@@ -368,8 +368,8 @@ bool VerifyStdSnapshotFileFresh(const Digest& expected_blake3,
     return false;
   }
   Hasher h;
-  h.update(read.text);
-  return DigestEqual(h.digest(), expected_blake3);
+  h.Update(read.text);
+  return DigestEqual(h.GetDigest(), expected_blake3);
 }
 
 bool VerifyStdSnapshotUnitFresh(const StdSnapshotUnitIndex& entry,

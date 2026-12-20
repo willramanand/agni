@@ -12,7 +12,7 @@
 //   manifest <scratch dir>        D40 manifest format / bounds / MAC, retention (D60), object
 //                                 store get / put guards (P1c 14b)
 // Prints "ok ..." and exits 0, or prints the failure and exits 1.
-#include "hash.hpp"
+#include "base/hash.h"
 
 #include "base/digest.h"
 #include "borrow/check.h"
@@ -194,7 +194,7 @@ std::string extended(blake3_hasher& hasher, const std::string& input, size_t out
 }
 
 Digest key_from(const std::string& text) {
-    require(text.size() == hash_size, "vectors: key must be 32 bytes");
+    require(text.size() == kHashSize, "vectors: key must be 32 bytes");
     Digest key{};
     std::memcpy(key.data(), text.data(), key.size());
     return key;
@@ -222,19 +222,19 @@ int vectors(const fs::path& file) {
         require(extended(raw, input, expect_derive.size() / 2) == expect_derive,
                 "derive_key" + where);
         // The 32-byte API: default-length output is the extended output's prefix.
-        require(hash_hex(input) == expect_hash.substr(0, 64), "hash_hex" + where);
-        require(to_hex(hash_bytes(input)) == expect_hash.substr(0, 64), "hash_bytes" + where);
+        require(HashHex(input) == expect_hash.substr(0, 64), "hash_hex" + where);
+        require(ToHex(HashBytes(input)) == expect_hash.substr(0, 64), "hash_bytes" + where);
         require(fingerprint(input) == expect_hash.substr(0, 64), "fingerprint" + where);
-        require(to_hex(keyed_hash(key, input)) == expect_keyed.substr(0, 64), "keyed" + where);
+        require(ToHex(KeyedHash(key, input)) == expect_keyed.substr(0, 64), "keyed" + where);
         for (size_t chunk : {size_t{1}, size_t{7}, size_t{64}, size_t{1023}, size_t{4096}}) {
             Hasher plain, keyed(key);
             for (size_t at = 0; at < input.size(); at += chunk) {
                 const auto piece = std::string_view(input).substr(at, chunk);
-                plain.update(piece);
-                keyed.update(piece);
+                plain.Update(piece);
+                keyed.Update(piece);
             }
-            require(plain.hex_digest() == expect_hash.substr(0, 64), "streamed hash" + where);
-            require(keyed.hex_digest() == expect_keyed.substr(0, 64), "streamed keyed" + where);
+            require(plain.GetHexDigest() == expect_hash.substr(0, 64), "streamed hash" + where);
+            require(keyed.GetHexDigest() == expect_keyed.substr(0, 64), "streamed keyed" + where);
         }
         ++cases;
     }
@@ -245,33 +245,33 @@ int vectors(const fs::path& file) {
 
 int stream(const fs::path& scratch) {
     size_t checks = 0;
-    const Digest key = hash_bytes("stream test key");
+    const Digest key = HashBytes("stream test key");
     for (size_t length : {size_t{1023}, size_t{1024}, size_t{1025}}) {
         const auto input = pattern(length);
-        const auto plain = hash_bytes(input);
-        const auto keyed = keyed_hash(key, input);
+        const auto plain = HashBytes(input);
+        const auto keyed = KeyedHash(key, input);
         // Every two-piece split, plus one byte at a time.
         for (size_t split = 0; split <= length; ++split) {
             const auto view = std::string_view(input);
-            require(Hasher().update(view.substr(0, split)).update(view.substr(split)).digest() ==
+            require(Hasher().Update(view.substr(0, split)).Update(view.substr(split)).GetDigest() ==
                         plain,
                     "split " + std::to_string(split) + " of " + std::to_string(length));
-            require(Hasher(key).update(view.substr(0, split)).update(view.substr(split)).digest() ==
+            require(Hasher(key).Update(view.substr(0, split)).Update(view.substr(split)).GetDigest() ==
                         keyed,
                     "keyed split " + std::to_string(split) + " of " + std::to_string(length));
             checks += 2;
         }
         Hasher bytewise;
         for (char c : input) {
-            bytewise.update(&c, 1);
+            bytewise.Update(&c, 1);
         }
-        require(bytewise.digest() == plain, "byte-wise " + std::to_string(length));
+        require(bytewise.GetDigest() == plain, "byte-wise " + std::to_string(length));
         // digest() does not consume: more input continues the same stream.
         Hasher partial;
-        partial.update(std::string_view(input).substr(0, length / 2));
-        (void)partial.digest();
-        partial.update(std::string_view(input).substr(length / 2));
-        require(partial.digest() == plain, "digest() must not consume " + std::to_string(length));
+        partial.Update(std::string_view(input).substr(0, length / 2));
+        (void)partial.GetDigest();
+        partial.Update(std::string_view(input).substr(length / 2));
+        require(partial.GetDigest() == plain, "digest() must not consume " + std::to_string(length));
         checks += 2;
     }
     // file_fingerprint streams 64 KiB buffers: cross a buffer boundary.
@@ -640,8 +640,8 @@ Digest test_key(unsigned char seed) {
 // A body MAC'd under `secret` exactly as format_manifest does, so grammar checks run past the MAC.
 std::string signed_manifest(const Digest& secret, const std::string& body) {
     Hasher mac(secret);
-    mac.update("crux-cgu-manifest-mac-1\n").update(body);
-    return "crux-cgu-manifest 4\nmac " + mac.hex_digest() + '\n' + body;
+    mac.Update("crux-cgu-manifest-mac-1\n").Update(body);
+    return "crux-cgu-manifest 4\nmac " + mac.GetHexDigest() + '\n' + body;
 }
 void manifest_format(const Digest& secret) {
     Manifest written;
@@ -662,7 +662,7 @@ void manifest_format(const Digest& secret) {
                 "manifest entry round trip");
     }
     require(read->executable == written.executable, "manifest exe round trip");
-    require(ParseManifest(secret, signed_manifest(secret, "exe " + to_hex(test_key(9)) + "\n"))
+    require(ParseManifest(secret, signed_manifest(secret, "exe " + ToHex(test_key(9)) + "\n"))
                 .has_value(),
             "a manifest without CGUs is valid");
     require(!ParseManifest(test_key(77), text), "another secret's manifest must be refused");
@@ -675,8 +675,8 @@ void manifest_format(const Digest& secret) {
     require(!ParseManifest(secret, text + "x"), "trailing byte");
     require(!ParseManifest(secret, text.substr(0, text.size() - 1)), "truncated");
     require(!ParseManifest(secret, ""), "empty");
-    const auto key = to_hex(test_key(1)), digest = to_hex(test_key(2));
-    const auto exe = "exe " + to_hex(test_key(3)) + "\n";
+    const auto key = ToHex(test_key(1)), digest = ToHex(test_key(2));
+    const auto exe = "exe " + ToHex(test_key(3)) + "\n";
     const auto line = [&](const std::string& k, const std::string& d, const std::string& size) {
         return "cgu " + k + ' ' + d + ' ' + size + '\n';
     };
@@ -690,7 +690,7 @@ void manifest_format(const Digest& secret) {
         {"size over 2^40", line(key, digest, std::to_string(kObjectSizeLimit + 1)) + exe},
         {"negative size", line(key, digest, "-1") + exe},
         {"empty size", line(key, digest, "") + exe},
-        {"duplicate key", line(key, digest, "1") + line(key, to_hex(test_key(4)), "2") + exe},
+        {"duplicate key", line(key, digest, "1") + line(key, ToHex(test_key(4)), "2") + exe},
         {"missing exe", line(key, digest, "1")},
         {"cgu after exe", exe + line(key, digest, "1")},
         {"path in a field", line("../" + key.substr(3), digest, "1") + exe},
@@ -715,7 +715,7 @@ void manifest_format(const Digest& secret) {
     // 13 shortest entries fit the byte bound of 12: the entry count alone refuses them.
     std::string thirteen;
     for (unsigned char i = 0; i < 13; ++i) {
-        thirteen += line(to_hex(test_key(static_cast<unsigned char>(120 + i))), digest, "1");
+        thirteen += line(ToHex(test_key(static_cast<unsigned char>(120 + i))), digest, "1");
     }
     const auto counted = signed_manifest(secret, thirteen + exe);
     require(counted.size() <= ManifestSizeBound(12), "13 short entries fit 12 entries' bytes");
@@ -738,8 +738,8 @@ void manifest_format(const Digest& secret) {
 // A copies body MAC'd under `secret` exactly as format_copies does.
 std::string signed_copies(const Digest& secret, const std::string& body) {
     Hasher mac(secret);
-    mac.update("crux-cgu-copies-mac-1\n").update(body);
-    return "crux-cgu-copies 1\nmac " + mac.hex_digest() + '\n' + body;
+    mac.Update("crux-cgu-copies-mac-1\n").Update(body);
+    return "crux-cgu-copies 1\nmac " + mac.GetHexDigest() + '\n' + body;
 }
 // P2 a4 (D-P2.31): copy records only steer which key a build tries; still MAC'd + bounded.
 void copies_format(const Digest& secret, const fs::path& directory) {
@@ -766,7 +766,7 @@ void copies_format(const Digest& secret, const fs::path& directory) {
     require(!ParseCopies(secret, "", bound), "copies empty");
     require(!ParseCopies(secret, text, text.size() - 1), "copies over the read bound");
     const auto base = [](unsigned char seed, const std::string& count) {
-        return "base " + to_hex(test_key(seed)) + ' ' + count + '\n';
+        return "base " + ToHex(test_key(seed)) + ' ' + count + '\n';
     };
     std::string upper = base(1, "0");
     upper[5] = 'A';
@@ -780,8 +780,8 @@ void copies_format(const Digest& secret, const fs::path& directory) {
         {"leading zero", base(1, "01") + "fn a\n"},
         {"empty count", base(1, "")},
         {"upper-case hex", upper},
-        {"short base", "base " + to_hex(test_key(1)).substr(1) + " 0\n"},
-        {"unknown record", "obj " + to_hex(test_key(1)) + " 0\n"},
+        {"short base", "base " + ToHex(test_key(1)).substr(1) + " 0\n"},
+        {"unknown record", "obj " + ToHex(test_key(1)) + " 0\n"},
         {"fn outside a record", "fn a\n"},
         {"no final newline", base(1, "1") + "fn a"},
         {"carriage return", base(1, "1\r") + "fn a\n"},
@@ -866,7 +866,7 @@ void object_store(const fs::path& directory, const Digest& secret) {
     require(store.Put(key, staged, digest, object.size()) == store.ObjectPath(key) && !fs::exists(staged),
             "store: put renames the staged object into the store");
     require(store.Get(key, digest, object.size()), "store: get after put");
-    require(store.ObjectPath(key).filename() == to_hex(key) + ".o", "store: name = key hex");
+    require(store.ObjectPath(key).filename() == ToHex(key) + ".o", "store: name = key hex");
     // Size guard: a grown or truncated object is refused, even when its first `size` bytes are
     // intact (an appended tail would otherwise be linked).
     write_bytes(store.ObjectPath(key), object + "tail");
@@ -916,8 +916,8 @@ void object_store(const fs::path& directory, const Digest& secret) {
 // P1c 15: the input manifest MAC'd under `secret` exactly as format_input_manifest does.
 std::string signed_input(const Digest& secret, const std::string& body) {
     Hasher mac(secret);
-    mac.update("crux-input-manifest-mac-1\n").update(body);
-    return "crux-input-manifest 1\nmac " + mac.hex_digest() + '\n' + body;
+    mac.Update("crux-input-manifest-mac-1\n").Update(body);
+    return "crux-input-manifest 1\nmac " + mac.GetHexDigest() + '\n' + body;
 }
 InputManifest sample_input() {
     InputManifest m;
@@ -968,13 +968,13 @@ void input_manifest_format(const Digest& secret, const fs::path& directory) {
     const auto body = text.substr(text.find('\n', 22) + 1);
     {
         Hasher mac(secret);
-        mac.update("crux-cgu-manifest-mac-1\n").update(body);
+        mac.Update("crux-cgu-manifest-mac-1\n").Update(body);
         require(!ParseInputManifest(
-                    secret, "crux-input-manifest 1\nmac " + mac.hex_digest() + '\n' + body, bound),
+                    secret, "crux-input-manifest 1\nmac " + mac.GetHexDigest() + '\n' + body, bound),
                 "input: a CGU-manifest MAC does not authenticate an input manifest");
     }
     // Correctly MAC'd, grammatically wrong.
-    const auto hex = [](unsigned char i) { return to_hex(test_key(i)); };
+    const auto hex = [](unsigned char i) { return ToHex(test_key(i)); };
     const std::string head =
         "context " + hex(1) + "\noutput 3:abc\ncgus " + hex(2) + " 1\nexe " + hex(3) + '\n';
     const std::string file = "file " + hex(4) + " 5 9:main.agni\n";
@@ -1060,18 +1060,18 @@ void input_manifest_format(const Digest& secret, const fs::path& directory) {
 }
 std::string signed_summary(const Digest& secret, const std::string& body) {
     Hasher mac(secret);
-    mac.update("crux-summary-mac-3\n").update(body);
-    return "crux-summary-3\nmac " + mac.hex_digest() + '\n' + body;
+    mac.Update("crux-summary-mac-3\n").Update(body);
+    return "crux-summary-3\nmac " + mac.GetHexDigest() + '\n' + body;
 }
 std::string signed_summary_v4(const Digest& secret, const std::string& body) {
     Hasher mac(secret);
-    mac.update("crux-summary-mac-4\n").update(body);
-    return "crux-summary-4\nmac " + mac.hex_digest() + '\n' + body;
+    mac.Update("crux-summary-mac-4\n").Update(body);
+    return "crux-summary-4\nmac " + mac.GetHexDigest() + '\n' + body;
 }
 std::string signed_summary_v5(const Digest& secret, const std::string& body) {
     Hasher mac(secret);
-    mac.update("crux-summary-mac-5\n").update(body);
-    return "crux-summary-5\nmac " + mac.hex_digest() + '\n' + body;
+    mac.Update("crux-summary-mac-5\n").Update(body);
+    return "crux-summary-5\nmac " + mac.GetHexDigest() + '\n' + body;
 }
 
 // P2 b4 slice 2: the size sidecar bounds the pre-load read; it is MAC'd like the file.
@@ -1149,8 +1149,8 @@ void summary_format(const Digest& secret) {
     require(ParseSummaries(secret, signed_summary(secret, ""), 1024).has_value(),
             "empty body is valid");
     // Authenticated but malformed: the grammar is strict even under a valid MAC.
-    const auto p = to_hex(test_key(5)), i = to_hex(test_key(6)) + ' ' + to_hex(test_key(7));
-    const auto q = to_hex(test_key(10)), j = to_hex(test_key(6)) + ' ' + to_hex(test_key(12));
+    const auto p = ToHex(test_key(5)), i = ToHex(test_key(6)) + ' ' + ToHex(test_key(7));
+    const auto q = ToHex(test_key(10)), j = ToHex(test_key(6)) + ' ' + ToHex(test_key(12));
     require(ParseSummaries(secret,
                             signed_summary(secret, "unit " + p + ' ' + i +
                                                        " 1\nfn 0 - 0:4294967295 1:a\nunit " + q +
@@ -1163,8 +1163,8 @@ void summary_format(const Digest& secret) {
         {"missing newline", "unit " + p + ' ' + i + " 0"},
         {"count over", "unit " + p + ' ' + i + " 1\n"},
         {"leading zero", "unit " + p + ' ' + i + " 01\nfn 0 - - 1:a\n"},
-        {"upper hex", "unit " + to_hex(test_key(5)).replace(0, 1, "A") + ' ' + i + " 0\n"},
-        {"missing source", "unit " + p + ' ' + to_hex(test_key(6)) + " 0\n"},
+        {"upper hex", "unit " + ToHex(test_key(5)).replace(0, 1, "A") + ' ' + i + " 0\n"},
+        {"missing source", "unit " + p + ' ' + ToHex(test_key(6)) + " 0\n"},
         {"duplicate predict", "unit " + p + ' ' + i + " 0\nunit " + p + ' ' + j + " 0\n"},
         {"duplicate source", "unit " + p + ' ' + i + " 0\nunit " + q + ' ' + i + " 0\n"},
         {"index order", "unit " + p + ' ' + i + " 2\nfn 1 - - 1:a\nfn 1 - - 1:b\n"},
@@ -1187,14 +1187,14 @@ void summary_format(const Digest& secret) {
         {"dep descending", "unit " + p + ' ' + i + " 0\ndep " + q + "\ndep " + p + '\n'},
         {"dep short", "unit " + p + ' ' + i + " 0\ndep " + p.substr(1) + '\n'},
         {"dep upper hex",
-         "unit " + p + ' ' + i + " 0\ndep " + to_hex(test_key(5)).replace(0, 1, "A") + '\n'},
+         "unit " + p + ' ' + i + " 0\ndep " + ToHex(test_key(5)).replace(0, 1, "A") + '\n'},
         {"dep no unit", "dep " + p + '\n'},
         {"dep missing newline", "unit " + p + ' ' + i + " 0\ndep " + p},
     };
     require(
         ParseSummaries(secret,
                         signed_summary(secret, "unit " + p + ' ' + i + " 1\nfn 0 - - 1:a\ndep " +
-                                                   q + "\ndep " + to_hex(test_key(13)) + '\n'),
+                                                   q + "\ndep " + ToHex(test_key(13)) + '\n'),
                         1 << 20)
             .has_value(),
         "copy deps after the fn lines");
@@ -1283,8 +1283,8 @@ void summary_fx_format(const Digest& secret, const fs::path& directory) {
 
     // Version compatibility: v3 & v4 read cleanly without sdep; cross-version MAC & unsupported
     // headers fail.
-    const auto p = to_hex(test_key(30));
-    const auto i = to_hex(test_key(31)) + ' ' + to_hex(test_key(32));
+    const auto p = ToHex(test_key(30));
+    const auto i = ToHex(test_key(31)) + ' ' + ToHex(test_key(32));
     const auto v3_ok = ParseSummariesChecked(
         secret, signed_summary(secret, "unit " + p + ' ' + i + " 0\n"), 1 << 20);
     require(v3_ok.units.size() == 1 && v3_ok.units[0].effects.empty(), "v3 compat without fx");
@@ -1300,7 +1300,7 @@ void summary_fx_format(const Digest& secret, const fs::path& directory) {
             1 << 20);
     });
     expect_stale("v4 with sdep rejected", [&] {
-        const auto k = to_hex(test_key(34));
+        const auto k = ToHex(test_key(34));
         (void)ParseSummariesChecked(
             secret,
             signed_summary_v4(secret, "unit " + p + ' ' + i + " 0\nsdep " + k + " 1 0 " + k + ' ' +
@@ -1310,23 +1310,23 @@ void summary_fx_format(const Digest& secret, const fs::path& directory) {
     expect_stale("v4 mac on v3 header", [&] {
         Hasher mac(secret);
         const std::string body = "unit " + p + ' ' + i + " 0\n";
-        mac.update("crux-summary-mac-4\n").update(body);
+        mac.Update("crux-summary-mac-4\n").Update(body);
         (void)ParseSummariesChecked(
-            secret, "crux-summary-3\nmac " + mac.hex_digest() + '\n' + body, 1 << 20);
+            secret, "crux-summary-3\nmac " + mac.GetHexDigest() + '\n' + body, 1 << 20);
     });
     expect_stale("v4 mac on v5 header", [&] {
         Hasher mac(secret);
         const std::string body = "unit " + p + ' ' + i + " 0\n";
-        mac.update("crux-summary-mac-4\n").update(body);
+        mac.Update("crux-summary-mac-4\n").Update(body);
         (void)ParseSummariesChecked(
-            secret, "crux-summary-5\nmac " + mac.hex_digest() + '\n' + body, 1 << 20);
+            secret, "crux-summary-5\nmac " + mac.GetHexDigest() + '\n' + body, 1 << 20);
     });
     expect_stale("unknown v6 header", [&] {
         Hasher mac(secret);
         const std::string body = "unit " + p + ' ' + i + " 0\n";
-        mac.update("crux-summary-mac-5\n").update(body);
+        mac.Update("crux-summary-mac-5\n").Update(body);
         (void)ParseSummariesChecked(
-            secret, "crux-summary-6\nmac " + mac.hex_digest() + '\n' + body, 1 << 20);
+            secret, "crux-summary-6\nmac " + mac.GetHexDigest() + '\n' + body, 1 << 20);
     });
 
     // Authenticated malformed, oversized, unbalanced, and misordered fx lines -> SummaryStale.
@@ -1364,7 +1364,7 @@ void summary_fx_format(const Digest& secret, const fs::path& directory) {
         {"too many args",
          base_u + "fx tuple 0: 0: " + std::to_string(kSummaryEffectArgLimit + 1) + '\n'},
         {"fx before fn", "unit " + p + ' ' + i + " 1\nfx tuple 0: 0: 0\nfn 0 - - 1:a\n"},
-        {"dep after fx", base_u + "fx tuple 0: 0: 0\ndep " + to_hex(test_key(33)) + '\n'},
+        {"dep after fx", base_u + "fx tuple 0: 0: 0\ndep " + ToHex(test_key(33)) + '\n'},
         {"fx without unit", "fx tuple 0: 0: 0\n"},
     };
     for (const auto& [name, body] : bad_fx) {
@@ -1415,10 +1415,10 @@ void summary_fx_format(const Digest& secret, const fs::path& directory) {
         const std::string ctx = "test-ctx";
         const std::string udigest = UnitInputDigest(prog, 0);
         Hasher ph(secret);
-        ph.update("crux-summary-predict-1\n");
-        ph.update(std::to_string(ctx.size()) + "\n").update(ctx);
-        ph.update(udigest);
-        const Digest pred = ph.digest();
+        ph.Update("crux-summary-predict-1\n");
+        ph.Update(std::to_string(ctx.size()) + "\n").Update(ctx);
+        ph.Update(udigest);
+        const Digest pred = ph.GetDigest();
 
         BodySummaries bs;
         bs.secret = secret;
@@ -1458,10 +1458,10 @@ void summary_reach_format(const Digest& secret, const fs::path& directory) {
     fs::create_directories(directory);
     auto signed_reach = [&](const std::string& body) {
         Hasher hasher(secret);
-        hasher.update("crux-summary-reach-mac-1\n").update(body);
-        return "crux-summary-reach-1\nmac " + to_hex(hasher.digest()) + '\n' + body;
+        hasher.Update("crux-summary-reach-mac-1\n").Update(body);
+        return "crux-summary-reach-1\nmac " + ToHex(hasher.GetDigest()) + '\n' + body;
     };
-    const auto p = to_hex(test_key(5));
+    const auto p = ToHex(test_key(5));
     const std::string valid = signed_reach("unit " + p + " 1\nfn 3:foo 1 1\nc 3:bar\nt 3:Baz\n");
     const auto parsed = ParseSummaryReach(secret, valid, valid.size());
     const std::string pbytes(reinterpret_cast<const char*>(test_key(5).data()), test_key(5).size());
@@ -1643,9 +1643,9 @@ void split_surface_format(const Digest& secret, const fs::path& directory) {
                      [&] { (void)ParseSummariesChecked(secret, s5.substr(0, keep), s5.size()); });
     }
 
-    const std::string p = to_hex(test_key(70));
-    const std::string iv = to_hex(test_key(71)) + ' ' + to_hex(test_key(72));
-    const std::string uk = to_hex(test_key(73));
+    const std::string p = ToHex(test_key(70));
+    const std::string iv = ToHex(test_key(71)) + ' ' + ToHex(test_key(72));
+    const std::string uk = ToHex(test_key(73));
     const std::string d4 = uk + ' ' + uk + ' ' + uk + ' ' + uk;
     const std::string unit_hdr = "unit " + p + ' ' + iv + " 0\n";
     const std::vector<std::pair<std::string, std::string>> bad_sdep = {
@@ -1694,10 +1694,10 @@ void split_surface_format(const Digest& secret, const fs::path& directory) {
         const std::string ctx = "sdep-live";
         const std::string udigest = UnitInputDigest(prog, 0);
         Hasher ph(secret);
-        ph.update("crux-summary-predict-1\n");
-        ph.update(std::to_string(ctx.size()) + '\n').update(ctx);
-        ph.update(udigest);
-        const Digest pred = ph.digest();
+        ph.Update("crux-summary-predict-1\n");
+        ph.Update(std::to_string(ctx.size()) + '\n').Update(ctx);
+        ph.Update(udigest);
+        const Digest pred = ph.GetDigest();
 
         UnitSummary rec;
         rec.predict = pred;
@@ -1803,7 +1803,7 @@ void split_surface_format(const Digest& secret, const fs::path& directory) {
     sdm.slot_key = test_key(80);
     sdm.deps = u.surface_deps;
     require(WriteSurfaceDeps(secret, directory, sdm), "write_surface_deps");
-    const fs::path sdep_file = directory / (to_hex(sdm.slot_key) + ".sdep");
+    const fs::path sdep_file = directory / (ToHex(sdm.slot_key) + ".sdep");
     const auto sdm_read = ReadSurfaceDeps(secret, sdep_file, SurfaceDepSizeBound(16));
     require(sdm_read && *sdm_read == sdm, "SurfaceDepManifest round-trip");
     const auto sdm_bytes = FormatSurfaceDeps(secret, sdm);
@@ -2183,12 +2183,12 @@ void backdate_mtime_and_ctime(const fs::path& path, int seconds_ago) {
 int stat_index_tests(const fs::path& scratch) {
     fs::remove_all(scratch);
     fs::create_directories(scratch);
-    const Digest secret = hash_bytes("stat-index-unit-test-secret");
+    const Digest secret = HashBytes("stat-index-unit-test-secret");
     // 1. Format / parse round-trip and untrusted-input mitigations.
     const StatIndexEntry sample{
         "/tmp/sample.agni",
         FileStatMeta{42, 1001, 0, 123, 1700000000000000000LL, 1700000000000000123LL},
-        hash_bytes("abc"), ProductDigest(secret, "abc")};
+        HashBytes("abc"), ProductDigest(secret, "abc")};
     const auto formatted = FormatStatIndex(secret, {sample});
     require(formatted.has_value(), "stat-index: format failed");
     const auto parsed = ParseStatIndex(secret, *formatted);
@@ -2203,7 +2203,7 @@ int stat_index_tests(const fs::path& scratch) {
         require(!ParseStatIndex(secret, bad).has_value(), "stat-index: tampered MAC accepted");
     }
     // Wrong secret.
-    require(!ParseStatIndex(hash_bytes("wrong-secret"), *formatted).has_value(),
+    require(!ParseStatIndex(HashBytes("wrong-secret"), *formatted).has_value(),
             "stat-index: wrong secret accepted");
     // Truncated payload.
     require(!ParseStatIndex(secret, std::string_view(*formatted).substr(0, formatted->size() / 2))
@@ -2216,8 +2216,8 @@ int stat_index_tests(const fs::path& scratch) {
     {
         const std::string body = "count 999999999\n";
         Hasher mac(secret);
-        mac.update("crux-stat-index-mac-2\n").update(body);
-        const std::string forged = "crux-stat-index-2\nmac " + mac.hex_digest() + '\n' + body;
+        mac.Update("crux-stat-index-mac-2\n").Update(body);
+        const std::string forged = "crux-stat-index-2\nmac " + mac.GetHexDigest() + '\n' + body;
         require(!ParseStatIndex(secret, forged).has_value(),
                 "stat-index: forged huge count accepted");
     }
@@ -2281,7 +2281,7 @@ int stat_index_tests(const fs::path& scratch) {
                 "stat-index: persisted clean file must hit");
         bool raw_hit = false;
         const auto r1 = idx.RawFingerprintOf(target, 1024, &raw_hit);
-        require(r1.has_value() && raw_hit && *r1 == hash_hex("world"),
+        require(r1.has_value() && raw_hit && *r1 == HashHex("world"),
                 "stat-index: raw_fingerprint_of must hit");
         // Modify in-place with same size -> mtime/ctime update to now -> must miss & re-hash!
         write_bytes(target, "WORLD");
@@ -2310,9 +2310,9 @@ int stat_index_tests(const fs::path& scratch) {
 int stdlib_cache_tests(const fs::path& scratch) {
     fs::remove_all(scratch);
     fs::create_directories(scratch);
-    const Digest secret = hash_bytes("stdlib-cache-unit-test-secret");
+    const Digest secret = HashBytes("stdlib-cache-unit-test-secret");
     // 1. Metadata & callees parser mitigations.
-    const StdObjectMeta meta{4096, hash_bytes("object-bytes")};
+    const StdObjectMeta meta{4096, HashBytes("object-bytes")};
     const std::string meta_text = FormatStdObjectMeta(secret, meta);
     const auto parsed_meta = ParseStdObjectMeta(secret, meta_text);
     require(parsed_meta.has_value() && parsed_meta->size == meta.size &&
@@ -2341,8 +2341,8 @@ int stdlib_cache_tests(const fs::path& scratch) {
     {
         const std::string body = "count 999999999\n";
         Hasher mac(secret);
-        mac.update("crux-std-callees-mac-1\n").update(body);
-        const std::string forged = "crux-std-callees-1\nmac " + mac.hex_digest() + '\n' + body;
+        mac.Update("crux-std-callees-mac-1\n").Update(body);
+        const std::string forged = "crux-std-callees-1\nmac " + mac.GetHexDigest() + '\n' + body;
         require(!ParseStdCallees(secret, forged).has_value(),
                 "stdlib-cache: forged huge callees count accepted");
     }
@@ -2350,7 +2350,7 @@ int stdlib_cache_tests(const fs::path& scratch) {
     const fs::path cache_root = scratch / "std-cache";
     const StdlibCache cache(cache_root, secret);
     require(cache.Enabled(), "stdlib-cache: expected enabled");
-    const Digest cgu_key = hash_bytes("std-json-cgu-key");
+    const Digest cgu_key = HashBytes("std-json-cgu-key");
     const fs::path src_obj = scratch / "local.o";
     const std::string payload = "fake-coff-object-bytes-for-std-json-1234567890";
     write_bytes(src_obj, payload);
@@ -2442,8 +2442,8 @@ int stdlib_cache_tests(const fs::path& scratch) {
         require(!ParseStdBundleMeta(secret, std::string_view(bmeta).substr(0, 20)).has_value(),
                 "std-bundle: truncated meta accepted");
         const std::vector<StdBundleMember> m1{
-            {hash_bytes("k1"), hash_bytes("d1"), scratch / "1.o"},
-            {hash_bytes("k2"), hash_bytes("d2"), scratch / "2.o"},
+            {HashBytes("k1"), HashBytes("d1"), scratch / "1.o"},
+            {HashBytes("k2"), HashBytes("d2"), scratch / "2.o"},
         };
         const Digest bk1 = StdBundleKey(secret, "x86_64-pc-windows-msvc", "x86_64", m1);
         const Digest bk2 = StdBundleKey(secret, "x86_64-unknown-linux-gnu", "x86_64", m1);
@@ -2459,7 +2459,7 @@ int stdlib_cache_tests(const fs::path& scratch) {
             if (i == 1) {
                 pd[0] ^= 0xFFu; // Tampered expected digest vs disk bytes.
             }
-            bad_members.push_back(StdBundleMember{hash_bytes("bk" + std::to_string(i)), pd, obj});
+            bad_members.push_back(StdBundleMember{HashBytes("bk" + std::to_string(i)), pd, obj});
         }
         const auto rejected =
             PrepareStdBundle(secret, "x86_64-unknown-linux-gnu", "x86_64", bad_members,
@@ -2779,7 +2779,7 @@ int stdlib_cache_tests(const fs::path& scratch) {
         const fs::path dd_cache = scratch / "dev-deps-bloom";
         fs::create_directories(dd_cache / "dev-deps");
         WriteDevDepsFastIndexWindows(secret, ki1, cands, dd_cache);
-        const std::string ki1_hex = to_hex(DevDepsKey(secret, ki1)).substr(0, 32);
+        const std::string ki1_hex = ToHex(DevDepsKey(secret, ki1)).substr(0, 32);
         const fs::path idx_file = dd_cache / "dev-deps" / ("idx-" + ki1_hex + ".idx");
         require(fs::is_regular_file(idx_file), "dev-deps: fast index file was not written");
         // Write valid dummy dll/lib/sha so ONLY Bloom or MAC can reject.
@@ -2833,9 +2833,9 @@ int stdlib_cache_tests(const fs::path& scratch) {
     {
         const fs::path lru_root = scratch / "std-lru";
         const StdlibCache lru(lru_root, secret);
-        const Digest k1 = hash_bytes("lru-key-1");
-        const Digest k2 = hash_bytes("lru-key-2");
-        const Digest k3 = hash_bytes("lru-key-3");
+        const Digest k1 = HashBytes("lru-key-1");
+        const Digest k2 = HashBytes("lru-key-2");
+        const Digest k3 = HashBytes("lru-key-3");
         const std::string blob1(2048, 'A');
         const std::string blob2(2048, 'B');
         const std::string blob3(2048, 'C');
@@ -3335,7 +3335,7 @@ int daemon_tests(const fs::path& scratch) {
         require(DaemonCaptureWarmNonRootStamps(prog, size_t{1024} * 1024, stamps),
                 "daemon-b1: clean capture must succeed");
         require(stamps.size() == 1 &&
-                    DigestEqual(stamps[0].compiled_raw_digest, hash_bytes(orig_text)),
+                    DigestEqual(stamps[0].compiled_raw_digest, HashBytes(orig_text)),
                 "daemon-b1: captured stamp must record compiled raw digest");
 
         WarmProgramEntry entry;
@@ -3935,7 +3935,7 @@ int fast_x64_tests(const fs::path&) {
 int std_snapshot_tests(const fs::path& scratch) {
     fs::remove_all(scratch);
     fs::create_directories(scratch);
-    const Digest secret = hash_bytes("std-snapshot-unit-test-secret");
+    const Digest secret = HashBytes("std-snapshot-unit-test-secret");
     const fs::path fake_std = scratch / "std_root";
     fs::create_directories(fake_std / "std");
     const fs::path unit_file = fake_std / "std" / "sample.agni";
@@ -4041,10 +4041,10 @@ int std_snapshot_tests(const fs::path& scratch) {
     }
 
     // 2. Wrong context digest & wrong secret rejected.
-    const Digest wrong_ctx = hash_bytes("wrong-context");
+    const Digest wrong_ctx = HashBytes("wrong-context");
     require(!ParseStdSnapshot(secret, wrong_ctx, *bytes_a).has_value(),
             "std-snapshot: wrong context digest accepted");
-    const Digest wrong_secret = hash_bytes("wrong-secret");
+    const Digest wrong_secret = HashBytes("wrong-secret");
     require(!ParseStdSnapshot(wrong_secret, ctx_digest, *bytes_a).has_value(),
             "std-snapshot: wrong secret accepted");
 
@@ -4088,11 +4088,11 @@ int std_snapshot_tests(const fs::path& scratch) {
         put_u32(12, 0);
         out.append(payload);
         Hasher h(secret);
-        h.update("crux-std-cxmod-mac-1\n")
-            .update(std::string_view(out.data(), 16))
-            .update(std::string_view(out.data() + kStdSnapshotHeaderBytes, payload.size()));
-        const Digest mac = h.digest();
-        std::memcpy(out.data() + 16, mac.data(), hash_size);
+        h.Update("crux-std-cxmod-mac-1\n")
+            .Update(std::string_view(out.data(), 16))
+            .Update(std::string_view(out.data() + kStdSnapshotHeaderBytes, payload.size()));
+        const Digest mac = h.GetDigest();
+        std::memcpy(out.data() + 16, mac.data(), kHashSize);
         return out;
     };
     auto append_u32 = [](std::string& dst, uint32_t v) {
@@ -4116,8 +4116,8 @@ int std_snapshot_tests(const fs::path& scratch) {
     //    Counts & raw_str lengths use LEB128 `varu` matching `BinWriter::varu`.
     {
         std::string payload;
-        payload.append(reinterpret_cast<const char*>(ctx_digest.data()), hash_size);
-        payload.append(hash_size, '\0');                                       // manifest_digest
+        payload.append(reinterpret_cast<const char*>(ctx_digest.data()), kHashSize);
+        payload.append(kHashSize, '\0');                                       // manifest_digest
         append_u32(payload, static_cast<uint32_t>(kStdSnapshotHeaderBytes)); // prog_offset
         append_u32(payload, 0);                                                // prog_size
         append_varu(payload, 0xFFFFFFFFu); // forged huge unit_count (> kStdSnapshotMaxUnits)
@@ -4126,8 +4126,8 @@ int std_snapshot_tests(const fs::path& scratch) {
     }
     {
         std::string payload;
-        payload.append(reinterpret_cast<const char*>(ctx_digest.data()), hash_size);
-        payload.append(hash_size, '\0');
+        payload.append(reinterpret_cast<const char*>(ctx_digest.data()), kHashSize);
+        payload.append(kHashSize, '\0');
         append_u32(payload, static_cast<uint32_t>(kStdSnapshotHeaderBytes));
         append_u32(payload, 0);
         append_varu(payload, kStdSnapshotMaxUnits + 10); // > max_units
@@ -4137,8 +4137,8 @@ int std_snapshot_tests(const fs::path& scratch) {
     {
         // unit_count <= max_units (500) but exceeds remaining() / 32 on a tiny payload.
         std::string payload;
-        payload.append(reinterpret_cast<const char*>(ctx_digest.data()), hash_size);
-        payload.append(hash_size, '\0');
+        payload.append(reinterpret_cast<const char*>(ctx_digest.data()), kHashSize);
+        payload.append(kHashSize, '\0');
         append_u32(payload, static_cast<uint32_t>(kStdSnapshotHeaderBytes));
         append_u32(payload, 0);
         append_varu(payload, 500);
@@ -4149,8 +4149,8 @@ int std_snapshot_tests(const fs::path& scratch) {
     {
         // Forged 1 unit whose dep_modules count is 0x7FFFFFFF (valid MAC, tiny payload).
         std::string payload;
-        payload.append(reinterpret_cast<const char*>(ctx_digest.data()), hash_size);
-        payload.append(hash_size, '\0');
+        payload.append(reinterpret_cast<const char*>(ctx_digest.data()), kHashSize);
+        payload.append(kHashSize, '\0');
         append_u32(payload, static_cast<uint32_t>(kStdSnapshotHeaderBytes));
         append_u32(payload, 0);
         append_varu(payload, 1); // unit_count = 1
@@ -4161,7 +4161,7 @@ int std_snapshot_tests(const fs::path& scratch) {
         append_raw_str("std.sample");
         append_raw_str("std/sample.agni");
         append_raw_str("");
-        payload.append(hash_size, '\0');     // source_blake3
+        payload.append(kHashSize, '\0');     // source_blake3
         payload.append(size_t{7} * 8, '\0'); // 6 stat fields + stored_at_ns
         append_varu(payload, 0x7FFFFFFFu);   // forged huge dep_count
         require(!ParseStdSnapshot(secret, ctx_digest, sign_forged(payload)).has_value(),
@@ -4271,7 +4271,7 @@ int std_snapshot_tests(const fs::path& scratch) {
 int std_snapshot_async_tests(const fs::path& scratch) {
     fs::remove_all(scratch);
     fs::create_directories(scratch);
-    const Digest secret = hash_bytes("std-snapshot-async-unit-test-secret");
+    const Digest secret = HashBytes("std-snapshot-async-unit-test-secret");
     std::error_code ec;
     const fs::path std_root = fs::weakly_canonical(fs::path(CRUX_STDLIB_DIR), ec);
     require(!ec && fs::is_directory(std_root), "std-snapshot-async: no stdlib directory");
@@ -4709,12 +4709,12 @@ int std_snapshot_async_tests(const fs::path& scratch) {
             old[8 + i] = static_cast<char>((v >> (8 * i)) & 0xFFu);
         }
         Hasher h(secret);
-        h.update("crux-std-cxmod-mac-1\n")
-            .update(std::string_view(old.data(), 16))
-            .update(std::string_view(old.data() + kStdSnapshotHeaderBytes,
+        h.Update("crux-std-cxmod-mac-1\n")
+            .Update(std::string_view(old.data(), 16))
+            .Update(std::string_view(old.data() + kStdSnapshotHeaderBytes,
                                      old.size() - kStdSnapshotHeaderBytes));
-        const Digest mac = h.digest();
-        std::memcpy(old.data() + 16, mac.data(), hash_size);
+        const Digest mac = h.GetDigest();
+        std::memcpy(old.data() + 16, mac.data(), kHashSize);
         require(!ParseStdSnapshot(secret, ctx, std::move(old)).has_value(),
                 "std-snapshot-async: version " + std::to_string(v) + " snapshot accepted");
     }

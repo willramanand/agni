@@ -12,6 +12,7 @@
 
 #include "base/concurrency/worker_limits.h"
 #include "base/concurrency/worker_pool.h"
+#include "base/hash.h"
 #include "config.hpp"
 #include "daemon/warm_program.h"
 #include "driver/cache_state.h"
@@ -19,7 +20,6 @@
 #include "driver/file_plan.h"
 #include "driver/file_request.h"
 #include "driver/warm_recheck.h"
-#include "hash.hpp"
 #include "model/interface.h"
 #include "model/module.h"
 #include "model/program.h"
@@ -161,8 +161,8 @@ void BuildMetadata::AppendObjects(
     if (cgu.buckets > 1) {
       name += '#' + std::to_string(cgu.bucket);
     }
-    const std::string key_hex = to_hex(artifacts.keys[i]);
-    const std::string digest_hex = to_hex(artifacts.digests[i]);
+    const std::string key_hex = ToHex(artifacts.keys[i]);
+    const std::string digest_hex = ToHex(artifacts.digests[i]);
     if (i) {
       metadata.push_back(',');
     }

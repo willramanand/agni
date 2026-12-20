@@ -7,8 +7,8 @@
 #include <vector>
 
 #include "base/digest.h"
+#include "base/hash.h"
 #include "cache/products.h"
-#include "hash.hpp"
 #include "link/dev_deps.h"
 #include "link/response_file.h"
 #include "link/std_bundle.h"
@@ -25,13 +25,13 @@ void Require(bool ok, const char* context) {
 }
 
 void CheckMetadata(const fs::path& root) {
-  const crux::Digest secret = crux::hash_bytes("link contract fixture");
+  const crux::Digest secret = crux::HashBytes("link contract fixture");
   std::vector<crux::StdBundleMember> members;
   for (const std::string data : {"even", "odd"}) {
     const auto file = root / (data + ".o");
     crux::WriteWholeFile(file, data);
     members.push_back(
-        {crux::hash_bytes(data), crux::ProductDigest(secret, data), file});
+        {crux::HashBytes(data), crux::ProductDigest(secret, data), file});
   }
   const auto bundle_key =
       crux::StdBundleKey(secret, "x86_64-unknown-linux-gnu", "x86_64", members);
@@ -56,23 +56,23 @@ void CheckMetadata(const fs::path& root) {
   // Captured before extracting the native linker. The data is synthetic,
   // path-independent and identical on both supported hosts.
   Require(
-      crux::to_hex(bundle_key) ==
+      crux::ToHex(bundle_key) ==
           "f912bfc76d64c5f22e7ebb957b21e85f521aadb628eb306e8f271958185ca2d8",
       "bundle key");
   Require(
-      crux::to_hex(bundle->digest) ==
+      crux::ToHex(bundle->digest) ==
           "c01b2659f21dfe7e141257c74c72e98bb9518bd5fb82f55bbabac0314f4f822b",
       "archive bytes");
   Require(
-      crux::hash_hex(meta) ==
+      crux::HashHex(meta) ==
           "72fcafc52660f1eab6bcf95279b2dfc8fc7388e3f2d939a84589c5a796c69a06",
       "bundle metadata");
   Require(
-      crux::to_hex(key) ==
+      crux::ToHex(key) ==
           "16b25218b4cec31807233cbd4f6451d1b95d066b748a30151c52a4715ab59aeb",
       "dev deps key");
   Require(
-      crux::hash_hex(sidecar) ==
+      crux::HashHex(sidecar) ==
           "0af08702d281acb21076d51c3dff334354a58d228984388bbaebd7153deaf2ad",
       "dev deps metadata");
   Require(crux::MatchesCachedProduct(secret, nullptr, root / "bundle.a",
@@ -86,7 +86,7 @@ void CheckMetadata(const fs::path& root) {
   Require(!crux::MatchesCachedProduct(secret, nullptr, root / "bundle.a",
                                       stale.size, stale),
           "recorded size mismatch");
-  const auto wrong = crux::hash_bytes("different key");
+  const auto wrong = crux::HashBytes("different key");
   Require(!crux::ParseStdBundleMeta(wrong, meta), "bundle under wrong key");
   Require(!crux::ParseDevDepsMeta(wrong, sidecar), "pair under wrong key");
   deps.system_links = {"a", "b"};

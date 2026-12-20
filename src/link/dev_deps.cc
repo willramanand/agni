@@ -10,8 +10,8 @@
 #include <vector>
 
 #include "base/digest.h"
+#include "base/hash.h"
 #include "cache/products.h"
-#include "hash.hpp"
 #include "link/cache_files.h"
 #include "link/dev_partition.h"
 #include "link/dev_retention.h"
@@ -69,7 +69,7 @@ std::optional<DevDepsResult> PrepareDevDeps(
     RequireNoLinks(cache_root, fs::path("dev-deps"),
                    "dev-deps cache directory");
 
-    const std::string key32 = to_hex(DevDepsKey(secret, input)).substr(0, 32);
+    const std::string key32 = ToHex(DevDepsKey(secret, input)).substr(0, 32);
     const std::string dll_name = windows_os ? ("dev-deps-" + key32 + ".dll")
                                             : ("libdevdeps-" + key32 + ".so");
     const std::string lib_name =

@@ -18,7 +18,7 @@
 
 #include "base/digest.h"
 #include "diagnostics/stop.h"
-#include "hash.hpp"
+#include "base/hash.h"
 #include "platform/files.h"
 #include "source/source_file.h"
 #include "source/span.h"
@@ -59,8 +59,8 @@ void require(bool condition, const char* what) {
 
 std::string sign(const Digest& key, std::string_view body) {
     crux::Hasher mac(key);
-    mac.update("crux-summary-mac-4\n").update(body);
-    return "crux-summary-4\nmac " + mac.hex_digest() + '\n' + std::string(body);
+    mac.Update("crux-summary-mac-4\n").Update(body);
+    return "crux-summary-4\nmac " + mac.GetHexDigest() + '\n' + std::string(body);
 }
 
 // The spans one accepted unit records, lexed against `text`.
@@ -162,8 +162,8 @@ int write_seeds(const std::filesystem::path& directory) {
     valid.units.push_back(
         {make_key(13), make_key(11), make_key(14), {}, {make_key(10)}, {}, {}, {}});
     const auto text = crux::FormatSummaries(secret, valid);
-    const auto p = crux::to_hex(make_key(20)), i = crux::to_hex(make_key(21)),
-               s = crux::to_hex(make_key(22));
+    const auto p = crux::ToHex(make_key(20)), i = crux::ToHex(make_key(21)),
+               s = crux::ToHex(make_key(22));
     const auto unit = "unit " + p + ' ' + i + ' ' + s + ' ';
     put("accept-valid", text);
     put("accept-empty-body", sign(secret, ""));
@@ -182,7 +182,7 @@ int write_seeds(const std::filesystem::path& directory) {
     put("refuse-span-over-limit", sign(secret, unit + "1\nfn 0 - 0:4294967296 1:a\n"));
     put("refuse-span-missing", sign(secret, unit + "1\nfn 0 - 1:a\n"));
     put("refuse-duplicate-source",
-        sign(secret, unit + "0\nunit " + crux::to_hex(make_key(23)) + ' ' + i + ' ' + s + " 0\n"));
+        sign(secret, unit + "0\nunit " + crux::ToHex(make_key(23)) + ' ' + i + ' ' + s + " 0\n"));
     put("refuse-index-order", sign(secret, unit + "2\nfn 1 - - 1:a\nfn 1 - - 1:b\n"));
     put("refuse-crlf", sign(secret, unit + "0\r\n"));
     put("refuse-v2-header", "crux-summary-2\nmac " + std::string(64, '0') + '\n');

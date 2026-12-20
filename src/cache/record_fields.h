@@ -7,8 +7,8 @@
 #include <string_view>
 
 #include "base/digest.h"
+#include "base/hash.h"
 #include "cache/manifest.h"
-#include "hash.hpp"
 
 namespace crux::cache_internal {
 
@@ -20,7 +20,7 @@ inline void HashField(Hasher& hasher, const Digest& digest) {
             std::string_view(reinterpret_cast<const char*>(digest.data()),
                              digest.size()));
 }
-inline constexpr size_t kHexSize = 2 * hash_size;
+inline constexpr size_t kHexSize = 2 * kHashSize;
 
 // Exactly 64 lower-case hex digits.
 inline std::optional<Digest> ParseHex(std::string_view text) {
@@ -28,7 +28,7 @@ inline std::optional<Digest> ParseHex(std::string_view text) {
     return std::nullopt;
   }
   Digest digest{};
-  for (size_t i = 0; i < hash_size; ++i) {
+  for (size_t i = 0; i < kHashSize; ++i) {
     unsigned value = 0;
     for (size_t j = 0; j < 2; ++j) {
       const char c = text[2 * i + j];

@@ -7,7 +7,7 @@
 #include "bind_c/manifest.hpp"
 #include "bind_c/overlay.hpp"
 #include "config.hpp"
-#include "hash.hpp"
+#include "base/hash.h"
 #include "model/declarations.h"
 #include "model/type.h"
 #include "native_tools.hpp"
@@ -3734,9 +3734,9 @@ std::string hash_libclang(const fs::path& library) {
     std::vector<char> chunk(size_t{1} << 20);
     while (file) {
         file.read(chunk.data(), static_cast<std::streamsize>(chunk.size()));
-        hasher.update(chunk.data(), static_cast<size_t>(file.gcount()));
+        hasher.Update(chunk.data(), static_cast<size_t>(file.gcount()));
     }
-    return file.bad() ? std::string("?") : hasher.hex_digest();
+    return file.bad() ? std::string("?") : hasher.GetHexDigest();
 }
 
 // Review fix (perf): the digest streams the whole library (84 MB for libclang.dll), and a
@@ -3760,7 +3760,7 @@ std::string stat_stamp(const fs::path& library) {
 fs::path libclang_memo_file(const fs::path& library) {
     try {
         return CacheSecretPath().parent_path() /
-               ("libclang-" + hash_hex(library.generic_string()).substr(0, 16));
+               ("libclang-" + HashHex(library.generic_string()).substr(0, 16));
     } catch (const std::exception&) {
         return {}; // no locatable cache directory: no memo
     }
@@ -3817,9 +3817,9 @@ std::string cache_key(const Options& options, const std::vector<fs::path>& roots
                       const std::vector<ManifestInput>& inputs) {
     Hasher hasher;
     const auto field = [&](std::string_view value) {
-        hasher.update(std::to_string(value.size()));
-        hasher.update(":");
-        hasher.update(value);
+        hasher.Update(std::to_string(value.size()));
+        hasher.Update(":");
+        hasher.Update(value);
     };
     field("crux-bind-c");
     field(std::to_string(generator_version));
@@ -3859,7 +3859,7 @@ std::string cache_key(const Options& options, const std::vector<fs::path>& roots
         field(input.path);
         field(input.digest);
     }
-    return hasher.hex_digest();
+    return hasher.GetHexDigest();
 }
 
 // CI.1 (D-CI1-2): the options alone (no libclang, no header bytes), so a vendored table can be
@@ -3873,9 +3873,9 @@ std::string cache_key(const Options& options, const std::vector<fs::path>& roots
 std::string options_digest(const Options& options) {
     Hasher hasher;
     const auto field = [&](std::string_view value) {
-        hasher.update(std::to_string(value.size()));
-        hasher.update(":");
-        hasher.update(value);
+        hasher.Update(std::to_string(value.size()));
+        hasher.Update(":");
+        hasher.Update(value);
     };
     // A path under a later --confine root (an env-rooted `${NAME}/sub` entry: the canonical
     // ${NAME} value, D793) is spelled `confine<i>/sub`: the same on every machine, and a `sub`
@@ -3928,7 +3928,7 @@ std::string options_digest(const Options& options) {
         field("pkg-config");
         field(spec);
     }
-    return hasher.hex_digest();
+    return hasher.GetHexDigest();
 }
 
 // Whether `old` (an untrusted manifest) still describes `out`: every input re-read from the
@@ -4232,16 +4232,16 @@ PreparedRequest prepare_request(Options& options) {
         Hasher roots_hasher;
         for (const fs::path& r : req.roots) {
             const std::string rs = r.generic_string();
-            roots_hasher.update(std::to_string(rs.size()));
-            roots_hasher.update(":");
-            roots_hasher.update(rs);
+            roots_hasher.Update(std::to_string(rs.size()));
+            roots_hasher.Update(":");
+            roots_hasher.Update(rs);
         }
         req.key_input = CImportRequestKeyInput{
             target->llvm_triple,
             raw_header_spec,
             base_caller_dir.generic_string(),
             req.opt_dig,
-            roots_hasher.hex_digest(),
+            roots_hasher.GetHexDigest(),
             options.overlay_digest,
             tool_dig,
         };

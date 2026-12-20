@@ -14,6 +14,7 @@
 
 #include "base/concurrency/worker_limits.h"
 #include "base/digest.h"
+#include "base/hash.h"
 #include "cache/cgu_keys.h"
 #include "cache/key_file.h"
 #include "cache/stdlib_cache.h"
@@ -30,7 +31,6 @@
 #include "driver/snapshot_plan.h"
 #include "driver/summary_plan.h"
 #include "driver/warm_recheck.h"
-#include "hash.hpp"
 #include "model/function.h"
 #include "model/interface.h"
 #include "model/program.h"
@@ -114,7 +114,7 @@ void VerifyUnitInputs(PartitionInputs& inputs, const FileRequest& file_request,
             std::string_view(unit_inputs[u]) !=
                 std::string_view(reinterpret_cast<const char*>(
                                      summaries->used[u]->input.data()),
-                                 hash_size)) {
+                                 kHashSize)) {
           throw SummaryStale{};
         }
       }
@@ -161,10 +161,10 @@ void LoadReachability(PartitionInputs& inputs, const FileRequest& file_request,
           }
           const std::string local_key(
               reinterpret_cast<const char*>(summaries->predict[u].data()),
-              hash_size);
+              kHashSize);
           const std::string std_key(
               reinterpret_cast<const char*>(summaries->std_predict[u].data()),
-              hash_size);
+              kHashSize);
           if (!summary_reach->units.contains(local_key)) {
             if (const auto found = std_reach->units.find(std_key);
                 found != std_reach->units.end()) {
@@ -188,13 +188,13 @@ void LoadReachability(PartitionInputs& inputs, const FileRequest& file_request,
         }
         const std::string cur_key(
             reinterpret_cast<const char*>(summaries->predict[u].data()),
-            hash_size);
+            kHashSize);
         if (summary_reach->units.contains(cur_key)) {
           continue;
         }
         const std::string used_key(
             reinterpret_cast<const char*>(summaries->used[u]->predict.data()),
-            hash_size);
+            kHashSize);
         if (const auto found = summary_reach->units.find(used_key);
             found != summary_reach->units.end()) {
           summary_reach->units.emplace(cur_key, found->second);

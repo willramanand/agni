@@ -16,12 +16,12 @@
 #include "base/concurrency/worker_limits.h"
 #include "base/concurrency/worker_pool.h"
 #include "base/digest.h"
+#include "base/hash.h"
 #include "base/length_prefix.h"
 #include "cache/cgu_keys.h"
 #include "cache/files.h"
 #include "cache/partition_effects.h"
 #include "cache/record_fields.h"
-#include "hash.hpp"
 #include "model/body_effects.h"
 #include "model/body_summaries.h"
 #include "model/interface.h"
@@ -54,8 +54,8 @@ constexpr std::string_view kPartitionMemoMacDomain =
 
 Digest PartitionMemoMac(const Digest& secret, std::string_view body) {
   Hasher hasher(secret);
-  hasher.update(kPartitionMemoMacDomain).update(body);
-  return hasher.digest();
+  hasher.Update(kPartitionMemoMacDomain).Update(body);
+  return hasher.GetDigest();
 }
 
 bool ParseU64Decimal(std::string_view sv, uint64_t& out) {
@@ -98,7 +98,7 @@ Digest ComputePartitionSlotKey(const Digest& secret, const Program& program,
                                int opt_level,
                                const ReachabilityOptions& reach_opts) {
   Hasher hasher(secret);
-  hasher.update("crux-partition-slot-1\n");
+  hasher.Update("crux-partition-slot-1\n");
   HashField(hasher, PartitionCompilerFingerprint(program));
   HashField(hasher, std::to_string(opt_level));
   const auto o2_env = EnvironmentValue("AGNI_INTERNAL_O2_CGUS");
@@ -118,7 +118,7 @@ Digest ComputePartitionSlotKey(const Digest& secret, const Program& program,
     HashField(hasher, program.units[0]->source->path);
     HashField(hasher, program.units[0]->package_id);
   }
-  return hasher.digest();
+  return hasher.GetDigest();
 }
 
 PartitionMemoKeyInfo ComputePartitionMemoKey(
@@ -176,7 +176,7 @@ PartitionMemoKeyInfo ComputePartitionMemoKey(
   }
 
   Hasher prog_hasher(secret);
-  prog_hasher.update("crux-partition-program-1\n");
+  prog_hasher.Update("crux-partition-program-1\n");
   HashField(prog_hasher, info.slot_key);
   HashField(prog_hasher, std::to_string(program.order.size()));
   for (const size_t u : program.order) {
@@ -188,7 +188,7 @@ PartitionMemoKeyInfo ComputePartitionMemoKey(
     HashField(prog_hasher, unit.shipped_std ? "std=1" : "std=0");
     HashField(prog_hasher, info.unit_placements[u]);
   }
-  info.program_digest = prog_hasher.digest();
+  info.program_digest = prog_hasher.GetDigest();
   return info;
 }
 
@@ -203,8 +203,8 @@ std::optional<std::string> FormatPartitionMemo(const Digest& secret,
   std::string body;
   body.reserve(4096 + memo.unit_inputs.size() * 140 +
                memo.instances.size() * 128 + memo.cgus.size() * 96);
-  body += "slot " + to_hex(memo.slot_key) + '\n';
-  body += "program " + to_hex(memo.program_digest) + '\n';
+  body += "slot " + ToHex(memo.slot_key) + '\n';
+  body += "program " + ToHex(memo.program_digest) + '\n';
   body += "flags " + std::string(memo.instances_owned ? "1 " : "0 ") +
           (memo.cross_unit_inline ? "1 " : "0 ") +
           (memo.reachability_pruned ? "1 " : "0 ") +
@@ -212,8 +212,8 @@ std::optional<std::string> FormatPartitionMemo(const Digest& secret,
 
   body += "units " + std::to_string(memo.unit_inputs.size()) + '\n';
   for (size_t u = 0; u < memo.unit_inputs.size(); ++u) {
-    body += "u " + to_hex(memo.unit_inputs[u]) + ' ' +
-            to_hex(memo.unit_placements[u]) + '\n';
+    body += "u " + ToHex(memo.unit_inputs[u]) + ' ' +
+            ToHex(memo.unit_placements[u]) + '\n';
   }
 
   auto put_len_str = [&](std::string_view sv) {
@@ -298,7 +298,7 @@ std::optional<std::string> FormatPartitionMemo(const Digest& secret,
     return std::nullopt;
   }
   return std::string(kPartitionMemoHeader) + "mac " +
-         to_hex(PartitionMemoMac(secret, body)) + '\n' + body;
+         ToHex(PartitionMemoMac(secret, body)) + '\n' + body;
 }
 
 std::optional<PartitionMemo> ParsePartitionMemo(const Digest& secret,
@@ -688,7 +688,7 @@ bool WritePartitionMemo(const Digest& secret, const fs::path& dir,
     if (!formatted) {
       return false;
     }
-    return AtomicWriteFile(dir, to_hex(memo.slot_key) + ".pmem",
+    return AtomicWriteFile(dir, ToHex(memo.slot_key) + ".pmem",
                            "partition memo", *formatted);
   } catch (const std::exception&) {
     return false;

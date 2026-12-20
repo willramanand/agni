@@ -15,9 +15,9 @@
 #include <vector>
 
 #include "base/digest.h"
+#include "base/hash.h"
 #include "cache/digest_bytes.h"
 #include "cache/summary_limits.h"
-#include "hash.hpp"
 #include "model/body_effects.h"
 #include "model/body_summary.h"
 #include "model/function.h"
@@ -36,7 +36,7 @@ constexpr std::string_view kSummaryHeaderV5 = "crux-summary-5\n";
 constexpr std::string_view kSummaryMacDomainV5 = "crux-summary-mac-5\n";
 constexpr std::string_view kSizeHeader = "crux-summary-size-1 ";
 constexpr std::string_view kSizeMacDomain = "crux-summary-size-mac-1\n";
-constexpr size_t kHexDigits = 2 * hash_size;
+constexpr size_t kHexDigits = 2 * kHashSize;
 
 constexpr std::array<std::string_view, 13> kSummaryEffectWireNames{
     "type_instance",    "tuple",          "result_shape",    "dynamic_call",
@@ -59,15 +59,15 @@ std::optional<SummaryEffect> ParseEffectKind(std::string_view name) {
 Digest SummaryMac(const Digest& secret, std::string_view domain,
                   std::string_view body) {
   Hasher hasher(secret);
-  hasher.update(domain).update(body);
-  return hasher.digest();
+  hasher.Update(domain).Update(body);
+  return hasher.GetDigest();
 }
 std::optional<Digest> ParseDigest(std::string_view text) {
   if (text.size() != kHexDigits) {
     return std::nullopt;
   }
   Digest digest{};
-  for (size_t i = 0; i < hash_size; ++i) {
+  for (size_t i = 0; i < kHashSize; ++i) {
     unsigned value = 0;
     for (size_t j = 0; j < 2; ++j) {
       const char c = text[2 * i + j];
@@ -122,8 +122,8 @@ std::optional<std::string_view> Word(std::string_view& line) {
 }
 Digest SizeMac(const Digest& secret, uint64_t size) {
   Hasher hasher(secret);
-  hasher.update(kSizeMacDomain).update(std::to_string(size));
-  return hasher.digest();
+  hasher.Update(kSizeMacDomain).Update(std::to_string(size));
+  return hasher.GetDigest();
 }
 // "<start>:<end>" with start < end <= summary_offset_limit, or "-".
 bool ParseBodySpan(std::string_view text, SummaryFunction& function) {
@@ -193,8 +193,8 @@ std::string FormatSummaries(const Digest& secret, const SummaryFile& file) {
     if (!unit.surface_deps.empty() || !unit.inferred_views.empty()) {
       has_surface_deps = true;
     }
-    body += "unit " + to_hex(unit.predict) + ' ' + to_hex(unit.input) + ' ' +
-            to_hex(unit.source) + ' ' + std::to_string(unit.functions.size()) +
+    body += "unit " + ToHex(unit.predict) + ' ' + ToHex(unit.input) + ' ' +
+            ToHex(unit.source) + ' ' + std::to_string(unit.functions.size()) +
             '\n';
     for (const auto& f : unit.functions) {
       body += "fn " + std::to_string(f.index) + ' ';
@@ -213,7 +213,7 @@ std::string FormatSummaries(const Digest& secret, const SummaryFile& file) {
       body += ' ' + std::to_string(f.name.size()) + ':' + f.name + '\n';
     }
     for (const auto& dep : unit.deps) {
-      body += "dep " + to_hex(dep) + '\n';
+      body += "dep " + ToHex(dep) + '\n';
     }
     for (const auto& fx : unit.effects) {
       const auto kind_name =
@@ -229,12 +229,12 @@ std::string FormatSummaries(const Digest& secret, const SummaryFile& file) {
       body += '\n';
     }
     for (const auto& sd : unit.surface_deps) {
-      body += "sdep " + to_hex(sd.unit_key) + ' ' +
+      body += "sdep " + ToHex(sd.unit_key) + ' ' +
               std::to_string(static_cast<unsigned>(sd.consumed_mask)) + ' ' +
-              (sd.replace_bit ? '1' : '0') + ' ' + to_hex(sd.surface.decl) +
-              ' ' + to_hex(sd.surface.layout) + ' ' +
-              to_hex(sd.surface.borrow_export) + ' ' +
-              to_hex(sd.surface.inline_body) + '\n';
+              (sd.replace_bit ? '1' : '0') + ' ' + ToHex(sd.surface.decl) +
+              ' ' + ToHex(sd.surface.layout) + ' ' +
+              ToHex(sd.surface.borrow_export) + ' ' +
+              ToHex(sd.surface.inline_body) + '\n';
     }
     for (const auto& iv : unit.inferred_views) {
       body += "irv " + std::to_string(iv.fn_index) + ' ' +
@@ -256,7 +256,7 @@ std::string FormatSummaries(const Digest& secret, const SummaryFile& file) {
       has_surface_deps ? kSummaryHeaderV5 : kSummaryHeaderV4;
   const std::string_view mac_dom =
       has_surface_deps ? kSummaryMacDomainV5 : kSummaryMacDomainV4;
-  return std::string(hdr) + "mac " + to_hex(SummaryMac(secret, mac_dom, body)) +
+  return std::string(hdr) + "mac " + ToHex(SummaryMac(secret, mac_dom, body)) +
          '\n' + body;
 }
 
@@ -593,7 +593,7 @@ SummaryFile ParseSummariesChecked(const Digest& secret, std::string_view bytes,
 
 std::string FormatSummarySize(const Digest& secret, uint64_t size) {
   return std::string(kSizeHeader) + std::to_string(size) + ' ' +
-         to_hex(SizeMac(secret, size)) + '\n';
+         ToHex(SizeMac(secret, size)) + '\n';
 }
 
 std::optional<uint64_t> ParseSummarySize(const Digest& secret,

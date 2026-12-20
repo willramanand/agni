@@ -2,7 +2,7 @@
 #include <string>
 #include <vector>
 
-#include "hash.hpp"
+#include "base/hash.h"
 #include "integrations/veyl/project_build.h"
 #include "package/error.h"
 #include "platform/file_lock.h"
@@ -20,7 +20,7 @@ struct Payload {
   const std::string& Hash() {
     if (digest.empty() && !source.empty()) {
       bytes = ReadWholeFile(source);
-      digest = hash_hex(bytes);
+      digest = HashHex(bytes);
     }
     return digest;
   }
@@ -70,7 +70,7 @@ void Deployment(const ProjectArtifacts& build, const fs::path& binary,
   auto inspect = [&](Payload& payload, const fs::path& output, bool copy) {
     const auto stamp =
         build.cache /
-        ("deploy-" + hash_hex(fs::absolute(output).generic_string()));
+        ("deploy-" + HashHex(fs::absolute(output).generic_string()));
     RequireNoLinks(build.cache, stamp.filename(), "Veyl deployment stamp");
     const bool stamped = fs::exists(stamp);
     if (payload.source.empty() && !stamped) {
@@ -79,7 +79,7 @@ void Deployment(const ProjectArtifacts& build, const fs::path& binary,
     RequireNoLinks(output.parent_path(), output.filename(), "Veyl output");
     const auto record = stamped ? ReadWholeFile(stamp, 129) : std::string{};
     const auto before =
-        fs::exists(output) ? hash_hex(ReadWholeFile(output)) : std::string{};
+        fs::exists(output) ? HashHex(ReadWholeFile(output)) : std::string{};
     const bool owned = Owns(record, before);
     if (payload.source.empty()) {
       // Retire stale ownership even if the user has removed or edited the old

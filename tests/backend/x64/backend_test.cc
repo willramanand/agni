@@ -13,7 +13,7 @@
 #include "backend/x64/object.h"
 #include "backend/x64/registers.h"
 #include "backend/x64/unsupported.h"
-#include "hash.hpp"
+#include "base/hash.h"
 #include "lowering/api/error_traces.h"
 #include "lowering/api/options.h"
 #include "lowering/builder.hpp"
@@ -184,7 +184,7 @@ void CheckDuplicateSymbol() {
 
 void CheckBytes(std::string_view fixture, const std::string& bytes,
                 std::string_view expected) {
-  const auto actual = crux::hash_hex(bytes);
+  const auto actual = crux::HashHex(bytes);
   if (actual != expected) {
     Require(false, std::string(fixture) + " bytes changed, got " + actual);
   }

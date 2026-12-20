@@ -43,7 +43,7 @@
 #include "syntax/parser.h"
 #include "syntax/selection.h"
 #include "target.hpp"
-#include "hash.hpp"
+#include "base/hash.h"
 #include "utf8.h"
 
 #include <algorithm>
@@ -2073,11 +2073,11 @@ class Loader final {
                 if (st.size == src_ptr->text.size() &&
                     src_ptr->text.size() <= std::numeric_limits<uint32_t>::max()) {
                     Hasher sh;
-                    sh.update(src_ptr->text);
+                    sh.Update(src_ptr->text);
                     summary.hop_meta = StdSnapshotExportHop{
                         mod.name,
                         rel.generic_string(),
-                        sh.digest(),
+                        sh.GetDigest(),
                         st,
                         static_cast<uint32_t>(src_ptr->text.size()),
                         StdSnapshotNowNs(),

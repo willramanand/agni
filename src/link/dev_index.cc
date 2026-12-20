@@ -12,8 +12,8 @@
 #include <vector>
 
 #include "base/digest.h"
+#include "base/hash.h"
 #include "cache/products.h"
-#include "hash.hpp"
 #include "link/cache_files.h"
 #include "link/coff_bytes.h"
 #include "link/coff_inspection.h"
@@ -35,17 +35,17 @@ constexpr std::size_t kDevDepsUndefBloomBytes =
 constexpr std::size_t kDevDepsIdxPayloadBytes =
     32U + kDevDepsDataBloomBytes + kDevDepsUndefBloomBytes;
 constexpr std::size_t kDevDepsIdxTotalBytes =
-    kDevDepsIdxHeader.size() + hash_size + kDevDepsIdxPayloadBytes;
+    kDevDepsIdxHeader.size() + kHashSize + kDevDepsIdxPayloadBytes;
 
 Digest DevDepsIdxMac(const Digest& secret, std::string_view payload) {
   Hasher h(secret);
-  h.update("crux-dev-deps-idx-mac-2\n");
-  h.update(payload);
-  return h.digest();
+  h.Update("crux-dev-deps-idx-mac-2\n");
+  h.Update(payload);
+  return h.GetDigest();
 }
 
 void BloomAdd(std::uint8_t* bits, std::size_t num_bytes, std::string_view sym) {
-  const Digest d = hash_bytes(sym);
+  const Digest d = HashBytes(sym);
   const std::uint32_t mask = static_cast<std::uint32_t>(num_bytes * 8U - 1U);
   for (std::size_t k = 0; k < 5U; ++k) {
     const std::uint32_t w = link_internal::ReadLe32(d.data() + k * 4U) & mask;
@@ -55,7 +55,7 @@ void BloomAdd(std::uint8_t* bits, std::size_t num_bytes, std::string_view sym) {
 
 bool BloomMightContain(const std::uint8_t* bits, std::size_t num_bytes,
                        std::string_view sym) {
-  const Digest d = hash_bytes(sym);
+  const Digest d = HashBytes(sym);
   const std::uint32_t mask = static_cast<std::uint32_t>(num_bytes * 8U - 1U);
   for (std::size_t k = 0; k < 5U; ++k) {
     const std::uint32_t w = link_internal::ReadLe32(d.data() + k * 4U) & mask;
@@ -83,7 +83,7 @@ std::optional<DevDepsResult> TryDevDepsFastHitWindows(
                    "dev-deps cache directory");
     const fs::path deps_dir = cache_root / "dev-deps";
     const std::string key32 =
-        to_hex(DevDepsKey(secret, all_candidates_key)).substr(0, 32);
+        ToHex(DevDepsKey(secret, all_candidates_key)).substr(0, 32);
     const std::string idx_name = "idx-" + key32 + ".idx";
     RequireNoLinks(deps_dir, fs::path(idx_name), "dev-deps fast index");
     const fs::path idx_path = deps_dir / idx_name;
@@ -101,9 +101,9 @@ std::optional<DevDepsResult> TryDevDepsFastHitWindows(
     }
     Digest recorded_mac{};
     std::memcpy(recorded_mac.data(), sv.data() + kDevDepsIdxHeader.size(),
-                hash_size);
+                kHashSize);
     const std::string_view payload =
-        sv.substr(kDevDepsIdxHeader.size() + hash_size);
+        sv.substr(kDevDepsIdxHeader.size() + kHashSize);
     if (!DigestEqual(recorded_mac, DevDepsIdxMac(secret, payload))) {
       return std::nullopt;
     }
@@ -186,7 +186,7 @@ void WriteDevDepsFastIndexWindows(
                    "dev-deps cache directory");
     const fs::path deps_dir = cache_root / "dev-deps";
     const std::string key32 =
-        to_hex(DevDepsKey(secret, all_candidates_key)).substr(0, 32);
+        ToHex(DevDepsKey(secret, all_candidates_key)).substr(0, 32);
     const std::string idx_name = "idx-" + key32 + ".idx";
     RequireNoLinks(deps_dir, fs::path(idx_name), "dev-deps fast index");
 
@@ -224,7 +224,7 @@ void WriteDevDepsFastIndexWindows(
     std::string bytes;
     bytes.reserve(kDevDepsIdxTotalBytes);
     bytes.append(kDevDepsIdxHeader);
-    bytes.append(reinterpret_cast<const char*>(mac.data()), hash_size);
+    bytes.append(reinterpret_cast<const char*>(mac.data()), kHashSize);
     bytes.append(payload);
 
     const fs::path staged = deps_dir / ("." + idx_name + ".tmp-" +

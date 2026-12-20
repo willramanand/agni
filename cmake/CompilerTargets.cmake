@@ -82,7 +82,7 @@ if(WIN32)
   target_link_libraries(agni_cache_key PUBLIC bcrypt advapi32)
 endif()
 
-add_library(agni_cache_hash STATIC src/hash.cpp)
+add_library(agni_cache_hash STATIC src/base/hash.cc)
 target_include_directories(agni_cache_hash PUBLIC src)
 target_link_libraries(agni_cache_hash PUBLIC crux_blake3)
 target_compile_options(agni_cache_hash PRIVATE -Wall -Wextra -Wconversion -Wshadow)

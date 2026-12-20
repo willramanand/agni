@@ -2,7 +2,7 @@
 
 #include "bind_c/c_import_cache.hpp"
 #include "bind_c/c_interop_config.hpp"
-#include "hash.hpp"
+#include "base/hash.h"
 #include "platform/environment.h"
 #include "platform/files.h"
 #include "platform/subprocess.h"
@@ -102,7 +102,7 @@ std::string toml_quote(std::string_view text) {
 
 std::string text_digest(std::string_view bytes) {
     if (bytes.find("\r\n") == std::string_view::npos) {
-        return hash_hex(bytes);
+        return HashHex(bytes);
     }
     std::string folded;
     folded.reserve(bytes.size());
@@ -112,7 +112,7 @@ std::string text_digest(std::string_view bytes) {
         }
         folded += bytes[i];
     }
-    return hash_hex(folded);
+    return HashHex(folded);
 }
 
 bool hex_digest(std::string_view text) {
@@ -670,9 +670,9 @@ std::optional<ResolvedPkgConfig> resolve_pkg_config(const std::vector<std::strin
 std::string compute_c_import_request_key(const CImportRequestKeyInput& input) {
     Hasher hasher;
     const auto field = [&](std::string_view value) {
-        hasher.update(std::to_string(value.size()));
-        hasher.update(":");
-        hasher.update(value);
+        hasher.Update(std::to_string(value.size()));
+        hasher.Update(":");
+        hasher.Update(value);
     };
     field("agni-cimport-req-1");
     field(std::to_string(generator_version));
@@ -683,7 +683,7 @@ std::string compute_c_import_request_key(const CImportRequestKeyInput& input) {
     field(input.roots_digest);
     field(input.overlay_digest);
     field(input.toolchain_digest);
-    return hasher.hex_digest();
+    return hasher.GetHexDigest();
 }
 
 CImportCachePaths c_import_cache_paths(const fs::path& cache_dir, std::string_view target_profile,

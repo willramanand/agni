@@ -15,9 +15,9 @@
 #include <vector>
 
 #include "base/digest.h"
+#include "base/hash.h"
 #include "cache/instance_verdict.h"
 #include "cache/key_file.h"
-#include "hash.hpp"
 #include "model/body_summaries.h"
 #include "model/program.h"
 #include "partition/instance_queries.h"
@@ -55,7 +55,7 @@ InstanceVerdicts LoadInstanceVerdicts(const Program& program,
   const auto dir = InstanceVerdictCacheDirectory();
   std::optional<InstanceVerdictCache> prev_cache;
   if (dir) {
-    const fs::path file = *dir / (to_hex(slot_key) + ".iver");
+    const fs::path file = *dir / (ToHex(slot_key) + ".iver");
     std::error_code ec;
     const bool existed = fs::exists(file, ec) && !ec;
     prev_cache = ReadInstanceVerdictCache(secret, file,

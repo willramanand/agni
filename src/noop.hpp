@@ -7,7 +7,7 @@
 #include "cache/products.h"
 #include "cache/stat_index.h"
 #include "diagnostics/diagnostic.h"
-#include "hash.hpp"
+#include "base/hash.h"
 #include "source/package_plan.h"
 #include "platform/files.h"
 #include "source/source_limits.h"

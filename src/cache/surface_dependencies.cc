@@ -16,9 +16,9 @@
 #include <vector>
 
 #include "base/digest.h"
+#include "base/hash.h"
 #include "cache/files.h"
 #include "cache/record_fields.h"
-#include "hash.hpp"
 #include "model/surface_hash.h"
 #include "platform/files.h"
 
@@ -88,7 +88,7 @@ Digest ConsumedSurfaceDigest(const Digest& secret, const Digest& unit_key,
                              uint8_t consumed_mask, bool replace_bit,
                              const SplitSurfaceHash& upstream) {
   Hasher hasher(secret);
-  hasher.update("crux-consumed-surface-1\n");
+  hasher.Update("crux-consumed-surface-1\n");
   HashField(hasher, unit_key);
   HashField(hasher, std::to_string(consumed_mask));
   HashField(hasher, replace_bit ? "1" : "0");
@@ -108,7 +108,7 @@ Digest ConsumedSurfaceDigest(const Digest& secret, const Digest& unit_key,
     HashField(hasher, "inline");
     HashField(hasher, upstream.inline_body);
   }
-  return hasher.digest();
+  return hasher.GetDigest();
 }
 
 Digest CombineConsumedSurfaceKey(const Digest& secret,
@@ -121,14 +121,14 @@ Digest CombineConsumedSurfaceKey(const Digest& secret,
                   b.unit_key.end());
             });
   Hasher hasher(secret);
-  hasher.update("crux-importer-surface-key-1\n");
+  hasher.Update("crux-importer-surface-key-1\n");
   HashField(hasher, std::to_string(sorted.size()));
   for (const auto& dep : sorted) {
     HashField(hasher,
               ConsumedSurfaceDigest(secret, dep.unit_key, dep.consumed_mask,
                                     dep.replace_bit, dep.surface));
   }
-  return hasher.digest();
+  return hasher.GetDigest();
 }
 
 std::optional<std::string> FormatSurfaceDeps(
@@ -140,7 +140,7 @@ std::optional<std::string> FormatSurfaceDeps(
   seen.reserve(manifest.deps.size());
   std::string body;
   body.reserve(128 + manifest.deps.size() * 340);
-  body += "slot " + to_hex(manifest.slot_key) + '\n';
+  body += "slot " + ToHex(manifest.slot_key) + '\n';
   body += "deps " + std::to_string(manifest.deps.size()) + '\n';
   for (const auto& dep : manifest.deps) {
     if (!valid_surface_mask(dep.consumed_mask) ||
@@ -149,20 +149,20 @@ std::optional<std::string> FormatSurfaceDeps(
              .second) {
       return std::nullopt;
     }
-    body += "sdep " + to_hex(dep.unit_key) + ' ' +
+    body += "sdep " + ToHex(dep.unit_key) + ' ' +
             std::to_string(static_cast<unsigned>(dep.consumed_mask)) + ' ' +
-            (dep.replace_bit ? '1' : '0') + ' ' + to_hex(dep.surface.decl) +
-            ' ' + to_hex(dep.surface.layout) + ' ' +
-            to_hex(dep.surface.borrow_export) + ' ' +
-            to_hex(dep.surface.inline_body) + '\n';
+            (dep.replace_bit ? '1' : '0') + ' ' + ToHex(dep.surface.decl) +
+            ' ' + ToHex(dep.surface.layout) + ' ' +
+            ToHex(dep.surface.borrow_export) + ' ' +
+            ToHex(dep.surface.inline_body) + '\n';
   }
   if (kSurfaceDepsHeader.size() + 69 + body.size() > kSurfaceDepMaxBytes) {
     return std::nullopt;
   }
   Hasher mac_hasher(secret);
-  mac_hasher.update(kSurfaceDepsMacDomain).update(body);
+  mac_hasher.Update(kSurfaceDepsMacDomain).Update(body);
   return std::string(kSurfaceDepsHeader) + "mac " +
-         to_hex(mac_hasher.digest()) + '\n' + body;
+         ToHex(mac_hasher.GetDigest()) + '\n' + body;
 }
 
 std::optional<SurfaceDepManifest> ParseSurfaceDeps(const Digest& secret,
@@ -184,8 +184,8 @@ std::optional<SurfaceDepManifest> ParseSurfaceDeps(const Digest& secret,
   }
   bytes.remove_prefix(kMacTag.size() + 64 + 1);
   Hasher mac_hasher(secret);
-  mac_hasher.update(kSurfaceDepsMacDomain).update(bytes);
-  if (!DigestEqual(*recorded, mac_hasher.digest())) {
+  mac_hasher.Update(kSurfaceDepsMacDomain).Update(bytes);
+  if (!DigestEqual(*recorded, mac_hasher.GetDigest())) {
     return std::nullopt;
   }
 
@@ -310,7 +310,7 @@ bool WriteSurfaceDeps(const Digest& secret, const fs::path& dir,
     if (!formatted) {
       return false;
     }
-    return AtomicWriteFile(dir, to_hex(manifest.slot_key) + ".sdep",
+    return AtomicWriteFile(dir, ToHex(manifest.slot_key) + ".sdep",
                            "surface dependency", *formatted);
   } catch (const std::exception&) {
     return false;
@@ -327,7 +327,7 @@ Digest PackageSurfaceContextDigest(
               return a.package_id < b.package_id;
             });
   Hasher hasher(secret);
-  hasher.update("crux-pkg-snapshot-ctx-1\n");
+  hasher.Update("crux-pkg-snapshot-ctx-1\n");
   HashField(hasher, summary_context);
   HashField(hasher, package_id);
   HashField(hasher, package_root.generic_string());
@@ -338,7 +338,7 @@ Digest PackageSurfaceContextDigest(
               ConsumedSurfaceDigest(secret, dep.surface_key, dep.consumed_mask,
                                     dep.replace_bit, dep.surface));
   }
-  return hasher.digest();
+  return hasher.GetDigest();
 }
 
 bool PackageSnapshotDepsMatch(

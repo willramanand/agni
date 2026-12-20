@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "base/digest.h"
+#include "base/hash.h"
 #include "cache/digest_bytes.h"
 #include "cache/snapshot/format.h"
 #include "cache/snapshot/snapshot_store.h"
@@ -27,7 +28,6 @@
 #include "cache/summary_format.h"
 #include "cache/summary_reach.h"
 #include "daemon/metadata_cache.h"
-#include "hash.hpp"
 #include "model/body_summary.h"
 #include "model/program.h"
 #include "partition/reachability.h"
@@ -104,7 +104,7 @@ std::string FormatReachMap(const Digest& secret, const SummaryReachMap& map) {
   std::vector<std::string> unit_keys;
   unit_keys.reserve(map.units.size());
   for (const auto& [k, _] : map.units) {
-    if (k.size() == hash_size) {
+    if (k.size() == kHashSize) {
       unit_keys.push_back(k);
     }
   }
@@ -112,7 +112,7 @@ std::string FormatReachMap(const Digest& secret, const SummaryReachMap& map) {
   std::string body;
   for (const auto& k : unit_keys) {
     Digest pred{};
-    std::memcpy(pred.data(), k.data(), hash_size);
+    std::memcpy(pred.data(), k.data(), kHashSize);
     const auto& fn_map = map.units.at(k);
     std::vector<const SummaryFunctionReach*> entries;
     entries.reserve(fn_map.size());
@@ -123,8 +123,7 @@ std::string FormatReachMap(const Digest& secret, const SummaryReachMap& map) {
               [](const SummaryFunctionReach* a, const SummaryFunctionReach* b) {
                 return a->link_name < b->link_name;
               });
-    body +=
-        "unit " + to_hex(pred) + ' ' + std::to_string(entries.size()) + '\n';
+    body += "unit " + ToHex(pred) + ' ' + std::to_string(entries.size()) + '\n';
     for (const auto* e : entries) {
       body += "fn " + std::to_string(e->link_name.size()) + ':' + e->link_name +
               ' ' + std::to_string(e->callees.size()) + ' ' +
@@ -138,9 +137,9 @@ std::string FormatReachMap(const Digest& secret, const SummaryReachMap& map) {
     }
   }
   Hasher h(secret);
-  h.update("crux-summary-reach-mac-1\n").update(body);
-  return std::string("crux-summary-reach-1\nmac ") + to_hex(h.digest()) + '\n' +
-         body;
+  h.Update("crux-summary-reach-mac-1\n").Update(body);
+  return std::string("crux-summary-reach-1\nmac ") + ToHex(h.GetDigest()) +
+         '\n' + body;
 }
 
 // Best-effort cross-process exclusive advisory lock file (non-blocking or short
@@ -316,15 +315,15 @@ StdlibCache::StdlibCache(std::optional<fs::path> root, const Digest& secret)
 
 Digest StdlibCache::ObjectKey(const Digest& secret, const Digest& cgu_key) {
   Hasher h(secret);
-  h.update("crux-std-obj-key-1\n").update(cgu_key.data(), cgu_key.size());
-  return h.digest();
+  h.Update("crux-std-obj-key-1\n").Update(cgu_key.data(), cgu_key.size());
+  return h.GetDigest();
 }
 
 Digest StdlibCache::SummaryContextKey(const Digest& secret,
                                       std::string_view std_context) {
   Hasher h(secret);
-  h.update("crux-std-summary-ctx-1\n").update(std_context);
-  return h.digest();
+  h.Update("crux-std-summary-ctx-1\n").Update(std_context);
+  return h.GetDigest();
 }
 
 bool StdlibCache::CheckDirSafe(const fs::path& leaf) const {
@@ -347,30 +346,30 @@ bool StdlibCache::CheckDirSafe(const fs::path& leaf) const {
 }
 
 fs::path StdlibCache::ObjectPath(const Digest& cgu_key) const {
-  const std::string hex = to_hex(ObjectKey(secret_, cgu_key));
+  const std::string hex = ToHex(ObjectKey(secret_, cgu_key));
   return root_ / "obj" / hex.substr(0, 2) / (hex + ".obj");
 }
 
 fs::path StdlibCache::ObjectMetaPath(const Digest& cgu_key) const {
-  const std::string hex = to_hex(ObjectKey(secret_, cgu_key));
+  const std::string hex = ToHex(ObjectKey(secret_, cgu_key));
   return root_ / "obj" / hex.substr(0, 2) / (hex + ".sha");
 }
 
 fs::path StdlibCache::CalleesPath(const Digest& base_key) const {
-  const std::string hex = to_hex(ObjectKey(secret_, base_key));
+  const std::string hex = ToHex(ObjectKey(secret_, base_key));
   return root_ / "copy" / hex.substr(0, 2) / (hex + ".callees");
 }
 
 fs::path StdlibCache::SummaryPath(const Digest& ctx_key) const {
-  return root_ / "summary" / (to_hex(ctx_key) + ".sum");
+  return root_ / "summary" / (ToHex(ctx_key) + ".sum");
 }
 
 fs::path StdlibCache::ReachPath(const Digest& ctx_key) const {
-  return root_ / "summary" / (to_hex(ctx_key) + ".reach");
+  return root_ / "summary" / (ToHex(ctx_key) + ".reach");
 }
 
 fs::path StdlibCache::SnapshotPath(const Digest& ctx_key) const {
-  return root_ / "snapshot" / (to_hex(ctx_key) + ".cxmod");
+  return root_ / "snapshot" / (ToHex(ctx_key) + ".cxmod");
 }
 
 std::optional<SummaryFile> StdlibCache::LoadSummaries(

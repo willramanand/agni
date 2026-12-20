@@ -2,7 +2,7 @@
 
 #include "compiler_identity.hpp"
 #include "daemon/snapshot_cache.h"
-#include "hash.hpp"
+#include "base/hash.h"
 #include "native_tools.hpp"
 #include "platform/environment.h"
 #include "platform/process_tuning.h"
@@ -1258,20 +1258,20 @@ std::string daemon_endpoint_key_for_identity(std::string_view build_id,
     Hasher h;
     // These libraries are loaded once per process. Keep a request for a different
     // native toolchain out of a running worker with an older in-process LLVM.
-    h.update("agni-daemon-endpoint-3\n");
+    h.Update("agni-daemon-endpoint-3\n");
     const auto native = native_tools::loaded_identity();
-    h.update(std::to_string(native.size())).update(":").update(native).update("\n");
-    h.update(std::to_string(build_id.size())).update(":").update(build_id).update("\n");
-    h.update(std::to_string(exe_str.size())).update(":").update(exe_str).update("\n");
-    h.update(std::to_string(user_identity.size())).update(":").update(user_identity).update("\n");
-    h.update("il:").update(std::to_string(integrity_rid)).update("\n");
-    h.update("elev:").update(elevated ? "1\n" : "0\n");
-    h.update(std::to_string(id_override.size())).update(":").update(id_override).update("\n");
-    h.update(std::to_string(sock_override.size())).update(":").update(sock_override).update("\n");
+    h.Update(std::to_string(native.size())).Update(":").Update(native).Update("\n");
+    h.Update(std::to_string(build_id.size())).Update(":").Update(build_id).Update("\n");
+    h.Update(std::to_string(exe_str.size())).Update(":").Update(exe_str).Update("\n");
+    h.Update(std::to_string(user_identity.size())).Update(":").Update(user_identity).Update("\n");
+    h.Update("il:").Update(std::to_string(integrity_rid)).Update("\n");
+    h.Update("elev:").Update(elevated ? "1\n" : "0\n");
+    h.Update(std::to_string(id_override.size())).Update(":").Update(id_override).Update("\n");
+    h.Update(std::to_string(sock_override.size())).Update(":").Update(sock_override).Update("\n");
     if (pool_slot > 0) {
-        h.update("pool:").update(std::to_string(pool_slot)).update("\n");
+        h.Update("pool:").Update(std::to_string(pool_slot)).Update("\n");
     }
-    return h.hex_digest().substr(0, 32);
+    return h.GetHexDigest().substr(0, 32);
 }
 
 std::string daemon_endpoint_key(std::string_view build_id, const fs::path& compiler_exe,

@@ -22,7 +22,7 @@
 #include "diagnostics/item_paths.h"
 #include "diagnostics/recovery.h"
 #include "diagnostics/stop.h"
-#include "hash.hpp"
+#include "base/hash.h"
 #include "import_insertion.hpp"
 #include "ir/checked_shape.h"
 #include "ir/data_layout.h"
@@ -1488,12 +1488,12 @@ std::string crux::instance_link_name(const std::string& base, const std::vector<
         canonical_type_text(argument, text);
         text += ';';
     }
-    return base + "$g" + to_hex(hash_bytes(text)).substr(0, 32);
+    return base + "$g" + ToHex(HashBytes(text)).substr(0, 32);
 }
 std::pair<uint64_t, uint64_t> crux::reflect_type_id(const Type& t) {
     std::string key = "crux-type-id-1\n";
     canonical_type_text(t, key);
-    const Digest digest = hash_bytes(key);
+    const Digest digest = HashBytes(key);
     auto read_be64 = [&](size_t at) -> uint64_t {
         uint64_t v = 0;
         for (size_t i = 0; i < 8; ++i) {
@@ -1663,7 +1663,7 @@ std::pair<uint64_t, uint64_t> crux::reflect_layout_id(const Program& program, co
     std::string key = "crux-layout-id-1\n";
     std::set<std::string> open;
     structural_layout_key(program, t, open, key);
-    const Digest digest = hash_bytes(key);
+    const Digest digest = HashBytes(key);
     auto read_be64 = [&](size_t at) -> uint64_t {
         uint64_t v = 0;
         for (size_t i = 0; i < 8; ++i) {

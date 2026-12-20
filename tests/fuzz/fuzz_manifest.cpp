@@ -22,7 +22,7 @@
 #include "base/digest.h"
 #include "cache/input_manifest.h"
 #include "cache/manifest.h"
-#include "hash.hpp"
+#include "base/hash.h"
 #include "platform/files.h"
 #include "source/input_probe.h"
 
@@ -59,8 +59,8 @@ void require(bool condition, const char* what) {
 
 std::string sign(const Digest& key, std::string_view body) {
     crux::Hasher mac(key);
-    mac.update("crux-cgu-manifest-mac-1\n").update(body);
-    return "crux-cgu-manifest 4\nmac " + mac.hex_digest() + '\n' + std::string(body);
+    mac.Update("crux-cgu-manifest-mac-1\n").Update(body);
+    return "crux-cgu-manifest 4\nmac " + mac.GetHexDigest() + '\n' + std::string(body);
 }
 
 // Parses `bytes` under both bounds and checks every accepted manifest. Returns whether the
@@ -86,8 +86,8 @@ constexpr size_t small_input_bound = 1024;
 
 std::string sign_input(const Digest& key, std::string_view body) {
     crux::Hasher mac(key);
-    mac.update("crux-input-manifest-mac-1\n").update(body);
-    return "crux-input-manifest 1\nmac " + mac.hex_digest() + '\n' + std::string(body);
+    mac.Update("crux-input-manifest-mac-1\n").Update(body);
+    return "crux-input-manifest 1\nmac " + mac.GetHexDigest() + '\n' + std::string(body);
 }
 
 bool exercise_input(std::string_view bytes) {
@@ -125,7 +125,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
 #ifndef CRUX_LIBFUZZER
 namespace {
 std::string line(const Digest& key, const Digest& digest, std::string_view size) {
-    return "cgu " + crux::to_hex(key) + ' ' + crux::to_hex(digest) + ' ' + std::string(size) + '\n';
+    return "cgu " + crux::ToHex(key) + ' ' + crux::ToHex(digest) + ' ' + std::string(size) + '\n';
 }
 template <class Put> void write_input_seeds(const Put& put) {
     crux::InputManifest valid;
@@ -139,9 +139,9 @@ template <class Put> void write_input_seeds(const Put& put) {
     valid.probes.push_back({crux::InputProbe::Exists, "dep.crn", "", "0"});
     valid.probes.push_back({crux::InputProbe::Equivalent, "a", "b", "1"});
     const auto text = crux::FormatInputManifest(secret, valid, small_input_bound).value();
-    const auto head = "context " + crux::to_hex(make_key(60)) + "\noutput 0:\ncgus " +
-                      crux::to_hex(make_key(61)) + " 0\nexe " + crux::to_hex(make_key(62)) + '\n';
-    const auto file = "file " + crux::to_hex(make_key(63)) + " 1 7:main.agni\n";
+    const auto head = "context " + crux::ToHex(make_key(60)) + "\noutput 0:\ncgus " +
+                      crux::ToHex(make_key(61)) + " 0\nexe " + crux::ToHex(make_key(62)) + '\n';
+    const auto file = "file " + crux::ToHex(make_key(63)) + " 1 7:main.agni\n";
     put("accept-input-valid", text);
     put("accept-input-minimal", sign_input(secret, head + file + "end\n"));
     put("refuse-input-truncated", text.substr(0, text.size() - 1));
@@ -159,24 +159,24 @@ template <class Put> void write_input_seeds(const Put& put) {
     put("refuse-input-no-files", sign_input(secret, head + "end\n"));
     put("refuse-input-no-end", sign_input(secret, head + file));
     put("refuse-input-field-overrun",
-        sign_input(secret, head + "file " + crux::to_hex(make_key(63)) + " 1 99:main.agni\nend\n"));
+        sign_input(secret, head + "file " + crux::ToHex(make_key(63)) + " 1 99:main.agni\nend\n"));
     put("refuse-input-size-over-limit",
-        sign_input(secret, head + "file " + crux::to_hex(make_key(63)) + ' ' +
+        sign_input(secret, head + "file " + crux::ToHex(make_key(63)) + ' ' +
                                std::to_string(crux::kObjectSizeLimit + 1) +
                                " 7:main.agni\nend\n"));
     put("refuse-input-leading-zero",
-        sign_input(secret, head + "file " + crux::to_hex(make_key(63)) + " 01 7:main.agni\nend\n"));
+        sign_input(secret, head + "file " + crux::ToHex(make_key(63)) + " 01 7:main.agni\nend\n"));
     put("refuse-input-probe-kind", sign_input(secret, head + file + "probe z 1:a 0: 1:0\nend\n"));
     put("refuse-input-probe-first",
         sign_input(secret, head + "probe e 1:a 0: 1:0\n" + file + "end\n"));
-    put("refuse-input-crlf", sign_input(secret, head + "file " + crux::to_hex(make_key(63)) +
+    put("refuse-input-crlf", sign_input(secret, head + "file " + crux::ToHex(make_key(63)) +
                                                     " 1 7:main.agni\r\nend\n"));
     put("refuse-input-trailing-bytes", sign_input(secret, head + file + "end\nx"));
     put("refuse-input-cgu-count",
-        sign_input(secret, "context " + crux::to_hex(make_key(60)) + "\noutput 0:\ncgus " +
-                               crux::to_hex(make_key(61)) + ' ' +
+        sign_input(secret, "context " + crux::ToHex(make_key(60)) + "\noutput 0:\ncgus " +
+                               crux::ToHex(make_key(61)) + ' ' +
                                std::to_string(crux::kManifestEntryLimit + 1) + "\nexe " +
-                               crux::to_hex(make_key(62)) + '\n' + file + "end\n"));
+                               crux::ToHex(make_key(62)) + '\n' + file + "end\n"));
 }
 int write_seeds(const std::filesystem::path& directory) {
     namespace fs = std::filesystem;
@@ -191,9 +191,9 @@ int write_seeds(const std::filesystem::path& directory) {
     }
     valid.executable = make_key(30);
     const auto text = crux::FormatManifest(secret, valid).value();
-    const auto exe = "exe " + crux::to_hex(make_key(30)) + '\n';
+    const auto exe = "exe " + crux::ToHex(make_key(30)) + '\n';
     const auto key = make_key(40), digest = make_key(41);
-    auto hex = crux::to_hex(key);
+    auto hex = crux::ToHex(key);
     put("accept-valid", text);
     put("accept-no-cgus", sign(secret, exe));
     put("accept-size-limit",
@@ -218,19 +218,19 @@ int write_seeds(const std::filesystem::path& directory) {
     auto non_hex = hex;
     non_hex[7] = 'g';
     put("refuse-non-hex",
-        sign(secret, "cgu " + non_hex + ' ' + crux::to_hex(digest) + " 1\n" + exe));
+        sign(secret, "cgu " + non_hex + ' ' + crux::ToHex(digest) + " 1\n" + exe));
     auto upper = hex;
     upper[0] = 'A';
     put("refuse-upper-hex",
-        sign(secret, "cgu " + upper + ' ' + crux::to_hex(digest) + " 1\n" + exe));
+        sign(secret, "cgu " + upper + ' ' + crux::ToHex(digest) + " 1\n" + exe));
     put("refuse-size-over-limit",
         sign(secret, line(key, digest, std::to_string(crux::kObjectSizeLimit + 1)) + exe));
     put("refuse-leading-zero", sign(secret, line(key, digest, "01") + exe));
     put("refuse-path",
-        sign(secret, "cgu ../" + hex.substr(3) + ' ' + crux::to_hex(digest) + " 1\n" + exe));
+        sign(secret, "cgu ../" + hex.substr(3) + ' ' + crux::ToHex(digest) + " 1\n" + exe));
     put("refuse-missing-exe", sign(secret, line(key, digest, "1")));
     put("refuse-trailing-bytes", sign(secret, exe + "x"));
-    put("refuse-crlf", sign(secret, "cgu " + hex + ' ' + crux::to_hex(digest) + " 1\r\n" + exe));
+    put("refuse-crlf", sign(secret, "cgu " + hex + ' ' + crux::ToHex(digest) + " 1\r\n" + exe));
     write_input_seeds(put);
     std::printf("wrote seeds to %s\n", directory.string().c_str());
     return 0;

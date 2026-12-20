@@ -12,8 +12,8 @@
 #include "base/concurrency/worker_pool.h"
 #include "base/digest.h"
 #include "base/file_metadata.h"
+#include "base/hash.h"
 #include "daemon/file_clock.h"
-#include "hash.hpp"
 #include "model/program.h"
 #include "model/unit.h"
 #include "platform/file_stat.h"
@@ -41,7 +41,7 @@ bool DaemonCaptureSingleWarmStamp(const Unit& u, size_t source_limit,
   if (!st || st->size != u.source->text.size()) {
     return false;
   }
-  const Digest compiled_digest = hash_bytes(u.source->text);
+  const Digest compiled_digest = HashBytes(u.source->text);
   // Reject mid-build edits (B1): unless we captured `read_stat` before reading
   // AND it still matches `st` AND `st` is safely outside the 2s mtime/ctime
   // racy window, re-read disk bytes right now and confirm both content digest
@@ -52,7 +52,7 @@ bool DaemonCaptureSingleWarmStamp(const Unit& u, size_t source_limit,
     const auto disk = ReadBounded(upath, source_limit);
     const auto st_after = QueryFileStat(upath);
     if (disk.status != BoundedRead::kOk || !st_after || *st_after != *st ||
-        hash_bytes(disk.text) != compiled_digest) {
+        HashBytes(disk.text) != compiled_digest) {
       return false;
     }
   }
@@ -66,11 +66,11 @@ bool DaemonCaptureSingleWarmStamp(const Unit& u, size_t source_limit,
     if (!est || est->size != emb.bytes.size()) {
       return false;
     }
-    const Digest emb_digest = hash_bytes(emb.bytes);
+    const Digest emb_digest = HashBytes(emb.bytes);
     const auto disk = ReadBounded(epath, embed_size_limit());
     const auto est_after = QueryFileStat(epath);
     if (disk.status != BoundedRead::kOk || !est_after || *est_after != *est ||
-        hash_bytes(disk.text) != emb_digest) {
+        HashBytes(disk.text) != emb_digest) {
       return false;
     }
     stamp.embedded_stats.emplace_back(emb.path, *est, emb_digest);
@@ -164,7 +164,7 @@ bool DaemonDiffWarmProgram(const WarmProgramEntry& entry,
           !StatOutsideRacyWindow(*cur_estat, now_ns)) {
         const auto read = ReadBounded(fs::path(epath), embed_size_limit());
         if (read.status != BoundedRead::kOk ||
-            hash_bytes(read.text) != edigest ||
+            HashBytes(read.text) != edigest ||
             read.text != unit.embedded[e].bytes) {
           ok.store(false, std::memory_order_relaxed);
           return false;
@@ -193,7 +193,7 @@ bool DaemonDiffWarmProgram(const WarmProgramEntry& entry,
       ok.store(false, std::memory_order_relaxed);
       return false;
     }
-    const Digest raw_digest = hash_bytes(read.text);
+    const Digest raw_digest = HashBytes(read.text);
     if (raw_digest == stamp.compiled_raw_digest &&
         read.text == unit.source->text) {
       // Bytes unchanged (touch or racily-clean match): refresh stat +

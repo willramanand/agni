@@ -10,8 +10,8 @@
 #include <vector>
 
 #include "base/digest.h"
+#include "base/hash.h"
 #include "cache/products.h"
-#include "hash.hpp"
 #include "link/cache_files.h"
 #include "platform/environment.h"
 #include "platform/file_stat.h"
@@ -68,7 +68,7 @@ std::optional<fs::path> PrepareStdBundle(
     }
     RequireNoLinks(cache_root, fs::path("bundles"), "bundle cache directory");
 
-    const std::string hex = to_hex(StdBundleKey(secret, triple, arch, members));
+    const std::string hex = ToHex(StdBundleKey(secret, triple, arch, members));
     const std::string bundle_name = hex + (coff_indexed ? ".lib" : ".a");
     const std::string meta_name = hex + ".sha";
     RequireNoLinks(bundles_dir, fs::path(bundle_name), "bundle cache file");

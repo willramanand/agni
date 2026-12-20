@@ -13,6 +13,7 @@
 #include "analysis_session.hpp"
 #include "backend/ir_failure.h"
 #include "base/concurrency/worker_limits.h"
+#include "base/hash.h"
 #include "borrow/check.h"
 #include "cache/cgu_keys.h"
 #include "cache/products.h"
@@ -27,7 +28,6 @@
 #include "driver/file_session.h"
 #include "driver/partition_strategy.h"
 #include "driver/pinning_report.h"
-#include "hash.hpp"
 #include "model/declarations.h"
 #include "model/function.h"
 #include "model/module.h"
@@ -81,9 +81,9 @@ std::string BuildWarmKey(const FileRequest& file_request,
                          const BuildIdentity& build_identity,
                          const Source& source) {
   Hasher kh;
-  kh.update("agni-warm-program-4\n");
+  kh.Update("agni-warm-program-4\n");
   const auto add_field = [&](std::string_view v) {
-    kh.update(std::to_string(v.size())).update(":").update(v).update("\n");
+    kh.Update(std::to_string(v.size())).Update(":").Update(v).Update("\n");
   };
   add_field(file_plan.backend_key);
   add_field(source.path);
@@ -121,7 +121,7 @@ std::string BuildWarmKey(const FileRequest& file_request,
   add_field(EnvironmentValue("AGNI_INTERNAL_BORROW_SMALL").value_or(""));
   add_field(file_plan.dev_shared_deps_active ? "dev_shared_deps=1"
                                              : "dev_shared_deps=0");
-  return kh.hex_digest();
+  return kh.GetHexDigest();
 }
 
 void AppendNonRootWarnings(Source& root_src, const WarmProgramEntry& entry) {

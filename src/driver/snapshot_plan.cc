@@ -15,6 +15,7 @@
 #include "backend/ir_failure.h"
 #include "base/digest.h"
 #include "base/file_metadata.h"
+#include "base/hash.h"
 #include "borrow/check.h"
 #include "cache/key_file.h"
 #include "cache/snapshot/package_store.h"
@@ -30,7 +31,6 @@
 #include "driver/noop_probe.h"
 #include "driver/partition_strategy.h"
 #include "driver/pinning_report.h"
-#include "hash.hpp"
 #include "model/function.h"
 #include "model/module.h"
 #include "model/program.h"
@@ -276,7 +276,7 @@ SnapshotPlan::SnapshotPlan(const FileRequest& file_request,
     std_snap_key = StdlibCache::SummaryContextKey(
         sec, std::string_view(
                  reinterpret_cast<const char*>(std_snap_ctx_digest.data()),
-                 hash_size));
+                 kHashSize));
     if (std_cache && std_cache->Enabled()) {
       // The main loader starts later. Include this lookup in its total too.
       StageScope load_scope("load_modules");
@@ -337,8 +337,8 @@ SnapshotPlan::SnapshotPlan(const FileRequest& file_request,
         const Digest slot_key = StdlibCache::SummaryContextKey(
             sec, std::string_view(
                      reinterpret_cast<const char*>(base_ctx_digest.data()),
-                     hash_size));
-        const std::string slot_filename = to_hex(slot_key) + ".cxpkgmod";
+                     kHashSize));
+        const std::string slot_filename = ToHex(slot_key) + ".cxpkgmod";
         const fs::path slot_path = pkg_cache_dir / slot_filename;
 
         bool hit_ok = false;

@@ -5,6 +5,7 @@
 #include <string>
 #include <string_view>
 
+#include "base/hash.h"
 #include "cache/input_manifest.h"
 #include "cache/instance_verdict.h"
 #include "cache/manifest.h"
@@ -15,7 +16,6 @@
 #include "cache/stdlib_format.h"
 #include "cache/summary_format.h"
 #include "cache/surface_dependencies.h"
-#include "hash.hpp"
 #include "model/body_summary.h"
 #include "model/program.h"
 #include "model/type.h"
@@ -27,7 +27,7 @@ namespace {
 template <class Read>
 void CheckRecord(const char* name, const std::string& bytes,
                  const char* expected, Read read) {
-  if (crux::hash_hex(bytes) != expected) throw std::runtime_error(name);
+  if (crux::HashHex(bytes) != expected) throw std::runtime_error(name);
   if (!read(bytes)) throw std::runtime_error(name);
   if (read(bytes + "!")) throw std::runtime_error(name);
   for (size_t n = 0; n < bytes.size(); ++n) {
@@ -41,9 +41,9 @@ void CheckSnapshotKeys() {
   const auto standard = crux::StdSnapshotContextDigest("fixture", "stdlib");
   const auto package =
       crux::PackageSnapshotContextDigest("fixture", "pkg", "root");
-  if (crux::to_hex(standard) !=
+  if (crux::ToHex(standard) !=
           "596ba4c2bfe3ffee81472c3007e5b580d034823117f106baf47934786e9cfcd6" ||
-      crux::to_hex(package) !=
+      crux::ToHex(package) !=
           "e193a01b712b7fa35718504e70ced5daca087fe367b87969375ef289ae6ea3a2")
     throw std::runtime_error("snapshot context bytes");
   if (standard == crux::StdSnapshotContextDigest("other", "stdlib") ||
@@ -58,9 +58,9 @@ void CheckSnapshotKeys() {
 // Stable records captured at b1b9f931f, before splitting the cache owners.
 // Bytes cover the domain/version, field order, lengths and stored digest.
 void CheckFormats() {
-  const auto key = crux::hash_bytes("fixture");
-  const auto input = crux::hash_bytes("input");
-  const auto executable = crux::hash_bytes("output");
+  const auto key = crux::HashBytes("fixture");
+  const auto input = crux::HashBytes("input");
+  const auto executable = crux::HashBytes("output");
   const crux::Manifest manifest{{{input, executable, 19}}, executable};
   CheckRecord(
       "manifest", crux::FormatManifest(key, manifest).value(),

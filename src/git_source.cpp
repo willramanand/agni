@@ -2,7 +2,7 @@
 #include "package/error.h"
 #include <filesystem>
 
-#include "hash.hpp"
+#include "base/hash.h"
 #include "platform/environment.h"
 #include "platform/subprocess.h"
 #include "support/tool_name.h"
@@ -252,7 +252,7 @@ void remove_tree(const fs::path& path) {
 std::string temporary_suffix() {
     std::random_device device;
     std::uniform_int_distribution<uint64_t> pick;
-    return hash_hex(std::to_string(pick(device)) + std::to_string(pick(device))).substr(0, 16);
+    return HashHex(std::to_string(pick(device)) + std::to_string(pick(device))).substr(0, 16);
 }
 // The fetch itself: init a work tree whose git directory sits beside it, fetch exactly `rev`
 // (shallow first; a server that refuses a hash want gets a full fetch), verify the commit, check
@@ -511,7 +511,7 @@ std::string tree_checksum(const fs::path& root) {
     }
     std::sort(files.begin(), files.end());
     Hasher hasher;
-    hasher.update("crux-git-tree-1\n");
+    hasher.Update("crux-git-tree-1\n");
     std::vector<char> buffer(1 << 16);
     for (const auto& [name, path] : files) {
         std::ifstream input(path, std::ios::binary);
@@ -522,23 +522,23 @@ std::string tree_checksum(const fs::path& root) {
         if (error) {
             fail("PKG0007", "cannot read the git dependency file " + shown(name));
         }
-        hasher.update(name).update("\0", 1).update(std::to_string(size)).update("\0", 1);
+        hasher.Update(name).Update("\0", 1).Update(std::to_string(size)).Update("\0", 1);
         uint64_t seen = 0;
         while (input) {
             input.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
             const auto got = static_cast<size_t>(input.gcount());
             seen += got;
-            hasher.update(buffer.data(), got);
+            hasher.Update(buffer.data(), got);
         }
         if (seen != size) {
             fail("PKG0007", "git dependency file changed while it was read: " + shown(name));
         }
     }
-    return hasher.hex_digest();
+    return hasher.GetHexDigest();
 }
 namespace {
 std::string cache_key(const std::string& url, const std::string& rev) {
-    return hash_hex(url + '\n' + rev).substr(0, 32);
+    return HashHex(url + '\n' + rev).substr(0, 32);
 }
 void check_source(const std::string& url, const std::string& rev) {
     if (!valid_git_url(url)) {

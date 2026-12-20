@@ -8,7 +8,7 @@
 #include <vector>
 
 #include "analysis/recheck.h"
-#include "hash.hpp"
+#include "base/hash.h"
 #include "model/interface.h"
 #include "model/program.h"
 #include "model/surface_hash.h"
@@ -96,19 +96,19 @@ void TestSurface() {
   const auto baseline = ReadSurface(program);
   Require(baseline.text == kInterface, "interface spelling changed");
   Require(
-      to_hex(baseline.split.decl) ==
+      ToHex(baseline.split.decl) ==
           "8ff5daf6074bd935fa32b25f9c760ef70b0db51cecb6705fe249191edc9be394",
       "decl hash changed");
   Require(
-      to_hex(baseline.split.layout) ==
+      ToHex(baseline.split.layout) ==
           "7d682543b9b456a6f54e04bb5777ec10f6251d5f7bef1dbfa236f267c5de61a7",
       "layout hash changed");
   Require(
-      to_hex(baseline.split.borrow_export) ==
+      ToHex(baseline.split.borrow_export) ==
           "231284ea1ee40999439e4f46dd216ce0bd651e5a6d238f923a0ab97a98c5d27f",
       "borrow_export hash changed");
   Require(
-      to_hex(baseline.split.inline_body) ==
+      ToHex(baseline.split.inline_body) ==
           "57f5067d0e0d312cadbb2adcf5c3c3ec23143a3a20888b1de3c562258a7e0a5f",
       "inline_body hash changed");
   Require(

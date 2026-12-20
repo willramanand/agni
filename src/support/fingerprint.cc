@@ -12,7 +12,7 @@
 #include <utility>
 #include <vector>
 
-#include "hash.hpp"
+#include "base/hash.h"
 
 namespace crux {
 
@@ -35,7 +35,7 @@ std::pair<uint64_t, uint64_t> fnv_pair(std::string_view text) {
 std::string fingerprint(std::string_view text) {
   // BLAKE3 content fingerprint (D39): 64 lower-case hex digits, fixed width, so
   // concatenated fingerprints stay unambiguous.
-  return hash_hex(text);
+  return HashHex(text);
 }
 std::string file_fingerprint(const std::filesystem::path& path) {
   // Streams the file, so artifacts of any size (large executables) can be
@@ -49,12 +49,12 @@ std::string file_fingerprint(const std::filesystem::path& path) {
   std::vector<char> buffer(size_t{1} << 16);
   while (in) {
     in.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
-    hasher.update(buffer.data(), static_cast<size_t>(in.gcount()));
+    hasher.Update(buffer.data(), static_cast<size_t>(in.gcount()));
   }
   if (in.bad()) {
     throw std::runtime_error("cannot read " + path.string());
   }
-  return hasher.hex_digest();
+  return hasher.GetHexDigest();
 }
 std::string lock_fingerprint(const std::string& text) {
   // Unpadded legacy spelling, frozen by agni.lock format_version 1 package

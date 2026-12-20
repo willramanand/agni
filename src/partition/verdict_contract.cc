@@ -6,7 +6,7 @@
 #include <cstring>
 #include <string_view>
 
-#include "hash.hpp"
+#include "base/hash.h"
 #include "model/ast.h"
 #include "model/declarations.h"
 #include "model/function.h"
@@ -26,7 +26,7 @@ void HashWide(Hasher& h, Wide w) {
   std::array<uint64_t, 4> words{};
   static_assert(sizeof(Wide) == sizeof(words));
   std::memcpy(words.data(), &w, sizeof(words));
-  h.update(words.data(), sizeof(words));
+  h.Update(words.data(), sizeof(words));
 }
 
 void HashWideConst(Hasher& h, const WideConstant& wc) {

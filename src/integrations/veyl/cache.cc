@@ -9,8 +9,8 @@
 #include <utility>
 #include <vector>
 
+#include "base/hash.h"
 #include "git_source.hpp"
-#include "hash.hpp"
 #include "integrations/veyl/manifest.h"
 #include "package/error.h"
 #include "package/package_graph.h"
@@ -30,7 +30,7 @@ bool CompatibleVersion(const std::string& version) {
 }
 
 void Part(Hasher& key, std::string_view field) {
-  key.update(std::to_string(field.size())).update(":").update(field);
+  key.Update(std::to_string(field.size())).Update(":").Update(field);
 }
 
 std::string TreeHash(const fs::path& root) {
@@ -49,7 +49,7 @@ std::string TreeHash(const fs::path& root) {
     Part(key, path.lexically_relative(root).generic_string());
     Part(key, ReadWholeFile(path));
   }
-  return key.hex_digest();
+  return key.GetHexDigest();
 }
 
 std::string Attach(Graph& graph, const std::string& sdk_version,

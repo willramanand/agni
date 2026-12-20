@@ -9,8 +9,8 @@
 #include <vector>
 
 #include "base/digest.h"
+#include "base/hash.h"
 #include "cache/stdlib_count.h"
-#include "hash.hpp"
 
 namespace crux {
 
@@ -21,14 +21,14 @@ constexpr std::string_view kObjMetaHeader = "crux-std-obj-1\n";
 constexpr std::string_view kObjMetaMacDomain = "crux-std-obj-mac-1\n";
 constexpr std::string_view kCalleesHeader = "crux-std-callees-1\n";
 constexpr std::string_view kCalleesMacDomain = "crux-std-callees-mac-1\n";
-constexpr size_t kHexSize = 2 * hash_size;
+constexpr size_t kHexSize = 2 * kHashSize;
 
 std::optional<Digest> ParseHex64(std::string_view text) {
   if (text.size() != kHexSize) {
     return std::nullopt;
   }
   Digest out{};
-  for (size_t i = 0; i < hash_size; ++i) {
+  for (size_t i = 0; i < kHashSize; ++i) {
     unsigned val = 0;
     for (size_t j = 0; j < 2; ++j) {
       const char c = text[2 * i + j];
@@ -59,14 +59,14 @@ std::optional<std::string_view> NextLine(std::string_view& rest) {
 
 Digest ObjMetaMac(const Digest& secret, std::string_view body) {
   Hasher h(secret);
-  h.update(kObjMetaMacDomain).update(body);
-  return h.digest();
+  h.Update(kObjMetaMacDomain).Update(body);
+  return h.GetDigest();
 }
 
 Digest CalleesMac(const Digest& secret, std::string_view body) {
   Hasher h(secret);
-  h.update(kCalleesMacDomain).update(body);
-  return h.digest();
+  h.Update(kCalleesMacDomain).Update(body);
+  return h.GetDigest();
 }
 
 }  // namespace
@@ -74,9 +74,9 @@ Digest CalleesMac(const Digest& secret, std::string_view body) {
 std::string FormatStdObjectMeta(const Digest& secret,
                                 const StdObjectMeta& meta) {
   const std::string body = "size " + std::to_string(meta.size) + "\nblake3 " +
-                           to_hex(meta.blake3) + '\n';
+                           ToHex(meta.blake3) + '\n';
   return std::string(kObjMetaHeader) + "mac " +
-         to_hex(ObjMetaMac(secret, body)) + '\n' + body;
+         ToHex(ObjMetaMac(secret, body)) + '\n' + body;
 }
 
 std::optional<StdObjectMeta> ParseStdObjectMeta(const Digest& secret,
@@ -122,7 +122,7 @@ std::string FormatStdCallees(const Digest& secret,
     body += '\n';
   }
   return std::string(kCalleesHeader) + "mac " +
-         to_hex(CalleesMac(secret, body)) + '\n' + body;
+         ToHex(CalleesMac(secret, body)) + '\n' + body;
 }
 
 std::optional<std::vector<std::string>> ParseStdCallees(const Digest& secret,

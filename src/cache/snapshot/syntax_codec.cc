@@ -3,7 +3,7 @@
 #include <string_view>
 
 #include "base/digest.h"
-#include "hash.hpp"
+#include "base/hash.h"
 
 namespace crux {
 
@@ -16,8 +16,8 @@ constexpr std::string_view kAstCodecChecksumDomain =
 
 Digest AstCodecChecksum(std::string_view prefix20, std::string_view payload) {
   Hasher h;
-  h.update(kAstCodecChecksumDomain).update(prefix20).update(payload);
-  return h.digest();
+  h.Update(kAstCodecChecksumDomain).Update(prefix20).Update(payload);
+  return h.GetDigest();
 }
 
 }  // namespace crux

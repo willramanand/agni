@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-#include "hash.hpp"
+#include "base/hash.h"
 #include "source/input_probe.h"
 
 #ifdef _WIN32
@@ -65,7 +65,7 @@ std::string DirectoryListingProbe(const fs::path& dir) {
   for (const auto& item : items) {
     hasher.UpdateField(item);
   }
-  return hasher.hex_digest();
+  return hasher.GetHexDigest();
 }
 namespace {
 bool PathExactCase(const fs::path& path) {

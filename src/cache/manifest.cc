@@ -15,8 +15,8 @@
 #include <vector>
 
 #include "base/digest.h"
+#include "base/hash.h"
 #include "cache/record_fields.h"
-#include "hash.hpp"
 #include "platform/files.h"
 
 namespace crux {
@@ -33,8 +33,8 @@ constexpr std::string_view kManifestHeader = "crux-cgu-manifest 4\n";
 constexpr std::string_view kManifestMacDomain = "crux-cgu-manifest-mac-1\n";
 Digest ManifestMac(const Digest& secret, std::string_view body) {
   Hasher hasher(secret);
-  hasher.update(kManifestMacDomain).update(body);
-  return hasher.digest();
+  hasher.Update(kManifestMacDomain).Update(body);
+  return hasher.GetDigest();
 }
 struct DigestHash {
   size_t operator()(const Digest& d) const noexcept {
@@ -57,12 +57,12 @@ std::optional<std::string> FormatManifest(const Digest& secret,
   body.reserve(manifest.cgus.size() * (4 + 2 * kHexSize + 16) + 4 + kHexSize +
                1);
   for (const auto& entry : manifest.cgus) {
-    body += "cgu " + to_hex(entry.key) + ' ' + to_hex(entry.digest) + ' ' +
+    body += "cgu " + ToHex(entry.key) + ' ' + ToHex(entry.digest) + ' ' +
             std::to_string(entry.size) + '\n';
   }
-  body += "exe " + to_hex(manifest.executable) + '\n';
+  body += "exe " + ToHex(manifest.executable) + '\n';
   return std::string(kManifestHeader) + "mac " +
-         to_hex(ManifestMac(secret, body)) + '\n' + body;
+         ToHex(ManifestMac(secret, body)) + '\n' + body;
 }
 size_t ManifestRetention(size_t cgus) {
   constexpr size_t kFloor = 4096, kCeiling = kManifestRetentionCeiling;
@@ -176,8 +176,8 @@ namespace {
 constexpr std::string_view kCopiesHeader = "crux-cgu-copies 1\n";
 Digest CopiesMac(const Digest& secret, std::string_view body) {
   Hasher hasher(secret);
-  hasher.update("crux-cgu-copies-mac-1\n").update(body);
-  return hasher.digest();
+  hasher.Update("crux-cgu-copies-mac-1\n").Update(body);
+  return hasher.GetDigest();
 }
 // "base " + hex + ' ' + count + '\n', then "fn " + name + '\n' per callee.
 size_t CopyRecordSize(const CopyRecord& record) {
@@ -210,7 +210,7 @@ std::string FormatCopies(const Digest& secret,
                          const std::vector<CopyRecord>& records) {
   std::string body;
   for (const auto& record : records) {
-    body += "base " + to_hex(record.base) + ' ' +
+    body += "base " + ToHex(record.base) + ' ' +
             std::to_string(record.callees.size()) + '\n';
     for (const auto& name : record.callees) {
       body += "fn ";
@@ -218,7 +218,7 @@ std::string FormatCopies(const Digest& secret,
       body += '\n';
     }
   }
-  return std::string(kCopiesHeader) + "mac " + to_hex(CopiesMac(secret, body)) +
+  return std::string(kCopiesHeader) + "mac " + ToHex(CopiesMac(secret, body)) +
          '\n' + body;
 }
 std::optional<std::vector<CopyRecord>> NextCopies(

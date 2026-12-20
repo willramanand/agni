@@ -14,11 +14,11 @@
 #include <vector>
 
 #include "base/digest.h"
+#include "base/hash.h"
 #include "cache/cgu_keys.h"
 #include "cache/digest_bytes.h"
 #include "cache/summary_limits.h"
 #include "cache/surface_dependencies.h"
-#include "hash.hpp"
 #include "model/arena.h"
 #include "model/ast.h"
 #include "model/body_effects.h"
@@ -58,23 +58,23 @@ Digest ComputeImporterSummaryKey(const Digest& secret, std::string_view context,
                                  const Source& importer_source,
                                  const std::vector<SurfaceDependency>& deps) {
   Hasher hasher(secret);
-  hasher.update("crux-summary-importer-key-1\n");
-  hasher.update(std::to_string(context.size()) + '\n').update(context);
+  hasher.Update("crux-summary-importer-key-1\n");
+  hasher.Update(std::to_string(context.size()) + '\n').Update(context);
   const Digest src_key = SummarySourceKey(secret, context, importer_source);
-  hasher.update(src_key.data(), src_key.size());
+  hasher.Update(src_key.data(), src_key.size());
   const Digest dep_key = CombineConsumedSurfaceKey(secret, deps);
-  hasher.update(dep_key.data(), dep_key.size());
-  return hasher.digest();
+  hasher.Update(dep_key.data(), dep_key.size());
+  return hasher.GetDigest();
 }
 
 Digest SummarySourceKey(const Digest& secret, std::string_view context,
                         const Source& source) {
   Hasher hasher(secret);
-  hasher.update("crux-summary-source-1\n");
-  hasher.update(std::to_string(context.size()) + "\n").update(context);
-  hasher.update(std::to_string(source.path.size()) + "\n").update(source.path);
-  hasher.update(std::to_string(source.text.size()) + "\n").update(source.text);
-  return hasher.digest();
+  hasher.Update("crux-summary-source-1\n");
+  hasher.Update(std::to_string(context.size()) + "\n").Update(context);
+  hasher.Update(std::to_string(source.path.size()) + "\n").Update(source.path);
+  hasher.Update(std::to_string(source.text.size()) + "\n").Update(source.text);
+  return hasher.GetDigest();
 }
 
 void BodySummaries::Index() {
@@ -98,35 +98,35 @@ void BodySummaries::Index() {
 namespace {
 Digest UnitSelfCtxKey(const Digest& secret, const Unit& unit) {
   Hasher hasher(secret);
-  hasher.update("crux-sdep-self-key-1\n");
+  hasher.Update("crux-sdep-self-key-1\n");
   const std::string& p = unit.source ? unit.source->path : std::string{};
-  hasher.update(std::to_string(p.size()) + '\n').update(p);
-  return hasher.digest();
+  hasher.Update(std::to_string(p.size()) + '\n').Update(p);
+  return hasher.GetDigest();
 }
 
 Digest UnitSelfInputsVal(const Program& program, size_t index) {
   const auto& unit = *program.units[index];
   Hasher hasher;
-  hasher.update("crux-sdep-self-val-1\n");
+  hasher.Update("crux-sdep-self-val-1\n");
   auto put = [&](std::string_view sv) {
-    hasher.update(std::to_string(sv.size()) + '\n').update(sv);
+    hasher.Update(std::to_string(sv.size()) + '\n').Update(sv);
   };
   put(unit.source ? unit.source->path : std::string_view{});
   put(unit.package_id);
   put(unit.runtime_path);
   put(unit.module.name);
-  hasher.update(std::to_string(unit.embedded.size()) + '\n');
+  hasher.Update(std::to_string(unit.embedded.size()) + '\n');
   for (const auto& f : unit.embedded) {
     put(f.path);
-    const Digest d = hash_bytes(f.bytes);
-    hasher.update(d.data(), d.size());
+    const Digest d = HashBytes(f.bytes);
+    hasher.Update(d.data(), d.size());
   }
-  hasher.update(std::to_string(unit.module.condition_inputs.size()) + '\n');
+  hasher.Update(std::to_string(unit.module.condition_inputs.size()) + '\n');
   for (const auto& cond : unit.module.condition_inputs) {
     put(cond);
   }
   put(imported_symbol_identities(program, index, false));
-  return hasher.digest();
+  return hasher.GetDigest();
 }
 
 bool ReceiverViewsEqualEntries(const ReceiverView& a, const ReceiverView& b) {
@@ -319,20 +319,20 @@ void BodySummaries::TakeSummary(Program& program, std::size_t index) {
   const std::string unit_digest = UnitInputDigest(program, index);
   {
     Hasher hasher(secret);
-    hasher.update("crux-summary-predict-1\n");
-    hasher.update(std::to_string(context.size()) + "\n").update(context);
-    hasher.update(unit_digest);
-    predict[index] = hasher.digest();
+    hasher.Update("crux-summary-predict-1\n");
+    hasher.Update(std::to_string(context.size()) + "\n").Update(context);
+    hasher.Update(unit_digest);
+    predict[index] = hasher.GetDigest();
   }
   const bool is_std =
       index < program.units.size() && program.units[index]->shipped_std;
   if (is_std && !std_context.empty()) {
     Hasher hasher(secret);
-    hasher.update("crux-summary-predict-1\n");
-    hasher.update(std::to_string(std_context.size()) + "\n")
-        .update(std_context);
-    hasher.update(unit_digest);
-    std_predict[index] = hasher.digest();
+    hasher.Update("crux-summary-predict-1\n");
+    hasher.Update(std::to_string(std_context.size()) + "\n")
+        .Update(std_context);
+    hasher.Update(unit_digest);
+    std_predict[index] = hasher.GetDigest();
   }
   if (!read) {
     return;
@@ -678,7 +678,7 @@ SummaryFile CollectSummaries(const Program& program,
       reject("tainted");
       continue;
     }
-    if (inputs[index].size() != hash_size) {
+    if (inputs[index].size() != kHashSize) {
       reject("invalid_input");
       continue;
     }

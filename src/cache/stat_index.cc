@@ -20,11 +20,11 @@
 
 #include "base/digest.h"
 #include "base/file_metadata.h"
+#include "base/hash.h"
 #include "cache/product_stream.h"
 #include "cache/products.h"
 #include "cache/record_fields.h"
 #include "daemon/metadata_cache.h"
-#include "hash.hpp"
 #include "platform/environment.h"
 #include "platform/file_stat.h"
 #include "platform/files.h"
@@ -61,8 +61,8 @@ constexpr std::string_view kStatIndexMacDomain = "crux-stat-index-mac-2\n";
 
 Digest StatIndexMac(const Digest& secret, std::string_view body) {
   Hasher hasher(secret);
-  hasher.update(kStatIndexMacDomain).update(body);
-  return hasher.digest();
+  hasher.Update(kStatIndexMacDomain).Update(body);
+  return hasher.GetDigest();
 }
 
 std::optional<uint64_t> ParseU64Strict(std::string_view text) {
@@ -159,14 +159,14 @@ std::optional<std::string> FormatStatIndex(
             std::to_string(entry.stat.size) + ' ' +
             std::to_string(entry.stat.mtime_ns) + ' ' +
             std::to_string(entry.stat.ctime_ns) + ' ' +
-            to_hex(entry.blake3_digest) + ' ' + to_hex(entry.product_digest) +
+            ToHex(entry.blake3_digest) + ' ' + ToHex(entry.product_digest) +
             ' ' + std::to_string(entry.path.size()) + ':' + entry.path + '\n';
     if (kStatIndexHeader.size() + 4 + kHexSize + 1 + body.size() > limit) {
       return std::nullopt;
     }
   }
   std::string text = std::string(kStatIndexHeader) + "mac " +
-                     to_hex(StatIndexMac(secret, body)) + '\n' + body;
+                     ToHex(StatIndexMac(secret, body)) + '\n' + body;
   if (text.size() > limit) {
     return std::nullopt;
   }
@@ -320,13 +320,13 @@ std::optional<StatIndex::DualResult> StatIndex::Resolve(
   }
   Hasher raw;
   Hasher prod(secret_);
-  prod.update("crux-file-1\n");
+  prod.Update("crux-file-1\n");
   const auto streamed = StreamFile(raw, file, limit, &prod, bytes_streamed);
   if (!streamed || streamed->more) {
     return std::nullopt;
   }
-  const Digest raw_digest = raw.digest();
-  const Digest prod_digest = prod.digest();
+  const Digest raw_digest = raw.GetDigest();
+  const Digest prod_digest = prod.GetDigest();
   if (!bypass_ && st_before) {
     if (const auto st_after = QueryFileStat(file);
         st_after && *st_before == *st_after &&
@@ -406,8 +406,8 @@ void StatIndex::SeedIfClean(const fs::path& file,
     return;
   }
   Hasher raw;
-  raw.update(bytes);
-  const Digest raw_digest = raw.digest();
+  raw.Update(bytes);
+  const Digest raw_digest = raw.GetDigest();
   const std::unique_lock<std::shared_mutex> lock(mu_);
   const auto existing = entries_.find(key);
   if (existing != entries_.end()) {
@@ -429,7 +429,7 @@ std::optional<std::string> StatIndex::RawFingerprintOf(const fs::path& file,
   if (!got) {
     return std::nullopt;
   }
-  return to_hex(got->raw);
+  return ToHex(got->raw);
 }
 
 void StatIndex::Save() const {

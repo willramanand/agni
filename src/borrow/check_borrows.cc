@@ -18,6 +18,7 @@
 
 #include "base/concurrency/worker_limits.h"
 #include "base/concurrency/worker_pool.h"
+#include "base/hash.h"
 #include "borrow/check.h"
 #include "borrow/engine.h"
 #include "borrow/facts.h"
@@ -32,7 +33,6 @@
 #include "diagnostics/item_paths.h"
 #include "diagnostics/recovery.h"
 #include "diagnostics/stop.h"
-#include "hash.hpp"
 #include "model/body_summaries.h"
 #include "model/function.h"
 #include "model/program.h"
@@ -166,7 +166,7 @@ class BorrowLog {
     std::lock_guard guard(lock);
     auto [found, fresh] = hashes.try_emplace(&source);
     if (fresh) {
-      found->second = hash_hex(source.text);
+      found->second = HashHex(source.text);
     }
     const size_t errors = source.diagnostics.size() > first
                               ? source.diagnostics.size() - first

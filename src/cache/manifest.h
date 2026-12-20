@@ -18,9 +18,9 @@ namespace crux {
 // manifest per slot (per output) that maps CGU keys to the keyed digest and
 // size of the object built for them, plus a record of the executable last
 // linked from them. The cache directory may sit in an untrusted checkout: keys,
-// digests and the manifest MAC are keyed by the per-user secret (hash.hpp), the
-// manifest is bounded and parsed strictly, and every reused object is re-hashed
-// before it is linked.
+// digests and the manifest MAC are keyed by the per-user secret
+// (cache/key_file.h), the manifest is bounded and parsed strictly, and every
+// reused object is re-hashed before it is linked.
 
 // Read bounds (untrusted input): CGU entries, recorded object size, manifest
 // bytes. 2^20 CGUs = one per module of a million-module program (a

@@ -26,7 +26,7 @@
 #endif
 
 #include "diagnostic_render.hpp"
-#include "hash.hpp"
+#include "base/hash.h"
 #include "package/discovery.h"
 #include "package/error.h"
 #include "protocol/json.h"
@@ -2352,7 +2352,7 @@ PackedArchive pack_package_tar_gz(const fs::path& package_root) {
     PackedArchive packed;
     std::vector<uint8_t> tar;
     Hasher tree_hasher;
-    tree_hasher.update("crux-git-tree-1\n");
+    tree_hasher.Update("crux-git-tree-1\n");
 
     for (const auto& [rel, full_path] : files) {
         const auto sz = fs::file_size(full_path, ec);
@@ -2376,9 +2376,9 @@ PackedArchive pack_package_tar_gz(const fs::path& package_root) {
         packed.uncompressed_bytes += data.size();
         packed.files.push_back(rel);
 
-        tree_hasher.update(rel).update("\0", 1).update(std::to_string(data.size())).update("\0", 1);
+        tree_hasher.Update(rel).Update("\0", 1).Update(std::to_string(data.size())).Update("\0", 1);
         if (!data.empty()) {
-            tree_hasher.update(data.data(), data.size());
+            tree_hasher.Update(data.data(), data.size());
         }
 
         // Split path into ustar prefix + name if possible, else emit PAX 'x' header.
@@ -2422,7 +2422,7 @@ PackedArchive pack_package_tar_gz(const fs::path& package_root) {
     }
     tar.insert(tar.end(), 1024, 0);
 
-    packed.tree_blake3 = tree_hasher.hex_digest();
+    packed.tree_blake3 = tree_hasher.GetHexDigest();
     packed.bytes = gzip_stored_deterministic(tar);
     if (packed.bytes.size() > max_registry_archive_bytes) {
         fail("PKG0001", "compressed package archive exceeds 10 MiB limit");

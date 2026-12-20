@@ -131,7 +131,6 @@ src/formatter.hpp,src/formatter.hpp,format,src/format/formatter.h,5,all,,relocat
 src/formatter_config.cpp,src/formatter_config.cpp,format,src/format/formatter_config.cc,5,all,crux_frontend,relocate or retain
 src/git_source.cpp,src/git_source.cpp,package,src/package/git_source.cc,5,all,agni_package,relocate or retain
 src/git_source.hpp,src/git_source.hpp,package,src/package/git_source.h,5,all,,relocate or retain
-src/hash.hpp,src/hash.hpp,base,src/base/hash.h,3,all,,relocate or retain
 src/import_insertion.hpp,src/import_insertion.hpp,analysis,src/analysis/import_insertion.h,6,all,,relocate or retain
 src/interner.cpp,src/base/interner.cc,base,src/base/interner.cc,2,all,crux-type-tests crux_frontend,relocate or retain
 src/interner.hpp,src/base/interner.h,base,src/base/interner.h,2,all,,relocate or retain
@@ -707,7 +706,6 @@ src/arena.cpp,src/model/arena.cc,model,src/model/arena.cc,3,all,agni_ast_arena,r
 src/ast_codec.cpp,src/cache/snapshot/syntax_codec.cc,cache/snapshot,src/cache/snapshot/syntax_codec.cc,7,all,agni_syntax_codec,split by responsibility
 src/ast_codec.cpp,src/cache/snapshot/syntax_writer.cc,cache/snapshot,src/cache/snapshot/syntax_writer.cc,7,all,agni_syntax_codec,split by responsibility
 src/ast_codec.cpp,src/cache/snapshot/syntax_reader.cc,cache/snapshot,src/cache/snapshot/syntax_reader.cc,7,all,agni_syntax_codec,split by responsibility
-src/hash.cpp,src/hash.cpp,base,src/base/hash.cc,3,all,agni_cache_hash,relocate or retain
 src/stack.cpp,src/stack.cpp,base/concurrency,src/base/concurrency/stack.cc,3,all,agni_stack,relocate or retain
 src/source.cpp,src/source/source_limits.cc,source,src/source/source_limits.cc,3,all,agni_stack,extract source contracts
 src/summary.hpp,src/model/body_effects.h,model,src/model/body_effects.h,6,all,,share effect records with checker and cache
@@ -1020,3 +1018,5 @@ src/lowering/ir.cpp,src/ir/operand_text.cc,ir,src/ir/operand_text.cc,7,all,agni_
 src/lowering/ir.hpp,src/ir/operand_text.h,ir,src/ir/operand_text.h,7,all,,canonical slot and integer spellings
 src/lowering/ir.cpp,src/lowering/function_state.cpp,lowering,src/lowering/function_state.cc,7,all,crux_frontend,function checks and scratch slot lifetimes
 src/lsp/features_format.cpp,src/lsp/internal/formatter.cc,lsp/internal,src/lsp/internal/formatter.cc,6,all,crux_tool,extract formatter invocation and refusal handling
+src/hash.hpp,src/base/hash.h,base,src/base/hash.h,3,all,,hashing interface
+src/hash.cpp,src/base/hash.cc,base,src/base/hash.cc,3,all,agni_cache_hash,streaming and one-shot hashing
