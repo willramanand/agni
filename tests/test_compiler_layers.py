@@ -41,7 +41,7 @@ class LayersTest(unittest.TestCase):
                     rules = {source: {"other"}, "other": {target}, target: set()}
                     edges = layers.source_edges(owners, root)
                     with self.assertRaisesRegex(ValueError, "forbidden transitive"):
-                        layers.enforce(owners, edges, rules, {})
+                        layers.enforce(owners, edges, rules)
 
     def test_analysis_reporting_support_is_limited_to_the_timer(self):
         report = "src/analysis/PassReport.hpp"
@@ -50,24 +50,20 @@ class LayersTest(unittest.TestCase):
         other = "src/support/other.h"
         owners = {report: "analysis", caller: "analysis", timer: "support", other: "support"}
         rules = {"analysis": {"support"}, "support": set()}
-        layers.enforce(owners, defaultdict(set, {report: {timer}}), rules, {})
+        layers.enforce(owners, defaultdict(set, {report: {timer}}), rules)
         for source, header in ((report, other), (caller, timer)):
             with self.assertRaisesRegex(ValueError, "neutral stage timer"):
-                layers.enforce(owners, defaultdict(set, {source: {header}}), rules, {})
+                layers.enforce(owners, defaultdict(set, {source: {header}}), rules)
 
-    def test_exemption_is_exact_and_must_expire(self):
-        owners = {"old.cc": "syntax", "new.cc": "syntax", "storage.h": "cache"}
-        rules = {"syntax": set(), "cache": set()}
-        edges = defaultdict(set, {"old.cc": {"storage.h"}})
-        debt = {("old.cc", "storage.h"): "Move cache lookup into session"}
-        self.assertEqual(layers.enforce(owners, edges, rules, debt), set(debt))
-        edges["new.cc"].add("storage.h")
-        with self.assertRaisesRegex(ValueError, "new.cc"):
-            layers.enforce(owners, edges, rules, debt)
-        edges["new.cc"].clear()
-        edges["old.cc"] = {"new.cc"}
-        with self.assertRaisesRegex(ValueError, "stale"):
-            layers.enforce(owners, edges, rules, debt)
+    def test_no_exemptions_for_migrated_owners(self):
+        rules = {"allowed": {"sema": "", "borrow": ""}}
+        owners = {"checker.cpp": "sema", "borrow/check.h": "borrow"}
+        edges = defaultdict(set, {"checker.cpp": {"borrow/check.h"}})
+        with self.assertRaisesRegex(ValueError, "may not include"):
+            layers.enforce(owners, edges, layers.layer_rules(rules))
+        for obsolete in ({}, {"checker.cpp": {"borrow/check.h": "temporary"}}):
+            with self.assertRaisesRegex(ValueError, "no per-file exemptions"):
+                layers.layer_rules(dict(rules, debt=obsolete))
 
     def test_partition_schedules_only_the_async_pass(self):
         caller = "src/partition/async_instance.cc"
@@ -76,11 +72,11 @@ class LayersTest(unittest.TestCase):
         private = "src/transform/frames.h"
         owners = {caller: "partition", other: "partition", api: "transform", private: "transform"}
         rules = {"partition": {"transform"}, "transform": set()}
-        layers.enforce(owners, defaultdict(set, {caller: {api}}), rules, {})
+        layers.enforce(owners, defaultdict(set, {caller: {api}}), rules)
         for source, header in ((caller, private), (other, api)):
             edges = defaultdict(set, {source: {header}})
             with self.assertRaisesRegex(ValueError, "may not schedule this transform"):
-                layers.enforce(owners, edges, rules, {})
+                layers.enforce(owners, edges, rules)
 
     def test_partition_rechecks_only_through_the_borrow_entry_point(self):
         caller = "src/partition/instance_recheck.cc"
@@ -89,26 +85,27 @@ class LayersTest(unittest.TestCase):
         private = "src/borrow/results.h"
         owners = {caller: "partition", other: "partition", api: "borrow", private: "borrow"}
         rules = {"partition": {"borrow"}, "borrow": set()}
-        layers.enforce(owners, defaultdict(set, {caller: {api}}), rules, {})
+        layers.enforce(owners, defaultdict(set, {caller: {api}}), rules)
         for source, header in ((caller, private), (other, api)):
             edges = defaultdict(set, {source: {header}})
             with self.assertRaisesRegex(ValueError, "may not schedule this borrow check"):
-                layers.enforce(owners, edges, rules, {})
+                layers.enforce(owners, edges, rules)
 
-    def test_migrated_leaf_must_not_inherit_old_exemptions(self):
-        edges = defaultdict(set, {"src/base/x.cc": {"old.h"}, "old.h": {"model.h"}})
-        owners = {"src/base/x.cc": "base", "old.h": "base", "model.h": "model"}
-        with self.assertRaisesRegex(ValueError, "base reaches"):
-            layers.enforce(owners, edges, {"base": set(), "model": set()},
-                           {("old.h", "model.h"): "Extract values"})
+    def test_foundation_closure_overrides_overbroad_permissions(self):
+        for group in ("abi", "base"):
+            root = f"src/{group}/x.cc"
+            edges = defaultdict(set, {root: {"old.h"}, "old.h": {"model.h"}})
+            owners = {root: group, "old.h": group, "model.h": "model"}
+            with self.assertRaisesRegex(ValueError, f"{group} reaches"):
+                layers.enforce(owners, edges, {group: {"model"}, "model": set()})
 
-    def test_migration_exemption_does_not_grant_the_next_hop(self):
-        owners = {"document.cc": "lsp", "project.h": "integrations/veyl",
+    def test_transitive_check_rejects_a_permitted_intermediate_owner(self):
+        owners = {"document.cc": "lsp", "project.h": "package",
                   "symbols.h": "integrations/veyl"}
-        rules = {"lsp": set(), "integrations/veyl": set()}
+        rules = {"lsp": {"package"}, "package": {"integrations/veyl"}, "integrations/veyl": set()}
         edges = defaultdict(set, {"document.cc": {"project.h"}, "project.h": {"symbols.h"}})
-        with self.assertRaisesRegex(ValueError, "forbidden transitive"):
-            layers.enforce(owners, edges, rules, {("document.cc", "project.h"): "Move query"})
+        with self.assertRaisesRegex(ValueError, "forbidden transitive include: document.cc -> symbols.h"):
+            layers.enforce(owners, edges, rules)
 
     def test_ninja_requires_every_object_and_known_headers(self):
         root = Path.cwd()

@@ -43,12 +43,16 @@ def source_edges(owners, root=ROOT):
     return result
 
 
-def enforce(owners, edges, allowed, debt):
+def layer_rules(rules):
+    require(rules.keys() == {"allowed"}, "only owner rules are supported, no per-file exemptions")
+    return {group: set(names.split()) for group, names in rules["allowed"].items()}
+
+
+def enforce(owners, edges, allowed):
     require(owners and edges, "empty ownership or include graph")
     require(set(owners.values()) == set(allowed), "owners and layer rules disagree")
     for name, dependencies in allowed.items():
         require(dependencies <= allowed.keys(), f"{name} allows an unknown layer")
-    used = set()
     for source, deps in edges.items():
         group = owners[source]
         for dep in deps:
@@ -64,13 +68,8 @@ def enforce(owners, edges, allowed, debt):
                 require((source, dep) == ("src/partition/instance_recheck.cc",
                                           "src/borrow/check.h"),
                         f"specialization may not schedule this borrow check: {source} -> {dep}")
-            if group == target or target in allowed[group]:
-                continue
-            edge = (source, dep)
-            require(edge in debt and debt[edge].strip(),
+            require(group == target or target in allowed[group],
                     f"{source} ({group}) may not include {dep} ({target})")
-            used.add(edge)
-    require(used == debt.keys(), f"stale dependency exemptions: {debt.keys() - used}")
 
     # Check whole paths as well as immediate edges. For example, an indirect
     # editor -> package -> linker path would evade a direct layer check.
@@ -104,13 +103,13 @@ def enforce(owners, edges, allowed, debt):
                             "cache", "cache/snapshot", "lsp", "lsp/internal"})
         if group == "model":
             blocked.update({"cache", "cache/snapshot"})
-        # Allow only the reviewed endpoint. Always inspect its descendants.
         for dep in reachable(edges, source):
+            if group == "abi":
+                require(owners[dep] == "abi", f"abi reaches {dep} from {source}")
             if source.startswith("src/base/") and group == "base":
                 require(owners[dep] == "base", f"base reaches {dep} from {source}")
-            require(owners[dep] not in blocked or (source, dep) in used,
+            require(owners[dep] not in blocked,
                     f"forbidden transitive include: {source} -> {dep}")
-    return used
 
 
 def verify_deps(build, commands, records, edges, root=ROOT):
@@ -164,16 +163,11 @@ def main():
         owners = {row["current"]: row["owner"] for row in csv.DictReader(stream)}
     with (ROOT / "scripts/compiler_layers.toml").open("rb") as stream:
         rules = tomllib.load(stream)
-    allowed = {group: set(names.split()) for group, names in rules["allowed"].items()}
-    debt = {("src/" + path, "src/" + dep): reason
-            for path, deps in rules["debt"].items() for dep, reason in deps.items()}
+    allowed = layer_rules(rules)
     edges = source_edges(owners)
-    used = enforce(owners, edges, allowed, debt)
-    report = {"includes": {p: sorted(deps) for p, deps in edges.items()},
-              "debt": [dict(source=p, include=q, owner=owners[p], removal=debt[p, q])
-                       for p, q in sorted(used)]}
-    print(f"{len(owners)} inputs, {len(allowed)} owners, {sum(map(len, edges.values()))} edges, "
-          f"{len(used)} migration exceptions")
+    enforce(owners, edges, allowed)
+    report = {"includes": {p: sorted(deps) for p, deps in edges.items()}}
+    print(f"{len(owners)} inputs, {len(allowed)} owners, {sum(map(len, edges.values()))} edges")
     if args.build_dir:
         build = args.build_dir.resolve()
         cache = check_cpp.cmake_cache(build)
