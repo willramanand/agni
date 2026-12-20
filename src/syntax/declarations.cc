@@ -72,19 +72,18 @@ std::string Parser::ParseCHeaderSpec(Token& out_tok) {
   if (Peek().kind != Token::kText || Peek().text.empty() ||
       Peek().text.front() != '"' || Peek().text.starts_with("\"\"\"")) {
     source_.fail("E0003", "expected single-line string literal C header path",
-           Peek().span);
+                 Peek().span);
   }
   out_tok = Take();
   std::string header_spec = DecodeText(source_, out_tok);
   if (!ValidCHeaderSpec(header_spec)) {
     source_.fail("E0003", "invalid C header path '" + header_spec + "'",
-           out_tok.span);
+                 out_tok.span);
   }
   return header_spec;
 }
 
-std::string Parser::DeriveCImportAlias(std::string_view raw_spec,
-                                          Span span) {
+std::string Parser::DeriveCImportAlias(std::string_view raw_spec, Span span) {
   std::string_view inner = raw_spec;
   if (inner.size() >= 2 && inner.front() == '<' && inner.back() == '>') {
     inner = inner.substr(1, inner.size() - 2);
@@ -104,17 +103,16 @@ std::string Parser::DeriveCImportAlias(std::string_view raw_spec,
   }
   if (!ValidIdentifier(alias)) {
     source_.fail("E0003",
-           "cannot derive identifier alias from C header '" +
-               std::string(raw_spec) + "'",
-           span);
+                 "cannot derive identifier alias from C header '" +
+                     std::string(raw_spec) + "'",
+                 span);
   }
   return alias;
 }
 
-void Parser::PushCImport(Module& m, std::string alias,
-                           std::string header_spec, Span span,
-                           std::vector<TargetPredicate> conditions,
-                           bool public_import) {
+void Parser::PushCImport(Module& m, std::string alias, std::string header_spec,
+                         Span span, std::vector<TargetPredicate> conditions,
+                         bool public_import) {
   import_aliases_.insert(alias);
   m.imports.push_back({"c." + alias, std::move(alias), span,
                        std::move(conditions), public_import,
@@ -133,7 +131,7 @@ std::string Parser::ParsePath(size_t* qualifiers) {
 }
 
 bool Parser::ParseImportTree(const std::string& prefix,
-                         std::vector<ImportItem>& out) {
+                             std::vector<ImportItem>& out) {
   Guard guard(*this);
   const auto start = Peek().span.start;
   auto name = ParseIdentifier().text;
@@ -147,7 +145,7 @@ bool Parser::ParseImportTree(const std::string& prefix,
       if (At("}")) {
         const auto close = Take();  // resync then resumes at the `;`
         source_.fail("E0003", "an import group lists at least one name",
-               {open.span.start, close.span.end});
+                     {open.span.start, close.span.end});
       }
       do {
         ParseImportTree(name, out);
@@ -165,15 +163,16 @@ bool Parser::ParseImportTree(const std::string& prefix,
   }
   if (At(".")) {
     source_.fail("E0003", "imports use '::'; migrate dotted module paths",
-           Peek().span);
+                 Peek().span);
   }
   const auto dot = name.find_last_of('.');
   auto alias = name.substr(dot == std::string::npos ? 0 : dot + 1);
   if (Eat("as")) {
     alias = ParseIdentifier().text;
   }
-  out.push_back(
-      {std::move(name), std::move(alias), {start, tokens_[position_ - 1].span.end}});
+  out.push_back({std::move(name),
+                 std::move(alias),
+                 {start, tokens_[position_ - 1].span.end}});
   return false;
 }
 
@@ -189,8 +188,9 @@ Module Parser::ParseModule() {
     m.declared_std_root = root;
   }
   if (At(".")) {
-    source_.fail("E0003", "module paths use '::'; migrate dotted module declarations",
-           Peek().span);
+    source_.fail("E0003",
+                 "module paths use '::'; migrate dotted module declarations",
+                 Peek().span);
   }
   Need(";");
   bool declarations_started = false;
@@ -214,17 +214,18 @@ Module Parser::ParseModule() {
       pending_.conditions = conditions;
       const bool public_import =
           At("pub") && position_ + 1 < tokens_.size() &&
-          (tokens_[position_ + 1].text == "import" || IsAtImportCAt(position_ + 1) ||
-           IsConstImportCAt(position_ + 1));
+          (tokens_[position_ + 1].text == "import" ||
+           IsAtImportCAt(position_ + 1) || IsConstImportCAt(position_ + 1));
       if (public_import) {
         Eat("pub");
       }
       if (Eat("import")) {
         if (declarations_started) {
           source_.fail("E0003", "imports must precede other declarations",
-                 {declaration_start, Peek().span.start});
+                       {declaration_start, Peek().span.start});
         }
-        if (At("c") && position_ + 1 < tokens_.size() && tokens_[position_ + 1].kind == Token::kText) {
+        if (At("c") && position_ + 1 < tokens_.size() &&
+            tokens_[position_ + 1].kind == Token::kText) {
           Take();  // `c`
           Token header_tok;
           const std::string header_spec = ParseCHeaderSpec(header_tok);
@@ -233,8 +234,8 @@ Module Parser::ParseModule() {
                         : DeriveCImportAlias(header_spec, header_tok.span);
           auto end = Need(";").span.end;
           PushCImport(m, std::move(alias), header_spec,
-                        {declaration_start, end}, std::move(conditions),
-                        public_import);
+                      {declaration_start, end}, std::move(conditions),
+                      public_import);
           continue;
         }
         std::vector<ImportItem> items;
@@ -254,10 +255,10 @@ Module Parser::ParseModule() {
       if (IsAtImportCAt(position_)) {
         if (declarations_started) {
           source_.fail("E0003", "imports must precede other declarations",
-                 {declaration_start, Peek().span.start});
+                       {declaration_start, Peek().span.start});
         }
         Mark(Take(), SyntaxLayout::kPrefix);  // `@`
-        ParseIdentifier();                        // `import_c`
+        ParseIdentifier();                    // `import_c`
         Mark(Need("("), SyntaxLayout::kTight);
         Token header_tok;
         const std::string header_spec = ParseCHeaderSpec(header_tok);
@@ -266,9 +267,8 @@ Module Parser::ParseModule() {
             Eat("as") ? ParseIdentifier().text
                       : DeriveCImportAlias(header_spec, header_tok.span);
         auto end = Need(";").span.end;
-        PushCImport(m, std::move(alias), header_spec,
-                      {declaration_start, end}, std::move(conditions),
-                      public_import);
+        PushCImport(m, std::move(alias), header_spec, {declaration_start, end},
+                    std::move(conditions), public_import);
         continue;
       }
       if (IsConstImportCAt(position_)) {
@@ -276,15 +276,15 @@ Module Parser::ParseModule() {
         std::string alias = ParseIdentifier().text;
         Need("=");
         Mark(Take(), SyntaxLayout::kPrefix);  // `@`
-        ParseIdentifier();                        // `import_c`
+        ParseIdentifier();                    // `import_c`
         Mark(Need("("), SyntaxLayout::kTight);
         Token header_tok;
         std::string header_spec = ParseCHeaderSpec(header_tok);
         Need(")");
         auto end = Need(";").span.end;
         PushCImport(m, std::move(alias), std::move(header_spec),
-                      {declaration_start, end}, std::move(conditions),
-                      public_import);
+                    {declaration_start, end}, std::move(conditions),
+                    public_import);
         continue;
       }
       declarations_started = true;
@@ -294,8 +294,9 @@ Module Parser::ParseModule() {
         auto assertion = ParseExpression();
         const auto end = Need(";").span.end;
         if (assertion->kind != Expr::Call) {
-          source_.fail("E0003", "expected static_assert(condition, \"message\");",
-                 assertion->span);
+          source_.fail("E0003",
+                       "expected static_assert(condition, \"message\");",
+                       assertion->span);
         }
         m.static_asserts.push_back({std::move(assertion),
                                     {declaration_start, end},
@@ -303,13 +304,15 @@ Module Parser::ParseModule() {
         continue;
       }
       if (At("test") && position_ + 1 < tokens_.size() &&
-          tokens_[position_ + 1].kind == Token::kText && tokens_[position_ + 1].text.front() == '"') {
+          tokens_[position_ + 1].kind == Token::kText &&
+          tokens_[position_ + 1].text.front() == '"') {
         m.functions.push_back(
             ParseTestDeclaration(m, declaration_start, std::move(conditions)));
         continue;
       }
       if (At("bench") && position_ + 1 < tokens_.size() &&
-          tokens_[position_ + 1].kind == Token::kText && tokens_[position_ + 1].text.front() == '"') {
+          tokens_[position_ + 1].kind == Token::kText &&
+          tokens_[position_ + 1].text.front() == '"') {
         m.functions.push_back(
             BenchDeclaration(m, declaration_start, std::move(conditions)));
         continue;
@@ -346,7 +349,7 @@ Module Parser::ParseModule() {
         std::string prefix =
             modifiers_start < kw.span.start
                 ? source_.text.substr(modifiers_start,
-                                kw.span.start - modifiers_start)
+                                      kw.span.start - modifiers_start)
                 : std::string{};
         while (!prefix.empty() &&
                (prefix.back() == ' ' || prefix.back() == '\t' ||
@@ -367,7 +370,8 @@ Module Parser::ParseModule() {
       }
       // L-7 slice 3: `[pub] const fn f(..)` is a function evaluable at compile
       // time.
-      if (At("const") && position_ + 1 < tokens_.size() && tokens_[position_ + 1].text == "fn") {
+      if (At("const") && position_ + 1 < tokens_.size() &&
+          tokens_[position_ + 1].text == "fn") {
         Take();
         f.const_fn = true;
       } else if (Eat("const")) {
@@ -419,9 +423,9 @@ Module Parser::ParseModule() {
           // `type T.I<A>.Name = X;`, `type q::Sq.Name = X;`.
           if (f.public_symbol) {
             source_.fail("E0003",
-                   "an associated type definition has no 'pub'; exposure "
-                   "follows the conformance",
-                   f.span);
+                         "an associated type definition has no 'pub'; exposure "
+                         "follows the conformance",
+                         f.span);
           }
           AssociatedDefinition definition;
           std::string owner = name.text;
@@ -472,16 +476,16 @@ Module Parser::ParseModule() {
       }
       // R4-13 (D948): `ref enum` / `linear enum` / `linear ref enum` (`ref` and
       // `linear` are plain words elsewhere).
-      const bool linear_enum =
-          At("linear") && position_ + 1 < tokens_.size() &&
-          (tokens_[position_ + 1].text == "enum" ||
-           (tokens_[position_ + 1].text == "ref" && position_ + 2 < tokens_.size() &&
-            tokens_[position_ + 2].text == "enum"));
+      const bool linear_enum = At("linear") && position_ + 1 < tokens_.size() &&
+                               (tokens_[position_ + 1].text == "enum" ||
+                                (tokens_[position_ + 1].text == "ref" &&
+                                 position_ + 2 < tokens_.size() &&
+                                 tokens_[position_ + 2].text == "enum"));
       if (linear_enum) {
         Take();
       }
-      const bool ref_enum =
-          At("ref") && position_ + 1 < tokens_.size() && tokens_[position_ + 1].text == "enum";
+      const bool ref_enum = At("ref") && position_ + 1 < tokens_.size() &&
+                            tokens_[position_ + 1].text == "enum";
       if (ref_enum) {
         Take();
       }
@@ -506,8 +510,8 @@ Module Parser::ParseModule() {
         }
         if (Eat("impl")) {
           ParseConformanceList(m, Type{enumeration.name}, enumeration_name.span,
-                           false, enumeration.target_conditions,
-                           m.enumerations.size(), true);
+                               false, enumeration.target_conditions,
+                               m.enumerations.size(), true);
         }
         Mark(Need("{"), SyntaxLayout::kEnum);
         while (!At("}") && Peek().kind != Token::kEnd) {
@@ -559,9 +563,10 @@ Module Parser::ParseModule() {
             }
             variant.span.end = variant.discriminant->span.end;
             if (At("wraps") || At("{")) {
-              source_.fail("E0003",
-                     "a variant with a discriminant cannot have payload fields",
-                     Peek().span);
+              source_.fail(
+                  "E0003",
+                  "a variant with a discriminant cannot have payload fields",
+                  Peek().span);
             }
           }
           enumeration.variants.push_back(std::move(variant));
@@ -600,10 +605,10 @@ Module Parser::ParseModule() {
       // R6a.7 slice 3 (spec 14): `c enum E[: T] [impl I] { a = 1, .. }` = an
       // open distinct E: T (D-C240: T = c_int unless spelled); `c opaque N;` =
       // an incomplete C type (pointer use only).
-      const bool c_enum =
-          At("c") && position_ + 1 < tokens_.size() && tokens_[position_ + 1].text == "enum";
-      const bool c_opaque =
-          At("c") && position_ + 1 < tokens_.size() && tokens_[position_ + 1].text == "opaque";
+      const bool c_enum = At("c") && position_ + 1 < tokens_.size() &&
+                          tokens_[position_ + 1].text == "enum";
+      const bool c_opaque = At("c") && position_ + 1 < tokens_.size() &&
+                            tokens_[position_ + 1].text == "opaque";
       if (c_enum || c_opaque) {
         Take();
         Take();
@@ -634,7 +639,8 @@ Module Parser::ParseModule() {
         structure.fields.push_back({"repr", repr, repr_span, false});
         if (Eat("impl")) {
           ParseConformanceList(m, Type{structure.name}, declared.span, false,
-                           structure.target_conditions, m.structures.size());
+                               structure.target_conditions,
+                               m.structures.size());
         }
         Mark(Need("{"), SyntaxLayout::kEnum);
         while (!At("}") && Peek().kind != Token::kEnd) {
@@ -648,7 +654,7 @@ Module Parser::ParseModule() {
           const auto number = Take();
           if (number.kind != Token::kNumber) {
             source_.fail("E0003", "a c enum constant takes an integer literal",
-                   number.span);
+                         number.span);
           }
           value += number.text;
           structure.c_enum_members.push_back(
@@ -662,33 +668,35 @@ Module Parser::ParseModule() {
         continue;
       }
       // L-7 slice 1 (spec 13): `reflect struct` / `reflect c struct`.
-      const bool reflect_struct =
-          At("reflect") && position_ + 1 < tokens_.size() &&
-          (tokens_[position_ + 1].text == "struct" ||
-           (tokens_[position_ + 1].text == "c" && position_ + 2 < tokens_.size() &&
-            tokens_[position_ + 2].text == "struct"));
+      const bool reflect_struct = At("reflect") &&
+                                  position_ + 1 < tokens_.size() &&
+                                  (tokens_[position_ + 1].text == "struct" ||
+                                   (tokens_[position_ + 1].text == "c" &&
+                                    position_ + 2 < tokens_.size() &&
+                                    tokens_[position_ + 2].text == "struct"));
       if (reflect_struct) {
         Take();
       }
       // H3.1b2 (D-C57): `c struct` = a struct with target C layout; H3.1b3: `c
       // union` = the same record with every member at offset 0.
-      const bool c_struct =
-          At("c") && position_ + 1 < tokens_.size() && tokens_[position_ + 1].text == "struct";
-      const bool c_union =
-          At("c") && position_ + 1 < tokens_.size() && tokens_[position_ + 1].text == "union";
+      const bool c_struct = At("c") && position_ + 1 < tokens_.size() &&
+                            tokens_[position_ + 1].text == "struct";
+      const bool c_union = At("c") && position_ + 1 < tokens_.size() &&
+                           tokens_[position_ + 1].text == "union";
       // R4b b6 (D113): `ref struct` = a struct that may hold borrows (`ref` is
       // a plain word elsewhere). DF.4a (spec 9 Linear): `linear struct` /
       // `linear ref struct` (`linear` is a plain word elsewhere).
-      const bool linear_struct =
-          At("linear") && position_ + 1 < tokens_.size() &&
-          (tokens_[position_ + 1].text == "struct" ||
-           (tokens_[position_ + 1].text == "ref" && position_ + 2 < tokens_.size() &&
-            tokens_[position_ + 2].text == "struct"));
+      const bool linear_struct = At("linear") &&
+                                 position_ + 1 < tokens_.size() &&
+                                 (tokens_[position_ + 1].text == "struct" ||
+                                  (tokens_[position_ + 1].text == "ref" &&
+                                   position_ + 2 < tokens_.size() &&
+                                   tokens_[position_ + 2].text == "struct"));
       if (linear_struct) {
         Take();
       }
-      const bool ref_struct =
-          At("ref") && position_ + 1 < tokens_.size() && tokens_[position_ + 1].text == "struct";
+      const bool ref_struct = At("ref") && position_ + 1 < tokens_.size() &&
+                              tokens_[position_ + 1].text == "struct";
       if (c_struct || c_union || ref_struct) {
         Take();
       }
@@ -710,9 +718,9 @@ Module Parser::ParseModule() {
         structure.public_symbol = f.public_symbol;
         structure.target_conditions = std::move(f.target_conditions);
         AttachBuiltins(structure.annotations, c_union ? annotations::kCUnion
-                                               : c_struct
-                                                   ? annotations::kCStruct
-                                                   : annotations::kStruct);
+                                              : c_struct
+                                                  ? annotations::kCStruct
+                                                  : annotations::kStruct);
         if (c_union) {
           RefuseUnattached();
         } else {
@@ -720,20 +728,23 @@ Module Parser::ParseModule() {
         }
         structure.generics = ParseGenericParams();
         if (reflect_struct && !structure.generics.empty()) {
-          source_.fail("E0901", "reflect of a generic struct is not implemented",
-                 structure_name.span);
+          source_.fail("E0901",
+                       "reflect of a generic struct is not implemented",
+                       structure_name.span);
         }
         if (At(":")) {
           // IS1 A2 (D706, D712): the legacy-list code is retired; `:` after a
           // type name is only a c enum representation.
-          source_.fail("E0003",
-                 "legacy conformance list (`struct T: I`); write `struct T "
-                 "impl I`",
-                 Peek().span);
+          source_.fail(
+              "E0003",
+              "legacy conformance list (`struct T: I`); write `struct T "
+              "impl I`",
+              Peek().span);
         }
         if (Eat("impl")) {
-          ParseConformanceList(m, Type{structure.name}, structure_name.span, false,
-                           structure.target_conditions, m.structures.size());
+          ParseConformanceList(m, Type{structure.name}, structure_name.span,
+                               false, structure.target_conditions,
+                               m.structures.size());
         }
         Mark(Need("{"), SyntaxLayout::kMembers);
         // RF2.d.2 (F-030): field types may project the struct's params
@@ -759,9 +770,10 @@ Module Parser::ParseModule() {
           E default_value;
           if (At("=")) {  // RF1.a: `name: T = const_expr;` (spec section 9)
             if (!structure.generics.empty()) {
-              source_.fail("E0901",
-                     "field defaults on a generic struct are not supported yet",
-                     Peek().span);
+              source_.fail(
+                  "E0901",
+                  "field defaults on a generic struct are not supported yet",
+                  Peek().span);
             }
             Take();
             default_value = ParseExpression();
@@ -793,7 +805,8 @@ Module Parser::ParseModule() {
         continue;
       }
       // R5.7b (D840): `unsafe interface I` (implementing it is the unsafe act).
-      const bool unsafe_interface = At("unsafe") && position_ + 1 < tokens_.size() &&
+      const bool unsafe_interface = At("unsafe") &&
+                                    position_ + 1 < tokens_.size() &&
                                     tokens_[position_ + 1].text == "interface";
       if (unsafe_interface) {
         Take();
@@ -830,10 +843,10 @@ Module Parser::ParseModule() {
               c.type = ParseType();
               if (At("=")) {
                 source_.fail("E0901",
-                       "a default value for an interface constant is not "
-                       "supported; each conformance writes `const T." +
-                           c.name + ": .. = ..;`",
-                       Peek().span);
+                             "a default value for an interface constant is not "
+                             "supported; each conformance writes `const T." +
+                                 c.name + ": .. = ..;`",
+                             Peek().span);
               }
               c.span.end = Need(";").span.end;
               interface.constants.push_back(std::move(c));
@@ -854,35 +867,37 @@ Module Parser::ParseModule() {
             requirement.span = Peek().span;
             bool req_async = false;
             if (At("async") && position_ + 1 < tokens_.size() &&
-                (tokens_[position_ + 1].text == "fn" || tokens_[position_ + 1].text == "unsafe" ||
-                 (tokens_[position_ + 1].text == "gen" && position_ + 2 < tokens_.size() &&
+                (tokens_[position_ + 1].text == "fn" ||
+                 tokens_[position_ + 1].text == "unsafe" ||
+                 (tokens_[position_ + 1].text == "gen" &&
+                  position_ + 2 < tokens_.size() &&
                   tokens_[position_ + 2].text == "fn"))) {
               const Span async_span = Take().span;
               if (At("gen") && position_ + 1 < tokens_.size() &&
                   tokens_[position_ + 1].text == "fn") {
                 Span gen_span = async_span;
                 gen_span.end = Take().span.end;
-                FailAsyncGenerator(gen_span,
-                                     "`async gen fn` has been removed");
+                FailAsyncGenerator(gen_span, "`async gen fn` has been removed");
               }
               req_async = true;
             }
             requirement.unsafe_function = Eat("unsafe");
             if (!req_async && At("async") && position_ + 1 < tokens_.size() &&
                 (tokens_[position_ + 1].text == "fn" ||
-                 (tokens_[position_ + 1].text == "gen" && position_ + 2 < tokens_.size() &&
+                 (tokens_[position_ + 1].text == "gen" &&
+                  position_ + 2 < tokens_.size() &&
                   tokens_[position_ + 2].text == "fn"))) {
               const Span async_span = Take().span;
               if (At("gen") && position_ + 1 < tokens_.size() &&
                   tokens_[position_ + 1].text == "fn") {
                 Span gen_span = async_span;
                 gen_span.end = Take().span.end;
-                FailAsyncGenerator(gen_span,
-                                     "`async gen fn` has been removed");
+                FailAsyncGenerator(gen_span, "`async gen fn` has been removed");
               }
               req_async = true;
             }
-            if (At("gen") && position_ + 1 < tokens_.size() && tokens_[position_ + 1].text == "fn") {
+            if (At("gen") && position_ + 1 < tokens_.size() &&
+                tokens_[position_ + 1].text == "fn") {
               const Span gen_span = Take().span;
               FailNote(
                   "E0901", "`gen fn` has been removed", gen_span,
@@ -895,14 +910,16 @@ Module Parser::ParseModule() {
             ParseSignature(requirement);
             if (!requirement.parameters.empty() &&
                 requirement.parameters.back().params) {
-              source_.fail("E0901",
-                     "a `params` interface requirement is not supported yet",
-                     requirement.parameters.back().span);
+              source_.fail(
+                  "E0901",
+                  "a `params` interface requirement is not supported yet",
+                  requirement.parameters.back().span);
             }
             if (requirement.receiver_view_written) {
-              source_.fail("E0901",
-                     "interface requirements cannot declare a receiver view",
-                     requirement.receiver_view_span);
+              source_.fail(
+                  "E0901",
+                  "interface requirements cannot declare a receiver view",
+                  requirement.receiver_view_span);
             }
             if (At("{")) {
               requirement.body = ParseBlock();
@@ -953,10 +970,11 @@ Module Parser::ParseModule() {
         f.abi = AbiWord(keyword.text, abi_token);
         c_storage = keyword.text == "extern" && (At("let") || At("var"));
         if (c_storage && f.abi != Abi::C) {
-          source_.fail("E0610",
-                 "C storage takes no calling convention: write `extern C " +
-                     Peek().text + "`",
-                 abi_token.span);
+          source_.fail(
+              "E0610",
+              "C storage takes no calling convention: write `extern C " +
+                  Peek().text + "`",
+              abi_token.span);
         }
         if (!c_storage && !At("fn") &&
             !(At("unsafe") && position_ + 1 < tokens_.size() &&
@@ -1000,8 +1018,8 @@ Module Parser::ParseModule() {
           for (const auto& a : global.annotations) {
             if (a.space == "link") {
               source_.fail("E0901",
-                     "@link:: directives on a static are not implemented",
-                     a.span);
+                           "@link:: directives on a static are not implemented",
+                           a.span);
             }
           }
           global.name = ParseIdentifier().text;
@@ -1023,17 +1041,19 @@ Module Parser::ParseModule() {
           for (const auto& a : global.annotations) {
             if (a.space == "layout" && a.name == "align") {
               // H4.3: only a `static` has storage to align.
-              source_.fail("E0801",
-                     "'@layout::align' attaches to a `static`, not a module "
-                     "let / var",
-                     a.span);
+              source_.fail(
+                  "E0801",
+                  "'@layout::align' attaches to a `static`, not a module "
+                  "let / var",
+                  a.span);
             }
             if (!c_storage && a.space == "link" && a.name == "name") {
               // Spec 15: `@link::name` only on `export` / `extern` items.
-              source_.fail("E0801",
-                     "@link::name attaches to extern / export C fn, extern C "
-                     "let / var",
-                     a.span);
+              source_.fail(
+                  "E0801",
+                  "@link::name attaches to extern / export C fn, extern C "
+                  "let / var",
+                  a.span);
             }
           }
           global.name = ParseIdentifier().text;
@@ -1045,17 +1065,19 @@ Module Parser::ParseModule() {
             // Spec 14: an imported declaration names its C type and has no
             // initializer (the storage is defined by the C side).
             if (!global.annotation) {
-              source_.fail("E0603",
-                     "an `extern C " +
-                         std::string(global.mutable_binding ? "var" : "let") +
-                         "` needs its C type: `name: T;`",
-                     Peek().span);
+              source_.fail(
+                  "E0603",
+                  "an `extern C " +
+                      std::string(global.mutable_binding ? "var" : "let") +
+                      "` needs its C type: `name: T;`",
+                  Peek().span);
             }
             if (At("=")) {
-              source_.fail("E0603",
-                     "an imported C global has no initializer; the C side "
-                     "defines it",
-                     Peek().span);
+              source_.fail(
+                  "E0603",
+                  "an imported C global has no initializer; the C side "
+                  "defines it",
+                  Peek().span);
             }
             global.span.end = Need(";").span.end;
             m.globals.push_back(std::move(global));
@@ -1091,7 +1113,8 @@ Module Parser::ParseModule() {
         }
         const Span target_span{start.start, tokens_[position_ - 1].span.end};
         if (!Eat("impl")) {
-          source_.fail("E0003", "expected function or constant declaration", start);
+          source_.fail("E0003", "expected function or constant declaration",
+                       start);
         }
         if (f.public_symbol) {
           source_.fail("E0003", "a conformance statement has no 'pub'", f.span);
@@ -1108,23 +1131,25 @@ Module Parser::ParseModule() {
         continue;
       }
       bool written_unsafe = false;
-      if (At("unsafe") && position_ + 1 < tokens_.size() && tokens_[position_ + 1].text == "fn") {
+      if (At("unsafe") && position_ + 1 < tokens_.size() &&
+          tokens_[position_ + 1].text == "fn") {
         Take();
         f.unsafe_function = true;
         written_unsafe = true;
       }
       if (At("async") && position_ + 1 < tokens_.size() &&
           (tokens_[position_ + 1].text == "fn" ||
-           (tokens_[position_ + 1].text == "gen" && position_ + 2 < tokens_.size() &&
+           (tokens_[position_ + 1].text == "gen" &&
+            position_ + 2 < tokens_.size() &&
             tokens_[position_ + 2].text == "fn"))) {
         Span async_gen_span = Take().span;
         if (Eat("gen")) {
           async_gen_span.end = tokens_[position_ - 1].span.end;
-          FailAsyncGenerator(async_gen_span,
-                               "`async gen fn` has been removed");
+          FailAsyncGenerator(async_gen_span, "`async gen fn` has been removed");
         }
         f.async_function = true;
-      } else if (At("gen") && position_ + 1 < tokens_.size() && tokens_[position_ + 1].text == "fn") {
+      } else if (At("gen") && position_ + 1 < tokens_.size() &&
+                 tokens_[position_ + 1].text == "fn") {
         const Span gen_span = Take().span;
         FailNote(
             "E0901", "`gen fn` has been removed", gen_span,
@@ -1145,12 +1170,13 @@ Module Parser::ParseModule() {
             "enum",   "drop",    "c",   "extern", "export",
             "unsafe", "reflect", "var", "let"};
         if (kLater.contains(Peek().text)) {
-          source_.fail("E0901",
-                 "declaration feature '" + Peek().text + "' is not implemented",
-                 Peek().span);
+          source_.fail(
+              "E0901",
+              "declaration feature '" + Peek().text + "' is not implemented",
+              Peek().span);
         }
         source_.fail("E0003", "expected function or constant declaration",
-               Peek().span);
+                     Peek().span);
       }
       if (f.c_abi == Function::CAbi::None) {
         // SA.6 slice 3 (D-C296): `@runtime::builtin` on a plain fn.
@@ -1167,21 +1193,24 @@ Module Parser::ParseModule() {
         for (const auto& a : f.annotations) {
           if (a.space == "task") {
             if (!f.async_function) {
-              source_.fail("E0801", DirectiveName(a) + " attaches to an async fn",
-                     a.span);
+              source_.fail("E0801",
+                           DirectiveName(a) + " attaches to an async fn",
+                           a.span);
             }
             if (task_policy) {
-              source_.fail("E0803", "choose either @task::local or @task::no_share",
-                     a.span);
+              source_.fail("E0803",
+                           "choose either @task::local or @task::no_share",
+                           a.span);
             }
             task_policy = true;
           }
           if (a.space == "codegen" &&
               (a.name == "inline" || a.name == "noinline")) {
             if (!f.inline_hint.empty() && f.inline_hint != a.name) {
-              source_.fail("E0803",
-                     "choose either @codegen::inline or @codegen::noinline",
-                     a.span);
+              source_.fail(
+                  "E0803",
+                  "choose either @codegen::inline or @codegen::noinline",
+                  a.span);
             }
             f.inline_hint = a.name;
           }
@@ -1198,7 +1227,8 @@ Module Parser::ParseModule() {
       const size_t owner_start = position_;
       auto owner_args = SkipOwnerArgs();
       std::vector<std::string> respell;
-      if (owner_args && !layout_ && ParseBareOwnerParams(owner_start, respell)) {
+      if (owner_args && !layout_ &&
+          ParseBareOwnerParams(owner_start, respell)) {
         // RF2.d.3 (D1071): `fn List<T>.clear` on `struct List<linear T>`
         // narrows the member to non-linear T; the checker keeps E0419 for any
         // other owner.
@@ -1244,14 +1274,15 @@ Module Parser::ParseModule() {
       }
       if (At(".") || At("::")) {
         source_.fail("E0003",
-               "define a member with 'fn Type.member', inside its module",
-               Peek().span);
+                     "define a member with 'fn Type.member', inside its module",
+                     Peek().span);
       }
       if (!f.destructor_target.empty()) {
         f.destructor_target = f.name;
         f.name = "$drop." + f.name;
       } else {
-        Expect(Pending::Kind::kFunction, f.name);  // destructors are never named
+        Expect(Pending::Kind::kFunction,
+               f.name);  // destructors are never named
       }
       ParseSignature(f);
       for (const auto& p : f.parameters) {
@@ -1271,8 +1302,8 @@ Module Parser::ParseModule() {
         // uniform; checker + lowering skip it.
         if (At("{") || At("=>")) {
           source_.fail("E0603",
-                 "a `@runtime::builtin` fn has no body; end it with ';'",
-                 Peek().span);
+                       "a `@runtime::builtin` fn has no body; end it with ';'",
+                       Peek().span);
         }
         auto end = Need(";");
         auto empty = make_stmt();
@@ -1356,7 +1387,7 @@ Module Parser::ParseModule() {
 }
 
 Function Parser::ParseTestDeclaration(const Module& m, size_t start,
-                                  std::vector<TargetPredicate> conditions) {
+                                      std::vector<TargetPredicate> conditions) {
   Function f;
   f.test = true;
   f.span = {start, start};
@@ -1378,8 +1409,8 @@ Function Parser::ParseTestDeclaration(const Module& m, size_t start,
         return static_cast<unsigned char>(c) < 0x20 || c == 0x7f;
       })) {
     source_.fail("E0880",
-           "a test name is a non-empty string without control characters",
-           literal.span);
+                 "a test name is a non-empty string without control characters",
+                 literal.span);
   }
   if (Eat("panics")) {
     const auto code = Take();
@@ -1388,8 +1419,9 @@ Function Parser::ParseTestDeclaration(const Module& m, size_t start,
                        std::all_of(code.text.begin() + 1, code.text.end(),
                                    [](char c) { return c >= '0' && c <= '9'; });
     if (!valid) {
-      source_.fail("E0880", "expected a panic code such as P0001 after 'panics'",
-             code.span);
+      source_.fail("E0880",
+                   "expected a panic code such as P0001 after 'panics'",
+                   code.span);
     }
     f.test_panics = code.text;
   }
@@ -1398,8 +1430,8 @@ Function Parser::ParseTestDeclaration(const Module& m, size_t start,
     tests += other.test ? 1 : 0;
     if (other.test && other.test_name == f.test_name) {
       source_.fail("E0880",
-             "duplicate test name '" + f.test_name + "' in this module",
-             literal.span);
+                   "duplicate test name '" + f.test_name + "' in this module",
+                   literal.span);
     }
   }
   f.name = "$test" + std::to_string(tests);
@@ -1411,7 +1443,7 @@ Function Parser::ParseTestDeclaration(const Module& m, size_t start,
 }
 
 Function Parser::BenchDeclaration(const Module& m, size_t start,
-                                   std::vector<TargetPredicate> conditions) {
+                                  std::vector<TargetPredicate> conditions) {
   Function f;
   f.bench = true;
   f.span = {start, start};
@@ -1422,27 +1454,29 @@ Function Parser::BenchDeclaration(const Module& m, size_t start,
   if (f.test_name.empty() || std::ranges::any_of(f.test_name, [](char c) {
         return static_cast<unsigned char>(c) < 0x20 || c == 0x7f;
       })) {
-    source_.fail("E0880",
-           "a bench name is a non-empty string without control characters",
-           literal.span);
+    source_.fail(
+        "E0880",
+        "a bench name is a non-empty string without control characters",
+        literal.span);
   }
   size_t benches = 0;
   for (const auto& other : m.functions) {
     benches += other.bench ? 1 : 0;
     if (other.bench && other.test_name == f.test_name) {
       source_.fail("E0880",
-             "duplicate bench name '" + f.test_name + "' in this module",
-             literal.span);
+                   "duplicate bench name '" + f.test_name + "' in this module",
+                   literal.span);
     }
   }
   f.name = "$bench" + std::to_string(benches);
   ParseSignature(f);
   if (!f.generics.empty() || f.parameters.size() != 1 ||
       f.result.form != Type::Named || f.result.name != "void") {
-    source_.fail("E0880",
-           "a bench takes one parameter `(b: &mut test::Bencher)` and returns "
-           "void",
-           literal.span);
+    source_.fail(
+        "E0880",
+        "a bench takes one parameter `(b: &mut test::Bencher)` and returns "
+        "void",
+        literal.span);
   }
   const size_t resyncs_before = resyncs_;
   {
@@ -1465,8 +1499,9 @@ Function Parser::BenchDeclaration(const Module& m, size_t start,
 }
 
 void Parser::KeepFailed(Module& m) {
-  const Span span{pending_.start,
-                  position_ > 0 ? tokens_[position_ - 1].span.end : pending_.start};
+  const Span span{pending_.start, position_ > 0
+                                      ? tokens_[position_ - 1].span.end
+                                      : pending_.start};
   auto empty_body = [&] {
     auto body = make_stmt();
     body->kind = Stmt::Block;

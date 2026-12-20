@@ -90,7 +90,7 @@ E Parser::Synthetic(Expr::Kind kind, std::string text, Span span) {
 }
 
 S Parser::HiddenBinding(std::string_view name, bool mutable_binding, E value,
-                         Span span) {
+                        Span span) {
   auto st = make_stmt();
   st->kind = Stmt::Binding;
   st->name = name;
@@ -121,7 +121,7 @@ E Parser::ParseIfExpression(const Token& t) {
     Need("=");
     match->args.push_back(ParseExpression(1, false));
     local_names_.insert(local_names_.end(), then->bindings.begin(),
-                       then->bindings.end());
+                        then->bindings.end());
   } else {
     match->args.push_back(ParseExpression(1, false));
     then->span.start = Peek().span.start;
@@ -132,11 +132,11 @@ E Parser::ParseIfExpression(const Token& t) {
   otherwise->wildcard = true;
   if (!At("else")) {
     FailNote("E0003", "an `if` expression needs an `else` arm", Peek().span,
-              "its value is needed whichever way the condition goes: `if c { a "
-              "} else "
-              "{ b }`; a statement `if (c) { .. }` (at the start of a "
-              "statement) needs "
-              "no `else`");
+             "its value is needed whichever way the condition goes: `if c { a "
+             "} else "
+             "{ b }`; a statement `if (c) { .. }` (at the start of a "
+             "statement) needs "
+             "no `else`");
   }
   otherwise->span.start = Take().span.start;
   if (At("if")) {
@@ -199,14 +199,15 @@ std::shared_ptr<MatchPattern> Parser::ParseMatchPattern(
     Mark(opening, SyntaxLayout::kList);
     if (At(")")) {
       source_.fail("E0003", "a tuple pattern needs at least 2 elements",
-             Span{opening.span.start, Peek().span.end});
+                   Span{opening.span.start, Peek().span.end});
     }
     while (!At(")")) {
       if (Eat("..")) {
         p->rest = true;
         if (Eat(",") && !At(")")) {
-          source_.fail("E0003", "'..' must be the last element of a tuple pattern",
-                 Peek().span);
+          source_.fail("E0003",
+                       "'..' must be the last element of a tuple pattern",
+                       Peek().span);
         }
         break;
       }
@@ -221,7 +222,8 @@ std::shared_ptr<MatchPattern> Parser::ParseMatchPattern(
     const auto closing = Need(")");
     p->span = {opening.span.start, closing.span.end};
     if (p->arity == 0) {
-      source_.fail("E0003", "expected a match pattern instead of '(..)'", p->span);
+      source_.fail("E0003", "expected a match pattern instead of '(..)'",
+                   p->span);
     }
     if (p->arity == 1 && !p->rest) {
       source_.fail(
@@ -244,14 +246,15 @@ std::shared_ptr<MatchPattern> Parser::ParseMatchPattern(
       if (Eat("..")) {
         p->rest = true;
         if (Eat(",") && !At("}")) {
-          source_.fail("E0003", "'..' must be the last item in a struct pattern",
-                 Peek().span);
+          source_.fail("E0003",
+                       "'..' must be the last item in a struct pattern",
+                       Peek().span);
         }
         break;
       }
       if (At("var")) {
         source_.fail("E0003", "match bindings are immutable (omit `var`)",
-               Peek().span);
+                     Peek().span);
       }
       const auto field = ParseIdentifier();
       if (Eat(":")) {
@@ -324,7 +327,8 @@ std::shared_ptr<MatchPattern> Parser::ParseMatchPattern(
     return p;
   }
   if (At("var")) {
-    source_.fail("E0003", "match bindings are immutable (omit `var`)", Peek().span);
+    source_.fail("E0003", "match bindings are immutable (omit `var`)",
+                 Peek().span);
   }
   const auto id = ParseIdentifier();
   if (id.text == "_") {
@@ -426,7 +430,7 @@ void Parser::ParseMatchPattern(MatchArm& arm) {
     arm.wildcard = true;
     if (At("|")) {
       source_.fail("E0003", "alternative `|` patterns cannot follow `_`",
-             Peek().span);
+                   Peek().span);
     }
   } else if (At("ok") || At("err") || At(".")) {
     ParseVariantArmPattern(arm);
@@ -435,7 +439,7 @@ void Parser::ParseMatchPattern(MatchArm& arm) {
       const auto base_names = SortedBindingNames(arm.bindings, dup0);
       if (dup0) {
         source_.fail("E0101", "duplicate binding name in `|` match pattern",
-               arm.span);
+                     arm.span);
       }
       while (Eat("|")) {
         if (!At("ok") && !At("err") && !At(".")) {
@@ -451,12 +455,12 @@ void Parser::ParseMatchPattern(MatchArm& arm) {
         const auto alt_names = SortedBindingNames(alt.bindings, dup_alt);
         if (dup_alt) {
           source_.fail("E0101", "duplicate binding name in `|` match pattern",
-                 alt.span);
+                       alt.span);
         }
         if (alt_names != base_names) {
           source_.fail("E0102",
-                 "alternative patterns in `|` must bind the same names",
-                 alt.span);
+                       "alternative patterns in `|` must bind the same names",
+                       alt.span);
         }
         arm.alternatives.push_back(std::move(alt));
       }
@@ -483,14 +487,16 @@ E Parser::ParsePatternLiteral() {
   bool negative = Eat("-");
   auto t = Take();
   if (t.kind != Token::kNumber && t.kind != Token::kChar) {
-    source_.fail("E0003",
-           "expected a pattern: `_`, `.variant`, or an integer / char literal",
-           t.span);
+    source_.fail(
+        "E0003",
+        "expected a pattern: `_`, `.variant`, or an integer / char literal",
+        t.span);
   }
   if (negative && t.kind == Token::kChar) {
-    source_.fail("E0003",
-           "negative char literal: a char or byte pattern cannot be negated",
-           {start, t.span.end});
+    source_.fail(
+        "E0003",
+        "negative char literal: a char or byte pattern cannot be negated",
+        {start, t.span.end});
   }
   auto value = make_expr();
   value->kind = Expr::Integer;
@@ -560,11 +566,13 @@ E Parser::ParseInterpolated(const Token& t) {
     masked.append(source_.text, at, t.span.end - at);
     if (static_cast<size_t>(std::count(masked.begin(), masked.end(), '\x01')) !=
         holes.size()) {
-      source_.fail("E0007", "an interpolated raw text literal cannot hold U+0001",
-             t.span);
+      source_.fail("E0007",
+                   "an interpolated raw text literal cannot hold U+0001",
+                   t.span);
     }
     const auto value = DecodeRawMasked(
-        source_, Token{masked, {t.span.start + 1, t.span.end}, Token::kText}, marks);
+        source_, Token{masked, {t.span.start + 1, t.span.end}, Token::kText},
+        marks);
     size_t from = 0;
     for (size_t i = 0; i <= holes.size(); ++i) {
       const size_t to =
@@ -577,8 +585,8 @@ E Parser::ParseInterpolated(const Token& t) {
     size_t at = t.span.start + 2;
     for (size_t i = 0; i <= holes.size(); ++i) {
       const size_t to = i < holes.size() ? holes[i].open : t.span.end - 1;
-      const auto text =
-          CollapseBraces(std::string_view(source_.text).substr(at, to - at), true);
+      const auto text = CollapseBraces(
+          std::string_view(source_.text).substr(at, to - at), true);
       // The segment's own span (quotes stand on `$"` / the braces): escape
       // errors point inside it, at the escape when no `{{` / `}}` collapsed.
       segments.push_back(DecodeText(
@@ -613,22 +621,24 @@ E Parser::ParseInterpolated(const Token& t) {
         LexRange(source_, hole.open + 1, hole.split, nullptr, scans_.get());
     if (tokens.size() == 1) {
       source_.fail("E0007", "an interpolation hole needs an expression",
-             {hole.open, hole.close + 1});
+                   {hole.open, hole.close + 1});
     }
     Parser inner(source_, tokens, nullptr);
     inner.depth_ = depth_;
     inner.scans_ = scans_;
     auto value = inner.ParseExpression();
     if (inner.Peek().kind != Token::kEnd) {
-      source_.fail("E0003",
-             "unexpected '" + inner.Peek().text + "' in an interpolation hole",
-             inner.Peek().span);
+      source_.fail(
+          "E0003",
+          "unexpected '" + inner.Peek().text + "' in an interpolation hole",
+          inner.Peek().span);
     }
     result = join(std::move(result), std::move(value));
     if (hole.split != hole.close) {
       // R5.9a: the raw `,alignment:format` text and its source range; a handler
       // target reads it (D614), any other use refuses it (D600).
-      result->link_name = source_.text.substr(hole.split, hole.close - hole.split);
+      result->link_name =
+          source_.text.substr(hole.split, hole.close - hole.split);
       result->field_indices = {hole.split, hole.close};
     }
     if (!segments[i + 1].empty()) {
@@ -638,7 +648,8 @@ E Parser::ParseInterpolated(const Token& t) {
   return result;
 }
 
-E Parser::ParseExpression(int lowest, bool named_initializer, bool statement_match) {
+E Parser::ParseExpression(int lowest, bool named_initializer,
+                          bool statement_match) {
   Guard guard(*this);
   E left;
   auto t = Take();
@@ -646,7 +657,7 @@ E Parser::ParseExpression(int lowest, bool named_initializer, bool statement_mat
     left = ParseClosureLiteral(t);
     if (lowest <= 13 && At("(")) {
       source_.fail("E0003", "parenthesize a closure literal before calling it",
-             Peek().span);
+                   Peek().span);
     }
     return left;
   }
@@ -655,19 +666,21 @@ E Parser::ParseExpression(int lowest, bool named_initializer, bool statement_mat
         "E0003", "expected expression", Peek().span,
         "an async closure is `async fn(x: i32): i32 => ...` (no `|x|` syntax)");
   }
-  if (t.text == "async" && (At("fn") || (At("gen") && position_ + 1 < tokens_.size() &&
-                                         tokens_[position_ + 1].text == "fn"))) {
+  if (t.text == "async" &&
+      (At("fn") || (At("gen") && position_ + 1 < tokens_.size() &&
+                    tokens_[position_ + 1].text == "fn"))) {
     left = ParseAsyncClosure(t);
     if (lowest <= 13 && At("(")) {
       source_.fail("E0003", "parenthesize a closure literal before calling it",
-             Peek().span);
+                   Peek().span);
     }
     return left;
   }
   if (t.text == "@" && !At("build")) {
-    source_.fail("E0122",
-           "target annotations attach to top-level imports and declarations",
-           t.span);
+    source_.fail(
+        "E0122",
+        "target annotations attach to top-level imports and declarations",
+        t.span);
   }
   if (t.text == "if") {
     left = ParseIfExpression(t);  // D1107
@@ -687,7 +700,7 @@ E Parser::ParseExpression(int lowest, bool named_initializer, bool statement_mat
       // body).
       const size_t outer_locals = local_names_.size();
       local_names_.insert(local_names_.end(), arm->bindings.begin(),
-                         arm->bindings.end());
+                          arm->bindings.end());
       if (Eat("if")) {  // L8 (D649) guard
         arm->guard = ParseExpression(1, false);
       }
@@ -781,21 +794,23 @@ E Parser::ParseExpression(int lowest, bool named_initializer, bool statement_mat
     left->args.push_back(ParseExpression(kPrefixOperand, named_initializer));
   } else if (t.text == "(") {
     if (At(")")) {
-      source_.fail("E0003", "empty tuple literal '()' does not exist", Peek().span);
+      source_.fail("E0003", "empty tuple literal '()' does not exist",
+                   Peek().span);
     }
     const auto check_named = [&] {
       if (Peek().kind == Token::kWord && position_ + 1 < tokens_.size() &&
           tokens_[position_ + 1].text == ":") {
-        FailNote("E0003", "tuple elements cannot be named", tokens_[position_ + 1].span,
-                  "use a struct for named fields");
+        FailNote("E0003", "tuple elements cannot be named",
+                 tokens_[position_ + 1].span, "use a struct for named fields");
       }
     };
     check_named();
     auto first = ParseExpression();
     if (Eat(",")) {
       if (At(")")) {
-        source_.fail("E0003", "tuples require at least 2 elements (no 1-tuples)",
-               Peek().span);
+        source_.fail("E0003",
+                     "tuples require at least 2 elements (no 1-tuples)",
+                     Peek().span);
       }
       Mark(t, SyntaxLayout::kList);
       left = make_expr();
@@ -882,8 +897,9 @@ E Parser::ParseExpression(int lowest, bool named_initializer, bool statement_mat
     } else if (t.text == "null") {
       left->kind = Expr::Null;
     } else if (t.text == "try") {
-      source_.fail("E0901", "expression feature '" + t.text + "' is not implemented",
-             t.span);
+      source_.fail("E0901",
+                   "expression feature '" + t.text + "' is not implemented",
+                   t.span);
     } else if (t.kind == Token::kWord) {
       ValidateIdentifier(t);
       left->kind = Expr::Name;
@@ -896,7 +912,7 @@ E Parser::ParseExpression(int lowest, bool named_initializer, bool statement_mat
       }
     } else if (t.text == "|" || t.text == "||") {
       FailNote("E0003", "expected expression", t.span,
-                "a closure is `fn(x: i32): i32 => x + 1` (no `|x|` syntax)");
+               "a closure is `fn(x: i32): i32 => x + 1` (no `|x|` syntax)");
     } else {
       source_.fail("E0003", "expected expression", t.span);
     }
@@ -911,8 +927,9 @@ E Parser::ParseExpression(int lowest, bool named_initializer, bool statement_mat
   }
   while (true) {
     if (At("::")) {
-      source_.fail("E0003", "'::' qualifies modules; use '.' for type/value members",
-             Peek().span);
+      source_.fail("E0003",
+                   "'::' qualifies modules; use '.' for type/value members",
+                   Peek().span);
     }
     if (named_initializer && At("{") && left->kind == Expr::Name &&
         lowest <= 13) {
@@ -988,7 +1005,7 @@ E Parser::ParseExpression(int lowest, bool named_initializer, bool statement_mat
       if (tok.kind == Token::kNumber) {
         if (!pure_digits(tok.text)) {
           source_.fail("E0003", "tuple element index must be a decimal integer",
-                 tok.span);
+                       tok.span);
         }
         auto member = make_expr();
         member->kind = Expr::Member;
@@ -1038,11 +1055,12 @@ E Parser::ParseExpression(int lowest, bool named_initializer, bool statement_mat
       // expression depth here, before any tree is built.
       ++left->tree_depth;
       if (left->tree_depth > limits_.expression) {
-        source_.fail("E0002",
-               "expression tree depth exceeds the compiler's stack-derived "
-               "limit of " +
-                   std::to_string(limits_.expression),
-               left->span);
+        source_.fail(
+            "E0002",
+            "expression tree depth exceeds the compiler's stack-derived "
+            "limit of " +
+                std::to_string(limits_.expression),
+            left->span);
       }
       // `S.m<T>(..)` / `value.m<T>(..)` (D468): a generic method's explicit
       // args. `Type<T>.m` keeps its args on the type.
@@ -1094,7 +1112,8 @@ E Parser::ParseExpression(int lowest, bool named_initializer, bool statement_mat
           }
           index->args.push_back(std::move(end));
         } else if (dots.text == "..=") {
-          source_.fail("E0003", "an inclusive range `..=` needs an end", dots.span);
+          source_.fail("E0003", "an inclusive range `..=` needs an end",
+                       dots.span);
         }
       }
       index->span = {index->args[0]->span.start, Need("]").span.end};
@@ -1107,12 +1126,14 @@ E Parser::ParseExpression(int lowest, bool named_initializer, bool statement_mat
       break;
     }
     auto op = Take();
-    auto right = ParseExpression(op.text == "??" ? p : p + 1, named_initializer);
+    auto right =
+        ParseExpression(op.text == "??" ? p : p + 1, named_initializer);
     bool comparison = p == 7 || p == 8;
     if (comparison && !left->parenthesized && left->kind == Expr::Binary &&
         (Precedence(left->text) == 7 || Precedence(left->text) == 8)) {
-      source_.fail("E0004", "chained comparisons require explicit boolean operations",
-             op.span);
+      source_.fail("E0004",
+                   "chained comparisons require explicit boolean operations",
+                   op.span);
     }
     auto binary = make_expr();
     binary->kind = Expr::Binary;
@@ -1133,13 +1154,15 @@ bool Parser::AsyncClosureFollows() const {
   if (position_ + 1 < tokens_.size() && tokens_[position_ + 1].text == "fn") {
     return true;
   }
-  return position_ + 2 < tokens_.size() && tokens_[position_ + 1].text == "gen" &&
+  return position_ + 2 < tokens_.size() &&
+         tokens_[position_ + 1].text == "gen" &&
          tokens_[position_ + 2].text == "fn";
 }
 
 [[noreturn]] void Parser::FailAsyncGenerator(Span span, const char* message) {
   diagnostic_rules::fail(
-      source_, diagnostic_rules::async_generator, span, message, "async-generator",
+      source_, diagnostic_rules::async_generator, span, message,
+      "async-generator",
       "Use `async fn` or implement `std::iter::Iterator` with `type Item = "
       "...;`.",
       "async gen", {{"syntax", span, "async generator syntax"}});
@@ -1153,11 +1176,11 @@ E Parser::ParseAsyncClosure(const Token& async_tok) {
   }
   const auto fn_kw = Take();
   return ParseClosureLiteral(fn_kw, /*async_closure=*/true,
-                         /*span_start=*/async_tok.span.start);
+                             /*span_start=*/async_tok.span.start);
 }
 
 E Parser::ParseClosureLiteral(const Token& t, bool async_closure,
-                          size_t span_start) {
+                              size_t span_start) {
   // R4d d4 (D751): `fn [move a, move b](..)` moves (copies, when copyable) each
   // named enclosing binding into the closure's env; only `move` entries exist
   // (spec 11).
@@ -1165,21 +1188,22 @@ E Parser::ParseClosureLiteral(const Token& t, bool async_closure,
   if (Eat("[")) {
     while (!At("]")) {
       if (!Eat("move")) {
-        source_.fail("E0003",
-               "a closure capture list holds only 'move name' entries (other "
-               "captures borrow implicitly)",
-               Peek().span);
+        source_.fail(
+            "E0003",
+            "a closure capture list holds only 'move name' entries (other "
+            "captures borrow implicitly)",
+            Peek().span);
       }
       const auto name = ParseIdentifier();
       if (std::ranges::find(local_names_, name.text) == local_names_.end()) {
         source_.fail("E0100",
-               "closure capture '" + name.text +
-                   "' names no enclosing parameter or local",
-               name.span);
+                     "closure capture '" + name.text +
+                         "' names no enclosing parameter or local",
+                     name.span);
       }
       if (std::ranges::find(moves, name.text) != moves.end()) {
         source_.fail("E0003", "closure captures '" + name.text + "' twice",
-               name.span);
+                     name.span);
       }
       moves.push_back(name.text);
       if (!Eat(",")) {
@@ -1190,7 +1214,7 @@ E Parser::ParseClosureLiteral(const Token& t, bool async_closure,
   }
   if (!At("(") && !At("<")) {
     source_.fail("E0003", "expected '(' after 'fn' in a closure literal",
-           Peek().span);
+                 Peek().span);
   }
   Function f;
   f.closure_moves = std::move(moves);
@@ -1221,13 +1245,14 @@ E Parser::ParseClosureLiteral(const Token& t, bool async_closure,
   const size_t first_token = position_;
   ParseSignature(f);
   if (!f.generics.empty()) {
-    source_.fail("E0003", "a closure cannot declare type parameters; use a named fn",
-           t.span);
+    source_.fail("E0003",
+                 "a closure cannot declare type parameters; use a named fn",
+                 t.span);
   }
   if (!f.parameters.empty() && f.parameters.back().params) {
     source_.fail("E0124",
-           "a closure cannot take a `params` parameter; use a named fn",
-           f.parameters.back().span);
+                 "a closure cannot take a `params` parameter; use a named fn",
+                 f.parameters.back().span);
   }
   type_parameter_names_ = std::move(saved_types);
   enclosing_generics_ = outer_generics;
@@ -1235,9 +1260,10 @@ E Parser::ParseClosureLiteral(const Token& t, bool async_closure,
     // A capture the parameter shadows would be silently dropped by the checker
     // scan.
     if (std::ranges::find(f.closure_moves, p.name) != f.closure_moves.end()) {
-      source_.fail("E0100",
-             "closure capture '" + p.name + "' is shadowed by a parameter",
-             p.span);
+      source_.fail(
+          "E0100",
+          "closure capture '" + p.name + "' is shadowed by a parameter",
+          p.span);
     }
     local_names_.push_back(p.name);
   }
@@ -1246,8 +1272,9 @@ E Parser::ParseClosureLiteral(const Token& t, bool async_closure,
   } else if (At("{")) {
     f.body = ParseBlock();
   } else {
-    source_.fail("E0003", "expected a closure body: '{ .. }' or '=> expression'",
-           Peek().span);
+    source_.fail("E0003",
+                 "expected a closure body: '{ .. }' or '=> expression'",
+                 Peek().span);
   }
   local_names_ = saved_locals;
   // d3 slice 7 (D755): a literal naming an enclosing type parameter (`fn(y: T):

@@ -36,7 +36,7 @@ static bool TypeScanReport() {
 }
 namespace {
 Module ParseImpl(Source& source, const std::vector<Token>& tokens,
-                  SyntaxLayout* layout, bool decl_only_bodies) {
+                 SyntaxLayout* layout, bool decl_only_bodies) {
   auto arena = std::make_shared<AstArena>();
   Module result;
   {
@@ -62,7 +62,7 @@ Module Parse(Source& source, const std::vector<Token>& tokens,
   return ParseImpl(source, tokens, layout, false);
 }
 Module ParseDeclOnly(Source& source, const std::vector<Token>& tokens,
-                       SyntaxLayout* layout) {
+                     SyntaxLayout* layout) {
   return ParseImpl(source, tokens, layout, true);
 }
 bool ParseLazyBody(Source& source, Function& f) {

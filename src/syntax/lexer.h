@@ -23,10 +23,8 @@ struct InterpolationHole {
 // expression [from, to) (a nested
 // `$"` token keeps only its opener as text: read it by span). Both fail like
 // the lexer.
-std::vector<InterpolationHole> InterpolationHoles(Source& source,
-                                                   size_t start);
-std::vector<Token> LexInterpolationHole(Source& source, size_t from,
-                                          size_t to);
+std::vector<InterpolationHole> InterpolationHoles(Source& source, size_t start);
+std::vector<Token> LexInterpolationHole(Source& source, size_t from, size_t to);
 
 }  // namespace crux
 

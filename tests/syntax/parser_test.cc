@@ -112,9 +112,8 @@ void CheckLazyBodies() {
                 source.warnings.empty(),
             "failed lazy parse rolls back");
     source.text[47] = 'x';
-    Require(
-        crux::ParseLazyBody(source, pending) && At(pending.lazy_body, 0, 0),
-        "lazy body materialization");
+    Require(crux::ParseLazyBody(source, pending) && At(pending.lazy_body, 0, 0),
+            "lazy body materialization");
   }
   CheckFunction(pending);
 }

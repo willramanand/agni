@@ -21,15 +21,15 @@ Module Parse(Source& source, const std::vector<Token>& tokens,
              SyntaxLayout* layout = nullptr);
 // Parse declarations and retain body spans for eligible free functions.
 Module ParseDeclOnly(Source& source, const std::vector<Token>& tokens,
-                       SyntaxLayout* layout = nullptr);
+                     SyntaxLayout* layout = nullptr);
 // HX1.4 (L627): makes a counting `a..=b` loop stop at `b` without stepping past
 // it (`b` = the type's max overflowed the step). `loop` = `for (; c <= e; c +=
 // 1)`; it becomes `for (; flag && c <= e; if (c < e) { c += 1; } else { flag =
 // false; })` and the `var flag = true;` binding to place before the loop is
 // returned.
 S InclusiveRangeStep(Stmt& loop, const std::function<E(Span)>& counter,
-                       const std::function<E(Span)>& end,
-                       const std::string& flag, Span head);
+                     const std::function<E(Span)>& end, const std::string& flag,
+                     Span head);
 
 // The tokens of `source` with each span of `skips` (sorted, disjoint, each a
 // `{..}`) replaced by one lazy_body_text token; nothing when a span is out of
@@ -37,7 +37,7 @@ S InclusiveRangeStep(Stmt& loop, const std::function<E(Span)>& counter,
 // literal across its start).
 inline constexpr std::string_view kLazyBodyText = "\x01{..}";
 std::optional<std::vector<Token>> LexSkipping(Source& source,
-                                               const std::vector<Span>& skips);
+                                              const std::vector<Span>& skips);
 // Parses `f.lazy_body` into `f.body` (and clears it). False, with `f` and the
 // source's diagnostics unchanged, unless the body parses alone, cleanly and
 // portably.

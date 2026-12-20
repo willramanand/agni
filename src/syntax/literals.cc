@@ -24,7 +24,7 @@ namespace crux {
 // (blank lines may be shorter), W is removed, the first and last newline are
 // not part of the value, CRLF reads as LF (D561).
 static std::string DecodeRaw(Source& source, const Token& token,
-                              const std::vector<RawHoleMark>* marks = nullptr) {
+                             const std::vector<RawHoleMark>* marks = nullptr) {
   const std::string_view text = token.text;
   const size_t quotes = text.find_first_not_of('"');
   // A text offset past a masked hole's marker stands `length - 1` source bytes
@@ -112,7 +112,7 @@ static std::string DecodeRaw(Source& source, const Token& token,
   return result;
 }
 std::string DecodeRawMasked(Source& source, const Token& token,
-                              const std::vector<RawHoleMark>& marks) {
+                            const std::vector<RawHoleMark>& marks) {
   return DecodeRaw(source, token, &marks);
 }
 std::string DecodeText(Source& source, const Token& token) {

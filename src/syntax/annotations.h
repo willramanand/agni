@@ -48,22 +48,22 @@ enum Target : unsigned {
 };
 
 enum class Argument {
-  kNone,                // `@layout::vec`
-  kTargetValue,         // `@target::os("windows")`: own E0120-E0122 path (D-C51)
-  kPowerOfTwo,          // `@layout::align(N)`
+  kNone,         // `@layout::vec`
+  kTargetValue,  // `@target::os("windows")`: own E0120-E0122 path (D-C51)
+  kPowerOfTwo,   // `@layout::align(N)`
   kOptionalPowerOfTwo,  // `@layout::packed` / `@layout::packed(N)`
-  kBitWidth,     // `@layout::bits(W)`, W >= 1 (upper bound = field width, H3.3a)
-  kChoice,       // `@layout::gpu("std140")`: one string of `choices`
-  kEmbedPath,    // `@build::embed("file")`: a package-relative path literal (L4)
-  kSymbol,       // `@link::name("sym")`: a C symbol text (R6a.8; checked E0603 /
-                // E0611)
+  kBitWidth,   // `@layout::bits(W)`, W >= 1 (upper bound = field width, H3.3a)
+  kChoice,     // `@layout::gpu("std140")`: one string of `choices`
+  kEmbedPath,  // `@build::embed("file")`: a package-relative path literal (L4)
+  kSymbol,     // `@link::name("sym")`: a C symbol text (R6a.8; checked E0603 /
+               // E0611)
   kFeatureList,  // `@codegen::target_feature("avx2", "fma")`: 1+ texts (H7.4,
-                // E0802)
+                 // E0802)
   kTargetList,   // `@meta::annotation("field", "struct")`: 1+ texts from
-                // `choices` (UA.1)
+                 // `choices` (UA.1)
   kTagList,      // `@test::tag("slow", "gpu")`: 1+ tag texts
   kDeprecated,   // `@deprecated`, `@deprecated("...")`, `@deprecated(since =
-                // "...", note = "...")`
+                 // "...", note = "...")`
 };
 
 struct Entry {
@@ -96,9 +96,9 @@ struct DeprecationInfo {
 };
 
 std::string FormatDeprecationMessage(std::string_view item_name,
-                                       const DeprecationInfo& info);
+                                     const DeprecationInfo& info);
 bool ParseLeadingDeprecation(std::string_view source_text, size_t start,
-                               size_t end, DeprecationInfo& out);
+                             size_t end, DeprecationInfo& out);
 
 }  // namespace crux::annotations
 

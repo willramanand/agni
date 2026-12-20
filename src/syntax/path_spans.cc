@@ -47,8 +47,7 @@ size_t SkipPathTrivia(const std::string& text, size_t at, size_t end) {
   return at;
 }
 
-std::vector<Span> PathSpans(const std::string& text, size_t start,
-                             size_t end) {
+std::vector<Span> PathSpans(const std::string& text, size_t start, size_t end) {
   std::vector<Span> result;
   end = std::min(end, text.size());
   auto at = SkipPathTrivia(text, start, end);
@@ -71,7 +70,7 @@ std::vector<Span> PathSpans(const std::string& text, size_t start,
   return result;
 }
 std::vector<Span> KeywordPath(const std::string& text, Span within,
-                               const std::string& keyword) {
+                              const std::string& keyword) {
   const auto keyword_at = IdentifierSpan(text, within, keyword);
   if (keyword_at.end == 0) {
     return {};
@@ -90,7 +89,7 @@ std::vector<Span> ModuleDeclarationPath(const std::string& text) {
   return PathSpans(text, keyword_at.end, text.size());
 }
 Span IdentifierSpan(const std::string& text, Span within,
-                     const std::string& name) {
+                    const std::string& name) {
   const auto end = std::min(within.end, text.size());
   auto at = within.start;
   while (at < end) {

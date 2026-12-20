@@ -112,7 +112,7 @@ static size_t ScanPlainText(Source& s, size_t start) {
 // at `,` / `:` at depth 0 (`::` never splits, D604), format text runs to the
 // closing `}` (C#).
 static InterpolationHole ScanHole(Source& s, size_t at, size_t nesting,
-                                   InterpolationScans* scans) {
+                                  InterpolationScans* scans) {
   const size_t n = s.text.size();
   InterpolationHole hole{at, std::string::npos, 0};
   size_t i = at + 1, depth = 0;
@@ -179,8 +179,8 @@ static InterpolationHole ScanHole(Source& s, size_t at, size_t nesting,
 // `holes` is set. Text segments: `{{` / `}}` = literal braces, a lone `}` =
 // E0007; escapes only in `$"..."`.
 static size_t ScanInterpolatedBody(Source& s, size_t start,
-                                     std::vector<InterpolationHole>* holes,
-                                     size_t depth, InterpolationScans* scans) {
+                                   std::vector<InterpolationHole>* holes,
+                                   size_t depth, InterpolationScans* scans) {
   // Holes nest literals (`$"{$"{...}"}"`): the scan recurses per level and the
   // parser re-scans each level, so the shared stack-derived nesting limit
   // bounds both (E0002).
@@ -256,8 +256,8 @@ static size_t ScanInterpolatedBody(Source& s, size_t start,
   }
 }
 size_t ScanInterpolated(Source& s, size_t start,
-                         std::vector<InterpolationHole>* holes, size_t depth,
-                         InterpolationScans* scans) {
+                        std::vector<InterpolationHole>* holes, size_t depth,
+                        InterpolationScans* scans) {
   if (!scans) {
     return ScanInterpolatedBody(s, start, holes, depth, nullptr);
   }
@@ -276,8 +276,8 @@ size_t ScanInterpolated(Source& s, size_t start,
   return end;
 }
 std::vector<Token> LexRange(Source& s, size_t i, size_t n,
-                             std::vector<Trivia>* trivia,
-                             InterpolationScans* scans) {
+                            std::vector<Trivia>* trivia,
+                            InterpolationScans* scans) {
   std::vector<Token> out;
   while (i < n) {
     char c = s.text[i];
@@ -341,8 +341,7 @@ std::vector<Token> LexRange(Source& s, size_t i, size_t n,
             {start, i + 4});
       }
       i = ScanPlainText(s, start + 1);
-      DecodeCText(s,
-                    Token{s.text.substr(start, i - start), {start, i}, kind});
+      DecodeCText(s, Token{s.text.substr(start, i - start), {start, i}, kind});
     } else if (c == 'b' && i + 1 < n && s.text[i + 1] == '"') {
       // R6a.9g (D-C280): `b"..."` byte string, a static `Slice<u8>`; no raw
       // form (D-C282).
@@ -354,8 +353,8 @@ std::vector<Token> LexRange(Source& s, size_t i, size_t n,
                {start, i + 4});
       }
       i = ScanPlainText(s, start + 1);
-      DecodeByteText(
-          s, Token{s.text.substr(start, i - start), {start, i}, kind});
+      DecodeByteText(s,
+                     Token{s.text.substr(start, i - start), {start, i}, kind});
     } else if (c == '\'' || (c == 'b' && s.text.compare(i, 2, "b'") == 0)) {
       kind = Token::kChar;
       ScanCharLiteral(s, i);
@@ -456,7 +455,7 @@ std::vector<Token> Lex(Source& s, std::vector<Trivia>* trivia) {
   return LexRange(s, i, s.text.size(), trivia);
 }
 std::optional<std::vector<Token>> LexSkipping(Source& s,
-                                               const std::vector<Span>& skips) {
+                                              const std::vector<Span>& skips) {
   size_t i = s.text.starts_with("\xef\xbb\xbf") ? 3 : 0;
   std::vector<Token> out;
   for (const auto& skip : skips) {

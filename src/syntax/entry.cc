@@ -211,7 +211,8 @@ void FinishModule(Module& m, const std::vector<Token>& tokens,
   // collections).
   if (m.name != "std.ffi.cstr" &&
       (c_text_literals || std::ranges::any_of(tokens, [](const Token& t) {
-         return t.kind == Token::kWord && (t.text == "CStr" || t.text == "WStr");
+         return t.kind == Token::kWord &&
+                (t.text == "CStr" || t.text == "WStr");
        }))) {
     m.imports.push_back({"std.ffi.cstr", "$ctext", {}, {}, false});
   }

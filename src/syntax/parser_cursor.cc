@@ -48,9 +48,11 @@ const std::vector<std::string>* Parser::OwnerParams(const std::string& owner) {
           angle_depth -= 2;
         } else if (angle_depth == 1 && t == ",") {
           expect = true;
-        } else if (angle_depth == 1 && expect && tokens_[j].kind == Token::kWord &&
+        } else if (angle_depth == 1 && expect &&
+                   tokens_[j].kind == Token::kWord &&
                    !((t == "linear" || t == "ref" || t == "const") &&
-                     j + 1 < tokens_.size() && tokens_[j + 1].kind == Token::kWord)) {
+                     j + 1 < tokens_.size() &&
+                     tokens_[j + 1].kind == Token::kWord)) {
           generic_names.push_back(t);
           expect = false;
         }
@@ -62,7 +64,8 @@ const std::vector<std::string>* Parser::OwnerParams(const std::string& owner) {
 }
 
 void Parser::DropEmbeds(size_t origin) {
-  const size_t from = origin < tokens_.size() ? tokens_[origin].span.start : SIZE_MAX;
+  const size_t from =
+      origin < tokens_.size() ? tokens_[origin].span.start : SIZE_MAX;
   while (!embeds_.empty() && embeds_.back().start >= from) {
     embeds_.pop_back();
   }
@@ -79,21 +82,24 @@ E Parser::ParseEmbedding(const Token& at_sign) {
   auto name = ParseIdentifier();
   if (name.text != "embed" && name.text != "embed_text" &&
       name.text != "embed_dir") {
-    source_.fail("E0801",
-           "unknown built-in '@build::" + name.text +
-               "' in an expression (only @build::embed / @build::embed_text / "
-               "@build::embed_dir)",
-           {at_sign.span.start, name.span.end});
+    source_.fail(
+        "E0801",
+        "unknown built-in '@build::" + name.text +
+            "' in an expression (only @build::embed / @build::embed_text / "
+            "@build::embed_dir)",
+        {at_sign.span.start, name.span.end});
   }
   const std::string spelled = "@build::" + name.text;
   Mark(Need("("), SyntaxLayout::kTight);
   if (Peek().kind != Token::kText || Peek().text.front() == '$') {
-    source_.fail("E0802", spelled + " takes one string literal path", Peek().span);
+    source_.fail("E0802", spelled + " takes one string literal path",
+                 Peek().span);
   }
   auto path = Take();
   if (At(",")) {
-    source_.fail("E0901", spelled + " does not support options such as `align = N`",
-           Peek().span);
+    source_.fail("E0901",
+                 spelled + " does not support options such as `align = N`",
+                 Peek().span);
   }
   Need(")");
   auto e = make_expr();
@@ -281,8 +287,8 @@ bool Parser::RawAddressFollows() const {
   static const std::set<std::string, std::less<>> kOperandKeywords = {
       "mut", "true", "false", "null", "move", "new", "match", "try", "await"};
   const auto& next = tokens_[position_ + 1];
-  return (next.kind == Token::kWord && (!ReservedWord(next.text) ||
-                                       kOperandKeywords.contains(next.text))) ||
+  return (next.kind == Token::kWord &&
+          (!ReservedWord(next.text) || kOperandKeywords.contains(next.text))) ||
          next.kind == Token::kNumber || next.kind == Token::kChar ||
          next.kind == Token::kText || next.text == "*" ||
          // H2.2c (D661): `&raw (*p).f` is a raw address; a call of a fn named
@@ -293,9 +299,9 @@ bool Parser::RawAddressFollows() const {
 bool Parser::ParseVisibility(std::optional<Span>* std_only, bool* package) {
   if (At("public") && position_ + 1 < tokens_.size()) {
     const auto& nxt = tokens_[position_ + 1].text;
-    const bool field_decl = package && !std_only &&
-                            tokens_[position_ + 1].kind == Token::kWord &&
-                            position_ + 2 < tokens_.size() && tokens_[position_ + 2].text == ":";
+    const bool field_decl =
+        package && !std_only && tokens_[position_ + 1].kind == Token::kWord &&
+        position_ + 2 < tokens_.size() && tokens_[position_ + 2].text == ":";
     if (field_decl || nxt == "fn" || nxt == "struct" || nxt == "enum" ||
         nxt == "const" || nxt == "type" || nxt == "static" ||
         nxt == "interface" || nxt == "distinct" || nxt == "inline" ||
@@ -316,11 +322,13 @@ bool Parser::ParseVisibility(std::optional<Span>* std_only, bool* package) {
   }
   // D1106: `pub(pkg)` = public to the modules of the defining package (items,
   // methods, fields).
-  if (At("(") && position_ + 2 < tokens_.size() && tokens_[position_ + 1].text == "pkg" &&
+  if (At("(") && position_ + 2 < tokens_.size() &&
+      tokens_[position_ + 1].text == "pkg" &&
       tokens_[position_ + 2].text == ")") {
     if (!package) {
-      source_.fail("E0003", "pub(pkg) applies to declarations and struct fields only",
-             start);
+      source_.fail("E0003",
+                   "pub(pkg) applies to declarations and struct fields only",
+                   start);
     }
     Mark(Take(), SyntaxLayout::kTight);
     Take();
@@ -334,7 +342,8 @@ bool Parser::ParseVisibility(std::optional<Span>* std_only, bool* package) {
     return true;
   }
   // L7.12: `pub(std)` has been consolidated into `pub(pkg)`.
-  if (At("(") && position_ + 2 < tokens_.size() && tokens_[position_ + 1].text == "std" &&
+  if (At("(") && position_ + 2 < tokens_.size() &&
+      tokens_[position_ + 1].text == "std" &&
       tokens_[position_ + 2].text == ")") {
     const auto end = tokens_[position_ + 2].span.end;
     auto d = diagnostic_rules::error(
@@ -438,8 +447,8 @@ size_t Parser::PathEnd(size_t k) const {
   }
   std::vector<size_t> chain;
   size_t j = k;
-  while (path_ends_[j] == 0 && j + 2 < tokens_.size() && tokens_[j + 1].text == "::" &&
-         StatementWord(j + 2)) {
+  while (path_ends_[j] == 0 && j + 2 < tokens_.size() &&
+         tokens_[j + 1].text == "::" && StatementWord(j + 2)) {
     chain.push_back(j);
     ++statement_scanned_;
     j += 2;
@@ -533,7 +542,7 @@ Parser::AngleClose Parser::AngleGroup(size_t q0) const {
 Parser::Recovery Parser::Recover(size_t origin, RecoverySite site) {
   DropEmbeds(origin);
   builtins_.clear();  // H3.1a: a failed declaration's stack is not "unattached"
-                     // (E0801)
+                      // (E0801)
   user_annotations_.clear();
   if (!CanRecover()) {
     return Recovery::kPropagate;
@@ -583,7 +592,8 @@ const char* Parser::ForeignTokenNote(const std::string& x) const {
            "(no postfix "
            "`?`)";
   }
-  if (found == "!" && position_ > 0 && tokens_[position_ - 1].kind == Token::kWord &&
+  if (found == "!" && position_ > 0 &&
+      tokens_[position_ - 1].kind == Token::kWord &&
       position_ + 1 < tokens_.size() && tokens_[position_ + 1].text == "(") {
     return "Agni has no macros (`name!(..)`); call a function";
   }
@@ -629,12 +639,12 @@ S Parser::ParseLazyBody(const Function& f) {
   // The file parse recorded this body as portable when it left each flag alone
   // or found it already set by an earlier fn; this parser starts with every
   // flag false, so seed them.
-  range_value_used_ = inclusive_range_used_ = text_literals_ = c_text_literals_ =
-      layout_query_used_ = true;
+  range_value_used_ = inclusive_range_used_ = text_literals_ =
+      c_text_literals_ = layout_query_used_ = true;
   const auto mark = SaveBodyMark();
   auto body = ParseBlock();
-  const bool ok = f.body_portable ? BodyUnchanged(mark)
-                                  : BodyModuleSideEffectsClear(mark);
+  const bool ok =
+      f.body_portable ? BodyUnchanged(mark) : BodyModuleSideEffectsClear(mark);
   if (Peek().kind != Token::kEnd || !ok) {
     return nullptr;
   }

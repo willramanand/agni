@@ -14,19 +14,21 @@ struct BuildConfig;
 struct TargetDescription;
 struct TargetPredicate;
 bool EvaluateTarget(const TargetPredicate& condition, const BuildConfig& build);
-bool EvaluateTarget(const std::vector<TargetPredicate>& conditions, const BuildConfig& build);
-// `any(os("linux"), build::feature("x"))`: a condition as written inside a combinator.
+bool EvaluateTarget(const std::vector<TargetPredicate>& conditions,
+                    const BuildConfig& build);
+// `any(os("linux"), build::feature("x"))`: a condition as written inside a
+// combinator.
 std::string TargetConditionText(const TargetPredicate& condition);
 // `@target::os("linux")` / `@build::feature("x")`: one stacked annotation.
 std::string TargetAnnotationText(const TargetPredicate& condition);
 
 void SelectTarget(Source& source, Module& module, const BuildConfig& build,
-                   std::vector<Span>& inactive_spans);
+                  std::vector<Span>& inactive_spans);
 // The default configuration of `target`: profile `dev`, no features, names
 // unchecked.
 void SelectTarget(Source& source, Module& module,
-                   const TargetDescription& target,
-                   std::vector<Span>& inactive_spans);
+                  const TargetDescription& target,
+                  std::vector<Span>& inactive_spans);
 
 }  // namespace crux
 

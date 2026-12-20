@@ -32,7 +32,7 @@ struct RawHoleMark {
   size_t at, length;
 };
 std::string DecodeRawMasked(Source& source, const Token& token,
-                              const std::vector<RawHoleMark>& marks);
+                            const std::vector<RawHoleMark>& marks);
 
 }  // namespace crux
 

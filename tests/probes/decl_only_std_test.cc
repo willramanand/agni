@@ -169,8 +169,7 @@ drop fn Foo(self: &mut Foo) {}
     check_or_die(f_inc && f_inc->lazy_body.end != 0, "Foo.inc must skip");
 
     AstArenaScope scope(m.arena.get());
-    check_or_die(ParseLazyBody(s, *f_inc),
-                 "Foo.inc lazy reparse must succeed");
+    check_or_die(ParseLazyBody(s, *f_inc), "Foo.inc lazy reparse must succeed");
   }
 
   // 3. Full vs decl_only closure on std::uuid::Uuid: exact module/import

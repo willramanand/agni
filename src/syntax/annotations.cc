@@ -51,8 +51,8 @@ constexpr std::array<std::string_view, 2> kScopeRoles = {"entry", "spawn"};
 constexpr unsigned kRecord = kStruct | kCStruct | kCUnion;
 constexpr unsigned kDeprecatedTargets =
     kFunction | kCFunction | kStruct | kCStruct | kCUnion | kDistinct | kEnum |
-    kVariant | kInterface | kTypeAlias | kConstant | kStatic | kField | kGpuField |
-    kCField;
+    kVariant | kInterface | kTypeAlias | kConstant | kStatic | kField |
+    kGpuField | kCField;
 // Attachment table (history.md#layout-control, D-C52 [L]).
 // Layout rows not effective yet (D695) on a target are refused (E0901): align
 // is effective on struct since H3.1b, field + c struct since H3.1b2 (c union
@@ -205,8 +205,9 @@ constexpr auto kTable = std::to_array<Entry>({
      {},
      "expressions",
      kExpression},
-    {"runtime", "lang_item", kStruct | kCStruct | kEnum | kInterface | kFunction,
-     Argument::kChoice, kLangItems,
+    {"runtime", "lang_item",
+     kStruct | kCStruct | kEnum | kInterface | kFunction, Argument::kChoice,
+     kLangItems,
      "struct, c struct, enum, interface and fn declarations in shipped std",
      kStruct | kCStruct | kEnum | kInterface | kFunction},
     // SA.6 slice 3 (D-C296): a bodiless shipped-std `fn` whose semantics the
@@ -268,8 +269,9 @@ constexpr auto kTable = std::to_array<Entry>({
      "struct declarations", kStruct},
     // UA.6 (spec 13, D-GX.85): opts a struct into exposing non-pub fields to
     // external `meta::fields<T>()`.
-    {"meta", "fields", kStruct | kCStruct, Argument::kChoice, kMetaFieldsChoices,
-     "struct and c struct declarations", kStruct | kCStruct},
+    {"meta", "fields", kStruct | kCStruct, Argument::kChoice,
+     kMetaFieldsChoices, "struct and c struct declarations",
+     kStruct | kCStruct},
     // Test filtering and concurrency metadata on `test "..."` declarations.
     {"test", "tag", kTest, Argument::kTagList, {}, "test declarations", kTest},
     {"test", "serial", kTest, Argument::kNone, {}, "test declarations", kTest},
@@ -370,7 +372,7 @@ std::string CapabilitiesJson() {
 }
 
 std::string FormatDeprecationMessage(std::string_view item_name,
-                                       const DeprecationInfo& info) {
+                                     const DeprecationInfo& info) {
   std::string msg = "'";
   msg += item_name;
   msg += "' is deprecated";
@@ -425,7 +427,7 @@ void SkipWsComments(std::string_view text, size_t& pos, size_t end) {
 }
 
 bool ParseStringLit(std::string_view text, size_t& pos, size_t end,
-                      std::string& out) {
+                    std::string& out) {
   if (pos >= end || text[pos] != '"') {
     return false;
   }
@@ -469,7 +471,7 @@ bool ParseStringLit(std::string_view text, size_t& pos, size_t end,
 }
 
 void SkipBalanced(std::string_view text, size_t& pos, size_t end, char open_ch,
-                   char close_ch) {
+                  char close_ch) {
   if (pos >= end || text[pos] != open_ch) {
     return;
   }
@@ -503,7 +505,7 @@ void SkipBalanced(std::string_view text, size_t& pos, size_t end, char open_ch,
 }  // namespace
 
 bool ParseLeadingDeprecation(std::string_view source_text, size_t start,
-                               size_t end, DeprecationInfo& out) {
+                             size_t end, DeprecationInfo& out) {
   end = std::min(end, source_text.size());
   if (start >= end) {
     return false;

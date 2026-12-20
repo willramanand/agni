@@ -29,8 +29,10 @@ bool Parser::ForInPatternFollows() const {
   if (position_ >= tokens_.size()) {
     return false;
   }
-  if (tokens_[position_].kind == Token::kWord && position_ + 1 < tokens_.size() &&
-      (tokens_[position_ + 1].text == "in" || tokens_[position_ + 1].text == ",")) {
+  if (tokens_[position_].kind == Token::kWord &&
+      position_ + 1 < tokens_.size() &&
+      (tokens_[position_ + 1].text == "in" ||
+       tokens_[position_ + 1].text == ",")) {
     return true;
   }
   if (tokens_[position_].text != "(" && tokens_[position_].text != "{" &&
@@ -84,7 +86,7 @@ S Parser::ParseRangeFor(S loop) {
     const auto name = ParseIdentifier();
     if (At(",")) {
       FailNote("E0003", "a `for` binds one pattern", Peek().span,
-                "index and element: `for ((i, x) in xs.enumerate())`");
+               "index and element: `for ((i, x) in xs.enumerate())`");
     }
     pattern.kind = BindingPattern::Kind::kName;
     pattern.name = name.text;
@@ -234,8 +236,8 @@ S Parser::ParseRangeFor(S loop) {
         HiddenBinding(hidden, false, std::move(elem_init), pattern.span);
     head_bind->destructure = BuildDestructureInfo(pattern, true);
     body->statements.push_back(std::move(head_bind));
-    SplicePatternElements(hidden, pattern, pattern.span, true,
-                            body->statements, false);
+    SplicePatternElements(hidden, pattern, pattern.span, true, body->statements,
+                          false);
   }
   body->statements.push_back(std::move(user));
   loop->body = std::move(body);
@@ -306,7 +308,7 @@ S Parser::ParseIfLetPattern(S st) {
   match->args.push_back(ParseExpression(1, false));
   const size_t outer_locals = local_names_.size();
   local_names_.insert(local_names_.end(), arm->bindings.begin(),
-                     arm->bindings.end());
+                      arm->bindings.end());
   arm->body = ParseBlock();  // R8 carry: pattern bindings are capturable locals
   local_names_.resize(outer_locals);
   arm->span.end = tokens_[position_ - 1].span.end;
@@ -354,7 +356,8 @@ void Parser::ParseIfArm(MatchArm& arm) {
       const bool nested_if = At("if") && position_ + 1 < tokens_.size() &&
                              tokens_[position_ + 1].text != "(" &&
                              tokens_[position_ + 1].text != "let";
-      b->statements.push_back(nested_if ? ParseSimpleStatement() : ParseStatement());
+      b->statements.push_back(nested_if ? ParseSimpleStatement()
+                                        : ParseStatement());
       tail_allowed_ = false;
       for (auto& part : spliced_) {
         b->statements.push_back(std::move(part));
@@ -443,10 +446,12 @@ bool Parser::DestructureFollows() const {
   if (!(At("let") || At("var")) || position_ + 1 >= tokens_.size()) {
     return false;
   }
-  if (tokens_[position_ + 1].text == "(" || tokens_[position_ + 1].text == "{") {
+  if (tokens_[position_ + 1].text == "(" ||
+      tokens_[position_ + 1].text == "{") {
     return true;
   }
-  if (position_ + 2 >= tokens_.size() || tokens_[position_ + 1].kind != Token::kWord) {
+  if (position_ + 2 >= tokens_.size() ||
+      tokens_[position_ + 1].kind != Token::kWord) {
     return false;
   }
   const auto& next = tokens_[position_ + 2].text;
@@ -462,14 +467,15 @@ Parser::BindingPattern Parser::ParseBindingPattern(bool default_mut) {
     Mark(opening, SyntaxLayout::kList);
     if (At(")")) {
       source_.fail("E0003", "a tuple pattern needs at least 2 elements",
-             Span{opening.span.start, Peek().span.end});
+                   Span{opening.span.start, Peek().span.end});
     }
     while (!At(")")) {
       if (Eat("..")) {
         result.rest = true;
         if (Eat(",") && !At(")")) {
-          source_.fail("E0003", "'..' must be the last element of a tuple pattern",
-                 Peek().span);
+          source_.fail("E0003",
+                       "'..' must be the last element of a tuple pattern",
+                       Peek().span);
         }
         break;
       }
@@ -486,9 +492,9 @@ Parser::BindingPattern Parser::ParseBindingPattern(bool default_mut) {
     const auto closing = Need(")");
     result.span = {opening.span.start, closing.span.end};
     if (result.arity == 0) {
-      FailNote(
-          "E0003", "use `discard expr;` instead of an empty tuple pattern",
-          result.span, "write `discard expr;` to explicitly discard a value");
+      FailNote("E0003", "use `discard expr;` instead of an empty tuple pattern",
+               result.span,
+               "write `discard expr;` to explicitly discard a value");
     }
     if (result.arity == 1 && !result.rest) {
       source_.fail(
@@ -511,7 +517,7 @@ Parser::BindingPattern Parser::ParseBindingPattern(bool default_mut) {
       result.rest = true;
       if (Eat(",") && !At("}")) {
         source_.fail("E0003", "'..' must be the last item in a struct pattern",
-               Peek().span);
+                     Peek().span);
       }
       break;
     }
@@ -520,7 +526,7 @@ Parser::BindingPattern Parser::ParseBindingPattern(bool default_mut) {
     if (Eat(":")) {
       if (saw_var) {
         source_.fail("E0003", "put `var` on the bound variable name after ':'",
-               field.span);
+                     field.span);
       }
       auto sub = ParseBindingElement(default_mut);
       result.fields.push_back(BindingPattern::Field{
@@ -555,11 +561,12 @@ Parser::BindingPattern Parser::ParseBindingElement(bool default_mut) {
     return el;
   }
   if (At(".") || ResultPatternFollows()) {
-    source_.fail("E0003",
-           "a variant pattern can fail to match: destructure it with `match` "
-           "or `if let`, "
-           "not `let` / `for`",
-           Peek().span);
+    source_.fail(
+        "E0003",
+        "a variant pattern can fail to match: destructure it with `match` "
+        "or `if let`, "
+        "not `let` / `for`",
+        Peek().span);
   }
   const Span start = Peek().span;
   const bool mut = Eat("var") || default_mut;
@@ -580,7 +587,7 @@ Parser::BindingPattern Parser::ParseBindingElement(bool default_mut) {
 }
 
 void Parser::CollectBindingNames(const BindingPattern& bp,
-                                   std::vector<std::string>& out) {
+                                 std::vector<std::string>& out) {
   if (bp.kind == BindingPattern::Kind::kName) {
     out.push_back(bp.name);
     return;
@@ -624,9 +631,9 @@ std::shared_ptr<Stmt::Destructure> Parser::BuildDestructureInfo(
 }
 
 void Parser::SplicePatternElements(const std::string& hidden,
-                                     const BindingPattern& bp, Span end_span,
-                                     bool allow_ref, std::vector<S>& out,
-                                     bool record_locals) {
+                                   const BindingPattern& bp, Span end_span,
+                                   bool allow_ref, std::vector<S>& out,
+                                   bool record_locals) {
   for (const auto& f : bp.fields) {
     if (!f.sub || f.sub->kind == BindingPattern::Kind::kWildcard) {
       continue;
@@ -636,8 +643,8 @@ void Parser::SplicePatternElements(const std::string& hidden,
     auto moved = Synthetic(Expr::Move, "move", f.span);
     moved->args.push_back(std::move(member));
     if (f.sub->kind == BindingPattern::Kind::kName) {
-      auto binding = HiddenBinding(f.sub->name, f.sub->mut, std::move(moved),
-                                    f.sub->span);
+      auto binding =
+          HiddenBinding(f.sub->name, f.sub->mut, std::move(moved), f.sub->span);
       binding->destructure_part = true;
       if (record_locals) {
         local_names_.push_back(f.sub->name);
@@ -650,7 +657,7 @@ void Parser::SplicePatternElements(const std::string& hidden,
       sub->destructure = BuildDestructureInfo(*f.sub, allow_ref);
       out.push_back(std::move(sub));
       SplicePatternElements(sub_hidden, *f.sub, f.span, allow_ref, out,
-                              record_locals);
+                            record_locals);
     }
   }
   auto end = make_stmt();
@@ -673,7 +680,7 @@ S Parser::ParseDestructure(bool semicolon) {
   auto value = ValueExpr();
   if (!semicolon) {
     source_.fail("E0003", "a destructuring `let` is a statement of its own",
-           keyword.span);
+                 keyword.span);
   }
   Need(";");
   const Span span{keyword.span.start, tokens_[position_ - 1].span.end};
@@ -693,16 +700,18 @@ S Parser::ParseSimpleStatement(bool semicolon) {
   st->span.start = Peek().span.start;
   bool is_async_let = false;
   if (At("async") && position_ + 1 < tokens_.size() &&
-      (tokens_[position_ + 1].text == "let" || tokens_[position_ + 1].text == "var")) {
+      (tokens_[position_ + 1].text == "let" ||
+       tokens_[position_ + 1].text == "var")) {
     const Span async_span = Peek().span;
     Take();  // `async`
     if (!semicolon) {
       source_.fail("E0003", "`async let` is only allowed as a block statement",
-             async_span);
+                   async_span);
     }
     if (At("var")) {
-      source_.fail("E0003", "`async let` bindings are immutable; use `async let`",
-             Peek().span);
+      source_.fail("E0003",
+                   "`async let` bindings are immutable; use `async let`",
+                   Peek().span);
     }
     is_async_let = true;
   }
@@ -712,7 +721,7 @@ S Parser::ParseSimpleStatement(bool semicolon) {
     st->mutable_binding = Take().text == "var";
     if (At("_")) {
       FailNote("E0003", "'let _ = ...' is not valid; use 'discard ...;'",
-                Peek().span, "to ignore a value, write `discard expr;`");
+               Peek().span, "to ignore a value, write `discard expr;`");
     }
     st->name = ParseIdentifier().text;
     local_names_.push_back(st->name);
@@ -720,9 +729,10 @@ S Parser::ParseSimpleStatement(bool semicolon) {
       st->annotation = ParseType();
     }
     if (At(";")) {
-      source_.fail("E0901",
-             "uninitialized locals are not supported; initialize this binding",
-             Peek().span);
+      source_.fail(
+          "E0901",
+          "uninitialized locals are not supported; initialize this binding",
+          Peek().span);
     }
     Need("=");
     st->expr = ValueExpr();
@@ -737,14 +747,14 @@ S Parser::ParseSimpleStatement(bool semicolon) {
       st->op = Take().text;
       if (st->expr->kind == Expr::Initializer && st->expr->text == "$tuple") {
         FailNote("E0106", "destructuring assignment is not supported",
-                  st->expr->span,
-                  "use `swap(&mut a, &mut b)` or separate assignments");
+                 st->expr->span,
+                 "use `swap(&mut a, &mut b)` or separate assignments");
       }
       if (st->expr->kind != Expr::Name && st->expr->kind != Expr::Member &&
           st->expr->kind != Expr::Dereference &&
           st->expr->kind != Expr::Index) {
         source_.fail("E0106", "assignment requires an addressable place",
-               st->expr->span);
+                     st->expr->span);
       }
       st->place = std::move(st->expr);
       st->expr = ValueExpr();
@@ -766,13 +776,15 @@ S Parser::ParseSimpleStatement(bool semicolon) {
 }
 
 bool Parser::AtCondition() const {
-  if (!At("@") || position_ + 2 >= tokens_.size() || tokens_[position_ + 2].text != "::") {
+  if (!At("@") || position_ + 2 >= tokens_.size() ||
+      tokens_[position_ + 2].text != "::") {
     return false;
   }
   const auto& space = tokens_[position_ + 1].text;
   return space == "target" ||
          (space == "build" && position_ + 3 < tokens_.size() &&
-          (tokens_[position_ + 3].text == "feature" || tokens_[position_ + 3].text == "profile" ||
+          (tokens_[position_ + 3].text == "feature" ||
+           tokens_[position_ + 3].text == "profile" ||
            tokens_[position_ + 3].text == "test"));
 }
 
@@ -783,7 +795,7 @@ std::vector<TargetPredicate> Parser::GatedPart(const char* what) {
     builtins_.clear();
     user_annotations_.clear();
     source_.fail("E0122", std::string("a ") + what + " takes conditions only",
-           Span{start, Peek().span.start});
+                 Span{start, Peek().span.start});
   }
   return conditions;
 }
@@ -799,10 +811,11 @@ S Parser::ParseStatement() {
     const size_t start = Peek().span.start;
     auto conditions = ParseTargetAnnotations();
     if (!builtins_.empty() || !user_annotations_.empty() || !At("{")) {
-      source_.fail("E0122",
-             "conditions inside a function attach to block statements only: "
-             "`@target::os(\"windows\") { .. }`",
-             At("{") ? Span{start, Peek().span.start} : Peek().span);
+      source_.fail(
+          "E0122",
+          "conditions inside a function attach to block statements only: "
+          "`@target::os(\"windows\") { .. }`",
+          At("{") ? Span{start, Peek().span.start} : Peek().span);
     }
     auto inner = ParseBlock();
     inner->span.start = start;
@@ -810,7 +823,8 @@ S Parser::ParseStatement() {
         {std::move(conditions), inner.get(), nullptr, nullptr, start});
     return inner;
   }
-  if (At("unsafe") && position_ + 1 < tokens_.size() && tokens_[position_ + 1].text == "{") {
+  if (At("unsafe") && position_ + 1 < tokens_.size() &&
+      tokens_[position_ + 1].text == "{") {
     const auto start = Take().span.start;
     auto inner = ParseBlock();
     inner->unsafe_block = true;
@@ -827,9 +841,10 @@ S Parser::ParseStatement() {
     const auto label = Take();
     Take();
     if (!At("while") && !At("for") &&
-        !(At("const") && position_ + 1 < tokens_.size() && tokens_[position_ + 1].text == "for")) {
+        !(At("const") && position_ + 1 < tokens_.size() &&
+          tokens_[position_ + 1].text == "for")) {
       source_.fail("E0913", "a label must precede a 'while' or 'for' loop",
-             label.span);
+                   label.span);
     }
     st->label = label.text;
   }
@@ -894,7 +909,8 @@ S Parser::ParseStatement() {
     }
     Need(")");
     st->body = ParseBlock();
-  } else if (At("const") && position_ + 1 < tokens_.size() && tokens_[position_ + 1].text == "for") {
+  } else if (At("const") && position_ + 1 < tokens_.size() &&
+             tokens_[position_ + 1].text == "for") {
     Take();  // const
     Take();  // for
     st->kind = Stmt::ConstFor;
@@ -903,12 +919,13 @@ S Parser::ParseStatement() {
       info->bounds = ParseGenericParams();
       for (const auto& p : info->bounds) {
         if (p.const_type) {
-          source_.fail("E0003", "`const` parameters are not allowed on `const for`",
-                 p.span);
+          source_.fail("E0003",
+                       "`const` parameters are not allowed on `const for`",
+                       p.span);
         }
         if (p.default_type) {
           source_.fail("E0003", "type defaults are not allowed on `const for`",
-                 p.span);
+                       p.span);
         }
       }
     }
@@ -946,12 +963,13 @@ S Parser::ParseStatement() {
   } else if (At("consume") && position_ + 1 < tokens_.size() &&
              tokens_[position_ + 1].kind == Token::kWord &&
              (tokens_[position_ + 1].text == "self" ||
-              (position_ + 2 < tokens_.size() && tokens_[position_ + 2].text == ";"))) {
+              (position_ + 2 < tokens_.size() &&
+               tokens_[position_ + 2].text == ";"))) {
     Take();
     const Token target = ParseIdentifier();
     if (target.text != "self") {
       source_.fail("E0003", "'consume' only ends 'self': write 'consume self;'",
-             target.span);
+                   target.span);
     }
     auto name = make_expr();
     name->kind = Expr::Name;
@@ -979,14 +997,17 @@ S Parser::ParseStatement() {
     } catch (const Stop&) {
       const bool post_yield_syntax_error =
           mark.pos + 1 < tokens_.size() &&
-          (tokens_[mark.pos + 1].text == ";" || tokens_[mark.pos + 1].text == "." ||
-           tokens_[mark.pos + 1].text == "::" || tokens_[mark.pos + 1].text == "(" ||
+          (tokens_[mark.pos + 1].text == ";" ||
+           tokens_[mark.pos + 1].text == "." ||
+           tokens_[mark.pos + 1].text == "::" ||
+           tokens_[mark.pos + 1].text == "(" ||
            tokens_[mark.pos + 1].text == "=" ||
            (tokens_[mark.pos + 1].text.size() >= 2 &&
             tokens_[mark.pos + 1].text.back() == '=' &&
             tokens_[mark.pos + 1].text != "=="));
       const bool reached_assign = [&] {
-        for (size_t k = mark.pos + 1; k < position_ && k < tokens_.size(); ++k) {
+        for (size_t k = mark.pos + 1; k < position_ && k < tokens_.size();
+             ++k) {
           const auto& t = tokens_[k].text;
           if (t == "=" || t == "+=" || t == "-=" || t == "*=" || t == "/=" ||
               t == "%=" || t == "&=" || t == "|=" || t == "^=" || t == "<<=" ||
@@ -1025,11 +1046,11 @@ S Parser::ParseStatement() {
     Need(";");
   } else {
     static const std::set<std::string> kLater = {"unsafe", "match", "discard",
-                                                "drop", "const"};
+                                                 "drop", "const"};
     if (kLater.contains(Peek().text)) {
       source_.fail("E0901",
-             "statement feature '" + Peek().text + "' is not implemented",
-             Peek().span);
+                   "statement feature '" + Peek().text + "' is not implemented",
+                   Peek().span);
     }
     return ParseSimpleStatement();
   }
@@ -1041,8 +1062,8 @@ S Parser::ParseStatement() {
 
 namespace crux {
 S InclusiveRangeStep(Stmt& loop, const std::function<E(Span)>& counter,
-                       const std::function<E(Span)>& end,
-                       const std::string& flag, Span head) {
+                     const std::function<E(Span)>& end, const std::string& flag,
+                     Span head) {
   const auto make = [&](Expr::Kind kind, std::string text) {
     auto e = make_expr();
     e->kind = kind;

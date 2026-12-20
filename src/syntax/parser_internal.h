@@ -46,7 +46,9 @@ class Parser {
       layout_->Mark(token.span.start, role);
     }
   }
-  void MarkPrevious(SyntaxLayout::Role role) { Mark(tokens_[position_ - 1], role); }
+  void MarkPrevious(SyntaxLayout::Role role) {
+    Mark(tokens_[position_ - 1], role);
+  }
   size_t position_ = 0;
   // R4c c5 slice 2 (D475): the type parameters of the fn being parsed
   // (signature + body), so `T.Name` parses as an associated type path (any
@@ -189,10 +191,11 @@ class Parser {
     Parser& p;
     explicit Guard(Parser& p) : p(p) {
       if (++p.depth_ > p.limits_.nesting) {
-        p.source_.fail("E0002",
-                 "nesting exceeds the compiler's stack-derived limit of " +
-                     std::to_string(p.limits_.nesting) + " levels",
-                 p.Peek().span);
+        p.source_.fail(
+            "E0002",
+            "nesting exceeds the compiler's stack-derived limit of " +
+                std::to_string(p.limits_.nesting) + " levels",
+            p.Peek().span);
       }
     }
     ~Guard() { --p.depth_; }
@@ -227,7 +230,7 @@ class Parser {
   // `std_only` (top level) receives the written `pub(pkg)` and `package`
   // whether it was package-scoped; a struct field passes only `package`.
   bool ParseVisibility(std::optional<Span>* std_only = nullptr,
-                  bool* package = nullptr);
+                       bool* package = nullptr);
   // D939: names a `pub(std)` declaration adds to the module (every collection a
   // top-level declaration lands in), recorded when the declaration's parse ends
   // (any exit path).
@@ -325,7 +328,7 @@ class Parser {
   // AX (D-C250): a diagnostic plus a note naming the Agni form of another
   // language's spelling.
   [[noreturn]] void FailNote(const char* code, std::string message, Span span,
-                              const char* note) {
+                             const char* note) {
     Diagnostic diagnostic{code, std::move(message), span, source_.locate(span)};
     diagnostic.related.push_back({source_.locate(span), note});
     source_.fail(std::move(diagnostic));
@@ -365,7 +368,7 @@ class Parser {
   // registry. One literal argument at most (every schema takes <= 1), so no
   // nesting reaches here.
   void ParseBuiltinAnnotation(const Token& start, const Token& space,
-                          bool bare_deprecated = false);
+                              bool bare_deprecated = false);
   // UA.1: `@module::Type [{ ... }]` in annotation position (initializer
   // evaluated at compile time).
   void ParseUserAnnotation(const Token& start, const Token& first);
@@ -399,15 +402,16 @@ class Parser {
   }
   bool IsConstImportCAt(size_t idx) const {
     return idx + 4 < tokens_.size() && tokens_[idx].text == "const" &&
-           tokens_[idx + 1].kind == Token::kWord && tokens_[idx + 2].text == "=" &&
-           tokens_[idx + 3].text == "@" && tokens_[idx + 4].text == "import_c";
+           tokens_[idx + 1].kind == Token::kWord &&
+           tokens_[idx + 2].text == "=" && tokens_[idx + 3].text == "@" &&
+           tokens_[idx + 4].text == "import_c";
   }
   static bool ValidCHeaderSpec(std::string_view raw);
   std::string ParseCHeaderSpec(Token& out_tok);
   std::string DeriveCImportAlias(std::string_view raw_spec, Span span);
   void PushCImport(Module& m, std::string alias, std::string header_spec,
-                     Span span, std::vector<TargetPredicate> conditions,
-                     bool public_import);
+                   Span span, std::vector<TargetPredicate> conditions,
+                   bool public_import);
   std::vector<TargetPredicate> ParseTargetAnnotations();
   // H5.1: one condition after `@target::` or inside a combinator: a leaf
   // `os("linux")`, `build::feature("x")` (qualified inside combinators,
@@ -416,8 +420,8 @@ class Parser {
   // `predicate("value")` after its name; `name_span` = the predicate name for
   // E0120.
   TargetPredicate ConditionLeaf(const Token& start,
-                                 const std::string& predicate,
-                                 std::optional<Span> name_span = std::nullopt);
+                                const std::string& predicate,
+                                std::optional<Span> name_span = std::nullopt);
   std::string ParsePath(size_t* qualifiers = nullptr);
   // D1104: one import item, flat (`a::b::X as Y`) or grouped (`a::{X, b::{Y, Z
   // as W}}`), appended to `out` as the flat imports it means (parse-time
@@ -511,17 +515,18 @@ class Parser {
       }
     }
     if (e.tree_depth > limits_.expression) {
-      source_.fail("E0002",
-             "expression tree depth exceeds the compiler's stack-derived limit "
-             "of " +
-                 std::to_string(limits_.expression),
-             e.span);
+      source_.fail(
+          "E0002",
+          "expression tree depth exceeds the compiler's stack-derived limit "
+          "of " +
+              std::to_string(limits_.expression),
+          e.span);
     }
   }
   void ParseInitializer(Expr& e);
   static E Synthetic(Expr::Kind kind, std::string text, Span span);
   static S HiddenBinding(std::string_view name, bool mutable_binding, E value,
-                          Span span);
+                         Span span);
   static bool LiteralBound(const Expr& e) {
     if (e.kind == Expr::Unary && e.text == "-") {
       return LiteralBound(*e.args[0]);
@@ -605,7 +610,7 @@ class Parser {
   // (D607) and refuses runtime holes (D600).
   E ParseInterpolated(const Token& t);
   E ParseExpression(int lowest = 1, bool named_initializer = true,
-         bool statement_match = false);
+                    bool statement_match = false);
   S ParseBlock();
   // L1 slice 5 (D628, D-C268): `a..b` / `a..=b` as a value (a binding /
   // assignment value or a `return`) is the initializer `$Range{start: a, end:
@@ -633,19 +638,20 @@ class Parser {
   };
   bool TypedStructPatternFollows() const {
     return Peek().kind == Token::kWord && position_ + 1 < tokens_.size() &&
-           (tokens_[position_ + 1].text == "{" || tokens_[position_ + 1].text == "::" ||
+           (tokens_[position_ + 1].text == "{" ||
+            tokens_[position_ + 1].text == "::" ||
             tokens_[position_ + 1].text == "<");
   }
   BindingPattern ParseBindingPattern(bool default_mut);
   BindingPattern ParseBindingElement(bool default_mut);
   static void CollectBindingNames(const BindingPattern& bp,
-                                    std::vector<std::string>& out);
+                                  std::vector<std::string>& out);
   std::shared_ptr<Stmt::Destructure> BuildDestructureInfo(
       const BindingPattern& bp, bool allow_ref);
   void SplicePatternElements(const std::string& hidden,
-                               const BindingPattern& bp, Span end_span,
-                               bool allow_ref, std::vector<S>& out,
-                               bool record_locals);
+                             const BindingPattern& bp, Span end_span,
+                             bool allow_ref, std::vector<S>& out,
+                             bool record_locals);
   // R4-4 / L2: `let T { a, b: x, .. } = v;`, `let { a, b } = v;`, `let (a, b) =
   // v;` become the hidden binding `let $dN = v;` plus per-element bindings and
   // `discard $dN;` end.
@@ -663,7 +669,10 @@ class Parser {
  public:
   Parser(Source& source, const std::vector<Token>& tokens, SyntaxLayout* layout,
          bool decl_only_bodies = false)
-      : source_(source), tokens_(tokens), layout_(layout), decl_only_bodies_(decl_only_bodies) {}
+      : source_(source),
+        tokens_(tokens),
+        layout_(layout),
+        decl_only_bodies_(decl_only_bodies) {}
   std::vector<Module::EmbedSite> TakeEmbeds() { return std::move(embeds_); }
   std::vector<Module::ConditionBlock> TakeConditionBlocks() {
     return std::move(condition_blocks_);
@@ -682,10 +691,10 @@ class Parser {
   // lists names one per line, D-C226); the expected panic code is `P` + four
   // digits.
   Function ParseTestDeclaration(const Module& m, size_t start,
-                            std::vector<TargetPredicate> conditions);
+                                std::vector<TargetPredicate> conditions);
   // VG (G1b): `bench "name" (b: &mut test::Bencher) { body }` at module scope.
   Function BenchDeclaration(const Module& m, size_t start,
-                             std::vector<TargetPredicate> conditions);
+                            std::vector<TargetPredicate> conditions);
   // `<generics>(params): R fails E from p` after a function name.
   // R4b b2 (spec 4): `=> expr;` means exactly `{ return expr; }`, or `{ expr;
   // }` for a plain void (or `never`) result; a `fails` fn returns its Result
@@ -698,7 +707,7 @@ class Parser {
   [[noreturn]] void FailAsyncGenerator(Span span, const char* message);
   E ParseAsyncClosure(const Token& async_tok);
   E ParseClosureLiteral(const Token& t, bool async_closure = false,
-                    size_t span_start = SIZE_MAX);
+                        size_t span_start = SIZE_MAX);
   S ParseExpressionBody(Function& f, bool closure = false);
   void ParseSignature(Function& f);
   // `type Name;` (interface) / `type Name = T;` (impl) after `type`.
@@ -708,10 +717,10 @@ class Parser {
   // statement. Interface paths go through type(), so its depth bound covers
   // hostile input; no count cap (D-none).
   void ParseConformanceList(Module& m, const Type& target, Span target_span,
-                        bool statement,
-                        const std::vector<TargetPredicate>& conditions,
-                        std::optional<size_t> owner = {},
-                        bool owner_enumeration = false);
+                            bool statement,
+                            const std::vector<TargetPredicate>& conditions,
+                            std::optional<size_t> owner = {},
+                            bool owner_enumeration = false);
   // IS1 A1: at a `<` after a receiver segment, true when its matching `>` is
   // followed by `.`
   // (`fn Vec3.Mul<f32>.mul`), false for a method's own generics (`fn
@@ -735,8 +744,8 @@ class Parser {
   // / newlines) or after ',' (`[u8; 4]`).
   std::string WrittenTokens(size_t from) const;
   void RecordOwnerArgs(Module& m, std::optional<Span> args,
-                         const std::string& keyword, const std::string& owner,
-                         size_t tail_start);
+                       const std::string& keyword, const std::string& owner,
+                       size_t tail_start);
   // IS1 A1 (spec 20 `receiver`): after a receiver path, `. [iface_ref .] name`.
   // The qualifier is `I`, `m::I` or `I<A>`; without one the first segment is
   // the member name.

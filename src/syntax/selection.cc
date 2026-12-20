@@ -22,13 +22,15 @@
 
 namespace crux {
 
-bool EvaluateTarget(const TargetPredicate& condition, const BuildConfig& build) {
+bool EvaluateTarget(const TargetPredicate& condition,
+                    const BuildConfig& build) {
   const auto& target = *build.target;
   switch (condition.kind) {
     case TargetPredicate::Any:
-      return std::any_of(
-          condition.children.begin(), condition.children.end(),
-          [&](const TargetPredicate& child) { return EvaluateTarget(child, build); });
+      return std::any_of(condition.children.begin(), condition.children.end(),
+                         [&](const TargetPredicate& child) {
+                           return EvaluateTarget(child, build);
+                         });
     case TargetPredicate::All:
       return EvaluateTarget(condition.children, build);
     case TargetPredicate::Not:
@@ -75,7 +77,7 @@ bool EvaluateTarget(const TargetPredicate& condition, const BuildConfig& build) 
   return false;
 }
 bool EvaluateTarget(const std::vector<TargetPredicate>& conditions,
-              const BuildConfig& build) {
+                    const BuildConfig& build) {
   return std::all_of(conditions.begin(), conditions.end(),
                      [&](const TargetPredicate& condition) {
                        return EvaluateTarget(condition, build);
@@ -101,12 +103,12 @@ std::string TargetAnnotationText(const TargetPredicate& condition) {
          TargetConditionText(condition);
 }
 void SelectTarget(Source& source, Module& module,
-                   const TargetDescription& target,
-                   std::vector<Span>& inactive_spans) {
+                  const TargetDescription& target,
+                  std::vector<Span>& inactive_spans) {
   SelectTarget(source, module, BuildConfig{&target}, inactive_spans);
 }
 void SelectTarget(Source& source, Module& module, const BuildConfig& build,
-                   std::vector<Span>& inactive_spans) {
+                  std::vector<Span>& inactive_spans) {
   const auto& target = *build.target;
   // H5.3b E0804 (spec 16 rule 4): an undeclared feature name; a `pub` item a
   // feature can switch off (feature under an odd number of `not`s: features are
