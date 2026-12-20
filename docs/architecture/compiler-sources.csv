@@ -425,3 +425,7 @@ src/checker.cpp,src/sema/passes/c_symbols.cc,sema,src/sema/passes/c_symbols.cc,6
 src/checker.cpp,src/sema/generics/parameters.h,sema,src/sema/generics/parameters.h,6,all,,bind generic declaration parameters
 src/checker.cpp,src/sema/generics/parameters.cc,sema,src/sema/generics/parameters.cc,6,all,crux_frontend,bind generic declaration parameters
 src/stack.hpp,src/base/depth_limits.h,base,src/base/depth_limits.h,3,all,,share recursion guard contracts
+src/parser.cpp,src/syntax/lexer.cc,syntax,src/syntax/lexer.cc,6,all,crux-type-tests crux_frontend,split by responsibility
+src/parser.cpp,src/syntax/lexer_internal.h,syntax,src/syntax/lexer_internal.h,6,all,,split by responsibility
+src/parser.cpp,src/syntax/entry.h,syntax,src/syntax/entry.h,6,all,,split by responsibility
+src/parser.cpp,src/syntax/entry.cc,syntax,src/syntax/entry.cc,6,all,crux-type-tests crux_frontend,split by responsibility
