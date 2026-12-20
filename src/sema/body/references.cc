@@ -1,0 +1,37 @@
+#include "sema/body/references.h"
+
+#include <cstddef>
+#include <optional>
+#include <string>
+#include <utility>
+
+#include "analysis/resolution_index.h"
+#include "model/program.h"
+#include "model/unit.h"
+#include "source/source_file.h"
+#include "source/span.h"
+
+namespace crux {
+
+const Unit* FindUnitByModule(const Program& program,
+                             const std::string& module_name) {
+  for (const auto& candidate : program.units) {
+    if (candidate->module.name == module_name) {
+      return candidate.get();
+    }
+  }
+  return nullptr;
+}
+
+std::optional<size_t> IndexLink(Program& program, const Source& s, Span use,
+                                SymbolReference target) {
+  if (!program.resolutions || use.end <= use.start) {
+    return std::nullopt;
+  }
+  target.file = s.path;
+  target.span = use;
+  program.resolutions->references.push_back(std::move(target));
+  return program.resolutions->references.size() - 1;
+}
+
+}  // namespace crux

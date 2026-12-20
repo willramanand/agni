@@ -68,6 +68,7 @@
 #include "sema/associated_types.h"
 #include "sema/body/closure_rewrite.h"
 #include "sema/body/closure_scan.h"
+#include "sema/body/references.h"
 #include "sema/body/local_types.h"
 #include "sema/body/match_intervals.h"
 #include "sema/body/pattern_values.h"
@@ -5088,7 +5089,7 @@ class Checker : private FunctionContext {
         if (variant_idx >= base.variants.size()) {
             return;
         }
-        const auto* owner = unit_named(base.module_name);
+        const auto* owner = FindUnitByModule(program, base.module_name);
         if (!owner || !owner->source) {
             return;
         }
@@ -6083,8 +6084,8 @@ class Checker : private FunctionContext {
                 warn_field_deprecated(structure, idx, entry.span);
                 if (entry.sub->kind != MatchPattern::Kind::Binding ||
                     entry.sub->name != entry.key) {
-                    if (const auto* owner = unit_named(structure.module_name)) {
-                        index_link(entry.span, describe(*owner, structure, *it));
+                    if (const auto* owner = FindUnitByModule(program, structure.module_name)) {
+                        IndexLink(program, s, entry.span, describe(*owner, structure, *it));
                     }
                 }
                 listed[idx] = true;
@@ -11527,7 +11528,7 @@ class Checker : private FunctionContext {
                 if (c.poisoned) {
                     throw Poisoned{};
                 }
-                warn_constant_deprecated(unit_named(target->name), c, span);
+                warn_constant_deprecated(FindUnitByModule(program, target->name), c, span);
                 Binding b{c.type,     c.symbol, false, c.expr->constant, c.expr->floating_constant,
                           c.link_name};
                 b.view = static_view_literal(c) ? &c : nullptr;
@@ -14256,8 +14257,8 @@ class Checker : private FunctionContext {
             }
             listed[index] = true;
             if (pattern.names[i] != pattern.fields[i]) {
-                if (const auto* owner = unit_named(structure.module_name)) {
-                    index_link(pattern.spans[i],
+                if (const auto* owner = FindUnitByModule(program, structure.module_name)) {
+                    IndexLink(program, s, pattern.spans[i],
                                describe(*owner, structure, structure.fields[index]));
                 }
             }
@@ -14764,8 +14765,8 @@ class Checker : private FunctionContext {
             }
             const auto use = MemberAfter(
                 s.text, step->kind == Expr::Member ? step->args[0]->span.end : step->span.start);
-            if (const auto* owner = unit_named(structure.module_name)) {
-                index_link(use, describe(*owner, structure, *field));
+            if (const auto* owner = FindUnitByModule(program, structure.module_name)) {
+                IndexLink(program, s, use, describe(*owner, structure, *field));
             }
             at = field->type;
         }
@@ -21853,14 +21854,6 @@ class Checker : private FunctionContext {
         }
         return parts;
     }
-    const Unit* unit_named(const std::string& module_name) const {
-        for (const auto& candidate : program.units) {
-            if (candidate->module.name == module_name) {
-                return candidate.get();
-            }
-        }
-        return nullptr;
-    }
     template <typename Declaration>
     const Unit* unit_owning(const Declaration& declaration,
                             std::vector<Declaration> Module::* members) const {
@@ -21878,15 +21871,6 @@ class Checker : private FunctionContext {
         }
         return nullptr;
     }
-    std::optional<size_t> index_link(Span use, SymbolReference target) {
-        if (!program.resolutions || use.end <= use.start) {
-            return std::nullopt;
-        }
-        target.file = s.path;
-        target.span = use;
-        program.resolutions->references.push_back(std::move(target));
-        return program.resolutions->references.size() - 1;
-    }
     std::optional<SymbolReference> index_nominal(const std::string& name) {
         Module* target = &module;
         auto member = name;
@@ -21901,12 +21885,12 @@ class Checker : private FunctionContext {
         }
         const auto key = target->name + '.' + member;
         if (auto found = program.structures->find(key); found != program.structures->end()) {
-            if (const auto* owner = unit_named(found->second->module_name)) {
+            if (const auto* owner = FindUnitByModule(program, found->second->module_name)) {
                 return describe(*owner, *found->second);
             }
         }
         if (auto found = program.enumerations->find(key); found != program.enumerations->end()) {
-            if (const auto* owner = unit_named(found->second->module_name)) {
+            if (const auto* owner = FindUnitByModule(program, found->second->module_name)) {
                 return describe(*owner, *found->second);
             }
         }
@@ -21952,11 +21936,11 @@ class Checker : private FunctionContext {
                 break;
             }
             if (auto* target = ExactModule(program, unit, prefix)) {
-                if (const auto* owner = unit_named(target->name)) {
-                    index_link(segments[i], describe_module(*owner));
+                if (const auto* owner = FindUnitByModule(program, target->name)) {
+                    IndexLink(program, s, segments[i], describe_module(*owner));
                 }
             } else if (auto nominal = index_nominal(prefix)) {
-                index_link(segments[i], std::move(*nominal));
+                IndexLink(program, s, segments[i], std::move(*nominal));
             }
         }
         return segments;
@@ -21982,7 +21966,7 @@ class Checker : private FunctionContext {
         declaration.target = s.path;
         declaration.declaration = at;
         declaration.detail = std::string(mut ? "var " : "let ") + name + ": " + display_type(type);
-        index_link(at, declaration);
+        IndexLink(program, s, at, declaration);
         binding_declarations[id] = std::move(declaration);
     }
     void index_name(const Expr& e) {
@@ -21998,7 +21982,7 @@ class Checker : private FunctionContext {
                 if (auto found = scope->find(e.text); found != scope->end()) {
                     if (auto declared = binding_declarations.find(found->second.id);
                         declared != binding_declarations.end()) {
-                        index_link(segments.back(), declared->second);
+                        IndexLink(program, s, segments.back(), declared->second);
                     }
                     return;
                 }
@@ -22008,7 +21992,7 @@ class Checker : private FunctionContext {
             for (const auto& constant : selected->first->constants) {
                 if (constant.name == selected->second) {
                     if (const auto* owner = unit_owning(constant, &Module::constants)) {
-                        index_link(segments.back(), describe(*owner, constant));
+                        IndexLink(program, s, segments.back(), describe(*owner, constant));
                     }
                 }
             }
@@ -22045,13 +22029,13 @@ class Checker : private FunctionContext {
                     ref.kind = SymbolReference::Field;
                     ref.detail =
                         display_type(e.args[0]->type) + "." + f.name + ": " + display_type(f.type);
-                    index_link(field_span, std::move(ref));
+                    IndexLink(program, s, field_span, std::move(ref));
                 }
             }
             return;
         }
-        if (const auto* owner = unit_named(found->second->module_name)) {
-            attach_deref_trace(index_link(at, describe(*owner, *found->second, f)),
+        if (const auto* owner = FindUnitByModule(program, found->second->module_name)) {
+            attach_deref_trace(IndexLink(program, s, at, describe(*owner, *found->second, f)),
                                e.args[0].get());
         }
     }
@@ -22068,7 +22052,7 @@ class Checker : private FunctionContext {
                             : segments.empty() ? Span{}
                                                : segments.back();
             attach_deref_trace(
-                index_link(at, describe(*bound->second.first, *bound->second.second)),
+                IndexLink(program, s, at, describe(*bound->second.first, *bound->second.second)),
                 instance && !e.args.empty() ? e.args[0].get() : nullptr);
             return;
         }
@@ -22091,21 +22075,21 @@ class Checker : private FunctionContext {
         }
         if (instance && !e.args.empty() && e.args[0]->span.end < e.span.end) {
             attach_deref_trace(
-                index_link(MemberAfter(s.text, e.args[0]->span.end), describe(*owner, f)),
+                IndexLink(program, s, MemberAfter(s.text, e.args[0]->span.end), describe(*owner, f)),
                 e.args[0].get());
             return;
         }
         const auto segments = instance ? PathSpans(s.text, e.span.start, e.span.end)
                                        : index_qualifiers(e.text, e.span);
         if (!segments.empty()) {
-            const auto ref_idx = index_link(segments.back(), describe(*owner, f));
+            const auto ref_idx = IndexLink(program, s, segments.back(), describe(*owner, f));
             if (instance && !e.args.empty()) {
                 attach_deref_trace(ref_idx, e.args[0].get());
             }
         } else if (!instance && f.method_type) {
             if (const auto at = on_type_member(e.span, f.name.substr(f.name.rfind('.') + 1));
                 at.end > at.start) {
-                index_link(at, describe(*owner, f));
+                IndexLink(program, s, at, describe(*owner, f));
                 index_generic_type_path(e);
             }
         }
@@ -22135,11 +22119,11 @@ class Checker : private FunctionContext {
                 return;
             }
             if (auto* target = ExactModule(program, unit, prefix)) {
-                if (const auto* owner = unit_named(target->name)) {
-                    index_link(segments[i], describe_module(*owner));
+                if (const auto* owner = FindUnitByModule(program, target->name)) {
+                    IndexLink(program, s, segments[i], describe_module(*owner));
                 }
             } else if (auto nominal = index_nominal(prefix)) {
-                index_link(segments[i], std::move(*nominal));
+                IndexLink(program, s, segments[i], std::move(*nominal));
             }
         }
     }
@@ -22190,7 +22174,7 @@ class Checker : private FunctionContext {
         if (found == program.structures->end()) {
             return;
         }
-        const auto* owner = unit_named(found->second->module_name);
+        const auto* owner = FindUnitByModule(program, found->second->module_name);
         if (!owner) {
             return;
         }
@@ -22214,7 +22198,7 @@ class Checker : private FunctionContext {
                     }
                     target.detail += shown + '>';
                 }
-                index_link(segments.back(), std::move(target));
+                IndexLink(program, s, segments.back(), std::move(target));
             }
         }
         for (size_t i = 0; i < e.args.size() && i < e.field_names.size(); ++i) {
@@ -22222,7 +22206,7 @@ class Checker : private FunctionContext {
             for (const auto& field : found->second->fields) {
                 if (field.name == e.field_names[i] && at.end - at.start == field.name.size() &&
                     s.text.compare(at.start, at.end - at.start, field.name) == 0) {
-                    index_link(at, describe(*owner, *found->second, field));
+                    IndexLink(program, s, at, describe(*owner, *found->second, field));
                 }
             }
         }
@@ -22232,10 +22216,10 @@ class Checker : private FunctionContext {
         if (!program.resolutions || enumeration.type.form == Type::Result) {
             return;
         }
-        const auto* owner = unit_named(enumeration.module_name);
+        const auto* owner = FindUnitByModule(program, enumeration.module_name);
         const auto segments = index_qualifiers(text, span);
         if (owner && !segments.empty()) {
-            index_link(segments.back(), describe(*owner, enumeration, variant));
+            IndexLink(program, s, segments.back(), describe(*owner, enumeration, variant));
         }
     }
 
@@ -24449,7 +24433,7 @@ class Checker : private FunctionContext {
                     }
                     Module* target_mod = selected->first;
                     const std::string& member = selected->second;
-                    const Unit* target_unit = unit_named(target_mod->name);
+                    const Unit* target_unit = FindUnitByModule(program, target_mod->name);
                     const Structure* target_struct = nullptr;
                     for (const auto& st : target_mod->structures) {
                         if (st.name == member) {
@@ -24508,9 +24492,9 @@ class Checker : private FunctionContext {
                         if (ua.segment_spans.size() >= 2) {
                             Span mod_span{ua.segment_spans.front().start,
                                           ua.segment_spans[ua.segment_spans.size() - 2].end};
-                            index_link(mod_span, describe_module(*target_unit));
+                            IndexLink(program, s, mod_span, describe_module(*target_unit));
                         }
-                        index_link(ua.segment_spans.back(), describe(*target_unit, *target_struct));
+                        IndexLink(program, s, ua.segment_spans.back(), describe(*target_unit, *target_struct));
                     }
                     if (!ua.init) {
                         return;
