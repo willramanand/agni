@@ -97,11 +97,15 @@ target_compile_options(agni_concurrency PRIVATE -Wall -Wextra -Wconversion -Wsha
 add_library(agni_ast_arena STATIC src/model/arena.cc)
 target_include_directories(agni_ast_arena PUBLIC src)
 target_link_libraries(agni_ast_arena PUBLIC agni_base PRIVATE agni_stack)
+target_compile_features(agni_ast_arena PRIVATE cxx_std_23)
+set_target_properties(agni_ast_arena PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_compile_options(agni_ast_arena PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 
 add_library(agni_cache_key STATIC src/cache/key_file.cc)
 target_include_directories(agni_cache_key PUBLIC src)
 target_link_libraries(agni_cache_key PRIVATE agni_platform)
+target_compile_features(agni_cache_key PRIVATE cxx_std_23)
+set_target_properties(agni_cache_key PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_compile_options(agni_cache_key PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 if(WIN32)
   target_link_libraries(agni_cache_key PUBLIC bcrypt advapi32)
@@ -125,11 +129,15 @@ add_library(agni_syntax_codec STATIC src/cache/snapshot/syntax_codec.cc
   src/cache/snapshot/SyntaxWriterDecls.cpp)
 target_include_directories(agni_syntax_codec PUBLIC src)
 target_link_libraries(agni_syntax_codec PUBLIC agni_ast_arena PRIVATE agni_cache_hash)
+target_compile_features(agni_syntax_codec PRIVATE cxx_std_23)
+set_target_properties(agni_syntax_codec PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_compile_options(agni_syntax_codec PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 
 # Raw program tables and scalar encoding have no checker or driver dependency.
 add_library(agni_snapshot_format STATIC src/cache/snapshot/program_tables.cc)
 target_include_directories(agni_snapshot_format PUBLIC src)
+target_compile_features(agni_snapshot_format PRIVATE cxx_std_23)
+set_target_properties(agni_snapshot_format PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_compile_options(agni_snapshot_format PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 
 # The shared spelling and builder layer has no driver or backend dependency.
@@ -145,6 +153,8 @@ target_compile_options(agni_ir PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 add_library(agni_partition_policy STATIC src/partition/cross_unit.cc)
 target_include_directories(agni_partition_policy PUBLIC src)
 target_link_libraries(agni_partition_policy PUBLIC agni_base)
+target_compile_features(agni_partition_policy PRIVATE cxx_std_23)
+set_target_properties(agni_partition_policy PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_compile_options(agni_partition_policy PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 
 # Shared JSON values and escaping are independent of editor and model code.
@@ -338,11 +348,15 @@ target_sources(crux_frontend PRIVATE src/lint/CallableHygiene.cpp)
 target_sources(crux_frontend PRIVATE src/lint/StatementChecks.cpp)
 target_include_directories(crux_frontend PUBLIC src "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_include_directories(crux_frontend SYSTEM PRIVATE third_party/tomlplusplus)
+target_compile_features(crux_frontend PRIVATE cxx_std_23)
+set_target_properties(crux_frontend PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_compile_options(crux_frontend PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 # The no-op build check (P1c 15, D70): shared by file and project builds, no LLVM (the worker pool lives in
 # crux_frontend since P2 b3: the loader prefetches on it).
 add_library(crux_noop STATIC src/noop.cpp src/compiler_identity.cpp)
 target_link_libraries(crux_noop PUBLIC crux_frontend PRIVATE agni_cache_key)
+target_compile_features(crux_noop PRIVATE cxx_std_23)
+set_target_properties(crux_noop PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_compile_options(crux_noop PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 # Lower checked functions into a typed sink. Both native backends and the
 # textual IR path share this producer. The editor only needs the frontend.
@@ -373,6 +387,8 @@ add_library(agni_lowering STATIC
   src/lowering/debug_types.cpp
   src/lowering/api/error_traces.cc)
 target_link_libraries(agni_lowering PUBLIC crux_frontend)
+target_compile_features(agni_lowering PRIVATE cxx_std_23)
+set_target_properties(agni_lowering PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_compile_options(agni_lowering PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 
 # The x64 encoder consumes typed lowering directly. It does not inherit the
@@ -399,6 +415,8 @@ add_library(agni_fast_x64 STATIC
   src/backend/x64/value_types.cc
   src/backend/x64/values.cc)
 target_link_libraries(agni_fast_x64 PUBLIC crux_frontend agni_lowering)
+target_compile_features(agni_fast_x64 PRIVATE cxx_std_23)
+set_target_properties(agni_fast_x64 PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_compile_options(agni_fast_x64 PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 
 # Native commands, COFF inspection and verified archive reuse. Both compiler
@@ -420,6 +438,8 @@ add_library(agni_link STATIC
   src/link/vendor_notices.cc
   src/link/windows_ctor.cc)
 target_link_libraries(agni_link PUBLIC crux_frontend)
+target_compile_features(agni_link PRIVATE cxx_std_23)
+set_target_properties(agni_link PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_compile_options(agni_link PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 
 # LLVM is loaded at run time. The C headers stay private to the backend,
@@ -448,6 +468,8 @@ add_library(agni_llvm STATIC
   src/backend/llvm/warmup.cc)
 target_link_libraries(agni_llvm PUBLIC crux_frontend agni_lowering)
 target_include_directories(agni_llvm SYSTEM PRIVATE third_party/llvm/include)
+target_compile_features(agni_llvm PRIVATE cxx_std_23)
+set_target_properties(agni_llvm PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_compile_options(agni_llvm PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 
 # Specialization and placement share the checked model, without linking
@@ -489,6 +511,8 @@ add_library(agni_partition STATIC
   src/partition/verdict_layout.cc)
 target_include_directories(agni_partition PUBLIC src "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(agni_partition PUBLIC crux_frontend)
+target_compile_features(agni_partition PRIVATE cxx_std_23)
+set_target_properties(agni_partition PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_compile_options(agni_partition PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 
 # The driver coordinates persisted verdicts, replay and standard artifacts.
@@ -504,6 +528,8 @@ add_library(crux_codegen STATIC
   src/driver/partition_strategy.cc)
 target_include_directories(crux_codegen PUBLIC src "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(crux_codegen PUBLIC agni_partition crux_frontend crux_noop ${CMAKE_DL_LIBS} PRIVATE agni_cache_key)
+target_compile_features(crux_codegen PRIVATE cxx_std_23)
+set_target_properties(crux_codegen PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_compile_options(crux_codegen PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 add_library(agni_markdown STATIC src/doc/markdown.cc)
 target_include_directories(agni_markdown PUBLIC src)
@@ -523,6 +549,8 @@ add_library(agni_doc STATIC
 )
 target_include_directories(agni_doc PUBLIC src)
 target_link_libraries(agni_doc PUBLIC agni_markdown crux_frontend agni_protocol)
+target_compile_features(agni_doc PRIVATE cxx_std_23)
+set_target_properties(agni_doc PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_compile_options(agni_doc PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 
 # Compile the compiler once. A private, build-only entry point compiles the
@@ -531,12 +559,18 @@ add_library(agni_compiler OBJECT src/driver/file_session.cc src/driver/file_invo
 target_sources(agni_compiler PRIVATE src/driver/panic_gate.cc src/driver/layout_report.cc)
 target_include_directories(agni_compiler SYSTEM PRIVATE third_party/llvm/include)
 target_link_libraries(agni_compiler PUBLIC agni_count agni_doc crux_frontend crux_codegen agni_lowering agni_llvm agni_fast_x64 agni_link crux_runtime PRIVATE agni_cache_key)
+target_compile_features(agni_compiler PRIVATE cxx_std_23)
+set_target_properties(agni_compiler PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_compile_options(agni_compiler PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 # Both entry points support SDK-free model export. The frontend and
 # generic compiler objects have no dependency on the concrete provider.
 add_library(agni_veyl_export STATIC src/integrations/veyl/model_export.cc)
 target_link_libraries(agni_veyl_export PUBLIC crux_frontend)
 target_include_directories(agni_veyl_export SYSTEM PRIVATE third_party/tomlplusplus)
+target_compile_features(agni_veyl_export PRIVATE cxx_std_23)
+set_target_properties(agni_veyl_export PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_compile_options(agni_veyl_export PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 add_executable(agni_bootstrap src/cli/bootstrap_main.cc)
 target_link_libraries(agni_bootstrap PRIVATE agni_compiler agni_veyl_export)
+target_compile_features(agni_bootstrap PRIVATE cxx_std_23)
+set_target_properties(agni_bootstrap PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
