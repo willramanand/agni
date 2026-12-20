@@ -965,3 +965,5 @@ src/checker.cpp,src/sema/body/closure_borrows.cc,sema,src/sema/body/closure_borr
 src/build_cache.cpp,src/model/type_decoding.cc,model,src/model/type_decoding.cc,7,all,crux_frontend,resolve persisted type identities
 src/build_cache.hpp,src/partition/memo.h,partition,src/partition/memo.h,7,all,,replayable placement records
 src/codegen/instances.cpp,src/partition/instance_counters.h,partition,src/partition/instance_counters.h,7,all,,request counters for placement and replay
+src/checker.cpp,src/sema/body/exhaustiveness.h,sema,src/sema/body/exhaustiveness.h,6,all,,decide pattern matrix coverage and render missing witnesses
+src/checker.cpp,src/sema/body/exhaustiveness.cc,sema,src/sema/body/exhaustiveness.cc,6,all,crux_frontend,decide pattern matrix coverage and render missing witnesses
