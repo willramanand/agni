@@ -140,22 +140,26 @@ struct Reports final : LoadObserver
     bool m_Ended = false;
 };
 
-const ModuleReuse k_UnusedReuse{
-    [](const Fs::path&, size_t, ModuleAstLookup&) -> bool
-    {
-        std::cerr << "unexpected lookup\n";
-        std::abort();
-    },
-    [](const BodySkips*, const Fs::path&, const ModuleAstLookup&, const Source&, Module&) -> bool
-    {
-        std::cerr << "unexpected reuse\n";
-        std::abort();
-    },
-    [](const Fs::path&, const FileStatMeta&, const Source&, const std::vector<Span>&, const Module&)
-    {
-        std::cerr << "unexpected publication\n";
-        std::abort();
-    }};
+auto UnusedReuse() -> const ModuleReuse&
+{
+    static const ModuleReuse k_UnusedReuse{
+        [](const Fs::path&, size_t, ModuleAstLookup&) -> bool
+        {
+            std::cerr << "unexpected lookup\n";
+            std::abort();
+        },
+        [](const BodySkips*, const Fs::path&, const ModuleAstLookup&, const Source&, Module&) -> bool
+        {
+            std::cerr << "unexpected reuse\n";
+            std::abort();
+        },
+        [](const Fs::path&, const FileStatMeta&, const Source&, const std::vector<Span>&, const Module&)
+        {
+            std::cerr << "unexpected publication\n";
+            std::abort();
+        }};
+    return k_UnusedReuse;
+}
 
 [[nodiscard]]
 auto Observers() -> bool
@@ -172,7 +176,7 @@ auto Observers() -> bool
         auto entry = files.Entry(k_Fail ? "module app; import helper; import missing;" : "module app; import helper;");
         Program program;
         const LoadOutcome k_Outcome =
-            TryDiscoverModules(entry, Read(entry), files.m_Root, nullptr, BuildConfig{&host_target()}, k_UnusedReuse,
+            TryDiscoverModules(entry, Read(entry), files.m_Root, nullptr, BuildConfig{&host_target()}, UnusedReuse(),
                                reports, snapshots, {.m_Sources = &files}, program);
         if (!Require(k_Outcome != LoadOutcome::Cancelled, "unexpected cancellation"))
         {
@@ -251,7 +255,7 @@ auto Reject(const std::string& declaration, std::string_view code) -> bool
     Program program;
     const LoadOutcome k_Outcome =
         TryDiscoverModules(entry, std::move(parsed), k_Files.m_Root, nullptr, BuildConfig{&host_target()},
-                           k_UnusedReuse, reports, snapshots, {}, program);
+                           UnusedReuse(), reports, snapshots, {}, program);
     return Require(k_Outcome == LoadOutcome::Stopped, "admitted reserved declaration") &&
            Require(entry.m_Diagnostics.size() == 1 && entry.m_Diagnostics[0].m_Code == code,
                    "admission order and identity");

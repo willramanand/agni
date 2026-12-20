@@ -574,7 +574,7 @@ auto Parser::ParsePatternLiteral() -> E
     {
         return {};
     }
-    auto start = Peek().m_Span.m_Start;
+    const auto k_Start = Peek().m_Span.m_Start;
     const bool k_Negative = Eat("-");
     auto t = Take();
     if (t.m_Kind != Token::Kind::Number && t.m_Kind != Token::Kind::Char)
@@ -584,7 +584,7 @@ auto Parser::ParsePatternLiteral() -> E
     }
     if (k_Negative && t.m_Kind == Token::Kind::Char)
     {
-        Fail("E0003", "negative char literal: a char or byte pattern cannot be negated", {start, t.m_Span.m_End});
+        Fail("E0003", "negative char literal: a char or byte pattern cannot be negated", {k_Start, t.m_Span.m_End});
         return {};
     }
     auto value = MakeExpr();
@@ -610,7 +610,7 @@ auto Parser::ParsePatternLiteral() -> E
     auto unary = MakeExpr();
     unary->m_Kind = Expr::Kind::Unary;
     unary->m_Text = "-";
-    unary->m_Span = {start, t.m_Span.m_End};
+    unary->m_Span = {k_Start, t.m_Span.m_End};
     unary->m_Args.push_back(std::move(value));
     return unary;
 }

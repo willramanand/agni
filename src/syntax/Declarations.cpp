@@ -371,12 +371,12 @@ void Parser::ParseTopLevelItem(Module& m, bool& declarationsStarted)
             {
                 return;
             }
-            auto end = Need(";").m_Span.m_End;
+            const auto k_End = Need(";").m_Span.m_End;
             if (m_Stopped)
             {
                 return;
             }
-            PushCImport(m, std::move(alias), k_HeaderSpec, {k_DeclarationStart, end}, std::move(conditions),
+            PushCImport(m, std::move(alias), k_HeaderSpec, {k_DeclarationStart, k_End}, std::move(conditions),
                         k_PublicImport);
             return;
         }
@@ -386,7 +386,7 @@ void Parser::ParseTopLevelItem(Module& m, bool& declarationsStarted)
         {
             return;
         }
-        auto end = Need(";").m_Span.m_End;
+        const auto k_End = Need(";").m_Span.m_End;
         if (m_Stopped)
         {
             return;
@@ -397,7 +397,7 @@ void Parser::ParseTopLevelItem(Module& m, bool& declarationsStarted)
             // D1104: a grouped item spans its own text (diagnostics, the editor
             // index); a flat import keeps the whole declaration.
             m.m_Imports.push_back({std::move(item.m_Path), std::move(item.m_Alias),
-                                   k_Grouped ? item.m_Span : Span{k_DeclarationStart, end}, conditions,
+                                   k_Grouped ? item.m_Span : Span{k_DeclarationStart, k_End}, conditions,
                                    k_PublicImport});
         }
         return;
@@ -433,12 +433,12 @@ void Parser::ParseTopLevelItem(Module& m, bool& declarationsStarted)
         {
             return;
         }
-        auto end = Need(";").m_Span.m_End;
+        const auto k_End = Need(";").m_Span.m_End;
         if (m_Stopped)
         {
             return;
         }
-        PushCImport(m, std::move(alias), k_HeaderSpec, {k_DeclarationStart, end}, std::move(conditions),
+        PushCImport(m, std::move(alias), k_HeaderSpec, {k_DeclarationStart, k_End}, std::move(conditions),
                     k_PublicImport);
         return;
     }
@@ -462,12 +462,12 @@ void Parser::ParseTopLevelItem(Module& m, bool& declarationsStarted)
         Token headerTok;
         std::string headerSpec = ParseCHeaderSpec(headerTok);
         Need(")");
-        auto end = Need(";").m_Span.m_End;
+        const auto k_End = Need(";").m_Span.m_End;
         if (m_Stopped)
         {
             return;
         }
-        PushCImport(m, std::move(alias), std::move(headerSpec), {k_DeclarationStart, end}, std::move(conditions),
+        PushCImport(m, std::move(alias), std::move(headerSpec), {k_DeclarationStart, k_End}, std::move(conditions),
                     k_PublicImport);
         return;
     }
