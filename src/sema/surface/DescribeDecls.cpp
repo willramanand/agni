@@ -6,7 +6,7 @@
 #include <string_view>
 #include <vector>
 
-#include "language/capabilities.h"
+#include "language/Capabilities.hpp"
 #include "model/annotation.h"
 #include "model/declarations.h"
 #include "model/function.h"

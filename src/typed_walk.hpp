@@ -2,7 +2,7 @@
 
 #include "model/ast.h"
 #include "model/type.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 
 // The checker and reachability analysis both inspect checked bodies, including
 // embedded types, patterns, guards and statements inside expression arms.

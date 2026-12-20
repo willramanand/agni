@@ -1,10 +1,10 @@
 #include "sema/async/AsyncInternal.hpp"
 
 #include "async_checks.hpp"
-#include "base/origin_work.h"
+#include "base/OriginWork.hpp"
 #include "borrow/check.h"
 #include "diagnostic_rules.hpp"
-#include "diagnostics/recovery.h"
+#include "diagnostics/Recovery.hpp"
 #include "model/ast.h"
 #include "model/declarations.h"
 #include "model/display.h"
@@ -12,8 +12,8 @@
 #include "model/program.h"
 #include "model/type.h"
 #include "sema/check_program.h"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 
 #include <algorithm>
 #include <cstddef>

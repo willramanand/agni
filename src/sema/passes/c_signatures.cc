@@ -16,9 +16,9 @@
 #include "sema/generics/parameters.h"
 #include "sema/types/aliases.h"
 #include "sema/types/c_representation.h"
-#include "source/package_spelling.h"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "source/PackageSpelling.hpp"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 #include "target.hpp"
 
 namespace Agni {

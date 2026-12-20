@@ -5,12 +5,12 @@
 #include <optional>
 #include <string>
 
-#include "diagnostics/recovery.h"
+#include "diagnostics/Recovery.hpp"
 #include "model/function.h"
 #include "model/type.h"
 #include "sema/generics/parameters.h"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 
 namespace Agni {
 

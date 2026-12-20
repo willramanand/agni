@@ -28,8 +28,8 @@
 #include "sema/substitution.h"
 #include "sema/types/length_folding.h"
 #include "sema/types/resolve.h"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 #include "value_requirements.hpp"
 
 namespace Agni

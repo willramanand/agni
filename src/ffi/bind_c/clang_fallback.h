@@ -19,15 +19,15 @@
 #include <utility>
 #include <vector>
 
-#include "base/hash.h"
+#include "base/Hash.hpp"
 #include "ffi/bind_c/manifest.h"
 #include "ffi/c_interop_config.h"
 #include "model/type.h"
 #include "native_tools.hpp"
-#include "platform/files.h"
-#include "platform/subprocess.h"
+#include "platform/Files.hpp"
+#include "platform/Subprocess.hpp"
 #include "protocol/Json.hpp"
-#include "support/tool_name.h"
+#include "support/ToolName.hpp"
 #include "syntax/identifier.h"
 #include "target.hpp"
 

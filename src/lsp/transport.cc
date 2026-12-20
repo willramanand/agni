@@ -21,7 +21,7 @@
 #include "lsp/bounds.h"
 #include "lsp/positions.h"
 #include "protocol/Json.hpp"
-#include "support/tool_name.h"
+#include "support/ToolName.hpp"
 
 namespace Agni::lsp {
 using Agni::Protocol::Json;

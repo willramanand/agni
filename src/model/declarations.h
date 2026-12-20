@@ -11,14 +11,14 @@
 #include <utility>
 #include <vector>
 
-#include "language/capabilities.h"
+#include "language/Capabilities.hpp"
 #include "model/annotation.h"
 #include "model/ast.h"
 #include "model/function.h"
 #include "model/generic_param.h"
 #include "model/type.h"
 #include "model/wide_constant.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 
 namespace Agni {
 

@@ -51,7 +51,7 @@ borrow = "src/analysis/borrow_pass.cc"
 snapshot = "src/cache/snapshot/snapshot_store.cc"
 lsp = "src/lsp/diagnostics.cc"
 lowering = "src/lowering/expressions.cpp"
-formatter = "src/format/formatter.cc"
+formatter = "src/format/Formatter.cpp"
 
 [stages.driver]
 driver = "src/cli/main.cc"
@@ -66,7 +66,7 @@ milestone = "M0"
 status = "stable"
 targets = ["*"]
 stages = "driver"
-owner = "src/diagnostics/report.cc"
+owner = "src/diagnostics/Report.cpp"
 diagnostics = ["E0001", "E0002", "E0003", "E0004", "E0005", "E0006", "E0007", "E0008", "E0009", "E0010",
     "E0901", "E9000"]
 evidence = ["types::chars", "types::bytes", "types::c_text"]
@@ -84,7 +84,7 @@ milestone = "M0"
 status = "stable"
 targets = ["*"]
 stages = "project"
-owner = "src/format/format_command.cc"
+owner = "src/format/FormatCommand.cpp"
 diagnostics = ["E0003", "E0005", "E0004", "FMT0003"]
 evidence = ["@formatter"]
 negative = [
@@ -214,7 +214,7 @@ milestone = "M1"
 status = "stable"
 targets = ["*"]
 stages = "driver"
-owner = "src/base/concurrency/worker_pool.h"
+owner = "src/base/concurrency/WorkerPool.hpp"
 diagnostics = ["E0005", "E9001"]
 evidence = ["@llvm_objects"]
 negative = [

@@ -1,7 +1,7 @@
 #ifndef AGNI_SRC_SEMA_TYPES_LANGUAGE_TYPES_H_
 #define AGNI_SRC_SEMA_TYPES_LANGUAGE_TYPES_H_
 
-#include "source/span.h"
+#include "source/Span.hpp"
 
 namespace Agni {
 

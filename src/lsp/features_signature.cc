@@ -25,7 +25,7 @@
 #include "model/display.h"
 #include "model/program.h"
 #include "protocol/Json.hpp"
-#include "source/span.h"
+#include "source/Span.hpp"
 
 namespace Agni::lsp {
 using Agni::Protocol::Json;

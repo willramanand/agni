@@ -4,7 +4,7 @@
 #include <vector>
 
 #include "modules/discovery.h"
-#include "source/input_probe.h"
+#include "source/InputProbe.hpp"
 
 namespace Agni
 {

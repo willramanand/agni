@@ -25,8 +25,8 @@
 #include "model/unit.h"
 #include "partition/partition.h"
 #include "partition/reach_walk.h"
-#include "platform/environment.h"
-#include "source/span.h"
+#include "platform/Environment.hpp"
+#include "source/Span.hpp"
 #include "typed_walk.hpp"
 
 namespace Agni {

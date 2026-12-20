@@ -7,10 +7,10 @@
 #include <memory>
 #include <string>
 
-#include "base/cancellation.h"
+#include "base/Cancellation.hpp"
 #include "checked_module.h"
-#include "diagnostics/diagnostic.h"
-#include "diagnostics/recovery.h"
+#include "diagnostics/Diagnostic.hpp"
+#include "diagnostics/Recovery.hpp"
 #include "model/declarations.h"
 #include "model/function.h"
 #include "model/program.h"
@@ -18,9 +18,9 @@
 #include "model/unit.h"
 #include "sema/conformance/InterfaceResolution.hpp"
 #include "sema/conformance/Targets.hpp"
-#include "source/source_file.h"
-#include "source/source_limits.h"
-#include "source/span.h"
+#include "source/SourceFile.hpp"
+#include "source/SourceLimits.hpp"
+#include "source/Span.hpp"
 namespace Agni
 {
 namespace

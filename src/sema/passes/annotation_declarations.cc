@@ -13,7 +13,7 @@
 #include "model/unit.h"
 #include "sema/passes/declaration_recovery.h"
 #include "sema/passes/units.h"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 
 namespace Agni {
 

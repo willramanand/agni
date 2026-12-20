@@ -1,14 +1,14 @@
 #include "sema/body/borrowed_results.h"
 
 #include "diagnostic_rules.hpp"
-#include "diagnostics/recovery.h"
-#include "language/builtin_roles.h"
-#include "language/lang_items.h"
+#include "diagnostics/Recovery.hpp"
+#include "language/BuiltinRoles.hpp"
+#include "language/LangItems.hpp"
 #include "model/function.h"
 #include "model/program.h"
 #include "model/type.h"
 #include "sema/types/facts.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 
 namespace Agni {
 

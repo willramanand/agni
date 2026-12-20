@@ -5,10 +5,10 @@
 // doubt runs the full analysis instead, with the reason recorded.
 #include "model/module.h"
 #include "model/program.h"
-#include "source/package_plan.h"
+#include "source/PackagePlan.hpp"
 #include "modules/source_provider.h"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 #include "target.hpp"
 
 #include <filesystem>

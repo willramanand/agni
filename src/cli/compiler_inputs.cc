@@ -18,9 +18,9 @@
 #include "package/error.h"
 #include "package/package_graph.h"
 #include "package/source_walk.h"
-#include "platform/environment.h"
-#include "platform/files.h"
-#include "support/tool_name.h"
+#include "platform/Environment.hpp"
+#include "platform/Files.hpp"
+#include "support/ToolName.hpp"
 
 namespace Agni::cli {
 namespace fs = std::filesystem;

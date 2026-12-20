@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-#include "base/digest.h"
+#include "base/Digest.hpp"
 #include "cache/manifest.h"
 #include "cache/object_store.h"
 #include "cache/products.h"

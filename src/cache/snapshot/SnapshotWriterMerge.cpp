@@ -14,8 +14,8 @@
 #include <utility>
 #include <vector>
 
-#include "base/digest.h"
-#include "base/file_metadata.h"
+#include "base/Digest.hpp"
+#include "base/FileMetadata.hpp"
 #include "cache/snapshot/binary.h"
 #include "cache/snapshot/format.h"
 #include "cache/snapshot/manifest.h"
@@ -23,7 +23,7 @@
 #include "cache/snapshot/snapshot_store.h"
 #include "cache/snapshot/source_stamp.h"
 #include "model/program.h"
-#include "source/export_route.h"
+#include "source/ExportRoute.hpp"
 
 namespace Agni::snapshot_internal {
 

@@ -17,9 +17,9 @@
 #include <vector>
 
 #include "cache/snapshot/HydrateInternal.hpp"
-#include "base/digest.h"
-#include "base/file_metadata.h"
-#include "base/string_hash.h"
+#include "base/Digest.hpp"
+#include "base/FileMetadata.hpp"
+#include "base/StringHash.hpp"
 #include "cache/snapshot/binary.h"
 #include "cache/snapshot/model_reader.h"
 #include "cache/snapshot/package_store.h"
@@ -40,9 +40,9 @@
 #include "model/type.h"
 #include "model/type_name.h"
 #include "model/unit.h"
-#include "platform/environment.h"
-#include "source/shipped_std.h"
-#include "source/source_file.h"
+#include "platform/Environment.hpp"
+#include "source/ShippedStd.hpp"
+#include "source/SourceFile.hpp"
 
 namespace Agni {
 

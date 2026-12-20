@@ -13,7 +13,7 @@
 #include "diagnostic_render.hpp"
 #include "model/ast.h"
 #include "model/function.h"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 
 namespace Agni {
 struct Program;

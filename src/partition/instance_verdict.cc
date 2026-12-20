@@ -6,7 +6,7 @@
 #include <unordered_map>
 #include <utility>
 
-#include "base/digest.h"
+#include "base/Digest.hpp"
 #include "model/function.h"
 #include "model/program.h"
 #include "partition/instantiator.h"

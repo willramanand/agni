@@ -7,7 +7,7 @@
 
 #include "model/arena.h"
 #include "model/ast.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 #include "syntax/layout.h"
 #include "syntax/literals.h"
 #include "syntax/parser_internal.h"

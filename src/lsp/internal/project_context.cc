@@ -22,8 +22,8 @@
 #include "package/features.h"
 #include "package/package_graph.h"
 #include "package/resolve.h"
-#include "source/package_plan.h"
-#include "support/fingerprint.h"
+#include "source/PackagePlan.hpp"
+#include "support/Fingerprint.hpp"
 
 namespace Agni::lsp {
 namespace cp = Agni::project;

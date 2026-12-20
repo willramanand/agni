@@ -25,7 +25,7 @@
 #include "sema/instance_types.h"
 #include "sema/substitution.h"
 #include "sema/types/construction.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 
 namespace Agni
 {

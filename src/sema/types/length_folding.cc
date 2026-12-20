@@ -15,8 +15,8 @@
 
 #include "const_eval.hpp"
 #include "diagnostic_rules.hpp"
-#include "diagnostics/diagnostic.h"
-#include "diagnostics/recovery.h"
+#include "diagnostics/Diagnostic.hpp"
+#include "diagnostics/Recovery.hpp"
 #include "ir/builder.h"
 #include "ir/checked_shape.h"
 #include "model/arena.h"
@@ -40,8 +40,8 @@
 #include "sema/types/layout_queries.h"
 #include "sema/types/resolve.h"
 #include "sema/visibility.h"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 #include "syntax/annotations.h"
 
 namespace Agni {

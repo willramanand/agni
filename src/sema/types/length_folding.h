@@ -9,7 +9,7 @@
 #include "model/ast.h"
 #include "model/wide_constant.h"
 #include "sema/types/resolve.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 
 namespace Agni {
 

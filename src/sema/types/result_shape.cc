@@ -13,7 +13,7 @@
 #include "sema/effects/capture.h"
 #include "sema/generics/parameters.h"
 #include "sema/types/construction.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 
 namespace Agni {
 

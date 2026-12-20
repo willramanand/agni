@@ -15,10 +15,10 @@
 #include <utility>
 #include <vector>
 
-#include "base/file_metadata.h"
-#include "base/string_hash.h"
-#include "diagnostics/diagnostic.h"
-#include "diagnostics/recovery.h"
+#include "base/FileMetadata.hpp"
+#include "base/StringHash.hpp"
+#include "diagnostics/Diagnostic.hpp"
+#include "diagnostics/Recovery.hpp"
 #include "model/declarations.h"
 #include "model/module.h"
 #include "model/program.h"
@@ -28,13 +28,13 @@
 #include "modules/load_observer.h"
 #include "modules/snapshot_provider.h"
 #include "modules/source_provider.h"
-#include "platform/files.h"
-#include "source/body_skips.h"
-#include "source/package_plan.h"
-#include "source/shipped_std.h"
-#include "source/source_file.h"
-#include "source/source_origin.h"
-#include "source/span.h"
+#include "platform/Files.hpp"
+#include "source/BodySkips.hpp"
+#include "source/PackagePlan.hpp"
+#include "source/ShippedStd.hpp"
+#include "source/SourceFile.hpp"
+#include "source/SourceOrigin.hpp"
+#include "source/Span.hpp"
 #include "target.hpp"
 
 namespace Agni::modules_internal {

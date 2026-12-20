@@ -4,7 +4,7 @@
 #include <cstddef>
 #include <string_view>
 
-#include "base/hash.h"
+#include "base/Hash.hpp"
 #include "cache/snapshot/binary.h"
 
 namespace Agni::snapshot_internal {

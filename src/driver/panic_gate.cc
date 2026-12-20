@@ -1,5 +1,5 @@
-#include "diagnostics/diagnostic.h"
-#include "diagnostics/recovery.h"
+#include "diagnostics/Diagnostic.hpp"
+#include "diagnostics/Recovery.hpp"
 #include "driver/panic_gate.h"
 
 #include <algorithm>
@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-#include "diagnostics/diagnostic.h"
+#include "diagnostics/Diagnostic.hpp"
 #include "driver/partition_plan.h"
 #include "ir/ArrayPassing.hpp"
 #include "lowering/api/emit.h"
@@ -26,9 +26,9 @@
 #include "partition/panic_graph.h"
 #include "partition/partition.h"
 #include "partition/reachability.h"
-#include "platform/files.h"
-#include "source/package_spelling.h"
-#include "source/source_file.h"
+#include "platform/Files.hpp"
+#include "source/PackageSpelling.hpp"
+#include "source/SourceFile.hpp"
 
 namespace Agni {
 

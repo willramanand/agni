@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-#include "diagnostics/diagnostic.h"
+#include "diagnostics/Diagnostic.hpp"
 #include "package/error.h"
 
 namespace Agni::cli {

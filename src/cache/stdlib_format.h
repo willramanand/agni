@@ -8,7 +8,7 @@
 #include <string_view>
 #include <vector>
 
-#include "base/digest.h"
+#include "base/Digest.hpp"
 
 namespace Agni {
 

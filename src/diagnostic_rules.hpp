@@ -1,10 +1,10 @@
 #pragma once
 
-#include "diagnostics/diagnostic.h"
+#include "diagnostics/Diagnostic.hpp"
 #include "model/function.h"
-#include "source/package_spelling.h"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "source/PackageSpelling.hpp"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 
 #include <array>
 #include <initializer_list>

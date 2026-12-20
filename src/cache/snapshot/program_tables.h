@@ -9,7 +9,7 @@
 #include <unordered_set>
 #include <vector>
 
-#include "base/string_hash.h"
+#include "base/StringHash.hpp"
 #include "model/storage_layout.h"
 
 namespace Agni::snapshot_internal {

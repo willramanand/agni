@@ -6,12 +6,12 @@
 #include <limits>
 #include <optional>
 
-#include "base/digest.h"
+#include "base/Digest.hpp"
 #include "cache/summary_format.h"
 #include "cache/summary_limits.h"
 #include "model/body_summary.h"
 #include "model/summary_stale.h"
-#include "platform/files.h"
+#include "platform/Files.hpp"
 
 namespace Agni {
 

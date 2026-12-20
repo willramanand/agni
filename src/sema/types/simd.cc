@@ -7,7 +7,7 @@
 #include <string>
 #include <utility>
 
-#include "diagnostics/recovery.h"
+#include "diagnostics/Recovery.hpp"
 #include "model/declarations.h"
 #include "model/display.h"
 #include "model/generic_param.h"
@@ -20,8 +20,8 @@
 #include "sema/imported_symbols.h"
 #include "sema/member_lookup.h"
 #include "sema/substitution.h"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 
 namespace Agni {
 

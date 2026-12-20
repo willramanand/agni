@@ -1,7 +1,7 @@
 #include "lint_policy.hpp"
 
-#include "format/formatter.h"
-#include "platform/files.h"
+#include "format/Formatter.hpp"
+#include "platform/Files.hpp"
 #include "support/json_escape/JsonEscape.hpp"
 #include "toml_include.hpp"
 

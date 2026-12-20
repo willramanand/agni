@@ -6,11 +6,11 @@
 #include <vector>
 
 #include "checked_module.h"
-#include "diagnostics/diagnostic.h"
-#include "diagnostics/recovery.h"
+#include "diagnostics/Diagnostic.hpp"
+#include "diagnostics/Recovery.hpp"
 #include "model/program.h"
 #include "sema/check_program.h"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 
 namespace Agni
 {

@@ -9,7 +9,7 @@
 
 #include "analysis/resolution_index.h"
 #include "model/wide_constant.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 
 namespace Agni {
 

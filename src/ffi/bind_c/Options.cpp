@@ -7,7 +7,7 @@
 #include <utility>
 
 #include "model/type.h"
-#include "support/tool_name.h"
+#include "support/ToolName.hpp"
 #include "syntax/identifier.h"
 
 namespace Agni::bind_c {

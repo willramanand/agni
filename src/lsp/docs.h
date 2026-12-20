@@ -12,7 +12,7 @@
 
 #include "doc/doc_comment.h"
 #include "lsp/bounds.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 
 namespace Agni::lsp {
 // Results are cut at max_completion_doc_bytes. Line starts and results are

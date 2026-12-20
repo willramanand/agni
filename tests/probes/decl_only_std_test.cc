@@ -6,7 +6,7 @@
 #include <utility>
 #include <vector>
 
-#include "base/digest.h"
+#include "base/Digest.hpp"
 #include "cache/snapshot/snapshot_store.h"
 #include "driver/module_session.h"
 #include "model/arena.h"
@@ -14,8 +14,8 @@
 #include "model/module.h"
 #include "model/program.h"
 #include "modules/load.h"
-#include "source/shipped_std.h"
-#include "source/source_file.h"
+#include "source/ShippedStd.hpp"
+#include "source/SourceFile.hpp"
 #include "syntax/lexer.h"
 #include "syntax/parser.h"
 #include "target.hpp"

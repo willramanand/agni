@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-#include "base/interner.h"
+#include "base/Interner.hpp"
 #include "model/annotation.h"
 #include "model/arena.h"
 #include "model/generic_param.h"
@@ -17,7 +17,7 @@
 #include "model/type.h"
 #include "model/type_name.h"
 #include "model/wide_constant.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 
 namespace Agni {
 

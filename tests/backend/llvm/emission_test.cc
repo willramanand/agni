@@ -9,8 +9,8 @@
 #include "backend/llvm/llvm_api.h"
 #include "backend/llvm/optimization.h"
 #include "backend/llvm/ownership.h"
-#include "base/hash.h"
-#include "platform/environment.h"
+#include "base/Hash.hpp"
+#include "platform/Environment.hpp"
 #include "target.hpp"
 
 namespace {

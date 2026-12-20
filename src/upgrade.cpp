@@ -8,16 +8,16 @@
 #include <windows.h>
 #endif
 
-#include "platform/vendor_catalog.h"
+#include "platform/VendorCatalog.hpp"
 #include "config.hpp"
 #include "diagnostic_render.hpp"
 #include "git_source.hpp"
 #include "protocol/Json.hpp"
-#include "platform/environment.h"
-#include "platform/subprocess.h"
+#include "platform/Environment.hpp"
+#include "platform/Subprocess.hpp"
 #include "package/error.h"
 #include <filesystem>
-#include "support/tool_name.h"
+#include "support/ToolName.hpp"
 #include "upgrade.hpp"
 
 #include <algorithm>

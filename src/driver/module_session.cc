@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-#include "base/file_metadata.h"
+#include "base/FileMetadata.hpp"
 #include "daemon/module_cache.h"
 #include "driver/module_snapshots.h"
 #include "model/module.h"
@@ -18,12 +18,12 @@
 #include "modules/load.h"
 #include "modules/load_observer.h"
 #include "progress.hpp"
-#include "source/body_skips.h"
-#include "source/module_lookup.h"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "source/BodySkips.hpp"
+#include "source/ModuleLookup.hpp"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 #include "stage_timer.hpp"
-#include "support/stage_timer.h"
+#include "support/StageTimer.hpp"
 #include "target.hpp"
 
 namespace Agni {

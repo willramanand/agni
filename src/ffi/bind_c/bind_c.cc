@@ -27,7 +27,7 @@
 #include <utility>
 #include <vector>
 
-#include "base/hash.h"
+#include "base/Hash.hpp"
 #include "ffi/bind_c/Options.hpp"
 #include "ffi/bind_c/Generator.hpp"
 #include "ffi/bind_c/Cache.hpp"
@@ -40,9 +40,9 @@
 #include "ffi/c_interop_config.h"
 #include "model/type.h"
 #include "native_tools.hpp"
-#include "platform/cache_location.h"
-#include "platform/files.h"
-#include "support/tool_name.h"
+#include "platform/CacheLocation.hpp"
+#include "platform/Files.hpp"
+#include "support/ToolName.hpp"
 #include "syntax/identifier.h"
 #include "target.hpp"
 

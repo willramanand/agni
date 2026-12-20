@@ -10,14 +10,14 @@
 
 #include "borrow/check.h"
 #include "borrow/facts.h"
-#include "diagnostics/diagnostic.h"
+#include "diagnostics/Diagnostic.hpp"
 #include "model/function.h"
 #include "model/module.h"
 #include "model/program.h"
 #include "model/unit.h"
 #include "sema/check_program.h"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 #include "syntax/lexer.h"
 #include "syntax/parser.h"
 

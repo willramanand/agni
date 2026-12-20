@@ -6,7 +6,7 @@
 #include <string>
 #include <unordered_map>
 
-#include "base/digest.h"
+#include "base/Digest.hpp"
 #include "cache/stat_index.h"
 #include "model/body_summary.h"
 #include "partition/reachability.h"

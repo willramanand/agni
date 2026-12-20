@@ -13,7 +13,7 @@
 #include "cache/snapshot/binary.h"
 #include "cache/snapshot/format.h"
 #include "cache/snapshot/references.h"
-#include "language/capabilities.h"
+#include "language/Capabilities.hpp"
 #include "model/annotation.h"
 #include "model/arena.h"
 #include "model/ast.h"
@@ -22,7 +22,7 @@
 #include "model/generic_param.h"
 #include "model/type.h"
 #include "model/unit.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 
 namespace Agni::snapshot_internal {
 

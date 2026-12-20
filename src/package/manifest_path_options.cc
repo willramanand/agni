@@ -10,7 +10,7 @@
 
 #include "package/diagnostic.h"
 #include "package/package_graph.h"
-#include "platform/environment.h"
+#include "platform/Environment.hpp"
 #include "toml_include.hpp"
 
 namespace Agni::project::internal {

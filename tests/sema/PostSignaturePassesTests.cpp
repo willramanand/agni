@@ -12,7 +12,7 @@
 #include <vector>
 
 #include "checked_module.h"
-#include "language/capabilities.h"
+#include "language/Capabilities.hpp"
 #include "model/annotation.h"
 #include "model/ast.h"
 #include "model/body_checks.h"
@@ -27,8 +27,8 @@
 #include "sema/body/worker_outcome.h"
 #include "sema/passes/declaration_recovery.h"
 #include "sema/passes/units.h"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 
 namespace Agni
 {

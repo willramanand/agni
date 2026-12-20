@@ -1,9 +1,9 @@
 // capture_process limits: each stream keeps at most `limit` bytes and sets `truncated` only when
 // a stream had more. The test re-runs itself as the chatty child (`--emit OUT ERR` writes OUT
 // bytes to stdout and ERR bytes to stderr, then exits 7).
-#include "platform/environment.h"
-#include "platform/process_tuning.h"
-#include "platform/subprocess.h"
+#include "platform/Environment.hpp"
+#include "platform/ProcessTuning.hpp"
+#include "platform/Subprocess.hpp"
 
 #include <algorithm>
 #include <array>

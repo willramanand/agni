@@ -6,14 +6,14 @@
 #include <string>
 #include <vector>
 
-#include "diagnostics/recovery.h"
+#include "diagnostics/Recovery.hpp"
 #include "model/function.h"
 #include "model/generic_param.h"
 #include "model/module.h"
 #include "model/type.h"
 #include "model/unit.h"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 
 namespace Agni {
 bool TypeMentionsParameter(const Type& t) {

@@ -6,7 +6,7 @@
 #include <utility>
 #include <vector>
 
-#include "language/lang_items.h"
+#include "language/LangItems.hpp"
 #include "model/ast.h"
 #include "model/declarations.h"
 #include "model/function.h"
@@ -26,7 +26,7 @@
 #include "sema/passes/deprecation_scope.h"
 #include "sema/passes/signatures.h"
 #include "sema/passes/units.h"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 
 namespace Agni
 {

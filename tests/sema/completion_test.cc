@@ -13,7 +13,7 @@
 #include "model/unit.h"
 #include "sema/body/binding_scopes.h"
 #include "sema/body/symbols.h"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 
 namespace Agni {
 namespace {

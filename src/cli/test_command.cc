@@ -15,8 +15,8 @@
 #include <utility>
 #include <vector>
 
-#include "base/concurrency/worker_limits.h"
-#include "base/concurrency/worker_pool.h"
+#include "base/concurrency/WorkerLimits.hpp"
+#include "base/concurrency/WorkerPool.hpp"
 #include "cli/compiler_transport.h"
 #include "cli/program_run.h"
 #include "cli/project_build.h"
@@ -30,11 +30,11 @@
 #include "daemon.hpp"
 #include "diagnostic_render.hpp"
 #include "package/features.h"
-#include "platform/files.h"
-#include "platform/subprocess.h"
+#include "platform/Files.hpp"
+#include "platform/Subprocess.hpp"
 #include "progress.hpp"
 #include "support/count/ParseCount.hpp"
-#include "support/tool_name.h"
+#include "support/ToolName.hpp"
 
 namespace Agni::cli {
 namespace {

@@ -1,9 +1,9 @@
 #include "stack.hpp"
 
-#include "base/depth_limits.h"
-#include "platform/environment.h"
-#include "platform/process_tuning.h"
-#include "platform/input_limits.h"
+#include "base/DepthLimits.hpp"
+#include "platform/Environment.hpp"
+#include "platform/ProcessTuning.hpp"
+#include "platform/InputLimits.hpp"
 
 #include <algorithm>
 #include <condition_variable>

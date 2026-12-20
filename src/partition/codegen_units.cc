@@ -13,7 +13,7 @@
 #include "model/unit.h"
 #include "partition/partition.h"
 #include "partition/reachability.h"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 
 namespace Agni {
 

@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-#include "base/digest.h"
+#include "base/Digest.hpp"
 #include "cache/snapshot/pointer_lookup.h"
 #include "cache/snapshot/snapshot_store.h"
 #include "model/program.h"

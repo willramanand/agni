@@ -243,7 +243,7 @@ def safe_relative(text: str) -> str | None:
 
 
 def vendor_root(agni: str) -> Path:
-    """The vendored-C root this agni links from (src/platform/vendor_catalog.cc VendorRoot, D-GX.75):
+    """The vendored-C root this agni links from (src/platform/VendorCatalog.cpp VendorRoot, D-GX.75):
     $AGNI_INTERNAL_VENDOR_ROOT, else <prefix>/lib/agni/vendor when present, else <exe dir>/vendor-stage
     when present, else the installed path."""
     override = os.environ.get("AGNI_INTERNAL_VENDOR_ROOT")

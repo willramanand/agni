@@ -4,7 +4,7 @@
 #include <iterator>
 #include <vector>
 
-#include "diagnostics/diagnostic.h"
+#include "diagnostics/Diagnostic.hpp"
 #include "model/program.h"
 #include "model/unit.h"
 #include "sema/body/worker_outcome.h"

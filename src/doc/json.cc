@@ -20,8 +20,8 @@
 #include "model/qualified_member.h"
 #include "model/unit.h"
 #include "support/json_escape/JsonEscape.hpp"
-#include "source/package_plan.h"
-#include "source/span.h"
+#include "source/PackagePlan.hpp"
+#include "source/Span.hpp"
 #include "syntax/selection.h"
 
 namespace Agni::doc {

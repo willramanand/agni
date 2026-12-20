@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-#include "base/digest.h"
+#include "base/Digest.hpp"
 #include "partition/reachability.h"
 
 namespace Agni {

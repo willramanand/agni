@@ -9,16 +9,16 @@
 #include <utility>
 
 #include "daemon.hpp"
-#include "diagnostics/recovery.h"
+#include "diagnostics/Recovery.hpp"
 #include "driver/daemon_request.h"
 #include "driver/file_attempt.h"
 #include "driver/file_export.h"
 #include "driver/identity_record.h"
 #include "driver/summary_retry.h"
-#include "platform/environment.h"
-#include "platform/process_tuning.h"
+#include "platform/Environment.hpp"
+#include "platform/ProcessTuning.hpp"
 #include "stack.hpp"
-#include "support/tool_name.h"
+#include "support/ToolName.hpp"
 #include "verify_incremental.hpp"
 
 namespace Agni {

@@ -2,7 +2,7 @@
 
 #include "diagnostic_rules.hpp"
 #include "lint_policy.hpp"
-#include "source/span.h"
+#include "source/Span.hpp"
 
 #include <cstddef>
 #include <map>

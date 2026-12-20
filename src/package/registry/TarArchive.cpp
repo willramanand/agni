@@ -1,6 +1,6 @@
 #include "package/registry/TarArchive.hpp"
 
-#include "base/hash.h"
+#include "base/Hash.hpp"
 #include "diagnostic_render.hpp"
 #include "package/error.h"
 #include "package/registry/Common.hpp"

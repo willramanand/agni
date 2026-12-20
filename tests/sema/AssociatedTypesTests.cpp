@@ -16,7 +16,7 @@
 #include "sema/instance_types.h"
 #include "sema/passes/CapabilityPromises.hpp"
 #include "sema/types/PromisePadding.hpp"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 
 namespace Agni
 {

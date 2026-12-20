@@ -2,9 +2,9 @@
 #include "daemon/Transport.hpp"
 #include "daemon/WireProtocol.hpp"
 
-#include "base/hash.h"
+#include "base/Hash.hpp"
 #include "native_tools.hpp"
-#include "platform/environment.h"
+#include "platform/Environment.hpp"
 
 #include <algorithm>
 #include <atomic>

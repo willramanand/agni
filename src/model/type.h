@@ -16,11 +16,11 @@
 #include <vector>
 
 #include "abi/CallingConvention.hpp"
-#include "language/capabilities.h"
-#include "language/lang_items.h"
+#include "language/Capabilities.hpp"
+#include "language/LangItems.hpp"
 #include "model/traits.h"
 #include "model/type_name.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 
 namespace Agni {
 

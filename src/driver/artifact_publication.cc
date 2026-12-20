@@ -13,9 +13,9 @@
 #include <unordered_set>
 #include <vector>
 
-#include "base/concurrency/worker_limits.h"
-#include "base/concurrency/worker_pool.h"
-#include "base/digest.h"
+#include "base/concurrency/WorkerLimits.hpp"
+#include "base/concurrency/WorkerPool.hpp"
+#include "base/Digest.hpp"
 #include "cache/manifest.h"
 #include "cache/stdlib_cache.h"
 #include "cache/stdlib_eligibility.h"
@@ -28,10 +28,10 @@
 #include "model/unit.h"
 #include "partition/cross_unit.h"
 #include "partition/partition.h"
-#include "platform/environment.h"
-#include "platform/files.h"
-#include "platform/input_limits.h"
-#include "support/tool_name.h"
+#include "platform/Environment.hpp"
+#include "platform/Files.hpp"
+#include "platform/InputLimits.hpp"
+#include "support/ToolName.hpp"
 
 namespace Agni {
 namespace fs = std::filesystem;

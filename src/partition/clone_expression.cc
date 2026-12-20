@@ -11,8 +11,8 @@
 
 #include "ir/data_layout.h"
 #include "ir/reflection.h"
-#include "language/builtin_roles.h"
-#include "language/lang_items.h"
+#include "language/BuiltinRoles.hpp"
+#include "language/LangItems.hpp"
 #include "model/annotation.h"
 #include "model/arena.h"
 #include "model/ast.h"
@@ -34,7 +34,7 @@
 #include "sema/receiver_view.h"
 #include "sema/reflection.h"
 #include "sema/substitution.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 
 namespace Agni {
 

@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-#include "base/digest.h"
+#include "base/Digest.hpp"
 #include "cache/snapshot/syntax_codec.h"
 #include "daemon.hpp"
 #include "daemon/daemon_cache.h"
@@ -25,9 +25,9 @@
 #include "model/declarations.h"
 #include "model/module.h"
 #include "parsed_module_equivalence.h"
-#include "platform/file_stat.h"
-#include "source/module_lookup.h"
-#include "source/source_file.h"
+#include "platform/FileStat.hpp"
+#include "source/ModuleLookup.hpp"
+#include "source/SourceFile.hpp"
 #include "syntax/layout.h"
 #include "syntax/lexer.h"
 #include "syntax/parser.h"

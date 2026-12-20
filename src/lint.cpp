@@ -8,8 +8,8 @@
 
 #include "borrow/results.h"
 #include "diagnostic_rules.hpp"
-#include "diagnostics/diagnostic.h"
-#include "language/capabilities.h"
+#include "diagnostics/Diagnostic.hpp"
+#include "language/Capabilities.hpp"
 #include "lint/CallableHygiene.hpp"
 #include "lint/DeclarationRules.hpp"
 #include "lint/IntegerBounds.hpp"
@@ -26,11 +26,11 @@
 #include "model/program.h"
 #include "model/type.h"
 #include "model/unit.h"
-#include "platform/environment.h"
+#include "platform/Environment.hpp"
 #include "sema/check_program.h"
-#include "source/package_plan.h"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "source/PackagePlan.hpp"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 
 #include <algorithm>
 #include <expected>

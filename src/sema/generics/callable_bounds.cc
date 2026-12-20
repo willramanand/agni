@@ -6,7 +6,7 @@
 #include <utility>
 #include <vector>
 
-#include "diagnostics/recovery.h"
+#include "diagnostics/Recovery.hpp"
 #include "model/declarations.h"
 #include "model/function.h"
 #include "model/generic_param.h"

@@ -15,9 +15,9 @@
 #include "noop.hpp"
 #include "package/error.h"
 #include "package/package_graph.h"
-#include "platform/files.h"
+#include "platform/Files.hpp"
 #include "progress.hpp"
-#include "support/tool_name.h"
+#include "support/ToolName.hpp"
 
 namespace Agni::cli {
 namespace fs = std::filesystem;

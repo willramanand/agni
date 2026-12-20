@@ -5,13 +5,13 @@
 #include <cstdint>
 #include <memory>
 
-#include "base/string_hash.h"
+#include "base/StringHash.hpp"
 #include "model/declarations.h"
 #include "model/program.h"
 #include "model/type.h"
 #include "model/unit.h"
 #include "sema/passes/units.h"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 
 namespace Agni {
 

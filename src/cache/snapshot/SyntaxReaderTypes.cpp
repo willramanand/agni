@@ -8,7 +8,7 @@
 
 #include "cache/snapshot/syntax_codec.h"
 #include "cache/snapshot/syntax_traits.h"
-#include "language/lang_items.h"
+#include "language/LangItems.hpp"
 #include "model/annotation.h"
 #include "model/arena.h"
 #include "model/ast.h"

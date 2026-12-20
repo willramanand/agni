@@ -26,8 +26,8 @@
 #include "model/annotation.h"
 #include "model/declarations.h"
 #include "protocol/Json.hpp"
-#include "source/span.h"
-#include "support/tool_name.h"
+#include "source/Span.hpp"
+#include "support/ToolName.hpp"
 #include "syntax/path_spans.h"
 #include "syntax/token.h"
 

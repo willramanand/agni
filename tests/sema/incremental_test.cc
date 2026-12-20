@@ -10,11 +10,11 @@
 #include <vector>
 
 #include "analysis/recheck.h"
-#include "base/cancellation.h"
+#include "base/Cancellation.hpp"
 #include "borrow/check.h"
-#include "diagnostics/diagnostic.h"
-#include "diagnostics/item_paths.h"
-#include "diagnostics/recovery.h"
+#include "diagnostics/Diagnostic.hpp"
+#include "diagnostics/ItemPaths.hpp"
+#include "diagnostics/Recovery.hpp"
 #include "model/ast.h"
 #include "model/interface.h"
 #include "model/module.h"
@@ -23,9 +23,9 @@
 #include "model/wide_constant.h"
 #include "sema/body/run_stats.h"
 #include "sema/check_program.h"
-#include "source/source_file.h"
-#include "source/source_limits.h"
-#include "source/span.h"
+#include "source/SourceFile.hpp"
+#include "source/SourceLimits.hpp"
+#include "source/Span.hpp"
 #include "syntax/lexer.h"
 #include "syntax/parser.h"
 

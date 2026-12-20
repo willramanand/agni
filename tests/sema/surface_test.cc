@@ -8,13 +8,13 @@
 #include <vector>
 
 #include "analysis/recheck.h"
-#include "base/hash.h"
+#include "base/Hash.hpp"
 #include "model/interface.h"
 #include "model/program.h"
 #include "model/surface_hash.h"
 #include "model/unit.h"
 #include "sema/check_program.h"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 #include "syntax/lexer.h"
 #include "syntax/parser.h"
 

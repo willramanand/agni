@@ -12,7 +12,7 @@
 #include <utility>
 #include <vector>
 
-#include "diagnostics/diagnostic.h"
+#include "diagnostics/Diagnostic.hpp"
 #include "model/arena.h"
 #include "model/declarations.h"
 #include "model/function.h"
@@ -28,8 +28,8 @@
 #include "partition/memo_template.h"
 #include "partition/memo_workers.h"
 #include "partition/partition.h"
-#include "platform/environment.h"
-#include "source/source_file.h"
+#include "platform/Environment.hpp"
+#include "source/SourceFile.hpp"
 
 namespace Agni {
 

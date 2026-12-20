@@ -7,7 +7,7 @@
 #include <utility>
 #include <vector>
 
-#include "base/string_hash.h"
+#include "base/StringHash.hpp"
 #include "cache/snapshot/ModelReaderInternal.hpp"
 #include "cache/snapshot/binary.h"
 #include "cache/snapshot/format.h"
@@ -20,7 +20,7 @@
 #include "model/module.h"
 #include "model/program.h"
 #include "model/unit.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 
 namespace Agni::snapshot_internal {
 

@@ -2,7 +2,7 @@
 
 #include "analysis/resolution.h"
 #include "analysis/resolution_index.h"
-#include "language/lang_items.h"
+#include "language/LangItems.hpp"
 #include "lsp/docs.h"
 #include "memory_ops.hpp"
 #include "model/declarations.h"
@@ -11,8 +11,8 @@
 #include "model/program.h"
 #include "model/type.h"
 #include "model/unit.h"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 #include "syntax/path_spans.h"
 
 #include <algorithm>

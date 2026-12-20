@@ -15,7 +15,7 @@
 #include <system_error>
 #include <vector>
 
-#include "base/hash.h"
+#include "base/Hash.hpp"
 
 namespace Agni::project::internal {
 namespace {

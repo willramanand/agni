@@ -20,7 +20,7 @@
 #include <string>
 #include <string_view>
 
-#include "base/digest.h"
+#include "base/Digest.hpp"
 #include "model/module.h"
 
 namespace Agni {

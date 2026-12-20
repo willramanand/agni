@@ -25,9 +25,9 @@
 #include <vector>
 
 #include "native_tools.hpp"
-#include "platform/environment.h"
-#include "platform/input_limits.h"
-#include "platform/subprocess.h"
+#include "platform/Environment.hpp"
+#include "platform/InputLimits.hpp"
+#include "platform/Subprocess.hpp"
 
 namespace Agni::cli {
 namespace fs = std::filesystem;

@@ -3,10 +3,10 @@
 #include "diagnostic_index.hpp"
 #include "diagnostic_related.hpp"
 #include "diagnostic_rules.hpp"
-#include "platform/environment.h"
-#include "platform/files.h"
-#include "source/source_limits.h"
-#include "support/tool_name.h"
+#include "platform/Environment.hpp"
+#include "platform/Files.hpp"
+#include "source/SourceLimits.hpp"
+#include "support/ToolName.hpp"
 
 #include <algorithm>
 #include <array>

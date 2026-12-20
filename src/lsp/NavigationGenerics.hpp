@@ -11,7 +11,7 @@
 #include "lsp/documents.h"
 #include "lsp/server.h"
 #include "model/declarations.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 
 namespace Agni::lsp {
 

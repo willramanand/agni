@@ -21,8 +21,8 @@
 #include "lsp/server.h"
 #include "protocol/Json.hpp"
 #include "sema/name_lookup.h"
-#include "source/package_spelling.h"
-#include "source/span.h"
+#include "source/PackageSpelling.hpp"
+#include "source/Span.hpp"
 
 namespace Agni::lsp {
 using Agni::Protocol::Json;

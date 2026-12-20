@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-#include "base/string_hash.h"
+#include "base/StringHash.hpp"
 #include "cache/snapshot/binary.h"
 #include "cache/snapshot/format.h"
 #include "model/storage_layout.h"

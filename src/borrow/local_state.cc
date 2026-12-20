@@ -15,14 +15,14 @@
 #include "borrow/receiver_views.h"
 #include "borrow/work.h"
 #include "diagnostic_rules.hpp"
-#include "diagnostics/diagnostic.h"
-#include "language/lang_items.h"
+#include "diagnostics/Diagnostic.hpp"
+#include "language/LangItems.hpp"
 #include "model/ast.h"
 #include "model/declarations.h"
 #include "model/program.h"
 #include "model/type.h"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 #include "syntax/identifier.h"
 
 namespace Agni::borrow_internal {

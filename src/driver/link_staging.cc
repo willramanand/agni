@@ -8,9 +8,9 @@
 #include <system_error>
 #include <utility>
 
-#include "platform/files.h"
-#include "platform/process_tuning.h"
-#include "support/tool_name.h"
+#include "platform/Files.hpp"
+#include "platform/ProcessTuning.hpp"
+#include "support/ToolName.hpp"
 
 namespace Agni {
 namespace fs = std::filesystem;

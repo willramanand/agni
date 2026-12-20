@@ -6,7 +6,7 @@
 #include <string>
 #include <utility>
 
-#include "support/stage_timer.h"
+#include "support/StageTimer.hpp"
 
 namespace Agni {
 // The stage map of the build running on this thread; set by Agni for the frontend only (the

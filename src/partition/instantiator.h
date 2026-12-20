@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-#include "base/origin_work.h"
+#include "base/OriginWork.hpp"
 #include "model/arena.h"
 #include "model/ast.h"
 #include "model/declarations.h"
@@ -26,7 +26,7 @@
 #include "model/type_name.h"
 #include "partition/instance_counters.h"
 #include "partition/partition.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 
 namespace Agni {
 // One pending instance: the call (args concrete), where its span lives, its

@@ -4,7 +4,7 @@
 #include <iostream>
 #include <memory>
 
-#include "base/string_hash.h"
+#include "base/StringHash.hpp"
 #include "checked_module.h"
 #include "model/declarations.h"
 #include "model/program.h"

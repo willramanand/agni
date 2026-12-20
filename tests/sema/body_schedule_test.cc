@@ -9,7 +9,7 @@
 #include "model/program.h"
 #include "model/unit.h"
 #include "sema/body/schedule.h"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 
 namespace Agni {
 namespace {

@@ -8,7 +8,7 @@
 #include <string>
 #include <string_view>
 
-#include "base/hash.h"
+#include "base/Hash.hpp"
 #include "package/error.h"
 #include "protocol/Json.hpp"
 

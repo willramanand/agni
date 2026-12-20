@@ -8,7 +8,7 @@
 #include <utility>
 #include <vector>
 
-#include "base/digest.h"
+#include "base/Digest.hpp"
 #include "cache/snapshot/package_store.h"
 #include "cache/snapshot/snapshot_store.h"
 #include "cache/stdlib_cache.h"

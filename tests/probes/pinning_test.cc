@@ -14,12 +14,12 @@
 #include <vector>
 
 #include "borrow/check.h"
-#include "diagnostics/diagnostic.h"
-#include "diagnostics/recovery.h"
+#include "diagnostics/Diagnostic.hpp"
+#include "diagnostics/Recovery.hpp"
 #include "model/program.h"
 #include "modules/load.h"
 #include "sema/check_program.h"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 #include "syntax/lexer.h"
 #include "syntax/parser.h"
 #include "target.hpp"

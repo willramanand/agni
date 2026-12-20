@@ -4,14 +4,14 @@
 #include <optional>
 #include <string_view>
 
-#include "diagnostics/recovery.h"
+#include "diagnostics/Recovery.hpp"
 #include "model/ast.h"
 #include "model/display.h"
 #include "model/program.h"
 #include "model/type.h"
 #include "model/wide_constant.h"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 
 namespace Agni {
 

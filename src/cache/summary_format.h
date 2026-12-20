@@ -8,7 +8,7 @@
 #include <string>
 #include <string_view>
 
-#include "base/digest.h"
+#include "base/Digest.hpp"
 #include "model/body_summary.h"
 #include "model/summary_stale.h"
 

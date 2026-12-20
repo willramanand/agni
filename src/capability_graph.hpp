@@ -1,6 +1,6 @@
 #pragma once
 
-#include "language/capabilities.h"
+#include "language/Capabilities.hpp"
 
 #include <cstddef>
 #include <memory>

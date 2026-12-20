@@ -6,7 +6,7 @@
 #include <utility>
 #include <vector>
 
-#include "base/hash.h"
+#include "base/Hash.hpp"
 #include "cache/manifest.h"
 #include "cache/stdlib_eligibility.h"
 #include "driver/build_identity.h"

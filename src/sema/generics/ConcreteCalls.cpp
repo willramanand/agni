@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-#include "diagnostics/recovery.h"
+#include "diagnostics/Recovery.hpp"
 #include "model/body_checks.h"
 #include "model/display.h"
 #include "model/function.h"
@@ -24,7 +24,7 @@
 #include "sema/generics/parameters.h"
 #include "sema/generics/VerdictBypass.hpp"
 #include "sema/passes/declaration_recovery.h"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 
 namespace Agni
 {

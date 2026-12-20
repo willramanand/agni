@@ -1,6 +1,6 @@
 #pragma once
 
-#include "diagnostics/diagnostic.h"
+#include "diagnostics/Diagnostic.hpp"
 
 #include <algorithm>
 

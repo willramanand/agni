@@ -7,14 +7,14 @@
 #include <vector>
 
 #include "diagnostic_rules.hpp"
-#include "language/lang_items.h"
+#include "language/LangItems.hpp"
 #include "model/declarations.h"
 #include "model/function.h"
 #include "model/generic_param.h"
 #include "model/program.h"
 #include "model/type.h"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 
 namespace Agni {
 

@@ -20,8 +20,8 @@
 #include "lsp/worker.h"
 #include "model/display.h"
 #include "protocol/Json.hpp"
-#include "source/package_spelling.h"
-#include "source/span.h"
+#include "source/PackageSpelling.hpp"
+#include "source/Span.hpp"
 #include "target.hpp"
 
 namespace Agni::lsp {

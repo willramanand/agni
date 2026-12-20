@@ -15,9 +15,9 @@
 #include <utility>
 #include <vector>
 
-#include "base/digest.h"
-#include "base/file_metadata.h"
-#include "base/hash.h"
+#include "base/Digest.hpp"
+#include "base/FileMetadata.hpp"
+#include "base/Hash.hpp"
 #include "cache/files.h"
 #include "cache/snapshot/package_store.h"
 #include "cache/snapshot/snapshot_store.h"
@@ -36,13 +36,13 @@
 #include "model/program.h"
 #include "model/unit.h"
 #include "partition/reachability.h"
-#include "platform/environment.h"
-#include "platform/file_stat.h"
-#include "platform/files.h"
-#include "source/export_route.h"
-#include "source/module_lookup.h"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "platform/Environment.hpp"
+#include "platform/FileStat.hpp"
+#include "platform/Files.hpp"
+#include "source/ExportRoute.hpp"
+#include "source/ModuleLookup.hpp"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 
 namespace Agni {
 

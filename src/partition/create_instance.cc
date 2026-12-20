@@ -9,8 +9,8 @@
 #include <utility>
 #include <vector>
 
-#include "base/depth_limits.h"
-#include "base/origin_work.h"
+#include "base/DepthLimits.hpp"
+#include "base/OriginWork.hpp"
 #include "ir/data_layout.h"
 #include "model/ast.h"
 #include "model/declarations.h"
@@ -33,7 +33,7 @@
 #include "sema/receiver_view.h"
 #include "sema/reflection.h"
 #include "sema/substitution.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 
 namespace Agni {
 

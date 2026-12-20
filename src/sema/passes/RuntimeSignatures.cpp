@@ -17,7 +17,7 @@
 #include "model/type.h"
 #include "model/unit.h"
 #include "sema/generics/StorePlan.hpp"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 
 namespace Agni
 {

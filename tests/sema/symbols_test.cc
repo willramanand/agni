@@ -7,7 +7,7 @@
 
 #include "analysis/resolution_index.h"
 #include "checked_module.h"
-#include "diagnostics/recovery.h"
+#include "diagnostics/Recovery.hpp"
 #include "model/declarations.h"
 #include "model/program.h"
 #include "model/type.h"
@@ -17,7 +17,7 @@
 #include "sema/body/function_context.h"
 #include "sema/body/result.h"
 #include "sema/body/worker_context.h"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 
 namespace Agni {
 namespace {

@@ -8,7 +8,7 @@
 #include <vector>
 
 #include "model/ast.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 
 namespace Agni {
 

@@ -7,7 +7,7 @@
 #include "model/declarations.h"
 #include "model/function.h"
 #include "model/unit.h"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 
 namespace Agni {
 namespace {

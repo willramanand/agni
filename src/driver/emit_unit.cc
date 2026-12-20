@@ -23,9 +23,9 @@
 #include "lowering/api/emit.h"
 #include "model/summary_stale.h"
 #include "noop.hpp"
-#include "platform/crash.h"
-#include "platform/environment.h"
-#include "platform/files.h"
+#include "platform/Crash.hpp"
+#include "platform/Environment.hpp"
+#include "platform/Files.hpp"
 #include "target.hpp"
 
 namespace Agni {

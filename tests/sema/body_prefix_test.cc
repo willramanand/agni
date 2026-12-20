@@ -5,7 +5,7 @@
 #include <string_view>
 
 #include "checked_module.h"
-#include "diagnostics/recovery.h"
+#include "diagnostics/Recovery.hpp"
 #include "model/program.h"
 #include "model/unit.h"
 #include "sema/check_program.h"

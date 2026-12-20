@@ -8,7 +8,7 @@
 #include "sema/associated_types.h"
 #include "sema/generics/instance_bounds.h"
 #include "sema/passes/declaration_recovery.h"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 
 namespace Agni
 {

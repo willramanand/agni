@@ -6,7 +6,7 @@
 #include <string>
 
 #include "ir/builder.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 
 namespace Agni {
 struct Program;

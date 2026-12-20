@@ -7,8 +7,8 @@
 #include <vector>
 
 #include "diagnostic_rules.hpp"
-#include "diagnostics/diagnostic.h"
-#include "language/lang_items.h"
+#include "diagnostics/Diagnostic.hpp"
+#include "language/LangItems.hpp"
 #include "model/borrow_traits.h"
 #include "model/declarations.h"
 #include "model/function.h"
@@ -17,8 +17,8 @@
 #include "model/type.h"
 #include "model/unit.h"
 #include "sema/generics/bounds.h"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 
 namespace Agni
 {

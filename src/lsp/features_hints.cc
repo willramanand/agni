@@ -19,7 +19,7 @@
 #include <vector>
 
 #include "analysis/resolution_index.h"
-#include "language/lang_items.h"
+#include "language/LangItems.hpp"
 #include "lsp/bounds.h"
 #include "lsp/documents.h"
 #include "lsp/interval_index.h"

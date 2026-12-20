@@ -6,10 +6,10 @@
 #include <string>
 #include <vector>
 
-#include "base/string_hash.h"
+#include "base/StringHash.hpp"
 #include "cache/snapshot/binary.h"
 #include "cache/snapshot/references.h"
-#include "language/capabilities.h"
+#include "language/Capabilities.hpp"
 #include "model/annotation.h"
 #include "model/ast.h"
 #include "model/declarations.h"
@@ -20,7 +20,7 @@
 #include "model/store_plan.h"
 #include "model/type.h"
 #include "model/unit.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 
 namespace Agni::snapshot_internal {
 

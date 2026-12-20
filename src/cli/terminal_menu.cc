@@ -11,7 +11,7 @@
 #include "diagnostic_render.hpp"
 #include "package/discovery.h"
 #include "package/error.h"
-#include "platform/environment.h"
+#include "platform/Environment.hpp"
 
 #ifdef _WIN32
 #ifndef NOMINMAX

@@ -6,9 +6,9 @@
 #include <utility>
 #include <vector>
 
-#include "base/concurrency/worker_limits.h"
-#include "base/concurrency/worker_pool.h"
-#include "diagnostics/recovery.h"
+#include "base/concurrency/WorkerLimits.hpp"
+#include "base/concurrency/WorkerPool.hpp"
+#include "diagnostics/Recovery.hpp"
 #include "sema/body/instance_request.h"
 #include "sema/body/merge.h"
 #include "sema/body/result.h"

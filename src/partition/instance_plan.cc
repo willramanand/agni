@@ -18,8 +18,8 @@
 #include <utility>
 #include <vector>
 
-#include "base/string_hash.h"
-#include "diagnostics/diagnostic.h"
+#include "base/StringHash.hpp"
+#include "diagnostics/Diagnostic.hpp"
 #include "model/arena.h"
 #include "model/ast.h"
 #include "model/declarations.h"
@@ -37,8 +37,8 @@
 #include "partition/instantiator.h"
 #include "partition/partition.h"
 #include "partition/reachability.h"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 
 namespace Agni {
 

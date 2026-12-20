@@ -10,7 +10,7 @@
 #include "analysis/resolution_index.h"
 #include "lsp/documents.h"
 #include "model/declarations.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 
 namespace Agni::lsp {
 

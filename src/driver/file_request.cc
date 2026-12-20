@@ -9,19 +9,19 @@
 #include <string_view>
 #include <utility>
 
-#include "base/concurrency/worker_limits.h"
+#include "base/concurrency/WorkerLimits.hpp"
 #include "diagnostic_render.hpp"
-#include "diagnostics/diagnostic.h"
-#include "diagnostics/recovery.h"
+#include "diagnostics/Diagnostic.hpp"
+#include "diagnostics/Recovery.hpp"
 #include "driver/file_export.h"
 #include "lowering/api/options.h"
 #include "noop.hpp"
-#include "platform/process_tuning.h"
+#include "platform/ProcessTuning.hpp"
 #include "progress.hpp"
-#include "source/source_file.h"
-#include "source/source_limits.h"
+#include "source/SourceFile.hpp"
+#include "source/SourceLimits.hpp"
 #include "support/count/ParseCount.hpp"
-#include "support/tool_name.h"
+#include "support/ToolName.hpp"
 #include "target.hpp"
 
 namespace Agni {

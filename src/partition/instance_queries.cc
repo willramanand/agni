@@ -11,7 +11,7 @@
 #include "model/type.h"
 #include "model/type_name.h"
 #include "partition/reachability.h"
-#include "platform/environment.h"
+#include "platform/Environment.hpp"
 #include "sema/instance_types.h"
 
 namespace Agni {

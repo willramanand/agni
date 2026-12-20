@@ -46,7 +46,7 @@ class LayersTest(unittest.TestCase):
     def test_analysis_reporting_support_is_limited_to_the_timer(self):
         report = "src/analysis/PassReport.hpp"
         caller = "src/analysis/borrow_pass.cc"
-        timer = "src/support/stage_timer.h"
+        timer = "src/support/StageTimer.hpp"
         other = "src/support/other.h"
         owners = {report: "analysis", caller: "analysis", timer: "support", other: "support"}
         rules = {"analysis": {"support"}, "support": set()}

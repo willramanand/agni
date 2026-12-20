@@ -14,12 +14,12 @@
 #include <utility>
 #include <vector>
 
-#include "base/digest.h"
-#include "base/hash.h"
+#include "base/Digest.hpp"
+#include "base/Hash.hpp"
 #include "cache/files.h"
 #include "cache/record_fields.h"
 #include "model/surface_hash.h"
-#include "platform/files.h"
+#include "platform/Files.hpp"
 
 namespace Agni {
 

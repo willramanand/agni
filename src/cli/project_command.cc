@@ -34,11 +34,11 @@
 #include "package/error.h"
 #include "package/features.h"
 #include "package/package_graph.h"
-#include "platform/environment.h"
-#include "platform/process_tuning.h"
+#include "platform/Environment.hpp"
+#include "platform/ProcessTuning.hpp"
 #include "progress.hpp"
-#include "support/generated_source_tree.h"
-#include "support/tool_name.h"
+#include "support/GeneratedSourceTree.hpp"
+#include "support/ToolName.hpp"
 #include "target.hpp"
 
 namespace Agni::cli {

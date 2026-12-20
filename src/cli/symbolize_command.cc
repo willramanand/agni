@@ -12,7 +12,7 @@
 #include <stdio.h>
 #endif
 #include "cli/symbolize_support.h"
-#include "support/tool_name.h"
+#include "support/ToolName.hpp"
 
 namespace Agni::cli {
 int RunSymbolizeCommand(int argc, const char* const* argv) {

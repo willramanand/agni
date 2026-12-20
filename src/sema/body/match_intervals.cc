@@ -7,15 +7,15 @@
 #include <utility>
 #include <vector>
 
-#include "diagnostics/diagnostic.h"
-#include "diagnostics/recovery.h"
+#include "diagnostics/Diagnostic.hpp"
+#include "diagnostics/Recovery.hpp"
 #include "model/ast.h"
 #include "model/display.h"
 #include "model/type.h"
 #include "model/wide_constant.h"
 #include "model/wide_decimal.h"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 
 namespace Agni {
 

@@ -13,12 +13,12 @@
 #include "diagnostic_index.hpp"
 #include "driver/file_invocation.h"
 #include "ffi/bind_c/bind_c.h"
-#include "format/formatter.h"
+#include "format/Formatter.hpp"
 #include "integrations/veyl/model_export.h"
 #include "lsp/language_server.h"
-#include "platform/process_tuning.h"
+#include "platform/ProcessTuning.hpp"
 #include "stack.hpp"
-#include "support/tool_name.h"
+#include "support/ToolName.hpp"
 
 int main(int argc, char** argv) {
   if (const auto result = Agni::TryCliHelp(argc, argv)) {

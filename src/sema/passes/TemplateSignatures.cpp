@@ -2,7 +2,7 @@
 
 #include <cstddef>
 
-#include "diagnostics/recovery.h"
+#include "diagnostics/Recovery.hpp"
 #include "model/declarations.h"
 #include "model/module.h"
 #include "model/program.h"
@@ -12,7 +12,7 @@
 #include "sema/passes/declaration_recovery.h"
 #include "sema/passes/units.h"
 #include "sema/types/resolve_alias.h"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 
 namespace Agni
 {

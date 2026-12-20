@@ -7,7 +7,7 @@
 #include <optional>
 #include <string>
 
-#include "base/digest.h"
+#include "base/Digest.hpp"
 
 namespace Agni::stdlib_internal {
 

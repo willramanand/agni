@@ -12,13 +12,13 @@
 #include <utility>
 #include <vector>
 
-#include "base/digest.h"
+#include "base/Digest.hpp"
 #include "cache/products.h"
 #include "link/coff_bytes.h"
 #include "link/parse_decimal.h"
 #include "link/std_bundle.h"
-#include "platform/file_stat.h"
-#include "platform/files.h"
+#include "platform/FileStat.hpp"
+#include "platform/Files.hpp"
 
 namespace Agni {
 namespace fs = std::filesystem;

@@ -13,9 +13,9 @@
 #include <utility>
 #include <vector>
 
-#include "base/cancellation.h"
-#include "diagnostics/diagnostic.h"
-#include "diagnostics/recovery.h"
+#include "base/Cancellation.hpp"
+#include "diagnostics/Diagnostic.hpp"
+#include "diagnostics/Recovery.hpp"
 #include "model/annotation.h"
 #include "model/arena.h"
 #include "model/ast.h"
@@ -23,14 +23,14 @@
 #include "model/unit.h"
 #include "modules/InputLog.hpp"
 #include "modules/path_scope.h"
-#include "platform/files.h"
-#include "source/filesystem_probe.h"
-#include "source/input_probe.h"
-#include "source/package_plan.h"
-#include "source/shipped_std.h"
-#include "source/source_file.h"
-#include "source/source_limits.h"
-#include "source/span.h"
+#include "platform/Files.hpp"
+#include "source/FilesystemProbe.hpp"
+#include "source/InputProbe.hpp"
+#include "source/PackagePlan.hpp"
+#include "source/ShippedStd.hpp"
+#include "source/SourceFile.hpp"
+#include "source/SourceLimits.hpp"
+#include "source/Span.hpp"
 #include "utf8.h"
 
 namespace Agni::modules_internal

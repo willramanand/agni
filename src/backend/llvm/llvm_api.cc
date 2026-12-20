@@ -7,8 +7,8 @@
 #include <string>
 
 #include "native_tools.hpp"
-#include "platform/tool_state.h"
-#include "support/tool_name.h"
+#include "platform/ToolState.hpp"
+#include "support/ToolName.hpp"
 
 namespace Agni {
 namespace {

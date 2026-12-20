@@ -6,9 +6,9 @@
 #include <string>
 #include <utility>
 
-#include "base/string_hash.h"
+#include "base/StringHash.hpp"
 #include "model/storage_layout.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 
 namespace Agni {
 

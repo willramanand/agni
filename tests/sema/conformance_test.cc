@@ -4,7 +4,7 @@
 #include <string>
 
 #include "checked_module.h"
-#include "language/lang_items.h"
+#include "language/LangItems.hpp"
 #include "model/declarations.h"
 #include "model/display.h"
 #include "model/function.h"

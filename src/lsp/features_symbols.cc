@@ -13,7 +13,7 @@
 #include "model/module.h"
 #include "model/type.h"
 #include "protocol/Json.hpp"
-#include "source/span.h"
+#include "source/Span.hpp"
 #include "syntax/parser.h"
 #include "syntax/path_spans.h"
 

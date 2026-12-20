@@ -3,7 +3,7 @@
 #include "analysis/resolution.h"
 
 #include "analysis/resolution_index.h"
-#include "diagnostics/diagnostic.h"
+#include "diagnostics/Diagnostic.hpp"
 #include "import_insertion.hpp"
 #include "model/declarations.h"
 #include "model/display.h"
@@ -13,9 +13,9 @@
 #include "model/type.h"
 #include "model/unit.h"
 #include "model/wide_constant.h"
-#include "source/package_spelling.h"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "source/PackageSpelling.hpp"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 #include "syntax/path_spans.h"
 
 #include <algorithm>

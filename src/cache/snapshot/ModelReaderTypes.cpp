@@ -18,7 +18,7 @@
 #include "model/traits.h"
 #include "model/type.h"
 #include "model/unit.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 
 namespace Agni::snapshot_internal {
 

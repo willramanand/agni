@@ -8,9 +8,9 @@
 #include <vector>
 
 #include "diagnostic_rules.hpp"
-#include "diagnostics/recovery.h"
+#include "diagnostics/Recovery.hpp"
 #include "ir/data_layout.h"
-#include "language/lang_items.h"
+#include "language/LangItems.hpp"
 #include "model/annotation.h"
 #include "model/arena.h"
 #include "model/ast.h"
@@ -36,7 +36,7 @@
 #include "sema/receiver_view.h"
 #include "sema/reflection.h"
 #include "sema/substitution.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 
 namespace Agni {
 

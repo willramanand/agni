@@ -6,11 +6,11 @@
 #include <vector>
 
 #include "checked_module.h"
-#include "diagnostics/diagnostic.h"
+#include "diagnostics/Diagnostic.hpp"
 #include "model/program.h"
 #include "model/unit.h"
 #include "sema/body/worker_outcome.h"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 namespace Agni {
 namespace {
 using testing::Require;

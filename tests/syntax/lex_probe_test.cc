@@ -17,7 +17,7 @@
 
 #include "model/ast.h"
 #include "model/module.h"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 #include "stack.hpp"
 #include "syntax/layout.h"
 #include "syntax/lexer.h"

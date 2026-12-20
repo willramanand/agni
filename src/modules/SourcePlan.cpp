@@ -1,11 +1,11 @@
 #include "modules/SourcePlan.hpp"
-#include "source/package_plan.h"
+#include "source/PackagePlan.hpp"
 
-#include "diagnostics/recovery.h"
-#include "platform/files.h"
-#include "source/source_file.h"
-#include "platform/input_limits.h"
-#include "support/fingerprint.h"
+#include "diagnostics/Recovery.hpp"
+#include "platform/Files.hpp"
+#include "source/SourceFile.hpp"
+#include "platform/InputLimits.hpp"
+#include "support/Fingerprint.hpp"
 #include "target.hpp"
 #include "toml_include.hpp"
 

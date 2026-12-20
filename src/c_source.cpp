@@ -6,15 +6,15 @@
 #include "target.hpp"
 #include <filesystem>
 
-#include "base/concurrency/worker_limits.h"
-#include "base/concurrency/worker_pool.h"
+#include "base/concurrency/WorkerLimits.hpp"
+#include "base/concurrency/WorkerPool.hpp"
 #include "config.hpp"
 #include "git_source.hpp"
 #include "native_tools.hpp"
-#include "platform/environment.h"
-#include "platform/files.h"
-#include "platform/subprocess.h"
-#include "support/fingerprint.h"
+#include "platform/Environment.hpp"
+#include "platform/Files.hpp"
+#include "platform/Subprocess.hpp"
+#include "support/Fingerprint.hpp"
 
 #include <algorithm>
 #include <cctype>

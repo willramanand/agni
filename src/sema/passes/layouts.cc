@@ -5,8 +5,8 @@
 #include <set>
 #include <string>
 
-#include "base/string_hash.h"
-#include "diagnostics/recovery.h"
+#include "base/StringHash.hpp"
+#include "diagnostics/Recovery.hpp"
 #include "model/program.h"
 #include "model/storage_layout.h"
 #include "model/unit.h"
@@ -14,7 +14,7 @@
 #include "sema/passes/declaration_recovery.h"
 #include "sema/passes/units.h"
 #include "sema/types/nominal_layout.h"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 
 namespace Agni {
 

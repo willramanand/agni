@@ -14,9 +14,9 @@
 #include <thread>
 #include <vector>
 
-#include "base/digest.h"
-#include "platform/cache_location.h"
-#include "platform/files.h"
+#include "base/Digest.hpp"
+#include "platform/CacheLocation.hpp"
+#include "platform/Files.hpp"
 
 #ifdef _WIN32
 #ifndef NOMINMAX

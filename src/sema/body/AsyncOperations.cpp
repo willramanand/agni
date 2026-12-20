@@ -8,8 +8,8 @@
 #include <vector>
 
 #include "capability_graph.hpp"
-#include "diagnostics/recovery.h"
-#include "language/lang_items.h"
+#include "diagnostics/Recovery.hpp"
+#include "language/LangItems.hpp"
 #include "model/declarations.h"
 #include "model/function.h"
 #include "model/generic_param.h"
@@ -23,8 +23,8 @@
 #include "sema/effects/record.h"
 #include "sema/types/FrameLayout.hpp"
 #include "sema/types/construction.h"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 
 namespace Agni
 {

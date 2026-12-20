@@ -9,8 +9,8 @@
 #include <string_view>
 #include <vector>
 
-#include "platform/environment.h"
-#include "platform/files.h"
+#include "platform/Environment.hpp"
+#include "platform/Files.hpp"
 
 #ifdef _WIN32
 #ifndef NOMINMAX

@@ -19,7 +19,7 @@
 #include "model/unit.h"
 #include "model/wide_constant.h"
 #include "sema/receiver_view.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 #include "syntax/selection.h"
 
 namespace Agni::lsp {

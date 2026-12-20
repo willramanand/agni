@@ -5,8 +5,8 @@
 #include <utility>
 #include <vector>
 
-#include "diagnostics/recovery.h"
-#include "language/lang_items.h"
+#include "diagnostics/Recovery.hpp"
+#include "language/LangItems.hpp"
 #include "model/declarations.h"
 #include "model/function.h"
 #include "model/generic_param.h"
@@ -18,7 +18,7 @@
 #include "sema/generics/parameters.h"
 #include "sema/generics/type_parameters.h"
 #include "sema/types/resolve.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 
 namespace Agni {
 

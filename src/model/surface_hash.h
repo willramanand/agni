@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <string_view>
 
-#include "base/digest.h"
+#include "base/Digest.hpp"
 
 namespace Agni {
 

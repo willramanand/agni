@@ -3,7 +3,7 @@
 
 #include <llvm-c/Types.h>
 
-#include "target/object_format.h"
+#include "target/ObjectFormat.hpp"
 
 namespace Agni {
 

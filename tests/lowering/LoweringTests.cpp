@@ -3,7 +3,7 @@
 #include <string>
 #include <utility>
 #include <vector>
-#include "base/string_hash.h"
+#include "base/StringHash.hpp"
 #include "ir/builder.h"
 #include "ir/text_sink.h"
 #include "lowering/api/emit.h"
@@ -18,7 +18,7 @@
 #include "model/type.h"
 #include "model/unit.h"
 #include "partition/partition.h"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 #include "target.hpp"
 
 namespace

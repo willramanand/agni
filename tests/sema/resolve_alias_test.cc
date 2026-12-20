@@ -7,7 +7,7 @@
 #include <vector>
 
 #include "checked_module.h"
-#include "diagnostics/recovery.h"
+#include "diagnostics/Recovery.hpp"
 #include "model/declarations.h"
 #include "model/generic_param.h"
 #include "model/program.h"
@@ -17,7 +17,7 @@
 #include "sema/generics/parameters.h"
 #include "sema/generics/type_parameters.h"
 #include "sema/types/type_limits.h"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 
 namespace Agni {
 namespace {

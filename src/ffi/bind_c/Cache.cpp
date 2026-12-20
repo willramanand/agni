@@ -9,12 +9,12 @@
 #include <memory>
 #include <system_error>
 
-#include "base/hash.h"
+#include "base/Hash.hpp"
 #include "ffi/bind_c/clang_fallback.h"
 #include "ffi/bind_c/libclang.h"
 #include "ffi/c_interop_config.h"
 #include "native_tools.hpp"
-#include "platform/files.h"
+#include "platform/Files.hpp"
 
 namespace Agni::bind_c {
 namespace {

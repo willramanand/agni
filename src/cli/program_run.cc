@@ -25,9 +25,9 @@
 #include "cli/project_report.h"
 #include "cli/relay.h"
 #include "cli/symbolize_support.h"
-#include "platform/files.h"
-#include "platform/subprocess.h"
-#include "support/tool_name.h"
+#include "platform/Files.hpp"
+#include "platform/Subprocess.hpp"
+#include "support/ToolName.hpp"
 
 namespace Agni::cli {
 namespace fs = std::filesystem;

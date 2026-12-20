@@ -1,6 +1,6 @@
 #include "capability_graph.hpp"
 
-#include "language/capabilities.h"
+#include "language/Capabilities.hpp"
 #include "model/declarations.h"
 #include "model/function.h"
 #include "model/generic_param.h"
@@ -8,7 +8,7 @@
 #include "model/type.h"
 #include "modules/load.h"
 #include "sema/check_program.h"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 #include "syntax/lexer.h"
 #include "syntax/parser.h"
 

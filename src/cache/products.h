@@ -6,7 +6,7 @@
 #include <optional>
 #include <string_view>
 
-#include "base/digest.h"
+#include "base/Digest.hpp"
 
 namespace Agni {
 class StatIndex;

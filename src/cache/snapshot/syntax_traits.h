@@ -3,7 +3,7 @@
 
 #include <cstdint>
 
-#include "language/lang_items.h"
+#include "language/LangItems.hpp"
 #include "model/traits.h"
 
 namespace Agni::syntax_codec_internal {

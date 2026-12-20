@@ -3,7 +3,7 @@
 #include <optional>
 
 #include "partition/codegen_units.h"
-#include "platform/environment.h"
+#include "platform/Environment.hpp"
 
 namespace Agni {
 

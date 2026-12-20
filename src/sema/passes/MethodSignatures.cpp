@@ -21,7 +21,7 @@
 #include "sema/conformance/Targets.hpp"
 #include "sema/generics/owner.h"
 #include "sema/types/resolve.h"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 
 namespace Agni
 {

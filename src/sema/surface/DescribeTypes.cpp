@@ -14,7 +14,7 @@
 #include "model/projection.h"
 #include "model/type.h"
 #include "model/wide_constant.h"
-#include "support/fingerprint.h"
+#include "support/Fingerprint.hpp"
 
 namespace Agni {
 

@@ -9,7 +9,7 @@
 #include "borrow/work.h"
 #include "diagnostic_rules.hpp"
 #include "model/type.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 
 namespace Agni::borrow_internal {
 

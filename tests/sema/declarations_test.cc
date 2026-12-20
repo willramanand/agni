@@ -7,12 +7,12 @@
 
 #include "analysis/recheck.h"
 #include "checked_module.h"
-#include "diagnostics/recovery.h"
-#include "language/builtin_roles.h"
-#include "language/lang_items.h"
+#include "diagnostics/Recovery.hpp"
+#include "language/BuiltinRoles.hpp"
+#include "language/LangItems.hpp"
 #include "model/program.h"
 #include "model/unit.h"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 
 namespace Agni {
 namespace {

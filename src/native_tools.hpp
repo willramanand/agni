@@ -1,8 +1,8 @@
 #pragma once
 
 #include "config.hpp"
-#include "platform/environment.h"
-#include "platform/tool_state.h"
+#include "platform/Environment.hpp"
+#include "platform/ToolState.hpp"
 
 #include <filesystem>
 #include <optional>

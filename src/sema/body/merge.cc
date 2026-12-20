@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-#include "diagnostics/diagnostic.h"
+#include "diagnostics/Diagnostic.hpp"
 #include "model/body_checks.h"
 #include "model/declarations.h"
 #include "model/function.h"
@@ -17,7 +17,7 @@
 #include "model/unit.h"
 #include "sema/body/instance_request.h"
 #include "sema/body/result.h"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 
 namespace Agni {
 

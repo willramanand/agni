@@ -7,18 +7,18 @@
 #include <utility>
 #include <vector>
 
-#include "diagnostics/recovery.h"
+#include "diagnostics/Recovery.hpp"
 #include "ir/data_layout.h"
 #include "ir/record_layout.h"
-#include "language/lang_items.h"
+#include "language/LangItems.hpp"
 #include "model/annotation.h"
 #include "model/declarations.h"
 #include "model/display.h"
 #include "model/program.h"
 #include "model/storage_layout.h"
 #include "model/type.h"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 
 namespace Agni::layout {
 

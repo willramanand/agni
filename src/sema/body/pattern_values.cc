@@ -4,7 +4,7 @@
 #include <string>
 #include <vector>
 
-#include "diagnostics/recovery.h"
+#include "diagnostics/Recovery.hpp"
 #include "model/annotation.h"
 #include "model/ast.h"
 #include "model/declarations.h"
@@ -12,7 +12,7 @@
 #include "model/type.h"
 #include "model/wide_constant.h"
 #include "model/wide_decimal.h"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 #include "syntax/selection.h"
 
 namespace Agni {

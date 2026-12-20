@@ -26,7 +26,7 @@
 #include "sema/receiver_view.h"
 #include "sema/reflection.h"
 #include "sema/substitution.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 
 namespace Agni {
 

@@ -9,7 +9,7 @@
 #include "model/generic_param.h"
 #include "model/type.h"
 #include "model/wide_constant.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 
 namespace Agni {
 

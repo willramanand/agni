@@ -8,18 +8,18 @@
 #include <utility>
 
 #include "diagnostic_rules.hpp"
-#include "diagnostics/diagnostic.h"
+#include "diagnostics/Diagnostic.hpp"
 #include "import_insertion.hpp"
-#include "diagnostics/recovery.h"
-#include "language/lang_items.h"
+#include "diagnostics/Recovery.hpp"
+#include "language/LangItems.hpp"
 #include "model/ast.h"
 #include "model/program.h"
 #include "model/type.h"
 #include "model/unit.h"
 #include "sema/body/worker_context.h"
 #include "sema/context.h"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 #include "syntax/path_spans.h"
 
 namespace Agni {

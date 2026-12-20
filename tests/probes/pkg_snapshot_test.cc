@@ -15,9 +15,9 @@
 #include <utility>
 #include <vector>
 
-#include "base/digest.h"
-#include "base/hash.h"
-#include "base/string_hash.h"
+#include "base/Digest.hpp"
+#include "base/Hash.hpp"
+#include "base/StringHash.hpp"
 #include "borrow/check.h"
 #include "cache/snapshot/format.h"
 #include "cache/snapshot/package_store.h"
@@ -25,7 +25,7 @@
 #include "cache/snapshot/references.h"
 #include "cache/snapshot/snapshot_store.h"
 #include "cache/surface_dependencies.h"
-#include "diagnostics/recovery.h"
+#include "diagnostics/Recovery.hpp"
 #include "model/arena.h"
 #include "model/program.h"
 #include "model/storage_layout.h"
@@ -34,8 +34,8 @@
 #include "model/unit.h"
 #include "modules/load.h"
 #include "sema/check_program.h"
-#include "source/export_route.h"
-#include "source/source_file.h"
+#include "source/ExportRoute.hpp"
+#include "source/SourceFile.hpp"
 #include "stack.hpp"
 #include "syntax/lexer.h"
 #include "syntax/parser.h"

@@ -7,7 +7,7 @@
 
 #include "daemon.hpp"
 #include "daemon/daemon_cache.h"
-#include "diagnostics/diagnostic.h"
+#include "diagnostics/Diagnostic.hpp"
 #include "model/program.h"
 
 namespace {

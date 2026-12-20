@@ -11,7 +11,7 @@
 #include <string_view>
 #include <utility>
 
-#include "base/interner.h"
+#include "base/Interner.hpp"
 
 namespace Agni {
 

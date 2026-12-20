@@ -5,8 +5,8 @@
 #include <utility>
 #include <vector>
 
-#include "source/filesystem_probe.h"
-#include "source/input_probe.h"
+#include "source/FilesystemProbe.hpp"
+#include "source/InputProbe.hpp"
 
 namespace Agni::modules_internal
 {

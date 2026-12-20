@@ -9,19 +9,19 @@
 #include <utility>
 #include <vector>
 
-#include "base/concurrency/worker_pool.h"
-#include "base/digest.h"
-#include "base/file_metadata.h"
-#include "base/hash.h"
+#include "base/concurrency/WorkerPool.hpp"
+#include "base/Digest.hpp"
+#include "base/FileMetadata.hpp"
+#include "base/Hash.hpp"
 #include "daemon/file_clock.h"
 #include "model/program.h"
 #include "model/unit.h"
-#include "platform/file_stat.h"
-#include "platform/files.h"
-#include "source/filesystem_probe.h"
-#include "source/input_probe.h"
-#include "source/source_file.h"
-#include "source/source_limits.h"
+#include "platform/FileStat.hpp"
+#include "platform/Files.hpp"
+#include "source/FilesystemProbe.hpp"
+#include "source/InputProbe.hpp"
+#include "source/SourceFile.hpp"
+#include "source/SourceLimits.hpp"
 
 namespace Agni {
 

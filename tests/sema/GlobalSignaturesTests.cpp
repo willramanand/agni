@@ -13,8 +13,8 @@
 #include "sema/body/binding_scopes.h"
 #include "sema/body/symbols.h"
 #include "sema/passes/SignatureBounds.hpp"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 
 namespace Agni
 {

@@ -14,9 +14,9 @@
 #include <utility>
 #include <vector>
 
-#include "base/concurrency/worker_limits.h"
-#include "base/digest.h"
-#include "base/hash.h"
+#include "base/concurrency/WorkerLimits.hpp"
+#include "base/Digest.hpp"
+#include "base/Hash.hpp"
 #include "cache/cgu_keys.h"
 #include "cache/key_file.h"
 #include "cache/stdlib_cache.h"
@@ -41,7 +41,7 @@
 #include "partition/partition.h"
 #include "partition/reachability.h"
 #include "progress.hpp"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 
 namespace Agni {
 namespace fs = std::filesystem;

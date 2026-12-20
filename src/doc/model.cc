@@ -10,7 +10,7 @@
 #include <unordered_set>
 #include <vector>
 
-#include "language/builtin_roles.h"
+#include "language/BuiltinRoles.hpp"
 #include "model/annotation.h"
 #include "model/ast.h"
 #include "model/declarations.h"
@@ -20,8 +20,8 @@
 #include "model/qualified_member.h"
 #include "model/type.h"
 #include "model/wide_constant.h"
-#include "source/package_spelling.h"
-#include "source/span.h"
+#include "source/PackageSpelling.hpp"
+#include "source/Span.hpp"
 
 namespace Agni::doc {
 namespace {

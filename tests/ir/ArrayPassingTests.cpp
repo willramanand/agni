@@ -1,4 +1,4 @@
-#include "base/string_hash.h"
+#include "base/StringHash.hpp"
 #include "ir/ArrayPassing.hpp"
 #include "model/annotation.h"
 #include "model/declarations.h"

@@ -6,7 +6,7 @@
 #include <optional>
 #include <string>
 
-#include "base/digest.h"
+#include "base/Digest.hpp"
 #include "cache/products.h"
 
 namespace Agni {

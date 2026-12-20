@@ -15,7 +15,7 @@
 
 #include "analysis/resolution_index.h"
 #include "diagnostic_rules.hpp"
-#include "diagnostics/diagnostic.h"
+#include "diagnostics/Diagnostic.hpp"
 #include "lsp/documents.h"
 #include "lsp/positions.h"
 #include "lsp/reviewed_edit.h"
@@ -30,9 +30,9 @@
 #include "model/type.h"
 #include "model/unit.h"
 #include "sema/name_lookup.h"
-#include "source/package_spelling.h"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "source/PackageSpelling.hpp"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 
 namespace Agni::lsp {
 

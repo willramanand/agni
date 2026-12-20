@@ -3,7 +3,7 @@
 #include <stdexcept>
 #include <string>
 
-#include "source/span.h"
+#include "source/Span.hpp"
 
 void CheckPathSpans() {
   const std::string text =

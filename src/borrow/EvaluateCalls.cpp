@@ -17,7 +17,7 @@
 #include "borrow/receiver_views.h"
 #include "borrow/work.h"
 #include "diagnostic_rules.hpp"
-#include "language/lang_items.h"
+#include "language/LangItems.hpp"
 #include "model/ast.h"
 #include "model/borrow_traits.h"
 #include "model/declarations.h"
@@ -25,8 +25,8 @@
 #include "model/program.h"
 #include "model/type.h"
 #include "model/unit.h"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 #include "syntax/identifier.h"
 
 namespace Agni::borrow_internal {

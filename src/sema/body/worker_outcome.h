@@ -14,7 +14,7 @@
 #include "model/function.h"
 #include "model/type.h"
 #include "sema/body/instance_request.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 
 namespace Agni {
 

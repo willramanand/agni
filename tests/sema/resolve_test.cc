@@ -9,7 +9,7 @@
 #include <vector>
 
 #include "checked_module.h"
-#include "diagnostics/recovery.h"
+#include "diagnostics/Recovery.hpp"
 #include "model/declarations.h"
 #include "model/deferred_checks.h"
 #include "model/generic_param.h"
@@ -20,7 +20,7 @@
 #include "sema/generics/type_parameters.h"
 #include "sema/types/simd.h"
 #include "sema/types/template_resolution.h"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 
 namespace Agni {
 namespace {

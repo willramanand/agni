@@ -3,9 +3,9 @@
 #include <utility>
 
 #include "diagnostic_rules.hpp"
-#include "diagnostics/diagnostic.h"
+#include "diagnostics/Diagnostic.hpp"
 #include "lint/SourceIndex.hpp"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 
 namespace Agni {
 

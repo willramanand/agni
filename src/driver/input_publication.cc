@@ -10,9 +10,9 @@
 #include <system_error>
 #include <vector>
 
-#include "base/concurrency/worker_limits.h"
-#include "base/concurrency/worker_pool.h"
-#include "base/digest.h"
+#include "base/concurrency/WorkerLimits.hpp"
+#include "base/concurrency/WorkerPool.hpp"
+#include "base/Digest.hpp"
 #include "cache/input_manifest.h"
 #include "cache/manifest.h"
 #include "cache/products.h"
@@ -26,10 +26,10 @@
 #include "model/program.h"
 #include "model/unit.h"
 #include "noop.hpp"
-#include "platform/files.h"
-#include "platform/vendor_catalog.h"
-#include "source/source_file.h"
-#include "source/source_limits.h"
+#include "platform/Files.hpp"
+#include "platform/VendorCatalog.hpp"
+#include "source/SourceFile.hpp"
+#include "source/SourceLimits.hpp"
 
 namespace Agni {
 namespace fs = std::filesystem;

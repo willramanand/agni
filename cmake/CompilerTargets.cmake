@@ -57,7 +57,7 @@ target_include_directories(agni_borrow_options_core PUBLIC src)
 agni_host_core(agni_borrow_options_core)
 
 # Small shared value types can be linked and tested without the compiler.
-add_library(agni_base STATIC src/base/digest.cc src/base/interner.cc src/base/cancellation.cc)
+add_library(agni_base STATIC src/base/Digest.cpp src/base/Interner.cpp src/base/Cancellation.cpp)
 target_include_directories(agni_base PUBLIC src)
 target_link_libraries(agni_base PUBLIC Threads::Threads)
 target_compile_features(agni_base PRIVATE cxx_std_23)
@@ -65,10 +65,10 @@ set_target_properties(agni_base PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED
 target_compile_options(agni_base PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
 
 # The host platform layer has no compiler model or backend dependencies.
-add_library(agni_platform STATIC src/platform/file_stat.cc
-  src/platform/cache_location.cc src/platform/environment.cc src/platform/input_limits.cc src/platform/files.cc src/platform/file_lock.cc
-  src/platform/subprocess.cc src/platform/process_capture.cc src/platform/process_tuning.cc src/platform/tool_state.cc src/platform/vendor_catalog.cc
-  src/platform/crash.cc src/platform/fault_line.cc src/platform/o1_pipeline.cc)
+add_library(agni_platform STATIC src/platform/FileStat.cpp
+  src/platform/CacheLocation.cpp src/platform/Environment.cpp src/platform/InputLimits.cpp src/platform/Files.cpp src/platform/FileLock.cpp
+  src/platform/Subprocess.cpp src/platform/ProcessCapture.cpp src/platform/ProcessTuning.cpp src/platform/ToolState.cpp src/platform/VendorCatalog.cpp
+  src/platform/Crash.cpp src/platform/FaultLine.cpp src/platform/O1Pipeline.cpp)
 target_include_directories(agni_platform PUBLIC src)
 target_link_libraries(agni_platform PUBLIC Threads::Threads ${CMAKE_DL_LIBS})
 target_compile_features(agni_platform PUBLIC cxx_std_23)
@@ -76,7 +76,7 @@ set_target_properties(agni_platform PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQU
 target_compile_options(agni_platform PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
 
 add_library(agni_diagnostic_options STATIC
-  src/diagnostics/scan_report.cc src/diagnostics/semantic_options.cc)
+  src/diagnostics/ScanReport.cpp src/diagnostics/SemanticOptions.cpp)
 target_include_directories(agni_diagnostic_options PUBLIC src)
 target_link_libraries(agni_diagnostic_options PRIVATE agni_platform)
 target_compile_features(agni_diagnostic_options PRIVATE cxx_std_23)
@@ -85,7 +85,7 @@ target_compile_options(agni_diagnostic_options PRIVATE -fno-exceptions -fno-rtti
 
 # The syntax codec needs AST storage and a checksum writer. Arena cloning
 # observes stack limits independently of the parser.
-add_library(agni_stack STATIC src/stack.cpp src/source/source_limits.cc)
+add_library(agni_stack STATIC src/stack.cpp src/source/SourceLimits.cpp)
 target_include_directories(agni_stack PUBLIC src)
 target_link_libraries(agni_stack PRIVATE agni_platform Threads::Threads)
 target_compile_features(agni_stack PRIVATE cxx_std_23)
@@ -94,8 +94,8 @@ target_compile_options(agni_stack PRIVATE -fno-exceptions -fno-rtti -Wall -Wextr
 
 # Shared scheduling and process-wide job limits are independent of the compiler.
 add_library(agni_concurrency STATIC
-  src/base/concurrency/worker_pool.cc src/base/concurrency/worker_limits.cc
-  src/base/concurrency/jobserver.cc)
+  src/base/concurrency/WorkerPool.cpp src/base/concurrency/WorkerLimits.cpp
+  src/base/concurrency/Jobserver.cpp)
 target_include_directories(agni_concurrency PUBLIC src)
 target_link_libraries(agni_concurrency PRIVATE agni_count agni_stack agni_base agni_platform Threads::Threads)
 target_compile_features(agni_concurrency PRIVATE cxx_std_23)
@@ -119,7 +119,7 @@ if(WIN32)
   target_link_libraries(agni_cache_key PUBLIC bcrypt advapi32)
 endif()
 
-add_library(agni_cache_hash STATIC src/base/hash.cc)
+add_library(agni_cache_hash STATIC src/base/Hash.cpp)
 target_include_directories(agni_cache_hash PUBLIC src)
 target_link_libraries(agni_cache_hash PUBLIC crux_blake3)
 target_compile_features(agni_cache_hash PRIVATE cxx_std_23)
@@ -171,7 +171,7 @@ target_include_directories(agni_protocol PUBLIC src)
 target_link_libraries(agni_protocol PUBLIC agni_json_escape)
 agni_host_core(agni_protocol)
 
-add_library(crux_frontend STATIC src/source/source_file.cc src/syntax/literals.cc src/support/fingerprint.cc src/source/shipped_std.cc src/diagnostics/report.cc src/diagnostics/recovery.cc src/modules/package_spelling.cc src/source/package_spelling.cc src/model/type.cc src/model/wide_constant.cc src/diagnostic_render.cpp src/progress.cpp src/cache/summary.cc src/cache/summary_report.cc src/daemon.cpp src/daemon/ClientSession.cpp src/daemon/CompileWorker.cpp src/daemon/ServerLoop.cpp src/daemon/ServerSpawn.cpp src/daemon/Transport.cpp src/daemon/WireProtocol.cpp src/daemon/daemon_cache.cc src/daemon/warm_program.cc src/modules/SourcePlan.cpp src/ir_failure.cpp src/syntax/parser.cc src/syntax/parser_cursor.cc src/syntax/annotation_parser.cc src/syntax/declarations.cc src/syntax/TypeDeclarations.cpp src/syntax/CallableDeclarations.cpp src/syntax/types.cc src/syntax/expressions.cc src/syntax/MatchPatterns.cpp src/syntax/PrimaryExpressions.cpp src/syntax/statements.cc src/syntax/lexer.cc src/syntax/entry.cc src/syntax/annotations.cc src/ir/type_shape.cc src/sema/gpu_layout.cc src/ffi/c_header.cc src/checker.cpp src/const_eval.cpp src/sema/const_eval/Machine.cpp src/sema/const_eval/MetaEval.cpp src/sema/const_eval/SubsetCheck.cpp src/lint.cpp src/lint_policy.cpp src/borrow/run.cc src/analysis/borrow_pass.cc src/borrow/pinning.cc src/borrow/PinningContracts.cpp src/borrow/PinningFlow.cpp src/async_transform.cpp src/sema/async/AsyncQueries.cpp src/sema/async/AsyncLifting.cpp src/sema/async/AsyncFrame.cpp src/natvis.cpp src/format/formatter.cc src/format/formatter_config.cc src/target.cpp src/syntax/selection.cc src/arch_intrinsics.cpp src/resolution.cpp src/borrow/cfg.cc src/borrow/CfgBackward.cpp src/borrow/CfgForward.cpp src/borrow/place_index.cc src/borrow/ssa.cc src/analysis_session.cpp src/diagnostic_index.cpp)
+add_library(crux_frontend STATIC src/source/SourceFile.cpp src/syntax/literals.cc src/support/Fingerprint.cpp src/source/ShippedStd.cpp src/diagnostics/Report.cpp src/diagnostics/Recovery.cpp src/modules/package_spelling.cc src/source/PackageSpelling.cpp src/model/type.cc src/model/wide_constant.cc src/diagnostic_render.cpp src/progress.cpp src/cache/summary.cc src/cache/summary_report.cc src/daemon.cpp src/daemon/ClientSession.cpp src/daemon/CompileWorker.cpp src/daemon/ServerLoop.cpp src/daemon/ServerSpawn.cpp src/daemon/Transport.cpp src/daemon/WireProtocol.cpp src/daemon/daemon_cache.cc src/daemon/warm_program.cc src/modules/SourcePlan.cpp src/ir_failure.cpp src/syntax/parser.cc src/syntax/parser_cursor.cc src/syntax/annotation_parser.cc src/syntax/declarations.cc src/syntax/TypeDeclarations.cpp src/syntax/CallableDeclarations.cpp src/syntax/types.cc src/syntax/expressions.cc src/syntax/MatchPatterns.cpp src/syntax/PrimaryExpressions.cpp src/syntax/statements.cc src/syntax/lexer.cc src/syntax/entry.cc src/syntax/annotations.cc src/ir/type_shape.cc src/sema/gpu_layout.cc src/ffi/c_header.cc src/checker.cpp src/const_eval.cpp src/sema/const_eval/Machine.cpp src/sema/const_eval/MetaEval.cpp src/sema/const_eval/SubsetCheck.cpp src/lint.cpp src/lint_policy.cpp src/borrow/run.cc src/analysis/borrow_pass.cc src/borrow/pinning.cc src/borrow/PinningContracts.cpp src/borrow/PinningFlow.cpp src/async_transform.cpp src/sema/async/AsyncQueries.cpp src/sema/async/AsyncLifting.cpp src/sema/async/AsyncFrame.cpp src/natvis.cpp src/format/Formatter.cpp src/format/FormatterConfig.cpp src/target.cpp src/syntax/selection.cc src/arch_intrinsics.cpp src/resolution.cpp src/borrow/cfg.cc src/borrow/CfgBackward.cpp src/borrow/CfgForward.cpp src/borrow/place_index.cc src/borrow/ssa.cc src/analysis_session.cpp src/diagnostic_index.cpp)
 target_sources(crux_frontend PRIVATE src/syntax/path_spans.cc)
 target_sources(crux_frontend PRIVATE src/driver/module_snapshots.cc)
 target_sources(crux_frontend PRIVATE
@@ -186,7 +186,7 @@ target_sources(crux_frontend PRIVATE
 target_sources(crux_frontend PRIVATE src/driver/module_session.cc)
 target_sources(crux_frontend PRIVATE src/analysis/module_admission.cc)
 target_sources(crux_frontend PRIVATE src/analysis/BodyRecheck.cpp)
-target_sources(crux_frontend PRIVATE src/capability_graph.cpp src/sema/capability/FormulaGraph.cpp src/sema/capability/InstanceTraits.cpp src/sema/capability/TemplateFormulas.cpp src/source/filesystem_probe.cc)
+target_sources(crux_frontend PRIVATE src/capability_graph.cpp src/sema/capability/FormulaGraph.cpp src/sema/capability/InstanceTraits.cpp src/sema/capability/TemplateFormulas.cpp src/source/FilesystemProbe.cpp)
 target_sources(crux_frontend PRIVATE src/borrow/receiver_views.cc)
 # A pass captures its switches before launching the first worker.
 add_library(agni_borrow_options STATIC src/analysis/borrow_policy.cc)
@@ -231,7 +231,7 @@ target_sources(crux_frontend PRIVATE src/sema/generics/owner.cc)
 target_sources(crux_frontend PRIVATE src/sema/passes/units.cc src/sema/passes/prepare.cc)
 target_sources(crux_frontend PRIVATE src/sema/passes/signatures.cc)
 target_sources(crux_frontend PRIVATE src/sema/incremental/body_compatibility.cc)
-target_sources(crux_frontend PRIVATE src/diagnostics/item_paths.cc)
+target_sources(crux_frontend PRIVATE src/diagnostics/ItemPaths.cpp)
 target_sources(crux_frontend PRIVATE src/sema/incremental/recheck_root.cc)
 target_sources(crux_frontend PRIVATE src/sema/incremental/stage_bodies.cc)
 target_sources(crux_frontend PRIVATE src/sema/check/MatchChecking.cpp src/sema/check/InterfaceCoercion.cpp src/sema/check/GenericCalls.cpp src/sema/check/MethodLookup.cpp src/sema/check/ClosuresAndCoercions.cpp src/sema/check/BuiltinsAndPrimitives.cpp src/sema/check/NumericAndSimd.cpp src/sema/check/MetaAndMemory.cpp src/sema/check/OperatorsAndHints.cpp src/sema/check/ArrayAndAsync.cpp src/sema/check/TypeHints.cpp src/sema/check/Interpolation.cpp src/sema/check/ExpressionChecking.cpp src/sema/check/StatementChecking.cpp src/sema/check/ConstantsAndStatics.cpp src/sema/check/TargetIntrinsics.cpp src/sema/check/BodyScheduling.cpp)

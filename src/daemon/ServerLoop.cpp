@@ -4,8 +4,8 @@
 #include "daemon/Transport.hpp"
 
 #include "daemon/snapshot_cache.h"
-#include "platform/process_tuning.h"
-#include "support/tool_name.h"
+#include "platform/ProcessTuning.hpp"
+#include "support/ToolName.hpp"
 
 #include <atomic>
 #include <cerrno>

@@ -8,7 +8,7 @@
 #include <utility>
 #include <vector>
 
-#include "base/string_hash.h"
+#include "base/StringHash.hpp"
 #include "cache/snapshot/model_reader.h"
 #include "cache/snapshot/program_tables.h"
 #include "cache/snapshot/references.h"

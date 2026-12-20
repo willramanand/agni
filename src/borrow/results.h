@@ -18,7 +18,7 @@
 #include "associated_projection.hpp"
 #include "borrow/work.h"
 #include "diagnostic_rules.hpp"
-#include "diagnostics/recovery.h"
+#include "diagnostics/Recovery.hpp"
 #include "model/ast.h"
 #include "model/display.h"
 #include "model/function.h"
@@ -28,7 +28,7 @@
 #include "sema/associated_types.h"
 #include "sema/instance_types.h"
 #include "sema/substitution.h"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 
 namespace Agni::borrow_results {
 // A call can transfer a duty through storage or a projected type. Keep

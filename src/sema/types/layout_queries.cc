@@ -16,9 +16,9 @@
 #include "ir/checked_shape.h"
 #include "ir/record_layout.h"
 #include "ir/type_shape.h"
-#include "language/builtin_roles.h"
+#include "language/BuiltinRoles.hpp"
 #include "model/ast.h"
-#include "diagnostics/recovery.h"
+#include "diagnostics/Recovery.hpp"
 #include "model/declarations.h"
 #include "model/display.h"
 #include "model/module.h"
@@ -30,8 +30,8 @@
 #include "sema/imported_symbols.h"
 #include "sema/member_lookup.h"
 #include "sema/visibility.h"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 
 namespace Agni {
 

@@ -16,7 +16,7 @@
 #include "model/generic_param.h"
 #include "model/module.h"
 #include "model/type.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 
 namespace Agni {
 

@@ -10,8 +10,8 @@
 #include <utility>
 #include <vector>
 
-#include "base/digest.h"
-#include "base/hash.h"
+#include "base/Digest.hpp"
+#include "base/Hash.hpp"
 #include "cache/digest_bytes.h"
 #include "cache/summary.h"
 #include "cache/summary_limits.h"
@@ -25,7 +25,7 @@
 #include "partition/cross_unit.h"
 #include "partition/partition.h"
 #include "partition/reachability.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 
 namespace Agni {
 

@@ -9,9 +9,9 @@
 #include <vector>
 
 #include "diagnostic_rules.hpp"
-#include "diagnostics/diagnostic.h"
-#include "diagnostics/recovery.h"
-#include "language/capabilities.h"
+#include "diagnostics/Diagnostic.hpp"
+#include "diagnostics/Recovery.hpp"
+#include "language/Capabilities.hpp"
 #include "model/declarations.h"
 #include "model/display.h"
 #include "model/function.h"
@@ -22,8 +22,8 @@
 #include "sema/generics/parameter_lookup.h"
 #include "sema/generics/plain_bounds.h"
 #include "sema/types/facts.h"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 #include "syntax/identifier.h"
 
 namespace Agni {

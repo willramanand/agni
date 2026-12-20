@@ -11,13 +11,13 @@
 #include <vector>
 
 #include "abi/CallingConvention.hpp"
-#include "language/builtin_roles.h"
+#include "language/BuiltinRoles.hpp"
 #include "model/annotation.h"
 #include "model/ast.h"
 #include "model/generic_param.h"
 #include "model/store_plan.h"
 #include "model/type.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 
 namespace Agni {
 

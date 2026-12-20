@@ -14,7 +14,7 @@
 #include "config.hpp"
 #include "link/flag_match.h"
 #include "native_tools.hpp"
-#include "platform/environment.h"
+#include "platform/Environment.hpp"
 
 namespace Agni {
 namespace fs = std::filesystem;

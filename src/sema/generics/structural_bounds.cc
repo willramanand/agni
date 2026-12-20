@@ -3,12 +3,12 @@
 #include <algorithm>
 #include <string>
 
-#include "diagnostics/recovery.h"
-#include "language/capabilities.h"
+#include "diagnostics/Recovery.hpp"
+#include "language/Capabilities.hpp"
 #include "model/generic_param.h"
 #include "model/type.h"
 #include "sema/generics/parameters.h"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 
 namespace Agni {
 

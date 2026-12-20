@@ -8,7 +8,7 @@
 #include <vector>
 
 #include "diagnostic_rules.hpp"
-#include "language/builtin_roles.h"
+#include "language/BuiltinRoles.hpp"
 #include "model/borrow_traits.h"
 #include "model/declarations.h"
 #include "model/function.h"
@@ -17,8 +17,8 @@
 #include "model/type.h"
 #include "sema/body/borrowed_results.h"
 #include "sema/receiver_view.h"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 
 namespace Agni
 {

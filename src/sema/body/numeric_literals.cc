@@ -13,14 +13,14 @@
 #include <system_error>
 #include <utility>
 
-#include "diagnostics/recovery.h"
+#include "diagnostics/Recovery.hpp"
 #include "model/arena.h"
 #include "model/ast.h"
 #include "model/display.h"
 #include "model/program.h"
 #include "model/type.h"
 #include "model/wide_constant.h"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 
 namespace Agni {
 

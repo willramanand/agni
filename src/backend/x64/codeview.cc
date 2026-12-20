@@ -9,7 +9,7 @@
 #include "backend/x64/bytes.h"
 #include "backend/x64/object.h"
 #include "backend/x64/sink.h"
-#include "support/tool_name.h"
+#include "support/ToolName.hpp"
 
 namespace Agni::x64 {
 

@@ -6,17 +6,17 @@
 #include <system_error>
 
 #include "diagnostic_render.hpp"
-#include "diagnostics/recovery.h"
+#include "diagnostics/Recovery.hpp"
 #include "driver/file_export.h"
 #include "driver/file_request.h"
 #include "driver/file_session.h"
 #include "driver/information.h"
-#include "platform/environment.h"
-#include "platform/process_tuning.h"
+#include "platform/Environment.hpp"
+#include "platform/ProcessTuning.hpp"
 #include "progress.hpp"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 #include "stage_timer.hpp"
-#include "support/stage_timer.h"
+#include "support/StageTimer.hpp"
 
 namespace Agni {
 namespace fs = std::filesystem;

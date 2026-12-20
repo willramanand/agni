@@ -20,8 +20,8 @@
 #include "model/program.h"
 #include "model/type.h"
 #include "sema/linear.h"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 #include "syntax/identifier.h"
 #include "typed_walk.hpp"
 

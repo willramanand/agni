@@ -9,8 +9,8 @@
 #include <system_error>
 #include <utility>
 
-#include "diagnostics/diagnostic.h"
-#include "diagnostics/recovery.h"
+#include "diagnostics/Diagnostic.hpp"
+#include "diagnostics/Recovery.hpp"
 #include "doc/check.h"
 #include "doc/html.h"
 #include "doc/model.h"
@@ -35,9 +35,9 @@
 #include "model/unit.h"
 #include "native_tools.hpp"
 #include "noop.hpp"
-#include "platform/files.h"
+#include "platform/Files.hpp"
 #include "progress.hpp"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 
 namespace Agni {
 namespace {

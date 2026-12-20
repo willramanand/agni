@@ -7,8 +7,8 @@
 #include <vector>
 
 #include "checked_module.h"
-#include "diagnostics/diagnostic.h"
-#include "diagnostics/recovery.h"
+#include "diagnostics/Diagnostic.hpp"
+#include "diagnostics/Recovery.hpp"
 #include "model/declarations.h"
 #include "model/generic_param.h"
 #include "model/program.h"
@@ -20,7 +20,7 @@
 #include "sema/generics/parameters.h"
 #include "sema/generics/plain_bounds.h"
 #include "sema/generics/type_parameters.h"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 namespace Agni {
 namespace {
 using testing::Require;

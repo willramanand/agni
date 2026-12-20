@@ -3,9 +3,9 @@
 #include <string>
 #include <vector>
 
-#include "diagnostics/diagnostic.h"
+#include "diagnostics/Diagnostic.hpp"
 #include "sema/passes/declaration_recovery.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 
 namespace Agni
 {

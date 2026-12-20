@@ -2,9 +2,9 @@
 
 #include "capability_graph.hpp"
 #include "diagnostic_rules.hpp"
-#include "diagnostics/diagnostic.h"
-#include "language/capabilities.h"
-#include "language/lang_items.h"
+#include "diagnostics/Diagnostic.hpp"
+#include "language/Capabilities.hpp"
+#include "language/LangItems.hpp"
 #include "lint/SafetyComments.hpp"
 #include "lint/SourceIndex.hpp"
 #include "lint/UnitRules.hpp"
@@ -13,8 +13,8 @@
 #include "model/program.h"
 #include "model/type.h"
 #include "model/unit.h"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 
 #include <algorithm>
 #include <cstddef>

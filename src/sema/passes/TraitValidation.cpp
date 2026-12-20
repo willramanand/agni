@@ -5,9 +5,9 @@
 #include <utility>
 
 #include "capability_graph.hpp"
-#include "diagnostics/recovery.h"
-#include "language/capabilities.h"
-#include "language/lang_items.h"
+#include "diagnostics/Recovery.hpp"
+#include "language/Capabilities.hpp"
+#include "language/LangItems.hpp"
 #include "model/declarations.h"
 #include "model/module.h"
 #include "model/program.h"

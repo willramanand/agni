@@ -11,12 +11,12 @@
 #include "borrow/options/BorrowOptions.hpp"
 #include "borrow/results.h"
 #include "borrow/work.h"
-#include "diagnostics/diagnostic.h"
-#include "diagnostics/recovery.h"
+#include "diagnostics/Diagnostic.hpp"
+#include "diagnostics/Recovery.hpp"
 #include "model/function.h"
 #include "model/program.h"
 #include "model/type.h"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 
 namespace Agni::borrow_internal {
 

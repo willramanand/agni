@@ -8,7 +8,7 @@
 #include <utility>
 #include <vector>
 
-#include "diagnostics/diagnostic.h"
+#include "diagnostics/Diagnostic.hpp"
 #include "driver/file_export.h"
 #include "driver/panic_gate.h"
 #include "lowering/api/options.h"

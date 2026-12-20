@@ -11,11 +11,11 @@
 #include <utility>
 #include <vector>
 
-#include "base/depth_limits.h"
-#include "diagnostics/diagnostic.h"
-#include "diagnostics/recovery.h"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "base/DepthLimits.hpp"
+#include "diagnostics/Diagnostic.hpp"
+#include "diagnostics/Recovery.hpp"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 #include "syntax/identifier.h"
 #include "syntax/lexer_internal.h"
 #include "syntax/literals.h"

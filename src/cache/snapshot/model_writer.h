@@ -7,7 +7,7 @@
 
 #include "cache/snapshot/binary.h"
 #include "cache/snapshot/pointer_lookup.h"
-#include "language/capabilities.h"
+#include "language/Capabilities.hpp"
 #include "model/annotation.h"
 #include "model/ast.h"
 #include "model/declarations.h"

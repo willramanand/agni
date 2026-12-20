@@ -14,7 +14,7 @@
 #include "lsp/systems.h"
 #include "model/ast.h"
 #include "model/declarations.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 #include "syntax/lexer.h"
 #include "syntax/literals.h"
 #include "syntax/token.h"

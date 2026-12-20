@@ -9,7 +9,7 @@
 #include <string_view>
 
 #include "package/diagnostic.h"
-#include "support/tool_name.h"
+#include "support/ToolName.hpp"
 #include "toml_include.hpp"
 
 namespace Agni::project::internal {

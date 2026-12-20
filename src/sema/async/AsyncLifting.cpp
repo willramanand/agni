@@ -2,8 +2,8 @@
 
 #include "model/ast.h"
 #include "model/type.h"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 
 #include <algorithm>
 #include <cstddef>

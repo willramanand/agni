@@ -8,7 +8,7 @@
 #include <optional>
 #include <string>
 
-#include "base/digest.h"
+#include "base/Digest.hpp"
 #include "ir/builder.h"
 #include "lowering/api/lower.h"
 

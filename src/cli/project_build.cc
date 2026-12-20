@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-#include "base/digest.h"
+#include "base/Digest.hpp"
 #include "c_source.hpp"
 #include "cli/compiler_inputs.h"
 #include "cli/compiler_transport.h"
@@ -24,7 +24,7 @@
 #include "cli/project_options.h"
 #include "cli/project_report.h"
 #include "compiler_identity.hpp"
-#include "diagnostics/diagnostic.h"
+#include "diagnostics/Diagnostic.hpp"
 #include "driver/identity_record.h"
 #include "modules/SourcePlan.hpp"
 #include "native_tools.hpp"
@@ -32,14 +32,14 @@
 #include "package/error.h"
 #include "package/features.h"
 #include "package/package_graph.h"
-#include "platform/environment.h"
-#include "platform/files.h"
-#include "platform/subprocess.h"
+#include "platform/Environment.hpp"
+#include "platform/Files.hpp"
+#include "platform/Subprocess.hpp"
 #include "progress.hpp"
-#include "source/source_file.h"
-#include "support/fingerprint.h"
+#include "source/SourceFile.hpp"
+#include "support/Fingerprint.hpp"
 #include "support/count/ParseCount.hpp"
-#include "support/tool_name.h"
+#include "support/ToolName.hpp"
 #include "target.hpp"
 
 namespace Agni::cli {

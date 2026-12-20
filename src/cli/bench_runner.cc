@@ -20,10 +20,10 @@
 #include "cli/relay.h"
 #include "package/error.h"
 #include "package/features.h"
-#include "platform/files.h"
-#include "platform/subprocess.h"
+#include "platform/Files.hpp"
+#include "platform/Subprocess.hpp"
 #include "support/json_escape/JsonEscape.hpp"
-#include "support/tool_name.h"
+#include "support/ToolName.hpp"
 
 namespace Agni::cli {
 namespace {

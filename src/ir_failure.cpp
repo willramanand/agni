@@ -1,6 +1,6 @@
 #include "backend/ir_failure.h"
 
-#include "platform/files.h"
+#include "platform/Files.hpp"
 
 #include <algorithm>
 #include <expected>

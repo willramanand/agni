@@ -14,10 +14,10 @@
 #include <utility>
 #include <vector>
 
-#include "base/digest.h"
-#include "base/file_metadata.h"
-#include "base/hash.h"
-#include "base/string_hash.h"
+#include "base/Digest.hpp"
+#include "base/FileMetadata.hpp"
+#include "base/Hash.hpp"
+#include "base/StringHash.hpp"
 #include "cache/snapshot/binary.h"
 #include "cache/snapshot/format.h"
 #include "cache/snapshot/manifest.h"
@@ -28,16 +28,16 @@
 #include "cache/stat_index.h"
 #include "daemon.hpp"
 #include "daemon/snapshot_cache.h"
-#include "language/capabilities.h"
+#include "language/Capabilities.hpp"
 #include "model/arena.h"
 #include "model/module.h"
-#include "platform/environment.h"
-#include "platform/file_stat.h"
-#include "platform/files.h"
-#include "source/export_route.h"
-#include "source/source_file.h"
-#include "source/source_limits.h"
-#include "source/span.h"
+#include "platform/Environment.hpp"
+#include "platform/FileStat.hpp"
+#include "platform/Files.hpp"
+#include "source/ExportRoute.hpp"
+#include "source/SourceFile.hpp"
+#include "source/SourceLimits.hpp"
+#include "source/Span.hpp"
 
 namespace Agni {
 // Every route the loader can discover must fit the persisted format.

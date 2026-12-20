@@ -16,8 +16,8 @@
 #include <utility>
 #include <vector>
 
-#include "base/digest.h"
-#include "base/hash.h"
+#include "base/Digest.hpp"
+#include "base/Hash.hpp"
 #include "cache/cgu_keys.h"
 #include "cache/digest_bytes.h"
 #include "cache/summary_limits.h"
@@ -35,8 +35,8 @@
 #include "model/unit.h"
 #include "partition/cross_unit.h"
 #include "partition/partition.h"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 
 namespace Agni {
 using cache_internal::DigestBytes;

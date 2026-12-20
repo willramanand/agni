@@ -8,7 +8,7 @@
 #include <string_view>
 #include <vector>
 
-#include "base/string_hash.h"
+#include "base/StringHash.hpp"
 #include "model/type.h"
 #include "model/wide_constant.h"
 

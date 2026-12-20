@@ -1,7 +1,7 @@
 #include "diagnostic_index.hpp"
 
 #include "diagnostic_render.hpp"
-#include "support/tool_name.h"
+#include "support/ToolName.hpp"
 
 #include <algorithm>
 #include <cctype>

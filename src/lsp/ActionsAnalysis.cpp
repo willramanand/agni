@@ -11,7 +11,7 @@
 #include <vector>
 
 #include "diagnostic_rules.hpp"
-#include "diagnostics/diagnostic.h"
+#include "diagnostics/Diagnostic.hpp"
 #include "model/ast.h"
 #include "model/declarations.h"
 #include "model/display.h"
@@ -23,9 +23,9 @@
 #include "model/type.h"
 #include "model/unit.h"
 #include "sema/name_lookup.h"
-#include "source/package_spelling.h"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "source/PackageSpelling.hpp"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 #include "syntax/lexer.h"
 #include "syntax/token.h"
 

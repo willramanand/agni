@@ -9,8 +9,8 @@
 #include <utility>
 #include <vector>
 
-#include "base/string_hash.h"
-#include "diagnostics/recovery.h"
+#include "base/StringHash.hpp"
+#include "diagnostics/Recovery.hpp"
 #include "model/body_effects.h"
 #include "model/deferred_checks.h"
 #include "model/program.h"

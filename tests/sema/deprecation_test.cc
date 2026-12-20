@@ -6,14 +6,14 @@
 #include <utility>
 
 #include "checked_module.h"
-#include "diagnostics/diagnostic.h"
+#include "diagnostics/Diagnostic.hpp"
 #include "model/annotation.h"
 #include "model/declarations.h"
 #include "model/program.h"
 #include "model/unit.h"
 #include "sema/passes/deprecation_scope.h"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 #include "syntax/annotations.h"
 
 namespace Agni {

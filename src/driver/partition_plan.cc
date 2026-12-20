@@ -14,8 +14,8 @@
 #include <system_error>
 #include <utility>
 
-#include "base/digest.h"
-#include "base/hash.h"
+#include "base/Digest.hpp"
+#include "base/Hash.hpp"
 #include "cache/key_file.h"
 #include "cache/partition_memo.h"
 #include "driver/instance_verdict.h"
@@ -30,8 +30,8 @@
 #include "partition/memo.h"
 #include "partition/partition.h"
 #include "partition/reachability.h"
-#include "platform/environment.h"
-#include "source/source_file.h"
+#include "platform/Environment.hpp"
+#include "source/SourceFile.hpp"
 #include "work_counts.hpp"
 
 namespace Agni {

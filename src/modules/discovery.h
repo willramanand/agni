@@ -6,12 +6,12 @@
 #include <string_view>
 #include <vector>
 
-#include "base/file_metadata.h"
+#include "base/FileMetadata.hpp"
 #include "model/module.h"
 #include "model/program.h"
-#include "source/module_lookup.h"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "source/ModuleLookup.hpp"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 #include "target.hpp"
 
 namespace Agni {

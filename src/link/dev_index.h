@@ -5,7 +5,7 @@
 #include <optional>
 #include <vector>
 
-#include "base/digest.h"
+#include "base/Digest.hpp"
 #include "cache/products.h"
 #include "link/coff_inspection.h"
 #include "link/dev_deps.h"

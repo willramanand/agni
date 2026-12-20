@@ -6,12 +6,12 @@
 #include <string>
 #include <string_view>
 
-#include "diagnostics/recovery.h"
+#include "diagnostics/Recovery.hpp"
 #include "model/ast.h"
 #include "model/program.h"
 #include "model/unit.h"
 #include "sema/check_program.h"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 #include "syntax/lexer.h"
 #include "syntax/parser.h"
 

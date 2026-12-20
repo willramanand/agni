@@ -12,25 +12,25 @@
 #include <utility>
 #include <vector>
 
-#include "base/concurrency/worker_limits.h"
+#include "base/concurrency/WorkerLimits.hpp"
 #include "daemon.hpp"
 #include "daemon/daemon_cache.h"
 #include "diagnostic_render.hpp"
-#include "diagnostics/recovery.h"
+#include "diagnostics/Recovery.hpp"
 #include "driver/file_attempt.h"
 #include "driver/file_export.h"
 #include "driver/identity_record.h"
 #include "driver/request_scope.h"
 #include "driver/summary_retry.h"
 #include "native_tools.hpp"
-#include "platform/environment.h"
-#include "platform/process_tuning.h"
+#include "platform/Environment.hpp"
+#include "platform/ProcessTuning.hpp"
 #include "progress.hpp"
-#include "source/package_spelling.h"
-#include "source/source_limits.h"
+#include "source/PackageSpelling.hpp"
+#include "source/SourceLimits.hpp"
 #include "stack.hpp"
 #include "support/count/ParseCount.hpp"
-#include "support/tool_name.h"
+#include "support/ToolName.hpp"
 
 namespace Agni {
 namespace {

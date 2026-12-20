@@ -2,7 +2,7 @@
 #define AGNI_SRC_SEMA_BODY_LOCAL_TYPES_H_
 
 #include "sema/types/resolve.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 
 namespace Agni {
 

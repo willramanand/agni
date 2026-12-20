@@ -32,7 +32,7 @@
 #include "package/paths.h"
 #include "package/workspace.h"
 #include "registry_source.hpp"
-#include "support/fingerprint.h"
+#include "support/Fingerprint.hpp"
 #include "target.hpp"
 #include "toml_include.hpp"
 

@@ -9,7 +9,7 @@
 #include "model/program.h"
 #include "model/type.h"
 #include "model/wide_constant.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 
 #include <algorithm>
 #include <bit>

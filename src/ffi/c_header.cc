@@ -18,9 +18,9 @@
 #include "model/program.h"
 #include "model/storage_layout.h"
 #include "model/unit.h"
-#include "source/package_spelling.h"
-#include "support/fingerprint.h"
-#include "support/tool_name.h"
+#include "source/PackageSpelling.hpp"
+#include "support/Fingerprint.hpp"
+#include "support/ToolName.hpp"
 
 namespace Agni {
 namespace {

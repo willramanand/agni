@@ -1,5 +1,5 @@
 #include "ir/ArrayPassing.hpp"
-#include "base/string_hash.h"
+#include "base/StringHash.hpp"
 #include "ir/record_layout.h"
 #include "model/declarations.h"
 #include "model/program.h"

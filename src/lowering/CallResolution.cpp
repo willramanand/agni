@@ -12,7 +12,7 @@
 #include "model/unit.h"
 #include "partition/cross_unit.h"
 #include "partition/partition.h"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 
 namespace Agni::lowering
 {

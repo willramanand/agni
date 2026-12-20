@@ -8,7 +8,7 @@
 #include "model/display.h"
 #include "model/storage_layout.h"
 #include "model/type.h"
-#include "source/package_spelling.h"
+#include "source/PackageSpelling.hpp"
 
 #include <algorithm>
 #include <memory>

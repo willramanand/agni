@@ -7,10 +7,10 @@
 #include "sema/types/FrameLayout.hpp"
 #include "transform/async_transform.h"
 
-#include "base/cancellation.h"
-#include "base/origin_work.h"
-#include "diagnostics/diagnostic.h"
-#include "diagnostics/recovery.h"
+#include "base/Cancellation.hpp"
+#include "base/OriginWork.hpp"
+#include "diagnostics/Diagnostic.hpp"
+#include "diagnostics/Recovery.hpp"
 #include "model/arena.h"
 #include "model/ast.h"
 #include "model/clone.h"
@@ -18,7 +18,7 @@
 #include "model/function.h"
 #include "model/program.h"
 #include "model/unit.h"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 
 #include <algorithm>
 #include <cstddef>

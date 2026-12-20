@@ -10,15 +10,15 @@
 #include <utility>
 #include <vector>
 
-#include "diagnostics/diagnostic.h"
-#include "diagnostics/recovery.h"
+#include "diagnostics/Diagnostic.hpp"
+#include "diagnostics/Recovery.hpp"
 #include "model/annotation.h"
 #include "model/declarations.h"
 #include "model/function.h"
 #include "model/module.h"
 #include "support/json_escape/JsonEscape.hpp"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 #include "target.hpp"
 
 namespace Agni {

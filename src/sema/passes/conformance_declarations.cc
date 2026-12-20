@@ -20,7 +20,7 @@
 #include "sema/passes/declaration_recovery.h"
 #include "sema/passes/marker_declarations.h"
 #include "sema/types/aliases.h"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 
 namespace Agni {
 

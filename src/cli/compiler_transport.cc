@@ -16,9 +16,9 @@
 #include "daemon.hpp"
 #include "driver/identity_record.h"
 #include "noop.hpp"
-#include "platform/subprocess.h"
+#include "platform/Subprocess.hpp"
 #include "progress.hpp"
-#include "support/tool_name.h"
+#include "support/ToolName.hpp"
 
 namespace Agni::cli {
 std::expected<void, project::Error> CompilerTransport::Execute(

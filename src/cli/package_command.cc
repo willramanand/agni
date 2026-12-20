@@ -14,7 +14,7 @@
 #include "package/error.h"
 #include "package/resolve.h"
 #include "registry_source.hpp"
-#include "support/tool_name.h"
+#include "support/ToolName.hpp"
 #include "upgrade.hpp"
 
 namespace Agni::cli {

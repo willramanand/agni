@@ -17,7 +17,7 @@
 #include "partition/instance_origins.h"
 #include "partition/instantiator.h"
 #include "partition/partition.h"
-#include "support/fingerprint.h"
+#include "support/Fingerprint.hpp"
 
 namespace Agni {
 

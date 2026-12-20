@@ -8,7 +8,7 @@
 
 #include "model/arena.h"
 #include "model/ast.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 #include "syntax/identifier.h"
 #include "syntax/layout.h"
 #include "syntax/lexer_internal.h"

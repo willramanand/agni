@@ -4,7 +4,7 @@
 #include <string>
 #include <string_view>
 
-#include "base/length_prefix.h"
+#include "base/LengthPrefix.hpp"
 #include "model/body_effects.h"
 #include "model/declarations.h"
 #include "model/program.h"

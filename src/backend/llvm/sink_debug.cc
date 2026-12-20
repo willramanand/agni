@@ -14,7 +14,7 @@
 #include "ir/builder.h"
 #include "ir/sink.h"
 #include "lowering/api/options.h"
-#include "support/tool_name.h"
+#include "support/ToolName.hpp"
 
 namespace Agni {
 

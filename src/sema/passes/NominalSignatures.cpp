@@ -10,7 +10,7 @@
 
 #include "diagnostic_render.hpp"
 #include "diagnostic_rules.hpp"
-#include "diagnostics/diagnostic.h"
+#include "diagnostics/Diagnostic.hpp"
 #include "ir/record_layout.h"
 #include "model/borrow_traits.h"
 #include "model/declarations.h"
@@ -35,7 +35,7 @@
 #include "sema/types/c_representation.h"
 #include "sema/types/enum_backing.h"
 #include "sema/types/resolve.h"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 #include "syntax/annotations.h"
 
 namespace Agni

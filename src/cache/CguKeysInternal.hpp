@@ -6,7 +6,7 @@
 #include <string_view>
 #include <vector>
 
-#include "base/hash.h"
+#include "base/Hash.hpp"
 #include "model/ast.h"
 #include "model/program.h"
 

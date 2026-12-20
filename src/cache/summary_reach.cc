@@ -12,8 +12,8 @@
 #include <utility>
 #include <vector>
 
-#include "base/digest.h"
-#include "base/hash.h"
+#include "base/Digest.hpp"
+#include "base/Hash.hpp"
 #include "cache/digest_bytes.h"
 #include "cache/summary_limits.h"
 #include "model/body_summaries.h"
@@ -21,7 +21,7 @@
 #include "model/program.h"
 #include "model/unit.h"
 #include "partition/reachability.h"
-#include "platform/files.h"
+#include "platform/Files.hpp"
 
 namespace Agni {
 

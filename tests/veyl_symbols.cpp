@@ -2,7 +2,7 @@
 #include "diagnostic_render.hpp"
 #include "integrations/veyl/symbol_index.h"
 #include "protocol/Json.hpp"
-#include "platform/files.h"
+#include "platform/Files.hpp"
 #include "package/package_graph.h"
 
 #include <cstdio>

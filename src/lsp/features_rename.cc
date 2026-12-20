@@ -28,7 +28,7 @@
 #include "model/module.h"
 #include "model/unit.h"
 #include "protocol/Json.hpp"
-#include "source/span.h"
+#include "source/Span.hpp"
 #include "syntax/identifier.h"
 
 namespace Agni::lsp {

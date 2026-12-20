@@ -30,7 +30,7 @@
 #include "package/package_graph.h"
 #include "package/paths.h"
 #include "registry_source.hpp"
-#include "support/tool_name.h"
+#include "support/ToolName.hpp"
 #include "target.hpp"
 #include "toml_include.hpp"
 

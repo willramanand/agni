@@ -9,12 +9,12 @@
 #include "backend/llvm/llvm_api.h"
 #include "config.hpp"
 #include "native_tools.hpp"
-#include "platform/environment.h"
-#include "platform/files.h"
-#include "platform/subprocess.h"
-#include "platform/tool_state.h"
+#include "platform/Environment.hpp"
+#include "platform/Files.hpp"
+#include "platform/Subprocess.hpp"
+#include "platform/ToolState.hpp"
 #include "target.hpp"
-#include "target/object_format.h"
+#include "target/ObjectFormat.hpp"
 
 #include <algorithm>
 #include <cstdio>

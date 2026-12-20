@@ -18,7 +18,7 @@
 #include "model/declarations.h"
 #include "model/display.h"
 #include "model/generic_param.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 #include "syntax/token.h"
 
 namespace Agni::lsp {

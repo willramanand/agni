@@ -10,13 +10,13 @@
 #include <utility>
 #include <vector>
 
-#include "base/string_hash.h"
+#include "base/StringHash.hpp"
 #include "model/annotation.h"
 #include "model/arena.h"
 #include "model/ast.h"
 #include "model/declarations.h"
 #include "model/function.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 
 namespace Agni {
 

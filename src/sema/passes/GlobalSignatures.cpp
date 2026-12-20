@@ -18,7 +18,7 @@
 #include "sema/passes/deprecation.h"
 #include "sema/passes/deprecation_scope.h"
 #include "sema/types/resolve.h"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 
 namespace Agni
 {

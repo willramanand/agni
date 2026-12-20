@@ -14,10 +14,10 @@
 #include "compiler_identity.hpp"
 #include "daemon.hpp"
 #include "driver/identity_record.h"
-#include "platform/environment.h"
-#include "platform/subprocess.h"
+#include "platform/Environment.hpp"
+#include "platform/Subprocess.hpp"
 #include "support/count/ParseCount.hpp"
-#include "support/tool_name.h"
+#include "support/ToolName.hpp"
 
 namespace Agni::cli {
 int RunDaemonCommand(int argc, const char* const* argv) {

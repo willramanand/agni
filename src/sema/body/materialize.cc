@@ -2,7 +2,7 @@
 
 #include <cstddef>
 
-#include "diagnostics/recovery.h"
+#include "diagnostics/Recovery.hpp"
 #include "model/declarations.h"
 #include "model/program.h"
 #include "model/type.h"

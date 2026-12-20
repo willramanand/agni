@@ -17,10 +17,10 @@
 
 #include "diagnostic_render.hpp"
 #include "package/package_graph.h"
-#include "platform/files.h"
+#include "platform/Files.hpp"
 #include "protocol/Json.hpp"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 #include "syntax/lexer.h"
 #include "syntax/token.h"
 

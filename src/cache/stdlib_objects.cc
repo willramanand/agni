@@ -9,13 +9,13 @@
 #include <system_error>
 #include <vector>
 
-#include "base/digest.h"
-#include "base/hash.h"
+#include "base/Digest.hpp"
+#include "base/Hash.hpp"
 #include "cache/products.h"
 #include "cache/stdlib_cache.h"
 #include "cache/stdlib_files.h"
 #include "cache/stdlib_format.h"
-#include "platform/files.h"
+#include "platform/Files.hpp"
 
 namespace Agni {
 

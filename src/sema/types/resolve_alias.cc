@@ -6,8 +6,8 @@
 #include <utility>
 #include <vector>
 
-#include "base/depth_limits.h"
-#include "diagnostics/recovery.h"
+#include "base/DepthLimits.hpp"
+#include "diagnostics/Recovery.hpp"
 #include "model/declarations.h"
 #include "model/generic_param.h"
 #include "model/module.h"
@@ -22,7 +22,7 @@
 #include "sema/types/resolve.h"
 #include "sema/types/result_positions.h"
 #include "sema/types/type_limits.h"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 #include "syntax/annotations.h"
 
 namespace Agni {

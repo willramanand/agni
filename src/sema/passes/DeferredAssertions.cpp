@@ -38,7 +38,7 @@
 #include "sema/passes/units.h"
 #include "sema/reflection.h"
 #include "sema/substitution.h"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 
 namespace Agni
 {

@@ -11,7 +11,7 @@
 #include <vector>
 
 #include "backend/ir_failure.h"
-#include "base/digest.h"
+#include "base/Digest.hpp"
 #include "cache/object_store.h"
 #include "cache/products.h"
 #include "driver/build_identity.h"
@@ -27,11 +27,11 @@
 #include "link/link_options.h"
 #include "link/vendor_notices.h"
 #include "noop.hpp"
-#include "platform/file_stat.h"
-#include "platform/files.h"
-#include "source/source_file.h"
+#include "platform/FileStat.hpp"
+#include "platform/Files.hpp"
+#include "source/SourceFile.hpp"
 #include "stage_timer.hpp"
-#include "support/fingerprint.h"
+#include "support/Fingerprint.hpp"
 #include "target.hpp"
 
 namespace Agni {

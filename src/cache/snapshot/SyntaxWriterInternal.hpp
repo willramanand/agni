@@ -10,7 +10,7 @@
 #include <unordered_map>
 #include <vector>
 
-#include "base/string_hash.h"
+#include "base/StringHash.hpp"
 #include "cache/snapshot/syntax_codec.h"
 #include "model/annotation.h"
 #include "model/ast.h"
@@ -20,7 +20,7 @@
 #include "model/module.h"
 #include "model/type.h"
 #include "model/wide_constant.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 
 namespace Agni::syntax_codec_internal {
 

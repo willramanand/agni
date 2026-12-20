@@ -6,10 +6,10 @@
 #include <string_view>
 
 #include "checked_module.h"
-#include "diagnostics/diagnostic.h"
+#include "diagnostics/Diagnostic.hpp"
 #include "model/unit.h"
 #include "model/wide_constant.h"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 
 namespace Agni {
 namespace {

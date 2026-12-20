@@ -11,7 +11,7 @@
 
 #include "daemon/daemon_cache.h"
 #include "link/coff_inspection.h"
-#include "platform/files.h"
+#include "platform/Files.hpp"
 
 namespace Agni {
 namespace {

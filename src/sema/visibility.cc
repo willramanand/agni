@@ -3,7 +3,7 @@
 #include <string>
 #include <string_view>
 
-#include "diagnostics/recovery.h"
+#include "diagnostics/Recovery.hpp"
 #include "model/declarations.h"
 #include "model/module.h"
 #include "model/program.h"
@@ -12,8 +12,8 @@
 #include "sema/context.h"
 #include "sema/declaration_index.h"
 #include "sema/member_lookup.h"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 
 namespace Agni {
 

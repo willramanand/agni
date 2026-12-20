@@ -1,7 +1,7 @@
 #include <cstddef>
 #include <string>
 
-#include "language/lang_items.h"
+#include "language/LangItems.hpp"
 #include "model/declarations.h"
 #include "model/display.h"
 #include "model/function.h"
@@ -10,9 +10,9 @@
 #include "model/type.h"
 #include "model/type_name.h"
 #include "model/unit.h"
-#include "source/package_spelling.h"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "source/PackageSpelling.hpp"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 #include "abi/CallingConvention.hpp"
 
 namespace Agni {

@@ -8,7 +8,7 @@
 #include <utility>
 #include <vector>
 
-#include "base/digest.h"
+#include "base/Digest.hpp"
 #include "cache/surface_dependencies.h"
 #include "model/program.h"
 #include "model/surface_hash.h"

@@ -12,13 +12,13 @@
 #include <utility>
 #include <vector>
 
-#include "base/hash.h"
+#include "base/Hash.hpp"
 #include "git_source.hpp"
 #include "integrations/veyl/manifest.h"
 #include "package/diagnostic.h"
 #include "package/error.h"
 #include "package/package_graph.h"
-#include "platform/files.h"
+#include "platform/Files.hpp"
 #include "protocol/Json.hpp"
 
 namespace Agni::project {

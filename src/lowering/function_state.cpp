@@ -1,6 +1,6 @@
 #include "lowering/backend.hpp"
 #include "model/type.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 
 #include <algorithm>
 #include <cstdint>

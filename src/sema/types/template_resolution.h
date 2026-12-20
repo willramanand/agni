@@ -5,7 +5,7 @@
 #include <utility>
 
 #include "sema/types/resolve.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 
 namespace Agni {
 

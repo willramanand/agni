@@ -13,7 +13,7 @@
 #include "model/program.h"
 #include "model/unit.h"
 #include "sema/incremental/body_compatibility.h"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 #include "syntax/lexer.h"
 #include "syntax/parser.h"
 #include "syntax/selection.h"

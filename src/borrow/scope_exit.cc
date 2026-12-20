@@ -15,8 +15,8 @@
 #include "borrow/undo.h"
 #include "borrow/work.h"
 #include "diagnostic_rules.hpp"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 
 namespace Agni::borrow_internal {
 

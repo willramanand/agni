@@ -8,7 +8,7 @@
 #include <vector>
 
 #include "daemon/warm_program.h"
-#include "diagnostics/diagnostic.h"
+#include "diagnostics/Diagnostic.hpp"
 #include "driver/dependencies.h"
 #include "driver/warm_recheck.h"
 #include "model/body_summaries.h"
@@ -16,8 +16,8 @@
 #include "model/module.h"
 #include "model/program.h"
 #include "model/unit.h"
-#include "source/source_file.h"
-#include "source/source_limits.h"
+#include "source/SourceFile.hpp"
+#include "source/SourceLimits.hpp"
 
 namespace Agni {
 namespace {

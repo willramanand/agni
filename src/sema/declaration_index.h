@@ -12,7 +12,7 @@
 #include <vector>
 
 #include "arch_intrinsics.hpp"
-#include "base/string_hash.h"
+#include "base/StringHash.hpp"
 
 namespace Agni {
 struct Function;

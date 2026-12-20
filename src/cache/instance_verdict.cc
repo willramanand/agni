@@ -12,18 +12,18 @@
 #include <utility>
 #include <vector>
 
-#include "base/digest.h"
-#include "base/hash.h"
-#include "base/length_prefix.h"
+#include "base/Digest.hpp"
+#include "base/Hash.hpp"
+#include "base/LengthPrefix.hpp"
 #include "cache/files.h"
 #include "cache/partition_effects.h"
 #include "cache/record_fields.h"
 #include "model/body_effects.h"
 #include "model/program.h"
 #include "partition/instance_verdict.h"
-#include "platform/cache_location.h"
-#include "platform/environment.h"
-#include "platform/files.h"
+#include "platform/CacheLocation.hpp"
+#include "platform/Environment.hpp"
+#include "platform/Files.hpp"
 #include "target.hpp"
 
 namespace Agni {

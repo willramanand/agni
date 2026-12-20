@@ -4,7 +4,7 @@
 #include <string_view>
 #include <utility>
 
-#include "base/digest.h"
+#include "base/Digest.hpp"
 #include "cache/snapshot/SyntaxReaderInternal.hpp"
 #include "cache/snapshot/syntax_codec.h"
 #include "model/arena.h"

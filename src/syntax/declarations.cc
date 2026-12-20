@@ -9,13 +9,13 @@
 #include <vector>
 
 #include "diagnostic_rules.hpp"
-#include "language/lang_items.h"
+#include "language/LangItems.hpp"
 #include "model/annotation.h"
 #include "model/ast.h"
 #include "model/function.h"
 #include "model/module.h"
 #include "model/type.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 #include "syntax/annotations.h"
 #include "syntax/identifier.h"
 #include "syntax/layout.h"

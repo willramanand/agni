@@ -8,14 +8,14 @@
 #include <string_view>
 #include <system_error>
 
-#include "diagnostics/diagnostic.h"
+#include "diagnostics/Diagnostic.hpp"
 #include "model/ast.h"
 #include "model/module.h"
 #include "model/program.h"
 #include "model/unit.h"
 #include "modules/source_provider.h"
-#include "source/input_probe.h"
-#include "source/source_file.h"
+#include "source/InputProbe.hpp"
+#include "source/SourceFile.hpp"
 #include "syntax/lexer.h"
 #include "syntax/parser.h"
 #include "target.hpp"

@@ -6,13 +6,13 @@
 #include <utility>
 #include <vector>
 
-#include "base/digest.h"
-#include "base/hash.h"
+#include "base/Digest.hpp"
+#include "base/Hash.hpp"
 #include "cache/products.h"
 #include "link/dev_deps.h"
 #include "link/response_file.h"
 #include "link/std_bundle.h"
-#include "platform/files.h"
+#include "platform/Files.hpp"
 
 namespace {
 namespace fs = std::filesystem;

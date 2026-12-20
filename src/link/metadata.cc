@@ -5,8 +5,8 @@
 #include <string_view>
 #include <vector>
 
-#include "base/digest.h"
-#include "base/hash.h"
+#include "base/Digest.hpp"
+#include "base/Hash.hpp"
 #include "cache/products.h"
 #include "link/cache_files.h"
 #include "link/dev_deps.h"

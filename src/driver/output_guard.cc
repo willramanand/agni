@@ -12,9 +12,9 @@
 #include "driver/file_request.h"
 #include "model/program.h"
 #include "model/unit.h"
-#include "platform/files.h"
-#include "source/package_plan.h"
-#include "source/source_file.h"
+#include "platform/Files.hpp"
+#include "source/PackagePlan.hpp"
+#include "source/SourceFile.hpp"
 #include "stage_timer.hpp"
 
 namespace Agni {

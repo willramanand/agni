@@ -10,7 +10,7 @@
 #include "backend/llvm/llvm_api.h"
 #include "backend/llvm/ownership.h"
 #include "lowering/api/emit.h"
-#include "platform/environment.h"
+#include "platform/Environment.hpp"
 
 namespace Agni {
 IrFaultPlan::IrFaultPlan()

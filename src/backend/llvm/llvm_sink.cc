@@ -12,7 +12,7 @@
 #include "backend/llvm/sink_support.h"
 #include "ir/builder.h"
 #include "target.hpp"
-#include "target/object_format.h"
+#include "target/ObjectFormat.hpp"
 
 namespace Agni {
 

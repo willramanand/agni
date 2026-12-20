@@ -1,12 +1,12 @@
 #include "model/annotation.h"
 #include "noop.hpp"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 #include "syntax/lexer.h"
 #include "syntax/parser.h"
 #include "syntax/selection.h"
 #include "target.hpp"
-#include "target/object_format.h"
+#include "target/ObjectFormat.hpp"
 
 #include <cstdio>
 #include <filesystem>

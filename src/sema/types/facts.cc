@@ -4,7 +4,7 @@
 #include <utility>
 
 #include "ir/type_storage.h"
-#include "language/capabilities.h"
+#include "language/Capabilities.hpp"
 #include "model/declarations.h"
 #include "model/program.h"
 #include "model/storage_layout.h"

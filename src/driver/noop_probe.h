@@ -3,9 +3,9 @@
 
 #include <optional>
 
-#include "base/digest.h"
+#include "base/Digest.hpp"
 #include "noop.hpp"
-#include "platform/files.h"
+#include "platform/Files.hpp"
 
 namespace Agni {
 struct FileRequest;

@@ -10,9 +10,9 @@
 #include <string>
 #include <system_error>
 
-#include "base/digest.h"
-#include "base/hash.h"
-#include "platform/files.h"
+#include "base/Digest.hpp"
+#include "base/Hash.hpp"
+#include "platform/Files.hpp"
 
 #ifdef _WIN32
 #ifndef NOMINMAX

@@ -6,12 +6,12 @@
 #include <utility>
 #include <vector>
 
-#include "base/hash.h"
+#include "base/Hash.hpp"
 #include "integrations/veyl/project_build.h"
 #include "package/diagnostic.h"
 #include "package/error.h"
-#include "platform/file_lock.h"
-#include "platform/files.h"
+#include "platform/FileLock.hpp"
+#include "platform/Files.hpp"
 
 namespace Agni::project {
 namespace fs = std::filesystem;

@@ -14,11 +14,11 @@
 #include <utility>
 #include <vector>
 
-#include "base/concurrency/worker_limits.h"
-#include "base/concurrency/worker_pool.h"
-#include "base/digest.h"
-#include "base/hash.h"
-#include "base/length_prefix.h"
+#include "base/concurrency/WorkerLimits.hpp"
+#include "base/concurrency/WorkerPool.hpp"
+#include "base/Digest.hpp"
+#include "base/Hash.hpp"
+#include "base/LengthPrefix.hpp"
 #include "cache/cgu_keys.h"
 #include "cache/files.h"
 #include "cache/partition_effects.h"
@@ -30,9 +30,9 @@
 #include "model/unit.h"
 #include "partition/memo.h"
 #include "partition/reachability.h"
-#include "platform/cache_location.h"
-#include "platform/environment.h"
-#include "platform/files.h"
+#include "platform/CacheLocation.hpp"
+#include "platform/Environment.hpp"
+#include "platform/Files.hpp"
 #include "target.hpp"
 
 namespace Agni {

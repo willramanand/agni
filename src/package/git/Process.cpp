@@ -1,9 +1,9 @@
 #include "package/git/Internal.hpp"
 
-#include "base/hash.h"
-#include "platform/environment.h"
-#include "platform/subprocess.h"
-#include "support/tool_name.h"
+#include "base/Hash.hpp"
+#include "platform/Environment.hpp"
+#include "platform/Subprocess.hpp"
+#include "support/ToolName.hpp"
 
 #include <algorithm>
 #include <cstddef>

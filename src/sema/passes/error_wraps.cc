@@ -6,7 +6,7 @@
 #include "model/declarations.h"
 #include "model/display.h"
 #include "model/type.h"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 
 namespace Agni {
 

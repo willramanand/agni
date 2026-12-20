@@ -7,18 +7,18 @@
 #include <system_error>
 
 #include "backend/ir_failure.h"
-#include "diagnostics/diagnostic.h"
-#include "diagnostics/recovery.h"
+#include "diagnostics/Diagnostic.hpp"
+#include "diagnostics/Recovery.hpp"
 #include "driver/dependencies.h"
 #include "driver/file_request.h"
 #include "driver/file_session.h"
 #include "native_tools.hpp"
 #include "noop.hpp"
-#include "platform/environment.h"
-#include "platform/files.h"
-#include "platform/subprocess.h"
+#include "platform/Environment.hpp"
+#include "platform/Files.hpp"
+#include "platform/Subprocess.hpp"
 #include "progress.hpp"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 #include "verify_incremental.hpp"
 
 namespace Agni {

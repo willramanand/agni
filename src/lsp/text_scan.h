@@ -12,7 +12,7 @@
 #include <vector>
 
 #include "lsp/bounds.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 
 namespace Agni::lsp {
 struct ScanFrame {

@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-#include "base/digest.h"
+#include "base/Digest.hpp"
 #include "model/surface_hash.h"
 
 namespace Agni {

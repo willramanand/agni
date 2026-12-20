@@ -5,7 +5,7 @@
 
 #include "diagnostic_render.hpp"
 #include "model/program.h"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 
 namespace Agni {
 CheckIndex::CheckIndex(Program& program, Start start)

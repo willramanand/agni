@@ -7,8 +7,8 @@
 #include <utility>
 
 #include "checked_module.h"
-#include "diagnostics/diagnostic.h"
-#include "diagnostics/recovery.h"
+#include "diagnostics/Diagnostic.hpp"
+#include "diagnostics/Recovery.hpp"
 #include "model/arena.h"
 #include "model/ast.h"
 #include "model/program.h"
@@ -16,8 +16,8 @@
 #include "model/unit.h"
 #include "sema/context.h"
 #include "sema/types/layout_queries.h"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 
 namespace Agni {
 namespace {

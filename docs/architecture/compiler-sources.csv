@@ -42,13 +42,13 @@ src/body_result.hpp,src/sema/body/merge.h,sema,src/sema/body/merge.h,6,all,,Per 
 src/body_result.hpp,src/sema/body/merge.cc,sema,src/sema/body/merge.cc,6,all,crux_frontend,Per function merge
 src/body_result.hpp,src/sema/body/dispatch.h,sema,src/sema/body/dispatch.h,6,all,,Per function dispatch
 src/bootstrap.cpp,src/cli/bootstrap_main.cc,cli,src/cli/bootstrap_main.cc,5,all,agni_bootstrap,relocated
-src/builtin_roles.hpp,src/language/builtin_roles.h,language,src/language/builtin_roles.h,3,all,,relocate or retain
+src/builtin_roles.hpp,src/language/BuiltinRoles.hpp,language,src/language/BuiltinRoles.hpp,3,all,,relocate or retain
 src/c_header.cpp,src/ffi/c_header.cc,ffi,src/ffi/c_header.cc,3,all,crux_frontend,relocated
 src/c_header.hpp,src/ffi/c_header.h,ffi,src/ffi/c_header.h,3,all,,relocated
 src/c_source.cpp,src/c_source.cpp,package,src/package/c_source.cc,5,all,crux_tool,relocate or retain
 src/c_source.hpp,src/c_source.hpp,package,src/package/c_source.h,5,all,,relocate or retain
 src/capabilities.def,src/language/capabilities.inc,language,src/language/capabilities.inc,3,all,,change input and consumers together
-src/capabilities.hpp,src/language/capabilities.h,language,src/language/capabilities.h,3,all,,relocate or retain
+src/capabilities.hpp,src/language/Capabilities.hpp,language,src/language/Capabilities.hpp,3,all,,relocate or retain
 src/capability_graph.cpp,src/capability_graph.cpp,sema,src/sema/capability_graph.cc,6,all,crux_frontend,relocate or retain
 src/capability_graph.cpp,src/sema/capability/FormulaGraph.hpp,sema,src/sema/capability/FormulaGraph.hpp,6,all,,hash-consed capability formula DAG evaluation and canonicalization
 src/capability_graph.cpp,src/sema/capability/FormulaGraph.cpp,sema,src/sema/capability/FormulaGraph.cpp,6,all,crux_frontend,hash-consed capability formula DAG evaluation and canonicalization
@@ -87,8 +87,8 @@ src/codegen/instances.cpp,src/partition/instance_queries.h,partition,src/partiti
 src/codegen/instances.cpp,src/partition/instance_walk.h,partition,src/partition/instance_walk.h,7,all,,generic specialization
 src/codegen/instances.cpp,src/partition/instantiator.h,partition,src/partition/instantiator.h,7,all,,generic specialization
 src/build_cache.hpp,src/cache/products.h,cache/products,src/cache/products.h,7,all,,bounded product verification
-src/codegen/link.hpp,src/platform/vendor_catalog.h,platform,src/platform/vendor_catalog.h,7,all,,vendor catalog discovery
-src/codegen/link.cpp,src/platform/vendor_catalog.cc,platform,src/platform/vendor_catalog.cc,7,all,agni_platform,vendor catalog discovery
+src/codegen/link.hpp,src/platform/VendorCatalog.hpp,platform,src/platform/VendorCatalog.hpp,7,all,,vendor catalog discovery
+src/codegen/link.cpp,src/platform/VendorCatalog.cpp,platform,src/platform/VendorCatalog.cpp,7,all,agni_platform,vendor catalog discovery
 src/codegen/link.cpp,src/link/archive.cc,link,src/link/archive.cc,7,all,agni_link,native linking
 src/codegen/link.cpp,src/link/cache_files.cc,link,src/link/cache_files.cc,7,all,agni_link,native linking
 src/codegen/link.hpp,src/link/cache_files.h,link,src/link/cache_files.h,7,all,,native linking
@@ -121,12 +121,12 @@ src/codegen/link.cpp,src/link/windows_ctor.cc,link,src/link/windows_ctor.cc,7,al
 src/codegen/link.hpp,src/link/windows_ctor.h,link,src/link/windows_ctor.h,7,all,,native linking
 src/codegen/llvm_api.def,src/backend/llvm/llvm_api.inc,backend/llvm,src/backend/llvm/llvm_api.inc,7,all,,change input and consumers together
 src/codegen/llvm_api.hpp,src/backend/llvm/llvm_api.h,backend/llvm,src/backend/llvm/llvm_api.h,7,all,,relocate or retain
-src/codegen/pool.cpp,src/base/concurrency/jobserver.cc,base/concurrency,src/base/concurrency/jobserver.cc,3,all,agni_concurrency,shared scheduling
-src/codegen/pool.hpp,src/base/concurrency/jobserver.h,base/concurrency,src/base/concurrency/jobserver.h,3,all,,shared scheduling
-src/codegen/pool.cpp,src/base/concurrency/worker_limits.cc,base/concurrency,src/base/concurrency/worker_limits.cc,3,all,agni_concurrency,shared scheduling
-src/codegen/pool.hpp,src/base/concurrency/worker_limits.h,base/concurrency,src/base/concurrency/worker_limits.h,3,all,,shared scheduling
-src/codegen/pool.cpp,src/base/concurrency/worker_pool.cc,base/concurrency,src/base/concurrency/worker_pool.cc,3,all,agni_concurrency,shared scheduling
-src/codegen/pool.hpp,src/base/concurrency/worker_pool.h,base/concurrency,src/base/concurrency/worker_pool.h,3,all,,shared scheduling
+src/codegen/pool.cpp,src/base/concurrency/Jobserver.cpp,base/concurrency,src/base/concurrency/Jobserver.cpp,3,all,agni_concurrency,shared scheduling
+src/codegen/pool.hpp,src/base/concurrency/Jobserver.hpp,base/concurrency,src/base/concurrency/Jobserver.hpp,3,all,,shared scheduling
+src/codegen/pool.cpp,src/base/concurrency/WorkerLimits.cpp,base/concurrency,src/base/concurrency/WorkerLimits.cpp,3,all,agni_concurrency,shared scheduling
+src/codegen/pool.hpp,src/base/concurrency/WorkerLimits.hpp,base/concurrency,src/base/concurrency/WorkerLimits.hpp,3,all,,shared scheduling
+src/codegen/pool.cpp,src/base/concurrency/WorkerPool.cpp,base/concurrency,src/base/concurrency/WorkerPool.cpp,3,all,agni_concurrency,shared scheduling
+src/codegen/pool.hpp,src/base/concurrency/WorkerPool.hpp,base/concurrency,src/base/concurrency/WorkerPool.hpp,3,all,,shared scheduling
 src/command_route.hpp,src/cli/command_route.h,cli,src/cli/command_route.h,5,all,,relocate or retain
 src/compiler_identity.cpp,src/compiler_identity.cpp,driver,src/driver/compiler_identity.cc,5,all,crux_noop,relocate or retain
 src/compiler_identity.hpp,src/compiler_identity.hpp,driver,src/driver/compiler_identity.h,5,all,,relocate or retain
@@ -137,9 +137,9 @@ src/const_eval.cpp,src/sema/const_eval/Machine.cpp,sema,src/sema/const_eval/Mach
 src/const_eval.cpp,src/sema/const_eval/MetaEval.cpp,sema,src/sema/const_eval/MetaEval.cpp,6,all,crux_frontend,compile time meta queries annotation lookup and const for iteration
 src/const_eval.cpp,src/sema/const_eval/SubsetCheck.cpp,sema,src/sema/const_eval/SubsetCheck.cpp,6,all,crux_frontend,const fn v1 subset validation and refused construct diagnostics
 src/const_eval.hpp,src/const_eval.hpp,sema,src/sema/const_eval.h,6,all,,relocate or retain
-src/progress.cpp,src/platform/fault_line.cc,platform,src/platform/fault_line.cc,3,all,agni_platform,signal-safe terminal cleanup
-src/progress.hpp,src/platform/fault_line.h,platform,src/platform/fault_line.h,3,all,,signal-safe terminal cleanup
-src/crash.cpp,src/platform/crash.cc,platform,src/platform/crash.cc,3,all,agni_platform,worker crash handlers
+src/progress.cpp,src/platform/FaultLine.cpp,platform,src/platform/FaultLine.cpp,3,all,agni_platform,signal-safe terminal cleanup
+src/progress.hpp,src/platform/FaultLine.hpp,platform,src/platform/FaultLine.hpp,3,all,,signal-safe terminal cleanup
+src/crash.cpp,src/platform/Crash.cpp,platform,src/platform/Crash.cpp,3,all,agni_platform,worker crash handlers
 src/checker.cpp,src/sema/passes/GlobalSignatures.hpp,sema,src/sema/passes/GlobalSignatures.hpp,6,all,,resolve static and foreign storage declarations and bind imported static symbols
 src/checker.cpp,src/sema/passes/GlobalSignatures.cpp,sema,src/sema/passes/GlobalSignatures.cpp,6,all,crux_frontend,resolve static and foreign storage declarations and bind imported static symbols
 src/checker.cpp,src/sema/passes/SignatureBounds.hpp,sema,src/sema/passes/SignatureBounds.hpp,6,all,,defer instance and alias obligations through conformance registration and recheck original use sites
@@ -154,7 +154,7 @@ src/checker.cpp,src/sema/passes/TraitValidation.hpp,sema,src/sema/passes/TraitVa
 src/checker.cpp,src/sema/passes/TraitValidation.cpp,sema,src/sema/passes/TraitValidation.cpp,6,all,crux_frontend,settle nominal traits check marker overrides and capability promises recheck deferred bounds and validate nominal declarations
 src/checker.cpp,src/sema/passes/DeferredAssertions.hpp,sema,src/sema/passes/DeferredAssertions.hpp,6,all,,specialize dual-kind default bodies validate default conformances evaluate deferred static_assert and const for obligations and check generic export C functions
 src/checker.cpp,src/sema/passes/DeferredAssertions.cpp,sema,src/sema/passes/DeferredAssertions.cpp,6,all,crux_frontend,specialize dual-kind default bodies validate default conformances evaluate deferred static_assert and const for obligations and check generic export C functions
-src/crash.hpp,src/platform/crash.h,platform,src/platform/crash.h,3,all,,worker crash handlers
+src/crash.hpp,src/platform/Crash.hpp,platform,src/platform/Crash.hpp,3,all,,worker crash handlers
 src/cruxc.manifest,src/cruxc.manifest,driver,src/driver/agni.manifest,5,windows,,Windows linker input
 src/daemon.cpp,src/daemon.cpp,daemon,src/daemon/daemon.cc,5,all,crux_frontend,split by responsibility
 src/daemon.cpp,src/daemon/WireProtocol.hpp,daemon,src/daemon/WireProtocol.hpp,5,all,,daemon wire protocol binary helpers and ASCII helpers
@@ -192,11 +192,11 @@ src/doc/model.hpp,src/doc/model.h,doc,src/doc/model.h,3,all,,relocated
 src/doc/nonprintable.inc,src/doc/markdown/NonPrintable.inc,doc,src/doc/markdown/NonPrintable.inc,3,all,,move generator output and regenerate
 src/doc/source_texts.hpp,src/doc/source_texts.h,doc,src/doc/source_texts.h,3,all,,relocated
 src/feature_inventory.inc,src/language/feature_inventory.inc,language,src/language/feature_inventory.inc,3,all,,move generator output and regenerate
-src/file_system.cpp,src/platform/files.cc,platform,src/platform/files.cc,3,all,crux-type-tests crux_frontend,relocate or retain
-src/format_main.cpp,src/format/format_command.cc,format,src/format/format_command.cc,5,all,crux_tool,relocated
-src/formatter.cpp,src/format/formatter.cc,format,src/format/formatter.cc,5,all,crux_frontend,relocated
-src/formatter.hpp,src/format/formatter.h,format,src/format/formatter.h,5,all,,relocated
-src/formatter_config.cpp,src/format/formatter_config.cc,format,src/format/formatter_config.cc,5,all,crux_frontend,relocated
+src/file_system.cpp,src/platform/Files.cpp,platform,src/platform/Files.cpp,3,all,crux-type-tests crux_frontend,relocate or retain
+src/format_main.cpp,src/format/FormatCommand.cpp,format,src/format/FormatCommand.cpp,5,all,crux_tool,relocated
+src/formatter.cpp,src/format/Formatter.cpp,format,src/format/Formatter.cpp,5,all,crux_frontend,relocated
+src/formatter.hpp,src/format/Formatter.hpp,format,src/format/Formatter.hpp,5,all,,relocated
+src/formatter_config.cpp,src/format/FormatterConfig.cpp,format,src/format/FormatterConfig.cpp,5,all,crux_frontend,relocated
 src/git_source.cpp,src/git_source.cpp,package,src/package/git_source.cc,5,all,agni_package,relocate or retain
 src/git_source.cpp,src/package/git/Internal.hpp,package,src/package/git/Internal.hpp,5,all,,shared git subprocess cache scratch and validation declarations
 src/git_source.cpp,src/package/git/Process.cpp,package,src/package/git/Process.cpp,5,all,agni_package,clean git subprocess runner scratch cleanup cache open and tree checksum
@@ -204,10 +204,10 @@ src/git_source.cpp,src/package/git/SemVer.cpp,package,src/package/git/SemVer.cpp
 src/git_source.cpp,src/package/git/Validation.cpp,package,src/package/git/Validation.cpp,5,all,agni_package,git URL SSH authority commit rev ref subdir and package name validation
 src/git_source.hpp,src/git_source.hpp,package,src/package/git_source.h,5,all,,relocate or retain
 src/import_insertion.hpp,src/import_insertion.hpp,analysis,src/analysis/import_insertion.h,6,all,,relocate or retain
-src/interner.cpp,src/base/interner.cc,base,src/base/interner.cc,2,all,crux-type-tests crux_frontend,relocate or retain
-src/interner.hpp,src/base/interner.h,base,src/base/interner.h,2,all,,relocate or retain
+src/interner.cpp,src/base/Interner.cpp,base,src/base/Interner.cpp,2,all,crux-type-tests crux_frontend,relocate or retain
+src/interner.hpp,src/base/Interner.hpp,base,src/base/Interner.hpp,2,all,,relocate or retain
 src/ir_failure.cpp,src/ir_failure.cpp,backend,src/backend/ir_failure.cc,7,all,crux_frontend,relocate or retain
-src/lang_items.hpp,src/language/lang_items.h,language,src/language/lang_items.h,3,all,,relocate or retain
+src/lang_items.hpp,src/language/LangItems.hpp,language,src/language/LangItems.hpp,3,all,,relocate or retain
 src/layout.hpp,src/ir/record_layout.h,ir,src/ir/record_layout.h,3,all,,relocate or retain
 src/lint.cpp,src/lint.cpp,lint,src/lint/lint.cc,6,all,crux_frontend,split by responsibility
 src/lint.cpp,src/lint/SourceIndex.hpp,lint,src/lint/SourceIndex.hpp,6,all,,source comment and word indexing plus lint directive and span helpers
@@ -303,9 +303,9 @@ src/natvis.hpp,src/natvis.hpp,debug,src/debug/natvis.h,3,all,,relocate or retain
 src/noop.cpp,src/noop.cpp,cache,src/cache/noop.cc,7,all,crux_noop,relocate or retain
 src/noop.hpp,src/noop.hpp,cache,src/cache/noop.h,7,all,,relocate or retain
 src/owned_string.hpp,src/owned_string.hpp,model,src/model/owned_string.h,3,all,,relocate or retain
-src/process_capture.cpp,src/platform/process_capture.cc,platform,src/platform/process_capture.cc,3,all,crux_frontend,relocate or retain
-src/process_tuning.cpp,src/platform/process_tuning.cc,platform,src/platform/process_tuning.cc,3,all,crux-type-tests crux_frontend,relocate or retain
-src/process_tuning.hpp,src/platform/process_tuning.h,platform,src/platform/process_tuning.h,3,all,,relocate or retain
+src/process_capture.cpp,src/platform/ProcessCapture.cpp,platform,src/platform/ProcessCapture.cpp,3,all,crux_frontend,relocate or retain
+src/process_tuning.cpp,src/platform/ProcessTuning.cpp,platform,src/platform/ProcessTuning.cpp,3,all,crux-type-tests crux_frontend,relocate or retain
+src/process_tuning.hpp,src/platform/ProcessTuning.hpp,platform,src/platform/ProcessTuning.hpp,3,all,,relocate or retain
 src/progress.cpp,src/progress.cpp,driver,src/driver/progress.cc,5,all,crux-type-tests crux_frontend,relocate or retain
 src/progress.hpp,src/progress.hpp,driver,src/driver/progress.h,5,all,,relocate or retain
 src/project.cpp,src/package/add.cc,package,src/package/add.cc,5,all,agni_package,Manifest edits and dependency updates
@@ -367,7 +367,7 @@ src/registry_source.cpp,src/package/registry/Publish.cpp,package,src/package/reg
 src/resolution.cpp,src/resolution.cpp,analysis,src/analysis/resolution.cc,6,all,crux_frontend,relocate or retain
 src/runtime_embed.cpp,src/runtime_embed.cpp,runtime,src/runtime/runtime_embed.cc,3,all,crux_runtime,relocate or retain
 src/runtime_embed.hpp,src/runtime_embed.hpp,runtime,src/runtime/runtime_embed.h,3,all,,relocate or retain
-src/source.cpp,src/source/source_file.cc,source,src/source/source_file.cc,3,all,crux-type-tests crux_frontend,split by responsibility
+src/source.cpp,src/source/SourceFile.cpp,source,src/source/SourceFile.cpp,3,all,crux-type-tests crux_frontend,split by responsibility
 src/stack.hpp,src/stack.hpp,base/concurrency,src/base/concurrency/stack.h,3,all,,relocate or retain
 src/stage_timer.hpp,src/stage_timer.hpp,driver,src/driver/stage_timer.h,5,all,,relocate or retain
 src/target.cpp,src/target.cpp,target,src/target/target.cc,3,all,crux-type-tests crux_frontend,relocate or retain
@@ -390,22 +390,22 @@ src/veyl_project.hpp,src/integrations/veyl/project_build.h,integrations/veyl,src
 src/veyl_symbols.cpp,src/integrations/veyl/symbol_index.cc,integrations/veyl,src/integrations/veyl/symbol_index.cc,4,all,crux_tool,relocate or retain
 src/veyl_symbols.hpp,src/integrations/veyl/symbol_index.h,integrations/veyl,src/integrations/veyl/symbol_index.h,4,all,,relocate or retain
 src/windows_sdk.cpp,src/windows_sdk.cpp,platform,src/platform/windows_sdk.cc,3,windows,crux_frontend,relocate or retain
-src/work_counts.hpp,src/base/origin_work.h,base,src/base/origin_work.h,7,all,,per-origin work totals
+src/work_counts.hpp,src/base/OriginWork.hpp,base,src/base/OriginWork.hpp,7,all,,per-origin work totals
 src/work_counts.hpp,src/work_counts.hpp,driver,src/driver/work_counts.h,5,all,,relocate or retain
-src/crux.hpp,src/diagnostics/diagnostic.h,diagnostics,src/diagnostics/diagnostic.h,3,all,,extract record
-src/crux.hpp,src/source/source_file.h,source,src/source/source_file.h,3,all,,extract record
-src/crux.hpp,src/source/span.h,source,src/source/span.h,3,all,,extract record
-src/hash.hpp,src/base/digest.h,base,src/base/digest.h,3,all,,extract record
-src/build_cache.hpp,src/platform/file_stat.h,platform,src/platform/file_stat.h,3,all,,extract record
+src/crux.hpp,src/diagnostics/Diagnostic.hpp,diagnostics,src/diagnostics/Diagnostic.hpp,3,all,,extract record
+src/crux.hpp,src/source/SourceFile.hpp,source,src/source/SourceFile.hpp,3,all,,extract record
+src/crux.hpp,src/source/Span.hpp,source,src/source/Span.hpp,3,all,,extract record
+src/hash.hpp,src/base/Digest.hpp,base,src/base/Digest.hpp,3,all,,extract record
+src/build_cache.hpp,src/platform/FileStat.hpp,platform,src/platform/FileStat.hpp,3,all,,extract record
 src/build_cache.hpp,src/model/surface_hash.h,model,src/model/surface_hash.h,3,all,,extract record
-src/build_cache.hpp,src/source/input_probe.h,source,src/source/input_probe.h,3,all,,extract record
-src/source.cpp,src/platform/environment.cc,platform,src/platform/environment.cc,3,all,,extract platform contracts
-src/source.cpp,src/platform/environment.h,platform,src/platform/environment.h,3,all,,extract platform contracts
-src/file_system.cpp,src/platform/file_lock.cc,platform,src/platform/file_lock.cc,3,all,,extract platform contracts
-src/file_system.cpp,src/platform/file_lock.h,platform,src/platform/file_lock.h,3,all,,extract platform contracts
-src/file_system.cpp,src/platform/files.h,platform,src/platform/files.h,3,all,,extract platform contracts
-src/source.cpp,src/platform/subprocess.cc,platform,src/platform/subprocess.cc,3,all,,extract platform contracts
-src/source.cpp,src/platform/subprocess.h,platform,src/platform/subprocess.h,3,all,,extract platform contracts
+src/build_cache.hpp,src/source/InputProbe.hpp,source,src/source/InputProbe.hpp,3,all,,extract record
+src/source.cpp,src/platform/Environment.cpp,platform,src/platform/Environment.cpp,3,all,,extract platform contracts
+src/source.cpp,src/platform/Environment.hpp,platform,src/platform/Environment.hpp,3,all,,extract platform contracts
+src/file_system.cpp,src/platform/FileLock.cpp,platform,src/platform/FileLock.cpp,3,all,,extract platform contracts
+src/file_system.cpp,src/platform/FileLock.hpp,platform,src/platform/FileLock.hpp,3,all,,extract platform contracts
+src/file_system.cpp,src/platform/Files.hpp,platform,src/platform/Files.hpp,3,all,,extract platform contracts
+src/source.cpp,src/platform/Subprocess.cpp,platform,src/platform/Subprocess.cpp,3,all,,extract platform contracts
+src/source.cpp,src/platform/Subprocess.hpp,platform,src/platform/Subprocess.hpp,3,all,,extract platform contracts
 src/main.cpp,src/driver/file_export.h,driver/exports,src/driver/file_export.h,4,all,,extract export contract
 src/main.cpp,src/driver/file_export.cc,driver/exports,src/driver/file_export.cc,4,all,,extract export validation
 src/veyl_project.cpp,src/integrations/veyl/cache.cc,integrations/veyl,src/integrations/veyl/cache.cc,4,all,,extract cache
@@ -418,26 +418,26 @@ src/project.cpp,src/package/manifest_section.h,package,src/package/manifest_sect
 src/veyl_navigation.cpp,src/lsp/project_navigation.h,lsp,src/lsp/project_navigation.h,4,all,,extract project navigation
 src/main.cpp,src/driver/file_request.h,driver,src/driver/file_request.h,5,all,,extract file request
 src/main.cpp,src/driver/file_request.cc,driver,src/driver/file_request.cc,5,all,,extract file request
-src/build_cache.hpp,src/source/filesystem_probe.h,source,src/source/filesystem_probe.h,3,all,,filesystem probe operations
-src/build_cache.cpp,src/source/filesystem_probe.cc,source,src/source/filesystem_probe.cc,3,all,,filesystem probe operations
+src/build_cache.hpp,src/source/FilesystemProbe.hpp,source,src/source/FilesystemProbe.hpp,3,all,,filesystem probe operations
+src/build_cache.cpp,src/source/FilesystemProbe.cpp,source,src/source/FilesystemProbe.cpp,3,all,,filesystem probe operations
 src/codegen/link.hpp,src/driver/link_demands.h,driver/link,src/driver/link_demands.h,5,all,,link input selection
 src/modules.cpp,src/driver/link_demands.cc,driver/link,src/driver/link_demands.cc,5,all,,link input selection
-src/crux.hpp,src/base/string_hash.h,base,src/base/string_hash.h,3,all,,extract base contracts
-src/crux.hpp,src/support/tool_name.h,support,src/support/tool_name.h,3,all,,extract support contracts
-src/crux.hpp,src/source/source_limits.h,source,src/source/source_limits.h,3,all,,extract source contracts
-src/crux.hpp,src/base/cancellation.h,base,src/base/cancellation.h,3,all,,extract base contracts
-src/crux.hpp,src/diagnostics/recovery.h,diagnostics,src/diagnostics/recovery.h,3,all,,extract diagnostics contracts
+src/crux.hpp,src/base/StringHash.hpp,base,src/base/StringHash.hpp,3,all,,extract base contracts
+src/crux.hpp,src/support/ToolName.hpp,support,src/support/ToolName.hpp,3,all,,extract support contracts
+src/crux.hpp,src/source/SourceLimits.hpp,source,src/source/SourceLimits.hpp,3,all,,extract source contracts
+src/crux.hpp,src/base/Cancellation.hpp,base,src/base/Cancellation.hpp,3,all,,extract base contracts
+src/crux.hpp,src/diagnostics/Recovery.hpp,diagnostics,src/diagnostics/Recovery.hpp,3,all,,extract diagnostics contracts
 src/crux.hpp,src/support/count/ParseCount.hpp,support,src/support/count/ParseCount.hpp,3,all,,extract support contracts
 src/crux.hpp,src/support/json_escape/JsonEscape.hpp,protocol,src/support/json_escape/JsonEscape.hpp,3,all,,promoted to agni_host_core leaf
-src/crux.hpp,src/support/fingerprint.h,support,src/support/fingerprint.h,3,all,,extract support contracts
-src/crux.hpp,src/source/shipped_std.h,source,src/source/shipped_std.h,3,all,,extract source contracts
+src/crux.hpp,src/support/Fingerprint.hpp,support,src/support/Fingerprint.hpp,3,all,,extract support contracts
+src/crux.hpp,src/source/ShippedStd.hpp,source,src/source/ShippedStd.hpp,3,all,,extract source contracts
 src/crux.hpp,src/syntax/token.h,syntax,src/syntax/token.h,3,all,,extract syntax contracts
 src/crux.hpp,src/syntax/literals.h,syntax,src/syntax/literals.h,3,all,,extract syntax contracts
 src/crux.hpp,src/model/annotation.h,model,src/model/annotation.h,3,all,,extract model contracts
 src/crux.hpp,src/syntax/trivia.h,syntax,src/syntax/trivia.h,3,all,,extract syntax contracts
 src/crux.hpp,src/syntax/lexer.h,syntax,src/syntax/lexer.h,3,all,,extract syntax contracts
 src/crux.hpp,src/syntax/layout.h,syntax,src/syntax/layout.h,3,all,,extract syntax contracts
-src/source.cpp,src/base/cancellation.cc,base,src/base/cancellation.cc,3,all,,extract base contracts
+src/source.cpp,src/base/Cancellation.cpp,base,src/base/Cancellation.cpp,3,all,,extract base contracts
 src/crux.hpp,src/model/traits.h,model,src/model/traits.h,3,all,,extract model contracts
 src/crux.hpp,src/model/type_name.h,model,src/model/type_name.h,3,all,,extract model contracts
 src/crux.hpp,src/model/type.h,model,src/model/type.h,3,all,,extract model contracts
@@ -456,7 +456,7 @@ src/crux.hpp,src/model/declarations.h,model,src/model/declarations.h,3,all,,extr
 src/crux.hpp,src/model/clone.h,model,src/model/clone.h,3,all,,extract model contracts
 src/crux.hpp,src/model/module.h,model,src/model/module.h,3,all,,extract model contracts
 src/crux.hpp,src/model/unit.h,model,src/model/unit.h,3,all,,extract model contracts
-src/crux.hpp,src/source/package_spelling.h,source,src/source/package_spelling.h,3,all,,extract source contracts
+src/crux.hpp,src/source/PackageSpelling.hpp,source,src/source/PackageSpelling.hpp,3,all,,extract source contracts
 src/crux.hpp,src/model/type_facts.h,model,src/model/type_facts.h,3,all,,extract model contracts
 src/crux.hpp,src/model/deferred_checks.h,model,src/model/deferred_checks.h,3,all,,extract model contracts
 src/crux.hpp,src/model/body_checks.h,model,src/model/body_checks.h,3,all,,extract model contracts
@@ -471,7 +471,7 @@ src/crux.hpp,src/modules/load.h,modules,src/modules/load.h,3,all,,extract module
 src/crux.hpp,src/syntax/selection.h,syntax,src/syntax/selection.h,3,all,,extract syntax contracts
 src/crux.hpp,src/sema/check_program.h,sema,src/sema/check_program.h,3,all,,extract sema contracts
 src/crux.hpp,src/lint/lint.h,lint,src/lint/lint.h,3,all,,extract lint contracts
-src/crux.hpp,src/diagnostics/item_paths.h,diagnostics,src/diagnostics/item_paths.h,3,all,,extract diagnostics contracts
+src/crux.hpp,src/diagnostics/ItemPaths.hpp,diagnostics,src/diagnostics/ItemPaths.hpp,3,all,,extract diagnostics contracts
 src/crux.hpp,src/analysis/recheck.h,analysis,src/analysis/recheck.h,3,all,,extract analysis contracts
 src/crux.hpp,src/borrow/check.h,borrow,src/borrow/check.h,3,all,,extract borrow contracts
 src/crux.hpp,src/transform/async_transform.h,transform,src/transform/async_transform.h,3,all,,extract transform contracts
@@ -510,12 +510,12 @@ src/layout.hpp,src/sema/gpu_layout.h,sema,src/sema/gpu_layout.h,3,all,,validate 
 src/source.cpp,src/support/count/ParseCount.cpp,support,src/support/count/ParseCount.cpp,3,all,agni_count,shared bounded decimal parser
 src/source.cpp,src/support/json_escape/JsonEscape.cpp,protocol,src/support/json_escape/JsonEscape.cpp,3,all,agni_json_escape,promoted to agni_host_core leaf
 src/source.cpp,src/syntax/literals.cc,syntax,src/syntax/literals.cc,3,all,crux-type-tests crux_frontend,split by responsibility
-src/source.cpp,src/support/fingerprint.cc,support,src/support/fingerprint.cc,3,all,crux-type-tests crux_frontend,split by responsibility
-src/source.cpp,src/source/shipped_std.cc,source,src/source/shipped_std.cc,3,all,crux-type-tests crux_frontend,split by responsibility
-src/source.cpp,src/diagnostics/report.cc,diagnostics,src/diagnostics/report.cc,3,all,crux-type-tests crux_frontend,split by responsibility
-src/source.cpp,src/diagnostics/recovery.cc,diagnostics,src/diagnostics/recovery.cc,3,all,crux-type-tests crux_frontend,split by responsibility
+src/source.cpp,src/support/Fingerprint.cpp,support,src/support/Fingerprint.cpp,3,all,crux-type-tests crux_frontend,split by responsibility
+src/source.cpp,src/source/ShippedStd.cpp,source,src/source/ShippedStd.cpp,3,all,crux-type-tests crux_frontend,split by responsibility
+src/source.cpp,src/diagnostics/Report.cpp,diagnostics,src/diagnostics/Report.cpp,3,all,crux-type-tests crux_frontend,split by responsibility
+src/source.cpp,src/diagnostics/Recovery.cpp,diagnostics,src/diagnostics/Recovery.cpp,3,all,crux-type-tests crux_frontend,split by responsibility
 src/source.cpp,src/modules/package_spelling.cc,modules,src/modules/package_spelling.cc,3,all,crux-type-tests crux_frontend,split by responsibility
-src/source.cpp,src/source/package_spelling.cc,source,src/source/package_spelling.cc,3,all,crux-type-tests crux_frontend,split by responsibility
+src/source.cpp,src/source/PackageSpelling.cpp,source,src/source/PackageSpelling.cpp,3,all,crux-type-tests crux_frontend,split by responsibility
 src/main.cpp,src/driver/file_invocation.cc,driver,src/driver/file_invocation.cc,5,all,,extract file invocation
 src/main.cpp,src/driver/file_invocation.h,driver,src/driver/file_invocation.h,5,all,,extract file invocation
 src/main.cpp,src/driver/daemon_request.cc,driver,src/driver/daemon_request.cc,5,all,,extract daemon request
@@ -552,7 +552,7 @@ src/checker.cpp,src/sema/passes/c_symbols.h,sema,src/sema/passes/c_symbols.h,6,a
 src/checker.cpp,src/sema/passes/c_symbols.cc,sema,src/sema/passes/c_symbols.cc,6,all,crux_frontend,collect and compare C symbols
 src/checker.cpp,src/sema/generics/parameters.h,sema,src/sema/generics/parameters.h,6,all,,bind generic declaration parameters
 src/checker.cpp,src/sema/generics/parameters.cc,sema,src/sema/generics/parameters.cc,6,all,crux_frontend,bind generic declaration parameters
-src/stack.hpp,src/base/depth_limits.h,base,src/base/depth_limits.h,3,all,,share recursion guard contracts
+src/stack.hpp,src/base/DepthLimits.hpp,base,src/base/DepthLimits.hpp,3,all,,share recursion guard contracts
 src/parser.cpp,src/syntax/lexer.cc,syntax,src/syntax/lexer.cc,6,all,crux-type-tests crux_frontend,split by responsibility
 src/parser.cpp,src/syntax/lexer_internal.h,syntax,src/syntax/lexer_internal.h,6,all,,split by responsibility
 src/parser.cpp,src/syntax/entry.h,syntax,src/syntax/entry.h,6,all,,split by responsibility
@@ -611,13 +611,13 @@ src/main.cpp,src/driver/dependencies.cc,driver,src/driver/dependencies.cc,5,all,
 src/main.cpp,src/driver/dependencies.h,driver,src/driver/dependencies.h,5,all,,describe and publish source dependencies
 src/checker.cpp,src/sema/incremental/body_compatibility.h,sema,src/sema/incremental/body_compatibility.h,6,all,,verify incremental body replacement
 src/checker.cpp,src/sema/incremental/body_compatibility.cc,sema,src/sema/incremental/body_compatibility.cc,6,all,crux_frontend,verify incremental body replacement
-src/checker.cpp,src/diagnostics/item_paths.cc,diagnostics,src/diagnostics/item_paths.cc,6,all,crux_frontend,spell diagnostic item paths
+src/checker.cpp,src/diagnostics/ItemPaths.cpp,diagnostics,src/diagnostics/ItemPaths.cpp,6,all,crux_frontend,spell diagnostic item paths
 src/project_main.cpp,src/cli/manifest_bindings.cc,cli,src/cli/manifest_bindings.cc,5,all,,extract manifest bindings
 src/project_main.cpp,src/cli/manifest_bindings.h,cli,src/cli/manifest_bindings.h,5,all,,extract manifest bindings
 src/project_main.cpp,src/cli/c_interop.cc,cli,src/cli/c_interop.cc,5,all,,extract c interop
 src/project_main.cpp,src/cli/c_interop.h,cli,src/cli/c_interop.h,5,all,,extract c interop
-src/noop.cpp,src/platform/tool_state.h,platform,src/platform/tool_state.h,7,all,,observe LLVM mapping without loading the toolchain
-src/noop.cpp,src/platform/tool_state.cc,platform,src/platform/tool_state.cc,7,all,,observe LLVM mapping without loading the toolchain
+src/noop.cpp,src/platform/ToolState.hpp,platform,src/platform/ToolState.hpp,7,all,,observe LLVM mapping without loading the toolchain
+src/noop.cpp,src/platform/ToolState.cpp,platform,src/platform/ToolState.cpp,7,all,,observe LLVM mapping without loading the toolchain
 src/borrowing.cpp,src/borrow/receiver_views.cc,borrow,src/borrow/receiver_views.cc,6,all,crux_frontend,split by responsibility
 src/borrowing.cpp,src/borrow/receiver_views.h,borrow,src/borrow/receiver_views.h,6,all,,split by responsibility
 src/checker.cpp,src/sema/incremental/recheck_root.cc,sema,src/sema/incremental/recheck_root.cc,6,all,crux_frontend,forget stale root checks
@@ -849,7 +849,7 @@ src/cache/snapshot/syntax_reader.cc,src/cache/snapshot/SyntaxReaderExprs.cpp,cac
 src/cache/snapshot/syntax_reader.cc,src/cache/snapshot/SyntaxReaderFunctions.cpp,cache/snapshot,src/cache/snapshot/SyntaxReaderFunctions.cpp,7,all,agni_syntax_codec,decode receiver views and functions
 src/cache/snapshot/syntax_reader.cc,src/cache/snapshot/SyntaxReaderDecls.cpp,cache/snapshot,src/cache/snapshot/SyntaxReaderDecls.cpp,7,all,agni_syntax_codec,decode fields associated types and module declarations
 src/stack.cpp,src/stack.cpp,base/concurrency,src/base/concurrency/stack.cc,3,all,agni_stack,relocate or retain
-src/source.cpp,src/source/source_limits.cc,source,src/source/source_limits.cc,3,all,agni_stack,extract source contracts
+src/source.cpp,src/source/SourceLimits.cpp,source,src/source/SourceLimits.cpp,3,all,agni_stack,extract source contracts
 src/summary.hpp,src/model/body_effects.h,model,src/model/body_effects.h,6,all,,share effect records with checker and cache
 src/summary.cpp,src/model/body_effects.cc,model,src/model/body_effects.cc,6,all,crux_frontend,validate bounded effect records
 src/codegen/emit.cpp,src/backend/llvm/emit.cc,backend/llvm,src/backend/llvm/emit.cc,7,all,agni_llvm,private LLVM backend
@@ -888,8 +888,8 @@ src/codegen/lto.hpp,src/link/thin_lto.h,link,src/link/thin_lto.h,7,all,,ThinLTO 
 src/codegen/emit.cpp,src/driver/llvm_session.cc,driver,src/driver/llvm_session.cc,7,all,agni_compiler,per-request LLVM reuse policy
 src/codegen/emit.hpp,src/driver/llvm_session.h,driver,src/driver/llvm_session.h,7,all,,per-request LLVM reuse policy
 src/codegen/llvm_api.cpp,src/backend/llvm/llvm_api.cc,backend/llvm,src/backend/llvm/llvm_api.cc,7,all,agni_llvm,relocate or retain
-src/noop.hpp,src/platform/o1_pipeline.h,platform,src/platform/o1_pipeline.h,7,all,,O1 override contract shared with cache identity
-src/noop.cpp,src/platform/o1_pipeline.cc,platform,src/platform/o1_pipeline.cc,7,all,agni_platform,O1 override validation shared with cache identity
+src/noop.hpp,src/platform/O1Pipeline.hpp,platform,src/platform/O1Pipeline.hpp,7,all,,O1 override contract shared with cache identity
+src/noop.cpp,src/platform/O1Pipeline.cpp,platform,src/platform/O1Pipeline.cpp,7,all,agni_platform,O1 override validation shared with cache identity
 src/main.cpp,src/driver/input_publication.cc,driver,src/driver/input_publication.cc,5,all,,No-op input manifest and shared source digests
 src/main.cpp,src/driver/input_publication.h,driver,src/driver/input_publication.h,5,all,,No-op input manifest and shared source digests
 src/main.cpp,src/driver/link_runtime.cc,driver,src/driver/link_runtime.cc,5,all,,Verified runtime staging and system libraries
@@ -908,9 +908,9 @@ src/main.cpp,src/driver/link_publication.cc,driver,src/driver/link_publication.c
 src/main.cpp,src/driver/link_publication.h,driver,src/driver/link_publication.h,5,all,,Staged binary and side product publication
 src/main.cpp,src/driver/identity_record.cc,driver,src/driver/identity_record.cc,5,all,,Compiled identity and retained preflight record
 src/main.cpp,src/driver/identity_record.h,driver,src/driver/identity_record.h,5,all,,Compiled identity and retained preflight record
-src/build_cache.cpp,src/base/digest.cc,base,src/base/digest.cc,3,all,agni_base,split by responsibility
-src/build_cache.cpp,src/platform/file_stat.cc,platform,src/platform/file_stat.cc,3,all,agni_platform,split by responsibility
-src/build_cache.cpp,src/base/length_prefix.h,base,src/base/length_prefix.h,3,all,,split by responsibility
+src/build_cache.cpp,src/base/Digest.cpp,base,src/base/Digest.cpp,3,all,agni_base,split by responsibility
+src/build_cache.cpp,src/platform/FileStat.cpp,platform,src/platform/FileStat.cpp,3,all,agni_platform,split by responsibility
+src/build_cache.cpp,src/base/LengthPrefix.hpp,base,src/base/LengthPrefix.hpp,3,all,,split by responsibility
 src/build_cache.cpp,src/model/type_encoding.h,model,src/model/type_encoding.h,3,all,,split by responsibility
 src/build_cache.cpp,src/model/type_encoding.cc,model,src/model/type_encoding.cc,3,all,crux_frontend,split by responsibility
 src/codegen/arch_intrinsics.inc,src/target/arch_intrinsics.inc,target,src/target/arch_intrinsics.inc,3,all,,pinned Clang table
@@ -960,8 +960,8 @@ src/summary.hpp,src/cache/summary_files.h,cache,src/cache/summary_files.h,7,all,
 src/summary.cpp,src/cache/summary_report.cc,cache,src/cache/summary_report.cc,7,all,crux_frontend,split by responsibility
 src/summary.cpp,src/cache/summary.cc,cache,src/cache/summary.cc,7,all,crux_frontend,split by responsibility
 src/summary.hpp,src/cache/summary.h,cache,src/cache/summary.h,7,all,,split by responsibility
-src/source.cpp,src/platform/input_limits.h,platform,src/platform/input_limits.h,3,all,,Host input bounds shared with package tooling
-src/source.cpp,src/platform/input_limits.cc,platform,src/platform/input_limits.cc,3,all,agni_platform,Host input bounds shared with package tooling
+src/source.cpp,src/platform/InputLimits.hpp,platform,src/platform/InputLimits.hpp,3,all,,Host input bounds shared with package tooling
+src/source.cpp,src/platform/InputLimits.cpp,platform,src/platform/InputLimits.cpp,3,all,agni_platform,Host input bounds shared with package tooling
 src/checker.cpp,src/sema/types/facts.h,sema,src/sema/types/facts.h,6,all,,resolve settled type facts and worker-local storage layouts
 src/checker.cpp,src/sema/types/facts.cc,sema,src/sema/types/facts.cc,6,all,crux_frontend,resolve settled type facts and worker-local storage layouts
 src/checker.cpp,src/sema/types/result_positions.h,sema,src/sema/types/result_positions.h,6,all,,count and charge result positions in serial and speculative checks
@@ -1016,11 +1016,11 @@ src/project.hpp,src/package/c_source_lock.h,package,src/package/c_source_lock.h,
 src/project.hpp,src/package/link_inputs.h,package,src/package/link_inputs.h,5,all,,Package link inputs declarations
 src/project.hpp,src/package/add.h,package,src/package/add.h,5,all,,Package add declarations
 src/project.hpp,src/package/features.h,package,src/package/features.h,5,all,,Package features declarations
-src/project.hpp,src/support/generated_source_tree.h,support,src/support/generated_source_tree.h,5,all,,Application policy and editor resolution
+src/project.hpp,src/support/GeneratedSourceTree.hpp,support,src/support/GeneratedSourceTree.hpp,5,all,,Application policy and editor resolution
 src/lsp/documents.cpp,src/lsp/internal/project_context.cc,lsp/internal,src/lsp/internal/project_context.cc,3,all,crux_tool,Application policy and editor resolution
 src/lsp/documents.hpp,src/lsp/internal/project_context.h,lsp/internal,src/lsp/internal/project_context.h,3,all,,Application policy and editor resolution
 src/codegen/instances.cpp,src/partition/instance_recheck.h,partition,src/partition/instance_recheck.h,7,all,,recheck specialized bodies
-src/crux.hpp,src/source/body_skips.h,source,src/source/body_skips.h,3,all,,share source span selection
+src/crux.hpp,src/source/BodySkips.hpp,source,src/source/BodySkips.hpp,3,all,,share source span selection
 src/checker.cpp,src/sema/types/void_result.h,sema,src/sema/types/void_result.h,6,all,,retain nested generic result diagnostics and deprecation context
 src/checker.cpp,src/sema/types/void_result.cc,sema,src/sema/types/void_result.cc,6,all,crux_frontend,retain nested generic result diagnostics and deprecation context
 src/checker.cpp,src/sema/passes/deprecation_scope.h,sema,src/sema/passes/deprecation_scope.h,6,all,,retain nested generic result diagnostics and deprecation context
@@ -1029,15 +1029,15 @@ src/checker.cpp,src/sema/generics/instance_bounds.h,sema,src/sema/generics/insta
 src/checker.cpp,src/sema/generics/settle_instances.h,sema,src/sema/generics/settle_instances.h,6,all,,settle concrete instance groups and poison failed layouts
 src/checker.cpp,src/sema/generics/settle_instances.cc,sema,src/sema/generics/settle_instances.cc,6,all,crux_frontend,settle concrete instance groups and poison failed layouts
 src/checker.cpp,src/sema/generics/instantiate.cc,sema,src/sema/generics/instantiate.cc,6,all,crux_frontend,instantiate concrete nominal and tuple types
-src/crux.hpp,src/source/package_plan.h,source,src/source/package_plan.h,3,all,,Resolved package identities independent of module loading
+src/crux.hpp,src/source/PackagePlan.hpp,source,src/source/PackagePlan.hpp,3,all,,Resolved package identities independent of module loading
 src/build_cache.hpp,src/partition/verdict_dependencies.h,partition,src/partition/verdict_dependencies.h,7,all,,combine instance verdict dependencies
 src/codegen/instances.cpp,src/partition/verdict_fields.h,partition,src/partition/verdict_fields.h,7,all,,combine instance verdict dependencies
-src/build_cache.hpp,src/base/file_metadata.h,base,src/base/file_metadata.h,3,all,,Observed file identity independent of filesystem access
-src/crux.hpp,src/source/source_origin.h,source,src/source/source_origin.h,3,all,,Editor and cache observations for one source revision
+src/build_cache.hpp,src/base/FileMetadata.hpp,base,src/base/FileMetadata.hpp,3,all,,Observed file identity independent of filesystem access
+src/crux.hpp,src/source/SourceOrigin.hpp,source,src/source/SourceOrigin.hpp,3,all,,Editor and cache observations for one source revision
 src/codegen/instances.cpp,src/partition/verdict_contract.h,partition,src/partition/verdict_contract.h,7,all,,compute instance verdict inputs
 src/codegen/instances.cpp,src/partition/verdict_inputs.h,partition,src/partition/verdict_inputs.h,7,all,,compute instance verdict inputs
-src/parser.cpp,src/diagnostics/scan_report.h,diagnostics,src/diagnostics/scan_report.h,6,all,,Host diagnostic selection for parser scan counts
-src/parser.cpp,src/diagnostics/scan_report.cc,diagnostics,src/diagnostics/scan_report.cc,6,all,agni_diagnostic_options,Host diagnostic selection for parser scan counts
+src/parser.cpp,src/diagnostics/ScanReport.hpp,diagnostics,src/diagnostics/ScanReport.hpp,6,all,,Host diagnostic selection for parser scan counts
+src/parser.cpp,src/diagnostics/ScanReport.cpp,diagnostics,src/diagnostics/ScanReport.cpp,6,all,agni_diagnostic_options,Host diagnostic selection for parser scan counts
 src/build_cache.hpp,src/partition/instance_verdict.h,partition,src/partition/instance_verdict.h,7,all,,select reusable instance verdicts
 src/checker.cpp,src/sema/generics/parameter_lookup.h,sema,src/sema/generics/parameter_lookup.h,6,all,,resolve type parameters by name and projection scope
 src/checker.cpp,src/sema/generics/parameter_lookup.cc,sema,src/sema/generics/parameter_lookup.cc,6,all,crux_frontend,resolve type parameters by name and projection scope
@@ -1074,8 +1074,8 @@ src/build_cache.hpp,src/partition/memo.h,partition,src/partition/memo.h,7,all,,r
 src/codegen/instances.cpp,src/partition/instance_counters.h,partition,src/partition/instance_counters.h,7,all,,request counters for placement and replay
 src/checker.cpp,src/sema/body/exhaustiveness.h,sema,src/sema/body/exhaustiveness.h,6,all,,decide pattern matrix coverage and render missing witnesses
 src/checker.cpp,src/sema/body/exhaustiveness.cc,sema,src/sema/body/exhaustiveness.cc,6,all,crux_frontend,decide pattern matrix coverage and render missing witnesses
-src/checker.cpp,src/diagnostics/semantic_options.cc,diagnostics,src/diagnostics/semantic_options.cc,6,all,agni_diagnostic_options,Per-check semantic diagnostic settings
-src/checker.cpp,src/diagnostics/semantic_options.h,diagnostics,src/diagnostics/semantic_options.h,6,all,,Per-check semantic diagnostic settings
+src/checker.cpp,src/diagnostics/SemanticOptions.cpp,diagnostics,src/diagnostics/SemanticOptions.cpp,6,all,agni_diagnostic_options,Per-check semantic diagnostic settings
+src/checker.cpp,src/diagnostics/SemanticOptions.hpp,diagnostics,src/diagnostics/SemanticOptions.hpp,6,all,,Per-check semantic diagnostic settings
 src/lowering/module.cpp,src/partition/cross_unit.cc,partition,src/partition/cross_unit.cc,7,all,agni_partition_policy,copy and visibility decisions for lowering and cache keys
 src/lowering/module.cpp,src/partition/cross_unit.h,partition,src/partition/cross_unit.h,7,all,,copy and visibility decisions for lowering and cache keys
 src/checker.cpp,src/sema/body/binding_scopes.h,sema,src/sema/body/binding_scopes.h,6,all,,own pooled local bindings and preserve the module scope
@@ -1144,8 +1144,8 @@ src/codegen/instances.cpp,src/partition/instance_plan.cc,partition,src/partition
 src/codegen/instances.cpp,src/partition/memo_template.cc,partition,src/partition/memo_template.cc,7,all,agni_partition,analyze templates for placement replay
 src/codegen/instances.cpp,src/partition/memo_workers.cc,partition,src/partition/memo_workers.cc,7,all,agni_partition,join replay workers and retry deferred jobs in order
 src/codegen/instances.cpp,src/partition/memo_replay.cc,partition,src/partition/memo_replay.cc,7,all,agni_partition,materialize placement replay
-src/hash.cpp,src/platform/cache_location.cc,platform,src/platform/cache_location.cc,3,all,agni_platform,resolve user cache key location
-src/hash.hpp,src/platform/cache_location.h,platform,src/platform/cache_location.h,3,all,,trusted root and relative key path
+src/hash.cpp,src/platform/CacheLocation.cpp,platform,src/platform/CacheLocation.cpp,3,all,agni_platform,resolve user cache key location
+src/hash.hpp,src/platform/CacheLocation.hpp,platform,src/platform/CacheLocation.hpp,3,all,,trusted root and relative key path
 src/checker.cpp,src/sema/body/completion.h,sema,src/sema/body/completion.h,6,all,,record completion results at failed lookups without changing analysis
 src/checker.cpp,src/sema/body/completion.cc,sema,src/sema/body/completion.cc,6,all,crux_frontend,record completion results at failed lookups without changing analysis
 src/checker.cpp,src/sema/body/declaration_owner.h,sema,src/sema/body/declaration_owner.h,6,all,,resolve exact declaration owners for editing and diagnostics
@@ -1158,8 +1158,8 @@ src/hash.cpp,src/cache/key_file.cc,cache,src/cache/key_file.cc,7,all,agni_cache_
 src/hash.hpp,src/cache/key_file.h,cache,src/cache/key_file.h,7,all,,cache key storage contract
 src/lowering/ir.hpp,src/lowering/api/error_traces.h,lowering,src/lowering/api/error_traces.h,7,all,,scope the emission trace setting to a batch
 src/lsp/features_format.cpp,src/lsp/internal/formatter.cc,lsp/internal,src/lsp/internal/formatter.cc,6,all,crux_tool,extract formatter invocation and refusal handling
-src/hash.hpp,src/base/hash.h,base,src/base/hash.h,3,all,,hashing interface
-src/hash.cpp,src/base/hash.cc,base,src/base/hash.cc,3,all,agni_cache_hash,streaming and one-shot hashing
+src/hash.hpp,src/base/Hash.hpp,base,src/base/Hash.hpp,3,all,,hashing interface
+src/hash.cpp,src/base/Hash.cpp,base,src/base/Hash.cpp,3,all,agni_cache_hash,streaming and one-shot hashing
 src/checker.cpp,src/sema/generics/self_types.h,sema,src/sema/generics/self_types.h,6,all,,resolve Self and determine borrows for async requirement projections
 src/checker.cpp,src/sema/generics/self_types.cc,sema,src/sema/generics/self_types.cc,6,all,crux_frontend,resolve Self and determine borrows for async requirement projections
 src/checker.cpp,src/sema/generics/bounds.h,sema,src/sema/generics/bounds.h,6,all,,resolve declaration and local generic bounds with explicit source and closure policies
@@ -1187,7 +1187,7 @@ src/borrowing.cpp,src/analysis/borrow_pass.cc,analysis,src/analysis/borrow_pass.
 src/modules.cpp,src/driver/module_session.h,driver,src/driver/module_session.h,5,all,,bind module reuse to session
 src/modules.cpp,src/driver/module_session.cc,driver,src/driver/module_session.cc,5,all,crux_frontend,bind module reuse to session
 src/modules.cpp,src/modules/discovery.h,modules,src/modules/discovery.h,5,all,,session inputs for module discovery
-src/daemon/module_cache.h,src/source/module_lookup.h,source,src/source/module_lookup.h,5,all,,per-file reuse observation
+src/daemon/module_cache.h,src/source/ModuleLookup.hpp,source,src/source/ModuleLookup.hpp,5,all,,per-file reuse observation
 src/borrowing.cpp,src/analysis/borrow_policy.h,analysis,src/analysis/borrow_policy.h,6,all,,borrow policy capture
 src/borrowing.cpp,src/analysis/borrow_policy.cc,analysis,src/analysis/borrow_policy.cc,6,all,agni_borrow_options,borrow policy capture
 src/checker.cpp,src/sema/lookup_diagnostics.h,sema,src/sema/lookup_diagnostics.h,6,all,,report unresolved names and identify safe reviewed import edits
@@ -1195,9 +1195,9 @@ src/checker.cpp,src/sema/lookup_diagnostics.cc,sema,src/sema/lookup_diagnostics.
 src/checker.cpp,src/sema/types/layout_queries.h,sema,src/sema/types/layout_queries.h,6,all,,share builtin layout queries between expressions and array length folding
 src/checker.cpp,src/sema/types/layout_queries.cc,sema,src/sema/types/layout_queries.cc,6,all,crux_frontend,share builtin layout queries between expressions and array length folding
 src/modules.cpp,src/modules/load_observer.h,modules,src/modules/load_observer.h,5,all,,scoped reporting during module discovery
-src/stage_timer.hpp,src/support/stage_timer.h,support,src/support/stage_timer.h,5,all,,explicit timing sink
-src/cache/snapshot/snapshot_store.h,src/source/export_route.h,source,src/source/export_route.h,5,all,,bypassed module source observations
-src/target.cpp,src/target/object_format.h,target,src/target/object_format.h,7,all,,object format and COMDAT policy
+src/stage_timer.hpp,src/support/StageTimer.hpp,support,src/support/StageTimer.hpp,5,all,,explicit timing sink
+src/cache/snapshot/snapshot_store.h,src/source/ExportRoute.hpp,source,src/source/ExportRoute.hpp,5,all,,bypassed module source observations
+src/target.cpp,src/target/ObjectFormat.hpp,target,src/target/ObjectFormat.hpp,7,all,,object format and COMDAT policy
 src/lowering/sink.hpp,src/lowering/api/lower.h,lowering,src/lowering/api/lower.h,7,all,,checked IR lowering entrypoint
 src/lowering/sink.hpp,src/ir/text_sink.h,ir,src/ir/text_sink.h,7,all,,text rendering sink
 src/lowering/builder.hpp,src/ir/builder.h,ir,src/ir/builder.h,3,all,,relocate or retain

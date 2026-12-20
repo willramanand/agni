@@ -6,15 +6,15 @@
 #include <unordered_map>
 #include <utility>
 
-#include "diagnostics/recovery.h"
+#include "diagnostics/Recovery.hpp"
 #include "model/program.h"
 #include "model/type.h"
 #include "model/type_facts.h"
 #include "model/type_name.h"
 #include "sema/body/worker_context.h"
 #include "sema/types/facts.h"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 
 namespace Agni {
 

@@ -6,7 +6,7 @@
 #include <utility>
 #include <vector>
 
-#include "diagnostics/recovery.h"
+#include "diagnostics/Recovery.hpp"
 #include "model/display.h"
 #include "model/generic_param.h"
 #include "model/program.h"
@@ -23,8 +23,8 @@
 #include "sema/generics/structural_bounds.h"
 #include "sema/reflection.h"
 #include "sema/substitution.h"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 
 namespace Agni {
 

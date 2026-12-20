@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <string>
 
-#include "base/depth_limits.h"
+#include "base/DepthLimits.hpp"
 #include "model/program.h"
 #include "model/type.h"
 

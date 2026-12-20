@@ -4,9 +4,9 @@
 #include <string_view>
 #include <vector>
 
-#include "base/digest.h"
+#include "base/Digest.hpp"
 #include "cache/snapshot/snapshot_store.h"
-#include "source/export_route.h"
+#include "source/ExportRoute.hpp"
 
 namespace Agni::snapshot_internal {
 

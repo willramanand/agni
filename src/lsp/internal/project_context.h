@@ -9,7 +9,7 @@
 #include <vector>
 
 #include "lsp/project_navigation.h"
-#include "source/package_plan.h"
+#include "source/PackagePlan.hpp"
 
 namespace Agni::lsp {
 struct ProjectContext {

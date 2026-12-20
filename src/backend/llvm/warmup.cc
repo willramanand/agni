@@ -11,7 +11,7 @@
 #include "backend/llvm/llvm_api.h"
 #include "backend/llvm/ownership.h"
 #include "backend/llvm/targets.h"
-#include "support/tool_name.h"
+#include "support/ToolName.hpp"
 
 namespace Agni {
 

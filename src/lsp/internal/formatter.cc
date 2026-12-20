@@ -1,4 +1,4 @@
-#include "format/formatter.h"
+#include "format/Formatter.hpp"
 
 #include <optional>
 #include <string>
@@ -7,7 +7,7 @@
 #include "lsp/positions.h"
 #include "lsp/protocol.h"
 #include "lsp/server.h"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 
 namespace Agni::lsp {
 // Shared formatter; unsafe or unsupported input yields no edits and a message.

@@ -2,7 +2,7 @@
 // never the lifetime of a program retained by the daemon.
 #pragma once
 
-#include "base/origin_work.h"
+#include "base/OriginWork.hpp"
 
 #include <utility>
 

@@ -5,8 +5,8 @@
 #include <string>
 #include <vector>
 
-#include "diagnostics/recovery.h"
-#include "language/lang_items.h"
+#include "diagnostics/Recovery.hpp"
+#include "language/LangItems.hpp"
 #include "model/declarations.h"
 #include "model/display.h"
 #include "model/function.h"
@@ -18,8 +18,8 @@
 #include "sema/generics/parameter_lookup.h"
 #include "sema/substitution.h"
 #include "sema/types/enum_backing.h"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 
 namespace Agni {
 

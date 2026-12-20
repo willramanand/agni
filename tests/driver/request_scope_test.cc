@@ -9,7 +9,7 @@
 #include <stdexcept>
 #include <string>
 
-#include "platform/environment.h"
+#include "platform/Environment.hpp"
 
 namespace {
 namespace fs = std::filesystem;

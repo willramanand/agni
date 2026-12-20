@@ -39,7 +39,7 @@
 #include <string_view>
 #include <vector>
 
-#include "base/digest.h"
+#include "base/Digest.hpp"
 #include "cache/products.h"
 #include "cache/snapshot/snapshot_store.h"
 #include "model/body_summary.h"

@@ -3,7 +3,7 @@
 
 #include <vector>
 
-#include "base/digest.h"
+#include "base/Digest.hpp"
 #include "partition/verdict_dependencies.h"
 
 namespace Agni {

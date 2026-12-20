@@ -1,5 +1,5 @@
-#include "diagnostics/diagnostic.h"
-#include "diagnostics/recovery.h"
+#include "diagnostics/Diagnostic.hpp"
+#include "diagnostics/Recovery.hpp"
 #include "driver/information.h"
 
 #include <cstddef>
@@ -14,7 +14,7 @@
 #include "language/feature_inventory.inc"
 #include "noop.hpp"
 #include "support/json_escape/JsonEscape.hpp"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 #include "syntax/annotations.h"
 #include "target.hpp"
 
@@ -49,7 +49,7 @@ std::string TargetCapabilities() {
 }
 void PrintCapabilities(const TargetDescription& selected) {
   std::cout << '{';
-  inventory::write(std::cout);
+  Inventory::Write(std::cout);
   std::cout << ",\"component\":\"agni\",\"compiler\":\"agni\""
                ",\"tool_version\":\"" CRUX_COMPILER_VERSION
                "\",\"compiler_version\":\"" CRUX_COMPILER_VERSION

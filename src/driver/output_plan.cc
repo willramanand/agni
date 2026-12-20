@@ -7,8 +7,8 @@
 #include <utility>
 
 #include "config.hpp"
-#include "diagnostics/diagnostic.h"
-#include "diagnostics/recovery.h"
+#include "diagnostics/Diagnostic.hpp"
+#include "diagnostics/Recovery.hpp"
 #include "driver/build_identity.h"
 #include "driver/file_plan.h"
 #include "driver/file_request.h"
@@ -19,8 +19,8 @@
 #include "model/program.h"
 #include "model/type.h"
 #include "model/unit.h"
-#include "platform/files.h"
-#include "source/source_file.h"
+#include "platform/Files.hpp"
+#include "source/SourceFile.hpp"
 #include "target.hpp"
 
 namespace Agni {

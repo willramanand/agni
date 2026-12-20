@@ -265,7 +265,7 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
 
     def test_cache_owners(self):
         graph = {
-            "agni_cache_hash": dict(type="STATIC_LIBRARY", sources=["src/base/hash.cc"],
+            "agni_cache_hash": dict(type="STATIC_LIBRARY", sources=["src/base/Hash.cpp"],
                                     dependencies=["crux_blake3"]),
             "agni_cache_key": dict(type="STATIC_LIBRARY", sources=["src/cache/key_file.cc"],
                                    dependencies=["agni_platform"]),
@@ -273,7 +273,7 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
             "agni_platform": dict(dependencies=["agni_base"]),
             "agni_base": dict(dependencies=[]),
         }
-        owners = {"src/base/hash.cc": ["agni_cache_hash"], "src/cache/key_file.cc": ["agni_cache_key"]}
+        owners = {"src/base/Hash.cpp": ["agni_cache_hash"], "src/cache/key_file.cc": ["agni_cache_key"]}
         gate.check_cache_owners(graph, owners)
         for owner, extra in (("agni_cache_hash", "agni_platform"), ("crux_blake3", "agni_cache_key"),
                              ("agni_cache_key", "agni_cache_hash")):
@@ -761,7 +761,7 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
     def test_concurrency_boundary(self):
         target = "agni_concurrency"
         probe = "agni-worker-contract-tests"
-        units = [f"src/base/concurrency/{stem}.cc" for stem in ("jobserver", "worker_limits", "worker_pool")]
+        units = [f"src/base/concurrency/{stem}.cpp" for stem in ("Jobserver", "WorkerLimits", "WorkerPool")]
         owners = {path: [target] for path in units}
 
         def fixture():
@@ -770,7 +770,7 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
             graph[target] = dict(type="STATIC_LIBRARY", sources=units.copy(), dependencies=support)
             graph["crux_frontend"] = dict(dependencies=[target])
             graph[probe] = dict(dependencies=[target],
-                                sources=["tests/base/concurrency/worker_contract_test.cc"],
+                                sources=["tests/base/concurrency/WorkerContractTests.cpp"],
                                 libraries=[f"lib{lib}.a" for lib in [target, *support]])
             return graph
 
@@ -790,7 +790,7 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
         graph[probe]["libraries"].pop(0)
         with self.assertRaisesRegex(ValueError, "linked libraries"):
             gate.check_concurrency(graph, owners)
-        with self.assertRaisesRegex(ValueError, "jobserver.cc"):
+        with self.assertRaisesRegex(ValueError, "Jobserver.cpp"):
             gate.check_concurrency(fixture(), owners | {units[0]: [target, "crux_frontend"]})
 
     def test_platform_boundary(self):
@@ -801,7 +801,7 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
                 graph[target] = dict(dependencies=["agni_platform"])
             return graph
 
-        owners = {"src/platform/files.cc": ["agni_platform"], "src/platform/process_tuning.cc": ["agni_platform"]}
+        owners = {"src/platform/Files.cpp": ["agni_platform"], "src/platform/ProcessTuning.cpp": ["agni_platform"]}
         gate.check_platform(fixture(), owners)
         for target in ("agni_compiler", "crux-type-tests", "agni-platform-tests", "crux-capture-tests"):
             graph = fixture()

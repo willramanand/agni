@@ -24,8 +24,8 @@
 #include "package/lock_writer.h"
 #include "package/package_graph.h"
 #include "package/workspace.h"
-#include "platform/files.h"
-#include "support/tool_name.h"
+#include "platform/Files.hpp"
+#include "support/ToolName.hpp"
 #include "target.hpp"
 #include "toml_include.hpp"
 

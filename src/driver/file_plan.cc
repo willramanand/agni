@@ -8,17 +8,17 @@
 #include <utility>
 
 #include "backend/llvm/targets.h"
-#include "diagnostics/diagnostic.h"
-#include "diagnostics/recovery.h"
+#include "diagnostics/Diagnostic.hpp"
+#include "diagnostics/Recovery.hpp"
 #include "driver/file_request.h"
 #include "lowering/api/options.h"
 #include "modules/SourcePlan.hpp"
 #include "noop.hpp"
-#include "platform/files.h"
-#include "platform/input_limits.h"
+#include "platform/Files.hpp"
+#include "platform/InputLimits.hpp"
 #include "runtime_embed.hpp"
-#include "source/source_file.h"
-#include "support/fingerprint.h"
+#include "source/SourceFile.hpp"
+#include "support/Fingerprint.hpp"
 #include "target.hpp"
 
 namespace Agni {

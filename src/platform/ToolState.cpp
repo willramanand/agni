@@ -1,0 +1,93 @@
+#include "platform/ToolState.hpp"
+
+#include <filesystem>
+#include <string>
+#include <system_error>
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>  // IWYU pragma: keep
+
+// SDK declarations require the Windows types from windows.h above.
+#include <errhandlingapi.h>
+#include <libloaderapi.h>
+#else
+#include <dlfcn.h>
+#endif
+
+namespace Agni {
+bool IsLibraryMapped(const std::filesystem::path& library) {
+  if (library.empty()) {
+    return false;
+  }
+#ifdef _WIN32
+  HMODULE module = nullptr;
+  return ::GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                              library.c_str(), &module) != 0;
+#else
+  void* handle = ::dlopen(library.c_str(), RTLD_NOLOAD | RTLD_LAZY);
+  if (handle) {
+    ::dlclose(handle);
+  }
+  return handle != nullptr;
+#endif
+}
+
+ToolLibrary::ToolLibrary(const std::filesystem::path& library, DialogMode mode,
+                         std::string& error) {
+  if (library.empty()) return;
+  if (!library.is_absolute()) {
+    error = "library path is not absolute";
+    return;
+  }
+#ifdef _WIN32
+  DWORD previous = 0;
+  const bool mode_set =
+      mode == DialogMode::kSuppress &&
+      ::SetThreadErrorMode(SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX,
+                           &previous) != 0;
+  HMODULE module = ::LoadLibraryExW(
+      library.c_str(), nullptr,
+      LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
+  const DWORD load_error = ::GetLastError();
+  if (mode_set) {
+    ::SetThreadErrorMode(previous, nullptr);
+  }
+  ::SetLastError(load_error);
+  if (!module) {
+    error = std::system_category().message(static_cast<int>(::GetLastError()));
+  }
+  handle_ = reinterpret_cast<void*>(module);
+#else
+  (void)mode;
+  handle_ = ::dlopen(library.c_str(), RTLD_NOW | RTLD_LOCAL);
+  if (!handle_) {
+    const char* message = ::dlerror();
+    error = message ? message : "unknown error";
+  }
+#endif
+}
+
+void* ToolLibrary::Find(const char* name) const {
+  if (!handle_) return nullptr;
+#ifdef _WIN32
+  return reinterpret_cast<void*>(
+      ::GetProcAddress(reinterpret_cast<HMODULE>(handle_), name));
+#else
+  return ::dlsym(handle_, name);
+#endif
+}
+
+ToolLibrary::~ToolLibrary() {
+  if (!handle_) return;
+#ifdef _WIN32
+  ::FreeLibrary(reinterpret_cast<HMODULE>(handle_));
+#else
+  ::dlclose(handle_);
+#endif
+}
+}  // namespace Agni

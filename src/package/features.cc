@@ -12,7 +12,7 @@
 #include "package/document.h"
 #include "package/package_graph.h"
 #include "package/paths.h"
-#include "platform/input_limits.h"
+#include "platform/InputLimits.hpp"
 #include "support/json_escape/JsonEscape.hpp"
 #include "toml_include.hpp"
 

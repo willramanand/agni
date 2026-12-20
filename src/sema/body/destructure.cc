@@ -9,7 +9,7 @@
 
 #include "analysis/resolution.h"
 #include "diagnostic_rules.hpp"
-#include "diagnostics/recovery.h"
+#include "diagnostics/Recovery.hpp"
 #include "model/ast.h"
 #include "model/declarations.h"
 #include "model/display.h"
@@ -20,7 +20,7 @@
 #include "sema/body/local_types.h"
 #include "sema/body/references.h"
 #include "sema/types/facts.h"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 
 namespace Agni {
 

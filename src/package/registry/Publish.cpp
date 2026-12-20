@@ -3,7 +3,7 @@
 #include "registry_source.hpp"
 
 #include "package/discovery.h"
-#include "platform/subprocess.h"
+#include "platform/Subprocess.hpp"
 #include "protocol/Json.hpp"
 #include "toml_include.hpp"
 

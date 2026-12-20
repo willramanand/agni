@@ -1,9 +1,9 @@
 #include "progress.hpp"
 
 #include "analysis/PassReport.hpp"
-#include "base/origin_work.h"
-#include "platform/environment.h"
-#include "platform/fault_line.h"
+#include "base/OriginWork.hpp"
+#include "platform/Environment.hpp"
+#include "platform/FaultLine.hpp"
 #include "stage_timer.hpp"
 #include "work_counts.hpp"
 

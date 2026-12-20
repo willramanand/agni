@@ -12,9 +12,9 @@
 #include <vector>
 
 #include "borrow/check.h"
-#include "diagnostics/diagnostic.h"
-#include "diagnostics/item_paths.h"
-#include "diagnostics/recovery.h"
+#include "diagnostics/Diagnostic.hpp"
+#include "diagnostics/ItemPaths.hpp"
+#include "diagnostics/Recovery.hpp"
 #include "model/arena.h"
 #include "model/ast.h"
 #include "model/declarations.h"
@@ -27,9 +27,9 @@
 #include "model/unit.h"
 #include "sema/incremental/CheckDirtyBodies.hpp"
 #include "sema/incremental/stage_bodies.h"
-#include "source/source_file.h"
-#include "source/source_origin.h"
-#include "source/span.h"
+#include "source/SourceFile.hpp"
+#include "source/SourceOrigin.hpp"
+#include "source/Span.hpp"
 
 namespace Agni
 {

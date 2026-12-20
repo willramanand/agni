@@ -5,7 +5,7 @@
 #include <utility>
 #include <vector>
 
-#include "diagnostics/recovery.h"
+#include "diagnostics/Recovery.hpp"
 #include "model/declarations.h"
 #include "model/display.h"
 #include "model/generic_param.h"
@@ -19,7 +19,7 @@
 #include "sema/generics/interface_bounds.h"
 #include "sema/generics/parameters.h"
 #include "sema/passes/declaration_recovery.h"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 
 namespace Agni
 {

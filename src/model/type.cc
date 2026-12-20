@@ -12,7 +12,7 @@
 #include <utility>
 #include <vector>
 
-#include "language/capabilities.h"
+#include "language/Capabilities.hpp"
 #include "model/storage_layout.h"
 #include "model/type_name.h"
 #include "abi/CallingConvention.hpp"

@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-#include "base/hash.h"
+#include "base/Hash.hpp"
 #include "cli/compiler_inputs.h"
 #include "cli/manifest_bindings.h"
 #include "ffi/bind_c/bind_c.h"
@@ -26,11 +26,11 @@
 #include "package/error.h"
 #include "package/package_graph.h"
 #include "package/source_walk.h"
-#include "platform/environment.h"
-#include "platform/files.h"
-#include "source/source_file.h"
-#include "source/span.h"
-#include "support/tool_name.h"
+#include "platform/Environment.hpp"
+#include "platform/Files.hpp"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
+#include "support/ToolName.hpp"
 #include "syntax/lexer.h"
 #include "syntax/parser.h"
 #include "syntax/selection.h"

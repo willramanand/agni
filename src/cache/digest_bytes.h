@@ -3,7 +3,7 @@
 
 #include <string>
 
-#include "base/digest.h"
+#include "base/Digest.hpp"
 
 namespace Agni::cache_internal {
 

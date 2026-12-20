@@ -4,7 +4,7 @@
 
 #include "lint/SourceIndex.hpp"
 #include "model/ast.h"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 
 namespace Agni {
 

@@ -7,8 +7,8 @@
 #include <vector>
 
 #include "cache/snapshot/syntax_codec.h"
-#include "language/builtin_roles.h"
-#include "language/lang_items.h"
+#include "language/BuiltinRoles.hpp"
+#include "language/LangItems.hpp"
 #include "model/function.h"
 #include "model/type.h"
 

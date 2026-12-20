@@ -12,8 +12,8 @@
 #include <utility>
 #include <vector>
 
-#include "base/concurrency/worker_limits.h"
-#include "base/concurrency/worker_pool.h"
+#include "base/concurrency/WorkerLimits.hpp"
+#include "base/concurrency/WorkerPool.hpp"
 #include "model/arena.h"
 #include "model/program.h"
 #include "partition/instance_counters.h"

@@ -1,4 +1,4 @@
-#include "base/string_hash.h"
+#include "base/StringHash.hpp"
 #include "ir/data_layout.h"
 #include "model/declarations.h"
 #include "model/program.h"
@@ -6,7 +6,7 @@
 #include "model/traits.h"
 #include "model/type.h"
 #include "model/unit.h"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 #include "sema/types/FrameLayout.hpp"
 #include <cstddef>
 #include <cstdio>

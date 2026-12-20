@@ -30,7 +30,7 @@
 #include <utility>
 #include <vector>
 
-#include "diagnostics/diagnostic.h"
+#include "diagnostics/Diagnostic.hpp"
 #include "import_insertion.hpp"
 #include "lsp/ActionsInternal.hpp"
 #include "lsp/documents.h"
@@ -41,8 +41,8 @@
 #include "model/program.h"
 #include "model/unit.h"
 #include "protocol/Json.hpp"
-#include "source/package_spelling.h"
-#include "source/span.h"
+#include "source/PackageSpelling.hpp"
+#include "source/Span.hpp"
 
 namespace Agni::lsp {
 using Agni::Protocol::Json;

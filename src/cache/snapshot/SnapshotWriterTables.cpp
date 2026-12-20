@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-#include "base/hash.h"
+#include "base/Hash.hpp"
 #include "cache/snapshot/binary.h"
 #include "cache/snapshot/model_writer.h"
 #include "cache/snapshot/pointer_lookup.h"
@@ -21,7 +21,7 @@
 #include "model/declarations.h"
 #include "model/program.h"
 #include "model/unit.h"
-#include "platform/environment.h"
+#include "platform/Environment.hpp"
 
 namespace Agni::snapshot_internal {
 

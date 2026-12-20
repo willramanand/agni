@@ -7,7 +7,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
-#include "base/hash.h"
+#include "base/Hash.hpp"
 #include "model/function.h"
 #include "model/store_plan.h"
 #include "model/type.h"

@@ -16,8 +16,8 @@
 #include <utility>
 #include <vector>
 
-#include "base/digest.h"
-#include "base/hash.h"
+#include "base/Digest.hpp"
+#include "base/Hash.hpp"
 #include "cache/digest_bytes.h"
 #include "cache/snapshot/format.h"
 #include "cache/snapshot/snapshot_store.h"
@@ -30,8 +30,8 @@
 #include "model/body_summary.h"
 #include "model/program.h"
 #include "partition/reachability.h"
-#include "platform/environment.h"
-#include "platform/files.h"
+#include "platform/Environment.hpp"
+#include "platform/Files.hpp"
 
 #ifdef _WIN32
 #ifndef NOMINMAX

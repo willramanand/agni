@@ -9,13 +9,13 @@
 #include <type_traits>
 
 #include "arch_intrinsics.hpp"
-#include "language/builtin_roles.h"
+#include "language/BuiltinRoles.hpp"
 #include "model/function.h"
 #include "model/module.h"
 #include "model/program.h"
 #include "model/unit.h"
 #include "sema/context.h"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 
 namespace Agni {
 namespace {

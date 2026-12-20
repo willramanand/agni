@@ -15,9 +15,9 @@
 #include "integrations/veyl/cache.h"
 #include "lsp/positions.h"
 #include "lsp/project_navigation.h"
-#include "platform/files.h"
+#include "platform/Files.hpp"
 #include "protocol/Json.hpp"
-#include "source/span.h"
+#include "source/Span.hpp"
 
 namespace Agni::lsp {
 using Agni::Protocol::Json;

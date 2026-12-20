@@ -25,12 +25,12 @@
 #include <utility>
 #include <vector>
 
-#include "base/digest.h"
+#include "base/Digest.hpp"
 #include "model/body_summary.h"
 #include "model/function.h"
 #include "model/summary_stale.h"
 #include "model/surface_hash.h"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 
 namespace Agni {
 struct Program;

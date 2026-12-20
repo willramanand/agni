@@ -11,10 +11,10 @@
 #include <vector>
 
 #include "associated_projection.hpp"
-#include "diagnostics/diagnostic.h"
-#include "diagnostics/recovery.h"
+#include "diagnostics/Diagnostic.hpp"
+#include "diagnostics/Recovery.hpp"
 #include "ir/data_layout.h"
-#include "language/lang_items.h"
+#include "language/LangItems.hpp"
 #include "model/ast.h"
 #include "model/declarations.h"
 #include "model/display.h"
@@ -34,8 +34,8 @@
 #include "sema/instance_types.h"
 #include "sema/receiver_view.h"
 #include "sema/reflection.h"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 
 namespace Agni {
 

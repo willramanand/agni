@@ -15,7 +15,7 @@
 
 #include "ir/builder.h"
 #include "ir/sink.h"
-#include "target/object_format.h"
+#include "target/ObjectFormat.hpp"
 
 namespace Agni::lowering {
 

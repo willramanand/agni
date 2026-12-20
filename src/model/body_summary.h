@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-#include "base/digest.h"
+#include "base/Digest.hpp"
 #include "model/body_effects.h"
 #include "model/function.h"
 #include "model/surface_hash.h"

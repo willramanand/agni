@@ -20,9 +20,9 @@
 #include "diagnostic_render.hpp"
 #include "package/error.h"
 #include "package/registry/Common.hpp"
-#include "platform/environment.h"
-#include "platform/files.h"
-#include "platform/subprocess.h"
+#include "platform/Environment.hpp"
+#include "platform/Files.hpp"
+#include "platform/Subprocess.hpp"
 #include "protocol/Json.hpp"
 
 #include <algorithm>

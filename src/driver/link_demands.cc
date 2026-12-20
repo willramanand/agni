@@ -13,16 +13,16 @@
 #include <utility>
 #include <vector>
 
-#include "diagnostics/diagnostic.h"
-#include "diagnostics/recovery.h"
+#include "diagnostics/Diagnostic.hpp"
+#include "diagnostics/Recovery.hpp"
 #include "model/annotation.h"
 #include "model/function.h"
 #include "model/program.h"
 #include "model/unit.h"
 #include "partition/partition.h"
-#include "platform/environment.h"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "platform/Environment.hpp"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 #include "target.hpp"
 
 namespace Agni {

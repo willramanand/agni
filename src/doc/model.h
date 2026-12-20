@@ -16,8 +16,8 @@
 #include "model/function.h"
 #include "model/program.h"
 #include "model/unit.h"
-#include "source/package_plan.h"
-#include "source/span.h"
+#include "source/PackagePlan.hpp"
+#include "source/Span.hpp"
 
 namespace Agni::doc {
 

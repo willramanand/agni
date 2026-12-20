@@ -22,7 +22,7 @@
 #include <utility>
 #include <vector>
 
-#include "base/string_hash.h"
+#include "base/StringHash.hpp"
 
 namespace Agni::lowering {
 // What lowering emitted, counted by the IR builder as it hands instructions to

@@ -1,5 +1,5 @@
 #include "sema/types/FrameLayout.hpp"
-#include "diagnostics/recovery.h"
+#include "diagnostics/Recovery.hpp"
 #include "sema/types/nominal_layout.h"
 #include "sema/body/worker_context.h"
 #include "model/declarations.h"
@@ -11,8 +11,8 @@
 #include "model/type_facts.h"
 #include "model/type_name.h"
 #include "model/unit.h"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 #include <algorithm>
 #include <cstddef>
 #include <set>

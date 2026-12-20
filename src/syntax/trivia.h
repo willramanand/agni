@@ -1,7 +1,7 @@
 #ifndef AGNI_SRC_SYNTAX_TRIVIA_H_
 #define AGNI_SRC_SYNTAX_TRIVIA_H_
 
-#include "source/span.h"
+#include "source/Span.hpp"
 
 namespace Agni {
 

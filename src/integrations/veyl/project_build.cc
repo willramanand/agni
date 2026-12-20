@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-#include "base/hash.h"
+#include "base/Hash.hpp"
 #include "config.hpp"
 #include "integrations/veyl/cache.h"
 #include "integrations/veyl/manifest.h"
@@ -24,10 +24,10 @@
 #include "package/error.h"
 #include "package/features.h"
 #include "package/package_graph.h"
-#include "platform/environment.h"
-#include "platform/file_lock.h"
-#include "platform/files.h"
-#include "platform/subprocess.h"
+#include "platform/Environment.hpp"
+#include "platform/FileLock.hpp"
+#include "platform/Files.hpp"
+#include "platform/Subprocess.hpp"
 #include "protocol/Json.hpp"
 #include "target.hpp"
 #include "toml_include.hpp"

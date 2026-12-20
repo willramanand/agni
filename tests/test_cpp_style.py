@@ -258,7 +258,7 @@ class Style(unittest.TestCase):
         directory.mkdir()
         (directory / "fileapi.h").write_bytes(b"#pragma once\nstruct ProjectFile {};\n")
         (directory / "files.h").write_bytes(b'#include "fileapi.h"\nstruct Files {};\n')
-        self.source.write_bytes(b'#include "platform/files.h"\nFiles files;\nProjectFile project;\n')
+        self.source.write_bytes(b'#include "platform/Files.hpp"\nFiles files;\nProjectFile project;\n')
         with self.assertRaisesRegex(RuntimeError, 'no header providing "ProjectFile"'):
             style.run([*TOOLS.tidy_command(), str(self.source), "--", "-std=c++20", "-I", str(self.root / "src")])
         self.source.write_bytes(b'#include "platform/fileapi.h"\n' + self.source.read_bytes())

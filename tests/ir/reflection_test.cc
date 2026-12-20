@@ -9,7 +9,7 @@
 #include <string>
 #include <string_view>
 
-#include "base/string_hash.h"
+#include "base/StringHash.hpp"
 #include "model/annotation.h"
 #include "model/declarations.h"
 #include "model/program.h"

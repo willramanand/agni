@@ -3,13 +3,13 @@
 // With CRUX_LIBFUZZER the libFuzzer runtime supplies main(); otherwise a replay main runs the
 // harness over files and directories so the corpus doubles as a portable regression test.
 #include "borrow/check.h"
-#include "diagnostics/recovery.h"
-#include "format/formatter.h"
+#include "diagnostics/Recovery.hpp"
+#include "format/Formatter.hpp"
 #include "model/type.h"
 #include "modules/load.h"
-#include "platform/files.h"
+#include "platform/Files.hpp"
 #include "sema/check_program.h"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 #include "syntax/lexer.h"
 #include "syntax/parser.h"
 

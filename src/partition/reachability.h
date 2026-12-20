@@ -19,13 +19,13 @@
 #include <unordered_set>
 #include <vector>
 
-#include "base/digest.h"
+#include "base/Digest.hpp"
 #include "model/ast.h"
 #include "model/declarations.h"
 #include "model/function.h"
 #include "model/program.h"
 #include "model/type.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 
 namespace Agni {
 struct Partition;

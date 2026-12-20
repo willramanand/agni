@@ -7,7 +7,7 @@
 #include <string>
 #include <system_error>
 
-#include "platform/files.h"
+#include "platform/Files.hpp"
 
 #ifdef _WIN32
 #include <process.h>

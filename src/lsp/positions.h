@@ -13,7 +13,7 @@
 #include <vector>
 
 #include "protocol/Json.hpp"
-#include "source/span.h"
+#include "source/Span.hpp"
 
 namespace Agni::lsp {
 namespace fs = std::filesystem;

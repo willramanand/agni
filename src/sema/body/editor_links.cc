@@ -10,7 +10,7 @@
 
 #include "analysis/resolution.h"
 #include "analysis/resolution_index.h"
-#include "language/lang_items.h"
+#include "language/LangItems.hpp"
 #include "model/ast.h"
 #include "model/declarations.h"
 #include "model/display.h"
@@ -25,8 +25,8 @@
 #include "sema/body/symbols.h"
 #include "sema/member_lookup.h"
 #include "sema/types/aliases.h"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 #include "syntax/path_spans.h"
 
 namespace Agni {

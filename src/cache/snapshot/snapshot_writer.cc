@@ -14,9 +14,9 @@
 #include <utility>
 #include <vector>
 
-#include "base/digest.h"
-#include "base/file_metadata.h"
-#include "base/hash.h"
+#include "base/Digest.hpp"
+#include "base/FileMetadata.hpp"
+#include "base/Hash.hpp"
 #include "cache/snapshot/SnapshotWriterInternal.hpp"
 #include "cache/snapshot/binary.h"
 #include "cache/snapshot/format.h"
@@ -28,8 +28,8 @@
 #include "model/function.h"
 #include "model/program.h"
 #include "model/unit.h"
-#include "platform/environment.h"
-#include "platform/file_stat.h"
+#include "platform/Environment.hpp"
+#include "platform/FileStat.hpp"
 
 namespace Agni {
 

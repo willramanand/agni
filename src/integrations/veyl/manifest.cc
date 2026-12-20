@@ -10,7 +10,7 @@
 #include "package/error.h"
 #include "package/manifest_section.h"
 #include "package/package_graph.h"
-#include "support/generated_source_tree.h"
+#include "support/GeneratedSourceTree.hpp"
 #include "toml_include.hpp"
 
 namespace Agni::project {

@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-#include "source/span.h"
+#include "source/Span.hpp"
 
 namespace Agni {
 struct Diagnostic;

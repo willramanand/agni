@@ -8,8 +8,8 @@
 #include <utility>
 #include <vector>
 
-#include "diagnostics/recovery.h"
-#include "language/lang_items.h"
+#include "diagnostics/Recovery.hpp"
+#include "language/LangItems.hpp"
 #include "model/declarations.h"
 #include "model/generic_param.h"
 #include "model/module.h"
@@ -27,8 +27,8 @@
 #include "sema/passes/deprecation.h"
 #include "sema/passes/signatures.h"
 #include "sema/types/resolve.h"
-#include "source/package_spelling.h"
-#include "source/source_file.h"
+#include "source/PackageSpelling.hpp"
+#include "source/SourceFile.hpp"
 
 namespace Agni {
 

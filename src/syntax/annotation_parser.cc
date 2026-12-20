@@ -13,7 +13,7 @@
 #include "model/arena.h"
 #include "model/ast.h"
 #include "model/declarations.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 #include "syntax/annotations.h"
 #include "syntax/layout.h"
 #include "syntax/lexer_internal.h"

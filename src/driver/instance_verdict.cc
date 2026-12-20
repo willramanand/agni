@@ -16,12 +16,12 @@
 #include <utility>
 #include <vector>
 
-#include "base/digest.h"
-#include "base/hash.h"
+#include "base/Digest.hpp"
+#include "base/Hash.hpp"
 #include "cache/instance_verdict.h"
 #include "cache/key_file.h"
-#include "diagnostics/diagnostic.h"
-#include "diagnostics/recovery.h"
+#include "diagnostics/Diagnostic.hpp"
+#include "diagnostics/Recovery.hpp"
 #include "model/body_summaries.h"
 #include "model/program.h"
 #include "partition/instance_queries.h"
@@ -29,8 +29,8 @@
 #include "partition/instance_verdict.h"
 #include "partition/instantiator.h"
 #include "partition/partition.h"
-#include "platform/environment.h"
-#include "source/source_file.h"
+#include "platform/Environment.hpp"
+#include "source/SourceFile.hpp"
 
 namespace Agni {
 namespace fs = std::filesystem;

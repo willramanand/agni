@@ -8,7 +8,7 @@
 #include "ir/data_layout.h"
 #include "model/unit.h"
 #include "sema/types/nominal_layout.h"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 
 namespace Agni {
 namespace {

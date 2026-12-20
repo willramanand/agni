@@ -2,10 +2,10 @@
 #include <iostream>
 #include <memory>
 
-#include "base/string_hash.h"
+#include "base/StringHash.hpp"
 #include "checked_module.h"
 #include "model/declarations.h"
-#include "diagnostics/recovery.h"
+#include "diagnostics/Recovery.hpp"
 #include "model/program.h"
 #include "model/type.h"
 #include "sema/body/instance_request.h"

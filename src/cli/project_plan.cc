@@ -28,10 +28,10 @@
 #include "package/features.h"
 #include "package/link_inputs.h"
 #include "package/resolve.h"
-#include "platform/environment.h"
-#include "platform/files.h"
-#include "support/generated_source_tree.h"
-#include "support/tool_name.h"
+#include "platform/Environment.hpp"
+#include "platform/Files.hpp"
+#include "support/GeneratedSourceTree.hpp"
+#include "support/ToolName.hpp"
 #include "target.hpp"
 
 namespace Agni::cli {

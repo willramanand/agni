@@ -32,9 +32,9 @@
 #include "lsp/protocol.h"
 #include "lsp/transport.h"
 #include "protocol/Json.hpp"
-#include "source/package_spelling.h"
-#include "source/source_limits.h"
-#include "support/tool_name.h"
+#include "source/PackageSpelling.hpp"
+#include "source/SourceLimits.hpp"
+#include "support/ToolName.hpp"
 #include "target.hpp"
 
 namespace Agni::lsp {

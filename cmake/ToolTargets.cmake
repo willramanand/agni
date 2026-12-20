@@ -1,5 +1,5 @@
 # Project commands and the generated formatter are installed-tool concerns.
-add_library(crux_tool STATIC src/c_source.cpp src/upgrade.cpp src/format/format_command.cc)
+add_library(crux_tool STATIC src/c_source.cpp src/upgrade.cpp src/format/FormatCommand.cpp)
 
 # Package resolution needs manifest adapters, with no formatter generation,
 # editor navigation or code generation in its build closure.

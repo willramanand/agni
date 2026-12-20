@@ -12,9 +12,9 @@
 #include <utility>
 #include <vector>
 
-#include "base/concurrency/worker_limits.h"
-#include "base/concurrency/worker_pool.h"
-#include "base/digest.h"
+#include "base/concurrency/WorkerLimits.hpp"
+#include "base/concurrency/WorkerPool.hpp"
+#include "base/Digest.hpp"
 #include "ffi/c_header.h"
 #include "cache/cgu_keys.h"
 #include "cache/manifest.h"
@@ -23,8 +23,8 @@
 #include "cache/stdlib_cache.h"
 #include "cache/stdlib_eligibility.h"
 #include "daemon/warm_program.h"
-#include "diagnostics/diagnostic.h"
-#include "diagnostics/recovery.h"
+#include "diagnostics/Diagnostic.hpp"
+#include "diagnostics/Recovery.hpp"
 #include "driver/build_identity.h"
 #include "driver/cache_state.h"
 #include "driver/cgu_artifacts.h"
@@ -43,9 +43,9 @@
 #include "model/unit.h"
 #include "noop.hpp"
 #include "partition/partition.h"
-#include "platform/environment.h"
-#include "platform/file_stat.h"
-#include "platform/files.h"
+#include "platform/Environment.hpp"
+#include "platform/FileStat.hpp"
+#include "platform/Files.hpp"
 #include "progress.hpp"
 #include "target.hpp"
 

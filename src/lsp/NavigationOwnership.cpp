@@ -19,7 +19,7 @@
 #include "model/display.h"
 #include "model/type.h"
 #include "sema/receiver_view.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 #include "syntax/path_spans.h"
 
 namespace Agni::lsp {

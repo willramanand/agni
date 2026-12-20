@@ -1,7 +1,7 @@
 // Editor root recheck rules (history.md#editor-tooling-r3 R3c.2, D241-D244).
 #include "analysis_session.hpp"
 
-#include "source/filesystem_probe.h"
+#include "source/FilesystemProbe.hpp"
 #include "syntax/selection.h"
 
 #include <set>

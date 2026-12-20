@@ -5,7 +5,7 @@
 #include <string>
 #include <string_view>
 
-#include "base/hash.h"
+#include "base/Hash.hpp"
 #include "cache/input_manifest.h"
 #include "cache/instance_verdict.h"
 #include "cache/manifest.h"

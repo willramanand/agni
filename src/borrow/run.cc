@@ -8,7 +8,7 @@
 #include "borrow/options/BorrowOptions.hpp"
 #include "borrow/work.h"
 #include "model/function.h"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 
 namespace Agni::borrow_internal {
 void BorrowChecker::run(bool check_cancellation, uint64_t* run_counter) {

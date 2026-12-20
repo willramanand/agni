@@ -11,7 +11,7 @@
 #include "model/program.h"
 #include "model/unit.h"
 #include "sema/passes/ResultBorrows.hpp"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 
 namespace Agni
 {

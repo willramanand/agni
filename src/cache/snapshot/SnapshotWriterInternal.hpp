@@ -13,7 +13,7 @@
 #include <unordered_set>
 #include <vector>
 
-#include "base/digest.h"
+#include "base/Digest.hpp"
 #include "cache/snapshot/format.h"
 #include "cache/snapshot/pointer_lookup.h"
 #include "cache/snapshot/program_tables.h"

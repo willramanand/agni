@@ -7,7 +7,7 @@
 #include <vector>
 
 #include "modules/candidate.h"
-#include "source/package_plan.h"
+#include "source/PackagePlan.hpp"
 
 namespace Agni
 {

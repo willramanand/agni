@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-#include "base/digest.h"
+#include "base/Digest.hpp"
 #include "cache/input_manifest.h"
 #include "cache/products.h"
 

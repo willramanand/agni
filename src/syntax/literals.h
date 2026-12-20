@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 #include "syntax/token.h"
 
 namespace Agni {

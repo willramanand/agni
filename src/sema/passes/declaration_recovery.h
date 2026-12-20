@@ -8,9 +8,9 @@
 #include <type_traits>
 #include <utility>
 
-#include "diagnostics/diagnostic.h"
-#include "diagnostics/recovery.h"
-#include "source/span.h"
+#include "diagnostics/Diagnostic.hpp"
+#include "diagnostics/Recovery.hpp"
+#include "source/Span.hpp"
 
 namespace Agni {
 

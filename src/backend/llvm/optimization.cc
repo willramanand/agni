@@ -6,7 +6,7 @@
 #include <string>
 
 #include "backend/llvm/emit.h"
-#include "platform/o1_pipeline.h"
+#include "platform/O1Pipeline.hpp"
 
 namespace Agni {
 

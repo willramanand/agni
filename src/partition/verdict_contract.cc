@@ -6,7 +6,7 @@
 #include <cstring>
 #include <string_view>
 
-#include "base/hash.h"
+#include "base/Hash.hpp"
 #include "model/ast.h"
 #include "model/declarations.h"
 #include "model/function.h"
@@ -17,7 +17,7 @@
 #include "model/unit.h"
 #include "model/wide_constant.h"
 #include "partition/verdict_fields.h"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 
 namespace Agni {
 

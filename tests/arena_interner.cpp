@@ -1,5 +1,5 @@
-#include "base/interner.h"
-#include "base/string_hash.h"
+#include "base/Interner.hpp"
+#include "base/StringHash.hpp"
 #include "borrow/cfg.h"
 #include "model/annotation.h"
 #include "model/arena.h"
@@ -8,7 +8,7 @@
 #include "model/module.h"
 #include "model/type.h"
 #include "model/type_name.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 
 #include <atomic>
 #include <cstdio>

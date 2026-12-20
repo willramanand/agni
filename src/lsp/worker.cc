@@ -7,8 +7,8 @@
 #include <optional>
 #include <utility>
 
-#include "base/cancellation.h"
-#include "diagnostics/recovery.h"
+#include "base/Cancellation.hpp"
+#include "diagnostics/Recovery.hpp"
 #include "lsp/documents.h"
 #include "lsp/workspace.h"
 #include "stack.hpp"

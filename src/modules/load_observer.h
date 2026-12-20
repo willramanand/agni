@@ -4,7 +4,7 @@
 #include <cstddef>
 #include <string>
 
-#include "support/stage_timer.h"
+#include "support/StageTimer.hpp"
 
 namespace Agni {
 

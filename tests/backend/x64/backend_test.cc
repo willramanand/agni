@@ -11,7 +11,7 @@
 #include "backend/x64/emit_x64.h"
 #include "backend/x64/object.h"
 #include "backend/x64/registers.h"
-#include "base/hash.h"
+#include "base/Hash.hpp"
 #include "ir/builder.h"
 #include "lowering/api/error_traces.h"
 #include "lowering/api/options.h"

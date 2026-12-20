@@ -3,9 +3,9 @@
 #include <memory>
 #include <string>
 
-#include "base/string_hash.h"
+#include "base/StringHash.hpp"
 #include "checked_module.h"
-#include "diagnostics/recovery.h"
+#include "diagnostics/Recovery.hpp"
 #include "model/declarations.h"
 #include "model/generic_param.h"
 #include "model/program.h"
@@ -13,7 +13,7 @@
 #include "model/type.h"
 #include "sema/generics/instance_borrows.h"
 #include "sema/generics/structural_bounds.h"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 
 namespace Agni {
 namespace {

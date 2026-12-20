@@ -10,16 +10,16 @@
 #include <utility>
 #include <vector>
 
-#include "base/digest.h"
-#include "base/file_metadata.h"
-#include "base/string_hash.h"
-#include "diagnostics/diagnostic.h"
+#include "base/Digest.hpp"
+#include "base/FileMetadata.hpp"
+#include "base/StringHash.hpp"
+#include "diagnostics/Diagnostic.hpp"
 #include "model/body_summaries.h"
 #include "model/program.h"
 #include "model/unit.h"
 #include "partition/reachability.h"
-#include "source/input_probe.h"
-#include "source/source_file.h"
+#include "source/InputProbe.hpp"
+#include "source/SourceFile.hpp"
 
 namespace Agni {
 

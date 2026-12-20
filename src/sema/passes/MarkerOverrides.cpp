@@ -3,14 +3,14 @@
 #include <string>
 
 #include "capability_graph.hpp"
-#include "language/capabilities.h"
+#include "language/Capabilities.hpp"
 #include "model/declarations.h"
 #include "model/module.h"
 #include "model/type.h"
 #include "model/unit.h"
 #include "sema/imported_symbols.h"
 #include "sema/passes/declaration_recovery.h"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 
 namespace Agni
 {

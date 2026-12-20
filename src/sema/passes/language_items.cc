@@ -8,8 +8,8 @@
 #include <string_view>
 #include <utility>
 
-#include "language/builtin_roles.h"
-#include "language/lang_items.h"
+#include "language/BuiltinRoles.hpp"
+#include "language/LangItems.hpp"
 #include "model/annotation.h"
 #include "model/declarations.h"
 #include "model/function.h"
@@ -17,7 +17,7 @@
 #include "model/type.h"
 #include "model/unit.h"
 #include "sema/passes/declaration_recovery.h"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 
 namespace Agni {
 

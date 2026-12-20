@@ -7,16 +7,16 @@
 #include <system_error>
 #include <utility>
 
-#include "diagnostics/diagnostic.h"
-#include "diagnostics/recovery.h"
+#include "diagnostics/Diagnostic.hpp"
+#include "diagnostics/Recovery.hpp"
 #include "driver/file_plan.h"
 #include "driver/file_request.h"
 #include "link/link_options.h"
 #include "noop.hpp"
-#include "platform/environment.h"
-#include "source/source_file.h"
-#include "source/source_limits.h"
-#include "support/fingerprint.h"
+#include "platform/Environment.hpp"
+#include "source/SourceFile.hpp"
+#include "source/SourceLimits.hpp"
+#include "support/Fingerprint.hpp"
 #include "target.hpp"
 
 namespace Agni {

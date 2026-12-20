@@ -1,6 +1,6 @@
 #include "native_tools.hpp"
-#include "platform/environment.h"
-#include "platform/subprocess.h"
+#include "platform/Environment.hpp"
+#include "platform/Subprocess.hpp"
 
 #include <array>
 #include <charconv>

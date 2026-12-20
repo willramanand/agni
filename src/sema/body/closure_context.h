@@ -5,7 +5,7 @@
 #include <vector>
 
 #include "model/type.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 
 namespace Agni {
 

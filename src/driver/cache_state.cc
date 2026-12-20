@@ -7,7 +7,7 @@
 #include <utility>
 
 #include "backend/ir_failure.h"
-#include "base/digest.h"
+#include "base/Digest.hpp"
 #include "cache/key_file.h"
 #include "cache/stat_index.h"
 #include "driver/file_request.h"

@@ -17,7 +17,7 @@
 #include "package/document.h"
 #include "package/lock_format.h"
 #include "package/workspace.h"
-#include "support/tool_name.h"
+#include "support/ToolName.hpp"
 #include "toml_include.hpp"
 
 namespace Agni::project {

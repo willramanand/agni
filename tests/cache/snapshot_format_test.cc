@@ -8,8 +8,8 @@
 #include <utility>
 #include <vector>
 
-#include "base/file_metadata.h"
-#include "base/hash.h"
+#include "base/FileMetadata.hpp"
+#include "base/Hash.hpp"
 #include "cache/snapshot/format.h"
 #include "cache/snapshot/package_store.h"
 #include "cache/snapshot/references.h"
@@ -19,8 +19,8 @@
 #include "model/program.h"
 #include "model/type.h"
 #include "model/unit.h"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 
 namespace {
 static_assert(Agni::kStdSnapshotVersion == 23);

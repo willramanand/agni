@@ -7,8 +7,8 @@
 #include <string_view>
 #include <utility>
 
-#include "diagnostics/diagnostic.h"
-#include "diagnostics/recovery.h"
+#include "diagnostics/Diagnostic.hpp"
+#include "diagnostics/Recovery.hpp"
 #include "model/ast.h"
 #include "model/function.h"
 #include "model/generic_param.h"
@@ -18,8 +18,8 @@
 #include "model/unit.h"
 #include "sema/check_program.h"
 #include "sema/name_lookup.h"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 #include "syntax/lexer.h"
 #include "syntax/parser.h"
 

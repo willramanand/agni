@@ -19,9 +19,9 @@
 #include "package/resolve_fresh.h"
 #include "package/resolve_locked.h"
 #include "package/workspace.h"
-#include "platform/files.h"
-#include "platform/input_limits.h"
-#include "support/tool_name.h"
+#include "platform/Files.hpp"
+#include "platform/InputLimits.hpp"
+#include "support/ToolName.hpp"
 #include "toml_include.hpp"
 
 namespace Agni::project {

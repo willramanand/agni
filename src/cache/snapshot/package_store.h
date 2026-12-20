@@ -11,8 +11,8 @@
 #include <utility>
 #include <vector>
 
-#include "base/digest.h"
-#include "base/file_metadata.h"
+#include "base/Digest.hpp"
+#include "base/FileMetadata.hpp"
 #include "cache/snapshot/format.h"
 #include "cache/snapshot/snapshot_store.h"
 #include "cache/surface_dependencies.h"

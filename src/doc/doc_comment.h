@@ -11,7 +11,7 @@
 #include <string_view>
 #include <vector>
 
-#include "source/span.h"
+#include "source/Span.hpp"
 
 namespace Agni {
 struct Diagnostic;

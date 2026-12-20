@@ -2,7 +2,7 @@
 
 #include "borrow/results.h"
 #include "model/ast.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 
 #include <optional>
 #include <vector>

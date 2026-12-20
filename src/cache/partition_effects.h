@@ -5,7 +5,7 @@
 #include <string>
 #include <string_view>
 
-#include "base/digest.h"
+#include "base/Digest.hpp"
 #include "model/program.h"
 #include "partition/reachability.h"
 

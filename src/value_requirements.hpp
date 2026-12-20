@@ -7,7 +7,7 @@
 #include "model/program.h"
 #include "model/type.h"
 #include "model/unit.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 #include "typed_walk.hpp"
 
 #include <memory>

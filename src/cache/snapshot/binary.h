@@ -13,13 +13,13 @@
 #include <utility>
 #include <vector>
 
-#include "base/string_hash.h"
+#include "base/StringHash.hpp"
 #include "cache/snapshot/format.h"
-#include "language/lang_items.h"
+#include "language/LangItems.hpp"
 #include "model/traits.h"
 #include "model/type_name.h"
 #include "model/wide_constant.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 
 namespace Agni::snapshot_internal {
 

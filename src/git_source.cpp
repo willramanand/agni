@@ -1,6 +1,6 @@
 #include "git_source.hpp"
 #include "package/git/Internal.hpp"
-#include "support/tool_name.h"
+#include "support/ToolName.hpp"
 
 #include <cstddef>
 #include <expected>

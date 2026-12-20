@@ -8,8 +8,8 @@
 #include <string>
 #include <string_view>
 
-#include "base/digest.h"
-#include "base/file_metadata.h"
+#include "base/Digest.hpp"
+#include "base/FileMetadata.hpp"
 #include "cache/snapshot/package_store.h"
 #include "cache/snapshot/snapshot_store.h"
 

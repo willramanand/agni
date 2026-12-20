@@ -14,7 +14,7 @@
 #include "model/function.h"
 #include "model/generic_param.h"
 #include "model/type.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 #include "syntax/identifier.h"
 #include "syntax/layout.h"
 #include "syntax/lexer.h"

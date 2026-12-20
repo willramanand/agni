@@ -2,7 +2,7 @@
 #include <optional>
 #include <string>
 
-#include "base/digest.h"
+#include "base/Digest.hpp"
 #include "cache/snapshot/SyntaxWriterInternal.hpp"
 #include "cache/snapshot/syntax_codec.h"
 #include "model/module.h"

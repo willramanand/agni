@@ -6,8 +6,8 @@
 #include <string>
 #include <vector>
 
-#include "base/depth_limits.h"
-#include "diagnostics/recovery.h"
+#include "base/DepthLimits.hpp"
+#include "diagnostics/Recovery.hpp"
 #include "ir/record_layout.h"
 #include "ir/type_storage.h"
 #include "model/declarations.h"
@@ -15,8 +15,8 @@
 #include "model/storage_layout.h"
 #include "model/type.h"
 #include "sema/passes/declaration_recovery.h"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 
 namespace Agni {
 

@@ -8,8 +8,8 @@
 #include <system_error>
 #include <vector>
 
-#include "base/digest.h"
-#include "base/hash.h"
+#include "base/Digest.hpp"
+#include "base/Hash.hpp"
 #include "cache/products.h"
 #include "link/cache_files.h"
 #include "link/dev_partition.h"
@@ -19,9 +19,9 @@
 #include "link/link_plan.h"
 #include "link/std_bundle.h"
 #include "link/windows_ctor.h"
-#include "platform/file_stat.h"
-#include "platform/files.h"
-#include "platform/subprocess.h"
+#include "platform/FileStat.hpp"
+#include "platform/Files.hpp"
+#include "platform/Subprocess.hpp"
 
 namespace Agni {
 namespace fs = std::filesystem;

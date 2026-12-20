@@ -1,6 +1,6 @@
 #include "sema/capability/FormulaGraph.hpp"
 
-#include "language/capabilities.h"
+#include "language/Capabilities.hpp"
 #include "model/type.h"
 
 #include <array>

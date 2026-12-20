@@ -2,7 +2,7 @@
 #include "package/registry/Common.hpp"
 #include "package/registry/HttpClient.hpp"
 #include "package/registry/TarArchive.hpp"
-#include "platform/environment.h"
+#include "platform/Environment.hpp"
 #include "registry_source.hpp"
 #include "toml_include.hpp"
 

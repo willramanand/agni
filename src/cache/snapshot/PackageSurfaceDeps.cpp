@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-#include "base/digest.h"
+#include "base/Digest.hpp"
 #include "cache/surface_dependencies.h"
 #include "model/ast.h"
 #include "model/declarations.h"

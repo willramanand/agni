@@ -2,7 +2,7 @@
 // VendorLinkInputs / WriteThirdPartyNotices over a fake installed vendor root.
 // Usage: crux-vendor-link-tests <work_dir>
 #include "link/vendor_notices.h"
-#include "platform/vendor_catalog.h"
+#include "platform/VendorCatalog.hpp"
 
 #include <cstdio>
 #include <exception>

@@ -7,7 +7,7 @@
 
 #include "analysis/borrow_policy.h"
 #include "borrow/check.h"
-#include "platform/environment.h"
+#include "platform/Environment.hpp"
 
 namespace {
 using Agni::Borrow::Engine;

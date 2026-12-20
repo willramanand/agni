@@ -1,7 +1,7 @@
 #ifndef AGNI_SRC_SEMA_BODY_BORROWED_RESULTS_H_
 #define AGNI_SRC_SEMA_BODY_BORROWED_RESULTS_H_
 
-#include "source/span.h"
+#include "source/Span.hpp"
 
 namespace Agni {
 

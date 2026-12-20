@@ -6,7 +6,7 @@
 #include <utility>
 #include <vector>
 
-#include "source/span.h"
+#include "source/Span.hpp"
 #include "syntax/token.h"
 
 namespace Agni {

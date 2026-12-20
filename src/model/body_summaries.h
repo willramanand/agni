@@ -15,16 +15,16 @@
 #include <utility>
 #include <vector>
 
-#include "base/digest.h"
+#include "base/Digest.hpp"
 #include "model/ast.h"
 #include "model/body_effects.h"
 #include "model/body_summary.h"
 #include "model/function.h"
 #include "model/summary_stale.h"
 #include "model/surface_hash.h"
-#include "source/body_skips.h"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "source/BodySkips.hpp"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 
 namespace Agni {
 

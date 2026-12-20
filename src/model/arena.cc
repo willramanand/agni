@@ -4,7 +4,7 @@
 #include <cstdio>
 #include <cstdlib>
 
-#include "base/depth_limits.h"
+#include "base/DepthLimits.hpp"
 #include "model/ast.h"
 #include "model/clone.h"
 

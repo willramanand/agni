@@ -12,7 +12,7 @@
 #include "model/generic_param.h"
 #include "model/module.h"
 #include "model/type.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 #include "syntax/annotations.h"
 #include "syntax/literals.h"
 #include "syntax/parser_internal.h"

@@ -4,7 +4,7 @@
 #include <chrono>
 #include <cstdint>
 
-#include "base/file_metadata.h"
+#include "base/FileMetadata.hpp"
 #include "cache/stat_index.h"
 
 namespace Agni::daemon_internal {

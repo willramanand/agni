@@ -14,8 +14,8 @@
 #include "diagnostic_render.hpp"
 #include "package/discovery.h"
 #include "package/error.h"
-#include "platform/environment.h"
-#include "platform/files.h"
+#include "platform/Environment.hpp"
+#include "platform/Files.hpp"
 
 namespace Agni::cli {
 namespace fs = std::filesystem;

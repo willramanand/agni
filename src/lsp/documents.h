@@ -11,8 +11,8 @@
 #include "model/program.h"
 #include "modules/source_provider.h"
 #include "protocol/Json.hpp"
-#include "source/package_plan.h"
-#include "source/package_spelling.h"
+#include "source/PackagePlan.hpp"
+#include "source/PackageSpelling.hpp"
 #include "syntax/layout.h"
 
 namespace Agni::lsp {

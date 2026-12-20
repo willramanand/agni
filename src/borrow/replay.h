@@ -7,7 +7,7 @@
 
 #include "borrow/options/BorrowOptions.hpp"
 #include "borrow/results.h"
-#include "diagnostics/diagnostic.h"
+#include "diagnostics/Diagnostic.hpp"
 
 namespace Agni {
 struct Function;

@@ -14,7 +14,7 @@
 #include "package/features.h"
 #include "progress.hpp"
 #include "support/json_escape/JsonEscape.hpp"
-#include "support/tool_name.h"
+#include "support/ToolName.hpp"
 #include "target.hpp"
 
 namespace Agni::cli {

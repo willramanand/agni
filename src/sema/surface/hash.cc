@@ -1,4 +1,4 @@
-#include "base/hash.h"
+#include "base/Hash.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -14,8 +14,8 @@
 #include <utility>
 #include <vector>
 
-#include "base/concurrency/worker_pool.h"
-#include "base/digest.h"
+#include "base/concurrency/WorkerPool.hpp"
+#include "base/Digest.hpp"
 #include "model/function.h"
 #include "model/interface.h"
 #include "model/module.h"
@@ -23,8 +23,8 @@
 #include "model/surface_hash.h"
 #include "model/unit.h"
 #include "sema/surface/describe.h"
-#include "source/source_file.h"
-#include "support/fingerprint.h"
+#include "source/SourceFile.hpp"
+#include "support/Fingerprint.hpp"
 
 namespace Agni {
 

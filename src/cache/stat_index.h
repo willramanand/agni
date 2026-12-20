@@ -11,8 +11,8 @@
 #include <unordered_map>
 #include <vector>
 
-#include "base/digest.h"
-#include "base/file_metadata.h"
+#include "base/Digest.hpp"
+#include "base/FileMetadata.hpp"
 #include "cache/manifest.h"
 #include "cache/products.h"
 

@@ -6,8 +6,8 @@
 #include <type_traits>
 #include <utility>
 
-#include "language/builtin_roles.h"
-#include "language/lang_items.h"
+#include "language/BuiltinRoles.hpp"
+#include "language/LangItems.hpp"
 #include "model/arena.h"
 #include "model/ast.h"
 #include "model/declarations.h"
@@ -19,7 +19,7 @@
 #include "model/type_name.h"
 #include "model/unit.h"
 #include "model/wide_constant.h"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 
 namespace {
 using Agni::AstArena;

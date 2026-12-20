@@ -18,7 +18,7 @@
 #include "link/response_file.h"
 #include "native_tools.hpp"
 #ifdef _WIN32
-#include "platform/environment.h"
+#include "platform/Environment.hpp"
 #endif
 
 namespace Agni {

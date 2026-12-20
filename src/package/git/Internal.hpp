@@ -2,7 +2,7 @@
 
 #include "git_source.hpp"
 #include "package/error.h"
-#include "platform/subprocess.h"
+#include "platform/Subprocess.hpp"
 
 #include <cstddef>
 #include <expected>

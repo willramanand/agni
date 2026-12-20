@@ -9,10 +9,10 @@
 #include <utility>
 #include <vector>
 
-#include "diagnostics/diagnostic.h"
-#include "diagnostics/recovery.h"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "diagnostics/Diagnostic.hpp"
+#include "diagnostics/Recovery.hpp"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 #include "syntax/token.h"
 #include "utf8.h"
 

@@ -4,8 +4,8 @@
 #include <string>
 
 #include "native_tools.hpp"
-#include "platform/environment.h"
-#include "platform/tool_state.h"
+#include "platform/Environment.hpp"
+#include "platform/ToolState.hpp"
 
 namespace Agni::bind_c {
 namespace {

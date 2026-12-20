@@ -1,4 +1,4 @@
-#include "source/package_spelling.h"
+#include "source/PackageSpelling.hpp"
 
 #include <cstddef>
 #include <map>
@@ -6,7 +6,7 @@
 #include <string>
 #include <utility>
 
-#include "source/package_plan.h"
+#include "source/PackagePlan.hpp"
 
 namespace Agni {
 

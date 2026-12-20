@@ -8,8 +8,8 @@
 #include <string>
 
 #include "checked_module.h"
-#include "diagnostics/recovery.h"
-#include "language/lang_items.h"
+#include "diagnostics/Recovery.hpp"
+#include "language/LangItems.hpp"
 #include "model/declarations.h"
 #include "model/module.h"
 #include "model/program.h"
@@ -20,7 +20,7 @@
 #include "sema/context.h"
 #include "sema/member_lookup.h"
 #include "sema/types/language_types.h"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 
 namespace Agni {
 namespace {

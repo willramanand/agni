@@ -1,10 +1,10 @@
 #include "verify_incremental.hpp"
 
-#include "platform/environment.h"
-#include "platform/files.h"
-#include "platform/subprocess.h"
-#include "support/fingerprint.h"
-#include "support/tool_name.h"
+#include "platform/Environment.hpp"
+#include "platform/Files.hpp"
+#include "platform/Subprocess.hpp"
+#include "support/Fingerprint.hpp"
+#include "support/ToolName.hpp"
 
 #include <chrono>
 #include <cstdio>

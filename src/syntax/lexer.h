@@ -4,7 +4,7 @@
 #include <cstddef>
 #include <vector>
 
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 #include "syntax/token.h"
 #include "syntax/trivia.h"
 

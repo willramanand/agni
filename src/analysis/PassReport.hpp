@@ -2,8 +2,8 @@
 
 #include <cstddef>
 #include <string>
-#include "base/origin_work.h"
-#include "support/stage_timer.h"
+#include "base/OriginWork.hpp"
+#include "support/StageTimer.hpp"
 
 namespace Agni
 {

@@ -8,7 +8,7 @@
 #include <vector>
 
 #include "cache/input_manifest.h"
-#include "source/input_probe.h"
+#include "source/InputProbe.hpp"
 
 namespace Agni {
 struct FileRequest;

@@ -35,16 +35,16 @@
 #include <string_view>
 #include <vector>
 
-#include "base/digest.h"
-#include "base/file_metadata.h"
-#include "base/string_hash.h"
+#include "base/Digest.hpp"
+#include "base/FileMetadata.hpp"
+#include "base/StringHash.hpp"
 #include "cache/snapshot/format.h"
 #include "cache/snapshot/references.h"
 #include "model/module.h"
 #include "model/program.h"
-#include "source/export_route.h"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "source/ExportRoute.hpp"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 
 namespace Agni {
 

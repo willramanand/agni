@@ -1,8 +1,8 @@
 #pragma once
-#include "diagnostics/diagnostic.h"
+#include "diagnostics/Diagnostic.hpp"
 #include "model/program.h"
-#include "source/package_plan.h"
-#include "source/source_file.h"
+#include "source/PackagePlan.hpp"
+#include "source/SourceFile.hpp"
 
 #include <array>
 #include <expected>

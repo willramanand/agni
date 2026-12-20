@@ -14,7 +14,7 @@
 #include "model/type_identity.h"
 #include "model/wide_constant.h"
 #include "model/wide_decimal.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 #include "target.hpp"
 
 #include <algorithm>

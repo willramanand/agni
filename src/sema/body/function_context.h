@@ -12,7 +12,7 @@
 #include "model/ast.h"
 #include "model/type.h"
 #include "sema/body/binding_scopes.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 
 namespace Agni {
 

@@ -24,8 +24,8 @@
 #include "driver/snapshot_plan.h"
 #include "model/body_summaries.h"
 #include "noop.hpp"
-#include "platform/environment.h"
-#include "platform/files.h"
+#include "platform/Environment.hpp"
+#include "platform/Files.hpp"
 #include "progress.hpp"
 #include "target.hpp"
 

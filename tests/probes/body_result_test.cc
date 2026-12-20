@@ -11,21 +11,21 @@
 #include <utility>
 #include <vector>
 
-#include "base/concurrency/worker_limits.h"
-#include "diagnostics/diagnostic.h"
+#include "base/concurrency/WorkerLimits.hpp"
+#include "diagnostics/Diagnostic.hpp"
 #include "model/body_effects.h"
 #include "model/declarations.h"
 #include "model/function.h"
 #include "model/program.h"
 #include "model/unit.h"
-#include "platform/environment.h"
+#include "platform/Environment.hpp"
 #include "sema/body/dispatch.h"
 #include "sema/body/instance_request.h"
 #include "sema/body/merge.h"
 #include "sema/body/result.h"
 #include "sema/body/task_plan.h"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 
 namespace Agni {
 namespace {

@@ -9,9 +9,9 @@
 #include <utility>
 #include <vector>
 
-#include "base/digest.h"
-#include "base/hash.h"
-#include "base/length_prefix.h"
+#include "base/Digest.hpp"
+#include "base/Hash.hpp"
+#include "base/LengthPrefix.hpp"
 #include "cache/cgu_keys.h"
 #include "cache/record_fields.h"
 #include "model/ast.h"
@@ -26,8 +26,8 @@
 #include "model/type_encoding.h"
 #include "model/unit.h"
 #include "partition/reachability.h"
-#include "platform/environment.h"
-#include "platform/file_stat.h"
+#include "platform/Environment.hpp"
+#include "platform/FileStat.hpp"
 #include "typed_walk.hpp"
 
 namespace Agni {

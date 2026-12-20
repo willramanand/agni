@@ -14,7 +14,7 @@
 #include "diagnostic_index.hpp"
 #include "diagnostic_related.hpp"
 #include "diagnostic_rules.hpp"
-#include "diagnostics/diagnostic.h"
+#include "diagnostics/Diagnostic.hpp"
 #include "lsp/documents.h"
 #include "lsp/internal/project_context.h"
 #include "lsp/interval_index.h"
@@ -24,9 +24,9 @@
 #include "lsp/transport.h"
 #include "lsp/workspace.h"
 #include "protocol/Json.hpp"
-#include "source/package_spelling.h"
-#include "source/span.h"
-#include "support/tool_name.h"
+#include "source/PackageSpelling.hpp"
+#include "source/Span.hpp"
+#include "support/ToolName.hpp"
 
 namespace Agni::lsp {
 using Agni::Protocol::Json;

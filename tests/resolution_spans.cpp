@@ -2,7 +2,7 @@
 // module_declaration_path (r3c-bugs-1 carry): the declaration is the first token only; with
 // none, a later identifier `module` (`s.module::x`) must not be taken as the declaration
 // (import_insertion put the new import mid-body).
-#include "source/span.h"
+#include "source/Span.hpp"
 #include "syntax/path_spans.h"
 
 #include <cstdio>

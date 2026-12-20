@@ -7,13 +7,13 @@
 #include <utility>
 #include <vector>
 
-#include "diagnostics/recovery.h"
+#include "diagnostics/Recovery.hpp"
 #include "model/arena.h"
 #include "model/ast.h"
 #include "model/function.h"
 #include "model/module.h"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 #include "syntax/entry.h"
 #include "syntax/lexer.h"
 #include "syntax/lexer_internal.h"

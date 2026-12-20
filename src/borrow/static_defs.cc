@@ -9,7 +9,7 @@
 #include <vector>
 
 #include "borrow/cfg.h"
-#include "language/lang_items.h"
+#include "language/LangItems.hpp"
 #include "model/ast.h"
 #include "model/function.h"
 #include "model/program.h"

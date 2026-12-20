@@ -11,8 +11,8 @@
 #include "model/program.h"
 #include "model/summary_stale.h"
 #include "model/unit.h"
-#include "source/body_skips.h"
-#include "source/source_file.h"
+#include "source/BodySkips.hpp"
+#include "source/SourceFile.hpp"
 #include "syntax/lexer.h"
 #include "syntax/parser.h"
 

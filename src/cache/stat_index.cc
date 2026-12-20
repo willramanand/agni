@@ -17,17 +17,17 @@
 #include <utility>
 #include <vector>
 
-#include "base/digest.h"
-#include "base/file_metadata.h"
-#include "base/hash.h"
+#include "base/Digest.hpp"
+#include "base/FileMetadata.hpp"
+#include "base/Hash.hpp"
 #include "cache/product_stream.h"
 #include "cache/products.h"
 #include "cache/record_fields.h"
 #include "daemon/metadata_cache.h"
-#include "platform/environment.h"
-#include "platform/file_stat.h"
-#include "platform/files.h"
-#include "source/filesystem_probe.h"
+#include "platform/Environment.hpp"
+#include "platform/FileStat.hpp"
+#include "platform/Files.hpp"
+#include "source/FilesystemProbe.hpp"
 
 #ifdef _WIN32
 #include <process.h>

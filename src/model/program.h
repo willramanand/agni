@@ -17,10 +17,10 @@
 #include <utility>
 #include <vector>
 
-#include "base/digest.h"
-#include "base/string_hash.h"
-#include "language/builtin_roles.h"
-#include "language/lang_items.h"
+#include "base/Digest.hpp"
+#include "base/StringHash.hpp"
+#include "language/BuiltinRoles.hpp"
+#include "language/LangItems.hpp"
 #include "model/ast.h"
 #include "model/body_checks.h"
 #include "model/declarations.h"
@@ -32,7 +32,7 @@
 #include "model/type_facts.h"
 #include "model/type_name.h"
 #include "model/unit.h"
-#include "source/input_probe.h"
+#include "source/InputProbe.hpp"
 #include "target.hpp"
 
 namespace Agni {

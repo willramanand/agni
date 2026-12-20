@@ -10,7 +10,7 @@
 
 #include "ir/builder.h"
 #include "ir/checked_shape.h"
-#include "language/lang_items.h"
+#include "language/LangItems.hpp"
 #include "model/declarations.h"
 #include "model/display.h"
 #include "model/program.h"
@@ -19,7 +19,7 @@
 #include "sema/body/worker_context.h"
 #include "sema/generics/plain_bounds.h"
 #include "sema/types/construction.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 
 namespace Agni
 {

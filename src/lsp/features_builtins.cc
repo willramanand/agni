@@ -11,14 +11,14 @@
 #include <utility>
 #include <vector>
 
-#include "language/builtin_roles.h"
-#include "language/lang_items.h"
+#include "language/BuiltinRoles.hpp"
+#include "language/LangItems.hpp"
 #include "lsp/documents.h"
 #include "lsp/server.h"
 #include "lsp/text_scan.h"
 #include "model/type.h"
 #include "sema/name_lookup.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 #include "syntax/lexer.h"
 #include "syntax/token.h"
 

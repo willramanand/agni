@@ -13,8 +13,8 @@
 #include <utility>
 #include <vector>
 
-#include "base/digest.h"
-#include "diagnostics/recovery.h"
+#include "base/Digest.hpp"
+#include "diagnostics/Recovery.hpp"
 #include "model/body_checks.h"
 #include "model/body_summaries.h"
 #include "model/declarations.h"

@@ -6,8 +6,8 @@
 #include <optional>
 #include <string_view>
 
-#include "base/digest.h"
-#include "base/hash.h"
+#include "base/Digest.hpp"
+#include "base/Hash.hpp"
 #include "cache/manifest.h"
 
 namespace Agni::cache_internal {

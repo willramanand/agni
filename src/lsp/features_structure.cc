@@ -17,7 +17,7 @@
 #include "lsp/server.h"
 #include "lsp/text_scan.h"
 #include "protocol/Json.hpp"
-#include "source/span.h"
+#include "source/Span.hpp"
 
 namespace Agni::lsp {
 using Agni::Protocol::Json;

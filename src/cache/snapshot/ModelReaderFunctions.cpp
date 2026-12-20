@@ -16,7 +16,7 @@
 #include "model/generic_param.h"
 #include "model/store_plan.h"
 #include "model/type.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 #include "target.hpp"
 
 namespace Agni::snapshot_internal {

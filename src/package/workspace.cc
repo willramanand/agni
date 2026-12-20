@@ -17,8 +17,8 @@
 #include "package/error.h"
 #include "package/package_graph.h"
 #include "package/paths.h"
-#include "platform/files.h"
-#include "platform/input_limits.h"
+#include "platform/Files.hpp"
+#include "platform/InputLimits.hpp"
 #include "toml_include.hpp"
 
 namespace Agni::project {

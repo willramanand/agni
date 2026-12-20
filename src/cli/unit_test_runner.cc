@@ -15,8 +15,8 @@
 #include <utility>
 #include <vector>
 
-#include "base/concurrency/worker_limits.h"
-#include "base/concurrency/worker_pool.h"
+#include "base/concurrency/WorkerLimits.hpp"
+#include "base/concurrency/WorkerPool.hpp"
 #include "cli/program_run.h"
 #include "cli/project_build.h"
 #include "cli/project_options.h"
@@ -26,7 +26,7 @@
 #include "diagnostic_render.hpp"
 #include "package/error.h"
 #include "package/features.h"
-#include "platform/subprocess.h"
+#include "platform/Subprocess.hpp"
 #include "progress.hpp"
 #include "support/count/ParseCount.hpp"
 

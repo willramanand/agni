@@ -6,8 +6,8 @@
 #include <optional>
 #include <string_view>
 
-#include "base/digest.h"
-#include "base/hash.h"
+#include "base/Digest.hpp"
+#include "base/Hash.hpp"
 #include "cache/product_stream.h"
 
 #ifdef _WIN32

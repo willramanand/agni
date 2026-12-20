@@ -9,8 +9,8 @@
 #include <string_view>
 #include <vector>
 
-#include "base/digest.h"
-#include "source/input_probe.h"
+#include "base/Digest.hpp"
+#include "source/InputProbe.hpp"
 
 namespace Agni {
 

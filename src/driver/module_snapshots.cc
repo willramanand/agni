@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-#include "base/file_metadata.h"
+#include "base/FileMetadata.hpp"
 #include "cache/snapshot/package_store.h"
 #include "cache/snapshot/references.h"
 #include "cache/snapshot/snapshot_store.h"
@@ -19,9 +19,9 @@
 #include "modules/candidate.h"
 #include "modules/path_scope.h"
 #include "modules/snapshot_provider.h"
-#include "source/export_route.h"
-#include "source/shipped_std.h"
-#include "source/source_file.h"
+#include "source/ExportRoute.hpp"
+#include "source/ShippedStd.hpp"
+#include "source/SourceFile.hpp"
 
 namespace Agni {
 

@@ -5,7 +5,7 @@
 #include <filesystem>
 #include <optional>
 
-#include "base/hash.h"
+#include "base/Hash.hpp"
 
 namespace Agni::cache_internal {
 

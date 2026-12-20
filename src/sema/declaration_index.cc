@@ -10,8 +10,8 @@
 #include <vector>
 
 #include "arch_intrinsics.hpp"
-#include "base/string_hash.h"
-#include "language/builtin_roles.h"
+#include "base/StringHash.hpp"
+#include "language/BuiltinRoles.hpp"
 #include "model/function.h"
 #include "model/module.h"
 #include "model/program.h"

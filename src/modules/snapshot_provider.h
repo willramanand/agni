@@ -12,13 +12,13 @@
 #include <utility>
 #include <vector>
 
-#include "base/file_metadata.h"
+#include "base/FileMetadata.hpp"
 #include "model/module.h"
 #include "model/program.h"
 #include "modules/candidate.h"
-#include "source/export_route.h"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "source/ExportRoute.hpp"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 
 namespace Agni {
 

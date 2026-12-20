@@ -7,8 +7,8 @@
 
 #include "analysis/resolution_index.h"
 #include "checked_module.h"
-#include "diagnostics/diagnostic.h"
-#include "diagnostics/recovery.h"
+#include "diagnostics/Diagnostic.hpp"
+#include "diagnostics/Recovery.hpp"
 #include "model/arena.h"
 #include "model/ast.h"
 #include "model/declarations.h"
@@ -20,7 +20,7 @@
 #include "sema/body/local_types.h"
 #include "sema/body/references.h"
 #include "sema/linear.h"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 namespace Agni {
 namespace {
 using testing::Require;

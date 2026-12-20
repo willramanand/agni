@@ -15,7 +15,7 @@
 #include "ir/data_layout.h"
 #include "ir/record_layout.h"
 #include "ir/type_shape.h"
-#include "language/capabilities.h"
+#include "language/Capabilities.hpp"
 #include "model/declarations.h"
 #include "model/display.h"
 #include "model/generic_param.h"
@@ -26,8 +26,8 @@
 #include "sema/associated_types.h"
 #include "sema/generics/parameter_lookup.h"
 #include "sema/types/facts.h"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 
 namespace Agni {
 

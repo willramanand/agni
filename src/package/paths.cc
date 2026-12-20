@@ -9,7 +9,7 @@
 
 #include "package/diagnostic.h"
 #include "package/discovery.h"
-#include "support/tool_name.h"
+#include "support/ToolName.hpp"
 
 namespace Agni::project {
 namespace fs = std::filesystem;

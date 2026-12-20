@@ -10,13 +10,13 @@
 #include <utility>
 #include <vector>
 
-#include "base/digest.h"
-#include "base/hash.h"
+#include "base/Digest.hpp"
+#include "base/Hash.hpp"
 #include "cache/manifest.h"
 #include "cache/record_fields.h"
-#include "platform/files.h"
-#include "platform/input_limits.h"
-#include "source/input_probe.h"
+#include "platform/Files.hpp"
+#include "platform/InputLimits.hpp"
+#include "source/InputProbe.hpp"
 
 namespace Agni {
 

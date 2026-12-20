@@ -9,8 +9,8 @@
 #include <utility>
 #include <vector>
 
-#include "base/digest.h"
-#include "base/hash.h"
+#include "base/Digest.hpp"
+#include "base/Hash.hpp"
 #include "cache/product_stream.h"
 #include "cache/products.h"
 #include "cache/record_fields.h"

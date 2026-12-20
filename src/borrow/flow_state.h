@@ -20,7 +20,7 @@
 #include "borrow/view.h"
 #include "borrow/work.h"
 #include "model/type.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 
 namespace Agni {
 struct Stmt;

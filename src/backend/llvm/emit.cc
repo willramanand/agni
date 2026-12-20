@@ -18,10 +18,10 @@
 #include "backend/llvm/ownership.h"
 #include "backend/llvm/target_pool.h"
 #include "backend/llvm/targets.h"
-#include "platform/crash.h"
-#include "platform/environment.h"
-#include "support/tool_name.h"
-#include "target/object_format.h"
+#include "platform/Crash.hpp"
+#include "platform/Environment.hpp"
+#include "support/ToolName.hpp"
+#include "target/ObjectFormat.hpp"
 
 namespace Agni {
 

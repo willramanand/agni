@@ -2,14 +2,14 @@
 // into body + tags. Usage: crux-doc-tests <tests/doc/basic.agni>
 #include "doc/doc_comment.h"
 
-#include "diagnostics/diagnostic.h"
+#include "diagnostics/Diagnostic.hpp"
 #include "doc/editor.h"
 #include "doc/model.h"
 #include "lsp/docs.h"
 #include "model/module.h"
-#include "platform/environment.h"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "platform/Environment.hpp"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 #include "syntax/lexer.h"
 #include "syntax/parser.h"
 #include "syntax/trivia.h"

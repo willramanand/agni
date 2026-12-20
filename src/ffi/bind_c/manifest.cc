@@ -13,13 +13,13 @@
 #include <utility>
 #include <vector>
 
-#include "base/hash.h"
+#include "base/Hash.hpp"
 #include "ffi/bind_c/c_import_cache.h"
 #include "ffi/c_interop_config.h"
-#include "platform/environment.h"
-#include "platform/files.h"
-#include "platform/subprocess.h"
-#include "support/tool_name.h"
+#include "platform/Environment.hpp"
+#include "platform/Files.hpp"
+#include "platform/Subprocess.hpp"
+#include "support/ToolName.hpp"
 #include "toml_include.hpp"
 
 namespace Agni::bind_c {

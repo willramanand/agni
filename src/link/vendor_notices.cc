@@ -9,7 +9,7 @@
 #include <system_error>
 #include <vector>
 
-#include "platform/vendor_catalog.h"
+#include "platform/VendorCatalog.hpp"
 
 namespace Agni {
 namespace fs = std::filesystem;

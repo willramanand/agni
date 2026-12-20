@@ -8,8 +8,8 @@
 #include <unordered_set>
 #include <vector>
 
-#include "base/digest.h"
-#include "base/hash.h"
+#include "base/Digest.hpp"
+#include "base/Hash.hpp"
 #include "model/ast.h"
 #include "model/declarations.h"
 #include "model/function.h"

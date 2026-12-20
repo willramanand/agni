@@ -14,9 +14,9 @@
 #include <utility>
 #include <vector>
 
-#include "base/concurrency/worker_pool.h"
-#include "base/digest.h"
-#include "base/hash.h"
+#include "base/concurrency/WorkerPool.hpp"
+#include "base/Digest.hpp"
+#include "base/Hash.hpp"
 #include "cache/record_fields.h"
 #include "cache/surface_dependencies.h"
 #include "model/annotation.h"

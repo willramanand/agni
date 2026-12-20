@@ -11,7 +11,7 @@
 #include "model/program.h"
 #include "model/statement_queries.h"
 #include "model/unit.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 
 namespace Agni {
 

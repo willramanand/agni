@@ -7,7 +7,7 @@
 #include <string>
 #include <string_view>
 
-#include "base/digest.h"
+#include "base/Digest.hpp"
 #include "partition/instance_verdict.h"
 
 namespace Agni {

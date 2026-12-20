@@ -14,15 +14,15 @@
 #include <utility>
 #include <vector>
 
-#include "base/hash.h"
+#include "base/Hash.hpp"
 #include "ffi/bind_c/bind_c.h"
 #include "ffi/bind_c/manifest.h"
 #include "package/c_imports.h"
 #include "package/c_inputs.h"
 #include "package/error.h"
 #include "package/package_graph.h"
-#include "platform/files.h"
-#include "support/tool_name.h"
+#include "platform/Files.hpp"
+#include "support/ToolName.hpp"
 #include "target.hpp"
 
 namespace Agni::cli {

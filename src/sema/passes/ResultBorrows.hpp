@@ -1,6 +1,6 @@
 #pragma once
 
-#include "language/lang_items.h"
+#include "language/LangItems.hpp"
 #include "sema/passes/declaration_recovery.h"
 
 namespace Agni

@@ -8,10 +8,10 @@
 #include <string_view>
 #include <vector>
 
-#include "diagnostics/scan_report.h"
+#include "diagnostics/ScanReport.hpp"
 #include "model/ast.h"
 #include "model/module.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 #include "syntax/token.h"
 
 namespace Agni {

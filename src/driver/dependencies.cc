@@ -16,9 +16,9 @@
 #include "model/program.h"
 #include "model/unit.h"
 #include "noop.hpp"
-#include "platform/files.h"
-#include "source/input_probe.h"
-#include "source/source_file.h"
+#include "platform/Files.hpp"
+#include "source/InputProbe.hpp"
+#include "source/SourceFile.hpp"
 
 namespace Agni {
 std::vector<InputProbe> UniqueInputProbes(const Program& program) {

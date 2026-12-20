@@ -1,6 +1,6 @@
 #pragma once
 
-#include "source/span.h"
+#include "source/Span.hpp"
 
 #include <unordered_set>
 #include <vector>

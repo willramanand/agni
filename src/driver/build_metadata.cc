@@ -11,9 +11,9 @@
 #include <utility>
 #include <vector>
 
-#include "base/concurrency/worker_limits.h"
-#include "base/concurrency/worker_pool.h"
-#include "base/hash.h"
+#include "base/concurrency/WorkerLimits.hpp"
+#include "base/concurrency/WorkerPool.hpp"
+#include "base/Hash.hpp"
 #include "config.hpp"
 #include "daemon/warm_program.h"
 #include "driver/cache_state.h"
@@ -27,11 +27,11 @@
 #include "model/unit.h"
 #include "noop.hpp"
 #include "partition/partition.h"
-#include "platform/environment.h"
-#include "platform/files.h"
+#include "platform/Environment.hpp"
+#include "platform/Files.hpp"
 #include "support/json_escape/JsonEscape.hpp"
-#include "source/source_file.h"
-#include "support/fingerprint.h"
+#include "source/SourceFile.hpp"
+#include "support/Fingerprint.hpp"
 #include "target.hpp"
 #include "verify_incremental.hpp"
 

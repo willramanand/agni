@@ -12,14 +12,14 @@
 #include <string_view>
 #include <utility>
 
-#include "base/cancellation.h"
+#include "base/Cancellation.hpp"
 #include "borrow/undo.h"
 #include "diagnostic_rules.hpp"
-#include "diagnostics/diagnostic.h"
-#include "diagnostics/recovery.h"
-#include "source/source_file.h"
-#include "source/source_limits.h"
-#include "source/span.h"
+#include "diagnostics/Diagnostic.hpp"
+#include "diagnostics/Recovery.hpp"
+#include "source/SourceFile.hpp"
+#include "source/SourceLimits.hpp"
+#include "source/Span.hpp"
 
 namespace Agni::borrow_internal {
 

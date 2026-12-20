@@ -1,7 +1,7 @@
 #include "lint/StatementChecks.hpp"
 
 #include "diagnostic_rules.hpp"
-#include "diagnostics/diagnostic.h"
+#include "diagnostics/Diagnostic.hpp"
 #include "lint/IntegerBounds.hpp"
 #include "lint/LocalUses.hpp"
 #include "lint/SourceIndex.hpp"
@@ -14,7 +14,7 @@
 #include "model/unit.h"
 #include "model/wide_constant.h"
 #include "sema/receiver_view.h"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 
 #include <algorithm>
 #include <cstddef>

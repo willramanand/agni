@@ -14,8 +14,8 @@
 #include <utility>
 #include <vector>
 
-#include "diagnostics/diagnostic.h"
-#include "diagnostics/recovery.h"
+#include "diagnostics/Diagnostic.hpp"
+#include "diagnostics/Recovery.hpp"
 #include "driver/file_export.h"
 #include "integrations/veyl/manifest.h"
 #include "model/declarations.h"
@@ -26,11 +26,11 @@
 #include "modules/load.h"
 #include "modules/source_provider.h"
 #include "owned_string.hpp"
-#include "platform/files.h"
+#include "platform/Files.hpp"
 #include "support/json_escape/JsonEscape.hpp"
-#include "source/package_spelling.h"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "source/PackageSpelling.hpp"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 #include "target.hpp"
 #include "toml_include.hpp"
 

@@ -14,7 +14,7 @@
 #include "model/module.h"
 #include "model/program.h"
 #include "model/unit.h"
-#include "source/package_spelling.h"
+#include "source/PackageSpelling.hpp"
 
 namespace Agni::snapshot_internal {
 

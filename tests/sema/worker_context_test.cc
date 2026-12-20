@@ -7,11 +7,11 @@
 #include <thread>
 #include <utility>
 
-#include "diagnostics/recovery.h"
+#include "diagnostics/Recovery.hpp"
 #include "model/program.h"
 #include "model/unit.h"
 #include "sema/body/instance_request.h"
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 
 namespace Agni {
 namespace {

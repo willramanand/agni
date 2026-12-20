@@ -3,7 +3,7 @@
 
 #include <vector>
 
-#include "diagnostics/diagnostic.h"
+#include "diagnostics/Diagnostic.hpp"
 
 namespace Agni {
 

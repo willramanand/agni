@@ -13,8 +13,8 @@
 #include "model/function.h"
 #include "model/unit.h"
 #include "sema/receiver_view.h"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 #include "syntax/token.h"
 
 namespace Agni::lsp {

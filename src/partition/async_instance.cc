@@ -25,7 +25,7 @@
 #include "sema/reflection.h"
 #include "sema/substitution.h"
 #include "sema/types/FrameLayout.hpp"
-#include "source/span.h"
+#include "source/Span.hpp"
 #include "transform/async_transform.h"
 
 namespace Agni {

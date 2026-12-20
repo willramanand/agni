@@ -3,15 +3,15 @@
 // avoids a compiler request (D70). The check does not depend on LLVM.
 #pragma once
 
-#include "base/digest.h"
+#include "base/Digest.hpp"
 #include "cache/products.h"
 #include "cache/stat_index.h"
-#include "diagnostics/diagnostic.h"
-#include "base/hash.h"
-#include "source/package_plan.h"
-#include "platform/files.h"
-#include "source/source_limits.h"
-#include "support/stage_timer.h"
+#include "diagnostics/Diagnostic.hpp"
+#include "base/Hash.hpp"
+#include "source/PackagePlan.hpp"
+#include "platform/Files.hpp"
+#include "source/SourceLimits.hpp"
+#include "support/StageTimer.hpp"
 #include "target.hpp"
 #include "work_counts.hpp"
 

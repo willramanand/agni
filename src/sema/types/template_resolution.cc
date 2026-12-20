@@ -7,9 +7,9 @@
 #include <vector>
 
 #include "diagnostic_rules.hpp"
-#include "diagnostics/diagnostic.h"
-#include "diagnostics/recovery.h"
-#include "language/lang_items.h"
+#include "diagnostics/Diagnostic.hpp"
+#include "diagnostics/Recovery.hpp"
+#include "language/LangItems.hpp"
 #include "model/borrow_traits.h"
 #include "model/declarations.h"
 #include "model/display.h"
@@ -34,8 +34,8 @@
 #include "sema/types/resolve_alias.h"
 #include "sema/types/void_result.h"
 #include "sema/visibility.h"
-#include "source/source_file.h"
-#include "source/span.h"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 #include "syntax/annotations.h"
 
 namespace Agni {

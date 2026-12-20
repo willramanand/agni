@@ -12,7 +12,7 @@
 #include "model/declarations.h"
 #include "model/function.h"
 #include "model/type.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 
 namespace Agni {
 

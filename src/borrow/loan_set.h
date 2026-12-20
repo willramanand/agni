@@ -16,7 +16,7 @@
 #include "borrow/places.h"
 #include "borrow/sparse.h"
 #include "borrow/work.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 
 namespace Agni {
 struct Stmt;

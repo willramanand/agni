@@ -4,7 +4,7 @@
 #include <utility>
 
 #include "model/generic_param.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 
 namespace Agni {
 

@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cctype>
 
-#include "source/source_file.h"
+#include "source/SourceFile.hpp"
 #include "syntax/lexer.h"
 #include "syntax/token.h"
 

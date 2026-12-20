@@ -8,7 +8,7 @@
 #include "doc/doc_comment.h"
 #include "doc/editor.h"
 #include "lsp/bounds.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 
 namespace Agni::lsp {
 namespace {

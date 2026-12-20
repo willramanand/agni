@@ -8,7 +8,7 @@
 
 #include "model/type.h"
 #include "sema/passes/declaration_recovery.h"
-#include "source/span.h"
+#include "source/Span.hpp"
 
 namespace Agni
 {
