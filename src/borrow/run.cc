@@ -66,21 +66,28 @@ void BorrowChecker::run(bool check_cancellation, uint64_t* run_counter) {
   }
   if (borrow_abort() == BorrowAbort::none) {
     generic_results.publish(source);
+    if (borrow_aborted()) {
+      return;
+    }
   }
   if (borrow_abort() == BorrowAbort::work_budget) {
     borrow_abort() = BorrowAbort::none;
-    source.fail(
-        "E0002",
+    fail_borrow(
+        source, "E0002",
         "borrow analysis of '" + function.name + "' exceeds its work budget (" +
             std::to_string(borrow_work()) + " > " + std::to_string(budget) +
             " for " + std::to_string(bytes) +
             " source bytes); split the function or pass --borrow-work-scale 0",
         function.span);
+    return;
   }
-  // Only reached when analyse() returned (every error throws Stop out of
-  // run()), so the fault hits exactly the bodies analyse() raised nothing on; a
-  // rejected body keeps its own error. Raising it before analyse() would leave
-  // replaces_parameters unsized, and the E0210 destructor pass indexes [0]
+  if (borrow_aborted()) {
+    return;
+  }
+  // Only reached when analyse() returned with no abort, so the fault hits
+  // exactly the bodies analyse() raised nothing on; a rejected body keeps its
+  // own error. Raising it before analyse() would leave replaces_parameters
+  // unsized, and the E0210 destructor pass indexes [0]
   // (history.md#hardening-debt, sp6b).
   if (engine == Agni::Borrow::Engine::Sparse &&
       policy.m_Fault != Agni::Borrow::Fault::Off &&
@@ -88,7 +95,7 @@ void BorrowChecker::run(bool check_cancellation, uint64_t* run_counter) {
       policy.m_Fault != Agni::Borrow::Fault::Close &&
       policy.m_Fault != Agni::Borrow::Fault::Oracle &&
       policy.m_Fault != Agni::Borrow::Fault::Lost) {
-    source.fail("E9000",
+    fail_borrow(source, "E9000",
                 "internal error: forced sparse borrow-engine fault in '" +
                     function.name + "' (AGNI_INTERNAL_BORROW_SPARSE_FAULT=" +
                     Agni::Borrow::FaultName(policy.m_Fault) + ")",

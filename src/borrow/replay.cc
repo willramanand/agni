@@ -50,11 +50,12 @@ uint64_t elapsed_micros(std::chrono::steady_clock::time_point start) {
           std::chrono::steady_clock::now() - start)
           .count());
 }
-void check_body(Source& source, Function& function, Program& program,
-                const Agni::Borrow::BorrowOptions& policy, uint64_t* run_counter,
-                Replay& replay, const ReceiverViewLookup* receiver_views,
-                size_t current_unit, bool cancellation,
-                borrow_results::Edges* result_calls) {
+bool try_check_body(Source& source, Function& function, Program& program,
+                    const Agni::Borrow::BorrowOptions& policy,
+                    uint64_t* run_counter, Replay& replay,
+                    const ReceiverViewLookup* receiver_views,
+                    size_t current_unit, bool cancellation,
+                    borrow_results::Edges* result_calls) {
   const TypeFlagsScope flags_scope(program);
   const Agni::Borrow::Engine engine = policy.m_Engine;
   const size_t first = source.diagnostics.size();
@@ -81,21 +82,19 @@ void check_body(Source& source, Function& function, Program& program,
   } const mark;
   if (policy.UseDenseForSmallBody(function.span.end - function.span.start)) {
     borrow_abort() = BorrowAbort::none;
-    // Stop-only boundary: source.fail() / recover() still throw Stop until Wave R6.
-    try {
-      BorrowChecker(source, function, program, policy,
-                    Agni::Borrow::Engine::Dense, 0,
-                    receiver_views, current_unit, result_calls)
-          .run(cancellation, run_counter);
+    BorrowChecker(source, function, program, policy,
+                  Agni::Borrow::Engine::Dense, 0,
+                  receiver_views, current_unit, result_calls)
+        .run(cancellation, run_counter);
+    if (!borrow_aborted()) {
       replay.small = true;
-      return;
-    } catch (const Stop&) {
-      if (source.diagnostics.size() <= first ||
-          last_failure().source != &source ||
-          source.diagnostics[first].code != "E0002") {
-        replay.small = true;
-        throw;  // the dense verdict is the oracle's: the body's result
-      }
+      return true;
+    }
+    if (source.diagnostics.size() <= first ||
+        last_failure().source != &source ||
+        source.diagnostics[first].code != "E0002") {
+      replay.small = true;
+      return false;  // the dense verdict is the oracle's: the body's result
     }
     // Dense out of budget: the sparse run below decides, on a fresh meter (the
     // log keeps only the sparse units; the refused dense attempt is bounded by
@@ -106,25 +105,21 @@ void check_body(Source& source, Function& function, Program& program,
     mark.cut();
   }
   borrow_abort() = BorrowAbort::none;
-  // Stop-only boundary: source.fail() / recover() still throw Stop until Wave R6.
-  try {
-    BorrowChecker(source, function, program, policy, engine, 0, receiver_views,
-                  current_unit, result_calls)
-        .run(cancellation, run_counter);
-    if (borrow_abort() != BorrowAbort::addressed_miss) {
-      return;
-    }
-  } catch (const Stop&) {
-    if (borrow_abort() != BorrowAbort::addressed_miss) {
-      if (engine != Agni::Borrow::Engine::Sparse ||
-          source.diagnostics.size() <= first ||
-          last_failure().source != &source ||
-          source.diagnostics[first].code == "E0002" ||
-          (source.diagnostics[first].code == "E9000" &&
-           policy.m_Fault != Agni::Borrow::Fault::Replay &&
-           policy.m_Fault != Agni::Borrow::Fault::ReplayStop)) {
-        throw;
-      }
+  BorrowChecker(source, function, program, policy, engine, 0, receiver_views,
+                current_unit, result_calls)
+      .run(cancellation, run_counter);
+  if (!borrow_aborted()) {
+    return true;
+  }
+  if (borrow_abort() != BorrowAbort::addressed_miss) {
+    if (engine != Agni::Borrow::Engine::Sparse ||
+        source.diagnostics.size() <= first ||
+        last_failure().source != &source ||
+        source.diagnostics[first].code == "E0002" ||
+        (source.diagnostics[first].code == "E9000" &&
+         policy.m_Fault != Agni::Borrow::Fault::Replay &&
+         policy.m_Fault != Agni::Borrow::Fault::ReplayStop)) {
+      return false;
     }
   }
   if (borrow_abort() == BorrowAbort::addressed_miss) {
@@ -156,7 +151,7 @@ void check_body(Source& source, Function& function, Program& program,
                         receiver_views, current_unit, result_calls);
     rerun.after_addressed_miss();
     rerun.run(cancellation, run_counter);
-    return;
+    return !borrow_aborted();
   }
   const auto offset = static_cast<std::ptrdiff_t>(first);
   std::vector<Diagnostic> sparse(source.diagnostics.begin() + offset,
@@ -179,17 +174,16 @@ void check_body(Source& source, Function& function, Program& program,
     replay.micros = elapsed_micros(start);
     source.diagnostics.insert(source.diagnostics.end(), sparse.begin(),
                               sparse.end());
-    throw Stop{};  // Stop-only boundary until Wave R6.
+    record_stop();
+    return false;
   }
   borrow_abort() = BorrowAbort::none;
-  // Stop-only boundary: source.fail() / recover() still throw Stop until Wave R6.
-  try {
-    BorrowChecker(source, function, program, policy,
-                  Agni::Borrow::Engine::Dense,
-                  replay.sparse_units, receiver_views, current_unit,
-                  result_calls)
-        .run(cancellation, run_counter);
-  } catch (const Stop&) {
+  BorrowChecker(source, function, program, policy,
+                Agni::Borrow::Engine::Dense,
+                replay.sparse_units, receiver_views, current_unit,
+                result_calls)
+      .run(cancellation, run_counter);
+  if (borrow_aborted()) {
     if (source.diagnostics.size() <= first ||
         last_failure().source != &source ||
         source.diagnostics[first].code != "E0002") {
@@ -198,7 +192,7 @@ void check_body(Source& source, Function& function, Program& program,
         source.diagnostics.insert(source.diagnostics.end(), sparse.begin(),
                                   sparse.end());
       }
-      throw;
+      return false;
     }
     source.diagnostics.erase(source.diagnostics.begin() + offset,
                              source.diagnostics.end());
@@ -207,7 +201,20 @@ void check_body(Source& source, Function& function, Program& program,
   replay.micros = elapsed_micros(start);
   source.diagnostics.insert(source.diagnostics.end(), sparse.begin(),
                             sparse.end());
-  throw Stop{};  // Stop-only boundary until Wave R6.
+  record_stop();
+  return false;
+}
+
+void check_body(Source& source, Function& function, Program& program,
+                const Agni::Borrow::BorrowOptions& policy, uint64_t* run_counter,
+                Replay& replay, const ReceiverViewLookup* receiver_views,
+                size_t current_unit, bool cancellation,
+                borrow_results::Edges* result_calls) {
+  if (!try_check_body(source, function, program, policy, run_counter, replay,
+                      receiver_views, current_unit, cancellation,
+                      result_calls)) {
+    throw Stop{};  // Wave R6e Stop bridge.
+  }
 }
 
 }  // namespace crux::borrow_internal

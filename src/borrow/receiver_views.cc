@@ -1,4 +1,5 @@
 #include "borrow/receiver_views.h"
+#include "borrow/work.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -588,26 +589,31 @@ void infer_receiver_views(Program& program, const ReceiverViewLookup& lookup,
     }
     if (f->receiver_view_written && f->exported_receiver_view.active) {
       auto& source = *program.units[unit_idx]->source;
-      recover(source, [&] {
+      recover_borrow(source, [&] {
         if (info.whole) {
-          source.fail(
-              "E0201",
+          fail_borrow(
+              source, "E0201",
               "method body uses whole `self`, which exceeds its written "
               "receiver view",
               info.whole_span);
+          return;
         }
         for (const auto& used : info.entries) {
           if (!rv_covered_by(f->exported_receiver_view, used)) {
             const std::string field = rv_format_entry_names(program, st, used);
-            source.fail(
-                "E0201",
+            fail_borrow(
+                source, "E0201",
                 std::string(used.exclusive ? "method mutably borrows `self."
                                            : "method borrows `self.") +
                     field + "`, which is not permitted by its receiver view",
                 used.span);
+            return;
           }
         }
       });
+      if (borrow_aborted()) {
+        return;
+      }
     }
   }
 }

@@ -126,6 +126,9 @@ void BorrowChecker::simple(const Stmt& st, State& state,
         }
       }
       auto targets = places(*st.place, state, st.op == "=");
+      if (borrow_aborted()) {
+        return;
+      }
       // A destination address into a heap allocation must survive evaluation of
       // the RHS. Reserve each owning handle crossed to reach it; payload reads
       // remain permitted.
@@ -138,6 +141,9 @@ void BorrowChecker::simple(const Stmt& st, State& state,
           handle.path.fields.resize(i);
           handle.handle_read = true;
           access(handle, false, state, st.span);
+          if (borrow_aborted()) {
+            return;
+          }
           auto reservation = borrow(*st.place, handle, false, state);
           if (borrow_aborted()) {
             return;
@@ -150,6 +156,9 @@ void BorrowChecker::simple(const Stmt& st, State& state,
       if (st.op != "=") {
         for (const auto& place : targets) {
           access(place, false, state, st.span, nullptr, st.place.get());
+          if (borrow_aborted()) {
+            return;
+          }
         }
       } else if (!st.value_first) {
         restore_place = st.place.get();
@@ -162,6 +171,9 @@ void BorrowChecker::simple(const Stmt& st, State& state,
         return;
       }
       same_loan_store(*st.place, targets, value, state, st.span);
+      if (borrow_aborted()) {
+        return;
+      }
       if (st.place->kind != Expr::Name && !overwritten.empty() &&
           !std::ranges::all_of(targets, [&](const Access& target) {
             return moved_out(state, target.path);
@@ -170,12 +182,16 @@ void BorrowChecker::simple(const Stmt& st, State& state,
         // exclusive use), unless the right side or an earlier move took it out
         // (a hole refill).
         drop_carried(overwritten, state, st.span);
+        if (borrow_aborted()) {
+          return;
+        }
       }
       for (const auto& place : targets) {
         for (int id : value.moves) {
           if (place.path.root == local_root(id)) {
-            source.fail("E0205", "overlapping move/reassignment is forbidden",
-                        st.span);
+            fail_borrow(source, "E0205",
+                        "overlapping move/reassignment is forbidden", st.span);
+            return;
           }
         }
         // D110: the right side moved a field the target lies in (`x.a.b =
@@ -191,12 +207,16 @@ void BorrowChecker::simple(const Stmt& st, State& state,
                 fields.begin() + static_cast<ptrdiff_t>(length));
             const auto moved = moved_at(local->moved_fields, prefix);
             if (moved != local->moved_fields.end() && moved->path == prefix) {
-              source.fail("E0205", "overlapping move/reassignment is forbidden",
-                          st.span);
+              fail_borrow(source, "E0205",
+                          "overlapping move/reassignment is forbidden", st.span);
+              return;
             }
           }
         }
         access(place, true, state, st.span, nullptr, st.place.get());
+        if (borrow_aborted()) {
+          return;
+        }
         if (!state.pending().empty() && place.path.root.is_local() &&
             program.is_lang_item(LangItem::LocalExecutor, st.place->type)) {
           update_registrations(state, place.path.root.symbol(),
@@ -216,16 +236,18 @@ void BorrowChecker::simple(const Stmt& st, State& state,
         if (const auto& old = state.local_at(id);
             !old.pending_results.empty()) {
           if (any_result(old.type, old.pending_results)) {
-            source.fail("E0301",
+            fail_borrow(source, "E0301",
                         "a result cannot be overwritten before it is handled "
                         "or discarded",
                         st.span);
+            return;
           }
           if (abandon_paths(old.type, old.pending_results)) {
             fail_linear(
                 old,
                 "a linear value cannot be overwritten before it is consumed",
                 st.span, id, "overwrite");
+            return;
           }
         }
         // A field of a statement temporary is a place. Reading it need not
@@ -235,15 +257,19 @@ void BorrowChecker::simple(const Stmt& st, State& state,
         if (value.moves.contains(id) ||
             (target_ready && state.local_at(id).status != Local::Ready &&
              !narrows_local(right, id))) {
-          source.fail(
-              "E0205",
+          fail_borrow(
+              source, "E0205",
               "self-move and overlapping move/reassignment are forbidden",
               st.span);
+          return;
         }
         // HX1.2 (D1000): the old value is dropped here, before the new one is
         // stored.
         if (state.local_at(id).status != Local::Moved) {
           drop_carried(overwritten, state, st.span);
+          if (borrow_aborted()) {
+            return;
+          }
         }
         const int level = state.local_at(id).scope;
         store_local(state, id, st.type, std::move(value), level, st.span,
@@ -291,12 +317,13 @@ void BorrowChecker::simple(const Stmt& st, State& state,
                   "a linear value behind a reference cannot be "
                   "overwritten (the old value would be dropped)";
               what += LinearConsumeHint(program, st.place->type);
-              diagnostic_rules::fail(
+              fail_borrow_rule(
                   source, diagnostic_rules::linear_indirect, st.span,
                   std::move(what), "overwrite-through-reference",
                   "Keep ownership of the old value so it can be consumed.", {},
                   {{"expression", st.place->span,
                     "the old value is behind this reference"}});
+              return;
             }
             restore_hole(state, target.path);
             continue;
@@ -313,16 +340,18 @@ void BorrowChecker::simple(const Stmt& st, State& state,
             const Type* at =
                 widened ? type_at(local->type, prefix, 0) : &st.place->type;
             if (!at || any_result(*at, old)) {
-              source.fail("E0301",
+              fail_borrow(source, "E0301",
                           "a result field cannot be overwritten before it is "
                           "handled or discarded",
                           st.span);
+              return;
             }
             if (abandon_paths(*at, old)) {
               fail_linear(
                   *local,
                   "a linear field cannot be overwritten before it is consumed",
                   st.span, target.path.root.symbol(), "overwrite-field");
+              return;
             }
           }
           if (widened) {
@@ -371,9 +400,19 @@ void BorrowChecker::simple(const Stmt& st, State& state,
           if (local.status != Local::Ready) {
             fail_local_moved(local, "'self' was already moved or consumed",
                              st.span);
+            return;
           }
           for (const auto& place : place_paths(*st.expr, state)) {
+            if (borrow_aborted()) {
+              return;
+            }
             access(place, true, state, st.span);
+            if (borrow_aborted()) {
+              return;
+            }
+          }
+          if (borrow_aborted()) {
+            return;
           }
           if (const auto s_it = program.structures->find(local.type.name.str());
               s_it != program.structures->end()) {
@@ -384,18 +423,20 @@ void BorrowChecker::simple(const Stmt& st, State& state,
               const bool moved_out = mv != local.moved_fields.end() &&
                                      mv->path == field_path && mv->certain;
               if (!moved_out && field.type.contains_linear()) {
-                source.fail(
-                    "E0208",
+                fail_borrow(
+                    source, "E0208",
                     "'consume self;' cannot drop unconsumed linear field '" +
                         field.name + "'",
                     st.span);
+                return;
               }
               if (!moved_out && field.type.contains_result()) {
-                source.fail(
-                    "E0301",
+                fail_borrow(
+                    source, "E0301",
                     "'consume self;' cannot drop unhandled result field '" +
                         field.name + "'",
                     st.span);
+                return;
               }
             }
           }
@@ -423,12 +464,13 @@ void BorrowChecker::simple(const Stmt& st, State& state,
       // ForwardBuilder.
       break;
     default:
-      source.fail(
-          "E9000",
+      fail_borrow(
+          source, "E9000",
           "internal error: control flow reached a simple statement",
           st.span);
+      return;
   }
-  if (!state.reachable()) {
+  if (borrow_aborted() || !state.reachable()) {
     return;
   }
   state.clear_held();
@@ -455,12 +497,13 @@ void BorrowChecker::static_defs_check(uint32_t block, size_t index,
         step_defs->contains(block, index, id)) {
       continue;
     }
-    source.fail("E9000",
+    fail_borrow(source, "E9000",
                 "internal error: static defs miss symbol " +
                     std::to_string(id) + " (block " +
                     std::to_string(block) + ", step " +
                     std::to_string(index) + ")",
                 function.span);
+    return;
   }
 }
 
@@ -547,13 +590,22 @@ void BorrowChecker::transfer(const borrow_cfg::Forward& graph,
           }
           check_holes(state,
                       st.span);  // K16a: before the result's loans are read
+          if (borrow_aborted()) {
+            return;
+          }
           verify_return(value, st.span);
+          if (borrow_aborted()) {
+            return;
+          }
         }
         state.set_held_results({});
         // DF.4a: `return err(..)` is an error exit (linear values clean up).
         check_results(
             state, st.span,
             st.expr && st.expr->result_constructor && st.expr->text == ".err");
+        if (borrow_aborted()) {
+          return;
+        }
         defs_check();
         return;
       }
@@ -570,7 +622,13 @@ void BorrowChecker::transfer(const borrow_cfg::Forward& graph,
             return;
           }
           check_holes(state, st.span);
+          if (borrow_aborted()) {
+            return;
+          }
           verify_return(value, st.span);
+          if (borrow_aborted()) {
+            return;
+          }
           state.defer({&st, -1, {std::move(value)}});
         }
         state.set_held_results({});
@@ -585,17 +643,29 @@ void BorrowChecker::transfer(const borrow_cfg::Forward& graph,
              step.stmt->expr->text == ".err");
         check_results(state, step.stmt ? step.stmt->span : function.span,
                       error_exit);
+        if (borrow_aborted()) {
+          return;
+        }
         defs_check();
         return;
       }
       case Step::End:
         check_results(state, function.span, false);
+        if (borrow_aborted()) {
+          return;
+        }
         defs_check();
         return;
     }
+    if (borrow_aborted()) {
+      return;
+    }
     defs_check();
+    if (borrow_aborted()) {
+      return;
+    }
   }
-  if (!state.reachable()) {
+  if (borrow_aborted() || !state.reachable()) {
     return;
   }
   start_step(steps.size());
@@ -615,13 +685,16 @@ void BorrowChecker::transfer(const borrow_cfg::Forward& graph,
         FullExprScope full_expr(*this);
         expression(*st.condition, state);
       }
-      if (!state.reachable()) {
+      if (borrow_aborted() || !state.reachable()) {
         return;
       }
       state.clear_held();
       if (st.kind == Stmt::ConstFor && st.symbol >= 0) {
         auto branch = state;
         store(branch, st.symbol, st.type, Value{}, scope + 1, st.span);
+        if (borrow_aborted()) {
+          return;
+        }
         outs[0] = std::move(branch);
         outs[1] = std::move(state);
         break;

@@ -428,7 +428,7 @@ class Body : private Storage {
         if (borrow_internal::borrow_aborted()) {
           return;
         }
-        diagnostic_rules::fail(
+        borrow_internal::fail_borrow_rule(
             source, diagnostic_rules::generic_carrier, function.span,
             "cannot prove that a field carries only shared borrows in a "
             "returned reference",
@@ -437,6 +437,7 @@ class Body : private Storage {
             {},
             {{"contract", diagnostic_rules::signature(function),
               "this generic result needs a shared-only borrow proof"}});
+        return;
       }
     }
     for (size_t i = 0; i < required.size(); ++i) {
@@ -796,10 +797,13 @@ inline void validate(Program& program, const std::vector<Edges>& units,
     auto& source = *program.units[u]->source;
     const Expr* last = nullptr;
     for (const auto& edge : units[u]) {
+      if (borrow_internal::borrow_aborted()) {
+        return;
+      }
       if (edge.call != last && invalid_borrows.contains(&edge)) {
         last = edge.call;
-        recover(source, [&] {
-          diagnostic_rules::fail(
+        borrow_internal::recover_borrow(source, [&] {
+          borrow_internal::fail_borrow_rule(
               source, diagnostic_rules::carrier_argument, edge.call->span,
               "a returned shared reference to a ref struct or ref enum "
               "requires only shared borrows in '" +
@@ -811,6 +815,9 @@ inline void validate(Program& program, const std::vector<Edges>& units,
               {{"expression", edge.call->span,
                 "this call instantiates a shared-only borrow requirement"}});
         });
+        if (borrow_internal::borrow_aborted()) {
+          return;
+        }
         continue;
       }
       const auto failure = failures.find(&edge);
@@ -820,27 +827,34 @@ inline void validate(Program& program, const std::vector<Edges>& units,
         continue;
       }
       last = edge.call;
-      recover(source, [&] {
+      borrow_internal::recover_borrow(source, [&] {
         if (failure == failures.end() && unresolved.contains(&edge)) {
-          source.fail("E0301", "cannot resolve the bound of a projected result",
-                      edge.call->span);
+          borrow_internal::fail_borrow(
+              source, "E0301", "cannot resolve the bound of a projected result",
+              edge.call->span);
+          return;
         }
         if (failure == failures.end()) {
-          source.fail("E0002",
-                      "generic result obligations exceed 256 projected calls",
-                      edge.call->span);
+          borrow_internal::fail_borrow(
+              source, "E0002",
+              "generic result obligations exceed 256 projected calls",
+              edge.call->span);
+          return;
         }
         const auto& fn = *edge.call->instance_call->generic;
         const auto& [member, actual] = failure->second;
         const auto name =
             edge.callee->name + (member.empty() ? "" : "." + member);
-        source.fail(
-            "E0301",
+        borrow_internal::fail_borrow(
+            source, "E0301",
             "call to '" + fn.name + "' may leave a result in '" + name + "' (" +
                 display_diagnostic_type(program, actual) +
                 ") unhandled. Handle, return or explicitly discard the result",
             edge.call->span);
       });
+      if (borrow_internal::borrow_aborted()) {
+        return;
+      }
     }
   }
 }

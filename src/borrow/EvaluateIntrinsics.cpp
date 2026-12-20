@@ -26,6 +26,9 @@ Value BorrowChecker::evaluate_cast_and_intrinsics(const Expr& e,
        (e.type.form == Type::Owner && e.type.element &&
         e.type.element->form == Type::Interface))) {
     auto result = expression(*e.args[0], state);
+    if (borrow_aborted()) {
+      return result;
+    }
     if (state.reachable() && e.type.form == Type::MutableReference &&
         e.type.interface_reference() &&
         e.type.element->fn_interface_once() &&
@@ -73,16 +76,25 @@ Value BorrowChecker::evaluate_cast_and_intrinsics(const Expr& e,
       (e.args.empty() || static_annotation) && e.type.contains_borrow()) {
     for (const auto& arg : e.args) {
       auto value = expression(*arg, state);
+      if (borrow_aborted()) {
+        return result;
+      }
       result.moves.insert(value.moves.begin(), value.moves.end());
     }
     std::vector<std::pair<Projection, Type::Form>> paths;
     borrow_paths(e.type, {}, paths);
+    if (borrow_aborted()) {
+      return result;
+    }
     const Access text{{global_root(static_text_name), {}}, {}, false, true};
     for (const auto& [at, kind] : paths) {
       if (kind == Type::MutableReference) {
         continue;
       }
       auto output = borrow(e, text, false, state);
+      if (borrow_aborted()) {
+        return result;
+      }
       output.at = at;
       result.references.add(output);
     }
@@ -118,9 +130,15 @@ Value BorrowChecker::evaluate_cast_and_intrinsics(const Expr& e,
     // place at the anchor loan) conflicts with every live view for the
     // views' whole life, not only inside the unsafe block.
     auto anchor = expression(*e.args[0], state, true);
+    if (borrow_aborted()) {
+      return result;
+    }
     result.moves.insert(anchor.moves.begin(), anchor.moves.end());
     for (size_t i = 1; i < e.args.size(); ++i) {
       auto value = expression(*e.args[i], state);
+      if (borrow_aborted()) {
+        return result;
+      }
       result.moves.insert(value.moves.begin(), value.moves.end());
     }
     if (!state.reachable()) {
@@ -129,9 +147,9 @@ Value BorrowChecker::evaluate_cast_and_intrinsics(const Expr& e,
     if (!returned_origins.contains(&e) &&
         returned_origins.size() >=
             split_origin_span - 1) {  // carried_use_origin
-      source.fail("E0002",
-                  "a function exceeds 2^61 returned-borrow origins",
-                  e.span);
+      fail_borrow(source, "E0002",
+                  "a function exceeds 2^61 returned-borrow origins", e.span);
+      return result;
     }
     const size_t origin =
         returned_origins.try_emplace(&e, returned_origins.size())
@@ -147,6 +165,7 @@ Value BorrowChecker::evaluate_cast_and_intrinsics(const Expr& e,
       if (std::find(place.path.fields.begin(), place.path.fields.end(),
                     split_projection - origin) != place.path.fields.end()) {
         lost_loop_origin(e.span, loan.span, true);
+        return result;
       }
       place.path.fields.push_back(split_projection - origin);
       const auto out = borrow(e, place, referent_mut(loan), state);
@@ -172,6 +191,9 @@ Value BorrowChecker::evaluate_cast_and_intrinsics(const Expr& e,
           arg.kind == Expr::Name && arg.type.form == Type::MutableReference;
       const size_t start = state.held().size();
       auto anchor = expression(arg, state, reborrow);
+      if (borrow_aborted()) {
+        return result;
+      }
       result.moves.insert(anchor.moves.begin(), anchor.moves.end());
       const LoanSet anchor_refs = anchor.references.def();
       for (const auto& reference : anchor_refs) {
@@ -210,10 +232,16 @@ Value BorrowChecker::evaluate_cast_and_intrinsics(const Expr& e,
            link = link->args.empty() ? nullptr : link->args[0].get()) {
         for (size_t i = 1; i < link->args.size(); ++i) {
           auto value = expression(*link->args[i], state);
+          if (borrow_aborted()) {
+            return result;
+          }
           result.moves.insert(value.moves.begin(), value.moves.end());
         }
       }
       const auto paths = places(root ? *root : *e.args[0], state);
+      if (borrow_aborted()) {
+        return result;
+      }
       if (state.reachable()) {
         for (const auto& place : paths) {
           const auto out = borrow(e, place, false, state);
@@ -227,6 +255,9 @@ Value BorrowChecker::evaluate_cast_and_intrinsics(const Expr& e,
     // args[0] (anchor or pointer place) is done; the rest are plain values.
     for (size_t i = 1; i < e.args.size(); ++i) {
       auto value = expression(*e.args[i], state);
+      if (borrow_aborted()) {
+        return result;
+      }
       result.moves.insert(value.moves.begin(), value.moves.end());
     }
     return result;
@@ -272,6 +303,9 @@ Value BorrowChecker::evaluate_cast_and_intrinsics(const Expr& e,
                        (e.text == "as_ptr" || e.text == "as_mut_ptr");
   for (const auto& arg : e.args) {
     auto value = expression(*arg, state, address);
+    if (borrow_aborted()) {
+      return result;
+    }
     result.moves.insert(value.moves.begin(), value.moves.end());
   }
   return result;

@@ -82,10 +82,11 @@ void BorrowChecker::result_paths(const Type& type, Projection prefix,
       }
     }
   } else {
-    source.fail(
-        "E9000",
+    fail_borrow(
+        source, "E9000",
         "internal error: indirect result storage reached value analysis",
         function.span);
+    return;
   }
 }
 
@@ -162,6 +163,9 @@ bool BorrowChecker::has_element_projection(const Type& owner,
     }
     Facts<Projection> fields;
     result_paths(*type, {}, fields, true);
+    if (borrow_aborted()) {
+      return false;
+    }
     charge(fields.size());
     for (const auto& field : fields) {
       if (summary(field)) {
@@ -247,7 +251,8 @@ void BorrowChecker::check_rollback(const Type& type,
         facts.origin.push_back({"suspension", source.locate(span),
                                 "cancellation is possible at this suspension"});
       }
-      source.fail(std::move(diagnostic));
+      fail_borrow(source, std::move(diagnostic));
+      return;
     }
     // A generic owner can drop its storage while silently abandoning
     // elements held behind a pointer. D869 makes each admitted linear
@@ -279,9 +284,12 @@ void BorrowChecker::check_rollback(const Type& type,
       }
     }
   };
-  const auto visit = [&](const Type& base, const Facts<Projection>& paths) {
+    const auto visit = [&](const Type& base, const Facts<Projection>& paths) {
     charge(1 + paths.size());
     for (const auto& path : paths) {
+      if (borrow_aborted()) {
+        return;
+      }
       if (summary(path)) {
         enqueue(*summary_types[path.back()]);
       } else if (const auto* at = type_at(base, path, 0)) {
@@ -290,11 +298,14 @@ void BorrowChecker::check_rollback(const Type& type,
     }
   };
   visit(type, pending);
-  while (!work.empty()) {
+  while (!work.empty() && !borrow_aborted()) {
     const auto* sub = work.back();
     work.pop_back();
     Facts<Projection> paths;
     result_paths(*sub, {}, paths, true);
+    if (borrow_aborted()) {
+      return;
+    }
     visit(*sub, paths);
   }
 }
@@ -328,7 +339,7 @@ void BorrowChecker::fail_linear(const Local& local, std::string_view what,
                               "Ensure every incoming path transfers the "
                               "outstanding value to a consumer.");
   binding_origin(*diagnostic.facts, id, "linear obligation on '");
-  source.fail(std::move(diagnostic));
+  fail_borrow(source, std::move(diagnostic));
 }
 
 Facts<Projection> BorrowChecker::project_results(
@@ -376,6 +387,9 @@ void BorrowChecker::expand_toward(Facts<Projection>& paths,
     const auto& type = *summary_types[found->back()];
     found->resize(found->size() - 2);
     result_paths(type, std::move(*found), paths, true);
+    if (borrow_aborted()) {
+      return;
+    }
   }
 }
 
@@ -405,10 +419,14 @@ bool BorrowChecker::released_by_self_drop(int id, const Local& local) const {
 void BorrowChecker::check_results(const State& state, Span span,
                                   bool error_exit) {
   check_holes(state, span);
+  if (borrow_aborted()) {
+    return;
+  }
   if (state.held_results().definite) {
-    source.fail("E0301",
+    fail_borrow(source, "E0301",
                 "this exit would discard an earlier unhandled result argument",
                 span);
+    return;
   }
   for (const int slot : state.held_results().slots) {
     generic_results.abandon(static_cast<size_t>(slot));
@@ -422,10 +440,11 @@ void BorrowChecker::check_results(const State& state, Span span,
     const auto* local = state.local(id);
     if (local && !local->pending_results.empty()) {
       if (any_result(local->type, local->pending_results)) {
-        source.fail("E0301",
+        fail_borrow(source, "E0301",
                     "a result must be handled or explicitly discarded on every "
                     "exit path",
                     span);
+        return;
       }
       if (abandon_paths(local->type, local->pending_results) && !error_exit &&
           (!linear || id < linear_id) && !released_by_self_drop(id, *local)) {
@@ -437,6 +456,7 @@ void BorrowChecker::check_results(const State& state, Span span,
   if (linear) {
     fail_linear(*linear, "a linear value is not consumed before this exit",
                 span, linear_id, "exit");
+    return;
   }
   if (close_check() || liveness_work_report()) {
     // Test hooks: the index covers every local with obligations; the locals
@@ -445,8 +465,8 @@ void BorrowChecker::check_results(const State& state, Span span,
     state.for_each_local([&](int id, const Local& local) {
       ++locals;
       if (!local.pending_results.empty() && !state.pending().contains(id)) {
-        source.fail(
-            "E9000",
+        fail_borrow(
+            source, "E9000",
             "internal error: a local with pending results is missing from the "
             "index",
             span);

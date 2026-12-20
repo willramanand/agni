@@ -51,8 +51,10 @@ void BorrowChecker::check_moved(const Path& path, const State& state,
         (overwrite ? "; reinitialise the field as a whole" : "");
     if (!moved->certain) {
       path_move(span, moved->span, message, true, overwrite);
+      return;
     }
     fail_moved("E0201", message, span, moved->span);
+    return;
   }
   if (overwrite) {
     return;
@@ -101,6 +103,7 @@ std::vector<Access> BorrowChecker::place_paths(const Expr& e, State& state,
       if (const auto* local = state.local(e.symbol)) {
         if (!overwrite && local->status != Local::Ready) {
           fail_local_moved(*local, "place was moved", e.span);
+          return {};
         }
       }
       state.touch(e.symbol);  // a read can be the holder's last (prune)
@@ -108,6 +111,9 @@ std::vector<Access> BorrowChecker::place_paths(const Expr& e, State& state,
       return {{{local_root(e.symbol), {}}, {}, e.mutable_place, true}};
     case Expr::Member: {
       auto result = place_paths(*e.args[0], state);
+      if (borrow_aborted()) {
+        return {};
+      }
       if (e.union_member) {
         return result;  // H3.1b3: c union members overlap -> the place is the
                         // union
@@ -120,9 +126,15 @@ std::vector<Access> BorrowChecker::place_paths(const Expr& e, State& state,
     case Expr::Dereference: {
       if (e.args[0]->type.form == Type::Owner) {
         auto result = place_paths(*e.args[0], state);
+        if (borrow_aborted()) {
+          return {};
+        }
         for (auto& path : result) {
           path.handle_read = true;
           access(path, false, state, e.span);
+          if (borrow_aborted()) {
+            return {};
+          }
           path.handle_read = false;
           path.path.fields.push_back(owner_deref);
           path.mut = e.mutable_place;
@@ -137,13 +149,23 @@ std::vector<Access> BorrowChecker::place_paths(const Expr& e, State& state,
       // must stay unchanged while the index runs: hold a shared reservation on
       // every base path meanwhile.
       auto result = place_paths(*e.args[0], state);
+      if (borrow_aborted()) {
+        return {};
+      }
       // Pop exactly what was pushed: an outer expression may hold an equal
       // entry.
       const size_t before = state.held().size();
       for (const auto& path : result) {
-        state.hold({borrow(e, path, false, state), path.certain});
+        const auto reserved = borrow(e, path, false, state);
+        if (borrow_aborted()) {
+          return {};
+        }
+        state.hold({reserved, path.certain});
       }
       expression(*e.args[1], state);
+      if (borrow_aborted()) {
+        return {};
+      }
       if (state.reachable()) {
         state.truncate_held(before);
         // PF1.b: the index's prune cleared the root's touch, but a borrowed
@@ -163,6 +185,9 @@ std::vector<Access> BorrowChecker::place_paths(const Expr& e, State& state,
     }
     case Expr::Temporary: {
       auto value = expression(*e.args[0], state);
+      if (borrow_aborted()) {
+        return {};
+      }
       const Root root = local_root(e.symbol);
       if (temporary_roots.insert(root).second) {
         ++scope_version;
@@ -174,14 +199,18 @@ std::vector<Access> BorrowChecker::place_paths(const Expr& e, State& state,
         temporary_full_expr[root] = active_full_exprs.back();
       }
       store(state, e.symbol, e.type, std::move(value), scope, e.span, true);
+      if (borrow_aborted()) {
+        return {};
+      }
       return {{{root, {}}, {}, true, true}};
     }
     default:
-      diagnostic_rules::fail(
+      fail_borrow_rule(
           source, diagnostic_rules::place_origin, e.span,
           "place provenance could not be established", "locate-place",
           "Bind the owner to a local before borrowing it.", {},
           {{"expression", e.span, "no tracked storage for this expression"}});
+      return {};
   }
 }
 
@@ -189,6 +218,9 @@ std::vector<Access> BorrowChecker::deref_places(const Expr& pointer_expr,
                                                 const Type& referent_type,
                                                 Span span, State& state) {
   auto value = expression(pointer_expr, state, true);
+  if (borrow_aborted()) {
+    return {};
+  }
   std::vector<Access> result;
   // D1031: `*r` names only the pointer's own loans, not those its referent
   // carries.
@@ -219,12 +251,13 @@ std::vector<Access> BorrowChecker::deref_places(const Expr& pointer_expr,
     return {};
   }
   if (result.empty()) {
-    diagnostic_rules::fail(source, diagnostic_rules::dereference_origin, span,
-                           "dereference provenance could not be established",
-                           "dereference",
-                           "Dereference a reference with one known source.", {},
-                           {{"expression", pointer_expr.span,
-                             "no tracked referent for this reference"}});
+    fail_borrow_rule(source, diagnostic_rules::dereference_origin, span,
+                     "dereference provenance could not be established",
+                     "dereference",
+                     "Dereference a reference with one known source.", {},
+                     {{"expression", pointer_expr.span,
+                       "no tracked referent for this reference"}});
+    return {};
   }
   // D1031: the loans a fresh referent carries, for the value read / reborrow of
   // this place (fresh_carried_at).
@@ -260,6 +293,7 @@ Value BorrowChecker::borrow_places(const Expr& point, const Type& referent_type,
             point.span,
             "the loans this ref struct carries could not be identified",
             "borrow-record");
+        return value;
       }
       for (const auto& reference : *carried) {
         place.permits.merge(reference.permits);
@@ -269,6 +303,9 @@ Value BorrowChecker::borrow_places(const Expr& point, const Type& referent_type,
       // writes for `&mut t`), so a reborrow through a field (`&mut *t.f`) that
       // is still live conflicts.
       carried_access(*carried, mut, state, point.span);
+      if (borrow_aborted()) {
+        return value;
+      }
     }
     auto reference = borrow(point, place, mut, state);
     if (borrow_aborted()) {
@@ -351,14 +388,24 @@ Value BorrowChecker::subslice(const Expr& e, State& state) {
   std::vector<Held> reservations;
   if (inherit) {
     operand = expression(*view, state, true);
+    if (borrow_aborted()) {
+      return unknown(e.type);
+    }
     const LoanSet operand_refs = operand.references.def();
     for (const auto& reference : operand_refs) {
       reservations.push_back({reference, operand_refs.size() == 1});
     }
   } else {
     paths = places(base, state);
+    if (borrow_aborted()) {
+      return unknown(e.type);
+    }
     for (const auto& path : paths) {
-      reservations.push_back({borrow(e, path, false, state), path.certain});
+      const auto reserved = borrow(e, path, false, state);
+      if (borrow_aborted()) {
+        return unknown(e.type);
+      }
+      reservations.push_back({reserved, path.certain});
     }
   }
   if (!state.reachable()) {
@@ -369,8 +416,14 @@ Value BorrowChecker::subslice(const Expr& e, State& state) {
   const size_t before = state.held().size();
   state.append_held(reservations.begin(), reservations.end());
   expression(*e.args[1], state);
+  if (borrow_aborted()) {
+    return unknown(e.type);
+  }
   if (state.reachable() && e.args.size() > 2) {
     expression(*e.args[2], state);
+    if (borrow_aborted()) {
+      return unknown(e.type);
+    }
   }
   if (!state.reachable()) {
     return unknown(e.type);
@@ -383,8 +436,12 @@ Value BorrowChecker::subslice(const Expr& e, State& state) {
   }
   Value result;
   for (const auto& path : paths) {
-    result.references.add(
-        borrow(e, path, e.type.form == Type::MutableReference, state));
+    const auto taken =
+        borrow(e, path, e.type.form == Type::MutableReference, state);
+    if (borrow_aborted()) {
+      return result;
+    }
+    result.references.add(taken);
   }
   return result;
 }
@@ -395,6 +452,9 @@ Value BorrowChecker::scrutinee_value(const Expr& arg, State& state) {
   }
   const size_t held = state.held().size();
   auto parent = expression(arg, state, true);
+  if (borrow_aborted()) {
+    return unknown(arg.type);
+  }
   auto result = unknown(arg.type);
   const LoanSet parent_refs = parent.references.def();
   for (const auto& reference : parent_refs) {
@@ -404,7 +464,11 @@ Value BorrowChecker::scrutinee_value(const Expr& arg, State& state) {
     add_parent(place, reference.loan);
     place.ignore_local = arg.symbol;
     place.held_limit = held;
-    result.references.add(borrow(arg, place, true, state));
+    const auto taken = borrow(arg, place, true, state);
+    if (borrow_aborted()) {
+      return result;
+    }
+    result.references.add(taken);
   }
   retain(state, result);
   return result;
@@ -433,8 +497,12 @@ void BorrowChecker::guard_expression(const MatchArm& arm, State& state) {
   if (const auto found = guard_frozen.find(&arm); found != guard_frozen.end()) {
     Value frozen;
     for (const auto& path : found->second) {
-      frozen.references.add(borrow(*arm.guard, Access{path, {}, false, true},
-                                   false, state, false));
+      const auto taken = borrow(*arm.guard, Access{path, {}, false, true},
+                                false, state, false);
+      if (borrow_aborted()) {
+        return;
+      }
+      frozen.references.add(taken);
     }
     retain(state, frozen);
   }
@@ -447,6 +515,9 @@ void BorrowChecker::guard_expression(const MatchArm& arm, State& state) {
   } guard_scope{checking_guard, std::exchange(checking_guard, true)};
   FullExprScope full_expr(*this);
   expression(*arm.guard, state);
+  if (borrow_aborted()) {
+    return;
+  }
   if (state.held().size() > held) {
     state.truncate_held(held);
   }
@@ -486,8 +557,12 @@ Value BorrowChecker::borrowed_payload(const Expr& arg, const Value& scrutinee,
     add_parent(place, reference.loan);
     place.path.fields.insert(place.path.fields.end(), suffix.begin(),
                              suffix.end());
-    result.references.add(
-        borrow(arg, place, type.form == Type::MutableReference, state));
+    const auto taken =
+        borrow(arg, place, type.form == Type::MutableReference, state);
+    if (borrow_aborted()) {
+      return result;
+    }
+    result.references.add(taken);
   }
   return result;
 }
@@ -507,11 +582,12 @@ void BorrowChecker::move_field(const Expr& e, const Value& moved_value,
         break;
       }
       if (base.form != Type::MutableReference) {
-        source.fail(
-            "E0206",
+        fail_borrow(
+            source, "E0206",
             "cannot move a field out through a shared reference (only a "
             "`&mut` place restored before every exit may move)",
             e.span);
+        return;
       }
       through = true;
       ++hops;
@@ -524,31 +600,35 @@ void BorrowChecker::move_field(const Expr& e, const Value& moved_value,
                      ? program.structures->end()
                      : program.structures->find(owner.name);
     if (found == program.structures->end()) {
-      source.fail(
-          "E0901",
+      fail_borrow(
+          source, "E0901",
           "partial moves through references or owned allocations are not "
           "implemented",
           e.span);
+      return;
     }
     const bool destructuring = at->args[0]->kind == Expr::Name &&
                                destructured.contains(at->args[0]->symbol);
     if (found->second->has_destructor() && !destructuring) {
-      source.fail(
-          "E0206",
+      fail_borrow(
+          source, "E0206",
           "cannot move a field out of '" + found->second->name +
               "': it has a custom destructor (move the whole value instead)",
           e.span);
+      return;
     }
     path.push_back(at->field_indices[0]);
   }
   if (at->kind == Expr::Name && !at->link_name.empty()) {
-    source.fail("E0205", "a static is never moved out; borrow it with `&`",
-                e.span);
+    fail_borrow(source, "E0205",
+                "a static is never moved out; borrow it with `&`", e.span);
+    return;
   }
   if (at->kind != Expr::Name) {
-    source.fail("E0901",
+    fail_borrow(source, "E0901",
                 "partial moves of noncopyable places are not implemented",
                 e.span);
+    return;
   }
   std::reverse(path.begin(), path.end());
   if (through && restore_place != nullptr &&
@@ -560,9 +640,21 @@ void BorrowChecker::move_field(const Expr& e, const Value& moved_value,
     // K16a: the hole is recorded below, in the `&mut` parameter local's moved
     // fields.
     move_out(e, *at, hops, path, moved_value, state);
+    if (borrow_aborted()) {
+      return;
+    }
   } else {
     for (const auto& place : places(*e.args[0], state)) {
+      if (borrow_aborted()) {
+        return;
+      }
       access(place, true, state, e.span);
+      if (borrow_aborted()) {
+        return;
+      }
+    }
+    if (borrow_aborted()) {
+      return;
     }
   }
   if (!state.reachable() || !state.has_local(at->symbol)) {
@@ -587,7 +679,7 @@ void BorrowChecker::move_restore(const Expr& e, const Expr& root,
                                  const Value& moved, State& state) {
   if (restore_place == nullptr || restore_moved ||
       !same_place(*e.args[0], *restore_place)) {
-    diagnostic_rules::fail(
+    fail_borrow_rule(
         source, diagnostic_rules::move_restore, e.span,
         "a field moves out through a reference only when the same statement "
         "stores it back (`self.f = (move self.f).slice(1, n)`)",
@@ -597,22 +689,25 @@ void BorrowChecker::move_restore(const Expr& e, const Expr& root,
         diagnostic_place(&root, root.span),
         {{"expression", e.args[0]->span,
           "this field is reached through a reference"}});
+    return;
   }
   if (borrow_cfg::may_need_cleanup(e.type)) {
-    source.fail(
-        "E0206",
+    fail_borrow(
+        source, "E0206",
         "cannot move a field that needs cleanup out through a reference (take "
         "it with `memory::replace`)",
         e.span);
+    return;
   }
   size_t uses = 0;
   if (!restorable_value(*restore_value, root.symbol, uses) || uses != 1) {
-    source.fail(
-        "E0201",
+    fail_borrow(
+        source, "E0201",
         "the moved place is unreadable until the store restores it: the value "
         "may name its root only inside the `move`, without `match` or `try` "
         "(read what you need before the statement)",
         e.span);
+    return;
   }
   // The store's places (evaluated before the value; the root may be dead by
   // now): every loan into the place still live at the move conflicts, also one
@@ -620,6 +715,9 @@ void BorrowChecker::move_restore(const Expr& e, const Expr& root,
   // self.f).g(s.len())`).
   for (const auto& place : *restore_targets) {
     access(place, true, state, e.span);
+    if (borrow_aborted()) {
+      return;
+    }
   }
   // The moved value takes over what the field's references reach: a live
   // reborrow through them (`let s = self.f.slice(0, 1)`, rooted at the carried
@@ -632,6 +730,9 @@ void BorrowChecker::move_restore(const Expr& e, const Expr& root,
                  referent_mut(loan), moved_refs.size() == 1};
     add_parent(place, reference.loan);
     access(place, referent_mut(loan), state, e.span);
+    if (borrow_aborted()) {
+      return;
+    }
   }
   restore_moved = true;
 }
@@ -645,7 +746,7 @@ void BorrowChecker::move_out(const Expr& e, const Expr& root, size_t hops,
       std::any_of(function.parameters.begin(), function.parameters.end(),
                   [&](const auto& p) { return p.symbol == root.symbol; });
   if (!parameter || hops != 1 || path.empty()) {
-    diagnostic_rules::fail(
+    fail_borrow_rule(
         source, diagnostic_rules::indirect_move, e.span,
         "a field moves out through a reference only from a `&mut` parameter's "
         "referent (one reference deep), or when the same statement stores it "
@@ -656,13 +757,15 @@ void BorrowChecker::move_out(const Expr& e, const Expr& root, size_t hops,
         diagnostic_place(&root, root.span),
         {{"expression", e.args[0]->span,
           "the moved place uses this indirect path"}});
+    return;
   }
   if (borrow_cfg::may_need_cleanup(e.type)) {
-    source.fail(
-        "E0206",
+    fail_borrow(
+        source, "E0206",
         "cannot move a field that needs cleanup out through a reference (take "
         "it with `memory::replace`)",
         e.span);
+    return;
   }
   // DF.3c slice 4: liveness prunes a dead local's references, so a present
   // (`terminal`)
@@ -679,9 +782,13 @@ void BorrowChecker::move_out(const Expr& e, const Expr& root, size_t hops,
     message +=
         "' is not used again, so the field is never restored before the exit "
         "(store it back first)";
-    source.fail("E0206", message, e.span);
+    fail_borrow(source, "E0206", message, e.span);
+    return;
   }
   const auto accessed = places(*e.args[0], state);
+  if (borrow_aborted()) {
+    return;
+  }
   for (const auto& place : accessed) {
     if (place.path.root != Root::parameter(root.symbol) ||
         place.path.fields != path) {
@@ -694,9 +801,13 @@ void BorrowChecker::move_out(const Expr& e, const Expr& root, size_t hops,
           "': it may not designate the incoming referent (e.g. after a "
           "reassignment); move out only through the incoming reference, or "
           "take it with `memory::replace`";
-      source.fail("E0206", message, e.span);
+      fail_borrow(source, "E0206", message, e.span);
+      return;
     }
     access(place, true, state, e.span);
+    if (borrow_aborted()) {
+      return;
+    }
   }
   // As move_restore: a live reborrow through the field's references conflicts.
   const LoanSet moved_refs = moved.references.def();
@@ -706,6 +817,9 @@ void BorrowChecker::move_out(const Expr& e, const Expr& root, size_t hops,
                  referent_mut(loan), moved_refs.size() == 1};
     add_parent(place, reference.loan);
     access(place, referent_mut(loan), state, e.span);
+    if (borrow_aborted()) {
+      return;
+    }
   }
 }
 
@@ -749,6 +863,9 @@ void BorrowChecker::leaving_arm(const Stmt& body, State& branch) {
     }
     if (st->kind != Stmt::Return) {
       simple(*st, branch, outer);
+      if (borrow_aborted()) {
+        return;
+      }
       if (st->kind == Stmt::Expression && st->expr &&
           st->expr->kind == Expr::Call && st->expr->terminates) {
         branch.set_reachable(false);
@@ -757,11 +874,20 @@ void BorrowChecker::leaving_arm(const Stmt& body, State& branch) {
     }
     if (st->expr) {
       auto value = expression(*st->expr, branch);
+      if (borrow_aborted()) {
+        return;
+      }
       if (!branch.reachable()) {
         continue;
       }
       check_holes(branch, st->span);
+      if (borrow_aborted()) {
+        return;
+      }
       verify_return(value, st->span);
+      if (borrow_aborted()) {
+        return;
+      }
     }
     // Return transfers only its own value. Earlier arguments of
     // the enclosing expression have no callee on this exit.
@@ -769,6 +895,9 @@ void BorrowChecker::leaving_arm(const Stmt& body, State& branch) {
     check_results(
         branch, st->span,
         st->expr && st->expr->result_constructor && st->expr->text == ".err");
+    if (borrow_aborted()) {
+      return;
+    }
     branch.set_reachable(false);
   }
   branch.set_reachable(false);
@@ -792,6 +921,7 @@ void BorrowChecker::check_holes(const State& state, Span span) {
     message +=
         " moved out and is not restored before this exit (store it back first)";
     fail_moved("E0206", message, span, hole.span);
+    return;
   }
 }
 

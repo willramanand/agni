@@ -93,6 +93,7 @@ LoanSet BorrowChecker::field_references(const Expr& e,
           e.span,
           "the loans this ref struct field carries could not be identified",
           "read-field", loan.span);
+      return result;
     }
     for (const auto& inner : *carried) {
       result.insert(inner);
@@ -107,8 +108,11 @@ LoanSet BorrowChecker::field_references(const Expr& e,
       fields.insert(fields.end(), e.borrow_field.begin(), e.borrow_field.end());
       auto selected = projection(value, fields, *type);
       unsigned missing = 0;
-      return (result.empty() == selected.references.empty()) &&
-             available(*type, selected, {}, &missing) && !missing;
+      const bool ok = available(*type, selected, {}, &missing);
+      if (borrow_aborted()) {
+        return false;
+      }
+      return (result.empty() == selected.references.empty()) && ok && !missing;
     };
     if (!through) {
       field_complete = complete(source_value, {});
@@ -200,10 +204,11 @@ void BorrowChecker::borrow_paths(
       borrow_paths(fields[f].type, std::move(field), paths);
     }
   } else {
-    source.fail(
-        "E9000",
+    fail_borrow(
+        source, "E9000",
         "internal error: unsupported borrowed aggregate reached analysis",
         function.span);
+    return;
   }
 }
 
@@ -234,10 +239,11 @@ const Type& BorrowChecker::reference_type(const Type& type,
       const auto& variants = program.enumerations->at(current->name)->variants;
       if (path[i] >= variants.size() ||
           path[i + 1] >= variants[path[i]].fields.size()) {
-        source.fail(
-            "E9000",
+        fail_borrow(
+            source, "E9000",
             "internal error: invalid carried-reference type projection",
             function.span);
+        return type;
       }
       current = &variants[path[i]].fields[path[i + 1]].type;
       i += 2;
@@ -247,10 +253,11 @@ const Type& BorrowChecker::reference_type(const Type& type,
       current = &program.structures->at(current->name)->fields[path[i]].type;
       ++i;
     } else {
-      source.fail(
-          "E9000",
+      fail_borrow(
+          source, "E9000",
           "internal error: invalid carried-reference type projection",
           function.span);
+      return type;
     }
   }
   while (current->form == Type::Array) {
@@ -259,10 +266,11 @@ const Type& BorrowChecker::reference_type(const Type& type,
   // DF.3a: a `ref T` value's opaque loan ends at the parameter type (no
   // referent).
   if (!current->reference() && !current->borrow_parameter()) {
-    source.fail(
-        "E9000",
+    fail_borrow(
+        source, "E9000",
         "internal error: carried-reference projection is not a reference",
         function.span);
+    return type;
   }
   return *current;
 }
@@ -397,10 +405,11 @@ bool BorrowChecker::available(const Type& type, Value& value, Projection prefix,
     }
     return exists;
   }
-  source.fail(
-      "E9000",
+  fail_borrow(
+      source, "E9000",
       "internal error: unsupported borrowed-value availability",
       function.span);
+  return false;
 }
 
 void BorrowChecker::filter_results(Value& value) const {
@@ -443,7 +452,7 @@ void BorrowChecker::verify_return(const Value& value, Span span) {
       if (!static_text_root(
               loans.at(static_cast<size_t>(reference.loan)).path.root)) {
         const bool certain = certain_reference(value, reference);
-        diagnostic_rules::fail(
+        fail_borrow_rule(
             source,
             certain ? diagnostic_rules::borrow_nonstatic_result
                     : diagnostic_rules::possible_return_source,
@@ -459,6 +468,7 @@ void BorrowChecker::verify_return(const Value& value, Span span) {
                       : "the returned value may borrow from here"},
              {"contract", function.span,
               "this function has no borrowed input"}});
+        return;
       }
     }
     return;
@@ -545,7 +555,8 @@ void BorrowChecker::verify_return(const Value& value, Span span) {
                "the result may also borrow from this input"});
         }
       }
-      source.fail(std::move(diagnostic));
+      fail_borrow(source, std::move(diagnostic));
+      return;
     }
   }
   if (!function.borrow_field.empty() && parameter.type.reference()) {
@@ -555,8 +566,8 @@ void BorrowChecker::verify_return(const Value& value, Span span) {
     return;
   }
   if (sparse) {
-    source.fail(
-        "E9000",
+    fail_borrow(
+        source, "E9000",
         "internal error: the replay of a return check raised nothing",
         span);
   }
@@ -572,9 +583,12 @@ void BorrowChecker::verify_split_return(const Value& value,
   }
   std::vector<int> exclusive;
   for (const auto& carried : found->second) {
+    const auto& carried_type = reference_type(*parameter.type.element, carried.at);
+    if (borrow_aborted()) {
+      return;
+    }
     if (within(carried.at, function.borrow_field) &&
-        reference_type(*parameter.type.element, carried.at).form ==
-            Type::MutableReference) {
+        carried_type.form == Type::MutableReference) {
       exclusive.push_back(carried.loan);
     }
   }
@@ -593,7 +607,7 @@ void BorrowChecker::verify_split_return(const Value& value,
           "could return it again; move the view out and split it "
           "(`(move self.rest).split_first_mut()`), restore the rest, and "
           "return the split part";
-      diagnostic_rules::fail(
+      fail_borrow_rule(
           source, diagnostic_rules::borrow_split_result, span, message,
           "return",
           "Move the exclusive view out of the field, split it and "
@@ -603,6 +617,7 @@ void BorrowChecker::verify_split_return(const Value& value,
             "the borrowed value originates here"},
            {"contract", parameter.span,
             "this parameter still holds the exclusive loan"}});
+      return;
     }
   }
 }

@@ -45,13 +45,16 @@ BorrowChecker::Live BorrowChecker::active(
     state.for_each_local([&](int id, const Local& local) {
       if (!local.value.references.empty() && !state.borrowers().contains(id) &&
           (engine != Agni::Borrow::Engine::Sparse || liveness->addressed(id))) {
-        source.fail(
-            "E9000",
+        fail_borrow(
+            source, "E9000",
             "internal error: a reference holder is missing from the holder "
             "index",
             function.span);
       }
     });
+    if (borrow_aborted()) {
+      return result;
+    }
   }
   for (const auto& action : state.deferred()) {
     for (const auto& value : action.arguments) {
@@ -113,11 +116,12 @@ IdSet BorrowChecker::permits_of(const RefSet& refs) {
       scan.merge(reference.permits);
     }
     if (scan != result) {
-      source.fail(
-          "E9000",
+      fail_borrow(
+          source, "E9000",
           "internal error: the permit fold differs from the per-reference "
           "scan",
           function.span);
+      return {};
     }
   }
   return result;
@@ -230,11 +234,12 @@ EscapeSummary BorrowChecker::escape_of(const RefSet& refs) {
   if (sparse_crosscheck()) {
     MeterPause pause;
     if (summary != escape_explicit(refs.check())) {
-      source.fail(
-          "E9000",
+      fail_borrow(
+          source, "E9000",
           "internal error: the escape summary differs from the per-reference "
           "scan",
           function.span);
+      return {};
     }
   }
   return summary;
@@ -267,13 +272,16 @@ IdSet BorrowChecker::active_h(const State& state, int ignore_local,
     state.for_each_local([&](int id, const Local& local) {
       if (!local.value.references.empty() && !state.borrowers().contains(id) &&
           liveness->addressed(id)) {
-        source.fail(
-            "E9000",
+        fail_borrow(
+            source, "E9000",
             "internal error: a reference holder is missing from the holder "
             "index",
             function.span);
       }
     });
+    if (borrow_aborted()) {
+      return {};
+    }
   }
   for (const auto& action : state.deferred()) {
     for (const auto& value : action.arguments) {
@@ -307,10 +315,16 @@ IdSet BorrowChecker::active_h(const State& state, int ignore_local,
         MeterPause pause;
         return all != active(state, ignore_local, held_limit).all;
       }()) {
-    source.fail(
-        "E9000",
-        "internal error: the H query differs from the explicit live loans",
-        function.span);
+    if (!borrow_aborted()) {
+      fail_borrow(
+          source, "E9000",
+          "internal error: the H query differs from the explicit live loans",
+          function.span);
+    }
+    return {};
+  }
+  if (borrow_aborted()) {
+    return {};
   }
   return all;
 }
@@ -360,8 +374,8 @@ void BorrowChecker::check_holder_index(const State& state,
   const RefRegions* table = ref_regions();
   auto listed = [&](RefRegions::Handle region, int key) {
     if (region && !table->lists_holder(region, key)) {
-      source.fail(
-          "E9000",
+      fail_borrow(
+          source, "E9000",
           "internal error: a live holder is missing from the region holders "
           "index",
           function.span);

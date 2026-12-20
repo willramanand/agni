@@ -223,7 +223,7 @@ Value BorrowChecker::evaluate_call(const Expr& e, State& state) {
       deref_carried.clear();
       const auto base_paths =
           deref_places(*arg, *arg->type.element, arg->span, state);
-      if (!state.reachable()) {
+      if (borrow_aborted() || !state.reachable()) {
         return result;
       }
       if ((argument_index == 0 && arg0_view) || two_phase) {
@@ -234,6 +234,9 @@ Value BorrowChecker::evaluate_call(const Expr& e, State& state) {
       } else {
         argument = borrow_places(*arg, *arg->type.element, base_paths, true,
                                  state);
+        if (borrow_aborted()) {
+          return result;
+        }
         retain(state, argument);
       }
       if (!two_phase && step + 1 < e.args.size()) {
@@ -278,6 +281,9 @@ Value BorrowChecker::evaluate_call(const Expr& e, State& state) {
         holder = Access{std::move(path), {}, true, true};
         holder->held_limit = argument_start;
         access(*holder, true, state, arg->span, arg.get());
+        if (borrow_aborted()) {
+          return result;
+        }
       }
       std::vector<Access> places;
       Value reservation;
@@ -369,6 +375,9 @@ Value BorrowChecker::evaluate_call(const Expr& e, State& state) {
                              autoref_two_phase(e, *arg, capture);
       deref_carried.clear();
       const auto base_paths = places(*arg->args[0], state);
+      if (borrow_aborted()) {
+        return result;
+      }
       reserve_receiver(base_paths, two_phase);
       if (borrow_aborted()) {
         return result;
@@ -424,6 +433,12 @@ Value BorrowChecker::evaluate_call(const Expr& e, State& state) {
         const int id = arg->symbol;
         for (const auto& place : places(*arg, state)) {
           access(place, true, state, arg->span);
+          if (borrow_aborted()) {
+            return result;
+          }
+        }
+        if (borrow_aborted()) {
+          return result;
         }
         state.local_mut(id).status = Local::Moved;
         state.local_mut(id).move_site = {arg->span, false};
@@ -442,6 +457,9 @@ Value BorrowChecker::evaluate_call(const Expr& e, State& state) {
     for (const auto& reference : argument.references.def()) {
       const auto& loan = loans.at(static_cast<size_t>(reference.loan));
       const auto& argument_type = reference_type(arg->type, reference.at);
+      if (borrow_aborted()) {
+        return result;
+      }
       if (argument_type.form == Type::MutableReference) {
         if (auto parameter =
                 whole_parameter(loan.path, *argument_type.element)) {
@@ -462,6 +480,9 @@ Value BorrowChecker::evaluate_call(const Expr& e, State& state) {
       place.ignore_local = source_local;
       place.held_limit = argument_start;
       access(place, referent_mut(loan), state, arg->span);
+      if (borrow_aborted()) {
+        return result;
+      }
       if (argument_type.form == Type::MutableReference &&
           !state.pending().empty() && effect != TaskEffect::Spawn &&
           effect != TaskEffect::Run && place.path.root.is_local() &&
@@ -496,11 +517,12 @@ Value BorrowChecker::evaluate_call(const Expr& e, State& state) {
           const auto pending = project_results(
               owner->pending_results, obligation_prefix(place.path.fields));
           if (any_result(*argument_type.element, pending)) {
-            source.fail(
-                "E0301",
+            fail_borrow(
+                source, "E0301",
                 "a result may be overwritten by the callee before it is "
                 "handled or discarded",
                 arg->span);
+            return result;
           }
           abandon_paths(*argument_type.element, pending);
         }
@@ -528,6 +550,9 @@ Value BorrowChecker::evaluate_call(const Expr& e, State& state) {
               e.args[entry.dest]->type.element->contains_borrow()) {
             store_sources[argument_index].merge(
                 store_source_loans(*arg, from.kind, argument, state));
+            if (borrow_aborted()) {
+              return result;
+            }
           }
         }
       }
@@ -544,8 +569,11 @@ Value BorrowChecker::evaluate_call(const Expr& e, State& state) {
       more_absences = more_absences || !argument.absences.empty();
       if (argument.references.empty()) {
         auto input = argument;
-        more_can_be_empty =
-            more_can_be_empty && available(arg->type, input);
+        const bool ok = available(arg->type, input);
+        if (borrow_aborted()) {
+          return result;
+        }
+        more_can_be_empty = more_can_be_empty && ok;
       }
     }
     // R8.3: S1 + the S2 hold also cover a deferred `Scope.start` (it runs
@@ -579,6 +607,7 @@ Value BorrowChecker::evaluate_call(const Expr& e, State& state) {
                        "call `get` on a list local",
                        "borrow-element",
                        loans.at(static_cast<size_t>(reference.loan)).span);
+          return result;
         }
         for (const auto& inner : *held) {
           fresh_carried.insert(inner);
@@ -605,6 +634,9 @@ Value BorrowChecker::evaluate_call(const Expr& e, State& state) {
       }
       scoped_spawn_scan(argument.references.check(), arg->span,
                         spawn_own_scope);
+      if (borrow_aborted()) {
+        return result;
+      }
       spawned = argument;
       spawned->moves.clear();
     }
@@ -624,13 +656,17 @@ Value BorrowChecker::evaluate_call(const Expr& e, State& state) {
         if (borrow_aborted()) {
           return unknown(e.type);
         }
-        source.fail(
-            "E9000",
+        fail_borrow(
+            source, "E9000",
             "internal error: the replay of a defer check raised nothing",
             arg->span);
+        return unknown(e.type);
       }
       defer_scan(scan ? argument.references.check() : no_loans(),
                  arg->span);
+      if (borrow_aborted()) {
+        return unknown(e.type);
+      }
       argument.moves.clear();
       arguments.push_back(std::move(argument));
     }
@@ -648,6 +684,9 @@ Value BorrowChecker::evaluate_call(const Expr& e, State& state) {
     for (auto& place : at->places) {  // the referents, then the holder path
       place.held_limit.reset();
       access(place, true, state, at->span, at->site);
+      if (borrow_aborted()) {
+        return result;
+      }
     }
     state.truncate_held(at->start);
     state.append_held(std::make_move_iterator(own.begin()),
@@ -684,7 +723,7 @@ Value BorrowChecker::evaluate_call(const Expr& e, State& state) {
   if (capture) {
     if (!replaced.empty()) {
       // It would store a result at scope exit, where nothing can handle it.
-      diagnostic_rules::fail(
+      fail_borrow_rule(
           source, diagnostic_rules::deferred_result, e.span,
           "a deferred call cannot take '&mut' to result-bearing storage",
           "defer-call",
@@ -694,6 +733,7 @@ Value BorrowChecker::evaluate_call(const Expr& e, State& state) {
           {},
           {{"expression", deferred_result_argument,
             "this mutable argument may receive a result"}});
+      return result;
     }
     for (const auto& argument : arguments) {
       note_holder(argument.references, RefRegions::kDeferred,
@@ -718,6 +758,9 @@ Value BorrowChecker::evaluate_call(const Expr& e, State& state) {
   LoanSet result_stored;
   if (e.store_into) {
     result_stored = store_call(e, store_sources, store_dests, state);
+    if (borrow_aborted()) {
+      return result;
+    }
   }
   // A generic `from` contract (including a carried Self.Item) may
   // instantiate to a plain value. Only a result with borrow paths needs
@@ -726,9 +769,9 @@ Value BorrowChecker::evaluate_call(const Expr& e, State& state) {
     if (!returned_origins.contains(&e) &&
         returned_origins.size() >=
             split_origin_span - 1) {  // carried_use_origin
-      source.fail("E0002",
-                  "a function exceeds 2^61 returned-borrow origins",
-                  e.span);
+      fail_borrow(source, "E0002",
+                  "a function exceeds 2^61 returned-borrow origins", e.span);
+      return result;
     }
     auto [origin, inserted] =
         returned_origins.try_emplace(&e, returned_origins.size());
@@ -742,6 +785,9 @@ Value BorrowChecker::evaluate_call(const Expr& e, State& state) {
         !e.fresh_loan && e.args[*e.borrow_source]->type.reference();
     std::vector<std::pair<Projection, Type::Form>> paths;
     borrow_paths(e.type, {}, paths);
+    if (borrow_aborted()) {
+      return result;
+    }
     LoanSet returned_input_refs;
     // D770: a carried `Self.X` result is a `from self.field` with an empty
     // field path.
@@ -751,6 +797,9 @@ Value BorrowChecker::evaluate_call(const Expr& e, State& state) {
     if (from_field) {
       returned_input_refs =
           field_references(e, returned_input, state, field_complete);
+      if (borrow_aborted()) {
+        return result;
+      }
     } else {
       returned_input_refs = returned_input.references.def();
     }
@@ -817,6 +866,7 @@ Value BorrowChecker::evaluate_call(const Expr& e, State& state) {
       if (std::find(place.path.fields.begin(), place.path.fields.end(),
                     at_origin) != place.path.fields.end()) {
         lost_loop_origin(e.span, loan.span, true);
+        return result;
       }
       const size_t tail_origin =
           e.fresh_loan ? fresh_origin + origin->second : at_origin;
@@ -844,7 +894,13 @@ Value BorrowChecker::evaluate_call(const Expr& e, State& state) {
           // Opaque ref parameters may hold only a shared view
           // (including static text). Carry that capability as is.
           if (!reference_type(e.type, at).borrow_parameter()) {
+            if (borrow_aborted()) {
+              return result;
+            }
             continue;
+          }
+          if (borrow_aborted()) {
+            return result;
           }
           exclusive = false;
         }
@@ -870,6 +926,9 @@ Value BorrowChecker::evaluate_call(const Expr& e, State& state) {
             }
           }
           access(checked, exclusive, state, e.span, &e);
+          if (borrow_aborted()) {
+            return result;
+          }
         }
         auto output = borrow(e, place, exclusive, state, !from_field);
         if (borrow_aborted()) {
@@ -940,9 +999,16 @@ Value BorrowChecker::evaluate_call(const Expr& e, State& state) {
     // opaque: which element holds which loan is unknown).
     if (e.carried_view) {
       for (const auto& [at, kind] : paths) {
-        const Type& element = *reference_type(e.type, at).element;
+        const auto& ref_t = reference_type(e.type, at);
+        if (borrow_aborted()) {
+          return result;
+        }
+        const Type& element = *ref_t.element;
         std::vector<std::pair<Projection, Type::Form>> inside;
         borrow_paths(element, {}, inside);
+        if (borrow_aborted()) {
+          return result;
+        }
         for (const auto& [below, inner_kind] : inside) {
           (void)inner_kind;
           for (auto carried : fresh_carried) {
@@ -963,8 +1029,14 @@ Value BorrowChecker::evaluate_call(const Expr& e, State& state) {
         (field_complete ||
          (returned_input.references.empty() &&
           available(e.args[*e.borrow_source]->type, returned_input)))) {
+      if (borrow_aborted()) {
+        return result;
+      }
       for (const auto& [at, kind] : paths) {
         const auto& leaf = reference_type(e.type, at);
+        if (borrow_aborted()) {
+          return result;
+        }
         // An opaque ref parameter can instantiate to a plain value
         // or a static view. Neither supplies an exclusive loan.
         if (!leaf.borrow_parameter() &&
@@ -990,6 +1062,9 @@ Value BorrowChecker::evaluate_call(const Expr& e, State& state) {
     const bool was_reachable = state.reachable();
     unsigned missing = 0;
     const bool exists = available(e.type, result, {}, &missing);
+    if (borrow_aborted()) {
+      return result;
+    }
     // F3: a borrowed result with no loan is an impossible value, so the
     // path ends. Reached from a live local (a borrow-carrying one, or
     // `&x`), that means its loans were lost (a missed referent, a wrong
@@ -1032,13 +1107,14 @@ Value BorrowChecker::evaluate_call(const Expr& e, State& state) {
         }
       }
       if (root) {
-        source.fail("E9000",
+        fail_borrow(source, "E9000",
                     "internal error: borrowed result of a call through '" +
                         root->text + "' has no loan" +
                         (exists ? " in one of its variants" : "") +
                         " in '" + function.name +
                         "' (the rest of the body would go unchecked)",
                     e.span);
+        return result;
       }
     }
     state.set_reachable(exists);
@@ -1051,6 +1127,9 @@ Value BorrowChecker::evaluate_call(const Expr& e, State& state) {
     // loan, so a bound `Slice<u8>` result is a live reference.
     std::vector<std::pair<Projection, Type::Form>> paths;
     borrow_paths(e.type, {}, paths);
+    if (borrow_aborted()) {
+      return result;
+    }
     const Access text{{global_root(static_text_name), {}}, {}, false, true};
     for (const auto& [at, kind] : paths) {
       if (kind == Type::MutableReference) {

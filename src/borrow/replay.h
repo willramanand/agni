@@ -38,6 +38,15 @@ struct Replay {
       0;               // the sparse run's units before the miss (log `partial`)
   bool small = false;  // D452: a small body checked by the dense engine
 };
+// Non-throwing entry point: returns true on success, false if stopped with
+// borrow_abort() set (callers check borrow_abort()).
+bool try_check_body(Source& source, Function& function, Program& program,
+                    const Agni::Borrow::BorrowOptions& policy,
+                    uint64_t* run_counter, Replay& replay,
+                    const ReceiverViewLookup* receiver_views = nullptr,
+                    size_t current_unit = SIZE_MAX, bool cancellation = false,
+                    borrow_results::Edges* result_calls = nullptr);
+// Wave R6e Stop bridge over try_check_body.
 void check_body(Source& source, Function& function, Program& program,
                 const Agni::Borrow::BorrowOptions& policy, uint64_t* run_counter,
                 Replay& replay,

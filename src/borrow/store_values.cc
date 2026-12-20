@@ -42,16 +42,20 @@ void BorrowChecker::store(State& state, int id, Type type, Value value,
           return;
         }
         if (!temp_store || summary.max_scope > level) {
-          source.fail(
-              "E9000",
+          fail_borrow(
+              source, "E9000",
               "internal error: the replay of a store check raised nothing",
               span);
+          return;
         }
       }
     }
   } else {
     store_scan(region_checks ? value.references.check() : no_loans(), level,
                span, temp_store);
+    if (borrow_aborted()) {
+      return;
+    }
   }
   store_value(state, id, std::move(type), std::move(value), level);
 }
@@ -60,13 +64,16 @@ void BorrowChecker::store_scan(const LoanSet& checked, int level, Span span,
                                bool temp_store) {
   charge(checked.size());  // one unit per reference checked
   for (const auto& reference : checked) {
+    if (borrow_aborted()) {
+      return;
+    }
     const auto& path = loans.at(static_cast<size_t>(reference.loan)).path;
     // D2.6 (L-OWN.4a): a temporary stored into a later temporary of the same
     // full expression drops after it in LIFO statement cleanup order.
     const bool same_full_expr_temp =
         temp_store && active_temporary_root(path.root);
     if (!same_full_expr_temp && temporary_resources.contains(path.root)) {
-      diagnostic_rules::fail(
+      fail_borrow_rule(
           source, diagnostic_rules::temporary_loan, span,
           "bind the owning temporary before retaining a loan into it",
           "retain-reference",
@@ -75,9 +82,10 @@ void BorrowChecker::store_scan(const LoanSet& checked, int level, Span span,
           {},
           {{"loan", loans.at(static_cast<size_t>(reference.loan)).span,
             "this reference borrows from a temporary owner"}});
+      return;
     }
     if (!same_full_expr_temp && temporary_roots.contains(path.root)) {
-      diagnostic_rules::fail(
+      fail_borrow_rule(
           source, diagnostic_rules::borrow_temporary_receiver, span,
           "a retained reference cannot borrow a temporary receiver",
           "retain-reference",
@@ -85,16 +93,18 @@ void BorrowChecker::store_scan(const LoanSet& checked, int level, Span span,
           {},
           {{"loan", loans.at(static_cast<size_t>(reference.loan)).span,
             "the borrowed value originates here"}});
+      return;
     }
     auto root = root_scopes.find(path.root);
     if (root != root_scopes.end() && root->second > level) {
-      diagnostic_rules::fail(
+      fail_borrow_rule(
           source, diagnostic_rules::borrow_storage_escape, span,
           "a reference cannot escape the lifetime of its source storage",
           "retain-reference",
           "Keep the owner alive until the last use of this reference.", {},
           {{"loan", loans.at(static_cast<size_t>(reference.loan)).span,
             "the borrowed value originates here"}});
+      return;
     }
   }
 }
@@ -105,7 +115,7 @@ void BorrowChecker::scoped_spawn_scan(const LoanSet& checked, Span span,
     const auto& path = loans.at(static_cast<size_t>(reference.loan)).path;
     if (temporary_resources.contains(path.root) ||
         temporary_roots.contains(path.root)) {
-      diagnostic_rules::fail(
+      fail_borrow_rule(
           source, diagnostic_rules::borrow_scope_escape, span,
           "a scoped thread cannot borrow a temporary (S1)", "start-scoped-task",
           "Borrow from outside the scope body so the owner lives until all "
@@ -113,9 +123,10 @@ void BorrowChecker::scoped_spawn_scan(const LoanSet& checked, Span span,
           {},
           {{"loan", loans.at(static_cast<size_t>(reference.loan)).span,
             "the borrowed value originates here"}});
+      return;
     }
     if (path.root.is_local()) {
-      diagnostic_rules::fail(
+      fail_borrow_rule(
           source, diagnostic_rules::borrow_scope_escape, span,
           "a scoped thread may borrow only what lives outside the scope body "
           "(S1): this closure borrows a local of the body, which dies before "
@@ -126,9 +137,10 @@ void BorrowChecker::scoped_spawn_scan(const LoanSet& checked, Span span,
           {},
           {{"loan", loans.at(static_cast<size_t>(reference.loan)).span,
             "the borrowed value originates here"}});
+      return;
     }
     if (path.root.is_parameter() && !spawn_own_scope) {
-      diagnostic_rules::fail(
+      fail_borrow_rule(
           source, diagnostic_rules::borrow_scoped_input, span,
           "a scoped thread may borrow only in the closure given to "
           "`thread::scope` (S1): here the borrowed input may end before the "
@@ -137,6 +149,7 @@ void BorrowChecker::scoped_spawn_scan(const LoanSet& checked, Span span,
           "Start the task directly in the scope body or pass owned data.", {},
           {{"loan", loans.at(static_cast<size_t>(reference.loan)).span,
             "the borrowed value originates here"}});
+      return;
     }
   }
 }
@@ -145,7 +158,7 @@ void BorrowChecker::defer_scan(const LoanSet& checked, Span span) {
   for (const auto& reference : checked) {
     const auto& path = loans.at(static_cast<size_t>(reference.loan)).path;
     if (temporary_resources.contains(path.root)) {
-      diagnostic_rules::fail(
+      fail_borrow_rule(
           source, diagnostic_rules::deferred_loan, span,
           "bind the owning receiver/temporary before deferring a loan into it",
           "defer-call",
@@ -155,9 +168,10 @@ void BorrowChecker::defer_scan(const LoanSet& checked, Span span) {
           {},
           {{"loan", loans.at(static_cast<size_t>(reference.loan)).span,
             "the deferred call would borrow this temporary"}});
+      return;
     }
     if (temporary_roots.contains(path.root)) {
-      diagnostic_rules::fail(
+      fail_borrow_rule(
           source, diagnostic_rules::borrow_deferred_temporary, span,
           "a deferred reference cannot borrow a temporary receiver",
           "defer-call",
@@ -166,6 +180,7 @@ void BorrowChecker::defer_scan(const LoanSet& checked, Span span) {
           {},
           {{"loan", loans.at(static_cast<size_t>(reference.loan)).span,
             "the borrowed value originates here"}});
+      return;
     }
   }
 }

@@ -7,10 +7,19 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <initializer_list>
+#include <string>
 #include <string_view>
 #include <utility>
 
+#include "base/cancellation.h"
 #include "borrow/undo.h"
+#include "diagnostic_rules.hpp"
+#include "diagnostics/diagnostic.h"
+#include "diagnostics/recovery.h"
+#include "source/source_file.h"
+#include "source/source_limits.h"
+#include "source/span.h"
 
 namespace crux::borrow_internal {
 
@@ -32,8 +41,8 @@ inline uint64_t& borrow_budget() {
   return units;
 }
 // Non-throwing abort state for borrow checking: replaces internal
-// WorkBudgetExceeded / AddressedMiss exceptions.
-enum class BorrowAbort : uint8_t { none, work_budget, addressed_miss };
+// WorkBudgetExceeded / AddressedMiss / Stop exceptions.
+enum class BorrowAbort : uint8_t { none, work_budget, addressed_miss, stopped };
 inline BorrowAbort& borrow_abort() {
   thread_local BorrowAbort state = BorrowAbort::none;
   return state;
@@ -44,6 +53,83 @@ inline bool& dovetail_capped() {
 }
 inline bool borrow_aborted() { return borrow_abort() != BorrowAbort::none; }
 inline bool work_stopped() { return borrow_aborted() || dovetail_capped(); }
+inline void record_stop() noexcept { borrow_abort() = BorrowAbort::stopped; }
+
+inline void fail_borrow(Source& source, Diagnostic diagnostic) {
+  if (borrow_aborted()) {
+    return;
+  }
+  RecordFailure(source, std::move(diagnostic));
+  borrow_abort() = BorrowAbort::stopped;
+}
+
+inline void fail_borrow(Source& source, std::string code, std::string message,
+                        Span span) {
+  if (borrow_aborted()) {
+    return;
+  }
+  fail_borrow(
+      source,
+      Diagnostic{std::move(code), std::move(message), span, source.locate(span)});
+}
+
+inline void fail_borrow_rule(
+    Source& source, diagnostic_rules::Rule rule, Span span, std::string message,
+    std::string operation, std::string note, std::string place = {},
+    std::initializer_list<diagnostic_rules::LocalOrigin> origins = {}) {
+  if (borrow_aborted()) {
+    return;
+  }
+  auto diagnostic =
+      diagnostic_rules::error(source, rule, span, std::move(message),
+                              std::move(operation), std::move(note));
+  auto& facts = *diagnostic.facts;
+  facts.place = std::move(place);
+  for (const auto& item : origins) {
+    if (item.span.start < item.span.end && item.span.end <= source.text.size()) {
+      facts.origin.push_back(
+          {item.role, source.locate(item.span), item.message});
+    }
+  }
+  fail_borrow(source, std::move(diagnostic));
+}
+
+// Non-throwing equivalent of crux::recover for borrow/analysis paths.
+// Returns true if `body` finished with no abort, false otherwise.
+// Leaves borrow_abort() == BorrowAbort::stopped when a stop must propagate
+// (bare stop, failure in another source, E0002, or error_limit() reached),
+// and preserves work_budget / addressed_miss aborts.
+template <typename Body>
+bool recover_borrow(Source& source, Body&& body) {
+  PollCancellation();
+  const auto before = last_failure().count;
+  const auto saved_abort = borrow_abort();
+  borrow_abort() = BorrowAbort::none;
+  body();
+  const auto after_abort = borrow_abort();
+  if (after_abort == BorrowAbort::none) {
+    borrow_abort() = saved_abort;
+    return true;
+  }
+  if (after_abort != BorrowAbort::stopped) {
+    return false;
+  }
+  const auto mark = last_failure();
+  if (mark.count == before || mark.source != &source ||
+      source.diagnostics.empty() ||
+      source.diagnostics.back().code == "E0002") {
+    return false;
+  }
+  if (const size_t limit = error_limit();
+      limit != 0 && source.diagnostics.size() >= limit) {
+    borrow_abort() = BorrowAbort::none;
+    fail_borrow(source, "E0002", error_limit_note(limit),
+                source.diagnostics.back().span);
+    return false;
+  }
+  borrow_abort() = saved_abort;
+  return false;
+}
 [[noreturn]] inline void fatal_borrow_error(std::string_view message) noexcept {
   std::fwrite(message.data(), 1, message.size(), stderr);
   std::fputc('\n', stderr);
@@ -230,7 +316,9 @@ struct MeterPause {
     site_units() = sites;
     borrow_budget() = budget;
     dovetail_limit() = limit;
-    borrow_abort() = abort;
+    if (borrow_abort() != BorrowAbort::stopped) {
+      borrow_abort() = abort;
+    }
     dovetail_capped() = capped;
   }
 };

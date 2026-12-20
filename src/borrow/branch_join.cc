@@ -23,7 +23,6 @@
 #include "borrow/tables.h"
 #include "borrow/undo.h"
 #include "borrow/work.h"
-#include "diagnostics/stop.h"
 #include "model/ast.h"
 #include "model/declarations.h"
 #include "model/type.h"
@@ -44,7 +43,7 @@ void BorrowChecker::branch_if(const Stmt& st, State state,
     value = borrowed ? scrutinee_value(*st.condition, state)
                      : expression(*st.condition, state);
   }
-  if (!state.reachable()) {
+  if (borrow_aborted() || !state.reachable()) {
     return;
   }
   state.clear_held();
@@ -54,8 +53,17 @@ void BorrowChecker::branch_if(const Stmt& st, State state,
     auto branch = state;
     auto payload = borrowed_payload(*st.condition, value, {optional_payload},
                                     st.type, branch);
+    if (borrow_aborted()) {
+      return;
+    }
     store(branch, st.symbol, st.type, std::move(payload), scope + 1, st.span);
+    if (borrow_aborted()) {
+      return;
+    }
     prune_body(branch, st);
+    if (borrow_aborted()) {
+      return;
+    }
     outs[0] = std::move(branch);
     outs[1] = std::move(state);
     return;
@@ -65,7 +73,13 @@ void BorrowChecker::branch_if(const Stmt& st, State state,
       auto present = projection(value, {optional_payload}, st.type);
       auto branch = state;
       store(branch, st.symbol, st.type, std::move(present), scope + 1, st.span);
+      if (borrow_aborted()) {
+        return;
+      }
       prune_body(branch, st);
+      if (borrow_aborted()) {
+        return;
+      }
       outs[0] = std::move(branch);
     }
     if (value.absences.contains(0)) {
@@ -86,7 +100,7 @@ void BorrowChecker::branch_match(const Stmt& st, State state,
     FullExprScope full_expr(*this);
     scrutinee = match_scrutinee(e, state);
   }
-  if (!state.reachable()) {
+  if (borrow_aborted() || !state.reachable()) {
     return;
   }
   state.set_held_results(outer);
@@ -96,6 +110,9 @@ void BorrowChecker::branch_match(const Stmt& st, State state,
       std::any_of(e.arms.begin(), e.arms.end(),
                   [](const auto& a) { return a->is_struct_pattern; });
   for (size_t index = 0; index < e.arms.size(); ++index) {
+    if (borrow_aborted()) {
+      return;
+    }
     const auto& arm = e.arms[index];
     if (!match_arm_possible(e, *arm, scrutinee, has_struct_pattern)) {
       continue;
@@ -105,12 +122,23 @@ void BorrowChecker::branch_match(const Stmt& st, State state,
     for (size_t i = 0; i < arm->symbols.size(); ++i) {
       if (arm->symbols[i] >= 0) {
         auto payload = match_payload(e, *arm, i, scrutinee, branch);
+        if (borrow_aborted()) {
+          --scope;
+          return;
+        }
         store(branch, arm->symbols[i], arm->types[i], std::move(payload), scope,
               arm->span);
+        if (borrow_aborted()) {
+          --scope;
+          return;
+        }
       }
     }
     --scope;
     prune(branch, liveness->arm(arm.get()));
+    if (borrow_aborted()) {
+      return;
+    }
     outs[index] = std::move(branch);
   }
 }
@@ -456,8 +484,7 @@ std::vector<std::optional<State>> BorrowChecker::oracle_pass(
       stale_masked() = masked;
     }
   };
-  // Stop-only boundary: source.fail() / recover() still throw Stop until Wave R6.
-  try {
+  {
     // sp6h: its memo fills (set unions / differences) are taken back with its
     // units.
     const borrow_undo::MemoUndoScope undo;
@@ -470,17 +497,14 @@ std::vector<std::optional<State>> BorrowChecker::oracle_pass(
       borrow_abort() = BorrowAbort::none;
       entries.clear();
       missed = true;
-    }
-  } catch (const Stop&) {
-    entries.clear();
-    if (borrow_abort() == BorrowAbort::addressed_miss) {
+    } else if (borrow_abort() == BorrowAbort::stopped) {
+      entries.clear();
+      if (source.diagnostics.size() > diagnostics &&
+          source.diagnostics.back().code == "E9000") {
+        // Internal error propagates with recorded diagnostics intact.
+        return entries;
+      }
       borrow_abort() = BorrowAbort::none;
-      missed = true;
-    } else if (borrow_abort() == BorrowAbort::work_budget) {
-      borrow_abort() = BorrowAbort::none;
-    } else if (source.diagnostics.size() > diagnostics &&
-               source.diagnostics.back().code == "E9000") {
-      throw;
     }
   }
   if (!missed) {
@@ -511,10 +535,11 @@ std::vector<std::optional<State>> BorrowChecker::oracle_pass(
   place_index = std::move(index);
   returned_origins = std::move(origins);
   if (exit_memo.size() != memo_size || exit_memo_ids != memo_ids) {
-    source.fail(
-        "E9000",
+    fail_borrow(
+        source, "E9000",
         "internal error: the dense oracle pass wrote the exit memo",
         function.span);
+    return entries;
   }
   oracle_loans =
       std::min(oracle_loans, loan_mark);  // a later forward() keeps the marks
@@ -528,8 +553,8 @@ void BorrowChecker::oracle_verify(
     const std::vector<std::optional<State>>& oracle) {
   MeterPause pause;
   auto fail = [&](uint32_t at, int id) {
-    source.fail(
-        "E9000",
+    fail_borrow(
+        source, "E9000",
         "internal error: sparse engine differs from the dense oracle "
         "at block " +
             std::to_string(at) + " for symbol " + std::to_string(id),
@@ -550,10 +575,14 @@ void BorrowChecker::oracle_verify(
            x.references.frozen() == y.references.frozen() && a.type == b.type;
   };
   for (uint32_t at = 0; at < graph.blocks.size() && at < oracle.size(); ++at) {
+    if (borrow_aborted()) {
+      return;
+    }
     const bool mine = entry[at] && entry[at]->reachable();
     const bool theirs = oracle[at] && oracle[at]->reachable();
     if (mine != theirs) {
       fail(at, -1);
+      return;
     }
     if (!mine) {
       continue;
@@ -570,7 +599,7 @@ void BorrowChecker::oracle_verify(
     }
     auto compare = [&](const State& a, const State& b) {
       a.for_each_local([&](int id, const Local& local) {
-        if (!liveness->live(id, point)) {
+        if (borrow_aborted() || !liveness->live(id, point)) {
           return;
         }
         const Local* other = b.local(id);
@@ -581,6 +610,9 @@ void BorrowChecker::oracle_verify(
       });
     };
     compare(*entry[at], *oracle[at]);
+    if (borrow_aborted()) {
+      return;
+    }
     compare(*oracle[at], *entry[at]);
   }
 }
@@ -648,15 +680,27 @@ void BorrowChecker::analyse() {
     }
     const auto& parameter = function.parameters[index];
     generic_results.storage(parameter.type);
+    if (borrow_aborted()) {
+      return;
+    }
     parameter_roots[Root::parameter(parameter.symbol)] = index;
     auto value = unknown(parameter.type);
+    if (borrow_aborted()) {
+      return;
+    }
     if (cancellation) {
       check_rollback(parameter.type, value.results, parameter.span, before_poll,
                      parameter.symbol);
+      if (borrow_aborted()) {
+        return;
+      }
     }
     if (parameter.type.contains_borrow()) {
       std::vector<std::pair<Projection, Type::Form>> paths;
       borrow_paths(parameter.type, {}, paths);
+      if (borrow_aborted()) {
+        return;
+      }
       // R4b b6: a ref struct's borrowed fields name distinct referents (the
       // caller made them non-conflicting), so each loan roots at its own field
       // path.
@@ -665,9 +709,15 @@ void BorrowChecker::analyse() {
         Path path{Root::parameter(parameter.symbol),
                   fields ? at : Projection{}};
         int id = next_loan(parameter.span);
+        if (borrow_aborted()) {
+          return;
+        }
         add_loan(
             {std::move(path), kind == Type::MutableReference, parameter.span},
             true);
+        if (borrow_aborted()) {
+          return;
+        }
         value_loan_parameter[id] = index;
         value.references.add({id, {id}, std::move(at)});
       }
@@ -678,9 +728,15 @@ void BorrowChecker::analyse() {
       // referents reached through the parameter's loan (their parent), so
       // reading `self.p` yields them and the outer loan never conflicts with
       // them.
+      if (value.references.empty()) {
+        return;
+      }
       const int outer = value.references.def().begin()->loan;
       std::vector<std::pair<Projection, Type::Form>> inner;
       borrow_paths(*parameter.type.element, {}, inner);
+      if (borrow_aborted()) {
+        return;
+      }
       auto& carried = carried_parameters[parameter.symbol];
       const auto child = [&](int parent, int id) {
         if (child_edges
@@ -697,26 +753,44 @@ void BorrowChecker::analyse() {
         const bool exclusive = kind == Type::MutableReference &&
                                parameter.type.form == Type::MutableReference;
         int id = next_loan(parameter.span);
+        if (borrow_aborted()) {
+          return;
+        }
         add_loan({{Root::parameter(parameter.symbol), fields},
                   exclusive,
                   parameter.span},
                  true);
+        if (borrow_aborted()) {
+          return;
+        }
         child(outer, id);
         // DF.3b slice 5 (D767): a reference field whose referent carries loans
         // (`f: &F` / `f: &mut F` in a closure env) gets a second carried level.
         const Type& held = reference_type(*parameter.type.element, at);
+        if (borrow_aborted()) {
+          return;
+        }
         if (held.reference() && held.element->contains_borrow()) {
           std::vector<std::pair<Projection, Type::Form>> nested;
           borrow_paths(*held.element, {}, nested);
+          if (borrow_aborted()) {
+            return;
+          }
           for (auto& [below, form] : nested) {
             Projection deeper = fields;
             deeper.push_back(carried_loans);
             deeper.insert(deeper.end(), below.begin(), below.end());
             int inner_id = next_loan(parameter.span);
+            if (borrow_aborted()) {
+              return;
+            }
             add_loan({{Root::parameter(parameter.symbol), std::move(deeper)},
                       exclusive && form == Type::MutableReference,
                       parameter.span},
                      true);
+            if (borrow_aborted()) {
+              return;
+            }
             child(id, inner_id);
             carried_nested[parameter.symbol].push_back(
                 {at, {inner_id, {inner_id, id, outer}, std::move(below)}});
@@ -727,6 +801,9 @@ void BorrowChecker::analyse() {
     }
     store(state, parameter.symbol, parameter.type, std::move(value), scope,
           parameter.span);
+    if (borrow_aborted()) {
+      return;
+    }
     if (index == 0 && function.linear_consumer) {
       // DF.4a (D-DF2): a consumer ends `self` (its success exits drop it
       // normally); obligations its fields hold stay.

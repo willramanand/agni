@@ -108,7 +108,7 @@ void BorrowChecker::suggest_argument_move(const Expr& e, const State& state,
   if (can_suggest) {
     facts.reviews.push_back(move_edit(e));
   }
-  source.fail(std::move(diagnostic));
+  fail_borrow(source, std::move(diagnostic));
 }
 
 bool BorrowChecker::isolated_move(const Expr& e, const Expr& root,
@@ -196,7 +196,8 @@ void BorrowChecker::reject_discard(const Expr& e, const Local& local,
                             "` only if its lifetime should end here.");
       facts.reviews.push_back(move_edit(e));
     }
-    source.fail(std::move(diagnostic));
+    fail_borrow(source, std::move(diagnostic));
+    return;
   }
 }
 
@@ -211,10 +212,16 @@ Value BorrowChecker::evaluate_borrow(const Expr& e, State& state) {
     // so `&(*self.ptr).f` (the receiver of `(*self.ptr).f.m()`) does not
     // read `self` after its last use.
     const auto pointer_places = places(*pointer, state);
+    if (borrow_aborted()) {
+      return value;
+    }
     for (const Expr* at = e.args[0].get(); at->kind != Expr::Dereference;
          at = at->args[0].get()) {
       if (at->kind == Expr::Index) {
         expression(*at->args[1], state);
+        if (borrow_aborted()) {
+          return value;
+        }
       }
     }
     if (state.reachable()) {
@@ -238,6 +245,10 @@ Value BorrowChecker::evaluate_borrow(const Expr& e, State& state) {
   }
   deref_carried.clear();
   auto paths = places(*e.args[0], state);
+  if (borrow_aborted()) {
+    deref_carried.clear();
+    return value;
+  }
   value = borrow_places(e, e.args[0]->type, paths, mut, state);
   deref_carried.clear();
   return value;
@@ -251,8 +262,14 @@ Value BorrowChecker::evaluate_move(const Expr& e, State& state) {
   consume_next = projected;
   auto value = expression(operand, state, true);
   consume_next = false;
+  if (borrow_aborted()) {
+    return value;
+  }
   if (generic_results.tracks(e.type) && !projected) {
     consume(places(operand, state), state);
+    if (borrow_aborted()) {
+      return value;
+    }
   }
   if (!e.type.copyable()) {
     if (e.args[0]->kind == Expr::Member) {
@@ -261,22 +278,24 @@ Value BorrowChecker::evaluate_move(const Expr& e, State& state) {
     }
     if (e.args[0]->kind == Expr::Index) {
       // DF.1a (D-DF8): an element is borrowed or replaced, never moved out.
-      source.fail(
-          "E0206",
+      fail_borrow(
+          source, "E0206",
           "cannot move out of an array or view element; borrow it "
           "(`&a[i]`) or take it with `memory::replace(&mut a[i], v)` "
           "(`view.swap(i, j)` exchanges two elements)",
           e.span);
+      return value;
     }
     if (e.args[0]->kind == Expr::Name && !e.args[0]->link_name.empty()) {
-      source.fail("E0205",
-                  "a static is never moved out; borrow it with `&`",
-                  e.span);
+      fail_borrow(source, "E0205",
+                  "a static is never moved out; borrow it with `&`", e.span);
+      return value;
     }
     if (e.args[0]->kind != Expr::Name) {
-      source.fail("E0901",
+      fail_borrow(source, "E0901",
                   "partial moves of noncopyable places are not implemented",
                   e.span);
+      return value;
     }
     int id = e.args[0]->symbol;
     // DF.3b slice 6: a move conflicts with every live loan on the place,
@@ -284,7 +303,16 @@ Value BorrowChecker::evaluate_move(const Expr& e, State& state) {
     // move a borrowed `T` (T may be a drop type) and a ref struct carry
     // `&mut` loans past the move.
     for (const auto& place : places(*e.args[0], state)) {
+      if (borrow_aborted()) {
+        return value;
+      }
       access(place, true, state, e.span);
+      if (borrow_aborted()) {
+        return value;
+      }
+    }
+    if (borrow_aborted()) {
+      return value;
     }
     state.local_mut(id).status = Local::Moved;
     state.local_mut(id).move_site = {e.span, e.inferred_capture};
@@ -300,15 +328,19 @@ Value BorrowChecker::evaluate_place(const Expr& e, State& state,
                                     bool inspect) {
   if (e.kind == Expr::Index) {
     if (!inspect && !e.type.copyable()) {
-      source.fail(
-          "E0205",
+      fail_borrow(
+          source, "E0205",
           "a noncopyable array or view element cannot be copied out; borrow "
           "it (`&a[i]`) or take it with `memory::replace(&mut a[i], v)`",
           e.span);
+      return unknown(e.type);
     }
     if (!e.type.contains_borrow()) {
       for (const auto& place : places(e, state)) {
         access(place, false, state, e.span);
+        if (borrow_aborted()) {
+          return unknown(e.type);
+        }
       }
       return unknown(e.type);
     }
@@ -316,8 +348,14 @@ Value BorrowChecker::evaluate_place(const Expr& e, State& state,
       // PF1.b (D1036): an element of an array value holds all of the array's
       // loans.
       auto base = expression(*e.args[0], state);
+      if (borrow_aborted()) {
+        return unknown(e.type);
+      }
       if (state.reachable()) {
         expression(*e.args[1], state);
+        if (borrow_aborted()) {
+          return unknown(e.type);
+        }
       }
       return projection(base, {}, e.type);
     }
@@ -328,8 +366,11 @@ Value BorrowChecker::evaluate_place(const Expr& e, State& state,
         "borrow "
         "(`&x.field`), or struct destructuring";
     suggest_argument_move(e, state, message);
+    if (borrow_aborted()) {
+      return unknown(e.type);
+    }
     if (!e.is_place) {
-      diagnostic_rules::fail(
+      fail_borrow_rule(
           source, diagnostic_rules::temporary_field, e.span, message,
           "consume-field",
           "The checker needs a named owner to track the move. Bind the "
@@ -337,8 +378,10 @@ Value BorrowChecker::evaluate_place(const Expr& e, State& state,
           {},
           {{"expression", e.args[0]->span,
             "this field has no stable owner"}});
+      return unknown(e.type);
     }
-    source.fail("E0205", message, e.span);
+    fail_borrow(source, "E0205", message, e.span);
+    return unknown(e.type);
   }
   if (e.is_place) {
     // Consumed (a copy, or the operand of `move`): its obligations go with
@@ -347,6 +390,9 @@ Value BorrowChecker::evaluate_place(const Expr& e, State& state,
     const bool take = std::exchange(consume_next, false) || !inspect;
     deref_carried.clear();
     const auto accessed = places(e, state);
+    if (borrow_aborted()) {
+      return unknown(e.type);
+    }
     if (take && e.type.contains_obligation() && accessed.size() > 1) {
       // Which referent the copy came from is unknown, so no obligation can
       // be cleared: the same rule as `discharge` (D148).
@@ -356,6 +402,7 @@ Value BorrowChecker::evaluate_place(const Expr& e, State& state,
             !project_results(local->pending_results, place.path.fields)
                  .empty()) {
           lost_result(e.span, "read-result");
+          return unknown(e.type);
         }
       }
     }
@@ -367,9 +414,15 @@ Value BorrowChecker::evaluate_place(const Expr& e, State& state,
         holder.held_limit = reborrow_holders->held_limit;
         access(holder, true, state, reborrow_holders->span,
                reborrow_holders->site);
+        if (borrow_aborted()) {
+          return unknown(e.type);
+        }
         reborrow_holders->places.push_back(std::move(holder));
       } else {
         access(place, false, state, e.span);
+        if (borrow_aborted()) {
+          return unknown(e.type);
+        }
       }
       if (generic_results.tracks(e.type) || e.type.contains_borrow()) {
         // A copy out of a reference parameter's referent starts fresh
@@ -388,6 +441,9 @@ Value BorrowChecker::evaluate_place(const Expr& e, State& state,
           if (static_text_root(place.path.root)) {
             std::vector<std::pair<Projection, Type::Form>> paths;
             borrow_paths(e.type, {}, paths);
+            if (borrow_aborted()) {
+              return unknown(e.type);
+            }
             const Access text{
                 {global_root(static_text_name), {}}, {}, false, true};
             std::vector<Reference> static_refs;
@@ -396,6 +452,9 @@ Value BorrowChecker::evaluate_place(const Expr& e, State& state,
                 continue;
               }
               auto r = borrow(e, text, false, state);
+              if (borrow_aborted()) {
+                return unknown(e.type);
+              }
               r.at = at;
               static_refs.push_back(std::move(r));
             }
@@ -407,7 +466,7 @@ Value BorrowChecker::evaluate_place(const Expr& e, State& state,
         if (e.type.contains_borrow() && !carried &&
             (!local ||
              obligation_prefix(place.path.fields) != place.path.fields)) {
-          diagnostic_rules::fail(
+          fail_borrow_rule(
               source, diagnostic_rules::indirect_field, e.span,
               "a borrowed field read through a reference is not supported "
               "yet",
@@ -417,6 +476,7 @@ Value BorrowChecker::evaluate_place(const Expr& e, State& state,
               {},
               {{"expression", e.span,
                 "this read needs the field's inner loans"}});
+          return unknown(e.type);
         }
         auto projected =
             local && obligation_prefix(place.path.fields) ==
@@ -440,17 +500,24 @@ Value BorrowChecker::evaluate_place(const Expr& e, State& state,
     }
   } else {
     auto base = expression(*e.args[0], state);
+    if (borrow_aborted()) {
+      return unknown(e.type);
+    }
     if (e.kind != Expr::Member) {
       return unknown(e.type);
     }
     const Projection prefix{e.field_indices[0]};
     expand_toward(base.results, prefix, false);
+    if (borrow_aborted()) {
+      return unknown(e.type);
+    }
     for (const auto& path : base.results) {
       if (!within(path, prefix) && result_position(e.args[0]->type, path)) {
-        source.fail("E0301",
+        fail_borrow(source, "E0301",
                     "field selection would discard an unhandled result in "
                     "another field",
                     e.span);
+        return unknown(e.type);
       }
     }
     for (const auto& path : base.results) {
@@ -459,12 +526,13 @@ Value BorrowChecker::evaluate_place(const Expr& e, State& state,
             "field selection would drop a linear value in another "
             "field or the value itself";
         what += LinearConsumeHint(program, e.args[0]->type);
-        diagnostic_rules::fail(
+        fail_borrow_rule(
             source, diagnostic_rules::linear_projection, e.span,
             std::move(what), "select-field",
             "Bind the aggregate and consume all its linear values.", {},
             {{"expression", e.args[0]->span,
               "this aggregate contains a linear value"}});
+        return unknown(e.type);
       }
     }
     return projection(base, prefix, e.type);

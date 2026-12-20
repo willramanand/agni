@@ -654,19 +654,19 @@ class BorrowChecker {
   bool drop_use_note = false;
   int next_loan(Span span) const {
     if (loans.size() >= static_cast<size_t>(INT32_MAX)) {
-      source.fail("E0002",
+      fail_borrow(source, "E0002",
                   "a function exceeds 2^31 - 1 loans (32-bit loan ids)", span);
+      return 0;
     }
     return static_cast<int>(loans.size());
   }
   // A join keeps a representative move site. Do not claim it ran on every path.
-  [[noreturn]] void path_move(Span span, Span moved, const std::string& message,
-                              bool field, bool overwrite = false) const;
+  void path_move(Span span, Span moved, const std::string& message, bool field,
+                 bool overwrite = false) const;
   // E0201 / E0203 on a moved whole local, with a "moved here" note at its move
   // (R3d.5).
-  [[noreturn]] void fail_local_moved(const Local& local,
-                                     const std::string& message,
-                                     Span span) const;
+  void fail_local_moved(const Local& local, const std::string& message,
+                        Span span) const;
   void require_ready(const Local& local, Span span);
   // One unit per reference kept (sp3: a value can carry a reference per loan in
   // a chain). D165 (sp6e4): the sparse engine keeps one Held per value carrying
@@ -803,6 +803,9 @@ class BorrowChecker {
       place.path.fields.push_back(carried_use_origin);
       add_parent(place, reference.loan);
       access(place, write && referent_mut(loan), state, span);
+      if (borrow_aborted()) {
+        return;
+      }
     }
   }
   // HX1.2 (D1000): the destructor gets the value by `&mut`, so dropping it is
@@ -820,25 +823,24 @@ class BorrowChecker {
   }
   void drop_carried(const LoanSet& carried, const State& state,
                     std::optional<Span> span);
-  [[noreturn]] void lost_result(Span span, const char* operation) const {
-    diagnostic_rules::fail(
+  void lost_result(Span span, const char* operation) const {
+    fail_borrow_rule(
         source, diagnostic_rules::result_owner, span, unidentified_referent,
         operation, "Handle each result before joining the branches.", {},
         {{"expression", span,
           "the checker cannot identify one result owner here"}});
   }
-  [[noreturn]] void lost_carried(
-      Span span, const char* message, const char* operation,
-      std::optional<Span> loan = std::nullopt) const {
-    diagnostic_rules::fail(
+  void lost_carried(Span span, const char* message, const char* operation,
+                    std::optional<Span> loan = std::nullopt) const {
+    fail_borrow_rule(
         source, diagnostic_rules::carried_origin, span, message, operation,
         "Bind the borrowed value to a local before using it.", {},
         {{loan ? "loan" : "expression", loan.value_or(span),
           loan ? "reference taken here" : "the inner loans are unknown here"}});
   }
   std::string diagnostic_place(const Expr* named, Span span) const;
-  [[noreturn]] void lost_loop_origin(Span span, Span loan, bool returned,
-                                     const Expr* site = nullptr) const;
+  void lost_loop_origin(Span span, Span loan, bool returned,
+                        const Expr* site = nullptr) const;
   void access_explicit(const Access& place, bool write, const State& state,
                        Span span, const Expr* site, const Expr* destination);
   // Only on the error path. Match the loan created for the receiver itself, not
@@ -857,9 +859,8 @@ class BorrowChecker {
   // reference with several targets). The note points at the loan. E0902 stays
   // for lost alias identity: a conflict with the site's own loop-carried loan
   // (access `site`) and the provenance sites.
-  [[noreturn]] void conflict(const State& state, int id, bool certain,
-                             bool write, Span span, const Expr* site,
-                             const Expr* destination);
+  void conflict(const State& state, int id, bool certain, bool write, Span span,
+                const Expr* site, const Expr* destination);
   // R5c.1 slice 3 (X2): a loan taken by `xs.iter()` / `xs.iter_mut()` (the
   // receiver's span, or the call's) names the live iterator and the way out.
   [[nodiscard]] std::optional<std::string> iterator_note(Span span) const;
@@ -961,9 +962,15 @@ class BorrowChecker {
   std::vector<Access> places(const Expr& e, State& state,
                              bool overwrite = false) {
     auto result = place_paths(e, state, overwrite);
+    if (borrow_aborted()) {
+      return {};
+    }
     if (state.reachable()) {
       for (const auto& place : result) {
         check_moved(place.path, state, overwrite, e.span);
+        if (borrow_aborted()) {
+          return {};
+        }
       }
     }
     // D769: a place through rr (`*rr.a = v`) also reads r; after the operand
@@ -978,12 +985,11 @@ class BorrowChecker {
   // stays E0201 / E0203.
   void check_moved(const Path& path, const State& state, bool overwrite,
                    Span span) const;
-  [[noreturn]] void fail_moved(const std::string& code,
-                               const std::string& message, Span span,
-                               Span moved) const {
+  void fail_moved(const std::string& code, const std::string& message,
+                  Span span, Span moved) const {
     Diagnostic diagnostic{code, message, span, source.locate(span)};
     diagnostic.related.push_back({source.locate(moved), "field moved here"});
-    source.fail(std::move(diagnostic));
+    fail_borrow(source, std::move(diagnostic));
   }
   // `a.b` for a field path below a value of `type` (struct fields only).
   std::string field_name(const Type& type, const Projection& path) const;
@@ -1005,6 +1011,9 @@ class BorrowChecker {
   Value subslice(const Expr& e, State& state);
   Value match_scrutinee(const Expr& e, State& state) {
     generic_results.match(e);
+    if (borrow_aborted()) {
+      return {};
+    }
     return scrutinee_value(*e.args[0], state);
   }
   // A `match` / `if let` scrutinee. A `&mut` variable is reborrowed, not moved,
@@ -1137,6 +1146,9 @@ class BorrowChecker {
       value.results.clear();
     }
     store(state, id, type, std::move(value), level, span);
+    if (borrow_aborted()) {
+      return;
+    }
     if (fresh && state.reachable()) {
       state.local_mut(id).task_executor = Local::idle;
     }

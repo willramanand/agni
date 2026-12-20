@@ -42,11 +42,12 @@ void BorrowChecker::add_loan(Loan loan, bool signature) {
       (root.is_local() || root.is_parameter()) && liveness &&
       !liveness->addressed(root.symbol())) {
     if (close_check()) {
-      source.fail(
-          "E9000",
+      fail_borrow(
+          source, "E9000",
           "internal error: loan root outside the addressed set (A) in '" +
               function.name + "'",
           loan.span);
+      return;
     }
     borrow_abort() = BorrowAbort::addressed_miss;
     return;
@@ -120,11 +121,12 @@ void BorrowChecker::access(const Access& place, bool write, const State& state,
       MeterPause pause;
       const IdSet c_side = active_c(place, write, state);
       if (h_query() != hit) {
-        source.fail(
-            "E9000",
+        fail_borrow(
+            source, "E9000",
             "internal error: the dovetail answer differs from the H query "
             "(access)",
             span);
+        return;
       }
       IdSet expected;
       for (const int id : active(state, place.ignore_local, place.held_limit)
@@ -133,12 +135,16 @@ void BorrowChecker::access(const Access& place, bool write, const State& state,
           expected.insert(id);
         }
       }
+      if (borrow_aborted()) {
+        return;
+      }
       if (c_side != expected || c_side.empty() == hit) {
-        source.fail(
-            "E9000",
+        fail_borrow(
+            source, "E9000",
             "internal error: the C query differs from the explicit conflicting "
             "loans",
             span);
+        return;
       }
     }
     if (!hit) {
@@ -148,10 +154,11 @@ void BorrowChecker::access(const Access& place, bool write, const State& state,
     if (borrow_aborted()) {
       return;
     }
-    source.fail(
-        "E9000",
+    fail_borrow(
+        source, "E9000",
         "internal error: the replay of an access conflict raised nothing",
         span);
+    return;
   }
   access_explicit(place, write, state, span, site, destination);
 }
@@ -189,9 +196,8 @@ std::string BorrowChecker::diagnostic_place(const Expr* named,
   return {};
 }
 
-[[noreturn]] void BorrowChecker::lost_loop_origin(Span span, Span loan,
-                                                  bool returned,
-                                                  const Expr* site) const {
+void BorrowChecker::lost_loop_origin(Span span, Span loan, bool returned,
+                                     const Expr* site) const {
   auto diagnostic = diagnostic_rules::error(
       source,
       returned ? diagnostic_rules::returned_origin
@@ -208,7 +214,7 @@ std::string BorrowChecker::diagnostic_place(const Expr* named,
   diagnostic.facts->origin.push_back(
       {"loan", source.locate(loan),
        "this borrow site can run in more than one iteration"});
-  source.fail(std::move(diagnostic));
+  fail_borrow(source, std::move(diagnostic));
 }
 
 void BorrowChecker::access_explicit(const Access& place, bool write,
@@ -238,9 +244,11 @@ void BorrowChecker::access_explicit(const Access& place, bool write,
                     [&](const auto& entry) { return entry.second == id; })) {
       lost_loop_origin(span, loans.at(static_cast<size_t>(id)).span, false,
                        site);
+      return;
     }
     conflict(state, id, certain && place.certain, write, span, site,
              destination);
+    return;
   }
 }
 
@@ -327,10 +335,9 @@ void BorrowChecker::receiver_contract(Diagnostic& diagnostic,
   }
 }
 
-[[noreturn]] void BorrowChecker::conflict(const State& state, int id,
-                                          bool certain, bool write, Span span,
-                                          const Expr* site,
-                                          const Expr* destination) {
+void BorrowChecker::conflict(const State& state, int id, bool certain,
+                             bool write, Span span, const Expr* site,
+                             const Expr* destination) {
   const auto& loan = loans.at(static_cast<size_t>(id));
   const auto [line, column] = source.position(loan.span.start);
   const std::string kind = loan.mut ? "exclusive" : "shared";
@@ -470,7 +477,7 @@ void BorrowChecker::receiver_contract(Diagnostic& diagnostic,
       }
     }
   }
-  source.fail(std::move(diagnostic));
+  fail_borrow(source, std::move(diagnostic));
 }
 
 [[nodiscard]] std::optional<std::string> BorrowChecker::iterator_note(
@@ -521,17 +528,21 @@ Reference BorrowChecker::borrow(const Expr& point, const Access& place,
     return {0, {}};
   }
   if (mut && !place.mut) {
-    diagnostic_rules::fail(
+    fail_borrow_rule(
         source, diagnostic_rules::shared_source, point.span,
         "exclusive access cannot be obtained from a shared loan",
         "exclusive-access", "Take a shared reference for a read-only access.",
         diagnostic_place(&point, point.span),
         {{"expression", point.span, "this access needs an exclusive loan"}});
+    return {0, {}};
   }
   auto& by_path = identities[&point];
   auto key = std::pair{place.path, mut};
   auto found = by_path.find(key);
   int id = found == by_path.end() ? next_loan(point.span) : found->second;
+  if (borrow_aborted()) {
+    return {0, {}};
+  }
   if (place.permits.contains(id)) {
     // A plain shared &*r at this same site and path only reads. Reusing its
     // shared id adds no permission (it is already in r's permits). Keep the
@@ -544,6 +555,7 @@ Reference BorrowChecker::borrow(const Expr& point, const Access& place,
         !point.args[0]->type.contains_borrow();
     if (!shared_reborrow) {
       lost_loop_origin(point.span, point.span, false, &point);
+      return {0, {}};
     }
   }
   if (check) {
@@ -626,11 +638,12 @@ void BorrowChecker::check_permits_closure(const Reference& reference) {
       }
     }
     if (!found) {
-      source.fail(
-          "E9000",
+      fail_borrow(
+          source, "E9000",
           "internal error: a reference permits a loan that is not "
           "its own or an ancestor of it (I7 permits)",
           function.span);
+      return;
     }
   }
 }

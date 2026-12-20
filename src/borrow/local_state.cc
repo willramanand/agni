@@ -63,6 +63,7 @@ void BorrowChecker::discharge(const Value& scrutinee, State& state, Span span) {
     if (scrutinee_refs.size() != 1 ||
         obligation_prefix(path.fields) != path.fields) {
       lost_result(span, "match-result");
+      return;
     }
     auto& pending = local_at(state, path)->pending_results;
     expand_toward(pending, path.fields, true);
@@ -193,9 +194,8 @@ std::optional<size_t> BorrowChecker::whole_parameter(const Path& path,
   return {};
 }
 
-[[noreturn]] void BorrowChecker::path_move(Span span, Span moved,
-                                           const std::string& message,
-                                           bool field, bool overwrite) const {
+void BorrowChecker::path_move(Span span, Span moved, const std::string& message,
+                              bool field, bool overwrite) const {
   auto diagnostic = diagnostic_rules::error(
       source,
       field ? diagnostic_rules::path_field_move : diagnostic_rules::path_move,
@@ -224,14 +224,15 @@ std::optional<size_t> BorrowChecker::whole_parameter(const Path& path,
         source.locate(moved), field ? "field moved here" : "moved here");
     diagnostic.facts->origin.push_back({"move", at, note});
   }
-  source.fail(std::move(diagnostic));
+  fail_borrow(source, std::move(diagnostic));
 }
 
-[[noreturn]] void BorrowChecker::fail_local_moved(const Local& local,
-                                                  const std::string& message,
-                                                  Span span) const {
+void BorrowChecker::fail_local_moved(const Local& local,
+                                     const std::string& message,
+                                     Span span) const {
   if (local.status != Local::Moved) {
     path_move(span, local.move_site.span, message, false);
+    return;
   }
   Diagnostic diagnostic{"E0201", message, span, source.locate(span)};
   if (local.move_site.span.end > 0) {
@@ -240,7 +241,7 @@ std::optional<size_t> BorrowChecker::whole_parameter(const Path& path,
                                       ? "moved here (inferred move capture)"
                                       : "moved here"});
   }
-  source.fail(std::move(diagnostic));
+  fail_borrow(source, std::move(diagnostic));
 }
 
 void BorrowChecker::require_ready(const Local& local, Span span) {
@@ -248,6 +249,7 @@ void BorrowChecker::require_ready(const Local& local, Span span) {
     fail_local_moved(
         local, "noncopyable value was moved on an incoming control-flow path",
         span);
+    return;
   }
   const Type* type = &local.type;
   while (type->form == Type::Optional) {
@@ -255,7 +257,7 @@ void BorrowChecker::require_ready(const Local& local, Span span) {
   }
   if (type->reference() && local.value.terminal &&
       local.value.references.empty()) {
-    diagnostic_rules::fail(
+    fail_borrow_rule(
         source, diagnostic_rules::reference_liveness, span,
         "reference liveness could not be established", "use-reference",
         "Borrow the source again at the point of use.",

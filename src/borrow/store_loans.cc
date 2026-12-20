@@ -154,21 +154,23 @@ void BorrowChecker::same_loan_store(const Expr& place,
       "exclusive view out "
       "first)";
   if (indexed) {
-    diagnostic_rules::fail(
+    fail_borrow_rule(
         source, diagnostic_rules::borrow_indexed_store, span, rule,
         "store-through-reference",
         "Update the owning collection directly instead of retaining a "
         "new borrow through an index.");
+    return;
   }
   const LoanSet stored = value.references.check();
   for (const auto& target : targets) {
     // The reference the place was reached through: the permit whose loan path
     // the target extends by exactly `extra`.
     if (target.path.fields.size() < extra.size()) {
-      diagnostic_rules::fail(source, diagnostic_rules::borrow_same_loan_store,
-                             span, rule, "store-through-reference",
-                             "Keep the original borrow in this field or update "
-                             "the owner directly.");
+      fail_borrow_rule(source, diagnostic_rules::borrow_same_loan_store, span,
+                       rule, "store-through-reference",
+                       "Keep the original borrow in this field or update "
+                       "the owner directly.");
+      return;
     }
     const Projection base(
         target.path.fields.begin(),
@@ -208,18 +210,20 @@ void BorrowChecker::same_loan_store(const Expr& place,
     }
     if (!carried) {
       if (destination_loan) {
-        diagnostic_rules::fail(
+        fail_borrow_rule(
             source, diagnostic_rules::borrow_same_loan_store, span, rule,
             "store-through-reference",
             "Keep the original borrow in this field or update the owner "
             "directly.",
             {},
             {{"loan", *destination_loan, "the destination is borrowed here"}});
+        return;
       }
-      diagnostic_rules::fail(source, diagnostic_rules::borrow_same_loan_store,
-                             span, rule, "store-through-reference",
-                             "Keep the original borrow in this field or update "
-                             "the owner directly.");
+      fail_borrow_rule(source, diagnostic_rules::borrow_same_loan_store, span,
+                       rule, "store-through-reference",
+                       "Keep the original borrow in this field or update "
+                       "the owner directly.");
+      return;
     }
     for (const auto& reference : stored) {
       const bool held =
@@ -231,7 +235,7 @@ void BorrowChecker::same_loan_store(const Expr& place,
                                 returned_below(reference.loan, inner.loan));
                       });
       if (!held) {
-        diagnostic_rules::fail(
+        fail_borrow_rule(
             source, diagnostic_rules::borrow_same_loan_store, span, rule,
             "store-through-reference",
             "Keep the original borrow in this field or update the owner "
@@ -239,6 +243,7 @@ void BorrowChecker::same_loan_store(const Expr& place,
             {},
             {{"loan", loans.at(static_cast<size_t>(reference.loan)).span,
               "the borrowed value originates here"}});
+        return;
       }
     }
   }
@@ -266,12 +271,13 @@ void BorrowChecker::same_loan_call_store(const Expr& e, const Reference& target,
     carried = carried_references(state, loan.path, {}, referent);
   }
   if (!carried) {
-    diagnostic_rules::fail(
+    fail_borrow_rule(
         source, diagnostic_rules::borrow_same_loan_call, e.span, rule,
         "pass-destination",
         "Pass a mutable reference to a whole local when the call needs "
         "to store a new borrow.",
         {}, {{"loan", loan.span, "the destination is borrowed here"}});
+    return;
   }
   for (const auto& reference : stored) {
     const bool held = std::any_of(
@@ -281,7 +287,7 @@ void BorrowChecker::same_loan_call_store(const Expr& e, const Reference& target,
                   returned_below(reference.loan, inner.loan));
         });
     if (!held) {
-      diagnostic_rules::fail(
+      fail_borrow_rule(
           source, diagnostic_rules::borrow_same_loan_call, span, rule,
           "pass-destination",
           "Pass a mutable reference to a whole local when the call "
@@ -289,6 +295,7 @@ void BorrowChecker::same_loan_call_store(const Expr& e, const Reference& target,
           {},
           {{"loan", loans.at(static_cast<size_t>(reference.loan)).span,
             "the borrowed value originates here"}});
+      return;
     }
   }
 }
@@ -336,6 +343,7 @@ LoanSet BorrowChecker::store_source_loans(const Expr& arg, StoreInto::Kind kind,
           arg.span,
           "the loans this argument's referent carries could not be identified",
           "pass-argument", loan.span);
+      return result;
     }
     for (const auto& inner : *carried) {
       result.insert(inner);
@@ -397,6 +405,9 @@ void BorrowChecker::whole_store_call(const Expr& e, const StoreInto& entry,
   } else {
     std::vector<std::pair<Projection, Type::Form>> leaves;
     borrow_paths(referent, {}, leaves);
+    if (borrow_aborted()) {
+      return;
+    }
     for (const auto& [at, kind] : leaves) {
       for (auto reference : loans_in) {
         reference.at = at;
@@ -428,6 +439,9 @@ void BorrowChecker::whole_store_call(const Expr& e, const StoreInto& entry,
     }
     if (parameter && !entry.opaque) {
       same_loan_call_store(e, target, referent, rest, span, state);
+      if (borrow_aborted()) {
+        return;
+      }
       continue;
     }
     if (parameter) {
@@ -445,7 +459,7 @@ void BorrowChecker::whole_store_call(const Expr& e, const StoreInto& entry,
         continue;
       }
     }
-    diagnostic_rules::fail(
+    fail_borrow_rule(
         source, diagnostic_rules::borrow_indirect_store, span,
         entry.opaque
             ? "`ArenaList.push` of a borrowed value needs the list itself as a "
@@ -459,6 +473,7 @@ void BorrowChecker::whole_store_call(const Expr& e, const StoreInto& entry,
               "whose signature may store the same by-value `<ref T>` parameter",
         "pass-destination",
         "Pass a whole local as the destination of the store.");
+    return;
   }
 }
 
@@ -477,7 +492,7 @@ LoanSet BorrowChecker::store_call(const Expr& e,
       const auto& from = stored[source_entry.index];
       if (source_entry.kind == StoreInto::Other && !from.empty() &&
           region_checks) {
-        diagnostic_rules::fail(
+        fail_borrow_rule(
             source, diagnostic_rules::borrow_store_argument,
             e.args[source_entry.index]->span,
             "this call may store a borrow from an argument whose type only "
@@ -486,6 +501,7 @@ LoanSet BorrowChecker::store_call(const Expr& e,
             "pass-argument",
             "Pass the borrowed value directly so the call can track its loans.",
             {});
+        return result_stored;
       }
       loans_in.merge(from);
     }
@@ -494,6 +510,9 @@ LoanSet BorrowChecker::store_call(const Expr& e,
     }
     if (entry.whole) {
       whole_store_call(e, entry, referent, loans_in, dests[entry.dest], state);
+      if (borrow_aborted()) {
+        return result_stored;
+      }
       continue;
     }
     if (e.store_result && e.borrow_source && entry.exact &&
@@ -509,6 +528,9 @@ LoanSet BorrowChecker::store_call(const Expr& e,
       } else {
         same_loan_call_store(e, target, referent, loans_in,
                              e.args[entry.sources[0].index]->span, state);
+        if (borrow_aborted()) {
+          return result_stored;
+        }
       }
     }
   }
