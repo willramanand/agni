@@ -41,6 +41,17 @@ void Reject(std::string_view body, std::string_view code,
           "intrinsic diagnostic changed");
 }
 
+void TestRejectedArrayBudget() {
+  const auto valid = CheckModule("fn f(x:u8){let y=x.to_le_bytes();}");
+  const auto rejected =
+      CheckModule("fn f(x:u8){let y=x.to_le_bytes(7);}", true);
+  Require(rejected.units[0]->source->diagnostics.at(0).code == "E0127" &&
+              valid.type_name_bytes_spent != 0 &&
+              rejected.type_name_bytes_spent == valid.type_name_bytes_spent &&
+              rejected.type_name_bytes_full == valid.type_name_bytes_full,
+          "invalid arity bypassed byte array interning");
+}
+
 void TestIntegerMethods() {
   CheckCall("fn f():u8{return (0x81 as u8).rotate_left(9);}", "int.rotate_left",
             "u8", "u8", 3);
@@ -101,6 +112,7 @@ void TestSimdMethods() {
 
 int main() {
   try {
+    crux::TestRejectedArrayBudget();
     crux::TestIntegerMethods();
     crux::TestFloatMethods();
     crux::TestSimdMethods();
