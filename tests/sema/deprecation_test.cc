@@ -1,0 +1,124 @@
+#include "sema/passes/deprecation.h"
+
+#include <exception>
+#include <iostream>
+#include <string>
+#include <utility>
+
+#include "checked_module.h"
+#include "diagnostics/diagnostic.h"
+#include "model/annotation.h"
+#include "model/declarations.h"
+#include "model/program.h"
+#include "model/unit.h"
+#include "sema/passes/deprecation_scope.h"
+#include "source/source_file.h"
+#include "source/span.h"
+#include "syntax/annotations.h"
+
+namespace crux {
+namespace {
+using testing::Require;
+void TestWarning() {
+  Program program;
+  Unit unit;
+  Source src;
+  src.path = "active.agni";
+  src.text = "first\n  old";
+  BuiltinAnnotation annotation;
+  annotation.name = "deprecated";
+  annotation.space = "lint";
+  annotation.text = "choose another";
+  annotation.more_texts = {"0.5"};
+  GlobalDeclaration global;
+  global.name = "old";
+  global.annotations.push_back(annotation);
+  const auto info = FindDeprecation(global.annotations);
+  Require(info && info->since == "0.5" && info->note == "choose another",
+          "annotation fields changed");
+  const Span span{8, 11};
+  {
+    const DeprecatedOwnerGuard owner(&global);
+    WarnGlobalDeprecated(program, unit, src, global, span);
+    {
+      const DeprecatedOwnerGuard nested(&unit);
+      const DeprecatedSuppressGuard suppress;
+      WarnGlobalDeprecated(program, unit, src, global, span);
+    }
+    WarnGlobalDeprecated(program, unit, src, global, span);
+  }
+  program.navigating = true;
+  WarnGlobalDeprecated(program, unit, src, global, span);
+  program.navigating = false;
+  unit.snapshot_hydrated = true;
+  WarnGlobalDeprecated(program, unit, src, global, span);
+  unit.snapshot_hydrated = false;
+  unit.shipped_std = true;
+  WarnGlobalDeprecated(program, unit, src, global, span);
+  unit.shipped_std = false;
+  WarnGlobalDeprecated(program, unit, src, global, {11, 12});
+  WarnGlobalDeprecated(program, unit, src, global, {8, 8});
+  Require(src.warnings.empty(), "suppressed or invalid use site emitted W0937");
+  WarnGlobalDeprecated(program, unit, src, global, span);
+  WarnGlobalDeprecated(program, unit, src, global, span);
+  Require(src.warnings.size() == 1 && src.diagnostics.empty(),
+          "duplicate W0937 or emitted as error");
+  const auto& warning = src.warnings.front();
+  Require(warning.code == "W0937" &&
+              warning.message ==
+                  "'old' is deprecated (since 0.5): choose another" &&
+              warning.location && warning.location->file == src.path &&
+              warning.location->start.first == 2 &&
+              warning.location->start.second == 3,
+          "warning message or source coordinates changed");
+  Require(warning.facts && warning.facts->rule == "deprecated.use" &&
+              warning.facts->operation == "use-deprecated" &&
+              warning.facts->place == "old" &&
+              warning.facts->notes.at(0) == info->note,
+          "warning lost diagnostic facts");
+  EmitDeprecationWarning(program, unit, src, span, "other", *info, nullptr);
+  Require(src.warnings.size() == 2,
+          "deduplication swallowed a distinct warning");
+}
+void TestComments() {
+  Program program;
+  Unit unit;
+  const auto count = [&](std::string text) {
+    Source src;
+    src.text = std::move(text);
+    auto at = src.text.find("old");
+    EmitDeprecationWarning(program, unit, src, {at, at + 3}, "old", {},
+                           nullptr);
+    return src.warnings.size();
+  };
+  Require(count("// agni:allow(W0937)\n@inline\nold") == 0 &&
+              count("old /* allow(deprecated.use) */") == 0 &&
+              count("old // NOlint") == 0,
+          "valid suppression comment ignored");
+  Require(count("\"// no"
+                "lint\" old") == 1 &&
+              count("// allow(W0937)\n\nold") == 1 &&
+              count("// allow(W0937)\nnew\nold") == 1 &&
+              count("old // allow(W0999)") == 1,
+          "string, unrelated comment or rule suppressed a warning");
+}
+void TestUseSite() {
+  const auto program = testing::CheckModule(
+      "@deprecated(\"choose another\") fn old(){} fn caller(){old();}");
+  const auto& source = *program.units.front()->source;
+  Require(source.warnings.size() == 1 && source.warnings[0].code == "W0937" &&
+              source.warnings[0].span.start == source.text.rfind("old"),
+          "checked call did not warn at the use site");
+}
+}  // namespace
+}  // namespace crux
+int main() {
+  try {
+    crux::TestWarning();
+    crux::TestComments();
+    crux::TestUseSite();
+  } catch (const std::exception& error) {
+    std::cerr << error.what() << '\n';
+    return 1;
+  }
+}

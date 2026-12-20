@@ -470,6 +470,12 @@ target_compile_options(agni-editor-links-tests PRIVATE -Wall -Wextra -Wconversio
 add_test(NAME editor-links COMMAND agni-editor-links-tests)
 set_tests_properties(editor-links PROPERTIES LABELS fast)
 
+add_executable(agni-deprecation-tests tests/sema/deprecation_test.cc)
+target_link_libraries(agni-deprecation-tests PRIVATE crux_frontend)
+target_compile_options(agni-deprecation-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME deprecation COMMAND agni-deprecation-tests)
+set_tests_properties(deprecation PROPERTIES LABELS fast)
+
 add_library(agni_x64_fixtures OBJECT tests/backend/x64/object_fixtures_test.cc)
 target_link_libraries(agni_x64_fixtures PRIVATE agni_fast_x64)
 target_compile_options(agni_x64_fixtures PRIVATE -Wall -Wextra -Wconversion -Wshadow)
