@@ -91,7 +91,7 @@ endif()
 # Language server sessions (history.md#editor-tooling-r3 R3c.8): raw framed streams and decoded edit /
 # request sequences; the replay runs the committed corpus.
 add_executable(crux-fuzz-lsp tests/fuzz/fuzz_lsp.cpp)
-target_link_libraries(crux-fuzz-lsp PRIVATE crux_tool)
+target_link_libraries(crux-fuzz-lsp PRIVATE agni_lsp)
 target_compile_options(crux-fuzz-lsp PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 if(AGNI_FUZZ)
   target_compile_definitions(crux-fuzz-lsp PRIVATE CRUX_LIBFUZZER)

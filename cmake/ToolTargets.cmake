@@ -1,11 +1,5 @@
-# The agni tool minus its main(): the project driver, formatter and language server, shared
-# with the LSP fuzz harness (tests/fuzz/fuzz_lsp.cpp).
-add_library(crux_tool STATIC src/c_source.cpp src/upgrade.cpp src/format_main.cpp
-  src/lsp/diagnostics.cc src/lsp/docs.cc src/lsp/documents.cc src/lsp/internal/formatter.cc src/lsp/internal/project_context.cc src/lsp/features_completion.cc src/lsp/features_format.cc
-  src/lsp/features_navigation.cc src/lsp/features_signature.cc src/lsp/features_systems.cc src/lsp/features_structure.cc src/lsp/features_builtins.cc
-  src/lsp/features_symbols.cc src/lsp/interval_index.cc src/lsp/positions.cc src/lsp/protocol.cc src/lsp/server.cc
-  src/lsp/text_scan.cc src/lsp/transport.cc src/lsp/worker.cc src/lsp/features_workspace.cc src/lsp/features_rename.cc src/lsp/features_tokens.cc src/lsp/features_hints.cc src/lsp/features_actions.cc src/lsp/features_hierarchy.cc
-  src/lsp/workspace.cc)
+# Project commands and the generated formatter are installed-tool concerns.
+add_library(crux_tool STATIC src/c_source.cpp src/upgrade.cpp src/format_main.cpp)
 
 # Package resolution needs manifest adapters, with no formatter generation,
 # editor navigation or code generation in its build closure.
@@ -53,7 +47,41 @@ if(WIN32)
   target_link_libraries(agni_package PUBLIC ws2_32 shell32 bcrypt advapi32)
 endif()
 
-target_link_libraries(crux_tool PUBLIC agni_doc agni_package agni_veyl_navigation)
+# The editor uses the checked program, package resolver and published Veyl
+# navigation records. No code generation, deployment or SDK is needed.
+add_library(agni_lsp STATIC
+  src/lsp/diagnostics.cc
+  src/lsp/docs.cc
+  src/lsp/documents.cc
+  src/lsp/features_actions.cc
+  src/lsp/features_builtins.cc
+  src/lsp/features_completion.cc
+  src/lsp/features_format.cc
+  src/lsp/features_hierarchy.cc
+  src/lsp/features_hints.cc
+  src/lsp/features_navigation.cc
+  src/lsp/features_rename.cc
+  src/lsp/features_signature.cc
+  src/lsp/features_structure.cc
+  src/lsp/features_symbols.cc
+  src/lsp/features_systems.cc
+  src/lsp/features_tokens.cc
+  src/lsp/features_workspace.cc
+  src/lsp/internal/formatter.cc
+  src/lsp/internal/project_context.cc
+  src/lsp/interval_index.cc
+  src/lsp/positions.cc
+  src/lsp/protocol.cc
+  src/lsp/server.cc
+  src/lsp/text_scan.cc
+  src/lsp/transport.cc
+  src/lsp/worker.cc
+  src/lsp/workspace.cc
+)
+target_link_libraries(agni_lsp PUBLIC agni_doc agni_package PRIVATE agni_veyl_navigation)
+target_compile_options(agni_lsp PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+
+target_link_libraries(crux_tool PUBLIC agni_lsp agni_package)
 add_dependencies(crux_tool agni_formatter_objects)
 target_include_directories(crux_tool PRIVATE "${AGNI_FMT_DIR}")
 target_link_libraries(crux_tool PUBLIC crux_frontend crux_noop crux_codegen agni_formatter)
