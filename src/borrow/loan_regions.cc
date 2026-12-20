@@ -168,7 +168,13 @@ EscapeSummary BorrowChecker::escape_explicit(const LoanSet& refs) {
                 function.parameters[*function.borrow_source].symbol))
           : std::nullopt;
   for (const auto& reference : refs) {
+    if (work_stopped()) {
+      return {};
+    }
     charge(1);
+    if (work_stopped()) {
+      return {};
+    }
     const auto& root = loans.at(static_cast<size_t>(reference.loan)).path.root;
     summary.foreign =
         summary.foreign || (origin && root != *origin &&
@@ -387,7 +393,13 @@ void BorrowChecker::index_bases(const RefRegions& table) {
     borrow_undo::note_value(bases_indexed);
   }
   for (; bases_indexed < made.size(); ++bases_indexed) {
+    if (work_stopped()) {
+      return;
+    }
     charge(1);
+    if (work_stopped()) {
+      return;
+    }
     for (const auto& reference : *made[bases_indexed]->base) {
       borrow_undo::note_append(loan_bases, reference.loan);
       auto& bases = loan_bases[reference.loan];
@@ -406,8 +418,14 @@ IdSet BorrowChecker::live_c(const std::vector<int>& candidates,
   const std::unordered_set<int> wanted(candidates.begin(), candidates.end());
   charge(1 + candidates.size());
   auto take = [&](const IdSet& permits) {
+    if (work_stopped()) {
+      return;
+    }
     if (permits.size() < wanted.size()) {
       charge(permits.size());
+      if (work_stopped()) {
+        return;
+      }
       for (const int id : permits) {
         if (wanted.contains(id)) {
           live.insert(id);
@@ -415,6 +433,9 @@ IdSet BorrowChecker::live_c(const std::vector<int>& candidates,
       }
     } else {
       charge(wanted.size());
+      if (work_stopped()) {
+        return;
+      }
       for (const int id : candidates) {
         if (permits.contains(id)) {
           live.insert(id);
@@ -461,10 +482,19 @@ IdSet BorrowChecker::live_c(const std::vector<int>& candidates,
       continue;
     }
     charge(1);
+    if (work_stopped()) {
+      return {};
+    }
     if (!at->holders.empty() && held_now(at, state, holders)) {
-      for (const auto& reference : table.materialize(at)) {
+      for (const auto& reference : table.materialize(at, work_stopped)) {
+        if (work_stopped()) {
+          return {};
+        }
         take(reference.permits);
       }
+    }
+    if (work_stopped()) {
+      return {};
     }
     stack.insert(stack.end(), at->ups.begin(), at->ups.end());
   }

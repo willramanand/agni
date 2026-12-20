@@ -9,6 +9,7 @@
 #include "borrow/flow_state.h"
 #include "borrow/loan_set.h"
 #include "borrow/places.h"
+#include "borrow/work.h"
 #include "diagnostic_rules.hpp"
 #include "model/ast.h"
 #include "model/declarations.h"
@@ -431,7 +432,8 @@ void BorrowChecker::verify_return(const Value& value, Span span) {
   // R5.6a (D838): a sealed fresh-loan body is audited std code; its result is a
   // new allocation, not a place of its input. R4-5 slice 3c (D1034): so is
   // `ArenaList.get` (an element of the list's arena block).
-  if (!region_checks || function.fresh_loan || function.carried_view) {
+  if (borrow_aborted() || !region_checks || function.fresh_loan ||
+      function.carried_view) {
     return;
   }
   if (!function.borrow_source) {
@@ -466,6 +468,9 @@ void BorrowChecker::verify_return(const Value& value, Span span) {
   // summary fast path).
   const bool sparse = h_side() && function.borrow_field.empty();
   if (sparse && !escape_of(value.references).foreign) {
+    return;
+  }
+  if (borrow_aborted()) {
     return;
   }
   const auto& parameter = function.parameters[*function.borrow_source];
@@ -545,6 +550,9 @@ void BorrowChecker::verify_return(const Value& value, Span span) {
   }
   if (!function.borrow_field.empty() && parameter.type.reference()) {
     verify_split_return(value, parameter, name, span);
+  }
+  if (borrow_aborted()) {
+    return;
   }
   if (sparse) {
     source.fail(

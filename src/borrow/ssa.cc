@@ -62,6 +62,9 @@ Liveness::Liveness(const borrow_cfg::Graph& graph, Charge meter)
   };
   std::vector<uint32_t> stamp(count, none), stack;
   for (uint32_t h = count; h-- > 0;) {
+    if (crux::borrow_internal::borrow_aborted()) {
+      return;
+    }
     const auto preds = graph.block_predecessors(h);
     if (!blocks[h].loop_head || preds.empty()) {
       continue;
@@ -78,6 +81,9 @@ Liveness::Liveness(const borrow_cfg::Graph& graph, Charge meter)
       }
     }
     while (!stack.empty()) {
+      if (crux::borrow_internal::borrow_aborted()) {
+        return;
+      }
       const uint32_t x = stack.back();
       stack.pop_back();
       if (head[x]) {
@@ -242,6 +248,9 @@ Liveness::Liveness(const borrow_cfg::Graph& graph, Charge meter)
   // break leaves one).
   std::vector<std::vector<uint32_t>> exits(count);
   for (uint32_t p = 0; p < count; ++p) {
+    if (crux::borrow_internal::borrow_aborted()) {
+      return;
+    }
     const auto successors = graph.block_successors(p);
     if (successors.size() < 2) {
       continue;
@@ -252,6 +261,9 @@ Liveness::Liveness(const borrow_cfg::Graph& graph, Charge meter)
       }
       for (uint32_t h = innermost[p]; h != none && !in_loop(h, s);
            h = parent[h]) {
+        if (crux::borrow_internal::borrow_aborted()) {
+          return;
+        }
         exits[h].push_back(s);
         charge(1);
       }
@@ -323,9 +335,15 @@ Liveness::Liveness(const borrow_cfg::Graph& graph, Charge meter)
       charge(1 + preds.size());
     };
     for (const auto& site : use_sites[index]) {
+      if (crux::borrow_internal::borrow_aborted()) {
+        return;
+      }
       walk_back(site.block, site.index);
     }
     while (!worklist.empty()) {
+      if (crux::borrow_internal::borrow_aborted()) {
+        return;
+      }
       const uint32_t b = worklist.back();
       worklist.pop_back();
       if (visited[b] == index || in_full(b)) {
@@ -353,6 +371,9 @@ Liveness::Liveness(const borrow_cfg::Graph& graph, Charge meter)
       }
     }
     charge(1 + covers.size() + candidates.size());
+    if (crux::borrow_internal::borrow_aborted()) {
+      return;
+    }
     interval_start[index + 1] = checked(intervals.size());
     for (uint32_t s : candidates) {
       if (s == exit_block || first_record[s] == none) {
@@ -588,6 +609,9 @@ Liveness::Liveness(const borrow_cfg::Graph& graph, Charge meter)
       // predecessor.
       for (uint32_t runner = p; idom[runner] != none && runner != idom[b];
            runner = idom[runner]) {
+        if (crux::borrow_internal::borrow_aborted()) {
+          return;
+        }
         charge(1);
         if (!frontier[runner].empty() && frontier[runner].back() == b) {
           break;
@@ -619,6 +643,9 @@ Liveness::Liveness(const borrow_cfg::Graph& graph, Charge meter)
       const uint32_t b = worklist.back();
       worklist.pop_back();
       for (uint32_t join : frontier[b]) {
+        if (crux::borrow_internal::borrow_aborted()) {
+          return;
+        }
         charge(1);
         if (phi_stamp[join] == index || !live_index(index, block_entry[join])) {
           continue;
@@ -696,6 +723,9 @@ Liveness::Liveness(const borrow_cfg::Graph& graph, Charge meter)
   enter(0);
   frames.back().undo_mark = 0;
   while (!frames.empty()) {
+    if (crux::borrow_internal::borrow_aborted()) {
+      return;
+    }
     auto& frame = frames.back();
     if (frame.next < dom_children[frame.block].size()) {
       const uint32_t child = dom_children[frame.block][frame.next++];
@@ -759,6 +789,9 @@ bool Liveness::dominates(uint32_t a, uint32_t b) const {
 }
 
 void Liveness::check() const {
+  if (crux::borrow_internal::borrow_aborted()) {
+    return;
+  }
   auto fail = [](const char* what) {
     crux::borrow_internal::fatal_borrow_error(
         std::string("internal error: borrow liveness: ") + what);

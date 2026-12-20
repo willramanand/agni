@@ -16,7 +16,7 @@ namespace crux::borrow_internal {
 void BorrowChecker::store(State& state, int id, Type type, Value value,
                           int level, Span span, bool temp_store) {
   SiteScope site_scope(Site::version);
-  if (!state.reachable()) {
+  if (borrow_aborted() || !state.reachable()) {
     return;
   }
   if (h_side()) {
@@ -25,6 +25,9 @@ void BorrowChecker::store(State& state, int id, Type type, Value value,
     // first rule). Raising nothing = E9000.
     if (region_checks) {
       const auto summary = escape_of(value.references);
+      if (borrow_aborted()) {
+        return;
+      }
       const bool escape_only = !summary.temp_resource && !summary.temp_root;
       const bool hit = summary.temp_resource || summary.temp_root ||
                        summary.max_scope > level;
@@ -35,6 +38,9 @@ void BorrowChecker::store(State& state, int id, Type type, Value value,
       if (hit && !(escape_only && policy.m_Fault == Agni::Borrow::Fault::Close &&
                    close_fault_store == span.start)) {
         store_scan(value.references.check(), level, span, temp_store);
+        if (borrow_aborted()) {
+          return;
+        }
         if (!temp_store || summary.max_scope > level) {
           source.fail(
               "E9000",

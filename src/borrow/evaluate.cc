@@ -35,6 +35,9 @@ Value BorrowChecker::expression(const Expr& e, State& state, bool inspect) {
   size_t held = state.held().size();
   auto held_results = state.held_results();
   auto value = evaluate(e, state, inspect);
+  if (borrow_aborted()) {
+    return unknown(e.type);
+  }
   if (!state.reachable()) {
     state.clear_held();
     state.set_held_results({});
@@ -205,6 +208,9 @@ Value BorrowChecker::evaluate(const Expr& e, State& state, bool inspect) {
           }
         }
         auto result = expression(*arm->expr, branch);
+        if (borrow_aborted()) {
+          return unknown(e.type);
+        }
         if (arm->terminates) {  // D1107: a `never` call value leaves
           branch.set_reachable(false);
         }
@@ -213,6 +219,9 @@ Value BorrowChecker::evaluate(const Expr& e, State& state, bool inspect) {
         const bool scan =
             region_checks && branch.reachable() &&
             (!h_side() || escape_of(result.references).max_scope >= scope);
+        if (borrow_aborted()) {
+          return unknown(e.type);
+        }
         for (const auto& reference :
              scan ? result.references.check() : no_loans()) {
           auto origin = root_scopes.find(
@@ -231,6 +240,9 @@ Value BorrowChecker::evaluate(const Expr& e, State& state, bool inspect) {
                 {{"loan", loans.at(static_cast<size_t>(reference.loan)).span,
                   "the borrowed value originates here"}});
           }
+        }
+        if (borrow_aborted()) {
+          return unknown(e.type);
         }
         if (scan && h_side()) {
           source.fail(

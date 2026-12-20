@@ -573,8 +573,14 @@ Value BorrowChecker::evaluate_call(const Expr& e, State& state) {
                               escape_of(argument.references);
                           return summary.temp_resource || summary.temp_root;
                         }());
+      if (borrow_aborted()) {
+        return unknown(e.type);
+      }
       if (scan && h_side()) {
         defer_scan(argument.references.check(), arg->span);
+        if (borrow_aborted()) {
+          return unknown(e.type);
+        }
         source.fail(
             "E9000",
             "internal error: the replay of a defer check raised nothing",
@@ -823,6 +829,9 @@ Value BorrowChecker::evaluate_call(const Expr& e, State& state) {
           access(checked, exclusive, state, e.span, &e);
         }
         auto output = borrow(e, place, exclusive, state, !from_field);
+        if (borrow_aborted()) {
+          return unknown(e.type);
+        }
         output.at = at;
         if (default_union_info) {
           std::string source_param;

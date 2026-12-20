@@ -225,6 +225,9 @@ Value BorrowChecker::evaluate_borrow(const Expr& e, State& state) {
       // *p`.
       for (const auto& place : pointer_places) {
         const auto reference = borrow(e, place, false, state);
+        if (borrow_aborted()) {
+          return value;
+        }
         auto& loan = loans.at(static_cast<size_t>(reference.loan));
         loan.anchor = true;
         loan.anchor_mut = mut;

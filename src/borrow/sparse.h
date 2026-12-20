@@ -15,7 +15,6 @@
 #include <functional>
 #include <memory>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -300,7 +299,10 @@ class Regions {
   // hit; entries <= regions, in `footprint`). D411: an entry is dropped only
   // when a phi it reaches changes (the change walks the super edges up,
   // stopping at regions no memo entry was made through since).
-  Refs materialize(Handle region) const {
+  Refs materialize(Handle region, bool (*stopped)() = nullptr) const {
+    if (stopped && stopped()) {
+      return Refs{};
+    }
     if (!region || region->fixed) {
       return walk(region, true);
     }
@@ -323,7 +325,8 @@ class Regions {
           memo_[at] = {true, loans};
         },
         [](const Refs& loans) { return loans; },
-        [](Refs& into, const Refs& from) { Ops::unite(into, from); }, true);
+        [](Refs& into, const Refs& from) { Ops::unite(into, from); }, true,
+        stopped);
   }
   // D411 / D432 (SCC fold): Tarjan over the regions under `region` with no
   // valid memo entry
@@ -359,6 +362,9 @@ class Regions {
       if (charge_) {
         charge_(1);
       }
+      if (stopped && stopped()) {
+        return;
+      }
       if (!at->fixed) {
         borrow_undo::note_value(at->unseen);
         at->unseen = false;
@@ -372,6 +378,9 @@ class Regions {
       frames.emplace_back(at, 0);
     };
     enter(region);
+    if (stopped && stopped()) {
+      return V{};
+    }
     while (!frames.empty()) {
       if (stopped && stopped()) {
         return V{};
@@ -440,6 +449,9 @@ class Regions {
           join(parent.value, child.value);
         }
       }
+    }
+    if (stopped && stopped()) {
+      return V{};
     }
     return info.at(region).value;
   }

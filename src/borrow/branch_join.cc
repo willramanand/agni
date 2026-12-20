@@ -472,16 +472,16 @@ std::vector<std::optional<State>> BorrowChecker::oracle_pass(
       missed = true;
     }
   } catch (const Stop&) {
-    if (source.diagnostics.size() > diagnostics &&
-        source.diagnostics.back().code == "E9000") {
-      throw;
-    }
     entries.clear();
     if (borrow_abort() == BorrowAbort::addressed_miss) {
       borrow_abort() = BorrowAbort::none;
       missed = true;
     } else if (borrow_abort() == BorrowAbort::work_budget) {
       borrow_abort() = BorrowAbort::none;
+    }
+    if (source.diagnostics.size() > diagnostics &&
+        source.diagnostics.back().code == "E9000") {
+      throw;
     }
   }
   if (!missed) {
@@ -617,7 +617,7 @@ void BorrowChecker::compute_liveness() {
               << " units=" << work.units << " exit_rows=" << work.exit_rows
               << " exit_points=" << work.exit_points << "\n";
   }
-  if (close_check()) {
+  if (!borrow_aborted() && close_check()) {
     liveness->check();
   }
 }

@@ -11,7 +11,6 @@
 // the dying symbols only, not every live holder.
 
 #include <cstdint>
-#include <stdexcept>
 #include <unordered_map>
 #include <vector>
 

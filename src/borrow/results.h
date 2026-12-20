@@ -150,6 +150,9 @@ class Storage {
     std::vector<const Type*> work{&root};
     std::unordered_set<std::string_view> seen;
     while (!work.empty()) {
+      if (borrow_internal::borrow_aborted()) {
+        return result;
+      }
       const Type& t = payload(*work.back());
       work.pop_back();
       charge(1);
@@ -193,6 +196,9 @@ class Storage {
     std::vector<const Type*> work{&type};
     std::unordered_set<std::string_view> seen;
     while (!work.empty()) {
+      if (borrow_internal::borrow_aborted()) {
+        return false;
+      }
       const Type& t = *work.back();
       work.pop_back();
       charge(1);
@@ -248,6 +254,9 @@ class Body : private Storage {
     }
     std::vector<const Type*> work{&type};
     while (!work.empty()) {
+      if (borrow_internal::borrow_aborted()) {
+        return;
+      }
       const auto& t = *work.back();
       work.pop_back();
       charge(1);
@@ -301,6 +310,9 @@ class Body : private Storage {
                                   : nullptr;
     std::unordered_set<size_t> covered;
     for (const auto& arm : e.arms) {
+      if (borrow_internal::borrow_aborted()) {
+        return;
+      }
       charge(1);
       if (arm->wildcard) {
         if (!enumeration) {
@@ -308,9 +320,15 @@ class Body : private Storage {
           return;
         }
         for (size_t i = 0; i < enumeration->variants.size(); ++i) {
+          if (borrow_internal::borrow_aborted()) {
+            return;
+          }
           charge(1);
           if (!covered.contains(i)) {
             for (const auto& field : enumeration->variants[i].fields) {
+              if (borrow_internal::borrow_aborted()) {
+                return;
+              }
               charge(1);
               abandon(field.type);
             }
@@ -322,6 +340,9 @@ class Body : private Storage {
       // For nested and structural patterns the checker already
       // records every ignored parametric field for cleanup.
       for (const auto& drop : arm->drop_paths) {
+        if (borrow_internal::borrow_aborted()) {
+          return;
+        }
         charge(1);
         abandon(drop.second);
       }
@@ -467,6 +488,9 @@ class WrapperExpression {
     std::vector<std::pair<const Type*, bool>> work{{&root, false}};
     std::unordered_map<const Type*, bool> finished;
     while (!work.empty()) {
+      if (borrow_internal::borrow_aborted()) {
+        return false;
+      }
       const auto [node, closing] = work.back();
       work.pop_back();
       charge(1);

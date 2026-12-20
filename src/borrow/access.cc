@@ -145,6 +145,9 @@ void BorrowChecker::access(const Access& place, bool write, const State& state,
       return;
     }
     access_explicit(place, write, state, span, site, destination);
+    if (borrow_aborted()) {
+      return;
+    }
     source.fail(
         "E9000",
         "internal error: the replay of an access conflict raised nothing",
