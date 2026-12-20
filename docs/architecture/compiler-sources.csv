@@ -422,3 +422,5 @@ src/main.cpp,src/driver/information.cc,driver,src/driver/information.cc,5,all,,r
 src/main.cpp,src/driver/information.h,driver,src/driver/information.h,5,all,,render help version and capabilities
 src/checker.cpp,src/sema/passes/c_symbols.h,sema,src/sema/passes/c_symbols.h,6,all,,collect and compare C symbols
 src/checker.cpp,src/sema/passes/c_symbols.cc,sema,src/sema/passes/c_symbols.cc,6,all,crux_frontend,collect and compare C symbols
+src/checker.cpp,src/sema/generics/parameters.h,sema,src/sema/generics/parameters.h,6,all,,bind generic declaration parameters
+src/checker.cpp,src/sema/generics/parameters.cc,sema,src/sema/generics/parameters.cc,6,all,crux_frontend,bind generic declaration parameters

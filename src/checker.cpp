@@ -62,6 +62,7 @@
 #include "sema/check_program.h"
 #include "sema/context.h"
 #include "sema/declaration_index.h"
+#include "sema/generics/parameters.h"
 #include "sema/instance_types.h"
 #include "sema/linear.h"
 #include "sema/name_lookup.h"
@@ -6637,14 +6638,6 @@ void copy_instance_annotations(Enumeration& instance, const Enumeration& generic
         }
     }
 }
-// A parameter's spelling alone cannot distinguish two methods' V (only one may be Copy).
-// A package-qualified module and source position survive hydration and root rechecking.
-Type scoped_parameter(const Unit& unit, Span site, const std::string& name) {
-    Type t{name};
-    t.form = Type::Parameter;
-    t.parameter_scope = unit.module.name + ':' + std::to_string(site.start);
-    return t;
-}
 Type make_instance(Program& program, const Structure* structure, const Enumeration* enumeration,
                    std::vector<Type> args, Unit* use, Span use_span) {
     if (!structure && !enumeration) {
@@ -8033,7 +8026,7 @@ bool async_requirement_borrows(Program& program, Unit* owner, const Interface& i
             }
             return owner && t.args &&
                    resolve_self_args(program, *owner, &interface, t,
-                                     scoped_parameter(*owner, interface.span, "Self"), r.span)
+                                     ScopedParameter(*owner, interface.span, "Self"), r.span)
                        .contains_borrow();
         }
         if (t.form == Type::Tuple && t.params) {
@@ -28189,7 +28182,7 @@ class Checker {
                     }
                 }
                 for (auto& p : st.const_for->bounds) {
-                    p.type = scoped_parameter(unit, st.span, p.name);
+                    p.type = ScopedParameter(unit, st.span, p.name);
                 }
                 resolve_bounds_in(program, unit, st.const_for->bounds, false);
                 std::vector<GenericParam> loop_params;
@@ -28453,7 +28446,7 @@ class Checker {
             }
             if (!st.const_for->bounds.empty()) {
                 for (auto& p : st.const_for->bounds) {
-                    p.type = scoped_parameter(unit, st.span, p.name);
+                    p.type = ScopedParameter(unit, st.span, p.name);
                 }
                 resolve_bounds_in(program, unit, st.const_for->bounds, false);
             }
@@ -28466,7 +28459,7 @@ class Checker {
                 field_param.ref = true;
                 field_param.linear = true;
                 field_param.linear_bound = true;
-                field_param.type = scoped_parameter(unit, st.span, field_param.name);
+                field_param.type = ScopedParameter(unit, st.span, field_param.name);
                 auto traits = std::make_shared<TypeTraits>();
                 traits->copyable = false;
                 traits->borrows = true;
@@ -33605,64 +33598,6 @@ class Phases {
             ++poisonings;
         }
     }
-    // The declare pass: a parser placeholder (D227) registers like any declaration and stays
-    // poisoned, so uses abort silently. One that fails to register (a duplicate) is an ordinary
-    // poisoned duplicate from then on.
-    static void refuse_member_generics(Source& source, const std::vector<GenericParam>& generics,
-                                       const char* kind) {
-        if (!generics.empty()) {
-            source.fail("E0901", std::string("generic ") + kind + " are not supported",
-                        generics.front().span);
-        }
-    }
-    // R4c c3 slice 1 (D115): a fn's type parameters become opaque Type::Parameter leaves;
-    // slice 3 (D468): inherent methods (`fn S.m<T>`) too. Const parameters and the other
-    // generic declarations stay E0901 (c5 / c6). Bounds resolve in the signature pass (interfaces
-    // of every unit are parsed by then).
-    // D947 (R4-1 slice 2): a param named like a module alias of the unit (`imports`) is E0101
-    // here, at the param: `T.f(..)` would read as a requirement call and `T::f` as the module.
-    static void declare_generics(const Unit& unit, Function& f) {
-        auto& source = *unit.source;
-        if (f.generics.empty()) {
-            return;
-        }
-        std::set<std::string> names;
-        for (size_t i = 0; i < f.generics.size(); ++i) {
-            auto& p = f.generics[i];
-            if (p.const_type && (p.const_type->form != Type::Named || p.const_type->args ||
-                                 !p.const_type->integer())) {
-                source.fail("E0102",
-                            "const parameter '" + p.name + "' needs an integer type (`const " +
-                                p.name + ": usize`)",
-                            p.span);
-            }
-            if (!names.insert(p.name).second) {
-                source.fail("E0101", "duplicate type parameter '" + p.name + "'", p.span);
-            }
-            if (unit.imports.contains(p.name)) {
-                std::string message = "type parameter '";
-                message.append(p.name).append("' is named like the module alias '");
-                message.append(p.name).append("'; rename one");
-                source.fail("E0101", message, p.span);
-            }
-            Type probe{p.name};
-            if (probe.bits() || p.name == "void" || p.name == "Self") {
-                source.fail("E0102", "type parameter '" + p.name + "' shadows a builtin type",
-                            p.span);
-            }
-            // Lifted closures retain the enclosing parameter's declaration site. A method
-            // inherits its owner's declaration unchanged unless it re-spells the bounds
-            // (including a narrowing of linear). In that case all owner parameters belong
-            // to the new binder. Synthetic sealed receivers use the method's own site.
-            Span site = p.span;
-            if (i < f.owner_bounds.size()) {
-                site = f.owner_bounds[i].span;
-            } else if (p.span.end == 0 || (f.conformance_statement && i < f.owner_generics)) {
-                site = f.span;
-            }
-            p.type = scoped_parameter(unit, site, p.name);
-        }
-    }
     // R4c c5 slice 3 (D476): `fn Pair.m(..)` on a generic struct takes the template's params
     // (bounds included) as its leading generics; `Self` in its signature is `Pair<A, B>`.
     // An impl method's `Self` reaches here as the parser's substitution (the written target,
@@ -33723,72 +33658,6 @@ class Phases {
         }
         return t.args && std::ranges::any_of(
                              *t.args, [&](const auto& a) { return mentions_self(a.type, name); });
-    }
-    // R5c.1 (D-R5c.11): a bounded member `fn Owner<T: B>.m` names every owner param, in order,
-    // by its declared name and adds bounds to them (the member answers only instances meeting
-    // them; a call on another instance is E0414). Anything else re-spelled is E0419.
-    static bool const_head_param_matches(const GenericParam& decl, const GenericParam& head) {
-        if (decl.name != head.name || head.linear || head.ref || head.fn_bound ||
-            !head.bounds.empty()) {
-            return false;
-        }
-        if (!head.const_type) {
-            return true;
-        }
-        return head.const_type->form == Type::Named && !head.const_type->args &&
-               head.const_type->name == decl.const_type->name;
-    }
-    static void merge_owner_bounds(const Function& f, const std::string& owner,
-                                   std::vector<GenericParam>& generics, Source* source) {
-        bool fits = f.owner_bounds.size() == generics.size();
-        for (size_t i = 0; fits && i < generics.size(); ++i) {
-            const auto& written = f.owner_bounds[i];
-            // RF2.d.3 (D1071): `linear` may be re-spelled only where the owner declares it;
-            // leaving it out narrows the member to non-linear arguments (see below).
-            fits = generics[i].const_type
-                       ? const_head_param_matches(generics[i], written)
-                       : (written.name == generics[i].name && !written.const_type &&
-                          (!written.linear || generics[i].linear) && !written.ref &&
-                          !written.fn_bound);
-        }
-        if (!fits) {
-            if (source) {
-                std::string params;
-                for (const auto& g : generics) {
-                    params += params.empty() ? "" : ", ";
-                    params += g.name;
-                }
-                std::string message = "a bounded member re-spells every parameter of ";
-                message += owner;
-                message += '<';
-                message += params;
-                message += ">, in order, only to add bounds (`fn ";
-                message += owner;
-                message += '<';
-                message += generics.empty() ? std::string("T") : generics[0].name;
-                message += ": ops::Eq";
-                message += generics.size() > 1 ? ", ..>." : ">.";
-                message += f.name.substr(f.name.find('.') + 1);
-                message += "`)";
-                source->fail("E0419", message, f.owner_bounds_span);
-            }
-            return;
-        }
-        for (size_t i = 0; i < generics.size(); ++i) {
-            auto& p = generics[i];
-            const auto& written = f.owner_bounds[i];
-            // D1071: `fn List<T>.clear` on `struct List<linear T>` would drop linear elements,
-            // so a re-spelled param without `linear` admits only non-linear arguments (E0126).
-            if (!p.const_type) {
-                p.linear = written.linear;
-            }
-            p.bound_args.resize(p.bounds.size());
-            for (size_t j = 0; j < written.bounds.size(); ++j) {
-                p.bounds.push_back(written.bounds[j]);
-                p.bound_args.push_back(j < written.bound_args.size() ? written.bound_args[j]
-                                                                     : nullptr);
-            }
-        }
     }
     void adopt_owner_generics(Unit& unit, Function& f, Source* source = nullptr) {
         Module& module = unit.module;
@@ -33977,7 +33846,7 @@ class Phases {
             self->push_back(TypeArgument{Type{p.name}, nullptr, p.span});
         }
         if (!f.owner_bounds.empty()) {
-            merge_owner_bounds(f, owner, generics, respell ? nullptr : source);
+            MergeOwnerBounds(f, owner, generics, respell ? nullptr : source);
         }
         f.owner_generics = generics.size();
         for (auto& p : f.generics) {
@@ -34093,39 +33962,9 @@ class Phases {
             }
         }
     }
-    // R4c c5 (D471): a generic struct / enum's type parameters become Type::Parameter leaves
-    // for its own field check; bounds and const parameters stay E0901 (slice 2 / c6).
-    static bool declare_type_generics(const Unit& unit, std::vector<GenericParam>& generics,
-                                      bool bounds = true) {
-        auto& source = *unit.source;
-        std::set<std::string> names;
-        for (auto& p : generics) {
-            // D484: struct / enum const params take integer types; alias ones wait (c6).
-            if (p.const_type && !bounds) {
-                source.fail("E0901", "const parameters on generic aliases are not checked yet",
-                            p.span);
-            }
-            if (p.const_type && (p.const_type->form != Type::Named || p.const_type->args ||
-                                 !p.const_type->integer())) {
-                source.fail("E0102",
-                            "const parameter '" + p.name + "' needs an integer type (`const " +
-                                p.name + ": usize`)",
-                            p.span);
-            }
-            // D478: struct / enum / alias (RF2.d.6, F-035) param bounds resolve in the
-            // signature pass.
-            if (!names.insert(p.name).second) {
-                source.fail("E0101", "duplicate type parameter '" + p.name + "'", p.span);
-            }
-            Type probe{p.name};
-            if (probe.bits() || p.name == "void" || p.name == "Self") {
-                source.fail("E0102", "type parameter '" + p.name + "' shadows a builtin type",
-                            p.span);
-            }
-            p.type = scoped_parameter(unit, p.span, p.name);
-        }
-        return !generics.empty();
-    }
+    // The declare pass: a parser placeholder (D227) registers like any declaration and stays
+    // poisoned, so uses abort silently. One that fails to register (a duplicate) is an ordinary
+    // poisoned duplicate from then on.
     template <typename Declaration, typename Body>
     void enter(Source& source, Declaration& declaration, Body&& body) {
         if (!declaration.placeholder) {
@@ -34419,7 +34258,7 @@ class Phases {
                     structure.type.traits->linear = structure.linear;
                     structure.type.traits->copyable = !structure.linear;
                     (*program.structures)[structure.type.name] = &structure;
-                    if (declare_type_generics(*unit, structure.generics)) {
+                    if (DeclareTypeGenerics(*unit, structure.generics)) {
                         structure.generic_unit = unit.get();
                         structure.written_fields.clear();
                         for (const auto& field : structure.fields) {
@@ -34441,7 +34280,7 @@ class Phases {
                     enumeration.type.traits->linear = enumeration.linear;
                     enumeration.type.traits->copyable = !enumeration.linear;
                     (*program.enumerations)[enumeration.type.name] = &enumeration;
-                    if (declare_type_generics(*unit, enumeration.generics)) {
+                    if (DeclareTypeGenerics(*unit, enumeration.generics)) {
                         enumeration.generic_unit = unit.get();
                         enumeration.written_fields.clear();
                         for (const auto& variant : enumeration.variants) {
@@ -34477,7 +34316,7 @@ class Phases {
                     declare(module.aliases[i].name, module.aliases[i].span,
                             module.aliases[i].placeholder);
                     (*module.alias_index)[module.aliases[i].name] = i;
-                    declare_type_generics(*unit, module.aliases[i].generics, false);
+                    DeclareTypeGenerics(*unit, module.aliases[i].generics, false);
                 });
             }
             for (auto& interface : unit->module.interfaces) {
@@ -34501,7 +34340,7 @@ class Phases {
                     std::set<std::string> members;
                     for (const auto& r : interface.requirements) {
                         if (!r.body) {
-                            refuse_member_generics(source, r.generics, "interface requirements");
+                            RefuseMemberGenerics(source, r.generics, "interface requirements");
                         } else if (!r.generics.empty()) {
                             std::set<std::string> rparams;
                             for (const auto& g : r.generics) {
@@ -34562,7 +34401,7 @@ class Phases {
                         }
                         declare(qualified_member_name(f), f.span, f.placeholder);
                         adopt_owner_generics(*unit, f, &source);
-                        declare_generics(*unit, f);
+                        DeclareGenerics(*unit, f);
                     });
                     continue;
                 }
@@ -34592,7 +34431,7 @@ class Phases {
                     if (f.closure && !f.generics.empty()) {
                         lifted.emplace(f.name, &f);
                     } else {
-                        declare_generics(*unit, f);
+                        DeclareGenerics(*unit, f);
                     }
                 });
             }
@@ -34613,12 +34452,12 @@ class Phases {
                                     f.span);
                     }
                     declare(key, f.span, f.placeholder);
-                    refuse_member_generics(source, f.generics, "conformance methods");
+                    RefuseMemberGenerics(source, f.generics, "conformance methods");
                     // D479: a method of a statement for Holder takes Holder's params like `fn
                     // Holder.m`.
                     adopt_owner_generics(*unit, f, &source);
                     if (f.owner_generics) {
-                        declare_generics(*unit, f);
+                        DeclareGenerics(*unit, f);
                     }
                 });
             }
@@ -34657,7 +34496,7 @@ class Phases {
                     typed_walk::walk_reach_stmt_impl(*parent.body, bind, [](const Type&) {});
                 }
                 for (const auto& [name, literal] : lifted) {
-                    enter(source, *literal, [&] { declare_generics(*unit, *literal); });
+                    enter(source, *literal, [&] { DeclareGenerics(*unit, *literal); });
                 }
             }
             for (auto& f : unit->module.functions) {
@@ -35113,12 +34952,12 @@ class Phases {
                         std::ranges::any_of(interface.types,
                                             [](const AssociatedType& a) { return a.ref; }) ||
                         program.is_lang_item(LangItem::Iterator, &interface);
-                    self_p.type = scoped_parameter(*unit, r.span, "Self");
+                    self_p.type = ScopedParameter(*unit, r.span, "Self");
                     self_p.interfaces.emplace_back(unit.get(), &interface);
                     std::vector<Type> self_iargs;
                     self_iargs.reserve(interface.generics.size());
                     for (const auto& g : interface.generics) {
-                        self_iargs.push_back(scoped_parameter(*unit, r.span, g.name));
+                        self_iargs.push_back(ScopedParameter(*unit, r.span, g.name));
                     }
                     self_p.interface_args.push_back(std::move(self_iargs));
                     for (const auto& a : interface.types) {
@@ -35147,13 +34986,13 @@ class Phases {
                     for (const auto& g : interface.generics) {
                         GenericParam gp = g;
                         gp.default_type.reset();
-                        gp.type = scoped_parameter(*unit, r.span, gp.name);
+                        gp.type = ScopedParameter(*unit, r.span, gp.name);
                         tmpl->generics.push_back(std::move(gp));
                     }
                     for (const auto& g : r.generics) {
                         GenericParam gp = g;
                         gp.default_type.reset();
-                        gp.type = scoped_parameter(*unit, r.span, gp.name);
+                        gp.type = ScopedParameter(*unit, r.span, gp.name);
                         tmpl->generics.push_back(std::move(gp));
                     }
                     tmpl->result = r.result;
@@ -36155,7 +35994,7 @@ class Phases {
             for (size_t i = 0; i < generics.size(); ++i) {
                 const auto& sg = decl.statement_generics[i];
                 if (generics[i].const_type) {
-                    if (!const_head_param_matches(generics[i], sg)) {
+                    if (!ConstHeadParamMatches(generics[i], sg)) {
                         return false;
                     }
                 } else if (generics[i].name != sg.name || sg.const_type) {
@@ -36574,7 +36413,7 @@ class Phases {
             }
             if (t.args) { // R9 step 1: `Poll<Self.Output>` (args name associated types)
                 static_cast<void>(resolve_self_args(program, unit, &interface, t,
-                                                    scoped_parameter(unit, interface.span, "Self"),
+                                                    ScopedParameter(unit, interface.span, "Self"),
                                                     span));
                 return;
             }
@@ -36634,7 +36473,7 @@ class Phases {
             // its projections to the impl's type and associated types.
             const Type parametric =
                 resolve_self_args(program, *c.owner, c.interface, want,
-                                  scoped_parameter(*c.owner, c.interface->span, "Self"), span);
+                                  ScopedParameter(*c.owner, c.interface->span, "Self"), span);
             std::function<Type(const Type&)> map = [&](const Type& t) -> Type {
                 if (t.form == Type::Parameter) {
                     if (const auto parts = projection_parts(t); parts && parts->first == "Self") {
@@ -36810,7 +36649,7 @@ class Phases {
                 for (size_t i = 0; i < generics.size(); ++i) {
                     const auto& sg = impl.statement_generics[i];
                     const bool ok = generics[i].const_type
-                                        ? const_head_param_matches(generics[i], sg)
+                                        ? ConstHeadParamMatches(generics[i], sg)
                                         : (generics[i].name == sg.name && !sg.const_type);
                     if (!ok) {
                         unit.source->fail("E0102",
@@ -38696,7 +38535,7 @@ class Phases {
         const size_t member_begin_in_made = made->generics.size();
         for (size_t gi = member_start; gi < tmpl->generics.size(); ++gi) {
             GenericParam gp = tmpl->generics[gi];
-            gp.type = scoped_parameter(unit, conformance_span, gp.name);
+            gp.type = ScopedParameter(unit, conformance_span, gp.name);
             ic_args.push_back(gp.type);
             made->generics.push_back(std::move(gp));
         }
