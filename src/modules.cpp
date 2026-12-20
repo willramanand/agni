@@ -27,7 +27,7 @@
 #include "source/source_origin.h"
 #include "platform/files.h"
 #include "progress.hpp"
-#include "sema/check_program.h"
+#include "analysis/module_admission.h"
 #include "source/filesystem_probe.h"
 #include "source/input_probe.h"
 #include "source/shipped_std.h"
@@ -79,21 +79,6 @@ std::string import_spelling(const std::string& path) {
     return result;
 }
 } // namespace
-
-// Check the written declaration even when the caller has already prefixed a package ID.
-// Shipped imports are resolved under std_root(). Entry files use shipped_std_entry().
-void refuse_std_only(const Unit& unit) {
-    if (!unit.shipped_std && unit.module.declared_std_root.end != 0) {
-        unit.source->fail("E0116",
-                          "only the shipped standard library can declare modules under the "
-                          "reserved root 'std'; rename the first module component",
-                          unit.module.declared_std_root);
-    }
-    if (!unit.shipped_std && !unit.module.std_only.empty()) {
-        unit.source->fail("E0111", "pub(std) is reserved for the shipped std; use pub",
-                          unit.module.std_only.begin()->second);
-    }
-}
 
 namespace {
 class Loader final {
@@ -1563,7 +1548,7 @@ class Loader final {
                 if (hit->stopped || !target.source->diagnostics.empty()) {
                     throw Stop{};
                 }
-                refuse_std_only(target);
+                RefuseStdOnly(target);
                 return Opened::Ok;
             }
             adopt_failures(*target.source); // numbered on the worker; renumber in walk order
@@ -1589,7 +1574,7 @@ class Loader final {
         if (!target.source->diagnostics.empty()) {
             throw Stop{};
         }
-        refuse_std_only(target);
+        RefuseStdOnly(target);
         std::optional<BuildConfig> package_build;
         SelectTarget(*target.source, target.module,
                       program.build.for_package(package_id, package_build), target.inactive_spans);
@@ -2485,7 +2470,7 @@ class Loader final {
                                                 package_build),
                       unit->inactive_spans);
         unit->shipped_std = shipped_std_entry(unit->module.name);
-        refuse_std_only(*unit);
+        RefuseStdOnly(*unit);
         if (source_plan) {
             const auto& package = source_plan->packages.at(source_plan->entry_package);
             if (package.entry.empty() || !entry_file(package.entry) ||

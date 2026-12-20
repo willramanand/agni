@@ -81088,7 +81088,7 @@ fn main(): i32 {
     @normal_backend_and_daemon
     def test_resident_daemon_build_feature_and_std_only(self):
         # Phase 4A RV-4A regression: warm root-recheck must preserve BuildConfig (--declare-feature,
-        # --feature) and run refuse_std_only (E0111) on the new root unit.
+        # --feature) and run RefuseStdOnly (E0111) on the new root unit.
         exe_ext = ".exe" if os.name == "nt" else ""
         work = Path(tempfile.mkdtemp(prefix="daemon-feat-", dir=WORK))
         daemon_id = f"test-feat-{os.getpid()}-{time.monotonic_ns()}"

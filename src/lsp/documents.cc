@@ -23,6 +23,7 @@
 #include <utility>
 #include <vector>
 
+#include "analysis/module_admission.h"
 #include "analysis/recheck.h"
 #include "analysis/resolution.h"
 #include "analysis/resolution_index.h"
@@ -267,7 +268,7 @@ Recheck Recheck(Analysis& result, Analysis& base, Module& module,
     std::vector<Span> inactive;
     prepare_root(source, module, context.plan.get(), build, inactive);
     install_root(program, source, std::move(module), std::move(inactive));
-    refuse_std_only(*program.units[0]);
+    RefuseStdOnly(*program.units[0]);
     program.resolutions = &result.index;
     // The other units' links. A probe's base is the probe's alone (job_for), so
     // its references are moved, not copied (D272).

@@ -8,11 +8,11 @@
 #include <utility>
 #include <vector>
 
+#include "analysis/module_admission.h"
 #include "analysis/recheck.h"
 #include "diagnostics/stop.h"
 #include "model/program.h"
 #include "model/unit.h"
-#include "sema/check_program.h"
 #include "sema/incremental/body_compatibility.h"
 #include "source/source_file.h"
 #include "syntax/lexer.h"
@@ -63,7 +63,7 @@ std::optional<StagedBodies> StageBodyChanges(
       tmp_unit.shipped_std = old_unit.shipped_std;
       tmp_unit.package_id = old_unit.package_id;
       tmp_unit.module = std::move(item.module);
-      refuse_std_only(tmp_unit);
+      RefuseStdOnly(tmp_unit);
       std::optional<BuildConfig> pkg_build;
       SelectTarget(*tmp_unit.source, tmp_unit.module,
                    program.build.for_package(old_unit.package_id, pkg_build),

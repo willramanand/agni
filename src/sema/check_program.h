@@ -4,7 +4,6 @@
 namespace crux {
 
 struct Program;
-struct Unit;
 struct Type;
 struct BodyCheckRunStats;
 // If supplied, stats are reset before the first phase and reflect this check
@@ -15,7 +14,6 @@ void check(Program& program, bool executable,
 // obligations.
 void check_package_for_snapshot(Program& program);
 
-void refuse_std_only(const Unit& unit);
 enum class ThreadMarker { Transfer, Share };
 bool thread_marker(const Program& program, const Type& type,
                    ThreadMarker marker);

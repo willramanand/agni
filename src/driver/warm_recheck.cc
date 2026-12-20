@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "analysis/module_admission.h"
 #include "analysis/recheck.h"
 #include "analysis_session.hpp"
 #include "backend/ir_failure.h"
@@ -36,7 +37,6 @@
 #include "noop.hpp"
 #include "partition/codegen_units.h"
 #include "platform/environment.h"
-#include "sema/check_program.h"
 #include "source/package_plan.h"
 #include "source/source_file.h"
 #include "source/source_limits.h"
@@ -376,7 +376,7 @@ WarmRecheck TryWarmRecheck(FileSession& session, const FilePlan& file_plan,
           install_root(*candidate->program, source, std::move(module),
                        std::move(inactive));
           root_installed = true;
-          refuse_std_only(*candidate->program->units[0]);
+          RefuseStdOnly(*candidate->program->units[0]);
           timings.measure("resolve_and_typecheck", [&] {
             recheck_root(*candidate->program, options.executable, needs_full);
           });
