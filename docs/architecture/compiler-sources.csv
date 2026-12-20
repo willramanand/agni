@@ -704,6 +704,7 @@ src/cache/snapshot/model_reader.cc,src/cache/snapshot/ModelReaderInternal.hpp,ca
 src/cache/snapshot/model_reader.cc,src/cache/snapshot/ModelReaderTypes.cpp,cache/snapshot,src/cache/snapshot/ModelReaderTypes.cpp,7,all,crux_frontend,decode types generic params store plans and instance calls
 src/cache/snapshot/model_reader.cc,src/cache/snapshot/ModelReaderExprs.cpp,cache/snapshot,src/cache/snapshot/ModelReaderExprs.cpp,7,all,crux_frontend,decode expressions match patterns arms and statements
 src/cache/snapshot/model_reader.cc,src/cache/snapshot/ModelReaderFunctions.cpp,cache/snapshot,src/cache/snapshot/ModelReaderFunctions.cpp,7,all,crux_frontend,decode receiver views and functions
+src/cache/snapshot/model_reader.cc,src/cache/snapshot/ModelReaderDecls.cpp,cache/snapshot,src/cache/snapshot/ModelReaderDecls.cpp,7,all,crux_frontend,decode fields structures cap formulas enums and associated items
 src/std_snapshot.cpp,src/cache/snapshot/model_writer.h,cache/snapshot,src/cache/snapshot/model_writer.h,7,all,,split by responsibility
 src/std_snapshot.cpp,src/cache/snapshot/model_writer.cc,cache/snapshot,src/cache/snapshot/model_writer.cc,7,all,crux_frontend,split by responsibility
 src/std_snapshot.hpp,src/cache/snapshot/references.h,cache/snapshot,src/cache/snapshot/references.h,7,all,,split by responsibility

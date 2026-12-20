@@ -163,7 +163,7 @@ target_sources(crux_frontend PRIVATE src/borrow/access.cc src/borrow/result_path
 target_sources(crux_frontend PRIVATE src/borrow/replay.cc)
 target_link_libraries(crux_frontend PRIVATE agni_snapshot_format agni_syntax_codec
   agni_cache_hash agni_ast_arena agni_stack)
-target_sources(crux_frontend PRIVATE src/cache/snapshot/pointer_lookup.cc src/cache/snapshot/model_writer.cc src/cache/snapshot/model_reader.cc src/cache/snapshot/ModelReaderTypes.cpp src/cache/snapshot/ModelReaderExprs.cpp src/cache/snapshot/ModelReaderFunctions.cpp)
+target_sources(crux_frontend PRIVATE src/cache/snapshot/pointer_lookup.cc src/cache/snapshot/model_writer.cc src/cache/snapshot/model_reader.cc src/cache/snapshot/ModelReaderTypes.cpp src/cache/snapshot/ModelReaderExprs.cpp src/cache/snapshot/ModelReaderFunctions.cpp src/cache/snapshot/ModelReaderDecls.cpp)
 target_sources(crux_frontend PRIVATE src/cache/snapshot/package_surface.cc src/cache/snapshot/hydrate.cc)
 target_sources(crux_frontend PRIVATE src/cache/snapshot/manifest.cc src/cache/snapshot/snapshot_store.cc src/cache/snapshot/snapshot_writer.cc src/cache/snapshot/package_store.cc)
 target_sources(crux_frontend PRIVATE src/model/type_identity.cc src/model/type_display.cc)
