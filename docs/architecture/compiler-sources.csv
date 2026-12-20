@@ -1085,3 +1085,5 @@ src/modules.cpp,src/modules/loader.h,modules,src/modules/loader.h,5,all,,split b
 src/target.hpp,src/abi/CallingConvention.hpp,abi,src/abi/CallingConvention.hpp,3,all,,stable calling convention values
 src/checker.cpp,src/sema/InstanceTypes.cpp,sema,src/sema/InstanceTypes.cpp,6,all,crux_frontend,materialize substituted type instances and check concrete atomic and cast operands
 src/checker.cpp,src/sema/AssociatedTypes.cpp,sema,src/sema/AssociatedTypes.cpp,6,all,crux_frontend,resolve associated projections and refresh early instance fields after conformance registration
+src/checker.cpp,src/sema/types/PromisePadding.hpp,sema,src/sema/types/PromisePadding.hpp,6,all,,check nested layouts and representative generic arguments for Plain padding
+src/checker.cpp,src/sema/types/PromisePadding.cpp,sema,src/sema/types/PromisePadding.cpp,6,all,crux_frontend,check nested layouts and representative generic arguments for Plain padding
