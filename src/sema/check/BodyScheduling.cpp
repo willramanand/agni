@@ -1111,6 +1111,9 @@ void Checker::prepare_for_body_recheck() {
 }
 
 void Checker::check_plain_body(Function& f) {
+    if (aborted()) {
+        return;
+    }
     if (f.builtin && !unit.shipped_std) {
         fail_nonthrowing(s, "E0801", "@runtime::builtin attaches to fn declarations in shipped std",
                          f.span);
@@ -1156,6 +1159,9 @@ std::expected<void, SummaryStale> Checker::schedule_bodies(
     BodyCheckRunStats& total_stats, const PassReport* report, bool executable) {
     auto prepare_unit_bodies = [&](Unit& unit, size_t index) -> bool {
         CheckBodySignatures(program, unit, recovery);
+        if (recovery.stopped()) {
+            return true;
+        }
         if (program.body_summaries) {
             if (const auto entered =
                     program.body_summaries->EnterUnit(program, index, ParseLazyBody);
@@ -1267,6 +1273,9 @@ std::expected<void, SummaryStale> Checker::schedule_bodies(
             if (!prepare_unit_bodies(unit, index)) {
                 return std::unexpected(SummaryStale{});
             }
+            if (recovery.stopped()) {
+                return {};
+            }
             checkers[index]->run(executable && index == 0);
             if (checkers[index]->aborted()) {
                 recovery.Stop(SemaBailKind::kStop);
@@ -1300,14 +1309,19 @@ std::expected<void, SummaryStale> Checker::schedule_bodies(
                     if (!prepare_unit_bodies(unit, index)) {
                         return std::unexpected(SummaryStale{});
                     }
-                    checkers[index]->run_serial_prefix(executable && index == 0);
-                    if (checkers[index]->aborted()) {
+                    if (recovery.stopped()) {
                         prefix_captures[index].stopped = true;
                         any_prefix_stopped = true;
                     } else {
-                        prefix_captures[index].entered = true;
-                        initial_base_symbol =
-                            std::max(initial_base_symbol, checkers[index]->Symbols().NextId() + 1);
+                        checkers[index]->run_serial_prefix(executable && index == 0);
+                        if (checkers[index]->aborted()) {
+                            prefix_captures[index].stopped = true;
+                            any_prefix_stopped = true;
+                        } else {
+                            prefix_captures[index].entered = true;
+                            initial_base_symbol = std::max(
+                                initial_base_symbol, checkers[index]->Symbols().NextId() + 1);
+                        }
                     }
                 } catch (const Stop&) {
                     prefix_captures[index].stopped = true;

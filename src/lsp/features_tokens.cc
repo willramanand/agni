@@ -300,6 +300,7 @@ std::optional<std::vector<uint32_t>> Server::SemanticData(Document& document,
         std::vector<crux::Token> inner;
         if (!TryLexInterpolationHole(*scratch, hole.open + 1, hole.split,
                                      inner)) {
+          inner.clear();
           scratch->diagnostics.clear();
         }
         for (const auto& part : inner) {
