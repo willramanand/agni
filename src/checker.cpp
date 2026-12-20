@@ -145,6 +145,7 @@
 #include "sema/reflection.h"
 #include "sema/substitution.h"
 #include "sema/types/aliases.h"
+#include "sema/types/template_resolution.h"
 #include "sema/types/length_folding.h"
 #include "sema/types/layout_queries.h"
 #include "sema/types/language_types.h"
@@ -675,193 +676,6 @@ StorePlan store_plan(const Program& program, const Function& f, const Type* boun
     }
     return std::make_shared<const std::vector<StoreInto>>(std::move(plan));
 }
-// R4c c5: the generic struct / enum template a type path names (no reports; nulls when the
-// path names something else).
-std::pair<Structure*, Enumeration*> find_template(Program& program, Unit& unit,
-                                                  const std::string& name, Module** owner) {
-    Module* target = &unit.module;
-    std::string member = name;
-    if (auto selected = FindModuleMember(program, unit, member)) {
-        target = selected->first;
-        member = selected->second;
-    } else if (member.find('.') != std::string::npos) {
-        return {};
-    }
-    *owner = target;
-    const auto key = target->name + "." + member;
-    if (auto s = program.structures->find(key);
-        s != program.structures->end() && !s->second->generics.empty()) {
-        return {s->second, nullptr};
-    }
-    if (auto e = program.enumerations->find(key);
-        e != program.enumerations->end() && !e->second->generics.empty()) {
-        return {nullptr, e->second};
-    }
-    return {};
-}
-Type instantiate_type(Program& program, Unit& unit, const Type& type, Span span,
-                      const LocalNames* locals) {
-    const auto& written = *type.args;
-    Module* target = nullptr;
-    auto [structure, enumeration] = find_template(program, unit, type.name.str(), &target);
-    TypeAlias* alias = structure || enumeration
-                           ? nullptr
-                           : FindGenericAlias(program, unit, type.name.str(), &target);
-    if (!structure && !enumeration && !alias) {
-        // Resolve the bare name first so unknown names, private types and
-        // unsupported interface values keep their ordinary diagnostics.
-        auto& src = ActiveUnitSource(unit);
-        const auto at = GenericNameSpan(src, type.name.str(), written, span);
-        ResolveType(program, unit, Type{type.name}, at, locals);
-        src.fail("E0102", "type '" + type.name + "' is not generic; drop the type arguments", at);
-    }
-    const bool is_public = structure     ? structure->public_symbol
-                           : enumeration ? enumeration->public_symbol
-                                         : alias->public_symbol;
-    if (target != &unit.module && !is_public) {
-        auto& src = ActiveUnitSource(unit);
-        if (alias) {
-            src.fail(diagnostic_rules::with_subject(
-                src, "E0111", "type alias '" + type.name + "' is private to module " + target->name,
-                span, PrivateDeclaration{target->name, alias->name, alias->span}));
-        }
-        src.fail(diagnostic_rules::with_subject(
-            src, "E0111", "type '" + type.name + "' is private to module " + target->name, span,
-            PrivateDeclaration{target->name, structure ? structure->name : enumeration->name,
-                               structure ? structure->span : enumeration->span}));
-    }
-    if (const auto selected = FindModuleMember(program, unit, type.name.str())) {
-        RequireVisibleMember(program, unit, *target, selected->second, type.name.str(), span);
-    }
-    const bool poisoned = structure     ? structure->poisoned
-                          : enumeration ? enumeration->poisoned
-                                        : alias->poisoned;
-    if (poisoned && !program.navigating) {
-        throw Poisoned{};
-    }
-    if (alias) {
-        if (const auto& owner = OwnerUnit(program, *target); owner.source) {
-            annotations::DeprecationInfo info;
-            if (annotations::ParseLeadingDeprecation(owner.source->text, alias->span.start,
-                                                       alias->span.end, info)) {
-                auto& src = ActiveUnitSource(unit);
-                EmitDeprecationWarning(program, unit, src,
-                                         GenericNameSpan(src, type.name.str(), written, span),
-                                         alias->name, info, alias);
-            }
-        }
-    } else if (structure) {
-        if (const auto info = FindDeprecation(structure->annotations)) {
-            auto& src = ActiveUnitSource(unit);
-            EmitDeprecationWarning(program, unit, src,
-                                     GenericNameSpan(src, type.name.str(), written, span),
-                                     structure->name, *info, structure);
-        }
-    } else if (enumeration) {
-        if (const auto info = FindDeprecation(enumeration->annotations)) {
-            auto& src = ActiveUnitSource(unit);
-            EmitDeprecationWarning(program, unit, src,
-                                     GenericNameSpan(src, type.name.str(), written, span),
-                                     enumeration->name, *info, enumeration);
-        }
-    }
-    if (alias && !alias->resolved) {
-        // The template check (cycles, unknown names) runs once, before any expansion;
-        // navigation never resolves (see resolve_type's alias path).
-        if (program.navigating) {
-            throw Poisoned{};
-        }
-        ResolveAlias(program, OwnerUnit(program, *target), *alias);
-    }
-    const auto& generics = structure     ? structure->generics
-                           : enumeration ? enumeration->generics
-                                         : alias->generics;
-    if (written.size() != generics.size()) {
-        auto& src = ActiveUnitSource(unit);
-        src.fail("E0102",
-                 "type '" + type.name + "' takes " + std::to_string(generics.size()) +
-                     " type argument(s), got " + std::to_string(written.size()),
-                 GenericNameSpan(src, type.name.str(), written, span));
-    }
-    std::vector<Type> args;
-    for (size_t i = 0; i < written.size(); ++i) {
-        const auto& param = generics[i];
-        if (param.const_type) {
-            args.push_back(
-                ConstTypeArgument(program, unit, param, type.name.str(), written[i], locals));
-            continue;
-        }
-        if (written[i].value) {
-            ActiveUnitSource(unit).fail("E0102",
-                                          "type parameter '" + param.name + "' of '" + type.name +
-                                              "' takes a type, not a constant",
-                                          written[i].span);
-        }
-        const bool uninit_arg = program.is_lang_item(LangItem::Uninit, structure);
-        const UninitLinearArrayScope uninit_scope(uninit_arg);
-        auto arg = written[i].resolved
-                       ? written[i].type
-                       : ResolveType(program, unit, written[i].type, written[i].span, locals);
-        if (arg.name == "void") {
-            VoidResultUse::Fail(program, ActiveUnitSource(unit), written[i].span,
-                                ValueRequirement::TypeArgument);
-        }
-        if (!param.ref && !param.owned_bound && !param.fn_signature && stores_borrow(arg)) {
-            RejectBorrowedArgument(program, ActiveUnitSource(unit), written[i].span, param, arg,
-                                     type.name.str(), BoundOwner(program, generics), false);
-        } else if (!param.ref && param.fn_signature && param.transfer_bound && stores_borrow(arg)) {
-            diagnostic_rules::fail(
-                ActiveUnitSource(unit), diagnostic_rules::borrow_transfer_capture,
-                written[i].span,
-                "closure for '" + param.name + "' in '" + type.name.str() +
-                    "' borrows its captures, but a Transfer closure may outlive this "
-                    "frame (move them in with `fn [move x, ..]`)",
-                "pass-closure",
-                "Pass a closure whose captures own their data for the lifetime of the task.",
-                param.name);
-        }
-        // HX1.4 (L1418): a `<linear U>` parameter of the enclosing body counts too
-        // (`let s: Shared<U>? = ..`, a `Box<U>` parameter), not only a linear struct.
-        if (!param.linear && (arg.contains_linear() || HoldsLinearParameter(program, arg))) {
-            // DF.4a (D824 for types): a plain `T` may drop or leak a linear argument.
-            std::string message = "type ";
-            message += display_diagnostic_type(program, arg);
-            message += " is linear, but '";
-            message += param.name;
-            message += "' in '";
-            message += type.name.str();
-            message += "' does not admit linear types (declare `<linear ";
-            message += param.name;
-            message += ">`)";
-            ActiveUnitSource(unit).fail("E0126", message, written[i].span);
-        }
-        args.push_back(std::move(arg));
-    }
-    if (alias) {
-        // RF2.d.6 (F-035): bounded alias params check their args like an instance's; concrete
-        // args before every conformance is known wait in Program::alias_bound_checks.
-        const bool bounded = std::ranges::any_of(generics, [](const GenericParam& p) {
-            return p.copy_bound || p.plain_bound || p.share_bound || p.transfer_bound ||
-                   p.reload_safe_bound || p.record_bound || p.enum_bound || p.no_drop_bound ||
-                   p.owned_bound || p.fn_signature.has_value() || !p.interfaces.empty();
-        });
-        const bool concrete =
-            std::ranges::none_of(args, [](const Type& a) { return TypeMentionsParameter(a); });
-        if (bounded && !program.navigating) {
-            if (!concrete || program.instance_bounds_ready) {
-                CheckInstanceBounds(program, generics, args, alias->name, unit, span);
-            } else {
-                if (active_body_ctx && active_body_ctx->speculative) {
-                    DeferNonInstanceTask();
-                }
-                program.alias_bound_checks.emplace_back(alias, args, &unit, span);
-            }
-        }
-        return ExpandGenericAlias(program, OwnerUnit(program, *target), *alias, std::move(args),
-                                    type);
-    }
-    return InstantiateType(program, structure, enumeration, std::move(args), &unit, span);
-}
 // H7.3 (spec SIMD rule 1): `TxN` names `Simd<T, N>` when N * bits(T) is 64, 128, 256 or 512
 // and T is an integer, float or half lane type; nullopt for every other name.
 std::optional<std::pair<std::string, uint64_t>> simd_alias(const std::string& name) {
@@ -1029,7 +843,7 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
         }
     }
     if (type.args) {
-        return instantiate_type(program, unit, type, span, locals);
+        return ResolveTemplateType(program, unit, type, span, locals);
     }
     if (type.form == Type::Tuple) {
         std::vector<Type> resolved;
@@ -4764,7 +4578,7 @@ class Checker : private FunctionContext {
             return nullptr;
         }
         Module* owner = nullptr;
-        return find_template(program, unit, e.text.substr(0, dot), &owner).second;
+        return FindTemplate(program, unit, e.text.substr(0, dot), &owner).second;
     }
     std::optional<Type> infer_literal(E& e, const std::optional<Type>& expected,
                                       std::vector<bool>& checked) {
@@ -4777,7 +4591,7 @@ class Checker : private FunctionContext {
         const std::vector<Field>* fields = nullptr;
         std::string template_name = e->text;
         if (const auto dot = e->text.find_last_of('.'); dot != std::string::npos && dot != 0) {
-            if (auto* en = find_template(program, unit, e->text.substr(0, dot), &owner).second) {
+            if (auto* en = FindTemplate(program, unit, e->text.substr(0, dot), &owner).second) {
                 for (const auto& v : en->variants) {
                     if (v.name == e->text.substr(dot + 1)) {
                         variant_of = en;
@@ -4788,7 +4602,7 @@ class Checker : private FunctionContext {
             }
         }
         Structure* generic =
-            variant_of ? nullptr : find_template(program, unit, e->text, &owner).first;
+            variant_of ? nullptr : FindTemplate(program, unit, e->text, &owner).first;
         // A re-export in an incomplete std::ops overlay cannot redirect range syntax.
         if (e->text == range_alias || e->text == inclusive_range_alias) {
             const auto role = e->text == range_alias ? LangItem::Range : LangItem::RangeInclusive;
@@ -4902,7 +4716,7 @@ class Checker : private FunctionContext {
             return ResolveType(program, unit, written, e.span);
         }
         Module* owner = nullptr;
-        if (auto* generic = find_template(program, unit, e.text, &owner).first;
+        if (auto* generic = FindTemplate(program, unit, e.text, &owner).first;
             generic && expected) {
             if (auto found = program.structures->find(expected->name);
                 found != program.structures->end() && found->second->instance_of == generic) {
@@ -4920,12 +4734,12 @@ class Checker : private FunctionContext {
         // (`Twin<u8> { .. }`, `OptA<u8>.some { .. }`); what it expands to is checked there.
         if (!e.type_args_on_type) {
             return e.kind == Expr::Initializer &&
-                   (find_template(program, unit, e.text, &owner).first ||
+                   (FindTemplate(program, unit, e.text, &owner).first ||
                     FindGenericAlias(program, unit, e.text, &owner));
         }
         const auto dot = e.text.find_last_of('.');
         return dot != std::string::npos && dot != 0 &&
-               (find_template(program, unit, e.text.substr(0, dot), &owner).second ||
+               (FindTemplate(program, unit, e.text.substr(0, dot), &owner).second ||
                 FindGenericAlias(program, unit, e.text.substr(0, dot), &owner));
     }
     // c5 slice 6 (D483): `Twin<u8>.make()` through a generic alias calls the target template's
@@ -5249,13 +5063,13 @@ class Checker : private FunctionContext {
             // the callee the qualified member's key `Bx.Score.score` (D719).
             auto owner_end = dot;
             if (auto [generic, generic_enum] =
-                    find_template(program, unit, e->text.substr(0, dot), &owner);
+                    FindTemplate(program, unit, e->text.substr(0, dot), &owner);
                 !generic && !generic_enum) {
                 const auto mid = dot > 1 ? e->text.rfind('.', dot - 1) : std::string::npos;
                 if (mid == std::string::npos || mid == 0) {
                     return false;
                 }
-                if (auto [g, ge] = find_template(program, unit, e->text.substr(0, mid), &owner);
+                if (auto [g, ge] = FindTemplate(program, unit, e->text.substr(0, mid), &owner);
                     !g && !ge) {
                     return false;
                 }
@@ -5763,7 +5577,7 @@ class Checker : private FunctionContext {
             const auto prefix = keyed && name.ends_with(suffix)
                                     ? name.substr(0, name.size() - suffix.size())
                                     : name.substr(0, name.find_last_of('.'));
-            if (auto [generic, generic_enum] = find_template(program, unit, prefix, &owner);
+            if (auto [generic, generic_enum] = FindTemplate(program, unit, prefix, &owner);
                 generic || generic_enum) {
                 if ((generic ? generic->module_name : generic_enum->module_name) != module.name &&
                     !(generic ? generic->public_symbol : generic_enum->public_symbol)) {
@@ -14297,7 +14111,7 @@ class Checker : private FunctionContext {
             Module* owner = nullptr;
             const bool bare_generic =
                 dot != std::string::npos && dot != 0 && !(e->type_args && e->type_args_on_type) &&
-                find_template(program, unit, e->text.substr(0, dot), &owner).second;
+                FindTemplate(program, unit, e->text.substr(0, dot), &owner).second;
             if (bare_generic) {
                 return {}; // the instance comes from the expected type
             }
@@ -14557,7 +14371,7 @@ class Checker : private FunctionContext {
             // A generic literal's hint carries its args (`Holder<u8> { .. }` as a generic
             // call's argument); a bare template literal has no hint of its own.
             Module* owner = nullptr;
-            if (!e->type_args && (find_template(program, unit, e->text, &owner).first ||
+            if (!e->type_args && (FindTemplate(program, unit, e->text, &owner).first ||
                                   FindGenericAlias(program, unit, e->text, &owner))) {
                 return {};
             }
@@ -24614,7 +24428,7 @@ class Phases {
     Type conformance_target(Unit& unit, const Type& written, Span written_span) {
         Module* owner = nullptr;
         auto [structure, enumeration] =
-            written.form == Type::Named ? find_template(program, unit, written.name.str(), &owner)
+            written.form == Type::Named ? FindTemplate(program, unit, written.name.str(), &owner)
                                         : std::pair<Structure*, Enumeration*>{};
         if (!structure && !enumeration) {
             return ResolveType(program, unit, written, written_span);
@@ -24678,7 +24492,7 @@ class Phases {
             Module* owner = nullptr;
             auto [structure, enumeration] =
                 impl.target.form == Type::Named
-                    ? find_template(program, unit, impl.target.name.str(), &owner)
+                    ? FindTemplate(program, unit, impl.target.name.str(), &owner)
                     : std::pair<Structure*, Enumeration*>{};
             if (structure || enumeration) {
                 const auto& generics = structure ? structure->generics : enumeration->generics;
@@ -26123,7 +25937,7 @@ class Phases {
                 }
                 Module* home = nullptr;
                 auto [structure, enumeration] =
-                    find_template(program, unit, d.owner.name.str(), &home);
+                    FindTemplate(program, unit, d.owner.name.str(), &home);
                 const std::vector<GenericParam> none;
                 const auto& scope_generics =
                     structure ? structure->generics : (enumeration ? enumeration->generics : none);
