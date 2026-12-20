@@ -1,68 +1,31 @@
-#ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-// clang-format off
-#include <winsock2.h>
-#include <ws2tcpip.h>
-#include <windows.h>
-#include <bcrypt.h>
-#include <shellapi.h>
-// clang-format on
-#else
-#include <arpa/inet.h>
-#include <netinet/in.h>
-#include <poll.h>
-#include <sys/socket.h>
-#include <sys/wait.h>
-#include <unistd.h>
-#endif
-
-#include "diagnostic_render.hpp"
-#include "base/hash.h"
-#include "package/discovery.h"
 #include "package/error.h"
+#include "package/registry/Common.hpp"
 #include "package/registry/HttpClient.hpp"
 #include "package/registry/TarArchive.hpp"
-#include "protocol/json.h"
 #include "platform/environment.h"
-#include "platform/subprocess.h"
 #include "registry_source.hpp"
 
 #include <algorithm>
-#include <array>
-#include <cstdlib>
+#include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <map>
-#include <random>
+#include <optional>
 #include <set>
 #include <sstream>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <utility>
+#include <vector>
+
 #include <toml.hpp>
 
 namespace crux::project {
 namespace fs = std::filesystem;
-namespace {
 
-constexpr std::string_view default_reg_url = "https://pkg.agnilang.org";
-constexpr size_t max_registry_url_bytes = 2048;
-
-using registry_internal::TempDirGuard;
-using registry_internal::abs_agni_env_path;
-using registry_internal::abs_env_path;
-using registry_internal::allow_insecure_registry;
-using registry_internal::atomic_write_text;
-using registry_internal::body_error_hint;
-using registry_internal::check_credentials_permissions;
-using registry_internal::http_request;
-using registry_internal::hydrate_config_json;
-using registry_internal::is_loopback_http;
-using registry_internal::json_text_view;
-using registry_internal::registry_dir_id;
-using registry_internal::trim_copy;
+namespace registry_internal {
 
 [[noreturn]] void fail(const std::string& code, const std::string& message) {
     throw Error(code, message);
@@ -86,157 +49,84 @@ bool is_lower_hex64(std::string_view text) {
            });
 }
 
-// ---------- Sparse Index JSON Parsing ----------
+bool valid_bearer_token_syntax(std::string_view token) {
+    if (token.empty() || token.size() > 512) {
+        return false;
+    }
+    return std::all_of(token.begin(), token.end(), [](char c) {
+        const auto b = static_cast<unsigned char>(c);
+        return b > 0x20 && b < 0x7f;
+    });
+}
 
-std::vector<RegistryIndexVersion> parse_sparse_ndjson(std::string_view raw,
-                                                      std::string_view expected_pkg) {
-    std::vector<RegistryIndexVersion> out;
-    size_t pos = 0;
-    while (pos <= raw.size()) {
-        size_t end = raw.find('\n', pos);
-        if (end == std::string_view::npos) {
-            end = raw.size();
+std::string url_decode(std::string_view in) {
+    std::string out;
+    out.reserve(in.size());
+    auto hex = [](char c) -> int {
+        if (c >= '0' && c <= '9') {
+            return c - '0';
         }
-        const std::string line = trim_copy(raw.substr(pos, end - pos));
-        pos = end + 1;
-        if (line.empty()) {
+        if (c >= 'a' && c <= 'f') {
+            return 10 + (c - 'a');
+        }
+        if (c >= 'A' && c <= 'F') {
+            return 10 + (c - 'A');
+        }
+        return -1;
+    };
+    for (size_t i = 0; i < in.size(); ++i) {
+        if (in[i] == '%' && i + 2 < in.size()) {
+            const int hi = hex(in[i + 1]);
+            const int lo = hex(in[i + 2]);
+            if (hi >= 0 && lo >= 0) {
+                out.push_back(static_cast<char>((hi << 4) | lo));
+                i += 2;
+                continue;
+            }
+        } else if (in[i] == '+') {
+            out.push_back(' ');
             continue;
         }
-        crux::lsp::Json obj;
-        try {
-            obj = crux::lsp::ParseJson(line);
-        } catch (...) {
-            fail("PKG0007", "invalid JSON in registry sparse index for " + shown(expected_pkg));
-        }
-        if (!obj.IsObject()) {
-            fail("PKG0007", "sparse index line is not a JSON object");
-        }
-        RegistryIndexVersion ver;
-        const auto* name = obj.StringAt("name");
-        const auto* vers = obj.StringAt("vers");
-        const auto* cksum = obj.StringAt("cksum");
-        const auto* tree = obj.StringAt("tree_blake3");
-        if (!name || !vers || !cksum || !tree || *name != expected_pkg || !parse_semver(*vers) ||
-            !is_lower_hex64(*cksum) || !is_lower_hex64(*tree)) {
-            fail("PKG0007", "corrupt sparse index metadata entry for " + shown(expected_pkg));
-        }
-        ver.name = *name;
-        ver.vers = *vers;
-        ver.cksum = *cksum;
-        ver.tree_blake3 = *tree;
-        if (const auto* yanked = obj.Get("yanked"); yanked && yanked->IsBoolean()) {
-            ver.yanked = yanked->AsBoolean();
-        }
-        if (const auto* deps = obj.Get("deps"); deps && deps->IsArray()) {
-            for (const auto& d : deps->Items()) {
-                if (!d.IsObject()) {
-                    fail("PKG0007", "invalid dependency record in sparse index");
-                }
-                RegistryIndexDep dep;
-                const auto* dn = d.StringAt("name");
-                const auto* dr = d.StringAt("req");
-                if (!dn || !dr) {
-                    fail("PKG0007", "missing dependency name/req in sparse index");
-                }
-                dep.name = *dn;
-                if (const auto* pkg = d.StringAt("package"); pkg && !pkg->empty()) {
-                    dep.package = *pkg;
-                } else {
-                    dep.package = dep.name;
-                }
-                dep.req = *dr;
-                if (const auto* reg = d.StringAt("registry"); reg && !reg->empty()) {
-                    dep.registry = *reg;
-                }
-                if (const auto* df = d.Get("default_features"); df && df->IsBoolean()) {
-                    dep.default_features = df->AsBoolean();
-                }
-                if (const auto* feats = d.Get("features"); feats && feats->IsArray()) {
-                    for (const auto& f : feats->Items()) {
-                        if (f.IsString()) {
-                            dep.features.push_back(f.Text());
-                        }
-                    }
-                }
-                ver.deps.push_back(std::move(dep));
-            }
-        }
-        if (const auto* feats = obj.Get("features"); feats && feats->IsObject()) {
-            for (const auto& [fk, fv] : feats->Members()) {
-                if (!fv.IsArray()) {
-                    continue;
-                }
-                auto& dst = ver.features[fk];
-                for (const auto& item : fv.Items()) {
-                    if (item.IsString()) {
-                        dst.push_back(item.Text());
-                    }
-                }
-            }
-        }
-        out.push_back(std::move(ver));
+        out.push_back(in[i]);
     }
     return out;
 }
 
-std::map<fs::path, RegistryOrigin>& origin_map() {
-    static std::map<fs::path, RegistryOrigin> origins;
-    return origins;
-}
-
-// ---------- Crypto/Random + Base64URL + Browser PKCE Helpers ----------
-
-std::vector<uint8_t> random_bytes(size_t n) {
-    std::vector<uint8_t> buf(n, 0);
-#ifdef _WIN32
-    if (BCryptGenRandom(nullptr, buf.data(), static_cast<ULONG>(buf.size()),
-                        BCRYPT_USE_SYSTEM_PREFERRED_RNG) == 0) {
-        return buf;
-    }
-#endif
-    std::random_device rd;
-    for (uint8_t& b : buf) {
-        b = static_cast<uint8_t>(rd() & 0xFFU);
-    }
-    return buf;
-}
-
-std::string base64url_nopad(const std::vector<uint8_t>& bytes) {
-    static constexpr char tbl[] =
-        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+std::string url_encode(std::string_view in) {
+    static constexpr char hex[] = "0123456789ABCDEF";
     std::string out;
-    out.reserve(((bytes.size() + 2) / 3) * 4);
-    for (size_t i = 0; i < bytes.size(); i += 3) {
-        const uint32_t b0 = bytes[i];
-        const uint32_t b1 = (i + 1 < bytes.size()) ? bytes[i + 1] : 0U;
-        const uint32_t b2 = (i + 2 < bytes.size()) ? bytes[i + 2] : 0U;
-        const uint32_t v = (b0 << 16U) | (b1 << 8U) | b2;
-        out.push_back(tbl[(v >> 18U) & 0x3FU]);
-        out.push_back(tbl[(v >> 12U) & 0x3FU]);
-        if (i + 1 < bytes.size()) {
-            out.push_back(tbl[(v >> 6U) & 0x3FU]);
-        }
-        if (i + 2 < bytes.size()) {
-            out.push_back(tbl[v & 0x3FU]);
+    out.reserve(in.size() + 16);
+    for (char ch : in) {
+        const auto b = static_cast<unsigned char>(ch);
+        if ((b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') ||
+            b == '-' || b == '_' || b == '.' || b == '~') {
+            out.push_back(static_cast<char>(b));
+        } else {
+            out.push_back('%');
+            out.push_back(hex[(b >> 4U) & 0xFU]);
+            out.push_back(hex[b & 0xFU]);
         }
     }
     return out;
 }
 
-std::vector<uint8_t> hex_decode_bytes(std::string_view hex) {
-    std::vector<uint8_t> out;
-    out.reserve(hex.size() / 2);
-    const auto nibble = [](char c) -> uint8_t {
-        if (c >= '0' && c <= '9') {
-            return static_cast<uint8_t>(c - '0');
-        }
-        return static_cast<uint8_t>(10 + (c - 'a'));
-    };
-    for (size_t i = 0; i + 1 < hex.size(); i += 2) {
-        out.push_back(static_cast<uint8_t>((nibble(hex[i]) << 4U) | nibble(hex[i + 1])));
-    }
-    return out;
-}
+} // namespace registry_internal
+
+namespace {
+
+constexpr std::string_view default_reg_url = "https://pkg.agnilang.org";
+constexpr size_t max_registry_url_bytes = 2048;
+
+using registry_internal::abs_agni_env_path;
+using registry_internal::abs_env_path;
+using registry_internal::allow_insecure_registry;
+using registry_internal::atomic_write_text;
+using registry_internal::check_credentials_permissions;
+using registry_internal::fail;
+using registry_internal::hydrate_config_json;
+using registry_internal::is_loopback_http;
+using registry_internal::shown;
+using registry_internal::valid_bearer_token_syntax;
 
 struct ConfiguredRegistryEntry {
     RegistryConfig cfg;
@@ -335,124 +225,6 @@ void read_config_table(const fs::path& cfg_path, std::string& default_reg,
         }
         named[k] = std::move(entry);
     }
-}
-
-bool valid_bearer_token_syntax(std::string_view token) {
-    if (token.empty() || token.size() > 512) {
-        return false;
-    }
-    return std::all_of(token.begin(), token.end(), [](char c) {
-        const auto b = static_cast<unsigned char>(c);
-        return b > 0x20 && b < 0x7f;
-    });
-}
-
-void open_browser_url(const std::string& url) {
-#ifdef _WIN32
-    auto read_wenv = [](const wchar_t* name) -> std::optional<std::wstring> {
-        const DWORD need = GetEnvironmentVariableW(name, nullptr, 0);
-        if (need == 0) {
-            return std::nullopt;
-        }
-        std::wstring buf(need, L'\0');
-        const DWORD got = GetEnvironmentVariableW(name, buf.data(), need);
-        if (got == 0 || got >= need) {
-            return std::nullopt;
-        }
-        buf.resize(got);
-        return buf;
-    };
-    const auto saved_agni = read_wenv(L"AGNI_REGISTRY_TOKEN");
-    const auto saved_crux = read_wenv(L"CRUX_REGISTRY_TOKEN");
-    SetEnvironmentVariableW(L"AGNI_REGISTRY_TOKEN", nullptr);
-    SetEnvironmentVariableW(L"CRUX_REGISTRY_TOKEN", nullptr);
-    const int wlen =
-        MultiByteToWideChar(CP_UTF8, 0, url.data(), static_cast<int>(url.size()), nullptr, 0);
-    if (wlen > 0) {
-        std::wstring wurl(static_cast<size_t>(wlen), L'\0');
-        MultiByteToWideChar(CP_UTF8, 0, url.data(), static_cast<int>(url.size()), wurl.data(),
-                            wlen);
-        ShellExecuteW(nullptr, L"open", wurl.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-    }
-    if (saved_agni) {
-        SetEnvironmentVariableW(L"AGNI_REGISTRY_TOKEN", saved_agni->c_str());
-    }
-    if (saved_crux) {
-        SetEnvironmentVariableW(L"CRUX_REGISTRY_TOKEN", saved_crux->c_str());
-    }
-#else
-#if defined(__APPLE__)
-    constexpr const char* opener = "open";
-#else
-    constexpr const char* opener = "xdg-open";
-#endif
-    const pid_t pid = fork();
-    if (pid == 0) {
-        const pid_t grand = fork();
-        if (grand == 0) {
-            ::unsetenv("AGNI_REGISTRY_TOKEN");
-            ::unsetenv("CRUX_REGISTRY_TOKEN");
-            execlp(opener, opener, url.c_str(), nullptr);
-            _exit(127);
-        }
-        _exit(grand < 0 ? 1 : 0);
-    }
-    if (pid > 0) {
-        int status = 0;
-        (void)::waitpid(pid, &status, 0);
-    }
-#endif
-}
-
-std::string url_decode(std::string_view in) {
-    std::string out;
-    out.reserve(in.size());
-    auto hex = [](char c) -> int {
-        if (c >= '0' && c <= '9') {
-            return c - '0';
-        }
-        if (c >= 'a' && c <= 'f') {
-            return 10 + (c - 'a');
-        }
-        if (c >= 'A' && c <= 'F') {
-            return 10 + (c - 'A');
-        }
-        return -1;
-    };
-    for (size_t i = 0; i < in.size(); ++i) {
-        if (in[i] == '%' && i + 2 < in.size()) {
-            const int hi = hex(in[i + 1]);
-            const int lo = hex(in[i + 2]);
-            if (hi >= 0 && lo >= 0) {
-                out.push_back(static_cast<char>((hi << 4) | lo));
-                i += 2;
-                continue;
-            }
-        } else if (in[i] == '+') {
-            out.push_back(' ');
-            continue;
-        }
-        out.push_back(in[i]);
-    }
-    return out;
-}
-
-std::string url_encode(std::string_view in) {
-    static constexpr char hex[] = "0123456789ABCDEF";
-    std::string out;
-    out.reserve(in.size() + 16);
-    for (char ch : in) {
-        const auto b = static_cast<unsigned char>(ch);
-        if ((b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') ||
-            b == '-' || b == '_' || b == '.' || b == '~') {
-            out.push_back(static_cast<char>(b));
-        } else {
-            out.push_back('%');
-            out.push_back(hex[(b >> 4U) & 0xFU]);
-            out.push_back(hex[b & 0xFU]);
-        }
-    }
-    return out;
 }
 
 } // namespace
@@ -729,726 +501,12 @@ bool remove_registry_token(const RegistryConfig& cfg) {
     return true;
 }
 
-std::vector<RegistryIndexVersion> read_cached_sparse_index(const RegistryConfig& cfg,
-                                                           const std::string& pkg_name) {
-    const fs::path cache_file =
-        registry_cache_root() / registry_dir_id(cfg.canonical_url) / sparse_index_relpath(pkg_name);
-    std::error_code ec;
-    if (!fs::is_regular_file(cache_file, ec)) {
-        return {};
-    }
-    std::ifstream f(cache_file, std::ios::binary);
-    if (!f) {
-        return {};
-    }
-    std::ostringstream ss;
-    ss << f.rdbuf();
-    return parse_sparse_ndjson(ss.str(), pkg_name);
-}
-
-std::vector<RegistryIndexVersion> fetch_sparse_index(const RegistryConfig& cfg,
-                                                     const std::string& pkg_name, bool offline) {
-    const std::string rel = sparse_index_relpath(pkg_name);
-    const fs::path cache_dir = registry_cache_root() / registry_dir_id(cfg.canonical_url);
-    const fs::path cache_file = cache_dir / rel;
-    fs::path etag_file = cache_file;
-    etag_file += ".etag";
-
-    std::error_code ec;
-    const bool has_cache = fs::is_regular_file(cache_file, ec);
-    if (offline) {
-        if (!has_cache) {
-            fail("PKG0002",
-                 "registry index for '" + pkg_name + "' is not cached and --offline was requested");
-        }
-        std::ifstream f(cache_file, std::ios::binary);
-        std::ostringstream ss;
-        ss << f.rdbuf();
-        return parse_sparse_ndjson(ss.str(), pkg_name);
-    }
-
-    // `cfg.index_url` already ends with `/index`; rel starts with `index/`.
-    const std::string sub_rel = rel.starts_with("index/") ? rel.substr(6) : rel;
-    const std::string url = cfg.index_url + "/" + sub_rel;
-
-    const auto valid_http_hdr_val = [](std::string_view s) {
-        return std::all_of(s.begin(), s.end(), [](char c) {
-            const auto b = static_cast<unsigned char>(c);
-            return b >= 0x20 && b != 0x7f;
-        });
-    };
-
-    std::vector<std::pair<std::string, std::string>> req_headers;
-    if (has_cache && fs::is_regular_file(etag_file, ec)) {
-        std::ifstream ef(etag_file, std::ios::binary);
-        std::string etag;
-        std::getline(ef, etag);
-        etag = trim_copy(etag);
-        if (!etag.empty() && valid_http_hdr_val(etag)) {
-            req_headers.emplace_back("If-None-Match", etag);
-        }
-    }
-
-    const auto resp = http_request("GET", url, req_headers, nullptr, size_t{4} * 1024 * 1024);
-    if (resp.status == 304) {
-        if (!has_cache) {
-            fail("PKG0002",
-                 "registry returned 304 Not Modified without cached index for '" + pkg_name + "'");
-        }
-        std::ifstream f(cache_file, std::ios::binary);
-        std::ostringstream ss;
-        ss << f.rdbuf();
-        return parse_sparse_ndjson(ss.str(), pkg_name);
-    }
-    if (resp.status == 404) {
-        fail("PKG0002", "package '" + pkg_name + "' not found in registry " + cfg.canonical_url);
-    }
-    if (resp.status != 200) {
-        fail("PKG0002", "failed to fetch registry index for '" + pkg_name + "' (HTTP " +
-                            std::to_string(resp.status) + "): " + body_error_hint(resp));
-    }
-
-    const std::string body_str = json_text_view(resp.body);
-    auto parsed = parse_sparse_ndjson(body_str, pkg_name);
-    atomic_write_text(cache_file, body_str, false);
-    if (const auto eit = resp.headers.find("etag");
-        eit != resp.headers.end() && !eit->second.empty() && valid_http_hdr_val(eit->second)) {
-        atomic_write_text(etag_file, eit->second + "\n", false);
-    } else {
-        fs::remove(etag_file, ec);
-    }
-    return parsed;
-}
-
 void unpack_verified_tar_gz(const std::vector<uint8_t>& bytes, const fs::path& staging_dir) {
     registry_internal::unpack_tar_gz_verified(bytes, staging_dir);
 }
 
-fs::path registry_checkout(const RegistryConfig& cfg, const std::string& pkg_name,
-                           const std::string& version, const std::string& expected_archive_sha256,
-                           const std::string& expected_tree_blake3, GitFetch fetch) {
-    if (!valid_registry_package_name(pkg_name) || !parse_semver(version) ||
-        !is_lower_hex64(expected_archive_sha256) ||
-        (!expected_tree_blake3.empty() && !is_lower_hex64(expected_tree_blake3))) {
-        fail("PKG0007", "invalid registry package selector for " + shown(pkg_name));
-    }
-
-    const fs::path reg_cache = registry_cache_root() / registry_dir_id(cfg.canonical_url) / "src";
-    const std::string dir_name =
-        pkg_name + "-" + version + "-" + expected_archive_sha256.substr(0, 12);
-    const fs::path final_dir = reg_cache / dir_name;
-
-    auto canon_dir = [](const fs::path& p) {
-        std::error_code pec;
-        fs::path c = fs::canonical(p, pec);
-        if (!pec && !c.empty()) {
-            return c;
-        }
-        c = fs::weakly_canonical(p, pec);
-        return (!pec && !c.empty()) ? c : p;
-    };
-
-    std::error_code ec;
-    if (fs::is_directory(final_dir, ec) && !fs::is_symlink(final_dir, ec)) {
-        const std::string got_sum = tree_checksum(final_dir);
-        if (!expected_tree_blake3.empty() && got_sum != expected_tree_blake3) {
-            fail("PKG0007", "cached registry package '" + pkg_name + "' (" + version +
-                                ") content does not match expected tree_checksum");
-        }
-        const fs::path out_dir = canon_dir(final_dir);
-        origin_map()[out_dir] =
-            RegistryOrigin{cfg.canonical_url, pkg_name, version, expected_archive_sha256, got_sum};
-        return out_dir;
-    }
-
-    if (fetch == GitFetch::offline) {
-        fail("PKG0002", "registry package '" + pkg_name + "' " + version +
-                            " is not cached and --offline was requested");
-    }
-    if (fetch == GitFetch::unprepared) {
-        fail("PKG0002", "registry package '" + pkg_name + "' " + version +
-                            " is not fetched yet; run `agni fetch`");
-    }
-
-    const std::string url =
-        cfg.dl_url + "/" + pkg_name + "/" + version + "/" + expected_archive_sha256 + ".tar.gz";
-    const auto resp = http_request("GET", url, {}, nullptr, max_registry_archive_bytes);
-    if (resp.status != 200) {
-        fail("PKG0002", "failed to download registry archive for '" + pkg_name + "' " + version +
-                            " (HTTP " + std::to_string(resp.status) +
-                            "): " + body_error_hint(resp));
-    }
-
-    const std::string got_sha = crux::sha256_hex(
-        std::string_view(reinterpret_cast<const char*>(resp.body.data()), resp.body.size()));
-    if (got_sha != expected_archive_sha256) {
-        fail("PKG0007", "archive_sha256 mismatch for '" + pkg_name + "' " + version +
-                            ": expected " + expected_archive_sha256 + ", got " + got_sha);
-    }
-
-    TempDirGuard staging(reg_cache, "stage");
-    unpack_verified_tar_gz(resp.body, staging.dir);
-    const std::string got_tree = tree_checksum(staging.dir);
-    if (!expected_tree_blake3.empty() && got_tree != expected_tree_blake3) {
-        fail("PKG0007", "registry package '" + pkg_name + "' " + version +
-                            " extracted tree checksum mismatch: expected " + expected_tree_blake3 +
-                            ", got " + got_tree);
-    }
-
-    fs::create_directories(reg_cache, ec);
-    fs::rename(staging.dir, final_dir, ec);
-    if (ec) {
-        if (fs::is_directory(final_dir, ec) && !fs::is_symlink(final_dir, ec)) {
-            const std::string existing_tree = tree_checksum(final_dir);
-            if (!expected_tree_blake3.empty() && existing_tree != expected_tree_blake3) {
-                fail("PKG0007", "cached registry package tree mismatch");
-            }
-        } else {
-            fail("PKG0002", "cannot commit staged registry package to " + final_dir.string());
-        }
-    } else {
-        staging.dir.clear();
-    }
-
-    const fs::path out_dir = canon_dir(final_dir);
-    origin_map()[out_dir] =
-        RegistryOrigin{cfg.canonical_url, pkg_name, version, expected_archive_sha256, got_tree};
-    return out_dir;
-}
-
-const RegistryOrigin* registry_origin(const fs::path& root) {
-    if (const auto it = origin_map().find(root); it != origin_map().end()) {
-        return &it->second;
-    }
-    std::error_code ec;
-    const fs::path canon = fs::canonical(root, ec);
-    if (!ec && !canon.empty()) {
-        if (const auto it = origin_map().find(canon); it != origin_map().end()) {
-            return &it->second;
-        }
-    }
-    return nullptr;
-}
-
 PackedArchive pack_package_tar_gz(const fs::path& package_root) {
     return registry_internal::pack_tar_gz_deterministic(package_root);
-}
-
-std::string registry_whoami(const RegistryConfig& cfg, const std::string& token) {
-    if (!valid_bearer_token_syntax(token)) {
-        fail("PKG0001", "registry token must be printable ASCII without whitespace");
-    }
-    const auto resp =
-        http_request("GET", cfg.api_url + "/whoami", {{"Authorization", "Bearer " + token}},
-                     nullptr, size_t{64} * 1024);
-    if (resp.status == 401 || resp.status == 403) {
-        fail("PKG0002", "registry token rejected (" + std::to_string(resp.status) +
-                            "): " + body_error_hint(resp));
-    }
-    if (resp.status != 200) {
-        fail("PKG0002", "failed to verify token at " + cfg.api_url + "/whoami (HTTP " +
-                            std::to_string(resp.status) + "): " + body_error_hint(resp));
-    }
-    try {
-        crux::lsp::Json j;
-        try {
-            j = crux::lsp::ParseJson(json_text_view(resp.body));
-        } catch (const crux::lsp::JsonError& err) {
-            fail("PKG0002", std::string("malformed JSON from registry owners: ") + err.what());
-        }
-        if (const auto* login = j.StringAt("github_login"); login && !login->empty()) {
-            return *login;
-        }
-    } catch (...) {
-        return "authenticated-user";
-    }
-    return "authenticated-user";
-}
-
-std::string registry_login_browser(const RegistryConfig& cfg) {
-    const auto verifier = base64url_nopad(random_bytes(32));
-    const auto sha_hex = crux::sha256_hex(verifier);
-    const auto challenge = base64url_nopad(hex_decode_bytes(sha_hex));
-    const auto state = base64url_nopad(random_bytes(24));
-
-#ifdef _WIN32
-    WSADATA wsa{};
-    if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) {
-        fail("PKG0002", "cannot initialize Winsock for browser login callback");
-    }
-    struct WsaGuard {
-        ~WsaGuard() {
-            WSACleanup();
-        }
-    } wsa_guard;
-    SOCKET srv = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-    if (srv == INVALID_SOCKET) {
-        fail("PKG0002", "cannot open loopback socket for browser login");
-    }
-    struct SockGuard {
-        SOCKET s;
-        ~SockGuard() {
-            if (s != INVALID_SOCKET) {
-                closesocket(s);
-            }
-        }
-    } srv_guard{srv};
-#else
-    int srv = ::socket(AF_INET, SOCK_STREAM, 0);
-    if (srv < 0) {
-        fail("PKG0002", "cannot open loopback socket for browser login");
-    }
-    struct SockGuard {
-        int s;
-        ~SockGuard() {
-            if (s >= 0) {
-                ::close(s);
-            }
-        }
-    } srv_guard{srv};
-#endif
-
-    sockaddr_in addr{};
-    addr.sin_family = AF_INET;
-    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    addr.sin_port = 0;
-    if (::bind(srv, reinterpret_cast<const sockaddr*>(&addr), sizeof(addr)) != 0 ||
-        ::listen(srv, 1) != 0) {
-        fail("PKG0002", "cannot bind loopback listener for browser login");
-    }
-    socklen_t addr_len = sizeof(addr);
-    if (::getsockname(srv, reinterpret_cast<sockaddr*>(&addr), &addr_len) != 0) {
-        fail("PKG0002", "cannot query loopback port");
-    }
-    const uint16_t port = ntohs(addr.sin_port);
-
-    const std::string origin = cfg.api_url.ends_with("/api/v1")
-                                   ? cfg.api_url.substr(0, cfg.api_url.size() - 7)
-                                   : cfg.canonical_url;
-    const std::string login_url = origin + "/auth/github/start?port=" + std::to_string(port) +
-                                  "&code_challenge=" + url_encode(challenge) +
-                                  "&state=" + url_encode(state);
-    std::cerr << "Open this URL to log in:\n  " << shown(login_url) << "\n";
-    open_browser_url(login_url);
-
-    // Wait up to 3 minutes for the loopback callback.
-#ifdef _WIN32
-    fd_set fds;
-    FD_ZERO(&fds);
-    FD_SET(srv, &fds);
-    timeval tv{180, 0};
-    if (::select(0, &fds, nullptr, nullptr, &tv) <= 0) {
-        fail("PKG0002", "browser login timed out waiting for OAuth callback");
-    }
-    SOCKET cli = ::accept(srv, nullptr, nullptr);
-    SockGuard cli_guard{cli};
-    if (cli == INVALID_SOCKET) {
-        fail("PKG0002", "failed to accept loopback login callback");
-    }
-#else
-    pollfd pfd{srv, POLLIN, 0};
-    if (::poll(&pfd, 1, 180 * 1000) <= 0) {
-        fail("PKG0002", "browser login timed out waiting for OAuth callback");
-    }
-    int cli = ::accept(srv, nullptr, nullptr);
-    SockGuard cli_guard{cli};
-    if (cli < 0) {
-        fail("PKG0002", "failed to accept loopback login callback");
-    }
-#endif
-    std::array<char, 8192> req_buf{};
-#ifdef _WIN32
-    const int n = ::recv(cli, req_buf.data(), static_cast<int>(req_buf.size() - 1), 0);
-#else
-    const ssize_t n = ::recv(cli, req_buf.data(), req_buf.size() - 1, 0);
-#endif
-    const std::string req_str(n > 0 ? req_buf.data() : "", n > 0 ? static_cast<size_t>(n) : 0);
-
-    std::string code, cb_state;
-    bool valid_cb = false;
-    const auto line_end = req_str.find("\r\n");
-    const std::string_view req_line = line_end == std::string_view::npos
-                                          ? std::string_view(req_str).substr(0, req_str.find('\n'))
-                                          : std::string_view(req_str).substr(0, line_end);
-    if (req_line.starts_with("GET ")) {
-        const auto sp2 = req_line.find(' ', 4);
-        const std::string_view target =
-            sp2 == std::string_view::npos ? req_line.substr(4) : req_line.substr(4, sp2 - 4);
-        const auto qm = target.find('?');
-        const std::string_view path = qm == std::string_view::npos ? target : target.substr(0, qm);
-        if (path == "/callback" && qm != std::string_view::npos) {
-            const std::string_view qs = target.substr(qm + 1);
-            for (size_t pos = 0; pos <= qs.size();) {
-                const auto amp = qs.find('&', pos);
-                const auto part = qs.substr(pos, amp == std::string_view::npos ? amp : amp - pos);
-                const auto eq = part.find('=');
-                if (eq != std::string_view::npos) {
-                    const auto k = url_decode(part.substr(0, eq));
-                    const auto v = url_decode(part.substr(eq + 1));
-                    if (k == "code") {
-                        code = v;
-                    } else if (k == "state") {
-                        cb_state = v;
-                    }
-                }
-                if (amp == std::string_view::npos) {
-                    break;
-                }
-                pos = amp + 1;
-            }
-            valid_cb = !code.empty() && cb_state == state;
-        }
-    }
-    if (!valid_cb) {
-        const std::string bad_html = "HTTP/1.1 400 Bad Request\r\nContent-Type: text/html; "
-                                     "charset=utf-8\r\nConnection: close\r\n\r\n"
-                                     "<html><body><h1>Agni login failed</h1><p>Invalid or "
-                                     "mismatched OAuth callback.</p></body></html>";
-#ifdef _WIN32
-        ::send(cli, bad_html.data(), static_cast<int>(bad_html.size()), 0);
-#else
-        ::send(cli, bad_html.data(), bad_html.size(), 0);
-#endif
-        fail("PKG0002", "browser login callback failed state verification or lacked code");
-    }
-
-    const std::string ok_html =
-        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\n\r\n"
-        "<html><body><h1>Agni login complete</h1><p>You can close this tab.</p></body></html>";
-#ifdef _WIN32
-    ::send(cli, ok_html.data(), static_cast<int>(ok_html.size()), 0);
-#else
-    ::send(cli, ok_html.data(), ok_html.size(), 0);
-#endif
-
-    auto body = crux::lsp::Json::Object();
-    body.Set("code", crux::lsp::Json::String(code));
-    body.Set("code_verifier", crux::lsp::Json::String(verifier));
-    body.Set("loopback_port", crux::lsp::Json::Number(port));
-    body.Set("token_name", crux::lsp::Json::String("agni-cli"));
-    auto scopes = crux::lsp::Json::Array();
-    scopes.Push(crux::lsp::Json::String("publish"));
-    scopes.Push(crux::lsp::Json::String("yank"));
-    scopes.Push(crux::lsp::Json::String("owner"));
-    body.Set("scopes", std::move(scopes));
-    const std::string body_s = body.Dump();
-    const std::vector<uint8_t> body_bytes(body_s.begin(), body_s.end());
-
-    const auto ex =
-        http_request("POST", cfg.api_url + "/auth/exchange", {{"Content-Type", "application/json"}},
-                     &body_bytes, size_t{64} * 1024);
-    if (ex.status != 200) {
-        fail("PKG0002", "PKCE exchange failed (HTTP " + std::to_string(ex.status) +
-                            "): " + body_error_hint(ex));
-    }
-    crux::lsp::Json parsed;
-    try {
-        parsed = crux::lsp::ParseJson(json_text_view(ex.body));
-    } catch (const crux::lsp::JsonError& err) {
-        fail("PKG0002", std::string("malformed JSON from registry exchange: ") + err.what());
-    }
-    const auto* tok = parsed.StringAt("token");
-    if (!tok || tok->empty()) {
-        fail("PKG0002", "registry exchange response did not contain token");
-    }
-    save_registry_token(cfg, *tok);
-    if (const auto* login = parsed.StringAt("github_login"); login && !login->empty()) {
-        return *login;
-    }
-    return registry_whoami(cfg, *tok);
-}
-
-std::string registry_login_device(const RegistryConfig& cfg) {
-    const std::vector<uint8_t> empty_json{'{', '}'};
-    const auto start =
-        http_request("POST", cfg.api_url + "/auth/device/start",
-                     {{"Content-Type", "application/json"}}, &empty_json, size_t{64} * 1024);
-    if (start.status != 200) {
-        fail("PKG0002", "device login start failed (HTTP " + std::to_string(start.status) +
-                            "): " + body_error_hint(start));
-    }
-    crux::lsp::Json sj;
-    try {
-        sj = crux::lsp::ParseJson(json_text_view(start.body));
-    } catch (const crux::lsp::JsonError& err) {
-        fail("PKG0002",
-             std::string("malformed JSON from registry device flow start: ") + err.what());
-    }
-    const auto* dev_code = sj.StringAt("device_code");
-    const auto* user_code = sj.StringAt("user_code");
-    const auto* verify_uri = sj.StringAt("verification_uri");
-    if (!dev_code || !user_code || !verify_uri) {
-        fail("PKG0002", "malformed device flow start response from registry");
-    }
-    const int64_t interval_s = std::max<int64_t>(1, sj.IntegerAt("interval").value_or(5));
-    std::cerr << "Visit " << shown(*verify_uri) << " and enter code: " << shown(*user_code) << "\n";
-
-    for (int attempt = 0; attempt < 60; ++attempt) {
-        auto pj = crux::lsp::Json::Object();
-        pj.Set("device_code", crux::lsp::Json::String(*dev_code));
-        pj.Set("token_name", crux::lsp::Json::String("agni-cli"));
-        const std::string p_str = pj.Dump();
-        const std::vector<uint8_t> p_bytes(p_str.begin(), p_str.end());
-
-        const auto poll =
-            http_request("POST", cfg.api_url + "/auth/device/poll",
-                         {{"Content-Type", "application/json"}}, &p_bytes, size_t{64} * 1024);
-        if (poll.status == 200) {
-            crux::lsp::Json res;
-            try {
-                res = crux::lsp::ParseJson(json_text_view(poll.body));
-            } catch (const crux::lsp::JsonError& err) {
-                fail("PKG0002",
-                     std::string("malformed JSON from registry device flow poll: ") + err.what());
-            }
-            if (const auto* tok = res.StringAt("token"); tok && !tok->empty()) {
-                save_registry_token(cfg, *tok);
-                if (const auto* login = res.StringAt("github_login"); login && !login->empty()) {
-                    return *login;
-                }
-                return registry_whoami(cfg, *tok);
-            }
-            const auto* status = res.StringAt("status");
-            if (!status || (*status != "pending" && *status != "authorization_pending")) {
-                fail("PKG0002", "device flow poll failed: " + body_error_hint(poll));
-            }
-        } else if (poll.status != 202 && poll.status != 400 && poll.status != 428) {
-            fail("PKG0002", "device flow poll failed (HTTP " + std::to_string(poll.status) +
-                                "): " + body_error_hint(poll));
-        }
-#ifdef _WIN32
-        Sleep(static_cast<DWORD>(interval_s * 1000));
-#else
-        sleep(static_cast<unsigned>(interval_s));
-#endif
-    }
-    fail("PKG0002", "device flow login timed out");
-}
-
-PublishSummary registry_publish(const fs::path& project_root, const std::string& registry_opt,
-                                bool dry_run, bool allow_dirty) {
-    const fs::path root = fs::canonical(project_root);
-    const auto manifest_opt = FindManifestFile(root);
-    if (!manifest_opt) {
-        fail("PKG0002", "no agni.toml found in " + root.string());
-    }
-    std::ifstream mf(*manifest_opt, std::ios::binary);
-    if (!mf) {
-        fail("PKG0002", "cannot read manifest " + manifest_opt->string());
-    }
-    std::ostringstream ss;
-    ss << mf.rdbuf();
-    toml::table manifest;
-    try {
-        manifest = toml::parse(ss.str(), manifest_opt->string());
-    } catch (const toml::parse_error& err) {
-        fail("PKG0001", "invalid TOML in manifest: " + std::string(err.description()));
-    }
-
-    const auto* pkg = manifest["package"].as_table();
-    if (!pkg) {
-        fail("PKG0001", "publish requires [package] table");
-    }
-    const auto* name = (*pkg)["name"].as_string();
-    const auto* version = (*pkg)["version"].as_string();
-    const auto* desc = (*pkg)["description"].as_string();
-    const auto* lic = (*pkg)["license"].as_string();
-    if (!name || !valid_registry_package_name(name->get())) {
-        fail("PKG0001", "invalid or missing [package].name for publishing (1..64 lowercase ASCII "
-                        "[a-z][a-z0-9_-]*, no --/__ or trailing -/_)");
-    }
-    if (!version || !parse_semver(version->get()) ||
-        version->get().find('+') != std::string::npos) {
-        fail("PKG0001",
-             "invalid or missing [package].version for publishing (SemVer X.Y.Z without +build)");
-    }
-    if (!desc || trim_copy(desc->get()).empty()) {
-        fail("PKG0001", "publish requires non-empty [package].description");
-    }
-    if (!lic || trim_copy(lic->get()).empty()) {
-        fail("PKG0001", "publish requires non-empty [package].license");
-    }
-
-    if (const auto* deps = manifest["dependencies"].as_table()) {
-        for (const auto& [alias, node] : *deps) {
-            if (const auto* tbl = node.as_table()) {
-                if (tbl->contains("path") || tbl->contains("git")) {
-                    fail("PKG0001",
-                         "published packages cannot have `path` or `git` dependencies ('" +
-                             std::string(alias.str()) + "')");
-                }
-            }
-        }
-    }
-
-    if (!allow_dirty) {
-        std::error_code ec;
-        fs::path probe = root;
-        fs::path git_root;
-        for (;;) {
-            if (fs::exists(probe / ".git", ec)) {
-                git_root = std::move(probe);
-                break;
-            }
-            if (probe == probe.parent_path()) {
-                break;
-            }
-            probe = probe.parent_path();
-        }
-        if (!git_root.empty()) {
-            const auto out = CaptureProcess({"git", "-C", root.string(), "status", "--porcelain",
-                                             "--untracked-files=normal", "."},
-                                            size_t{64} * 1024);
-            if (out.exit_code == 0 && !trim_copy(out.out).empty()) {
-                fail("PKG0001",
-                     "working tree has uncommitted changes; commit or pass --allow-dirty");
-            }
-        }
-    }
-
-    const PackedArchive packed = pack_package_tar_gz(root);
-    const RegistryConfig cfg = resolve_registry_config(root, registry_opt, dry_run, !dry_run);
-
-    PublishSummary summary;
-    summary.name = name->get();
-    summary.version = version->get();
-    summary.registry = cfg.canonical_url;
-    summary.archive_sha256 = packed.archive_sha256;
-    summary.tree_blake3 = packed.tree_blake3;
-    summary.uncompressed_bytes = packed.uncompressed_bytes;
-    summary.compressed_bytes = packed.bytes.size();
-    summary.files = packed.files;
-    summary.dry_run = dry_run;
-
-    if (dry_run) {
-        return summary;
-    }
-
-    const auto tok = load_registry_token(cfg);
-    if (!tok) {
-        fail("PKG0002", "not logged in to " + cfg.canonical_url + "; run `agni login`");
-    }
-
-    const std::string put_url =
-        cfg.api_url + "/packages/" + url_encode(summary.name) + "/" + url_encode(summary.version);
-    const auto resp = http_request("PUT", put_url,
-                                   {{"Authorization", "Bearer " + *tok},
-                                    {"Content-Type", "application/gzip"},
-                                    {"X-Archive-Sha256", packed.archive_sha256}},
-                                   &packed.bytes, size_t{256} * 1024);
-
-    if (resp.status == 409) {
-        fail("PKG0001", "publish rejected (409 Conflict): " + body_error_hint(resp));
-    }
-    if (resp.status == 400 || resp.status == 413) {
-        fail("PKG0001",
-             "publish rejected (" + std::to_string(resp.status) + "): " + body_error_hint(resp));
-    }
-    if (resp.status == 401 || resp.status == 403 || resp.status == 429 || resp.status < 200 ||
-        resp.status >= 300) {
-        fail("PKG0002",
-             "publish failed (HTTP " + std::to_string(resp.status) + "): " + body_error_hint(resp));
-    }
-    return summary;
-}
-
-void registry_yank(const RegistryConfig& cfg, const std::string& pkg_name,
-                   const std::string& version, bool undo, const std::string& reason) {
-    if (!valid_registry_package_name(pkg_name) || !parse_semver(version)) {
-        fail("PKG0001", "yank requires <pkg>@<version> with valid package name and SemVer");
-    }
-    const auto tok = load_registry_token(cfg);
-    if (!tok) {
-        fail("PKG0002", "not logged in to " + cfg.canonical_url + "; run `agni login`");
-    }
-    const std::string url = cfg.api_url + "/packages/" + url_encode(pkg_name) + "/" +
-                            url_encode(version) + (undo ? "/unyank" : "/yank");
-    auto body = crux::lsp::Json::Object();
-    if (!reason.empty() && !undo) {
-        body.Set("reason", crux::lsp::Json::String(reason));
-    }
-    const std::string body_s = body.Dump();
-    const std::vector<uint8_t> body_bytes(body_s.begin(), body_s.end());
-    const auto resp = http_request(
-        "POST", url, {{"Authorization", "Bearer " + *tok}, {"Content-Type", "application/json"}},
-        &body_bytes, size_t{64} * 1024);
-    if (resp.status < 200 || resp.status >= 300) {
-        fail("PKG0002", std::string(undo ? "unyank" : "yank") + " failed (HTTP " +
-                            std::to_string(resp.status) + "): " + body_error_hint(resp));
-    }
-}
-
-std::vector<std::pair<std::string, std::string>> registry_owners(const RegistryConfig& cfg,
-                                                                 const std::string& pkg_name) {
-    if (!valid_registry_package_name(pkg_name)) {
-        fail("PKG0001", "invalid registry package name: " + shown(pkg_name));
-    }
-    std::vector<std::pair<std::string, std::string>> headers;
-    if (const auto tok = load_registry_token(cfg)) {
-        headers.emplace_back("Authorization", "Bearer " + *tok);
-    }
-    const std::string url = cfg.api_url + "/packages/" + url_encode(pkg_name) + "/owners";
-    const auto resp = http_request("GET", url, headers, nullptr, size_t{64} * 1024);
-    if (resp.status != 200) {
-        fail("PKG0002", "failed to list owners for '" + pkg_name + "' (HTTP " +
-                            std::to_string(resp.status) + "): " + body_error_hint(resp));
-    }
-    crux::lsp::Json j;
-    try {
-        j = crux::lsp::ParseJson(json_text_view(resp.body));
-    } catch (const crux::lsp::JsonError& err) {
-        fail("PKG0002", std::string("malformed JSON from registry owners: ") + err.what());
-    }
-    std::vector<std::pair<std::string, std::string>> out;
-    const auto* arr = j.IsArray() ? &j : j.Get("owners");
-    if (arr && arr->IsArray()) {
-        for (const auto& item : arr->Items()) {
-            if (item.IsObject()) {
-                const auto* login = item.StringAt("github_login");
-                const auto* added = item.StringAt("added_at");
-                if (login) {
-                    out.emplace_back(*login, added ? *added : std::string{});
-                }
-            }
-        }
-    }
-    return out;
-}
-
-void registry_owner_mutate(const RegistryConfig& cfg, const std::string& pkg_name,
-                           const std::string& github_login, bool add) {
-    if (!valid_registry_package_name(pkg_name) || github_login.empty() ||
-        github_login.size() > 64) {
-        fail("PKG0001", "invalid package name or GitHub login for owner update");
-    }
-    const auto tok = load_registry_token(cfg);
-    if (!tok) {
-        fail("PKG0002", "not logged in to " + cfg.canonical_url + "; run `agni login`");
-    }
-    if (add) {
-        auto body = crux::lsp::Json::Object();
-        body.Set("github_login", crux::lsp::Json::String(github_login));
-        const std::string body_s = body.Dump();
-        const std::vector<uint8_t> body_bytes(body_s.begin(), body_s.end());
-        const auto resp = http_request(
-            "POST", cfg.api_url + "/packages/" + url_encode(pkg_name) + "/owners",
-            {{"Authorization", "Bearer " + *tok}, {"Content-Type", "application/json"}},
-            &body_bytes, size_t{64} * 1024);
-        if (resp.status < 200 || resp.status >= 300) {
-            fail("PKG0002", "failed to add owner '" + github_login + "' (HTTP " +
-                                std::to_string(resp.status) + "): " + body_error_hint(resp));
-        }
-    } else {
-        const auto resp =
-            http_request("DELETE",
-                         cfg.api_url + "/packages/" + url_encode(pkg_name) + "/owners/" +
-                             url_encode(github_login),
-                         {{"Authorization", "Bearer " + *tok}}, nullptr, size_t{64} * 1024);
-        if (resp.status < 200 || resp.status >= 300) {
-            fail("PKG0002", "failed to remove owner '" + github_login + "' (HTTP " +
-                                std::to_string(resp.status) + "): " + body_error_hint(resp));
-        }
-    }
 }
 
 } // namespace crux::project

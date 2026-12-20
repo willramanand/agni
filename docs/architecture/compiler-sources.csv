@@ -360,6 +360,10 @@ src/registry_source.cpp,src/package/registry/TarArchive.hpp,package,src/package/
 src/registry_source.cpp,src/package/registry/TarArchive.cpp,package,src/package/registry/TarArchive.cpp,5,all,agni_package,strict tar archive validation packing and unpacking
 src/registry_source.cpp,src/package/registry/HttpClient.hpp,package,src/package/registry/HttpClient.hpp,5,all,,registry HTTP transport atomic writes and config hydration
 src/registry_source.cpp,src/package/registry/HttpClient.cpp,package,src/package/registry/HttpClient.cpp,5,all,agni_package,registry HTTP transport atomic writes and config hydration
+src/registry_source.cpp,src/package/registry/Common.hpp,package,src/package/registry/Common.hpp,5,all,,shared registry error formatting validation and URL encoding helpers
+src/registry_source.cpp,src/package/registry/Fetch.cpp,package,src/package/registry/Fetch.cpp,5,all,agni_package,registry sparse index parsing caching and archive checkout
+src/registry_source.cpp,src/package/registry/Auth.cpp,package,src/package/registry/Auth.cpp,5,all,agni_package,registry whoami browser PKCE login and device flow login
+src/registry_source.cpp,src/package/registry/Publish.cpp,package,src/package/registry/Publish.cpp,5,all,agni_package,registry publish yank and owner management operations
 src/resolution.cpp,src/resolution.cpp,analysis,src/analysis/resolution.cc,6,all,crux_frontend,relocate or retain
 src/runtime_embed.cpp,src/runtime_embed.cpp,runtime,src/runtime/runtime_embed.cc,3,all,crux_runtime,relocate or retain
 src/runtime_embed.hpp,src/runtime_embed.hpp,runtime,src/runtime/runtime_embed.h,3,all,,relocate or retain

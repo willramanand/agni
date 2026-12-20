@@ -9,8 +9,11 @@ add_library(agni_package STATIC
   src/package/git/SemVer.cpp
   src/package/git/Validation.cpp
   src/registry_source.cpp
+  src/package/registry/Auth.cpp
+  src/package/registry/Fetch.cpp
   src/package/registry/GzipCodec.cpp
   src/package/registry/HttpClient.cpp
+  src/package/registry/Publish.cpp
   src/package/registry/TarArchive.cpp
   src/package/manifest_section.cc
   src/package/add.cc
