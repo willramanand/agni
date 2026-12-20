@@ -166,8 +166,9 @@ std::vector<fs::path> host_system_include_roots() {
     if (!configured.empty()) {
         append_all(split_include_env(configured));
     }
-    if (const auto env_inc = EnvironmentValue("INCLUDE"); env_inc && !env_inc->empty()) {
-        append_all(split_include_env(*env_inc));
+    if (const auto env_inc = TryEnvironmentValue("INCLUDE");
+        env_inc && *env_inc && !(*env_inc)->empty()) {
+        append_all(split_include_env(**env_inc));
     }
 #ifdef _WIN32
     if (roots.empty() && !native_tools::use_captured_sdk()) {
@@ -190,9 +191,9 @@ std::vector<fs::path> host_system_include_roots() {
     }
 #ifdef _WIN32
     for (const char* env_name : {"ProgramFiles", "ProgramFiles(x86)", "SystemRoot"}) {
-        if (const auto val = EnvironmentValue(env_name); val && !val->empty()) {
+        if (const auto val = TryEnvironmentValue(env_name); val && *val && !(*val)->empty()) {
             std::error_code ec;
-            auto canon = fs::weakly_canonical(fs::path(*val), ec);
+            auto canon = fs::weakly_canonical(fs::path(**val), ec);
             if (!ec && !canon.empty()) {
                 roots.push_back(std::move(canon));
             }
@@ -522,15 +523,11 @@ prepare_c_sources(const Graph& graph, const FeatureSets& feature_sets,
                     // Check without network? Callers using check still validate checkout existence
                     // when git_checkout is invoked with offline/unprepared.
                 }
-                fs::path checkout;
-                // Wave R6: remove once callees switch to Try*
-                try {
-                    checkout = git_checkout(cs.git, cs.rev, fetch);
-                } catch (const Error& e) {
-                    return std::unexpected(e);
-                } catch (const std::exception& e) {
-                    return make_cs_error("PKG0002", e.what());
+                auto checkout_res = try_git_checkout(cs.git, cs.rev, fetch);
+                if (!checkout_res) {
+                    return std::unexpected(checkout_res.error());
                 }
+                const fs::path checkout = std::move(*checkout_res);
                 if (const auto* origin = git_origin(checkout)) {
                     git_checksum = origin->checksum;
                 }
@@ -813,9 +810,9 @@ prepare_c_sources(const Graph& graph, const FeatureSets& feature_sets,
                         base_argv.push_back(sys_inc.string());
                     }
                     if (host_inc.empty()) {
-                        if (const auto env_inc = EnvironmentValue("INCLUDE");
-                            env_inc && !env_inc->empty()) {
-                            for (const auto& sys_inc : split_include_env(*env_inc)) {
+                        if (const auto env_inc = TryEnvironmentValue("INCLUDE");
+                            env_inc && *env_inc && !(*env_inc)->empty()) {
+                            for (const auto& sys_inc : split_include_env(**env_inc)) {
                                 base_argv.emplace_back("-isystem");
                                 base_argv.push_back(sys_inc.string());
                             }

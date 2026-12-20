@@ -431,7 +431,8 @@ std::expected<TestBundle, project::Error> BuildTestBundle(
     const project::FeatureSets& features,
     const std::filesystem::path& tests_dir,
     std::span<const std::filesystem::path> files, ProjectReport& report) {
-  const auto sep_env = crux::AgniEnv("SEPARATE_TEST_BINS").value_or("");
+  const auto sep_env =
+      crux::TryAgniEnv("SEPARATE_TEST_BINS").value_or(std::nullopt).value_or("");
   const bool separate_test_bins =
       build.options.test.separate_bins || (!sep_env.empty() && sep_env != "0");
   TestBundle bundle;

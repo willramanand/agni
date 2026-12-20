@@ -109,8 +109,12 @@ std::expected<void, project::Error> BuildPlan::Prepare() {
       return std::unexpected(project::Error("PKG0002", ok.error()));
     }
   }
-  plan_text = project::RenderSourcePlan(task.graph, task.active_features,
-                                        build.profile_chain);
+  auto plan_text_res = project::TryRenderSourcePlan(
+      task.graph, task.active_features, build.profile_chain);
+  if (!plan_text_res) {
+    return std::unexpected(plan_text_res.error());
+  }
+  plan_text = std::move(*plan_text_res);
   cache_root = !build.custom_cache_root.empty()
                    ? build.custom_cache_root
                    : (build.root / ".agni" / "compiler");
@@ -404,8 +408,8 @@ std::optional<InProcessHit> BuildPlan::CheckCachedBuild(
   noop_explain.clear();
   // Wave R6: remove once callees switch to Try*
   try {
-    if (crux::EnvironmentValue("AGNI_INTERNAL_NOOP") ==
-        std::optional<std::string>("spawn")) {
+    if (crux::TryEnvironmentValue("AGNI_INTERNAL_NOOP")
+            .value_or(std::nullopt) == std::optional<std::string>("spawn")) {
       return std::nullopt;
     }
     crux::NoopRequest request;

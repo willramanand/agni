@@ -103,21 +103,21 @@ uint64_t next_nonce() {
 
 #ifdef _WIN32
 std::optional<fs::path> abs_env_path(const char* name) {
-    const auto v = EnvironmentValue(name);
-    if (!v || v->empty()) {
+    const auto v = TryEnvironmentValue(name);
+    if (!v || !*v || (*v)->empty()) {
         return std::nullopt;
     }
-    fs::path p(*v);
+    fs::path p(**v);
     return p.is_absolute() ? std::optional<fs::path>(p) : std::nullopt;
 }
 #endif
 
 std::optional<fs::path> abs_agni_env_path(const char* suffix) {
-    const auto v = AgniEnv(suffix);
-    if (!v || v->empty()) {
+    const auto v = TryAgniEnv(suffix);
+    if (!v || !*v || (*v)->empty()) {
         return std::nullopt;
     }
-    fs::path p(*v);
+    fs::path p(**v);
     return p.is_absolute() ? std::optional<fs::path>(p) : std::nullopt;
 }
 
@@ -266,18 +266,16 @@ std::string_view platform_archive_ext() {
 }
 
 fs::path upgrade_scratch_parent() {
-    // Wave R6: remove once callees switch to Try*
-    try {
-        return git_cache_root().parent_path() / "upgrade-tmp";
-    } catch (...) {
-        std::error_code ec;
-        auto sys_tmp = fs::temp_directory_path(ec);
-        if (!ec && !sys_tmp.empty()) {
-            return sys_tmp / "agni-upgrade-tmp";
-        }
-        auto cwd = fs::current_path(ec);
-        return (ec ? fs::path(".") : cwd) / ".agni-upgrade-tmp";
+    if (const auto root = try_git_cache_root()) {
+        return root->parent_path() / "upgrade-tmp";
     }
+    std::error_code ec;
+    auto sys_tmp = fs::temp_directory_path(ec);
+    if (!ec && !sys_tmp.empty()) {
+        return sys_tmp / "agni-upgrade-tmp";
+    }
+    auto cwd = fs::current_path(ec);
+    return (ec ? fs::path(".") : cwd) / ".agni-upgrade-tmp";
 }
 
 struct TempDirGuard {
@@ -327,7 +325,8 @@ std::expected<std::string, Error> find_program(const char* agni_env_suffix, cons
 #else
     constexpr char sep = ':';
 #endif
-    const auto path_env = EnvironmentValue("PATH").value_or(std::string{});
+    const auto path_env =
+        TryEnvironmentValue("PATH").value_or(std::nullopt).value_or(std::string{});
     for (size_t start = 0; start <= path_env.size();) {
         auto end = path_env.find(sep, start);
         if (end == std::string::npos) {
@@ -1126,8 +1125,9 @@ std::expected<UpgradeResult, Error> run_upgrade(const UpgradeOptions& options) {
 
     std::string raw_api_url = options.api_url;
     if (raw_api_url.empty()) {
-        if (const auto env_api = crux::AgniEnv("UPGRADE_API_URL"); env_api && !env_api->empty()) {
-            raw_api_url = *env_api;
+        if (const auto env_api = crux::TryAgniEnv("UPGRADE_API_URL");
+            env_api && *env_api && !(*env_api)->empty()) {
+            raw_api_url = **env_api;
         } else {
             raw_api_url = std::string(default_github_api_url);
         }
@@ -1154,7 +1154,11 @@ std::expected<UpgradeResult, Error> run_upgrade(const UpgradeOptions& options) {
         }
     }
 
-    const fs::path self_exe = crux::ExecutablePath();
+    const auto self_exe_res = crux::TryExecutablePath();
+    if (!self_exe_res) {
+        return make_error("PKG0002", self_exe_res.error());
+    }
+    const fs::path& self_exe = *self_exe_res;
     const fs::path exe_dir = self_exe.parent_path();
     const bool has_bin_dir = ascii_lower(exe_dir.filename().string()) == "bin";
     const fs::path install_root = has_bin_dir ? exe_dir.parent_path() : exe_dir;

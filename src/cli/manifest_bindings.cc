@@ -351,14 +351,10 @@ std::expected<void, cp::Error> ManifestBindings::Generate(
                 << "\n";
     }
   }
-  // Wave R6: remove once callees switch to Try*
-  try {
-    cp::RecordCImportLock(package.root, package, target.name, rows, locked,
-                          extra_known_names);
-  } catch (const cp::Error& e) {
-    return std::unexpected(e);
-  } catch (const std::exception& e) {
-    return std::unexpected(cp::Error("PKG0002", e.what()));
+  if (const auto ok = cp::TryRecordCImportLock(
+          package.root, package, target.name, rows, locked, extra_known_names);
+      !ok) {
+    return ok;
   }
   return {};
 }
@@ -388,16 +384,8 @@ std::expected<void, cp::Error> ManifestBindings::CheckLock() const {
     }
     rows.push_back(std::move(*row));
   }
-  // Wave R6: remove once callees switch to Try*
-  try {
-    cp::RecordCImportLock(package.root, package, target.name, rows, true,
-                          extra_known_names);
-  } catch (const cp::Error& e) {
-    return std::unexpected(e);
-  } catch (const std::exception& e) {
-    return std::unexpected(cp::Error("PKG0002", e.what()));
-  }
-  return {};
+  return cp::TryRecordCImportLock(package.root, package, target.name, rows,
+                                  true, extra_known_names);
 }
 
 }  // namespace crux::cli

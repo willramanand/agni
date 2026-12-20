@@ -30,16 +30,13 @@ int RunDaemonCommand(int argc, const char* const* argv) {
            "[--format json] | stop\n";
     return 1;
   }
-  std::filesystem::path compiler;
-  bool sibling = false;
-  // Wave R6: remove once ExecutablePath/compiler_has_identity switch to Try*
-  try {
-    compiler = crux::ExecutablePath();
-    sibling = compiler_has_identity(compiler, crux::kCompilerBuildId);
-  } catch (const std::exception& error) {
-    std::cerr << crux::tool_name << ": error: " << error.what() << '\n';
+  const auto compiler_res = crux::TryExecutablePath();
+  if (!compiler_res) {
+    std::cerr << crux::tool_name << ": error: " << compiler_res.error() << '\n';
     return 1;
   }
+  const std::filesystem::path& compiler = *compiler_res;
+  const bool sibling = compiler_has_identity(compiler, crux::kCompilerBuildId);
   if (sub == "status") {
     bool json = false;
     for (int i = 3; i < argc; ++i) {

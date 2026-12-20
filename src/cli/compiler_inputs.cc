@@ -159,10 +159,10 @@ fs::path ResolveBuildRoot(const fs::path& root,
     const auto abs = fs::absolute(cli_build_dir, ec);
     return (ec ? fs::path(cli_build_dir) : abs).lexically_normal();
   }
-  if (const auto env_build = crux::AgniEnv("BUILD_DIR");
-      env_build && !env_build->empty()) {
-    const auto abs = fs::absolute(*env_build, ec);
-    return (ec ? fs::path(*env_build) : abs).lexically_normal();
+  if (const auto env_build = crux::TryAgniEnv("BUILD_DIR");
+      env_build && *env_build && !(*env_build)->empty()) {
+    const auto abs = fs::absolute(**env_build, ec);
+    return (ec ? fs::path(**env_build) : abs).lexically_normal();
   }
   if (manifest_build_dir && !manifest_build_dir->empty()) {
     return *manifest_build_dir;

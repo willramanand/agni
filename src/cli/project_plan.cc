@@ -5,7 +5,6 @@
 #include <filesystem>
 #include <iostream>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -44,29 +43,22 @@ std::expected<ProjectPlan, cp::Error> ProjectPlan::Create(
     const fs::path& custom_cache_root, bool check_or_lint) {
   ProjectPlan plan;
   fs::path logical_root;
-  // Wave R6: remove once callees switch to Try*
-  try {
-    plan.root = cp::Discover(options.manifest, &logical_root);
-  } catch (const cp::Error& e) {
-    return std::unexpected(e);
-  } catch (const std::exception& e) {
-    return std::unexpected(cp::Error("PKG0002", e.what()));
+  auto root_res = cp::TryDiscover(options.manifest, &logical_root);
+  if (!root_res) {
+    return std::unexpected(root_res.error());
   }
+  plan.root = std::move(*root_res);
   const bool prepare = report.command == "fetch" || report.command == "build" ||
                        report.command == "run" || report.command == "test" ||
                        report.command == "bench" || report.command == "fuzz" ||
                        options.vendor;
   // D-B20: a workspace root without [package] only fetches (the lock of every
   // member); refused before resolve, which would write agni.lock first.
-  bool virtual_ws = false;
-  // Wave R6: remove once callees switch to Try*
-  try {
-    virtual_ws = cp::VirtualWorkspaceRoot(plan.root);
-  } catch (const cp::Error& e) {
-    return std::unexpected(e);
-  } catch (const std::exception& e) {
-    return std::unexpected(cp::Error("PKG0002", e.what()));
+  const auto virtual_ws_res = cp::TryVirtualWorkspaceRoot(plan.root);
+  if (!virtual_ws_res) {
+    return std::unexpected(virtual_ws_res.error());
   }
+  const bool virtual_ws = *virtual_ws_res;
   if (report.command != "fetch" && virtual_ws) {
     return std::unexpected(cp::Error(
         "PKG0001", report.command +
@@ -88,13 +80,10 @@ std::expected<ProjectPlan, cp::Error> ProjectPlan::Create(
     if (!cs_fetch) {
       return std::unexpected(cs_fetch.error());
     }
-    // Wave R6: remove once callees switch to Try*
-    try {
-      cp::RecordCSourceLock(plan.root, cs_fetch->lock_rows, report.locked);
-    } catch (const cp::Error& e) {
-      return std::unexpected(e);
-    } catch (const std::exception& e) {
-      return std::unexpected(cp::Error("PKG0002", e.what()));
+    if (const auto ok = cp::TryRecordCSourceLock(plan.root, cs_fetch->lock_rows,
+                                                 report.locked);
+        !ok) {
+      return std::unexpected(ok.error());
     }
     return plan;
   }
@@ -155,15 +144,12 @@ std::expected<void, cp::Error> ProjectPlan::Resolve(
     ProjectOptions& options, ProjectReport& report, bool prepare,
     const fs::path& logical_root) {
   auto start = std::chrono::steady_clock::now();
-  // Wave R6: remove once callees switch to Try*
-  try {
-    report.graph =
-        cp::Resolve(root, report.locked, prepare, report.offline, logical_root);
-  } catch (const cp::Error& e) {
-    return std::unexpected(e);
-  } catch (const std::exception& e) {
-    return std::unexpected(cp::Error("PKG0002", e.what()));
+  auto graph_res =
+      cp::TryResolve(root, report.locked, prepare, report.offline, logical_root);
+  if (!graph_res) {
+    return std::unexpected(graph_res.error());
   }
+  report.graph = std::move(*graph_res);
   // H5.3a: the root package's profile chain (custom profiles inherit dev /
   // release, D-H5.7) and every package's feature set (slice 2: dependents'
   // requests + the CLI's root choice, closed over [features] entries); both
@@ -180,17 +166,14 @@ std::expected<void, cp::Error> ProjectPlan::Resolve(
       options.build.release = found->second == "release";
       profile_chain = {options.build.profile, found->second};
     }
-    // Wave R6: remove once callees switch to Try*
-    try {
-      feature_sets =
-          cp::ResolveFeatures(*report.graph, {options.build.requested_features,
-                                              !options.build.no_default_features,
-                                              options.build.all_features});
-    } catch (const cp::Error& e) {
-      return std::unexpected(e);
-    } catch (const std::exception& e) {
-      return std::unexpected(cp::Error("PKG0002", e.what()));
+    auto features_res = cp::TryResolveFeatures(
+        *report.graph,
+        {options.build.requested_features, !options.build.no_default_features,
+         options.build.all_features});
+    if (!features_res) {
+      return std::unexpected(features_res.error());
     }
+    feature_sets = std::move(*features_res);
   }
   report.phases.push_back({report.graph->reused_lock ? "locked_graph_validation"
                                                      : "local_resolution",
@@ -233,13 +216,10 @@ std::expected<void, cp::Error> ProjectPlan::PrepareSources(
   }
   cs_build = std::move(*cs_res);
   if (prepare || !cs_build.lock_rows.empty()) {
-    // Wave R6: remove once callees switch to Try*
-    try {
-      cp::RecordCSourceLock(root, cs_build.lock_rows, report.locked);
-    } catch (const cp::Error& e) {
-      return std::unexpected(e);
-    } catch (const std::exception& e) {
-      return std::unexpected(cp::Error("PKG0002", e.what()));
+    if (const auto ok =
+            cp::TryRecordCSourceLock(root, cs_build.lock_rows, report.locked);
+        !ok) {
+      return std::unexpected(ok.error());
     }
   }
   return {};
@@ -258,7 +238,11 @@ std::expected<void, cp::Error> ProjectPlan::PrepareBindings(
       (report.command == "fix" && options.check.check_tests)) {
     interop_test_files = CollectTestPrograms(root);
   }
-  const auto exe_dir = crux::ExecutablePath().parent_path();
+  const auto exe_path = crux::TryExecutablePath();
+  if (!exe_path) {
+    return std::unexpected(cp::Error("PKG0002", exe_path.error()));
+  }
+  const auto exe_dir = exe_path->parent_path();
   const bool allow_interop_generate =
       prepare || (check_or_lint && !report.locked);
   const std::vector<std::string> eff_profile_chain =
@@ -308,39 +292,35 @@ std::expected<void, cp::Error> ProjectPlan::PrepareBindings(
   }
   if ((prepare || report.locked) && !interop_build->lock_rows.empty()) {
     const auto& root_for_lock = report.graph->packages.at(report.graph->entry);
-    // Wave R6: remove once callees switch to Try*
-    try {
-      auto all_lock_rows = cp::ReadCImportLock(root);
-      std::vector<cp::CImportLock> target_rows;
-      for (const auto& r : all_lock_rows) {
-        if (r.target == report.target->name &&
-            root_for_lock.c_imports.contains(r.name)) {
-          target_rows.push_back(r);
-        }
-      }
-      for (const auto& r : interop_build->lock_rows) {
+    const auto all_lock_rows = cp::TryReadCImportLock(root);
+    if (!all_lock_rows) {
+      return std::unexpected(all_lock_rows.error());
+    }
+    std::vector<cp::CImportLock> target_rows;
+    for (const auto& r : *all_lock_rows) {
+      if (r.target == report.target->name &&
+          root_for_lock.c_imports.contains(r.name)) {
         target_rows.push_back(r);
       }
-      cp::RecordCImportLock(root, root_for_lock, report.target->name,
-                            target_rows, report.locked,
-                            interop_build->lock_names);
-    } catch (const cp::Error& e) {
-      return std::unexpected(e);
-    } catch (const std::exception& e) {
-      return std::unexpected(cp::Error("PKG0002", e.what()));
+    }
+    for (const auto& r : interop_build->lock_rows) {
+      target_rows.push_back(r);
+    }
+    if (const auto ok = cp::TryRecordCImportLock(
+            root, root_for_lock, report.target->name, target_rows,
+            report.locked, interop_build->lock_names);
+        !ok) {
+      return std::unexpected(ok.error());
     }
   }
   if (options.vendor) {
     return {};
   }
-  // Wave R6: remove once callees switch to Try*
-  try {
-    cp::AttachCImports(*report.graph, combined_synthetic_imports,
-                       interop_build->per_pkg_c_imports);
-  } catch (const cp::Error& e) {
-    return std::unexpected(e);
-  } catch (const std::exception& e) {
-    return std::unexpected(cp::Error("PKG0002", e.what()));
+  if (const auto ok = cp::TryAttachCImports(*report.graph,
+                                            combined_synthetic_imports,
+                                            interop_build->per_pkg_c_imports);
+      !ok) {
+    return std::unexpected(ok.error());
   }
   interop_libraries = std::move(interop_build->link_libraries);
   interop_archives = std::move(interop_build->link_archives);
@@ -351,20 +331,21 @@ std::expected<void, cp::Error> ProjectPlan::PrepareCompilation(
     const ProjectOptions& options, ProjectReport& report) {
   if (report.graph->project_inputs.contains(report.graph->entry)) {
     const auto began = std::chrono::steady_clock::now();
-    // Wave R6: remove once callees switch to Try*
-    try {
-      integration = cp::PrepareProjectInputs(
-          *report.graph, options.build.release, report.target->name);
-    } catch (const cp::Error& e) {
-      return std::unexpected(e);
-    } catch (const std::exception& e) {
-      return std::unexpected(cp::Error("PKG0002", e.what()));
+    auto prep_res = cp::TryPrepareProjectInputs(
+        *report.graph, options.build.release, report.target->name);
+    if (!prep_res) {
+      return std::unexpected(prep_res.error());
     }
+    integration = std::move(*prep_res);
     report.phases.push_back({integration->phase,
                              crux::cli::ElapsedMilliseconds(began),
                              integration->cached});
   }
-  compiler = crux::ExecutablePath();
+  auto compiler_res = crux::TryExecutablePath();
+  if (!compiler_res) {
+    return std::unexpected(cp::Error("PKG0002", compiler_res.error()));
+  }
+  compiler = std::move(*compiler_res);
   std::error_code ec;
   if (report.command == "build" &&
       (fs::exists(fs::symlink_status(root / "agni-lint.toml", ec)) ||
@@ -422,18 +403,19 @@ std::expected<void, cp::Error> ProjectPlan::ResolveLinks(
       return std::unexpected(cp::Error("PKG0002", ok.error()));
     }
   }
-  // Wave R6: remove once callees switch to Try*
-  try {
-    project_links = cp::ResolveLinkInputs(
-        *report.graph, *report.target,
-        custom_cache ? custom_cache_root
-                     : (root / links_state_dir / "compiler"));
-    cp::RecordLinkLibraryLock(root, *report.graph, report.target->name,
-                              project_links.files, report.locked);
-  } catch (const cp::Error& e) {
-    return std::unexpected(e);
-  } catch (const std::exception& e) {
-    return std::unexpected(cp::Error("PKG0002", e.what()));
+  auto links_res = cp::TryResolveLinkInputs(
+      *report.graph, *report.target,
+      custom_cache ? custom_cache_root
+                   : (root / links_state_dir / "compiler"));
+  if (!links_res) {
+    return std::unexpected(links_res.error());
+  }
+  project_links = std::move(*links_res);
+  if (const auto ok = cp::TryRecordLinkLibraryLock(
+          root, *report.graph, report.target->name, project_links.files,
+          report.locked);
+      !ok) {
+    return std::unexpected(ok.error());
   }
   for (const auto& linked : project_links.files) {
     if (linked.dynamic_crt) {

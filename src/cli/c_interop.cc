@@ -107,9 +107,9 @@ std::vector<fs::path> DiscoverVendorStageIncludes(const fs::path& pkg_root,
     push_stage(exe_dir / "vendor-stage");
     push_stage(exe_dir.parent_path() / "lib" / "agni" / "vendor");
   }
-  if (const auto env_stage = crux::AgniEnv("VENDOR_STAGE");
-      env_stage && !env_stage->empty()) {
-    push_stage(fs::path(*env_stage));
+  if (const auto env_stage = crux::TryAgniEnv("VENDOR_STAGE");
+      env_stage && *env_stage && !(*env_stage)->empty()) {
+    push_stage(fs::path(**env_stage));
   }
   std::vector<fs::path> result;
   for (const fs::path& stage : stage_roots) {

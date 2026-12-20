@@ -63,13 +63,8 @@ std::expected<void, project::Error> ProductPublication::Preflight(
             "PKG0002", "cannot create copy_to directory: " + copy_to.string()));
       }
     }
-    // Wave R6: remove once callees switch to Try*
-    try {
-      integration->Preflight(destination, copy_to);
-    } catch (const project::Error& e) {
-      return std::unexpected(e);
-    } catch (const std::exception& e) {
-      return std::unexpected(project::Error("PKG0002", e.what()));
+    if (const auto ok = integration->TryPreflight(destination, copy_to); !ok) {
+      return ok;
     }
   }
   return {};
@@ -80,13 +75,9 @@ std::expected<void, project::Error> ProductPublication::Publish(
     const RuntimeSidecar& runtime, std::vector<std::string>& copied) const {
   if (copy_to.empty()) {
     if (integration) {
-      // Wave R6: remove once callees switch to Try*
-      try {
-        integration->Deploy(destination, copy_to, copied);
-      } catch (const project::Error& e) {
-        return std::unexpected(e);
-      } catch (const std::exception& e) {
-        return std::unexpected(project::Error("PKG0002", e.what()));
+      if (const auto ok = integration->TryDeploy(destination, copy_to, copied);
+          !ok) {
+        return ok;
       }
     }
     return {};
@@ -260,13 +251,9 @@ std::expected<void, project::Error> ProductPublication::Publish(
     }
   }
   if (integration) {
-    // Wave R6: remove once callees switch to Try*
-    try {
-      integration->Deploy(destination, copy_to, copied);
-    } catch (const project::Error& e) {
-      return std::unexpected(e);
-    } catch (const std::exception& e) {
-      return std::unexpected(project::Error("PKG0002", e.what()));
+    if (const auto ok = integration->TryDeploy(destination, copy_to, copied);
+        !ok) {
+      return ok;
     }
   }
   if (const auto ok = copy_artifact(destination, "copy output"); !ok) {

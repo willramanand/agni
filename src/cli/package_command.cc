@@ -1,12 +1,10 @@
 #include "cli/package_command.h"
 
-#include <exception>
 #include <expected>
 #include <filesystem>
 #include <iostream>
 #include <string>
 #include <system_error>
-#include <type_traits>
 #include <utility>
 
 #include "cli/project_options.h"
@@ -24,29 +22,8 @@ namespace {
 namespace fs = std::filesystem;
 namespace cp = crux::project;
 fs::path TryDiscoverProjectRoot(const fs::path& manifest) {
-  // Wave R6: remove once callees switch to Try*
-  try {
-    return cp::Discover(manifest);
-  } catch (const std::exception&) {
-    return {};
-  }
-}
-
-template <typename Fn>
-auto CallProject(Fn&& fn) -> std::expected<decltype(fn()), cp::Error> {
-  // Wave R6: remove once callees switch to Try*
-  try {
-    if constexpr (std::is_void_v<decltype(fn())>) {
-      fn();
-      return {};
-    } else {
-      return fn();
-    }
-  } catch (const cp::Error& e) {
-    return std::unexpected(e);
-  } catch (const std::exception& e) {
-    return std::unexpected(cp::Error("PKG0002", e.what()));
-  }
+  auto root = cp::TryDiscover(manifest);
+  return root ? std::move(*root) : fs::path{};
 }
 
 std::expected<void, cp::Error> RunNew(const ProjectOptions& options,
@@ -62,9 +39,7 @@ std::expected<void, cp::Error> RunNew(const ProjectOptions& options,
     return std::unexpected(
         cp::Error("PKG0002", "cannot resolve destination path"));
   }
-  return CallProject([&] {
-    cp::CreateProject(abs.lexically_normal(), options.library);
-  });
+  return cp::TryCreateProject(abs.lexically_normal(), options.library);
 }
 
 std::expected<void, cp::Error> RunLogin(const ProjectOptions& options,
@@ -76,10 +51,8 @@ std::expected<void, cp::Error> RunLogin(const ProjectOptions& options,
         "login takes [--registry R] and at most one of --device | --token"));
   }
   const fs::path proj_root = TryDiscoverProjectRoot(options.manifest);
-  const auto cfg = CallProject([&] {
-    return cp::resolve_registry_config(proj_root, options.registry.selector,
-                                       report.offline, !report.offline);
-  });
+  const auto cfg = cp::try_resolve_registry_config(
+      proj_root, options.registry.selector, report.offline, !report.offline);
   if (!cfg) {
     return std::unexpected(cfg.error());
   }
@@ -97,27 +70,22 @@ std::expected<void, cp::Error> RunLogin(const ProjectOptions& options,
       return std::unexpected(
           cp::Error("PKG0001", "no token provided on --token or stdin"));
     }
-    const auto who_res =
-        CallProject([&] { return cp::registry_whoami(*cfg, tok); });
+    const auto who_res = cp::try_registry_whoami(*cfg, tok);
     if (!who_res) {
       return std::unexpected(who_res.error());
     }
     who = *who_res;
-    if (const auto saved =
-            CallProject([&] { cp::save_registry_token(*cfg, tok); });
-        !saved) {
+    if (const auto saved = cp::try_save_registry_token(*cfg, tok); !saved) {
       return saved;
     }
   } else if (options.registry.has_login_device) {
-    const auto who_res =
-        CallProject([&] { return cp::registry_login_device(*cfg); });
+    const auto who_res = cp::try_registry_login_device(*cfg);
     if (!who_res) {
       return std::unexpected(who_res.error());
     }
     who = *who_res;
   } else {
-    const auto who_res =
-        CallProject([&] { return cp::registry_login_browser(*cfg); });
+    const auto who_res = cp::try_registry_login_browser(*cfg);
     if (!who_res) {
       return std::unexpected(who_res.error());
     }
@@ -137,15 +105,12 @@ std::expected<void, cp::Error> RunLogout(const ProjectOptions& options,
                   "logout takes [--registry R] with no positional args"));
   }
   const fs::path proj_root = TryDiscoverProjectRoot(options.manifest);
-  const auto cfg = CallProject([&] {
-    return cp::resolve_registry_config(proj_root, options.registry.selector,
-                                       true, false);
-  });
+  const auto cfg = cp::try_resolve_registry_config(
+      proj_root, options.registry.selector, true, false);
   if (!cfg) {
     return std::unexpected(cfg.error());
   }
-  const auto removed =
-      CallProject([&] { return cp::remove_registry_token(*cfg); });
+  const auto removed = cp::try_remove_registry_token(*cfg);
   if (!removed) {
     return std::unexpected(removed.error());
   }
@@ -164,14 +129,13 @@ std::expected<void, cp::Error> RunPublish(const ProjectOptions& options,
                   "publish takes no positional arguments (use [--dry-run] "
                   "[--allow-dirty] [--registry R])"));
   }
-  const auto root = CallProject([&] { return cp::Discover(options.manifest); });
+  const auto root = cp::TryDiscover(options.manifest);
   if (!root) {
     return std::unexpected(root.error());
   }
-  auto summary = CallProject([&] {
-    return cp::registry_publish(*root, options.registry.selector,
-                                options.dry_run, options.registry.allow_dirty);
-  });
+  auto summary = cp::try_registry_publish(*root, options.registry.selector,
+                                          options.dry_run,
+                                          options.registry.allow_dirty);
   if (!summary) {
     return std::unexpected(summary.error());
   }
@@ -212,17 +176,14 @@ std::expected<void, cp::Error> RunYank(const ProjectOptions& options,
   const std::string pkg_name = options.positional[0].substr(0, at);
   const std::string ver = options.positional[0].substr(at + 1);
   const fs::path proj_root = TryDiscoverProjectRoot(options.manifest);
-  const auto cfg = CallProject([&] {
-    return cp::resolve_registry_config(proj_root, options.registry.selector,
-                                       report.offline, !report.offline);
-  });
+  const auto cfg = cp::try_resolve_registry_config(
+      proj_root, options.registry.selector, report.offline, !report.offline);
   if (!cfg) {
     return std::unexpected(cfg.error());
   }
-  if (const auto ok = CallProject([&] {
-        cp::registry_yank(*cfg, pkg_name, ver, options.registry.yank_undo,
-                          options.registry.yank_reason);
-      });
+  if (const auto ok = cp::try_registry_yank(*cfg, pkg_name, ver,
+                                            options.registry.yank_undo,
+                                            options.registry.yank_reason);
       !ok) {
     return ok;
   }
@@ -286,16 +247,13 @@ std::expected<void, cp::Error> RunOwner(const ProjectOptions& options,
                   "(--add|--remove|--list) PKG"));
   }
   const fs::path proj_root = TryDiscoverProjectRoot(options.manifest);
-  const auto cfg = CallProject([&] {
-    return cp::resolve_registry_config(proj_root, options.registry.selector,
-                                       report.offline, !report.offline);
-  });
+  const auto cfg = cp::try_resolve_registry_config(
+      proj_root, options.registry.selector, report.offline, !report.offline);
   if (!cfg) {
     return std::unexpected(cfg.error());
   }
   if (op == "list") {
-    auto owners =
-        CallProject([&] { return cp::registry_owners(*cfg, pkg_name); });
+    auto owners = cp::try_registry_owners(*cfg, pkg_name);
     if (!owners) {
       return std::unexpected(owners.error());
     }
@@ -308,9 +266,8 @@ std::expected<void, cp::Error> RunOwner(const ProjectOptions& options,
       }
     }
   } else {
-    if (const auto ok = CallProject([&] {
-          cp::registry_owner_mutate(*cfg, pkg_name, target_login, op == "add");
-        });
+    if (const auto ok = cp::try_registry_owner_mutate(*cfg, pkg_name,
+                                                      target_login, op == "add");
         !ok) {
       return ok;
     }
@@ -409,8 +366,7 @@ std::expected<void, cp::Error> RunAdd(const ProjectOptions& options,
                   "--package P]"));
   }
   fs::path logical_root;
-  const auto root =
-      CallProject([&] { return cp::Discover(options.manifest, &logical_root); });
+  const auto root = cp::TryDiscover(options.manifest, &logical_root);
   if (!root) {
     return std::unexpected(root.error());
   }
@@ -430,33 +386,28 @@ std::expected<void, cp::Error> RunAdd(const ProjectOptions& options,
       req_ver = pkg_spec.substr(at + 1);
       pkg_spec = pkg_spec.substr(0, at);
     }
-    if (const auto ok = CallProject([&] {
-          const std::string alias = cp::canonical_package_name(pkg_spec);
-          cp::AddDependency(*root, alias,
-                            {fs::path(), "", "", "", "", req_ver, "", pkg_spec,
-                             options.registry.selector, true},
-                            report.locked, report.offline, logical_root);
-        });
+    const std::string alias = cp::canonical_package_name(pkg_spec);
+    if (const auto ok = cp::TryAddDependency(
+            *root, alias,
+            {fs::path(), "", "", "", "", req_ver, "", pkg_spec,
+             options.registry.selector, true},
+            report.locked, report.offline, logical_root);
         !ok) {
       return ok;
     }
   } else {
-    if (const auto ok = CallProject([&] {
-          cp::AddDependency(
-              *root, options.positional[0],
-              {options.path, options.git.url, options.git.rev, options.git.tag,
-               options.git.branch, options.git.version, options.git.subdir,
-               options.git.package, "", false},
-              report.locked, report.offline, logical_root);
-        });
+    if (const auto ok = cp::TryAddDependency(
+            *root, options.positional[0],
+            {options.path, options.git.url, options.git.rev, options.git.tag,
+             options.git.branch, options.git.version, options.git.subdir,
+             options.git.package, "", false},
+            report.locked, report.offline, logical_root);
         !ok) {
       return ok;
     }
   }
-  auto resolved = CallProject([&] {
-    return cp::Resolve(*root, report.locked, true, report.offline,
-                       logical_root);
-  });
+  auto resolved = cp::TryResolve(*root, report.locked, true, report.offline,
+                                 logical_root);
   if (!resolved) {
     return std::unexpected(resolved.error());
   }
@@ -474,17 +425,14 @@ std::expected<void, cp::Error> RunUpdate(const ProjectOptions& options,
                   "use --locked"));
   }
   fs::path logical_root;
-  const auto root =
-      CallProject([&] { return cp::Discover(options.manifest, &logical_root); });
+  const auto root = cp::TryDiscover(options.manifest, &logical_root);
   if (!root) {
     return std::unexpected(root.error());
   }
-  auto updated = CallProject([&] {
-    return cp::Update(*root,
-                      options.positional.empty() ? std::string()
-                                                 : options.positional[0],
-                      report.offline, logical_root);
-  });
+  auto updated = cp::TryUpdate(
+      *root,
+      options.positional.empty() ? std::string() : options.positional[0],
+      report.offline, logical_root);
   if (!updated) {
     return std::unexpected(updated.error());
   }

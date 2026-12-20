@@ -93,8 +93,12 @@ std::expected<bool, project::Error> EmitConventionViolations(
     return std::unexpected(project::Error(
         "PKG0002", "cannot read entry source: " + entry_pkg.entry.string()));
   }
-  const std::string plan_text =
-      cp::RenderSourcePlan(graph, feature_sets, build.profile_chain);
+  const auto plan_text_res =
+      cp::TryRenderSourcePlan(graph, feature_sets, build.profile_chain);
+  if (!plan_text_res) {
+    return std::unexpected(plan_text_res.error());
+  }
+  const std::string& plan_text = *plan_text_res;
   std::vector<crux::Diagnostic> findings;
   // Wave R6: remove once frontend/doc checkers switch to Try*
   try {
@@ -165,8 +169,12 @@ std::expected<int, project::Error> RunDocCommand(
     }
     site = abs_out.lexically_normal();
   }
-  auto plan = crux::cli::PlanFile::Create(
-      cp::RenderSourcePlan(graph, feature_sets, build.profile_chain));
+  const auto plan_text_res =
+      cp::TryRenderSourcePlan(graph, feature_sets, build.profile_chain);
+  if (!plan_text_res) {
+    return std::unexpected(plan_text_res.error());
+  }
+  auto plan = crux::cli::PlanFile::Create(*plan_text_res);
   if (!plan) {
     report.Emit(1, plan.error().code, plan.error().what());
     return 1;

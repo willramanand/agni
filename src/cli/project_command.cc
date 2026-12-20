@@ -151,9 +151,9 @@ std::expected<fs::path, cp::Error> CustomCacheRoot(
     const ProjectOptions& options) {
   std::string effective_cache_dir = options.build.cache_dir;
   if (effective_cache_dir.empty()) {
-    if (const auto env_cache = crux::AgniEnv("CACHE_DIR");
-        env_cache && !env_cache->empty()) {
-      effective_cache_dir = *env_cache;
+    if (const auto env_cache = crux::TryAgniEnv("CACHE_DIR");
+        env_cache && *env_cache && !(*env_cache)->empty()) {
+      effective_cache_dir = **env_cache;
     }
   }
   if (effective_cache_dir.empty()) {
@@ -223,17 +223,16 @@ std::expected<FuzzTarget, cp::Error> ResolveFuzzTarget(ProjectOptions& options,
 
 std::expected<int, cp::Error> InspectPolicy(const ProjectOptions& options,
                                             const ProjectReport& report) {
-  fs::path root;
-  bool virtual_ws = false;
-  // Wave R6: remove once callees switch to Try*
-  try {
-    root = cp::Discover(options.manifest);
-    virtual_ws = cp::VirtualWorkspaceRoot(root);
-  } catch (const cp::Error& e) {
-    return std::unexpected(e);
-  } catch (const std::exception& e) {
-    return std::unexpected(cp::Error("PKG0002", e.what()));
+  const auto root_res = cp::TryDiscover(options.manifest);
+  if (!root_res) {
+    return std::unexpected(root_res.error());
   }
+  const fs::path& root = *root_res;
+  const auto virtual_ws_res = cp::TryVirtualWorkspaceRoot(root);
+  if (!virtual_ws_res) {
+    return std::unexpected(virtual_ws_res.error());
+  }
+  const bool virtual_ws = *virtual_ws_res;
   std::error_code ec;
   fs::path file;
   if (options.positional.empty()) {

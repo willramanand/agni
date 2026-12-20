@@ -431,8 +431,9 @@ std::string SymbolizeLog(const fs::path& executable, const std::string& log,
   // without a 30 s wait. The override is clamped to >= 1 ms: process() reads 0
   // as "no timeout", so a 0 override would remove the bound (D529).
   std::string symbolizer = native_tools::symbolizer().string();
-  if (auto fake = EnvironmentValue("AGNI_INTERNAL_SYMBOLIZER")) {
-    symbolizer = *fake;
+  if (auto fake = TryEnvironmentValue("AGNI_INTERNAL_SYMBOLIZER");
+      fake && *fake) {
+    symbolizer = **fake;
   }
   const auto timeout_ms = static_cast<unsigned>(std::max<size_t>(
       1, ReadLoweredLimit("AGNI_INTERNAL_SYMBOLIZER_TIMEOUT_MS",

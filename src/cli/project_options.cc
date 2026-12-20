@@ -55,7 +55,8 @@ std::expected<ProjectOptions, project::Error> ProjectOptions::Parse(
   opts.check.lint_check = is_lint_command;
   opts.build.target = host_target().name;
   // Verification must also bypass the in-process no-op to detect stale hits.
-  const auto verify_environment = AgniEnv("VERIFY_INCREMENTAL").value_or("");
+  const auto verify_environment =
+      TryAgniEnv("VERIFY_INCREMENTAL").value_or(std::nullopt).value_or("");
   opts.build.verify_incremental =
       !verify_environment.empty() && verify_environment != "0";
   const auto fail = [](const std::string& msg)

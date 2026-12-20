@@ -218,7 +218,8 @@ class Screen {
   Screen& operator=(const Screen&) = delete;
 
   bool Open() {
-    if (!stdout_terminal() || EnvironmentValue("TERM") == "dumb") {
+    if (!stdout_terminal() ||
+        TryEnvironmentValue("TERM").value_or(std::nullopt) == "dumb") {
       return false;
     }
 #ifdef _WIN32
@@ -408,27 +409,24 @@ struct Context {
 
 Context ReadMenuContext() {
   constexpr int kHelp = 5;
-  fs::path root;
-  // Wave R6: remove once callees switch to Try*
-  try {
-    root = Discover(".");
-  } catch (const Error&) {
+  const auto root = TryDiscover(".");
+  if (!root) {
     return {kHelp, "No package / agni new NAME"};
-  } catch (const fs::filesystem_error&) {
-    return {kHelp, "Cannot read this directory"};
   }
-  // Wave R6: remove once callees switch to Try*
-  try {
-    if (VirtualWorkspaceRoot(root)) {
-      return {kHelp, "Open a workspace member"};
-    }
-    return {0, "Package / " + ManifestPackageName(root)};
-  } catch (const fs::filesystem_error&) {
-    return {kHelp, "Cannot read this workspace"};
-  } catch (const Error&) {
+  const auto virtual_ws = TryVirtualWorkspaceRoot(*root);
+  if (!virtual_ws) {
     // Leave the original diagnostic and its source spans to the check command.
     return {0, "Check the project manifest"};
   }
+  if (*virtual_ws) {
+    return {kHelp, "Open a workspace member"};
+  }
+  const auto name = TryManifestPackageName(*root);
+  if (!name) {
+    // Leave the original diagnostic and its source spans to the check command.
+    return {0, "Check the project manifest"};
+  }
+  return {0, "Package / " + *name};
 }
 
 constexpr int kActionCount = static_cast<int>(kActions.size());

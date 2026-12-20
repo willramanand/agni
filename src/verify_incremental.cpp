@@ -9,6 +9,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <expected>
 #include <filesystem>
 #include <optional>
 #include <sstream>
@@ -44,7 +45,7 @@ void set_variable(const char* name, const std::string& value) {
 }
 
 bool switched_on(const char* suffix) {
-    const auto value = AgniEnv(suffix).value_or("");
+    const auto value = TryAgniEnv(suffix).value_or(std::nullopt).value_or("");
     return !value.empty() && value != "0";
 }
 
@@ -78,7 +79,11 @@ std::optional<BuildRecord> read_record(const fs::path& file) {
     if (!fs::is_regular_file(file, error)) {
         return std::nullopt;
     }
-    std::istringstream lines(ReadWholeFile(file));
+    const auto content = TryReadWholeFile(file);
+    if (!content) {
+        return std::nullopt;
+    }
+    std::istringstream lines(*content);
     std::string line;
     if (!std::getline(lines, line) || line != record_magic) {
         return std::nullopt;
@@ -166,7 +171,9 @@ void copy_if_present(const fs::path& from, const fs::path& to) {
 void write_dump(const fs::path& dir, const std::vector<std::string>& incremental,
                 const std::vector<std::string>& clean, const std::vector<std::string>& arguments,
                 const std::string& difference) {
-    std::string inputs = "difference: " + difference + "\ncwd: " + fs::current_path().string() +
+    std::error_code cwd_ec;
+    const auto cwd = fs::current_path(cwd_ec);
+    std::string inputs = "difference: " + difference + "\ncwd: " + (cwd_ec ? "" : cwd.string()) +
                          "\n\n[incremental command]\n" + command_text(incremental) +
                          "\n[clean command]\n" + command_text(clean) + "\n[environment]\n";
 #ifdef _WIN32
@@ -181,7 +188,7 @@ void write_dump(const fs::path& dir, const std::vector<std::string>& incremental
             inputs += '\n';
         }
     }
-    WriteWholeFile(dir / "inputs.txt", inputs);
+    (void)TryWriteWholeFile(dir / "inputs.txt", inputs);
     if (const auto plan = last_value(arguments, "--source-plan")) {
         copy_if_present(*plan, dir / "inputs.toml"); // crux removes its plan file after the build
     }
@@ -237,9 +244,26 @@ int verify_incremental(const std::vector<std::string>& arguments) {
                      brand.c_str());
         return 1;
     }
-    const auto self = ExecutablePath().string();
-    const auto dir = fs::temp_directory_path() / temp_name();
-    fs::create_directories(dir / "clean");
+    const auto self_res = TryExecutablePath();
+    if (!self_res) {
+        std::fprintf(stderr, "%s: error: %s\n", brand.c_str(), self_res.error().c_str());
+        return 1;
+    }
+    const auto self = self_res->string();
+    std::error_code dir_ec;
+    const auto sys_tmp = fs::temp_directory_path(dir_ec);
+    if (dir_ec || sys_tmp.empty()) {
+        std::fprintf(stderr, "%s: error: cannot locate temporary directory: %s\n",
+                     brand.c_str(), dir_ec.message().c_str());
+        return 1;
+    }
+    const auto dir = sys_tmp / temp_name();
+    fs::create_directories(dir / "clean", dir_ec);
+    if (dir_ec) {
+        std::fprintf(stderr, "%s: error: cannot create temporary directory %s: %s\n",
+                     brand.c_str(), (dir / "clean").string().c_str(), dir_ec.message().c_str());
+        return 1;
+    }
     const auto incremental_record = dir / "incremental.record", clean_record = dir / "clean.record";
 
     std::vector<std::string> incremental{self};
@@ -248,8 +272,9 @@ int verify_incremental(const std::vector<std::string>& arguments) {
     // so verification validates full fresh hashing and compilation cleanly. Setting
     // `AGNI_INTERNAL_VERIFY_WITH_FAST_CACHES=1` keeps both fast caches enabled on the incremental
     // leg while still comparing byte-for-byte against the pure clean shadow build.
-    const bool keep_fast_caches = EnvironmentValue("AGNI_INTERNAL_VERIFY_WITH_FAST_CACHES") ==
-                                  std::optional<std::string>("1");
+    const bool keep_fast_caches =
+        TryEnvironmentValue("AGNI_INTERNAL_VERIFY_WITH_FAST_CACHES").value_or(std::nullopt) ==
+        std::optional<std::string>("1");
     set_variable("AGNI_INTERNAL_VERIFY_INCREMENTAL", keep_fast_caches ? "" : "1");
     set_variable("AGNI_INTERNAL_DISABLE_DEV_SHARED_DEPS", "1");
     set_variable("AGNI_INTERNAL_BUILD_RECORD", incremental_record.string());
@@ -258,7 +283,8 @@ int verify_incremental(const std::vector<std::string>& arguments) {
     if (windows_debug_build(arguments)) {
         set_variable("AGNI_INTERNAL_NOOP_CHECKED", "miss");
     }
-    const int incremental_code = RunProcess(incremental);
+    const auto incremental_run = TryRunProcess(incremental);
+    const int incremental_code = incremental_run ? *incremental_run : 1;
     set_variable("AGNI_INTERNAL_NOOP_CHECKED", "");
     const auto incremental_built = read_record(incremental_record);
 
@@ -272,10 +298,12 @@ int verify_incremental(const std::vector<std::string>& arguments) {
                   (dir / "clean" / "timings.json").string()});
     set_variable("AGNI_INTERNAL_VERIFY_INCREMENTAL", "1");
     set_variable("AGNI_INTERNAL_BUILD_RECORD", clean_record.string());
-    const auto shadow = CaptureProcess(clean);
+    const auto shadow_res = TryCaptureProcess(clean);
+    const ProcessOutput shadow = shadow_res ? *shadow_res
+                                            : ProcessOutput{1, {}, shadow_res.error() + "\n"};
     set_variable("AGNI_INTERNAL_BUILD_RECORD", "");
     set_variable("AGNI_INTERNAL_VERIFY_INCREMENTAL", "");
-    WriteWholeFile(dir / "clean" / "output.txt", shadow.out + shadow.err);
+    (void)TryWriteWholeFile(dir / "clean" / "output.txt", shadow.out + shadow.err);
     const auto clean_built = read_record(clean_record);
 
     std::string difference;
@@ -314,7 +342,13 @@ int verify_incremental(const std::vector<std::string>& arguments) {
                 std::error_code error;
                 const bool both =
                     fs::is_regular_file(a.output, error) && fs::is_regular_file(b.output, error);
-                if (!both || file_fingerprint(a.output) != file_fingerprint(b.output)) {
+                bool match = false;
+                if (both) {
+                    const auto a_fp = try_file_fingerprint(a.output);
+                    const auto b_fp = try_file_fingerprint(b.output);
+                    match = a_fp && b_fp && *a_fp == *b_fp;
+                }
+                if (!match) {
                     difference = "the executable " + a.output.string() +
                                  " differs from a clean build's" +
                                  (a.noop ? " (incremental: a no-op hit)" : "");

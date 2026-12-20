@@ -504,7 +504,11 @@ CollectMigrationDiagnostics(const Agni::Protocol::Json& diagnostics,
 std::expected<ProcessOutput, project::Error> FixRequest::Check(
     const project::Graph& inputs, const project::FeatureSets& features,
     const char* diagnostics_version, bool unit_tests) const {
-  const auto compiler = crux::ExecutablePath();
+  const auto compiler_res = crux::TryExecutablePath();
+  if (!compiler_res) {
+    return std::unexpected(project::Error("PKG0002", compiler_res.error()));
+  }
+  const fs::path& compiler = *compiler_res;
   const auto& entry = inputs.packages.at(inputs.entry);
   const auto state_dir = std::string(".agni");
   if (!custom_cache) {
@@ -516,8 +520,12 @@ std::expected<ProcessOutput, project::Error> FixRequest::Check(
   }
   const auto cache_root =
       custom_cache ? custom_cache_root : (root / state_dir / "compiler");
-  auto plan =
-      PlanFile::Create(project::RenderSourcePlan(inputs, features, profile_chain));
+  const auto plan_text =
+      project::TryRenderSourcePlan(inputs, features, profile_chain);
+  if (!plan_text) {
+    return std::unexpected(plan_text.error());
+  }
+  auto plan = PlanFile::Create(*plan_text);
   if (!plan) {
     return std::unexpected(plan.error());
   }
@@ -720,11 +728,10 @@ std::expected<int, project::Error> FixRequest::RunMigration(
 
   if (!dry_run) {
     for (const auto& pf : planned_files) {
-      // Wave R6: remove once callees switch to Try*
-      try {
-        crux::ReplaceFileContents(pf.file_path, pf.updated);
-      } catch (const std::exception& e) {
-        return std::unexpected(project::Error("PKG0002", e.what()));
+      if (const auto ok =
+              crux::TryReplaceFileContents(pf.file_path, pf.updated);
+          !ok) {
+        return std::unexpected(project::Error("PKG0002", ok.error()));
       }
     }
     if (diagnostics_json_path.empty()) {
@@ -1029,11 +1036,8 @@ std::expected<int, project::Error> FixRequest::RunFix(
   }
 
   for (const auto& [file_path, updated] : replacements) {
-    // Wave R6: remove once callees switch to Try*
-    try {
-      crux::ReplaceFileContents(file_path, updated);
-    } catch (const std::exception& e) {
-      return std::unexpected(project::Error("PKG0002", e.what()));
+    if (const auto ok = crux::TryReplaceFileContents(file_path, updated); !ok) {
+      return std::unexpected(project::Error("PKG0002", ok.error()));
     }
   }
   if (!report.json) {

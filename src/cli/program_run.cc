@@ -165,13 +165,11 @@ std::expected<int, project::Error> ProgramRun::Execute(
     std::cerr.flush();
     std::fflush(nullptr);
     InterruptGuard interrupt;
-    int code = 1;
-    // Wave R6: remove once callees switch to Try*
-    try {
-      code = crux::RunProcess(run);
-    } catch (const std::exception& e) {
-      return std::unexpected(project::Error("PKG0002", e.what()));
+    const auto code_res = crux::TryRunProcess(run);
+    if (!code_res) {
+      return std::unexpected(project::Error("PKG0002", code_res.error()));
     }
+    const int code = *code_res;
     out.phases.push_back(
         {"execution", ElapsedMilliseconds(phase_start), std::nullopt});
     out.exit_code = code;
