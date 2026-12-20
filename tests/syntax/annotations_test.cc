@@ -1,7 +1,6 @@
 #include "syntax/annotations.h"
 
 #include <stdexcept>
-#include <string>
 #include <string_view>
 
 void CheckBuiltinAnnotations() {
