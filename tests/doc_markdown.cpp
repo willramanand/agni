@@ -30,34 +30,34 @@ int run(int argc, char** argv) {
     std::stringstream text;
     text << in.rdbuf();
     auto data = crux::lsp::ParseJson(text.str());
-    crux::doc::MarkdownOptions options;
+    Agni::Doc::MarkdownOptions options;
     for (const auto& name : data.Get("known")->Items()) {
-        options.known.insert(name.Text());
+        options.m_Known.insert(name.Text());
     }
     int failures = 0, cases = 0;
     for (const auto& item : data.Get("cases")->Items()) {
         ++cases;
         const auto& name = *item.StringAt("name");
-        auto result = crux::doc::RenderMarkdown(*item.StringAt("markdown"), options);
+        auto result = Agni::Doc::RenderMarkdown(*item.StringAt("markdown"), options);
         if (const auto* error = item.StringAt("error")) {
-            if (result.error != *error) {
+            if (result.m_Error != *error) {
                 ++failures;
                 std::fprintf(stderr, "%s: want error '%s', got '%s'\n", name.c_str(),
                              error->c_str(),
-                             result.error ? result.error->c_str() : result.html.c_str());
+                             result.m_Error ? result.m_Error->c_str() : result.m_Html.c_str());
             }
-        } else if (result.error || result.html != *item.StringAt("html")) {
+        } else if (result.m_Error || result.m_Html != *item.StringAt("html")) {
             ++failures;
             std::fprintf(stderr, "%s:\n  want %s\n  got  %s\n", name.c_str(),
                          item.StringAt("html")->c_str(),
-                         result.error ? result.error->c_str() : result.html.c_str());
+                         result.m_Error ? result.m_Error->c_str() : result.m_Html.c_str());
         }
     }
     // The manual's page rule: exactly one `#` title, else an error at line 1.
-    options.require_title = true;
-    auto untitled = crux::doc::RenderMarkdown("text\n", options);
-    auto titled = crux::doc::RenderMarkdown("# T *x*\n", options);
-    if (untitled.error != "1: no `#` title" || titled.error || titled.title != "T x") {
+    options.m_RequireTitle = true;
+    auto untitled = Agni::Doc::RenderMarkdown("text\n", options);
+    auto titled = Agni::Doc::RenderMarkdown("# T *x*\n", options);
+    if (untitled.m_Error != "1: no `#` title" || titled.m_Error || titled.m_Title != "T x") {
         ++failures;
         std::fprintf(stderr, "require_title: wrong result\n");
     }
@@ -85,9 +85,9 @@ int run(int argc, char** argv) {
     for (int i = 0; i < 300000; ++i) {
         stars += "*a **b ";
     }
-    auto flat = crux::doc::RenderMarkdown(stars + "\n");
-    if (flat.error || flat.html.find("<em>") != std::string::npos ||
-        flat.html.find("<strong>") != std::string::npos) {
+    auto flat = Agni::Doc::RenderMarkdown(stars + "\n");
+    if (flat.m_Error || flat.m_Html.find("<em>") != std::string::npos ||
+        flat.m_Html.find("<strong>") != std::string::npos) {
         ++failures;
         std::fprintf(stderr, "unclosed emphasis: wrong result\n");
     }
@@ -99,10 +99,10 @@ int run(int argc, char** argv) {
             brackets += unit;
         }
         const auto start = std::chrono::steady_clock::now();
-        auto result = crux::doc::RenderMarkdown(brackets + "\n");
+        auto result = Agni::Doc::RenderMarkdown(brackets + "\n");
         const auto seconds =
             std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-        if (result.error || result.html.find("<a ") != std::string::npos || seconds > 5.0) {
+        if (result.m_Error || result.m_Html.find("<a ") != std::string::npos || seconds > 5.0) {
             ++failures;
             std::fprintf(stderr, "unclosed link '%s': wrong result or %.1f s\n", unit, seconds);
         }

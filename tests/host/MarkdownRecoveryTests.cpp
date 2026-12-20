@@ -27,29 +27,30 @@ constexpr InvalidBlock k_InvalidBlocks[]{
 [[nodiscard]]
 auto CheckFailures() -> bool
 {
-    crux::doc::MarkdownOptions options;
-    options.require_title = true;
-    options.known.insert("page.md");
+    Agni::Doc::MarkdownOptions options;
+    options.m_RequireTitle = true;
+    options.m_Known.insert("page.md");
     for (const auto& invalid : k_InvalidBlocks)
     {
         std::string text = "# A *title*\r\n\r\n";
         text += invalid.m_Block;
         text += "\n\n# another mistake";
-        const auto k_Result = crux::doc::RenderMarkdown(text, options);
-        if (k_Result.error != invalid.m_Error || !k_Result.title.empty() || !k_Result.html.empty())
+        const auto k_Result = Agni::Doc::RenderMarkdown(text, options);
+        if (k_Result.m_Error != invalid.m_Error || !k_Result.m_Title.empty() || !k_Result.m_Html.empty())
         {
-            std::fprintf(stderr, "Expected '%s', got '%s'\n", invalid.m_Error.data(),
-                         k_Result.error ? k_Result.error->c_str() : k_Result.html.c_str());
+            std::fprintf(stderr, "Expected '%.*s', got '%s'\n", static_cast<int>(invalid.m_Error.size()),
+                         invalid.m_Error.data(),
+                         k_Result.m_Error ? k_Result.m_Error->c_str() : k_Result.m_Html.c_str());
             return false;
         }
     }
-    const auto k_Untitled = crux::doc::RenderMarkdown("prelude", options);
-    const auto k_BadBody = crux::doc::RenderMarkdown("prelude\n\n![x](#y)", options);
-    const auto k_Recovered = crux::doc::RenderMarkdown("# A *title*\n\n[ok](page.md#one)", options);
-    return k_Untitled.error == "1: no `#` title" && k_Untitled.html.empty() && k_Untitled.title.empty() &&
-           k_BadBody.error == "3: images are not supported" && k_BadBody.html.empty() && k_BadBody.title.empty() &&
-           !k_Recovered.error && k_Recovered.title == "A title" &&
-           k_Recovered.html == "<h1 id=\"a-title\">A <em>title</em></h1>\n<p><a href=\"page.html#one\">ok</a></p>";
+    const auto k_Untitled = Agni::Doc::RenderMarkdown("prelude", options);
+    const auto k_BadBody = Agni::Doc::RenderMarkdown("prelude\n\n![x](#y)", options);
+    const auto k_Recovered = Agni::Doc::RenderMarkdown("# A *title*\n\n[ok](page.md#one)", options);
+    return k_Untitled.m_Error == "1: no `#` title" && k_Untitled.m_Html.empty() && k_Untitled.m_Title.empty() &&
+           k_BadBody.m_Error == "3: images are not supported" && k_BadBody.m_Html.empty() &&
+           k_BadBody.m_Title.empty() && !k_Recovered.m_Error && k_Recovered.m_Title == "A title" &&
+           k_Recovered.m_Html == "<h1 id=\"a-title\">A <em>title</em></h1>\n<p><a href=\"page.html#one\">ok</a></p>";
 }
 } // namespace
 

@@ -550,14 +550,14 @@ class Renderer {
       source += '\n';
       line = end + 1;
     }
-    auto rendered = RenderMarkdown(source);
-    if (rendered.error) {
+    auto rendered = Agni::Doc::RenderMarkdown(source);
+    if (rendered.m_Error) {
       return "<pre class=\"raw\">" + Escape(text) + "</pre>\n";
     }
     // Swap markers back by context: in text -> the anchor; inside a tag (a
     // Markdown link target such as `[text]({@link Point})`) -> the bare URL,
     // never markup in an attribute.
-    const auto& html = rendered.html;
+    const auto& html = rendered.m_Html;
     std::string out;
     bool in_tag = false;
     for (size_t at = 0; at < html.size();) {

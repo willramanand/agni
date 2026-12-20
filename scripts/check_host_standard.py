@@ -16,12 +16,17 @@ import check_cpp_style as style
 STANDARD = ROOT / "tests/host"
 FILES = {"HostProfileTests.cpp": "cpp_test", "CallingConventionTests.cpp": "cpp_test",
          "ParseCountTests.cpp": "cpp_test", "JsonEscapeTests.cpp": "cpp_test",
-         "BorrowOptionsTests.cpp": "cpp_test"}
+         "BorrowOptionsTests.cpp": "cpp_test", "MarkdownRecoveryTests.cpp": "cpp_test"}
 MODULES = {
     "src/abi": {"CallingConvention.cpp": "cpp_source", "CallingConvention.hpp": "cpp_header"},
     "src/borrow/options": {"BorrowOptions.cpp": "cpp_source", "BorrowOptions.hpp": "cpp_header"},
     "src/support/count": {"ParseCount.cpp": "cpp_source", "ParseCount.hpp": "cpp_header"},
     "src/support/json_escape": {"JsonEscape.cpp": "cpp_source", "JsonEscape.hpp": "cpp_header"},
+    "src/doc/markdown": {
+        "Markdown.cpp": "cpp_source",
+        "Markdown.hpp": "cpp_header",
+        "NonPrintable.inc": "inc_fragment",
+    },
 }
 NAMES = {
     "cpp_header": r"[A-Z][A-Za-z0-9]*\.hpp",
