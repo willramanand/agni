@@ -23,6 +23,7 @@
 #include "diagnostics/diagnostic.h"
 #include "diagnostics/stop.h"
 #include "driver/module_session.h"
+#include "driver/module_snapshots.h"
 #include "model/module.h"
 #include "model/program.h"
 #include "model/unit.h"
@@ -116,13 +117,14 @@ void Observers() {
       }};
   for (const bool fail : {false, true}) {
     Reports reports;
+    SessionSnapshots snapshots(nullptr, nullptr, nullptr);
     auto entry = files.Entry(fail ? "module app; import helper; import missing;"
                                   : "module app; import helper;");
     bool stopped = false;
     try {
       (void)DiscoverModules(entry, Read(entry), files.root, nullptr,
                             BuildConfig{&host_target()}, unused, reports,
-                            {.sources = &files});
+                            snapshots, {.sources = &files});
     } catch (const Stop&) {
       stopped = true;
     }

@@ -3,9 +3,7 @@
 
 #include <cstddef>
 #include <filesystem>
-#include <string>
 #include <string_view>
-#include <unordered_map>
 #include <vector>
 
 #include "base/file_metadata.h"
@@ -18,8 +16,7 @@
 
 namespace crux {
 
-struct StdSnapshot;
-struct PackageSnapshot;
+struct SnapshotProvider;
 struct BodySkips;
 
 struct LoadObserver;
@@ -42,11 +39,6 @@ struct DiscoveryInputs {
   const BodySkips* skips = nullptr;
   bool keep_partial = false;
   bool decl_only_std = false;
-  const StdSnapshot* std_snapshot = nullptr;
-  const std::unordered_map<std::string, const PackageSnapshot*>* pkg_snapshots =
-      nullptr;
-  const std::unordered_map<std::string, std::filesystem::path>* pkg_roots =
-      nullptr;
   std::string_view label_override = {};
 };
 
@@ -54,6 +46,7 @@ Program DiscoverModules(Source& entry, Module module,
                         const std::filesystem::path& root,
                         const SourcePlan* plan, const BuildConfig& build,
                         const ModuleReuse& reuse, LoadObserver& observer,
+                        SnapshotProvider& snapshots,
                         const DiscoveryInputs& inputs);
 
 }  // namespace crux

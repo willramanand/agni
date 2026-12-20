@@ -11,6 +11,7 @@
 
 #include "base/file_metadata.h"
 #include "daemon/module_cache.h"
+#include "driver/module_snapshots.h"
 #include "model/module.h"
 #include "model/program.h"
 #include "modules/discovery.h"
@@ -93,19 +94,19 @@ Program LoadProgram(Source& entry, Module module, const fs::path& root,
 Program LoadProgram(Source& entry, Module module, const fs::path& root,
                     const SourcePlan* source_plan, const BuildConfig& build) {
   SessionObserver observer;
+  SessionSnapshots snapshots(nullptr, nullptr, nullptr);
   return DiscoverModules(entry, std::move(module), root, source_plan, build,
-                         kReuse, observer, {});
+                         kReuse, observer, snapshots, {});
 }
 Program LoadProgram(Source& entry, Module module, const fs::path& root,
                     const SourcePlan* source_plan, const BuildConfig& build,
                     const BodySkips* skips, const StdSnapshot* std_snapshot,
                     bool decl_only_std) {
   SessionObserver observer;
+  SessionSnapshots snapshots(std_snapshot, nullptr, nullptr);
   return DiscoverModules(entry, std::move(module), root, source_plan, build,
-                         kReuse, observer,
-                         {.skips = skips,
-                          .decl_only_std = decl_only_std,
-                          .std_snapshot = std_snapshot});
+                         kReuse, observer, snapshots,
+                         {.skips = skips, .decl_only_std = decl_only_std});
 }
 Program LoadProgramWithPkgSnapshots(
     Source& entry, Module module, const fs::path& root,
@@ -116,13 +117,11 @@ Program LoadProgramWithPkgSnapshots(
     const std::unordered_map<std::string, fs::path>* pkg_roots,
     bool decl_only_std, std::string_view root_pkg_label_override) {
   SessionObserver observer;
+  SessionSnapshots snapshots(std_snapshot, pkg_snapshots, pkg_roots);
   return DiscoverModules(entry, std::move(module), root, source_plan, build,
-                         kReuse, observer,
+                         kReuse, observer, snapshots,
                          {.skips = skips,
                           .decl_only_std = decl_only_std,
-                          .std_snapshot = std_snapshot,
-                          .pkg_snapshots = pkg_snapshots,
-                          .pkg_roots = pkg_roots,
                           .label_override = root_pkg_label_override});
 }
 Program LoadProgramDeclOnlyStd(Source& entry, Module module,
@@ -144,8 +143,9 @@ Program LoadProgram(Source& entry, Module module, const fs::path& root,
                     const SourcePlan* source_plan, const BuildConfig& build,
                     const SourceProvider& sources) {
   SessionObserver observer;
+  SessionSnapshots snapshots(nullptr, nullptr, nullptr);
   return DiscoverModules(entry, std::move(module), root, source_plan, build,
-                         kReuse, observer, {.sources = &sources});
+                         kReuse, observer, snapshots, {.sources = &sources});
 }
 Program LoadProgramPartial(Source& entry, Module module, const fs::path& root,
                            const SourcePlan* source_plan,
@@ -159,8 +159,9 @@ Program LoadProgramPartial(Source& entry, Module module, const fs::path& root,
                            const BuildConfig& build,
                            const SourceProvider& sources) {
   SessionObserver observer;
+  SessionSnapshots snapshots(nullptr, nullptr, nullptr);
   return DiscoverModules(entry, std::move(module), root, source_plan, build,
-                         kReuse, observer,
+                         kReuse, observer, snapshots,
                          {.sources = &sources, .keep_partial = true});
 }
 

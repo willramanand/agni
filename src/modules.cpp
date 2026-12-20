@@ -36,9 +36,9 @@
 #include "source/source_limits.h"
 #include "source/span.h"
 #include "source/export_route.h"
-#include "cache/snapshot/package_store.h"
-#include "cache/snapshot/references.h"
-#include "cache/snapshot/snapshot_store.h"
+#include "modules/snapshot_provider.h"
+#include "modules/candidate.h"
+#include "modules/path_scope.h"
 #include "syntax/lexer.h"
 #include "syntax/parser.h"
 #include "syntax/selection.h"
@@ -93,14 +93,8 @@ class Loader final {
     const SourceProvider* sources = nullptr;
     // P2 b4 slice 2: bodies an import's module summary lets the loader leave unlexed.
     const BodySkips* body_skips = nullptr;
-    // Phase 8A: verified binary precompiled `shipped_std` snapshot (`std.cxmod`), plus L4.9
-    // per-package checked snapshots (`.cxpkgmod`).
-    const StdSnapshot* std_snapshot = nullptr;
-    const std::unordered_map<std::string, const PackageSnapshot*>* pkg_snapshots = nullptr;
-    const std::unordered_map<std::string, fs::path>* pkg_roots = nullptr;
+    SnapshotProvider& snapshots;
     std::string root_pkg_label_override;
-    int64_t snapshot_now_ns = 0;
-    std::shared_ptr<StdSnapshotHydration> snapshot_hydration;
     bool decl_only_std = false;
     // Lexes + parses an imported file, its summarized bodies left lazy when it can; any
     // surprise there (a diagnostic, an unconsumed skip) falls back to the full parse.
@@ -180,13 +174,8 @@ class Loader final {
     // that answer (or that parse) instead of asking the filesystem (or parsing) itself, so the
     // diagnostics, the inputs log and the unit order are exactly the serial load's. A guess the
     // walk never resolves is dropped unused. Overlays (LSP) and partial loads stay serial.
-    struct Candidate {
-        fs::path path;
-        std::string package; // package whose module root resolves the file's own imports
-        bool is_std = false; // true only for `std` / `std.*` guesses under `std_root()`
-    };
     struct Fetched {
-        Candidate candidate;
+        ModuleCandidate candidate;
         std::error_code exists_error, regular_error, canonical_error, weak_error;
         bool exists = false, regular = false, parsed = false, stopped = false;
         bool answered = false; // fetch() returned: a task that threw or never ran stays false
@@ -198,7 +187,7 @@ class Loader final {
         bool from_snapshot = false;
         bool snapshot_stale = false;
         std::vector<Span> inactive_spans;
-        StdSnapshotUnitFixups fixups;
+        std::shared_ptr<DeferredModuleLinks> fixups;
     };
     template <typename T> struct Answer {
         T value{};
@@ -214,7 +203,7 @@ class Loader final {
         bool stopped = false; // validate / lex / parse threw Stop (diagnostics in source)
         bool from_snapshot = false;
         std::vector<Span> inactive_spans;
-        StdSnapshotUnitFixups fixups;
+        std::shared_ptr<DeferredModuleLinks> fixups;
         bool target_selected = false;
         std::string selected_package;
     };
@@ -234,13 +223,13 @@ class Loader final {
     };
     std::map<std::string, Parsed> prefetched; // by canonical path, until the walk takes it
     StringUnorderedMap<ExportSummary> export_summary_cache;
-    std::map<std::pair<std::string, std::string>, ModuleExportRoute> discovered_export_routes;
+    DiscoveredRoutes discovered_export_routes;
     std::map<std::string, FileIdentity> entry_identities; // package id -> its entry file's
     std::map<std::string, FileStatMeta> entry_stats;      // package id -> its entry file's stat
     // The paths request() + load() may resolve `name` to from a unit of `package` (local file,
     // dependency file or entry, std file); extra guesses only cost a probe.
     void guess(const std::string& package, const std::string& name,
-               std::vector<Candidate>& out) const {
+               std::vector<ModuleCandidate>& out) const {
         const auto push_rel = [&](const fs::path& base, std::string logical,
                                   const std::string& pkg_id, bool is_std = false) {
             std::replace(logical.begin(), logical.end(), '.', '/');
@@ -269,7 +258,7 @@ class Loader final {
         }
     }
     void guess_imports(const Module& module, const std::string& package,
-                       std::vector<Candidate>& out) const {
+                       std::vector<ModuleCandidate>& out) const {
         for (const auto& import : module.imports) {
             if (import.path == Type::string_view_path || import.path == Type::cstr_path ||
                 import.path == Type::wstr_path) {
@@ -280,60 +269,6 @@ class Loader final {
                 guess(package, import.path.substr(0, dot), out); // `import m::Item;`
             }
         }
-    }
-    bool resolve_snapshot_bundle(bool is_std, const std::string& package_id,
-                                 const StdSnapshot*& out_bundle, fs::path& out_root) const {
-        if (is_std) {
-            if (!std_snapshot || std_root().empty()) {
-                return false;
-            }
-            out_bundle = std_snapshot;
-            out_root = std_root();
-            return true;
-        }
-        if (!pkg_snapshots || !pkg_roots || package_id.empty()) {
-            return false;
-        }
-        const auto sit = pkg_snapshots->find(package_id);
-        const auto rit = pkg_roots->find(package_id);
-        if (sit == pkg_snapshots->end() || !sit->second || rit == pkg_roots->end() ||
-            rit->second.empty()) {
-            return false;
-        }
-        out_bundle = &sit->second->bundle;
-        out_root = rit->second;
-        return true;
-    }
-    bool try_decode_snapshot_unit(bool is_std, const std::string& package_id,
-                                  const fs::path& canonical, Source& out_src, Module& out_mod,
-                                  std::vector<Span>& out_inactive,
-                                  StdSnapshotUnitFixups& out_fixups, FileStatMeta& out_stat,
-                                  bool& stale_on_disk) const {
-        const StdSnapshot* bundle = nullptr;
-        fs::path snap_root;
-        if (!resolve_snapshot_bundle(is_std, package_id, bundle, snap_root) ||
-            !within_root(canonical, snap_root)) {
-            return false;
-        }
-        const fs::path rel = canonical.lexically_relative(snap_root);
-        if (rel.empty() || *rel.begin() == "..") {
-            return false;
-        }
-        const auto snap_idx = bundle->FindRelPath(rel.generic_string());
-        if (!snap_idx) {
-            return false;
-        }
-        if (!VerifyStdSnapshotUnitFresh(bundle->units[*snap_idx], canonical, snapshot_now_ns,
-                                            out_stat)) {
-            stale_on_disk = true;
-            return false;
-        }
-        if (!bundle->DecodeUnit(*snap_idx, canonical, out_src, out_mod, out_inactive,
-                                 out_fixups)) {
-            stale_on_disk = true;
-            return false;
-        }
-        return true;
     }
     // One guess, on a worker: only `fetched` and the file's own Source / Module are written.
     // The filesystem calls serialize on Windows (4 threads ran a 1M wave as fast as 32), so each
@@ -347,51 +282,37 @@ class Loader final {
         if (fault && path.filename().string() == *fault) {
             throw std::runtime_error("AGNI_INTERNAL_PREFETCH_FAULT");
         }
-        const StdSnapshot* direct_bundle = nullptr;
-        fs::path direct_root;
-        if (resolve_snapshot_bundle(fetched.candidate.is_std, fetched.candidate.package,
-                                    direct_bundle, direct_root) &&
-            within_root(path, direct_root)) {
-            const fs::path rel = path.lexically_relative(direct_root);
-            if (!rel.empty() && *rel.begin() != "..") {
-                if (const auto snap_idx = direct_bundle->FindRelPath(rel.generic_string())) {
-                    const auto& snap_entry = direct_bundle->units[*snap_idx];
-                    const fs::path canonical =
-                        (direct_root / fs::path(snap_entry.rel_path)).make_preferred();
-                    auto snap_src = std::make_unique<Source>();
-                    FileStatMeta snap_stat{};
-                    if (VerifyStdSnapshotUnitFresh(snap_entry, canonical, snapshot_now_ns,
-                                                       snap_stat) &&
-                        direct_bundle->DecodeUnit(*snap_idx, canonical, *snap_src, fetched.module,
-                                                   fetched.inactive_spans, fetched.fixups)) {
-                        fetched.exists = true;
-                        fetched.regular = true;
-                        fetched.canonical = canonical;
-                        fetched.weak = canonical;
-                        if (const auto found_st = entry_stats.find(fetched.candidate.package);
-                            found_st != entry_stats.end() &&
-                            (snap_stat.file_id_lo != 0 || snap_stat.file_id_hi != 0) &&
-                            (found_st->second.file_id_lo != 0 ||
-                             found_st->second.file_id_hi != 0) &&
-                            (snap_stat.dev != found_st->second.dev ||
-                             snap_stat.file_id_lo != found_st->second.file_id_lo ||
-                             snap_stat.file_id_hi != found_st->second.file_id_hi)) {
-                            fetched.entry_equivalent = false;
-                        } else if (const auto found_id =
-                                       entry_identities.find(fetched.candidate.package);
-                                   found_id != entry_identities.end()) {
-                            if (const auto identity = GetFileIdentity(fetched.canonical)) {
-                                fetched.entry_equivalent = *identity == found_id->second;
-                            }
-                        }
-                        fetched.source = std::move(snap_src);
-                        fetched.read_stat = snap_stat;
-                        fetched.from_snapshot = true;
-                        fetched.parsed = true;
-                        return;
+        if (snapshots.enabled) {
+            fs::path canonical;
+            FileStatMeta snap_stat{};
+            if (snapshots.Read(fetched.candidate.is_std, fetched.candidate.package, path,
+                               {fetched.source, fetched.module, fetched.inactive_spans,
+                                fetched.fixups, snap_stat, fetched.snapshot_stale},
+                               &canonical)) {
+                fetched.exists = true;
+                fetched.regular = true;
+                fetched.canonical = canonical;
+                fetched.weak = canonical;
+                if (const auto found_st = entry_stats.find(fetched.candidate.package);
+                    found_st != entry_stats.end() &&
+                    (snap_stat.file_id_lo != 0 || snap_stat.file_id_hi != 0) &&
+                    (found_st->second.file_id_lo != 0 ||
+                     found_st->second.file_id_hi != 0) &&
+                    (snap_stat.dev != found_st->second.dev ||
+                     snap_stat.file_id_lo != found_st->second.file_id_lo ||
+                     snap_stat.file_id_hi != found_st->second.file_id_hi)) {
+                    fetched.entry_equivalent = false;
+                } else if (const auto found_id =
+                               entry_identities.find(fetched.candidate.package);
+                           found_id != entry_identities.end()) {
+                    if (const auto identity = GetFileIdentity(fetched.canonical)) {
+                        fetched.entry_equivalent = *identity == found_id->second;
                     }
-                    fetched.snapshot_stale = true;
                 }
+                fetched.read_stat = snap_stat;
+                fetched.from_snapshot = true;
+                fetched.parsed = true;
+                return;
             }
         }
         const auto status = fs::status(path, fetched.exists_error);
@@ -417,14 +338,12 @@ class Loader final {
                 fetched.entry_equivalent = *identity == found->second;
             }
         }
-        if (!fetched.snapshot_stale) {
-            auto snap_src = std::make_unique<Source>();
+        if (snapshots.enabled && !fetched.snapshot_stale) {
             FileStatMeta snap_stat{};
-            if (try_decode_snapshot_unit(fetched.candidate.is_std, fetched.candidate.package,
-                                         fetched.canonical, *snap_src, fetched.module,
-                                         fetched.inactive_spans, fetched.fixups, snap_stat,
-                                         fetched.snapshot_stale)) {
-                fetched.source = std::move(snap_src);
+            if (snapshots.Read(fetched.candidate.is_std, fetched.candidate.package,
+                               fetched.canonical, {fetched.source, fetched.module,
+                                                   fetched.inactive_spans, fetched.fixups,
+                                                   snap_stat, fetched.snapshot_stale})) {
                 fetched.read_stat = snap_stat;
                 fetched.from_snapshot = true;
                 fetched.parsed = true;
@@ -495,8 +414,8 @@ class Loader final {
                 {fetched.canonical, source_plan->packages.at(fetched.candidate.package).entry},
                 *fetched.entry_equivalent);
         }
-        if (fetched.snapshot_stale && snapshot_hydration) {
-            snapshot_hydration->any_stale_on_disk = true;
+        if (fetched.snapshot_stale) {
+            snapshots.MarkStale();
         }
         if (!fetched.parsed) {
             if (fetched.source) {
@@ -548,7 +467,7 @@ class Loader final {
         std::set<fs::path> full_wanted;
         std::unordered_map<std::string, std::set<std::string>> symbol_wanted;
         std::set<fs::path> missing_dirs;
-        std::vector<Candidate> wave;
+        std::vector<ModuleCandidate> wave;
         const auto definitely_absent_by_dir = [&](const fs::path& candidate_path) -> bool {
             // Keep long/edge paths and fault-hooked filenames on the direct fs::status path so
             // OS filename errors and AGNI_INTERNAL_PREFETCH_FAULT behave identically.
@@ -594,38 +513,11 @@ class Loader final {
         };
         const auto enqueue_snapshot_deps = [&](const fs::path& seed_path,
                                                const std::string& package, bool is_std_seed) {
-            const StdSnapshot* bundle = nullptr;
-            fs::path snap_root;
-            if (!resolve_snapshot_bundle(is_std_seed, package, bundle, snap_root) ||
-                !within_root(seed_path, snap_root)) {
-                return;
-            }
-            const fs::path rel = seed_path.lexically_relative(snap_root);
-            if (rel.empty() || *rel.begin() == "..") {
-                return;
-            }
-            const auto seed_idx = bundle->FindRelPath(rel.generic_string());
-            if (!seed_idx) {
-                return;
-            }
-            std::vector<size_t> stack{*seed_idx};
-            while (!stack.empty()) {
-                const size_t cur = stack.back();
-                stack.pop_back();
-                for (const auto& dep_mod : bundle->units[cur].dep_modules) {
-                    const auto dep_idx = bundle->FindModule(dep_mod);
-                    if (!dep_idx) {
-                        continue;
-                    }
-                    const fs::path dep_path = snap_root / bundle->units[*dep_idx].rel_path;
-                    if (seen.insert(dep_path).second) {
-                        wave.push_back({dep_path, package, is_std_seed});
-                        stack.push_back(*dep_idx);
-                    }
-                }
+            if (snapshots.enabled) {
+                snapshots.EnqueueDependencies(seed_path, package, is_std_seed, seen, wave);
             }
         };
-        const auto enqueue_candidate = [&](Candidate cand, bool want_full,
+        const auto enqueue_candidate = [&](ModuleCandidate cand, bool want_full,
                                            std::string_view wanted_sym) {
             const fs::path cand_path = cand.path;
             const std::string cand_pkg = cand.package;
@@ -648,7 +540,7 @@ class Loader final {
                 import.path == Type::wstr_path) {
                 return;
             }
-            std::vector<Candidate> found;
+            std::vector<ModuleCandidate> found;
             guess(package, import.path, found);
             for (auto& candidate : found) {
                 enqueue_candidate(std::move(candidate), true, {});
@@ -656,10 +548,10 @@ class Loader final {
             if (const auto dot = import.path.find_last_of('.'); dot != std::string::npos) {
                 const std::string parent_mod = import.path.substr(0, dot);
                 const std::string sym_name = import.path.substr(dot + 1);
-                if (filter_exports && std_snapshot && !std_root().empty() &&
+                if (filter_exports && snapshots.has_std && !std_root().empty() &&
                     (parent_mod == "std" || parent_mod.starts_with("std."))) {
-                    if (const auto* route = std_snapshot->FindExportRoute(parent_mod, sym_name)) {
-                        std::vector<Candidate> routed;
+                    if (const auto* route = snapshots.FindRoute(parent_mod, sym_name)) {
+                        std::vector<ModuleCandidate> routed;
                         guess(package, route->target_module, routed);
                         for (auto& candidate : routed) {
                             enqueue_candidate(std::move(candidate), true, {});
@@ -667,7 +559,7 @@ class Loader final {
                         return;
                     }
                 }
-                std::vector<Candidate> parent_cands;
+                std::vector<ModuleCandidate> parent_cands;
                 guess(package, parent_mod, parent_cands);
                 for (auto& candidate : parent_cands) {
                     enqueue_candidate(std::move(candidate), !filter_exports,
@@ -820,15 +712,6 @@ class Loader final {
     const std::string* overlay(const fs::path& path) const {
         return sources ? sources->Text(path) : nullptr;
     }
-    bool within_root(const fs::path& path, const fs::path& allowed_root) const {
-        auto r = allowed_root.begin(), p = path.begin();
-        for (; r != allowed_root.end(); ++r, ++p) {
-            if (p == path.end() || *r != *p) {
-                return false;
-            }
-        }
-        return true;
-    }
     // L4 (D642, D-C231): the root a unit's `@build::embed` paths must stay inside: its
     // package's root in a project build, the shipped std root for std, else the module root.
     fs::path embed_root(const Unit& unit) const {
@@ -954,13 +837,13 @@ class Loader final {
             // bound holds before existence, so a path cannot probe files outside it.
             std::error_code lexical;
             const auto weak = fs::weakly_canonical(joined, lexical);
-            if (!lexical && !within_root(weak, allowed)) {
+            if (!lexical && !WithinRoot(weak, allowed)) {
                 refuse("it resolves outside the package root");
             }
             source.fail("E0891", "cannot find file '" + written + "' for " + spelled, e.span);
         }
         note(InputProbe::Canonical, joined, ProbePathBytes(path));
-        if (!within_root(path, allowed)) {
+        if (!WithinRoot(path, allowed)) {
             refuse("it resolves outside the package root (symlink or junction escape)");
         }
         const bool regular = fs::is_regular_file(path, error);
@@ -1023,13 +906,13 @@ class Loader final {
         if (error) {
             std::error_code lexical;
             const auto weak = fs::weakly_canonical(joined, lexical);
-            if (!lexical && !within_root(weak, allowed)) {
+            if (!lexical && !WithinRoot(weak, allowed)) {
                 refuse("it resolves outside the package root");
             }
             source.fail("E0891", "cannot find directory '" + written + "' for " + spelled, e.span);
         }
         note(InputProbe::Canonical, joined, ProbePathBytes(dir_path));
-        if (!within_root(dir_path, allowed)) {
+        if (!WithinRoot(dir_path, allowed)) {
             refuse("it resolves outside the package root (symlink or junction escape)");
         }
         const bool is_dir = fs::is_directory(dir_path, error);
@@ -1098,7 +981,7 @@ class Loader final {
                 if (ce) {
                     source.fail("E0891", msg_spelled("cannot resolve '", rel, "'"), e.span);
                 }
-                if (!within_root(canon, allowed)) {
+                if (!WithinRoot(canon, allowed)) {
                     refuse("'" + rel +
                            "' resolves outside the package root (symlink or junction escape)");
                 }
@@ -1241,7 +1124,7 @@ class Loader final {
         // the shipped stdlib/; a local file at that path would shadow it (supply-chain confusion),
         // so it is E0116 instead of a silent override. Inside stdlib/ the two paths coincide.
         if (!result.package_entry && (name == "std" || name.starts_with("std."))) {
-            const bool inside_std = !std_root().empty() && within_root(result.path, std_root());
+            const bool inside_std = !std_root().empty() && WithinRoot(result.path, std_root());
             if (!inside_std && probe(unit, import, result.path)) {
                 unit.source->fail("E0116",
                                   "local module '" + import_spelling(import.path) +
@@ -1274,7 +1157,7 @@ class Loader final {
         }
         std::error_code error;
         const auto path = weakly_canonical(fs::path(entry.path), error);
-        return !error && within_root(path, std_root());
+        return !error && WithinRoot(path, std_root());
     }
     static const fs::path& std_root() {
         return shipped_std_root();
@@ -1423,7 +1306,7 @@ class Loader final {
             return Opened::Unusable;
         }
         note(InputProbe::Canonical, requested_path, ProbePathBytes(path));
-        if (!within_root(path, allowed_root)) {
+        if (!WithinRoot(path, allowed_root)) {
             return Opened::Outside;
         }
         // Overlay text gets the same size bound as a disk read.
@@ -1433,10 +1316,7 @@ class Loader final {
         // P2 b3: a file the prefetch parsed is taken as is (the same read, validate, lex and
         // parse ran on a worker); anything else is read and parsed here.
         auto hit = open ? std::nullopt : take_prefetched(path);
-        const StdSnapshot* snap_bundle_unused = nullptr;
-        fs::path snap_root_unused;
-        const bool snapshot_allowed =
-            resolve_snapshot_bundle(shipped_std, package_id, snap_bundle_unused, snap_root_unused);
+        const bool snapshot_allowed = snapshots.enabled && snapshots.CanRead(shipped_std, package_id);
         // Never hydrate a non-`shipped_std` import from `std.cxmod` or unconfigured package.
         if (hit && hit->from_snapshot && !snapshot_allowed) {
             hit.reset();
@@ -1444,19 +1324,18 @@ class Loader final {
         // Phase 8A / L4.9: also check `std.cxmod` or `<pkg>.cxpkgmod` directly here (covers `-j
         // 1`).
         if (!hit && !open && snapshot_allowed) {
-            auto snap_src = std::make_unique<Source>();
+            std::unique_ptr<Source> snap_src;
             Module snap_mod;
             std::vector<Span> snap_inactive;
-            StdSnapshotUnitFixups snap_fixups;
+            std::shared_ptr<DeferredModuleLinks> snap_fixups;
             FileStatMeta snap_stat{};
             bool snap_stale = false;
-            if (try_decode_snapshot_unit(shipped_std, package_id, path, *snap_src, snap_mod,
-                                         snap_inactive, snap_fixups, snap_stat, snap_stale)) {
+            if (snapshots.Read(shipped_std, package_id, path, {snap_src, snap_mod, snap_inactive, snap_fixups, snap_stat, snap_stale})) {
                 hit.emplace(Parsed{std::move(snap_src), std::move(snap_mod), snap_stat, false, true,
                                    std::move(snap_inactive), std::move(snap_fixups), true,
                                    package_id});
-            } else if (snap_stale && snapshot_hydration) {
-                snapshot_hydration->any_stale_on_disk = true;
+            } else if (snap_stale) {
+                snapshots.MarkStale();
             }
         }
         ModuleAstLookup cached;
@@ -1509,13 +1388,10 @@ class Loader final {
         observer.Advance(target.source->path);
         if (hit) {
             target.module = std::move(hit->module);
-            if (hit->from_snapshot && snapshot_allowed && snapshot_hydration) {
+            if (hit->from_snapshot && snapshot_allowed) {
                 target.inactive_spans = std::move(hit->inactive_spans);
                 target.snapshot_hydrated = true;
-                if (snapshot_hydration->unit_fixups.size() <= dependency) {
-                    snapshot_hydration->unit_fixups.resize(dependency + 1);
-                }
-                snapshot_hydration->unit_fixups[dependency] = std::move(hit->fixups);
+                snapshots.Attach(dependency, std::move(hit->fixups));
                 return Opened::Ok;
             }
             if (hit->target_selected && hit->selected_package == package_id) {
@@ -1785,7 +1661,7 @@ class Loader final {
             result.allowed_root = result.module_root;
         }
         if (!result.package_entry && (name == "std" || name.starts_with("std."))) {
-            const bool inside_std = !std_root().empty() && within_root(result.path, std_root());
+            const bool inside_std = !std_root().empty() && WithinRoot(result.path, std_root());
             std::error_code ec;
             if (!inside_std && (probe_path(result.path, ec) || ec)) {
                 return false;
@@ -1838,7 +1714,7 @@ class Loader final {
             return &export_summary_cache.emplace(cache_key, std::move(summary)).first->second;
         }
         note(InputProbe::Canonical, requested_path, ProbePathBytes(path));
-        if (!within_root(path, req.allowed_root)) {
+        if (!WithinRoot(path, req.allowed_root)) {
             return &export_summary_cache.emplace(cache_key, std::move(summary)).first->second;
         }
         if (const auto* resolved = overlay(path)) {
@@ -1884,24 +1760,19 @@ class Loader final {
             auto p_it = prefetched.find(pkey);
             if (p_it == prefetched.end()) {
                 std::optional<Parsed> fresh;
-                const StdSnapshot* dummy_bundle = nullptr;
-                fs::path dummy_root;
-                if (resolve_snapshot_bundle(req.shipped_std, req.package_id, dummy_bundle,
-                                            dummy_root)) {
-                    auto snap_src = std::make_unique<Source>();
+                if (snapshots.enabled && snapshots.CanRead(req.shipped_std, req.package_id)) {
+                    std::unique_ptr<Source> snap_src;
                     Module snap_mod;
                     std::vector<Span> snap_inactive;
-                    StdSnapshotUnitFixups snap_fixups;
+                    std::shared_ptr<DeferredModuleLinks> snap_fixups;
                     FileStatMeta snap_stat{};
                     bool snap_stale = false;
-                    if (try_decode_snapshot_unit(req.shipped_std, req.package_id, path, *snap_src,
-                                                 snap_mod, snap_inactive, snap_fixups, snap_stat,
-                                                 snap_stale)) {
+                    if (snapshots.Read(req.shipped_std, req.package_id, path, {snap_src, snap_mod, snap_inactive, snap_fixups, snap_stat, snap_stale})) {
                         fresh.emplace(Parsed{std::move(snap_src), std::move(snap_mod), snap_stat,
                                              false, true, std::move(snap_inactive),
                                              std::move(snap_fixups), true, req.package_id});
-                    } else if (snap_stale && snapshot_hydration) {
-                        snapshot_hydration->any_stale_on_disk = true;
+                    } else if (snap_stale) {
+                        snapshots.MarkStale();
                     }
                 }
                 if (!fresh) {
@@ -1981,8 +1852,7 @@ class Loader final {
         if (!req.shipped_std && (mod.declared_std_root.end != 0 || !mod.std_only.empty())) {
             return &export_summary_cache.emplace(cache_key, std::move(summary)).first->second;
         }
-        const bool pkg_snap_prefixed = !req.shipped_std && pkg_snapshots &&
-                                       pkg_snapshots->contains(req.package_id) &&
+        const bool pkg_snap_prefixed = !req.shipped_std && snapshots.NamesPackage(req.package_id) &&
                                        mod.name == req.package_id + '.' + req.logical_name;
         if (mod.name != req.logical_name && !pkg_snap_prefixed) {
             return &export_summary_cache.emplace(cache_key, std::move(summary)).first->second;
@@ -2022,7 +1892,7 @@ class Loader final {
             summary.pub_reexports.erase(conf.target.name.str());
         }
         if (req.shipped_std && !from_overlay && !std_root().empty() &&
-            within_root(path, std_root())) {
+            WithinRoot(path, std_root())) {
             const fs::path rel = path.lexically_relative(std_root());
             if (!rel.empty() && *rel.begin() != "..") {
                 FileStatMeta st{};
@@ -2041,7 +1911,7 @@ class Loader final {
                         sh.GetDigest(),
                         st,
                         static_cast<uint32_t>(src_ptr->text.size()),
-                        StdSnapshotNowNs(),
+                        snapshots.NowNs(),
                     };
                     summary.has_hop_meta = true;
                 }
@@ -2068,10 +1938,10 @@ class Loader final {
         if (importer.shipped_std || start_req.package_entry || names.contains(start_req.key)) {
             return false;
         }
-        if (start_req.shipped_std && std_snapshot && !sources && !std_root().empty()) {
+        if (start_req.shipped_std && snapshots.has_std && !sources && !std_root().empty()) {
             if (const auto* route =
-                    std_snapshot->FindExportRoute(start_req.logical_name, start_sym)) {
-                const int64_t now_ns = StdSnapshotNowNs();
+                    snapshots.FindRoute(start_req.logical_name, start_sym)) {
+                const int64_t now_ns = snapshots.NowNs();
                 bool hops_fresh = !route->hops.empty();
                 std::vector<std::pair<fs::path, std::string>> hop_files;
                 for (const auto& hop : route->hops) {
@@ -2080,16 +1950,13 @@ class Loader final {
                         hops_fresh = false;
                         break;
                     }
-                    FileStatMeta out_stat{};
-                    if (!VerifyStdSnapshotFileFresh(hop.source_blake3, hop.stat,
-                                                        hop.source_size, hop.stored_at_ns, hop_path,
-                                                        now_ns, out_stat)) {
+                    if (!snapshots.HopFresh(hop, hop_path, now_ns)) {
                         hops_fresh = false;
                         break;
                     }
                     std::error_code ec;
                     const fs::path canon = canonical_of(hop_path, ec);
-                    if (ec || !within_root(canon, std_root())) {
+                    if (ec || !WithinRoot(canon, std_root())) {
                         hops_fresh = false;
                         break;
                     }
@@ -2116,8 +1983,8 @@ class Loader final {
                             {route->from_module, route->symbol_name}, *route);
                         return true;
                     }
-                } else if (snapshot_hydration) {
-                    snapshot_hydration->any_stale_on_disk = true;
+                } else {
+                    snapshots.MarkStale();
                 }
             }
         }
@@ -2361,9 +2228,7 @@ class Loader final {
         std::erase_if(names, [&](const auto& entry) { return entry.second >= loaded; });
         program.units.erase(program.units.begin() + static_cast<ptrdiff_t>(loaded),
                             program.units.end());
-        if (snapshot_hydration && snapshot_hydration->unit_fixups.size() > program.units.size()) {
-            snapshot_hydration->unit_fixups.resize(program.units.size());
-        }
+        snapshots.Trim(program.units.size());
     }
     void visit(size_t root_index) {
         if (complete.contains(root_index)) {
@@ -2413,29 +2278,15 @@ class Loader final {
     void set_decl_only_std(bool enabled) {
         decl_only_std = enabled;
     }
-    void use_std_snapshot(const StdSnapshot* snap) {
-        std_snapshot = snap;
-        if (snap && !snapshot_hydration) {
-            snapshot_now_ns = StdSnapshotNowNs();
-            snapshot_hydration = std::make_shared<StdSnapshotHydration>();
-        }
-    }
-    void use_pkg_snapshots(const std::unordered_map<std::string, const PackageSnapshot*>* snaps,
-                           const std::unordered_map<std::string, fs::path>* roots,
-                           std::string_view label_override) {
-        pkg_snapshots = snaps;
-        pkg_roots = roots;
+    void prepare_snapshots(std::string_view label_override) {
+        snapshots.Start();
         root_pkg_label_override = std::string(label_override);
-        if (snaps && !snaps->empty() && !snapshot_hydration) {
-            snapshot_now_ns = StdSnapshotNowNs();
-            snapshot_hydration = std::make_shared<StdSnapshotHydration>();
-        }
     }
     Loader(Source& entry, Module module, const fs::path& root, const SourcePlan* plan,
            const BuildConfig& build, const ModuleReuse& callbacks, LoadObserver& reports,
-           const SourceProvider* provider)
+           SnapshotProvider& session, const SourceProvider* provider)
         : entry(entry), root(fs::canonical(root)), source_plan(plan), reuse(callbacks),
-          observer(reports), sources(provider) {
+          observer(reports), sources(provider), snapshots(session) {
         program.build = build;
         program.target = build.target;
         note(InputProbe::Canonical, root, ProbePathBytes(this->root));
@@ -2556,18 +2407,7 @@ class Loader final {
         if (!partial && entry.diagnostics.size() > entry_start) {
             throw Stop{};
         }
-        if (!discovered_export_routes.empty()) {
-            if (!snapshot_hydration) {
-                snapshot_hydration = std::make_shared<StdSnapshotHydration>();
-            }
-            for (auto& [_, route] : discovered_export_routes) {
-                snapshot_hydration->export_routes.push_back(std::move(route));
-            }
-        }
-        if (snapshot_hydration) {
-            snapshot_hydration->unit_fixups.resize(program.units.size());
-            program.snapshot_hydration = std::move(snapshot_hydration);
-        }
+        snapshots.Finish(program, discovered_export_routes);
         return std::move(program);
     }
 };
@@ -2576,11 +2416,10 @@ class Loader final {
 Program DiscoverModules(Source& entry, Module module, const fs::path& root,
                         const SourcePlan* plan, const BuildConfig& build,
                         const ModuleReuse& reuse, LoadObserver& observer,
-                        const DiscoveryInputs& inputs) {
-    Loader loader(entry, std::move(module), root, plan, build, reuse, observer, inputs.sources);
+                        SnapshotProvider& snapshots, const DiscoveryInputs& inputs) {
+    Loader loader(entry, std::move(module), root, plan, build, reuse, observer, snapshots, inputs.sources);
     loader.skip_bodies(inputs.skips);
-    loader.use_std_snapshot(inputs.std_snapshot);
-    loader.use_pkg_snapshots(inputs.pkg_snapshots, inputs.pkg_roots, inputs.label_override);
+    loader.prepare_snapshots(inputs.label_override);
     loader.set_decl_only_std(inputs.decl_only_std);
     return loader.run(inputs.keep_partial);
 }
