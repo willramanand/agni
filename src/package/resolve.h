@@ -14,13 +14,9 @@ namespace crux::project {
 [[nodiscard]] std::expected<Graph, Error> TryResolve(
     const std::filesystem::path& root, bool locked, bool prepare,
     bool offline = false, const std::filesystem::path& logical_root = {});
-Graph Resolve(const std::filesystem::path& root, bool locked, bool prepare,
-              bool offline = false,
-              const std::filesystem::path& logical_root = {});
 
 [[nodiscard]] std::expected<void, Error> TryCreateProject(
     const std::filesystem::path& destination, bool library);
-void CreateProject(const std::filesystem::path& destination, bool library);
 
 }  // namespace crux::project
 

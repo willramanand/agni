@@ -33,7 +33,6 @@ using FeatureSets = std::map<std::string, std::vector<std::string>>;
     const std::vector<std::string>& profiles);
 [[nodiscard]] std::expected<std::string, Error> TryRenderSourcePlan(
     const Graph& graph);
-std::string RenderSourcePlan(const Graph& graph);
 std::string RenderGraphJson(const Graph& graph);
 
 }  // namespace crux::project

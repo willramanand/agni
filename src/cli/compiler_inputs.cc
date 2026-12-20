@@ -120,7 +120,8 @@ std::expected<bool, project::Error> WriteGeneratedFileIfChanged(
   return true;
 }
 
-std::vector<std::string> TestModuleNames(const project::Package& package) {
+std::expected<std::vector<std::string>, project::Error> TestModuleNames(
+    const project::Package& package) {
   const auto identifier = [](const std::string& part) {
     return !part.empty() &&
            !std::isdigit(static_cast<unsigned char>(part[0])) &&
@@ -128,9 +129,13 @@ std::vector<std::string> TestModuleNames(const project::Package& package) {
              return std::isalnum(static_cast<unsigned char>(c)) || c == '_';
            });
   };
+  const auto sources = project::TryModuleSources(package);
+  if (!sources) {
+    return std::unexpected(sources.error());
+  }
   std::vector<std::string> names;
   const auto entry = package.entry.lexically_normal();
-  for (const auto& file : project::ModuleSources(package)) {
+  for (const auto& file : *sources) {
     if (file == entry) {
       continue;
     }

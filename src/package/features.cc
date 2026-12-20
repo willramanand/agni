@@ -128,13 +128,6 @@ std::expected<std::string, Error> TryRenderSourcePlan(const Graph& graph) {
   return TryRenderSourcePlan(graph, *features, {});
 }
 
-// Wave R6: remove once cli/lsp switch to Try*
-std::string RenderSourcePlan(const Graph& graph) {
-  auto result = TryRenderSourcePlan(graph);
-  if (!result) throw result.error();
-  return std::move(*result);
-}
-
 std::expected<std::string, Error> TryRenderSourcePlan(
     const Graph& graph, const FeatureSets& features,
     const std::vector<std::string>& profiles) {

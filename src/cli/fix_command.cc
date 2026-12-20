@@ -547,9 +547,12 @@ std::expected<ProcessOutput, project::Error> FixRequest::Check(
   if (unit_tests) {
     cmd.push_back("--test");
     const auto test_modules = TestModuleNames(entry);
-    if (!test_modules.empty()) {
+    if (!test_modules) {
+      return std::unexpected(test_modules.error());
+    }
+    if (!test_modules->empty()) {
       std::string listed;
-      for (const auto& name : test_modules) {
+      for (const auto& name : *test_modules) {
         listed += name + '\n';
       }
       auto list_file = PlanFile::Create(listed);

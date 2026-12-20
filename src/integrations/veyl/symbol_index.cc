@@ -8,7 +8,6 @@
 #include <map>
 #include <optional>
 #include <set>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -855,14 +854,6 @@ std::expected<bool, std::string> TryIndexSymbols(const Package& owner,
   return true;
 }
 
-// Wave R6: remove once cli/lsp switch to Try*
-bool IndexSymbols(const Package& owner, std::string_view module,
-                  const fs::path& revision, const fs::path& src) {
-  auto result = TryIndexSymbols(owner, module, revision, src);
-  if (!result) throw std::runtime_error(result.error());
-  return *result;
-}
-
 std::expected<std::string, std::string> TryBindingNotes(
     const fs::path& revision, const fs::path& src,
     std::string_view diagnostics) {
@@ -922,11 +913,4 @@ std::expected<std::string, std::string> TryBindingNotes(
   return notes;
 }
 
-// Wave R6: remove once cli/lsp switch to Try*
-std::string BindingNotes(const fs::path& revision, const fs::path& src,
-                         std::string_view diagnostics) {
-  auto result = TryBindingNotes(revision, src, diagnostics);
-  if (!result) throw std::runtime_error(result.error());
-  return std::move(*result);
-}
 }  // namespace crux::project

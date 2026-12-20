@@ -125,11 +125,9 @@ std::expected<std::vector<fs::path>, Error> TryModuleSources(
 
 namespace crux::project {
 
-// Wave R6: remove once cli/lsp switch to Try*
-std::vector<fs::path> ModuleSources(const Package& package) {
-  auto result = internal::TryModuleSources(package);
-  if (!result) throw result.error();
-  return std::move(*result);
+std::expected<std::vector<fs::path>, Error> TryModuleSources(
+    const Package& package) {
+  return internal::TryModuleSources(package);
 }
 
 std::expected<std::vector<fs::path>, SourceWalkError>

@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "package/error.h"
 #include "package/package_graph.h"
 
 namespace crux::project {
@@ -13,7 +14,8 @@ namespace crux::project {
 // The package's modules: `.agni` files under its source root, not those of
 // nested packages, and not tests/ or examples/ when the source root is the
 // package root.
-std::vector<std::filesystem::path> ModuleSources(const Package& package);
+[[nodiscard]] std::expected<std::vector<std::filesystem::path>, Error>
+TryModuleSources(const Package& package);
 struct SourceWalkError {
   bool is_project_error = false;
   std::string message;

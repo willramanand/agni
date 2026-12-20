@@ -7,7 +7,6 @@
 #include <filesystem>
 #include <map>
 #include <set>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -170,13 +169,6 @@ std::expected<std::vector<CImportLock>, Error> TryReadCImportLock(
   auto data = internal::ReadDocument(lock);
   if (!data) return std::unexpected(data.error());
   return internal::CImportRows(*data);
-}
-
-// Wave R6: remove once cli/lsp switch to Try*
-std::vector<CImportLock> ReadCImportLock(const fs::path& root) {
-  auto result = TryReadCImportLock(root);
-  if (!result) throw result.error();
-  return std::move(*result);
 }
 
 std::expected<void, Error> TryRecordCImportLock(

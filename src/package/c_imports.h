@@ -34,7 +34,6 @@ bool CImportIsVendored(const std::filesystem::path& root,
 // array -> empty.
 [[nodiscard]] std::expected<std::vector<CImportLock>, Error> TryReadCImportLock(
     const std::filesystem::path& root);
-std::vector<CImportLock> ReadCImportLock(const std::filesystem::path& root);
 // Records `current` (this build's rows for `target`) in agni.lock. `locked`:
 // nothing written; a missing, `stale` or different row -> PKG0007 drift naming
 // the table. Else this target's rows are replaced, rows of tables no longer

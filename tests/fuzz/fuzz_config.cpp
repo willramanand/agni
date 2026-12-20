@@ -1,8 +1,8 @@
 // Project metadata harness (HX1.7, debt L504): agni.toml, agni.lock, the formatter configuration
 // (agni-fmt.toml) and the compiler source plan are all TOML read from a checkout that may be
 // untrusted. Every input is fed to each reader in turn:
-//   - as agni.toml of a scratch package (no lock): cp::Resolve(root, unlocked, no prepare);
-//   - as agni.lock beside a valid manifest: cp::Resolve(root, --locked) + ReadCImportLock;
+//   - as agni.toml of a scratch package (no lock): cp::TryResolve(root, unlocked, no prepare);
+//   - as agni.lock beside a valid manifest: cp::TryResolve(root, --locked) + TryReadCImportLock;
 //   - as an explicit formatter configuration: format_configuration;
 //   - as source-plan bytes: read_source_plan (in memory).
 // Contract: a refusal is the reader's own named error (cp::Error, FormatError, a source-plan

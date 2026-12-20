@@ -341,7 +341,7 @@ struct PackageBindings {
 
   std::expected<void, cp::Error> Prepare(
       const std::vector<fs::path>& root_cs_include_dirs) const;
-  std::vector<ScannedCImportSite> Scan() const;
+  std::expected<std::vector<ScannedCImportSite>, cp::Error> Scan() const;
   std::expected<BindingPaths, cp::Error> ResolvePaths(
       const cp::CInteropConfig& cfg) const;
   std::expected<void, cp::Error> ResolveLinks(
@@ -355,7 +355,8 @@ struct PackageBindings {
       const std::vector<fs::path>& pkg_cs_include_dirs) const;
 };
 
-std::vector<ScannedCImportSite> PackageBindings::Scan() const {
+std::expected<std::vector<ScannedCImportSite>, cp::Error>
+PackageBindings::Scan() const {
   const auto& target = request.target;
   const auto& profile_chain = request.profile_chain;
   const auto& feature_sets = request.feature_sets;
@@ -392,7 +393,11 @@ std::vector<ScannedCImportSite> PackageBindings::Scan() const {
   };
   std::error_code dir_ec;
   if (!pkg.source_root.empty() && fs::is_directory(pkg.source_root, dir_ec)) {
-    for (const auto& src_file : cp::ModuleSources(pkg)) {
+    const auto sources = cp::TryModuleSources(pkg);
+    if (!sources) {
+      return std::unexpected(sources.error());
+    }
+    for (const auto& src_file : *sources) {
       scan_file(src_file, pkg_build_cfg);
     }
   }
@@ -821,6 +826,9 @@ std::expected<void, cp::Error> PackageBindings::Prepare(
   }
 
   const auto scanned_sites = Scan();
+  if (!scanned_sites) {
+    return std::unexpected(scanned_sites.error());
+  }
   // Collect all C header bindings required by this package:
   // 1) [c-interop] headers = ...
   // 2) [c-interop.<subname>] sub-tables
@@ -1015,7 +1023,7 @@ std::expected<void, cp::Error> PackageBindings::Prepare(
       }
     }
   }
-  for (const auto& site : scanned_sites) {
+  for (const auto& site : *scanned_sites) {
     auto job = make_job(site.alias, "c::" + site.alias, site.header_spec,
                         site.caller_dir, eff);
     if (!job) {

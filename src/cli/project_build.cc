@@ -299,7 +299,11 @@ std::expected<void, project::Error> BuildPlan::ResolveProfile() {
     sanitize_key += sanitize_key.empty() ? tag : " " + tag;
     // Modules nothing imports still run their tests/benches: the compiler loads
     // each as well.
-    test_modules = TestModuleNames(entry);
+    auto names = TestModuleNames(entry);
+    if (!names) {
+      return std::unexpected(names.error());
+    }
+    test_modules = std::move(*names);
     if (!test_modules.empty()) {
       std::string joined;
       for (const auto& name : test_modules) {

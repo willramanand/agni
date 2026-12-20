@@ -4,7 +4,6 @@
 #include <expected>
 #include <filesystem>
 #include <map>
-#include <stdexcept>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -119,19 +118,6 @@ std::expected<Graph, Error> TryResolve(const fs::path& root, bool locked,
   return std::move(*graph);
 }
 
-// Wave R6: remove once cli/lsp switch to Try*
-Graph Resolve(const fs::path& root, bool locked, bool prepare, bool offline,
-              const fs::path& logical_root) {
-  auto result = TryResolve(root, locked, prepare, offline, logical_root);
-  if (!result) {
-    if (result.error().code.empty()) {
-      throw std::runtime_error(result.error().what());
-    }
-    throw result.error();
-  }
-  return std::move(*result);
-}
-
 std::expected<void, Error> TryCreateProject(const fs::path& destination,
                                             bool library) {
   std::error_code ec;
@@ -174,17 +160,6 @@ std::expected<void, Error> TryCreateProject(const fs::path& destination,
   auto resolved = TryResolve(canonical, false, true);
   if (!resolved) return std::unexpected(resolved.error());
   return {};
-}
-
-// Wave R6: remove once cli/lsp switch to Try*
-void CreateProject(const fs::path& destination, bool library) {
-  auto result = TryCreateProject(destination, library);
-  if (!result) {
-    if (result.error().code.empty()) {
-      throw std::runtime_error(result.error().what());
-    }
-    throw result.error();
-  }
 }
 
 }  // namespace crux::project

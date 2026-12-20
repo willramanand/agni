@@ -39,7 +39,8 @@ class PlanFile {
 [[nodiscard]] std::expected<bool, project::Error> WriteGeneratedFileIfChanged(
     const std::filesystem::path& destination, std::string_view content);
 
-std::vector<std::string> TestModuleNames(const project::Package& package);
+[[nodiscard]] std::expected<std::vector<std::string>, project::Error>
+TestModuleNames(const project::Package& package);
 
 std::filesystem::path ResolveBuildRoot(
     const std::filesystem::path& root, const std::string& cli_build_dir,

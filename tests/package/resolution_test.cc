@@ -69,7 +69,8 @@ void Write(const fs::path& file, const std::string& text) {
 void CheckLocalGraph(const fs::path& root) {
   const auto app = root / "app";
   const auto library = root / "lib";
-  project::CreateProject(library, true);
+  const auto created = project::TryCreateProject(library, true);
+  Check(created.has_value(), created ? "" : created.error().what());
   Write(app / "agni.toml",
         "[package]\nname = \"app\"\nversion = \"0.1.0\"\n"
         "entry = \"src/main.agni\"\n[dependencies]\n"
@@ -82,18 +83,25 @@ void CheckLocalGraph(const fs::path& root) {
   Write(app / "src/vendor/other.agni", "");
   Write(app / "tests/test.agni", "");
   Write(app / "examples/example.agni", "");
-  const auto first = project::Resolve(app, false, true, true);
-  Check(!first.reused_lock && first.packages.size() == 2, "fresh graph");
-  const auto locked = project::Resolve(app, true, false, true);
-  Check(
-      locked.reused_lock &&
-          project::RenderGraphJson(first) == project::RenderGraphJson(locked) &&
-          project::RenderSourcePlan(first) == project::RenderSourcePlan(locked),
-      "locked graph changed");
-  const auto& entry = locked.packages.at(locked.entry);
-  Check(project::ModuleSources(entry) ==
-            std::vector<fs::path>{app / "src/main.agni",
-                                  app / "src/sub/extra.agni"},
+  const auto first = project::TryResolve(app, false, true, true);
+  Check(first.has_value(), first ? "" : first.error().what());
+  Check(!first->reused_lock && first->packages.size() == 2, "fresh graph");
+  const auto locked = project::TryResolve(app, true, false, true);
+  Check(locked.has_value(), locked ? "" : locked.error().what());
+  const auto first_plan = project::TryRenderSourcePlan(*first);
+  const auto locked_plan = project::TryRenderSourcePlan(*locked);
+  Check(first_plan.has_value() && locked_plan.has_value(),
+        "rendering source plan failed");
+  Check(locked->reused_lock &&
+            project::RenderGraphJson(*first) ==
+                project::RenderGraphJson(*locked) &&
+            *first_plan == *locked_plan,
+        "locked graph changed");
+  const auto& entry = locked->packages.at(locked->entry);
+  const auto modules = project::TryModuleSources(entry);
+  Check(modules.has_value() &&
+            *modules == std::vector<fs::path>{app / "src/main.agni",
+                                              app / "src/sub/extra.agni"},
         "module walk crossed package boundary or lost ordering");
   const auto walked = project::TryDiscoverPackageSources(app);
   Check(walked.has_value() &&
