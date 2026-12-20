@@ -95,6 +95,7 @@
 #include "sema/body/worker_context.h"
 #include "sema/body/worker_outcome.h"
 #include "sema/check_program.h"
+#include "sema/CheckerInternal.hpp"
 #include "sema/conformance/Registration.hpp"
 #include "sema/conformance/AssociatedChecks.hpp"
 #include "sema/conformance/DefaultMethods.hpp"
@@ -698,55 +699,17 @@ std::string const_for_bound_miss(Program& program, const GenericParam& param,
     }
     return {};
 }
-namespace {
-struct ExpectedType {
-    const Type* ptr = nullptr;
-    constexpr ExpectedType() noexcept : ptr(nullptr) {}
-    constexpr ExpectedType(std::nullopt_t) noexcept : ptr(nullptr) {}
-    constexpr ExpectedType(const Type* p) noexcept : ptr(p) {}
-    constexpr ExpectedType(const Type& t) noexcept : ptr(&t) {}
-    ExpectedType(const std::optional<Type>& o) noexcept : ptr(o ? &*o : nullptr) {}
-    ExpectedType(const OptionalType& o) noexcept : ptr(o ? &*o : nullptr) {}
-    constexpr explicit operator bool() const noexcept {
-        return ptr != nullptr;
-    }
-    constexpr bool has_value() const noexcept {
-        return ptr != nullptr;
-    }
-    constexpr const Type& operator*() const noexcept {
-        return *ptr;
-    }
-    constexpr const Type* operator->() const noexcept {
-        return ptr;
-    }
-    Type value_or(const Type& fallback) const noexcept {
-        return ptr ? *ptr : fallback;
-    }
-    operator std::optional<Type>() const {
-        return ptr ? std::optional<Type>(*ptr) : std::nullopt;
-    }
-};
-class Checker : private FunctionContext {
-    const SemanticOptions options_;
-    uint64_t* bodies_checked_;
-    Source& s;
-    Module& module;
-    Unit& unit;
-    Program& program;
+
     // Expression diagnostics and local hover text can refer to inferred closure
     // and operation types even when no generic bound is involved. Keep that
     // context here; reflection and annotation values use the plain spelling.
-    std::string display_type(const Type& type) const {
+    std::string Checker::display_type(const Type& type) const {
         return display_diagnostic_type(program, type);
     }
-    std::string display(const Type& type) const {
+    std::string Checker::display(const Type& type) const {
         return DisplayWithAlias(program, type);
     }
-    StringUnorderedMap<Function*> functions;
-    std::unordered_set<std::string> checked_closures;
-    std::vector<Module*> cached_reexport_homes_;
-    bool cached_reexport_homes_ready_ = false;
-    const std::vector<Module*>& reexport_homes() {
+    const std::vector<Module*>& Checker::reexport_homes() {
         if (!cached_reexport_homes_ready_) {
             cached_reexport_homes_.push_back(&module);
             auto add_unique = [&](Module* m) {
@@ -770,7 +733,7 @@ class Checker : private FunctionContext {
         return cached_reexport_homes_;
     }
     // D1106: a `pub(pkg)` method whose module belongs to another package than this unit's.
-    bool foreign_package_only(const Function& f, const Module& home) const {
+    bool Checker::foreign_package_only(const Function& f, const Module& home) const {
         if (!f.package_only) {
             return false;
         }
@@ -780,7 +743,7 @@ class Checker : private FunctionContext {
 
     // D1105: a method found in `home` through a module import counts that import as used
     // (W0922), though the source may never spell its name.
-    void note_import_use(const Module* home) {
+    void Checker::note_import_use(const Module* home) {
         if (auto* ctx = active_body_ctx) {
             if (home && home != &module &&
                 std::ranges::find(ctx->implicit_import_uses, home) ==
@@ -794,53 +757,17 @@ class Checker : private FunctionContext {
             unit.implicit_import_uses.push_back(home);
         }
     }
-    BodySymbols symbols_{program, unit, s, scopes};
-    EditorLinks links_{program, unit, s, scopes, symbols_};
-    int if_form_locals = 0; // D1121: `$ifN` locals of `return if ..;` statement forms
-
-  public:
-    BodySymbols& Symbols() { return symbols_; }
-
-  private:
-    // UA.2 / UA.5 / M3: active `const for` handles (`std::meta::{Field,Variant,Method}`).
-    enum class ConstForHandle : uint8_t { StructField, Variant, VariantField, Method };
-    std::unordered_map<int, ConstForHandle> const_for_symbols;
-    std::unordered_map<int, Type> const_for_variant_enums;
-    std::unordered_map<int, Type> const_for_method_targets;
-    bool user_annotations_checked = false;
-    bool allow_index_widening = false;
-
-  public:
-    using ConstForReq = ProgramConstForReq;
-    // UA2: a block `static_assert` in a generic / default body whose condition asks
-    // `meta::has_hidden` about a type parameter; it holds per instance, so it is checked where the
-    // body meets concrete types (a conformance using the default body, a concrete call).
-    using StaticAssertReq = ProgramStaticAssertReq;
-    using GenericCallEdge = ProgramGenericCallEdge;
-
-  private:
-    std::vector<ConstForReq> fn_const_for_reqs;
-    std::vector<StaticAssertReq> fn_static_assert_reqs;
-    std::vector<ConcreteGenericCall> concrete_generic_calls;
-    std::vector<GenericCallEdge> generic_call_edges;
-
-  public:
-    void replay_concrete_generic_call(const Function* fn, std::vector<Type> args, Unit* use_unit,
+    BodySymbols& Checker::Symbols() { return symbols_; }
+    void Checker::replay_concrete_generic_call(const Function* fn, std::vector<Type> args, Unit* use_unit,
                                       Span call_span) {
         if (!program.navigating && fn && !fn->builtin) {
             concrete_generic_calls.push_back({fn, std::move(args), use_unit, call_span});
         }
     }
-    const std::vector<std::pair<const Function*, std::string>>& default_self_hits() const {
+    const std::vector<std::pair<const Function*, std::string>>& Checker::default_self_hits() const {
         return default_self_equated_hits;
     }
-
-  private:
-    std::vector<VoidCall> void_calls;
-    ValueRequirements value_requirements;
-    std::unordered_set<std::string> default_self_eq_params;
-    std::vector<std::pair<const Function*, std::string>> default_self_equated_hits;
-    static std::unordered_set<std::string> default_interface_self_params(const Unit& u,
+    std::unordered_set<std::string> Checker::default_interface_self_params(const Unit& u,
                                                                          const Function& fn) {
         std::unordered_set<std::string> names;
         for (const auto& iface : u.module.interfaces) {
@@ -857,9 +784,9 @@ class Checker : private FunctionContext {
         }
         return names;
     }
-    static bool default_self_types_match(const Type& a, const Type& b,
+    bool Checker::default_self_types_match(const Type& a, const Type& b,
                                          const std::unordered_set<std::string>& self_eq_params,
-                                         std::vector<std::string>* matched_params = nullptr) {
+                                         std::vector<std::string>* matched_params) {
         if (self_eq_params.empty()) {
             return false;
         }
@@ -927,7 +854,7 @@ class Checker : private FunctionContext {
         }
         return true;
     }
-    bool match_default_self_types(const Type& a, const Type& b) {
+    bool Checker::match_default_self_types(const Type& a, const Type& b) {
         if (default_self_eq_params.empty()) {
             return false;
         }
@@ -942,7 +869,7 @@ class Checker : private FunctionContext {
         }
         return true;
     }
-    bool is_self_record_ok(const Type& t) {
+    bool Checker::is_self_record_ok(const Type& t) {
         if (current_function && current_function->default_body_template &&
             t.form == Type::Parameter && t.name == "Self") {
             const_cast<Function*>(current_function)->default_needs_record = true;
@@ -950,7 +877,7 @@ class Checker : private FunctionContext {
         }
         return false;
     }
-    bool is_self_enum_ok(const Type& t) {
+    bool Checker::is_self_enum_ok(const Type& t) {
         if (current_function && current_function->default_body_template &&
             t.form == Type::Parameter && t.name == "Self") {
             const_cast<Function*>(current_function)->default_needs_enum = true;
@@ -959,7 +886,7 @@ class Checker : private FunctionContext {
         return false;
     }
     // The `extern C let / var` binding id at the root of place `e`, or -1.
-    int foreign_root(const Expr& e) const {
+    int Checker::foreign_root(const Expr& e) const {
         const Expr* root = &e;
         while ((root->kind == Expr::Member || root->kind == Expr::Index) &&
                !root->args[0]->type.reference()) {
@@ -968,36 +895,8 @@ class Checker : private FunctionContext {
         return root->kind == Expr::Name && symbols_.IsForeign(root->symbol) ? root->symbol
                                                                                   : -1;
     }
-    // The per-expression state a Stop can leave behind mid-expression, restored on scope exit
-    // (a balanced expression already restored it, so restoring again is a no-op).
-    class Unwind {
-        Checker& checker;
-        size_t depth, loops;
-        bool constant, unsized;
-
-      public:
-        explicit Unwind(Checker& owner)
-            : checker(owner), depth(owner.scopes.Size()), loops(owner.loop_breaks.size()),
-              constant(owner.constant_initializer), unsized(owner.allow_unsized) {}
-        Unwind(const Unwind&) = delete;
-        Unwind& operator=(const Unwind&) = delete;
-        ~Unwind() {
-            // pop_back, not resize: shrinking never allocates, and a destructor must not throw.
-            while (checker.scopes.Size() > depth) {
-                checker.scopes.Pop();
-            }
-            while (checker.loop_breaks.size() > loops) {
-                checker.loop_breaks.pop_back();
-            }
-            checker.constant_initializer = constant;
-            checker.allow_unsized = unsized;
-            checker.clear_hint_cache();
-        }
-    };
-    // L10.6b: symbols bound by `async let` (mapped to their poll link_name).
-    std::unordered_map<int, InternedString> async_let_polls;
     // H7.4: E0802 for a `@codegen::target_feature` name the target's table lacks.
-    void target_feature_declaration(const Function& f) {
+    void Checker::target_feature_declaration(const Function& f) {
         for (const auto& a : f.annotations) {
             if (a.space != "codegen" || a.name != "target_feature" || !a.text) {
                 continue;
@@ -1047,7 +946,7 @@ class Checker : private FunctionContext {
     }
     // H7.4: E0851 unless every feature `f` needs is enabled here: an `unsafe { }` block, the
     // enclosing fn's own features (with what they imply), a has_feature guard, or the profile.
-    std::vector<std::string> enabled_target_features() const {
+    std::vector<std::string> Checker::enabled_target_features() const {
         std::vector<std::string> have;
         if (current_function) {
             have = target_feature_closure(*program.target, current_function->target_features);
@@ -1064,16 +963,16 @@ class Checker : private FunctionContext {
     // H7.4 slice 2: a closure literal checked here inherits what this context enables. Sound
     // only because its body is checked right here at the literal (not when called), inside the
     // same guards, so the set it records is the one the body was checked under.
-    void inherit_target_features(Function& closure) const {
+    void Checker::inherit_target_features(Function& closure) const {
         if (closure.closure) {
             closure.inherited_target_features = enabled_target_features();
         }
     }
-    void target_feature_use(const Function& f, Span span, std::string_view use) {
+    void Checker::target_feature_use(const Function& f, Span span, std::string_view use) {
         target_feature_need(f.target_features, f.name, span, use);
     }
     // H7.5: the E0851 rule for `features` (a fn's own list or a vendor intrinsic's tag).
-    void target_feature_need(const std::vector<std::string>& features, const std::string& callee,
+    void Checker::target_feature_need(const std::vector<std::string>& features, const std::string& callee,
                              Span span, std::string_view use) {
         if (features.empty() || unsafe_depth > 0) {
             return;
@@ -1103,7 +1002,7 @@ class Checker : private FunctionContext {
                span);
     }
     // H7.4: the literal names a has_feature `&&` chain proves (empty when it is no such chain).
-    static void feature_guard_names(const Expr& e, std::vector<std::string>& names) {
+    void Checker::feature_guard_names(const Expr& e, std::vector<std::string>& names) {
         if (e.kind == Expr::Binary && e.text == "&&" && e.args.size() == 2) {
             feature_guard_names(*e.args[0], names);
             feature_guard_names(*e.args[1], names);
@@ -1113,7 +1012,7 @@ class Checker : private FunctionContext {
     }
     // H7.4 slice 2: the names a false condition proves: `!chain` gives the chain's names, and
     // `a || b` false makes both false (their names joined). Anything else proves nothing.
-    static void feature_exit_names(const Expr& e, std::vector<std::string>& names) {
+    void Checker::feature_exit_names(const Expr& e, std::vector<std::string>& names) {
         if (e.kind == Expr::Binary && e.text == "||" && e.args.size() == 2) {
             feature_exit_names(*e.args[0], names);
             feature_exit_names(*e.args[1], names);
@@ -1121,15 +1020,7 @@ class Checker : private FunctionContext {
             feature_guard_names(*e.args[0], names);
         }
     }
-    // H7.5 (spec 15 SIMD rule 9, D-H7.7): `x86_64::_mm_add_ps(a, b)`, a row of the generated
-    // vendor table (arch_intrinsics.hpp) named through `std::arch::x86_64`, which declares only
-    // the vendor vector types. Feature tags follow the E0851 rule; pointer parameters need
-    // `unsafe` (E0830). Lowering replays the row's clang IR (lowering/arch.cpp).
-    struct VendorRow {
-        const Module& owner;
-        const ArchIntrinsic& row;
-    };
-    std::optional<VendorRow> vendor_row(const Expr& e) {
+    std::optional<Checker::VendorRow> Checker::vendor_row(const Expr& e) {
         if (!program.check_index || e.kind != Expr::Call || e.type_args || scopes.HasLocalRoot(e.text) ||
             functions.contains(e.text)) {
             return {};
@@ -1155,7 +1046,7 @@ class Checker : private FunctionContext {
         return {};
     }
     // A row's Agni spelling (`M128`, `const f32*`, `u32`, NEON `f32x4`) as a type.
-    Type vendor_type(const Module& owner, std::string_view spelled, Span span) {
+    Type Checker::vendor_type(const Module& owner, std::string_view spelled, Span span) {
         bool is_const = false;
         if (spelled.starts_with("const ")) {
             is_const = true;
@@ -1190,7 +1081,7 @@ class Checker : private FunctionContext {
     // H7.5 slice 4 (D-C395): an immediate operand (`_mm_shuffle_ps(a, b, 0x1B)`, NEON
     // `vgetq_lane_s32(v, 3)`) is a constant expression of a value clang accepts, else E0852;
     // lowering bakes it into a per-value thunk.
-    void vendor_immediate(const ArchIntrinsic& row, const std::string& name, size_t index,
+    void Checker::vendor_immediate(const ArchIntrinsic& row, const std::string& name, size_t index,
                           const Expr& arg) {
         const bool known =
             arg.constant && *arg.constant >= -(Wide(1) << 40) && *arg.constant <= (Wide(1) << 40);
@@ -1204,7 +1095,7 @@ class Checker : private FunctionContext {
                    " (accepted: " + arch_immediate_values(row) + ")",
                arg.span);
     }
-    bool vendor_intrinsic(E& e) {
+    bool Checker::vendor_intrinsic(E& e) {
         const auto selected = vendor_row(*e);
         if (!selected) {
             return false;
@@ -1260,7 +1151,7 @@ class Checker : private FunctionContext {
     // H7.8 (D-H7.11): `fast::sin(x)` through `std::math::fast`, a compiler builtin
     // over `f32` / `Simd<f32, N>` (lowering/math_fast.cpp: inline polynomial IR, plain IEEE
     // mul / add, no FMA, so a lane equals the scalar result bit for bit).
-    const FastMathRole* fast_math_role(const Expr& e) {
+    const FastMathRole* Checker::fast_math_role(const Expr& e) {
         const auto* fast_owner = program.check_index
                                      ? program.check_index->Declarations().FastMathOwner()
                                      : nullptr;
@@ -1281,12 +1172,12 @@ class Checker : private FunctionContext {
         const auto row = std::ranges::find(fast_math_roles, selected->second, &FastMathRole::name);
         return row == fast_math_roles.end() ? nullptr : &*row;
     }
-    static bool fast_math_operand(const Type& t) {
+    bool Checker::fast_math_operand(const Type& t) {
         return t == Type{"f32"} || (t.simd() && *t.element == Type{"f32"});
     }
     // The operand type a fast call works in: the first argument's Simd<f32, N> hint, else f32
     // (an unsuffixed literal is f32 here).
-    Type fast_math_type(const E& e) {
+    Type Checker::fast_math_type(const E& e) {
         if (!e->args.empty()) {
             if (const auto h = hint(e->args[0]); h && fast_math_operand(simd_receiver(*h))) {
                 return simd_receiver(*h);
@@ -1294,7 +1185,7 @@ class Checker : private FunctionContext {
         }
         return Type{"f32"};
     }
-    bool fast_math_call(E& e) {
+    bool Checker::fast_math_call(E& e) {
         const auto* row = fast_math_role(*e);
         if (!row) {
             return false;
@@ -1327,7 +1218,7 @@ class Checker : private FunctionContext {
     }
     // H7.4 (spec 15 SIMD rule 8): `arch::has_feature("name")`, a literal name the target's table
     // knows (E0802); lowering folds profile features and reads the detected word otherwise.
-    void has_feature_call(E& e) {
+    void Checker::has_feature_call(E& e) {
         const bool wrong_count = e->type_args || e->args.size() != 1;
         if (wrong_count || e->args[0]->kind != Expr::Integer ||
             e->args[0]->literal != Expr::Literal::Text) {
@@ -1358,47 +1249,10 @@ class Checker : private FunctionContext {
         e->type = Type{"bool"};
         e->is_place = false;
     }
-    // `*p` nodes that are the projected root of a `&raw` operand: address only, no access.
-    std::unordered_set<const Expr*> raw_operands;
-    // A foreign name fails before its enclosing borrow or slice can run
-    // foreign_root. Mark only the projected base, never an index or call argument.
-    const Expr* borrowed_root = nullptr;
-    struct BorrowRoot {
-        const Expr*& slot;
-        const Expr* saved;
-        BorrowRoot(const Expr*& root, const Expr* place) : slot(root), saved(root) {
-            while (place && (place->kind == Expr::Member || place->kind == Expr::Index) &&
-                   !place->args.empty()) {
-                place = place->args[0].get();
-            }
-            slot = place;
-        }
-        BorrowRoot(const BorrowRoot&) = delete;
-        BorrowRoot& operator=(const BorrowRoot&) = delete;
-        ~BorrowRoot() {
-            slot = saved;
-        }
-    };
-    // D667: places checked as places, not read as values (assignment targets, borrow / `&raw`
-    // operands, member / index bases); any other place rooted at a raw `*p` is a value read.
-    std::unordered_set<const Expr*> place_operands;
-    struct PlaceMark {
-        std::unordered_set<const Expr*>& set;
-        const Expr* expr;
-        PlaceMark(std::unordered_set<const Expr*>& marks, const Expr* marked)
-            : set(marks), expr(marked) {
-            set.insert(expr);
-        }
-        PlaceMark(const PlaceMark&) = delete;
-        PlaceMark& operator=(const PlaceMark&) = delete;
-        ~PlaceMark() {
-            set.erase(expr);
-        }
-    };
     // D667: `let r = *p` copies the pointee out with no loan, like `p.read()` (D665): a value
     // read of a raw-rooted place whose type holds a borrow is E0102; `&*p` (D662) and writes
     // stay places. Generic instances re-check through `raw_value_read`.
-    void raw_value_check(Expr& e) {
+    void Checker::raw_value_check(Expr& e) {
         if (place_operands.contains(&e)) {
             return;
         }
@@ -1419,23 +1273,11 @@ class Checker : private FunctionContext {
                    e.span);
         }
     }
-    struct DepthRestore {
-        size_t& depth;
-        size_t saved;
-        DepthRestore(size_t& d, size_t value) : depth(d), saved(d) {
-            depth = value;
-        }
-        DepthRestore(const DepthRestore&) = delete;
-        DepthRestore& operator=(const DepthRestore&) = delete;
-        ~DepthRestore() {
-            depth = saved;
-        }
-    };
     // D110: `move local.f..` of a field that needs cleanup -> record its path for lowering's
     // per-field drop flags. Whether the move is allowed is the borrow checker's call. In a
     // generic fn a field of a parameter type may need cleanup in some instance: record it too
     // (instances copy the paths; a flag whose field needs no cleanup there is never read).
-    void record_partial_move(const Expr& moved) {
+    void Checker::record_partial_move(const Expr& moved) {
         if (!current_function || moved.kind != Expr::Member ||
             !(moved.type.needs_cleanup() || TypeMentionsParameter(moved.type))) {
             return;
@@ -1459,8 +1301,8 @@ class Checker : private FunctionContext {
             moves.insert(place, std::move(entry));
         }
     }
-    Enumeration* enum_named(const std::string& name, Span span,
-                            std::shared_ptr<const TypeArguments> args = nullptr) {
+    Enumeration* Checker::enum_named(const std::string& name, Span span,
+                            std::shared_ptr<const TypeArguments> args) {
         Module* target = &module;
         auto member = name;
         if (auto selected = FindModuleMember(program, unit, name)) {
@@ -1493,9 +1335,9 @@ class Checker : private FunctionContext {
         }
         return found->second;
     }
-    std::optional<std::pair<Enumeration*, size_t>> variant_named(const std::string& name, Span span,
-                                                                 ExpectedType expected = {},
-                                                                 const Expr* path = nullptr) {
+    std::optional<std::pair<Enumeration*, size_t>> Checker::variant_named(const std::string& name, Span span,
+                                                                 ExpectedType expected,
+                                                                 const Expr* path) {
         auto dot = name.find_last_of('.');
         if (dot == std::string::npos) {
             return {};
@@ -1555,7 +1397,7 @@ class Checker : private FunctionContext {
         ProbeVariant(program, unit, *enumeration, tag);
         s.fail("E0100", "unknown enum variant '" + tag + "'", span);
     }
-    std::pair<const Field*, size_t> variant_field(const Enumeration& enumeration, size_t variant,
+    std::pair<const Field*, size_t> Checker::variant_field(const Enumeration& enumeration, size_t variant,
                                                   const std::string& name, Span span) {
         const auto& fields = enumeration.variants[variant].fields;
         for (size_t i = 0; i < fields.size(); ++i) {
@@ -1569,7 +1411,7 @@ class Checker : private FunctionContext {
         s.fail("E0100", "unknown enum payload field '" + name + "'", span);
     }
     std::vector<MatchArm::FieldTest::Range>
-    validate_subpattern_values(const Type& type, std::vector<MatchValuePattern>& values) {
+    Checker::validate_subpattern_values(const Type& type, std::vector<MatchValuePattern>& values) {
         if (!type.integer() && !type.character()) {
             s.fail("E0102",
                    "literal and range patterns need an integer or char, found " +
@@ -1589,7 +1431,7 @@ class Checker : private FunctionContext {
         }
         return ranges;
     }
-    void check_match_subpattern(MatchArm& arm, MatchPattern& pat, const Type& expected_type,
+    void Checker::check_match_subpattern(MatchArm& arm, MatchPattern& pat, const Type& expected_type,
                                 bool borrowed, Type::Form ref_form, const std::vector<size_t>& path,
                                 bool& refutable, std::vector<std::string>& out_bindings) {
         switch (pat.kind) {
@@ -1794,7 +1636,7 @@ class Checker : private FunctionContext {
     // A variant sub-pattern (`.v`, `.v { f: p }`, `ok(p)`, `err(p)`): a tag test at `path`, then
     // its payload fields as sub-patterns below `path + [match_variant_step | v, field]`. The
     // rules of a variant arm apply (result form, destructor E0206, omitted payload fields).
-    void check_variant_subpattern(MatchArm& arm, MatchPattern& pat, const Type& expected_type,
+    void Checker::check_variant_subpattern(MatchArm& arm, MatchPattern& pat, const Type& expected_type,
                                   bool borrowed, Type::Form ref_form,
                                   const std::vector<size_t>& path, bool& refutable,
                                   std::vector<std::string>& out_bindings) {
@@ -1881,7 +1723,7 @@ class Checker : private FunctionContext {
             }
         }
     }
-    void check_struct_match(Expr& e, const Type& type, bool borrowed, std::optional<Type> expected,
+    void Checker::check_struct_match(Expr& e, const Type& type, bool borrowed, std::optional<Type> expected,
                             bool statement_context) {
         bool covered = false; // an irrefutable arm seen: later arms are unreachable (E0311)
         bool all_return = true;
@@ -1948,7 +1790,7 @@ class Checker : private FunctionContext {
     // D1107: `if c { a } else { b }` (parser if_expression, text "if") is a value match on the
     // bool c: the then arm matches 1 (true), the else arm is the catch-all. Arms follow the value
     // match rules (match_arm_body): one common type, `never` / leaving arms join any type.
-    void check_if_expression(Expr& e, std::optional<Type> expected) {
+    void Checker::check_if_expression(Expr& e, std::optional<Type> expected) {
         e.statement_match = false;
         expression(e.args[0], Type{"bool"});
         if (e.args[0]->type != Type{"bool"}) {
@@ -1991,7 +1833,7 @@ class Checker : private FunctionContext {
                      std::exchange(if_statement_form_needed, outer_form) || nested);
     }
     // The end of an `if` expression's check: its type, and its statement form if it needs one.
-    void if_arms_done(Expr& e, const std::optional<Type>& common, bool all_return, bool form) {
+    void Checker::if_arms_done(Expr& e, const std::optional<Type>& common, bool all_return, bool form) {
         if (all_return && !common) {
             // D1119: no arm gives a value and none is expected, so the `if` has no type.
             s.fail("E0102",
@@ -2009,7 +1851,7 @@ class Checker : private FunctionContext {
     // the then arm's one binding and no pattern) binds the payload like the `if let`
     // statement (spec l.263: a borrowed scrutinee binds `&T` / `&mut T`). It always takes the
     // statement form (`Stmt::IfLet` assigning the value).
-    static bool if_let_name(const Expr& e) {
+    bool Checker::if_let_name(const Expr& e) {
         if (e.kind != Expr::Match || e.text != "if let" || e.arms.size() != 2) {
             return false;
         }
@@ -2017,7 +1859,7 @@ class Checker : private FunctionContext {
         return then.bindings.size() == 1 && !then.pattern && !then.is_struct_pattern &&
                then.variant.empty() && then.values.empty() && !then.wildcard;
     }
-    void check_if_let_name(Expr& e, std::optional<Type> expected) {
+    void Checker::check_if_let_name(Expr& e, std::optional<Type> expected) {
         e.statement_match = false;
         expression(e.args[0]);
         const auto& scrutinee = e.args[0]->type;
@@ -2047,7 +1889,7 @@ class Checker : private FunctionContext {
         if_statement_form_needed = outer_form;
         if_arms_done(e, common, all_return, true);
     }
-    E local_name(const std::string& name, int symbol, const Type& type, Span span) const {
+    E Checker::local_name(const std::string& name, int symbol, const Type& type, Span span) const {
         auto e = make_expr();
         e->kind = Expr::Name;
         e->text = name;
@@ -2058,19 +1900,12 @@ class Checker : private FunctionContext {
         e->mutable_place = true;
         return e;
     }
-    // What each arm of a statement-form `if` does with its value.
-    struct ArmTarget {
-        enum Kind { Assign, Discard } kind;
-        std::string name;
-        int symbol = -1;
-        Type type;
-    };
-    static bool if_form(const Expr& e) {
+    bool Checker::if_form(const Expr& e) {
         return e.kind == Expr::Match && (e.text == "if" || e.text == "if let") &&
                e.arms.size() == 2;
     }
     // An arm's statements followed by what it does with its value (a never call stays a call).
-    S arm_block(MatchArm& arm, const ArmTarget& target) {
+    S Checker::arm_block(MatchArm& arm, const ArmTarget& target) {
         auto block = make_stmt();
         block->kind = Stmt::Block;
         block->span = arm.span;
@@ -2106,7 +1941,7 @@ class Checker : private FunctionContext {
     // D1121: the statement form of the checked `if` expression `e`: an `if` / `if let`
     // statement (a `match` statement for an `if let` pattern) whose arms run their statements
     // and then assign or discard their value; an `else if` value nests the same way.
-    S if_statement(Expr& e, const ArmTarget& target) {
+    S Checker::if_statement(Expr& e, const ArmTarget& target) {
         std::erase(statement_forms, &e);
         auto st = make_stmt();
         st->span = e.span;
@@ -2148,7 +1983,7 @@ class Checker : private FunctionContext {
     // D1125: what the statement evaluates before a hoisted `if` must not observe its arms or
     // be observed by them: constants, reads of immutable locals (not through a `&mut` or a raw
     // pointer), member paths of those, and borrows of a local path (an address only).
-    static bool inert_path(const Expr& e) {
+    bool Checker::inert_path(const Expr& e) {
         if (e.kind == Expr::Name) {
             return true;
         }
@@ -2156,7 +1991,7 @@ class Checker : private FunctionContext {
                e.args[0]->type.form != Type::MutableReference && !e.args[0]->type.pointer() &&
                inert_path(*e.args[0]);
     }
-    static bool inert_operand(const Expr& e) {
+    bool Checker::inert_operand(const Expr& e) {
         switch (e.kind) {
         case Expr::Integer:
         case Expr::Float:
@@ -2173,117 +2008,13 @@ class Checker : private FunctionContext {
             return static_cast<bool>(e.constant);
         }
     }
-    // D1125: a statement-form `if` (registered) inside a larger expression of the statement at
-    // `i` runs before the statement, into a fresh `$ifN` local read where it stood (`f(if ..)`,
-    // `1 + if ..`, `let (a, b) = (if .., 2)`), when everything evaluated before it is inert
-    // (inert_operand) and it runs on every path (not in a `match` arm or after `&&` / `||` /
-    // `??`). Returns the statement's new index; what stays registered is E0901.
-    template <class Registered>
-    size_t hoist_statement_forms(Stmt& block, size_t i, const Registered& registered) {
-        Stmt& st = *block.statements[i];
-        std::vector<S> hoisted;
-        bool blocked = false;
-        auto hoist = [&](E& slot, bool borrowed) {
-            const Type type = slot->type;
-            const Span span = slot->span;
-            const std::string name = "$if" + std::to_string(++if_form_locals);
-            auto local = make_stmt();
-            local->kind = Stmt::Binding;
-            local->span = span;
-            local->name = name;
-            local->type = type;
-            local->annotation = type;
-            local->mutable_binding = true;
-            local->symbol = symbols_.Bind(name, type, true, span);
-            const ArmTarget target{ArmTarget::Assign, name, local->symbol, type};
-            auto form = if_statement(*slot, target);
-            E read = local_name(name, local->symbol, type, span);
-            if (!borrowed && (type.needs_cleanup() || !type.copyable())) {
-                auto moved = make_expr();
-                moved->kind = Expr::Move;
-                moved->text = "move";
-                moved->type = type;
-                moved->span = span;
-                moved->args.push_back(std::move(read));
-                read = std::move(moved);
-            }
-            slot = std::move(read);
-            hoisted.push_back(std::move(local));
-            hoisted.push_back(std::move(form));
-        };
-        auto visit = [&](auto& self, E& e, bool borrowed) -> void {
-            if (!e || blocked) {
-                return;
-            }
-            if (registered(e.get())) {
-                if (borrowed && e->type.needs_cleanup()) {
-                    // `&if ..` of an owner: the local would drop at the block end, not with the
-                    // statement as a temporary does.
-                    blocked = true;
-                    return;
-                }
-                hoist(e, borrowed);
-                return;
-            }
-            if (e->kind == Expr::Match ||
-                (e->kind == Expr::Binary &&
-                 (e->text == "&&" || e->text == "||" || e->text == "??"))) {
-                if (!e->args.empty()) {
-                    self(self, e->args[0], false);
-                }
-                blocked = true;
-                return;
-            }
-            if (e->kind == Expr::Borrow && !e->args.empty() && inert_path(*e->args[0])) {
-                return;
-            }
-            const bool borrows = e->kind == Expr::Borrow;
-            const size_t n = e->args.size();
-            for (size_t step = 0; step < n; ++step) {
-                const size_t k = e->operands_first && n > 1 ? (step + 1) % n : step;
-                self(self, e->args[k], borrows);
-            }
-            if (!inert_operand(*e)) {
-                blocked = true;
-            }
-        };
-        switch (st.kind) {
-        case Stmt::Binding:
-        case Stmt::Expression:
-        case Stmt::Discard:
-        case Stmt::Return:
-            visit(visit, st.expr, false);
-            break;
-        case Stmt::Assign:
-            if (st.op == "=" && st.place && inert_path(*st.place)) {
-                visit(visit, st.expr, false);
-            }
-            break;
-        case Stmt::If:
-        case Stmt::IfLet:
-            visit(visit, st.condition, false);
-            break;
-        case Stmt::Match:
-            if (st.expr && st.expr->kind == Expr::Match && !st.expr->args.empty()) {
-                visit(visit, st.expr->args[0], false);
-            }
-            break;
-        default:
-            break;
-        }
-        const size_t count = hoisted.size();
-        block.statements.insert(block.statements.begin() + static_cast<std::ptrdiff_t>(i),
-                                std::make_move_iterator(hoisted.begin()),
-                                std::make_move_iterator(hoisted.end()));
-        return i + count;
-    }
     // D1121: the block statement at `i` holds a statement-form `if` (registered past `mark`)
     // as its whole value: `let x = if ..;` becomes `let x;` (no initializer: the lowering and
     // the borrow check take it as moved out) then the `if` statement assigning x; `return if
     // ..;` assigns a fresh `$if` local first; `discard if ..;` discards in each arm; `x = if
     // ..;` assigns x. Returns the index of the last statement it made. Any other place stays
     // E0901.
-    size_t if_statement_form(Stmt& block, size_t i, size_t mark) {
+    size_t Checker::if_statement_form(Stmt& block, size_t i, size_t mark) {
         Stmt& child = *block.statements[i];
         const auto registered = [&](const Expr* e) {
             return e && std::find(statement_forms.begin() + static_cast<std::ptrdiff_t>(mark),
@@ -2353,7 +2084,7 @@ class Checker : private FunctionContext {
         }
         return i;
     }
-    void check_match(Expr& e, std::optional<Type> expected, bool statement_context) {
+    void Checker::check_match(Expr& e, std::optional<Type> expected, bool statement_context) {
         if (e.text == "if") {
             check_if_expression(e, std::move(expected));
             return;
@@ -2703,7 +2434,7 @@ class Checker : private FunctionContext {
     }
     // L8 (D649): the guard runs with the arm's bindings in scope and must not move anything
     // (a failed guard re-dispatches to later arms, which still see the scrutinee whole).
-    static const Expr* guard_move(const Expr& e) {
+    const Expr* Checker::guard_move(const Expr& e) {
         if (e.kind == Expr::Move) {
             return &e;
         }
@@ -2714,7 +2445,7 @@ class Checker : private FunctionContext {
         }
         return nullptr;
     }
-    void match_guard(MatchArm& arm) {
+    void Checker::match_guard(MatchArm& arm) {
         if (!arm.guard) {
             return;
         }
@@ -2740,7 +2471,7 @@ class Checker : private FunctionContext {
     // (if_statement_form), so lowering and the borrow check see an `if` statement assigning
     // the value; `if_statement_form_needed` (member, beside allow_meta_receiver) tells
     // check_if_expression to register it.
-    void value_match_block_arm(MatchArm& arm, bool if_arm) {
+    void Checker::value_match_block_arm(MatchArm& arm, bool if_arm) {
         const Stmt& body = *arm.body;
         bool straight = body.kind == Stmt::Block;
         bool loop_exit = false;
@@ -2816,15 +2547,15 @@ class Checker : private FunctionContext {
     // `process::exit`) leaves: it joins any arm type, like a leaving block arm. Such a call's
     // natural type is void (Function::never_result), so a void call is checked without the
     // arms' expected type and leaves when the checked call terminates.
-    bool void_call_value(const E& value) {
+    bool Checker::void_call_value(const E& value) {
         if (value->kind != Expr::Call && value->kind != Expr::MethodCall) {
             return false;
         }
         const auto natural = hint(value);
         return natural && *natural == Type{"void"};
     }
-    void match_arm_body(MatchArm& arm, std::optional<Type>& common, bool statement_context,
-                        bool& all_return, bool if_arm = false) {
+    void Checker::match_arm_body(MatchArm& arm, std::optional<Type>& common, bool statement_context,
+                        bool& all_return, bool if_arm) {
         Type arm_type;
         if (arm.body) {
             arm.terminates = statement(*arm.body, false);
@@ -2858,7 +2589,7 @@ class Checker : private FunctionContext {
     // Integer / char match (R2.2, D539-D543): literal, inclusive-range and or-patterns. Patterns
     // never overlap (E0311), so lowering may test them in any order; without `_` the patterns
     // must cover the whole domain (E0310).
-    void check_value_match(Expr& e, const Type& type, std::optional<Type> expected,
+    void Checker::check_value_match(Expr& e, const Type& type, std::optional<Type> expected,
                            bool statement_context) {
         if (e.args[0]->type.reference()) {
             s.fail("E0102", "integer and char matches take a value; dereference the scrutinee",
@@ -2902,16 +2633,16 @@ class Checker : private FunctionContext {
     }
     // These shortcuts take one unqualified type and a member. The parser keeps
     // both separators as dots in text, but `::` always requires module lookup.
-    static bool simple_type_member_call(const Expr& e) {
+    bool Checker::simple_type_member_call(const Expr& e) {
         return e.kind == Expr::Call && e.module_segments == 0;
     }
-    bool char_from_u32(const Expr& e) const {
+    bool Checker::char_from_u32(const Expr& e) const {
         return simple_type_member_call(e) && e.text == "char.from_u32" && !scopes.HasLocalRoot(e.text);
     }
     // D687 (H2.5, was D556 std-only): `StringView.from_utf8_unchecked(bytes)` is an ordinary
     // unsafe operation (history.md#raw-memory list item 9) wherever `StringView` names the std
     // type: imported (any alias) or, inside the shipped std, by its bare name.
-    bool retype_primitive(const Expr& e) const {
+    bool Checker::retype_primitive(const Expr& e) const {
         constexpr std::string_view member = ".from_utf8_unchecked";
         if (!simple_type_member_call(e) || e.type_args || !e.text.ends_with(member) ||
             scopes.HasLocalRoot(e.text)) {
@@ -2927,13 +2658,13 @@ class Checker : private FunctionContext {
     // H2.2c (D573): `Slice.from_raw_parts(..)` / `SliceMut.from_raw_parts_mut(..)`; DF.3c
     // (D772): the split anchor `SliceMut.from_raw_parts_split(anchor, ..)`.
     // RF1.j (F-016): `Slice<u8>.from_raw_parts(..)` writes the element type on the type.
-    bool raw_view_call(const Expr& e) const {
+    bool Checker::raw_view_call(const Expr& e) const {
         return simple_type_member_call(e) && (!e.type_args || e.type_args_on_type) &&
                (e.text == "Slice.from_raw_parts" || e.text == "SliceMut.from_raw_parts_mut" ||
                 e.text == "SliceMut.from_raw_parts_split") &&
                !scopes.HasLocalRoot(e.text);
     }
-    void expand_name(E& e) {
+    void Checker::expand_name(E& e) {
         if (e->kind != Expr::Name || e->text.find('.') == std::string::npos ||
             !scopes.HasLocalRoot(e->text)) {
             return;
@@ -2968,7 +2699,7 @@ class Checker : private FunctionContext {
     // checked binds first, anything else is checked alone (`2` -> i32) and coerced after.
     // `checked` marks the args already checked. Templates with const params need args.
     // `Opt.some { .. }` naming a generic enum template bare (no `Opt<u8>.some`).
-    const Enumeration* bare_generic_variant(const Expr& e) {
+    const Enumeration* Checker::bare_generic_variant(const Expr& e) {
         const auto dot = e.text.find_last_of('.');
         if (dot == std::string::npos || dot == 0 || (e.type_args && e.type_args_on_type)) {
             return nullptr;
@@ -2976,7 +2707,7 @@ class Checker : private FunctionContext {
         Module* owner = nullptr;
         return FindTemplate(program, unit, e.text.substr(0, dot), &owner).second;
     }
-    std::optional<Type> infer_literal(E& e, const std::optional<Type>& expected,
+    std::optional<Type> Checker::infer_literal(E& e, const std::optional<Type>& expected,
                                       std::vector<bool>& checked) {
         if (e->type_args || e->text.empty() || e->args.empty()) {
             return {};
@@ -3105,7 +2836,7 @@ class Checker : private FunctionContext {
         }
         return InstantiateType(program, generic, variant_of, std::move(args), &unit, e->span);
     }
-    Type literal_type(const Expr& e, const std::optional<Type>& expected) {
+    Type Checker::literal_type(const Expr& e, const std::optional<Type>& expected) {
         Type written{e.text};
         if (e.type_args && !e.type_args_on_type) {
             written.args = e.type_args;
@@ -3121,7 +2852,7 @@ class Checker : private FunctionContext {
         }
         return ResolveType(program, unit, written, e.span);
     }
-    bool template_path(const Expr& e) {
+    bool Checker::template_path(const Expr& e) {
         if (e.kind != Expr::Name && e.kind != Expr::Initializer) {
             return false;
         }
@@ -3143,7 +2874,7 @@ class Checker : private FunctionContext {
     // lives in another module keeps E0901.
     // The text naming `name` of module `module_name` from this unit (own module, an imported
     // symbol, or an imported module's alias), or "" when it has none.
-    std::string spelling_from_unit(const std::string& module_name, const std::string& name) {
+    std::string Checker::spelling_from_unit(const std::string& module_name, const std::string& name) {
         if (module_name == module.name) {
             return name;
         }
@@ -3171,7 +2902,7 @@ class Checker : private FunctionContext {
     // D476 + RF2.d.2 (F-031): `Alias<A>.m()` / `Alias.m()` through a type alias calls the
     // target's method: the text becomes the target's template (`Flags.empty`) and its args
     // move onto the type, as if written `Flags<Feature>.empty()`.
-    void alias_owner_call(const E& e) {
+    void Checker::alias_owner_call(const E& e) {
         if (e->kind != Expr::Call || (e->type_args && !e->type_args_on_type)) {
             return;
         }
@@ -3270,7 +3001,7 @@ class Checker : private FunctionContext {
     // is1-a7b review: the caller's reading of the qualifier wins; the owner's module reads it
     // only when the caller names no interface by it (a local `interface Mul` shadows). Members
     // of one canonical owner + qualifier in two modules -> E0416.
-    std::string resolved_qualified_call(const std::string& owner_text, const Type& qualifier,
+    std::string Checker::resolved_qualified_call(const std::string& owner_text, const Type& qualifier,
                                         const std::string& method, Span span) {
         const auto owner = SpellingKey(program, unit, Type{owner_text});
         if (!owner) {
@@ -3344,7 +3075,7 @@ class Checker : private FunctionContext {
         }
         return hits.empty() ? std::string() : hits[0].first;
     }
-    void qualified_member_call(const E& e) {
+    void Checker::qualified_member_call(const E& e) {
         if (e->kind != Expr::Call || !e->type_args || !e->type_args_on_type) {
             return;
         }
@@ -3372,7 +3103,7 @@ class Checker : private FunctionContext {
     }
     // H4.3: `m::S.rest` / `m::S.rest(..)` with `S` another module's static -> a member /
     // method chain on the place `m::S` (a qualified constant's members stay a value path).
-    void static_path(Expr& e) {
+    void Checker::static_path(Expr& e) {
         if ((e.kind != Expr::Name && e.kind != Expr::Call) || e.module_segments == 0) {
             return;
         }
@@ -3428,7 +3159,7 @@ class Checker : private FunctionContext {
             e = std::move(*chain);
         }
     }
-    void validate_qualification(const E& e) {
+    void Checker::validate_qualification(const E& e) {
         static_path(*e);
         if (e->kind == Expr::Call &&
             (payloadless_variant_receiver(*e) || imported_constant_receiver(*e))) {
@@ -3573,10 +3304,10 @@ class Checker : private FunctionContext {
                    e->span);
         }
     }
-    bool module_import(const std::string& name) {
+    bool Checker::module_import(const std::string& name) {
         return FindModuleMember(program, unit, name).has_value();
     }
-    void dereference_one(E& e) {
+    void Checker::dereference_one(E& e) {
         if (e->type.owned_closure()) {
             s.fail("E0102",
                    "an owned closure " + display(e->type) +
@@ -3616,13 +3347,13 @@ class Checker : private FunctionContext {
         deref->args.push_back(std::move(e));
         e = std::move(deref);
     }
-    void dereference(E& e) {
+    void Checker::dereference(E& e) {
         while (e->type.reference() || e->type.form == Type::Owner) {
             dereference_one(e);
         }
     }
-    std::pair<const Field*, size_t> field(const Type& type, const std::string& name, Span span,
-                                          bool fail_missing = true) {
+    std::pair<const Field*, size_t> Checker::field(const Type& type, const std::string& name, Span span,
+                                          bool fail_missing) {
         auto found = program.structures->find(type.name);
         if (found == program.structures->end()) {
             if (!fail_missing) {
@@ -3697,7 +3428,7 @@ class Checker : private FunctionContext {
     }
     // `m.C.x.y` (as `m::C.x.y` folds): where `m.C` ends when `m` is a module and `C` one of its
     // constants or statics while `C.x.y` is no member of it; else npos.
-    size_t qualified_value_end(const std::string& name) {
+    size_t Checker::qualified_value_end(const std::string& name) {
         if (name.find('.') == std::string::npos || scopes.HasLocalRoot(name)) {
             return std::string::npos;
         }
@@ -3717,7 +3448,7 @@ class Checker : private FunctionContext {
                            });
         return value ? name.size() - member.size() + dot : std::string::npos;
     }
-    std::pair<Module*, std::string> qualified(const std::string& name, Span span) {
+    std::pair<Module*, std::string> Checker::qualified(const std::string& name, Span span) {
         auto dot = name.find('.');
         auto alias = name.substr(0, dot);
         for (auto i = scopes.ReverseBegin(); i != scopes.ReverseEnd(); ++i) {
@@ -3741,7 +3472,7 @@ class Checker : private FunctionContext {
         return *imported;
     }
     // A failed signature makes every call silent (D201).
-    static Function* usable(Function* function) {
+    Function* Checker::usable(Function* function) {
         if (function->poisoned) {
             throw Poisoned{};
         }
@@ -3749,7 +3480,7 @@ class Checker : private FunctionContext {
     }
     // R4-1 (D946): `T.name(..)` / `T.I.name(..)` with T a type parameter of the current fn
     // (owner params included): its bound param, else nullptr (a local `T` wins).
-    const GenericParam* static_bound_param(const std::string& name) const {
+    const GenericParam* Checker::static_bound_param(const std::string& name) const {
         const auto dot = name.find('.');
         if (dot == std::string::npos || scopes.HasLocalRoot(name)) {
             return nullptr;
@@ -3787,7 +3518,7 @@ class Checker : private FunctionContext {
     // clone: bound_interface on a Name); `X.NAME` on a local type reads the conformance's
     // constant `X.NAME` like any constant. False when the name is neither. `index` = record
     // the name for the editor (false from hint(), which expression() follows).
-    bool associated_constant(Expr& e, bool index = true) {
+    bool Checker::associated_constant(Expr& e, bool index) {
         const auto dot = e.text.find('.');
         if (dot == std::string::npos || e.text.find('.', dot + 1) != std::string::npos ||
             e.text.find("::") != std::string::npos || scopes.HasLocalRoot(e.text)) {
@@ -3880,7 +3611,7 @@ class Checker : private FunctionContext {
     // D1113: `f32.from_bits(b)` = a static fn a module declares on a scalar type (`pub fn
     // f32.from_bits(..)` in std::math), found in this module or an imported one (as impl_method
     // scans); none -> nullptr and the dotted name stays a module path. Two homes = E0101.
-    Function* scalar_static(const std::string& name, Span span) {
+    Function* Checker::scalar_static(const std::string& name, Span span) {
         const auto dot = name.find('.');
         if (dot == std::string::npos || name.find('.', dot + 1) != std::string::npos ||
             scopes.HasLocalRoot(name)) {
@@ -3929,7 +3660,7 @@ class Checker : private FunctionContext {
         }
         return match;
     }
-    Function* find_function(const std::string& name, Span span) {
+    Function* Checker::find_function(const std::string& name, Span span) {
         // A type param shadows a same-named global type (like a local `T`): checked first.
         const auto* param = static_bound_param(name);
         if (!param) {
@@ -4015,13 +3746,9 @@ class Checker : private FunctionContext {
             }
         }
         return nullptr;
-    }
-    // R4c c3 (D115): `value.m(..)` on a type parameter: only its bounds give methods. The
-    // requirement's signature with Self = the parameter, synthesized once per (param, name).
-    std::map<std::pair<const GenericParam*, std::string>, std::unique_ptr<Function>> bound_methods;
-    std::vector<std::unique_ptr<Function>> dyn_methods; // R4d d1: `&I` call callees
-    Type bound_signature_type(const Type& want, const Type& self, Unit& owner, Span span,
-                              const Interface* bound = nullptr) {
+    } // R4d d1: `&I` call callees
+    Type Checker::bound_signature_type(const Type& want, const Type& self, Unit& owner, Span span,
+                              const Interface* bound) {
         if (want.form == Type::Named && want.name == "Self") {
             return self;
         }
@@ -4090,7 +3817,7 @@ class Checker : private FunctionContext {
         }
         return Type::compose(want.form, std::move(element));
     }
-    static bool MentionsRequirementSelf(const Type& t) {
+    bool Checker::MentionsRequirementSelf(const Type& t) {
         return SpellsSelf(t);
     }
 
@@ -4099,14 +3826,14 @@ class Checker : private FunctionContext {
     // input), found on the synthesized parameters. Requirements carry only the written names,
     // never resolved indices, so the call site must resolve them or its loans fall on `self`.
     // D770: the result's only borrows are `ref` projections of `param` (`P.X` or `P.X?`).
-    static bool carried_projection(const Type& result, const std::string& param) {
+    bool Checker::carried_projection(const Type& result, const std::string& param) {
         if (result.form == Type::Optional && result.element) {
             return carried_projection(*result.element, param);
         }
         const auto parts = projection_parts(result);
         return parts && parts->first == param && result.borrow_parameter();
     }
-    static void requirement_borrow_sources(Function& f, const Function& requirement) {
+    void Checker::requirement_borrow_sources(Function& f, const Function& requirement) {
         if (!f.result.contains_borrow() && !requirement.async_function) {
             return;
         }
@@ -4158,8 +3885,8 @@ class Checker : private FunctionContext {
     }
     // `qualified` = "I.name" for a static `T.I.name(..)` call (R4-1): only bound I counts,
     // and two bounds giving an unqualified `T.name` / `x.name` are E0416.
-    Function* bound_method(const Type& type, const std::string& name, Span span,
-                           const std::string* qualified = nullptr, bool fail_missing = true) {
+    Function* Checker::bound_method(const Type& type, const std::string& name, Span span,
+                           const std::string* qualified, bool fail_missing) {
         const GenericParam* param = nullptr;
         for (auto it = const_for_params.rbegin(); it != const_for_params.rend(); ++it) {
             if ((*it)->name == type.name) {
@@ -4337,7 +4064,7 @@ class Checker : private FunctionContext {
     // R4d d1 (spec 11 Object safety, D946): why requirement `r` is not callable through an
     // interface reference, or "" when it is. Callable = a `self: &Self` / `&mut Self`
     // receiver, no generics of its own, no other `Self` in the signature.
-    static std::string dyn_refusal(const Function& r) {
+    std::string Checker::dyn_refusal(const Function& r) {
         if (r.async_function) {
             return "is `async fn` (returns an unboxed operation type per implementor; "
                    "use a generic bound or `std::task::erased::ErasedOp`)";
@@ -4363,7 +4090,7 @@ class Checker : private FunctionContext {
         }
         return {};
     }
-    Unit& interface_unit(const Interface& interface) {
+    Unit& Checker::interface_unit(const Interface& interface) {
         for (auto& u : program.units) {
             if (u->module.name == interface.module_name) {
                 return *u;
@@ -4373,7 +4100,7 @@ class Checker : private FunctionContext {
     }
     // R4d d1: the synthetic callee of `r.m(..)` with `r: &I` / `&mut I` (a dynamic call through
     // the vtable slot of requirement `m`); its receiver parameter is the receiver's own type.
-    Function* dyn_method(const Type& receiver, const std::string& name, Span span) {
+    Function* Checker::dyn_method(const Type& receiver, const std::string& name, Span span) {
         if (receiver.element->fn_interface()) {
             s.fail("E0102",
                    display(receiver) + " has no method '" + name + "'; call the closure as `f(..)`",
@@ -4448,14 +4175,14 @@ class Checker : private FunctionContext {
         return dyn_methods.back().get();
     }
     // A method call's callee: the vtable slot for an `&I` receiver, else find_method's.
-    Function* any_method(const Type& receiver, const std::string& name, Span span) {
+    Function* Checker::any_method(const Type& receiver, const std::string& name, Span span) {
         return receiver.interface_reference() ? dyn_method(receiver, name, span)
                                               : find_method(receiver, name, span);
     }
     // CI.3 (D-CI3-2): `v.f(..)`'s callee: a method `f` first; with none, a field `f` of
     // fn-pointer type (`*field`, the call goes through it like `(v.f)(..)`).
-    Function* method_or_field(const Type& receiver, const std::string& name, Span span,
-                              const Field** field, bool fail_missing = true) {
+    Function* Checker::method_or_field(const Type& receiver, const std::string& name, Span span,
+                              const Field** field, bool fail_missing) {
         *field = nullptr;
         // A hint sees the original &&I. The checked call already reads the inner
         // interface reference before lookup, so use the same dynamic method here.
@@ -4488,7 +4215,7 @@ class Checker : private FunctionContext {
     // `&mut FnMut(A): R`: a d1 Cast whose one-slot vtable holds the closure's fn (it takes the
     // env pointer first, so the data pointer is its `$env`). Loans: the Cast passes its source's
     // through like any `&I` (src/borrow), so the env stays borrowed while the ref lives.
-    void fn_interface_coercion(E& e, const Type& target) {
+    void Checker::fn_interface_coercion(E& e, const Type& target) {
         const Type& sig = *target.element;
         const Type concrete = e->type.fn_pointer() ? e->type : *e->type.element;
         const std::string mismatch = "expected " + display(target) + ", found " + display(e->type);
@@ -4705,7 +4432,7 @@ class Checker : private FunctionContext {
     // R4d d4 slice 3 (D753): `new fn [move x](..) { .. }` -> `own Env`, coerced to `own Fn(..)`
     // where one is expected. All-owned rule: an env holding a borrow cannot leave its frame, so
     // every capture must be a `[move x]` (or a copied value without loans).
-    void boxed_closure(E& e, ExpectedType expected, ExpectedType callback_result = {}) {
+    void Checker::boxed_closure(E& e, ExpectedType expected, ExpectedType callback_result) {
         if (expected && expected->owned_closure()) {
             callback_result = expected->element.get();
         }
@@ -4761,7 +4488,7 @@ class Checker : private FunctionContext {
         }
         e->type = Type::compose(Type::Owner, env);
     }
-    void owned_interface_coercion(E& e, const Type& target) {
+    void Checker::owned_interface_coercion(E& e, const Type& target) {
         const Type concrete = *e->type.element;
         if (concrete.contains_ref_struct()) {
             diagnostic_rules::fail(s, diagnostic_rules::storage_owned_ref_struct, e->span,
@@ -4786,7 +4513,7 @@ class Checker : private FunctionContext {
     }
     // `own Env` -> `own Fn(..)`: the d1 vtable Cast of fn_interface_coercion over an owner (the
     // data pointer is the box); the source moves into the fat owner.
-    void owned_closure_coercion(E& e, const Type& target) {
+    void Checker::owned_closure_coercion(E& e, const Type& target) {
         if (e->is_place && e->kind == Expr::Name) {
             auto name = make_expr();
             name->kind = Expr::Name;
@@ -4805,7 +4532,7 @@ class Checker : private FunctionContext {
     // R4d d1: `&T` / `&mut T` -> `&I` / `&mut I` for a T implementing I: a Cast carrying the
     // (T, I) vtable (link_name) and its slots in requirement order (field_names; "" = a
     // requirement not callable through `&I`, D946). Layout: notes history.md#r4-foundations d1.
-    void interface_coercion(E& e, const Type& target) {
+    void Checker::interface_coercion(E& e, const Type& target) {
         const Interface* interface = InterfaceOf(program, *target.element);
         const Type concrete = *e->type.element;
         const std::string shown = display(*target.element);
@@ -4907,10 +4634,10 @@ class Checker : private FunctionContext {
     // R4c c3 slice 2 (D115, D459-D461): a call to a generic fn. Each type parameter binds from
     // the explicit `f<..>` arguments, else the expected result type, else the arguments (left to
     // right); each binding must satisfy its bounds. Returns the substituted result type.
-    static std::optional<size_t> parameter_index(const Function& f, const Type& t) {
+    std::optional<size_t> Checker::parameter_index(const Function& f, const Type& t) {
         return GenericParameterIndex(f, t);
     }
-    static bool length_mentions_unbound(const Function& f, const Expr& e, const Bindings& bound) {
+    bool Checker::length_mentions_unbound(const Function& f, const Expr& e, const Bindings& bound) {
         if (e.kind == Expr::Name) {
             auto index = parameter_index(f, Type{e.text});
             return index && !bound[*index];
@@ -4924,7 +4651,7 @@ class Checker : private FunctionContext {
         }
         return false;
     }
-    bool mentions_unbound(const Function& f, const Type& t, const Bindings& bound) const {
+    bool Checker::mentions_unbound(const Function& f, const Type& t, const Bindings& bound) const {
         if (t.form == Type::Parameter) {
             auto index = parameter_index(f, t);
             return index && !bound[*index];
@@ -4943,7 +4670,7 @@ class Checker : private FunctionContext {
                (t.error && mentions_unbound(f, *t.error, bound));
     }
     // R4c c5: an instance's template and arguments (null for any other type).
-    std::pair<const void*, const std::vector<Type>*> instance_parts(const Type& t) const {
+    std::pair<const void*, const std::vector<Type>*> Checker::instance_parts(const Type& t) const {
         if (t.form != Type::Named || !t.traits) {
             return {};
         }
@@ -4963,7 +4690,7 @@ class Checker : private FunctionContext {
         return {};
     }
     // Returns `T` when `t` is an instantiated `std::collection::array_list::ArrayList<T>`.
-    const Type* array_list_element(const Type& t) const {
+    const Type* Checker::array_list_element(const Type& t) const {
         if (t.form != Type::Named || !program.structures) {
             return nullptr;
         }
@@ -4981,7 +4708,7 @@ class Checker : private FunctionContext {
     }
     // Binds the unbound parameters `pattern` mentions from `actual`; false on a shape clash or
     // a conflicting earlier binding. `&T` also matches `&mut X` (the call reborrows).
-    bool unify(const Function& f, const Type& pattern, const Type& actual, Bindings& bound) {
+    bool Checker::unify(const Function& f, const Type& pattern, const Type& actual, Bindings& bound) {
         if (pattern.form == Type::Parameter) {
             auto index = parameter_index(f, pattern);
             if (!index) {
@@ -5096,7 +4823,7 @@ class Checker : private FunctionContext {
         return !pattern.error || (actual.error && unify(f, *pattern.error, *actual.error, bound));
     }
     // A `fn(A): R` bound signature with the call's inferred args substituted.
-    Type substitute_signature(const Function& f, const Type& sig, const Bindings& bound) {
+    Type Checker::substitute_signature(const Function& f, const Type& sig, const Bindings& bound) {
         std::vector<Type> params;
         for (const auto& p : *sig.params) {
             params.push_back(substitute(f, p, bound));
@@ -5106,7 +4833,7 @@ class Checker : private FunctionContext {
     // R4d d3 slice 2 (D747): `argument` meets `F: Fn(sig)` / `FnMut(sig)` when it is a closure
     // type of that signature (an FnMut closure only for FnMut), a plain `fn(sig)` pointer, or an
     // enclosing generic fn's own Fn-bounded parameter of the same signature.
-    bool meets_fn_bound(const GenericParam& p, const Type& sig, const Type& argument) {
+    bool Checker::meets_fn_bound(const GenericParam& p, const Type& sig, const Type& argument) {
         return SatisfiesFnBound(program, p, sig, argument,
                                   argument.form == Type::Parameter ? fn_bounded(argument)
                                                                    : nullptr);
@@ -5115,18 +4842,18 @@ class Checker : private FunctionContext {
     // to `Fn` / `FnMut` / `FnOnce` by its body (D752); a native `fn(A): R` pointer conforms to
     // `Fn(A): R` (so to FnMut and FnOnce too): no conversion rule, the pointer is one more
     // conforming type. An `extern C fn(..)` pointer does not conform.
-    std::optional<FnConformance> fn_conformance(const Type& argument) const {
+    std::optional<FnConformance> Checker::fn_conformance(const Type& argument) const {
         return ClosureFnConformance(program, argument);
     }
     // The native `fn(..)` signature a conforming closure type or fn pointer carries (D861).
-    std::optional<Type> fn_argument_signature(const Type& argument) const {
+    std::optional<Type> Checker::fn_argument_signature(const Type& argument) const {
         if (auto conforms = fn_conformance(argument)) {
             return std::move(conforms->signature);
         }
         return std::nullopt;
     }
     // The enclosing generic fn's Fn-bounded parameter `t` names, else nullptr.
-    const GenericParam* fn_bounded(const Type& t) const {
+    const GenericParam* Checker::fn_bounded(const Type& t) const {
         if (t.form != Type::Parameter || !current_function) {
             return nullptr;
         }
@@ -5137,10 +4864,10 @@ class Checker : private FunctionContext {
         }
         return nullptr;
     }
-    Type substitute(const Function& f, const Type& t, const Bindings& bound) {
+    Type Checker::substitute(const Function& f, const Type& t, const Bindings& bound) {
         return SubstituteGeneric(program, f, t, bound);
     }
-    static std::optional<Span> callable_argument_span(const Expr& call, const Function& f,
+    std::optional<Span> Checker::callable_argument_span(const Expr& call, const Function& f,
                                                       const GenericParam& p) {
         std::optional<Span> use;
         for (size_t j = 0; j < f.parameters.size() && j < call.args.size(); ++j) {
@@ -5155,7 +4882,7 @@ class Checker : private FunctionContext {
         }
         return use;
     }
-    Type substitute_call_result(const Expr& call, const Function& f, const Bindings& bound) {
+    Type Checker::substitute_call_result(const Expr& call, const Function& f, const Bindings& bound) {
         const auto void_slots =
             std::ranges::count_if(bound, [](const auto& t) { return t && t->name == "void"; });
         if (void_slots == 0) {
@@ -5187,10 +4914,10 @@ class Checker : private FunctionContext {
         }
         return made;
     }
-    bool satisfies(const Type& type, const Interface* interface) {
+    bool Checker::satisfies(const Type& type, const Interface* interface) {
         return SatisfiesInterface(program, type, interface);
     }
-    Type generic_call(E& e, const Function& f, const std::optional<Type>& expected, bool instance) {
+    Type Checker::generic_call(E& e, const Function& f, const std::optional<Type>& expected, bool instance) {
         const bool operands = std::exchange(generic_operator, false); // nested calls: plain
         Bindings bound(f.generics.size());
         if (e->type_args) {
@@ -5722,8 +5449,8 @@ class Checker : private FunctionContext {
     // R4c c2 slice 4 (D570): every method of an enum or a primitive comes from an impl. Lookup
     // searches this module, the enum's module and this module's imports (coherence keeps each
     // impl in the interface's or the type's module), never other modules; two matches = E0101.
-    Function* impl_method(const Type& type, const std::string& name, Span span,
-                          bool allow_miss = false) {
+    Function* Checker::impl_method(const Type& type, const std::string& name, Span span,
+                          bool allow_miss) {
         const auto& base_homes = reexport_homes();
         std::vector<Module*> extra_homes;
         const std::vector<Module*>* homes_ptr = &base_homes;
@@ -5850,7 +5577,7 @@ class Checker : private FunctionContext {
     }
     // c5 slice 4: an inherent `fn Opt.m` of an enum (an instance's = its template's), in the
     // enum's module; nullptr when there is none (impl methods are impl_method's).
-    Function* enum_method(const Type& type, const std::string& name, Span span) {
+    Function* Checker::enum_method(const Type& type, const std::string& name, Span span) {
         auto e = program.enumerations->find(type.name);
         if (e == program.enumerations->end()) {
             return nullptr;
@@ -5925,7 +5652,7 @@ class Checker : private FunctionContext {
     // IS1 A6 (D719): the qualified members `fn T.I<A>.m` named `T.m` answer `v.m()` when one
     // distinct key is left (poisoned / duplicate-key members skipped); several -> E0416 naming
     // each qualified call. nullptr when there is none.
-    Function* qualified_candidate(const std::vector<Function*>& qualified, const Module& owner,
+    Function* Checker::qualified_candidate(const std::vector<Function*>& qualified, const Module& owner,
                                   const std::string& type_name, const std::string& name,
                                   Span span) {
         std::vector<Function*> distinct;
@@ -5967,7 +5694,7 @@ class Checker : private FunctionContext {
     // stripped): a view (`Slice` / `SliceMut` methods both answer, the receiver's mutability
     // is checked as an argument), an int / float or StringView. Any loaded std unit counts
     // (D-C292); lookup goes through the signature pass's name index (`program.sealed_methods`).
-    Function* sealed_method(const Type& type, const std::string& name) {
+    Function* Checker::sealed_method(const Type& type, const std::string& name) {
         // A sized array receiver (`xs.is_empty()` on `u32[2]`) answers too: it auto-views.
         const bool view = type.form == Type::Array;
         const bool optional = type.form == Type::Optional; // RF1.l: `fn Option.m` on any `T?`
@@ -5995,7 +5722,7 @@ class Checker : private FunctionContext {
     // `fn <owner>.<name>` (a bounded owner `fn Slice<T: ops::Eq>.name` too), read from its source
     // on this error path only (the module is not loaded): the editor's open text first (the
     // loader's SourceProvider overlay), else the disk file.
-    bool std_module_defines(std::string_view std_module, std::string_view owner,
+    bool Checker::std_module_defines(std::string_view std_module, std::string_view owner,
                             std::string_view name) const {
         std::string text;
         if (const auto open = program.std_overlays.find(std_module);
@@ -6038,7 +5765,7 @@ class Checker : private FunctionContext {
     // view). Its std methods are sealed (D778, R5c.1) and answer only once their module is
     // loaded (D-C292): a name the module declares gets the import hint, any other the plain
     // unknown method (a typo).
-    [[noreturn]] void sealed_missing_method(const std::string& shown, std::string_view std_module,
+    void Checker::sealed_missing_method(const std::string& shown, std::string_view std_module,
                                             std::initializer_list<std::string_view> owners,
                                             const std::string& name, Span span) {
         std::string message = "type '";
@@ -6063,8 +5790,8 @@ class Checker : private FunctionContext {
         }
         s.fail("E0102", message, span);
     }
-    Function* find_method(const Type& receiver_type, const std::string& name, Span span,
-                          bool fail_missing = true) {
+    Function* Checker::find_method(const Type& receiver_type, const std::string& name, Span span,
+                          bool fail_missing) {
         bool mutable_view = false; // the innermost reference was `&mut` (a SliceMut receiver)
         const Type* tp = &receiver_type;
         while (tp->reference() || tp->form == Type::Owner) {
@@ -6381,14 +6108,14 @@ class Checker : private FunctionContext {
     }
     // H3.2a (history.md#layout-control "Packed", spec section 15 rule 2): a reference promises its
     // type's alignment, which a packed field place may not have.
-    uint64_t natural_alignment(const Type& type) {
+    uint64_t Checker::natural_alignment(const Type& type) {
         std::set<std::string> open;
         const auto laid = layout_type(type, open);
         return laid ? layout_types.alignment(*laid) : 1;
     }
     // H3.3a (history.md#layout-control "Bitfields", L18): a constant written to a
     // `@layout::bits(W)` field must fit W bits (run-time values: P0004 in lowering).
-    void bit_constant(uint64_t width, const Type& field, const Expr& value) {
+    void Checker::bit_constant(uint64_t width, const Type& field, const Expr& value) {
         if (width == 0 || !value.constant || !field.integer() ||
             width >= static_cast<uint64_t>(field.bits())) {
             return;
@@ -6405,7 +6132,7 @@ class Checker : private FunctionContext {
         }
     }
     // H3.3a (L19): a bitfield shares its storage unit's bytes, so it has no address.
-    void refuse_bitfield_borrow(const Expr& place, const std::string& what) {
+    void Checker::refuse_bitfield_borrow(const Expr& place, const std::string& what) {
         if (place.bit_width != 0) {
             s.fail("E0833",
                    "cannot take " + what + " of bitfield '" + place.text +
@@ -6414,7 +6141,7 @@ class Checker : private FunctionContext {
                    place.span);
         }
     }
-    void refuse_packed_borrow(const Expr& place, const std::string& what) {
+    void Checker::refuse_packed_borrow(const Expr& place, const std::string& what) {
         refuse_bitfield_borrow(place, what);
         if (place.packed_align == 0) {
             return;
@@ -6428,7 +6155,7 @@ class Checker : private FunctionContext {
                    "; copy the field out (`let v = s.f;`) or use `&raw`",
                place.span);
     }
-    void receiver(E& e, const Type& expected) {
+    void Checker::receiver(E& e, const Type& expected) {
         if (expected.form == Type::Owner) {
             coerce(e, expected);
             return;
@@ -6515,7 +6242,7 @@ class Checker : private FunctionContext {
     }
     // SA.6 slice 3 (D-C296): an `@runtime::builtin` fn has no body and no symbol; the compiler
     // binds only a direct call (memory_intrinsic). A fn value or any other reference is refused.
-    void refuse_builtin_reference(const Function& f, Span span) {
+    void Checker::refuse_builtin_reference(const Function& f, Span span) {
         if (f.builtin) {
             s.fail("E0102",
                    "'" + f.name +
@@ -6526,7 +6253,7 @@ class Checker : private FunctionContext {
     }
     // R4d d2 (spec 11 Function pointers): a non-local name that names a function (not a
     // constant) in a value position, else nullptr. Leaves every other name to lookup().
-    Function* named_function_value(const std::string& name, Span span) {
+    Function* Checker::named_function_value(const std::string& name, Span span) {
         if (scopes.HasLocalRoot(name)) {
             return nullptr;
         }
@@ -6557,7 +6284,7 @@ class Checker : private FunctionContext {
     // a value: the args bind as for a call with no arguments (generic_call records the
     // instance and its link name; bounds, arity and inference errors are the call's), and the
     // pointer type is the substituted signature.
-    Type generic_function_value(E& e, const Function& f) {
+    Type Checker::generic_function_value(E& e, const Function& f) {
         generic_call(e, f, std::nullopt, false);
         Bindings bound;
         if (e->instance_call) {
@@ -6570,7 +6297,7 @@ class Checker : private FunctionContext {
     }
     // The `fn(..)` pointer type of `f` (E0901 for the forms a pointer cannot carry yet);
     // `bound` = a generic fn's instance args (D-C369).
-    Type function_pointer_of(const Function& f, Span span, const Bindings* bound = nullptr) {
+    Type Checker::function_pointer_of(const Function& f, Span span, const Bindings* bound) {
         target_feature_use(f, span, "the address of");
         if (!f.generics.empty() && !bound) {
             s.fail("E0901",
@@ -6645,7 +6372,7 @@ class Checker : private FunctionContext {
     // A Fn-family bound erases the closure's 'from' clause. The generic body must
     // hold every possible input until the result dies. Slot zero is the callee,
     // including when an instance will call through a borrowed closure.
-    void check_closure_bound_call(E& e, const Type& sig, bool lending = false) {
+    void Checker::check_closure_bound_call(E& e, const Type& sig, bool lending) {
         for (size_t i = 0; i < sig.params->size(); ++i) {
             expression(e->args[i + 1], (*sig.params)[i]);
         }
@@ -6711,7 +6438,7 @@ class Checker : private FunctionContext {
     // R4d d2: `f(x)` through a local fn pointer, `(e)(x)` / `a[i](x)` (parser: text "", args[0]
     // = the callee). False for every other call. `callee_checked`: args[0] is checked already
     // (CI.3: the Member a `v.f(x)` call through a fn-pointer field made).
-    bool fn_pointer_call(E& e, bool callee_checked = false) {
+    bool Checker::fn_pointer_call(E& e, bool callee_checked) {
         if (e->kind != Expr::Call) {
             return false;
         }
@@ -7088,7 +6815,7 @@ class Checker : private FunctionContext {
     }
     // H9.1a (spec 14 C variadic imports, D-C66): an argument in a `...` slot must already have a
     // C default-promoted type; Agni never promotes implicitly (E0870 names the explicit fix).
-    void variadic_argument(E& arg) {
+    void Checker::variadic_argument(E& arg) {
         if (arg->kind == Expr::Null) {
             s.fail("E0870",
                    "untyped `null` cannot be a C variadic argument (its type is unknown); pass a "
@@ -7136,7 +6863,7 @@ class Checker : private FunctionContext {
                "argument of type '" + display(t) + "' cannot be passed to a C variadic; use " + fix,
                arg->span);
     }
-    Binding lookup(const std::string& name, Span span) {
+    Binding Checker::lookup(const std::string& name, Span span) {
         refuse_capture(name, span);
         if (name.find('.') != std::string::npos) {
             auto dot = name.find('.');
@@ -7252,7 +6979,7 @@ class Checker : private FunctionContext {
     // param / local and is not bound in the closure's own scopes. Checked before any module
     // constant / fn / import lookup, so a same-named module item cannot silently stand in for
     // the capture.
-    void refuse_capture(const std::string& name, Span span) {
+    void Checker::refuse_capture(const std::string& name, Span span) {
         if (current_function && current_function->closure) {
             const auto root = name.substr(0, name.find('.'));
             if (std::ranges::find(current_function->closure_outer, root) ==
@@ -7273,12 +7000,12 @@ class Checker : private FunctionContext {
     }
     // RF2.d.7 (Veyl): a non-capturing literal generic over the enclosing fn's parameters (the
     // parser gave it them, D755).
-    bool parametric_closure(const Function& f) const {
+    bool Checker::parametric_closure(const Function& f) const {
         return f.closure && !f.generics.empty() && current_function &&
                !current_function->generics.empty();
     }
     // R4d d3: `$closure<N>` when it names a closure literal of this module that captures.
-    Function* capturing_closure(const std::string& name, Span span) {
+    Function* Checker::capturing_closure(const std::string& name, Span span) {
         if (!name.starts_with("$closure") || !functions.contains(name)) {
             return nullptr;
         }
@@ -7305,7 +7032,7 @@ class Checker : private FunctionContext {
         }
         return f->closure_captures.empty() ? nullptr : f;
     }
-    void infer_closure(Function& f, ExpectedType output, bool force_body = false) {
+    void Checker::infer_closure(Function& f, ExpectedType output, bool force_body) {
         if (f.closure && active_body_ctx && active_body_ctx->speculative) {
             DeferNonInstanceTask();
         }
@@ -7350,7 +7077,7 @@ class Checker : private FunctionContext {
     // `mod.$closure<N>$env` whose fields borrow the captures (`&x`, or `&mut x` when the body
     // mutates x), so the b6 / b7 engine holds the loans to the value's last use. The closure fn
     // gets the hidden first param `$env: &Env` (Fn) / `&mut Env` (FnMut).
-    void closure_value(E& e, Function& closure, const std::optional<Type>& expected,
+    void Checker::closure_value(E& e, Function& closure, const std::optional<Type>& expected,
                        ExpectedType output) {
         const ClosureContext ctx = ClosureContextOf(expected ? &*expected : nullptr, output.ptr);
         const bool filled_params = FillClosureContext(s, current_function, closure, ctx, e->span);
@@ -7783,42 +7510,7 @@ class Checker : private FunctionContext {
                    e->span);
         }
     }
-    // D746: does `x.m(..)` on a T take `self: &mut T`? A method found on a struct decides; an
-    // unknown one (enum, impl, interface, missing) is conservatively mutating.
-    // H4.6: does `callee(..)` take argument `index` as `&mut`? A free function of this module by
-    // name; a closure parameter (`$param.f`) or capture (`$outer.f`, ScanClosure) by its
-    // `fn(..)` pointer type. Anything else (a body local, an Fn-bounded value) is unknown: no.
-    template <typename Sources>
-    bool passes_mutably(const Function& closure, const Sources& sources, const std::string& callee,
-                        size_t index) const {
-        const auto mutable_slot = [&](const Type& held) {
-            return held.form == Type::FnPointer && held.params && index < held.params->size() &&
-                   (*held.params)[index].form == Type::MutableReference;
-        };
-        if (callee.starts_with("$param.")) {
-            const auto name = std::string_view(callee).substr(7);
-            const auto at = std::ranges::find_if(closure.parameters,
-                                                 [&](const auto& p) { return p.name == name; });
-            return at != closure.parameters.end() && mutable_slot(at->type);
-        }
-        if (callee.starts_with("$outer.")) {
-            const auto name = std::string_view(callee).substr(7);
-            for (size_t i = 0; i < closure.closure_captures.size() && i < sources.size(); ++i) {
-                if (closure.closure_captures[i].name == name) {
-                    const Type& held = sources[i].type;
-                    return mutable_slot(held.reference() && held.element ? *held.element : held);
-                }
-            }
-            return false;
-        }
-        const auto found = functions.find(callee);
-        if (callee.empty() || found == functions.end() || !found->second ||
-            index >= found->second->parameters.size()) {
-            return false;
-        }
-        return found->second->parameters[index].type.form == Type::MutableReference;
-    }
-    bool mutating_method(const Type& type, const std::string& name) {
+    bool Checker::mutating_method(const Type& type, const std::string& name) {
         // The built-in array accessors (`len`, `slice`) read.
         if (type.form == Type::Array && array_method(type, name)) {
             return false;
@@ -7850,21 +7542,21 @@ class Checker : private FunctionContext {
         }
         return true;
     }
-    bool env_type_field_mutable(const Type& env, size_t i) {
+    bool Checker::env_type_field_mutable(const Type& env, size_t i) {
         return program.structures->at(env.name.str())->fields.at(i).type.form ==
                Type::MutableReference;
     }
     // Lossless widening is implicit: same signedness to wider, or unsigned to a wider signed
     // type (SO.2 D935: `u8` -> `i16`). Narrowing and signed -> unsigned keep `as`.
-    static bool widens(const Type& from, const Type& to) {
+    bool Checker::widens(const Type& from, const Type& to) {
         return from.integer() && to.integer() && from.bits() < to.bits() &&
                (from.signed_int() == to.signed_int() || to.signed_int());
     }
-    static bool index_widens(const Type& from, const Type& to) {
+    bool Checker::index_widens(const Type& from, const Type& to) {
         return to.form == Type::Named && to.name == "usize" && from.form == Type::Named &&
                (from.name == "u8" || from.name == "u16" || from.name == "u32");
     }
-    void check_index_operand(E& idx) {
+    void Checker::check_index_operand(E& idx) {
         struct Guard {
             bool& flag;
             bool prev;
@@ -7877,7 +7569,7 @@ class Checker : private FunctionContext {
     }
     // This diagnostic precedes payload checking. Inspect literals and existing
     // bindings without invoking expression() or committing another diagnostic.
-    bool field_may_match(const Expr& value, const Type& field) const {
+    bool Checker::field_may_match(const Expr& value, const Type& field) const {
         if (value.kind == Expr::Null) {
             return field.form == Type::Optional;
         }
@@ -7935,7 +7627,7 @@ class Checker : private FunctionContext {
     }
     // A qualified constructor has already resolved through its module or alias.
     // Only a contextual .tag can acquire different identities in the two arms.
-    bool variant_payload(const Expr& e, const Type& arm, const Enumeration* declared) const {
+    bool Checker::variant_payload(const Expr& e, const Type& arm, const Enumeration* declared) const {
         if (arm.form != Type::Named) {
             return false;
         }
@@ -7966,7 +7658,7 @@ class Checker : private FunctionContext {
         }
         return true;
     }
-    static bool matches_payload(const Expr& e, const Type& arm) {
+    bool Checker::matches_payload(const Expr& e, const Type& arm) {
         // A bare literal took the default i32 because Result itself is not
         // numeric. Check its actual value, including the sign, for each arm.
         const auto literal = [](const Expr& value) {
@@ -7978,7 +7670,7 @@ class Checker : private FunctionContext {
         }
         return arm.name != "void" && (e.type == arm || widens(e.type, arm));
     }
-    static bool cast_fits(const Expr& e, const Type& target) {
+    bool Checker::cast_fits(const Expr& e, const Type& target) {
         if (e.constant) {
             const auto n = *e.constant;
             if (target.integer()) {
@@ -8002,7 +7694,7 @@ class Checker : private FunctionContext {
     }
     // The checker can diagnose just an operand, e.g. the x in -x or x+1.
     // Never attach a conversion to that operand in place of the whole RHS.
-    bool whole_conversion(Span span) const {
+    bool Checker::whole_conversion(Span span) const {
         constexpr std::string_view space = " \t\r\n";
         const std::string_view text = s.text;
         const auto before = text.substr(0, span.start).find_last_not_of(space);
@@ -8018,7 +7710,7 @@ class Checker : private FunctionContext {
         return std::string_view("(,[:").find(text[before]) != text.npos ||
                text.substr(0, before + 1).ends_with("return");
     }
-    bool return_borrow_input(const Expr& e) const {
+    bool Checker::return_borrow_input(const Expr& e) const {
         const auto* base = &e;
         while (base->kind == Expr::Member || base->kind == Expr::Index ||
                base->kind == Expr::Dereference) {
@@ -8034,9 +7726,9 @@ class Checker : private FunctionContext {
         return (f.borrow_source && input(*f.borrow_source)) ||
                (f.borrow_sources_more && std::ranges::any_of(*f.borrow_sources_more, input));
     }
-    [[noreturn]] void reject_mismatch(const E& value, const Type& target, std::string message,
-                                      bool constructor = false,
-                                      const Enumeration* declared = nullptr) {
+    void Checker::reject_mismatch(const E& value, const Type& target, std::string message,
+                                      bool constructor,
+                                      const Enumeration* declared) {
         const auto& e = *value;
         const bool direct = &value == cast_site.slot;
         const bool returning = direct && !cast_site.callee;
@@ -8113,7 +7805,7 @@ class Checker : private FunctionContext {
         }
         s.fail(std::move(diagnostic));
     }
-    void coerce(E& e, const Type& target) {
+    void Checker::coerce(E& e, const Type& target) {
         if (e.get() == cast_site.value && e->kind == Expr::Cast && e->type == target &&
             e->args.size() == 1 && e->args[0]->span.end < e->span.end &&
             (e->args[0]->type == target || widens(e->args[0]->type, target))) {
@@ -8266,14 +7958,14 @@ class Checker : private FunctionContext {
         reject_mismatch(e, target,
                         "expected " + display(target) + ", found " + display(e->type) + advice);
     }
-    Wide integer(const Expr& e, const Type& t, bool negative = false) {
+    Wide Checker::integer(const Expr& e, const Type& t, bool negative) {
         return *IntegerLiteralValue(e, t, negative, &s);
     }
     // c7 slice 5 (D738): may `e` be checked before its sibling literal, with no expected type?
     // Yes when it holds no untyped number literal, or when it is (a member of) a call to a
     // generic fn whose result is a projection `T.Output` (its type comes from a conformance,
     // never from literal defaulting; `scale(v, 3.0).x != 6.0`).
-    bool checkable_first(const E& e) {
+    bool Checker::checkable_first(const E& e) {
         if (!HasUntypedNumber(e)) {
             return true;
         }
@@ -8302,12 +7994,12 @@ class Checker : private FunctionContext {
                           });
                });
     }
-    double floating(const Expr& e, const Type& target) {
+    double Checker::floating(const Expr& e, const Type& target) {
         return *FloatingLiteralValue(program, e, target, &s);
     }
     // H4.2 (history.md#memory-model B, D-H4.3): `Atomic<T>` from std::atomic (an instance), or
     // null.
-    const Structure* atomic_structure(const Type& type) const {
+    const Structure* Checker::atomic_structure(const Type& type) const {
         const Type* viewed = &type;
         while (viewed->reference() || viewed->form == Type::Owner) {
             viewed = viewed->element.get();
@@ -8326,7 +8018,7 @@ class Checker : private FunctionContext {
         return atomic;
     }
     // The result type of an Atomic<T> method (hints), or nothing.
-    std::optional<Type> atomic_method_type(const Type& receiver, const std::string& name,
+    std::optional<Type> Checker::atomic_method_type(const Type& receiver, const std::string& name,
                                            Span span) {
         const Structure* atomic = atomic_structure(receiver);
         bool is_explicit = false;
@@ -8341,7 +8033,7 @@ class Checker : private FunctionContext {
         return op->orders == 2 ? ResolveLocalType(program, unit, scopes, Type::result(value, value), span) : value;
     }
     // The type `MemoryOrder` (std::atomic), loaded whenever Atomic<T> / a fence is in use.
-    Type memory_order_type(Span span) const {
+    Type Checker::memory_order_type(Span span) const {
         if (const auto* order = program.lang_enum(LangItem::MemoryOrder)) {
             return order->type;
         }
@@ -8349,7 +8041,7 @@ class Checker : private FunctionContext {
     }
     // E0861: an ordering argument must be a `MemoryOrder` case written at the call
     // (`.acquire`, `MemoryOrder.acquire`) and valid for the operation (`role`).
-    std::string atomic_order(E& arg, std::string_view role) {
+    std::string Checker::atomic_order(E& arg, std::string_view role) {
         expression(arg, memory_order_type(arg->span));
         std::string name;
         if (arg->kind == Expr::Variant && arg->args.empty()) {
@@ -8385,7 +8077,7 @@ class Checker : private FunctionContext {
     // E0860: only lock-free atomics exist (spec 12 Atomics rule 2, history.md#memory-model B
     // table). The type check runs where an `Atomic<T>` instance is made (`AtomicLockFree`), so
     // the operation check only has the operation / T match left.
-    void atomic_width(const Type& value, const AtomicOperation& op, Span span) {
+    void Checker::atomic_width(const Type& value, const AtomicOperation& op, Span span) {
         if (value.form == Type::Parameter) {
             return; // a generic body: each instance is checked at its own calls
         }
@@ -8406,7 +8098,7 @@ class Checker : private FunctionContext {
     // `a.load()`, `a.store_explicit(v, .release)`, ..: rewritten to Expr::PointerMethod
     // `atomic.<op>` (args = `&Atomic<T>` + the values, link_name = the orderings `a[,b]`,
     // cast_type = T); false when `e` is no Atomic<T> method.
-    bool atomic_method(E& e) {
+    bool Checker::atomic_method(E& e) {
         bool is_explicit = false;
         const AtomicOperation* op = find_atomic_method(e->text, is_explicit);
         if (!op) {
@@ -8466,7 +8158,7 @@ class Checker : private FunctionContext {
     }
     // `atomic::fence(.acquire)` / `atomic::compiler_fence(.seq_cst)`; false for any other call.
     // H4.2b (D867): also the bare `fence(..)` after `import std::atomic::fence;`.
-    bool atomic_fence(E& e) {
+    bool Checker::atomic_fence(E& e) {
         if (scopes.HasLocalRoot(e->text)) {
             return false;
         }
@@ -8498,7 +8190,7 @@ class Checker : private FunctionContext {
     }
     // Built-in array/view methods: `len()` gives usize; `slice(start, end)` gives a view that is
     // mutable when the receiver is a mutable reference (the checker refines this by expectation).
-    static std::optional<Type> array_method(const Type& receiver, const std::string& name) {
+    std::optional<Type> Checker::array_method(const Type& receiver, const std::string& name) {
         auto viewed = receiver;
         while (viewed.reference() || viewed.form == Type::Owner) {
             viewed = *viewed.element;
@@ -8525,15 +8217,7 @@ class Checker : private FunctionContext {
         }
         return {};
     }
-    // H2.2a built-in methods on `T*` / `const T*` (history.md#raw-memory Provenance lowering,
-    // Unsafe operations row 3; D588 for the `T*?` results).
-    enum class PointerOperand : uint8_t { None, Count, Offset, Origin, Address, Value };
-    struct PointerMethodInfo {
-        bool unsafe;
-        bool arithmetic; // needs a sized pointee (GEP element / size_of divisor)
-        PointerOperand operand;
-    };
-    static std::optional<PointerMethodInfo> pointer_method_info(const std::string& name) {
+    std::optional<Checker::PointerMethodInfo> Checker::pointer_method_info(const std::string& name) {
         using O = PointerOperand;
         static const std::map<std::string, PointerMethodInfo, std::less<>> table{
             {"add", {true, true, O::Count}},
@@ -8563,7 +8247,7 @@ class Checker : private FunctionContext {
     }
     // The result type of `receiver.name(..)` (receiver a pointer, name in the table); nothing
     // when it depends on a missing or wrong `cast<U>` argument or a wrong cast direction.
-    std::optional<Type> pointer_method_type(const Type& receiver, const std::string& name,
+    std::optional<Type> Checker::pointer_method_type(const Type& receiver, const std::string& name,
                                             const TypeArguments* type_args) {
         if (name == "add" || name == "sub" || name == "offset") {
             return receiver;
@@ -8600,7 +8284,7 @@ class Checker : private FunctionContext {
         }
         return {};
     }
-    void pointer_method(E& e) {
+    void Checker::pointer_method(E& e) {
         const auto info = *pointer_method_info(e->text);
         expression(e->args[0]);
         const Type receiver_type = e->args[0]->type;
@@ -8699,7 +8383,7 @@ class Checker : private FunctionContext {
     }
     // R6a.7 slice 3: the `c enum` a path prefix names (`Status`, `m::Status`), else null. No
     // failure on a non-type prefix (`local.field`), so Name checking may ask first.
-    const Structure* c_enum_named(const std::string& name) {
+    const Structure* Checker::c_enum_named(const std::string& name) {
         if (name.empty() || scopes.HasLocalRoot(name)) {
             return nullptr;
         }
@@ -8719,7 +8403,7 @@ class Checker : private FunctionContext {
     }
     // The constant `E.member` (or `.member` against an expected E) of a c enum, else null.
     std::pair<const Structure*, const Structure::CEnumMember*>
-    c_enum_member(const std::string& text, ExpectedType expected) {
+    Checker::c_enum_member(const std::string& text, ExpectedType expected) {
         const auto dot = text.find_last_of('.');
         if (dot == std::string::npos) {
             return {};
@@ -8746,7 +8430,7 @@ class Checker : private FunctionContext {
         return {d, nullptr};
     }
     // The member's value as a checked literal of the representation (sign kept as a unary).
-    E c_enum_literal(const Structure::CEnumMember& member, Span span) {
+    E Checker::c_enum_literal(const Structure::CEnumMember& member, Span span) {
         auto value = make_expr();
         value->kind = Expr::Integer;
         value->span = span;
@@ -8763,7 +8447,7 @@ class Checker : private FunctionContext {
         return unary;
     }
     // `E.member` -> the identity "distinct_repr" over its literal (type E), like E.from_raw(v).
-    bool c_enum_constant(E& e, ExpectedType expected) {
+    bool Checker::c_enum_constant(E& e, ExpectedType expected) {
         const auto [d, member] = c_enum_member(e->text, expected);
         if (!d) {
             return false;
@@ -8801,24 +8485,24 @@ class Checker : private FunctionContext {
     // The type a `D.from_repr(..)` / `d.repr()` call has (hint), else nullopt.
     // R6a.7 slice 3: a `c enum` also spells them `E.from_raw(t)` / `e.raw()` (spec 14); the
     // suffix length of a builder call `D.from_repr` / `D.from_raw`, else 0 (raw = c enum only).
-    static size_t from_suffix(std::string_view text, bool& raw) {
+    size_t Checker::from_suffix(std::string_view text, bool& raw) {
         static constexpr std::string_view repr = ".from_repr", from_raw = ".from_raw";
         raw = text.ends_with(from_raw);
         return text.ends_with(repr) ? repr.size() : raw ? from_raw.size() : 0;
     }
-    static size_t read_suffix(std::string_view text, bool& raw) {
+    size_t Checker::read_suffix(std::string_view text, bool& raw) {
         static constexpr std::string_view repr = ".repr", read_raw = ".raw";
         raw = text.ends_with(read_raw);
         return text.ends_with(repr) ? repr.size() : raw ? read_raw.size() : 0;
     }
-    static bool conversion_fits(const Structure* d, bool raw) {
+    bool Checker::conversion_fits(const Structure* d, bool raw) {
         return d && (!raw || d->c_enum);
     }
     // `S.b.raw()` / `S.b.repr()`: the call path is a c enum constant plus the read suffix, so
     // the receiver is the constant, not a module alias (a local root is the usual receiver).
     // RF1.j (F-013): a Call `E.v.m` / `q::E.v.m` whose `E.v` is a payload-less variant of a
     // (non-generic) enum or a `c enum` member, and no function has that name.
-    bool payloadless_variant_receiver(const Expr& e) {
+    bool Checker::payloadless_variant_receiver(const Expr& e) {
         if (e.type_args || scopes.HasLocalRoot(e.text) || functions.contains(e.text)) {
             return false;
         }
@@ -8852,7 +8536,7 @@ class Checker : private FunctionContext {
     }
     // Both `q::C.m(..)` and `C.m(..)` after an item import call m on the constant.
     // Explicit arguments can belong to m, but a constant cannot take type arguments.
-    bool imported_constant_receiver(const Expr& e) {
+    bool Checker::imported_constant_receiver(const Expr& e) {
         const auto last = e.text.find_last_of('.');
         if (last == std::string::npos || last == 0 || e.type_args_on_type ||
             functions.contains(e.text)) {
@@ -8873,13 +8557,13 @@ class Checker : private FunctionContext {
                selected->second.find('.') == std::string::npos &&
                FindConstant(*selected->first, selected->second);
     }
-    bool constant_receiver(const std::string& text) {
+    bool Checker::constant_receiver(const std::string& text) {
         bool raw = false;
         const auto suffix = read_suffix(text, raw);
         return suffix && text.size() > suffix && !scopes.HasLocalRoot(text) &&
                c_enum_member(text.substr(0, text.size() - suffix), {}).first;
     }
-    std::optional<Type> distinct_conversion_type(const Expr& e) {
+    std::optional<Type> Checker::distinct_conversion_type(const Expr& e) {
         bool raw = false;
         if (const auto from = from_suffix(e.text, raw); e.kind == Expr::Call && !e.type_args &&
                                                         from && !scopes.HasLocalRoot(e.text) &&
@@ -8924,7 +8608,7 @@ class Checker : private FunctionContext {
         }
         return std::nullopt;
     }
-    bool distinct_conversion(E& e) {
+    bool Checker::distinct_conversion(E& e) {
         bool raw = false;
         if (const auto from = from_suffix(e->text, raw); e->kind == Expr::Call && !e->type_args &&
                                                          from && !scopes.HasLocalRoot(e->text) &&
@@ -9004,7 +8688,7 @@ class Checker : private FunctionContext {
     // `X.eq(a, b)` may be a backed enum's static eq only when `X` can name a type: a module
     // function (`slice::eq(..)`, member without a dot) is an ordinary call, and resolving its
     // module alias as a type would fail E0100.
-    bool static_eq_candidate(const E& e) {
+    bool Checker::static_eq_candidate(const E& e) {
         if (!e->text.ends_with(".eq") || e->text.size() <= 3 || e->type_args ||
             scopes.HasLocalRoot(e->text) || functions.contains(e->text)) {
             return false;
@@ -9012,7 +8696,7 @@ class Checker : private FunctionContext {
         const auto member = FindModuleMember(program, unit, e->text);
         return !member || member->second.find('.') != std::string::npos;
     }
-    bool backed_enum_eq_method(E& e) {
+    bool Checker::backed_enum_eq_method(E& e) {
         const Enumeration* backed = nullptr;
         Type enum_type;
         if (e->kind == Expr::MethodCall && e->text == "eq" && !e->args.empty()) {
@@ -9087,7 +8771,7 @@ class Checker : private FunctionContext {
     }
     // `T.from_be(v)` / `T.from_le(v)` / `T.from_{le,be,ne}_bytes(b)` with T an integer type
     // name: {T, the member}, else nothing.
-    std::optional<std::pair<Type, std::string>> int_static(const Expr& e) const {
+    std::optional<std::pair<Type, std::string>> Checker::int_static(const Expr& e) const {
         if (!simple_type_member_call(e) || e.type_args || scopes.HasLocalRoot(e.text)) {
             return std::nullopt;
         }
@@ -9106,7 +8790,7 @@ class Checker : private FunctionContext {
     }
     // A const initializer's `K.op(..)` / `(e).op(..)` with op an integer method: checked as
     // the method (its constant receiver folds); false leaves `e` untouched.
-    bool int_constant_call(E& e) {
+    bool Checker::int_constant_call(E& e) {
         const auto dot = e->text.find_last_of('.');
         const IntegerMethod* info = nullptr;
         if (e->kind == Expr::Call && dot != std::string::npos && !e->type_args) {
@@ -9137,7 +8821,7 @@ class Checker : private FunctionContext {
     // methods on every integer type. `x.op(..)` and `T.from_*(v)` become Expr::PointerMethod
     // "int.<op>" (args = the integer or byte array [+ the u32 rotate count], cast_type = the
     // integer type T); a constant operand folds here, so constants and run time agree.
-    bool int_method(E& e, const IntegerMethod* info = nullptr) {
+    bool Checker::int_method(E& e, const IntegerMethod* info) {
         Type t;
         std::string op;
         if (auto found = int_static(*e)) {
@@ -9217,7 +8901,7 @@ class Checker : private FunctionContext {
     // `x.op(..)` becomes Expr::PointerMethod "float.<op>" (args = the receiver + its operands,
     // cast_type = the float type). Transcendentals call the correctly-rounded crux_math_*
     // runtime members; the rest are exact IEEE operations. f16 / bf16 have none yet (debt).
-    Type float_method_type(Type receiver, const FloatMethod& method, Span span = {}) {
+    Type Checker::float_method_type(Type receiver, const FloatMethod& method, Span span) {
         while (receiver.reference()) {
             receiver = *receiver.element;
         }
@@ -9228,7 +8912,7 @@ class Checker : private FunctionContext {
         return receiver;
     }
     // `x.sqrt()` .. on an f32 / f64 receiver; false when `e` is not one.
-    bool float_method(E& e) {
+    bool Checker::float_method(E& e) {
         if (e->kind != Expr::MethodCall || e->args.empty()) {
             return false;
         }
@@ -9287,7 +8971,7 @@ class Checker : private FunctionContext {
     }
     // H7.3 (spec SIMD rule 3): a lane-wise binary operator on two values of one Simd type. No
     // `==` / `<` (vectors implement neither Eq nor Order): compares are `lanes_*` methods.
-    void simd_binary(E& e, bool logical, bool compare, bool shift) {
+    void Checker::simd_binary(E& e, bool logical, bool compare, bool shift) {
         const auto& op = e->text;
         const Type t = e->args[0]->type;
         if (logical || compare) {
@@ -9349,7 +9033,7 @@ class Checker : private FunctionContext {
     // `TxN` alias) become Expr::PointerMethod "simd.<op>" (args = the receiver first, then the
     // arguments; cast_type = the receiver's Simd type). No constant folding: a Simd value is
     // never a constant (lowering builds it per lane, also at O0).
-    static Type simd_receiver(Type receiver) {
+    Type Checker::simd_receiver(Type receiver) {
         while (receiver.reference()) {
             receiver = *receiver.element;
         }
@@ -9357,7 +9041,7 @@ class Checker : private FunctionContext {
     }
     // `f32x4.splat(x)` / `f32x4.from_array(a)` / `f32x4.load(xs, i)`: {the Simd type, the
     // member}, else nothing.
-    std::optional<std::pair<Type, std::string>> simd_static(const Expr& e) const {
+    std::optional<std::pair<Type, std::string>> Checker::simd_static(const Expr& e) const {
         if (!simple_type_member_call(e) || e.type_args || scopes.HasLocalRoot(e.text)) {
             return std::nullopt;
         }
@@ -9383,12 +9067,12 @@ class Checker : private FunctionContext {
         }
         return std::nullopt;
     }
-    void simd_arity(const E& e, size_t count, const std::string& what) {
+    void Checker::simd_arity(const E& e, size_t count, const std::string& what) {
         if (e->args.size() != count + 1) {
             s.fail("E0127", e->text + " takes " + what, e->span);
         }
     }
-    void simd_lanes_need(const E& e, const Type& t, bool ok, const std::string& what) {
+    void Checker::simd_lanes_need(const E& e, const Type& t, bool ok, const std::string& what) {
         if (!ok) {
             s.fail("E0102",
                    e->text + " needs " + what + " lanes; `" + display_type(t) + "` has " +
@@ -9398,7 +9082,7 @@ class Checker : private FunctionContext {
     }
     // `v.op(..)` on a Simd receiver (MethodCall) or `X.splat(x)` / `X.from_array(a)` (Call);
     // false when `e` is neither.
-    bool simd_method(E& e) {
+    bool Checker::simd_method(E& e) {
         Type t;
         std::string op;
         if (auto found = simd_static(*e)) {
@@ -9533,7 +9217,7 @@ class Checker : private FunctionContext {
     // array of M = 1..64 entries, each < N (one input) or < 2N (lanes of a, then b), else
     // E0852. The two-input form keeps b; the one-input form passes a twice (lowering). The
     // indices land in the array literal's constants; `shuffled` becomes `Simd<T, M>`.
-    void simd_shuffle(E& e, const Type& t, Type& shuffled) {
+    void Checker::simd_shuffle(E& e, const Type& t, Type& shuffled) {
         if (e->args.size() != 2 && e->args.size() != 3) {
             s.fail("E0127", "shuffle takes `[indices]` or `other, [indices]`", e->span);
         }
@@ -9569,7 +9253,7 @@ class Checker : private FunctionContext {
     // H3.1c (D-C63): `a == b` / `a != b` on one distinct D compare the representations (both
     // operands wrapped in "distinct_repr", the T compare lowers as usual); any other operator
     // is refused: D inherits no arithmetic or ordering.
-    void distinct_compare(E& e, const Structure& d, const Type& type) {
+    void Checker::distinct_compare(E& e, const Structure& d, const Type& type) {
         // A borrowed operand (`a: &D`, `a == b`) compares its pointee, as operator_call does.
         for (auto& arg : e->args) {
             if (const auto given = hint(arg); given && given->reference()) {
@@ -9631,7 +9315,7 @@ class Checker : private FunctionContext {
             e = std::move(wrapped);
         }
     }
-    void backed_enum_compare(E& e, const Enumeration& en, const Type& type) {
+    void Checker::backed_enum_compare(E& e, const Enumeration& en, const Type& type) {
         for (auto& arg : e->args) {
             if (const auto given = hint(arg); given && given->reference()) {
                 expression(arg);
@@ -9660,7 +9344,7 @@ class Checker : private FunctionContext {
     // view holds the anchor's own loans (no new reborrow, anchor not moved), so several views
     // cut from one named `&mut` anchor are siblings that never conflict with each other; the
     // caller promises they are disjoint (the unsafe obligation).
-    void raw_view(E& e) {
+    void Checker::raw_view(E& e) {
         const bool split = e->text == "SliceMut.from_raw_parts_split";
         const bool mut = split || e->text == "SliceMut.from_raw_parts_mut";
         const std::string spelled = e->text;
@@ -9743,28 +9427,11 @@ class Checker : private FunctionContext {
                                 Type::array(element, Type::unsized));
         e->is_place = false;
     }
-    // D869: an instance of a struct / enum declared `<linear T>` is Linear when T's argument
-    // is, whether or not a field holds a T by value: the declaration says the type may own a T
-    // (a `T*` field owning a heap T: `thread::JoinHandle<R>`).
-    template <typename Declaration>
-    bool linear_argument(const Declaration& instance,
-                         std::optional<std::unordered_set<std::string_view>>& seen) const {
-        if (!instance.instance_of) {
-            return false;
-        }
-        const auto& declared = instance.instance_of->generics;
-        for (size_t i = 0; i < declared.size() && i < instance.instance_args.size(); ++i) {
-            if (declared[i].linear && holds_linear(instance.instance_args[i], seen)) {
-                return true;
-            }
-        }
-        return false;
-    }
     // D584 / D659: whether a value of `t` owns a Linear value: a `<linear T>` parameter, or an
     // aggregate (array, optional, result, `own`, struct field, enum payload) holding one, or
     // an instance whose `<linear T>` argument holds one (D869). Pointers and references never
     // own their referent. `seen` stops recursive instances.
-    bool holds_linear(const Type& t,
+    bool Checker::holds_linear(const Type& t,
                       std::optional<std::unordered_set<std::string_view>>& seen) const {
         if (t.pointer() || t.reference() || t.signature_leaf()) {
             return false;
@@ -9822,27 +9489,25 @@ class Checker : private FunctionContext {
         }
         return false;
     }
-    // D666 / D668: one layout walker (laid_out), the IrTypes kept for the folded answers.
-    lowering::IrTypes layout_types;
-    std::optional<lowering::IrType> layout_type(const Type& t, std::set<std::string>& open) {
+    std::optional<lowering::IrType> Checker::layout_type(const Type& t, std::set<std::string>& open) {
         return CheckedIrShape(layout_types, program, t, open);
     }
     // H9.2b (D-C69): E0872 unless `t` is a table type (symbol_table_shape); `call` names
     // the call in the message.
-    void link_table_check(const Type& t, Span span, const std::string& call) {
+    void Checker::link_table_check(const Type& t, Span span, const std::string& call) {
         std::string why;
         if (!symbol_table_shape(program, t, why)) {
             s.fail("E0872", why + " ('" + call + "')", span);
         }
     }
     // L-7 slice 1: E0102 unless `t` is a reflect struct (reflect_descriptor).
-    void reflect_check(const Type& t, Span span) {
+    void Checker::reflect_check(const Type& t, Span span) {
         std::string why;
         if (!ReflectDescriptor(program, t, why)) {
             s.fail("E0102", why, span);
         }
     }
-    void validate_meta_annotation_type(const Type& ann, Span span) {
+    void Checker::validate_meta_annotation_type(const Type& ann, Span span) {
         if (TypeMentionsParameter(ann)) {
             return;
         }
@@ -9853,7 +9518,7 @@ class Checker : private FunctionContext {
                    span);
         }
     }
-    static std::string meta_short_type_name(const Program& program, const Type& t) {
+    std::string Checker::meta_short_type_name(const Program& program, const Type& t) {
         if (t.form == Type::Named) {
             if (const auto st = program.structures->find(t.name); st != program.structures->end()) {
                 return st->second->name;
@@ -9865,7 +9530,7 @@ class Checker : private FunctionContext {
         }
         return crux::display_type(t);
     }
-    void fold_meta_fn_query(E& e, bool has_only, const Function& target_fn, const Type& ann_type) {
+    void Checker::fold_meta_fn_query(E& e, bool has_only, const Function& target_fn, const Type& ann_type) {
         if (!TypeMentionsParameter(ann_type) && user_annotations_checked) {
             const UserAnnotation* hit = nullptr;
             for (const auto& ua : target_fn.user_annotations) {
@@ -9908,7 +9573,7 @@ class Checker : private FunctionContext {
         e->type_args.reset();
         e->is_place = false;
     }
-    void fold_meta_type_query(E& e, const std::string& method, const Type& target,
+    void Checker::fold_meta_type_query(E& e, const std::string& method, const Type& target,
                               const Type* ann_type) {
         if (method == "Type.name") {
             e->kind = Expr::Integer;
@@ -9972,7 +9637,7 @@ class Checker : private FunctionContext {
     // std::reflect's builtins: `reflect_descriptor<T>(): StringView` (T's descriptor text) and
     // `reflect_kind<V>(): u32` (V's FieldKind code). PointerMethod lowering answers per
     // instance (cast_type = T, a parameter in a generic body); a concrete T is checked here.
-    void reflect_builtin(E& e, const std::string& name) {
+    void Checker::reflect_builtin(E& e, const std::string& name) {
         if (name == "fn_annotation") {
             if (const auto* code = BuiltinArgumentError(*e, 1, 1)) {
                 s.fail(code,
@@ -10044,7 +9709,7 @@ class Checker : private FunctionContext {
         e->is_place = false;
     }
     // UA.2 / UA.6: std::meta free builtins.
-    std::optional<std::string> meta_builtin_name(const std::string& text) const {
+    std::optional<std::string> Checker::meta_builtin_name(const std::string& text) const {
         if (scopes.HasLocalRoot(text)) {
             return std::nullopt;
         }
@@ -10063,7 +9728,7 @@ class Checker : private FunctionContext {
         }
         return std::nullopt;
     }
-    bool meta_builtin(E& e) {
+    bool Checker::meta_builtin(E& e) {
         const auto found = meta_builtin_name(e->text);
         if (!found) {
             return false;
@@ -10166,7 +9831,7 @@ class Checker : private FunctionContext {
     // `memory::size_of<T>()` / `memory::align_of<T>()` (spec section 13 Static assertions and
     // layout queries): a usize constant when `T` is laid out here, else (a generic `T`) the
     // PointerMethod lowering answers per instance (cast_type = T). No unsafe needed.
-    void layout_query(E& e, const std::string& name) {
+    void Checker::layout_query(E& e, const std::string& name) {
         const std::string spelled = "memory::" + name;
         if (!e->args.empty()) {
             s.fail("E0127", spelled + "<T>() takes no arguments", e->span);
@@ -10195,7 +9860,7 @@ class Checker : private FunctionContext {
     // c-static-assert-ed4: each `.f` of a checked offset_of path links to its field
     // declaration (go-to-def / hover / references), like `x.f` (EditorLinks::IndexMember); OffsetPath
     // already proved every step a visible struct field.
-    void index_offset_path(const Expr& path, Type at) {
+    void Checker::index_offset_path(const Expr& path, Type at) {
         if (!program.resolutions) {
             return;
         }
@@ -10226,7 +9891,7 @@ class Checker : private FunctionContext {
         }
     }
     // `memory::offset_of<T>(.field.path)`: a usize constant (OffsetPath, D669).
-    void offset_query(E& e) {
+    void Checker::offset_query(E& e) {
         if (const auto* code = BuiltinArgumentError(*e, 1)) {
             s.fail(code, "memory::offset_of takes one type argument: memory::offset_of<T>(.f)",
                    e->span);
@@ -10256,7 +9921,7 @@ class Checker : private FunctionContext {
     // false panics P0009 at the call with the message and the condition's source text. Becomes
     // Expr::PointerMethod "assert" (args = the condition); link_name carries the whole panic
     // text, fixed at compile time (a lazy `$"..."` message waits, hardening-debt L3).
-    void assertion(E& e) {
+    void Checker::assertion(E& e) {
         const bool wrong_count = e->args.empty() || e->args.size() > 2;
         if (wrong_count || (e->args.size() == 2 && (e->args[1]->literal != Expr::Literal::Text ||
                                                     e->args[1]->kind != Expr::Integer))) {
@@ -10280,7 +9945,7 @@ class Checker : private FunctionContext {
     }
     // RF2.d.6 (D1099): whether `e` reads a field / element of a literal aggregate (a composite
     // constant's copied tree: `P.x`, `ARR[1]`).
-    static bool reads_literal_part(const Expr& e) {
+    bool Checker::reads_literal_part(const Expr& e) {
         if (e.kind == Expr::Variant || (e.kind == Expr::PointerMethod &&
                                         (e.text == "distinct_repr" || e.text == "enum_from_raw"))) {
             return true;
@@ -10304,7 +9969,7 @@ class Checker : private FunctionContext {
     // UA2 / P1: `e` asks `meta::has_hidden`, a `meta::Type` query, or a generic `const fn`
     // call about a type that mentions a type parameter, so it folds only per instance. A bare
     // generic layout query (`size_of<T>` etc.) stays E0835 (test_static_assert pins it).
-    bool asks_generic_query(const Expr& e) const {
+    bool Checker::asks_generic_query(const Expr& e) const {
         if (e.kind == Expr::PointerMethod && e.text == "meta_has_hidden" &&
             TypeMentionsParameter(e.cast_type)) {
             return true;
@@ -10330,7 +9995,7 @@ class Checker : private FunctionContext {
         return std::any_of(e.args.begin(), e.args.end(),
                            [this](const auto& a) { return a && asks_generic_query(*a); });
     }
-    void static_assertion(E& e, bool keep_operands = false) {
+    void Checker::static_assertion(E& e, bool keep_operands) {
         const bool wrong_count = e->args.size() != 2;
         if (wrong_count || e->args[1]->literal != Expr::Literal::Text ||
             e->args[1]->kind != Expr::Integer) {
@@ -10392,12 +10057,12 @@ class Checker : private FunctionContext {
     // `bitcast<U>(v)` / `zeroed<T>()` / `bytes_of[_mut](&v)` / `read_from<T>(bytes, offset)`
     // are safe for Plain types only (E0832); `transmute<U>(v)` is unsafe (E0830) for any type.
     // A size mismatch is E0831; a generic side cannot be sized here, so it is E0831 too (D674).
-    static bool byte_operation_name(std::string_view name) {
+    bool Checker::byte_operation_name(std::string_view name) {
         static constexpr std::array<std::string_view, 7> names{
             "bitcast", "transmute", "bytes_of", "bytes_of_mut", "zeroed", "c_zeroed", "read_from"};
         return std::find(names.begin(), names.end(), name) != names.end();
     }
-    void byte_operation(E& e, const std::string& name) {
+    void Checker::byte_operation(E& e, const std::string& name) {
         const std::string spelled = "memory::" + name;
         const bool cast = name == "bitcast" || name == "transmute";
         const bool view = name == "bytes_of" || name == "bytes_of_mut";
@@ -10532,12 +10197,12 @@ class Checker : private FunctionContext {
     // (text = the function name, args as written); false for any other call.
     // SA.6 slice 3 (D-C296): calls bind by the `@runtime::builtin` declaration (std::memory::core
     // declares them bodiless; the facade re-exports them), not by a name list.
-    bool memory_intrinsic_declared(const Module& owner, const std::string& name) const {
+    bool Checker::memory_intrinsic_declared(const Module& owner, const std::string& name) const {
         const auto family = program.builtin_family(owner, name);
         return family == BuiltinFamily::Memory || family == BuiltinFamily::Arch ||
                family == BuiltinFamily::Hint || family == BuiltinFamily::Reflect;
     }
-    std::optional<std::string> memory_intrinsic_name(const std::string& text) {
+    std::optional<std::string> Checker::memory_intrinsic_name(const std::string& text) {
         // H2.3c: `uninit_value<T>()` = a T with no store (Uninit.new's body); std::memory only.
         // GE.1b: std::memory's own bodies name its operations unqualified (`forget(..)`).
         if (text.find('.') == std::string::npos && memory_intrinsic_declared(module, text)) {
@@ -10562,7 +10227,7 @@ class Checker : private FunctionContext {
     // is safe (None on failure); `free(p, size, align)` / `realloc(p, old, align,
     // new): u8*?` are unsafe (p must come from this trio with the same size + align). A
     // constant align that is not a power of two is E0844; a runtime one panics P0010.
-    void raw_allocation(E& e, const std::string& name) {
+    void Checker::raw_allocation(E& e, const std::string& name) {
         const std::string spelled = "memory::" + name;
         if (name != "alloc" && unsafe_depth == 0) {
             diagnostic_rules::require_unsafe(
@@ -10600,7 +10265,7 @@ class Checker : private FunctionContext {
         e->type = name == "free" ? Type{"void"} : Type::compose(Type::Optional, byte_pointer);
         e->is_place = false;
     }
-    bool memory_intrinsic(E& e, const std::optional<Type>& expected = std::nullopt) {
+    bool Checker::memory_intrinsic(E& e, const std::optional<Type>& expected) {
         const auto found = memory_intrinsic_name(e->text);
         if (!found) {
             return false;
@@ -10760,7 +10425,7 @@ class Checker : private FunctionContext {
         e->is_place = false;
         return true;
     }
-    void invalidate_hint(const Expr* e) const {
+    void Checker::invalidate_hint(const Expr* e) const {
         if (!hint_cache[0].empty()) {
             hint_cache[0].erase(e);
         }
@@ -10768,7 +10433,7 @@ class Checker : private FunctionContext {
             hint_cache[1].erase(e);
         }
     }
-    void invalidate_hint_tree(const Expr& e) const {
+    void Checker::invalidate_hint_tree(const Expr& e) const {
         invalidate_hint(&e);
         for (const auto& arg : e.args) {
             if (arg) {
@@ -10776,27 +10441,27 @@ class Checker : private FunctionContext {
             }
         }
     }
-    E make_expr() const {
+    E Checker::make_expr() const {
         auto out = crux::make_expr();
         // Evict any stale cache entry from a previously freed Expr at this same address.
         invalidate_hint(out.get());
         return out;
     }
-    E make_caller(Span span, const Type& caller_type) const {
+    E Checker::make_caller(Span span, const Type& caller_type) const {
         auto out = synthesize_caller(span, caller_type, current_function);
         invalidate_hint_tree(*out);
         return out;
     }
-    E clone_constant(const Expr& e, Span span) const {
+    E Checker::clone_constant(const Expr& e, Span span) const {
         auto out = clone_constant_expr(e, span);
         invalidate_hint_tree(*out);
         return out;
     }
-    void clear_hint_cache() {
+    void Checker::clear_hint_cache() {
         hint_cache[0].clear();
         hint_cache[1].clear();
     }
-    void array_base(E& e) {
+    void Checker::array_base(E& e) {
         allow_unsized = true;
         expression(e);
         allow_unsized = false;
@@ -10806,7 +10471,7 @@ class Checker : private FunctionContext {
         array_place(e);
     }
     // Spec 15 Raw memory rule 10: no pointer operators (`p + n`, `p[i]`); one spelling.
-    [[noreturn]] void pointer_operator(Span span) {
+    void Checker::pointer_operator(Span span) {
         s.fail("E0830",
                "raw pointers have no operators; note: use `p.add(n)` (unsafe) to offset and "
                "`*p` in `unsafe { }` to access",
@@ -10817,7 +10482,7 @@ class Checker : private FunctionContext {
     // is mutable. Statically bad ranges on fixed arrays are E0501, others panic at run time.
     // L1 (D632): `xs[a..b]` (args base, start [, end]; no end = the length). `access`: -1 =
     // from the expected type, 0 = `&xs[..]` (shared), 1 = `&mut xs[..]` (exclusive).
-    void subslice(E& e, const std::optional<Type>& expected, int access = -1) {
+    void Checker::subslice(E& e, const std::optional<Type>& expected, int access) {
         allow_unsized = true;
         {
             BorrowRoot borrow(borrowed_root, e->args[0].get());
@@ -10876,7 +10541,7 @@ class Checker : private FunctionContext {
         e->type = Type::compose(mutable_view ? Type::MutableReference : Type::SharedReference,
                                 Type::array(*base.element, Type::unsized));
     }
-    static bool viewed_text(const Type& type) {
+    bool Checker::viewed_text(const Type& type) {
         const Type* viewed = &type;
         while (viewed->reference() || viewed->form == Type::Owner) {
             viewed = viewed->element.get();
@@ -10887,7 +10552,7 @@ class Checker : private FunctionContext {
     // `a..b`. Checked as the byte view `s.bytes()[a..b]` (a Cast, as `bytes()` is) cast back to
     // text; the Subslice's `text` "utf8" makes lowering also check that both ends fall on a
     // scalar boundary (else P0006, like an out-of-range bound). Text views are read-only.
-    void text_slice(E& e, int access) {
+    void Checker::text_slice(E& e, int access) {
         if (access == 1) {
             s.fail("E0104", "a `StringView` is read-only; `&mut s[a..b]` has no text form",
                    e->span);
@@ -10919,7 +10584,7 @@ class Checker : private FunctionContext {
     // already a view (`Slice<T>`, or `T` unbound) or written `&arr` / `&[..]` passes through;
     // a bare `T[N]` is refused (a borrow is written, spec 4); otherwise every trailing argument
     // becomes an element of a caller temp array (`&[a, b, ..]`, typed in the Borrow case).
-    void params_arguments(E& e, const Function& f) {
+    void Checker::params_arguments(E& e, const Function& f) {
         const size_t last = f.parameters.size() - 1;
         const Type& view = f.parameters[last].type;
         const Type& element = *view.element->element;
@@ -10977,7 +10642,7 @@ class Checker : private FunctionContext {
     // conversions); with no expected element (a generic `T` still unbound) the first element
     // types the rest. The array is a caller temporary that lives for the call; the result is
     // always a `Slice<T>` view of it.
-    void params_pack(E& e, const std::optional<Type>& expected) {
+    void Checker::params_pack(E& e, const std::optional<Type>& expected) {
         auto& literal = e->args[0];
         std::optional<Type> element;
         if (expected && expected->slice()) {
@@ -11007,7 +10672,7 @@ class Checker : private FunctionContext {
         e->text = "&";
         e->type = Type::compose(Type::SharedReference, Type::array(*element, Type::unsized));
     }
-    void array_place(E& e) {
+    void Checker::array_place(E& e) {
         for (size_t deref_steps = 0;; ++deref_steps) {
             dereference(e);
             // H7.3: `v[i]` reads / writes lane i of a Simd (spec SIMD rule 2).
@@ -11034,8 +10699,8 @@ class Checker : private FunctionContext {
     // mentions the method's parameters.
     // A method of a generic struct (D476) whose only generics are the owner's: the receiver's
     // instance binds them, so `u.as_mut_ptr().cast<U>()` chains (h2-4a-checks).
-    std::optional<Type> method_hint(const Function* f, const std::optional<Type>& receiver = {},
-                                    const TypeArguments* type_args = nullptr) {
+    std::optional<Type> Checker::method_hint(const Function* f, const std::optional<Type>& receiver,
+                                    const TypeArguments* type_args) {
         if (!f) {
             return {};
         }
@@ -11085,7 +10750,7 @@ class Checker : private FunctionContext {
     }
     // R4b b3 (spec 8): the variant of error enum `outer` declared `wraps inner` (exact nominal
     // type), else -1. One step only: a chain (`outer` wraps W, W wraps `inner`) is E0305.
-    static int direct_wrap(const Enumeration* enumeration, const Type& inner) {
+    int Checker::direct_wrap(const Enumeration* enumeration, const Type& inner) {
         if (!enumeration) {
             return -1;
         }
@@ -11097,7 +10762,7 @@ class Checker : private FunctionContext {
         }
         return -1;
     }
-    int wrap_variant(const Type& outer, const Type& inner, Span span) {
+    int Checker::wrap_variant(const Type& outer, const Type& inner, Span span) {
         const auto* enumeration = wrapping_enum(outer);
         const auto direct = direct_wrap(enumeration, inner);
         if (!enumeration || direct >= 0) {
@@ -11118,7 +10783,7 @@ class Checker : private FunctionContext {
         }
         return -1;
     }
-    const Enumeration* wrapping_enum(const Type& type) const {
+    const Enumeration* Checker::wrapping_enum(const Type& type) const {
         if (type.form != Type::Named) {
             return nullptr;
         }
@@ -11128,7 +10793,7 @@ class Checker : private FunctionContext {
     // `return r;` / `=> r` with `r: Result<T, E>` in a `fails Outer` fn whose `Outer` wraps E
     // (D-C211: any such expression, not only calls) = `return ok(try r);` (void T: `try r;
     // return ok();`), so the wrap is the one `try` lowers.
-    bool wrap_return(Stmt& st) {
+    bool Checker::wrap_return(Stmt& st) {
         if (!st.expr || result.form != Type::Result ||
             (st.expr->kind == Expr::Call && (st.expr->text == "ok" || st.expr->text == "err"))) {
             return false;
@@ -11167,13 +10832,8 @@ class Checker : private FunctionContext {
         st.statements.push_back(std::move(last));
         return true;
     }
-    // R4c c7 (spec 11 Operators): MethodCall nodes made from an operator on a user type, each
-    // with the std::ops conformance method the operand types chose.
-    std::unordered_map<const Expr*, Function*> operator_methods;
-    // L-6 (D1045): the `Flags<E>` instance a `.a | ..` left variant literal is checked as.
-    std::unordered_map<const Expr*, Type> flag_receivers;
-    void site_expression(E& e, const Type& type, const Function* callee = nullptr,
-                         size_t argument = 0) {
+    void Checker::site_expression(E& e, const Type& type, const Function* callee,
+                         size_t argument) {
         struct Restore {
             ConversionSite& site;
             ConversionSite outer;
@@ -11192,7 +10852,7 @@ class Checker : private FunctionContext {
         cast_site = {e.get(), &e, callee, returned};
         expression(e, type);
     }
-    void check_move(Expr& move) {
+    void Checker::check_move(Expr& move) {
         const auto& value = *move.args[0];
         if (!value.type.copyable() && !value.is_place) {
             s.fail("E0106", "move requires an existing noncopyable place", move.span);
@@ -11204,7 +10864,7 @@ class Checker : private FunctionContext {
     }
     // L-DX.2: only the value delivered to the caller moves. Check first, so a call named
     // ok or err stays a call and a copyable projection of an owner stays a copy.
-    void move_return_value(E& e) {
+    void Checker::move_return_value(E& e) {
         visit_return_move_targets(e, [&](E& leaf) {
             if (!leaf->is_place || leaf->type.copyable() || !return_move_place(*leaf)) {
                 return;
@@ -11220,7 +10880,7 @@ class Checker : private FunctionContext {
     }
     // R9 step 3 (docs/history.md#async 2.1): what an `async fn` may declare before the
     // transform handles it; its body checks like a sync body with `result` = the declared one.
-    void async_signature(const Function& f) {
+    void Checker::async_signature(const Function& f) {
         if (f.result.contains_borrow()) {
             s.fail("E0901",
                    "an `async fn` returning a borrow is not implemented yet; return an owned value",
@@ -11230,7 +10890,7 @@ class Checker : private FunctionContext {
     }
     // L10.6b: resolve an Operation type (`async fn` frame, generic instance, or
     // `std::task::Operation` impl) into its Output type, poll link_name, and optional InstanceCall.
-    void resolve_operation(const Type& op, Span expr_span, Span err_span, const char* construct,
+    void Checker::resolve_operation(const Type& op, Span expr_span, Span err_span, const char* construct,
                            Type& out_type, InternedString& out_link,
                            std::shared_ptr<const InstanceCall>& out_call) {
         if (op.form == Type::Named) {
@@ -11357,7 +11017,7 @@ class Checker : private FunctionContext {
                    display(op),
                err_span);
     }
-    E make_async_let_condition(Type out_type, InternedString out_link,
+    E Checker::make_async_let_condition(Type out_type, InternedString out_link,
                                std::shared_ptr<const InstanceCall> out_call, Span span) {
         auto cond = make_expr();
         cond->kind = Expr::Call;
@@ -11413,7 +11073,7 @@ class Checker : private FunctionContext {
     // `await op`: only in an `async fn` (E0920); `op` is an `async fn` call's operation or a
     // value whose type implements std::task::Operation (E0921); the result is the operation's
     // (`R fails E` stays a result: `try await`).
-    void await_expression(E& e) {
+    void Checker::await_expression(E& e) {
         if (!current_function || !current_function->async_function) {
             s.fail("E0920",
                    "`await` is allowed only in an `async fn`; a sync caller runs the operation "
@@ -11442,7 +11102,7 @@ class Checker : private FunctionContext {
             e->args[0] = std::move(move);
         }
     }
-    bool user_operand(const Type& t) const {
+    bool Checker::user_operand(const Type& t) const {
         // D780: the StringView lang item keeps its built-in text operators (`+` fold, slicing).
         // A scalar name is reserved (E0101), so it skips the two program-wide map lookups (P2 a2:
         // every `i32 + i32` paid them, a cache-missing walk that grows with the program).
@@ -11456,7 +11116,7 @@ class Checker : private FunctionContext {
     // Search visible statement methods even when a private implementation was
     // rejected before registration, so the call retains its E0111 diagnostic.
     // Compare the resolved interface, including aliases and re-exports.
-    std::vector<Function*> statement_operator_methods(const Type& left, const Interface* interface,
+    std::vector<Function*> Checker::statement_operator_methods(const Type& left, const Interface* interface,
                                                       std::string_view method, const E& operand,
                                                       Span span) {
         if (!interface) {
@@ -11515,10 +11175,8 @@ class Checker : private FunctionContext {
         }
         return found;
     }
-    // L-6: element enums already given their one Flags<E> E0102.
-    std::unordered_set<const Enumeration*> flag_enums_reported;
     // L-6 (D1045): the element enum `E` of an expected `std::flags::Flags<E>`, else null.
-    const Type* flags_element(const Type& type) const {
+    const Type* Checker::flags_element(const Type& type) const {
         if (type.form != Type::Named) {
             return nullptr;
         }
@@ -11536,7 +11194,7 @@ class Checker : private FunctionContext {
     // L-6 (D1045, D1046): where a `Flags<E>` is expected, the variant literal `.v` / `E.v` of
     // a fieldless enum `E` is the one-bit set `{ bits: 1 << index }` (index = declaration
     // order, at most 32 variants). The node becomes that initializer; false = not a flags use.
-    bool flag_literal(E& e, const Type& expected) {
+    bool Checker::flag_literal(E& e, const Type& expected) {
         const Type* element = flags_element(expected);
         if (!element) {
             return false;
@@ -11589,8 +11247,8 @@ class Checker : private FunctionContext {
         expression(e, expected);
         return true;
     }
-    static std::optional<std::pair<LangItem, std::string_view>>
-    operator_interface_method(std::string_view op, bool is_unary, bool allow_comparison) {
+    std::optional<std::pair<LangItem, std::string_view>>
+    Checker::operator_interface_method(std::string_view op, bool is_unary, bool allow_comparison) {
         if (is_unary) {
             if (op == "-") {
                 return std::pair<LangItem, std::string_view>{LangItem::Neg, "neg"};
@@ -11626,7 +11284,7 @@ class Checker : private FunctionContext {
         }
         return std::nullopt;
     }
-    bool operator_call(E& e, ExpectedType expected) {
+    bool Checker::operator_call(E& e, ExpectedType expected) {
         const bool is_unary = e->kind == Expr::Unary;
         // L-6 (D1045): `.a | .b` (or `E.a | E.b`) where a `Flags<E>` is expected: the left
         // variant literal is a one-bit set, so the operator is the set's (no hint: `.a` alone
@@ -11822,12 +11480,7 @@ class Checker : private FunctionContext {
         expression_value(e, expected);
         return true;
     }
-    // c7 slice 4 (D736, spec 11 Operators): `a[i]` on a user type (or a type parameter bounded
-    // by ops::Index) is the place `*a.index(i)`, a shared borrow of `a`. A mutable use
-    // (assignment, compound assignment, `&mut`, a `&mut self` receiver) switches the node to
-    // `*a.index_mut(i)` through `mutable_index`. The value is the IndexMut function or null.
-    std::unordered_map<const Expr*, Function*> index_places;
-    Function* index_method(const Type& base, LangItem role, std::string_view method,
+    Function* Checker::index_method(const Type& base, LangItem role, std::string_view method,
                            const E& index) {
         const Interface* interface = program.lang_interface(role);
         if (!interface) {
@@ -11897,7 +11550,7 @@ class Checker : private FunctionContext {
         }
         return chosen;
     }
-    bool index_operator(E& e, const std::optional<Type>& expected) {
+    bool Checker::index_operator(E& e, const std::optional<Type>& expected) {
         auto base = hint(e->args[0]);
         if (!base && e->args[0]->kind != Expr::ArrayLiteral &&
             e->args[0]->kind != Expr::ArrayRepeat && e->args[0]->kind != Expr::Null) {
@@ -11975,7 +11628,7 @@ class Checker : private FunctionContext {
     // A mutable use of `place` (assignment target, `&mut`, `&mut self` receiver): switch the
     // `*a.index(i)` it projects from (field / built-in element of it) to `*a.index_mut(i)`.
     // False when there is none or the base is not mutable (the caller reports E0104).
-    bool mutable_index(Expr& place) {
+    bool Checker::mutable_index(Expr& place) {
         if ((place.kind == Expr::Member || place.kind == Expr::Index) && !place.args.empty() &&
             place.args[0] && !place.args[0]->type.reference()) {
             if (!mutable_index(*place.args[0])) {
@@ -12055,10 +11708,8 @@ class Checker : private FunctionContext {
         links_.RefreshDerefNotes(&call);
         return true;
     }
-
-    static constexpr size_t max_deref_steps = 8;
-    Function* lookup_deref_fn(const Type& base, LangItem role, std::string_view method, Span span,
-                              bool fail_ambiguous = true) {
+    Function* Checker::lookup_deref_fn(const Type& base, LangItem role, std::string_view method, Span span,
+                              bool fail_ambiguous) {
         const Interface* interface = program.lang_interface(role);
         if (!interface) {
             return nullptr;
@@ -12089,7 +11740,7 @@ class Checker : private FunctionContext {
         return candidates.empty() ? nullptr : candidates[0];
     }
 
-    bool try_raw_pointer_deref_step(E& expr, Span span, const std::string& context) {
+    bool Checker::try_raw_pointer_deref_step(E& expr, Span span, const std::string& context) {
         while (expr->type.reference() && expr->type.element && expr->type.element->pointer()) {
             dereference_one(expr);
         }
@@ -12126,7 +11777,7 @@ class Checker : private FunctionContext {
         return true;
     }
 
-    bool try_deref_step(E& receiver_expr, Span span) {
+    bool Checker::try_deref_step(E& receiver_expr, Span span) {
         Type base = receiver_expr->type;
         while (base.reference() || base.form == Type::Owner) {
             base = *base.element;
@@ -12182,7 +11833,7 @@ class Checker : private FunctionContext {
 
     // Whether `place` projects from a `*a.index_mut(i)` (c7 slice 4): the write evaluates its
     // right side first (Stmt::value_first).
-    static bool through_index_mut(const Expr* place) {
+    bool Checker::through_index_mut(const Expr* place) {
         while (place && !place->args.empty()) {
             if (place->kind == Expr::Dereference && place->args[0]->kind == Expr::Call &&
                 place->args[0]->operands_first) {
@@ -12200,7 +11851,7 @@ class Checker : private FunctionContext {
     // (`memory::replace<T>(..): T`) checks against the whole expected optional: `T` may be the
     // optional itself (`replace(&mut s.item, null)` on a `Token?` field), so peeling `T?` to `T`
     // first would bind `T` to the payload and clash with the arguments.
-    bool returns_bare_parameter(const E& e) {
+    bool Checker::returns_bare_parameter(const E& e) {
         if (e->kind != Expr::Call || e->type_args || e->text.empty() || scopes.HasLocalRoot(e->text)) {
             return false;
         }
@@ -12235,7 +11886,7 @@ class Checker : private FunctionContext {
         }
         return false;
     }
-    std::optional<Type> deref_step_hint(Type cur, Span span) {
+    std::optional<Type> Checker::deref_step_hint(Type cur, Span span) {
         while (cur.reference() || cur.form == Type::Owner) {
             if (!cur.element) {
                 return {};
@@ -12252,7 +11903,7 @@ class Checker : private FunctionContext {
         }
         return *res->element;
     }
-    std::optional<Type> method_call_hint(Type cur, const std::string& method,
+    std::optional<Type> Checker::method_call_hint(Type cur, const std::string& method,
                                          const TypeArguments* type_args, Span span) {
         for (size_t step = 0;; ++step) {
             if (cur.pointer() && pointer_method_info(method)) {
@@ -12303,7 +11954,7 @@ class Checker : private FunctionContext {
         }
         return {};
     }
-    std::optional<Type> member_field_hint(Type cur, const std::string& name, Span span) {
+    std::optional<Type> Checker::member_field_hint(Type cur, const std::string& name, Span span) {
         for (size_t step = 0;; ++step) {
             while (cur.reference() || cur.form == Type::Owner) {
                 cur = *cur.element;
@@ -12327,7 +11978,7 @@ class Checker : private FunctionContext {
         }
         return {};
     }
-    std::optional<Type> hint(const E& e) {
+    std::optional<Type> Checker::hint(const E& e) {
         const size_t idx = infer_hint ? 1 : 0;
         if (const auto hit = hint_cache[idx].find(e.get()); hit != hint_cache[idx].end()) {
             return hit->second;
@@ -12336,7 +11987,7 @@ class Checker : private FunctionContext {
         hint_cache[idx].insert_or_assign(e.get(), out);
         return out;
     }
-    std::optional<Type> hint_uncached(const E& e) {
+    std::optional<Type> Checker::hint_uncached(const E& e) {
         const DeprecatedSuppressGuard dep_guard(true);
         validate_qualification(e);
         if (e->kind == Expr::Try) {
@@ -12711,7 +12362,7 @@ class Checker : private FunctionContext {
     // The same choice as operator_call (left type's conformances, right operand picks among
     // several), without its diagnostics: no / several fits -> no hint. A scalar left with a
     // user right (`k * v`) takes the statement method's result.
-    std::optional<Type> operator_hint(std::string_view op, std::optional<Type> left,
+    std::optional<Type> Checker::operator_hint(std::string_view op, std::optional<Type> left,
                                       std::optional<Type> right, const E* rhs) {
         const auto strip = [](std::optional<Type>& t) {
             while (t && t->reference()) {
@@ -12759,7 +12410,7 @@ class Checker : private FunctionContext {
         }
         return candidates.size() == 1 ? std::optional<Type>{candidates[0]->result} : std::nullopt;
     }
-    Wide fold(const std::string& op, Wide a, Wide b, Type t, Span span) {
+    Wide Checker::fold(const std::string& op, Wide a, Wide b, Type t, Span span) {
         Wide v = 0, low = minimum(t), high = maximum(t);
         auto invalid = [&] {
             s.fail("E0501", "invalid constant arithmetic: '" + op + "' for " + t.name, span);
@@ -12835,14 +12486,14 @@ class Checker : private FunctionContext {
         }
         return v;
     }
-    static bool text_operand(const Expr& e) {
+    bool Checker::text_operand(const Expr& e) {
         return (e.kind == Expr::Integer && e.literal == Expr::Literal::Text) ||
                (e.kind == Expr::Binary && e.interpolation);
     }
     // D601 / D607 (history.md#string-format Typing): `+` on text and `$"..."` fold to one static
     // literal when every operand is constant text. Runtime text has no allocation-free value:
     // `+` refuses it for good (D601); interpolation waits for R5 handlers (D600, D562).
-    void concatenate_text(E& e) {
+    void Checker::concatenate_text(E& e) {
         const Type view = StringViewType(program, s, e->span);
         if (e->interpolation && !e->link_name.empty()) {
             s.fail("E0901",
@@ -12892,7 +12543,7 @@ class Checker : private FunctionContext {
     }
     // A syntactic copy of a receiver path (`buf`, `self.buf`, `*p`), else nullptr: the handler
     // lowering names the receiver once per step, so only side-effect-free paths qualify.
-    E receiver_path(const Expr& e) const {
+    E Checker::receiver_path(const Expr& e) const {
         if (e.kind != Expr::Name && e.kind != Expr::Member && e.kind != Expr::Dereference) {
             return nullptr;
         }
@@ -12911,14 +12562,14 @@ class Checker : private FunctionContext {
         }
         return copy;
     }
-    E handler_number(uint64_t value, Span span) const {
+    E Checker::handler_number(uint64_t value, Span span) const {
         auto e = make_expr();
         e->kind = Expr::Integer;
         e->text = std::to_string(value);
         e->span = span;
         return e;
     }
-    E handler_cast(E value, const char* type) const {
+    E Checker::handler_cast(E value, const char* type) const {
         auto cast = make_expr();
         cast->kind = Expr::Cast;
         cast->span = value->span;
@@ -12926,16 +12577,7 @@ class Checker : private FunctionContext {
         cast->args.push_back(std::move(value));
         return cast;
     }
-    // `,alignment:format` of one hole (D605 / D611 / D614): alignment = a signed integer
-    // literal, format = one of `D X x B` (integers) or `F` (floats, D1116) + optional digits
-    // (<= the .NET cap).
-    struct HoleFormat {
-        int64_t align = 0;
-        char spec = 0;
-        uint64_t digits = 0;
-        bool has_digits = false;
-    };
-    HoleFormat hole_format(const Expr& join) {
+    Checker::HoleFormat Checker::hole_format(const Expr& join) {
         HoleFormat out;
         if (join.link_name.empty()) {
             return out;
@@ -13005,13 +12647,13 @@ class Checker : private FunctionContext {
     // the receiver borrow (operands_first): every hole runs once even after an overflow. SA.6 slice
     // 2 (D-C295): std's `fmt::Handler` marker interface; null while std::fmt is not loaded (then no
     // type is a handler).
-    const Interface* handler_marker() const {
+    const Interface* Checker::handler_marker() const {
         return program.lang_interface(LangItem::Handler);
     }
-    const Interface* describe_interface() const {
+    const Interface* Checker::describe_interface() const {
         return program.lang_interface(LangItem::Describe);
     }
-    bool interpolation_handler(E& e) {
+    bool Checker::interpolation_handler(E& e) {
         // `buf.try_write(..)` / `s.write(..)` on a local parses as a dotted Call (args = the
         // arguments); `self.buf.try_write(..)` / `(*p).write(..)` as a MethodCall (args[0] =
         // receiver); `String.format(..)` as a qualified Call on `std::string::String`.
@@ -13360,9 +13002,9 @@ class Checker : private FunctionContext {
     }
     // Only name the operand type once expression checking has resolved it. A missing
     // enclosing failure contract is diagnosed before inspecting the operand.
-    [[noreturn]] void reject_try(diagnostic_rules::Rule rule, const Expr& attempt,
+    void Checker::reject_try(diagnostic_rules::Rule rule, const Expr& attempt,
                                  std::string message, std::string note,
-                                 const Expr* operand = nullptr) {
+                                 const Expr* operand) {
         auto diagnostic = diagnostic_rules::error(s, rule, attempt.span, std::move(message),
                                                   attempt.kind == Expr::New   ? "try-new"
                                                   : attempt.text == "$return" ? "return"
@@ -13390,11 +13032,11 @@ class Checker : private FunctionContext {
         s.fail(std::move(diagnostic));
     }
     // Every value borrow analysis and lowering track spends its result positions here.
-    void expression(E& e, ExpectedType expected = {}, ExpectedType callback_result = {}) {
+    void Checker::expression(E& e, ExpectedType expected, ExpectedType callback_result) {
         expression_value(e, expected, callback_result);
         ChargeValueResults(program, s, e->type, e->span);
     }
-    void expression_value(E& e, ExpectedType expected, ExpectedType callback_result = {}) {
+    void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callback_result) {
         if (e->prechecked) {
             allow_unsized = false;
             allow_index_widening = false;
@@ -15410,16 +15052,9 @@ class Checker : private FunctionContext {
             allow_index_widening = false;
         }
     }
-    // R6a.4e (D850): the statement `[try] io::println($"..");` (any `@runtime::print` fn;
-    // `discard`, `return` and a statement `match` scrutinee) becomes `{ var $printN =
-    // $print_homeU.Printer.to(kind); [try] $printN.try_write($".."); }`: a hidden handler local
-    // (the callee module's `fmt::Handler` type, SA.6 slice 2) takes the text through the handler
-    // protocol (stack buffer, no heap). `$print_homeU` is a hidden alias of the callee's module,
-    // so a bare `import std::io::println;` works too.
-    size_t print_handlers = 0;
     // SA.6 slice 2 (D-C295): the stream kind fn `leaf` of `home` declares by
     // `@runtime::print("kind")` (the choice's index), none when it carries no such annotation.
-    static std::optional<uint64_t> print_stream(const Module& home, const std::string& leaf) {
+    std::optional<uint64_t> Checker::print_stream(const Module& home, const std::string& leaf) {
         const auto* entry = annotations::Find("runtime", "print");
         for (const auto& f : home.functions) {
             if (f.name != leaf) {
@@ -15439,7 +15074,7 @@ class Checker : private FunctionContext {
     }
     // SA.6 slice 2 (D-C295): the one type of `home` conforming to `fmt::Handler` (its leaf
     // name), empty when there is none or more than one.
-    std::string print_handler_type(const Module& home) const {
+    std::string Checker::print_handler_type(const Module& home) const {
         const auto* marker = handler_marker();
         std::string found;
         size_t count = 0;
@@ -15454,7 +15089,7 @@ class Checker : private FunctionContext {
         }
         return count == 1 ? found : std::string{};
     }
-    bool print_statement(Stmt& st) {
+    bool Checker::print_statement(Stmt& st) {
         if ((st.kind != Stmt::Expression && st.kind != Stmt::Discard && st.kind != Stmt::Return &&
              st.kind != Stmt::Match) ||
             !st.expr) {
@@ -15536,7 +15171,7 @@ class Checker : private FunctionContext {
     }
     // L1 slice 2: whether a struct type (an instance answers by its template) declares method
     // `name`, without the lookup's diagnostics.
-    bool has_method(Type type, const std::string& name) {
+    bool Checker::has_method(Type type, const std::string& name) {
         while (type.reference() || type.form == Type::Owner) {
             type = *type.element;
         }
@@ -15560,7 +15195,7 @@ class Checker : private FunctionContext {
         const auto* methods = structure->second->interface_methods.get();
         return methods && methods->contains(name);
     }
-    E method_call(E receiver, const std::string& method, Span span) const {
+    E Checker::method_call(E receiver, const std::string& method, Span span) const {
         auto call = make_expr();
         call->span = span;
         if (receiver->kind == Expr::Name) {
@@ -15583,7 +15218,7 @@ class Checker : private FunctionContext {
     // L1 slice 5 (D631, D-C268): `for (x in r)` over a std::ops::Range / RangeInclusive value
     // counts a copy: `{ var $sN = r; for (; $sN.start < $sN.end; $sN.start += 1) { let x =
     // $sN.start; body } }` (`<=` for RangeInclusive), the same counting loop as `a..b`.
-    void range_value_form(Stmt& st, size_t at, bool inclusive, bool borrowed) {
+    void Checker::range_value_form(Stmt& st, size_t at, bool inclusive, bool borrowed) {
         auto& view = *st.statements[at];
         const Span head = view.span;
         const std::string counter = view.name;
@@ -15663,7 +15298,7 @@ class Checker : private FunctionContext {
             st.statements.insert(st.statements.end() - 1, std::move(flag));
         }
     }
-    static void promote_loop_element_borrow_mut(Stmt& st) {
+    void Checker::promote_loop_element_borrow_mut(Stmt& st) {
         if (st.statements.empty() || !st.statements.back() || !st.statements.back()->body) {
             return;
         }
@@ -15679,7 +15314,7 @@ class Checker : private FunctionContext {
             }
         }
     }
-    void for_in_form(Stmt& st, size_t at, const std::optional<Type>& told) {
+    void Checker::for_in_form(Stmt& st, size_t at, const std::optional<Type>& told) {
         st.for_in = false;
         if (!told) {
             return;
@@ -15868,8 +15503,8 @@ class Checker : private FunctionContext {
         body.statements.clear();
         body.statements.push_back(std::move(step));
     }
-    [[noreturn]] void reject_ignored_result(const Stmt& st,
-                                            std::optional<size_t> try_group_end = {}) {
+    void Checker::reject_ignored_result(const Stmt& st,
+                                            std::optional<size_t> try_group_end) {
         const bool match = st.kind == Stmt::Match;
         const auto span = st.span;
         auto diagnostic = diagnostic_rules::error(
@@ -15918,7 +15553,7 @@ class Checker : private FunctionContext {
         }
         s.fail(std::move(diagnostic));
     }
-    bool statement(Stmt& st, bool own_scope = true) {
+    bool Checker::statement(Stmt& st, bool own_scope) {
         if (print_statement(st)) {
             return statement(st, own_scope);
         }
@@ -17062,7 +16697,7 @@ class Checker : private FunctionContext {
     }
 
     // `base.field` once `base` is checked (the Member case; CI.3 a fn-pointer field callee).
-    void member_of_checked_base(E& e) {
+    void Checker::member_of_checked_base(E& e) {
         const Field* f = nullptr;
         size_t index = 0;
         for (size_t deref_steps = 0;; ++deref_steps) {
@@ -17147,7 +16782,7 @@ class Checker : private FunctionContext {
     // calls around it have too few arguments. In a probe analysis the arguments of a call with
     // the wrong argument count are still checked (their errors dropped), so a nested call is
     // indexed before the count error ends the declaration.
-    void probe_arguments(E& e, bool instance) {
+    void Checker::probe_arguments(E& e, bool instance) {
         const DeprecatedSuppressGuard dep_guard(true);
         if (!program.resolutions || !program.resolutions->probing || program.units.empty() ||
             program.units.front().get() != &unit) {
@@ -17163,19 +16798,17 @@ class Checker : private FunctionContext {
             }
         }
     }
-
-  public:
-    Checker(Program& program, Unit& unit, SemanticOptions options, const PassReport* report)
+    Checker::Checker(Program& program, Unit& unit, SemanticOptions options, const PassReport* report)
         : Checker(program, unit, options, *unit.source, nullptr) {
         if (auto* work = report ? report->m_Work.ForUnit(unit.shipped_std) : nullptr) {
             bodies_checked_ = &work->bodies_checked;
         }
     }
-    Checker(Program& program, Unit& unit, SemanticOptions options, Source& source_override,
+    Checker::Checker(Program& program, Unit& unit, SemanticOptions options, Source& source_override,
             uint64_t* bodies_checked)
         : options_(options), bodies_checked_(bodies_checked), s(source_override),
           module(unit.module), unit(unit), program(program) {}
-    void init_worker_from(Checker& parent) {
+    void Checker::init_worker_from(Checker& parent) {
         functions = parent.functions;
         scopes.ModuleScope() = parent.scopes.ModuleScope();
         cached_reexport_homes_ = parent.reexport_homes();
@@ -17183,12 +16816,12 @@ class Checker : private FunctionContext {
         user_annotations_checked = parent.user_annotations_checked;
         symbols_.InitializeWorkerFrom(parent.symbols_);
     }
-    bool focused_cursor() const noexcept {
+    bool Checker::focused_cursor() const noexcept {
         auto* index = program.resolutions;
         return index && index->probing && index->probe_focus && !program.units.empty() &&
                &unit == program.units[0].get();
     }
-    const Function* canonical_current_fn(const Function* f) const noexcept {
+    const Function* Checker::canonical_current_fn(const Function* f) const noexcept {
         return (active_body_ctx && active_body_ctx->canonical_fn) ? active_body_ctx->canonical_fn
                                                                   : f;
     }
@@ -17196,7 +16829,7 @@ class Checker : private FunctionContext {
     // declared anywhere in a module or in its imports. Forward const-to-const references stay
     // unsupported. Loop 1 (register_functions) runs first, apart, so the types dump can show its
     // diagnostics (P3.4b s8 L4).
-    void register_functions() {
+    void Checker::register_functions() {
         for (auto& f : module.functions) {
             // A parser placeholder (D227) registers poisoned: calls to it abort silently.
             if (!f.destructor_target.empty() || (f.poisoned && !f.placeholder)) {
@@ -17221,7 +16854,7 @@ class Checker : private FunctionContext {
             }
         }
     }
-    void constants() {
+    void Checker::constants() {
         // L-7 slice 6: which constants call a const fn or read one that does (`[K.f]`, K a
         // call constant), in any declaration order; they all wait for the body pass.
         for (bool grew = true; grew;) {
@@ -17257,7 +16890,7 @@ class Checker : private FunctionContext {
             check_constant(c);
         }
     }
-    void check_constant(Constant& c) {
+    void Checker::check_constant(Constant& c) {
         clear_hint_cache();
         if (!c.placeholder && (c.poisoned || recover(s, [&] { constant(c); }))) {
             clear_hint_cache();
@@ -17271,11 +16904,7 @@ class Checker : private FunctionContext {
             scopes.Current()[c.name] = {c.type, -1, false, {}, {}, c.link_name, true};
         }
     }
-    // L-7 slice 3: const items calling a `const fn` (or naming such an item), checked in the
-    // body pass after this unit's const fn bodies.
-    std::vector<Constant*> call_constants;
-    std::unordered_set<std::string> call_names;
-    bool holds_const_call(const Expr& e) {
+    bool Checker::holds_const_call(const Expr& e) {
         if (e.kind == Expr::MethodCall && e.text == "raw") {
             return true;
         }
@@ -17310,13 +16939,13 @@ class Checker : private FunctionContext {
         return std::any_of(e.args.begin(), e.args.end(),
                            [&](const E& arg) { return arg && holds_const_call(*arg); });
     }
-    const Function* const_callee(const Expr& call, bool any) const {
+    const Function* Checker::const_callee(const Expr& call, bool any) const {
         return const_callee_of(program, call, any);
     }
     // Runs a checked constant expression that did not fold through `const fn` calls; an
     // evaluation failure is E0835 naming `what` (the constant context).
     // `always`: a call constant reading another one's parts (`K.f + 1`) runs with no call.
-    void run_const_calls(E& e, const std::string& what, bool always = false) {
+    void Checker::run_const_calls(E& e, const std::string& what, bool always) {
         if (e->constant || e->floating_constant || (!always && !calls_const_fn(*e))) {
             return;
         }
@@ -17334,17 +16963,17 @@ class Checker : private FunctionContext {
             e->floating_constant = const_eval::float_value(*outcome.value); // L-7 slice 4
         }
     }
-    const_eval::Generics const_generics() {
+    const_eval::Generics Checker::const_generics() {
         return ConstGenericsOf(program, layout_types, module.name);
     }
-    bool calls_const_fn(const Expr& e) const {
+    bool Checker::calls_const_fn(const Expr& e) const {
         return const_callee(e, true) ||
                std::any_of(e.args.begin(), e.args.end(),
                            [&](const E& arg) { return arg && calls_const_fn(*arg); });
     }
     // L-7 slice 3: a const fn's checked body within the v1 subset may run at compile time
     // (const_ready); anything else is E0901 naming the construct.
-    void const_fn_subset(Function& f) {
+    void Checker::const_fn_subset(Function& f) {
         // L-7 slice 6: a generic const fn runs per call with its type arguments; values of a
         // type parameter are not runnable (the Subset refuses them), layout queries are.
         if (const auto refused = const_eval::refused_construct(
@@ -17357,7 +16986,7 @@ class Checker : private FunctionContext {
         f.const_ready = true;
     }
     // Source names a tree calls / reads (unchecked: by spelling, shadowing over-approximates).
-    static void spelled(const Expr& e, std::vector<std::string>& calls,
+    void Checker::spelled(const Expr& e, std::vector<std::string>& calls,
                         std::vector<std::string>& names) {
         // A dotted name (`K.f`) depends on its first segment.
         (e.kind == Expr::Call ? calls : names)
@@ -17368,7 +16997,7 @@ class Checker : private FunctionContext {
             }
         }
     }
-    static void spelled(const Stmt& st, std::vector<std::string>& calls,
+    void Checker::spelled(const Stmt& st, std::vector<std::string>& calls,
                         std::vector<std::string>& names) {
         for (const E* e : {&st.expr, &st.condition, &st.place}) {
             if (*e) {
@@ -17388,7 +17017,7 @@ class Checker : private FunctionContext {
     // (`const S = sq(3); const fn g(x) { return x + S; }`), so bodies and call constants go in
     // dependency order: a body after the call constants it names, a constant after every
     // const fn its calls reach. What a cycle leaves keeps the old order (fns, then items).
-    std::vector<std::pair<Function*, Constant*>> const_order(const std::vector<Function*>& fns) {
+    std::vector<std::pair<Function*, Constant*>> Checker::const_order(const std::vector<Function*>& fns) {
         struct Uses {
             std::vector<std::string> calls, names;
         };
@@ -17461,15 +17090,9 @@ class Checker : private FunctionContext {
         }
         return out;
     }
-    // D671: const items whose initializer holds memory::size_of / align_of / offset_of, checked
-    // once struct fields and instances resolve (array lengths and signatures cannot name them).
-    std::vector<Constant*> late_constants;
-    // A const naming a late const is late too, kept in module order (forward const-to-const
-    // references stay unsupported), so a chain folds in dependency order.
-    std::unordered_set<std::string> late_names;
     // D690: a late const of an imported module (`d::SZ`, an item import) makes this one late
     // too; imports check first (constants() and layout_constants() run deps first).
-    bool names_imported_late_constant(const Expr& e) {
+    bool Checker::names_imported_late_constant(const Expr& e) {
         const auto selected = FindModuleMember(program, unit, e.text);
         if (!selected || selected->first == &module || !selected->first->constant_index) {
             return false;
@@ -17477,7 +17100,7 @@ class Checker : private FunctionContext {
         const Constant* found = FindConstant(*selected->first, selected->second);
         return found && found->late;
     }
-    bool holds_layout_query(const Expr& e) {
+    bool Checker::holds_layout_query(const Expr& e) {
         if (LayoutQueryName(program, unit, e) || meta_builtin_name(e.text) == "has_hidden" ||
             (e.kind == Expr::Name &&
              (late_names.contains(e.text) || names_imported_late_constant(e)))) {
@@ -17488,13 +17111,13 @@ class Checker : private FunctionContext {
     }
     // HX1.5 (L621): every constant fits the representation at the declaration (E0501), used
     // or not (an unused `big = 300` on u8 passed before; uses check the same literal).
-    void c_enum_ranges(const Structure& d) {
+    void Checker::c_enum_ranges(const Structure& d) {
         for (const auto& member : d.c_enum_members) {
             auto literal = c_enum_literal(member, member.span);
             expression(literal, d.fields[0].type);
         }
     }
-    static E clone_parsed_expr(const Expr& src) {
+    E Checker::clone_parsed_expr(const Expr& src) {
         auto copy = crux::make_expr();
         copy->kind = src.kind;
         copy->span = src.span;
@@ -17510,7 +17133,7 @@ class Checker : private FunctionContext {
         }
         return copy;
     }
-    void backed_enum_ranges(Enumeration& en) {
+    void Checker::backed_enum_ranges(Enumeration& en) {
         const Type& repr = *en.repr_type;
         const Wide lo = minimum(repr), hi = maximum(repr);
         Wide next = 0;
@@ -17572,7 +17195,7 @@ class Checker : private FunctionContext {
             }
         }
     }
-    void layout_constants() {
+    void Checker::layout_constants() {
         // PF1.c: dependency order, so a late const may name one declared below it (a field
         // default naming a module const); a cycle or an unknown name falls back to module
         // order, which reports it.
@@ -17601,7 +17224,7 @@ class Checker : private FunctionContext {
         }
         late_constants.clear();
     }
-    static bool names_pending(const Expr& e, const std::unordered_set<std::string>& pending,
+    bool Checker::names_pending(const Expr& e, const std::unordered_set<std::string>& pending,
                               const std::string& self) {
         if (e.kind == Expr::Name && e.text != self && pending.contains(e.text)) {
             return true;
@@ -17612,7 +17235,7 @@ class Checker : private FunctionContext {
     // H4.3 (spec 12 rule 8, history.md#memory-model F): T must be Share and the initializer
     // constant (E0862). Fills what lowering emits: the byte image (empty = all zero: .bss), size,
     // alignment (`@layout::align` raises it) and placement (an InteriorMut inside = writable).
-    void static_value(GlobalDeclaration& g) {
+    void Checker::static_value(GlobalDeclaration& g) {
         const DeprecatedSuppressGuard dep_guard(FindDeprecation(g.annotations).has_value());
         // R8.5: a `thread_local static` is never shared (each thread has its own copy), but no
         // thread-exit destructor runs, so its type has no cleanup.
@@ -17652,8 +17275,8 @@ class Checker : private FunctionContext {
     }
     // Returns the static aggregate form if `init` is an array / literal / optional / enum
     // constructor (every sub-value folded into `g.image` at `offset`), else false.
-    bool static_aggregate(E& init, const Type& type, uint64_t offset, GlobalDeclaration& g,
-                          bool check_privacy = true) {
+    bool Checker::static_aggregate(E& init, const Type& type, uint64_t offset, GlobalDeclaration& g,
+                          bool check_privacy) {
         lowering::IrTypes types;
         std::set<std::string> open;
         if ((init->kind == Expr::ArrayLiteral || init->kind == Expr::ArrayRepeat) &&
@@ -17801,7 +17424,7 @@ class Checker : private FunctionContext {
     }
     // RF1.a (spec section 9): field `index` of `structure` has a default -> a Name expression
     // reading its hidden constant (checked in the struct's own module), else nullptr.
-    E field_default(const Structure& structure, size_t index, Span span) {
+    E Checker::field_default(const Structure& structure, size_t index, Span span) {
         const Structure& own = structure.instance_of ? *structure.instance_of : structure;
         if (index >= own.fields.size() || !own.fields[index].has_default) {
             return nullptr;
@@ -17841,7 +17464,7 @@ class Checker : private FunctionContext {
     }
     // RF1.c (D1029): a use of a static view constant becomes its literal (a static-text loan in
     // the borrow checker, the shared text global in lowering).
-    static void view_constant_use(Expr& e, const Constant& c) {
+    void Checker::view_constant_use(Expr& e, const Constant& c) {
         const Expr& literal = *c.expr;
         e.kind = Expr::Integer;
         e.literal = literal.literal;
@@ -17865,7 +17488,7 @@ class Checker : private FunctionContext {
     }
     // PF1.c (P-007): the first element of a checked composite constant that is not a folded
     // scalar, `none` or a nested array / struct / enum literal of them; nullptr = all constant.
-    static const Expr* non_constant_element(const Expr& e) {
+    const Expr* Checker::non_constant_element(const Expr& e) {
         if (e.constant || e.floating_constant || e.kind == Expr::Null ||
             (e.kind == Expr::Integer && e.literal == Expr::Literal::Text && e.type.string_view())) {
             return nullptr;
@@ -17892,13 +17515,13 @@ class Checker : private FunctionContext {
     // PF1.c: a use of a composite constant = a fresh copy of its checked tree at `span`. Scalar
     // leaves become bare folded literals (no symbol, no link name), so the copy refers to
     // nothing of the defining module and reads the same in any function or module.
-    E composite_use(const Expr& e, Span span) const {
+    E Checker::composite_use(const Expr& e, Span span) const {
         return clone_constant(e, span);
     }
     // L-7 slice 4b: a const fn's result value of `type` as a checked composite constant tree
     // (ArrayLiteral / Initializer over folded leaves, the PF1.c form). A part the Machine
     // cannot express (an enum, a missing field) becomes a bare Name non_constant_element names.
-    E constant_tree(const const_eval::Value& v, const Type& type, Span span) {
+    E Checker::constant_tree(const const_eval::Value& v, const Type& type, Span span) {
         auto e = make_expr();
         e->span = span;
         e->type = type;
@@ -17995,7 +17618,7 @@ class Checker : private FunctionContext {
         }
         return e;
     }
-    void static_const_value(const const_eval::Value& v, const Type& type, uint64_t offset,
+    void Checker::static_const_value(const const_eval::Value& v, const Type& type, uint64_t offset,
                             GlobalDeclaration& g, Span span) {
         lowering::IrTypes types;
         std::set<std::string> open;
@@ -18096,7 +17719,7 @@ class Checker : private FunctionContext {
     }
     // Writes the constant `init` of `type` into `g.image` at `offset`, evaluating literals,
     // composite constants, and checked `const fn` initializers uniformly via `const_eval`.
-    void static_image(E& init, const Type& type, uint64_t offset, GlobalDeclaration& g) {
+    void Checker::static_image(E& init, const Type& type, uint64_t offset, GlobalDeclaration& g) {
         if (static_aggregate(init, type, offset, g)) {
             return;
         }
@@ -18177,7 +17800,7 @@ class Checker : private FunctionContext {
                    init->span);
         }
     }
-    void constant(Constant& c) {
+    void Checker::constant(Constant& c) {
         annotations::DeprecationInfo dep_info;
         const bool self_dep =
             unit.source && annotations::ParseLeadingDeprecation(unit.source->text, c.span.start,
@@ -18299,19 +17922,19 @@ class Checker : private FunctionContext {
         symbols_.RecordConstant(c);
         scopes.Current()[c.name].link_name = c.link_name;
     }
-    const std::vector<ConstForReq>& const_for_reqs() const {
+    const std::vector<Checker::ConstForReq>& Checker::const_for_reqs() const {
         return fn_const_for_reqs;
     }
-    const std::vector<StaticAssertReq>& static_assert_reqs() const {
+    const std::vector<Checker::StaticAssertReq>& Checker::static_assert_reqs() const {
         return fn_static_assert_reqs;
     }
-    const std::vector<ConcreteGenericCall>& concrete_calls() const {
+    const std::vector<ConcreteGenericCall>& Checker::concrete_calls() const {
         return concrete_generic_calls;
     }
-    const std::vector<GenericCallEdge>& generic_edges() const {
+    const std::vector<Checker::GenericCallEdge>& Checker::generic_edges() const {
         return generic_call_edges;
     }
-    void check_void_calls() {
+    void Checker::check_void_calls() {
         value_requirements.publish();
         for (const auto& site : void_calls) {
             recover(s, [&] {
@@ -18329,7 +17952,7 @@ class Checker : private FunctionContext {
             });
         }
     }
-    void check_bench_signature(const Function& f) {
+    void Checker::check_bench_signature(const Function& f) {
         if (f.parameters.size() != 1 || f.parameters[0].type.form != Type::MutableReference ||
             !f.parameters[0].type.element || f.parameters[0].type.element->form != Type::Named) {
             s.fail("E0880", "a bench takes one parameter `(b: &mut std::test::Bencher)`", f.span);
@@ -18339,7 +17962,7 @@ class Checker : private FunctionContext {
                    f.parameters[0].span);
         }
     }
-    bool run_single_body_serial(Function& f, bool focused) {
+    bool Checker::run_single_body_serial(Function& f, bool focused) {
         if (ClosureNeedsInference(f) || checked_closures.contains(f.name)) {
             return true; // Checked at the literal, after rewriting any captures.
         }
@@ -18442,7 +18065,7 @@ class Checker : private FunctionContext {
         return checked;
     }
 
-    void run_serial_prefix(bool executable) {
+    void Checker::run_serial_prefix(bool executable) {
         if (executable) {
             recover(s, [&] {
                 auto it = functions.find("main");
@@ -18785,7 +18408,7 @@ class Checker : private FunctionContext {
         (void)reexport_homes();
     }
 
-    void run_post_bodies(bool focused) {
+    void Checker::run_post_bodies(bool focused) {
         for (auto& f : module.functions) {
             if (!f.const_fn && f.closure) {
                 (void)run_single_body_serial(f, focused);
@@ -18799,7 +18422,7 @@ class Checker : private FunctionContext {
         }
     }
 
-    void run(bool executable) {
+    void Checker::run(bool executable) {
         run_serial_prefix(executable);
         const bool focused = focused_cursor();
         for (auto& f : module.functions) {
@@ -18815,7 +18438,7 @@ class Checker : private FunctionContext {
         run_post_bodies(focused);
     }
 
-    static WorkerOutcome run_speculative_worker(Checker& parent, Function& orig,
+    WorkerOutcome Checker::run_speculative_worker(Checker& parent, Function& orig,
                                                 bool is_synthesized, BodyResult& br) {
         WorkerOutcome out;
         if (orig.const_fn || orig.closure || (is_synthesized && !orig.default_body_template)) {
@@ -18958,7 +18581,7 @@ class Checker : private FunctionContext {
         return out;
     }
 
-    void commit_worker_outcome(Function& orig, WorkerOutcome& out, BodyResult& br,
+    void Checker::commit_worker_outcome(Function& orig, WorkerOutcome& out, BodyResult& br,
                                bool commit_summary) {
         if (out.draft) {
             CommitFunctionDraft(orig, *out.draft, br.key.base_symbol, br.next_local_symbol, symbols_.SerialCursor());
@@ -19021,7 +18644,7 @@ class Checker : private FunctionContext {
             program.body_effects += out.non_replayable_effects;
         }
     }
-    static void annotation_value_text(const const_eval::Value& v, const Type& type,
+    void Checker::annotation_value_text(const const_eval::Value& v, const Type& type,
                                       const Program& program, std::ostringstream& out) {
         if (type.form == Type::Named) {
             if (type.name == "bool") {
@@ -19075,7 +18698,7 @@ class Checker : private FunctionContext {
             out << ']';
         }
     }
-    static void annotation_display_text(const const_eval::Value& v, const Type& type,
+    void Checker::annotation_display_text(const const_eval::Value& v, const Type& type,
                                         const Program& program, std::ostringstream& out) {
         if (type.form == Type::Named) {
             if (type.name == "bool") {
@@ -19154,163 +18777,7 @@ class Checker : private FunctionContext {
             out << ']';
         }
     }
-    template <typename MaskText> void check_user_annotations(const MaskText& mask_text) {
-        const auto check_list = [&](std::vector<UserAnnotation>& list, uint8_t target_bit,
-                                    std::string_view site_kind) {
-            std::unordered_set<std::string> seen;
-            for (auto& ua : list) {
-                recover(s, [&] {
-                    auto selected = FindModuleMember(program, unit, ua.path);
-                    if (!selected) {
-                        s.fail("E0801", "unknown annotation '@" + ua.path + "'", ua.path_span);
-                    }
-                    Module* target_mod = selected->first;
-                    const std::string& member = selected->second;
-                    const Unit* target_unit = FindUnitByModule(program, target_mod->name);
-                    const Structure* target_struct = nullptr;
-                    for (const auto& st : target_mod->structures) {
-                        if (st.name == member) {
-                            target_struct = &st;
-                            break;
-                        }
-                    }
-                    if (!target_struct) {
-                        bool exists = false;
-                        for (const auto& en : target_mod->enumerations) {
-                            exists = exists || en.name == member;
-                        }
-                        for (const auto& al : target_mod->aliases) {
-                            exists = exists || al.name == member;
-                        }
-                        for (const auto& c : target_mod->constants) {
-                            exists = exists || c.name == member;
-                        }
-                        s.fail("E0801",
-                               exists ? "'@" + ua.path + "' is not a `@meta::annotation` struct"
-                                      : "unknown annotation '@" + ua.path + "'",
-                               ua.path_span);
-                    }
-                    if (target_mod != &module && !target_struct->public_symbol) {
-                        s.fail("E0111",
-                               "annotation struct '" + target_struct->name +
-                                   "' is private to module " + target_mod->name,
-                               ua.path_span);
-                    }
-                    if (target_struct->poisoned) {
-                        throw Poisoned{};
-                    }
-                    if (target_struct->meta_annotation_targets == 0) {
-                        s.fail("E0801",
-                               "'" + target_struct->name +
-                                   "' is not declared with `@meta::annotation`",
-                               ua.path_span);
-                    }
-                    if ((target_struct->meta_annotation_targets & target_bit) == 0) {
-                        s.fail("E0801",
-                               "'@" + ua.path + "' attaches to " +
-                                   mask_text(target_struct->meta_annotation_targets) +
-                                   ", not this " + std::string(site_kind),
-                               ua.span);
-                    }
-                    const std::string canonical = target_mod->name + "." + target_struct->name;
-                    if (!seen.insert(canonical).second) {
-                        s.fail("E0803",
-                               "repeated annotation '@" + ua.path + "' on this " +
-                                   std::string(site_kind),
-                               ua.span);
-                    }
-                    // Record LSP references for `@m::X` so definition/hover work even if init
-                    // fails.
-                    if (target_unit && !ua.segment_spans.empty()) {
-                        if (ua.segment_spans.size() >= 2) {
-                            Span mod_span{ua.segment_spans.front().start,
-                                          ua.segment_spans[ua.segment_spans.size() - 2].end};
-                            IndexLink(program, s, mod_span, describe_module(*target_unit));
-                        }
-                        IndexLink(program, s, ua.segment_spans.back(), describe(*target_unit, *target_struct));
-                    }
-                    if (!ua.init) {
-                        return;
-                    }
-                    AstArenaPauseGuard pause;
-                    auto checked_expr = crux::make_expr(std::move(*ua.init));
-                    invalidate_hint_tree(*checked_expr);
-                    const size_t before = s.diagnostics.size();
-                    const Unwind restore(*this);
-                    const bool ok =
-                        recover(s, [&] { expression(checked_expr, target_struct->type); });
-                    for (size_t di = before; di < s.diagnostics.size(); ++di) {
-                        if (s.diagnostics[di].code != "E0111") {
-                            s.diagnostics[di].code = "E0802";
-                        }
-                    }
-                    ua.init = to_shared_expr(std::move(checked_expr));
-                    if (!ok) {
-                        return;
-                    }
-                    const auto hooks = const_generics();
-                    const auto outcome = const_eval::expression(
-                        *ua.init, [&](const Expr& call) { return const_callee(call, false); },
-                        &hooks);
-                    if (!outcome.error.empty() || !outcome.full) {
-                        s.fail("E0802",
-                               "annotation '@" + ua.path + "': " +
-                                   (outcome.error.empty() ? "value is not a compile-time constant"
-                                                          : outcome.error),
-                               outcome.at.end > outcome.at.start ? outcome.at : ua.span);
-                    }
-                    E tree = constant_tree(*outcome.full, target_struct->type, ua.span);
-                    if (const Expr* bad = non_constant_element(*tree)) {
-                        s.fail("E0802",
-                               "annotation '@" + ua.path +
-                                   "' did not evaluate to a compile-time constant",
-                               bad->span);
-                    }
-                    std::ostringstream canon_out, disp_out;
-                    annotation_value_text(*outcome.full, target_struct->type, program, canon_out);
-                    annotation_display_text(*outcome.full, target_struct->type, program, disp_out);
-                    ua.resolved_struct = canonical;
-                    ua.canonical_value = canon_out.str();
-                    ua.display_value = disp_out.str();
-                    ua.evaluated = to_shared_expr(std::move(tree));
-                });
-            }
-        };
-        for (auto& structure : module.structures) {
-            if (!structure.user_annotations.empty()) {
-                check_list(structure.user_annotations, 1U << 0, "struct");
-            }
-            for (auto& f : structure.fields) {
-                if (!f.user_annotations.empty()) {
-                    check_list(f.user_annotations, 1U << 2, "field");
-                }
-            }
-        }
-        for (auto& enumeration : module.enumerations) {
-            if (!enumeration.user_annotations.empty()) {
-                check_list(enumeration.user_annotations, 1U << 1, "enum");
-            }
-            for (auto& variant : enumeration.variants) {
-                if (variant.inactive) {
-                    continue;
-                }
-                if (!variant.user_annotations.empty()) {
-                    check_list(variant.user_annotations, 1U << 3, "variant");
-                }
-                for (auto& f : variant.fields) {
-                    if (!f.user_annotations.empty()) {
-                        check_list(f.user_annotations, 1U << 2, "field");
-                    }
-                }
-            }
-        }
-        for (auto& f : module.functions) {
-            if (!f.poisoned && f.destructor_target.empty() && !f.user_annotations.empty()) {
-                check_list(f.user_annotations, 1U << 4, "fn");
-            }
-        }
-    }
-    void body(Function& f) {
+    void Checker::body(Function& f) {
         const DeprecatedSuppressGuard dep_guard(FindDeprecation(f.annotations).has_value());
         const void* owner_decl = nullptr;
         if (f.method_type && f.method_type->form == Type::Named) {
@@ -19397,11 +18864,9 @@ class Checker : private FunctionContext {
         }
         scopes.Pop();
     }
-
-  public:
     // Phase 7A: Prepare a fresh Checker on an already-checked unit whose declarations, constants,
     // globals, and annotations are unchanged, so only its plain function bodies need rechecking.
-    void prepare_for_body_recheck() {
+    void Checker::prepare_for_body_recheck() {
         register_functions();
         auto& scope = scopes.ModuleScope();
         for (const auto& c : module.constants) {
@@ -19453,7 +18918,7 @@ class Checker : private FunctionContext {
         user_annotations_checked = true;
     }
 
-    void check_plain_body(Function& f) {
+    void Checker::check_plain_body(Function& f) {
         if (f.builtin && !unit.shipped_std) {
             s.fail("E0801", "@runtime::builtin attaches to fn declarations in shipped std", f.span);
         }
@@ -19480,9 +18945,7 @@ class Checker : private FunctionContext {
         const Unwind restore(*this);
         recover(s, [&] { body(f); });
     }
-};
 namespace {
-} // namespace
 // The semantic phases of check(), in order. Each walks every unit (declaration order or
 // dependency order) before the next starts.
 class Phases {
