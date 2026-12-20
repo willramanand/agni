@@ -282,13 +282,13 @@ bool check_borrow_functions(Program& program, uint64_t& work, bool root_only,
     };
     for (auto& function : unit.module.functions) {
       check_fn(function);
-      if (borrow_aborted()) {
+      if (borrow_aborted() || HasThreadBail()) {
         return;
       }
     }
     for (auto& function : unit.module.synthesized_methods) {
       check_fn(*function);
-      if (borrow_aborted()) {
+      if (borrow_aborted() || HasThreadBail()) {
         return;
       }
     }
@@ -339,24 +339,33 @@ bool check_borrow_functions(Program& program, uint64_t& work, bool root_only,
     });
     const bool trace = counters.user || counters.standard;
     std::atomic<bool> any_aborted{false};
+    std::atomic<size_t> completed{0};
     (void)RunFrontendPool(workers, order.size(), [&](size_t k) {
       const size_t i = work_order[k];
       // Publish worker counts only on success. A serial retry counts its own
       // runs, even if a worker ran on the coordinator's thread.
       uint64_t runs = 0;
-      borrow_abort() = BorrowAbort::none;
-      ClearThreadBail();
+      struct BailGuard {
+        BailGuard() {
+          borrow_abort() = BorrowAbort::none;
+          ClearThreadBail();
+        }
+        ~BailGuard() {
+          borrow_abort() = BorrowAbort::none;
+          ClearThreadBail();
+        }
+      } const bail_guard;
       check_unit(order[i], spent[i], trace ? &runs : nullptr);
       if (borrow_aborted() || HasThreadBail()) {
-        borrow_abort() = BorrowAbort::none;
-        ClearThreadBail();
         any_aborted.store(true, std::memory_order_relaxed);
         return false;
       }
       if (trace) marks[i].runs = runs;
+      completed.fetch_add(1, std::memory_order_relaxed);
       return true;
     });
-    done = !any_aborted.load(std::memory_order_relaxed);
+    done = !any_aborted.load(std::memory_order_relaxed) &&
+           completed.load(std::memory_order_relaxed) == order.size();
     for (size_t i = 0; i < order.size(); ++i) {
       auto& source = *program.units[order[i]]->source;
       if (done) {
@@ -392,7 +401,7 @@ bool check_borrow_functions(Program& program, uint64_t& work, bool root_only,
         ~Add() { work = spent > UINT64_MAX - work ? UINT64_MAX : work + spent; }
       } const add{work, spent};
       check_unit(index, spent, RunCounter(program, index, counters));
-      if (borrow_aborted()) {
+      if (borrow_aborted() || HasThreadBail()) {
         return false;
       }
     }

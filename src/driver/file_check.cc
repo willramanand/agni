@@ -186,6 +186,10 @@ void RecordBodyWork(Timings& timings, const BodyCheckRunStats& bstats) {
   if ((modules.std_hydrated_units > 0 || modules.pkg_hydrated_units > 0) &&
       program.snapshot_reclaim_failed) {
     modules.ReloadFromSource(session, file_plan, snapshots, summaries, program);
+    if (HasThreadBail() || program.units.empty()) {
+      RecordBodyWork(timings, body_stats);
+      return {};
+    }
     ClearThreadBail();
     timings.measure("resolve_and_typecheck",
                     [&] { check(program, is_exec, &body_stats, &report); });
@@ -273,6 +277,9 @@ CHeader LibraryHeader(const FileRequest& file_request,
     return {};
   }
   async_transform(program, false, report.m_Work);
+  if (HasThreadBail() || !source.diagnostics.empty()) {
+    return {};
+  }
   if (!ValidateDeclaredLinkLibraries(program)) {
     return {};
   }
