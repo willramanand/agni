@@ -920,3 +920,8 @@ src/build_cache.hpp,src/partition/verdict_dependencies.h,partition,src/partition
 src/codegen/instances.cpp,src/partition/verdict_fields.h,partition,src/partition/verdict_fields.h,7,all,,combine instance verdict dependencies
 src/build_cache.hpp,src/base/file_metadata.h,base,src/base/file_metadata.h,3,all,,Observed file identity independent of filesystem access
 src/crux.hpp,src/source/source_origin.h,source,src/source/source_origin.h,3,all,,Editor and cache observations for one source revision
+src/codegen/instances.cpp,src/partition/verdict_contract.h,partition,src/partition/verdict_contract.h,7,all,,compute instance verdict inputs
+src/codegen/instances.cpp,src/partition/verdict_contract.cc,partition,src/partition/verdict_contract.cc,7,all,crux_codegen,compute instance verdict inputs
+src/codegen/instances.cpp,src/partition/verdict_layout.cc,partition,src/partition/verdict_layout.cc,7,all,crux_codegen,compute instance verdict inputs
+src/codegen/instances.cpp,src/partition/verdict_inputs.h,partition,src/partition/verdict_inputs.h,7,all,,compute instance verdict inputs
+src/codegen/instances.cpp,src/partition/verdict_inputs.cc,partition,src/partition/verdict_inputs.cc,7,all,crux_codegen,compute instance verdict inputs
