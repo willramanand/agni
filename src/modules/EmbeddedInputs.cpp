@@ -13,6 +13,8 @@
 #include <utility>
 #include <vector>
 
+#include "base/cancellation.h"
+#include "diagnostics/diagnostic.h"
 #include "diagnostics/recovery.h"
 #include "model/annotation.h"
 #include "model/arena.h"
@@ -79,35 +81,42 @@ auto DeviceName(std::string_view component) -> bool
            digit == "\xC2\xB3";
 }
 
-void ValidateEmbedPath(Source& source, const std::string& spelled, const std::string& written, Span span)
+void FailEmbed(Source& source, std::string code, std::string message, Span span)
+{
+    RecordFailure(source, Diagnostic{std::move(code), std::move(message), span, source.locate(span)});
+}
+
+[[nodiscard]]
+bool ValidateEmbedPath(Source& source, const std::string& spelled, const std::string& written, Span span)
 {
     const auto refuse = [&](const std::string& why)
     {
-        source.fail("E0890", spelled + " path '" + written + "' refused: " + why, span);
+        FailEmbed(source, "E0890", spelled + " path '" + written + "' refused: " + why, span);
+        return false;
     };
     if (written.empty())
     {
-        refuse("the path is empty");
+        return refuse("the path is empty");
     }
     for (const char c : written)
     {
         const auto byte = static_cast<unsigned char>(c);
         if (byte < 0x20 || byte == 0x7f)
         {
-            refuse("control character in the path");
+            return refuse("control character in the path");
         }
         if (c == '\\')
         {
-            refuse("use '/' separators ('\\' is not portable)");
+            return refuse("use '/' separators ('\\' is not portable)");
         }
         if (c == ':')
         {
-            refuse("':' (drive, stream or device syntax) is not allowed");
+            return refuse("':' (drive, stream or device syntax) is not allowed");
         }
     }
     if (written.front() == '/')
     {
-        refuse("absolute path; embed paths are relative to the source file");
+        return refuse("absolute path; embed paths are relative to the source file");
     }
     size_t at = 0;
     while (at <= written.size())
@@ -116,21 +125,23 @@ void ValidateEmbedPath(Source& source, const std::string& spelled, const std::st
         const auto component = std::string_view(written).substr(at, end - at);
         if (component.empty())
         {
-            refuse("empty path component");
+            return refuse("empty path component");
         }
         if (component != "." && component != ".." && (component.back() == '.' || component.back() == ' '))
         {
-            refuse("a component ends with '.' or a space");
+            return refuse("a component ends with '.' or a space");
         }
         if (DeviceName(component))
         {
-            refuse("'" + std::string(component) + "' is a reserved device name");
+            return refuse("'" + std::string(component) + "' is a reserved device name");
         }
         at = end + 1;
     }
+    return true;
 }
 
-void EmbedFile(Unit& unit, Expr& e, const fs::path& moduleRoot, const SourcePlan* sourcePlan,
+[[nodiscard]]
+bool EmbedFile(Unit& unit, Expr& e, const fs::path& moduleRoot, const SourcePlan* sourcePlan,
                std::vector<InputProbe>& inputLog)
 {
     auto& source = *unit.source;
@@ -138,14 +149,19 @@ void EmbedFile(Unit& unit, Expr& e, const fs::path& moduleRoot, const SourcePlan
     const std::string spelled = e.literal == Expr::Literal::Bytes ? "@build::embed" : "@build::embed_text";
     const auto refuse = [&](const std::string& why)
     {
-        source.fail("E0890", spelled + " path '" + written + "' refused: " + why, e.span);
+        FailEmbed(source, "E0890", spelled + " path '" + written + "' refused: " + why, e.span);
+        return false;
     };
-    ValidateEmbedPath(source, spelled, written, e.span);
+    if (!ValidateEmbedPath(source, spelled, written, e.span))
+    {
+        return false;
+    }
     std::error_code error;
     const auto allowed = fs::canonical(EmbedRoot(unit, moduleRoot, sourcePlan), error);
     if (error)
     {
-        source.fail("E0891", "cannot resolve the package root for " + spelled, e.span);
+        FailEmbed(source, "E0891", "cannot resolve the package root for " + spelled, e.span);
+        return false;
     }
     const auto joined = fs::path(source.path).parent_path() /
                         fs::path(std::u8string(reinterpret_cast<const char8_t*>(written.data()), written.size()));
@@ -159,20 +175,22 @@ void EmbedFile(Unit& unit, Expr& e, const fs::path& moduleRoot, const SourcePlan
         const auto weak = fs::weakly_canonical(joined, lexical);
         if (!lexical && !WithinRoot(weak, allowed))
         {
-            refuse("it resolves outside the package root");
+            return refuse("it resolves outside the package root");
         }
-        source.fail("E0891", "cannot find file '" + written + "' for " + spelled, e.span);
+        FailEmbed(source, "E0891", "cannot find file '" + written + "' for " + spelled, e.span);
+        return false;
     }
     RecordProbe(inputLog, InputProbe::Canonical, joined, ProbePathBytes(path));
     if (!WithinRoot(path, allowed))
     {
-        refuse("it resolves outside the package root (symlink or junction escape)");
+        return refuse("it resolves outside the package root (symlink or junction escape)");
     }
     const bool regular = fs::is_regular_file(path, error);
     RecordProbe(inputLog, InputProbe::Regular, path, regular && !error);
     if (error || !regular)
     {
-        source.fail("E0891", "'" + written + "' is not a regular file (" + spelled + ")", e.span);
+        FailEmbed(source, "E0891", "'" + written + "' is not a regular file (" + spelled + ")", e.span);
+        return false;
     }
     InternalRaceHook("AGNI_INTERNAL_EMBED_RACE");
     // HX1.7 (L1346 / L1348, D-C331): the read re-checks the opened handle, so a
@@ -180,23 +198,25 @@ void EmbedFile(Unit& unit, Expr& e, const fs::path& moduleRoot, const SourcePlan
     auto read = ReadBoundedConfined(path, embed_size_limit(), allowed);
     if (read.status == BoundedRead::kOutside)
     {
-        refuse("it resolves outside the package root (a link swapped in after the "
-               "check)");
+        return refuse("it resolves outside the package root (a link swapped in after the "
+                      "check)");
     }
     if (read.status == BoundedRead::kHardLink)
     {
-        refuse("the file has more than one name (hard link)");
+        return refuse("the file has more than one name (hard link)");
     }
     if (read.status == BoundedRead::kTooLarge)
     {
-        source.fail("E0892",
-                    "'" + written + "' exceeds the embed limit of " + std::to_string(embed_size_limit()) + " bytes (" +
-                        spelled + ")",
-                    e.span);
+        FailEmbed(source, "E0892",
+                  "'" + written + "' exceeds the embed limit of " + std::to_string(embed_size_limit()) + " bytes (" +
+                      spelled + ")",
+                  e.span);
+        return false;
     }
     if (read.status != BoundedRead::kOk)
     {
-        source.fail("E0891", "cannot read '" + written + "' (" + spelled + ")", e.span);
+        FailEmbed(source, "E0891", "cannot read '" + written + "' (" + spelled + ")", e.span);
+        return false;
     }
     if (e.literal == Expr::Literal::Text)
     {
@@ -204,18 +224,21 @@ void EmbedFile(Unit& unit, Expr& e, const fs::path& moduleRoot, const SourcePlan
             crux_utf8_validate(reinterpret_cast<const unsigned char*>(read.text.data()), read.text.size());
         if (!validation.valid)
         {
-            source.fail("E0894",
-                        "'" + written + "' is not valid UTF-8 (byte " + std::to_string(validation.error_offset) +
-                            "); use @build::embed for bytes",
-                        e.span);
+            FailEmbed(source, "E0894",
+                      "'" + written + "' is not valid UTF-8 (byte " + std::to_string(validation.error_offset) +
+                          "); use @build::embed for bytes",
+                      e.span);
+            return false;
         }
     }
     unit.embedded.push_back({path.string(), read.text});
     e.text = std::move(read.text);
     e.embed_pending = false;
+    return true;
 }
 
-void EmbedDir(Unit& unit, Expr& e, const fs::path& moduleRoot, const SourcePlan* sourcePlan,
+[[nodiscard]]
+bool EmbedDir(Unit& unit, Expr& e, const fs::path& moduleRoot, const SourcePlan* sourcePlan,
               std::vector<InputProbe>& inputLog)
 {
     auto& source = *unit.source;
@@ -223,14 +246,19 @@ void EmbedDir(Unit& unit, Expr& e, const fs::path& moduleRoot, const SourcePlan*
     const std::string spelled = "@build::embed_dir";
     const auto refuse = [&](const std::string& why)
     {
-        source.fail("E0890", spelled + " path '" + written + "' refused: " + why, e.span);
+        FailEmbed(source, "E0890", spelled + " path '" + written + "' refused: " + why, e.span);
+        return false;
     };
-    ValidateEmbedPath(source, spelled, written, e.span);
+    if (!ValidateEmbedPath(source, spelled, written, e.span))
+    {
+        return false;
+    }
     std::error_code error;
     const auto allowed = fs::canonical(EmbedRoot(unit, moduleRoot, sourcePlan), error);
     if (error)
     {
-        source.fail("E0891", "cannot resolve the package root for " + spelled, e.span);
+        FailEmbed(source, "E0891", "cannot resolve the package root for " + spelled, e.span);
+        return false;
     }
     const auto joined = fs::path(source.path).parent_path() /
                         fs::path(std::u8string(reinterpret_cast<const char8_t*>(written.data()), written.size()));
@@ -241,20 +269,22 @@ void EmbedDir(Unit& unit, Expr& e, const fs::path& moduleRoot, const SourcePlan*
         const auto weak = fs::weakly_canonical(joined, lexical);
         if (!lexical && !WithinRoot(weak, allowed))
         {
-            refuse("it resolves outside the package root");
+            return refuse("it resolves outside the package root");
         }
-        source.fail("E0891", "cannot find directory '" + written + "' for " + spelled, e.span);
+        FailEmbed(source, "E0891", "cannot find directory '" + written + "' for " + spelled, e.span);
+        return false;
     }
     RecordProbe(inputLog, InputProbe::Canonical, joined, ProbePathBytes(dir_path));
     if (!WithinRoot(dir_path, allowed))
     {
-        refuse("it resolves outside the package root (symlink or junction escape)");
+        return refuse("it resolves outside the package root (symlink or junction escape)");
     }
     const bool is_dir = fs::is_directory(dir_path, error);
     RecordProbe(inputLog, InputProbe::Directory, dir_path, is_dir && !error);
     if (error || !is_dir)
     {
-        source.fail("E0891", "'" + written + "' is not a directory (" + spelled + ")", e.span);
+        FailEmbed(source, "E0891", "'" + written + "' is not a directory (" + spelled + ")", e.span);
+        return false;
     }
     struct CollectedEntry
     {
@@ -278,35 +308,37 @@ void EmbedDir(Unit& unit, Expr& e, const fs::path& moduleRoot, const SourcePlan*
         out.push_back(')');
         return out;
     };
-    auto walk = [&](auto& self, const fs::path& cur_dir, const std::string& rel_prefix) -> void
+    auto walk = [&](auto& self, const fs::path& cur_dir, const std::string& rel_prefix) -> bool
     {
         RecordProbe(inputLog, InputProbe::DirListing, cur_dir, DirectoryListingProbe(cur_dir));
         std::error_code dir_ec;
         fs::directory_iterator it(cur_dir, dir_ec);
         if (dir_ec)
         {
-            source.fail("E0891", "cannot read directory '" + written + "' (" + spelled + ")", e.span);
+            FailEmbed(source, "E0891", "cannot read directory '" + written + "' (" + spelled + ")", e.span);
+            return false;
         }
         std::vector<std::pair<std::string, fs::path>> children;
         for (; it != fs::directory_iterator(); it.increment(dir_ec))
         {
             if (dir_ec)
             {
-                source.fail("E0891", msg_spelled("cannot read directory '", written, "'"), e.span);
+                FailEmbed(source, "E0891", msg_spelled("cannot read directory '", written, "'"), e.span);
+                return false;
             }
             const auto entry_path = it->path();
             const std::string name = ProbePathBytes(entry_path.filename());
             const auto utf8 = crux_utf8_validate(reinterpret_cast<const unsigned char*>(name.data()), name.size());
             if (!utf8.valid)
             {
-                refuse("entry filename is not valid UTF-8");
+                return refuse("entry filename is not valid UTF-8");
             }
             for (const char c : name)
             {
                 const auto byte = static_cast<unsigned char>(c);
                 if (byte < 0x20 || byte == 0x7f || c == '/')
                 {
-                    refuse("invalid character in entry filename '" + name + "'");
+                    return refuse("invalid character in entry filename '" + name + "'");
                 }
             }
             children.emplace_back(name, entry_path);
@@ -324,11 +356,12 @@ void EmbedDir(Unit& unit, Expr& e, const fs::path& moduleRoot, const SourcePlan*
             RecordProbe(inputLog, InputProbe::Canonical, entry_path, ce ? std::string("!") : ProbePathBytes(canon));
             if (ce)
             {
-                source.fail("E0891", msg_spelled("cannot resolve '", rel, "'"), e.span);
+                FailEmbed(source, "E0891", msg_spelled("cannot resolve '", rel, "'"), e.span);
+                return false;
             }
             if (!WithinRoot(canon, allowed))
             {
-                refuse("'" + rel + "' resolves outside the package root (symlink or junction escape)");
+                return refuse("'" + rel + "' resolves outside the package root (symlink or junction escape)");
             }
             std::error_code st_ec;
             const bool child_dir = fs::is_directory(canon, st_ec);
@@ -337,56 +370,68 @@ void EmbedDir(Unit& unit, Expr& e, const fs::path& moduleRoot, const SourcePlan*
                 const std::string key = ProbePathBytes(canon);
                 if (!visited_dirs.insert(key).second)
                 {
-                    refuse("symlink cycle at '" + rel + "'");
+                    return refuse("symlink cycle at '" + rel + "'");
                 }
-                self(self, canon, rel + "/");
+                if (!self(self, canon, rel + "/"))
+                {
+                    return false;
+                }
                 continue;
             }
             const bool child_reg = fs::is_regular_file(canon, st_ec);
             if (st_ec || !child_reg)
             {
-                source.fail("E0891", msg_spelled("'", rel, "' is not a regular file or directory"), e.span);
+                FailEmbed(source, "E0891", msg_spelled("'", rel, "' is not a regular file or directory"), e.span);
+                return false;
             }
             if (collected.size() >= max_files)
             {
-                source.fail("E0892",
-                            msg_spelled("'", written, "' exceeds the embed_dir file limit of ",
-                                        std::to_string(max_files), " files"),
-                            e.span);
+                FailEmbed(source, "E0892",
+                          msg_spelled("'", written, "' exceeds the embed_dir file limit of ",
+                                      std::to_string(max_files), " files"),
+                          e.span);
+                return false;
             }
             auto read = ReadBoundedConfined(canon, max_file, allowed);
             if (read.status == BoundedRead::kOutside)
             {
-                refuse("'" + rel +
-                       "' resolves outside the package root (a link swapped in after the "
-                       "check)");
+                return refuse("'" + rel +
+                              "' resolves outside the package root (a link swapped in after the "
+                              "check)");
             }
             if (read.status == BoundedRead::kHardLink)
             {
-                refuse("'" + rel + "' has more than one name (hard link)");
+                return refuse("'" + rel + "' has more than one name (hard link)");
             }
             if (read.status == BoundedRead::kTooLarge)
             {
-                source.fail("E0892",
-                            msg_spelled("'", rel, "' exceeds the embed limit of ", std::to_string(max_file), " bytes"),
-                            e.span);
+                FailEmbed(source, "E0892",
+                          msg_spelled("'", rel, "' exceeds the embed limit of ", std::to_string(max_file), " bytes"),
+                          e.span);
+                return false;
             }
             if (read.status != BoundedRead::kOk)
             {
-                source.fail("E0891", msg_spelled("cannot read '", rel, "'"), e.span);
+                FailEmbed(source, "E0891", msg_spelled("cannot read '", rel, "'"), e.span);
+                return false;
             }
             if (read.text.size() > max_total - total_bytes)
             {
-                source.fail(
-                    "E0892",
+                FailEmbed(
+                    source, "E0892",
                     msg_spelled("'", written, "' exceeds the embed_dir limit of ", std::to_string(max_total), " bytes"),
                     e.span);
+                return false;
             }
             total_bytes += read.text.size();
             collected.push_back({rel, canon.string(), std::move(read.text)});
         }
+        return true;
     };
-    walk(walk, dir_path, "");
+    if (!walk(walk, dir_path, ""))
+    {
+        return false;
+    }
     std::sort(collected.begin(), collected.end(),
               [](const auto& a, const auto& b)
               {
@@ -412,11 +457,12 @@ void EmbedDir(Unit& unit, Expr& e, const fs::path& moduleRoot, const SourcePlan*
     }
     e.text.clear();
     e.embed_pending = false;
+    return true;
 }
 
 } // namespace
-void ResolveEmbeds(Unit& unit, const fs::path& moduleRoot, const SourcePlan* sourcePlan,
-                   std::vector<InputProbe>& inputLog)
+LoadOutcome ResolveEmbeds(Unit& unit, const fs::path& moduleRoot, const SourcePlan* sourcePlan,
+                          std::vector<InputProbe>& inputLog)
 {
     AstArenaScope arena_scope(ensure_arena(unit.module).get());
     auto& source = *unit.source;
@@ -427,25 +473,33 @@ void ResolveEmbeds(Unit& unit, const fs::path& moduleRoot, const SourcePlan* sou
         {
             continue;
         }
-        const bool resolved = recover(source,
-                                      [&]
-                                      {
-                                          if (e.literal == Expr::Literal::DirEntries)
-                                          {
-                                              EmbedDir(unit, e, moduleRoot, sourcePlan, inputLog);
-                                          }
-                                          else
-                                          {
-                                              EmbedFile(unit, e, moduleRoot, sourcePlan, inputLog);
-                                          }
-                                      });
+        if (PollCancellationNonThrowing())
+        {
+            return LoadOutcome::kCancelled;
+        }
+        const auto before = last_failure().count;
+        const bool resolved = e.literal == Expr::Literal::DirEntries
+                                  ? EmbedDir(unit, e, moduleRoot, sourcePlan, inputLog)
+                                  : EmbedFile(unit, e, moduleRoot, sourcePlan, inputLog);
         if (!resolved)
         {
+            const auto mark = last_failure();
+            if (mark.count == before || mark.source != &source || source.diagnostics.empty() ||
+                source.diagnostics.back().code == "E0002")
+            {
+                return LoadOutcome::kStopped;
+            }
+            if (const size_t limit = error_limit(); limit != 0 && source.diagnostics.size() >= limit)
+            {
+                FailEmbed(source, "E0002", error_limit_note(limit), source.diagnostics.back().span);
+                return LoadOutcome::kStopped;
+            }
             e.embed_pending = false; // reported; checked on as empty content
             e.text.clear();
             e.args.clear();
         }
     }
+    return LoadOutcome::kOk;
 }
 
 } // namespace crux::modules_internal

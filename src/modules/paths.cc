@@ -37,10 +37,9 @@ std::string ModuleLoader::ImportSpelling(const std::string& path) {
   return result;
 }
 
-ModuleLoader::Request ModuleLoader::ResolveRequest(Unit& unit,
-                                                   const Import& import,
-                                                   const std::string& name) {
-  Request result;
+bool ModuleLoader::ResolveRequest(Unit& unit, const Import& import,
+                                  const std::string& name, Request& result) {
+  result = Request{};
   result.package_id = unit.package_id;
   result.logical_name = name;
   result.module_root = root_;
@@ -59,23 +58,39 @@ ModuleLoader::Request ModuleLoader::ResolveRequest(Unit& unit,
     // duplicate inputs_log entry that every reuse check (analysis_session.cpp)
     // answers again.
     std::optional<bool> local_exists;
-    const auto local_probe = [&] {
+    const auto local_probe = [&](bool& exists) {
       if (!local_exists) {
-        local_exists =
-            Probe(unit, import, result.module_root / (local + ".agni"));
+        bool probed = false;
+        if (!Probe(unit, import, result.module_root / (local + ".agni"),
+                   probed)) {
+          return false;
+        }
+        local_exists = probed;
       }
-      return *local_exists;
+      exists = *local_exists;
+      return true;
     };
     if (found != owner.dependencies.end() && partial_ &&
-        unit.source == &entry_ && local_probe()) {
-      found = owner.dependencies.end();
+        unit.source == &entry_) {
+      bool exists = false;
+      if (!local_probe(exists)) {
+        return false;
+      }
+      if (exists) {
+        found = owner.dependencies.end();
+      }
     }
     if (found != owner.dependencies.end()) {
-      if (local_probe() || names_.contains(unit.package_id + '.' + name)) {
-        unit.source->fail(
-            "E0113",
+      bool exists = false;
+      if (!local_probe(exists)) {
+        return false;
+      }
+      if (exists || names_.contains(unit.package_id + '.' + name)) {
+        FailAndStop(
+            *unit.source, "E0113",
             "dependency alias conflicts with a local module: '" + alias + "'",
             import.span);
+        return false;
       }
       result.package_id = found->second;
       const auto& target = source_plan_->packages.at(result.package_id);
@@ -107,13 +122,20 @@ ModuleLoader::Request ModuleLoader::ResolveRequest(Unit& unit,
   if (!result.package_entry && (name == "std" || name.starts_with("std."))) {
     const bool inside_std =
         !StdRoot().empty() && WithinRoot(result.path, StdRoot());
-    if (!inside_std && Probe(unit, import, result.path)) {
-      unit.source->fail(
-          "E0116",
-          "local module '" + ImportSpelling(import.path) +
-              "' is under the reserved root 'std'; the shipped std cannot "
-              "be shadowed - rename the local module",
-          import.span);
+    if (!inside_std) {
+      bool shadows_std = false;
+      if (!Probe(unit, import, result.path, shadows_std)) {
+        return false;
+      }
+      if (shadows_std) {
+        FailAndStop(
+            *unit.source, "E0116",
+            "local module '" + ImportSpelling(import.path) +
+                "' is under the reserved root 'std'; the shipped std cannot "
+                "be shadowed - rename the local module",
+            import.span);
+        return false;
+      }
     }
   }
   if (!result.package_entry && (name == "std" || name.starts_with("std.")) &&
@@ -126,7 +148,7 @@ ModuleLoader::Request ModuleLoader::ResolveRequest(Unit& unit,
     result.key = "std#" + name;
     result.shipped_std = true;
   }
-  return result;
+  return true;
 }
 
 bool ModuleLoader::ShippedStdEntry(const std::string& name) {
@@ -177,18 +199,19 @@ bool ModuleLoader::EquivalentFiles(const fs::path& a, const fs::path& b) {
   return result;
 }
 
-[[noreturn]] void ModuleLoader::Unusable(Unit& unit, const Import& import,
-                                         const std::error_code& error) {
+void ModuleLoader::RecordUnusable(Unit& unit, const Import& import,
+                                  const std::error_code& error) {
   if (error == std::errc::filename_too_long) {
-    unit.source->fail("E0002",
-                      "module import '" + ImportSpelling(import.path) +
-                          "' names a path longer than the host allows",
-                      import.span);
+    FailAndStop(*unit.source, "E0002",
+                "module import '" + ImportSpelling(import.path) +
+                    "' names a path longer than the host allows",
+                import.span);
+    return;
   }
-  unit.source->fail("E0110",
-                    "cannot resolve module import '" +
-                        ImportSpelling(import.path) + "': " + error.message(),
-                    import.span);
+  FailAndStop(*unit.source, "E0110",
+              "cannot resolve module import '" + ImportSpelling(import.path) +
+                  "': " + error.message(),
+              import.span);
 }
 
 std::optional<SourceOrigin::DiskStamp> ModuleLoader::DiskStamp(
@@ -230,19 +253,27 @@ bool ModuleLoader::ProbePath(const fs::path& path, std::error_code& error) {
 }
 
 bool ModuleLoader::Probe(Unit& unit, const Import& import,
-                         const fs::path& path) {
+                         const fs::path& path, bool& found) {
   std::error_code error;
-  const bool found = ProbePath(path, error);
+  found = ProbePath(path, error);
   if (error) {
-    Unusable(unit, import, error);
+    RecordUnusable(unit, import, error);
+    return false;
   }
-  return found;
+  return true;
 }
 
 bool ModuleLoader::Available(Unit& unit, const Import& import,
-                             const Request& requested) {
-  return names_.contains(requested.key) ||
-         (!requested.path.empty() && Probe(unit, import, requested.path));
+                             const Request& requested, bool& available) {
+  if (names_.contains(requested.key)) {
+    available = true;
+    return true;
+  }
+  if (requested.path.empty()) {
+    available = false;
+    return true;
+  }
+  return Probe(unit, import, requested.path, available);
 }
 
 bool ModuleLoader::BuildRequestIfValid(const std::string& pkg_id,

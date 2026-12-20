@@ -11,7 +11,11 @@ namespace crux {
 struct Source;
 // Reads and resolves the plan at `path`; with `text`, parses those bytes as
 // that file's (Agni's in-process no-op check, D70: the plan it would write,
-// before writing it).
+// before writing it). Returns nullptr on failure with diagnostics recorded on
+// `diagnostics`.
+[[nodiscard]] std::unique_ptr<SourcePlan> try_read_source_plan(
+    Source& diagnostics, const std::filesystem::path& path,
+    const std::string* text = nullptr);
 std::unique_ptr<SourcePlan> read_source_plan(Source& diagnostics,
                                              const std::filesystem::path& path,
                                              const std::string* text = nullptr);

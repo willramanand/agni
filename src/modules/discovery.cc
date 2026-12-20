@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-#include "analysis/module_admission.h"
+#include "base/cancellation.h"
 #include "diagnostics/recovery.h"
 #include "diagnostics/stop.h"
 #include "model/ast.h"
@@ -44,12 +44,13 @@ ModuleLoader::~ModuleLoader() {
   }
 }
 
-ModuleLoader::ModuleLoader(Source& entry, Module module, const fs::path& root,
+ModuleLoader::ModuleLoader(Source& entry, const fs::path& root,
                            const SourcePlan* plan, const BuildConfig& build,
                            const ModuleReuse& callbacks, LoadObserver& reports,
                            SnapshotProvider& session,
                            const DiscoveryInputs& inputs)
     : entry_(entry),
+      root_raw_(root),
       source_plan_(plan),
       reuse_(callbacks),
       observer_(reports),
@@ -58,37 +59,48 @@ ModuleLoader::ModuleLoader(Source& entry, Module module, const fs::path& root,
       snapshots_(session),
       decl_only_std_(inputs.decl_only_std),
       partial_(inputs.keep_partial) {
-  std::error_code root_ec;
-  root_ = fs::canonical(root, root_ec);
-  if (root_ec) {
-    entry.fail("E0002",
-               "cannot access module root '" + root.string() +
-                   "': " + root_ec.message(),
-               {0, 0});
-  }
   program_.build = build;
   program_.target = build.target;
-  RecordProbe(program_.inputs_log, InputProbe::Canonical, root, ProbePathBytes(this->root_));
+}
+
+bool ModuleLoader::Init(Module module, std::string_view label_override) {
+  std::error_code root_ec;
+  root_ = fs::canonical(root_raw_, root_ec);
+  if (root_ec) {
+    FailAndStop(entry_, "E0002",
+                "cannot access module root '" + root_raw_.string() +
+                    "': " + root_ec.message(),
+                {0, 0});
+    return false;
+  }
+  RecordProbe(program_.inputs_log, InputProbe::Canonical, root_raw_,
+              ProbePathBytes(root_));
   auto unit = std::make_unique<Unit>();
-  unit->source = &entry;
+  unit->source = &entry_;
   unit->module = std::move(module);
   std::optional<BuildConfig> package_build;
-  SelectTarget(
-      entry, unit->module,
-      program_.build.for_package(
-          plan ? plan->entry_package : std::string_view{}, package_build),
-      unit->inactive_spans);
+  if (!TrySelectTarget(
+          entry_, unit->module,
+          program_.build.for_package(
+              source_plan_ ? source_plan_->entry_package : std::string_view{},
+              package_build),
+          unit->inactive_spans)) {
+    return false;
+  }
   unit->shipped_std = ShippedStdEntry(unit->module.name);
-  RefuseStdOnly(*unit);
+  if (!TryRefuseStdOnly(*unit)) {
+    return false;
+  }
   if (source_plan_) {
     const auto& package =
         source_plan_->packages.at(source_plan_->entry_package);
     if (package.entry.empty() || !EntryFile(package.entry) ||
-        !EquivalentFiles(package.entry, fs::path(entry.path))) {
-      entry.fail(
-          "E0005",
+        !EquivalentFiles(package.entry, fs::path(entry_.path))) {
+      FailAndStop(
+          entry_, "E0005",
           "source input does not match the explicitly resolved entry package",
           {0, 0});
+      return false;
     }
     unit->package_id = source_plan_->entry_package;
     unit->module.name = unit->package_id + '.' + unit->module.name;
@@ -100,7 +112,8 @@ ModuleLoader::ModuleLoader(Source& entry, Module module, const fs::path& root,
   // Preserve admission before session initialization. No snapshot or worker
   // should see an entry that failed target selection or root validation.
   snapshots_.Start();
-  root_pkg_label_override_ = std::string(inputs.label_override);
+  root_pkg_label_override_ = std::string(label_override);
+  return true;
 }
 
 std::string ModuleLoader::RuntimePath(const Unit& unit) {
@@ -155,46 +168,72 @@ void ModuleLoader::CaptureStdOverlays() {
   }
 }
 
-Program ModuleLoader::Run() {
+LoadOutcome ModuleLoader::TryRun(Program& out) {
   const size_t entry_start = entry_.diagnostics.size();
   // Total unknown until the walk ends; the entry unit is loaded already.
   const LoadProgress stage(observer_, program_.units.size());
-  try {
-    Prefetch();
-    VisitImports(0);
-    for (auto& unit : program_.units) {
-      unit->runtime_path = RuntimePath(*unit);
-    }
-    CaptureStdOverlays();
-  } catch (const Stop&) {
+  LoadOutcome outcome = Prefetch();
+  if (outcome == LoadOutcome::kOk) {
+    outcome = VisitImports(0);
+  }
+  if (outcome == LoadOutcome::kCancelled) {
+    return LoadOutcome::kCancelled;
+  }
+  if (outcome == LoadOutcome::kStopped) {
     CaptureStdOverlays();
     MergeDiagnostics(entry_start);
     if (partial_) {
-      return std::move(program_);
+      out = std::move(program_);
+      return LoadOutcome::kOk;
     }
-    throw;
+    return LoadOutcome::kStopped;
   }
+  for (auto& unit : program_.units) {
+    unit->runtime_path = RuntimePath(*unit);
+  }
+  CaptureStdOverlays();
   MergeDiagnostics(entry_start);
   if (!partial_ && entry_.diagnostics.size() > entry_start) {
-    throw Stop{};
+    return LoadOutcome::kStopped;
   }
   snapshots_.Finish(program_, discovered_export_routes_);
-  return std::move(program_);
+  out = std::move(program_);
+  return LoadOutcome::kOk;
 }
 
 }  // namespace crux::modules_internal
 
 namespace crux {
 namespace fs = std::filesystem;
+LoadOutcome TryDiscoverModules(Source& entry, Module module,
+                               const fs::path& root, const SourcePlan* plan,
+                               const BuildConfig& build,
+                               const ModuleReuse& reuse, LoadObserver& observer,
+                               SnapshotProvider& snapshots,
+                               const DiscoveryInputs& inputs, Program& out) {
+  modules_internal::ModuleLoader loader(entry, root, plan, build, reuse,
+                                        observer, snapshots, inputs);
+  if (!loader.Init(std::move(module), inputs.label_override)) {
+    return LoadOutcome::kStopped;
+  }
+  return loader.TryRun(out);
+}
 Program DiscoverModules(Source& entry, Module module, const fs::path& root,
                         const SourcePlan* plan, const BuildConfig& build,
                         const ModuleReuse& reuse, LoadObserver& observer,
                         SnapshotProvider& snapshots,
                         const DiscoveryInputs& inputs) {
-  modules_internal::ModuleLoader loader(entry, std::move(module), root, plan,
-                                        build, reuse, observer, snapshots,
-                                        inputs);
-  return loader.Run();
+  Program out;
+  const LoadOutcome outcome =
+      TryDiscoverModules(entry, std::move(module), root, plan, build, reuse,
+                         observer, snapshots, inputs, out);
+  if (outcome == LoadOutcome::kCancelled) {
+    throw AnalysisCancelled{};  // Wave R6e: remove once AnalysisCancelled is eliminated globally
+  }
+  if (outcome == LoadOutcome::kStopped) {
+    throw Stop{};  // Wave R6e: remove once Stop is eliminated globally
+  }
+  return out;
 }
 
 }  // namespace crux

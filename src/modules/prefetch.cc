@@ -21,7 +21,6 @@
 #include "base/concurrency/worker_limits.h"
 #include "base/concurrency/worker_pool.h"
 #include "base/file_metadata.h"
-#include "diagnostics/stop.h"
 #include "model/ast.h"
 #include "model/declarations.h"
 #include "model/module.h"
@@ -154,17 +153,15 @@ bool ModuleLoader::Fetch(Fetched& fetched) const {
   bool ast_reused = false;
   const bool decl_only = decl_only_std_ && fetched.candidate.is_std;
   std::vector<Span> used_skips;
-  try {
-    ast_reused = reuse_.decode(body_skips_, fetched.canonical, cached,
-                               *fetched.source, fetched.module);
-    if (!ast_reused) {
-      if (!source_cached) {
-        fetched.source->validate();
-      }
-      LexAndParse(*fetched.source, fetched.module, &used_skips, decl_only);
+  ast_reused = reuse_.decode(body_skips_, fetched.canonical, cached,
+                             *fetched.source, fetched.module);
+  if (!ast_reused) {
+    if (!source_cached && !TryValidateSource(*fetched.source)) {
+      fetched.stopped = true;
+    } else if (!LexAndParse(*fetched.source, fetched.module, &used_skips,
+                            decl_only)) {
+      fetched.stopped = true;
     }
-  } catch (const Stop&) {
-    fetched.stopped = true;
   }
   if (!decl_only && !ast_reused && !fetched.stopped && cached.stat) {
     reuse_.store(fetched.canonical, *cached.stat, *fetched.source, used_skips,
@@ -222,13 +219,13 @@ void ModuleLoader::KeepFetched(Fetched& fetched) {
              fetched.from_snapshot, fetched.candidate.package});
 }
 
-void ModuleLoader::Prefetch() {
+LoadOutcome ModuleLoader::Prefetch() {
   if (sources_ || partial_) {
-    return;
+    return LoadOutcome::kOk;
   }
   size_t workers = FrontendWorkers(SIZE_MAX);
   if (workers <= 1) {
-    return;
+    return LoadOutcome::kOk;
   }
   StageTimer scope(observer_.Timings(), "load_modules.prefetch");
   // Initialize the shared standard root on the caller before spawning workers.
@@ -383,7 +380,9 @@ void ModuleLoader::Prefetch() {
   queue(program_.units[0]->module, program_.units[0]->package_id,
         !program_.units[0]->shipped_std);
   while (!wave.empty()) {
-    PollCancellation();
+    if (PollCancellationNonThrowing()) {
+      return LoadOutcome::kCancelled;
+    }
     std::vector<Fetched> fetched;
     fetched.reserve(wave.size());
     for (auto& cand : wave) {
@@ -450,6 +449,7 @@ void ModuleLoader::Prefetch() {
       KeepFetched(item);
     }
   }
+  return LoadOutcome::kOk;
 }
 
 }  // namespace crux::modules_internal

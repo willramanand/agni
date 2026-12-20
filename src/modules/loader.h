@@ -17,6 +17,8 @@
 
 #include "base/file_metadata.h"
 #include "base/string_hash.h"
+#include "diagnostics/diagnostic.h"
+#include "diagnostics/recovery.h"
 #include "model/declarations.h"
 #include "model/module.h"
 #include "model/program.h"
@@ -37,12 +39,24 @@
 
 namespace crux::modules_internal {
 namespace fs = std::filesystem;
+
+inline void FailAndStop(Source& source, std::string code, std::string message,
+                        Span span) {
+  RecordFailure(
+      source,
+      Diagnostic{std::move(code), std::move(message), span, source.locate(span)});
+}
+
+[[nodiscard]] bool TryValidateSource(Source& source);
+[[nodiscard]] bool TryRefuseStdOnly(const Unit& unit);
+
 // One request owns its walk state and filesystem answers. Only fetches of
 // independent candidates run in parallel. Keep, admission, and publication
 // execute on the caller in import order.
 class ModuleLoader final {
   static std::string ImportSpelling(const std::string& path);
   Source& entry_;
+  fs::path root_raw_;
   fs::path root_;
   Program program_;
   const SourcePlan* source_plan_;
@@ -61,9 +75,9 @@ class ModuleLoader final {
   // can; any surprise there (a diagnostic, an unconsumed skip) falls back to
   // the full parse. Touches only `source` and `module` (and body_skips' locked
   // key cache): the prefetch workers run it in parallel.
-  void LexAndParse(Source& source, Module& module,
-                   std::vector<Span>* used_skips = nullptr,
-                   bool decl_only = false) const;
+  [[nodiscard]] bool LexAndParse(Source& source, Module& module,
+                                 std::vector<Span>* used_skips = nullptr,
+                                 bool decl_only = false) const;
   // LoadProgramPartial (D245): an import that stops in the module it loads (a
   // syntax error there, an error reported in that unit) is dropped like any
   // failed import, not fatal.
@@ -150,7 +164,7 @@ class ModuleLoader final {
       body_skips_->ForgetSource(source);
     }
   }
-  void Prefetch();
+  [[nodiscard]] LoadOutcome Prefetch();
   std::optional<Parsed> TakePrefetched(const fs::path& path) {
     const auto found = prefetched_.find(path.string());
     if (found == prefetched_.end()) {
@@ -214,8 +228,8 @@ class ModuleLoader final {
     bool package_entry = false;
     bool shipped_std = false;
   };
-  Request ResolveRequest(Unit& unit, const Import& import,
-                         const std::string& name);
+  [[nodiscard]] bool ResolveRequest(Unit& unit, const Import& import,
+                                    const std::string& name, Request& out);
   // A shipped std file checked as the root unit (`agni check stdlib/std/...`,
   // an editor open on stdlib/) has the std privileges its imported copy has
   // (D556 primitive retypes). The canonical path decides, so a user file that
@@ -234,8 +248,8 @@ class ModuleLoader final {
   // Filesystem probes on import-derived paths never throw: a name the host
   // cannot represent (too long, invalid) is a diagnosis at the import, not an
   // internal compiler error.
-  [[noreturn]] static void Unusable(Unit& unit, const Import& import,
-                                    const std::error_code& error);
+  static void RecordUnusable(Unit& unit, const Import& import,
+                             const std::error_code& error);
   static std::optional<SourceOrigin::DiskStamp> DiskStamp(const fs::path& path);
   // SO.1 (D-B3): on case-insensitive systems (Windows, macOS by default)
   // `std/time/Duration.agni` exists when `std/time/duration.agni` does, so the
@@ -258,14 +272,16 @@ class ModuleLoader final {
   // Exists + exact case; an unusable path leaves `error` set (nothing logged
   // then).
   bool ProbePath(const fs::path& path, std::error_code& error);
-  bool Probe(Unit& unit, const Import& import, const fs::path& path);
-  bool Available(Unit& unit, const Import& import, const Request& requested);
+  [[nodiscard]] bool Probe(Unit& unit, const Import& import,
+                           const fs::path& path, bool& found);
+  [[nodiscard]] bool Available(Unit& unit, const Import& import,
+                               const Request& requested, bool& available);
   // ModuleLoader::LoadUnit's file part (shared with the Agni load walk's host, D-P3.60):
   // `path` must be a regular file whose canonical form (written back to `path`)
   // lies within `allowed_root`; it is read within the source size limit,
   // validated, lexed, parsed and target-selected into a new unit
   // (`dependency`). Anything else is the failure it reports (Unusable leaves
-  // `error` set). A diagnostic in the loaded file is a Stop.
+  // `error` set). A diagnostic in the loaded file returns kStopped.
   enum class Opened {
     kOk,
     kMissing,
@@ -273,15 +289,17 @@ class ModuleLoader final {
     kOutside,
     kTooLarge,
     kNotRegular,
-    kUnreadable
+    kUnreadable,
+    kStopped
   };
   Opened OpenUnit(fs::path& path, const fs::path& allowed_root,
                   bool shipped_std, const std::string& package_id,
                   size_t& dependency, std::error_code& error);
-  size_t LoadUnit(Unit& unit, const Import& import, const Request& requested);
-  Unit::ImportedSymbol ResolveSymbol(Unit& unit, const Import& import,
-                                     size_t dependency,
-                                     const std::string& name);
+  [[nodiscard]] bool LoadUnit(Unit& unit, const Import& import,
+                              const Request& requested, size_t& dependency);
+  [[nodiscard]] bool ResolveSymbol(Unit& unit, const Import& import,
+                                   size_t dependency, const std::string& name,
+                                   Unit::ImportedSymbol& out);
   // One module being visited: the names it introduced so far and its next
   // import. The map is boxed so moving a frame (stack growth) cannot throw.
   using Introduced = std::map<std::string, std::pair<Span, std::string>>;
@@ -309,21 +327,23 @@ class ModuleLoader final {
   // the dependency's visit. Returns true when the import must be retried once
   // the dependency's visit completes (a symbol the dependency only re-exports
   // through `pub import`, R5.3d).
-  bool Follow(Unit& unit, const Import& import, Introduced& introduced,
-              std::vector<Frame>& stack);
+  [[nodiscard]] bool Follow(Unit& unit, const Import& import,
+                            Introduced& introduced, std::vector<Frame>& stack,
+                            bool& deferred);
   // A failed import leaves only its diagnostic (D201): the unit it loaded and
   // the names resolving to it go, so later imports of that module load it
   // afresh. An import that failed on a conflicting name never set it: the
   // earlier import keeps it (D223 first stays).
   void Forget(Unit& unit, const Import& import, size_t loaded,
               bool alias_taken);
-  void VisitImports(size_t root_index);
+  [[nodiscard]] LoadOutcome VisitImports(size_t root_index);
 
  public:
-  ModuleLoader(Source& entry, Module module, const fs::path& root,
-               const SourcePlan* plan, const BuildConfig& build,
-               const ModuleReuse& callbacks, LoadObserver& reports,
-               SnapshotProvider& session, const DiscoveryInputs& inputs);
+  ModuleLoader(Source& entry, const fs::path& root, const SourcePlan* plan,
+               const BuildConfig& build, const ModuleReuse& callbacks,
+               LoadObserver& reports, SnapshotProvider& session,
+               const DiscoveryInputs& inputs);
+  [[nodiscard]] bool Init(Module module, std::string_view label_override);
 
  private:
   // The path panics print for `unit`: relative to its module root with `/`
@@ -343,7 +363,7 @@ class ModuleLoader final {
 
  public:
   // `partial`: return what loaded even after errors (LoadProgramPartial).
-  Program Run();
+  [[nodiscard]] LoadOutcome TryRun(Program& out);
 };
 
 }  // namespace crux::modules_internal

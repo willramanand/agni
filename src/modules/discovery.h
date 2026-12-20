@@ -42,6 +42,18 @@ struct DiscoveryInputs {
   std::string_view label_override = {};
 };
 
+enum class LoadOutcome {
+  kOk,
+  kStopped,
+  kCancelled,
+};
+
+[[nodiscard]] LoadOutcome TryDiscoverModules(
+    Source& entry, Module module, const std::filesystem::path& root,
+    const SourcePlan* plan, const BuildConfig& build, const ModuleReuse& reuse,
+    LoadObserver& observer, SnapshotProvider& snapshots,
+    const DiscoveryInputs& inputs, Program& out);
+
 Program DiscoverModules(Source& entry, Module module,
                         const std::filesystem::path& root,
                         const SourcePlan* plan, const BuildConfig& build,

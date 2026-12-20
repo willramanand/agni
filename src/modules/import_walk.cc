@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <cstddef>
+#include <initializer_list>
 #include <map>
 #include <memory>
 #include <optional>
@@ -13,7 +14,6 @@
 #include "diagnostic_rules.hpp"
 #include "diagnostics/diagnostic.h"
 #include "diagnostics/recovery.h"
-#include "diagnostics/stop.h"
 #include "language/lang_items.h"
 #include "model/ast.h"
 #include "model/declarations.h"
@@ -26,59 +26,87 @@
 #include "modules/snapshot_provider.h"
 #include "source/body_skips.h"
 #include "source/source_file.h"
+#include "source/source_limits.h"
 #include "source/span.h"
 #include "syntax/parser.h"
 #include "syntax/selection.h"
 
 namespace crux::modules_internal {
 
-Unit::ImportedSymbol ModuleLoader::ResolveSymbol(Unit& unit,
-                                                 const Import& import,
-                                                 size_t dependency,
-                                                 const std::string& name) {
+namespace {
+void FailRuleAndStop(
+    Source& source, diagnostic_rules::Rule rule, Span span, std::string message,
+    std::string operation, std::string note, std::string place = {},
+    std::initializer_list<diagnostic_rules::LocalOrigin> origins = {}) {
+  auto diagnostic = diagnostic_rules::error(
+      source, rule, span, std::move(message), std::move(operation),
+      std::move(note));
+  auto& facts = *diagnostic.facts;
+  facts.place = std::move(place);
+  for (const auto& item : origins) {
+    if (item.span.start < item.span.end &&
+        item.span.end <= source.text.size()) {
+      facts.origin.push_back(
+          {item.role, source.locate(item.span), item.message});
+    }
+  }
+  RecordFailure(source, std::move(diagnostic));
+}
+}  // namespace
+
+bool ModuleLoader::ResolveSymbol(Unit& unit, const Import& import,
+                                 size_t dependency, const std::string& name,
+                                 Unit::ImportedSymbol& out) {
   const auto& target = program_.units[dependency]->module;
   std::optional<Unit::ImportedSymbol> result;
-  auto find = [&](const auto& declarations, Unit::ImportedSymbol::Kind kind) {
+  auto find = [&](const auto& declarations,
+                  Unit::ImportedSymbol::Kind kind) -> bool {
     for (const auto& declaration : declarations) {
       if (declaration.name == name) {
         if (!declaration.public_symbol) {
-          unit.source->fail("E0111",
-                            "imported symbol '" + ImportSpelling(import.path) +
-                                "' is private; expose it with pub",
-                            import.span);
+          FailAndStop(*unit.source, "E0111",
+                      "imported symbol '" + ImportSpelling(import.path) +
+                          "' is private; expose it with pub",
+                      import.span);
+          return false;
         }
         result = Unit::ImportedSymbol{kind,        dependency,
                                       name,        declaration.span,
                                       import.span, import.public_symbol};
       }
     }
+    return true;
   };
-  find(target.structures, Unit::ImportedSymbol::Structure);
-  find(target.enumerations, Unit::ImportedSymbol::Enumeration);
-  find(target.functions, Unit::ImportedSymbol::Function);
-  find(target.constants, Unit::ImportedSymbol::Constant);
-  find(target.aliases, Unit::ImportedSymbol::Alias);
-  find(target.interfaces,
-       Unit::ImportedSymbol::Interface);  // D733: `import std::ops::Add;`
+  if (!find(target.structures, Unit::ImportedSymbol::Structure) ||
+      !find(target.enumerations, Unit::ImportedSymbol::Enumeration) ||
+      !find(target.functions, Unit::ImportedSymbol::Function) ||
+      !find(target.constants, Unit::ImportedSymbol::Constant) ||
+      !find(target.aliases, Unit::ImportedSymbol::Alias) ||
+      !find(target.interfaces,
+            Unit::ImportedSymbol::Interface)) {  // D733: `import std::ops::Add;`
+    return false;
+  }
   if (result && !unit.shipped_std && target.is_std_only(name)) {
-    unit.source->fail(
-        "E0111",
-        "imported symbol '" + ImportSpelling(import.path) +
-            "' is std-internal (pub(std)); use the public std API",
-        import.span);
+    FailAndStop(*unit.source, "E0111",
+                "imported symbol '" + ImportSpelling(import.path) +
+                    "' is std-internal (pub(std)); use the public std API",
+                import.span);
+    return false;
   }
   if (result && target.is_pkg_only(name) &&
       !same_package(unit, *program_.units[dependency])) {
-    unit.source->fail("E0111",
-                      "imported symbol '" + ImportSpelling(import.path) +
-                          "' is package-internal (pub(pkg)) in another package",
-                      import.span);
+    FailAndStop(*unit.source, "E0111",
+                "imported symbol '" + ImportSpelling(import.path) +
+                    "' is package-internal (pub(pkg)) in another package",
+                import.span);
+    return false;
   } else if (result && import.public_symbol && target.is_pkg_only(name)) {
     // A re-export would hand the item to other packages.
-    unit.source->fail("E0111",
-                      "'" + ImportSpelling(import.path) +
-                          "' is pub(pkg); a pub import cannot re-export it",
-                      import.span);
+    FailAndStop(*unit.source, "E0111",
+                "'" + ImportSpelling(import.path) +
+                    "' is pub(pkg); a pub import cannot re-export it",
+                import.span);
+    return false;
   }
   if (!result) {
     // HX1.4 (H4.3): `import m::TICKS;` binds a `static` (not an `extern C`
@@ -88,10 +116,11 @@ Unit::ImportedSymbol ModuleLoader::ResolveSymbol(Unit& unit,
         continue;
       }
       if (!global.public_symbol) {
-        unit.source->fail("E0111",
-                          "imported symbol '" + ImportSpelling(import.path) +
-                              "' is private; expose it with pub",
-                          import.span);
+        FailAndStop(*unit.source, "E0111",
+                    "imported symbol '" + ImportSpelling(import.path) +
+                        "' is private; expose it with pub",
+                    import.span);
+        return false;
       }
       result = Unit::ImportedSymbol{Unit::ImportedSymbol::Static,
                                     dependency,
@@ -108,11 +137,12 @@ Unit::ImportedSymbol ModuleLoader::ResolveSymbol(Unit& unit,
     const auto& bound = program_.units[dependency]->imported_symbols;
     if (auto found = bound.find(name); found != bound.end()) {
       if (!found->second.reexported) {
-        unit.source->fail("E0110",
-                          "module '" + target.name + "' imports '" + name +
-                              "' without re-exporting it; only 'pub import' "
-                              "re-exports",
-                          import.span);
+        FailAndStop(*unit.source, "E0110",
+                    "module '" + target.name + "' imports '" + name +
+                        "' without re-exporting it; only 'pub import' "
+                        "re-exports",
+                    import.span);
+        return false;
       }
       result = found->second;
       result->import_span = import.span;
@@ -120,12 +150,14 @@ Unit::ImportedSymbol ModuleLoader::ResolveSymbol(Unit& unit,
     }
   }
   if (!result) {
-    unit.source->fail("E0110",
-                      "module '" + target.name + "' declares no symbol '" +
-                          name + "'; imports do not re-export other imports",
-                      import.span);
+    FailAndStop(*unit.source, "E0110",
+                "module '" + target.name + "' declares no symbol '" + name +
+                    "'; imports do not re-export other imports",
+                import.span);
+    return false;
   }
-  return *result;
+  out = std::move(*result);
+  return true;
 }
 
 ModuleLoader::Frame ModuleLoader::EnterUnit(size_t index) {
@@ -149,7 +181,9 @@ ModuleLoader::Frame ModuleLoader::EnterUnit(size_t index) {
 }
 
 bool ModuleLoader::Follow(Unit& unit, const Import& import,
-                          Introduced& introduced, std::vector<Frame>& stack) {
+                          Introduced& introduced, std::vector<Frame>& stack,
+                          bool& deferred) {
+  deferred = false;
   if (auto previous = introduced.find(import.alias);
       previous != introduced.end()) {
     Diagnostic diagnostic{"E0101",
@@ -159,7 +193,8 @@ bool ModuleLoader::Follow(Unit& unit, const Import& import,
                           import.span, unit.source->locate(import.span)};
     diagnostic.related.push_back({unit.source->locate(previous->second.first),
                                   "conflicts with " + previous->second.second});
-    unit.source->fail(std::move(diagnostic));
+    RecordFailure(*unit.source, std::move(diagnostic));
+    return false;
   }
   introduced.emplace(
       import.alias,
@@ -168,7 +203,7 @@ bool ModuleLoader::Follow(Unit& unit, const Import& import,
     // D780: `std::string::StringView` names the lang item in the leaf
     // (auto-loaded by the name), without loading std::string itself.
     unit.builtin_types[import.alias] = LangItem::StringView;
-    return false;
+    return true;
   }
   if (import.path == Type::cstr_path || import.path == Type::wstr_path) {
     // SA.5 (D785): `std::ffi::CStr` / `WStr` name the lang items in the leaf
@@ -176,17 +211,33 @@ bool ModuleLoader::Follow(Unit& unit, const Import& import,
     // itself.
     unit.builtin_types[import.alias] =
         import.path == Type::cstr_path ? LangItem::CStr : LangItem::WStr;
+    return true;
+  }
+  Request selected;
+  if (!ResolveRequest(unit, import, import.path, selected)) {
     return false;
   }
-  auto selected = ResolveRequest(unit, import, import.path);
   std::string member;
-  if (!selected.package_entry && !Available(unit, import, selected)) {
-    const auto dot = import.path.find_last_of('.');
-    if (dot != std::string::npos) {
-      auto parent = ResolveRequest(unit, import, import.path.substr(0, dot));
-      if (Available(unit, import, parent) || parent.package_entry) {
-        member = import.path.substr(dot + 1);
-        selected = std::move(parent);
+  if (!selected.package_entry) {
+    bool selected_available = false;
+    if (!Available(unit, import, selected, selected_available)) {
+      return false;
+    }
+    if (!selected_available) {
+      const auto dot = import.path.find_last_of('.');
+      if (dot != std::string::npos) {
+        Request parent;
+        if (!ResolveRequest(unit, import, import.path.substr(0, dot), parent)) {
+          return false;
+        }
+        bool parent_available = false;
+        if (!Available(unit, import, parent, parent_available)) {
+          return false;
+        }
+        if (parent_available || parent.package_entry) {
+          member = import.path.substr(dot + 1);
+          selected = std::move(parent);
+        }
       }
     }
   }
@@ -194,32 +245,43 @@ bool ModuleLoader::Follow(Unit& unit, const Import& import,
     Request routed_req;
     std::string routed_sym;
     if (ResolveExportRoute(unit, selected, member, routed_req, routed_sym)) {
-      const size_t dependency = LoadUnit(unit, import, routed_req);
-      if (active_.contains(dependency)) {
-        unit.source->fail("E0901",
-                          "cyclic module imports are not implemented: '" +
-                              ImportSpelling(import.path) + "'",
-                          import.span);
+      size_t dependency = 0;
+      if (!LoadUnit(unit, import, routed_req, dependency)) {
+        return false;
       }
-      auto imported = ResolveSymbol(unit, import, dependency, routed_sym);
+      if (active_.contains(dependency)) {
+        FailAndStop(*unit.source, "E0901",
+                    "cyclic module imports are not implemented: '" +
+                        ImportSpelling(import.path) + "'",
+                    import.span);
+        return false;
+      }
+      Unit::ImportedSymbol imported;
+      if (!ResolveSymbol(unit, import, dependency, routed_sym, imported)) {
+        return false;
+      }
       unit.imported_symbols.emplace(import.alias, imported);
       unit.symbol_paths.emplace(import.path, std::move(imported));
       if (!complete_.contains(dependency)) {
         stack.push_back(EnterUnit(dependency));
       }
-      return false;
+      return true;
     }
   }
-  const size_t dependency = LoadUnit(unit, import, selected);
+  size_t dependency = 0;
+  if (!LoadUnit(unit, import, selected, dependency)) {
+    return false;
+  }
   if (active_.contains(dependency)) {
-    unit.source->fail("E0901",
-                      "cyclic module imports are not implemented: '" +
-                          ImportSpelling(import.path) + "'",
-                      import.span);
+    FailAndStop(*unit.source, "E0901",
+                "cyclic module imports are not implemented: '" +
+                    ImportSpelling(import.path) + "'",
+                import.span);
+    return false;
   }
   if (member.empty() && import.public_symbol) {
     const auto path = ImportSpelling(import.path);
-    diagnostic_rules::fail(
+    FailRuleAndStop(
         *unit.source, diagnostic_rules::module_reexport, import.span,
         "re-exporting module '" + path +
             "' is not implemented; re-export its items with "
@@ -231,6 +293,7 @@ bool ModuleLoader::Follow(Unit& unit, const Import& import,
         path,
         {{"declaration", import.span,
           "this public import names a whole module"}});
+    return false;
   }
   if (!member.empty() && !complete_.contains(dependency)) {
     const auto& imports = program_.units[dependency]->module.imports;
@@ -241,6 +304,7 @@ bool ModuleLoader::Follow(Unit& unit, const Import& import,
       // The dependency binds `member` by an import: resolve its imports first.
       introduced.erase(import.alias);
       stack.push_back(EnterUnit(dependency));
+      deferred = true;
       return true;
     }
   }
@@ -248,20 +312,24 @@ bool ModuleLoader::Follow(Unit& unit, const Import& import,
     unit.imports[import.alias] = dependency;
     if (auto existing = unit.import_paths.find(import.path);
         existing != unit.import_paths.end() && existing->second != dependency) {
-      unit.source->fail("E0112",
-                        "one imported module path selects two identities",
-                        import.span);
+      FailAndStop(*unit.source, "E0112",
+                  "one imported module path selects two identities",
+                  import.span);
+      return false;
     }
     unit.import_paths[import.path] = dependency;
   } else {
-    auto imported = ResolveSymbol(unit, import, dependency, member);
+    Unit::ImportedSymbol imported;
+    if (!ResolveSymbol(unit, import, dependency, member, imported)) {
+      return false;
+    }
     unit.imported_symbols.emplace(import.alias, imported);
     unit.symbol_paths.emplace(import.path, std::move(imported));
   }
   if (!complete_.contains(dependency)) {
     stack.push_back(EnterUnit(dependency));
   }
-  return false;
+  return true;
 }
 
 void ModuleLoader::Forget(Unit& unit, const Import& import, size_t loaded,
@@ -276,18 +344,24 @@ void ModuleLoader::Forget(Unit& unit, const Import& import, size_t loaded,
   snapshots_.Trim(program_.units.size());
 }
 
-void ModuleLoader::VisitImports(size_t root_index) {
+LoadOutcome ModuleLoader::VisitImports(size_t root_index) {
   if (complete_.contains(root_index)) {
-    return;
+    return LoadOutcome::kOk;
   }
   std::vector<Frame> stack;
   stack.push_back(EnterUnit(root_index));
   while (!stack.empty()) {
-    PollCancellation();  // each module step (D212)
+    if (PollCancellationNonThrowing()) {  // each module step (D212)
+      return LoadOutcome::kCancelled;
+    }
     auto& frame = stack.back();
     auto& unit = *program_.units[frame.index];
     if (frame.next == unit.module.imports.size()) {
-      ResolveEmbeds(unit, root_, source_plan_, program_.inputs_log);
+      const LoadOutcome embeds =
+          ResolveEmbeds(unit, root_, source_plan_, program_.inputs_log);
+      if (embeds != LoadOutcome::kOk) {
+        return embeds;
+      }
       active_.erase(frame.index);
       complete_.insert(frame.index);
       program_.order.push_back(frame.index);
@@ -300,15 +374,28 @@ void ModuleLoader::VisitImports(size_t root_index) {
     const size_t loaded = program_.units.size();
     const bool alias_taken = unit.imports.contains(import.alias);
     const size_t frame_index = stack.size() - 1;
-    bool followed = false, deferred = false;
-    try {
-      followed = recover(*unit.source, [&] {
-        deferred = Follow(unit, import, *frame.introduced, stack);
-      });
-    } catch (const Stop&) {
-      if (!partial_) {
-        throw;
+    if (PollCancellationNonThrowing()) {
+      return LoadOutcome::kCancelled;
+    }
+    const auto before = last_failure().count;
+    bool deferred = false;
+    bool followed = Follow(unit, import, *frame.introduced, stack, deferred);
+    bool fatal_stop = false;
+    if (!followed) {
+      const auto mark = last_failure();
+      if (mark.count == before || mark.source != unit.source ||
+          unit.source->diagnostics.empty() ||
+          unit.source->diagnostics.back().code == "E0002") {
+        fatal_stop = true;
+      } else if (const size_t limit = error_limit();
+                 limit != 0 && unit.source->diagnostics.size() >= limit) {
+        FailAndStop(*unit.source, "E0002", error_limit_note(limit),
+                    unit.source->diagnostics.back().span);
+        fatal_stop = true;
       }
+    }
+    if (fatal_stop && !partial_) {
+      return LoadOutcome::kStopped;
     }
     if (!followed) {
       Forget(unit, import, loaded, alias_taken);
@@ -316,6 +403,7 @@ void ModuleLoader::VisitImports(size_t root_index) {
       --stack[frame_index].next;  // retried after the dependency's visit
     }
   }
+  return LoadOutcome::kOk;
 }
 
 }  // namespace crux::modules_internal

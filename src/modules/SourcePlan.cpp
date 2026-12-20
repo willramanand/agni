@@ -91,13 +91,13 @@ void assign_package_labels(SourcePlan& plan) {
         }
     }
 }
-std::unique_ptr<SourcePlan> read_source_plan(Source& diagnostics, const fs::path& path,
-                                             const std::string* text) {
+std::unique_ptr<SourcePlan> try_read_source_plan(Source& diagnostics, const fs::path& path,
+                                                 const std::string* text) {
     Source input{path.string(), {}, {}};
     auto fail = [&](const std::string& message) -> std::unique_ptr<SourcePlan> {
         diagnostics.diagnostics.push_back(
             {"E0005", "invalid source plan: " + message, {0, 0}, input.locate({0, 0})});
-        throw Stop{};
+        return nullptr;
     };
     auto read =
         text ? BoundedRead{BoundedRead::kOk, *text} : ReadBounded(path, MetadataSizeLimit());
@@ -278,6 +278,14 @@ std::unique_ptr<SourcePlan> read_source_plan(Source& diagnostics, const fs::path
                 return fail("source plan refers to an unknown package: " + target);
             }
         }
+    }
+    return result;
+}
+std::unique_ptr<SourcePlan> read_source_plan(Source& diagnostics, const fs::path& path,
+                                             const std::string* text) {
+    auto result = try_read_source_plan(diagnostics, path, text);
+    if (!result) {
+        throw Stop{}; // Wave R6e: remove once Stop is eliminated globally
     }
     return result;
 }

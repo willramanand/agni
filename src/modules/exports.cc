@@ -18,7 +18,6 @@
 #include "base/file_metadata.h"
 #include "base/hash.h"
 #include "base/string_hash.h"
-#include "diagnostics/stop.h"
 #include "model/ast.h"
 #include "model/declarations.h"
 #include "model/module.h"
@@ -107,11 +106,9 @@ const ModuleLoader::ExportSummary* ModuleLoader::PeekExportSummary(
     }
     const bool decl_only = decl_only_std_ && req.shipped_std;
     overlay_src = std::make_unique<Source>(Source{path.string(), *open, {}});
-    try {
-      overlay_src->validate();
-      std::vector<Span> used_skips;
-      LexAndParse(*overlay_src, overlay_mod, &used_skips, decl_only);
-    } catch (const Stop&) {
+    std::vector<Span> used_skips;
+    if (!TryValidateSource(*overlay_src) ||
+        !LexAndParse(*overlay_src, overlay_mod, &used_skips, decl_only)) {
       return &export_summary_cache_.emplace(cache_key, std::move(summary))
                   .first->second;
     }
@@ -121,11 +118,10 @@ const ModuleLoader::ExportSummary* ModuleLoader::PeekExportSummary(
     }
     std::optional<BuildConfig> package_build;
     std::vector<Span> inactive;
-    try {
-      SelectTarget(*overlay_src, overlay_mod,
-                   program_.build.for_package(req.package_id, package_build),
-                   inactive);
-    } catch (const Stop&) {
+    if (!TrySelectTarget(
+            *overlay_src, overlay_mod,
+            program_.build.for_package(req.package_id, package_build),
+            inactive)) {
       return &export_summary_cache_.emplace(cache_key, std::move(summary))
                   .first->second;
     }
@@ -177,19 +173,17 @@ const ModuleLoader::ExportSummary* ModuleLoader::PeekExportSummary(
         Module mod;
         bool stopped = false;
         const bool decl_only = decl_only_std_ && req.shipped_std;
-        try {
-          if (!reuse_.decode(body_skips_, path, cached, *src, mod)) {
-            if (!source_cached) {
-              src->validate();
-            }
+        if (!reuse_.decode(body_skips_, path, cached, *src, mod)) {
+          if (!source_cached && !TryValidateSource(*src)) {
+            stopped = true;
+          } else {
             std::vector<Span> used_skips;
-            LexAndParse(*src, mod, &used_skips, decl_only);
-            if (!decl_only && cached.stat) {
+            if (!LexAndParse(*src, mod, &used_skips, decl_only)) {
+              stopped = true;
+            } else if (!decl_only && cached.stat) {
               reuse_.store(path, *cached.stat, *src, used_skips, mod);
             }
           }
-        } catch (const Stop&) {
-          stopped = true;
         }
         fresh.emplace(Parsed{std::move(src),
                              std::move(mod),
@@ -211,11 +205,10 @@ const ModuleLoader::ExportSummary* ModuleLoader::PeekExportSummary(
     if (!parsed.target_selected || parsed.selected_package != req.package_id) {
       std::optional<BuildConfig> package_build;
       parsed.inactive_spans.clear();
-      try {
-        SelectTarget(*parsed.source, parsed.module,
-                     program_.build.for_package(req.package_id, package_build),
-                     parsed.inactive_spans);
-      } catch (const Stop&) {
+      if (!TrySelectTarget(
+              *parsed.source, parsed.module,
+              program_.build.for_package(req.package_id, package_build),
+              parsed.inactive_spans)) {
         parsed.stopped = true;
         return &export_summary_cache_.emplace(cache_key, std::move(summary))
                     .first->second;
