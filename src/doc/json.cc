@@ -2,18 +2,26 @@
 // schema 1.1).
 
 #include <algorithm>
+#include <cstddef>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <string_view>
 #include <tuple>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include "doc/doc_comment.h"
 #include "doc/model.h"
+#include "model/program.h"
+#include "doc/source_texts.h"
 #include "model/qualified_member.h"
+#include "model/unit.h"
 #include "protocol/json_string.h"
+#include "source/span.h"
+#include "source/package_plan.h"
 #include "syntax/selection.h"
 
 namespace crux::doc {

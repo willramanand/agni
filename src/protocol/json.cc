@@ -2,6 +2,13 @@
 
 #include <array>
 #include <charconv>
+#include <cstdint>
+#include <string>
+#include <utility>
+#include <optional>
+#include <system_error>
+#include <string_view>
+#include <cstddef>
 
 #include "utf8.h"
 

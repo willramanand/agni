@@ -1,15 +1,27 @@
 #include "doc/model.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
+#include "model/module.h"
+#include "model/declarations.h"
+#include "model/function.h"
+#include "model/program.h"
+#include "model/annotation.h"
+#include "language/builtin_roles.h"
+#include "model/ast.h"
 #include "model/qualified_member.h"
 #include "model/type.h"
+#include "model/wide_constant.h"
 #include "source/package_spelling.h"
+#include "source/span.h"
 
 namespace crux::doc {
 namespace {

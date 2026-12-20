@@ -5,6 +5,8 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
+#include <cstddef>
 #include <functional>
 #include <map>
 #include <optional>
@@ -16,6 +18,7 @@
 
 #include "doc/editor.h"
 #include "doc/markdown.h"
+#include "doc/source_texts.h"
 #include "protocol/json.h"
 #include "protocol/json_string.h"
 

@@ -4,14 +4,24 @@
 #include <array>
 #include <cctype>
 #include <cstddef>
+#include <functional>
+#include <filesystem>
 #include <set>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
 #include "doc/doc_comment.h"
 #include "doc/model.h"
+#include "model/program.h"
+#include "source/span.h"
+#include "model/declarations.h"
+#include "model/type.h"
+#include "model/function.h"
+#include "model/unit.h"
+#include "model/generic_param.h"
 #include "syntax/lexer.h"
 
 namespace crux::doc {
