@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <map>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -280,7 +281,12 @@ void RecordCImportLock(const fs::path& root, const Package& package,
                        const std::set<std::string>& extra_known_names) {
   auto result = TryRecordCImportLock(root, package, target, current, locked,
                                      extra_known_names);
-  if (!result) throw result.error();
+  if (!result) {
+    if (result.error().code.empty()) {
+      throw std::runtime_error(result.error().what());
+    }
+    throw result.error();
+  }
 }
 
 std::expected<void, Error> TryAttachCImports(
@@ -421,7 +427,12 @@ void AttachCImports(
     Graph& graph, const std::vector<CImport>& extra,
     const std::map<std::string, std::vector<CImport>>& per_pkg_extra) {
   auto result = TryAttachCImports(graph, extra, per_pkg_extra);
-  if (!result) throw result.error();
+  if (!result) {
+    if (result.error().code.empty()) {
+      throw std::runtime_error(result.error().what());
+    }
+    throw result.error();
+  }
 }
 
 }  // namespace crux::project

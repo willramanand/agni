@@ -571,7 +571,12 @@ void RecordLinkLibraryLock(const fs::path& root, const Graph& graph,
                            const std::vector<ProjectLibrary>& current,
                            bool locked) {
   auto result = TryRecordLinkLibraryLock(root, graph, target, current, locked);
-  if (!result) throw result.error();
+  if (!result) {
+    if (result.error().code.empty()) {
+      throw std::runtime_error(result.error().what());
+    }
+    throw result.error();
+  }
 }
 
 }  // namespace crux::project

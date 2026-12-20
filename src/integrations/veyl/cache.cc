@@ -58,19 +58,20 @@ std::expected<std::string, Error> TreeHash(const fs::path& root) {
         "PKG0002", "cannot scan Veyl artifacts: " + root.string());
   }
   for (; it != end; it.increment(ec)) {
-    if (ec) {
-      return internal::PackageError(
-          "PKG0002", "cannot scan Veyl artifacts: " + root.string());
-    }
-    if (it->is_symlink(ec) || ec) {
+    std::error_code entry_ec;
+    if (it->is_symlink(entry_ec) || entry_ec) {
       return internal::PackageError(
           "PKG0003", "unexpected link in Veyl artifacts: " +
                          it->path().string());
     }
-    if (it->is_regular_file(ec) && !ec &&
+    if (it->is_regular_file(entry_ec) && !entry_ec &&
         it->path() != root / "symbols.json") {
       files.insert(it->path());
     }
+  }
+  if (ec) {
+    return internal::PackageError(
+        "PKG0002", "cannot scan Veyl artifacts: " + root.string());
   }
   for (const auto& path : files) {
     auto bytes = ReadFileText(path);

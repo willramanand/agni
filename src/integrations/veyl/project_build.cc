@@ -146,11 +146,12 @@ std::expected<void, Error> Watch(Hasher& key, const fs::path& path) {
       return internal::PackageError("", ec.message());
     }
     for (; it != end; it.increment(ec)) {
-      if (ec) {
-        return internal::PackageError("", ec.message());
-      }
+      std::error_code entry_ec;
       names.insert(it->path().filename().generic_string() +
-                   (it->is_directory(ec) && !ec ? "/" : ""));
+                   (it->is_directory(entry_ec) && !entry_ec ? "/" : ""));
+    }
+    if (ec) {
+      return internal::PackageError("", ec.message());
     }
     for (const auto& name : names) {
       veyl_cache::Part(key, name);
@@ -196,16 +197,17 @@ std::expected<std::string, Error> Inputs(const Package& package,
     fs::recursive_directory_iterator it(package.source_root, ec), end;
     if (ec) return internal::PackageError("", ec.message());
     for (; it != end; it.increment(ec)) {
-      if (ec) return internal::PackageError("", ec.message());
+      std::error_code entry_ec;
       const auto& path = it->path();
-      if ((it->is_symlink(ec) && !ec) || path.filename() == ".agni" ||
-          path.filename() == ".git") {
+      if ((it->is_symlink(entry_ec) && !entry_ec) ||
+          path.filename() == ".agni" || path.filename() == ".git") {
         it.disable_recursion_pending();
-      } else if (it->is_regular_file(ec) && !ec &&
+      } else if (it->is_regular_file(entry_ec) && !entry_ec &&
                  path.extension() == ".agni") {
         files.insert(path);
       }
     }
+    if (ec) return internal::PackageError("", ec.message());
     if (!package.entry.empty() && fs::is_regular_file(package.entry, ec) &&
         !ec) {
       files.insert(package.entry);
@@ -272,7 +274,7 @@ std::expected<std::string, Error> Facade(const fs::path& revision, bool embed) {
   fs::directory_iterator meta_it(revision / "meta", ec), meta_end;
   if (ec) return internal::PackageError("", ec.message());
   for (; meta_it != meta_end; meta_it.increment(ec)) {
-    if (ec) return internal::PackageError("", ec.message());
+    std::error_code entry_ec;
     auto name = meta_it->path().filename().string();
     if (!name.ends_with(".meta.json")) {
       continue;
@@ -287,7 +289,8 @@ std::expected<std::string, Error> Facade(const fs::path& revision, bool embed) {
     auto& meta = *meta_outcome.m_Value;
     auto component = meta.StringAt("component");
     if (!component ||
-        !fs::is_regular_file(revision / "src" / (name + ".agni"), ec) || ec) {
+        !fs::is_regular_file(revision / "src" / (name + ".agni"), entry_ec) ||
+        entry_ec) {
       return internal::PackageError(
           "PKG0002", "missing generated Agni component for " + name);
     }
@@ -303,6 +306,7 @@ std::expected<std::string, Error> Facade(const fs::path& revision, bool embed) {
       }
     }
   }
+  if (ec) return internal::PackageError("", ec.message());
   if (components.empty()) {
     return internal::PackageError("PKG0002", "no Veyl components generated");
   }

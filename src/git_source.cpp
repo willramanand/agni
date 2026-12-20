@@ -154,11 +154,12 @@ std::expected<fs::path, Error> try_git_checkout(const std::string& url, const st
                              "cannot publish the git dependency checkout " + directory.string());
         }
     }
-    directory = fs::canonical(directory, error);
+    auto resolved = fs::canonical(directory, error);
     if (error) {
         return git_error("PKG0002",
                          "cannot resolve the git dependency checkout " + directory.string());
     }
+    directory = std::move(resolved);
     if (const auto found = registry().find(directory); found != registry().end()) {
         return directory;
     }
@@ -405,11 +406,12 @@ std::expected<std::string, Error> try_git_resolve_short_rev(const std::string& u
                              "cannot publish the git dependency checkout " + directory.string());
         }
     }
-    directory = fs::canonical(directory, error);
+    auto resolved = fs::canonical(directory, error);
     if (error) {
         return git_error("PKG0002",
                          "cannot resolve the git dependency checkout " + directory.string());
     }
+    directory = std::move(resolved);
     if (!registry().contains(directory)) {
         auto sum = try_tree_checksum(directory);
         if (!sum) return std::unexpected(sum.error());

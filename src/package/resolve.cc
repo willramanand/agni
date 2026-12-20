@@ -119,7 +119,12 @@ std::expected<Graph, Error> TryResolve(const fs::path& root, bool locked,
 Graph Resolve(const fs::path& root, bool locked, bool prepare, bool offline,
               const fs::path& logical_root) {
   auto result = TryResolve(root, locked, prepare, offline, logical_root);
-  if (!result) throw result.error();
+  if (!result) {
+    if (result.error().code.empty()) {
+      throw std::runtime_error(result.error().what());
+    }
+    throw result.error();
+  }
   return std::move(*result);
 }
 

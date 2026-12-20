@@ -171,6 +171,21 @@ TempDirGuard::~TempDirGuard() {
     }
 }
 
+TempDirGuard& TempDirGuard::operator=(TempDirGuard&& other) noexcept {
+    if (this != &other) {
+        if (!dir.empty()) {
+            std::error_code ec;
+            fs::remove_all(dir, ec);
+            if (ec) {
+                std::fputs("warning: failed to remove temporary registry directory\n", stderr);
+            }
+        }
+        dir = std::move(other.dir);
+        other.dir.clear();
+    }
+    return *this;
+}
+
 std::expected<void, Error> atomic_write_text(const fs::path& target, std::string_view content,
                                              bool owner_only) {
     std::error_code ec;
@@ -575,12 +590,21 @@ std::expected<void, Error> hydrate_config_json(RegistryConfig& cfg, bool offline
     if (!offline && allow_remote) {
         const auto resp =
             http_request("GET", cfg.canonical_url + "/config.json", {}, nullptr, size_t{256} * 1024);
-        if (resp && resp->status == 200 && !resp->body.empty()) {
+        if (!resp) {
+            if (resp.error().code == "PKG0001") {
+                return std::unexpected(resp.error());
+            }
+        } else if (resp->status == 200 && !resp->body.empty()) {
             json_text = json_text_view(resp->body);
             const auto applied = apply_json(json_text);
             if (!applied) return std::unexpected(applied.error());
             if (*applied) {
-                return atomic_write_text(cached_cfg_file, json_text, false);
+                if (auto wrote = atomic_write_text(cached_cfg_file, json_text, false); !wrote) {
+                    if (wrote.error().code == "PKG0001") {
+                        return std::unexpected(wrote.error());
+                    }
+                }
+                return {};
             }
         }
     }

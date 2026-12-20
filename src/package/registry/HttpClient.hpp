@@ -37,13 +37,7 @@ struct TempDirGuard {
     TempDirGuard(TempDirGuard&& other) noexcept : dir(std::move(other.dir)) {
         other.dir.clear();
     }
-    TempDirGuard& operator=(TempDirGuard&& other) noexcept {
-        if (this != &other) {
-            dir = std::move(other.dir);
-            other.dir.clear();
-        }
-        return *this;
-    }
+    TempDirGuard& operator=(TempDirGuard&& other) noexcept;
 };
 
 [[nodiscard]] std::expected<void, Error> atomic_write_text(const std::filesystem::path& target,

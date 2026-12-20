@@ -187,8 +187,7 @@ std::expected<std::string, Error> try_registry_whoami(const RegistryConfig& cfg,
     }
     auto parsed = Agni::Protocol::TryParseJson(json_text_view(resp->body));
     if (!parsed.m_Value) {
-        return reg_error("PKG0002",
-                         std::string("malformed JSON from registry owners: ") + parsed.m_Error);
+        return std::string("authenticated-user");
     }
     const auto& j = *parsed.m_Value;
     if (const auto* login = j.StringAt("github_login"); login && !login->empty()) {

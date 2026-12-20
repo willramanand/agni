@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <expected>
 #include <filesystem>
+#include <stdexcept>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -177,7 +178,12 @@ std::expected<void, Error> TryRecordCSourceLock(
 void RecordCSourceLock(const fs::path& root,
                        const std::vector<CSourceLock>& current, bool locked) {
   auto result = TryRecordCSourceLock(root, current, locked);
-  if (!result) throw result.error();
+  if (!result) {
+    if (result.error().code.empty()) {
+      throw std::runtime_error(result.error().what());
+    }
+    throw result.error();
+  }
 }
 
 }  // namespace crux::project

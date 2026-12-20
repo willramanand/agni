@@ -795,12 +795,13 @@ std::expected<bool, std::string> TryIndexSymbols(const Package& owner,
   fs::directory_iterator meta_it(revision / "meta", ec), meta_end;
   if (ec) return std::unexpected(ec.message());
   for (; meta_it != meta_end; meta_it.increment(ec)) {
-    if (ec) return std::unexpected(ec.message());
-    if (meta_it->is_regular_file(ec) && !ec &&
+    std::error_code entry_ec;
+    if (meta_it->is_regular_file(entry_ec) && !entry_ec &&
         meta_it->path().filename().string().ends_with(".meta.json")) {
       metadata.insert(meta_it->path());
     }
   }
+  if (ec) return std::unexpected(ec.message());
   for (const auto& path : metadata) {
     if (auto ok = index.Metadata(path); !ok) return std::unexpected(ok.error());
   }
@@ -822,15 +823,17 @@ std::expected<bool, std::string> TryIndexSymbols(const Package& owner,
   fs::recursive_directory_iterator it(owner.source_root, ec), end;
   if (ec) return std::unexpected(ec.message());
   for (; it != end; it.increment(ec)) {
-    if (ec) return std::unexpected(ec.message());
+    std::error_code entry_ec;
     const auto& path = it->path();
-    if ((it->is_symlink(ec) && !ec) || path.filename() == ".agni" ||
-        path.filename() == ".git") {
+    if ((it->is_symlink(entry_ec) && !entry_ec) ||
+        path.filename() == ".agni" || path.filename() == ".git") {
       it.disable_recursion_pending();
-    } else if (it->is_regular_file(ec) && !ec && path.extension() == ".agni") {
+    } else if (it->is_regular_file(entry_ec) && !entry_ec &&
+               path.extension() == ".agni") {
       consumers.insert(path);
     }
   }
+  if (ec) return std::unexpected(ec.message());
   if (!owner.entry.empty() && fs::is_regular_file(owner.entry, ec) && !ec) {
     consumers.insert(owner.entry);
   }
