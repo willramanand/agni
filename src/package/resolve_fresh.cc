@@ -35,7 +35,7 @@ struct GitRepoCache {
   std::map<std::string, std::vector<GitTagRef>> tag_lists;
   std::map<std::pair<std::string, std::string>, std::string> short_revs;
   const std::string& ResolveTag(const std::string& url,
-                                 const std::string& tag) {
+                                const std::string& tag) {
     const auto key = std::pair{url, tag};
     if (auto it = tags.find(key); it != tags.end()) {
       return it->second;
@@ -44,7 +44,7 @@ struct GitRepoCache {
         .first->second;
   }
   const std::string& ResolveBranch(const std::string& url,
-                                    const std::string& branch) {
+                                   const std::string& branch) {
     const auto key = std::pair{url, branch};
     if (auto it = branches.find(key); it != branches.end()) {
       return it->second;
@@ -59,7 +59,7 @@ struct GitRepoCache {
     return tag_lists.emplace(url, git_list_tags(url, git_fetch)).first->second;
   }
   const std::string& ResolveShortRev(const std::string& url,
-                                       const std::string& rev_spec) {
+                                     const std::string& rev_spec) {
     const auto key = std::pair{url, rev_spec};
     if (auto it = short_revs.find(key); it != short_revs.end()) {
       return it->second;
