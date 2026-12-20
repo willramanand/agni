@@ -406,7 +406,7 @@ struct Program {
   std::shared_ptr<StdSnapshotHydration> snapshot_hydration;
   // Phase 5B: transient O(1) lookup index active only while run_phases()
   // executes (null outside).
-  CheckIndex* check_index = nullptr;
+  const CheckIndex* check_index = nullptr;
 };
 // RF2.d.5 (F-038, D-C387): a library's C API = the `export C fn`s of the root
 // package (the package of units[0]). A dependency package's `export C fn` keeps

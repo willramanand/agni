@@ -1,0 +1,31 @@
+#include "sema/context.h"
+
+#include <mutex>
+#include <string>
+
+#include "diagnostic_render.hpp"
+#include "model/program.h"
+#include "source/source_file.h"
+
+namespace crux {
+CheckIndex::CheckIndex(Program& program, Start start)
+    : program_(program), outer_(program.check_index), declarations_(program) {
+  if (start == Start::kBodies) {
+    PrepareBodies();
+  }
+  program_.check_index = this;
+}
+
+CheckIndex::~CheckIndex() { program_.check_index = outer_; }
+
+void CheckIndex::PrepareBodies() { declarations_.BuildBodyIndexes(program_); }
+
+std::string CheckIndex::EditHash(const Source& source) const {
+  std::lock_guard guard(edit_lock_);
+  const auto [entry, inserted] = edit_hashes_.try_emplace(&source);
+  if (inserted) {
+    entry->second = sha256_hex(source.text);
+  }
+  return entry->second;
+}
+}  // namespace crux

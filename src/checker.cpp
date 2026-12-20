@@ -60,6 +60,8 @@
 #include "protocol/json_string.h"
 #include "sema/associated_types.h"
 #include "sema/check_program.h"
+#include "sema/context.h"
+#include "sema/declaration_index.h"
 #include "sema/instance_types.h"
 #include "sema/linear.h"
 #include "sema/name_lookup.h"
@@ -264,141 +266,6 @@ inline Source& active_unit_source(const Unit& u) {
     return *u.source;
 }
 
-struct CheckIndex {
-    struct PairSvHash {
-        size_t operator()(const std::pair<std::string_view, std::string_view>& p) const noexcept {
-            return std::hash<std::string_view>{}(p.first) ^
-                   (std::hash<std::string_view>{}(p.second) * 0x9e3779b97f4a7c15ULL);
-        }
-    };
-    // NOLINTNEXTLINE(bugprone-exception-escape): std::unordered_map move allocates on MSVC
-    struct ModuleFnIndex {
-        StringUnorderedMap<std::vector<Function*>> by_name;
-        StringUnorderedMap<std::vector<Function*>> impl_by_method;
-    };
-    struct FnRange {
-        const Function* begin;
-        const Function* end;
-        const Unit* unit;
-    };
-    StringUnorderedMap<std::vector<Unit*>> units_by_name;
-    std::array<const Module*, arch_modules.size()> arch_owners{};
-    const Module* fast_math_owner = nullptr;
-    std::unordered_map<const Module*, Unit*> module_to_unit;
-    std::vector<FnRange> fn_ranges;
-    std::unordered_map<const Module*, ModuleFnIndex> mod_fns;
-    std::unordered_set<std::pair<std::string_view, std::string_view>, PairSvHash>
-        conformance_target_method;
-    bool body_indexes_ready = false;
-
-    // On the diagnostic path only. A later editor check can reuse a Source
-    // address, so never reuse these hashes between checks.
-    std::mutex edit_lock;
-    std::unordered_map<const Source*, std::string> edit_hashes;
-    std::string edit_hash(const Source& source) {
-        std::lock_guard guard(edit_lock);
-        const auto [entry, inserted] = edit_hashes.try_emplace(&source);
-        if (inserted) {
-            entry->second = sha256_hex(source.text);
-        }
-        return entry->second;
-    }
-
-    void build_units(Program& program) {
-        units_by_name.clear();
-        arch_owners.fill(nullptr);
-        fast_math_owner = nullptr;
-        module_to_unit.clear();
-        fn_ranges.clear();
-        units_by_name.reserve(program.units.size());
-        module_to_unit.reserve(program.units.size());
-        fn_ranges.reserve(program.units.size());
-        for (auto& u : program.units) {
-            units_by_name[u->module.name].push_back(u.get());
-            if (u->shipped_std) {
-                if (u->module.name == fast_math_module) {
-                    fast_math_owner = &u->module;
-                }
-                for (size_t i = 0; i < arch_modules.size(); ++i) {
-                    if (u->module.name == arch_modules[i].path) {
-                        arch_owners[i] = &u->module;
-                    }
-                }
-            }
-            module_to_unit.emplace(&u->module, u.get());
-            if (!u->module.functions.empty()) {
-                fn_ranges.push_back({u->module.functions.data(),
-                                     u->module.functions.data() + u->module.functions.size(),
-                                     u.get()});
-            }
-        }
-        std::sort(fn_ranges.begin(), fn_ranges.end(), [](const FnRange& a, const FnRange& b) {
-            return std::less<const Function*>{}(a.begin, b.begin);
-        });
-    }
-    void build_body_indexes(Program& program) {
-        mod_fns.clear();
-        mod_fns.reserve(program.units.size());
-        for (auto& u : program.units) {
-            ModuleFnIndex idx;
-            const size_t n = u->module.functions.size() + u->module.synthesized_methods.size();
-            idx.by_name.reserve(n);
-            auto add_fn = [&](Function& f) {
-                idx.by_name[f.name].push_back(&f);
-                if (f.conformance_statement) {
-                    const auto dot = f.name.rfind('.');
-                    const std::string_view bare = dot == std::string::npos
-                                                      ? std::string_view(f.name)
-                                                      : std::string_view(f.name).substr(dot + 1);
-                    auto it = idx.impl_by_method.find(bare);
-                    if (it == idx.impl_by_method.end()) {
-                        it = idx.impl_by_method.emplace(std::string(bare), std::vector<Function*>{})
-                                 .first;
-                    }
-                    it->second.push_back(&f);
-                }
-            };
-            for (auto& f : u->module.functions) {
-                add_fn(f);
-            }
-            for (auto& fp : u->module.synthesized_methods) {
-                if (fp) {
-                    add_fn(*fp);
-                }
-            }
-            mod_fns.emplace(&u->module, std::move(idx));
-        }
-        conformance_target_method.clear();
-        conformance_target_method.reserve(program.conformance_methods.size());
-        for (const auto& [key, _] : program.conformance_methods) {
-            conformance_target_method.emplace(std::string_view(std::get<1>(key)),
-                                              std::string_view(std::get<3>(key)));
-        }
-        body_indexes_ready = true;
-    }
-    static bool in_module_functions(const Module& m, const Function* f) noexcept {
-        if (m.functions.empty()) {
-            return false;
-        }
-        constexpr std::less<const Function*> ptr_less{};
-        return !ptr_less(f, m.functions.data()) &&
-               ptr_less(f, m.functions.data() + m.functions.size());
-    }
-    const Unit* unit_for_fn(const Function* f) const {
-        constexpr std::less<const Function*> ptr_less{};
-        auto it = std::upper_bound(fn_ranges.begin(), fn_ranges.end(), f,
-                                   [](const Function* ptr, const FnRange& r) {
-                                       return std::less<const Function*>{}(ptr, r.begin);
-                                   });
-        if (it != fn_ranges.begin()) {
-            --it;
-            if (!ptr_less(f, it->begin) && ptr_less(f, it->end)) {
-                return it->unit;
-            }
-        }
-        return nullptr;
-    }
-};
 namespace {
 bool verify_incremental_mode() {
     return EnvironmentValue("AGNI_INTERNAL_VERIFY_INCREMENTAL").value_or("") == "1";
@@ -1027,9 +894,9 @@ std::optional<std::pair<Module*, std::string>> module_member(Program& program, U
         const auto dot = internal.rfind('.');
         const std::string_view mod_name = internal.substr(0, dot);
         if (program.check_index) {
-            if (auto found = program.check_index->units_by_name.find(mod_name);
-                found != program.check_index->units_by_name.end() && !found->second.empty()) {
-                return std::pair{&found->second.front()->module,
+            const auto found = program.check_index->Declarations().UnitsNamed(mod_name);
+            if (!found.empty()) {
+                return std::pair{&found.front()->module,
                                  std::string(internal.substr(dot + 1)) + name.substr(root)};
             }
         } else {
@@ -1346,13 +1213,10 @@ const Interface* interface_of(const Program& program, const Type& referent) {
     const std::string_view mod_name = std::string_view(name).substr(0, dot);
     const std::string_view iface_name = std::string_view(name).substr(dot + 1);
     if (program.check_index) {
-        if (auto found = program.check_index->units_by_name.find(mod_name);
-            found != program.check_index->units_by_name.end()) {
-            for (const Unit* u : found->second) {
-                for (const auto& candidate : u->module.interfaces) {
-                    if (candidate.name == iface_name) {
-                        return &candidate;
-                    }
+        for (const Unit* u : program.check_index->Declarations().UnitsNamed(mod_name)) {
+            for (const auto& candidate : u->module.interfaces) {
+                if (candidate.name == iface_name) {
+                    return &candidate;
                 }
             }
         }
@@ -1393,8 +1257,7 @@ const Interface* written_interface(Program& program, Unit& unit, const Type& wri
 }
 Unit* unit_of(Program& program, const Module& module) {
     if (program.check_index) {
-        auto it = program.check_index->module_to_unit.find(&module);
-        return it != program.check_index->module_to_unit.end() ? it->second : nullptr;
+        return program.check_index->Declarations().UnitFor(module);
     }
     for (auto& u : program.units) {
         if (&u->module == &module) {
@@ -1477,8 +1340,7 @@ std::optional<std::string> spelling_key(Program& program, Unit& unit, const Type
 // D1106: a `pub(pkg)` member of `target` named from a unit of another package.
 static const Unit* unit_of(const Program& program, const Module& module) {
     if (program.check_index) {
-        auto it = program.check_index->module_to_unit.find(&module);
-        return it != program.check_index->module_to_unit.end() ? it->second : nullptr;
+        return program.check_index->Declarations().UnitFor(module);
     }
     for (const auto& unit : program.units) {
         if (&unit->module == &module) {
@@ -1505,9 +1367,9 @@ static bool package_hidden(const Program& program, const Unit& from, const Field
         return false;
     }
     if (program.check_index) {
-        if (auto found = program.check_index->units_by_name.find(module_name);
-            found != program.check_index->units_by_name.end() && !found->second.empty()) {
-            return !same_package(*found->second.front(), from);
+        const auto found = program.check_index->Declarations().UnitsNamed(module_name);
+        if (!found.empty()) {
+            return !same_package(*found.front(), from);
         }
         return false;
     }
@@ -5497,7 +5359,7 @@ std::optional<ReviewedFix> facade_import(Program& program, const Unit& unit,
     }
     return ReviewedFix{"Import " + path,
                        source.path,
-                       program.check_index->edit_hash(source),
+                       program.check_index->EditHash(source),
                        {{{where.at, where.at}, where.line("import " + path + ';')}}};
 }
 enum class MissingLookup { Type, NullaryGenericCall, Function };
@@ -11065,7 +10927,7 @@ class Checker {
             return {};
         }
         for (size_t i = 0; i < arch_modules.size(); ++i) {
-            if (program.check_index->arch_owners[i] != selected->first) {
+            if (program.check_index->Declarations().ArchOwner(i) != selected->first) {
                 continue;
             }
             // An actual function in an edited module is an ordinary declaration.
@@ -11187,12 +11049,15 @@ class Checker {
     // over `f32` / `Simd<f32, N>` (lowering/math_fast.cpp: inline polynomial IR, plain IEEE
     // mul / add, no FMA, so a lane equals the scalar result bit for bit).
     const FastMathRole* fast_math_role(const Expr& e) {
-        if (!program.check_index || !program.check_index->fast_math_owner || e.kind != Expr::Call ||
-            e.type_args || local_root(e.text) || functions.contains(e.text)) {
+        const auto* fast_owner = program.check_index
+                                     ? program.check_index->Declarations().FastMathOwner()
+                                     : nullptr;
+        if (!fast_owner || e.kind != Expr::Call || e.type_args || local_root(e.text) ||
+            functions.contains(e.text)) {
             return nullptr;
         }
         const auto selected = module_member(program, unit, e.text);
-        if (!selected || selected->first != program.check_index->fast_math_owner) {
+        if (!selected || selected->first != fast_owner) {
             return nullptr;
         }
         // A declaration in an editor overlay takes precedence over the table.
@@ -14014,9 +13879,7 @@ class Checker {
         }
         Function* match = nullptr;
         const Module* match_home = nullptr;
-        const auto* ci = program.check_index && program.check_index->body_indexes_ready
-                             ? program.check_index
-                             : nullptr;
+        const auto* ci = program.check_index ? program.check_index->BodyDeclarations() : nullptr;
         for (auto* home : homes) {
             auto visit = [&](Function& f) {
                 if (f.name != name || f.receiver || &f == match ||
@@ -14033,14 +13896,9 @@ class Checker {
                 match_home = home;
             };
             if (ci) {
-                if (auto mit = ci->mod_fns.find(home); mit != ci->mod_fns.end()) {
-                    if (auto fit = mit->second.by_name.find(name);
-                        fit != mit->second.by_name.end()) {
-                        for (Function* f : fit->second) {
-                            if (CheckIndex::in_module_functions(*home, f)) {
-                                visit(*f);
-                            }
-                        }
+                for (Function* f : ci->FunctionsNamed(home, name)) {
+                    if (DeclarationIndex::IsDeclaredFunction(*home, f)) {
+                        visit(*f);
                     }
                 }
             } else {
@@ -14106,24 +13964,21 @@ class Checker {
                 resolve_type(program, unit, Type{prefix}, span);
             }
         }
-        if (!keyed && program.check_index && program.check_index->body_indexes_ready) {
-            if (auto mit = program.check_index->mod_fns.find(target);
-                mit != program.check_index->mod_fns.end()) {
-                if (auto fit = mit->second.by_name.find(member); fit != mit->second.by_name.end()) {
-                    for (Function* fp : fit->second) {
-                        // Only match functions from target->functions (not synthesized_methods),
-                        // preserving exact find_function semantics.
-                        if (CheckIndex::in_module_functions(*target, fp)) {
-                            if (target != &module && !fp->public_symbol) {
-                                s.fail(diagnostic_rules::with_subject(
-                                    s, "E0111",
-                                    "function '" + name + "' is private to module " + target->name,
-                                    span, PrivateDeclaration{target->name, fp->name, fp->span}));
-                            }
-                            refuse_std_internal(program, unit, *target, fp->name, name, span);
-                            return usable(fp);
-                        }
+        const auto* body_index =
+            program.check_index ? program.check_index->BodyDeclarations() : nullptr;
+        if (!keyed && body_index) {
+            for (Function* fp : body_index->FunctionsNamed(target, member)) {
+                // Only match functions from target->functions (not synthesized_methods),
+                // preserving exact find_function semantics.
+                if (DeclarationIndex::IsDeclaredFunction(*target, fp)) {
+                    if (target != &module && !fp->public_symbol) {
+                        s.fail(diagnostic_rules::with_subject(
+                            s, "E0111",
+                            "function '" + name + "' is private to module " + target->name,
+                            span, PrivateDeclaration{target->name, fp->name, fp->span}));
                     }
+                    refuse_std_internal(program, unit, *target, fp->name, name, span);
+                    return usable(fp);
                 }
             }
             return nullptr;
@@ -15866,11 +15721,9 @@ class Checker {
                 }
             };
             if (program.check_index) {
-                if (auto found = program.check_index->units_by_name.find(e->second->module_name);
-                    found != program.check_index->units_by_name.end()) {
-                    for (Unit* u : found->second) {
-                        add_enum_home(&u->module);
-                    }
+                for (Unit* u : program.check_index->Declarations().UnitsNamed(
+                         e->second->module_name)) {
+                    add_enum_home(&u->module);
                 }
             } else {
                 for (const auto& u : program.units) {
@@ -15903,9 +15756,7 @@ class Checker {
         // (D719): only with no plain match, one key -> it, several -> E0416.
         std::vector<Function*> qualified;
         const Module* qualified_home = nullptr;
-        const auto* ci = program.check_index && program.check_index->body_indexes_ready
-                             ? program.check_index
-                             : nullptr;
+        const auto* ci = program.check_index ? program.check_index->BodyDeclarations() : nullptr;
         for (auto* home : homes) {
             auto visit_fn = [&](Function& g) {
                 const bool target_match =
@@ -15936,13 +15787,8 @@ class Checker {
                 match_home = home;
             };
             if (ci) {
-                if (auto mit = ci->mod_fns.find(home); mit != ci->mod_fns.end()) {
-                    if (auto fit = mit->second.impl_by_method.find(name);
-                        fit != mit->second.impl_by_method.end()) {
-                        for (Function* g : fit->second) {
-                            visit_fn(*g);
-                        }
-                    }
+                for (Function* g : ci->ImplementationsNamed(home, name)) {
+                    visit_fn(*g);
                 }
             } else {
                 auto scan_impl = [&](auto& list) {
@@ -15993,7 +15839,7 @@ class Checker {
         }
         const auto* named = e->second->instance_of ? e->second->instance_of : e->second;
         const auto qualified_name = named->name + '.' + name;
-        const auto* ci = program.check_index;
+        const auto* ci = program.check_index ? &program.check_index->Declarations() : nullptr;
         auto check_target = [&](Unit* target) -> Function* {
             std::vector<Function*> qualified;
             Function* direct = nullptr;
@@ -16020,14 +15866,9 @@ class Checker {
                     direct = usable(&f);
                 }
             };
-            if (ci && ci->body_indexes_ready) {
-                if (auto mit = ci->mod_fns.find(&target->module); mit != ci->mod_fns.end()) {
-                    if (auto fit = mit->second.by_name.find(qualified_name);
-                        fit != mit->second.by_name.end()) {
-                        for (Function* f : fit->second) {
-                            visit_fn(*f);
-                        }
-                    }
+            if (ci && ci->BodiesReady()) {
+                for (Function* f : ci->FunctionsNamed(&target->module, qualified_name)) {
+                    visit_fn(*f);
                 }
             } else {
                 for (auto& f : target->module.functions) {
@@ -16046,12 +15887,9 @@ class Checker {
             return nullptr;
         };
         if (ci) {
-            if (auto found = ci->units_by_name.find(named->module_name);
-                found != ci->units_by_name.end()) {
-                for (Unit* target : found->second) {
-                    if (auto* f = check_target(target)) {
-                        return f;
-                    }
+            for (Unit* target : ci->UnitsNamed(named->module_name)) {
+                if (auto* f = check_target(target)) {
+                    return f;
                 }
             }
             return nullptr;
@@ -16233,16 +16071,15 @@ class Checker {
                 }
             }
         }
-        const auto* ci = program.check_index;
+        const auto* ci = program.check_index ? &program.check_index->Declarations() : nullptr;
         if (auto* f = sealed_method(type, name)) {
             // Precedence (R5c.1): a sealed method answers before a conformance / enum method;
             // std keeps their names apart, so a scalar clash (`u32.eq` sealed + `ops::Eq`) is a
             // std bug reported here instead of a silent shadow.
             if (f->method_type->form == Type::Named) {
                 bool clash = false;
-                if (ci && ci->body_indexes_ready) {
-                    clash = ci->conformance_target_method.contains(
-                        {std::string_view(type.name.str()), std::string_view(name)});
+                if (ci && ci->BodiesReady()) {
+                    clash = ci->HasConformanceMethod(type.name.str(), name);
                 } else {
                     for (const auto& [key, value] : program.conformance_methods) {
                         if (std::get<1>(key) == type.name && std::get<3>(key) == name) {
@@ -16348,14 +16185,9 @@ class Checker {
                     direct = usable(&f);
                 }
             };
-            if (ci && ci->body_indexes_ready) {
-                if (auto mit = ci->mod_fns.find(&target->module); mit != ci->mod_fns.end()) {
-                    if (auto fit = mit->second.by_name.find(qualified_name);
-                        fit != mit->second.by_name.end()) {
-                        for (Function* f : fit->second) {
-                            visit_fn(*f);
-                        }
-                    }
+            if (ci && ci->BodiesReady()) {
+                for (Function* f : ci->FunctionsNamed(&target->module, qualified_name)) {
+                    visit_fn(*f);
                 }
             } else {
                 for (auto& f : target->module.functions) {
@@ -16413,12 +16245,9 @@ class Checker {
             return nullptr;
         };
         if (ci) {
-            if (auto found = ci->units_by_name.find(structure->second->module_name);
-                found != ci->units_by_name.end()) {
-                for (Unit* target : found->second) {
-                    if (auto* f = check_target(target)) {
-                        return f;
-                    }
+            for (Unit* target : ci->UnitsNamed(structure->second->module_name)) {
+                if (auto* f = check_target(target)) {
+                    return f;
                 }
             }
         } else {
@@ -18870,7 +18699,7 @@ class Checker {
                                const std::string& suffix = {}) {
             const auto hash =
                 reviews.empty()
-                    ? (program.check_index ? program.check_index->edit_hash(s) : sha256_hex(s.text))
+                    ? (program.check_index ? program.check_index->EditHash(s) : sha256_hex(s.text))
                     : reviews.front().original_sha256;
             auto& fix = reviews.emplace_back(std::move(title), s.path, hash);
             if (!prefix.empty()) {
@@ -23122,9 +22951,7 @@ class Checker {
                               operand->literal == Expr::Literal::Number;
         const auto& homes = reexport_homes();
         std::vector<Function*> found;
-        const auto* ci = program.check_index && program.check_index->body_indexes_ready
-                             ? program.check_index
-                             : nullptr;
+        const auto* ci = program.check_index ? program.check_index->BodyDeclarations() : nullptr;
         for (auto* home : homes) {
             auto visit_fn = [&](Function& g) {
                 // An untyped literal left operand (`2.0 * v`) takes any scalar of its kind.
@@ -23156,14 +22983,9 @@ class Checker {
                 }
             };
             if (ci) {
-                if (auto mit = ci->mod_fns.find(home); mit != ci->mod_fns.end()) {
-                    if (auto fit = mit->second.impl_by_method.find(method);
-                        fit != mit->second.impl_by_method.end()) {
-                        for (Function* g : fit->second) {
-                            if (CheckIndex::in_module_functions(*home, g)) {
-                                visit_fn(*g);
-                            }
-                        }
+                for (Function* g : ci->ImplementationsNamed(home, method)) {
+                    if (DeclarationIndex::IsDeclaredFunction(*home, g)) {
+                        visit_fn(*g);
                     }
                 }
             } else {
@@ -27624,7 +27446,7 @@ class Checker {
             span.start < span.end && span.end <= s.text.size() &&
             (match || s.text[span.end - 1] == ';')) {
             const auto hash =
-                program.check_index ? program.check_index->edit_hash(s) : sha256_hex(s.text);
+                program.check_index ? program.check_index->EditHash(s) : sha256_hex(s.text);
             const auto offer = [&](std::string title, std::string prefix,
                                    std::optional<size_t> close = {}) {
                 if (close) {
@@ -28828,7 +28650,7 @@ class Checker {
                             std::vector<Declaration> Module::* members) const {
         if constexpr (std::is_same_v<Declaration, Function>) {
             if (program.check_index && members == &Module::functions) {
-                return program.check_index->unit_for_fn(&declaration);
+                return program.check_index->Declarations().UnitFor(&declaration);
             }
         }
         for (const auto& candidate : program.units) {
@@ -35200,7 +35022,7 @@ class Phases {
                                                  static_cast<unsigned char>(text[pos + 6])))) {
                                             const auto hash =
                                                 program.check_index
-                                                    ? program.check_index->edit_hash(*unit->source)
+                                                    ? program.check_index->EditHash(*unit->source)
                                                     : sha256_hex(text);
                                             auto& fix = facts.reviews.emplace_back(
                                                 "Add 'ref' to struct declaration",
@@ -40179,11 +40001,9 @@ class Phases {
             }
         }
     }
-    void bodies() {
+    void bodies(CheckIndex& check_scope) {
         program.checking_phase = Program::phase_bodies;
-        if (program.check_index) {
-            program.check_index->build_body_indexes(program);
-        }
+        check_scope.PrepareBodies();
         program.nominal_contains_array = std::make_unique<StringUnorderedMap<bool>>();
         if (program.structures && program.enumerations) {
             program.nominal_contains_array->reserve(program.structures->size() +
@@ -42775,18 +42595,7 @@ void run_phases(Program& program, bool executable, CheckScope scope) {
         starts.emplace_back(unit->source, unit->source->diagnostics.size());
     }
     program.phases_complete = false;
-    CheckIndex check_index_storage;
-    check_index_storage.build_units(program);
-    struct CheckIndexGuard {
-        Program& program;
-        CheckIndex* outer;
-        CheckIndexGuard(Program& p, CheckIndex* cur) : program(p), outer(p.check_index) {
-            program.check_index = cur;
-        }
-        ~CheckIndexGuard() {
-            program.check_index = outer;
-        }
-    } const check_index_guard(program, &check_index_storage);
+    CheckIndex check_scope(program);
     Phases phases(program, executable, scope);
     // Whatever stops the check, the type names it spelled count (a full check's for every
     // recheck after it, D243),
@@ -42824,7 +42633,7 @@ void run_phases(Program& program, bool executable, CheckScope scope) {
         timed("propagate", [&] { phases.propagate(); });
         timed("traits", [&] { phases.traits(); });
         timed("annotations_declare", [&] { phases.annotations_declare(); });
-        timed("bodies", [&] { phases.bodies(); });
+        timed("bodies", [&] { phases.bodies(check_scope); });
         collect_consumed_surfaces(program);
         program.phases_complete = true;
     } catch (const Stop&) {
@@ -43864,19 +43673,7 @@ UnitBodyRecheckOutcome recheck_non_root_bodies(Program& program,
     const auto resolve_t0 = std::chrono::steady_clock::now();
     bool check_stopped = false;
     {
-        CheckIndex check_index_storage;
-        check_index_storage.build_units(program);
-        check_index_storage.build_body_indexes(program);
-        struct CheckIndexGuard {
-            Program& program;
-            CheckIndex* outer;
-            CheckIndexGuard(Program& p, CheckIndex* cur) : program(p), outer(p.check_index) {
-                program.check_index = cur;
-            }
-            ~CheckIndexGuard() {
-                program.check_index = outer;
-            }
-        } const check_index_guard(program, &check_index_storage);
+        const CheckIndex check_scope(program, CheckIndex::Start::kBodies);
 
         reset_type_interning();
         program.executable_build = executable;
