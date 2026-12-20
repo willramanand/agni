@@ -23,6 +23,7 @@ bool InstanceMaterializer::Try(Unit& unit,
     diagnostic_marks_[k] = src ? src->diagnostics.size() : 0;
     warning_marks_[k] = src ? src->warnings.size() : 0;
   }
+  const size_t retained_name_bytes = program_.instance_name_bytes;
   const size_t s_inst0 = program_.structure_instances.size();
   const size_t e_inst0 = program_.enumeration_instances.size();
   const size_t tup0 = program_.tuple_structures.size();
@@ -99,6 +100,9 @@ bool InstanceMaterializer::Try(Unit& unit,
             program_.result_shapes[i]->type.name.str());
       }
     }
+    // Discarded instances have no retained name. Serial checking will
+    // charge any names it creates, just as it does without worker waves.
+    program_.instance_name_bytes = retained_name_bytes;
     program_.structure_instances.resize(s_inst0);
     program_.enumeration_instances.resize(e_inst0);
     program_.tuple_structures.resize(tup0);
