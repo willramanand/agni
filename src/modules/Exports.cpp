@@ -245,10 +245,10 @@ auto ModuleLoader::PeekExportSummary(const Request& req) -> const ModuleLoader::
     {
         for (const auto& d : decls)
         {
-            summary.m_OwnDecls.insert(d.name);
-            if (mod.IsPkgOnly(d.name))
+            summary.m_OwnDecls.insert(d.m_Name);
+            if (mod.IsPkgOnly(d.m_Name))
             {
-                summary.m_PkgOnlyDecls.insert(d.name);
+                summary.m_PkgOnlyDecls.insert(d.m_Name);
             }
         }
     };
@@ -434,7 +434,7 @@ auto ModuleLoader::ResolveExportRoute(Unit& importer, const Request& startReq, c
                 return std::ranges::any_of(decls,
                                            [&](const auto& d)
                                            {
-                                               return d.name == curSym;
+                                               return d.m_Name == curSym;
                                            });
             };
             const auto& m = loadedUnit.m_Module;
@@ -443,7 +443,7 @@ auto ModuleLoader::ResolveExportRoute(Unit& importer, const Request& startReq, c
                                     std::ranges::any_of(m.m_Globals,
                                                         [&](const auto& g)
                                                         {
-                                                            return g.is_static && g.name == curSym;
+                                                            return g.m_IsStatic && g.m_Name == curSym;
                                                         });
             if (!k_Declared)
             {

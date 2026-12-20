@@ -124,7 +124,7 @@ void UnitDeclarations::DeclareItems() {
   for (auto& structure : unit.m_Module.m_Structures) {
     recovery_.Enter(source, structure, [&]() -> SemaBailKind {
       if (const auto bail =
-              DeclareName(structure.m_Name, structure.m_Span, structure.placeholder);
+              DeclareName(structure.m_Name, structure.m_Span, structure.m_Placeholder);
           bail != SemaBailKind::None) {
         return bail;
       }
@@ -159,7 +159,7 @@ void UnitDeclarations::DeclareItems() {
   for (auto& enumeration : unit.m_Module.m_Enumerations) {
     recovery_.Enter(source, enumeration, [&]() -> SemaBailKind {
       if (const auto bail = DeclareName(enumeration.m_Name, enumeration.m_Span,
-                                        enumeration.placeholder);
+                                        enumeration.m_Placeholder);
           bail != SemaBailKind::None) {
         return bail;
       }
@@ -210,7 +210,7 @@ void UnitDeclarations::DeclareItems() {
     recovery_.Enter(source, module.m_Constants[i], [&]() -> SemaBailKind {
       if (const auto bail = DeclareName(module.m_Constants[i].m_Name,
                                         module.m_Constants[i].m_Span,
-                                        module.m_Constants[i].placeholder);
+                                        module.m_Constants[i].m_Placeholder);
           bail != SemaBailKind::None) {
         return bail;
       }
@@ -222,7 +222,7 @@ void UnitDeclarations::DeclareItems() {
     recovery_.Enter(source, module.m_Aliases[i], [&]() -> SemaBailKind {
       if (const auto bail =
               DeclareName(module.m_Aliases[i].m_Name, module.m_Aliases[i].m_Span,
-                          module.m_Aliases[i].placeholder);
+                          module.m_Aliases[i].m_Placeholder);
           bail != SemaBailKind::None) {
         return bail;
       }
@@ -234,7 +234,7 @@ void UnitDeclarations::DeclareItems() {
   for (auto& interface : unit.m_Module.m_Interfaces) {
     recovery_.Enter(source, interface, [&]() -> SemaBailKind {
       if (const auto bail =
-              DeclareName(interface.m_Name, interface.m_Span, interface.placeholder);
+              DeclareName(interface.m_Name, interface.m_Span, interface.m_Placeholder);
           bail != SemaBailKind::None) {
         return bail;
       }

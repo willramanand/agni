@@ -62,18 +62,18 @@ SemaBailKind BindLanguageItem(
   }
   for (const auto& spec : k_LangItemSpecs) {
     const bool home =
-        unit.m_Module.m_Name == spec.Module() && decl.name == spec.Name();
+        unit.m_Module.m_Name == spec.Module() && decl.m_Name == spec.Name();
     if (!marker || marker->m_Text != spec.Name()) {
       if (home && !marker) {
         return FailNonThrowing(*unit.m_Source, "E0801",
-                               "missing @runtime::lang_item on " + decl.name,
-                               decl.span);
+                               "missing @runtime::lang_item on " + decl.m_Name,
+                               decl.m_Span);
       }
       continue;
     }
     const std::string name(spec.Name());
-    if (!home || kind != spec.m_Kind || decl.generics.size() != spec.m_Arity ||
-        !decl.public_symbol) {
+    if (!home || kind != spec.m_Kind || decl.m_Generics.size() != spec.m_Arity ||
+        !decl.m_PublicSymbol) {
       std::string module(spec.Module());
       for (auto dot = module.find('.'); dot != std::string::npos;
            dot = module.find('.')) {
@@ -142,8 +142,8 @@ SemaBailKind BindFunctionLanguageItem(Program& program, const Unit& unit,
       const bool owner =
           !method ||
           std::ranges::any_of(unit.m_Module.m_Structures, [&](const auto& s) {
-            return s.name == spec.m_Name.substr(0, dot) &&
-                   s.generics.size() == 1 && s.public_symbol;
+            return s.m_Name == spec.m_Name.substr(0, dot) &&
+                   s.m_Generics.size() == 1 && s.m_PublicSymbol;
           });
       if (!reflect_home || !owner || f.m_Name != spec.m_Name || !f.m_PublicSymbol ||
           f.m_PackageOnly || unit.m_Module.IsStdOnly(f.m_Name) || f.m_Builtin ||
@@ -268,7 +268,7 @@ void BindLanguageItems(Program& program, DeclarationRecovery& recovery) {
     // Rebind before skipping hydrated or unchanged units. Snapshots store
     // the annotation and generic template, never an address into a Program.
     for (auto& structure : unit->m_Module.m_Structures) {
-      if (unit->m_ShippedStd || !structure.annotations.empty()) {
+      if (unit->m_ShippedStd || !structure.m_Annotations.empty()) {
         recovery.Check(*unit->m_Source, structure, [&]() -> SemaBailKind {
           const auto kind = structure.m_RefStruct ? LangItemKind::RefStruct
                             : structure.m_CLayout ? LangItemKind::CStruct
@@ -278,7 +278,7 @@ void BindLanguageItems(Program& program, DeclarationRecovery& recovery) {
       }
     }
     for (auto& enumeration : unit->m_Module.m_Enumerations) {
-      if (unit->m_ShippedStd || !enumeration.annotations.empty()) {
+      if (unit->m_ShippedStd || !enumeration.m_Annotations.empty()) {
         recovery.Check(*unit->m_Source, enumeration, [&]() -> SemaBailKind {
           return BindLanguageItem(*unit, enumeration, LangItemKind::Enum,
                                   program.m_LangEnums);
@@ -286,7 +286,7 @@ void BindLanguageItems(Program& program, DeclarationRecovery& recovery) {
       }
     }
     for (auto& interface : unit->m_Module.m_Interfaces) {
-      if (unit->m_ShippedStd || !interface.annotations.empty()) {
+      if (unit->m_ShippedStd || !interface.m_Annotations.empty()) {
         recovery.Check(*unit->m_Source, interface, [&]() -> SemaBailKind {
           return BindLanguageItem(*unit, interface, LangItemKind::Interface,
                                   program.m_LangInterfaces);

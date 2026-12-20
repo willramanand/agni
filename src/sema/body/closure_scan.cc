@@ -41,7 +41,7 @@ class ClosureScanner {
           callee.clear();
         } else if (std::ranges::any_of(
                        function_.m_Parameters,
-                       [&](const auto& p) { return p.name == callee; })) {
+                       [&](const auto& p) { return p.m_Name == callee; })) {
           callee.insert(0, "$param.");
         } else if (std::ranges::find(function_.m_ClosureOuter, callee) !=
                    function_.m_ClosureOuter.end()) {

@@ -94,8 +94,8 @@ std::string RequirementName(const Program& program, const Unit& root,
   }
   const auto visibility = [&](const auto& items) -> std::optional<bool> {
     for (const auto& item : items) {
-      if (item.name == name) {
-        return item.public_symbol;
+      if (item.m_Name == name) {
+        return item.m_PublicSymbol;
       }
     }
     return std::nullopt;

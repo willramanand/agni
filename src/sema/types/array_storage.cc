@@ -77,14 +77,14 @@ bool HoldsLinearParameter(
   }
   // D869: a `<linear T>` argument makes the instance linear, field or no field.
   const auto linear_argument = [&](const auto& instance) {
-    if (!instance.instance_of) {
+    if (!instance.m_InstanceOf) {
       return false;
     }
-    const auto& declared = instance.instance_of->generics;
-    for (size_t i = 0; i < declared.size() && i < instance.instance_args.size();
+    const auto& declared = instance.m_InstanceOf->m_Generics;
+    for (size_t i = 0; i < declared.size() && i < instance.m_InstanceArgs.size();
          ++i) {
-      if (declared[i].linear &&
-          HoldsLinearParameter(program, instance.instance_args[i], seen)) {
+      if (declared[i].m_Linear &&
+          HoldsLinearParameter(program, instance.m_InstanceArgs[i], seen)) {
         return true;
       }
     }

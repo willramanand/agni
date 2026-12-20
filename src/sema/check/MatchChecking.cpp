@@ -498,10 +498,10 @@ void Checker::check_if_expression(Expr& e, std::optional<Type> expected) {
     // An arm whose value is a statement-form `if` (`else if ..`), or an `if` whose arms all
     // leave (`else if b { return 1; } else { return 2; }`), makes this one take it too.
     const bool nested = std::ranges::any_of(e.m_Arms, [&](const auto& arm) {
-        return arm->expr &&
-               ((if_form(*arm->expr) && arm->expr->terminates) ||
+        return arm->m_Expr &&
+               ((if_form(*arm->m_Expr) && arm->m_Expr->m_Terminates) ||
                 std::find(statement_forms.begin() + static_cast<std::ptrdiff_t>(forms),
-                          statement_forms.end(), arm->expr.get()) != statement_forms.end());
+                          statement_forms.end(), arm->m_Expr.Get()) != statement_forms.end());
     });
     if_arms_done(e, common, all_return,
                  std::exchange(if_statement_form_needed, outer_form) || nested);
@@ -796,7 +796,7 @@ void Checker::check_match(Expr& e, std::optional<Type> expected, bool statement_
     const bool borrowed = e.m_Args[0]->m_Type.Reference();
     const auto& type = borrowed ? *e.m_Args[0]->m_Type.m_Element : e.m_Args[0]->m_Type;
     if (std::ranges::any_of(e.m_Arms,
-                            [](const auto& a) { return a && !a->alternatives.empty(); })) {
+                            [](const auto& a) { return a && !a->m_Alternatives.empty(); })) {
         std::vector<AstPtr<MatchArm>> expanded;
         expanded.reserve(e.m_Arms.size() * 2);
         uint32_t next_or_group = 1;
@@ -848,7 +848,7 @@ void Checker::check_match(Expr& e, std::optional<Type> expected, bool statement_
         // R6a.7 slice 3 (spec 14): an open c enum matches its raw value; `.name` arms are
         // its constants, and `_` is required even when every constant is listed (E0604).
         const bool fallback = std::ranges::any_of(
-            e.m_Arms, [](const auto& arm) { return arm->wildcard && !arm->guard; });
+            e.m_Arms, [](const auto& arm) { return arm->m_Wildcard && !arm->m_Guard; });
         if (!fallback) {
             fail_nonthrowing(
                 s, "E0604",

@@ -287,7 +287,7 @@ void ConformanceRegistration::CheckStatements(Unit& unit, Source* operationSourc
                     }
                     const auto method = f.m_Name.substr(f.m_Name.rfind('.') + 1);
                     implemented.insert(method);
-                    if (f.poisoned)
+                    if (f.m_Poisoned)
                     {
                         continue; // its own error is reported
                     }
@@ -436,7 +436,7 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
     std::set<const Function*> qualified_used;
     for (auto& f : module.m_Functions)
     {
-        if (!f.m_ConformanceQualifier || f.poisoned || f.m_ConformanceStatement ||
+        if (!f.m_ConformanceQualifier || f.m_Poisoned || f.m_ConformanceStatement ||
             f.m_ReceiverPath->m_Name.Str().find('.') != std::string::npos)
         {
             continue;
@@ -621,7 +621,7 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                                   : std::ranges::any_of(entry.m_Interface.m_Interface->m_Types,
                                                         [&](const auto& a)
                                                         {
-                                                            return a.name == d.m_Name;
+                                                            return a.m_Name == d.m_Name;
                                                         }))
                     {
                         found.push_back(&entry);
@@ -680,7 +680,7 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                     !std::ranges::any_of(entry.m_Interface.m_Interface->m_Types,
                                          [&](const auto& a)
                                          {
-                                             return a.name == d.m_Name;
+                                             return a.m_Name == d.m_Name;
                                          }))
                 {
                     return FailNonThrowing(source, "E0413",
@@ -718,7 +718,7 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                     {&unit, entry.m_Interface.m_Owner, entry.m_Interface.m_Interface, d.m_Name, *d.m_Resolved, d.m_Span});
                 return SemaBailKind::None;
             });
-        if (d.poisoned)
+        if (d.m_Poisoned)
         {
             failed_definitions.emplace(d.m_Owner.m_Name.Str(), d.m_Name);
         }
@@ -901,7 +901,7 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                                 decl.m_Span),
                             r.m_Span, "requirement declared here");
                     }
-                    if (f->poisoned)
+                    if (f->m_Poisoned)
                     {
                         return SemaBailKind::Poisoned; // its own error is reported
                     }

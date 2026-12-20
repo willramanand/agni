@@ -48,12 +48,12 @@ void SortUniqueGenericProviders(
     if (a.first != b.first) {
       return a.first < b.first;
     }
-    return a.second->link_name < b.second->link_name;
+    return a.second->m_LinkName < b.second->m_LinkName;
   });
   list.erase(std::unique(list.begin(), list.end(),
                          [](const auto& a, const auto& b) {
                            return a.first == b.first &&
-                                  a.second->link_name == b.second->link_name;
+                                  a.second->m_LinkName == b.second->m_LinkName;
                          }),
              list.end());
 }

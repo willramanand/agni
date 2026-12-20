@@ -275,7 +275,7 @@ auto RegisterStatementMethodNonThrowing(Program& program, Unit& unit, Function& 
                                       [&](const auto& m)
                                       {
                                           return m.second.first && m.second.first != &f &&
-                                                 m.second.first->conformance_qualifier &&
+                                                 m.second.first->m_ConformanceQualifier &&
                                                  m.first.ends_with('.' + method);
                                       }))
         {

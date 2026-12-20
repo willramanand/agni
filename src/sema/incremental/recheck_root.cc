@@ -47,10 +47,10 @@ void ForgetRootChecking(Program& program) {
   // checks again; the other units keep theirs (their checked ASTs still name
   // them).
   std::erase_if(program.m_ClosureEnvironments, [&](const auto& env) {
-    if (env->module_name != name) {
+    if (env->m_ModuleName != name) {
       return false;
     }
-    program.m_Structures->erase(env->type.name.str());
+    program.m_Structures->erase(env->m_Type.m_Name.Str());
     return true;
   });
   // Phase 4A: selectively drop ONLY root-only instances (`!non_root_used`)
@@ -60,7 +60,7 @@ void ForgetRootChecking(Program& program) {
   // naming the root falls back to dropping all instances
   // (`instances_forgotten`).
   const auto poisoned_shared = [&](const auto& instance) {
-    return instance->non_root_used && names_root(instance->type.name.str());
+    return instance->m_NonRootUsed && names_root(instance->m_Type.m_Name.Str());
   };
   if (std::any_of(program.m_StructureInstances.begin(),
                   program.m_StructureInstances.end(), poisoned_shared) ||
@@ -87,14 +87,14 @@ void ForgetRootChecking(Program& program) {
   } else {
     auto drop_root_only = [&](auto& vec, auto& map) {
       std::erase_if(vec, [&](const auto& instance) {
-        if (!instance->non_root_used) {
-          dropped.push_back(instance->type.name.str());
-          map->erase(instance->type.name.str());
+        if (!instance->m_NonRootUsed) {
+          dropped.push_back(instance->m_Type.m_Name.Str());
+          map->erase(instance->m_Type.m_Name.Str());
           return true;
         }
         // Kept because a non-root unit depends on it (and it does not name
         // root).
-        instance->root_made = false;
+        instance->m_RootMade = false;
         return false;
       });
     };
@@ -181,14 +181,14 @@ void ForgetRootChecking(Program& program) {
         return true;
       });
   std::erase_if(*program.m_Structures, [&](const auto& entry) {
-    if (entry.second->module_name != name) {
+    if (entry.second->m_ModuleName != name) {
       return false;
     }
     dropped.push_back(entry.first);
     return true;
   });
   std::erase_if(*program.m_Enumerations, [&](const auto& entry) {
-    if (entry.second->module_name != name || kept.contains(entry.second)) {
+    if (entry.second->m_ModuleName != name || kept.contains(entry.second)) {
       return false;
     }
     dropped.push_back(entry.first);

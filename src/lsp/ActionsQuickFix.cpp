@@ -478,7 +478,7 @@ void EmitDiagnosticQuickFix(const ActionSink& sink, const Analysis& analysis,
     // spelling so compound / generic / parser-recovered targets get no stub.
     const auto matched =
         std::ranges::find_if(root->m_Module.m_Conformances, [&](const auto& c) {
-          return c.span.m_Start <= span.m_Start && span.m_Start < c.span.m_End;
+          return c.m_Span.m_Start <= span.m_Start && span.m_Start < c.m_Span.m_End;
         });
     if (matched == root->m_Module.m_Conformances.end()) {
       return;

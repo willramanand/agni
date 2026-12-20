@@ -313,7 +313,7 @@ void BuildCodegenUnits(const Program& program, Partition& result,
     const bool has_static =
         std::any_of(unit.m_Module.m_Globals.begin(), unit.m_Module.m_Globals.end(),
                     [&](const auto& g) {
-                      return g.is_static &&
+                      return g.m_IsStatic &&
                              (!reach || reach->reachable_statics.contains(&g));
                     });
     std::vector<const Function*> live_fns;

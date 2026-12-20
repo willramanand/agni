@@ -128,18 +128,18 @@ Type project_associated(Program& program, const GenericParam& parameter, const T
                                                                      });
                                             if (q != base.m_Projections.end())
                                             {
-                                                return q->type;
+                                                return q->m_Type;
                                             }
                                             const bool is_ref = std::ranges::any_of(interface->m_Types,
                                                                                     [&](const auto& a)
                                                                                     {
-                                                                                        return a.name == sub && a.ref;
+                                                                                        return a.m_Name == sub && a.m_Ref;
                                                                                     });
                                             const bool is_cp =
                                                 std::ranges::any_of(interface->m_Types,
                                                                     [&](const auto& a)
                                                                     {
-                                                                        return a.name == sub && associated_copies(a);
+                                                                        return a.m_Name == sub && associated_copies(a);
                                                                     });
                                             return projection_type(base.m_Type, sub, is_ref, is_cp);
                                         }

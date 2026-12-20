@@ -132,7 +132,7 @@ auto CheckBitfield(Source& source, const Structure& structure, const Field& fiel
     const auto at = std::find_if(field.m_Annotations.begin(), field.m_Annotations.end(),
                                  [](const auto& a)
                                  {
-                                     return a.space == "layout" && a.name == "bits";
+                                     return a.m_Space == "layout" && a.m_Name == "bits";
                                  });
     if (at == field.m_Annotations.end())
     {
@@ -145,7 +145,7 @@ auto CheckBitfield(Source& source, const Structure& structure, const Field& fiel
     if (std::any_of(field.m_Annotations.begin(), field.m_Annotations.end(),
                     [](const auto& a)
                     {
-                        return a.space == "layout" && a.name == "align";
+                        return a.m_Space == "layout" && a.m_Name == "align";
                     }))
     {
         // clang tests the unit straddle against the type's natural alignment, then

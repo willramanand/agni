@@ -171,7 +171,7 @@ auto SimdNoPadding(const Type& simd) -> bool
 }
 auto Type::Result(Type value, Type error) -> Type
 {
-    return Interned({Result, MakePartKey(value), MakePartKey(error), 0},
+    return Interned({Type::Form::Result, MakePartKey(value), MakePartKey(error), 0},
                     [&]
                     {
                         return MakeResult(std::move(value), std::move(error));
@@ -185,7 +185,7 @@ auto Type::Array(Type element, uint64_t length, std::string_view lengthText) -> 
         // shared.
         return MakeArray(std::move(element), length, lengthText);
     }
-    return Interned({Array, MakePartKey(element), {}, length},
+    return Interned({Type::Form::Array, MakePartKey(element), {}, length},
                     [&]
                     {
                         return MakeArray(std::move(element), length, {});
@@ -371,11 +371,11 @@ auto Type::MakeArray(Type element, uint64_t length, std::string_view lengthText)
     result.m_LengthText = lengthText;
     const std::string k_Count =
         result.m_LengthText.Empty() && length != k_Unsized ? std::to_string(length) : result.m_LengthText.Str();
-    result.m_Name =
-        (element.m_Form == Form::Optional || element.Reference() || element.m_Form == Form::Owner || element.m_Form == Form::FnPointer
-             ? '(' + element.m_Name + ')'
-             : element.m_Name.Str()) +
-        '[' + (length == k_Unsized ? std::string{} : k_Count) + ']';
+    result.m_Name = (element.m_Form == Form::Optional || element.Reference() || element.m_Form == Form::Owner ||
+                             element.m_Form == Form::FnPointer
+                         ? '(' + element.m_Name + ')'
+                         : element.m_Name.Str()) +
+                    '[' + (length == k_Unsized ? std::string{} : k_Count) + ']';
     result.m_Element = std::make_shared<const Type>(std::move(element));
     return result;
 }
@@ -390,7 +390,8 @@ auto Type::MakeComposite(Form form, Type element) -> Type
     }
     else if (form == Form::Optional)
     {
-        result.m_Name = element.m_Form == Form::Optional || element.m_Form == Form::ConstPointer || element.m_Form == Form::FnPointer
+        result.m_Name = element.m_Form == Form::Optional || element.m_Form == Form::ConstPointer ||
+                                element.m_Form == Form::FnPointer
                             ? '(' + element.m_Name + ")?"
                             : element.m_Name + '?';
     }
@@ -407,7 +408,7 @@ auto Type::MakeComposite(Form form, Type element) -> Type
     {
         result.m_Name = std::string(form == Form::SharedReference    ? "&("
                                     : form == Form::MutableReference ? "&mut ("
-                                                               : "own (") +
+                                                                     : "own (") +
                         element.m_Name + ')';
     }
     result.m_Element = std::make_shared<const Type>(std::move(element));

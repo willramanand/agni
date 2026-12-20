@@ -206,11 +206,11 @@ auto TrySelectTarget(Source& source, Module& module, const BuildConfig& build, s
     auto matches = [&](const auto& declaration)
     {
         bool visible = false;
-        if constexpr (requires { declaration.public_symbol; })
+        if constexpr (requires { declaration.m_PublicSymbol; })
         {
-            visible = declaration.public_symbol;
+            visible = declaration.m_PublicSymbol;
         }
-        for (const auto& condition : declaration.target_conditions)
+        for (const auto& condition : declaration.m_TargetConditions)
         {
             features(features, condition, false, visible);
             if (failed)
@@ -218,7 +218,7 @@ auto TrySelectTarget(Source& source, Module& module, const BuildConfig& build, s
                 return false;
             }
         }
-        return EvaluateTarget(declaration.target_conditions, build);
+        return EvaluateTarget(declaration.m_TargetConditions, build);
     };
     if (!module.m_TargetConditions.empty())
     {
@@ -273,7 +273,7 @@ auto TrySelectTarget(Source& source, Module& module, const BuildConfig& build, s
             std::erase_if(site.m_Match->m_Arms,
                           [&](const auto& arm)
                           {
-                              return arm.get() == site.m_Arm;
+                              return arm.Get() == site.m_Arm;
                           });
         }
         else
@@ -303,8 +303,8 @@ auto TrySelectTarget(Source& source, Module& module, const BuildConfig& build, s
                           {
                               return false;
                           }
-                          inactiveSpans.push_back(declaration.span);
-                          removed.push_back(declaration.span);
+                          inactiveSpans.push_back(declaration.m_Span);
+                          removed.push_back(declaration.m_Span);
                           return true;
                       });
     };
@@ -333,8 +333,8 @@ auto TrySelectTarget(Source& source, Module& module, const BuildConfig& build, s
             }
             else
             {
-                inactiveSpans.push_back(declarations[read].span);
-                removed.push_back(declarations[read].span);
+                inactiveSpans.push_back(declarations[read].m_Span);
+                removed.push_back(declarations[read].m_Span);
             }
         }
         declarations.erase(declarations.begin() + static_cast<ptrdiff_t>(write), declarations.end());
@@ -475,7 +475,7 @@ auto TrySelectTarget(Source& source, Module& module, const BuildConfig& build, s
     {
         for (const auto& record : records)
         {
-            declare(record.name, record.span, !record.target_conditions.empty());
+            declare(record.m_Name, record.m_Span, !record.m_TargetConditions.empty());
         }
     };
     declarations(module.m_Functions);

@@ -193,7 +193,7 @@ class ValueRequirements {
                         visit(field.m_Type, at);
                     }
                 }
-                if (const auto* owner = instance.m_InstanceOf; owner && owner->generic_unit) {
+                if (const auto* owner = instance.m_InstanceOf; owner && owner->m_GenericUnit) {
                     for (size_t v = 0; v < owner->m_WrittenFields.size(); ++v) {
                         const auto& fields = owner->m_WrittenFields[v];
                         for (size_t i = 0; i < fields.size(); ++i) {

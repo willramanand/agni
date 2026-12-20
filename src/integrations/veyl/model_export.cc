@@ -278,14 +278,14 @@ struct Exporter {
       if (type.m_Name != name) {
         continue;
       }
-      if (!type.public_symbol || unit.m_Module.IsPkgOnly(name) ||
+      if (!type.m_PublicSymbol || unit.m_Module.IsPkgOnly(name) ||
           unit.m_Module.IsStdOnly(name)) {
         Reject(entry, unit, type.m_Span,
                path + " must be public outside its package");
         return nullptr;
       }
-      if (!type.generics.empty() || !type.target_conditions.empty() ||
-          type.has_destructor()) {
+      if (!type.m_Generics.empty() || !type.m_TargetConditions.empty() ||
+          type.HasDestructor()) {
         Reject(entry, unit, type.m_Span,
                path +
                    " must be unconditional, concrete and have no custom "
@@ -379,7 +379,7 @@ struct Exporter {
       variants.emplace(static_cast<int32_t>(variant.m_DiscriminantValue),
                        &variant);
     }
-    const auto& name = type->name;
+    const auto& name = type->m_Name;
     enum_types.emplace(type->m_Type.m_Name.Str(), name);
     if (!Mark(*unit, name, "enum", type->m_Span, "\n@enum " + name + " {\n", 7)) {
       return false;
@@ -472,11 +472,11 @@ struct Exporter {
     }
     if (type->m_CLayout || type->m_CEnum || type->m_COpaque || type->m_RefStruct ||
         type->m_Linear || type->m_Distinct) {
-      Reject(entry, *unit, type->span,
+      Reject(entry, *unit, type->m_Span,
              path + " requires an owned native struct");
       return false;
     }
-    if (!Mark(*unit, type->m_Name, "record", type->span,
+    if (!Mark(*unit, type->m_Name, "record", type->m_Span,
               "\n@record " + type->m_Name + " {\n", 9,
               fields.size() == type->m_Fields.size() ? ",\"partial\":false"
                                                    : ",\"partial\":true")) {
@@ -485,7 +485,7 @@ struct Exporter {
     for (const auto& name : fields) {
       auto field = std::ranges::find(type->m_Fields, name, &Field::m_Name);
       if (field == type->m_Fields.end()) {
-        Reject(entry, *unit, type->span,
+        Reject(entry, *unit, type->m_Span,
                std::string("unknown field ")
                    .append(path)
                    .append(".")

@@ -36,10 +36,10 @@ Type Checker::bound_signature_type(const Type& want, const Type& self, Unit& own
             }
         }
         const bool borrows = bound && std::ranges::any_of(bound->m_Types, [&](const auto& a) {
-                                 return a.name == name && a.ref;
+                                 return a.m_Name == name && a.m_Ref;
                              });
         const bool copies = bound && std::ranges::any_of(bound->m_Types, [&](const auto& a) {
-                                return a.name == name && associated_copies(a);
+                                return a.m_Name == name && associated_copies(a);
                             });
         bool plain_proj = false;
         bool share_proj = false;

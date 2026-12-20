@@ -80,7 +80,7 @@ bool ModuleShadowsName(const Unit& unit, std::string_view name) {
   const auto& m = unit.m_Module;
   auto has = [&](const auto& items) {
     return std::ranges::any_of(
-        items, [&](const auto& item) { return item.name == name; });
+        items, [&](const auto& item) { return item.m_Name == name; });
   };
   return has(m.m_Functions) || has(m.m_Constants) || has(m.m_Globals) ||
          has(m.m_Structures) || has(m.m_Enumerations) || has(m.m_Aliases) ||

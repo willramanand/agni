@@ -285,7 +285,7 @@ bool FilePlan::ReadSourcePlan(FileRequest& request, Source& source) {
       return fail("E0005",
                   "--source-plan and --module-root cannot be combined");
     }
-    source_plan = ReadSourcePlan(source, request.source_plan_path);
+    source_plan = ::Agni::ReadSourcePlan(source, request.source_plan_path);
     if (!source_plan || !source.m_Diagnostics.empty()) {
       return false;
     }

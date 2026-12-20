@@ -162,7 +162,8 @@ struct Type
     auto NullNiche() const -> bool
     {
         return m_Form == Form::Optional && m_Element &&
-               (m_Element->m_Form == Form::Pointer || m_Element->m_Form == Form::ConstPointer || m_Element->CFnPointer());
+               (m_Element->m_Form == Form::Pointer || m_Element->m_Form == Form::ConstPointer ||
+                m_Element->CFnPointer());
     }
     // Composite builders. Without an unresolved length spelling they are interned
     // per thread by the identity of the parts' names (see
@@ -414,7 +415,8 @@ struct Type
     auto operator==(const Type& other) const -> bool
     {
         return m_Form == other.m_Form &&
-               (m_Form == Form::Named || m_Form == Form::Parameter || m_Form == Form::Interface || m_Form == Form::FnPointer
+               (m_Form == Form::Named || m_Form == Form::Parameter || m_Form == Form::Interface ||
+                        m_Form == Form::FnPointer
                     ? m_Name == other.m_Name
                     // Shared children (interned resolved types) compare by
                     // identity, so a doubling alias chain is not walked as a tree.
@@ -431,10 +433,10 @@ inline constexpr std::array k_StorageRules{
 #include "language/capabilities.inc"
 #undef CRUX_CAPABILITY
 };
-static_assert(k_StorageRules.size() == Type::Form::Tuple + 1);
+static_assert(k_StorageRules.size() == static_cast<size_t>(Type::Form::Tuple) + 1);
 inline constexpr auto StorageRule(Type::Form form) -> StorageRule
 {
-    return k_StorageRules[form];
+    return k_StorageRules[static_cast<size_t>(form)];
 }
 
 inline constexpr std::array k_CapLeafRules{
@@ -442,10 +444,10 @@ inline constexpr std::array k_CapLeafRules{
 #include "language/capabilities.inc"
 #undef CRUX_CAPABILITY
 };
-static_assert(k_CapLeafRules.size() == Type::Form::Tuple + 1);
+static_assert(k_CapLeafRules.size() == static_cast<size_t>(Type::Form::Tuple) + 1);
 inline constexpr auto CapLeafRule(Type::Form form) -> CapLeafRule
 {
-    return k_CapLeafRules[form];
+    return k_CapLeafRules[static_cast<size_t>(form)];
 }
 
 inline void Caps::Include(const Type& field)
@@ -665,8 +667,9 @@ inline auto Caps::Of(const Type& type) -> Caps
     const Caps* errPtr = nullptr;
     Caps elemVal;
     Caps errVal;
-    if (type.m_Form != Type::Form::Named && type.m_Form != Type::Form::Parameter && type.m_Form != Type::Form::Pointer &&
-        type.m_Form != Type::Form::ConstPointer && type.m_Form != Type::Form::FnPointer && type.m_Form != Type::Form::Interface &&
+    if (type.m_Form != Type::Form::Named && type.m_Form != Type::Form::Parameter &&
+        type.m_Form != Type::Form::Pointer && type.m_Form != Type::Form::ConstPointer &&
+        type.m_Form != Type::Form::FnPointer && type.m_Form != Type::Form::Interface &&
         type.m_Form != Type::Form::Tuple)
     {
         if (type.m_Element)

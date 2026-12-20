@@ -164,7 +164,7 @@ struct Reference
 
 struct ReferenceTraits
 {
-    static auto hash(const Reference& reference) -> size_t
+    static auto Hash(const Reference& reference) -> size_t
     {
         size_t hash = BorrowPlace::Mix(static_cast<size_t>(reference.m_Loan), reference.m_Permits.Raw());
         for (size_t field : reference.m_At)
@@ -173,24 +173,24 @@ struct ReferenceTraits
         }
         return hash;
     }
-    static auto words(const Reference& reference) -> uint64_t
+    static auto Words(const Reference& reference) -> uint64_t
     {
         return reference.m_At.size();
     }
 };
 using LoanPool = BorrowPlace::SetPool<Reference, ReferenceTraits>;
-inline auto LoanPool() -> LoanPool*&
+inline auto CurrentLoanPool() -> LoanPool*&
 {
     thread_local LoanPool* pool = nullptr;
     return pool;
 }
 inline auto LoanSets() -> LoanPool&
 {
-    if (!LoanPool())
+    if (!CurrentLoanPool())
     {
         FatalBorrowError("internal error: interned loan set used outside a borrow-check run");
     }
-    return *LoanPool();
+    return *CurrentLoanPool();
 }
 
 // The references a value carries (D172 `LoanSet`): hash-consed, keyed by loan,
@@ -280,7 +280,7 @@ inline auto CurrentRegions() -> RegionContext&
     return context;
 }
 
-inline auto RefRegions() -> RefRegions*&
+inline auto CurrentRefRegions() -> RefRegions*&
 {
     return CurrentRegions().m_Table;
 }
@@ -308,7 +308,7 @@ struct JoinKey
         return found->second;
     }
 };
-inline auto JoinKey() -> JoinKey*&
+inline auto CurrentJoinKey() -> JoinKey*&
 {
     thread_local JoinKey* key = nullptr;
     return key;
@@ -316,7 +316,7 @@ inline auto JoinKey() -> JoinKey*&
 // Names `key`'s slot for one join (nothing when no keyed join is running).
 struct JoinSlot
 {
-    JoinKey* m_Key = JoinKey();
+    JoinKey* m_Key = CurrentJoinKey();
     explicit JoinSlot(int slot)
     {
         if (m_Key)
@@ -359,7 +359,7 @@ class RefSet
     [[nodiscard]]
     auto Loans() const -> LoanSet
     {
-        const RefRegions* table = RefRegions();
+        const RefRegions* table = CurrentRefRegions();
         return table ? table->Materialize(m_Region) : m_Loans;
     }
     // The symbolic invariant empty() and == rely on: null = empty, a non-null
@@ -369,7 +369,7 @@ class RefSet
     void Verify() const
     {
         const bool k_On = CurrentRegions().m_Crosscheck;
-        const RefRegions* table = RefRegions();
+        const RefRegions* table = CurrentRefRegions();
         if (k_On && m_Region && table && !table->HoldsLoans(m_Region))
         {
             FatalBorrowError("internal error: a non-null loan region holds no loans");
@@ -391,7 +391,7 @@ public:
     void Join(const RefSet& other);
     void Add(const Reference& reference)
     {
-        if (RefRegions* table = RefRegions())
+        if (RefRegions* table = CurrentRefRegions())
         {
             LoanSet loans = table->Materialize(m_Region);
             loans.Insert(reference);
@@ -406,7 +406,7 @@ public:
     // phi here.
     void Anticipate(uint32_t head, int slot)
     {
-        if (RefRegions* table = RefRegions(); table && m_Region)
+        if (RefRegions* table = CurrentRefRegions(); table && m_Region)
         {
             m_Region = table->Anticipate({head, slot}, m_Region);
         }
@@ -439,7 +439,7 @@ public:
     auto Frozen() const -> RefSet
     {
         RefSet result;
-        const RefRegions* table = RefRegions();
+        const RefRegions* table = CurrentRefRegions();
         result.m_Loans = table && m_Region ? table->Materialize(m_Region) : m_Loans;
         return result;
     }
@@ -460,7 +460,7 @@ inline void NoteHolder(const RefSet& refs, int key, Agni::Borrow::NoteSite site)
     {
         return;
     }
-    if (const RefRegions* table = RefRegions())
+    if (const RefRegions* table = CurrentRefRegions())
     {
         table->NoteHolder(refs.Region(), key);
     }

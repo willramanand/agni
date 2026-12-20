@@ -630,7 +630,7 @@ bool Checker::statement(Stmt& st, bool own_scope) {
                         }
                     }
                     return std::ranges::any_of(
-                        e->m_Args, [&](const auto& arg) { return self(self, arg.get()); });
+                        e->m_Args, [&](const auto& arg) { return self(self, arg.Get()); });
                 };
                 std::function<bool(const Expr*)> expr_uses_idx;
                 std::function<bool(const Stmt*)> stmt_uses_idx;
@@ -640,7 +640,7 @@ bool Checker::statement(Stmt& st, bool own_scope) {
                     }
                     if (ex->m_Kind == Expr::Index && ex->m_Args.size() >= 2 &&
                         std::any_of(ex->m_Args.begin() + 1, ex->m_Args.end(), [&](const auto& arg) {
-                            return expr_has_var(expr_has_var, arg.get());
+                            return expr_has_var(expr_has_var, arg.Get());
                         })) {
                         if (uses_local(uses_local, ex->m_Args[0].Get())) {
                             return true;

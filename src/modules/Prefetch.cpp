@@ -66,16 +66,16 @@ auto ModuleLoader::Fetch(Fetched& fetched) const -> bool
     }
     if (m_Snapshots.k_Enabled)
     {
-        Fs::path std::filesystem::canonical;
+        Fs::path canonical;
         FileStatMeta snapStat{};
         if (m_Snapshots.Read(fetched.m_Candidate.m_IsStd, fetched.m_Candidate.m_Package, path,
                              {fetched.m_Source, fetched.m_Module, fetched.m_InactiveSpans, fetched.m_Fixups, snapStat,
                               fetched.m_SnapshotStale},
-                             &std::filesystem::canonical))
+                             &canonical))
         {
             fetched.m_Exists = true;
             fetched.m_Regular = true;
-            fetched.m_Canonical = std::filesystem::canonical;
+            fetched.m_Canonical = canonical;
             fetched.m_Weak = canonical;
             if (const auto k_FoundSt = m_EntryStats.find(fetched.m_Candidate.m_Package);
                 k_FoundSt != m_EntryStats.end() && (snapStat.m_FileIdLo != 0 || snapStat.m_FileIdHi != 0) &&
@@ -417,7 +417,7 @@ auto ModuleLoader::Prefetch() -> LoadOutcome
             return std::ranges::any_of(decls,
                                        [&](const auto& d)
                                        {
-                                           return d.name == sym;
+                                           return d.m_Name == sym;
                                        });
         };
         return has(mod.m_Structures) || has(mod.m_Enumerations) || has(mod.m_Functions) || has(mod.m_Constants) ||
@@ -425,7 +425,7 @@ auto ModuleLoader::Prefetch() -> LoadOutcome
                std::ranges::any_of(mod.m_Globals,
                                    [&](const auto& g)
                                    {
-                                       return g.is_static && g.name == sym;
+                                       return g.m_IsStatic && g.m_Name == sym;
                                    });
     };
     k_Queue(m_Program.m_Units[0]->m_Module, m_Program.m_Units[0]->m_PackageId, !m_Program.m_Units[0]->m_ShippedStd);

@@ -512,7 +512,7 @@ void RecheckRoot(Program& program, bool executable, bool& needs_full, const Pass
             return false;
         }
         return std::none_of(program.m_ResultShapes.begin(), program.m_ResultShapes.end(),
-                            [](const auto& shape) { return shape->reclaim; });
+                            [](const auto& shape) { return shape->m_Reclaim; });
     };
     const bool forgot = std::exchange(program.m_InstancesForgotten, false);
     run_phases(program, executable, CheckScope::kRootOnly, nullptr, report);

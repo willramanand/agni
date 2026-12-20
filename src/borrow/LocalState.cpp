@@ -107,7 +107,7 @@ void BorrowChecker::Narrow(const Expr& e, const MatchArm& arm, const Path& path,
     if (arm.m_IsStructPattern || std::any_of(e.m_Arms.begin(), e.m_Arms.end(),
                                              [](const auto& a)
                                              {
-                                                 return a->is_struct_pattern;
+                                                 return a->m_IsStructPattern;
                                              }))
     {
         return;

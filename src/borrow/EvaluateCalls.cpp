@@ -308,7 +308,7 @@ auto BorrowChecker::EvaluateCall(const Expr& e, State& state) -> Value
                 }
                 holder = Access{std::move(path), {}, true, true};
                 holder->m_HeldLimit = argumentStart;
-                Access(*holder, true, state, arg->m_Span, arg.Get());
+                CheckAccess(*holder, true, state, arg->m_Span, arg.Get());
                 if (BorrowAborted())
                 {
                     return result;
@@ -408,12 +408,14 @@ auto BorrowChecker::EvaluateCall(const Expr& e, State& state) -> Value
         }
         else if (k_ArgumentIndex == 0 && arg->m_Kind == Expr::Borrow && !arg->m_Args.empty() && arg->m_Args[0] &&
                  !RawDerefPointer(*arg->m_Args[0]) &&
-                 (arg0View || (arg->m_Type.m_Form == Type::Form::MutableReference && AutorefTwoPhase(e, *arg, capture))))
+                 (arg0View ||
+                  (arg->m_Type.m_Form == Type::Form::MutableReference && AutorefTwoPhase(e, *arg, capture))))
         {
             // F4 review: an autoref `&mut p` receiver (`p.at(p.count - 1)`,
             // `p.bump(p.count)`) is reserved while the later arguments run and
             // activated at the call, as a `&mut` local reborrow is (D1123).
-            const bool k_TwoPhase = arg->m_Type.m_Form == Type::Form::MutableReference && AutorefTwoPhase(e, *arg, capture);
+            const bool k_TwoPhase =
+                arg->m_Type.m_Form == Type::Form::MutableReference && AutorefTwoPhase(e, *arg, capture);
             m_DerefCarried.clear();
             const auto k_BasePaths = Places(*arg->m_Args[0], state);
             if (BorrowAborted())
@@ -481,7 +483,7 @@ auto BorrowChecker::EvaluateCall(const Expr& e, State& state) -> Value
                 const int k_Id = arg->m_Symbol;
                 for (const auto& place : Places(*arg, state))
                 {
-                    Access(place, true, state, arg->m_Span);
+                    CheckAccess(place, true, state, arg->m_Span);
                     if (BorrowAborted())
                     {
                         return result;
@@ -535,7 +537,7 @@ auto BorrowChecker::EvaluateCall(const Expr& e, State& state) -> Value
             // active.
             place.m_IgnoreLocal = sourceLocal;
             place.m_HeldLimit = argumentStart;
-            Access(place, ReferentMut(loan), state, arg->m_Span);
+            CheckAccess(place, ReferentMut(loan), state, arg->m_Span);
             if (BorrowAborted())
             {
                 return result;
@@ -763,7 +765,7 @@ auto BorrowChecker::EvaluateCall(const Expr& e, State& state) -> Value
         for (auto& place : at->m_Places)
         { // the referents, then the holder path
             place.m_HeldLimit.reset();
-            Access(place, true, state, at->m_Span, at->m_Site);
+            CheckAccess(place, true, state, at->m_Span, at->m_Site);
             if (BorrowAborted())
             {
                 return result;
@@ -1024,7 +1026,7 @@ auto BorrowChecker::EvaluateCall(const Expr& e, State& state) -> Value
                             }
                         }
                     }
-                    Access(checked, exclusive, state, e.m_Span, &e);
+                    CheckAccess(checked, exclusive, state, e.m_Span, &e);
                     if (BorrowAborted())
                     {
                         return result;

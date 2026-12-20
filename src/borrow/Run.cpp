@@ -44,7 +44,7 @@ void BorrowChecker::Run(bool checkCancellation, uint64_t* runCounter)
         BorrowPlace::IdPool* m_Ids;
         LoanPool* m_Loans;
         Pools(BorrowPlace::IdPool& ids, LoanPool& loans)
-            : m_Ids(std::exchange(IdPool(), &ids)), m_Loans(std::exchange(LoanPool(), &loans))
+            : m_Ids(std::exchange(IdPool(), &ids)), m_Loans(std::exchange(CurrentLoanPool(), &loans))
         {
         }
         Pools(const Pools&) = delete;
@@ -52,7 +52,7 @@ void BorrowChecker::Run(bool checkCancellation, uint64_t* runCounter)
         ~Pools()
         {
             IdPool() = m_Ids;
-            LoanPool() = m_Loans;
+            CurrentLoanPool() = m_Loans;
         }
     } scopePools(m_IdTable, m_LoanTable);
     struct Symbolic

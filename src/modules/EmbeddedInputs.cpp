@@ -438,7 +438,7 @@ auto EmbedDir(Unit& unit, Expr& e, const Fs::path& moduleRoot, const SourcePlan*
     std::sort(collected.begin(), collected.end(),
               [](const auto& a, const auto& b)
               {
-                  return a.rel_path < b.rel_path;
+                  return a.m_RelPath < b.m_RelPath;
               });
     e.m_Args.clear();
     e.m_Args.reserve(collected.size() * 2);

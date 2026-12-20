@@ -994,7 +994,7 @@ class Checker : private FunctionContext {
         if (callee.starts_with("$param.")) {
             const auto name = std::string_view(callee).substr(7);
             const auto at = std::ranges::find_if(closure.m_Parameters,
-                                                 [&](const auto& p) { return p.name == name; });
+                                                 [&](const auto& p) { return p.m_Name == name; });
             return at != closure.m_Parameters.end() && mutable_slot(at->m_Type);
         }
         if (callee.starts_with("$outer.")) {
@@ -1183,9 +1183,9 @@ class Checker : private FunctionContext {
         if (!instance.m_InstanceOf) {
             return false;
         }
-        const auto& declared = instance.m_InstanceOf->generics;
-        for (size_t i = 0; i < declared.size() && i < instance.instance_args.size(); ++i) {
-            if (declared[i].m_Linear && holds_linear(instance.instance_args[i], seen)) {
+        const auto& declared = instance.m_InstanceOf->m_Generics;
+        for (size_t i = 0; i < declared.size() && i < instance.m_InstanceArgs.size(); ++i) {
+            if (declared[i].m_Linear && holds_linear(instance.m_InstanceArgs[i], seen)) {
                 return true;
             }
         }

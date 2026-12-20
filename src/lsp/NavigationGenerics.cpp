@@ -269,7 +269,7 @@ std::optional<InstanceHover> DescribeInstance(const Analysis& analysis,
   };
   const auto local_nominal = [&](std::string_view name) {
     const auto named = [&](const auto& d) {
-      return d.name == name && !d.instance_of;
+      return d.m_Name == name && !d.m_InstanceOf;
     };
     return std::ranges::any_of(unit.m_Module.m_Structures, named) ||
            std::ranges::any_of(unit.m_Module.m_Enumerations, named);

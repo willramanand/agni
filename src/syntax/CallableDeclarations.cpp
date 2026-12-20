@@ -100,7 +100,7 @@ auto Parser::ParseGlobalDeclaration(Module& m, Function& f, size_t declarationSt
                 return true;
             }
         }
-        global.name = ParseIdentifier().m_Text;
+        global.m_Name = ParseIdentifier().m_Text;
         Need(":");
         global.m_Annotation = ParseType();
         Need("=");
@@ -140,7 +140,7 @@ auto Parser::ParseGlobalDeclaration(Module& m, Function& f, size_t declarationSt
                 return true;
             }
         }
-        global.name = ParseIdentifier().m_Text;
+        global.m_Name = ParseIdentifier().m_Text;
         if (m_Stopped)
         {
             return true;
@@ -272,7 +272,7 @@ void Parser::ParseFunctionDeclaration(Module& m, Function& f, bool writtenUnsafe
         f.m_Builtin = std::ranges::any_of(f.m_Annotations,
                                           [](const auto& a)
                                           {
-                                              return a.space == "runtime" && a.name == "builtin";
+                                              return a.m_Space == "runtime" && a.m_Name == "builtin";
                                           });
         bool taskPolicy = false;
         for (const auto& a : f.m_Annotations)

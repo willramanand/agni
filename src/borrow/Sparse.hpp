@@ -28,7 +28,7 @@ namespace Agni::BorrowSparse
 // The writes Dense's mutators made during the current block's transfer (null:
 // no static-defs hook): (symbol, -1) = a def, (symbol, -3) = a death.
 using WriteLog = std::vector<std::pair<int, int>>;
-inline auto Writes()
+inline auto Writes() -> WriteLog*&
 {
     thread_local WriteLog* log = nullptr;
     return log;

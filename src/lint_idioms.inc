@@ -258,7 +258,7 @@ void result_match(const Expr& e, Span statement) {
         return;
     }
     const auto& input = e.m_Args.front()->m_Type;
-    if (input.m_Form != Type::Result || !input.m_Error || !input.m_Element ||
+    if (input.m_Form != Type::Form::Result || !input.m_Error || !input.m_Element ||
         !scalar_value(*input.m_Element) || input.m_Error->ContainsBorrow() ||
         input.m_Error->NeedsCleanup() || !input.m_Error->Copyable()) {
         return;
@@ -320,8 +320,8 @@ void nested_pattern(const Expr& e, Span statement) {
             !inner.m_Args.front()->m_Type.Copyable() || inner.m_Arms.size() < 2 ||
             inner.m_Args.front()->m_Type.ContainsBorrow() ||
             !std::ranges::all_of(inner.m_Arms, [](const auto& a) {
-                return a && plain_arm(*a) && a->symbols.empty() && !a->variant.empty() &&
-                       a->values.empty() && a->expr && simple_value(*a->expr);
+                return a && plain_arm(*a) && a->m_Symbols.empty() && !a->m_Variant.empty() &&
+                       a->m_Values.empty() && a->m_Expr && simple_value(*a->m_Expr);
             })) {
             continue;
         }
@@ -332,7 +332,7 @@ void nested_pattern(const Expr& e, Span statement) {
 }
 void forward_result(const Stmt& st, const Stmt* next) {
     if (!enabled(Idiom::redundant_result_rewrap) || !enclosing ||
-        enclosing->m_Result.m_Form != Type::Result || !enclosing->m_Result.m_Element ||
+        enclosing->m_Result.m_Form != Type::Form::Result || !enclosing->m_Result.m_Element ||
         !scalar_value(*enclosing->m_Result.m_Element) || enclosing->m_Result.ContainsBorrow() ||
         enclosing->m_Result.NeedsCleanup()) {
         return;
@@ -354,7 +354,7 @@ void forward_result(const Stmt& st, const Stmt* next) {
 void optional_result(const Stmt& st, const Stmt* next) {
     if (!enabled(Idiom::manual_ok_or) || st.m_Kind != Stmt::IfLet || !st.m_Condition ||
         st.m_Condition->m_Kind != Expr::Name || st.m_Condition->m_Symbol < 0 || st.m_MutableBinding ||
-        !enclosing || enclosing->m_Result.m_Form != Type::Result ||
+        !enclosing || enclosing->m_Result.m_Form != Type::Form::Result ||
         !visible_method("Option.ok_or", option_ok_or)) {
         return;
     }

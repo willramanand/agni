@@ -50,7 +50,7 @@ size_t WordEnd(std::string_view text, size_t at, char stop) {
 bool HasItem(const Module& module, std::string_view name) {
   auto named = [&](const auto& items) {
     return std::any_of(items.begin(), items.end(),
-                       [&](const auto& item) { return item.name == name; });
+                       [&](const auto& item) { return item.m_Name == name; });
   };
   return named(module.m_Functions) || named(module.m_Structures) ||
          named(module.m_Enumerations) || named(module.m_Constants) ||

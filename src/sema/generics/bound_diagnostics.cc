@@ -57,7 +57,7 @@ std::string BorrowedArgumentMessage(const Program& program,
 const Unit* BoundOwner(const Program& program,
                        const std::vector<GenericParam>& parameters) {
   const auto owns = [&](const auto& decl) {
-    return &decl.generics == &parameters;
+    return &decl.m_Generics == &parameters;
   };
   for (const auto& unit : program.m_Units) {
     const auto& module = unit->m_Module;

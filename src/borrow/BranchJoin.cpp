@@ -75,7 +75,7 @@ void BorrowChecker::BranchIf(const Stmt& st, State state, std::vector<std::optio
     {
         if (value.Present())
         {
-            auto present = Projection(value, {k_OptionalPayload}, st.m_Type);
+            auto present = ProjectValue(value, {k_OptionalPayload}, st.m_Type);
             auto branch = state;
             Store(branch, st.m_Symbol, st.m_Type, std::move(present), m_Scope + 1, st.m_Span);
             if (BorrowAborted())
@@ -118,7 +118,7 @@ void BorrowChecker::BranchMatch(const Stmt& st, State state, std::vector<std::op
     const bool k_HasStructPattern = std::any_of(e.m_Arms.begin(), e.m_Arms.end(),
                                                 [](const auto& a)
                                                 {
-                                                    return a->is_struct_pattern;
+                                                    return a->m_IsStructPattern;
                                                 });
     for (size_t index = 0; index < e.m_Arms.size(); ++index)
     {
@@ -245,7 +245,7 @@ void BorrowChecker::Forward(State start)
     const auto k_Heads = std::count_if(graph.m_Blocks.begin(), graph.m_Blocks.end(),
                                        [](const auto& block)
                                        {
-                                           return block.loop_head;
+                                           return block.m_LoopHead;
                                        });
     auto sharedOwner = [&](const JoinKey& key, int slot) -> uint32_t
     {
@@ -267,7 +267,7 @@ void BorrowChecker::Forward(State start)
         {
             return k_H;
         }
-        if (k_X == RefRegions()->FindPhi({k_O, slot}))
+        if (k_X == CurrentRefRegions()->FindPhi({k_O, slot}))
         {
             ++m_SharedJoins;
             return k_O;
@@ -282,7 +282,7 @@ void BorrowChecker::Forward(State start)
     };
     JoinKey joinKeys; // sp6e3: keyed join context (defer-argument slots
                       // numbered per body)
-    if (RefRegions() && !ShareDisabled() && k_Heads >= 2)
+    if (CurrentRefRegions() && !ShareDisabled() && k_Heads >= 2)
     { // sharing needs a nest
         {
             MeterPause pause;
@@ -410,24 +410,24 @@ void BorrowChecker::Forward(State start)
                 {
                     key->m_Block = at;
                     key->m_Head = head;
-                    JoinKey() = key;
-                    RefRegions()->BeginJoin(); // D411: n-ary non-head phis
+                    CurrentJoinKey() = key;
+                    CurrentRefRegions()->BeginJoin(); // D411: n-ary non-head phis
                 }
             }
             Keyed(const Keyed&) = delete;
             auto operator=(const Keyed&) -> Keyed& = delete;
             ~Keyed()
             {
-                if (JoinKey())
+                if (CurrentJoinKey())
                 { // a throw mid-join: drop what it gathered (end_join
                   // charges)
-                    RefRegions()->AbandonJoin();
+                    CurrentRefRegions()->AbandonJoin();
                 }
-                JoinKey() = nullptr;
+                CurrentJoinKey() = nullptr;
             }
         };
         std::optional<Keyed> keyed;
-        keyed.emplace(RefRegions() ? &joinKeys : nullptr, k_At, block.m_LoopHead);
+        keyed.emplace(CurrentRefRegions() ? &joinKeys : nullptr, k_At, block.m_LoopHead);
         std::optional<State> joined;
         if (k_At == 0)
         {
@@ -452,15 +452,15 @@ void BorrowChecker::Forward(State start)
         {
             joined = Unite(*entry[k_At], *joined);
         }
-        if (JoinKey())
+        if (CurrentJoinKey())
         {
             if (BorrowAborted())
             {
-                RefRegions()->AbandonJoin();
+                CurrentRefRegions()->AbandonJoin();
             }
             else
             {
-                RefRegions()->EndJoin();
+                CurrentRefRegions()->EndJoin();
             }
         }
         keyed.reset();
@@ -559,7 +559,7 @@ std::vector<std::optional<State>> BorrowChecker::OraclePass(const State& start)
     struct Dense
     {
         BorrowChecker& m_Self;
-        RefRegions* m_Regions = std::exchange(RefRegions(), nullptr);
+        RefRegions* m_Regions = std::exchange(CurrentRefRegions(), nullptr);
         bool m_Masked = std::exchange(StaleMasked(), false);
         explicit Dense(BorrowChecker& self, std::vector<std::optional<State>>& sink) : m_Self(self)
         {
@@ -572,7 +572,7 @@ std::vector<std::optional<State>> BorrowChecker::OraclePass(const State& start)
         {
             m_Self.m_Engine = Agni::Borrow::Engine::Sparse;
             m_Self.m_OracleSink = nullptr;
-            RefRegions() = m_Regions;
+            CurrentRefRegions() = m_Regions;
             StaleMasked() = m_Masked;
         }
     };

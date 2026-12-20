@@ -193,8 +193,8 @@ void Parser::ParseEnumDeclaration(Module& m, Function& f, bool linearEnum, bool 
     {
         return;
     }
-    enumeration.name = k_EnumerationName.m_Text;
-    Expect(Pending::Kind::Enumeration, enumeration.name);
+    enumeration.m_Name = k_EnumerationName.m_Text;
+    Expect(Pending::Kind::Enumeration, enumeration.m_Name);
     enumeration.m_ModuleName = m.m_Name;
     enumeration.m_PublicSymbol = f.m_PublicSymbol;
     enumeration.m_TargetConditions = std::move(f.m_TargetConditions);
@@ -221,8 +221,8 @@ void Parser::ParseEnumDeclaration(Module& m, Function& f, bool linearEnum, bool 
     }
     if (Eat("impl"))
     {
-        ParseConformanceList(m, Type{enumeration.name}, k_EnumerationName.m_Span, false, enumeration.m_TargetConditions,
-                             m.m_Enumerations.size(), true);
+        ParseConformanceList(m, Type{enumeration.m_Name}, k_EnumerationName.m_Span, false,
+                             enumeration.m_TargetConditions, m.m_Enumerations.size(), true);
         if (m_Stopped)
         {
             return;
@@ -711,7 +711,7 @@ void Parser::ParseInterfaceMember(Interface& interface)
     {
         return;
     }
-    requirement.name = name.m_Text;
+    requirement.m_Name = name.m_Text;
     ParseSignature(requirement);
     if (m_Stopped)
     {
@@ -766,7 +766,7 @@ void Parser::ParseInterfaceDeclaration(Module& m, Function& f, bool unsafeInterf
     }
     interface.m_UnsafeInterface = unsafeInterface;
     interface.m_Span.m_Start = f.m_Span.m_Start;
-    interface.name = ParseIdentifier().m_Text;
+    interface.m_Name = ParseIdentifier().m_Text;
     interface.m_ModuleName = m.m_Name;
     interface.m_PublicSymbol = f.m_PublicSymbol;
     interface.m_TargetConditions = std::move(f.m_TargetConditions);

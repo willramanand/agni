@@ -119,7 +119,7 @@ auto BorrowChecker::FieldReferences(const Expr& e, const Value& sourceValue, con
         const auto k_Complete = [&](const Value& value, Projection fields)
         {
             fields.insert(fields.end(), e.m_BorrowField.begin(), e.m_BorrowField.end());
-            auto selected = Projection(value, fields, *type);
+            auto selected = ProjectValue(value, fields, *type);
             unsigned missing = 0;
             const bool k_Ok = Available(*type, selected, {}, &missing);
             if (BorrowAborted())
@@ -137,7 +137,7 @@ auto BorrowChecker::FieldReferences(const Expr& e, const Value& sourceValue, con
             fieldComplete = std::all_of(k_Input.begin(), k_Input.end(),
                                         [&](const auto& reference)
                                         {
-                                            const auto& path = m_Loans.at(static_cast<size_t>(reference.loan)).m_Path;
+                                            const auto& path = m_Loans.at(static_cast<size_t>(reference.m_Loan)).m_Path;
                                             const auto* local = LocalFind(state, path);
                                             return local && k_Complete(local->m_Value, path.m_Fields);
                                         });
@@ -146,7 +146,7 @@ auto BorrowChecker::FieldReferences(const Expr& e, const Value& sourceValue, con
     return result;
 }
 
-auto BorrowChecker::Projection(const Value& value, const Projection& prefix, const Type& type) const -> Value
+auto BorrowChecker::ProjectValue(const Value& value, const Projection& prefix, const Type& type) const -> Value
 {
     auto result = Unknown(type);
     result.m_Results = ProjectResults(value.m_Results, prefix);
@@ -194,8 +194,8 @@ void BorrowChecker::BorrowPaths(const Type& type, Projection prefix,
     {
         // DF.3a (D122): a `ref T` value's loans are opaque: one loan at its own
         // path, exclusive unless `T: Copy` (only shared borrows copy).
-        paths.emplace_back(std::move(prefix),
-                           type.m_Traits->m_MutableBorrows ? Type::Form::MutableReference : Type::Form::SharedReference);
+        paths.emplace_back(std::move(prefix), type.m_Traits->m_MutableBorrows ? Type::Form::MutableReference
+                                                                              : Type::Form::SharedReference);
     }
     else if (type.m_Form == Type::Form::Optional)
     {
@@ -323,7 +323,7 @@ void BorrowChecker::Embed(Value& into, const Projection& prefix, const Value& pa
     std::erase_if(into.m_Tags,
                   [&](const auto& fact)
                   {
-                      return within(fact.first, prefix);
+                      return Within(fact.first, prefix);
                   });
     for (const auto& [k_Path, k_Tags] : payload.m_Tags)
     {

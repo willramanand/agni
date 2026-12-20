@@ -120,7 +120,7 @@ bool HasDirective(const std::vector<BuiltinAnnotation>& annotations,
                   std::string_view name) {
   return std::any_of(
       annotations.begin(), annotations.end(),
-      [&](const auto& a) { return a.space == "layout" && a.name == name; });
+      [&](const auto& a) { return a.m_Space == "layout" && a.m_Name == name; });
 }
 
 struct GpuChecker {
@@ -375,7 +375,7 @@ struct GpuChecker {
 void GpuCheck(const Program& program, Source& source, const Structure& record) {
   const auto at = std::find_if(
       record.m_Annotations.begin(), record.m_Annotations.end(),
-      [](const auto& a) { return a.space == "layout" && a.name == "gpu"; });
+      [](const auto& a) { return a.m_Space == "layout" && a.m_Name == "gpu"; });
   if (at == record.m_Annotations.end() || !at->m_Text ||
       *at->m_Text == "hlsl_cbuffer") {
     return;
@@ -393,7 +393,7 @@ void GpuFieldCheck(const Program& program, Source& source,
   const auto& t = field.m_Type;
   const auto vec = std::find_if(
       field.m_Annotations.begin(), field.m_Annotations.end(),
-      [](const auto& a) { return a.space == "layout" && a.name == "vec"; });
+      [](const auto& a) { return a.m_Space == "layout" && a.m_Name == "vec"; });
   std::uint64_t lanes = 0;
   if (vec != field.m_Annotations.end() && !VecLanes(&program, t, lanes)) {
     RecordThreadStop(

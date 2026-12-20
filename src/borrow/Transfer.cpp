@@ -29,7 +29,7 @@
 namespace Agni::BorrowInternal
 {
 
-void BorrowChecker::Simple(const Stmt& st, State& state, State::HeldResults outer)
+void BorrowChecker::Simple(const Stmt& st, State& state, State::HeldResultsState outer)
 {
     FullExprScope fullExpr(*this);
     if (BorrowAborted())
@@ -157,7 +157,7 @@ void BorrowChecker::Simple(const Stmt& st, State& state, State::HeldResults oute
                 auto handle = target;
                 handle.m_Path.m_Fields.resize(i);
                 handle.m_HandleRead = true;
-                Access(handle, false, state, st.m_Span);
+                CheckAccess(handle, false, state, st.m_Span);
                 if (BorrowAborted())
                 {
                     return;
@@ -176,7 +176,7 @@ void BorrowChecker::Simple(const Stmt& st, State& state, State::HeldResults oute
         {
             for (const auto& place : targets)
             {
-                Access(place, false, state, st.m_Span, nullptr, st.m_Place.Get());
+                CheckAccess(place, false, state, st.m_Span, nullptr, st.m_Place.Get());
                 if (BorrowAborted())
                 {
                     return;
@@ -244,7 +244,7 @@ void BorrowChecker::Simple(const Stmt& st, State& state, State::HeldResults oute
                     }
                 }
             }
-            Access(place, true, state, st.m_Span, nullptr, st.m_Place.Get());
+            CheckAccess(place, true, state, st.m_Span, nullptr, st.m_Place.Get());
             if (BorrowAborted())
             {
                 return;
@@ -333,7 +333,7 @@ void BorrowChecker::Simple(const Stmt& st, State& state, State::HeldResults oute
                     std::erase_if(local->m_Value.m_Tags,
                                   [&](const auto& fact)
                                   {
-                                      return within(fact.first, target.m_Path.m_Fields);
+                                      return Within(fact.first, target.m_Path.m_Fields);
                                   });
                     if (!local->m_Value.m_References.Empty())
                     {
@@ -455,7 +455,7 @@ void BorrowChecker::Simple(const Stmt& st, State& state, State::HeldResults oute
                     {
                         return;
                     }
-                    Access(place, true, state, st.m_Span);
+                    CheckAccess(place, true, state, st.m_Span);
                     if (BorrowAborted())
                     {
                         return;

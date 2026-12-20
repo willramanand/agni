@@ -351,7 +351,7 @@ class BorrowChecker
         auto value = BasicValue(type);
         Summarize(type, {}, value.m_Results);
         // One summary per result-bearing type (D105), not 2^depth positions.
-        Charge(Facts(value) + Words(value.m_Results));
+        Charge(FactCount(value) + Words(value.m_Results));
         return value;
     }
     // D1031 / D1034: below a place the current walk reached by dereferencing a
@@ -459,7 +459,7 @@ class BorrowChecker
     auto FieldReferences(const Expr& e, const Value& sourceValue, const State& state, bool& fieldComplete) const
         -> LoanSet;
     [[nodiscard]]
-    auto Projection(const Value& value, const Projection& prefix, const Type& type) const -> Value;
+    auto ProjectValue(const Value& value, const Projection& prefix, const Type& type) const -> Value;
     void BorrowPaths(const Type& type, Projection prefix, std::vector<std::pair<Projection, Type::Form>>& paths) const;
     [[nodiscard]]
     auto ReferenceType(const Type& type, const Projection& path) const -> const Type&;
@@ -712,7 +712,7 @@ class BorrowChecker
     [[nodiscard]]
     auto HSide() const -> bool
     {
-        return m_Engine == Agni::Borrow::Engine::Sparse && RefRegions() != nullptr;
+        return m_Engine == Agni::Borrow::Engine::Sparse && CurrentRefRegions() != nullptr;
     }
     auto PermitsOf(const RefSet& refs) -> IdSet;
     // D432: a miss folds the region DAG (one entry per region visited, each a
@@ -753,7 +753,7 @@ class BorrowChecker
         int m_IgnoreLocal = -1;
         size_t m_HeldCount = 0;
     };
-    auto CHolders(const State& state, int ignoreLocal, std::optional<size_t> heldLimit) -> CHolders
+    auto MakeCHolders(const State& state, int ignoreLocal, std::optional<size_t> heldLimit) -> CHolders
     {
         SiteScope siteScope(Site::Region);
         CHolders holders{ignoreLocal, std::min(state.Held().size(), heldLimit.value_or(state.Held().size()))};
@@ -802,8 +802,8 @@ class BorrowChecker
     // handle-read rules).
     [[nodiscard]]
     auto Conflicting(const Access& place, bool write, int id) const -> bool;
-    void Access(const Access& place, bool write, const State& state, Span span, const Expr* site = nullptr,
-                const Expr* destination = nullptr);
+    void CheckAccess(const Access& place, bool write, const State& state, Span span, const Expr* site = nullptr,
+                     const Expr* destination = nullptr);
     // HX1.2 (D1000): a use of a borrow-carrying value that may reach through the
     // loans it carries accesses each loan's place (below carried_use_origin):
     // `write` for an exclusive loan when the use may write through it. The
@@ -812,7 +812,17 @@ class BorrowChecker
     template <class References>
     void CarriedAccess(const References& carried, bool write, const State& state, Span span)
     {
-        const bool k_Certain = carried.Size() == 1;
+        const bool k_Certain = [&]
+        {
+            if constexpr (requires { carried.Size(); })
+            {
+                return carried.Size() == 1;
+            }
+            else
+            {
+                return carried.size() == 1;
+            }
+        }();
         IdSet own;
         for (const auto& reference : carried)
         {
@@ -824,7 +834,7 @@ class BorrowChecker
             Access place{ReferentPath(loan, reference.m_Loan), own, ReferentMut(loan), k_Certain};
             place.m_Path.m_Fields.push_back(k_CarriedUseOrigin);
             AddParent(place, reference.m_Loan);
-            Access(place, write && ReferentMut(loan), state, span);
+            CheckAccess(place, write && ReferentMut(loan), state, span);
             if (BorrowAborted())
             {
                 return;
@@ -1191,7 +1201,7 @@ class BorrowChecker
     }
     // A straight-line statement (the forward graph's Simple step); its Enter step
     // charged it and pruned at its Before point.
-    void Simple(const Stmt& st, State& state, State::HeldResults outer = {});
+    void Simple(const Stmt& st, State& state, State::HeldResultsState outer = {});
 
     // Runs one forward-graph block from `state`; outs[i] = the state its
     // successor i receives. sp5 crosscheck: after a step with a record point,

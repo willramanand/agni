@@ -33,7 +33,7 @@ bool SpellsSelf(const Type& t) {
   if (t.m_Form == Type::Form::Named) {
     return t.m_Name == "Self" || t.m_Name.StartsWith("Self.") ||
            (t.m_Args && std::ranges::any_of(*t.m_Args, [](const auto& a) {
-              return SpellsSelf(a.type);
+              return SpellsSelf(a.m_Type);
             }));
   }
   return (t.m_Element && SpellsSelf(*t.m_Element)) ||
@@ -80,7 +80,7 @@ bool AsyncRequirementBorrows(Program& program, Unit* owner,
         const auto aname = t.m_Name.Str().substr(5);
         return aname.ends_with(".Op") ||
                std::ranges::any_of(interface.m_Types, [&](const auto& a) {
-                 return a.name == aname && a.ref;
+                 return a.m_Name == aname && a.m_Ref;
                });
       }
       if (!owner || !t.m_Args) {

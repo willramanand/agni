@@ -105,8 +105,8 @@ bool assertion_failure(const Program& program, const Unit& unit, LintTargets& ta
         return false;
     }
     return std::all_of(body->m_Statements.begin(), body->m_Statements.end() - 1, [](const auto& stmt) {
-        return (stmt->kind == Stmt::Discard || stmt->kind == Stmt::Expression) && stmt->expr &&
-               reporting_expression(*stmt->expr);
+        return (stmt->m_Kind == Stmt::Discard || stmt->m_Kind == Stmt::Expression) && stmt->m_Expr &&
+               reporting_expression(*stmt->m_Expr);
     });
 }
 

@@ -84,7 +84,7 @@ bool MentionsSelf(const Type& t, const std::string& name) {
     return true;
   }
   return t.m_Args && std::ranges::any_of(*t.m_Args, [&](const auto& a) {
-           return MentionsSelf(a.type, name);
+           return MentionsSelf(a.m_Type, name);
          });
 }
 
@@ -318,7 +318,7 @@ void AdoptOwnerGenerics(const Program& program, Unit& unit, Function& f,
     if (source && interfaces.size() > 1 && !associated.contains(name) &&
         (std::ranges::any_of(
              f.m_Parameters,
-             [&](const auto& p) { return MentionsSelf(p.type, name); }) ||
+             [&](const auto& p) { return MentionsSelf(p.m_Type, name); }) ||
          MentionsSelf(f.m_Result, name))) {
       std::string options;
       for (const auto& i : interfaces) {
@@ -377,12 +377,12 @@ void AdoptOwnerGenerics(const Program& program, Unit& unit, Function& f,
   // InlineList<T, const N: usize>.m`) narrows `linear` if the owner has a
   // `linear` parameter, else fails E0419 below.
   const bool any_bounds = std::ranges::any_of(
-      f.m_OwnerBounds, [](const auto& p) { return !p.bounds.empty(); });
+      f.m_OwnerBounds, [](const auto& p) { return !p.m_Bounds.empty(); });
   const bool any_const = std::ranges::any_of(
-      f.m_OwnerBounds, [](const auto& p) { return p.const_type.has_value(); });
+      f.m_OwnerBounds, [](const auto& p) { return p.m_ConstType.HasValue(); });
   const bool any_linear =
       owner_params && std::ranges::any_of(*owner_params, [](const auto& p) {
-        return p.linear;
+        return p.m_Linear;
       });
   const bool respell = !f.m_OwnerBounds.empty() && !any_bounds && !any_const;
   if (!f.m_OwnerBounds.empty() && !any_bounds && any_const && !any_linear &&

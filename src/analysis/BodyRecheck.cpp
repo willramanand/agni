@@ -265,7 +265,7 @@ auto RecheckNonRootBodies(Program& program, const std::vector<DirtyUnitInput>& d
         {
             while (vec.size() > keep)
             {
-                const auto& key = vec.back()->type.name.str();
+                const auto& key = vec.back()->m_Type.m_Name.Str();
                 map->erase(key);
                 if (program.m_NominalLayouts)
                 {

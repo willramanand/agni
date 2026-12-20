@@ -140,7 +140,7 @@ std::optional<IrType> NamedBody(IrTypes& types, const Program& program,
   auto fields_of = [&](const auto& list, std::vector<IrType>& out) {
     out.reserve(out.size() + list.size());
     for (const auto& member : list) {
-      auto value = field(member.type);
+      auto value = field(member.m_Type);
       if (!value) {
         return false;
       }

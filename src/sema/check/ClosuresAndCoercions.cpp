@@ -375,7 +375,7 @@ void Checker::check_closure_bound_call(E& e, const Type& sig, bool lending) {
     e->m_MovesOpaqueInputs =
         e->m_Type.BorrowParameter() && !e->m_Type.Copyable() && !sig.m_Params->empty() &&
         std::all_of(e->m_Args.begin() + 1, e->m_Args.end(), [&](const auto& arg) {
-            return arg->kind == Expr::Move && arg->type == e->m_Type;
+            return arg->m_Kind == Expr::Move && arg->m_Type == e->m_Type;
         });
     bool exclusive = false;
     std::vector<size_t> more;
@@ -1197,7 +1197,7 @@ void Checker::closure_value(E& e, Function& closure, const std::optional<Type>& 
             }
             const auto& outer = *current_function;
             const auto oc = std::ranges::find_if(outer.m_ClosureCaptures,
-                                                 [&](const auto& c) { return c.name == name; });
+                                                 [&](const auto& c) { return c.m_Name == name; });
             if (!local && oc != outer.m_ClosureCaptures.end() && !outer.m_Parameters.empty() &&
                 outer.m_Parameters[0].m_Name == "$env") {
                 // An FnOnce closure takes `$env` by value (no element); Fn / FnMut by
@@ -1206,7 +1206,7 @@ void Checker::closure_value(E& e, Function& closure, const std::optional<Type>& 
                 const auto& env = *program.m_Structures->at(
                     (env_type.m_Element ? env_type.m_Element->m_Name : env_type.m_Name).Str());
                 const auto field = std::ranges::find_if(
-                    env.m_Fields, [&](const auto& f) { return f.name == name; });
+                    env.m_Fields, [&](const auto& f) { return f.m_Name == name; });
                 if (field != env.m_Fields.end()) {
                     if (oc->m_ByCopy) {
                         return {field->m_Type, false, true, true};

@@ -223,7 +223,7 @@ bool MentionsRefAssociated(const Interface& interface, const Type& t) {
   if (t.m_Form == Type::Form::Named && t.m_Name.StartsWith("Self.")) {
     const auto name = t.m_Name.Str().substr(5);
     return std::ranges::any_of(interface.m_Types, [&](const auto& a) {
-      return a.name == name && a.ref;
+      return a.m_Name == name && a.m_Ref;
     });
   }
   return (t.m_Element && MentionsRefAssociated(interface, *t.m_Element)) ||

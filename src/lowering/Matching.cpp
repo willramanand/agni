@@ -92,7 +92,7 @@ Value Backend::matching_values(const Expr& e, const Addr& dest) {
         }
     }
     const bool guarded =
-        std::any_of(e.m_Arms.begin(), e.m_Arms.end(), [](const auto& arm) { return !!arm->guard; });
+        std::any_of(e.m_Arms.begin(), e.m_Arms.end(), [](const auto& arm) { return !!arm->m_Guard; });
     auto inside = [&](const MatchArm::ValuePattern& pattern) {
         const Wide low = *pattern.m_Low->m_Constant;
         if (pattern.Last() == low) {

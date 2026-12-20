@@ -65,7 +65,7 @@ std::uint64_t FieldAlignment(std::uint64_t natural, const Structure& record,
   }
   const bool pragma = std::any_of(
       record.m_Annotations.begin(), record.m_Annotations.end(), [](const auto& a) {
-        return a.space == "layout" && a.name == "packed" && a.number;
+        return a.m_Space == "layout" && a.m_Name == "packed" && a.m_Number;
       });
   if (record.m_CLayout && pragma && std::string_view{target.abi} != "msvc") {
     return std::min(std::max(natural, raise),

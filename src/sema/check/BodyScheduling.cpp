@@ -388,11 +388,11 @@ void Checker::run_serial_prefix(bool executable) {
     // UA: instances made before this point copied the unchecked lists: copy them again.
     bool any_struct_ua = false;
     for (const auto& st : module.m_Structures) {
-        if (!st.generics.empty() && !st.m_UserAnnotations.empty()) {
+        if (!st.m_Generics.empty() && !st.m_UserAnnotations.empty()) {
             any_struct_ua = true;
             break;
         }
-        if (!st.generics.empty()) {
+        if (!st.m_Generics.empty()) {
             for (const auto& fl : st.m_Fields) {
                 if (!fl.m_UserAnnotations.empty()) {
                     any_struct_ua = true;
@@ -413,11 +413,11 @@ void Checker::run_serial_prefix(bool executable) {
     }
     bool any_enum_ua = false;
     for (const auto& en : module.m_Enumerations) {
-        if (!en.generics.empty() && !en.m_UserAnnotations.empty()) {
+        if (!en.m_Generics.empty() && !en.m_UserAnnotations.empty()) {
             any_enum_ua = true;
             break;
         }
-        if (!en.generics.empty()) {
+        if (!en.m_Generics.empty()) {
             for (const auto& v : en.m_Variants) {
                 if (!v.m_UserAnnotations.empty()) {
                     any_enum_ua = true;

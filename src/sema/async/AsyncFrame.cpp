@@ -379,7 +379,7 @@ void Transform::check_suspensions(OriginCounters counters) {
     // resumption. Check the pending set on the normalized body, even for
     // operations whose only cancellation point is their unpolled state.
     if (std::ranges::any_of(frame, [](const auto& binding) {
-            return binding.second.second.contains_linear();
+            return binding.second.second.ContainsLinear();
         })) {
         CheckFrameCancellation(program, source, f, counters);
     }

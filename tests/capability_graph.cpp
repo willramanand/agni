@@ -17,6 +17,7 @@
 #include <memory>
 #include <stdexcept>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -24,11 +25,13 @@ using namespace Agni;
 
 // The std snapshot stores these ordinal values directly. Keep this list
 // independent of the rows that generate Type::Form and the rule table.
-static_assert(Type::Form::Named == 0 && Type::Form::Optional == 1 && Type::Form::SharedReference == 2 &&
-              Type::Form::MutableReference == 3 && Type::Form::Owner == 4 && Type::Form::Result == 5 &&
-              Type::Form::Array == 6 && Type::Form::Parameter == 7 && Type::Form::Pointer == 8 &&
-              Type::Form::ConstPointer == 9 && Type::Form::Interface == 10 && Type::Form::FnPointer == 11 &&
-              Type::Form::Tuple == 12);
+static_assert(std::to_underlying(Type::Form::Named) == 0 && std::to_underlying(Type::Form::Optional) == 1 &&
+              std::to_underlying(Type::Form::SharedReference) == 2 &&
+              std::to_underlying(Type::Form::MutableReference) == 3 && std::to_underlying(Type::Form::Owner) == 4 &&
+              std::to_underlying(Type::Form::Result) == 5 && std::to_underlying(Type::Form::Array) == 6 &&
+              std::to_underlying(Type::Form::Parameter) == 7 && std::to_underlying(Type::Form::Pointer) == 8 &&
+              std::to_underlying(Type::Form::ConstPointer) == 9 && std::to_underlying(Type::Form::Interface) == 10 &&
+              std::to_underlying(Type::Form::FnPointer) == 11 && std::to_underlying(Type::Form::Tuple) == 12);
 
 void require(bool value, const char* message) {
     if (!value) {

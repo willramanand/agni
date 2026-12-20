@@ -310,7 +310,7 @@ void Links(const Program& program, size_t index, std::vector<Diagnostic>& out) {
   std::vector<Span> docs{module.m_Doc};
   auto add = [&](const auto& items) {
     for (const auto& item : items) {
-      docs.push_back(item.doc);
+      docs.push_back(item.m_Doc);
     }
   };
   add(module.m_Functions);

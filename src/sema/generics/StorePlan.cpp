@@ -148,7 +148,7 @@ auto HoldsView(const Program& program, const Type& t, const GenericParam& generi
         return any_type(e->second->m_InstanceArgs) || std::ranges::any_of(e->second->m_Variants,
                                                                          [&](const auto& v)
                                                                          {
-                                                                             return any_field(v.fields);
+                                                                             return any_field(v.m_Fields);
                                                                          });
     }
     return false;

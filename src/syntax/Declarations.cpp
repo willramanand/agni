@@ -819,7 +819,7 @@ void Parser::KeepFailed(Module& m)
     case Pending::Kind::Structure:
     {
         Structure structure;
-        structure.name = m_Pending.m_Name;
+        structure.m_Name = m_Pending.m_Name;
         structure.m_ModuleName = m.m_Name;
         structure.m_Span = k_Span;
         structure.m_PublicSymbol = m_Pending.m_Visible;
@@ -831,7 +831,7 @@ void Parser::KeepFailed(Module& m)
     case Pending::Kind::Enumeration:
     {
         Enumeration enumeration;
-        enumeration.name = m_Pending.m_Name;
+        enumeration.m_Name = m_Pending.m_Name;
         enumeration.m_ModuleName = m.m_Name;
         enumeration.m_Span = k_Span;
         enumeration.m_PublicSymbol = m_Pending.m_Visible;

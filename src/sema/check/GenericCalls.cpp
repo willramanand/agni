@@ -275,7 +275,7 @@ std::optional<Span> Checker::callable_argument_span(const Expr& call, const Func
 }
 Type Checker::substitute_call_result(const Expr& call, const Function& f, const Bindings& bound) {
     const auto void_slots =
-        std::ranges::count_if(bound, [](const auto& t) { return t && t->name == "void"; });
+        std::ranges::count_if(bound, [](const auto& t) { return t && t->m_Name == "void"; });
     if (void_slots == 0) {
         return substitute(f, f.m_Result, bound);
     }

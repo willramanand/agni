@@ -603,7 +603,7 @@ using BorrowInternal::CheckBorrowFunctions;
 using BorrowInternal::FailBorrow;
 using BorrowInternal::g_BorrowRuns;
 using BorrowInternal::ReceiverViewLookup;
-using BorrowInternal::recover_borrow;
+using BorrowInternal::RecoverBorrow;
 using BorrowInternal::Replay;
 using BorrowInternal::RunCounter;
 using BorrowInternal::TryCheckBody;
@@ -614,7 +614,7 @@ auto TryCheckFrameCancellation(Program& program, Source& source, Function& funct
     const auto k_Unit = std::ranges::find_if(program.m_Units,
                                              [&](const auto& u)
                                              {
-                                                 return u->source == &source;
+                                                 return u->m_Source == &source;
                                              });
     Replay replay;
     const size_t k_Index = static_cast<size_t>(k_Unit - program.m_Units.begin());

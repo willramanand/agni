@@ -287,7 +287,7 @@ void CheckTypeParser()
     Require(std::count_if(layout.m_Tokens.begin(), layout.m_Tokens.end(),
                           [](const auto& token)
                           {
-                              return token.text == ">";
+                              return token.m_Text == ">";
                           }) == 3,
             "generic closers must expose parser token splits");
     struct PaddedConstant
@@ -295,7 +295,7 @@ void CheckTypeParser()
         char m_Prefix = 0;
         Agni::WideConstant m_Constant;
     };
-    static_assert(offsetof(PaddedConstant, constant) % 16 == 0);
+    static_assert(offsetof(PaddedConstant, m_Constant) % 16 == 0);
     static_assert(sizeof(PaddedConstant) % 16 == 0);
     std::vector<PaddedConstant> constants(32);
     const auto k_Large = Agni::Wide{1} << 100;
@@ -337,10 +337,12 @@ void CheckTypeParser()
             "&(T?) must borrow optional storage");
     Require(referenceToOptional != optionalReference, "reference/optional grouping is nominally distinct");
     auto mutableReference = ParseParameter("&mut Enemy?");
-    Require(mutableReference.m_Form == Type::Form::Optional && mutableReference.m_Element->m_Form == Type::Form::MutableReference,
+    Require(mutableReference.m_Form == Type::Form::Optional &&
+                mutableReference.m_Element->m_Form == Type::Form::MutableReference,
             "&mut T? must be an optional exclusive reference");
     auto mutableOptional = ParseParameter("&mut (Enemy?)");
-    Require(mutableOptional.m_Form == Type::Form::MutableReference && mutableOptional.m_Element->m_Form == Type::Form::Optional,
+    Require(mutableOptional.m_Form == Type::Form::MutableReference &&
+                mutableOptional.m_Element->m_Form == Type::Form::Optional,
             "&mut (T?) must borrow optional storage exclusively");
     auto optionalOwner = ParseParameter("own Image?");
     Require(optionalOwner.m_Form == Type::Form::Optional && optionalOwner.m_Element->m_Form == Type::Form::Owner,

@@ -64,9 +64,9 @@ auto ModuleLoader::ResolveSymbol(Unit& unit, const Import& import, size_t depend
     {
         for (const auto& declaration : declarations)
         {
-            if (declaration.name == name)
+            if (declaration.m_Name == name)
             {
-                if (!declaration.public_symbol)
+                if (!declaration.m_PublicSymbol)
                 {
                     FailAndStop(*unit.m_Source, "E0111",
                                 "imported symbol '" + ImportSpelling(import.m_Path) +
@@ -74,7 +74,7 @@ auto ModuleLoader::ResolveSymbol(Unit& unit, const Import& import, size_t depend
                                 import.m_Span);
                     return false;
                 }
-                result = Unit::ImportedSymbol{kind,          dependency,           name, declaration.span,
+                result = Unit::ImportedSymbol{kind,          dependency,           name, declaration.m_Span,
                                               import.m_Span, import.m_PublicSymbol};
             }
         }
@@ -177,8 +177,8 @@ auto ModuleLoader::EnterUnit(size_t index) -> ModuleLoader::Frame
     {
         for (const auto& declaration : members)
         {
-            frame.m_Introduced->emplace(declaration.name,
-                                        std::pair{declaration.span, "declaration '" + declaration.name + "'"});
+            frame.m_Introduced->emplace(declaration.m_Name,
+                                        std::pair{declaration.m_Span, "declaration '" + declaration.m_Name + "'"});
         }
     };
     declarations(unit.m_Module.m_Functions);

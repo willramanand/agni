@@ -37,10 +37,10 @@ class Dense
 {
 public:
     using Locals = typename Traits::Locals;
-    using Local = typename Traits::Local;
+    using LocalEntry = typename Traits::Local;
     using Ids = typename Traits::Ids;
-    using Held = typename Traits::Held;
-    using Deferred = typename Traits::Deferred;
+    using HeldEntry = typename Traits::Held;
+    using DeferredEntry = typename Traits::Deferred;
 
     Dense() = default;
     // Copy-on-write (D105): the locals are shared, so a copy costs the lists it
@@ -63,7 +63,7 @@ public:
 
     // Locals. Reads never unshare the CoW trie; local_mut copies the shared path
     // and leaf.
-    auto Local(int id) const -> const Local*
+    auto Local(int id) const -> const LocalEntry*
     {
         return m_Storage.Find(id);
     }
@@ -72,22 +72,22 @@ public:
     {
         return m_Storage.Contains(id);
     }
-    auto LocalAt(int id) const -> const Local&
+    auto LocalAt(int id) const -> const LocalEntry&
     {
         return m_Storage.At(id);
     }
     // D186 revive: under the mask a local the holder index dropped has no
     // references; writing it clears the stale ones first (dense had cleared them
     // at the prune).
-    auto LocalMut(int id) -> Local&
+    auto LocalMut(int id) -> LocalEntry&
     {
         Traits::Wrote(id);
         if (Traits::Masked())
         {
-            const Local* now = m_Storage.Find(id);
+            const LocalEntry* now = m_Storage.Find(id);
             if (now && Traits::HasRefs(*now) && !m_Borrowers.Contains(id))
             {
-                Local& local = m_Storage.At(id);
+                LocalEntry& local = m_Storage.At(id);
                 Traits::DropRefs(local);
                 Traits::Revived();
                 return local;
@@ -95,7 +95,7 @@ public:
         }
         return m_Storage.At(id);
     }
-    void SetLocal(int id, Local local)
+    void SetLocal(int id, LocalEntry local)
     {
         Traits::Wrote(id);
         m_Storage.Set(id, std::move(local));
@@ -142,11 +142,11 @@ public:
 
     // Held temporaries of the statement being checked (a stack).
     [[nodiscard]]
-    const std::vector<Held> auto Held() const -> &
+    auto Held() const -> const std::vector<HeldEntry>&
     {
         return m_Held;
     }
-    void Hold(Held held)
+    void Hold(HeldEntry held)
     {
         m_Held.push_back(std::move(held));
     }
@@ -163,34 +163,34 @@ public:
     {
         m_Held.clear();
     }
-    void SetHeld(std::vector<Held> held)
+    void SetHeld(std::vector<HeldEntry> held)
     {
         m_Held = std::move(held);
     }
     // Earlier arguments must survive a later `try`. The interned slot set
     // keeps checkpoints constant-size, like the pending-local index.
-    struct HeldResults
+    struct HeldResultsState
     {
         bool m_Definite = false;
         Ids m_Slots;
-        auto operator==(const HeldResults&) const -> bool = default;
+        auto operator==(const HeldResultsState&) const -> bool = default;
     };
-    auto HeldResults() const -> HeldResults
+    auto HeldResults() const -> HeldResultsState
     {
         return m_HeldResults;
     }
-    void SetHeldResults(HeldResults results)
+    void SetHeldResults(HeldResultsState results)
     {
         m_HeldResults = results;
     }
 
     // Registered defers (site-unique).
     [[nodiscard]]
-    const std::vector<Deferred> auto Deferred() const -> &
+    auto Deferred() const -> const std::vector<DeferredEntry>&
     {
         return m_Deferred;
     }
-    void Defer(Deferred action)
+    void Defer(DeferredEntry action)
     {
         m_Deferred.push_back(std::move(action));
     }
@@ -203,7 +203,7 @@ public:
     // Prune candidates besides the point's death list (sp3, D155); not part of
     // the fixpoint.
     [[nodiscard]]
-    const std::vector<int> auto Touched() const -> &
+    auto Touched() const -> const std::vector<int>&
     {
         return m_Touched;
     }
@@ -269,7 +269,7 @@ public:
         if (!Traits::Masked())
         {
             a.m_Storage.Merge(b.m_Storage,
-                              [](int id, Local& mine, const Local& theirs)
+                              [](int id, LocalEntry& mine, const LocalEntry& theirs)
                               {
                                   Traits::JoinLocal(id, mine, theirs);
                               });
@@ -277,7 +277,7 @@ public:
         else
         {
             a.m_Storage.Merge(b.m_Storage,
-                              [&](int id, Local& mine, const Local& theirs)
+                              [&](int id, LocalEntry& mine, const LocalEntry& theirs)
                               {
                                   if (Traits::HasRefs(mine) && !a.m_Borrowers.Contains(id))
                                   {
@@ -285,7 +285,7 @@ public:
                                   }
                                   if (Traits::HasRefs(theirs) && !b.m_Borrowers.Contains(id))
                                   {
-                                      Local unindexed = theirs;
+                                      LocalEntry unindexed = theirs;
                                       Traits::DropRefs(unindexed);
                                       Traits::JoinLocal(id, mine, unindexed);
                                       return;
@@ -334,14 +334,14 @@ private:
     // non-empty (store, reinstate, a field write and unite add; close drops), so
     // exit checks visit these, not every local.
     Ids m_Pending;
-    std::vector<Held> m_Held;
-    std::vector<Deferred> m_Deferred;
+    std::vector<HeldEntry> m_Held;
+    std::vector<DeferredEntry> m_Deferred;
     // The locals read (place_paths) or given references (store, field write)
     // since the last prune, as a holder can die at its last read or hold
     // references it is never live with. A prune checks and clears them;
     // operator== ignores it.
     std::vector<int> m_Touched;
-    HeldResults m_HeldResults;
+    HeldResultsState m_HeldResults;
     bool m_Reachable = true;
 };
 

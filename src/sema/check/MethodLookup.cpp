@@ -148,7 +148,7 @@ std::optional<Type> Checker::infer_literal(E& e, const std::optional<Type>& expe
             return {};
         }
     }
-    const auto& generics = generic ? generic->generics : variant_of->generics;
+    const auto& generics = generic ? generic->m_Generics : variant_of->m_Generics;
     for (const auto& p : generics) {
         if (p.m_ConstType) {
             return {};
@@ -432,7 +432,7 @@ std::string Checker::resolved_qualified_call(const std::string& owner_text, cons
             local = member->second;
         }
         return std::ranges::any_of(home->m_Interfaces,
-                                   [&](const auto& i) { return i.name == local; });
+                                   [&](const auto& i) { return i.m_Name == local; });
     }();
     // The qualifier may name an interface only the owner's module sees
     // (`m::Vec3.Mul<m::Vec3>`): its name read there, its args here.
@@ -539,7 +539,7 @@ void Checker::static_path(Expr& e) {
     }
     const auto& [target, member] = *imported;
     const bool is_static = std::ranges::any_of(
-        target->m_Globals, [&](const auto& g) { return g.is_static && g.name == member; });
+        target->m_Globals, [&](const auto& g) { return g.m_IsStatic && g.m_Name == member; });
     if (!is_static) {
         return;
     }
@@ -917,7 +917,7 @@ size_t Checker::qualified_value_end(const std::string& name) {
     const auto base = member.substr(0, dot);
     const bool value = LookupConstantOrAbort(*target, base) ||
                        std::ranges::any_of(target->m_Globals, [&](const auto& g) {
-                           return g.is_static && g.name == base;
+                           return g.m_IsStatic && g.m_Name == base;
                        });
     return value ? name.size() - member.size() + dot : std::string::npos;
 }
@@ -1026,7 +1026,7 @@ bool Checker::associated_constant(Expr& e, bool index) {
             }
         }
         if (!declared && std::ranges::any_of(param->m_Interfaces, [&](const auto& bound) {
-                return std::ranges::any_of(bound.second->requirements,
+                return std::ranges::any_of(bound.second->m_Requirements,
                                            [&](const Function& r) { return r.m_Name == name; });
             })) {
             return false; // a requirement named as a value: the function path decides
@@ -1640,7 +1640,7 @@ void Checker::sealed_missing_method(const std::string& shown, std::string_view s
     message += name;
     message += '\'';
     const bool loaded = std::ranges::any_of(
-        program.m_Units, [&](const auto& unit) { return unit->module.name == std_module; });
+        program.m_Units, [&](const auto& unit) { return unit->m_Module.m_Name == std_module; });
     if (!loaded && std::ranges::any_of(owners, [&](std::string_view owner) {
             return std_module_defines(std_module, owner, name);
         })) {

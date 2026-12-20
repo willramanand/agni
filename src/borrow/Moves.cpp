@@ -149,7 +149,7 @@ std::vector<Access> BorrowChecker::PlacePaths(const Expr& e, State& state, bool 
             for (auto& path : result)
             {
                 path.m_HandleRead = true;
-                Access(path, false, state, e.m_Span);
+                CheckAccess(path, false, state, e.m_Span);
                 if (BorrowAborted())
                 {
                     return {};
@@ -629,7 +629,7 @@ auto BorrowChecker::MatchPayload(const Expr& e, const MatchArm& arm, size_t inde
     }
     if (!e.m_Args[0]->m_Type.Reference())
     {
-        return Projection(scrutinee, proj, arm.m_Types[index]);
+        return ProjectValue(scrutinee, proj, arm.m_Types[index]);
     }
     return BorrowedPayload(*e.m_Args[0], scrutinee, proj, arm.m_Types[index], state);
 }
@@ -688,8 +688,8 @@ void BorrowChecker::MoveField(const Expr& e, const Value& movedValue, State& sta
             }
         }
         const Type& owner = base.Reference() ? *base.m_Element : base;
-        auto found =
-            owner.m_Form == Type::Form::Owner ? m_Program.m_Structures->end() : m_Program.m_Structures->find(owner.m_Name);
+        auto found = owner.m_Form == Type::Form::Owner ? m_Program.m_Structures->end()
+                                                       : m_Program.m_Structures->find(owner.m_Name);
         if (found == m_Program.m_Structures->end())
         {
             FailBorrow(m_Source, "E0901",
@@ -744,7 +744,7 @@ void BorrowChecker::MoveField(const Expr& e, const Value& movedValue, State& sta
             {
                 return;
             }
-            Access(place, true, state, e.m_Span);
+            CheckAccess(place, true, state, e.m_Span);
             if (BorrowAborted())
             {
                 return;
@@ -815,7 +815,7 @@ void BorrowChecker::MoveRestore(const Expr& e, const Expr& root, const Value& mo
     // self.f).g(s.len())`).
     for (const auto& place : *m_RestoreTargets)
     {
-        Access(place, true, state, e.m_Span);
+        CheckAccess(place, true, state, e.m_Span);
         if (BorrowAborted())
         {
             return;
@@ -832,7 +832,7 @@ void BorrowChecker::MoveRestore(const Expr& e, const Expr& root, const Value& mo
         Access place{ReferentPath(loan, reference.m_Loan), reference.m_Permits, ReferentMut(loan),
                      k_MovedRefs.Size() == 1};
         AddParent(place, reference.m_Loan);
-        Access(place, ReferentMut(loan), state, e.m_Span);
+        CheckAccess(place, ReferentMut(loan), state, e.m_Span);
         if (BorrowAborted())
         {
             return;
@@ -849,7 +849,7 @@ void BorrowChecker::MoveOut(const Expr& e, const Expr& root, size_t hops, const 
                              std::any_of(m_Function.m_Parameters.begin(), m_Function.m_Parameters.end(),
                                          [&](const auto& p)
                                          {
-                                             return p.symbol == root.m_Symbol;
+                                             return p.m_Symbol == root.m_Symbol;
                                          });
     if (!k_Parameter || hops != 1 || path.empty())
     {
@@ -910,7 +910,7 @@ void BorrowChecker::MoveOut(const Expr& e, const Expr& root, size_t hops, const 
             FailBorrow(m_Source, "E0206", message, e.m_Span);
             return;
         }
-        Access(place, true, state, e.m_Span);
+        CheckAccess(place, true, state, e.m_Span);
         if (BorrowAborted())
         {
             return;
@@ -924,7 +924,7 @@ void BorrowChecker::MoveOut(const Expr& e, const Expr& root, size_t hops, const 
         Access place{ReferentPath(loan, reference.m_Loan), reference.m_Permits, ReferentMut(loan),
                      k_MovedRefs.Size() == 1};
         AddParent(place, reference.m_Loan);
-        Access(place, ReferentMut(loan), state, e.m_Span);
+        CheckAccess(place, ReferentMut(loan), state, e.m_Span);
         if (BorrowAborted())
         {
             return;

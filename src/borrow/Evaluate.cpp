@@ -173,7 +173,7 @@ auto BorrowChecker::Evaluate(const Expr& e, State& state, bool inspect) -> Value
             state.SetHeldResults(k_Outer);
             if (MayTag(value, {}, 1))
             {
-                auto error = Projection(value, {1, 0}, *e.m_Args[0]->m_Type.m_Error);
+                auto error = ProjectValue(value, {1, 0}, *e.m_Args[0]->m_Type.m_Error);
                 VerifyReturn(error, e.m_Span);
                 if (BorrowAborted())
                 {
@@ -191,7 +191,7 @@ auto BorrowChecker::Evaluate(const Expr& e, State& state, bool inspect) -> Value
             state.SetReachable(false);
             return Unknown(e.m_Type);
         }
-        auto payload = Projection(value, {0, 0}, e.m_Type);
+        auto payload = ProjectValue(value, {0, 0}, e.m_Type);
         payload.m_Moves = std::move(value.m_Moves);
         return payload;
     }
@@ -222,7 +222,7 @@ auto BorrowChecker::Evaluate(const Expr& e, State& state, bool inspect) -> Value
         const bool k_HasStructPattern = std::any_of(e.m_Arms.begin(), e.m_Arms.end(),
                                                     [](const auto& a)
                                                     {
-                                                        return a->is_struct_pattern;
+                                                        return a->m_IsStructPattern;
                                                     });
         for (const auto& arm : e.m_Arms)
         {
@@ -405,7 +405,7 @@ auto BorrowChecker::Evaluate(const Expr& e, State& state, bool inspect) -> Value
                 Access holder = place;
                 holder.m_Mut = true;
                 holder.m_HeldLimit = m_ReborrowHolders->m_HeldLimit;
-                Access(holder, true, state, m_ReborrowHolders->m_Span, m_ReborrowHolders->m_Site);
+                CheckAccess(holder, true, state, m_ReborrowHolders->m_Span, m_ReborrowHolders->m_Site);
                 if (BorrowAborted())
                 {
                     return Unknown(e.m_Type);
@@ -414,7 +414,7 @@ auto BorrowChecker::Evaluate(const Expr& e, State& state, bool inspect) -> Value
             }
             else
             {
-                Access(place, false, state, e.m_Span);
+                CheckAccess(place, false, state, e.m_Span);
                 if (BorrowAborted())
                 {
                     return Unknown(e.m_Type);
@@ -508,7 +508,7 @@ auto BorrowChecker::Evaluate(const Expr& e, State& state, bool inspect) -> Value
     case Expr::Length:
         for (const auto& place : Places(*e.m_Args[0], state))
         {
-            Access(place, false, state, e.m_Span);
+            CheckAccess(place, false, state, e.m_Span);
             if (BorrowAborted())
             {
                 return Unknown(e.m_Type);
@@ -620,7 +620,7 @@ auto BorrowChecker::Evaluate(const Expr& e, State& state, bool inspect) -> Value
             }
             if (e.m_Text == "??" && !left.m_Absences.Contains(0))
             {
-                return Projection(left, {k_OptionalPayload}, e.m_Type);
+                return ProjectValue(left, {k_OptionalPayload}, e.m_Type);
             }
             if (e.m_Text != "??" && e.m_Args[0]->m_Constant &&
                 ((e.m_Text == "&&" && !*e.m_Args[0]->m_Constant) || (e.m_Text == "||" && *e.m_Args[0]->m_Constant)))
@@ -664,7 +664,7 @@ auto BorrowChecker::Evaluate(const Expr& e, State& state, bool inspect) -> Value
             right.m_Moves.Insert(left.m_Moves.begin(), left.m_Moves.end());
             if (e.m_Text == "??")
             {
-                auto payload = Projection(left, {k_OptionalPayload}, e.m_Type);
+                auto payload = ProjectValue(left, {k_OptionalPayload}, e.m_Type);
                 if (!left.Present())
                 {
                     state = std::move(rightState);

@@ -150,11 +150,11 @@ std::optional<std::string> SpellingKeyAtDepth(Program& program, Unit& unit,
   }
   const bool declared =
       std::ranges::any_of(home->m_Structures,
-                          [&](const auto& s) { return s.name == local; }) ||
+                          [&](const auto& s) { return s.m_Name == local; }) ||
       std::ranges::any_of(home->m_Enumerations,
-                          [&](const auto& e) { return e.name == local; }) ||
+                          [&](const auto& e) { return e.m_Name == local; }) ||
       std::ranges::any_of(home->m_Interfaces,
-                          [&](const auto& i) { return i.name == local; });
+                          [&](const auto& i) { return i.m_Name == local; });
   if (declared || home != &unit.m_Module) {
     return home->m_Name + "::" + local + args;
   }

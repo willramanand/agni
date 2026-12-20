@@ -63,23 +63,21 @@ struct HalfFormat
     int m_MinExponent;
     double m_Max;
 };
-auto HalfFormat(const Type& type) -> std::optional<HalfFormat>
+auto LookupHalfFormat(const Type& type) -> std::optional<HalfFormat>
 {
     if (type.m_Name == "f16")
     {
-        return HalfFormat;
-        {11, -14, 65504.0};
+        return HalfFormat{11, -14, 65504.0};
     }
     if (type.m_Name == "bf16")
     {
-        return HalfFormat;
-        {8, -126, std::ldexp(255.0, 120)};
+        return HalfFormat{8, -126, std::ldexp(255.0, 120)};
     }
     return std::nullopt;
 }
 // The spacing of the format's values around finite nonzero |v| (subnormals
 // share the smallest one); every quantum is an exact double.
-auto HalfQuantum(double magnitude, const struct HalfFormat& format) -> double
+auto HalfQuantum(double magnitude, const HalfFormat& format) -> double
 {
     const int k_Exponent = std::max(std::ilogb(magnitude), format.m_MinExponent);
     return std::ldexp(1.0, k_Exponent - format.m_Precision + 1);
@@ -87,7 +85,7 @@ auto HalfQuantum(double magnitude, const struct HalfFormat& format) -> double
 } // namespace
 auto HalfMax(const Type& type) -> std::optional<double>
 {
-    if (const auto k_Format = HalfFormat(type))
+    if (const auto k_Format = LookupHalfFormat(type))
     {
         return k_Format->m_Max;
     }
@@ -95,7 +93,7 @@ auto HalfMax(const Type& type) -> std::optional<double>
 }
 auto HalfMidpoint(double value, const Type& type) -> bool
 {
-    const auto k_Format = HalfFormat(type);
+    const auto k_Format = LookupHalfFormat(type);
     if (!k_Format || !std::isfinite(value) || value == 0)
     {
         return false;
@@ -105,7 +103,7 @@ auto HalfMidpoint(double value, const Type& type) -> bool
 }
 auto RoundFloating(double value, const Type& type) -> double
 {
-    if (const auto k_Format = HalfFormat(type))
+    if (const auto k_Format = LookupHalfFormat(type))
     {
         // One RNE rounding of the double (D-H7.5 / D900): the quotient by a power
         // of two is exact, nearbyint rounds ties to even, past max (incl. the tie
@@ -134,7 +132,7 @@ auto RoundFloating(double value, const Type& type) -> double
 }
 auto IntegerToFloating(Wide value, const Type& type) -> double
 {
-    if (HalfFormat(type))
+    if (LookupHalfFormat(type))
     {
         // D900: round to odd at 53 bits (sticky bit), exact as a double, then one
         // RNE rounding: 53 >= 8 + 2, so no double rounding even for 128-bit values.

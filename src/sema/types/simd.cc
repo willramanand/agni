@@ -75,7 +75,7 @@ bool ShadowsSimd(const Program& program, const Unit& unit,
          program.m_Enumerations->contains(key) ||
          std::any_of(unit.m_Module.m_Interfaces.begin(),
                      unit.m_Module.m_Interfaces.end(),
-                     [&](const auto& i) { return i.name == name; });
+                     [&](const auto& i) { return i.m_Name == name; });
 }
 bool SimdTemplate(Program& program, Unit& unit, const std::string& name) {
   if (name == "simd.Simd") {

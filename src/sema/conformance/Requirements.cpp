@@ -62,7 +62,7 @@ auto MentionsRequirementSelf(const Interface& interface, const Type& t) -> bool
                (t.m_Args && std::ranges::any_of(*t.m_Args,
                                               [](const auto& a)
                                               {
-                                                  return SpellsSelf(a.type);
+                                                  return SpellsSelf(a.m_Type);
                                               }));
     }
     return (t.m_Element && MentionsRequirementSelf(interface, *t.m_Element)) ||
@@ -82,7 +82,7 @@ static auto SpellsBareSelf(const Type& t) -> bool
     if (t.m_Args && std::ranges::any_of(*t.m_Args,
                                       [](const auto& a)
                                       {
-                                          return SpellsBareSelf(a.type);
+                                          return SpellsBareSelf(a.m_Type);
                                       }))
     {
         return true;

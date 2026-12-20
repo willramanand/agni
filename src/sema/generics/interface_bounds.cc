@@ -54,7 +54,7 @@ bool OutputIsSelf(const Program& program, const Interface* interface) {
     return false;
   }
   return std::ranges::any_of(interface->m_Types,
-                             [](const auto& a) { return a.name == "Output"; });
+                             [](const auto& a) { return a.m_Name == "Output"; });
 }
 // R4c c7 slice 3 (spec 11 Operators, D735): the std::ops interfaces a builtin
 // scalar meets through its built-in operators. Integers: Eq, Order, arithmetic,
@@ -294,7 +294,7 @@ bool SatisfiesBound(Program& program, const Type& type,
       // nested parameterized shape while specializing its owner's arguments.
       if (rhs.m_Element) {
         const Type substituted = substitute_type_params(
-            program, instance.instance_of->generics, instance.instance_args,
+            program, instance.m_InstanceOf->m_Generics, instance.m_InstanceArgs,
             *rhs.m_Element);
         if (HasThreadBail()) {
           return false;

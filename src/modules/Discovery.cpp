@@ -163,7 +163,7 @@ void ModuleLoader::CaptureStdOverlays()
         if (std::ranges::any_of(m_Program.m_Units,
                                 [&](const auto& unit)
                                 {
-                                    return unit->module.name == k_Module;
+                                    return unit->m_Module.m_Name == k_Module;
                                 }))
         {
             continue;

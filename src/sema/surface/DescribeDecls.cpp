@@ -101,34 +101,34 @@ std::string InterfaceText(const Module& module) {
     }
   };
   const auto cap_contracts = [&](const auto& decl) {
-    if (decl.not_share) {
+    if (decl.m_NotShare) {
       out += " !share";
     }
-    if (decl.not_transfer) {
+    if (decl.m_NotTransfer) {
       out += " !transfer";
     }
-    if (decl.not_reload_safe) {
+    if (decl.m_NotReloadSafe) {
       out += " !reload_safe";
     }
-    if (decl.not_copy) {
+    if (decl.m_NotCopy) {
       out += " !copy";
     }
-    if (decl.promised_copy) {
+    if (decl.m_PromisedCopy) {
       out += " promised_copy";
-      if (!decl.copy_needs.empty()) {
+      if (!decl.m_CopyNeeds.empty()) {
         out.push_back('[');
-        for (const uint8_t need : decl.copy_needs) {
+        for (const uint8_t need : decl.m_CopyNeeds) {
           AppendSurfaceInt(out, need);
           out.push_back(',');
         }
         out.push_back(']');
       }
     }
-    if (decl.promised_plain) {
+    if (decl.m_PromisedPlain) {
       out += " promised_plain";
-      if (!decl.plain_needs.empty()) {
+      if (!decl.m_PlainNeeds.empty()) {
         out.push_back('[');
-        for (const uint8_t need : decl.plain_needs) {
+        for (const uint8_t need : decl.m_PlainNeeds) {
           AppendSurfaceInt(out, need);
           out.push_back(',');
         }

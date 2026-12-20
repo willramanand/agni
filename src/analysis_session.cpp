@@ -187,7 +187,7 @@ std::string root_blocker(const Program& program, const Module& module, const Sou
     // The loader reports a declaration an import alias takes (E0101, modules/import_walk.cc).
     const auto clashes = [&](const auto& declarations) {
         return std::any_of(declarations.begin(), declarations.end(), [&](const auto& declaration) {
-            return aliases.contains(declaration.name);
+            return aliases.contains(declaration.m_Name);
         });
     };
     if (clashes(module.m_Functions) || clashes(module.m_Enumerations) || clashes(module.m_Structures) ||

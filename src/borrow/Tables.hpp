@@ -152,7 +152,7 @@ struct BorrowTables
 };
 struct BorrowTablesSlot
 {
-    static std::vector<std::unique_ptr<BorrowTables>> auto Pool() -> &
+    static auto Pool() -> std::vector<std::unique_ptr<BorrowTables>>&
     {
         thread_local std::vector<std::unique_ptr<BorrowTables>> freeList = []
         {

@@ -36,7 +36,7 @@ void CheckLayouts(Program& program, const PhaseUnits& phase_units,
     }
   }
   const auto measure = [&](Source& source, auto& declaration) {
-    if (!declaration.generics.empty()) {
+    if (!declaration.m_Generics.empty()) {
       return;  // a template has no layout; its instances do (measure_instances)
     }
     recovery.Check(source, declaration, [&] {
@@ -52,8 +52,8 @@ void CheckLayouts(Program& program, const PhaseUnits& phase_units,
           }
         }
       } guard{recovery, program, active};
-      MeasureLayout(program, worker, active, declaration.type, source,
-                    declaration.span);
+      MeasureLayout(program, worker, active, declaration.m_Type, source,
+                    declaration.m_Span);
       guard.failed = false;
     });
   };
@@ -84,15 +84,15 @@ void CheckLayouts(Program& program, const PhaseUnits& phase_units,
   // next).
   const auto instance = [&](const auto& made) {
     if (phase_units.HasHydrated() &&
-        program.m_NominalLayouts->contains(made->type.name.str())) {
+        program.m_NominalLayouts->contains(made->m_Type.m_Name.Str())) {
       return;
     }
-    auto& source = *(made->instance_of ? made->instance_of->generic_unit
-                                       : made->generic_unit)
-                        ->source;
+    auto& source = *(made->m_InstanceOf ? made->m_InstanceOf->m_GenericUnit
+                                        : made->m_GenericUnit)
+                        ->m_Source;
     const auto outcome = RecoverNonThrowing(source, [&] {
       active.clear();
-      MeasureLayout(program, worker, active, made->type, source, made->span);
+      MeasureLayout(program, worker, active, made->m_Type, source, made->m_Span);
     });
     if (outcome.bail != SemaBailKind::None) {
       recovery.Stop(outcome.bail);

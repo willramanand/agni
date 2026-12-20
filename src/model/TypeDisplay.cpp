@@ -155,10 +155,10 @@ auto DiagnosticName(const Program& program, const Type& type) -> std::string
         // arguments. Render those arguments from the checked types instead.
         const auto k_Instance = [&](const auto& value)
         {
-            std::string text = display_type(value.instance_of->type) + "<";
-            for (size_t i = 0; i < value.instance_args.size(); ++i)
+            std::string text = DisplayType(value.m_InstanceOf->m_Type) + "<";
+            for (size_t i = 0; i < value.m_InstanceArgs.size(); ++i)
             {
-                text += (i ? ", " : "") + display_diagnostic_type(program, value.instance_args[i]);
+                text += (i ? ", " : "") + DisplayDiagnosticType(program, value.m_InstanceArgs[i]);
             }
             return text + ">";
         };

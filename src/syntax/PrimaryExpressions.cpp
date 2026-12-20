@@ -506,7 +506,7 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
         std::any_of(left->m_Arms.begin(), left->m_Arms.end(),
                     [](const auto& arm)
                     {
-                        return static_cast<bool>(arm->body);
+                        return static_cast<bool>(arm->m_Body);
                     }))
     {
         return left;

@@ -182,7 +182,7 @@ void CheckInstanceVerdicts(Program& program, const Instantiator& inst,
 
   const bool has_errors = std::any_of(
       program.m_Units.begin(), program.m_Units.end(), [](const auto& u) {
-        return u && u->source && !u->source->m_Diagnostics.empty();
+        return u && u->m_Source && !u->m_Source->m_Diagnostics.empty();
       });
   if (!has_errors && next_cache) {
     if (const auto dir = InstanceVerdictCacheDirectory()) {

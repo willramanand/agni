@@ -280,7 +280,7 @@ std::optional<std::pair<Span, std::string>> Server::LiteralSite(
       }
       const auto hole = std::find_if(
           holes.begin(), holes.end(),
-          [&](const auto& h) { return h.open < offset && offset < h.close; });
+          [&](const auto& h) { return h.m_Open < offset && offset < h.m_Close; });
       if (hole == holes.end()) {
         break;
       }

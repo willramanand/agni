@@ -124,34 +124,34 @@ std::expected<SplitInterfaceText, std::string> DescribeInterface(
     }
   };
   auto append_cap_contracts = [&](const auto& decl) {
-    if (decl.not_share) {
+    if (decl.m_NotShare) {
       parts.borrow_export += " !share";
     }
-    if (decl.not_transfer) {
+    if (decl.m_NotTransfer) {
       parts.borrow_export += " !transfer";
     }
-    if (decl.not_reload_safe) {
+    if (decl.m_NotReloadSafe) {
       parts.borrow_export += " !reload_safe";
     }
-    if (decl.not_copy) {
+    if (decl.m_NotCopy) {
       parts.borrow_export += " !copy";
     }
-    if (decl.promised_copy) {
+    if (decl.m_PromisedCopy) {
       parts.borrow_export += " promised_copy";
-      if (!decl.copy_needs.empty()) {
+      if (!decl.m_CopyNeeds.empty()) {
         parts.borrow_export.push_back('[');
-        for (const uint8_t need : decl.copy_needs) {
+        for (const uint8_t need : decl.m_CopyNeeds) {
           AppendSurfaceInt(parts.borrow_export, need);
           parts.borrow_export.push_back(',');
         }
         parts.borrow_export.push_back(']');
       }
     }
-    if (decl.promised_plain) {
+    if (decl.m_PromisedPlain) {
       parts.borrow_export += " promised_plain";
-      if (!decl.plain_needs.empty()) {
+      if (!decl.m_PlainNeeds.empty()) {
         parts.borrow_export.push_back('[');
-        for (const uint8_t need : decl.plain_needs) {
+        for (const uint8_t need : decl.m_PlainNeeds) {
           AppendSurfaceInt(parts.borrow_export, need);
           parts.borrow_export.push_back(',');
         }

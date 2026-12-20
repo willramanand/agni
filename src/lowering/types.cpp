@@ -298,7 +298,7 @@ Addr Backend::static_storage(const GlobalDeclaration& g, bool define) {
         const auto& root = program.m_Units[0]->m_Module.m_Functions;
         const bool executable =
             options.test || options.bench || !options.fuzz_target.empty() ||
-            std::ranges::any_of(root, [](const auto& f) { return f.name == "main"; });
+            std::ranges::any_of(root, [](const auto& f) { return f.m_Name == "main"; });
         const bool windows = std::string_view{program.m_Target->os} == "windows";
         tls = executable && !windows ? ThreadLocal::local_exec : ThreadLocal::general_dynamic;
     }

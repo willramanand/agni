@@ -131,7 +131,7 @@ bool Checker::flag_literal(E& e, const Type& expected) {
     // A bad element enum is reported once per enum (not per literal x variant); the
     // literal then becomes the empty set so no shift by >= 64 is ever computed.
     const auto payload = std::ranges::find_if(enumeration.m_Variants,
-                                              [](const auto& v) { return !v.fields.empty(); });
+                                              [](const auto& v) { return !v.m_Fields.empty(); });
     const bool backed = enumeration.HasBackingInt();
     const bool too_many = enumeration.m_Variants.size() > 32;
     const bool bad = backed || payload != enumeration.m_Variants.end() || too_many;

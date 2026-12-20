@@ -446,7 +446,7 @@ auto BorrowChecker::HeldNow(RefRegions::Handle at, const State& state, const CHo
 
 void BorrowChecker::CheckHolderIndex(const State& state, const CHolders& holders) const
 {
-    const RefRegions* table = RefRegions();
+    const RefRegions* table = CurrentRefRegions();
     auto listed = [&](RefRegions::Handle region, int key)
     {
         if (region && !table->ListsHolder(region, key))
@@ -633,7 +633,7 @@ auto BorrowChecker::LiveC(const std::vector<int>& candidates, const State& state
 auto BorrowChecker::ActiveC(const Access& place, bool write, const State& state) -> IdSet
 {
     SiteScope siteScope(Site::Interval);
-    const RefRegions* table = RefRegions();
+    const RefRegions* table = CurrentRefRegions();
     const auto k_Root = m_LoansByRoot.find(place.m_Path.m_Root);
     if (!table || k_Root == m_LoansByRoot.end())
     {
@@ -661,14 +661,14 @@ auto BorrowChecker::ActiveC(const Access& place, bool write, const State& state)
         return {};
     }
     IndexBases(*table);
-    const CHolders k_Holders = CHolders(state, place.m_IgnoreLocal, place.m_HeldLimit);
+    const CHolders k_Holders = MakeCHolders(state, place.m_IgnoreLocal, place.m_HeldLimit);
     return LiveC(candidates, state, k_Holders, *table);
 }
 
 auto BorrowChecker::OutlivingC(const State& state, int level, const std::vector<Root>& roots) -> const Loan*
 {
     SiteScope siteScope(Site::Interval);
-    const RefRegions* table = RefRegions();
+    const RefRegions* table = CurrentRefRegions();
     if (!table)
     {
         return nullptr;
@@ -694,7 +694,7 @@ auto BorrowChecker::OutlivingC(const State& state, int level, const std::vector<
         return nullptr;
     }
     IndexBases(*table);
-    const CHolders k_Holders = CHolders(state, -1, std::nullopt);
+    const CHolders k_Holders = MakeCHolders(state, -1, std::nullopt);
     const IdSet k_Live = LiveC(candidates, state, k_Holders, *table);
     return k_Live.Empty() ? nullptr : &m_Loans.at(static_cast<size_t>(*k_Live.begin()));
 }

@@ -10,9 +10,9 @@ namespace Agni::BorrowInternal
 
 void RefSet::Join(const RefSet& other)
 {
-    if (RefRegions* table = RefRegions())
+    if (RefRegions* table = CurrentRefRegions())
     {
-        const JoinKey* key = JoinKey();
+        const JoinKey* key = CurrentJoinKey();
         if (key && key->m_Slot)
         { // a block entry join (sp6e3): the slot's keyed phi
             std::vector<RefRegions::Handle> operands;

@@ -50,7 +50,7 @@ bool IsImportedType(const Unit& unit, const std::string& name) {
 // bound name).
 bool HasScopeItem(const Unit& unit, const std::string& name) {
   const auto& m = unit.m_Module;
-  const auto named = [&](const auto& item) { return item.name == name; };
+  const auto named = [&](const auto& item) { return item.m_Name == name; };
   return FindImportedSymbol(unit, name) ||
          std::ranges::any_of(m.m_Interfaces, named) ||
          std::ranges::any_of(m.m_Structures, named) ||

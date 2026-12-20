@@ -169,7 +169,7 @@ inline auto Words(const Facts<Projection>& paths) -> uint64_t
 // Facts a value carries: what copying, joining or comparing it walks.
 // The references are one interned set (one word); joining them is metered by
 // the pool (D172).
-inline auto Facts(const Value& value) -> uint64_t
+inline auto FactCount(const Value& value) -> uint64_t
 {
     uint64_t total = 2 + value.m_Absences.Size() + value.m_Moves.Size() + value.m_Results.Size();
     for (const auto& [k_Path, k_Tags] : value.m_Tags)
@@ -236,9 +236,9 @@ struct Local
     MoveSite m_MoveSite = {};
     auto operator==(const Local&) const -> bool = default;
 };
-inline auto Facts(const Local& local) -> uint64_t
+inline auto FactCount(const Local& local) -> uint64_t
 {
-    return 1 + Facts(local.m_Value) + local.m_PendingResults.Size() + local.m_MovedFields.size();
+    return 1 + FactCount(local.m_Value) + local.m_PendingResults.Size() + local.m_MovedFields.size();
 }
 // Lower bound of `path` in a sorted moved-field list: `path` itself when it is
 // moved, else the first moved path under it (all of them are contiguous from
@@ -387,12 +387,12 @@ class Locals
         {
             if (a->m_Leaf != b->m_Leaf)
             {
-                if (RefRegions() && *a->m_Leaf == *b->m_Leaf)
+                if (CurrentRefRegions() && *a->m_Leaf == *b->m_Leaf)
                 {
                     // sp6i (D423): an equal leaf keeps its node, so loop states keep
                     // sharing it (the identity merge skips); charged as equal() charges a
                     // leaf.
-                    Charge(Facts(*b->m_Leaf));
+                    Charge(FactCount(*b->m_Leaf));
                     return;
                 }
                 auto& node = Own(a);
@@ -426,7 +426,7 @@ class Locals
             {
                 return true;
             }
-            Charge(Facts(*b->m_Leaf));
+            Charge(FactCount(*b->m_Leaf));
             return *a->m_Leaf == *b->m_Leaf;
         }
         for (size_t d = 0; d < 16; ++d)
@@ -555,12 +555,12 @@ struct Deferred
     bool m_Certain = true;
     auto operator==(const Deferred&) const -> bool = default;
 };
-inline auto Facts(const Deferred& action) -> uint64_t
+inline auto FactCount(const Deferred& action) -> uint64_t
 {
     uint64_t total = 1;
     for (const auto& argument : action.m_Arguments)
     {
-        total += Facts(argument);
+        total += FactCount(argument);
     }
     return total;
 }
@@ -578,7 +578,7 @@ struct StateTraits
     }
     static auto Facts(const Deferred& action) -> uint64_t
     {
-        return BorrowInternal::Facts(action);
+        return BorrowInternal::FactCount(action);
     }
     static void JoinDeferred(std::vector<Deferred>& a, const std::vector<Deferred>& b)
     {
@@ -615,7 +615,7 @@ struct StateTraits
                 target.m_Certain = target.m_Certain && action.m_Certain;
                 for (size_t i = 0; i < action.m_Arguments.size(); ++i)
                 {
-                    JoinKey* key = JoinKey();
+                    JoinKey* key = CurrentJoinKey();
                     const JoinSlot k_Slot(key ? key->ArgumentSlot(action.m_Site, i) : 0);
                     target.m_Arguments[i] = Unite(std::move(target.m_Arguments[i]), action.m_Arguments[i]);
                     NoteHolder(target.m_Arguments[i].m_References, RefRegions::k_Deferred,

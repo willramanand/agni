@@ -738,7 +738,7 @@ auto Parser::DirectiveAttachable() const -> bool
     if (!m_Builtins.empty() && std::ranges::all_of(m_Builtins,
                                                    [](const auto& a)
                                                    {
-                                                       return a.space == "lint" && a.name == "deprecated";
+                                                       return a.m_Space == "lint" && a.m_Name == "deprecated";
                                                    }))
     {
         if (UserAnnotationAttachable())
@@ -779,7 +779,7 @@ auto Parser::DirectiveAttachable() const -> bool
     if (std::ranges::any_of(m_Builtins,
                             [](const auto& a)
                             {
-                                return a.space == "task" || a.space == "codegen";
+                                return a.m_Space == "task" || a.m_Space == "codegen";
                             }))
     {
         // Includes `pub(pkg) fn` / `async fn` / `const fn`. Function parsers

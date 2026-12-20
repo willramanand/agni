@@ -32,30 +32,30 @@ void CheckInstanceArrays(Program& program, DeclarationRecovery& recovery)
 {
     const auto check = [&](const auto& instance)
     {
-        if (instance->type.traits->parametric || !program.m_NominalLayouts->contains(instance->type.name.str()))
+        if (instance->m_Type.m_Traits->m_Parametric || !program.m_NominalLayouts->contains(instance->m_Type.m_Name.Str()))
         {
             return;
         }
-        auto& source = *(instance->instance_of ? instance->instance_of->generic_unit : instance->generic_unit)->source;
+        auto& source = *(instance->m_InstanceOf ? instance->m_InstanceOf->m_GenericUnit : instance->m_GenericUnit)->m_Source;
         const auto fields = [&](const auto& list)
         {
             for (const auto& field : list)
             {
-                CheckFieldArrays(program, source, field.type, field.span);
+                CheckFieldArrays(program, source, field.m_Type, field.m_Span);
             }
         };
         recovery.Check(source, *instance,
                        [&]
                        {
-                           if constexpr (requires { instance->fields; })
+                           if constexpr (requires { instance->m_Fields; })
                            {
-                               fields(instance->fields);
+                               fields(instance->m_Fields);
                            }
                            else
                            {
-                               for (const auto& variant : instance->variants)
+                               for (const auto& variant : instance->m_Variants)
                                {
-                                   fields(variant.fields);
+                                   fields(variant.m_Fields);
                                }
                            }
                        });
@@ -102,7 +102,7 @@ void CheckTraits(Program& program, const PhaseUnits& units, DeclarationRecovery&
         }
         for (auto& enumeration : unit->m_Module.m_Enumerations)
         {
-            if (!enumeration.poisoned && !enumeration.m_SnapshotHydrated)
+            if (!enumeration.m_Poisoned && !enumeration.m_SnapshotHydrated)
             {
                 graph.add(enumeration);
             }
@@ -117,7 +117,7 @@ void CheckTraits(Program& program, const PhaseUnits& units, DeclarationRecovery&
     }
     for (auto& instance : program.m_EnumerationInstances)
     {
-        if (!instance->poisoned && !instance->m_SnapshotHydrated)
+        if (!instance->m_Poisoned && !instance->m_SnapshotHydrated)
         {
             graph.add(*instance);
         }

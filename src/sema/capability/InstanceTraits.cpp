@@ -316,11 +316,11 @@ bool derive_linear_root_t(const Instance& instance, bool declared_linear) {
             return declared_linear;
         }
     } else {
-        if (instance.instance_of->m_RefEnum) {
+        if (instance.m_InstanceOf->m_RefEnum) {
             return declared_linear;
         }
     }
-    const auto& declared = instance.m_InstanceOf->generics;
+    const auto& declared = instance.m_InstanceOf->m_Generics;
     for (size_t i = 0; i < declared.size() && i < instance.m_InstanceArgs.size(); ++i) {
         if (declared[i].m_Linear && instance.m_InstanceArgs[i].ContainsLinear()) {
             return true;
@@ -333,11 +333,11 @@ template <typename Decl> bool copy_promise_holds(const Decl& decl, const std::ve
     if (is_tuple_decl(decl) || !decl.m_PublicSymbol) {
         return true;
     }
-    if (decl.promised_copy) {
-        return decl.copy_needs.empty() || override_satisfied(decl.copy_needs, args);
+    if (decl.m_PromisedCopy) {
+        return decl.m_CopyNeeds.empty() || override_satisfied(decl.m_CopyNeeds, args);
     }
     if (decl.m_PromisedPlain) {
-        return decl.plain_needs.empty() || override_satisfied(decl.plain_needs, args);
+        return decl.m_PlainNeeds.empty() || override_satisfied(decl.m_PlainNeeds, args);
     }
     return false;
 }
@@ -347,7 +347,7 @@ template <typename Decl> bool plain_promise_holds(const Decl& decl, const std::v
         return true;
     }
     return decl.m_PromisedPlain &&
-           (decl.plain_needs.empty() || override_satisfied(decl.plain_needs, args));
+           (decl.m_PlainNeeds.empty() || override_satisfied(decl.m_PlainNeeds, args));
 }
 
 template <typename Item> bool async_marker_satisfied(const Item& item, CapProp prop) {
@@ -448,34 +448,34 @@ void settle_traits_direct_t(TypeTraits& traits, const Item& item, bool interior,
         zero_valid = zero_valid && (is_c_enum || fc.m_ZeroValid);
     });
 
-    if (root->not_share || traits.m_InteriorRoot) {
+    if (root->m_NotShare || traits.m_InteriorRoot) {
         share = false;
     } else if constexpr (requires { item.m_AsyncFn; }) {
         if (root->m_AsyncFn) {
             share = async_marker_satisfied(item, CapProp::Share);
-        } else if (root->unsafe_share) {
-            share = override_satisfied(root->share_needs, item.m_InstanceArgs);
+        } else if (root->m_UnsafeShare) {
+            share = override_satisfied(root->m_ShareNeeds, item.m_InstanceArgs);
         }
-    } else if (root->unsafe_share) {
-        share = override_satisfied(root->share_needs, item.instance_args);
+    } else if (root->m_UnsafeShare) {
+        share = override_satisfied(root->m_ShareNeeds, item.m_InstanceArgs);
     }
 
-    if (root->not_transfer) {
+    if (root->m_NotTransfer) {
         transfer = false;
     } else if constexpr (requires { item.m_AsyncFn; }) {
         if (root->m_AsyncFn) {
             transfer = async_marker_satisfied(item, CapProp::Transfer);
-        } else if (root->unsafe_transfer) {
-            transfer = override_satisfied(root->transfer_needs, item.m_InstanceArgs);
+        } else if (root->m_UnsafeTransfer) {
+            transfer = override_satisfied(root->m_TransferNeeds, item.m_InstanceArgs);
         }
-    } else if (root->unsafe_transfer) {
-        transfer = override_satisfied(root->transfer_needs, item.instance_args);
+    } else if (root->m_UnsafeTransfer) {
+        transfer = override_satisfied(root->m_TransferNeeds, item.m_InstanceArgs);
     }
 
-    if (root->not_reload_safe || traits.m_Borrows || is_closure) {
+    if (root->m_NotReloadSafe || traits.m_Borrows || is_closure) {
         reload_safe = false;
-    } else if (root->unsafe_reload_safe) {
-        reload_safe = override_satisfied(root->reload_safe_needs, item.m_InstanceArgs);
+    } else if (root->m_UnsafeReloadSafe) {
+        reload_safe = override_satisfied(root->m_ReloadSafeNeeds, item.m_InstanceArgs);
     }
 
     if (root->m_NotCopy) {
@@ -503,8 +503,8 @@ template <typename Instance>
 void apply_formula_eval(const Instance& instance, TypeTraits& traits, bool no_padding,
                         bool strict_promises) {
     const auto& decl = *instance.m_InstanceOf;
-    const auto vals = decl.cap_formulas.EvalAll(instance.m_InstanceArgs);
-    traits.m_Destructor = decl.destructor != nullptr;
+    const auto vals = decl.m_CapFormulas.EvalAll(instance.m_InstanceArgs);
+    traits.m_Destructor = decl.m_Destructor != nullptr;
     if constexpr (!requires { instance.m_Fields; }) {
         traits.m_Enumeration = true;
     }
@@ -517,9 +517,9 @@ void apply_formula_eval(const Instance& instance, TypeTraits& traits, bool no_pa
     traits.m_Interior = vals[static_cast<size_t>(CapProp::Interior)];
     traits.m_MutableBorrows = vals[static_cast<size_t>(CapProp::MutableBorrows)];
     traits.m_LoanDrop = vals[static_cast<size_t>(CapProp::LoanDrop)];
-    traits.m_Share = !decl.not_share && vals[static_cast<size_t>(CapProp::Share)];
-    traits.m_Transfer = !decl.not_transfer && vals[static_cast<size_t>(CapProp::Transfer)];
-    traits.m_ReloadSafe = !decl.not_reload_safe && vals[static_cast<size_t>(CapProp::ReloadSafe)];
+    traits.m_Share = !decl.m_NotShare && vals[static_cast<size_t>(CapProp::Share)];
+    traits.m_Transfer = !decl.m_NotTransfer && vals[static_cast<size_t>(CapProp::Transfer)];
+    traits.m_ReloadSafe = !decl.m_NotReloadSafe && vals[static_cast<size_t>(CapProp::ReloadSafe)];
     bool plain = !decl.m_NotCopy && !traits.m_Parametric && no_padding &&
                  vals[static_cast<size_t>(CapProp::Plain)];
     if (plain) {
@@ -544,12 +544,12 @@ template <typename Instance>
 void settle_instance_traits_impl_t(const Instance& instance, TypeTraits& traits, bool no_padding,
                                    bool strict_promises) {
     const auto& declaration = *instance.m_InstanceOf;
-    if (declaration.cap_formulas.m_Valid) {
+    if (declaration.m_CapFormulas.m_Valid) {
         apply_formula_eval(instance, traits, no_padding, strict_promises);
         return;
     }
-    traits.m_Destructor = declaration.destructor != nullptr;
-    traits.m_LinearRoot = derive_linear_root_t(instance, declaration.linear);
+    traits.m_Destructor = declaration.m_Destructor != nullptr;
+    traits.m_LinearRoot = derive_linear_root_t(instance, declaration.m_Linear);
     bool view;
     if constexpr (requires { instance.m_Fields; }) {
         view = declaration.m_RefStruct;
@@ -570,7 +570,7 @@ void settle_instance_traits_impl_t(const Instance& instance, TypeTraits& traits,
 template <typename Item> void seed_item_t(Item& item, bool interior, bool no_padding) {
     auto& traits = *item.m_Type.m_Traits;
     if (item.m_InstanceOf) {
-        traits.m_Destructor = item.m_InstanceOf->destructor != nullptr;
+        traits.m_Destructor = item.m_InstanceOf->m_Destructor != nullptr;
     }
     if constexpr (requires { item.m_Tuple; }) {
         if (item.m_Tuple) {
@@ -616,9 +616,9 @@ bool evaluate_prop_t(Item& item, CapProp prop, bool interior, bool no_padding,
     switch (prop) {
     case CapProp::LinearRoot:
         if (item.m_InstanceOf) {
-            next = derive_linear_root_t(item, item.m_InstanceOf->linear);
+            next = derive_linear_root_t(item, item.m_InstanceOf->m_Linear);
         } else {
-            next = item.linear;
+            next = item.m_Linear;
         }
         break;
     case CapProp::Borrows:
@@ -643,7 +643,7 @@ bool evaluate_prop_t(Item& item, CapProp prop, bool interior, bool no_padding,
         }
         if (root->m_NotCopy || traits.m_Destructor || traits.m_LinearRoot ||
             (strict_promises && root->m_PublicSymbol && !is_tuple_decl(*root) &&
-             !root->promised_copy && !root->m_PromisedPlain)) {
+             !root->m_PromisedCopy && !root->m_PromisedPlain)) {
             next = false;
         } else {
             next = true;
@@ -722,38 +722,38 @@ bool evaluate_prop_t(Item& item, CapProp prop, bool interior, bool no_padding,
         }
         break;
     case CapProp::Share:
-        if (root->not_share || traits.m_InteriorRoot || interior) {
+        if (root->m_NotShare || traits.m_InteriorRoot || interior) {
             next = false;
         } else if constexpr (requires { item.m_AsyncFn; }) {
             if (root->m_AsyncFn) {
                 next = async_marker_satisfied(item, CapProp::Share);
-            } else if (root->unsafe_share) {
-                next = override_satisfied(root->share_needs, item.m_InstanceArgs);
+            } else if (root->m_UnsafeShare) {
+                next = override_satisfied(root->m_ShareNeeds, item.m_InstanceArgs);
             } else {
                 next = true;
                 each_field(item, [&](const Type& t) { next = next && t.Caps().m_Share; });
             }
-        } else if (root->unsafe_share) {
-            next = override_satisfied(root->share_needs, item.instance_args);
+        } else if (root->m_UnsafeShare) {
+            next = override_satisfied(root->m_ShareNeeds, item.m_InstanceArgs);
         } else {
             next = true;
             each_field(item, [&](const Type& t) { next = next && t.Caps().m_Share; });
         }
         break;
     case CapProp::Transfer:
-        if (root->not_transfer) {
+        if (root->m_NotTransfer) {
             next = false;
         } else if constexpr (requires { item.m_AsyncFn; }) {
             if (root->m_AsyncFn) {
                 next = async_marker_satisfied(item, CapProp::Transfer);
-            } else if (root->unsafe_transfer) {
-                next = override_satisfied(root->transfer_needs, item.m_InstanceArgs);
+            } else if (root->m_UnsafeTransfer) {
+                next = override_satisfied(root->m_TransferNeeds, item.m_InstanceArgs);
             } else {
                 next = true;
                 each_field(item, [&](const Type& t) { next = next && t.Caps().m_Transfer; });
             }
-        } else if (root->unsafe_transfer) {
-            next = override_satisfied(root->transfer_needs, item.instance_args);
+        } else if (root->m_UnsafeTransfer) {
+            next = override_satisfied(root->m_TransferNeeds, item.m_InstanceArgs);
         } else {
             next = true;
             each_field(item, [&](const Type& t) { next = next && t.Caps().m_Transfer; });
@@ -764,10 +764,10 @@ bool evaluate_prop_t(Item& item, CapProp prop, bool interior, bool no_padding,
         if constexpr (requires { item.m_Fields; }) {
             is_closure = root->m_Closure != nullptr;
         }
-        if (root->not_reload_safe || traits.m_Borrows || is_closure) {
+        if (root->m_NotReloadSafe || traits.m_Borrows || is_closure) {
             next = false;
-        } else if (root->unsafe_reload_safe) {
-            next = override_satisfied(root->reload_safe_needs, item.m_InstanceArgs);
+        } else if (root->m_UnsafeReloadSafe) {
+            next = override_satisfied(root->m_ReloadSafeNeeds, item.m_InstanceArgs);
         } else {
             next = true;
             each_field(item, [&](const Type& t) { next = next && t.Caps().m_ReloadSafe; });
@@ -824,20 +824,20 @@ bool evaluate_prop_t(Item& item, CapProp prop, bool interior, bool no_padding,
 template <typename Item> bool marker_override_is_redundant_impl_t(const Item& item, CapProp prop) {
     const std::vector<uint8_t>* needs = nullptr;
     if (prop == CapProp::Share) {
-        if (!item.unsafe_share || item.not_share) {
+        if (!item.m_UnsafeShare || item.m_NotShare) {
             return false;
         }
-        needs = &item.share_needs;
+        needs = &item.m_ShareNeeds;
     } else if (prop == CapProp::Transfer) {
-        if (!item.unsafe_transfer || item.not_transfer) {
+        if (!item.m_UnsafeTransfer || item.m_NotTransfer) {
             return false;
         }
-        needs = &item.transfer_needs;
+        needs = &item.m_TransferNeeds;
     } else if (prop == CapProp::ReloadSafe) {
-        if (!item.unsafe_reload_safe || item.not_reload_safe) {
+        if (!item.m_UnsafeReloadSafe || item.m_NotReloadSafe) {
             return false;
         }
-        needs = &item.reload_safe_needs;
+        needs = &item.m_ReloadSafeNeeds;
     } else {
         return false;
     }
@@ -854,14 +854,14 @@ template <typename Item> bool marker_override_is_redundant_impl_t(const Item& it
         }
     } else {
         if (prop == CapProp::ReloadSafe &&
-            ((item.type.m_Traits && item.type.m_Traits->m_Borrows) || item.m_RefEnum)) {
+            ((item.m_Type.m_Traits && item.m_Type.m_Traits->m_Borrows) || item.m_RefEnum)) {
             return false;
         }
     }
     bool ok = true;
     each_field(item, [&](const Type& f) {
         if (ok &&
-            !type_holds_structural_marker(f, prop, item.generics, *needs, item.m_Type.m_Name.Str())) {
+            !type_holds_structural_marker(f, prop, item.m_Generics, *needs, item.m_Type.m_Name.Str())) {
             ok = false;
         }
     });

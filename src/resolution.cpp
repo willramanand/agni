@@ -113,7 +113,7 @@ bool can_import_name(const Unit& unit, const std::string& name) {
         return false;
     }
     const auto& module = unit.m_Module;
-    const auto declares = [&](const auto& item) { return item.name == name; };
+    const auto declares = [&](const auto& item) { return item.m_Name == name; };
     return !std::ranges::any_of(module.m_Structures, declares) &&
            !std::ranges::any_of(module.m_Enumerations, declares) &&
            !std::ranges::any_of(module.m_Interfaces, declares) &&

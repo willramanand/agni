@@ -115,7 +115,7 @@ auto BasicValue(const Type& type) -> Value
 
 auto Unite(Value a, const Value& b) -> Value
 {
-    Charge(Facts(b));
+    Charge(FactCount(b));
     a.m_References.Join(b.m_References);
     a.m_Absences.Insert(b.m_Absences.begin(), b.m_Absences.end());
     a.m_Moves.Insert(b.m_Moves.begin(), b.m_Moves.end());

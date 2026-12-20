@@ -510,37 +510,37 @@ void RegisterMarkerOverrides(Unit& unit, DeclarationRecovery& recovery) {
       const auto apply_target = [&](auto* item) {
         if (decl.m_Negated) {
           if (kind_id == 0) {
-            item->not_share = true;
-            item->not_share_span = decl.m_Span;
+            item->m_NotShare = true;
+            item->m_NotShareSpan = decl.m_Span;
           } else if (kind_id == 1) {
-            item->not_transfer = true;
-            item->not_transfer_span = decl.m_Span;
+            item->m_NotTransfer = true;
+            item->m_NotTransferSpan = decl.m_Span;
           } else if (kind_id == 2) {
-            item->not_reload_safe = true;
-            item->not_reload_safe_span = decl.m_Span;
+            item->m_NotReloadSafe = true;
+            item->m_NotReloadSafeSpan = decl.m_Span;
           } else {
-            item->not_copy = true;
-            item->not_copy_span = decl.m_Span;
+            item->m_NotCopy = true;
+            item->m_NotCopySpan = decl.m_Span;
           }
           return;
         }
         if (kind_id == 0) {
-          item->unsafe_share = true;
-          item->share_needs = std::move(needs);
+          item->m_UnsafeShare = true;
+          item->m_ShareNeeds = std::move(needs);
         } else if (kind_id == 1) {
-          item->unsafe_transfer = true;
-          item->transfer_needs = std::move(needs);
+          item->m_UnsafeTransfer = true;
+          item->m_TransferNeeds = std::move(needs);
         } else if (kind_id == 2) {
-          item->unsafe_reload_safe = true;
-          item->reload_safe_needs = std::move(needs);
+          item->m_UnsafeReloadSafe = true;
+          item->m_ReloadSafeNeeds = std::move(needs);
         } else if (kind_id == 3) {
-          item->promised_copy = true;
-          item->promised_copy_span = decl.m_Span;
-          item->copy_needs = std::move(needs);
+          item->m_PromisedCopy = true;
+          item->m_PromisedCopySpan = decl.m_Span;
+          item->m_CopyNeeds = std::move(needs);
         } else {
-          item->promised_plain = true;
-          item->promised_plain_span = decl.m_Span;
-          item->plain_needs = std::move(needs);
+          item->m_PromisedPlain = true;
+          item->m_PromisedPlainSpan = decl.m_Span;
+          item->m_PlainNeeds = std::move(needs);
         }
       };
       if (structure) {

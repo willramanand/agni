@@ -625,7 +625,7 @@ bool Checker::payloadless_variant_receiver(const Expr& e) {
     }
     const auto tag = prefix.substr(tag_dot + 1);
     return std::ranges::any_of(enumeration->m_Variants, [&](const auto& v) {
-        return v.name == tag && v.fields.empty() && !v.inactive;
+        return v.m_Name == tag && v.m_Fields.empty() && !v.m_Inactive;
     });
 }
 // Both `q::C.m(..)` and `C.m(..)` after an item import call m on the constant.

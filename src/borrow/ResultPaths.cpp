@@ -300,16 +300,16 @@ void BorrowChecker::CheckRollback(const Type& type, const Facts<Projection>& pen
         // argument part of the owner's duty even without a visible field.
         const auto k_Hidden = [&](const auto& instance)
         {
-            if (!instance.instance_of)
+            if (!instance.m_InstanceOf)
             {
                 return;
             }
-            const auto& params = instance.instance_of->generics;
-            charge(instance.instance_args.size());
-            for (size_t i = 0; i < instance.instance_args.size() && i < params.size(); ++i)
+            const auto& params = instance.m_InstanceOf->m_Generics;
+            Charge(instance.m_InstanceArgs.size());
+            for (size_t i = 0; i < instance.m_InstanceArgs.size() && i < params.size(); ++i)
             {
-                const auto& arg = instance.instance_args[i];
-                if (params[i].linear && arg.contains_linear() && !HasElementProjection(at, arg))
+                const auto& arg = instance.m_InstanceArgs[i];
+                if (params[i].m_Linear && arg.ContainsLinear() && !HasElementProjection(at, arg))
                 {
                     k_Enqueue(arg);
                 }

@@ -82,7 +82,7 @@ public:
     SetPool(const SetPool&) = delete;
     auto operator=(const SetPool&) -> SetPool& = delete;
 
-    auto Node(Id id) const -> const Node&
+    auto NodeAt(Id id) const -> const Node&
     {
         return m_Nodes[id];
     }
@@ -97,7 +97,7 @@ public:
         {
             Agni::BorrowInternal::FatalBorrowError("internal error: negative key in an interned borrow set");
         }
-        struct Node candidate;
+        Node candidate;
         candidate.m_Prefix = static_cast<uint32_t>(key);
         candidate.m_Size = bucket.size();
         candidate.m_Bucket = std::move(bucket);
@@ -105,8 +105,8 @@ public:
         uint64_t words = 1;
         for (const auto& item : candidate.m_Bucket)
         {
-            hash = Mix(hash, Traits::hash(item));
-            words += 1 + Traits::words(item);
+            hash = Mix(hash, Traits::Hash(item));
+            words += 1 + Traits::Words(item);
         }
         candidate.m_Hash = hash;
         m_Charge(words);
@@ -330,7 +330,7 @@ private:
         const uint64_t k_High = ~((static_cast<uint64_t>(mask) << 1) - 1);
         return static_cast<uint32_t>(key & k_High);
     }
-    auto Intern(struct Node candidate) -> Id
+    auto Intern(Node candidate) -> Id
     {
         if (m_Nodes.size() >= UINT32_MAX)
         {
@@ -391,7 +391,7 @@ private:
             {
                 for (const auto& item : *side)
                 {
-                    words += 1 + Traits::words(item);
+                    words += 1 + Traits::Words(item);
                 }
             }
             m_Charge(words);

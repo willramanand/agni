@@ -98,7 +98,7 @@ protected:
             m_Charge(members.size());
             for (const auto& field : members)
             {
-                work.push_back(&field.type);
+                work.push_back(&field.m_Type);
             }
         };
         if (t.m_Traits && t.m_Traits->m_Enumeration)
@@ -121,7 +121,7 @@ protected:
         return t.m_Form == Type::Form::Named && t.m_Traits && t.m_Traits->m_Parametric;
     }
     [[nodiscard]]
-    auto Slots(const Type& type) const
+    auto LookupSlots(const Type& type) const -> const Slots&
     {
         static const Slots k_Empty;
         if (m_Declarations.empty())
@@ -189,7 +189,7 @@ protected:
             }
             if (t.m_Form == Type::Form::Parameter)
             {
-                for (size_t slot : Slots(t))
+                for (size_t slot : LookupSlots(t))
                 {
                     result.push_back(slot);
                 }
@@ -220,12 +220,12 @@ public:
     [[nodiscard]]
     auto MayStoreResult(const Type& type) const -> bool
     {
-        return type.ContainsResult() || !Slots(type).empty();
+        return type.ContainsResult() || !LookupSlots(type).empty();
     }
     template <typename Visit>
     void Each(const Type& type, Visit visit) const
     {
-        for (size_t i : Slots(type))
+        for (size_t i : LookupSlots(type))
         {
             visit(m_Declarations[i]);
         }
@@ -256,7 +256,7 @@ public:
             }
             if (t.m_Form == Type::Form::Parameter)
             {
-                const auto& found = Slots(t);
+                const auto& found = LookupSlots(t);
                 if (found.empty())
                 {
                     return false;
@@ -298,15 +298,15 @@ class Body : private Storage
 
 public:
     Body(const Program& program, Function& function, Edges* output, void (*charge)(uint64_t))
-        : Storage(program, function, output != nullptr, charge), m_Output(output)
+        : BorrowResults::Storage(program, function, output != nullptr, charge), m_Output(output)
     {
     }
     [[nodiscard]]
     auto Tracks(const Type& type) const -> bool
     {
-        return type.ContainsObligation() || !Slots(type).empty();
+        return type.ContainsObligation() || !LookupSlots(type).empty();
     }
-    using Storage::MayStoreResult;
+    using BorrowResults::Storage::MayStoreResult;
     // Arrays cannot contain a result even if their owner is later moved
     // or discarded. Check open layouts where the concrete rule is opaque.
     void Storage(const Type& type)
@@ -354,7 +354,7 @@ public:
     template <class Set>
     void Hold(const Type& type, Set& held) const
     {
-        for (const size_t k_I : Slots(type))
+        for (const size_t k_I : LookupSlots(type))
         {
             held.Insert(static_cast<int>(k_I));
         }
@@ -369,7 +369,7 @@ public:
     }
     void Abandon(const Type& type)
     {
-        for (const size_t k_I : Slots(type))
+        for (const size_t k_I : LookupSlots(type))
         {
             Abandon(k_I);
         }
@@ -496,7 +496,7 @@ public:
                 std::ranges::any_of(params[i].m_Interfaces,
                                     [](const auto& bound)
                                     {
-                                        return bound.second && !bound.second->types.empty();
+                                        return bound.second && !bound.second->m_Types.empty();
                                     }))
             {
                 m_SeenSites.insert(&e);
@@ -667,7 +667,8 @@ public:
                 independent = true;
                 continue;
             }
-            if (member && member->m_Form == Type::Form::Parameter && arg->m_ParameterScope == member->m_ParameterScope &&
+            if (member && member->m_Form == Type::Form::Parameter &&
+                arg->m_ParameterScope == member->m_ParameterScope &&
                 (*member == *arg || member->m_Name.Str().starts_with(arg->m_Name.Str() + ".")))
             {
                 return arg;

@@ -734,7 +734,7 @@ Type Checker::vendor_type(const Module& owner, std::string_view spelled, Span sp
         const auto spec = std::find_if(arch_vectors.begin(), arch_vectors.end(),
                                        [&](const auto& v) { return v.name == spelled; });
         const auto decl = std::find_if(owner.m_Structures.begin(), owner.m_Structures.end(),
-                                       [&](const auto& d) { return d.name == spelled; });
+                                       [&](const auto& d) { return d.m_Name == spelled; });
         const auto repr =
             spec == arch_vectors.end() ? std::nullopt : SimdAlias(std::string(spec->repr));
         if (!repr || decl == owner.m_Structures.end() || !decl->m_PublicSymbol ||

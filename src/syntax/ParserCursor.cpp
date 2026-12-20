@@ -89,7 +89,7 @@ void Parser::DropEmbeds(size_t origin)
     std::erase_if(m_ConditionBlocks,
                   [&](const auto& site)
                   {
-                      return site.start >= k_From;
+                      return site.m_Start >= k_From;
                   });
 }
 

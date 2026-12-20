@@ -164,7 +164,7 @@ size_t HydrateSnapshotImpl(Program& program, const StdSnapshot& snapshot,
     }
     program.m_HasSnapshotHydrated =
         std::any_of(program.m_Units.begin(), program.m_Units.end(),
-                    [](const auto& u) { return u && u->snapshot_hydrated; });
+                    [](const auto& u) { return u && u->m_SnapshotHydrated; });
     if (pkg_mode && program.m_HasSnapshotHydrated && hydration) {
       program.m_SnapshotHydration = std::move(hydration);
     }
@@ -376,7 +376,7 @@ bool HydratePackageSnapshotUnits(
     program.m_SnapshotHydration = std::move(prev_hydration);
     program.m_HasSnapshotHydrated =
         std::any_of(program.m_Units.begin(), program.m_Units.end(),
-                    [](const auto& u) { return u && u->snapshot_hydrated; });
+                    [](const auto& u) { return u && u->m_SnapshotHydrated; });
     return false;
   };
 

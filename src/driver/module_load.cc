@@ -82,7 +82,7 @@ void ModuleLoad::Load(FileSession& session, const FilePlan& file_plan,
       if (snapshots.std_snapshot) {
         const bool any_attempted =
             std::ranges::any_of(loaded.m_Units, [](const auto& u) {
-              return u && u->shipped_std && u->snapshot_hydrated;
+              return u && u->m_ShippedStd && u->m_SnapshotHydrated;
             });
         {
           StageScope hydrate_scope("load_modules.std_hydrate");
@@ -105,8 +105,8 @@ void ModuleLoad::Load(FileSession& session, const FilePlan& file_plan,
           }
           const bool any_pkg =
               std::ranges::any_of(loaded.m_Units, [&](const auto& u) {
-                return u && !u->shipped_std && u->package_id == dep_id &&
-                       u->snapshot_hydrated;
+                return u && !u->m_ShippedStd && u->m_PackageId == dep_id &&
+                       u->m_SnapshotHydrated;
               });
           if (!any_pkg) {
             continue;

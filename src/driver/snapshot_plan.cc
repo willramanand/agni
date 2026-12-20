@@ -451,7 +451,7 @@ std::expected<void, std::string> SnapshotPlan::Load(
           if (std_snapshot) {
             const bool any_std =
                 std::ranges::any_of(dep_program.m_Units, [](const auto& u) {
-                  return u && u->shipped_std && u->snapshot_hydrated;
+                  return u && u->m_ShippedStd && u->m_SnapshotHydrated;
                 });
             const std::size_t std_h =
                 HydrateStdSnapshotProgram(dep_program, *std_snapshot);
@@ -470,8 +470,8 @@ std::expected<void, std::string> SnapshotPlan::Load(
               }
               const bool any_up =
                   std::ranges::any_of(dep_program.m_Units, [&](const auto& u) {
-                    return u && !u->shipped_std && u->package_id == up_id &&
-                           u->snapshot_hydrated;
+                    return u && !u->m_ShippedStd && u->m_PackageId == up_id &&
+                           u->m_SnapshotHydrated;
                   });
               if (any_up) {
                 const std::size_t up_h = HydratePackageSnapshotProgram(

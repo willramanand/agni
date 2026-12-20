@@ -70,7 +70,7 @@ CapabilityGraph::Work CapabilityGraph::settle() const {
         const auto& entry = entries[id];
         std::visit(
             [&](auto* item) {
-                const auto inserted = writers.emplace(item->type.traits.get(), id).second;
+                const auto inserted = writers.emplace(item->m_Type.m_Traits.get(), id).second;
                 assert(inserted);
                 (void)inserted;
                 seed_item(*item, entry.interior, entry.no_padding);
@@ -131,15 +131,15 @@ CapabilityGraph::Work CapabilityGraph::settle() const {
         std::visit(
             [&](auto* item) {
                 const auto* root = root_decl(*item);
-                const auto& traits = *item->type.traits;
+                const auto& traits = *item->m_Type.m_Traits;
 
                 // Intra-item property dependencies.
                 add_prop_edge(prop_vertex(id, CapProp::LinearRoot),
                               prop_vertex(id, CapProp::Linear));
                 add_prop_edge(prop_vertex(id, CapProp::LinearRoot),
                               prop_vertex(id, CapProp::Copyable));
-                if constexpr (requires { item->tuple; }) {
-                    if (item->tuple) {
+                if constexpr (requires { item->m_Tuple; }) {
+                    if (item->m_Tuple) {
                         add_prop_edge(prop_vertex(id, CapProp::Borrows),
                                       prop_vertex(id, CapProp::ReloadSafe));
                         each_field(*item, [&](const Type& f) {
@@ -149,15 +149,15 @@ CapabilityGraph::Work CapabilityGraph::settle() const {
                 }
 
                 // LinearRoot & ReleasedLinear instance_args edges.
-                if (item->instance_of) {
-                    const auto& declared = item->instance_of->generics;
-                    for (size_t i = 0; i < declared.size() && i < item->instance_args.size(); ++i) {
-                        if (declared[i].linear) {
-                            add_type_edges(item->instance_args[i], id, CapProp::LinearRoot,
+                if (item->m_InstanceOf) {
+                    const auto& declared = item->m_InstanceOf->m_Generics;
+                    for (size_t i = 0; i < declared.size() && i < item->m_InstanceArgs.size(); ++i) {
+                        if (declared[i].m_Linear) {
+                            add_type_edges(item->m_InstanceArgs[i], id, CapProp::LinearRoot,
                                            CapProp::Linear);
                         }
-                        if (traits.destructor && !is_view_type(*item) && !traits.never_drops) {
-                            add_type_edges(item->instance_args[i], id, CapProp::ReleasedLinear,
+                        if (traits.m_Destructor && !is_view_type(*item) && !traits.m_NeverDrops) {
+                            add_type_edges(item->m_InstanceArgs[i], id, CapProp::ReleasedLinear,
                                            CapProp::ReleasedLinear);
                         }
                     }
@@ -166,7 +166,7 @@ CapabilityGraph::Work CapabilityGraph::settle() const {
                 // Field edges per property.
                 each_field(*item, [&](const Type& f) {
                     add_type_edges(f, id, CapProp::Copyable, CapProp::Copyable);
-                    if (!traits.never_drops) {
+                    if (!traits.m_NeverDrops) {
                         add_type_edges(f, id, CapProp::Cleanup, CapProp::Cleanup);
                         if (drop_fn_releases(traits, f)) {
                             add_type_edges(f, id, CapProp::ReleasedLinear, CapProp::Linear);
@@ -193,54 +193,54 @@ CapabilityGraph::Work CapabilityGraph::settle() const {
                         {CapProp::Copyable, MarkerNeedCopy},
                         {CapProp::Plain, MarkerNeedPlain},
                     };
-                    for (size_t i = 0; i < needs.size() && i < item->instance_args.size(); ++i) {
+                    for (size_t i = 0; i < needs.size() && i < item->m_InstanceArgs.size(); ++i) {
                         for (const auto& [req_prop, bit] : table) {
                             if (needs[i] & bit) {
-                                add_type_edges(item->instance_args[i], id, reader_prop, req_prop);
+                                add_type_edges(item->m_InstanceArgs[i], id, reader_prop, req_prop);
                             }
                         }
                     }
                 };
-                if (strict_promises && root->public_symbol && !is_tuple_decl(*root) &&
-                    item->instance_of) {
-                    if (root->promised_copy && !root->copy_needs.empty()) {
-                        add_override_edges(CapProp::Copyable, root->copy_needs);
-                    } else if (!root->promised_copy && root->promised_plain &&
-                               !root->plain_needs.empty()) {
-                        add_override_edges(CapProp::Copyable, root->plain_needs);
+                if (strict_promises && root->m_PublicSymbol && !is_tuple_decl(*root) &&
+                    item->m_InstanceOf) {
+                    if (root->m_PromisedCopy && !root->m_CopyNeeds.empty()) {
+                        add_override_edges(CapProp::Copyable, root->m_CopyNeeds);
+                    } else if (!root->m_PromisedCopy && root->m_PromisedPlain &&
+                               !root->m_PlainNeeds.empty()) {
+                        add_override_edges(CapProp::Copyable, root->m_PlainNeeds);
                     }
-                    if (root->promised_plain && !root->plain_needs.empty()) {
-                        add_override_edges(CapProp::Plain, root->plain_needs);
+                    if (root->m_PromisedPlain && !root->m_PlainNeeds.empty()) {
+                        add_override_edges(CapProp::Plain, root->m_PlainNeeds);
                     }
                 }
 
-                if constexpr (requires { item->async_fn; }) {
-                    if (root->async_fn) {
-                        for (size_t i = 0; i < root->async_fn->parameters.size(); ++i) {
-                            const Type* pt = &root->async_fn->parameters[i].type;
-                            if (item->instance_of) {
-                                if (!item->async_slots.empty() && i >= item->async_slots.size()) {
+                if constexpr (requires { item->m_AsyncFn; }) {
+                    if (root->m_AsyncFn) {
+                        for (size_t i = 0; i < root->m_AsyncFn->m_Parameters.size(); ++i) {
+                            const Type* pt = &root->m_AsyncFn->m_Parameters[i].m_Type;
+                            if (item->m_InstanceOf) {
+                                if (!item->m_AsyncSlots.empty() && i >= item->m_AsyncSlots.size()) {
                                     continue;
                                 }
                                 const size_t idx =
-                                    item->async_slots.empty() ? i : item->async_slots[i].value;
-                                if (idx < item->fields.size()) {
-                                    pt = &item->fields[idx].type;
+                                    item->m_AsyncSlots.empty() ? i : item->m_AsyncSlots[i].m_Value;
+                                if (idx < item->m_Fields.size()) {
+                                    pt = &item->m_Fields[idx].m_Type;
                                 }
                             }
                             add_type_edges(*pt, id, CapProp::Share, CapProp::Share);
                             add_type_edges(*pt, id, CapProp::Transfer, CapProp::Transfer);
                         }
                     } else {
-                        if (root->unsafe_share) {
-                            add_override_edges(CapProp::Share, root->share_needs);
+                        if (root->m_UnsafeShare) {
+                            add_override_edges(CapProp::Share, root->m_ShareNeeds);
                         } else {
                             each_field(*item, [&](const Type& f) {
                                 add_type_edges(f, id, CapProp::Share, CapProp::Share);
                             });
                         }
-                        if (root->unsafe_transfer) {
-                            add_override_edges(CapProp::Transfer, root->transfer_needs);
+                        if (root->m_UnsafeTransfer) {
+                            add_override_edges(CapProp::Transfer, root->m_TransferNeeds);
                         } else {
                             each_field(*item, [&](const Type& f) {
                                 add_type_edges(f, id, CapProp::Transfer, CapProp::Transfer);
@@ -248,15 +248,15 @@ CapabilityGraph::Work CapabilityGraph::settle() const {
                         }
                     }
                 } else {
-                    if (root->unsafe_share) {
-                        add_override_edges(CapProp::Share, root->share_needs);
+                    if (root->m_UnsafeShare) {
+                        add_override_edges(CapProp::Share, root->m_ShareNeeds);
                     } else {
                         each_field(*item, [&](const Type& f) {
                             add_type_edges(f, id, CapProp::Share, CapProp::Share);
                         });
                     }
-                    if (root->unsafe_transfer) {
-                        add_override_edges(CapProp::Transfer, root->transfer_needs);
+                    if (root->m_UnsafeTransfer) {
+                        add_override_edges(CapProp::Transfer, root->m_TransferNeeds);
                     } else {
                         each_field(*item, [&](const Type& f) {
                             add_type_edges(f, id, CapProp::Transfer, CapProp::Transfer);
@@ -264,8 +264,8 @@ CapabilityGraph::Work CapabilityGraph::settle() const {
                     }
                 }
 
-                if (root->unsafe_reload_safe) {
-                    add_override_edges(CapProp::ReloadSafe, root->reload_safe_needs);
+                if (root->m_UnsafeReloadSafe) {
+                    add_override_edges(CapProp::ReloadSafe, root->m_ReloadSafeNeeds);
                 } else {
                     each_field(*item, [&](const Type& f) {
                         add_type_edges(f, id, CapProp::ReloadSafe, CapProp::ReloadSafe);

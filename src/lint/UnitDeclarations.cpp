@@ -166,16 +166,16 @@ void dead_items(const Unit& unit, UnitRules& rules,
     };
 
     const auto check = [&](const auto& item, std::string_view kind, std::string_view keyword) {
-        if (has_external_use(item.name, item.span) ||
-            has_intentional_comment(source, index, item.span, "W0927", "dead_code", kDeadWords,
-                                    item.doc)) {
+        if (has_external_use(item.m_Name, item.m_Span) ||
+            has_intentional_comment(source, index, item.m_Span, "W0927", "dead_code", kDeadWords,
+                                    item.m_Doc)) {
             return;
         }
         Diagnostic d;
-        d.m_Message = "unused private " + std::string(kind) + " `" + item.name + "`";
-        d.m_Span = find_decl_name_span(source, item.span, item.name, keyword);
+        d.m_Message = "unused private " + std::string(kind) + " `" + item.m_Name + "`";
+        d.m_Span = find_decl_name_span(source, item.m_Span, item.m_Name, keyword);
         rules.report(std::move(d), diagnostic_rules::unused_private_declaration,
-                     rules.unused_private, item.span);
+                     rules.unused_private, item.m_Span);
     };
 
     for (const auto& f : unit.m_Module.m_Functions) {

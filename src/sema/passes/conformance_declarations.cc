@@ -62,10 +62,10 @@ SemaBailKind RejectExplicitOwnerArgs(Program& program, Unit& unit) {
     if (generics && !written.m_Respell.empty() &&
         written.m_Respell.size() == generics->size() &&
         std::ranges::any_of(*generics,
-                            [](const auto& g) { return g.linear; }) &&
+                            [](const auto& g) { return g.m_Linear; }) &&
         std::ranges::equal(
             written.m_Respell, *generics,
-            [](const auto& n, const auto& g) { return n == g.name; })) {
+            [](const auto& n, const auto& g) { return n == g.m_Name; })) {
       continue;
     }
     // A generic alias owner (`type Twin<T> = Holder<T>`) names its own params;
@@ -118,9 +118,9 @@ void BindConformanceStatements(Program& program, Unit& unit,
   auto& source = *unit.m_Source;
   const auto local_type = [&](const std::string& name) {
     return std::ranges::any_of(module.m_Structures,
-                               [&](const auto& s) { return s.name == name; }) ||
+                               [&](const auto& s) { return s.m_Name == name; }) ||
            std::ranges::any_of(module.m_Enumerations,
-                               [&](const auto& e) { return e.name == name; });
+                               [&](const auto& e) { return e.m_Name == name; });
   };
   // (target spelling, statement record index) of each checked statement; failed
   // targets.
@@ -198,10 +198,10 @@ void BindConformanceStatements(Program& program, Unit& unit,
             !local ||
             std::ranges::any_of(module.m_Structures,
                                 [&](const auto& s) {
-                                  return s.name == bare && !s.generics.empty();
+                                  return s.m_Name == bare && !s.m_Generics.empty();
                                 }) ||
             std::ranges::any_of(module.m_Enumerations, [&](const auto& en) {
-              return en.name == bare && !en.generics.empty();
+              return en.m_Name == bare && !en.m_Generics.empty();
             });
         std::string message = "a conformance statement names one instance of ";
         message += generic ? "generic type '" : "type '";
@@ -242,7 +242,7 @@ void BindConformanceStatements(Program& program, Unit& unit,
       made.emplace_back(target, *decl.m_StatementRecord);
       return SemaBailKind::None;
     });
-    if (decl.poisoned) {
+    if (decl.m_Poisoned) {
       failed.insert(target);
     }
   }
@@ -266,11 +266,11 @@ void BindConformanceStatements(Program& program, Unit& unit,
           program, unit, module.m_StatementRecords[index].m_InterfaceType);
       if (interface && (type ? std::ranges::any_of(interface->m_Types,
                                                    [&](const auto& a) {
-                                                     return a.name == name;
+                                                     return a.m_Name == name;
                                                    })
                              : std::ranges::any_of(interface->m_Requirements,
                                                    [&](const auto& r) {
-                                                     return r.name == name;
+                                                     return r.m_Name == name;
                                                    }))) {
         owners.push_back(index);
       }

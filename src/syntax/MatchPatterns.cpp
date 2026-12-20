@@ -336,8 +336,8 @@ void Parser::ParseVariantArmPattern(Target& out)
     out.m_Span.m_Start = Peek().m_Span.m_Start;
     if (At("ok") || At("err"))
     {
-        out.positional = true;
-        out.variant = '.' + Take().m_Text;
+        out.m_Positional = true;
+        out.m_Variant = '.' + Take().m_Text;
         auto lparen = Need("(");
         if (m_Stopped)
         {
@@ -346,7 +346,7 @@ void Parser::ParseVariantArmPattern(Target& out)
         Mark(lparen, SyntaxLayout::Tight);
         if (!At(")"))
         {
-            out.fields.push_back("payload");
+            out.m_Fields.push_back("payload");
             if (SubPatternFollows())
             {
                 auto sub = ParseMatchPattern(out.m_Bindings);
@@ -354,7 +354,7 @@ void Parser::ParseVariantArmPattern(Target& out)
                 {
                     return;
                 }
-                out.payload_patterns.push_back(std::move(sub));
+                out.m_PayloadPatterns.push_back(std::move(sub));
             }
             else
             {
@@ -381,7 +381,7 @@ void Parser::ParseVariantArmPattern(Target& out)
         {
             return;
         }
-        out.variant = '.' + vname.m_Text;
+        out.m_Variant = '.' + vname.m_Text;
         if (Eat("{"))
         {
             MarkPrevious(SyntaxLayout::List);
@@ -396,7 +396,7 @@ void Parser::ParseVariantArmPattern(Target& out)
                     {
                         return;
                     }
-                    out.fields.push_back(k_Field.m_Text);
+                    out.m_Fields.push_back(k_Field.m_Text);
                     if (Eat(":"))
                     {
                         if (SubPatternFollows())
@@ -449,7 +449,7 @@ void Parser::ParseVariantArmPattern(Target& out)
             }
             if (hasSub)
             {
-                out.payload_patterns = std::move(subPats);
+                out.m_PayloadPatterns = std::move(subPats);
             }
         }
     }
@@ -510,7 +510,7 @@ void Parser::ParseMatchPattern(MatchArm& arm)
             const auto k_BaseNames = SortedBindingNames(arm.m_Bindings, dup0);
             if (dup0)
             {
-                Fail("E0101", "duplicate binding name in `|` match pattern", arm.span);
+                Fail("E0101", "duplicate binding name in `|` match pattern", arm.m_Span);
                 return;
             }
             while (Eat("|"))
@@ -530,7 +530,7 @@ void Parser::ParseMatchPattern(MatchArm& arm)
                     return;
                 }
                 bool dupAlt = false;
-                const auto k_AltNames = SortedBindingNames(alt.bindings, dupAlt);
+                const auto k_AltNames = SortedBindingNames(alt.m_Bindings, dupAlt);
                 if (dupAlt)
                 {
                     Fail("E0101", "duplicate binding name in `|` match pattern", alt.m_Span);

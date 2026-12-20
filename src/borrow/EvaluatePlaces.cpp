@@ -38,7 +38,7 @@ void BorrowChecker::SuggestArgumentMove(const Expr& e, const State& state, const
     const auto k_Argument = std::ranges::find_if(args,
                                                  [&](const auto& arg)
                                                  {
-                                                     return arg.get() == &e;
+                                                     return arg.Get() == &e;
                                                  });
     if (k_Argument == args.end())
     {
@@ -329,7 +329,7 @@ auto BorrowChecker::EvaluateMove(const Expr& e, State& state) -> Value
             {
                 return value;
             }
-            Access(place, true, state, e.m_Span);
+            CheckAccess(place, true, state, e.m_Span);
             if (BorrowAborted())
             {
                 return value;
@@ -365,7 +365,7 @@ auto BorrowChecker::EvaluatePlace(const Expr& e, State& state, bool inspect) -> 
         {
             for (const auto& place : Places(e, state))
             {
-                Access(place, false, state, e.m_Span);
+                CheckAccess(place, false, state, e.m_Span);
                 if (BorrowAborted())
                 {
                     return Unknown(e.m_Type);
@@ -390,7 +390,7 @@ auto BorrowChecker::EvaluatePlace(const Expr& e, State& state, bool inspect) -> 
                     return Unknown(e.m_Type);
                 }
             }
-            return Projection(base, {}, e.m_Type);
+            return ProjectValue(base, {}, e.m_Type);
         }
     }
     if (!inspect && !e.m_Type.Copyable())
@@ -448,7 +448,7 @@ auto BorrowChecker::EvaluatePlace(const Expr& e, State& state, bool inspect) -> 
                 Access holder = place;
                 holder.m_Mut = true;
                 holder.m_HeldLimit = m_ReborrowHolders->m_HeldLimit;
-                Access(holder, true, state, m_ReborrowHolders->m_Span, m_ReborrowHolders->m_Site);
+                CheckAccess(holder, true, state, m_ReborrowHolders->m_Span, m_ReborrowHolders->m_Site);
                 if (BorrowAborted())
                 {
                     return Unknown(e.m_Type);
@@ -457,7 +457,7 @@ auto BorrowChecker::EvaluatePlace(const Expr& e, State& state, bool inspect) -> 
             }
             else
             {
-                Access(place, false, state, e.m_Span);
+                CheckAccess(place, false, state, e.m_Span);
                 if (BorrowAborted())
                 {
                     return Unknown(e.m_Type);
@@ -522,7 +522,7 @@ auto BorrowChecker::EvaluatePlace(const Expr& e, State& state, bool inspect) -> 
                     return Unknown(e.m_Type);
                 }
                 auto projected = local && ObligationPrefix(place.m_Path.m_Fields) == place.m_Path.m_Fields
-                                     ? Projection(local->m_Value, place.m_Path.m_Fields, e.m_Type)
+                                     ? ProjectValue(local->m_Value, place.m_Path.m_Fields, e.m_Type)
                                      : Unknown(e.m_Type);
                 if (carried)
                 {
@@ -584,7 +584,7 @@ auto BorrowChecker::EvaluatePlace(const Expr& e, State& state, bool inspect) -> 
                 return Unknown(e.m_Type);
             }
         }
-        return Projection(base, k_Prefix, e.m_Type);
+        return ProjectValue(base, k_Prefix, e.m_Type);
     }
     return Unknown(e.m_Type);
 }

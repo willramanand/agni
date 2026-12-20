@@ -177,8 +177,8 @@ bool WriteProgramConformanceTables(
                 program.m_ConformanceHomes.find({iface, target, head.first});
             if (registered != program.m_ConformanceHomes.end() &&
                 std::ranges::any_of(program.m_Units, [&](const auto& unit) {
-                  return !ptrs.std_modules.contains(unit->module.name) &&
-                         &unit->module == registered->second;
+                  return !ptrs.std_modules.contains(unit->m_Module.m_Name) &&
+                         &unit->m_Module == registered->second;
                 })) {
               continue;
             }

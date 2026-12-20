@@ -101,7 +101,7 @@ std::optional<std::vector<Reference>> BorrowChecker::CarriedReferences(const Sta
     }
     if (const auto* local = LocalFind(state, path))
     {
-        for (const auto& reference : Projection(local->m_Value, fields, type).m_References.Def())
+        for (const auto& reference : ProjectValue(local->m_Value, fields, type).m_References.Def())
         {
             result.push_back(reference);
         }
@@ -332,7 +332,7 @@ void BorrowChecker::StoreIntoLocal(const Path& path, const LoanSet& stored, Stat
     std::erase_if(local->m_Value.m_Tags,
                   [&](const auto& fact)
                   {
-                      return within(fact.first, path.m_Fields);
+                      return Within(fact.first, path.m_Fields);
                   });
     RefreshPresence(local->m_Value, local->m_Type);
     if (!local->m_Value.m_References.Empty())

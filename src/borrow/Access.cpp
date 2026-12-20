@@ -84,8 +84,8 @@ auto BorrowChecker::Conflicting(const Access& place, bool write, int id) const -
     return true;
 }
 
-void BorrowChecker::Access(const Access& place, bool write, const State& state, Span span, const Expr* site,
-                           const Expr* destination)
+void BorrowChecker::CheckAccess(const Access& place, bool write, const State& state, Span span, const Expr* site,
+                                const Expr* destination)
 {
     if (BorrowAborted() || !state.Reachable() || !m_RegionChecks)
     {
@@ -611,7 +611,7 @@ auto BorrowChecker::Borrow(const Expr& point, const Access& place, bool mut, Sta
     }
     if (check)
     {
-        Access(place, mut, state, point.m_Span, &point);
+        CheckAccess(place, mut, state, point.m_Span, &point);
         if (BorrowAborted())
         {
             return {0, {}};

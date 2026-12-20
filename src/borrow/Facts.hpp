@@ -88,7 +88,7 @@ inline void DedupeBorrowFacts(BorrowFacts& facts)
 {
     const auto k_Key = [](const auto& fact, Span span)
     {
-        return std::tuple(std::string_view(fact.source->m_Path), span.m_Start, span.m_End);
+        return std::tuple(std::string_view(fact.m_Source->m_Path), span.m_Start, span.m_End);
     };
     std::ranges::sort(facts.m_Moves, {},
                       [&](const MoveFact& f)
