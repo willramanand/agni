@@ -26,9 +26,9 @@
 #include "project.hpp"
 #include "source/source_file.h"
 #include "source/span.h"
-#include "std_snapshot.hpp"
 #include "support/tool_name.h"
 #include "syntax/lexer.h"
+#include "syntax/parser.h"
 #include "syntax/selection.h"
 #include "target.hpp"
 
