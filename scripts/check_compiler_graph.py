@@ -273,6 +273,41 @@ def check_fast_x64(graph, owners, rows):
                     f"{node} links {name} in fast x64 oracle")
 
 
+def compiler_archives(graph, probe):
+    archives = set()
+    for item in graph[probe]["libraries"]:
+        lib = item.replace("\\", "/").strip('"').split("/")[-1].lower()
+        match = re.fullmatch(r"(?:-l:?)?(?:lib)?((?:agni_|crux_|llvm)[\w.-]*?)(?:\.(?:lib|a|so))?", lib)
+        if match:
+            archives.add(match.group(1))
+    return archives
+
+
+def check_documentation(graph, owners):
+    protocol, doc = "agni_protocol", "agni_doc"
+    for target, directory in ((protocol, "src/protocol/"), (doc, "src/doc/")):
+        archive = graph.get(target)
+        require(archive and archive["type"] == "STATIC_LIBRARY", f"missing {target} archive")
+        units = {path for path in owners if path.startswith(directory)}
+        require(units, f"empty {target} inventory")
+        compare(set(archive["sources"]), units, f"{target} sources")
+        for path in sorted(units):
+            require(owners[path] == [target], f"{path} must belong only to {target}")
+    compare(closure(graph, protocol), {protocol}, "JSON protocol dependencies")
+    probe = "agni-json-tests"
+    compare(closure(graph, probe), {probe, protocol}, "JSON test dependencies")
+    compare(compiler_archives(graph, probe), {protocol}, "JSON test linked libraries")
+
+    frontend = closure(graph, "crux_frontend")
+    require(protocol in frontend and doc not in frontend, "invalid frontend documentation boundary")
+    expected = frontend | {doc}
+    compare(closure(graph, doc), expected, "documentation dependencies")
+    for name in ("crux-doc-tests", "crux-doc-markdown-tests"):
+        compare(closure(graph, name), expected | {name}, f"{name} dependencies")
+        libraries = compiler_archives(graph, name)
+        require(doc in libraries and not libraries - expected, f"unexpected {name} linked libraries")
+
+
 def check_partition_policy(graph, owners):
     target = "agni_partition_policy"
     probe = "agni-cross-unit-tests"
@@ -286,12 +321,7 @@ def check_partition_policy(graph, owners):
     compare(closure(graph, probe), {probe, target, "agni_base"}, "partition policy test dependencies")
     compare(set(graph[probe]["sources"]), {"tests/partition/cross_unit_test.cc"},
             "partition policy test sources")
-    archives = set()
-    for item in graph[probe]["libraries"]:
-        lib = item.replace("\\", "/").strip('"').split("/")[-1].lower()
-        match = re.fullmatch(r"(?:-l:?)?(?:lib)?((?:agni_|crux_|llvm)[\w.-]*?)(?:\.(?:lib|a|so))?", lib)
-        if match:
-            archives.add(match.group(1))
+    archives = compiler_archives(graph, probe)
     compare(archives, {target, "agni_base"}, "partition policy test linked libraries")
 
 
@@ -511,6 +541,7 @@ def audit(build, config, src, tests, rows, windows):
     check_platform(graph, owners)
     check_concurrency(graph, owners)
     check_fast_x64(graph, owners, rows)
+    check_documentation(graph, owners)
     check_partition_policy(graph, owners)
     check_partition(graph, owners)
     check_native_link(graph, owners, rows)

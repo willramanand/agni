@@ -26,6 +26,38 @@ def graph_fixture():
 
 
 class GraphTest(unittest.TestCase):
+    def test_documentation_and_protocol_ownership(self):
+        protocol = "src/protocol/json.cc"
+        rendering = "src/doc/markdown.cc"
+        owners = {protocol: ["agni_protocol"], rendering: ["agni_doc"]}
+
+        def fixture():
+            graph = {
+                "agni_protocol": dict(type="STATIC_LIBRARY", sources=[protocol], dependencies=[]),
+                "agni_doc": dict(type="STATIC_LIBRARY", sources=[rendering], dependencies=["crux_frontend"]),
+                "crux_frontend": dict(dependencies=["agni_protocol"]),
+                "agni-json-tests": dict(dependencies=["agni_protocol"], libraries=[r"Release\agni_protocol.lib"]),
+                "crux_tool": dict(dependencies=[]),
+            }
+            for name in ("crux-doc-tests", "crux-doc-markdown-tests"):
+                graph[name] = dict(dependencies=["agni_doc"], libraries=['"path with spaces/libagni_doc.a"'])
+            return graph
+
+        gate.check_documentation(fixture(), owners)
+        for target, dependency in (("agni_doc", "crux_tool"), ("agni_protocol", "crux_frontend"),
+                                   ("crux_frontend", "agni_doc"), ("agni-json-tests", "agni_doc")):
+            graph = fixture()
+            graph[target]["dependencies"].append(dependency)
+            with self.subTest(target=target), self.assertRaises(ValueError):
+                gate.check_documentation(graph, owners)
+        for target in ("agni-json-tests", "crux-doc-tests", "crux-doc-markdown-tests"):
+            graph = fixture()
+            graph[target]["libraries"].append("-lcrux_tool")
+            with self.subTest(target=target), self.assertRaisesRegex(ValueError, "linked libraries"):
+                gate.check_documentation(graph, owners)
+        with self.assertRaisesRegex(ValueError, "must belong only"):
+            gate.check_documentation(fixture(), {**owners, protocol: ["agni_protocol", "crux_frontend"]})
+
     def test_identity_follows_only_concrete_private_link_targets(self):
         script = Path(__file__).resolve().parents[1] / "scripts/compiler_identity.cmake"
         with tempfile.TemporaryDirectory() as tmp:
