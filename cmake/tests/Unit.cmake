@@ -315,6 +315,12 @@ target_compile_options(agni-worker-context-tests PRIVATE -Wall -Wextra -Wconvers
 add_test(NAME worker-context COMMAND agni-worker-context-tests)
 set_tests_properties(worker-context PROPERTIES LABELS fast)
 
+add_executable(agni-effect-replay-tests tests/sema/replay_test.cc)
+target_link_libraries(agni-effect-replay-tests PRIVATE crux_frontend)
+target_compile_options(agni-effect-replay-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME effect-replay COMMAND agni-effect-replay-tests)
+set_tests_properties(effect-replay PROPERTIES LABELS fast)
+
 add_library(agni_x64_fixtures OBJECT tests/backend/x64/object_fixtures_test.cc)
 target_link_libraries(agni_x64_fixtures PRIVATE agni_fast_x64)
 target_compile_options(agni_x64_fixtures PRIVATE -Wall -Wextra -Wconversion -Wshadow)
