@@ -11,7 +11,7 @@
 
 namespace crux::lsp {
 class Server {
-  Inbox& inbox;
+  Inbox& inbox_;
   struct Pending {
     Json message;
     std::string error;
@@ -19,28 +19,28 @@ class Server {
     std::string fatal;
     size_t cost = 0;  // charge returned to the inbox once dispatched
   };
-  std::deque<Pending> pending;
-  std::unordered_set<std::string> cancelled;
-  std::deque<std::string> cancelled_order;
-  std::map<std::string, Document> documents;  // by normalized path key
-  mutable std::mutex manual_lock;             // manual_uris (D264 links, hover)
+  std::deque<Pending> pending_;
+  std::unordered_set<std::string> cancelled_;
+  std::deque<std::string> cancelled_order_;
+  std::map<std::string, Document> documents_;  // by normalized path key
+  mutable std::mutex manual_lock_;             // manual_uris (D264 links, hover)
   // By parent directory: the link and when it was looked up (D366 lifetime
   // without watchers).
   mutable std::map<
       std::string,
       std::pair<std::string, std::chrono::steady_clock::time_point>>
-      manual_uris;
-  mutable int64_t manual_lookups =
+      manual_uris_;
+  mutable int64_t manual_lookups_ =
       0;  // manual_directory_uri walks (agni/stats; manual_lock)
-  const TargetDescription* target = &host_target();
-  bool test_build = true;
-  bool utf8 = false, initialized = false, shutting_down = false;
-  std::optional<int> exit_code;
+  const TargetDescription* target_ = &host_target();
+  bool test_build_ = true;
+  bool utf8_ = false, initialized_ = false, shutting_down_ = false;
+  std::optional<int> exit_code_;
   // `agni/stats` (D216): deterministic work counters, answered only when the
   // client set initializationOptions `agni.testing: true`.
-  bool testing = false;
-  bool snippets = false;  // client completionItem.snippetSupport: call snippets
-  bool watch_files =
+  bool testing_ = false;
+  bool snippets_ = false;  // client completionItem.snippetSupport: call snippets
+  bool watch_files_ =
       false;  // client can register workspace/didChangeWatchedFiles watchers
   struct Stats {
     int64_t finished_analyses =
@@ -86,34 +86,34 @@ class Server {
     int64_t workspace_programs = 0, workspace_files = 0;
     std::map<std::string, int64_t>
         requests;  // served by method (table methods only)
-  } stats;
+  } stats_;
 
   // ----- inbox -----
-  void remember_cancellation(const Json& id);
-  void pull(bool wait,
+  void RememberCancellation(const Json& id);
+  void Pull(bool wait,
             std::optional<std::chrono::steady_clock::time_point> deadline =
                 std::nullopt);
-  bool take_cancellation(const Json& id);
-  bool change_pending(const std::string& uri) const;
+  bool TakeCancellation(const Json& id);
+  bool ChangePending(const std::string& uri) const;
   // ----- documents -----
   Document* find(const Json* params);
-  size_t open_bytes() const;
-  void invalidate(Document& document, bool own_change);
+  size_t OpenBytes() const;
+  void Invalidate(Document& document, bool own_change);
   // `disk`: the file at `key` changed on disk (watched-file event); the
   // restaled documents' root recheck bases are retired too, since their
   // imports' stamps may predate the write.
-  void mark_dependents_stale(const std::string& key, bool disk = false);
-  void mark_all_stale();
+  void MarkDependentsStale(const std::string& key, bool disk = false);
+  void MarkAllStale();
   // Disk changed under every document (didSave, a non-source watched file): no
   // base survives, nor does any job submitted before now (disk_event_ticket).
-  void forget_bases();
-  uint64_t disk_event_ticket =
+  void ForgetBases();
+  uint64_t disk_event_ticket_ =
       0;  // jobs with tickets up to this one read disk before an event
-  void refuse(Document& document, const std::string& reason);
-  void collect_overlays(Overlays& result) const;
-  const std::string* refusal(const std::string& file) const;
-  Analysis* current(Document& document);
-  std::optional<Json> project_request(Document& document, const Json& params,
+  void Refuse(Document& document, const std::string& reason);
+  void CollectOverlays(Overlays& result) const;
+  const std::string* Refusal(const std::string& file) const;
+  Analysis* Current(Document& document);
+  std::optional<Json> ProjectRequest(Document& document, const Json& params,
                                       NavigationKind kind);
   // ----- analysis worker (D212) -----
   // The one job the worker holds, as the main thread submitted it.
@@ -130,9 +130,9 @@ class Server {
         false;  // a workspace build; `generation` = workspace_generation then
     bool prewarm = false;  // an idle prewarm probe (D341); `probing` is set too
   };
-  std::optional<InFlight> in_flight;
-  uint64_t tickets = 0, generations = 0;
-  const Json* serving =
+  std::optional<InFlight> in_flight_;
+  uint64_t tickets_ = 0, generations_ = 0;
+  const Json* serving_ =
       nullptr;  // id of the request being answered: its waits can be cancelled
   // The served request was cancelled while it waited; request() answers
   // RequestCancelled.
@@ -141,19 +141,19 @@ class Server {
       return "request cancelled while it waited";
     }
   };
-  AnalysisJob job_for(const Document& document,
+  AnalysisJob JobFor(const Document& document,
                       std::shared_ptr<const std::string> text, bool probing);
-  void submit(Document& document);
-  bool running_for(const Document& document) const;
-  std::optional<AnalysisDone> collect();
-  std::shared_ptr<Analysis> await(uint64_t ticket);
-  void make_room(const Document& document);
+  void Submit(Document& document);
+  bool RunningFor(const Document& document) const;
+  std::optional<AnalysisDone> Collect();
+  std::shared_ptr<Analysis> Await(uint64_t ticket);
+  void MakeRoom(const Document& document);
   // `focus`: the cursor byte offset in `text` (where the caller put the probe
   // identifier, or the callee for signature help), never searched for: user
   // text may spell the identifier.
-  std::shared_ptr<Analysis> probe(const Document& document, std::string text,
+  std::shared_ptr<Analysis> Probe(const Document& document, std::string text,
                                   size_t focus);
-  Document* next_stale(
+  Document* NextStale(
       std::chrono::steady_clock::time_point now,
       std::optional<std::chrono::steady_clock::time_point>& deadline);
   // Idle prewarm (C bench 6, D341): with nothing else to run, the active
@@ -172,46 +172,46 @@ class Server {
   // it), then runs after the prewarm; `backed_off` reports the wait. A request
   // cancelling a background workspace build backs the next build off the same
   // way.
-  bool prewarm = true;
-  size_t semantic_token_cap =
-      max_semantic_tokens;  // lower only under agni.testing (D343)
-  std::string active_key;
-  uint64_t activity = 0;  // the last Document::active_tick handed out
-  std::weak_ptr<Analysis> prewarmed;  // the prewarm base installed last
+  bool prewarm_ = true;
+  size_t semantic_token_cap_ =
+      kMaxSemanticTokens;  // lower only under agni.testing (D343)
+  std::string active_key_;
+  uint64_t activity_ = 0;  // the last Document::active_tick handed out
+  std::weak_ptr<Analysis> prewarmed_;  // the prewarm base installed last
   std::vector<std::string>
-      prewarm_keys;  // the open documents the running prewarm read (D272)
-  std::chrono::milliseconds prewarm_backoff{0};
-  std::chrono::steady_clock::time_point prewarm_after{};
-  static constexpr std::chrono::milliseconds min_prewarm_backoff{250};
-  static constexpr std::chrono::milliseconds max_prewarm_backoff{8000};
-  bool submit_prewarm(
+      prewarm_keys_;  // the open documents the running prewarm read (D272)
+  std::chrono::milliseconds prewarm_backoff_{0};
+  std::chrono::steady_clock::time_point prewarm_after_{};
+  static constexpr std::chrono::milliseconds kMinPrewarmBackoff{250};
+  static constexpr std::chrono::milliseconds kMaxPrewarmBackoff{8000};
+  bool SubmitPrewarm(
       std::chrono::steady_clock::time_point now,
       std::optional<std::chrono::steady_clock::time_point>& deadline,
       bool& backed_off);
   // ----- workspace index (R3c.3, D245-D249) -----
   std::vector<fs::path>
-      folders;  // normalized workspace folders, at most max_workspace_folders
-  std::shared_ptr<const WorkspaceIndex> workspace;  // latest finished build
+      folders_;  // normalized workspace folders, at most max_workspace_folders
+  std::shared_ptr<const WorkspaceIndex> workspace_;  // latest finished build
   // Bumped by every change a build reads (document text, disk events, target,
   // folders); a build serves only its own generation with the open versions it
   // read (D246).
-  uint64_t workspace_generation = 1;
-  uint64_t workspace_failed =
+  uint64_t workspace_generation_ = 1;
+  uint64_t workspace_failed_ =
       0;  // the generation whose build failed (not retried)
-  std::chrono::steady_clock::time_point workspace_ready_at{};
+  std::chrono::steady_clock::time_point workspace_ready_at_{};
   // D345: a request cancelling a background build pushes the next one back
   // (same doubling as the prewarm's, reset when a build finishes), so a request
   // stream does not restart it.
-  std::chrono::milliseconds workspace_backoff{0};
-  void workspace_changed();
-  bool workspace_fresh() const;
-  void submit_workspace(bool background);
-  std::shared_ptr<const WorkspaceIndex> current_workspace();
-  bool workspace_due(
+  std::chrono::milliseconds workspace_backoff_{0};
+  void WorkspaceChanged();
+  bool WorkspaceFresh() const;
+  void SubmitWorkspace(bool background);
+  std::shared_ptr<const WorkspaceIndex> CurrentWorkspace();
+  bool WorkspaceDue(
       std::chrono::steady_clock::time_point now,
       std::optional<std::chrono::steady_clock::time_point>& deadline) const;
-  void set_folders(const Json& params);
-  void did_change_workspace_folders(const Json& params);
+  void SetFolders(const Json& params);
+  void DidChangeWorkspaceFolders(const Json& params);
   // One site of a declaration: file key, path, identifier bytes and the text
   // they index.
   struct Site {
@@ -219,22 +219,22 @@ class Server {
     Span span;
     const std::string* text = nullptr;
   };
-  std::vector<Site> declaration_sites(const Analysis& analysis,
+  std::vector<Site> DeclarationSites(const Analysis& analysis,
                                       const SymbolReference& found,
                                       bool include_declaration,
                                       const WorkspaceIndex* index) const;
-  Json references(Document& document, const Json& params);
+  Json References(Document& document, const Json& params);
   // IS1 C3: a requirement (`found` = a bound call / its declaration, or the
   // requirement name under `offset` when nothing resolved) -> the requirement
   // first, then every `fn T.m` meeting it; empty when the cursor names no
   // requirement.
-  std::vector<Location> requirement_sites(const Analysis& analysis,
+  std::vector<Location> RequirementSites(const Analysis& analysis,
                                           size_t offset,
                                           const SymbolReference* found) const;
   // ----- rename (R3c.4, D214, D250) -----
   // Set by a handler that refuses: request() answers this error instead of the
   // result.
-  std::optional<std::pair<int, std::string>> failure;
+  std::optional<std::pair<int, std::string>> failure_;
   // What a rename at a position changes: the declaration (or, through an `as`
   // alias, only the alias binding: `alias`), spelled `name` at the cursor's
   // site.
@@ -244,122 +244,122 @@ class Server {
     std::string name;
     bool alias = false;
   };
-  std::optional<RenameTarget> rename_target(Document& document,
+  std::optional<RenameTarget> RenameTarget(Document& document,
                                             const Json& params);
-  bool editable(const std::string& path_key_text) const;
-  Json prepare_rename(Document& document, const Json& params);
-  Json rename(Document& document, const Json& params);
-  Json document_highlight(Document& document, const Json& params);
-  std::optional<Json> loan_region(const Analysis& analysis, size_t offset,
+  bool Editable(const std::string& path_key_text) const;
+  Json PrepareRename(Document& document, const Json& params);
+  Json Rename(Document& document, const Json& params);
+  Json DocumentHighlight(Document& document, const Json& params);
+  std::optional<Json> LoanRegion(const Analysis& analysis, size_t offset,
                                   const LineIndex& lines);
-  Json workspace_symbols(const Json& params);
+  Json WorkspaceSymbols(const Json& params);
   // ----- diagnostics -----
-  const std::string* unit_text(const Analysis& analysis,
+  const std::string* UnitText(const Analysis& analysis,
                                const std::string& file) const;
   using LocationLines = std::map<std::string, LineIndex>;
-  Json location(const Analysis& analysis, const Location& where,
+  Json Location(const Analysis& analysis, const Location& where,
                 LocationLines* indices = nullptr) const;
-  Span foreign_anchor(const Analysis& analysis, const std::string& file) const;
-  Json diagnostics(const Analysis& analysis) const;
-  std::string manual_uri(const std::string& file) const;
-  void forget_manual_uris();  // a watched-file event: docs/manual may have come
+  Span ForeignAnchor(const Analysis& analysis, const std::string& file) const;
+  Json Diagnostics(const Analysis& analysis) const;
+  std::string ManualUri(const std::string& file) const;
+  void ForgetManualUris();  // a watched-file event: docs/manual may have come
                               // or gone (D357)
-  std::optional<std::pair<Span, std::string>> diagnostic_hover(
+  std::optional<std::pair<Span, std::string>> DiagnosticHover(
       Analysis& analysis, size_t offset) const;
-  void publish(Document& document);
-  void publish_refused(Document& document);
+  void Publish(Document& document);
+  void PublishRefused(Document& document);
   // ----- notifications -----
-  void did_open(const Json& params);
-  void did_change(const Json& params);
-  void did_close(const Json& params);
-  void did_change_configuration(const Json& params);
-  void did_change_watched_files(const Json& params);
-  void register_watchers();
+  void DidOpen(const Json& params);
+  void DidChange(const Json& params);
+  void DidClose(const Json& params);
+  void DidChangeConfiguration(const Json& params);
+  void DidChangeWatchedFiles(const Json& params);
+  void RegisterWatchers();
   // ----- requests -----
-  Json initialize(const Json& params);
-  static Json symbol(const std::string& name, int kind,
+  Json Initialize(const Json& params);
+  static Json Symbol(const std::string& name, int kind,
                      const std::string& detail, const LineIndex& lines,
                      Span range, Span selection, bool utf8_positions);
-  Json document_symbols(Document& document) const;
-  void index_positions(Analysis& analysis);
-  std::optional<SymbolReference> resolve_at(Analysis& analysis, size_t offset);
-  std::optional<std::pair<Span, std::string>> new_site(Analysis& analysis,
+  Json DocumentSymbols(Document& document) const;
+  void IndexPositions(Analysis& analysis);
+  std::optional<SymbolReference> ResolveAt(Analysis& analysis, size_t offset);
+  std::optional<std::pair<Span, std::string>> NewSite(Analysis& analysis,
                                                        size_t offset);
-  std::optional<std::pair<Span, std::string>> literal_site(Analysis& analysis,
+  std::optional<std::pair<Span, std::string>> LiteralSite(Analysis& analysis,
                                                            size_t offset);
-  std::optional<std::pair<Span, std::string>> generic_site(Analysis& analysis,
+  std::optional<std::pair<Span, std::string>> GenericSite(Analysis& analysis,
                                                            size_t offset);
-  std::optional<std::pair<Span, std::string>> layout_site(Analysis& analysis,
+  std::optional<std::pair<Span, std::string>> LayoutSite(Analysis& analysis,
                                                           size_t offset);
   // Builtin type (`i32`, `char`, `never`, the `*` of `T*`) or keyword
   // (`unsafe`, `&raw`) under the cursor: one short doc from
   // features_builtins.cpp's table + a manual link.
-  std::optional<std::pair<Span, std::string>> builtin_site(Analysis& analysis,
+  std::optional<std::pair<Span, std::string>> BuiltinSite(Analysis& analysis,
                                                            size_t offset);
-  Json hover(Document& document, const Json& params);
-  Json definition(Document& document, const Json& params);
-  Json type_definition(Document& document, const Json& params);
-  std::optional<std::string> formatted(const Document& document);
-  Json formatting(const Document& document);
-  static std::vector<std::string> split_lines(const std::string& text);
-  Json range_formatting(const Document& document, const Json& params);
-  static size_t line_start(const std::string& text, size_t offset);
-  static size_t line_rest(const std::string& text, size_t offset);
-  Json completion(Document& document, const Json& params);
-  Json signature_help(Document& document, const Json& params);
-  Json folding_ranges(
+  Json Hover(Document& document, const Json& params);
+  Json Definition(Document& document, const Json& params);
+  Json TypeDefinition(Document& document, const Json& params);
+  std::optional<std::string> Formatted(const Document& document);
+  Json Formatting(const Document& document);
+  static std::vector<std::string> SplitLines(const std::string& text);
+  Json RangeFormatting(const Document& document, const Json& params);
+  static size_t LineStart(const std::string& text, size_t offset);
+  static size_t LineRest(const std::string& text, size_t offset);
+  Json Completion(Document& document, const Json& params);
+  Json SignatureHelp(Document& document, const Json& params);
+  Json FoldingRanges(
       Document& document);  // counts + announces its own truncation
-  Json selection_ranges(Document& document, const Json& params) const;
+  Json SelectionRanges(Document& document, const Json& params) const;
   // ----- semantic tokens (R3c.5, D220, D251) -----
-  uint64_t token_results = 0;  // resultIds handed out
-  static Json semantic_tokens_legend();
-  std::optional<std::vector<uint32_t>> semantic_data(Document& document,
+  uint64_t token_results_ = 0;  // resultIds handed out
+  static Json SemanticTokensLegend();
+  std::optional<std::vector<uint32_t>> SemanticData(Document& document,
                                                      size_t from, size_t to);
-  Json semantic_tokens_full(Document& document);
-  Json semantic_tokens_delta(Document& document, const Json& params);
-  Json semantic_tokens_range(Document& document, const Json& params);
+  Json SemanticTokensFull(Document& document);
+  Json SemanticTokensDelta(Document& document, const Json& params);
+  Json SemanticTokensRange(Document& document, const Json& params);
   // ----- inlay hints (R3c.5 slice 2, D221, D252) -----
   struct HintSettings {
     bool binding_types = true, parameter_names = true, borrow_sources = true,
          moves = true;
-  } hint_settings;
-  bool hint_refresh = false;  // client workspace.inlayHint.refreshSupport
-  bool code_descriptions =
+  } hint_settings_;
+  bool hint_refresh_ = false;  // client workspace.inlayHint.refreshSupport
+  bool code_descriptions_ =
       false;  // client publishDiagnostics.codeDescriptionSupport (D344)
-  bool origin_locations =
+  bool origin_locations_ =
       false;  // client publishDiagnostics.relatedInformation
-  bool document_changes =
+  bool document_changes_ =
       false;  // client workspaceEdit.documentChanges, else rename `changes`
-  uint64_t hint_refreshes =
+  uint64_t hint_refreshes_ =
       0;  // workspace/inlayHint/refresh requests sent (their ids)
   // Applies the hint switches the settings name; true when one changed.
-  bool apply_hint_settings(const Json* settings);
-  Json inlay_hints(Document& document, const Json& params);
+  bool ApplyHintSettings(const Json* settings);
+  Json InlayHints(Document& document, const Json& params);
   // ----- code actions (R3c.6, D215, D253) -----
-  Json code_actions(Document& document, const Json& params);
+  Json CodeActions(Document& document, const Json& params);
   // ----- call hierarchy (R3c.6, D254) -----
-  Json prepare_call_hierarchy(Document& document, const Json& params);
-  Json call_hierarchy(const Json& params, bool incoming);
-  Json stats_result(const Json& params);
+  Json PrepareCallHierarchy(Document& document, const Json& params);
+  Json CallHierarchy(const Json& params, bool incoming);
+  Json StatsResult(const Json& params);
   // agni/dumpAnalysis (testing only, D244): the document's analysis as
   // comparable state; with `full`, a fresh full analysis of its current text
   // that is never installed.
-  Json dump_analysis(Document& document, const Json& params);
+  Json DumpAnalysis(Document& document, const Json& params);
   // ----- dispatch -----
   struct RequestSpec;
-  static const std::vector<RequestSpec>& request_table();
-  Json capped(const RequestSpec& spec, Json result);
-  void request(const Json& id, const std::string& method, const Json& params);
-  void notify(const std::string& method, const Json& params);
-  void dispatch(Pending& item);
+  static const std::vector<RequestSpec>& RequestTable();
+  Json Capped(const RequestSpec& spec, Json result);
+  void Request(const Json& id, const std::string& method, const Json& params);
+  void Notify(const std::string& method, const Json& params);
+  void Dispatch(Pending& item);
 
   // Last member: destroyed first, so the worker stops before anything it
   // reports to.
-  AnalysisWorker worker{[this] { inbox.wake(); }};
+  AnalysisWorker worker_{[this] { inbox_.Wake(); }};
 
  public:
-  explicit Server(Inbox& source) : inbox(source) {}
-  int run();
+  explicit Server(Inbox& source) : inbox_(source) {}
+  int Run();
 };
 struct CalleeTarget {
   const Unit* owner;
@@ -367,7 +367,7 @@ struct CalleeTarget {
   Span declaration;  // the callee's name in its own unit's text
 };
 // The function a resolved reference declares (signature help, inlay hints).
-std::optional<CalleeTarget> function_at(const Program& program,
+std::optional<CalleeTarget> FunctionAt(const Program& program,
                                         const SymbolReference& reference);
 // R4c c1 (D559): the generic parameters a module declares (fn / struct / enum /
 // alias), each with its owner's name. A fn's parameters are checked (c3, D468):
@@ -383,20 +383,20 @@ struct GenericSite {
   size_t scope_end = 0;
   bool const_checked = false;
 };
-std::vector<GenericSite> generic_sites(const Module& module,
+std::vector<GenericSite> GenericSites(const Module& module,
                                        const std::vector<Token>& tokens);
-std::vector<Span> generic_uses(const std::vector<Token>& tokens,
+std::vector<Span> GenericUses(const std::vector<Token>& tokens,
                                const GenericSite& site);
 // Where an added `import` line goes (code actions, auto-import completion;
 // D253): after the last import line, else after the `module` line, else at the
 // very top.
-ImportInsertion import_insertion(
+ImportInsertion ImportInsertion(
     const std::string& text,
     const std::vector<std::pair<std::string, Span>>& imports);
 // The import path of a workspace module (its display name; another package's
 // entry module by the package name alone), or nullopt when only an internal
 // label spells it.
-std::optional<std::string> import_module_path(const std::string& module,
+std::optional<std::string> ImportModulePath(const std::string& module,
                                               bool package_entry);
 }  // namespace crux::lsp
 

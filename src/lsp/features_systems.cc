@@ -12,7 +12,7 @@
 
 namespace crux::lsp {
 namespace {
-std::string wide_text(Wide value) {
+std::string WideText(Wide value) {
   const bool negative = value < 0;
   auto magnitude = static_cast<unsigned __int128>(value);
   if (negative) {
@@ -26,7 +26,7 @@ std::string wide_text(Wide value) {
   } while (magnitude != 0);
   return negative ? "-" + digits : digits;
 }
-std::string hex_text(Wide value) {
+std::string HexText(Wide value) {
   auto magnitude = static_cast<unsigned __int128>(value);
   std::string digits;
   do {
@@ -36,13 +36,13 @@ std::string hex_text(Wide value) {
   } while (magnitude != 0);
   return "0x" + digits;
 }
-std::string floating_text(double value) {
+std::string FloatingText(double value) {
   std::array<char, 40> buffer{};
   const auto done =
       std::to_chars(buffer.data(), buffer.data() + buffer.size(), value);
   return std::string(buffer.data(), done.ptr);
 }
-const Unit* unit_at(const Program& program, const std::string& path) {
+const Unit* UnitAt(const Program& program, const std::string& path) {
   for (const auto& unit : program.units) {
     if (unit->source && unit->source->path == path) {
       return unit.get();
@@ -50,15 +50,15 @@ const Unit* unit_at(const Program& program, const std::string& path) {
   }
   return nullptr;
 }
-bool holds(Span outer, Span inner) {
+bool Holds(Span outer, Span inner) {
   return outer.start <= inner.start && inner.end <= outer.end;
 }
-std::string plural(uint64_t bytes) {
+std::string Plural(uint64_t bytes) {
   return std::to_string(bytes) + (bytes == 1 ? " byte" : " bytes");
 }
 // The checker's nominal layout of `module.name`, when it has one inside the
 // storage limit.
-std::optional<StorageLayout> nominal(const Program& program,
+std::optional<StorageLayout> Nominal(const Program& program,
                                      const std::string& module,
                                      const std::string& name) {
   if (!program.nominal_layouts) {
@@ -71,7 +71,7 @@ std::optional<StorageLayout> nominal(const Program& program,
   }
   return found->second;
 }
-std::string conditions(const std::vector<TargetPredicate>& list,
+std::string Conditions(const std::vector<TargetPredicate>& list,
                        const std::string& target) {
   if (list.empty()) {
     return {};
@@ -83,7 +83,7 @@ std::string conditions(const std::vector<TargetPredicate>& list,
   }
   return text + ": active for target '" + target + "'";
 }
-std::string structure_layout(const Program& program, const Structure& structure,
+std::string StructureLayout(const Program& program, const Structure& structure,
                              StorageLayout total, const std::string& target) {
   std::string out = "size " + std::to_string(total.size) + ", align " +
                     std::to_string(total.align) + " (" + target + ")";
@@ -98,7 +98,7 @@ std::string structure_layout(const Program& program, const Structure& structure,
     const auto align = std::max<uint64_t>(part.align, 1);
     const auto at = (end + align - 1) / align * align;
     if (at > end) {
-      out += "\n- " + plural(at - end) + " padding at " + std::to_string(end);
+      out += "\n- " + Plural(at - end) + " padding at " + std::to_string(end);
     }
     out += "\n- `" + field.name + "`: offset " + std::to_string(at) +
            ", size " + std::to_string(part.size) + ", align " +
@@ -106,19 +106,19 @@ std::string structure_layout(const Program& program, const Structure& structure,
     end = at + part.size;
   }
   if (total.size > end) {
-    out += "\n- " + plural(total.size - end) + " padding at " +
+    out += "\n- " + Plural(total.size - end) + " padding at " +
            std::to_string(end);
   }
   return out;
 }
 }  // namespace
-std::string systems_block(const Analysis& analysis,
+std::string SystemsBlock(const Analysis& analysis,
                           const SymbolReference& found) {
   if (!analysis.program || found.target.empty()) {
     return {};
   }
   const auto& program = *analysis.program;
-  const auto* unit = unit_at(program, found.target);
+  const auto* unit = UnitAt(program, found.target);
   if (!unit) {
     return {};
   }
@@ -128,31 +128,31 @@ std::string systems_block(const Analysis& analysis,
   switch (found.kind) {
     case SymbolReference::Structure:
       for (const auto& structure : module.structures) {
-        if (!holds(structure.span, found.declaration)) {
+        if (!Holds(structure.span, found.declaration)) {
           continue;
         }
-        active = conditions(structure.target_conditions, target);
+        active = Conditions(structure.target_conditions, target);
         if (structure.poisoned || structure.placeholder) {
           break;
         }
         if (const auto total =
-                nominal(program, structure.module_name, structure.name)) {
-          facts = structure_layout(program, structure, *total, target);
+                Nominal(program, structure.module_name, structure.name)) {
+          facts = StructureLayout(program, structure, *total, target);
         }
         break;
       }
       break;
     case SymbolReference::Enumeration:
       for (const auto& enumeration : module.enumerations) {
-        if (!holds(enumeration.span, found.declaration)) {
+        if (!Holds(enumeration.span, found.declaration)) {
           continue;
         }
-        active = conditions(enumeration.target_conditions, target);
+        active = Conditions(enumeration.target_conditions, target);
         if (enumeration.poisoned || enumeration.placeholder) {
           break;
         }
         if (const auto total =
-                nominal(program, enumeration.module_name, enumeration.name)) {
+                Nominal(program, enumeration.module_name, enumeration.name)) {
           facts = "size " + std::to_string(total->size) + ", align " +
                   std::to_string(total->align) + " (" + target + ")";
         }
@@ -161,10 +161,10 @@ std::string systems_block(const Analysis& analysis,
       break;
     case SymbolReference::Constant:
       for (const auto& constant : module.constants) {
-        if (!holds(constant.span, found.declaration)) {
+        if (!Holds(constant.span, found.declaration)) {
           continue;
         }
-        active = conditions(constant.target_conditions, target);
+        active = Conditions(constant.target_conditions, target);
         if (constant.poisoned || constant.placeholder || !constant.expr) {
           break;
         }
@@ -182,15 +182,15 @@ std::string systems_block(const Analysis& analysis,
             std::snprintf(scalar, sizeof scalar, "U+%04X",
                           static_cast<unsigned>(number));
             facts =
-                std::string("value ") + scalar + " (" + wide_text(number) + ")";
+                std::string("value ") + scalar + " (" + WideText(number) + ")";
           } else {
-            facts = "value " + wide_text(number);
+            facts = "value " + WideText(number);
             if (number >= 10) {
-              facts += " (" + hex_text(number) + ")";
+              facts += " (" + HexText(number) + ")";
             }
           }
         } else if (value.floating_constant) {
-          facts = "value " + floating_text(*value.floating_constant);
+          facts = "value " + FloatingText(*value.floating_constant);
         }
         break;
       }
@@ -198,8 +198,8 @@ std::string systems_block(const Analysis& analysis,
     case SymbolReference::Function:
     case SymbolReference::Method:
       for (const auto& function : module.functions) {
-        if (holds(function.span, found.declaration)) {
-          active = conditions(function.target_conditions, target);
+        if (Holds(function.span, found.declaration)) {
+          active = Conditions(function.target_conditions, target);
           if (function.inferred_receiver_view.active) {
             const std::string formatted = format_receiver_view(
                 program, function, function.inferred_receiver_view);
@@ -213,8 +213,8 @@ std::string systems_block(const Analysis& analysis,
       break;
     case SymbolReference::Alias:
       for (const auto& alias : module.aliases) {
-        if (holds(alias.span, found.declaration)) {
-          active = conditions(alias.target_conditions, target);
+        if (Holds(alias.span, found.declaration)) {
+          active = Conditions(alias.target_conditions, target);
           break;
         }
       }
@@ -227,7 +227,7 @@ std::string systems_block(const Analysis& analysis,
   }
   return active.empty() ? facts : facts + "\n\n" + active;
 }
-std::string new_allocation(const Analysis& analysis,
+std::string NewAllocation(const Analysis& analysis,
                            const SymbolReference& type,
                            std::string_view spelled) {
   if (!analysis.program || type.target.empty() ||
@@ -236,26 +236,26 @@ std::string new_allocation(const Analysis& analysis,
     return {};
   }
   const auto& program = *analysis.program;
-  const auto* unit = unit_at(program, type.target);
+  const auto* unit = UnitAt(program, type.target);
   if (!unit) {
     return {};
   }
   const auto& module = unit->module;
   const auto allocation = [&](const std::string& module_name,
                               const std::string& name) {
-    const auto total = nominal(program, module_name, name);
+    const auto total = Nominal(program, module_name, name);
     return total ? "allocates own " +
                        (spelled.empty() ? name : std::string(spelled)) + " (" +
-                       plural(total->size) + ")"
+                       Plural(total->size) + ")"
                  : std::string();
   };
   for (const auto& structure : module.structures) {
-    if (holds(structure.span, type.declaration)) {
+    if (Holds(structure.span, type.declaration)) {
       return allocation(structure.module_name, structure.name);
     }
   }
   for (const auto& enumeration : module.enumerations) {
-    if (holds(enumeration.span, type.declaration)) {
+    if (Holds(enumeration.span, type.declaration)) {
       return allocation(enumeration.module_name, enumeration.name);
     }
   }

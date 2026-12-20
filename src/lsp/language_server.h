@@ -5,7 +5,7 @@
 // and the formatter; never generates code, links, fetches dependencies or runs
 // recipes.
 namespace crux::lsp {
-int run_language_server(int argc, char** argv);
+int RunLanguageServer(int argc, char** argv);
 }  // namespace crux::lsp
 
 #endif  // AGNI_SRC_LSP_LANGUAGE_SERVER_H_

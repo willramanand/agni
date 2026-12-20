@@ -8,15 +8,15 @@
 
 namespace crux::lsp {
 AnalysisWorker::AnalysisWorker(std::function<void()> done_hook)
-    : finished(std::move(done_hook)) {
+    : finished_(std::move(done_hook)) {
   // The frontend recurses per nesting level, so analyses need the frontend
   // stack. When that thread cannot start, the loop runs on this plain thread
   // under its smaller budget (the depth guards shrink, as for
   // run_on_frontend_stack).
-  thread = std::thread([this] {
+  thread_ = std::thread([this] {
     try {
-      if (run_on_frontend_threads(1, [this](size_t) { loop(); }) == 0) {
-        loop();
+      if (run_on_frontend_threads(1, [this](size_t) { Loop(); }) == 0) {
+        Loop();
       }
     } catch (const std::exception& error) {
       const auto cli = tool_name;
@@ -27,47 +27,47 @@ AnalysisWorker::AnalysisWorker(std::function<void()> done_hook)
 }
 AnalysisWorker::~AnalysisWorker() {
   {
-    std::lock_guard lock(mutex);
-    stopping = true;
-    if (running) {
-      running->store(true);
+    std::lock_guard lock(mutex_);
+    stopping_ = true;
+    if (running_) {
+      running_->store(true);
     }
   }
-  wake.notify_all();
-  thread.join();
+  wake_.notify_all();
+  thread_.join();
 }
-void AnalysisWorker::submit(AnalysisJob job) {
+void AnalysisWorker::Submit(AnalysisJob job) {
   {
-    std::lock_guard lock(mutex);
-    queued = std::move(job);
+    std::lock_guard lock(mutex_);
+    queued_ = std::move(job);
   }
-  wake.notify_all();
+  wake_.notify_all();
 }
-std::optional<AnalysisDone> AnalysisWorker::take() {
-  std::lock_guard lock(mutex);
-  return std::exchange(done, std::nullopt);
+std::optional<AnalysisDone> AnalysisWorker::Take() {
+  std::lock_guard lock(mutex_);
+  return std::exchange(done_, std::nullopt);
 }
-void AnalysisWorker::loop() {
+void AnalysisWorker::Loop() {
   for (;;) {
     std::optional<AnalysisJob> job;
     {
-      std::unique_lock lock(mutex);
-      wake.wait(lock, [&] { return stopping || queued.has_value(); });
-      if (stopping) {
+      std::unique_lock lock(mutex_);
+      wake_.wait(lock, [&] { return stopping_ || queued_.has_value(); });
+      if (stopping_) {
         return;
       }
-      job = std::exchange(queued, std::nullopt);
-      running = job->cancel;
+      job = std::exchange(queued_, std::nullopt);
+      running_ = job->cancel;
     }
     AnalysisDone result;
     result.ticket = job->ticket;
     try {
       const CancellationScope cancellation(job->cancel.get());
       if (job->workspace) {
-        result.workspace = build_workspace(*job->workspace);
+        result.workspace = BuildWorkspace(*job->workspace);
       } else {
         result.analysis =
-            analyze(job->path, *job->text, job->version, *job->overlays,
+            Analyze(job->path, *job->text, job->version, *job->overlays,
                     *job->target, job->probing, job->base, job->focus,
                     job->trust_disk, job->test_build);
       }
@@ -83,11 +83,11 @@ void AnalysisWorker::loop() {
     }
     job.reset();  // the snapshots die here, not on the main thread's watch
     {
-      std::lock_guard lock(mutex);
-      running.reset();
-      done = std::move(result);
+      std::lock_guard lock(mutex_);
+      running_.reset();
+      done_ = std::move(result);
     }
-    finished();
+    finished_();
   }
 }
 }  // namespace crux::lsp

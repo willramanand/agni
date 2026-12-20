@@ -22,7 +22,7 @@ class Overlays final : public SourceProvider {
  public:
   std::map<std::string, std::shared_ptr<const std::string>> texts;
   const std::string* text(const fs::path& path) const override {
-    auto found = texts.find(path_key(path));
+    auto found = texts.find(PathKey(path));
     return found == texts.end() ? nullptr : found->second.get();
   }
 };
@@ -156,26 +156,26 @@ struct Document {
   std::chrono::steady_clock::time_point ready_at{};
   // Immutable copy of `text` handed to analyses; dropped on every text change
   // and made again on first use.
-  const std::shared_ptr<const std::string>& shared_text() const {
-    if (!snapshot) {
-      snapshot = std::make_shared<const std::string>(text);
+  const std::shared_ptr<const std::string>& SharedText() const {
+    if (!snapshot_) {
+      snapshot_ = std::make_shared<const std::string>(text);
     }
-    return snapshot;
+    return snapshot_;
   }
-  void text_changed() { snapshot.reset(); }
+  void TextChanged() { snapshot_.reset(); }
 
  private:
-  mutable std::shared_ptr<const std::string> snapshot;
+  mutable std::shared_ptr<const std::string> snapshot_;
 };
 // Cancellable test hold at the start of an analysis or probe of `path`.
-void stall_for_tests(const fs::path& path, bool probing = false);
+void StallForTests(const fs::path& path, bool probing = false);
 int64_t
-analysis_holds();  // test holds begun inside a root recheck so far (agni/stats)
+AnalysisHolds();  // test holds begun inside a root recheck so far (agni/stats)
 // `name` spells a builtin type (i32, bool, void, ...). Uses the checker's own
 // builtin list: the interner pre-seeds the builtin spellings as
 // SymbolIds 1..kBuiltinSymbolCount. (Every short name interns, so two TypeNames
 // sharing an id says nothing about builtin-ness.)
-inline bool is_builtin_type_name(const std::string& name) {
+inline bool IsBuiltinTypeName(const std::string& name) {
   const auto id = TypeName(name).symbol_id();
   return id && *id != kEmptySymbolId && *id <= kBuiltinSymbolCount;
 }
@@ -189,7 +189,7 @@ inline bool is_builtin_type_name(const std::string& name) {
 // byte offset; a probe recheck then checks only the root function body holding
 // it (D270). `trust_disk`: the base's disk view is known current (D272,
 // base_blocker).
-std::shared_ptr<Analysis> analyze(
+std::shared_ptr<Analysis> Analyze(
     const fs::path& path, const std::string& text, int64_t version,
     const SourceProvider& overlays, const TargetDescription& target,
     bool probing = false, const std::shared_ptr<Analysis>& base = nullptr,

@@ -13,47 +13,47 @@ int run() {
     auto& facts = d.facts.emplace("proven", "move.consuming-argument", "pass-by-value");
     auto& fix =
         facts.reviews.emplace_back("Insert explicit 'move'", "case.agni", crux::sha256_hex(text));
-    if (current.matches(fix)) {
+    if (current.Matches(fix)) {
         return 1;
     }
     fix.edits = {{{at, at}, "move "}};
-    if (!current.matches(fix)) {
+    if (!current.Matches(fix)) {
         return 2;
     }
     d.message = "completely different wording";
-    if (!current.matches(fix)) {
+    if (!current.Matches(fix)) {
         return 3;
     }
-    if (crux::lsp::ReviewedEdits("other.agni", text).matches(fix) ||
-        crux::lsp::ReviewedEdits("case.agni", "// new text\r\ntake(x)").matches(fix)) {
+    if (crux::lsp::ReviewedEdits("other.agni", text).Matches(fix) ||
+        crux::lsp::ReviewedEdits("case.agni", "// new text\r\ntake(x)").Matches(fix)) {
         return 4;
     }
     for (const auto range : {crux::Span{4, 4}, crux::Span{0, 4}, crux::Span{8, 8},
                              crux::Span{at, 0}, crux::Span{at, text.size() + 1}}) {
         fix.edits.front().first = range;
-        if (current.matches(fix)) {
+        if (current.Matches(fix)) {
             std::fprintf(stderr, "invalid edit accepted: %zu..%zu\n", range.start, range.end);
             return 5;
         }
     }
     fix.edits = {{{at, at}, "first"}, {{at + 1, at + 1}, "second"}};
-    if (!current.matches(fix)) {
+    if (!current.Matches(fix)) {
         return 6;
     }
     for (const auto range : {crux::Span{at, at}, crux::Span{at, at + 1}, crux::Span{0, 1},
                              crux::Span{at + 1, text.size() + 1}}) {
         fix.edits.back().first = range;
-        if (current.matches(fix)) {
+        if (current.Matches(fix)) {
             return 7;
         }
     }
     fix.edits = {{{0, at + 1}, "first"}, {{at, at}, "second"}};
-    if (current.matches(fix)) {
+    if (current.Matches(fix)) {
         return 8;
     }
     fix.edits = {{{at, at}, "move "}};
     fix.original_sha256.clear();
-    return current.matches(fix) ? 9 : 0;
+    return current.Matches(fix) ? 9 : 0;
 }
 } // namespace
 

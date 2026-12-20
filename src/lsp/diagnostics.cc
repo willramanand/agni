@@ -7,7 +7,7 @@
 #include "support/tool_name.h"
 
 namespace crux::lsp {
-const std::string* Server::unit_text(const Analysis& analysis,
+const std::string* Server::UnitText(const Analysis& analysis,
                                      const std::string& file) const {
   if (analysis.program) {
     for (const auto& unit : analysis.program->units) {
@@ -21,13 +21,13 @@ const std::string* Server::unit_text(const Analysis& analysis,
   }
   return nullptr;
 }
-Json Server::location(const Analysis& analysis, const Location& where,
+Json Server::Location(const Analysis& analysis, const Location& where,
                       LocationLines* indices) const {
   Json range;
-  if (const auto* text = unit_text(analysis, where.file)) {
+  if (const auto* text = UnitText(analysis, where.file)) {
     range = indices ? indices->try_emplace(where.file, *text)
-                          .first->second.range(where.bytes, utf8)
-                    : LineIndex(*text).range(where.bytes, utf8);
+                          .first->second.Range(where.bytes, utf8_)
+                    : LineIndex(*text).Range(where.bytes, utf8_);
   } else {
     auto point = [](std::pair<size_t, size_t> at) {
       return Json::Object()
@@ -40,9 +40,9 @@ Json Server::location(const Analysis& analysis, const Location& where,
                 .Set("start", point(where.start))
                 .Set("end", point(where.end));
   }
-  auto key = path_key(where.file);
-  auto uri = path_uri(fs::path(where.file));
-  if (auto found = documents.find(key); found != documents.end()) {
+  auto key = PathKey(where.file);
+  auto uri = PathUri(fs::path(where.file));
+  if (auto found = documents_.find(key); found != documents_.end()) {
     uri = found->second.uri;
   }
   return Json::Object()
@@ -50,9 +50,9 @@ Json Server::location(const Analysis& analysis, const Location& where,
       .Set("range", std::move(range));
 }
 // An error inside another module is shown on the import that reaches it.
-Span Server::foreign_anchor(const Analysis& analysis,
+Span Server::ForeignAnchor(const Analysis& analysis,
                             const std::string& file) const {
-  auto stem = from_u8(fs::path(file).replace_extension().generic_u8string());
+  auto stem = FromU8(fs::path(file).replace_extension().generic_u8string());
   for (const auto& [path, span] : analysis.imports) {
     auto candidate = path;
     std::replace(candidate.begin(), candidate.end(), '.', '/');
@@ -72,13 +72,13 @@ Span Server::foreign_anchor(const Analysis& analysis,
 // The manual directory as a URI ending in '/': the docs/manual of the
 // repository that holds `file` (nearest ancestor with
 // docs/manual/13-diagnostics.md), empty outside one (D264: no link, no guess).
-std::string manual_directory_uri(const std::string& file) {
+std::string ManualDirectoryUri(const std::string& file) {
   std::error_code error;
   auto directory = fs::path(file).parent_path();
   for (int depth = 0; depth < 32 && !directory.empty(); ++depth) {
     if (fs::is_regular_file(directory / "docs" / "manual" / "13-diagnostics.md",
                             error)) {
-      return path_uri(directory / "docs" / "manual") + '/';
+      return PathUri(directory / "docs" / "manual") + '/';
     }
     const auto parent = directory.parent_path();
     if (parent == directory) {
@@ -90,31 +90,31 @@ std::string manual_directory_uri(const std::string& file) {
 }
 // manual_directory_uri per directory, looked up once (up to 32 stats; hover
 // asks on every move).
-std::string Server::manual_uri(const std::string& file) const {
+std::string Server::ManualUri(const std::string& file) const {
   // D363: a client without watched files never reports docs/manual coming or
   // going, so nothing would ever drop the cache. D366: there an entry lives 2
   // s, so hover moves reuse it while a manual created later still links on a
   // later publish.
   using Clock = std::chrono::steady_clock;
-  constexpr auto lifetime = std::chrono::seconds(2);
+  constexpr auto kLifetime = std::chrono::seconds(2);
   const auto directory = fs::path(file).parent_path().string();
   const auto now = Clock::now();
-  const std::lock_guard guard(manual_lock);
-  const auto found = manual_uris.find(directory);
-  if (found != manual_uris.end() &&
-      (watch_files || now - found->second.second < lifetime)) {
+  const std::lock_guard guard(manual_lock_);
+  const auto found = manual_uris_.find(directory);
+  if (found != manual_uris_.end() &&
+      (watch_files_ || now - found->second.second < kLifetime)) {
     return found->second.first;
   }
-  ++manual_lookups;
-  auto& entry = manual_uris[directory];
-  entry = {manual_directory_uri(file), now};
+  ++manual_lookups_;
+  auto& entry = manual_uris_[directory];
+  entry = {ManualDirectoryUri(file), now};
   return entry.first;
 }
-void Server::forget_manual_uris() {
-  const std::lock_guard guard(manual_lock);
-  manual_uris.clear();
+void Server::ForgetManualUris() {
+  const std::lock_guard guard(manual_lock_);
+  manual_uris_.clear();
 }
-Json Server::diagnostics(const Analysis& analysis) const {
+Json Server::Diagnostics(const Analysis& analysis) const {
   const auto& source = *analysis.source;
   // Many origins can share a source file. Index it once per publication.
   LocationLines indices;
@@ -131,7 +131,7 @@ Json Server::diagnostics(const Analysis& analysis) const {
     // cannot display origins. Keep legacy wording on unrelated diagnostics.
     const bool show_details =
         diagnostic.facts &&
-        (origin_locations || diagnostic.facts->kind != "proven" ||
+        (origin_locations_ || diagnostic.facts->kind != "proven" ||
          diagnostic.code == diagnostic_rules::live_shared.code ||
          diagnostic.facts->rule == diagnostic_rules::ambiguous_closure.name);
     const auto summary = show_details
@@ -146,12 +146,12 @@ Json Server::diagnostics(const Analysis& analysis) const {
     }
     auto related = Json::Array();
     if (where.file == source.path ||
-        path_key(where.file) == path_key(source.path)) {
-      item.Set("range", lines.range(diagnostic.span, utf8));
+        PathKey(where.file) == PathKey(source.path)) {
+      item.Set("range", lines.Range(diagnostic.span, utf8_));
     } else {
       item.Set("range",
-               lines.range(foreign_anchor(analysis, where.file), utf8));
-      if (const auto* reason = refusal(where.file)) {
+               lines.Range(ForeignAnchor(analysis, where.file), utf8_));
+      if (const auto* reason = Refusal(where.file)) {
         message = "imported module " + where.file +
                   " is open with editor analysis disabled: " + *reason;
       } else {
@@ -165,14 +165,14 @@ Json Server::diagnostics(const Analysis& analysis) const {
         message.insert(0, prefix);
       }
       related.Push(Json::Object()
-                       .Set("location", location(analysis, where, &indices))
+                       .Set("location", Location(analysis, where, &indices))
                        .Set("message", Json::String(summary)));
     }
     for_each_related(
-        diagnostic, origin_locations,
+        diagnostic, origin_locations_,
         [&](const Location& at, const std::string& note) {
           related.Push(Json::Object()
-                           .Set("location", location(analysis, at, &indices))
+                           .Set("location", Location(analysis, at, &indices))
                            .Set("message", Json::String(user_text(note))));
         });
     item.Set("severity", Json::Number(1))
@@ -183,11 +183,11 @@ Json Server::diagnostics(const Analysis& analysis) const {
       item.Set("relatedInformation", std::move(related));
     }
     // D344: only for a client that reads codeDescription.
-    if (const auto explanation = code_descriptions
+    if (const auto explanation = code_descriptions_
                                      ? explain_diagnostic(diagnostic.code)
                                      : std::nullopt) {
       if (!manual) {
-        manual = manual_uri(source.path);
+        manual = ManualUri(source.path);
       }
       if (!manual->empty()) {  // D264: the chapter section that shows the code,
                                // else the index
@@ -203,7 +203,7 @@ Json Server::diagnostics(const Analysis& analysis) const {
        source.warnings) {  // D347: own-file doc checks, warning severity
     auto item =
         Json::Object()
-            .Set("range", lines.range(warning.span, utf8))
+            .Set("range", lines.Range(warning.span, utf8_))
             .Set("severity",
                  Json::Number(warning.lint_level == LintLevel::Info    ? 3
                               : warning.lint_level >= LintLevel::Error ? 1
@@ -216,11 +216,11 @@ Json Server::diagnostics(const Analysis& analysis) const {
     }
     // D348: doc warnings link their manual section like errors do (W07xx /
     // E07xx indexed).
-    if (const auto explanation = code_descriptions
+    if (const auto explanation = code_descriptions_
                                      ? explain_diagnostic(warning.code)
                                      : std::nullopt) {
       if (!manual) {
-        manual = manual_uri(source.path);
+        manual = ManualUri(source.path);
       }
       if (!manual->empty()) {
         item.Set(
@@ -233,7 +233,7 @@ Json Server::diagnostics(const Analysis& analysis) const {
   }
   if (!analysis.context_note.empty()) {
     diagnostics.Push(Json::Object()
-                         .Set("range", lines.range({0, 0}, utf8))
+                         .Set("range", lines.Range({0, 0}, utf8_))
                          .Set("severity", Json::Number(2))
                          .Set("code", Json::String("project-context"))
                          .Set("source", Json::String(std::string(tool_name)))
@@ -243,13 +243,13 @@ Json Server::diagnostics(const Analysis& analysis) const {
   // disagrees with its path is left out of the workspace index (references,
   // rename, workspace symbols): say so. D365: so is a file under a manifest
   // directory outside its packages' source roots.
-  if (!analysis.spellings && !folders.empty() &&
+  if (!analysis.spellings && !folders_.empty() &&
       (analysis.context_note.empty() || analysis.outside_roots)) {
     const auto path = NormalizeProjectPath(fs::path(source.path));
-    if (under_folders(path, folders) && analysis.outside_roots) {
+    if (UnderFolders(path, folders_) && analysis.outside_roots) {
       diagnostics.Push(
           Json::Object()
-              .Set("range", lines.range({0, 0}, utf8))
+              .Set("range", lines.Range({0, 0}, utf8_))
               .Set("severity", Json::Number(2))
               .Set("code", Json::String("workspace-index"))
               .Set("source", Json::String(std::string(tool_name)))
@@ -261,11 +261,11 @@ Json Server::diagnostics(const Analysis& analysis) const {
                        "(references, rename, workspace symbols) leaves this "
                        "file "
                        "out")));
-    } else if (under_folders(path, folders)) {
-      if (const auto bad = module_path(source.text, path).mismatch) {
+    } else if (UnderFolders(path, folders_)) {
+      if (const auto bad = ModulePath(source.text, path).mismatch) {
         diagnostics.Push(
             Json::Object()
-                .Set("range", lines.range(*bad, utf8))
+                .Set("range", lines.Range(*bad, utf8_))
                 .Set("severity", Json::Number(2))
                 .Set("code", Json::String("workspace-index"))
                 .Set("source", Json::String(std::string(tool_name)))
@@ -279,7 +279,7 @@ Json Server::diagnostics(const Analysis& analysis) const {
   }
   for (const auto& span : analysis.inactive) {
     diagnostics.Push(Json::Object()
-                         .Set("range", lines.range(span, utf8))
+                         .Set("range", lines.Range(span, utf8_))
                          .Set("severity", Json::Number(4))
                          .Set("code", Json::String("inactive-target"))
                          .Set("source", Json::String(std::string(tool_name)))
@@ -292,7 +292,7 @@ Json Server::diagnostics(const Analysis& analysis) const {
 // Hover on a compiler diagnostic's range: the explain text of its code (D264).
 // Own-file errors only; the first in diagnostic order wins. D344: the explained
 // spans are indexed once per analysis, so a hover never scans every diagnostic.
-std::optional<std::pair<Span, std::string>> Server::diagnostic_hover(
+std::optional<std::pair<Span, std::string>> Server::DiagnosticHover(
     Analysis& analysis, size_t offset) const {
   const auto& source = *analysis.source;
   if (!analysis.explained_spans) {
@@ -301,7 +301,7 @@ std::optional<std::pair<Span, std::string>> Server::diagnostic_hover(
       const auto& diagnostic = source.diagnostics[i];
       const auto& file =
           diagnostic.location ? diagnostic.location->file : source.path;
-      if ((file == source.path || path_key(file) == path_key(source.path)) &&
+      if ((file == source.path || PathKey(file) == PathKey(source.path)) &&
           explain_diagnostic(diagnostic.code)) {
         entries.push_back({diagnostic.span.start, diagnostic.span.end, i});
       }
@@ -316,12 +316,12 @@ std::optional<std::pair<Span, std::string>> Server::diagnostic_hover(
     }
     analysis.explained_spans.emplace(std::move(entries));
   }
-  const auto ids = analysis.explained_spans->containing(offset);
+  const auto ids = analysis.explained_spans->Containing(offset);
   if (ids.empty()) {
     return std::nullopt;
   }
   // D353: an error wins over a doc warning by severity, not by id order.
-  const auto id = lowest_rank(
+  const auto id = LowestRank(
       ids, [&](size_t hit) { return hit < source.diagnostics.size() ? 1 : 2; });
   const auto& diagnostic =
       id < source.diagnostics.size()
@@ -329,9 +329,9 @@ std::optional<std::pair<Span, std::string>> Server::diagnostic_hover(
           : source.warnings[id - source.diagnostics.size()];
   return std::pair{diagnostic.span,
                    explain_markdown(*explain_diagnostic(diagnostic.code),
-                                    manual_uri(source.path))};
+                                    ManualUri(source.path))};
 }
-void Server::publish(Document& document) {
+void Server::Publish(Document& document) {
   if (!document.analysis || document.analysis->version != document.version ||
       document.analysis->generation != document.generation ||
       (document.published && *document.published > document.version)) {
@@ -339,15 +339,15 @@ void Server::publish(Document& document) {
   }
   document.published = document.version;
   const PackageSpellingScope spelling(document.analysis->spellings);  // D237
-  send(notification("textDocument/publishDiagnostics",
+  Send(Notification("textDocument/publishDiagnostics",
                     Json::Object()
                         .Set("uri", Json::String(document.uri))
                         .Set("version", Json::Number(document.version))
-                        .Set("diagnostics", diagnostics(*document.analysis))));
+                        .Set("diagnostics", Diagnostics(*document.analysis))));
 }
-void Server::publish_refused(Document& document) {
+void Server::PublishRefused(Document& document) {
   document.published = document.version;
-  send(notification(
+  Send(Notification(
       "textDocument/publishDiagnostics",
       Json::Object()
           .Set("uri", Json::String(document.uri))
@@ -356,7 +356,7 @@ void Server::publish_refused(Document& document) {
                Json::Array().Push(
                    Json::Object()
                        .Set("range",
-                            LineIndex(document.text).range({0, 0}, utf8))
+                            LineIndex(document.text).Range({0, 0}, utf8_))
                        .Set("severity", Json::Number(1))
                        .Set("code", Json::String("E0002"))
                        .Set("source", Json::String(std::string(tool_name)))

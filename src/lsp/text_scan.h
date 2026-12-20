@@ -31,18 +31,18 @@ struct ScanCut {
 };
 struct ScanToken {
   enum Kind : char {
-    String = 's',
-    LineComment = 'l',
-    BlockComment = 'b'
-  } kind = String;
+    kString = 's',
+    kLineComment = 'l',
+    kBlockComment = 'b'
+  } kind = kString;
   Span span;  // a string includes its quotes; a line comment stops before the
               // newline
   bool closed = true;  // false: unterminated string / block comment (runs to
                        // the line / text end)
 };
 struct TextScan {
-  static constexpr uint32_t unclosed = UINT32_MAX;
-  static constexpr int32_t unseen =
+  static constexpr uint32_t kUnclosed = UINT32_MAX;
+  static constexpr int32_t kUnseen =
       -2;  // `innermost` for a probe past a truncated scan
   std::vector<ScanFrame> frames;  // in opener order
   std::vector<ScanToken> tokens;  // strings and comments in text order
@@ -54,7 +54,7 @@ struct TextScan {
   std::vector<uint32_t>
       cut_begin;  // CSR over `sorted_cuts`: frame f -> [f + 1, f + 2)
   std::vector<ScanCut> sorted_cuts;
-  std::span<const ScanCut> cuts(int32_t frame) const {
+  std::span<const ScanCut> Cuts(int32_t frame) const {
     const auto slot = static_cast<size_t>(frame) + 1;
     const auto from = cut_begin[slot];
     const auto to = cut_begin[slot + 1];
@@ -62,16 +62,16 @@ struct TextScan {
   }
   // The string / comment token that holds a cursor placed at `offset` (typing
   // there would extend it), or null.
-  const ScanToken* token_at(size_t offset) const;
+  const ScanToken* TokenAt(size_t offset) const;
   // The end of the last code byte before `at`, stepping back over whitespace
   // and comments, never below `floor` (c-debt-batch1: ` from p` placement
   // before a body).
-  size_t code_end_before(const std::string& text, size_t at,
+  size_t CodeEndBefore(const std::string& text, size_t at,
                          size_t floor) const;
 };
 // `probes` ascending. Scanning stops after max_scan_items frames, cuts and
 // tokens (`truncated`).
-TextScan scan_text(const std::string& text,
+TextScan ScanText(const std::string& text,
                    const std::vector<size_t>& probes = {});
 }  // namespace crux::lsp
 

@@ -114,7 +114,7 @@ bool readable(const fs::path& path) {
 bool outside(const Json& value) {
     if (value.IsString()) {
         const auto& text = value.Text();
-        if (const auto path = crux::lsp::uri_path(text)) {
+        if (const auto path = crux::lsp::UriPath(text)) {
             return !readable(*path);
         }
         const fs::path path(text);
@@ -240,7 +240,7 @@ class Session {
                Json::Object().Set(
                    "changes",
                    Json::Array().Push(Json::Object()
-                                          .Set("uri", Json::String(crux::lsp::path_uri(path)))
+                                          .Set("uri", Json::String(crux::lsp::PathUri(path)))
                                           .Set("type", Json::Number(type)))));
     }
     // Opcode 31: package changes on disk, applied before the session runs (decode only builds
@@ -284,7 +284,7 @@ class Session {
             dirty = true;
             put_lib();
             const auto folder = Json::Object()
-                                    .Set("uri", Json::String(crux::lsp::path_uri(root / "lib")))
+                                    .Set("uri", Json::String(crux::lsp::PathUri(root / "lib")))
                                     .Set("name", Json::String("lib"));
             notify("workspace/didChangeWorkspaceFolders",
                    Json::Object().Set("event", Json::Object()
@@ -301,9 +301,9 @@ class Session {
   public:
     Session() {
         const auto& root = workspace_root();
-        uris = {crux::lsp::path_uri(root / "src" / "main.agni"),
-                crux::lsp::path_uri(root / "src" / "util.agni"),
-                crux::lsp::path_uri(root / "src" / "extra.agni")}; // never on disk
+        uris = {crux::lsp::PathUri(root / "src" / "main.agni"),
+                crux::lsp::PathUri(root / "src" / "util.agni"),
+                crux::lsp::PathUri(root / "src" / "extra.agni")}; // never on disk
         const auto capabilities =
             Json::Object()
                 .Set("textDocument",
@@ -320,7 +320,7 @@ class Session {
         request("initialize",
                 Json::Object()
                     .Set("processId", Json{})
-                    .Set("rootUri", Json::String(crux::lsp::path_uri(root)))
+                    .Set("rootUri", Json::String(crux::lsp::PathUri(root)))
                     .Set("capabilities", capabilities)
                     .Set("initializationOptions",
                          Json::Object().Set("agni",
@@ -331,7 +331,7 @@ class Session {
     bool raw(const uint8_t* data, size_t size) {
         std::string rest(reinterpret_cast<const char*>(data), size);
         std::vector<crux::lsp::Frame> frames;
-        (void)crux::lsp::take_frames(rest, frames);
+        (void)crux::lsp::TakeFrames(rest, frames);
         for (const auto& frame : frames) {
             if (names_outside(frame.body)) {
                 return false;
@@ -525,7 +525,7 @@ class Session {
                 // Remove or re-add the package root (an outside folder is never touched).
                 const auto folder =
                     Json::Object()
-                        .Set("uri", Json::String(crux::lsp::path_uri(workspace_root())))
+                        .Set("uri", Json::String(crux::lsp::PathUri(workspace_root())))
                         .Set("name", Json::String("demo"));
                 const bool remove = in.small(2) != 0;
                 notify(
@@ -547,7 +547,7 @@ class Session {
         request("shutdown", Json{});
         notify("exit", Json::Object());
         std::vector<crux::lsp::Frame> frames;
-        const auto fatal = crux::lsp::take_frames(stream, frames);
+        const auto fatal = crux::lsp::TakeFrames(stream, frames);
         if (!fatal.empty()) {
             frames.push_back({{}, false, fatal});
         }
@@ -574,7 +574,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         crux::lsp::transport_hooks.output = ignore;
         crux::lsp::transport_hooks.log = ignore;
         crux::lsp::transport_hooks.internal_error = internal_error;
-        crux::set_error_limit(crux::lsp::max_document_errors);
+        crux::set_error_limit(crux::lsp::kMaxDocumentErrors);
         return true;
     }();
     (void)ready;
@@ -590,8 +590,8 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         session.decode(in);
     }
     crux::lsp::Inbox inbox;
-    inbox.push(session.finish());
-    (void)crux::lsp::Server(inbox).run();
+    inbox.Push(session.finish());
+    (void)crux::lsp::Server(inbox).Run();
     return 0;
 }
 

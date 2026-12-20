@@ -17,22 +17,22 @@ class IntervalIndex {
   IntervalIndex() = default;
   explicit IntervalIndex(std::vector<Entry> entries);
   // Ids of every interval with start <= offset <= end, ascending.
-  std::vector<size_t> containing(size_t offset) const;
-  size_t size() const { return sorted.size(); }
+  std::vector<size_t> Containing(size_t offset) const;
+  size_t size() const { return sorted_.size(); }
 
  private:
-  void collect(size_t node, size_t low, size_t high, size_t limit,
+  void Collect(size_t node, size_t low, size_t high, size_t limit,
                size_t offset, std::vector<size_t>& out) const;
-  std::vector<Entry> sorted;  // by start, then id
+  std::vector<Entry> sorted_;  // by start, then id
   std::vector<size_t>
-      max_end;  // segment tree (1-based) of the largest end per sorted range
-  size_t leaves = 0;
+      max_end_;  // segment tree (1-based) of the largest end per sorted range
+  size_t leaves_ = 0;
 };
 // The hit to report when several intervals contain an offset: the lowest
 // `rank(id)` (e.g. LSP severity, error 1 over warning 2), ties to the lowest
 // id. `ids` must be non-empty.
 template <class Rank>
-size_t lowest_rank(const std::vector<size_t>& ids, Rank rank) {
+size_t LowestRank(const std::vector<size_t>& ids, Rank rank) {
   size_t best = ids.front();
   for (const size_t id : ids) {
     const auto value = rank(id), best_value = rank(best);

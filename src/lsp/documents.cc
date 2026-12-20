@@ -42,12 +42,12 @@ struct StallSpec {
   long millis = 0;
   long poll = 0;  // 0: at the start
 };
-std::optional<StallSpec> stall_spec(const fs::path& path, bool probing) {
-  static const std::string analysis =
+std::optional<StallSpec> StallSpec(const fs::path& path, bool probing) {
+  static const std::string kAnalysis =
       EnvironmentValue("AGNI_INTERNAL_ANALYSIS_STALL").value_or(std::string());
-  static const std::string probe =
+  static const std::string kProbe =
       EnvironmentValue("AGNI_INTERNAL_PROBE_STALL").value_or(std::string());
-  const std::string& spec = probing ? probe : analysis;
+  const std::string& spec = probing ? kProbe : kAnalysis;
   const auto first = spec.find(':');
   const auto last = spec.rfind(':');
   if (last == std::string::npos ||
@@ -64,7 +64,7 @@ std::optional<StallSpec> stall_spec(const fs::path& path, bool probing) {
   return found;
 }
 std::atomic<int64_t> holds_begun{0};
-void hold_for(long millis) {
+void HoldFor(long millis) {
   const auto deadline =
       std::chrono::steady_clock::now() + std::chrono::milliseconds(millis);
   while (std::chrono::steady_clock::now() < deadline) {
@@ -74,17 +74,17 @@ void hold_for(long millis) {
 }
 // The plan of `graph` with `owner` as the entry package whose entry is `entry`.
 }  // namespace
-void stall_for_tests(const fs::path& path, bool probing) {
-  if (const auto spec = stall_spec(path, probing); spec && spec->poll == 0) {
-    hold_for(spec->millis);
+void StallForTests(const fs::path& path, bool probing) {
+  if (const auto spec = StallSpec(path, probing); spec && spec->poll == 0) {
+    HoldFor(spec->millis);
   }
 }
 namespace {
 // The hold inside a recheck: installs the poll observer that holds once (see
 // above).
-std::function<void()> recheck_hold(const fs::path& path, bool probing) {
+std::function<void()> RecheckHold(const fs::path& path, bool probing) {
   static std::atomic<bool> used{false}, probe_used{false};
-  const auto spec = stall_spec(path, probing);
+  const auto spec = StallSpec(path, probing);
   if (!spec || spec->poll == 0 ||
       (probing ? probe_used : used).exchange(true)) {
     return nullptr;
@@ -92,14 +92,14 @@ std::function<void()> recheck_hold(const fs::path& path, bool probing) {
   return [millis = spec->millis, at = spec->poll, seen = 0L]() mutable {
     if (++seen == at) {
       holds_begun.fetch_add(1, std::memory_order_relaxed);
-      hold_for(millis);
+      HoldFor(millis);
     }
   };
 }
 }  // namespace
-int64_t analysis_holds() { return holds_begun.load(std::memory_order_relaxed); }
+int64_t AnalysisHolds() { return holds_begun.load(std::memory_order_relaxed); }
 namespace {
-std::vector<std::string> overlay_keys(const Overlays& overlays) {
+std::vector<std::string> OverlayKeys(const Overlays& overlays) {
   std::vector<std::string> keys;
   keys.reserve(overlays.texts.size());
   for (const auto& [key, text] : overlays.texts) {
@@ -108,29 +108,29 @@ std::vector<std::string> overlay_keys(const Overlays& overlays) {
   }
   return keys;
 }
-std::string path_bytes(const fs::path& path) {
+std::string PathBytes(const fs::path& path) {
   const auto text = path.generic_u8string();
   return {text.begin(), text.end()};
 }
 // What the loader reads from a project context besides the files (D241): the
 // module root and every plan field. Length-prefixed, so no two contexts
 // serialize alike.
-std::string project_identity(const ProjectContext& context) {
+std::string ProjectIdentity(const ProjectContext& context) {
   std::string out;
   const auto add = [&](const std::string& field) {
     out += std::to_string(field.size());
     out += ':';
     out += field;
   };
-  add(path_bytes(context.root));
+  add(PathBytes(context.root));
   if (const auto* plan = context.plan.get()) {
     add(plan->entry_package);
     add(plan->identity);
     for (const auto& [id, package] : plan->packages) {
       add(id);
-      add(path_bytes(package.root));
-      add(path_bytes(package.source_root));
-      add(path_bytes(package.entry));
+      add(PathBytes(package.root));
+      add(PathBytes(package.source_root));
+      add(PathBytes(package.entry));
       add(package.name);
       add(package.version);
       add(package.label);
@@ -143,13 +143,13 @@ std::string project_identity(const ProjectContext& context) {
   }
   return out;
 }
-enum class Recheck { Refused, Rerun, Complete, Stopped };
+enum class Recheck { kRefused, kRerun, kComplete, kStopped };
 // The root recheck (D241): when the rules allow, `base`'s program takes the new
 // root `module` in place of its units[0] and checks only that unit. Refused:
 // nothing changed, the full analysis runs on (reason in result.fallback).
 // Rerun: the program changed but the result may differ from a full analysis's,
 // which must run from scratch (reason in `rerun`).
-Recheck recheck(Analysis& result, Analysis& base, Module& module,
+Recheck Recheck(Analysis& result, Analysis& base, Module& module,
                 const ProjectContext& context, const BuildConfig& build,
                 const SourceProvider& overlays, bool syntax_failed,
                 bool trust_disk, std::string& rerun) {
@@ -157,7 +157,7 @@ Recheck recheck(Analysis& result, Analysis& base, Module& module,
   auto& source = *result.source;
   const auto refuse = [&](std::string reason) {
     result.fallback = std::move(reason);
-    return Recheck::Refused;
+    return Recheck::kRefused;
   };
   if (!base.reusable || !base.program || base.program->units.empty()) {
     return refuse("not reusable");
@@ -198,14 +198,14 @@ Recheck recheck(Analysis& result, Analysis& base, Module& module,
     ~Hold() {
       if (!taken) {
         try {
-          restore();
+          Restore();
         } catch (...) {
           base.reusable =
               false;  // allocation failed mid-restore: the base list is partial
         }
       }
     }
-    void restore() {
+    void Restore() {
       base.program->units[0]->source = base.source.get();
       base.program->resolutions = &base.index;
       if (moved) {
@@ -228,7 +228,7 @@ Recheck recheck(Analysis& result, Analysis& base, Module& module,
   base.reusable = false;
   const auto again = [&](std::string reason) {
     rerun = std::move(reason);
-    return Recheck::Rerun;
+    return Recheck::kRerun;
   };
   bool stopped = false, needs_full = false;
   try {
@@ -260,7 +260,7 @@ Recheck recheck(Analysis& result, Analysis& base, Module& module,
       }
     }
     std::optional<PollObserver> hold_observer;  // test hold inside the recheck
-    if (auto observer = recheck_hold(source.path, result.index.probing)) {
+    if (auto observer = RecheckHold(source.path, result.index.probing)) {
       hold_observer.emplace(std::move(observer));
     }
     try {
@@ -312,9 +312,9 @@ Recheck recheck(Analysis& result, Analysis& base, Module& module,
   result.origins = std::move(base.origins);
   result.incremental = true;
   result.units_checked = 1;
-  return stopped ? Recheck::Stopped : Recheck::Complete;
+  return stopped ? Recheck::kStopped : Recheck::kComplete;
 }
-std::shared_ptr<Analysis> analyze_once(
+std::shared_ptr<Analysis> AnalyzeOnce(
     const fs::path& path, const std::string& text, int64_t version,
     const SourceProvider& overlays, const TargetDescription& target,
     bool probing, Analysis* base, std::optional<size_t> focus, bool trust_disk,
@@ -357,7 +357,7 @@ std::shared_ptr<Analysis> analyze_once(
     auto context = ResolveProjectContext(path);
     result->context_note = std::move(context.note);
     result->outside_roots = context.outside_roots;
-    result->project = project_identity(context);
+    result->project = ProjectIdentity(context);
     result->navigation = std::move(context.navigation);
     if (context.plan) {
       result->spellings = BuildPackageSpellings(*context.plan);
@@ -369,20 +369,20 @@ std::shared_ptr<Analysis> analyze_once(
     // full probe checks every body (it is the reference a recheck must match).
     // Tests turn the body scope off to compare a scoped recheck with an
     // unscoped one.
-    static const bool all_bodies =
+    static const bool kAllBodies =
         EnvironmentValue("AGNI_INTERNAL_PROBE_ALL_BODIES").value_or("") == "1";
-    if (base && probing && !all_bodies) {
+    if (base && probing && !kAllBodies) {
       result->index.probe_focus = focus;
     }
     const auto outcome =
-        base ? recheck(*result, *base, module, context, build, overlays,
+        base ? Recheck(*result, *base, module, context, build, overlays,
                        syntax_failed, trust_disk, rerun)
-             : Recheck::Refused;
-    if (outcome == Recheck::Rerun) {
+             : Recheck::kRefused;
+    if (outcome == Recheck::kRerun) {
       return nullptr;
     }
-    if (outcome != Recheck::Refused) {
-      result->complete = outcome == Recheck::Complete;
+    if (outcome != Recheck::kRefused) {
+      result->complete = outcome == Recheck::kComplete;
     } else {
       result->index.probe_focus.reset();
       result->index.probe_bodies_skipped = 0;
@@ -392,7 +392,7 @@ std::shared_ptr<Analysis> analyze_once(
       auto& program = *result->program;
       result->depends_on_everything = false;
       for (const auto& unit : program.units) {
-        result->inputs.insert(path_key(unit->source->path));
+        result->inputs.insert(PathKey(unit->source->path));
       }
       result->units_checked = program.units.size();
       result->origins =
@@ -459,7 +459,7 @@ std::shared_ptr<Analysis> analyze_once(
   return result;
 }
 }  // namespace
-std::shared_ptr<Analysis> analyze(const fs::path& path, const std::string& text,
+std::shared_ptr<Analysis> Analyze(const fs::path& path, const std::string& text,
                                   int64_t version,
                                   const SourceProvider& overlays,
                                   const TargetDescription& target, bool probing,
@@ -467,12 +467,12 @@ std::shared_ptr<Analysis> analyze(const fs::path& path, const std::string& text,
                                   std::optional<size_t> focus, bool trust_disk,
                                   bool test_build) {
   PollCancellation();  // superseded before it started
-  stall_for_tests(path, probing);
+  StallForTests(path, probing);
   std::string rerun;
-  auto result = analyze_once(path, text, version, overlays, target, probing,
+  auto result = AnalyzeOnce(path, text, version, overlays, target, probing,
                              base.get(), focus, trust_disk, test_build, rerun);
   if (!result) {
-    result = analyze_once(path, text, version, overlays, target, probing,
+    result = AnalyzeOnce(path, text, version, overlays, target, probing,
                           nullptr, focus, false, test_build, rerun);
     result->fallback = rerun;
   }
@@ -485,16 +485,16 @@ Document* Server::find(const Json* params) {
   if (!uri) {
     return nullptr;
   }
-  auto path = uri_path(*uri);
+  auto path = UriPath(*uri);
   if (!path) {
     return nullptr;
   }
-  auto found = documents.find(path_key(*path));
-  return found == documents.end() ? nullptr : &found->second;
+  auto found = documents_.find(PathKey(*path));
+  return found == documents_.end() ? nullptr : &found->second;
 }
-size_t Server::open_bytes() const {
+size_t Server::OpenBytes() const {
   size_t total = 0;
-  for (const auto& [key, document] : documents) {
+  for (const auto& [key, document] : documents_) {
     (void)key;
     total += document.text.size();
   }
@@ -504,51 +504,51 @@ size_t Server::open_bytes() const {
 // superseded and stops at its next declaration boundary (D212). An own change
 // also preempts a background job of another document, as a request does
 // (make_room): that document stays stale and runs again after this one.
-void Server::invalidate(Document& document, bool own_change) {
-  workspace_changed();
+void Server::Invalidate(Document& document, bool own_change) {
+  WorkspaceChanged();
   document.stale = true;
-  document.generation = ++generations;
+  document.generation = ++generations_;
   const auto now = std::chrono::steady_clock::now();
   if (own_change) {
     document.urgent = true;
     document.ready_at = now;
   } else if (!document.urgent) {
-    document.ready_at = now + dependent_debounce;
+    document.ready_at = now + kDependentDebounce;
   }
   if (own_change) {
-    active_key = document.key;
-    document.active_tick = ++activity;
+    active_key_ = document.key;
+    document.active_tick = ++activity_;
   }
-  if (in_flight && in_flight->prewarm) {
-    in_flight->cancel->store(
+  if (in_flight_ && in_flight_->prewarm) {
+    in_flight_->cancel->store(
         true);  // D341: any invalidation outranks a prewarm
     return;
   }
-  if (!in_flight || in_flight->probing) {
+  if (!in_flight_ || in_flight_->probing) {
     return;
   }
-  if (in_flight->key == document.key) {
-    in_flight->cancel->store(true);
-  } else if (own_change && in_flight->background) {
-    if (auto found = documents.find(in_flight->key); found != documents.end()) {
+  if (in_flight_->key == document.key) {
+    in_flight_->cancel->store(true);
+  } else if (own_change && in_flight_->background) {
+    if (auto found = documents_.find(in_flight_->key); found != documents_.end()) {
       found->second.stale = true;
     }
-    in_flight->cancel->store(true);
+    in_flight_->cancel->store(true);
   }
 }
-void Server::mark_dependents_stale(const std::string& key, bool disk) {
+void Server::MarkDependentsStale(const std::string& key, bool disk) {
   if (disk) {
-    disk_event_ticket = tickets;
-    workspace_changed();  // the file may be indexed without any document
+    disk_event_ticket_ = tickets_;
+    WorkspaceChanged();  // the file may be indexed without any document
                           // reading it
   }
-  for (auto& [other, document] : documents) {
+  for (auto& [other, document] : documents_) {
     if (other == key) {
       continue;
     }
     if (!document.analysis || document.analysis->depends_on_everything ||
         document.analysis->inputs.contains(key)) {
-      invalidate(document, false);
+      Invalidate(document, false);
       if (disk) {
         // D241: a same-size write within the stamp's tick (or during the read)
         // is invisible to the base's stamps; the event is not.
@@ -558,53 +558,53 @@ void Server::mark_dependents_stale(const std::string& key, bool disk) {
     }
   }
 }
-void Server::forget_bases() {
-  disk_event_ticket = tickets;
-  workspace_changed();
-  for (auto& [key, document] : documents) {
+void Server::ForgetBases() {
+  disk_event_ticket_ = tickets_;
+  WorkspaceChanged();
+  for (auto& [key, document] : documents_) {
     (void)key;
     document.base.reset();
     document.probe_base.reset();
   }
 }
-void Server::mark_all_stale() {
-  workspace_changed();
-  for (auto& [key, document] : documents) {
+void Server::MarkAllStale() {
+  WorkspaceChanged();
+  for (auto& [key, document] : documents_) {
     (void)key;
-    invalidate(document, false);
+    Invalidate(document, false);
   }
 }
-void Server::refuse(Document& document, const std::string& reason) {
+void Server::Refuse(Document& document, const std::string& reason) {
   document.refused = reason;
   document.text.clear();
-  document.text_changed();
+  document.TextChanged();
   document.analysis.reset();
   document.base.reset();
   document.probe_base.reset();
   document.symbols.reset();
-  invalidate(document, true);
-  show_message(1, document.uri + ": " + reason);
+  Invalidate(document, true);
+  ShowMessage(1, document.uri + ": " + reason);
 }
 // A refused document still shadows its disk file: importers see an empty module
 // and the resulting diagnostic is rewritten to name the refusal; open files are
 // never read from disk.
-void Server::collect_overlays(Overlays& result) const {
-  static const auto withheld = std::make_shared<const std::string>();
-  for (const auto& [key, document] : documents) {
+void Server::CollectOverlays(Overlays& result) const {
+  static const auto kWithheld = std::make_shared<const std::string>();
+  for (const auto& [key, document] : documents_) {
     result.texts.emplace(
-        key, document.refused.empty() ? document.shared_text() : withheld);
+        key, document.refused.empty() ? document.SharedText() : kWithheld);
   }
 }
-const std::string* Server::refusal(const std::string& file) const {
-  auto found = documents.find(path_key(file));
-  return found == documents.end() || found->second.refused.empty()
+const std::string* Server::Refusal(const std::string& file) const {
+  auto found = documents_.find(PathKey(file));
+  return found == documents_.end() || found->second.refused.empty()
              ? nullptr
              : &found->second.refused;
 }
-std::optional<Json> Server::project_request(Document& document,
+std::optional<Json> Server::ProjectRequest(Document& document,
                                             const Json& params,
                                             NavigationKind kind) {
-  auto* analysis = current(document);
+  auto* analysis = Current(document);
   if (!analysis || !analysis->navigation) {
     return std::nullopt;
   }
@@ -615,26 +615,26 @@ std::optional<Json> Server::project_request(Document& document,
       document.path,
       document.key,
       document.text,
-      utf8,
-      document_changes,
+      utf8_,
+      document_changes_,
       [&](const std::string& key) -> std::optional<OpenSnapshot> {
-        auto open = documents.find(key);
-        if (open == documents.end()) {
+        auto open = documents_.find(key);
+        if (open == documents_.end()) {
           return std::nullopt;
         }
         const auto& doc = open->second;
         return OpenSnapshot{doc.uri, doc.text, doc.version};
       },
-      [&](const std::string& key) { return editable(key); },
+      [&](const std::string& key) { return Editable(key); },
       [&](std::string reason) {
-        failure.emplace(RequestFailed, std::move(reason));
+        failure_.emplace(kRequestFailed, std::move(reason));
       }};
   return navigation.request(navigation.index, query);
 }
 // The document's analysis for its current version, waiting for the worker when
 // needed (D212): a request never answers from another version's positions. Null
 // for a refused document, or when the analysis failed.
-Analysis* Server::current(Document& document) {
+Analysis* Server::Current(Document& document) {
   if (!document.refused.empty()) {
     return nullptr;
   }
@@ -644,14 +644,14 @@ Analysis* Server::current(Document& document) {
            document.analysis->generation != document.generation;
   };
   if (needed()) {
-    if (!running_for(document)) {
-      make_room(document);
+    if (!RunningFor(document)) {
+      MakeRoom(document);
       if (needed()) {
-        submit(document);
+        Submit(document);
       }
     }
-    if (in_flight) {
-      await(in_flight->ticket);
+    if (in_flight_) {
+      Await(in_flight_->ticket);
     }
   }
   if (!document.analysis || document.analysis->version != document.version ||
@@ -662,17 +662,17 @@ Analysis* Server::current(Document& document) {
       document.analysis->spellings);  // D237: spelled by its own plan
   return document.analysis.get();
 }
-AnalysisJob Server::job_for(const Document& document,
+AnalysisJob Server::JobFor(const Document& document,
                             std::shared_ptr<const std::string> text,
                             bool probing) {
   AnalysisJob job;
-  job.ticket = ++tickets;
+  job.ticket = ++tickets_;
   job.path = document.path;
   job.text = std::move(text);
   job.version = document.version;
-  collect_overlays(*job.overlays);
-  job.target = target;
-  job.test_build = test_build;
+  CollectOverlays(*job.overlays);
+  job.target = target_;
+  job.test_build = test_build_;
   job.probing = probing;
   // D241: only an older version's analysis, which no request reads again.
   if (!probing && document.base && document.base->version < document.version) {
@@ -687,55 +687,55 @@ AnalysisJob Server::job_for(const Document& document,
     // documents open -> its file-system probes and stamps answer as then. Edits
     // never trust: an external write without a watch event is seen by the next
     // edit's analysis.
-    job.trust_disk = job.base->disk_checked > disk_event_ticket &&
-                     job.base->overlay_keys == overlay_keys(*job.overlays);
+    job.trust_disk = job.base->disk_checked > disk_event_ticket_ &&
+                     job.base->overlay_keys == OverlayKeys(*job.overlays);
   }
   return job;
 }
 // Hands the document's current text to the idle worker.
-void Server::submit(Document& document) {
+void Server::Submit(Document& document) {
   const bool background = !document.urgent;
   document.stale = false;
   document.urgent = false;
   if (!document.refused.empty()) {
-    publish_refused(document);
+    PublishRefused(document);
     return;
   }
-  auto job = job_for(document, document.shared_text(), false);
-  in_flight = InFlight{job.ticket, document.key, document.generation,
+  auto job = JobFor(document, document.SharedText(), false);
+  in_flight_ = InFlight{job.ticket, document.key, document.generation,
                        false,      background,   job.cancel};
-  ++stats.analyses_started;
-  worker.submit(std::move(job));
+  ++stats_.analyses_started;
+  worker_.Submit(std::move(job));
 }
-bool Server::running_for(const Document& document) const {
-  return in_flight && !in_flight->probing && in_flight->key == document.key &&
-         in_flight->generation == document.generation;
+bool Server::RunningFor(const Document& document) const {
+  return in_flight_ && !in_flight_->probing && in_flight_->key == document.key &&
+         in_flight_->generation == document.generation;
 }
 // Takes the worker's finished job, if any. A document analysis whose document
 // did not change meanwhile is installed and published; superseded and cancelled
 // ones are dropped (their documents are stale and run again).
-std::optional<AnalysisDone> Server::collect() {
-  auto done = worker.take();
+std::optional<AnalysisDone> Server::Collect() {
+  auto done = worker_.Take();
   if (!done) {
     return done;
   }
-  const auto flight = std::exchange(in_flight, std::nullopt);
+  const auto flight = std::exchange(in_flight_, std::nullopt);
   if (flight && flight->workspace) {
     if (done->cancelled) {
-      ++stats.cancelled_workspace_builds;
+      ++stats_.cancelled_workspace_builds;
     } else if (done->workspace) {
-      ++stats.workspace_builds;
-      workspace_backoff = std::chrono::milliseconds{0};
-      stats.workspace_programs =
+      ++stats_.workspace_builds;
+      workspace_backoff_ = std::chrono::milliseconds{0};
+      stats_.workspace_programs =
           static_cast<int64_t>(done->workspace->programs);
-      stats.workspace_files =
+      stats_.workspace_files =
           static_cast<int64_t>(done->workspace->files.size());
-      if (flight->generation == workspace_generation) {
-        workspace = done->workspace;
+      if (flight->generation == workspace_generation_) {
+        workspace_ = done->workspace;
       }
     } else {
-      log("workspace index failed: " + done->error);
-      workspace_failed = flight->generation;
+      Log("workspace index failed: " + done->error);
+      workspace_failed_ = flight->generation;
     }
     return done;
   }
@@ -743,44 +743,44 @@ std::optional<AnalysisDone> Server::collect() {
     // D341: kept as the probe base only for a document that has none yet (a
     // request's probe may have installed one meanwhile) and that no disk event
     // since may have changed.
-    auto found = documents.find(flight->key);
+    auto found = documents_.find(flight->key);
     const auto& analysis = done->analysis;
     if (done->cancelled) {
-      ++stats.prewarms_cancelled;
-      if (found != documents.end()) {
+      ++stats_.prewarms_cancelled;
+      if (found != documents_.end()) {
         found->second.prewarmed_version = -1;  // try again when idle
       }
-    } else if (analysis && found != documents.end() &&
+    } else if (analysis && found != documents_.end() &&
                !found->second.probe_base && analysis->reusable &&
-               done->ticket > disk_event_ticket) {
+               done->ticket > disk_event_ticket_) {
       // D272: its disk view is as of its submission, like a request's probe.
       analysis->disk_checked = done->ticket;
-      analysis->overlay_keys = std::move(prewarm_keys);
+      analysis->overlay_keys = std::move(prewarm_keys_);
       found->second.probe_base = analysis;
-      prewarmed = analysis;
-      prewarm_backoff = std::chrono::milliseconds{0};
-      ++stats.prewarms_kept;
+      prewarmed_ = analysis;
+      prewarm_backoff_ = std::chrono::milliseconds{0};
+      ++stats_.prewarms_kept;
     }
     return done;
   }
   if (done->cancelled) {
-    ++stats.cancelled_analyses;
+    ++stats_.cancelled_analyses;
     return done;
   }
   if (!done->error.empty()) {
-    log("analysis failed: " + done->error);
+    Log("analysis failed: " + done->error);
   }
   if (!flight || flight->probing) {
     return done;
   }
-  auto found = documents.find(flight->key);
+  auto found = documents_.find(flight->key);
   // The next edit's base (D241), even from a superseded job; an analysis that
   // cannot serve (no program: the text did not parse) keeps the earlier base.
   // No job runs now, so reading `reusable` here races with nothing. A job
   // submitted before the latest disk event may have read a file the event
   // reports as changed: never a base.
-  if (found != documents.end() && done->analysis &&
-      done->ticket > disk_event_ticket) {
+  if (found != documents_.end() && done->analysis &&
+      done->ticket > disk_event_ticket_) {
     auto& base = found->second.base;
     if (!base || !base->reusable ||
         (done->analysis->reusable &&
@@ -788,24 +788,24 @@ std::optional<AnalysisDone> Server::collect() {
       base = done->analysis;
     }
   }
-  if (found == documents.end() ||
+  if (found == documents_.end() ||
       found->second.generation != flight->generation) {
-    ++stats.superseded_analyses;
+    ++stats_.superseded_analyses;
     return done;
   }
-  ++stats.finished_analyses;
+  ++stats_.finished_analyses;
   if (const auto& analysis = done->analysis) {
     analysis->generation = flight->generation;
-    stats.interned_type_name_bytes =
+    stats_.interned_type_name_bytes =
         static_cast<int64_t>(analysis->interned_type_name_bytes);
     if (analysis->incremental) {
-      ++stats.incremental_analyses;
-      stats.units_rechecked += static_cast<int64_t>(analysis->units_checked);
+      ++stats_.incremental_analyses;
+      stats_.units_rechecked += static_cast<int64_t>(analysis->units_checked);
     } else {
-      ++stats.full_analyses;
+      ++stats_.full_analyses;
     }
     if (!analysis->fallback.empty()) {
-      ++stats.fallbacks[analysis->fallback];
+      ++stats_.fallbacks[analysis->fallback];
     }
   }
   auto& document = found->second;
@@ -815,105 +815,105 @@ std::optional<AnalysisDone> Server::collect() {
   }
   document.analysis = done->analysis;
   // Results for a version with queued edits are superseded; never publish them.
-  pull(false);
-  if (!change_pending(document.uri)) {
-    publish(document);
+  Pull(false);
+  if (!ChangePending(document.uri)) {
+    Publish(document);
   }
   return done;
 }
 // Waits for job `ticket`, still taking in frames (cancellations act at once;
 // other messages queue). A cancelled served request stops waiting (its probe
 // job stops too).
-std::shared_ptr<Analysis> Server::await(uint64_t ticket) {
+std::shared_ptr<Analysis> Server::Await(uint64_t ticket) {
   for (;;) {
-    if (auto done = collect()) {
+    if (auto done = Collect()) {
       if (done->ticket == ticket) {
         return done->analysis;
       }
       continue;
     }
-    if (serving && cancelled.contains(serving->Dump())) {
-      if (in_flight && in_flight->probing) {
-        in_flight->cancel->store(true);
+    if (serving_ && cancelled_.contains(serving_->Dump())) {
+      if (in_flight_ && in_flight_->probing) {
+        in_flight_->cancel->store(true);
       }
       throw Interrupted{};
     }
-    pull(true);
+    Pull(true);
   }
 }
 // Frees the worker for a request on `document`: its own current analysis is
 // awaited; any other job (a background dependent, an outdated version) is
 // cancelled, its document left stale.
-void Server::make_room(const Document& document) {
-  if (!in_flight) {
+void Server::MakeRoom(const Document& document) {
+  if (!in_flight_) {
     return;
   }
-  if (in_flight->prewarm) {
-    if (in_flight->key != document.key) {
+  if (in_flight_->prewarm) {
+    if (in_flight_->key != document.key) {
       // D342: back the next prewarm off so a stream of requests does not
       // restart it.
-      prewarm_backoff =
-          std::min(max_prewarm_backoff,
-                   std::max(min_prewarm_backoff, prewarm_backoff * 2));
-      prewarm_after = std::chrono::steady_clock::now() + prewarm_backoff;
-      in_flight->cancel->store(true);
+      prewarm_backoff_ =
+          std::min(kMaxPrewarmBackoff,
+                   std::max(kMinPrewarmBackoff, prewarm_backoff_ * 2));
+      prewarm_after_ = std::chrono::steady_clock::now() + prewarm_backoff_;
+      in_flight_->cancel->store(true);
     }
     // Its own document's prewarm runs on: it becomes this request's probe base.
-  } else if (!running_for(document)) {
-    if (in_flight->workspace && in_flight->background) {
-      workspace_backoff =
-          std::min(max_prewarm_backoff,
-                   std::max(min_prewarm_backoff, workspace_backoff * 2));
-      workspace_ready_at = std::chrono::steady_clock::now() + workspace_backoff;
+  } else if (!RunningFor(document)) {
+    if (in_flight_->workspace && in_flight_->background) {
+      workspace_backoff_ =
+          std::min(kMaxPrewarmBackoff,
+                   std::max(kMinPrewarmBackoff, workspace_backoff_ * 2));
+      workspace_ready_at_ = std::chrono::steady_clock::now() + workspace_backoff_;
     }
-    if (!in_flight->probing) {
-      if (auto found = documents.find(in_flight->key);
-          found != documents.end()) {
+    if (!in_flight_->probing) {
+      if (auto found = documents_.find(in_flight_->key);
+          found != documents_.end()) {
         found->second.stale = true;
       }
     }
-    in_flight->cancel->store(true);
+    in_flight_->cancel->store(true);
   }
-  await(in_flight->ticket);
+  Await(in_flight_->ticket);
 }
-std::shared_ptr<Analysis> Server::probe(const Document& document,
+std::shared_ptr<Analysis> Server::Probe(const Document& document,
                                         std::string text, size_t focus) {
-  make_room(document);
-  auto job = job_for(
+  MakeRoom(document);
+  auto job = JobFor(
       document, std::make_shared<const std::string>(std::move(text)), true);
   job.focus = focus;
   const auto ticket = job.ticket;
   const bool trusted = job.trust_disk;
   const uint64_t base_checked = job.base ? job.base->disk_checked : 0;
-  auto keys = overlay_keys(*job.overlays);
-  in_flight = InFlight{ticket, document.key, document.generation,
+  auto keys = OverlayKeys(*job.overlays);
+  in_flight_ = InFlight{ticket, document.key, document.generation,
                        true,   false,        job.cancel};
-  ++stats.probe_analyses;
-  worker.submit(std::move(job));
-  auto result = await(ticket);
+  ++stats_.probe_analyses;
+  worker_.Submit(std::move(job));
+  auto result = Await(ticket);
   if (result) {
     // D272: a trusted recheck keeps its base's disk view; anything else read
     // the disk now.
     result->disk_checked =
         trusted && result->incremental ? base_checked : ticket;
     result->overlay_keys = std::move(keys);
-    stats.probe_disk_trusted += trusted && result->incremental ? 1 : 0;
+    stats_.probe_disk_trusted += trusted && result->incremental ? 1 : 0;
   }
   if (result && result->incremental) {
-    ++stats.probe_rechecks;
+    ++stats_.probe_rechecks;
     if (result->index.probe_bodies_skipped > 0) {
-      ++stats.probe_body_rechecks;
+      ++stats_.probe_body_rechecks;
     }
   }
   if (result && !result->fallback.empty()) {
-    ++stats.probe_fallbacks[result->fallback];
+    ++stats_.probe_fallbacks[result->fallback];
   }
   // The next probe's base (D256); a base this probe consumed or broke is
   // dropped. A job submitted before the latest disk event may have read a
   // changed file: never a base.
-  if (auto found = documents.find(document.key); found != documents.end()) {
+  if (auto found = documents_.find(document.key); found != documents_.end()) {
     auto& slot = found->second.probe_base;
-    if (result && result->reusable && ticket > disk_event_ticket) {
+    if (result && result->reusable && ticket > disk_event_ticket_) {
       slot = result;
     } else if (slot && !slot->reusable) {
       slot.reset();
@@ -925,13 +925,13 @@ std::shared_ptr<Analysis> Server::probe(const Document& document,
 // analyzed and has no probe base; false when there is nothing to prewarm. The
 // base a prewarm left on another document goes (one prewarmed program at a
 // time); probe bases its own completions made stay.
-bool Server::submit_prewarm(
+bool Server::SubmitPrewarm(
     std::chrono::steady_clock::time_point now,
     std::optional<std::chrono::steady_clock::time_point>& deadline,
     bool& backed_off) {
   backed_off = false;
-  auto found = prewarm ? documents.find(active_key) : documents.end();
-  if (found == documents.end()) {
+  auto found = prewarm_ ? documents_.find(active_key_) : documents_.end();
+  if (found == documents_.end()) {
     return false;
   }
   auto& document = found->second;
@@ -940,17 +940,17 @@ bool Server::submit_prewarm(
       document.analysis->version != document.version) {
     return false;
   }
-  if (now < prewarm_after) {  // D342: backed off after a request cancelled the
+  if (now < prewarm_after_) {  // D342: backed off after a request cancelled the
                               // last one
-    if (!deadline || prewarm_after < *deadline) {
-      deadline = prewarm_after;
+    if (!deadline || prewarm_after_ < *deadline) {
+      deadline = prewarm_after_;
     }
     backed_off = true;
     return false;
   }
   document.prewarmed_version = document.version;
-  if (const auto earlier = prewarmed.lock()) {
-    for (auto& [key, other] : documents) {
+  if (const auto earlier = prewarmed_.lock()) {
+    for (auto& [key, other] : documents_) {
       if (key != document.key && other.probe_base == earlier) {
         other.probe_base.reset();
         // Closing the new active document can reactivate this version
@@ -959,23 +959,23 @@ bool Server::submit_prewarm(
       }
     }
   }
-  auto job = job_for(document, document.shared_text(), true);
-  prewarm_keys = overlay_keys(*job.overlays);
-  in_flight = InFlight{job.ticket, document.key, document.generation,
+  auto job = JobFor(document, document.SharedText(), true);
+  prewarm_keys_ = OverlayKeys(*job.overlays);
+  in_flight_ = InFlight{job.ticket, document.key, document.generation,
                        true,       true,         job.cancel};
-  in_flight->prewarm = true;
-  ++stats.prewarms;
-  worker.submit(std::move(job));
+  in_flight_->prewarm = true;
+  ++stats_.prewarms;
+  worker_.Submit(std::move(job));
   return true;
 }
 // The next document to analyze in the background: own edits first, then
 // dependents whose debounce passed. `deadline` = when the earliest waiting
 // dependent becomes ready.
-Document* Server::next_stale(
+Document* Server::NextStale(
     std::chrono::steady_clock::time_point now,
     std::optional<std::chrono::steady_clock::time_point>& deadline) {
   Document* ready = nullptr;
-  for (auto& [key, document] : documents) {
+  for (auto& [key, document] : documents_) {
     (void)key;
     if (!document.stale) {
       continue;
@@ -991,80 +991,80 @@ Document* Server::next_stale(
   }
   return ready;
 }
-void Server::did_open(const Json& params) {
+void Server::DidOpen(const Json& params) {
   const auto* document = params.Get("textDocument");
   const auto* uri = document ? document->StringAt("uri") : nullptr;
   const auto* text = document ? document->StringAt("text") : nullptr;
   const auto version = document ? document->IntegerAt("version") : std::nullopt;
   if (!uri || !text || !version) {
-    log("didOpen ignored: invalid parameters");
+    Log("didOpen ignored: invalid parameters");
     return;
   }
-  auto path = uri_path(*uri);
+  auto path = UriPath(*uri);
   if (!path) {
-    show_message(2, "Agni analysis supports file: URIs only: " + *uri);
+    ShowMessage(2, "Agni analysis supports file: URIs only: " + *uri);
     return;
   }
-  auto key = path_key(*path);
-  if (!documents.contains(key) && documents.size() >= max_open_documents) {
-    show_message(1, "Agni language server: open-document limit of " +
-                        std::to_string(max_open_documents) + " reached; " +
+  auto key = PathKey(*path);
+  if (!documents_.contains(key) && documents_.size() >= kMaxOpenDocuments) {
+    ShowMessage(1, "Agni language server: open-document limit of " +
+                        std::to_string(kMaxOpenDocuments) + " reached; " +
                         *uri + " is not analyzed");
     return;
   }
-  auto& stored = documents[key];
+  auto& stored = documents_[key];
   stored = Document{};
   stored.uri = *uri;
   stored.key = key;
   stored.path = NormalizeProjectPath(*path);
   stored.version = *version;
-  invalidate(stored, true);
-  if (text->size() > max_document_bytes) {
-    refuse(stored,
+  Invalidate(stored, true);
+  if (text->size() > kMaxDocumentBytes) {
+    Refuse(stored,
            "document exceeds the 4 MiB analysis limit; editor features are "
            "disabled for it");
-  } else if (open_bytes() + text->size() > max_open_bytes) {
-    refuse(stored,
+  } else if (OpenBytes() + text->size() > kMaxOpenBytes) {
+    Refuse(stored,
            "open documents exceed the 64 MiB total limit; editor features are "
            "disabled for this document");
   } else {
     stored.text = *text;
   }
-  mark_dependents_stale(key);
+  MarkDependentsStale(key);
 }
-void Server::did_change(const Json& params) {
+void Server::DidChange(const Json& params) {
   auto* document = find(&params);
   const auto* identifier = params.Get("textDocument");
   const auto version =
       identifier ? identifier->IntegerAt("version") : std::nullopt;
   const auto* changes = params.Get("contentChanges");
   if (!document || !version || !changes || !changes->IsArray()) {
-    log("didChange ignored: unknown document or invalid parameters");
+    Log("didChange ignored: unknown document or invalid parameters");
     return;
   }
   if (*version <= document->version) {
-    log("didChange ignored: version " + std::to_string(*version) +
+    Log("didChange ignored: version " + std::to_string(*version) +
         " is not newer than " + std::to_string(document->version));
     return;
   }
   document->version = *version;
-  invalidate(*document, true);
-  document->text_changed();
-  if (changes->Items().size() > max_content_changes) {
-    refuse(*document,
+  Invalidate(*document, true);
+  document->TextChanged();
+  if (changes->Items().size() > kMaxContentChanges) {
+    Refuse(*document,
            "a change carried more than 1024 edits; reopen the document");
     return;
   }
   for (const auto& change : changes->Items()) {
     const auto* text = change.StringAt("text");
     if (!text) {
-      refuse(*document, "invalid content change; reopen the document");
+      Refuse(*document, "invalid content change; reopen the document");
       return;
     }
     const auto* range = change.Get("range");
     if (!range) {
-      if (text->size() > max_document_bytes) {
-        refuse(*document,
+      if (text->size() > kMaxDocumentBytes) {
+        Refuse(*document,
                "document exceeds the 4 MiB analysis limit; editor "
                "features are disabled for it");
         return;
@@ -1077,77 +1077,77 @@ void Server::did_change(const Json& params) {
       continue;  // incremental edits cannot restore a discarded state
     }
     const LineIndex lines(document->text);
-    auto start = lines.offset(range->Get("start"), utf8);
-    auto end = lines.offset(range->Get("end"), utf8);
+    auto start = lines.Offset(range->Get("start"), utf8_);
+    auto end = lines.Offset(range->Get("end"), utf8_);
     if (!start || !end || *start > *end) {
-      refuse(*document, "invalid content change range; reopen the document");
+      Refuse(*document, "invalid content change range; reopen the document");
       return;
     }
     if (document->text.size() - (*end - *start) + text->size() >
-        max_document_bytes) {
-      refuse(*document,
+        kMaxDocumentBytes) {
+      Refuse(*document,
              "document exceeds the 4 MiB analysis limit; editor features "
              "are disabled for it");
       return;
     }
     document->text.replace(*start, *end - *start, *text);
   }
-  if (document->refused.empty() && open_bytes() > max_open_bytes) {
-    refuse(*document, "open documents exceed the 64 MiB total limit");
+  if (document->refused.empty() && OpenBytes() > kMaxOpenBytes) {
+    Refuse(*document, "open documents exceed the 64 MiB total limit");
   }
-  mark_dependents_stale(document->key);
+  MarkDependentsStale(document->key);
 }
-void Server::did_close(const Json& params) {
+void Server::DidClose(const Json& params) {
   auto* document = find(&params);
   if (!document) {
     return;
   }
   const auto uri = document->uri;
   const auto key = document->key;
-  invalidate(
+  Invalidate(
       *document,
       true);  // a running analysis of it stops; its result finds no document
-  documents.erase(key);
+  documents_.erase(key);
   // D342: the open document active most recently takes over the prewarm.
-  active_key.clear();
+  active_key_.clear();
   uint64_t latest = 0;
-  for (const auto& [other_key, other] : documents) {
+  for (const auto& [other_key, other] : documents_) {
     if (other.active_tick >= latest) {
       latest = other.active_tick;
-      active_key = other_key;
+      active_key_ = other_key;
     }
   }
-  mark_dependents_stale(key);
-  send(notification("textDocument/publishDiagnostics",
+  MarkDependentsStale(key);
+  Send(Notification("textDocument/publishDiagnostics",
                     Json::Object()
                         .Set("uri", Json::String(uri))
                         .Set("diagnostics", Json::Array())));
 }
-void Server::did_change_configuration(const Json& params) {
+void Server::DidChangeConfiguration(const Json& params) {
   // Hint switches the settings name apply at once; the client re-asks when it
   // supports it.
-  if (apply_hint_settings(params.Get("settings")) && hint_refresh) {
-    send(Json::Object()
+  if (ApplyHintSettings(params.Get("settings")) && hint_refresh_) {
+    Send(Json::Object()
              .Set("jsonrpc", Json::String("2.0"))
              .Set("id", Json::String("agni-inlay-hint-refresh-" +
-                                     std::to_string(++hint_refreshes)))
+                                     std::to_string(++hint_refreshes_)))
              .Set("method", Json::String("workspace/inlayHint/refresh")));
   }
   // Settings without a target keep the current one; an empty target selects the
   // host.
-  const auto* name = target_setting(params.Get("settings"));
+  const auto* name = TargetSetting(params.Get("settings"));
   if (!name) {
     return;
   }
   const auto* selected = name->empty() ? &host_target() : find_target(*name);
   if (!selected) {
-    show_message(1, "unknown Agni target profile '" + *name + "'; keeping '" +
-                        target->name + "'");
+    ShowMessage(1, "unknown Agni target profile '" + *name + "'; keeping '" +
+                        target_->name + "'");
     return;
   }
-  if (selected != target) {
-    target = selected;
-    mark_all_stale();
+  if (selected != target_) {
+    target_ = selected;
+    MarkAllStale();
   }
 }
 // Files changed on disk (D239). A `.agni` file restales the documents that read
@@ -1159,20 +1159,20 @@ void Server::did_change_configuration(const Json& params) {
 // The manual chapter (docs/manual/13-diagnostics.md, watched for its D264
 // links) changing only drops the manual lookups and republishes; any
 // non-`.agni` event drops them too (D357).
-void Server::did_change_watched_files(const Json& params) {
+void Server::DidChangeWatchedFiles(const Json& params) {
   const auto* changes = params.Get("changes");
   if (!changes || !changes->IsArray() ||
-      changes->Items().size() > max_watched_changes) {
-    forget_manual_uris();
+      changes->Items().size() > kMaxWatchedChanges) {
+    ForgetManualUris();
     ForgetProjectContexts();
-    forget_bases();
-    mark_all_stale();
+    ForgetBases();
+    MarkAllStale();
     return;
   }
   bool manual = false;
   for (const auto& change : changes->Items()) {
     const auto* uri = change.IsObject() ? change.StringAt("uri") : nullptr;
-    const auto path = uri ? uri_path(*uri) : std::nullopt;
+    const auto path = uri ? UriPath(*uri) : std::nullopt;
     if (!path) {
       continue;
     }
@@ -1197,27 +1197,27 @@ void Server::did_change_watched_files(const Json& params) {
       continue;  // Formatting reads the nearest settings on each request.
     }
     if (same(path->filename(), "agni-lint.toml")) {
-      mark_all_stale();  // The graph and lockfile did not change.
+      MarkAllStale();  // The graph and lockfile did not change.
       continue;
     }
     if (path->extension() != ".agni") {
-      forget_manual_uris();
+      ForgetManualUris();
       ForgetProjectContexts();
-      forget_bases();
-      mark_all_stale();
+      ForgetBases();
+      MarkAllStale();
       return;
     }
-    mark_dependents_stale(path_key(*path), true);
+    MarkDependentsStale(PathKey(*path), true);
   }
   if (manual) {
-    forget_manual_uris();
-    mark_all_stale();  // republish every document with its new links
+    ForgetManualUris();
+    MarkAllStale();  // republish every document with its new links
   }
 }
 // Asks a client that supports it to report changes of sources, manifests and
 // locks.
-void Server::register_watchers() {
-  if (!watch_files) {
+void Server::RegisterWatchers() {
+  if (!watch_files_) {
     return;
   }
   auto watchers = Json::Array();
@@ -1232,7 +1232,7 @@ void Server::register_watchers() {
           .Set("method", Json::String("workspace/didChangeWatchedFiles"))
           .Set("registerOptions",
                Json::Object().Set("watchers", std::move(watchers)));
-  send(Json::Object()
+  Send(Json::Object()
            .Set("jsonrpc", Json::String("2.0"))
            .Set("id", Json::String("agni-register-watchers"))
            .Set("method", Json::String("client/registerCapability"))
@@ -1244,7 +1244,7 @@ void Server::register_watchers() {
 // incremental and a full analysis of the same text compare equal (D244). Shapes
 // are compared by name and spellings: their creator unit may differ when the
 // spellings agree (D242).
-Json Server::dump_analysis(Document& document, const Json& params) {
+Json Server::DumpAnalysis(Document& document, const Json& params) {
   std::shared_ptr<Analysis> analysis;
   const auto* full = params.Get("full");
   if (full && full->AsBoolean()) {
@@ -1252,19 +1252,19 @@ Json Server::dump_analysis(Document& document, const Json& params) {
       return Json{};
     }
     const auto expected_generation = document.generation;
-    make_room(document);
-    auto job = job_for(document, document.shared_text(), false);
+    MakeRoom(document);
+    auto job = JobFor(document, document.SharedText(), false);
     job.base.reset();  // detached: never a recheck, never installed
                        // (InFlight::probing)
     const auto ticket = job.ticket;
-    in_flight = InFlight{ticket, document.key, expected_generation,
+    in_flight_ = InFlight{ticket, document.key, expected_generation,
                          true,   false,        job.cancel};
-    worker.submit(std::move(job));
-    analysis = await(ticket);
+    worker_.Submit(std::move(job));
+    analysis = Await(ticket);
     if (analysis) {
       analysis->generation = expected_generation;
     }
-  } else if (current(document)) {
+  } else if (Current(document)) {
     analysis = document.analysis;
   }
   if (!analysis) {
@@ -1285,7 +1285,7 @@ Json Server::dump_analysis(Document& document, const Json& params) {
   auto state = Json::Object();
   state.Set("version", Json::Number(analysis->version))
       .Set("complete", Json::Boolean(analysis->complete))
-      .Set("diagnostics", diagnostics(*analysis));
+      .Set("diagnostics", Diagnostics(*analysis));
   std::vector<std::string> raw, references, imports;
   for (const auto& diagnostic : analysis->source->diagnostics) {
     raw.push_back(diagnostic.code + ' ' + span(diagnostic.span) + ' ' +

@@ -11,7 +11,7 @@
 
 namespace crux::lsp {
 namespace {
-std::string lowered(std::string text) {
+std::string Lowered(std::string text) {
   for (auto& c : text) {
     c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
   }
@@ -19,12 +19,12 @@ std::string lowered(std::string text) {
 }
 // D248 ranks: 0 exact, 1 prefix, 2 substring, 3 subsequence (ASCII case
 // folded); none: no match.
-std::optional<int> match_rank(const std::string& name,
+std::optional<int> MatchRank(const std::string& name,
                               const std::string& query) {
   if (query.empty()) {
     return 0;
   }
-  const auto folded = lowered(name);
+  const auto folded = Lowered(name);
   if (folded == query) {
     return 0;
   }
@@ -44,24 +44,24 @@ std::optional<int> match_rank(const std::string& name,
 }
 // path_key needs a file-system call: once per distinct path string per request.
 class Keys {
-  std::unordered_map<std::string, std::string> keys;
+  std::unordered_map<std::string, std::string> keys_;
 
  public:
   const std::string& operator()(const std::string& path) {
-    auto found = keys.find(path);
-    if (found == keys.end()) {
-      found = keys.emplace(path, path_key(fs::path(path))).first;
+    auto found = keys_.find(path);
+    if (found == keys_.end()) {
+      found = keys_.emplace(path, PathKey(fs::path(path))).first;
     }
     return found->second;
   }
 };
 // Line indexes per file key for one response.
 class Lines {
-  std::unordered_map<std::string, std::unique_ptr<LineIndex>> lines;
+  std::unordered_map<std::string, std::unique_ptr<LineIndex>> lines_;
 
  public:
   const LineIndex& operator()(const std::string& key, const std::string& text) {
-    auto& slot = lines[key];
+    auto& slot = lines_[key];
     if (!slot) {
       slot = std::make_unique<LineIndex>(text);
     }
@@ -69,107 +69,107 @@ class Lines {
   }
 };
 }  // namespace
-void Server::workspace_changed() {
-  ++workspace_generation;
+void Server::WorkspaceChanged() {
+  ++workspace_generation_;
   // Never earlier than a backoff make_room set (D345): a change only debounces.
-  workspace_ready_at =
-      std::max(workspace_ready_at,
-               std::chrono::steady_clock::now() + workspace_debounce);
-  if (in_flight && in_flight->workspace) {
-    in_flight->cancel->store(true);  // it read something that changed
+  workspace_ready_at_ =
+      std::max(workspace_ready_at_,
+               std::chrono::steady_clock::now() + kWorkspaceDebounce);
+  if (in_flight_ && in_flight_->workspace) {
+    in_flight_->cancel->store(true);  // it read something that changed
   }
 }
 // D246: a build serves only the generation it was submitted at, and only while
 // every open document is at the version it read (a second guard: every version
 // change bumps the generation).
-bool Server::workspace_fresh() const {
-  if (!workspace || workspace->generation != workspace_generation ||
-      workspace->versions.size() != documents.size()) {
+bool Server::WorkspaceFresh() const {
+  if (!workspace_ || workspace_->generation != workspace_generation_ ||
+      workspace_->versions.size() != documents_.size()) {
     return false;
   }
-  for (const auto& [key, document] : documents) {
-    auto found = workspace->versions.find(key);
-    if (found == workspace->versions.end() ||
+  for (const auto& [key, document] : documents_) {
+    auto found = workspace_->versions.find(key);
+    if (found == workspace_->versions.end() ||
         found->second != document.version) {
       return false;
     }
   }
   return true;
 }
-void Server::submit_workspace(bool background) {
+void Server::SubmitWorkspace(bool background) {
   auto job = std::make_shared<WorkspaceJob>();
-  job->folders = folders;
-  collect_overlays(*job->overlays);
-  job->target = target;
-  job->test_build = test_build;
-  job->generation = workspace_generation;
-  for (const auto& [key, document] : documents) {
+  job->folders = folders_;
+  CollectOverlays(*job->overlays);
+  job->target = target_;
+  job->test_build = test_build_;
+  job->generation = workspace_generation_;
+  for (const auto& [key, document] : documents_) {
     job->versions.emplace(key, document.version);
   }
   AnalysisJob work;
-  work.ticket = ++tickets;
+  work.ticket = ++tickets_;
   work.workspace = std::move(job);
-  in_flight =
-      InFlight{work.ticket, "",  workspace_generation, false, background,
+  in_flight_ =
+      InFlight{work.ticket, "",  workspace_generation_, false, background,
                work.cancel, true};
-  worker.submit(std::move(work));
+  worker_.Submit(std::move(work));
 }
 // The index for the current generation, built now when needed; the wait can be
 // cancelled by the served request (D212). Null without folders or when this
 // generation's build failed.
-std::shared_ptr<const WorkspaceIndex> Server::current_workspace() {
-  if (folders.empty()) {
+std::shared_ptr<const WorkspaceIndex> Server::CurrentWorkspace() {
+  if (folders_.empty()) {
     return nullptr;
   }
   for (;;) {
-    if (workspace_fresh()) {
-      return workspace;
+    if (WorkspaceFresh()) {
+      return workspace_;
     }
-    if (workspace_failed == workspace_generation) {
+    if (workspace_failed_ == workspace_generation_) {
       return nullptr;
     }
-    if (in_flight && !(in_flight->workspace &&
-                       in_flight->generation == workspace_generation)) {
+    if (in_flight_ && !(in_flight_->workspace &&
+                       in_flight_->generation == workspace_generation_)) {
       // Another job: a document analysis reruns later, an outdated build is
       // dropped.
-      if (!in_flight->probing && !in_flight->workspace) {
-        if (auto found = documents.find(in_flight->key);
-            found != documents.end()) {
+      if (!in_flight_->probing && !in_flight_->workspace) {
+        if (auto found = documents_.find(in_flight_->key);
+            found != documents_.end()) {
           found->second.stale = true;
         }
       }
-      in_flight->cancel->store(true);
-      await(in_flight->ticket);
+      in_flight_->cancel->store(true);
+      Await(in_flight_->ticket);
       continue;
     }
-    if (!in_flight) {
-      submit_workspace(false);
+    if (!in_flight_) {
+      SubmitWorkspace(false);
     }
-    await(in_flight->ticket);
+    Await(in_flight_->ticket);
   }
 }
 // The background refresh (D246): with folders, an outdated index rebuilds once
 // nothing changed for workspace_debounce; a failed generation waits for the
 // next change.
-bool Server::workspace_due(
+bool Server::WorkspaceDue(
     std::chrono::steady_clock::time_point now,
     std::optional<std::chrono::steady_clock::time_point>& deadline) const {
-  if (folders.empty() || workspace_fresh() ||
-      workspace_failed == workspace_generation) {
+  if (folders_.empty() || WorkspaceFresh() ||
+      workspace_failed_ == workspace_generation_) {
     return false;
   }
-  if (workspace_ready_at <= now) {
+  if (workspace_ready_at_ <= now) {
     return true;
   }
-  if (!deadline || workspace_ready_at < *deadline) {
-    deadline = workspace_ready_at;
+  if (!deadline || workspace_ready_at_ < *deadline) {
+    deadline = workspace_ready_at_;
   }
   return false;
 }
 // initialize: workspaceFolders, else rootUri, else rootPath (file: URIs / paths
 // only). `workspaceFolders: null` means no folder is open: nothing is indexed,
 // no fallback.
-void Server::set_folders(const Json& params) {
+void Server::SetFolders(const Json& params) {
   std::vector<std::string> uris;
   std::optional<fs::path> root_path;
   const auto* list = params.Get("workspaceFolders");
@@ -189,34 +189,34 @@ void Server::set_folders(const Json& params) {
   }
   std::vector<fs::path> paths;
   for (const auto& uri : uris) {
-    if (auto path = uri_path(uri)) {
+    if (auto path = UriPath(uri)) {
       paths.push_back(*path);
     }
   }
   if (root_path) {
     paths.push_back(*root_path);
   }
-  folders.clear();
+  folders_.clear();
   size_t dropped = 0;
   for (const auto& path : paths) {
     const auto folder = NormalizeProjectPath(path);
-    if (std::find(folders.begin(), folders.end(), folder) != folders.end()) {
+    if (std::find(folders_.begin(), folders_.end(), folder) != folders_.end()) {
       continue;
     }
-    if (folders.size() == max_workspace_folders) {
+    if (folders_.size() == kMaxWorkspaceFolders) {
       ++dropped;
       continue;
     }
-    folders.push_back(folder);
+    folders_.push_back(folder);
   }
   if (dropped) {
-    show_message(2, "Agni language server: indexing the first " +
-                        std::to_string(max_workspace_folders) +
+    ShowMessage(2, "Agni language server: indexing the first " +
+                        std::to_string(kMaxWorkspaceFolders) +
                         " workspace folders; " + std::to_string(dropped) +
                         " more are not indexed");
   }
 }
-void Server::did_change_workspace_folders(const Json& params) {
+void Server::DidChangeWorkspaceFolders(const Json& params) {
   const auto* event = params.Get("event");
   if (!event || !event->IsObject()) {
     return;
@@ -228,38 +228,38 @@ void Server::did_change_workspace_folders(const Json& params) {
     }
     for (const auto& folder : list->Items()) {
       const auto* uri = folder.IsObject() ? folder.StringAt("uri") : nullptr;
-      if (const auto path = uri ? uri_path(*uri) : std::nullopt) {
+      if (const auto path = uri ? UriPath(*uri) : std::nullopt) {
         action(NormalizeProjectPath(*path));
       }
     }
   };
-  each("removed", [&](const fs::path& folder) { std::erase(folders, folder); });
+  each("removed", [&](const fs::path& folder) { std::erase(folders_, folder); });
   size_t dropped = 0;
   each("added", [&](const fs::path& folder) {
-    if (std::find(folders.begin(), folders.end(), folder) != folders.end()) {
+    if (std::find(folders_.begin(), folders_.end(), folder) != folders_.end()) {
       return;
     }
-    if (folders.size() == max_workspace_folders) {
+    if (folders_.size() == kMaxWorkspaceFolders) {
       ++dropped;
       return;
     }
-    folders.push_back(folder);
+    folders_.push_back(folder);
   });
   if (dropped) {
-    show_message(2, "Agni language server: indexing the first " +
-                        std::to_string(max_workspace_folders) +
+    ShowMessage(2, "Agni language server: indexing the first " +
+                        std::to_string(kMaxWorkspaceFolders) +
                         " workspace folders; " + std::to_string(dropped) +
                         " more are not indexed");
   }
-  workspace_changed();
-  if (folders.empty()) {
-    workspace.reset();
+  WorkspaceChanged();
+  if (folders_.empty()) {
+    workspace_.reset();
   }
 }
 // D247: every site of `found`'s declaration, from `analysis` (the document's
 // current version) and `index` (same open versions, D246), sorted by (file key,
 // span) without duplicates.
-std::vector<Server::Site> Server::declaration_sites(
+std::vector<Server::Site> Server::DeclarationSites(
     const Analysis& analysis, const SymbolReference& found,
     bool include_declaration, const WorkspaceIndex* index) const {
   Keys keys;
@@ -282,7 +282,7 @@ std::vector<Server::Site> Server::declaration_sites(
     }
     auto text = texts.find(reference.file);
     if (text == texts.end()) {
-      text = texts.emplace(reference.file, unit_text(analysis, reference.file))
+      text = texts.emplace(reference.file, UnitText(analysis, reference.file))
                  .first;
     }
     if (text->second) {
@@ -291,7 +291,7 @@ std::vector<Server::Site> Server::declaration_sites(
   }
   if (index) {
     if (const auto* sites =
-            index->sites(declaration_identity(target_key, found.declaration))) {
+            index->Sites(DeclarationIdentity(target_key, found.declaration))) {
       for (const auto& site : *sites) {
         if (site.declaration && !include_declaration) {
           continue;
@@ -314,26 +314,26 @@ std::vector<Server::Site> Server::declaration_sites(
              hits.end());
   return hits;
 }
-Json Server::references(Document& document, const Json& params) {
+Json Server::References(Document& document, const Json& params) {
   if (auto ui =
-          project_request(document, params, NavigationKind::kReferences)) {
+          ProjectRequest(document, params, NavigationKind::kReferences)) {
     return std::move(*ui);
   }
-  if (!current(document)) {
+  if (!Current(document)) {
     return {};
   }
   const auto analysis =
       document.analysis;  // held: waiting for the index may install another
   const LineIndex here(analysis->source->text);
-  const auto offset = here.offset(params.Get("position"), utf8);
+  const auto offset = here.Offset(params.Get("position"), utf8_);
   if (!offset) {
     return {};
   }
-  const auto found = resolve_at(*analysis, *offset);
+  const auto found = ResolveAt(*analysis, *offset);
   // IS1 C3: a requirement also lists every `fn T.m` meeting it (list,
   // statement, foreign).
   const auto requirement =
-      requirement_sites(*analysis, *offset, found ? &*found : nullptr);
+      RequirementSites(*analysis, *offset, found ? &*found : nullptr);
   if (requirement.empty() &&
       (!found || found->target.empty() ||
        found->declaration.end <= found->declaration.start)) {
@@ -344,17 +344,17 @@ Json Server::references(Document& document, const Json& params) {
                          ? context->Get("includeDeclaration")
                          : nullptr;
   const bool include_declaration = flag && flag->AsBoolean();
-  const auto index = current_workspace();
+  const auto index = CurrentWorkspace();
   std::vector<Site> hits;
   if (found && !found->target.empty() &&
       found->declaration.end > found->declaration.start) {
     hits =
-        declaration_sites(*analysis, *found, include_declaration, index.get());
+        DeclarationSites(*analysis, *found, include_declaration, index.get());
   }
   for (size_t i = 0; i < requirement.size(); ++i) {
     const auto& where = requirement[i];
-    const auto key = path_key(fs::path(where.file));
-    const auto* text = unit_text(*analysis, where.file);
+    const auto key = PathKey(fs::path(where.file));
+    const auto* text = UnitText(*analysis, where.file);
     const bool seen =
         std::any_of(hits.begin(), hits.end(), [&](const Site& hit) {
           return hit.key == key && hit.span.start == where.bytes.start;
@@ -364,24 +364,24 @@ Json Server::references(Document& document, const Json& params) {
     }
     hits.push_back({key, where.file, where.bytes, text});
   }
-  if (hits.size() > max_references) {
-    ++stats.truncated_responses;
-    show_message(2, "textDocument/references: " + std::to_string(hits.size()) +
+  if (hits.size() > kMaxReferences) {
+    ++stats_.truncated_responses;
+    ShowMessage(2, "textDocument/references: " + std::to_string(hits.size()) +
                         " results, showing the first " +
-                        std::to_string(max_references));
-    hits.resize(max_references);
+                        std::to_string(kMaxReferences));
+    hits.resize(kMaxReferences);
   }
   Lines lines;
   auto result = Json::Array();
   for (const auto& hit : hits) {
-    auto uri = path_uri(fs::path(hit.path));
-    if (auto open = documents.find(hit.key); open != documents.end()) {
+    auto uri = PathUri(fs::path(hit.path));
+    if (auto open = documents_.find(hit.key); open != documents_.end()) {
       uri = open->second.uri;
     }
     result.Push(
         Json::Object()
             .Set("uri", Json::String(std::move(uri)))
-            .Set("range", lines(hit.key, *hit.text).range(hit.span, utf8)));
+            .Set("range", lines(hit.key, *hit.text).Range(hit.span, utf8_)));
   }
   return result;
 }
@@ -389,7 +389,7 @@ Json Server::references(Document& document, const Json& params) {
 // region: the borrow itself and every read of a holder that keeps it live (Read
 // for a shared loan, Write for an exclusive one). Facts come from the last full
 // borrow check; none -> the symbol highlight.
-std::optional<Json> Server::loan_region(const Analysis& analysis, size_t offset,
+std::optional<Json> Server::LoanRegion(const Analysis& analysis, size_t offset,
                                         const LineIndex& lines) {
   const auto& text = analysis.source->text;
   const auto& tokens = analysis.layout.tokens;
@@ -436,33 +436,33 @@ std::optional<Json> Server::loan_region(const Analysis& analysis, size_t offset,
                             return a.start == b.start && a.end == b.end;
                           }),
               spans.end());
-  if (spans.size() > max_references) {
-    spans.resize(max_references);
+  if (spans.size() > kMaxReferences) {
+    spans.resize(kMaxReferences);
   }
   auto result = Json::Array();
   for (const auto span : spans) {
     result.Push(Json::Object()
-                    .Set("range", lines.range(span, utf8))
+                    .Set("range", lines.Range(span, utf8_))
                     .Set("kind", Json::Number(mut ? 3 : 2)));  // Write / Read
   }
   return result;
 }
 // The document's own sites of the declaration under the cursor (its analysis
 // only).
-Json Server::document_highlight(Document& document, const Json& params) {
-  auto* analysis = current(document);
+Json Server::DocumentHighlight(Document& document, const Json& params) {
+  auto* analysis = Current(document);
   if (!analysis) {
     return {};
   }
   const LineIndex lines(analysis->source->text);
-  const auto offset = lines.offset(params.Get("position"), utf8);
+  const auto offset = lines.Offset(params.Get("position"), utf8_);
   if (!offset) {
     return {};
   }
-  if (auto region = loan_region(*analysis, *offset, lines)) {
+  if (auto region = LoanRegion(*analysis, *offset, lines)) {
     return std::move(*region);
   }
-  const auto found = resolve_at(*analysis, *offset);
+  const auto found = ResolveAt(*analysis, *offset);
   if (!found || found->target.empty() ||
       found->declaration.end <= found->declaration.start) {
     return {};
@@ -486,33 +486,33 @@ Json Server::document_highlight(Document& document, const Json& params) {
                             return a.start == b.start && a.end == b.end;
                           }),
               spans.end());
-  if (spans.size() > max_references) {
-    ++stats.truncated_responses;
-    show_message(
+  if (spans.size() > kMaxReferences) {
+    ++stats_.truncated_responses;
+    ShowMessage(
         2, "textDocument/documentHighlight: " + std::to_string(spans.size()) +
-               " results, showing the first " + std::to_string(max_references));
-    spans.resize(max_references);
+               " results, showing the first " + std::to_string(kMaxReferences));
+    spans.resize(kMaxReferences);
   }
   auto result = Json::Array();
   for (const auto span : spans) {
     result.Push(Json::Object()
-                    .Set("range", lines.range(span, utf8))
+                    .Set("range", lines.Range(span, utf8_))
                     .Set("kind", Json::Number(1)));  // Text
   }
   return result;
 }
 // D248: declarations under the folders whose name matches the query, best rank
 // first.
-Json Server::workspace_symbols(const Json& params) {
-  const auto query = lowered(*params.StringAt("query"));
-  const auto index = current_workspace();
+Json Server::WorkspaceSymbols(const Json& params) {
+  const auto query = Lowered(*params.StringAt("query"));
+  const auto index = CurrentWorkspace();
   auto result = Json::Array();
   if (!index) {
     return result;
   }
   std::vector<std::pair<int, size_t>> matches;
   for (size_t i = 0; i < index->symbols.size(); ++i) {
-    if (const auto rank = match_rank(index->symbols[i].name, query)) {
+    if (const auto rank = MatchRank(index->symbols[i].name, query)) {
       matches.emplace_back(*rank, i);
     }
   }
@@ -525,20 +525,20 @@ Json Server::workspace_symbols(const Json& params) {
                                              index->files[y.file].key,
                                              y.span.start);
   });
-  if (matches.size() > max_workspace_symbols) {
-    ++stats.truncated_responses;
-    show_message(2, "workspace/symbol: " + std::to_string(matches.size()) +
+  if (matches.size() > kMaxWorkspaceSymbols) {
+    ++stats_.truncated_responses;
+    ShowMessage(2, "workspace/symbol: " + std::to_string(matches.size()) +
                         " results, showing the first " +
-                        std::to_string(max_workspace_symbols));
-    matches.resize(max_workspace_symbols);
+                        std::to_string(kMaxWorkspaceSymbols));
+    matches.resize(kMaxWorkspaceSymbols);
   }
   Lines lines;
   for (const auto& [rank, i] : matches) {
     (void)rank;
     const auto& symbol = symbols[i];
     const auto& file = index->files[symbol.file];
-    auto uri = path_uri(fs::path(file.path));
-    if (auto open = documents.find(file.key); open != documents.end()) {
+    auto uri = PathUri(fs::path(file.path));
+    if (auto open = documents_.find(file.key); open != documents_.end()) {
       uri = open->second.uri;
     }
     result.Push(
@@ -549,7 +549,7 @@ Json Server::workspace_symbols(const Json& params) {
                  Json::Object()
                      .Set("uri", Json::String(std::move(uri)))
                      .Set("range",
-                          lines(file.key, *file.text).range(symbol.span, utf8)))
+                          lines(file.key, *file.text).Range(symbol.span, utf8_)))
             .Set("containerName", Json::String(symbol.container)));
   }
   return result;

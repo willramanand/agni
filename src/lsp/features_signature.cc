@@ -16,41 +16,41 @@
 
 namespace crux::lsp {
 namespace {
-bool identifier_char(char c) {
+bool IdentifierChar(char c) {
   return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
          (c >= '0' && c <= '9') || c == '_';
 }
-bool space(char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; }
+bool Space(char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; }
 // Words that precede a parenthesis without calling anything.
-constexpr std::array<std::string_view, 18> not_callees = {
+constexpr std::array<std::string_view, 18> kNotCallees = {
     "if",      "while", "match", "return",   "else", "let",
     "var",     "as",    "try",   "move",     "new",  "defer",
     "discard", "drop",  "break", "continue", "true", "false"};
 // The identifier a `(` at `open` applies to, unless it is a keyword's or a
 // declaration's parameter list (`fn name(`).
-std::optional<Span> callee_before(const std::string& text, size_t open) {
+std::optional<Span> CalleeBefore(const std::string& text, size_t open) {
   size_t end = open;
-  while (end > 0 && space(text[end - 1])) {
+  while (end > 0 && Space(text[end - 1])) {
     --end;
   }
   size_t start = end;
-  while (start > 0 && identifier_char(text[start - 1])) {
+  while (start > 0 && IdentifierChar(text[start - 1])) {
     --start;
   }
   if (start == end || (text[start] >= '0' && text[start] <= '9')) {
     return {};
   }
   const std::string_view word(text.data() + start, end - start);
-  if (std::find(not_callees.begin(), not_callees.end(), word) !=
-      not_callees.end()) {
+  if (std::find(kNotCallees.begin(), kNotCallees.end(), word) !=
+      kNotCallees.end()) {
     return {};
   }
   size_t before = start;
-  while (before > 0 && space(text[before - 1])) {
+  while (before > 0 && Space(text[before - 1])) {
     --before;
   }
   if (before >= 2 && text.compare(before - 2, 2, "fn") == 0 &&
-      (before == 2 || !identifier_char(text[before - 3]))) {
+      (before == 2 || !IdentifierChar(text[before - 3]))) {
     return {};
   }
   return Span{start, end};
@@ -59,11 +59,11 @@ std::optional<Span> callee_before(const std::string& text, size_t open) {
 // unterminated call also closes the brackets above it and ends the statement;
 // the rest of the cursor's line goes with the arguments. Empty when an
 // unterminated call has no enclosing body.
-std::string closed_call(const std::string& text, const TextScan& scan,
+std::string ClosedCall(const std::string& text, const TextScan& scan,
                         int32_t frame, size_t offset) {
   const auto& call = scan.frames[static_cast<size_t>(frame)];
   auto head = text.substr(0, call.start + 1);
-  if (call.end != TextScan::unclosed) {
+  if (call.end != TextScan::kUnclosed) {
     return head + text.substr(call.end);
   }
   std::string closers;
@@ -87,7 +87,7 @@ std::string closed_call(const std::string& text, const TextScan& scan,
   for (auto at = frame; at >= 0;
        at = scan.frames[static_cast<size_t>(at)].parent) {
     const auto& above = scan.frames[static_cast<size_t>(at)];
-    if (above.open == '{' && above.end == TextScan::unclosed) {
+    if (above.open == '{' && above.end == TextScan::kUnclosed) {
       tail += "\n}";
     }
   }
@@ -100,7 +100,7 @@ std::string closed_call(const std::string& text, const TextScan& scan,
 struct Utf16Cursor {
   const std::string& text;
   size_t byte = 0, units = 0;
-  size_t advance(size_t to) {
+  size_t Advance(size_t to) {
     for (; byte < to && byte < text.size(); ++byte) {
       const auto c = static_cast<unsigned char>(text[byte]);
       if ((c & 0xc0) != 0x80) {
@@ -112,7 +112,7 @@ struct Utf16Cursor {
 };
 }  // namespace
 
-std::optional<CalleeTarget> function_at(const Program& program,
+std::optional<CalleeTarget> FunctionAt(const Program& program,
                                         const SymbolReference& reference) {
   if (reference.kind != SymbolReference::Function &&
       reference.kind != SymbolReference::Method) {
@@ -133,16 +133,16 @@ std::optional<CalleeTarget> function_at(const Program& program,
   return {};
 }
 
-Json Server::signature_help(Document& document, const Json& params) {
+Json Server::SignatureHelp(Document& document, const Json& params) {
   const auto& text = document.text;
   const LineIndex lines(text);
-  const auto at = lines.offset(params.Get("position"), utf8);
+  const auto at = lines.Offset(params.Get("position"), utf8_);
   if (!at) {
     return {};
   }
   const size_t offset = *at;
-  const auto scan = scan_text(text, {offset});
-  if (scan.token_at(offset)) {
+  const auto scan = ScanText(text, {offset});
+  if (scan.TokenAt(offset)) {
     return {};  // inside a comment or a text literal
   }
   // The innermost call: the nearest open `(` that follows an identifier.
@@ -154,7 +154,7 @@ Json Server::signature_help(Document& document, const Json& params) {
     if (candidate.open != '(') {
       continue;
     }
-    if (const auto name = callee_before(text, candidate.start)) {
+    if (const auto name = CalleeBefore(text, candidate.start)) {
       call = frame;
       callee = *name;
       break;
@@ -164,7 +164,7 @@ Json Server::signature_help(Document& document, const Json& params) {
     return {};
   }
   size_t active = 0;
-  for (const auto& cut : scan.cuts(call)) {
+  for (const auto& cut : scan.Cuts(call)) {
     active += cut.comma && cut.end < offset ? 1 : 0;
   }
   // Callee: this document's analysis first (a complete call resolves there),
@@ -173,23 +173,23 @@ Json Server::signature_help(Document& document, const Json& params) {
     if (!analysis.program || analysis.program->units.empty()) {
       return {};
     }
-    const auto found = resolve_at(analysis, callee.start);
-    return found ? function_at(*analysis.program, *found) : std::nullopt;
+    const auto found = ResolveAt(analysis, callee.start);
+    return found ? FunctionAt(*analysis.program, *found) : std::nullopt;
   };
   std::shared_ptr<Analysis> probed;  // keeps `resolved` alive
   std::optional<CalleeTarget> resolved;
-  if (auto* analysis = current(document)) {
+  if (auto* analysis = Current(document)) {
     resolved = locate(*analysis);
   }
   if (!resolved) {
-    auto closed = closed_call(text, scan, call, offset);
+    auto closed = ClosedCall(text, scan, call, offset);
     if (!closed.empty()) {
-      probed = probe(document, std::move(closed),
+      probed = Probe(document, std::move(closed),
                      callee.start);  // on the worker (D212)
       if (probed) {
         resolved = locate(*probed);
       }
-      stats.probe_hits += resolved ? 1 : 0;
+      stats_.probe_hits += resolved ? 1 : 0;
     }
   }
   if (!resolved) {
@@ -217,8 +217,8 @@ Json Server::signature_help(Document& document, const Json& params) {
       cursor += shown.size();
     }
   }
-  if (label.size() > max_signature_label_bytes) {
-    size_t cut = max_signature_label_bytes;
+  if (label.size() > kMaxSignatureLabelBytes) {
+    size_t cut = kMaxSignatureLabelBytes;
     while (cut > 0 && (static_cast<unsigned char>(label[cut]) & 0xc0) == 0x80) {
       --cut;
     }
@@ -242,13 +242,13 @@ Json Server::signature_help(Document& document, const Json& params) {
   }
   Docs docs;
   const auto& text_of_owner = resolved->owner->source->text;
-  const auto& comment = docs.comment(text_of_owner, resolved->declaration);
+  const auto& comment = docs.Comment(text_of_owner, resolved->declaration);
   auto parameters = Json::Array();
   Utf16Cursor units{label};
   for (size_t i = 0; i < ranges.size(); ++i) {
     const auto [from, to] = ranges[i];
-    const auto start = units.advance(from);
-    const auto end = units.advance(to);
+    const auto start = units.Advance(from);
+    const auto end = units.Advance(to);
     auto parameter = Json::Object().Set(
         "label", Json::Array()
                      .Push(Json::Number(static_cast<int64_t>(start)))
@@ -264,8 +264,8 @@ Json Server::signature_help(Document& document, const Json& params) {
       if (auto line = doc::TagLine(tag->text); !line.empty()) {
         value += " " + line;
       }
-      if (value.size() > max_completion_doc_bytes) {
-        size_t cut = max_completion_doc_bytes;
+      if (value.size() > kMaxCompletionDocBytes) {
+        size_t cut = kMaxCompletionDocBytes;
         while (cut > 0 &&
                (static_cast<unsigned char>(value[cut]) & 0xc0) == 0x80) {
           --cut;

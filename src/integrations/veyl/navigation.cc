@@ -79,7 +79,7 @@ std::optional<Json> Query(const fs::path& index, const NavigationQuery& query) {
       return std::nullopt;
     }
     const LineIndex lines(saved);
-    const auto cursor = lines.offset(params.Get("position"), utf8);
+    const auto cursor = lines.Offset(params.Get("position"), utf8);
     if (!cursor) {
       return std::nullopt;
     }
@@ -90,7 +90,7 @@ std::optional<Json> Query(const fs::path& index, const NavigationQuery& query) {
         auto span = VeylSpan(site);
         auto file = site.StringAt("file");
         if (file && span && *cursor >= span->start && *cursor <= span->end &&
-            path_key(*file) == query.key) {
+            PathKey(*file) == query.key) {
           match = &symbol;
           hit = *span;
         }
@@ -152,7 +152,7 @@ std::optional<Json> Query(const fs::path& index, const NavigationQuery& query) {
       if (*relative.begin() == ".agni") {
         return !declaration;  // never rewrite a generated wrapper
       }
-      const auto key = path_key(file);
+      const auto key = PathKey(file);
       if (rename && !query.editable(key)) {
         return false;
       }
@@ -168,7 +168,7 @@ std::optional<Json> Query(const fs::path& index, const NavigationQuery& query) {
           entry.version = Json::Number(open->version);
         } else {
           entry.text = ReadWholeFile(file, 16 * size_t{1024} * 1024);
-          entry.uri = path_uri(file);
+          entry.uri = PathUri(file);
         }
         const auto* hash = hashes->StringAt(*path);
         if (!hash || sha256_hex(entry.text) != *hash) {
@@ -184,7 +184,7 @@ std::optional<Json> Query(const fs::path& index, const NavigationQuery& query) {
         definition =
             Json::Object()
                 .Set("uri", Json::String(entry.uri))
-                .Set("range", LineIndex(entry.text).range(*span, utf8));
+                .Set("range", LineIndex(entry.text).Range(*span, utf8));
       }
       if (!declaration || include || rename) {
         entry.spans.emplace(span->start, span->end);
@@ -205,7 +205,7 @@ std::optional<Json> Query(const fs::path& index, const NavigationQuery& query) {
     }
     if (kind == NavigationKind::kHover) {
       return Json::Object()
-          .Set("range", lines.range(hit, utf8))
+          .Set("range", lines.Range(hit, utf8))
           .Set("contents",
                Json::Object()
                    .Set("kind", Json::String("plaintext"))
@@ -213,7 +213,7 @@ std::optional<Json> Query(const fs::path& index, const NavigationQuery& query) {
     }
     if (kind == NavigationKind::kPrepareRename) {
       return Json::Object()
-          .Set("range", lines.range(hit, utf8))
+          .Set("range", lines.Range(hit, utf8))
           .Set("placeholder", Json::String(*name));
     }
     auto results = Json::Array();
@@ -222,7 +222,7 @@ std::optional<Json> Query(const fs::path& index, const NavigationQuery& query) {
       const LineIndex source(entry.text);
       auto edits = Json::Array();
       for (const auto& [start, end] : entry.spans) {
-        auto range = source.range({start, end}, utf8);
+        auto range = source.Range({start, end}, utf8);
         if (!rename) {
           results.Push(Json::Object()
                            .Set("uri", Json::String(entry.uri))

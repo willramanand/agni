@@ -38,11 +38,11 @@
 
 namespace crux::lsp {
 namespace {
-constexpr size_t max_import_candidates = 20;  // actions per unknown name (D253)
+constexpr size_t kMaxImportCandidates = 20;  // actions per unknown name (D253)
 
 // Match the workspace's LSP SymbolKind to the lookup the checker attempted.
 // A bare binding can be a function value as well as a constant.
-bool import_candidate(const DiagnosticFacts& facts, int kind) {
+bool ImportCandidate(const DiagnosticFacts& facts, int kind) {
   if (facts.rule == diagnostic_rules::unknown_type.name) {
     return kind == 23 || kind == 10 ||
            kind == 26;  // struct, enum or type alias
@@ -57,18 +57,18 @@ bool import_candidate(const DiagnosticFacts& facts, int kind) {
          (kind == 12 || kind == 14);
 }
 
-bool identifier_char(char c) {
+bool IdentifierChar(char c) {
   return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
          (c >= '0' && c <= '9') || c == '_';
 }
-bool plain_identifier(const std::string& name) {
+bool PlainIdentifier(const std::string& name) {
   return !name.empty() && !(name[0] >= '0' && name[0] <= '9') &&
-         std::all_of(name.begin(), name.end(), identifier_char);
+         std::all_of(name.begin(), name.end(), IdentifierChar);
 }
 // Bind a requirement's declaration in the caller. A matching short name in
 // another module does not make it the same type. Prefer an imported module so
 // that a generic parameter on the implementing type cannot shadow the name.
-std::string caller_name(const Program& program, const Unit& root,
+std::string CallerName(const Program& program, const Unit& root,
                         const Unit& home, const std::string& name) {
   if (&home == &root) {
     return name;
@@ -89,7 +89,7 @@ std::string caller_name(const Program& program, const Unit& root,
   return {};
 }
 
-std::string requirement_name(const Program& program, const Unit& root,
+std::string RequirementName(const Program& program, const Unit& root,
                              const Unit& home, const std::string& name) {
   if (const auto found = home.imported_symbols.find(name);
       found != home.imported_symbols.end()) {
@@ -97,7 +97,7 @@ std::string requirement_name(const Program& program, const Unit& root,
     if (symbol.unit >= program.units.size()) {
       return {};
     }
-    return caller_name(program, root, *program.units[symbol.unit], symbol.name);
+    return CallerName(program, root, *program.units[symbol.unit], symbol.name);
   }
   const auto visibility = [&](const auto& items) -> std::optional<bool> {
     for (const auto& item : items) {
@@ -124,12 +124,12 @@ std::string requirement_name(const Program& program, const Unit& root,
   if (!visible) {
     return name;  // language type or keyword
   }
-  return *visible ? caller_name(program, root, home, name) : std::string{};
+  return *visible ? CallerName(program, root, home, name) : std::string{};
 }
 
 // Read each original token once. Spelling a foreign type as d::T or replacing
 // a type parameter with the caller's V must never feed another substitution.
-std::optional<std::string> requirement_signature(
+std::optional<std::string> RequirementSignature(
     const Program& program, const Unit& root, const Unit& home,
     const Interface& interface, const ConformanceDecl& conformance,
     const Function& requirement, const std::string& owner) {
@@ -210,7 +210,7 @@ std::optional<std::string> requirement_signature(
       if (!unit) {
         return std::nullopt;
       }
-      replacement = caller_name(program, root, *unit, tokens[i].text);
+      replacement = CallerName(program, root, *unit, tokens[i].text);
       if (shadowed(replacement)) {
         return std::nullopt;
       }
@@ -244,7 +244,7 @@ std::optional<std::string> requirement_signature(
         replacement = self;
       }
     } else if (&home != &root) {
-      replacement = requirement_name(program, root, home, word);
+      replacement = RequirementName(program, root, home, word);
       if (shadowed(replacement)) {
         return std::nullopt;
       }
@@ -264,24 +264,24 @@ std::optional<std::string> requirement_signature(
   result.append(signature.text, copied);
   return result;
 }
-const Expr* match_at(const Expr* e, Span span);
-const Expr* match_at(const Stmt* s, Span span) {
+const Expr* MatchAt(const Expr* e, Span span);
+const Expr* MatchAt(const Stmt* s, Span span) {
   if (!s) {
     return nullptr;
   }
   for (const auto* e : {s->expr.get(), s->condition.get(), s->place.get()}) {
-    if (const auto* found = match_at(e, span)) {
+    if (const auto* found = MatchAt(e, span)) {
       return found;
     }
   }
   for (const auto& child : s->statements) {
-    if (const auto* found = match_at(child.get(), span)) {
+    if (const auto* found = MatchAt(child.get(), span)) {
       return found;
     }
   }
   for (const auto* child :
        {s->body.get(), s->otherwise.get(), s->init.get(), s->increment.get()}) {
-    if (const auto* found = match_at(child, span)) {
+    if (const auto* found = MatchAt(child, span)) {
       return found;
     }
   }
@@ -289,7 +289,7 @@ const Expr* match_at(const Stmt* s, Span span) {
 }
 // The match expression the diagnostic span names, searched through the function
 // bodies.
-const Expr* match_at(const Expr* e, Span span) {
+const Expr* MatchAt(const Expr* e, Span span) {
   if (!e) {
     return nullptr;
   }
@@ -298,24 +298,24 @@ const Expr* match_at(const Expr* e, Span span) {
     return e;
   }
   for (const auto& arg : e->args) {
-    if (const auto* found = match_at(arg.get(), span)) {
+    if (const auto* found = MatchAt(arg.get(), span)) {
       return found;
     }
   }
   for (const auto& arm : e->arms) {
-    if (const auto* found = match_at(arm->guard.get(), span)) {
+    if (const auto* found = MatchAt(arm->guard.get(), span)) {
       return found;
     }
-    if (const auto* found = match_at(arm->expr.get(), span)) {
+    if (const auto* found = MatchAt(arm->expr.get(), span)) {
       return found;
     }
-    if (const auto* found = match_at(arm->body.get(), span)) {
+    if (const auto* found = MatchAt(arm->body.get(), span)) {
       return found;
     }
   }
   return nullptr;
 }
-std::string line_indent(const std::string& text, size_t at) {
+std::string LineIndent(const std::string& text, size_t at) {
   auto start = at;
   while (start > 0 && text[start - 1] != '\n') {
     --start;
@@ -326,7 +326,7 @@ std::string line_indent(const std::string& text, size_t at) {
   }
   return text.substr(start, end - start);
 }
-std::string trimmed(std::string_view text) {
+std::string Trimmed(std::string_view text) {
   while (!text.empty() &&
          std::isspace(static_cast<unsigned char>(text.front()))) {
     text.remove_prefix(1);
@@ -339,14 +339,14 @@ std::string trimmed(std::string_view text) {
 }
 // True when `keyword` ends at `before` (after skipping whitespace) as a whole
 // word.
-bool keyword_before(const std::string& text, size_t at,
+bool KeywordBefore(const std::string& text, size_t at,
                     std::string_view keyword) {
   while (at > 0 && std::isspace(static_cast<unsigned char>(text[at - 1]))) {
     --at;
   }
   const auto n = keyword.size();
   return at >= n && text.compare(at - n, n, keyword) == 0 &&
-         (at == n || !identifier_char(text[at - n - 1]));
+         (at == n || !IdentifierChar(text[at - n - 1]));
 }
 struct EnclosingStmt {
   const Function* function = nullptr;
@@ -354,31 +354,31 @@ struct EnclosingStmt {
   bool in_unsafe = false;
   size_t scope_end = 0;
 };
-std::optional<EnclosingStmt> find_enclosing_stmt(const Stmt* s, Span target,
+std::optional<EnclosingStmt> FindEnclosingStmt(const Stmt* s, Span target,
                                                  bool in_unsafe,
                                                  const std::string& text);
-std::optional<EnclosingStmt> find_enclosing_stmt_in_expr(
+std::optional<EnclosingStmt> FindEnclosingStmtInExpr(
     const Expr* e, Span target, bool in_unsafe, const std::string& text) {
   if (!e) {
     return std::nullopt;
   }
   for (const auto& arg : e->args) {
     if (auto found =
-            find_enclosing_stmt_in_expr(arg.get(), target, in_unsafe, text)) {
+            FindEnclosingStmtInExpr(arg.get(), target, in_unsafe, text)) {
       return found;
     }
   }
   for (const auto& arm : e->arms) {
-    if (auto found = find_enclosing_stmt_in_expr(arm->guard.get(), target,
+    if (auto found = FindEnclosingStmtInExpr(arm->guard.get(), target,
                                                  in_unsafe, text)) {
       return found;
     }
-    if (auto found = find_enclosing_stmt_in_expr(arm->expr.get(), target,
+    if (auto found = FindEnclosingStmtInExpr(arm->expr.get(), target,
                                                  in_unsafe, text)) {
       return found;
     }
     if (auto found =
-            find_enclosing_stmt(arm->body.get(), target, in_unsafe, text)) {
+            FindEnclosingStmt(arm->body.get(), target, in_unsafe, text)) {
       return found;
     }
   }
@@ -386,7 +386,7 @@ std::optional<EnclosingStmt> find_enclosing_stmt_in_expr(
 }
 // Innermost wrappable statement enclosing `target`, skipping synthetic parser
 // wrappers.
-std::optional<EnclosingStmt> find_enclosing_stmt(const Stmt* s, Span target,
+std::optional<EnclosingStmt> FindEnclosingStmt(const Stmt* s, Span target,
                                                  bool in_unsafe,
                                                  const std::string& text) {
   if (!s || target.start < s->span.start || target.end > s->span.end ||
@@ -400,7 +400,7 @@ std::optional<EnclosingStmt> find_enclosing_stmt(const Stmt* s, Span target,
         s->statements.back()->body &&
         !s->statements.back()->body->statements.empty()) {
       const auto* user = s->statements.back()->body->statements.back().get();
-      if (auto found = find_enclosing_stmt(user, target, next_unsafe, text)) {
+      if (auto found = FindEnclosingStmt(user, target, next_unsafe, text)) {
         return found;
       }
     }
@@ -409,7 +409,7 @@ std::optional<EnclosingStmt> find_enclosing_stmt(const Stmt* s, Span target,
   if (s->kind == Stmt::Block) {
     for (const auto& child : s->statements) {
       if (auto found =
-              find_enclosing_stmt(child.get(), target, next_unsafe, text)) {
+              FindEnclosingStmt(child.get(), target, next_unsafe, text)) {
         if (found->stmt == child.get()) {
           found->scope_end = s->span.end;
         }
@@ -421,14 +421,14 @@ std::optional<EnclosingStmt> find_enclosing_stmt(const Stmt* s, Span target,
   if (s->kind == Stmt::If || s->kind == Stmt::IfLet || s->kind == Stmt::While ||
       s->kind == Stmt::For || s->kind == Stmt::ConstFor) {
     for (const auto* branch : {s->body.get(), s->otherwise.get()}) {
-      if (auto found = find_enclosing_stmt(branch, target, next_unsafe, text)) {
+      if (auto found = FindEnclosingStmt(branch, target, next_unsafe, text)) {
         return found;
       }
     }
     return EnclosingStmt{nullptr, s, next_unsafe};
   }
   if (s->kind == Stmt::Match) {
-    if (auto found = find_enclosing_stmt_in_expr(s->expr.get(), target,
+    if (auto found = FindEnclosingStmtInExpr(s->expr.get(), target,
                                                  next_unsafe, text)) {
       return found;
     }
@@ -442,7 +442,7 @@ std::optional<EnclosingStmt> find_enclosing_stmt(const Stmt* s, Span target,
   }
   for (const auto* e : {s->expr.get(), s->condition.get(), s->place.get()}) {
     if (auto found =
-            find_enclosing_stmt_in_expr(e, target, next_unsafe, text)) {
+            FindEnclosingStmtInExpr(e, target, next_unsafe, text)) {
       return found;
     }
   }
@@ -454,19 +454,19 @@ std::optional<EnclosingStmt> find_enclosing_stmt(const Stmt* s, Span target,
   }
   return EnclosingStmt{nullptr, s, next_unsafe};
 }
-std::optional<EnclosingStmt> find_stmt_in_module(const Module& module,
+std::optional<EnclosingStmt> FindStmtInModule(const Module& module,
                                                  Span target,
                                                  const std::string& text) {
   for (const auto& function : module.functions) {
     if (auto found =
-            find_enclosing_stmt(function.body.get(), target, false, text)) {
+            FindEnclosingStmt(function.body.get(), target, false, text)) {
       found->function = &function;
       return found;
     }
   }
   return std::nullopt;
 }
-std::string assoc_const_zero(const Type& t) {
+std::string AssocConstZero(const Type& t) {
   if (t.form == Type::Named) {
     if (t.name == "bool") {
       return "false";
@@ -490,7 +490,7 @@ std::string assoc_const_zero(const Type& t) {
 // A null constant needs an explicitly optional declaration. The early
 // constant pass also needs its element in canonical form. Peel both the
 // written and aliased optionals, but never expose a nominal or borrowed type.
-std::optional<std::string> optional_constant(const Type& type, size_t depth) {
+std::optional<std::string> OptionalConstant(const Type& type, size_t depth) {
   const Type* scalar = &type;
   while (scalar->form == Type::Optional) {
     ++depth;
@@ -510,7 +510,7 @@ std::optional<std::string> optional_constant(const Type& type, size_t depth) {
 
 // Read a previously checked alias without resolving new types or spending
 // the caller's type expansion budget. Check visibility even for optionals.
-std::optional<std::string> assoc_const_stub(const Program& program,
+std::optional<std::string> AssocConstStub(const Program& program,
                                             const Unit& root, const Unit& home,
                                             const Type& type) {
   const Type* element = &type;
@@ -523,9 +523,9 @@ std::optional<std::string> assoc_const_stub(const Program& program,
   if (base.form != Type::Named || base.args) {
     return std::nullopt;
   }
-  if (const auto literal = assoc_const_zero(base); !literal.empty()) {
+  if (const auto literal = AssocConstZero(base); !literal.empty()) {
     if (depth) {
-      return optional_constant(base, depth);
+      return OptionalConstant(base, depth);
     }
     return display_type(type) + " = " + literal;
   }
@@ -548,7 +548,7 @@ std::optional<std::string> assoc_const_stub(const Program& program,
       return std::nullopt;
     }
     if (binding.reexported && spelling.empty()) {
-      spelling = caller_name(program, root, *unit, name);
+      spelling = CallerName(program, root, *unit, name);
     }
     unit = program.units[binding.unit].get();
     name = binding.name;
@@ -560,15 +560,15 @@ std::optional<std::string> assoc_const_stub(const Program& program,
     return std::nullopt;
   }
   if (spelling.empty()) {
-    spelling = caller_name(program, root, *unit, name);
+    spelling = CallerName(program, root, *unit, name);
   }
   if (spelling.empty()) {
     return std::nullopt;
   }
   if (depth || alias->resolved->form == Type::Optional) {
-    return optional_constant(*alias->resolved, depth);
+    return OptionalConstant(*alias->resolved, depth);
   }
-  const auto literal = assoc_const_zero(*alias->resolved);
+  const auto literal = AssocConstZero(*alias->resolved);
   if (literal.empty()) {
     return std::nullopt;
   }
@@ -576,7 +576,7 @@ std::optional<std::string> assoc_const_stub(const Program& program,
 }
 // A failure in the initializer can stop checking before later references
 // resolve. Do not move a declaration into a block that hides it from a use.
-bool unsafe_wrap_hides_binding(const EnclosingStmt& found,
+bool UnsafeWrapHidesBinding(const EnclosingStmt& found,
                                const std::vector<Token>& tokens) {
   const auto& stmt = *found.stmt;
   if (stmt.kind != Stmt::Binding) {
@@ -598,7 +598,7 @@ bool unsafe_wrap_hides_binding(const EnclosingStmt& found,
   }
   return false;
 }
-std::vector<std::pair<Span, std::string>> unsafe_wrap_edits(
+std::vector<std::pair<Span, std::string>> UnsafeWrapEdits(
     const std::string& text, Span stmt_span) {
   const std::string_view stmt(text.data() + stmt_span.start,
                               stmt_span.end - stmt_span.start);
@@ -606,7 +606,7 @@ std::vector<std::pair<Span, std::string>> unsafe_wrap_edits(
     return {{Span{stmt_span.start, stmt_span.start}, "unsafe { "},
             {Span{stmt_span.end, stmt_span.end}, " }"}};
   }
-  const auto indent = line_indent(text, stmt_span.start);
+  const auto indent = LineIndent(text, stmt_span.start);
   const std::string newline =
       stmt.find("\r\n") == std::string_view::npos ? "\n" : "\r\n";
   std::vector<std::pair<Span, std::string>> edits;
@@ -625,7 +625,7 @@ std::vector<std::pair<Span, std::string>> unsafe_wrap_edits(
 }
 }  // namespace
 
-std::optional<std::string> import_module_path(const std::string& module,
+std::optional<std::string> ImportModulePath(const std::string& module,
                                               bool package_entry) {
   auto path = display_name(module);
   // A package this plan can only spell by an internal label is not importable.
@@ -639,7 +639,7 @@ std::optional<std::string> import_module_path(const std::string& module,
   }
   return path;
 }
-ImportInsertion import_insertion(
+ImportInsertion ImportInsertion(
     const std::string& text,
     const std::vector<std::pair<std::string, Span>>& imports) {
   size_t last = 0;
@@ -650,8 +650,8 @@ ImportInsertion import_insertion(
   return import_position(text, last);
 }
 
-Json Server::code_actions(Document& document, const Json& params) {
-  auto* analysis = current(document);
+Json Server::CodeActions(Document& document, const Json& params) {
+  auto* analysis = Current(document);
   // A syntax error (E0006) leaves no program: its text-only fixes still apply.
   if (!analysis || !analysis->source) {
     return Json::Array();
@@ -660,8 +660,8 @@ Json Server::code_actions(Document& document, const Json& params) {
   const auto& text = source.text;
   const LineIndex lines(text);
   const auto* range = params.Get("range");
-  const auto from = lines.offset(range->Get("start"), utf8);
-  const auto to = lines.offset(range->Get("end"), utf8);
+  const auto from = lines.Offset(range->Get("start"), utf8_);
+  const auto to = lines.Offset(range->Get("end"), utf8_);
   auto actions = Json::Array();
   if (!from || !to || *to < *from) {
     return actions;
@@ -680,10 +680,10 @@ Json Server::code_actions(Document& document, const Json& params) {
                           const std::string& file_text,
                           std::vector<std::pair<Span, std::string>> edits,
                           bool preferred) {
-    const auto key = path_key(fs::path(path));
-    auto uri = path_uri(fs::path(path));
+    const auto key = PathKey(fs::path(path));
+    auto uri = PathUri(fs::path(path));
     Json version;
-    if (auto open = documents.find(key); open != documents.end()) {
+    if (auto open = documents_.find(key); open != documents_.end()) {
       uri = open->second.uri;
       version = Json::Number(open->second.version);
     }
@@ -691,13 +691,13 @@ Json Server::code_actions(Document& document, const Json& params) {
     auto list = Json::Array();
     for (auto& [span, replacement] : edits) {
       list.Push(Json::Object()
-                    .Set("range", file_lines.range(span, utf8))
+                    .Set("range", file_lines.Range(span, utf8_))
                     .Set("newText", Json::String(std::move(replacement))));
     }
     // A client without workspaceEdit.documentChanges gets the unversioned
     // `changes` map (uri -> edits), as rename answers (D346, D355).
     Json edit;
-    if (document_changes) {
+    if (document_changes_) {
       auto change =
           Json::Object()
               .Set("textDocument", Json::Object()
@@ -733,7 +733,7 @@ Json Server::code_actions(Document& document, const Json& params) {
   ReviewedEdits reviewed(source.path, document.text);
   for (const auto& diagnostic : source.diagnostics) {
     if (diagnostic.location &&
-        path_key(diagnostic.location->file) != path_key(source.path)) {
+        PathKey(diagnostic.location->file) != PathKey(source.path)) {
       continue;  // another module's error: its own document offers the fix
     }
     const auto span = diagnostic.span;
@@ -743,7 +743,7 @@ Json Server::code_actions(Document& document, const Json& params) {
     const ReviewedFix* facade = nullptr;
     if (diagnostic.facts && !diagnostic.facts->reviews.empty()) {
       for (const auto& fix : diagnostic.facts->reviews) {
-        if (reviewed.matches(fix)) {
+        if (reviewed.Matches(fix)) {
           action(fix.title, fix.file, text, fix.edits, false);
           if (diagnostic.code == "E0100") {
             facade = &fix;
@@ -757,7 +757,7 @@ Json Server::code_actions(Document& document, const Json& params) {
     if (diagnostic.code == "E0310" && root) {
       const Expr* match = nullptr;
       for (const auto& function : root->module.functions) {
-        match = match_at(function.body.get(), span);
+        match = MatchAt(function.body.get(), span);
         if (match) {
           break;
         }
@@ -793,11 +793,11 @@ Json Server::code_actions(Document& document, const Json& params) {
               text.substr(arm->span.start, arm->span.end - arm->span.start);
           const auto arrow = arm_text.find("=>");
           if (arrow != std::string::npos) {
-            auto rest = trimmed(arm_text.substr(arrow + 2));
+            auto rest = Trimmed(arm_text.substr(arrow + 2));
             if (rest.ends_with(',')) {
               rest.pop_back();
             }
-            value = trimmed(rest);
+            value = Trimmed(rest);
           }
           break;
         }
@@ -809,7 +809,7 @@ Json Server::code_actions(Document& document, const Json& params) {
         continue;
       }
       const auto& last = *match->arms.back();
-      const auto indent = line_indent(text, last.span.start);
+      const auto indent = LineIndent(text, last.span.start);
       std::string inserted;
       size_t missing = 0;
       bool unhandled = false;
@@ -858,18 +858,18 @@ Json Server::code_actions(Document& document, const Json& params) {
       // The standard facade is a suggestion. A workspace declaration
       // with the same name is still a valid alternative.
       if (!root || !diagnostic.facts ||
-          !plain_identifier(diagnostic.facts->place) ||
+          !PlainIdentifier(diagnostic.facts->place) ||
           !can_import_name(*root, diagnostic.facts->place) ||
           source.text != document.text) {
         continue;
       }
       const auto& name = diagnostic.facts->place;
-      const auto index = current_workspace();
+      const auto index = CurrentWorkspace();
       if (!index) {
         continue;
       }
       std::set<std::string> paths;
-      const auto place = import_insertion(text, analysis->imports);
+      const auto place = ImportInsertion(text, analysis->imports);
       if (place.top || place.at > span.start) {
         continue;
       }
@@ -882,11 +882,11 @@ Json Server::code_actions(Document& document, const Json& params) {
       for (const auto& symbol : index->symbols) {
         if (symbol.name != name || !symbol.public_symbol ||
             symbol.module.empty() || symbol.module == root->module.name ||
-            !import_candidate(*diagnostic.facts, symbol.kind)) {
+            !ImportCandidate(*diagnostic.facts, symbol.kind)) {
           continue;
         }
         const auto path =
-            import_module_path(symbol.module, symbol.package_entry);
+            ImportModulePath(symbol.module, symbol.package_entry);
         if (!path) {
           continue;
         }
@@ -897,7 +897,7 @@ Json Server::code_actions(Document& document, const Json& params) {
           continue;
         }
         paths.insert(item);
-        if (paths.size() + (facade ? 1 : 0) >= max_import_candidates) {
+        if (paths.size() + (facade ? 1 : 0) >= kMaxImportCandidates) {
           break;
         }
       }
@@ -912,10 +912,10 @@ Json Server::code_actions(Document& document, const Json& params) {
                 diagnostic.facts->rule ==
                     diagnostic_rules::missing_storage_unsafe.name) &&
                source.text == document.text) {
-      const auto found = find_stmt_in_module(root->module, span, text);
+      const auto found = FindStmtInModule(root->module, span, text);
       if (!found || !found->stmt || !found->function ||
           found->function->expression_body || found->in_unsafe ||
-          unsafe_wrap_hides_binding(*found, analysis->layout.tokens)) {
+          UnsafeWrapHidesBinding(*found, analysis->layout.tokens)) {
         continue;
       }
       const auto stmt_span = found->stmt->span;
@@ -925,7 +925,7 @@ Json Server::code_actions(Document& document, const Json& params) {
       const std::string_view stmt_view(text.data() + stmt_span.start,
                                        stmt_span.end - stmt_span.start);
       if (stmt_view.starts_with("unsafe") && stmt_view.size() > 6 &&
-          !identifier_char(stmt_view[6])) {
+          !IdentifierChar(stmt_view[6])) {
         continue;
       }
       auto before = stmt_span.start;
@@ -934,11 +934,11 @@ Json Server::code_actions(Document& document, const Json& params) {
         --before;
       }
       if (before > 0 && text[before - 1] == '{' &&
-          keyword_before(text, before - 1, "unsafe")) {
+          KeywordBefore(text, before - 1, "unsafe")) {
         continue;
       }
       action("Wrap statement in 'unsafe { ... }'", source.path, text,
-             unsafe_wrap_edits(text, stmt_span), false);
+             UnsafeWrapEdits(text, stmt_span), false);
     } else if (diagnostic.facts && root &&
                diagnostic.facts->rule ==
                    diagnostic_rules::ambiguous_function.name) {
@@ -953,12 +953,12 @@ Json Server::code_actions(Document& document, const Json& params) {
         // signature (c-debt-batch1); one scan per request, floored at the
         // function (c-debt-batch2).
         if (!scan) {
-          scan = scan_text(text);
+          scan = ScanText(text);
         }
         if (scan->truncated) {
           break;
         }
-        const auto at = scan->code_end_before(text, function.body->span.start,
+        const auto at = scan->CodeEndBefore(text, function.body->span.start,
                                               function.span.start);
         // A candidate alone gives no evidence of a return path.
         // Offer the complete set of direct inputs as one reviewed choice.
@@ -972,7 +972,7 @@ Json Server::code_actions(Document& document, const Json& params) {
         size_t listed = 0;
         for (const auto& parameter : function.parameters) {
           if (!parameter.type.contains_borrow() ||
-              !plain_identifier(parameter.name)) {
+              !PlainIdentifier(parameter.name)) {
             continue;
           }
           if (direct.contains(parameter.span.start)) {
@@ -987,9 +987,9 @@ Json Server::code_actions(Document& document, const Json& params) {
         break;
       }
     } else if (diagnostic.code == "E0104") {
-      const auto found = resolve_at(*analysis, span.start);
+      const auto found = ResolveAt(*analysis, span.start);
       if (!found || found->kind != SymbolReference::Local ||
-          path_key(fs::path(found->target)) != path_key(source.path) ||
+          PathKey(fs::path(found->target)) != PathKey(source.path) ||
           found->declaration.start > text.size()) {
         continue;
       }
@@ -998,12 +998,12 @@ Json Server::code_actions(Document& document, const Json& params) {
         --at;
       }
       if (at < 3 || text.compare(at - 3, 3, "let") != 0 ||
-          (at > 3 && identifier_char(text[at - 4]))) {
+          (at > 3 && IdentifierChar(text[at - 4]))) {
         continue;
       }
       // `if let` / `while let` bind patterns, not `let` statements.
-      if (keyword_before(text, at - 3, "if") ||
-          keyword_before(text, at - 3, "while")) {
+      if (KeywordBefore(text, at - 3, "if") ||
+          KeywordBefore(text, at - 3, "while")) {
         continue;
       }
       action(
@@ -1049,7 +1049,7 @@ Json Server::code_actions(Document& document, const Json& params) {
         if (own_line) {
           action("Add a 'return " + value + ";' stub", source.path, text,
                  {{Span{line, line},
-                   line_indent(text, close) + "    " + stub + "\n"}},
+                   LineIndent(text, close) + "    " + stub + "\n"}},
                  true);
         } else {
           action("Add a 'return " + value + ";' stub", source.path, text,
@@ -1070,7 +1070,7 @@ Json Server::code_actions(Document& document, const Json& params) {
       if (!missing || missing->path.empty() || !root) {
         continue;
       }
-      const auto index = current_workspace();
+      const auto index = CurrentWorkspace();
       if (!index) {
         continue;
       }
@@ -1081,12 +1081,12 @@ Json Server::code_actions(Document& document, const Json& params) {
           continue;
         }
         const auto path =
-            import_module_path(symbol.module, symbol.package_entry);
+            ImportModulePath(symbol.module, symbol.package_entry);
         if (path && *path == written) {
           paths.insert(*path);
         }
       }
-      const auto place = import_insertion(text, analysis->imports);
+      const auto place = ImportInsertion(text, analysis->imports);
       for (const auto& path : paths) {
         action("Import " + path, source.path, text,
                {{Span{place.at, place.at}, place.line("import " + path + ';')}},
@@ -1221,7 +1221,7 @@ Json Server::code_actions(Document& document, const Json& params) {
         for (const char ch : std::string_view(text).substr(
                  matched->target_span.start,
                  matched->target_span.end - matched->target_span.start)) {
-          if (identifier_char(ch) || ch == ':') {
+          if (IdentifierChar(ch) || ch == ':') {
             owner += ch;
           } else if (!std::isspace(static_cast<unsigned char>(ch))) {
             owner.clear();
@@ -1233,7 +1233,7 @@ Json Server::code_actions(Document& document, const Json& params) {
         }
       } else {
         owner = subject->owner;
-        if (!plain_identifier(owner)) {
+        if (!PlainIdentifier(owner)) {
           continue;
         }
       }
@@ -1301,7 +1301,7 @@ Json Server::code_actions(Document& document, const Json& params) {
         if (!assoc_const) {
           continue;
         }
-        const auto stub = assoc_const_stub(*analysis->program, *root, *home,
+        const auto stub = AssocConstStub(*analysis->program, *root, *home,
                                            assoc_const->type);
         if (!stub) {
           continue;
@@ -1323,7 +1323,7 @@ Json Server::code_actions(Document& document, const Json& params) {
         continue;
       }
       const auto signature =
-          requirement_signature(*analysis->program, *root, *home, *declared,
+          RequirementSignature(*analysis->program, *root, *home, *declared,
                                 *matched, *requirement, owner);
       if (!signature) {
         continue;
@@ -1344,7 +1344,7 @@ Json Server::code_actions(Document& document, const Json& params) {
     } else if (diagnostic.code == "E0111" && analysis->program) {
       const auto* item =
           std::get_if<PrivateDeclaration>(diagnostic.subject.get());
-      if (!item || !plain_identifier(item->name)) {
+      if (!item || !PlainIdentifier(item->name)) {
         continue;
       }
       for (const auto& unit : analysis->program->units) {
@@ -1352,13 +1352,13 @@ Json Server::code_actions(Document& document, const Json& params) {
           continue;
         }
         const auto& unit_text = unit->source->text;
-        const auto key = path_key(fs::path(unit->source->path));
+        const auto key = PathKey(fs::path(unit->source->path));
         if (item->span.start >= item->span.end ||
-            item->span.end > unit_text.size() || !editable(key)) {
+            item->span.end > unit_text.size() || !Editable(key)) {
           break;
         }
-        if (const auto open = documents.find(key);
-            open != documents.end() &&
+        if (const auto open = documents_.find(key);
+            open != documents_.end() &&
             (open->second.text != unit_text || !open->second.refused.empty())) {
           break;
         }
@@ -1378,7 +1378,7 @@ Json Server::code_actions(Document& document, const Json& params) {
         while (at < item->span.end && unit_text[at] == '@') {
           ++at;
           while (at < unit_text.size() &&
-                 (identifier_char(unit_text[at]) || unit_text[at] == ':')) {
+                 (IdentifierChar(unit_text[at]) || unit_text[at] == ':')) {
             ++at;
           }
           if (at < unit_text.size() && unit_text[at] == '(') {

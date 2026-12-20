@@ -12,25 +12,25 @@
 
 namespace crux::lsp {
 namespace {
-bool callable(const WorkspaceIndex::Symbol& symbol) {
+bool Callable(const WorkspaceIndex::Symbol& symbol) {
   return (symbol.kind == 12 || symbol.kind == 6) &&
          symbol.extent.end > symbol.extent.start;
 }
-bool inside(Span outer, Span inner) {
+bool Inside(Span outer, Span inner) {
   return outer.start <= inner.start && inner.end <= outer.end;
 }
 // The callable whose declaration holds `span` in `file` (the innermost when
 // nested).
-std::optional<size_t> enclosing(const WorkspaceIndex& index, uint32_t file,
+std::optional<size_t> Enclosing(const WorkspaceIndex& index, uint32_t file,
                                 Span span) {
   std::optional<size_t> best;
   for (size_t i = 0; i < index.symbols.size(); ++i) {
     const auto& symbol = index.symbols[i];
-    if (symbol.file != file || !callable(symbol) ||
-        !inside(symbol.extent, span)) {
+    if (symbol.file != file || !Callable(symbol) ||
+        !Inside(symbol.extent, span)) {
       continue;
     }
-    if (!best || inside(index.symbols[*best].extent, symbol.extent)) {
+    if (!best || Inside(index.symbols[*best].extent, symbol.extent)) {
       best = i;
     }
   }
@@ -38,34 +38,34 @@ std::optional<size_t> enclosing(const WorkspaceIndex& index, uint32_t file,
 }
 }  // namespace
 
-Json Server::prepare_call_hierarchy(Document& document, const Json& params) {
-  auto* analysis = current(document);
+Json Server::PrepareCallHierarchy(Document& document, const Json& params) {
+  auto* analysis = Current(document);
   if (!analysis) {
     return {};
   }
   const LineIndex here(analysis->source->text);
-  const auto offset = here.offset(params.Get("position"), utf8);
+  const auto offset = here.Offset(params.Get("position"), utf8_);
   if (!offset) {
     return {};
   }
-  const auto found = resolve_at(*analysis, *offset);
+  const auto found = ResolveAt(*analysis, *offset);
   if (!found || found->target.empty() ||
       found->declaration.end <= found->declaration.start) {
     return {};
   }
-  const auto index = current_workspace();
+  const auto index = CurrentWorkspace();
   if (!index) {
     return {};
   }
-  const auto target_key = path_key(fs::path(found->target));
+  const auto target_key = PathKey(fs::path(found->target));
   for (const auto& symbol : index->symbols) {
     const auto& file = index->files[symbol.file];
-    if (callable(symbol) && file.key == target_key &&
+    if (Callable(symbol) && file.key == target_key &&
         symbol.span.start == found->declaration.start &&
         symbol.span.end == found->declaration.end) {
       const LineIndex lines(*file.text);
-      auto uri = path_uri(fs::path(file.path));
-      if (auto open = documents.find(file.key); open != documents.end()) {
+      auto uri = PathUri(fs::path(file.path));
+      if (auto open = documents_.find(file.key); open != documents_.end()) {
         uri = open->second.uri;
       }
       return Json::Array().Push(
@@ -74,24 +74,24 @@ Json Server::prepare_call_hierarchy(Document& document, const Json& params) {
               .Set("kind", Json::Number(symbol.kind))
               .Set("detail", Json::String(symbol.container))
               .Set("uri", Json::String(std::move(uri)))
-              .Set("range", lines.range(symbol.extent, utf8))
-              .Set("selectionRange", lines.range(symbol.span, utf8)));
+              .Set("range", lines.Range(symbol.extent, utf8_))
+              .Set("selectionRange", lines.Range(symbol.span, utf8_)));
     }
   }
   return {};
 }
 
-Json Server::call_hierarchy(const Json& params, bool incoming) {
+Json Server::CallHierarchy(const Json& params, bool incoming) {
   auto result = Json::Array();
   const auto* item = params.Get("item");
-  const auto path = uri_path(*item->StringAt("uri"));
-  const auto index = current_workspace();
+  const auto path = UriPath(*item->StringAt("uri"));
+  const auto index = CurrentWorkspace();
   if (!path || !index) {
     return result;
   }
   // Re-resolve the item: the callable whose name holds selectionRange.start in
   // that file.
-  const auto key = path_key(*path);
+  const auto key = PathKey(*path);
   std::optional<uint32_t> file_id;
   for (uint32_t i = 0; i < index->files.size() && !file_id; ++i) {
     if (index->files[i].key == key) {
@@ -102,11 +102,11 @@ Json Server::call_hierarchy(const Json& params, bool incoming) {
     return result;
   }
   const auto at = LineIndex(*index->files[*file_id].text)
-                      .offset(item->Get("selectionRange")->Get("start"), utf8);
+                      .Offset(item->Get("selectionRange")->Get("start"), utf8_);
   std::optional<size_t> subject;
   for (size_t i = 0; i < index->symbols.size() && at && !subject; ++i) {
     const auto& symbol = index->symbols[i];
-    if (callable(symbol) && symbol.file == *file_id &&
+    if (Callable(symbol) && symbol.file == *file_id &&
         symbol.span.start <= *at && *at <= symbol.span.end) {
       subject = i;
     }
@@ -116,17 +116,17 @@ Json Server::call_hierarchy(const Json& params, bool incoming) {
   }
   const auto& picked = index->symbols[*subject];
   const auto identity_of = [&](const WorkspaceIndex::Symbol& symbol) {
-    return declaration_identity(index->files[symbol.file].key, symbol.span);
+    return DeclarationIdentity(index->files[symbol.file].key, symbol.span);
   };
   // other symbol index -> call sites (file, span); sorted for a stable answer.
   std::map<size_t, std::vector<WorkspaceIndex::Site>> calls;
   if (incoming) {
-    if (const auto* sites = index->sites(identity_of(picked))) {
+    if (const auto* sites = index->Sites(identity_of(picked))) {
       for (const auto& site : *sites) {
         if (site.declaration) {
           continue;
         }
-        if (const auto caller = enclosing(*index, site.file, site.span)) {
+        if (const auto caller = Enclosing(*index, site.file, site.span)) {
           calls[*caller].push_back(site);
         }
       }
@@ -134,7 +134,7 @@ Json Server::call_hierarchy(const Json& params, bool incoming) {
   } else {
     std::unordered_map<std::string, size_t> callables;
     for (size_t i = 0; i < index->symbols.size(); ++i) {
-      if (callable(index->symbols[i])) {
+      if (Callable(index->symbols[i])) {
         callables.emplace(identity_of(index->symbols[i]), i);
       }
     }
@@ -145,20 +145,20 @@ Json Server::call_hierarchy(const Json& params, bool incoming) {
       }
       for (const auto& site : sites) {
         if (!site.declaration && site.file == picked.file &&
-            inside(picked.extent, site.span) &&
-            enclosing(*index, site.file, site.span) == subject) {
+            Inside(picked.extent, site.span) &&
+            Enclosing(*index, site.file, site.span) == subject) {
           calls[callee->second].push_back(site);
         }
       }
     }
   }
-  if (calls.size() > max_call_hierarchy_calls) {
-    ++stats.truncated_responses;
-    show_message(2, std::string(incoming ? "callHierarchy/incomingCalls"
+  if (calls.size() > kMaxCallHierarchyCalls) {
+    ++stats_.truncated_responses;
+    ShowMessage(2, std::string(incoming ? "callHierarchy/incomingCalls"
                                          : "callHierarchy/outgoingCalls") +
                         ": " + std::to_string(calls.size()) +
                         " results, showing the first " +
-                        std::to_string(max_call_hierarchy_calls));
+                        std::to_string(kMaxCallHierarchyCalls));
   }
   std::map<uint32_t, std::unique_ptr<LineIndex>> lines;
   const auto lines_of = [&](uint32_t file) -> const LineIndex& {
@@ -170,13 +170,13 @@ Json Server::call_hierarchy(const Json& params, bool incoming) {
   };
   size_t emitted = 0;
   for (auto& [other, sites] : calls) {
-    if (emitted++ >= max_call_hierarchy_calls) {
+    if (emitted++ >= kMaxCallHierarchyCalls) {
       break;
     }
     const auto& symbol = index->symbols[other];
     const auto& file = index->files[symbol.file];
-    auto uri = path_uri(fs::path(file.path));
-    if (auto open = documents.find(file.key); open != documents.end()) {
+    auto uri = PathUri(fs::path(file.path));
+    if (auto open = documents_.find(file.key); open != documents_.end()) {
       uri = open->second.uri;
     }
     const auto& symbol_lines = lines_of(symbol.file);
@@ -186,12 +186,12 @@ Json Server::call_hierarchy(const Json& params, bool incoming) {
             .Set("kind", Json::Number(symbol.kind))
             .Set("detail", Json::String(symbol.container))
             .Set("uri", Json::String(std::move(uri)))
-            .Set("range", symbol_lines.range(symbol.extent, utf8))
-            .Set("selectionRange", symbol_lines.range(symbol.span, utf8));
+            .Set("range", symbol_lines.Range(symbol.extent, utf8_))
+            .Set("selectionRange", symbol_lines.Range(symbol.span, utf8_));
     std::sort(sites.begin(), sites.end());
     auto ranges = Json::Array();
     for (const auto& site : sites) {
-      ranges.Push(lines_of(site.file).range(site.span, utf8));
+      ranges.Push(lines_of(site.file).Range(site.span, utf8_));
     }
     result.Push(Json::Object()
                     .Set(incoming ? "from" : "to", std::move(entry))

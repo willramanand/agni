@@ -22,7 +22,7 @@
 namespace crux::lsp {
 // Interval indexes over this document's references and type paths, built once
 // per analysis.
-void Server::index_positions(Analysis& analysis) {
+void Server::IndexPositions(Analysis& analysis) {
   if (analysis.reference_spans) {
     return;
   }
@@ -41,7 +41,7 @@ void Server::index_positions(Analysis& analysis) {
   }
   analysis.reference_spans.emplace(std::move(references));
   analysis.type_path_spans.emplace(std::move(type_paths));
-  ++stats.position_indexes;
+  ++stats_.position_indexes;
 }
 namespace {
 // c-raw-mem-ed4: a `Self` / `drop fn` target word and the struct / enum it
@@ -51,9 +51,9 @@ struct OwnerWord {
   std::string owner;
   bool self = false;
 };
-std::optional<OwnerWord> owner_word(const Analysis& analysis, size_t offset);
-std::string owner_word_note(const OwnerWord& word, const std::string& params);
-std::optional<std::pair<Span, std::string>> user_annotation_site(
+std::optional<OwnerWord> OwnerWord(const Analysis& analysis, size_t offset);
+std::string OwnerWordNote(const OwnerWord& word, const std::string& params);
+std::optional<std::pair<Span, std::string>> UserAnnotationSite(
     const Analysis& analysis, size_t offset, bool full_span) {
   if (!analysis.program || analysis.program->units.empty()) {
     return std::nullopt;
@@ -102,9 +102,9 @@ std::optional<std::pair<Span, std::string>> user_annotation_site(
   }
   return std::nullopt;
 }
-std::optional<std::string> user_annotation_value(const Analysis& analysis,
+std::optional<std::string> UserAnnotationValue(const Analysis& analysis,
                                                  size_t offset) {
-  if (auto hit = user_annotation_site(analysis, offset, false)) {
+  if (auto hit = UserAnnotationSite(analysis, offset, false)) {
     return std::move(hit->second);
   }
   return std::nullopt;
@@ -112,11 +112,11 @@ std::optional<std::string> user_annotation_value(const Analysis& analysis,
 }  // namespace
 // The checker-recorded link under `offset` (the innermost; ties -> the first
 // recorded), else a type path resolved by the checker.
-std::optional<SymbolReference> Server::resolve_at(Analysis& analysis,
+std::optional<SymbolReference> Server::ResolveAt(Analysis& analysis,
                                                   size_t offset) {
-  index_positions(analysis);
+  IndexPositions(analysis);
   const SymbolReference* best = nullptr;
-  for (const auto i : analysis.reference_spans->containing(offset)) {
+  for (const auto i : analysis.reference_spans->Containing(offset)) {
     const auto& reference = analysis.index.references[i];
     if (!best || reference.span.end - reference.span.start <
                      best->span.end - best->span.start) {
@@ -130,7 +130,7 @@ std::optional<SymbolReference> Server::resolve_at(Analysis& analysis,
     return {};
   }
   const auto& text = analysis.source->text;
-  for (const auto path : analysis.type_path_spans->containing(offset)) {
+  for (const auto path : analysis.type_path_spans->Containing(offset)) {
     const auto& type_path = analysis.layout.type_paths[path];
     const auto segments = PathSpans(text, type_path.start, type_path.end);
     std::string name;
@@ -157,7 +157,7 @@ std::optional<SymbolReference> Server::resolve_at(Analysis& analysis,
       return found;
     }
   }
-  const auto word = owner_word(analysis, offset);
+  const auto word = OwnerWord(analysis, offset);
   if (!word) {
     return {};
   }
@@ -172,7 +172,7 @@ namespace {
 // c-raw-mem-ed4: `Self` inside a method (D482) and the target of `drop fn
 // Holder(..)` (D480) name the owning struct / enum; the checker records no link
 // for either spelling.
-std::optional<OwnerWord> owner_word(const Analysis& analysis, size_t offset) {
+std::optional<OwnerWord> OwnerWord(const Analysis& analysis, size_t offset) {
   if (!analysis.program || analysis.program->units.empty()) {
     return std::nullopt;
   }
@@ -208,7 +208,7 @@ std::optional<OwnerWord> owner_word(const Analysis& analysis, size_t offset) {
 // The note for an OwnerWord hover: what `Self` stands for / that the destructor
 // runs per instance of a generic struct. `params` = the owner's written `<A,
 // B>` (empty: not generic).
-std::string owner_word_note(const OwnerWord& word, const std::string& params) {
+std::string OwnerWordNote(const OwnerWord& word, const std::string& params) {
   const auto shown = "`" + word.owner + params + "`";
   if (word.self) {
     return "`Self` here is " + shown +
@@ -223,7 +223,7 @@ std::string owner_word_note(const OwnerWord& word, const std::string& params) {
 }  // namespace
 // D262: `new T`: the cursor on the `new` keyword answers with what the
 // allocation owns.
-std::optional<std::pair<Span, std::string>> Server::new_site(Analysis& analysis,
+std::optional<std::pair<Span, std::string>> Server::NewSite(Analysis& analysis,
                                                              size_t offset) {
   // Parser tokens, not a text scan: `new` inside a comment or string is no
   // allocation.
@@ -262,7 +262,7 @@ std::optional<std::pair<Span, std::string>> Server::new_site(Analysis& analysis,
   if (!found) {
     return std::nullopt;
   }
-  auto note = new_allocation(analysis, *found, spelled);
+  auto note = NewAllocation(analysis, *found, spelled);
   if (note.empty()) {
     return std::nullopt;
   }
@@ -278,7 +278,7 @@ namespace {
 // keeping the literal's span; nullptr when it did not (runtime hole: E0901) or
 // the literal sits inside an outer interpolation that folded first (its
 // operands are gone). Iterative: bodies nest deeply.
-const Expr* folded_text(const Module& module, Span span) {
+const Expr* FoldedText(const Module& module, Span span) {
   std::vector<const Expr*> exprs;
   std::vector<const Stmt*> stmts;
   for (const auto& function : module.functions) {
@@ -352,7 +352,7 @@ const Expr* folded_text(const Module& module, Span span) {
 }
 // Every checked expression of `module` (bodies, constants, globals, module
 // static_asserts), outer before inner. Iterative: bodies nest deeply.
-void each_expr(const Module& module,
+void EachExpr(const Module& module,
                const std::function<void(const Expr&)>& visit) {
   std::vector<const Expr*> exprs;
   std::vector<const Stmt*> stmts;
@@ -421,7 +421,7 @@ void each_expr(const Module& module,
 }
 // A folded value as one short quoted line: escapes for quotes / backslashes /
 // controls, cut on a UTF-8 boundary past 77 bytes.
-const Unit* unit_by_path(const Program& program, const std::string& path) {
+const Unit* UnitByPath(const Program& program, const std::string& path) {
   for (const auto& u : program.units) {
     if (u->source && u->source->path == path) {
       return u.get();
@@ -436,7 +436,7 @@ struct LocalBindingInfo {
   const Expr* initializer = nullptr;
   std::string name;
 };
-std::optional<LocalBindingInfo> find_local_binding(const Module& module,
+std::optional<LocalBindingInfo> FindLocalBinding(const Module& module,
                                                    const std::string& text,
                                                    Span decl) {
   if (decl.end <= decl.start || decl.end > text.size()) {
@@ -470,13 +470,13 @@ std::optional<LocalBindingInfo> find_local_binding(const Module& module,
     const std::string& name;
     Span decl;
     std::optional<LocalBindingInfo> found;
-    void visit_expr(const Expr& e) {
+    void VisitExpr(const Expr& e) {
       if (found) {
         return;
       }
       for (const auto& a : e.args) {
         if (a) {
-          visit_expr(*a);
+          VisitExpr(*a);
         }
       }
       for (const auto& arm : e.arms) {
@@ -485,13 +485,13 @@ std::optional<LocalBindingInfo> find_local_binding(const Module& module,
         }
         if (arm->span.start <= decl.start && decl.end <= arm->span.end) {
           if (arm->guard) {
-            visit_expr(*arm->guard);
+            VisitExpr(*arm->guard);
           }
           if (arm->expr) {
-            visit_expr(*arm->expr);
+            VisitExpr(*arm->expr);
           }
           if (arm->body) {
-            visit_stmt(*arm->body);
+            VisitStmt(*arm->body);
           }
           if (found) {
             return;
@@ -513,7 +513,7 @@ std::optional<LocalBindingInfo> find_local_binding(const Module& module,
         }
       }
     }
-    void visit_stmt(const Stmt& st) {
+    void VisitStmt(const Stmt& st) {
       if (found) {
         return;
       }
@@ -532,29 +532,29 @@ std::optional<LocalBindingInfo> find_local_binding(const Module& module,
       for (const Expr* e :
            {st.expr.get(), st.condition.get(), st.place.get()}) {
         if (e) {
-          visit_expr(*e);
+          VisitExpr(*e);
         }
       }
       for (const auto& s_inner : st.statements) {
         if (s_inner) {
-          visit_stmt(*s_inner);
+          VisitStmt(*s_inner);
         }
       }
       for (const auto* branch : {st.body.get(), st.otherwise.get(),
                                  st.init.get(), st.increment.get()}) {
         if (branch) {
-          visit_stmt(*branch);
+          VisitStmt(*branch);
         }
       }
     }
   };
   Finder finder{enclosing, text, name, decl, std::nullopt};
   if (enclosing->body) {
-    finder.visit_stmt(*enclosing->body);
+    finder.VisitStmt(*enclosing->body);
   }
   return finder.found;
 }
-const Function* closure_from_expr(const Program& program, const Module& module,
+const Function* ClosureFromExpr(const Program& program, const Module& module,
                                   const Expr* e, int depth = 0) {
   if (!e || depth > 16) {
     return nullptr;
@@ -574,43 +574,43 @@ const Function* closure_from_expr(const Program& program, const Module& module,
   }
   for (const auto& a : e->args) {
     if (const auto* hit =
-            closure_from_expr(program, module, a.get(), depth + 1)) {
+            ClosureFromExpr(program, module, a.get(), depth + 1)) {
       return hit;
     }
   }
   return nullptr;
 }
-enum class CapQuery { Copy, Transfer, Share };
-std::string cap_failing_path(const Program& program, const Type& t,
+enum class CapQuery { kCopy, kTransfer, kShare };
+std::string CapFailingPath(const Program& program, const Type& t,
                              CapQuery query, std::set<std::string>& seen,
                              int depth = 0) {
   if (depth > 24) {
     return {};
   }
   const Caps c = t.caps();
-  if ((query == CapQuery::Copy && c.copyable) ||
-      (query == CapQuery::Transfer && c.transfer) ||
-      (query == CapQuery::Share && c.share)) {
+  if ((query == CapQuery::kCopy && c.copyable) ||
+      (query == CapQuery::kTransfer && c.transfer) ||
+      (query == CapQuery::kShare && c.share)) {
     return {};
   }
   const std::string shown = "`" + display_type(t) + "`";
   switch (t.form) {
     case Type::Owner:
-      if (query == CapQuery::Copy) {
+      if (query == CapQuery::kCopy) {
         return shown + " is an owner (`own`)";
       }
       return t.element
-                 ? cap_failing_path(program, *t.element, query, seen, depth + 1)
+                 ? CapFailingPath(program, *t.element, query, seen, depth + 1)
                  : shown;
     case Type::MutableReference:
-      if (query == CapQuery::Copy) {
+      if (query == CapQuery::kCopy) {
         return shown + " is an exclusive reference";
       }
       return t.element
-                 ? cap_failing_path(program, *t.element, query, seen, depth + 1)
+                 ? CapFailingPath(program, *t.element, query, seen, depth + 1)
                  : shown;
     case Type::SharedReference:
-      return t.element ? cap_failing_path(program, *t.element, CapQuery::Share,
+      return t.element ? CapFailingPath(program, *t.element, CapQuery::kShare,
                                           seen, depth + 1)
                        : shown;
     case Type::Pointer:
@@ -620,32 +620,32 @@ std::string cap_failing_path(const Program& program, const Type& t,
       return shown + " is a dynamically dispatched interface";
     case Type::Parameter:
       return shown + " lacks `" +
-             std::string(query == CapQuery::Copy       ? "Copy"
-                         : query == CapQuery::Transfer ? "Transfer"
+             std::string(query == CapQuery::kCopy       ? "Copy"
+                         : query == CapQuery::kTransfer ? "Transfer"
                                                        : "Share") +
              "` bound";
     case Type::Array:
     case Type::Optional:
       return t.element
-                 ? cap_failing_path(program, *t.element, query, seen, depth + 1)
+                 ? CapFailingPath(program, *t.element, query, seen, depth + 1)
                  : shown;
     case Type::Result: {
       if (t.element) {
         if (auto w =
-                cap_failing_path(program, *t.element, query, seen, depth + 1);
+                CapFailingPath(program, *t.element, query, seen, depth + 1);
             !w.empty()) {
           return w;
         }
       }
       return t.error
-                 ? cap_failing_path(program, *t.error, query, seen, depth + 1)
+                 ? CapFailingPath(program, *t.error, query, seen, depth + 1)
                  : std::string();
     }
     case Type::Named: {
       if (!seen.insert(t.name.str()).second) {
         return {};
       }
-      if (query == CapQuery::Copy && t.traits && t.traits->linear) {
+      if (query == CapQuery::kCopy && t.traits && t.traits->linear) {
         return shown + " is linear";
       }
       if (program.structures) {
@@ -653,7 +653,7 @@ std::string cap_failing_path(const Program& program, const Type& t,
             it != program.structures->end()) {
           const Structure& st = *it->second;
           const Structure* root = st.instance_of ? st.instance_of : &st;
-          if (query == CapQuery::Copy) {
+          if (query == CapQuery::kCopy) {
             if (root->not_copy) {
               return shown + " opted out of `Copy` (`!Copy`)";
             }
@@ -664,16 +664,16 @@ std::string cap_failing_path(const Program& program, const Type& t,
             if (st.has_destructor()) {
               return shown + " defines `drop fn`";
             }
-          } else if ((query == CapQuery::Transfer && root->not_transfer) ||
-                     (query == CapQuery::Share && root->not_share)) {
+          } else if ((query == CapQuery::kTransfer && root->not_transfer) ||
+                     (query == CapQuery::kShare && root->not_share)) {
             return shown + " opted out of `" +
-                   std::string(query == CapQuery::Transfer ? "Transfer"
+                   std::string(query == CapQuery::kTransfer ? "Transfer"
                                                            : "Share") +
                    "`";
           }
           for (const auto& f : st.fields) {
             if (auto w =
-                    cap_failing_path(program, f.type, query, seen, depth + 1);
+                    CapFailingPath(program, f.type, query, seen, depth + 1);
                 !w.empty()) {
               return "field `" + f.name + ": " + display_type(f.type) + "` (" +
                      w + ")";
@@ -686,7 +686,7 @@ std::string cap_failing_path(const Program& program, const Type& t,
             it != program.enumerations->end()) {
           const Enumeration& en = *it->second;
           const Enumeration* root = en.instance_of ? en.instance_of : &en;
-          if (query == CapQuery::Copy) {
+          if (query == CapQuery::kCopy) {
             if (root->not_copy) {
               return shown + " opted out of `Copy` (`!Copy`)";
             }
@@ -697,17 +697,17 @@ std::string cap_failing_path(const Program& program, const Type& t,
             if (en.has_destructor()) {
               return shown + " defines `drop fn`";
             }
-          } else if ((query == CapQuery::Transfer && root->not_transfer) ||
-                     (query == CapQuery::Share && root->not_share)) {
+          } else if ((query == CapQuery::kTransfer && root->not_transfer) ||
+                     (query == CapQuery::kShare && root->not_share)) {
             return shown + " opted out of `" +
-                   std::string(query == CapQuery::Transfer ? "Transfer"
+                   std::string(query == CapQuery::kTransfer ? "Transfer"
                                                            : "Share") +
                    "`";
           }
           for (const auto& v : en.variants) {
             for (const auto& f : v.fields) {
               if (auto w =
-                      cap_failing_path(program, f.type, query, seen, depth + 1);
+                      CapFailingPath(program, f.type, query, seen, depth + 1);
                   !w.empty()) {
                 return "variant `" + v.name + "." + f.name + ": " +
                        display_type(f.type) + "` (" + w + ")";
@@ -722,15 +722,15 @@ std::string cap_failing_path(const Program& program, const Type& t,
       return {};
   }
 }
-bool interesting_ownership_caps(const Type& type) {
+bool InterestingOwnershipCaps(const Type& type) {
   const Caps c = type.caps();
   return !c.copyable || !c.transfer || !c.share || c.borrows || c.linear ||
          c.cleanup;
 }
-void append_capability_lines(std::vector<std::string>& lines,
+void AppendCapabilityLines(std::vector<std::string>& lines,
                              const Program& program, const Type& type,
                              bool force = false) {
-  if (!force && !interesting_ownership_caps(type)) {
+  if (!force && !InterestingOwnershipCaps(type)) {
     return;
   }
   const Caps c = type.caps();
@@ -751,22 +751,22 @@ void append_capability_lines(std::vector<std::string>& lines,
   lines.push_back(std::move(summary));
   const auto add_fail = [&](const char* label, CapQuery q) {
     std::set<std::string> seen;
-    const std::string why = cap_failing_path(program, type, q, seen);
+    const std::string why = CapFailingPath(program, type, q, seen);
     if (!why.empty()) {
       lines.push_back(std::string("!") + label + ": " + why);
     }
   };
   if (!c.copyable) {
-    add_fail("Copy", CapQuery::Copy);
+    add_fail("Copy", CapQuery::kCopy);
   }
   if (!c.transfer) {
-    add_fail("Transfer", CapQuery::Transfer);
+    add_fail("Transfer", CapQuery::kTransfer);
   }
   if (!c.share) {
-    add_fail("Share", CapQuery::Share);
+    add_fail("Share", CapQuery::kShare);
   }
 }
-std::string format_captures_line(const Function& closure_fn) {
+std::string FormatCapturesLine(const Function& closure_fn) {
   if (!closure_fn.closure || closure_fn.closure_captures.empty()) {
     return {};
   }
@@ -789,7 +789,7 @@ struct AsyncAwaitSummary {
   size_t await_points = 0;
   std::vector<std::tuple<std::string, int, const Type*>> live_bindings;
 };
-AsyncAwaitSummary collect_async_live_vars(const Function& fn) {
+AsyncAwaitSummary CollectAsyncLiveVars(const Function& fn) {
   AsyncAwaitSummary summary;
   if (!fn.async_function || !fn.body) {
     return summary;
@@ -810,7 +810,7 @@ AsyncAwaitSummary collect_async_live_vars(const Function& fn) {
   struct AsyncCollector {
     std::vector<BindingSpan>& bindings;
     std::vector<size_t>& await_positions;
-    void record_use(const std::string& name, int sym, size_t end_pos) {
+    void RecordUse(const std::string& name, int sym, size_t end_pos) {
       for (auto it = bindings.rbegin(); it != bindings.rend(); ++it) {
         if ((sym >= 0 && it->symbol == sym) || (sym < 0 && it->name == name)) {
           it->last_use = std::max(it->last_use, end_pos);
@@ -818,16 +818,16 @@ AsyncAwaitSummary collect_async_live_vars(const Function& fn) {
         }
       }
     }
-    void visit_expr(const Expr& e) {
+    void VisitExpr(const Expr& e) {
       if (e.kind == Expr::Await) {
         await_positions.push_back(e.span.start);
       }
       if (e.kind == Expr::Name && !e.text.empty()) {
-        record_use(e.text, e.symbol, e.span.end);
+        RecordUse(e.text, e.symbol, e.span.end);
       }
       for (const auto& a : e.args) {
         if (a) {
-          visit_expr(*a);
+          VisitExpr(*a);
         }
       }
       for (const auto& arm : e.arms) {
@@ -845,17 +845,17 @@ AsyncAwaitSummary collect_async_live_vars(const Function& fn) {
           }
         }
         if (arm->guard) {
-          visit_expr(*arm->guard);
+          VisitExpr(*arm->guard);
         }
         if (arm->body) {
-          visit_stmt(*arm->body);
+          VisitStmt(*arm->body);
         }
         if (arm->expr) {
-          visit_expr(*arm->expr);
+          VisitExpr(*arm->expr);
         }
       }
     }
-    void visit_stmt(const Stmt& st) {
+    void VisitStmt(const Stmt& st) {
       if ((st.kind == Stmt::Binding || st.kind == Stmt::IfLet ||
            st.kind == Stmt::For) &&
           !st.name.empty() && !st.name.starts_with('$')) {
@@ -867,24 +867,24 @@ AsyncAwaitSummary collect_async_live_vars(const Function& fn) {
       for (const Expr* e :
            {st.expr.get(), st.condition.get(), st.place.get()}) {
         if (e) {
-          visit_expr(*e);
+          VisitExpr(*e);
         }
       }
       for (const auto& inner : st.statements) {
         if (inner) {
-          visit_stmt(*inner);
+          VisitStmt(*inner);
         }
       }
       for (const Stmt* branch : {st.body.get(), st.otherwise.get(),
                                  st.init.get(), st.increment.get()}) {
         if (branch) {
-          visit_stmt(*branch);
+          VisitStmt(*branch);
         }
       }
     }
   };
   AsyncCollector collector{bindings, await_positions};
-  collector.visit_stmt(*fn.body);
+  collector.VisitStmt(*fn.body);
   summary.await_points = await_positions.size();
   for (const auto& b : bindings) {
     const bool crosses = std::ranges::any_of(await_positions, [&](size_t aw) {
@@ -896,7 +896,7 @@ AsyncAwaitSummary collect_async_live_vars(const Function& fn) {
   }
   return summary;
 }
-std::string format_async_frame_line(const Function& fn) {
+std::string FormatAsyncFrameLine(const Function& fn) {
   if (!fn.async_function) {
     return {};
   }
@@ -921,9 +921,9 @@ std::string format_async_frame_line(const Function& fn) {
                      "`");
     }
   } else {
-    const auto summary = collect_async_live_vars(fn);
+    const auto summary = CollectAsyncLiveVars(fn);
     states = summary.await_points;
-    for (const auto& [bname, _sym, btype] : summary.live_bindings) {
+    for (const auto& [bname, sym, btype] : summary.live_bindings) {
       held.push_back("`" + bname +
                      (btype ? ": " + display_type(*btype) : std::string()) +
                      "`");
@@ -943,14 +943,14 @@ std::string format_async_frame_line(const Function& fn) {
   }
   return out;
 }
-std::string ownership_hover_notes(const Analysis& analysis,
+std::string OwnershipHoverNotes(const Analysis& analysis,
                                   const SymbolReference& found,
                                   const std::string& systems) {
   if (!analysis.program || found.target.empty()) {
     return {};
   }
   const Program& program = *analysis.program;
-  const Unit* unit = unit_by_path(program, found.target);
+  const Unit* unit = UnitByPath(program, found.target);
   if (!unit) {
     return {};
   }
@@ -1008,11 +1008,11 @@ std::string ownership_hover_notes(const Analysis& analysis,
             lines.push_back(std::move(origin_line));
           }
         }
-        if (const std::string cap_line = format_captures_line(fn);
+        if (const std::string cap_line = FormatCapturesLine(fn);
             !cap_line.empty()) {
           lines.push_back(cap_line);
         }
-        if (const std::string async_line = format_async_frame_line(fn);
+        if (const std::string async_line = FormatAsyncFrameLine(fn);
             !async_line.empty()) {
           lines.push_back(async_line);
         }
@@ -1037,12 +1037,12 @@ std::string ownership_hover_notes(const Analysis& analysis,
         }
         if (!st.poisoned && !st.placeholder) {
           if (st.closure) {
-            if (const std::string cap_line = format_captures_line(*st.closure);
+            if (const std::string cap_line = FormatCapturesLine(*st.closure);
                 !cap_line.empty()) {
               lines.push_back(cap_line);
             }
           }
-          append_capability_lines(lines, program, st.type, true);
+          AppendCapabilityLines(lines, program, st.type, true);
         }
         break;
       }
@@ -1053,7 +1053,7 @@ std::string ownership_hover_notes(const Analysis& analysis,
           continue;
         }
         if (!en.poisoned && !en.placeholder) {
-          append_capability_lines(lines, program, en.type, true);
+          AppendCapabilityLines(lines, program, en.type, true);
         }
         break;
       }
@@ -1066,7 +1066,7 @@ std::string ownership_hover_notes(const Analysis& analysis,
         for (const auto& field : st.fields) {
           if (field.span.start <= found.declaration.start &&
               found.declaration.end <= field.span.end) {
-            append_capability_lines(lines, program, field.type);
+            AppendCapabilityLines(lines, program, field.type);
             if (field.type.form == Type::Owner && field.type.element) {
               lines.push_back("Allocation: owns heap `own " +
                               display_type(*field.type.element) + "`");
@@ -1081,13 +1081,13 @@ std::string ownership_hover_notes(const Analysis& analysis,
       for (const auto& constant : unit->module.constants) {
         if (matches_span(constant.span) && !constant.poisoned &&
             constant.expr) {
-          append_capability_lines(lines, program, constant.expr->type);
+          AppendCapabilityLines(lines, program, constant.expr->type);
           break;
         }
       }
       break;
     case SymbolReference::Local: {
-      if (const auto info = find_local_binding(unit->module, unit->source->text,
+      if (const auto info = FindLocalBinding(unit->module, unit->source->text,
                                                found.declaration);
           info && info->type) {
         const Type& local_type = *info->type;
@@ -1096,7 +1096,7 @@ std::string ownership_hover_notes(const Analysis& analysis,
                           display_type(*local_type.element) + "`");
         }
         const Function* closure_fn =
-            closure_from_expr(program, unit->module, info->initializer);
+            ClosureFromExpr(program, unit->module, info->initializer);
         if (!closure_fn && local_type.form == Type::Named &&
             program.structures) {
           if (auto st = program.structures->find(local_type.name);
@@ -1105,7 +1105,7 @@ std::string ownership_hover_notes(const Analysis& analysis,
           }
         }
         if (closure_fn) {
-          if (const std::string cap_line = format_captures_line(*closure_fn);
+          if (const std::string cap_line = FormatCapturesLine(*closure_fn);
               !cap_line.empty()) {
             lines.push_back(cap_line);
           } else {
@@ -1123,11 +1123,11 @@ std::string ownership_hover_notes(const Analysis& analysis,
                                          return slot.symbol == info->symbol;
                                        });
           } else {
-            const auto summary = collect_async_live_vars(*info->fn);
+            const auto summary = CollectAsyncLiveVars(*info->fn);
             states = summary.await_points;
             live = std::ranges::any_of(
                 summary.live_bindings, [&](const auto& entry) {
-                  const auto& [bname, bsym, _bt] = entry;
+                  const auto& [bname, bsym, bt] = entry;
                   return (info->symbol >= 0 && bsym == info->symbol) ||
                          (info->symbol < 0 && !info->name.empty() &&
                           bname == info->name);
@@ -1141,7 +1141,7 @@ std::string ownership_hover_notes(const Analysis& analysis,
                       : "not stored across await"));
           }
         }
-        append_capability_lines(lines, program, local_type);
+        AppendCapabilityLines(lines, program, local_type);
       }
       break;
     }
@@ -1157,7 +1157,7 @@ std::string ownership_hover_notes(const Analysis& analysis,
   }
   return out;
 }
-std::string quoted_value(const std::string& value) {
+std::string QuotedValue(const std::string& value) {
   std::string out = "\"";
   size_t i = 0;
   for (; i < value.size() && out.size() < 78; ++i) {
@@ -1186,7 +1186,7 @@ std::string quoted_value(const std::string& value) {
   return out + (i < value.size() ? "...\"" : "\"");
 }
 }  // namespace
-std::optional<std::pair<Span, std::string>> Server::literal_site(
+std::optional<std::pair<Span, std::string>> Server::LiteralSite(
     Analysis& analysis, size_t offset) {
   const auto& tokens = analysis.layout.tokens;
   auto found = std::partition_point(
@@ -1322,14 +1322,14 @@ std::optional<std::pair<Span, std::string>> Server::literal_site(
       code += byte_string ? ": Slice<u8>" : ": StringView";
       const Expr* folded =
           interpolated && analysis.program && !analysis.program->units.empty()
-              ? folded_text(analysis.program->units[0]->module, at->span)
+              ? FoldedText(analysis.program->units[0]->module, at->span)
               : nullptr;
       if (folded) {
         // In a code block: the value may hold backticks (a fence closes only at
         // a line start, and the quoted line starts with `"`).
         note = std::string("Interpolated text") + (raw ? " (raw)" : "") +
                ", folded: byte_len " + std::to_string(folded->text.size()) +
-               " (UTF-8, static).\n\n```agni\n" + quoted_value(folded->text) +
+               " (UTF-8, static).\n\n```agni\n" + QuotedValue(folded->text) +
                "\n```";
       } else if (interpolated) {
         note = std::string("Interpolated text") + (raw ? " (raw)" : "") +
@@ -1355,7 +1355,7 @@ namespace {
 // `{` (struct / enum, `braced`) or its first `;` outside brackets (alias). 0 =
 // not found (recovered source): the parameters then stay unchecked for hover /
 // tokens.
-size_t declaration_end(const std::vector<Token>& tokens, size_t from,
+size_t DeclarationEnd(const std::vector<Token>& tokens, size_t from,
                        bool braced) {
   auto at = std::lower_bound(
       tokens.begin(), tokens.end(), from,
@@ -1379,7 +1379,7 @@ size_t declaration_end(const std::vector<Token>& tokens, size_t from,
   return 0;
 }
 }  // namespace
-std::vector<GenericSite> generic_sites(const Module& module,
+std::vector<GenericSite> GenericSites(const Module& module,
                                        const std::vector<Token>& tokens) {
   std::vector<GenericSite> sites;
   const auto add = [&](const std::vector<GenericParam>& params,
@@ -1395,7 +1395,7 @@ std::vector<GenericSite> generic_sites(const Module& module,
                           bool braced) {
     return params.empty()
                ? 0
-               : declaration_end(tokens, params.back().span.end, braced);
+               : DeclarationEnd(tokens, params.back().span.end, braced);
   };
   for (const auto& function : module.functions) {
     add(function.generics, function.name,
@@ -1425,7 +1425,7 @@ std::vector<GenericSite> generic_sites(const Module& module,
 // a local cannot be named like a type parameter in type position, and value
 // names are lowercase by convention only, so a value named `T` would also match
 // (rare; accepted).
-std::vector<Span> generic_uses(const std::vector<Token>& tokens,
+std::vector<Span> GenericUses(const std::vector<Token>& tokens,
                                const GenericSite& site) {
   std::vector<Span> uses;
   const auto& param = *site.param;
@@ -1453,7 +1453,7 @@ namespace {
 struct InstanceHover {
   std::string text, facts;
 };
-std::optional<InstanceHover> instance_hover(const Analysis& analysis,
+std::optional<InstanceHover> InstanceHover(const Analysis& analysis,
                                             size_t offset,
                                             const SymbolReference& found) {
   if ((found.kind != SymbolReference::Structure &&
@@ -1607,7 +1607,7 @@ struct GenericHit {
   Span at;
   std::optional<Span> projection;
 };
-std::optional<GenericHit> generic_at(const Analysis& analysis, size_t offset) {
+std::optional<GenericHit> GenericAt(const Analysis& analysis, size_t offset) {
   if (!analysis.program || analysis.program->units.empty()) {
     return std::nullopt;
   }
@@ -1616,7 +1616,7 @@ std::optional<GenericHit> generic_at(const Analysis& analysis, size_t offset) {
     return span.start <= offset && offset < span.end;
   };
   const auto& unit = *analysis.program->units[0];
-  for (const auto& site : generic_sites(unit.module, tokens)) {
+  for (const auto& site : GenericSites(unit.module, tokens)) {
     const auto& param = *site.param;
     if (inside(param.span)) {
       return GenericHit{site, &unit, param.span, std::nullopt};
@@ -1624,7 +1624,7 @@ std::optional<GenericHit> generic_at(const Analysis& analysis, size_t offset) {
     if (offset < param.span.end || offset >= site.scope_end) {
       continue;
     }
-    for (const auto& use : generic_uses(tokens, site)) {
+    for (const auto& use : GenericUses(tokens, site)) {
       if (inside(use)) {
         return GenericHit{site, &unit, use, std::nullopt};
       }
@@ -1654,7 +1654,7 @@ struct BoundHit {
 // `a::b::Show` as `a.b.Show`; the prefix is this module's logical name, an
 // import alias or an import path; a bare name = this module's. Interfaces are
 // not importable by symbol (E0110), so no imported_symbol step.
-std::pair<const Interface*, const Unit*> interface_named(
+std::pair<const Interface*, const Unit*> InterfaceNamed(
     const Program& program, const Unit& unit, const std::string& path) {
   const Unit* home = &unit;
   std::string name = path;
@@ -1674,10 +1674,10 @@ std::pair<const Interface*, const Unit*> interface_named(
 }
 // `declaring` = the unit whose source declares `param` (c-static-assert-ed2
 // nit: was units[0]).
-BoundHit bound_declaring(const Program& program, const Unit& declaring,
+BoundHit BoundDeclaring(const Program& program, const Unit& declaring,
                          const GenericParam& param, std::string_view name) {
   for (const auto& bound : param.bounds) {
-    const auto [interface, home] = interface_named(program, declaring, bound);
+    const auto [interface, home] = InterfaceNamed(program, declaring, bound);
     if (!interface) {
       continue;
     }
@@ -1691,7 +1691,7 @@ BoundHit bound_declaring(const Program& program, const Unit& declaring,
 }
 // IS1 C3: the bytes of the word `name` that follows `keyword` from `from` in
 // `text` (an interface's name after `interface`), or an empty span.
-Span word_after(const std::string& text, size_t from, std::string_view keyword,
+Span WordAfter(const std::string& text, size_t from, std::string_view keyword,
                 std::string_view name) {
   const auto word = [](char c) {
     return std::isalnum(static_cast<unsigned char>(c)) || c == '_';
@@ -1715,7 +1715,7 @@ Span word_after(const std::string& text, size_t from, std::string_view keyword,
 }
 // The unit whose module holds `interface` (pointer into its interfaces), or
 // null.
-const Unit* unit_declaring(const Program& program, const Interface* interface) {
+const Unit* UnitDeclaring(const Program& program, const Interface* interface) {
   for (const auto& unit : program.units) {
     const auto& all = unit->module.interfaces;
     if (!all.empty() && &all.front() <= interface && interface <= &all.back()) {
@@ -1726,7 +1726,7 @@ const Unit* unit_declaring(const Program& program, const Interface* interface) {
 }
 // IS1 C3: `type T.I<A>.Name = X;` -> the `Name` bytes (the word before the
 // first `=`).
-Span associated_name_span(const std::string& text,
+Span AssociatedNameSpan(const std::string& text,
                           const AssociatedDefinition& definition) {
   const auto end = std::min(definition.span.end, text.size());
   const auto equals = text.find('=', definition.span.start);
@@ -1743,10 +1743,10 @@ Span associated_name_span(const std::string& text,
 // The interface an associated definition belongs to: its qualifier, else the
 // one conformance of its owner in `unit` whose interface declares the name (the
 // checker's short-form rule).
-const Interface* associated_interface(const Program& program, const Unit& unit,
+const Interface* AssociatedInterface(const Program& program, const Unit& unit,
                                       const AssociatedDefinition& definition) {
   if (definition.interface) {
-    return interface_named(program, unit, definition.interface->name).first;
+    return InterfaceNamed(program, unit, definition.interface->name).first;
   }
   const std::string owner = definition.owner.name;
   for (const auto& c : unit.module.conformances) {
@@ -1754,7 +1754,7 @@ const Interface* associated_interface(const Program& program, const Unit& unit,
       continue;
     }
     const auto* interface =
-        interface_named(program, unit, c.interface_type.name).first;
+        InterfaceNamed(program, unit, c.interface_type.name).first;
     if (interface &&
         std::any_of(interface->types.begin(), interface->types.end(),
                     [&](const AssociatedType& t) {
@@ -1770,7 +1770,7 @@ const Interface* associated_interface(const Program& program, const Unit& unit,
 // (`u32 impl I;`, D715) methods through Function::conformance_statement,
 // list conformances (`struct S impl I`) through Program::conformance_methods
 // (IS1 C3).
-std::vector<Location> requirement_methods(const Program& program,
+std::vector<Location> RequirementMethods(const Program& program,
                                           const Interface& owner,
                                           const Function& requirement) {
   std::vector<Location> out;
@@ -1795,7 +1795,7 @@ std::vector<Location> requirement_methods(const Program& program,
       }
       const auto& record =
           unit->module.statement_records[*function.conformance_statement];
-      if (interface_named(program, *unit, record.interface_type.name).first ==
+      if (InterfaceNamed(program, *unit, record.interface_type.name).first ==
           &owner) {
         add(*unit, function);
       }
@@ -1819,7 +1819,7 @@ std::vector<Location> requirement_methods(const Program& program,
 }
 // IS1 C3: the requirement(s) `function` meets, as `Drawable.draw` texts: a list
 // conformance's method (Program::conformance_methods) or a statement method.
-std::vector<std::string> satisfied_requirements(const Program& program,
+std::vector<std::string> SatisfiedRequirements(const Program& program,
                                                 const Unit& unit,
                                                 const Function& function) {
   std::vector<std::string> out;
@@ -1828,7 +1828,7 @@ std::vector<std::string> satisfied_requirements(const Program& program,
     const auto& record =
         unit.module.statement_records[*function.conformance_statement];
     if (const auto* interface =
-            interface_named(program, unit, record.interface_type.name).first) {
+            InterfaceNamed(program, unit, record.interface_type.name).first) {
       out.push_back(interface->name + "." +
                     function.name.substr(function.name.rfind('.') + 1));
     }
@@ -1855,7 +1855,7 @@ struct ConformanceSite {
   bool requirement =
       false;  // targets = the requirement, then every method meeting it
 };
-std::string interface_summary(const Interface& interface) {
+std::string InterfaceSummary(const Interface& interface) {
   // R5.7b (D840): an `unsafe interface` says so (implementing it is the unsafe
   // act).
   std::string text = std::string("```agni\n") +
@@ -1872,7 +1872,7 @@ std::string interface_summary(const Interface& interface) {
   }
   return needs.empty() ? text : text + "\n\nRequires " + needs + ".";
 }
-std::optional<ConformanceSite> conformance_site(const Analysis& analysis,
+std::optional<ConformanceSite> ConformanceSite(const Analysis& analysis,
                                                 size_t offset) {
   if (!analysis.program || analysis.program->units.empty()) {
     return std::nullopt;
@@ -1887,7 +1887,7 @@ std::optional<ConformanceSite> conformance_site(const Analysis& analysis,
                                       const Unit& home) {
     Location where;
     where.file = home.source->path;
-    where.bytes = word_after(home.source->text, interface.span.start,
+    where.bytes = WordAfter(home.source->text, interface.span.start,
                              "interface", interface.name);
     if (where.bytes.end == 0) {
       where.bytes = interface.span;
@@ -1907,11 +1907,11 @@ std::optional<ConformanceSite> conformance_site(const Analysis& analysis,
       continue;
     }
     const auto [interface, home] =
-        interface_named(program, unit, c.interface_type.name);
+        InterfaceNamed(program, unit, c.interface_type.name);
     if (!interface) {
       return std::nullopt;
     }
-    ConformanceSite site{path, interface_summary(*interface), {}};
+    ConformanceSite site{path, InterfaceSummary(*interface), {}};
     site.note += "\n\n`" + display_type(c.target) + "` conforms to `" +
                  display_type(c.interface_type) + "`" +
                  (c.statement ? " (statement)." : " (declaration list).");
@@ -1919,11 +1919,11 @@ std::optional<ConformanceSite> conformance_site(const Analysis& analysis,
     return site;
   }
   for (const auto& definition : unit.module.associated_definitions) {
-    const auto name = associated_name_span(text, definition);
+    const auto name = AssociatedNameSpan(text, definition);
     if (!contains(name)) {
       continue;
     }
-    const auto* interface = associated_interface(program, unit, definition);
+    const auto* interface = AssociatedInterface(program, unit, definition);
     const auto resolved =
         definition.resolved ? definition.resolved : definition.type;
     // The head as spelled (is1-c3 review): `Holder.Item`, `u32.Show.Item`, not
@@ -1950,7 +1950,7 @@ std::optional<ConformanceSite> conformance_site(const Analysis& analysis,
     site.note += "\n\nAssociated type `" + definition.name + "` of `" +
                  display_type(definition.owner) + "` for `" + interface->name +
                  "`.";
-    const auto* home = unit_declaring(program, interface);
+    const auto* home = UnitDeclaring(program, interface);
     for (const auto& type : interface->types) {
       if (type.name == definition.name && home) {
         Location where;
@@ -1967,7 +1967,7 @@ std::optional<ConformanceSite> conformance_site(const Analysis& analysis,
       if (!contains(at)) {
         continue;
       }
-      const auto methods = requirement_methods(program, interface, requirement);
+      const auto methods = RequirementMethods(program, interface, requirement);
       ConformanceSite site{
           at,
           "```agni\n" + interface.name + "." + requirement.name +
@@ -1990,11 +1990,11 @@ std::optional<ConformanceSite> conformance_site(const Analysis& analysis,
 // declaring `Name` and, per conformance to it in this module, the type the
 // checker resolved `Name` to. A name no bound declares (a typo `T.Itme`, a
 // method) says so instead (c-generic-methods).
-std::string projection_hover(const Program& program, const Unit& declaring,
+std::string ProjectionHover(const Program& program, const Unit& declaring,
                              const GenericParam& param, std::string_view owner,
                              const std::string& name) {
   const std::string code = "```agni\n" + param.name + "." + name + "\n```\n\n";
-  const auto bound = bound_declaring(program, declaring, param, name).interface;
+  const auto bound = BoundDeclaring(program, declaring, param, name).interface;
   if (!bound) {
     return code + "Unknown associated type `" + name +
            "`: no bound of type parameter `" + param.name + "` of `" +
@@ -2010,7 +2010,7 @@ std::string projection_hover(const Program& program, const Unit& declaring,
     for (const auto& record : unit->module.statement_records) {
       // Same interface, not just the same last name (c-static-assert-ed review
       // nit).
-      if (interface_named(program, *unit, record.interface_type.name).first !=
+      if (InterfaceNamed(program, *unit, record.interface_type.name).first !=
           bound) {
         continue;
       }
@@ -2028,7 +2028,7 @@ std::string projection_hover(const Program& program, const Unit& declaring,
   for (const auto& unit : program.units) {
     for (const auto& definition : unit->module.associated_definitions) {
       if (definition.statement || definition.name != name ||
-          associated_interface(program, *unit, definition) != bound) {
+          AssociatedInterface(program, *unit, definition) != bound) {
         continue;
       }
       const auto& resolved =
@@ -2043,9 +2043,9 @@ std::string projection_hover(const Program& program, const Unit& declaring,
 // A generic parameter's name (D559): `T: Hash + Eq` / `const N: usize` and its
 // status; a use inside its fn hovers the same (D468); `T.Name` hovers the
 // projection (c-fmt-generics2).
-std::optional<std::pair<Span, std::string>> Server::generic_site(
+std::optional<std::pair<Span, std::string>> Server::GenericSite(
     Analysis& analysis, size_t offset) {
-  const auto hit = generic_at(analysis, offset);
+  const auto hit = GenericAt(analysis, offset);
   if (!hit) {
     return std::nullopt;
   }
@@ -2057,7 +2057,7 @@ std::optional<std::pair<Span, std::string>> Server::generic_site(
     const auto name = source.substr(
         hit->projection->start, hit->projection->end - hit->projection->start);
     return std::make_pair(*hit->projection,
-                          projection_hover(*analysis.program, *hit->unit, param,
+                          ProjectionHover(*analysis.program, *hit->unit, param,
                                            site.owner, std::string(name)));
   }
   {
@@ -2083,7 +2083,7 @@ namespace {
 // The text between `<` at `open` and its matching `>` split at top-level commas
 // (`u8, u64` ->
 // {"u8", "u64"}); empty when unbalanced.
-std::vector<std::string> split_type_args(std::string_view text, size_t open) {
+std::vector<std::string> SplitTypeArgs(std::string_view text, size_t open) {
   std::vector<std::string> args;
   std::string current;
   int depth = 0;
@@ -2113,7 +2113,7 @@ std::vector<std::string> split_type_args(std::string_view text, size_t open) {
 // x: u64): ...` (c-generic-methods). The args come from the written `<..>`
 // before `.m` or from the receiver local's / field's type.
 template <typename Resolve>
-std::optional<std::string> method_instance_note(const Analysis& analysis,
+std::optional<std::string> MethodInstanceNote(const Analysis& analysis,
                                                 const SymbolReference& found,
                                                 Resolve&& resolve) {
   if ((found.kind != SymbolReference::Function &&
@@ -2162,7 +2162,7 @@ std::optional<std::string> method_instance_note(const Analysis& analysis,
                : t->text == "<"  ? -1
                                  : 0;
       if (depth == 0) {
-        args = split_type_args(text, t->span.start);
+        args = SplitTypeArgs(text, t->span.start);
         break;
       }
       if (t == tokens.begin() || t->text == ";" || t->text == "{") {
@@ -2181,7 +2181,7 @@ std::optional<std::string> method_instance_note(const Analysis& analysis,
     const auto open =
         colon == std::string::npos ? colon : type_line.find('<', colon);
     if (open != std::string::npos) {
-      args = split_type_args(type_line, open);
+      args = SplitTypeArgs(type_line, open);
     }
   }
   if (args.size() != method->owner_generics) {
@@ -2224,7 +2224,7 @@ std::optional<std::string> method_instance_note(const Analysis& analysis,
 // `offset_of<T>(.f)` hover the usize the checker folded for the current target
 // (one layout walker, D666); `static_assert` hovers that its condition held (a
 // failing one shows its E0835 diagnostic instead).
-std::optional<std::pair<Span, std::string>> Server::layout_site(
+std::optional<std::pair<Span, std::string>> Server::LayoutSite(
     Analysis& analysis, size_t offset) {
   if (!analysis.program || analysis.program->units.empty()) {
     return std::nullopt;
@@ -2244,7 +2244,7 @@ std::optional<std::pair<Span, std::string>> Server::layout_site(
     return std::nullopt;
   }
   const Expr* best = nullptr;
-  each_expr(analysis.program->units[0]->module, [&](const Expr& e) {
+  EachExpr(analysis.program->units[0]->module, [&](const Expr& e) {
     if (e.span.start > at->span.start || e.span.end < at->span.end ||
         (best &&
          best->span.end - best->span.start <= e.span.end - e.span.start)) {
@@ -2297,41 +2297,41 @@ std::optional<std::pair<Span, std::string>> Server::layout_site(
   }
   return std::make_pair(best->span, "```agni\n" + code + "\n```\n\n" + note);
 }
-Json Server::hover(Document& document, const Json& params) {
-  if (auto ui = project_request(document, params, NavigationKind::kHover)) {
+Json Server::Hover(Document& document, const Json& params) {
+  if (auto ui = ProjectRequest(document, params, NavigationKind::kHover)) {
     return std::move(*ui);
   }
-  auto* analysis = current(document);
+  auto* analysis = Current(document);
   if (!analysis) {
     return {};
   }
   const LineIndex lines(analysis->source->text);
-  const auto offset = lines.offset(params.Get("position"), utf8);
+  const auto offset = lines.Offset(params.Get("position"), utf8_);
   if (!offset) {
     return {};
   }
-  auto found = resolve_at(*analysis, *offset);
-  const auto explained = diagnostic_hover(*analysis, *offset);  // D264
+  auto found = ResolveAt(*analysis, *offset);
+  const auto explained = DiagnosticHover(*analysis, *offset);  // D264
   if (!found) {
     // No symbol here: a diagnostic's explain text (D264), else the systems
     // notes (D262): the heap size a `new` allocates, or an item compiled out
     // for the target.
     Span at;
     std::string note;
-    if (const auto conformed = conformance_site(*analysis, *offset);
+    if (const auto conformed = ConformanceSite(*analysis, *offset);
         conformed) {
       // IS1 C3: list item / statement interface, `type T.Name`, requirement
       // name.
       at = conformed->at;
       note = conformed->note +
              (explained ? "\n\n---\n\n" + explained->second : "");
-    } else if (const auto generic = generic_site(*analysis, *offset); generic) {
+    } else if (const auto generic = GenericSite(*analysis, *offset); generic) {
       // The parameter first; the E0901 explain text (first parameter) after it.
       at = generic->first;
       note = generic->second +
              (explained ? "\n\n---\n\n" + explained->second : "");
     } else if (const auto flagged =
-                   explained ? builtin_site(*analysis, *offset) : std::nullopt;
+                   explained ? BuiltinSite(*analysis, *offset) : std::nullopt;
                flagged) {
       // A builtin under a diagnostic (e.g. `i32` in a runtime `$"` hole,
       // E0901): its doc first, the explain text after it (like a generic
@@ -2341,19 +2341,19 @@ Json Server::hover(Document& document, const Json& params) {
     } else if (explained) {
       at = explained->first;
       note = explained->second;
-    } else if (const auto layout = layout_site(*analysis, *offset); layout) {
+    } else if (const auto layout = LayoutSite(*analysis, *offset); layout) {
       at = layout->first;
       note = layout->second;
-    } else if (const auto site = new_site(*analysis, *offset); site) {
+    } else if (const auto site = NewSite(*analysis, *offset); site) {
       at = site->first;
       note = site->second;
-    } else if (const auto builtin = builtin_site(*analysis, *offset); builtin) {
+    } else if (const auto builtin = BuiltinSite(*analysis, *offset); builtin) {
       at = builtin->first;
       note = builtin->second;
-    } else if (const auto literal = literal_site(*analysis, *offset); literal) {
+    } else if (const auto literal = LiteralSite(*analysis, *offset); literal) {
       at = literal->first;
       note = literal->second;
-    } else if (const auto ua = user_annotation_site(*analysis, *offset, true);
+    } else if (const auto ua = UserAnnotationSite(*analysis, *offset, true);
                ua) {
       at = ua->first;
       note = "Evaluated annotation: `" + ua->second + "`" +
@@ -2375,19 +2375,19 @@ Json Server::hover(Document& document, const Json& params) {
         .Set("contents", Json::Object()
                              .Set("kind", Json::String("markdown"))
                              .Set("value", Json::String(note)))
-        .Set("range", lines.range(at, utf8));
+        .Set("range", lines.Range(at, utf8_));
   }
   // A method of a generic struct at a call site: the instance's signature
   // (c-generic-methods).
-  const auto instance_call = method_instance_note(
-      *analysis, *found, [&](size_t at) { return resolve_at(*analysis, at); });
+  const auto instance_call = MethodInstanceNote(
+      *analysis, *found, [&](size_t at) { return ResolveAt(*analysis, at); });
   auto detail = std::move(found->detail);
   // `///` lines above the declaration (D234), after the code block; not for a
   // local.
   std::string documentation;
   if (found->kind != SymbolReference::Local &&
       found->declaration.end > found->declaration.start) {
-    if (const auto* owner = unit_text(*analysis, found->target)) {
+    if (const auto* owner = UnitText(*analysis, found->target)) {
       Docs docs;
       documentation = docs(*owner, found->declaration);
     }
@@ -2395,8 +2395,8 @@ Json Server::hover(Document& document, const Json& params) {
   // D7.4 (L7.6): ownership metadata (receiver view, borrow origin, Caps +
   // failing path, closure captures, live-across-await, allocation marker) sits
   // after systems layout/value and before doc comments.
-  const auto systems = systems_block(*analysis, *found);
-  if (auto ownership = ownership_hover_notes(*analysis, *found, systems);
+  const auto systems = SystemsBlock(*analysis, *found);
+  if (auto ownership = OwnershipHoverNotes(*analysis, *found, systems);
       !ownership.empty()) {
     documentation =
         ownership + (documentation.empty() ? "" : "\n\n" + documentation);
@@ -2407,14 +2407,14 @@ Json Server::hover(Document& document, const Json& params) {
     documentation =
         systems + (documentation.empty() ? "" : "\n\n" + documentation);
   }
-  if (const auto evaluated = user_annotation_value(*analysis, *offset)) {
+  if (const auto evaluated = UserAnnotationValue(*analysis, *offset)) {
     const std::string line = "Evaluated annotation: `" + *evaluated + "`";
     documentation =
         line + (documentation.empty() ? "" : "\n\n" + documentation);
   }
   // `Pair<u8, u64>` (c5): the instance's text in the code block, its layout
   // first.
-  if (const auto instance = instance_hover(*analysis, *offset, *found)) {
+  if (const auto instance = InstanceHover(*analysis, *offset, *found)) {
     const auto name = instance->text.substr(0, instance->text.find('<'));
     if (detail.ends_with(name)) {
       detail += instance->text.substr(name.size());
@@ -2426,7 +2426,7 @@ Json Server::hover(Document& document, const Json& params) {
   }
   // c-raw-mem-ed4: `Self` (D482) / `drop fn Holder` (D480): what the owner word
   // stands for.
-  if (const auto word = owner_word(*analysis, *offset);
+  if (const auto word = OwnerWord(*analysis, *offset);
       word && found->span.start == word->span.start &&
       (found->kind == SymbolReference::Structure ||
        found->kind == SymbolReference::Enumeration)) {
@@ -2475,7 +2475,7 @@ Json Server::hover(Document& document, const Json& params) {
                                    close + 1 - found->declaration.end);
       }
     }
-    const auto note = owner_word_note(*word, owner_params);
+    const auto note = OwnerWordNote(*word, owner_params);
     documentation =
         note + (documentation.empty() ? "" : "\n\n" + documentation);
   }
@@ -2501,7 +2501,7 @@ Json Server::hover(Document& document, const Json& params) {
               doc::DeriveContract(*analysis->program, *unit, function);
         }
         for (const auto& text :
-             satisfied_requirements(*analysis->program, *unit, function)) {
+             SatisfiedRequirements(*analysis->program, *unit, function)) {
           met += (met.empty() ? "" : ", ") + ("`" + text + "`");
         }
       }
@@ -2559,10 +2559,10 @@ Json Server::hover(Document& document, const Json& params) {
       const auto& text = unit->source->text;
       const auto cli = tool_name;
       std::string marker = "C import (" + std::string(cli) + " bind-c).";
-      constexpr auto prefix = bind_c::banner_agni;
-      const auto start = prefix.size() + bind_c::banner_from.size();
-      if (text.starts_with(prefix) &&
-          text.compare(prefix.size(), bind_c::banner_from.size(),
+      constexpr auto kPrefix = bind_c::banner_agni;
+      const auto start = kPrefix.size() + bind_c::banner_from.size();
+      if (text.starts_with(kPrefix) &&
+          text.compare(kPrefix.size(), bind_c::banner_from.size(),
                        bind_c::banner_from) == 0) {
         const auto end = text.find(bind_c::banner_end, start);
         if (end != std::string::npos && end - start <= 256) {
@@ -2594,7 +2594,7 @@ Json Server::hover(Document& document, const Json& params) {
                      std::string("---\n\n") + explained->second;
   }
   const auto budget =
-      max_hover_bytes - std::min(documentation.size(), max_hover_bytes);
+      kMaxHoverBytes - std::min(documentation.size(), kMaxHoverBytes);
   if (detail.size() > budget) {
     // Response cap: cut on a UTF-8 boundary and say so inside the block.
     size_t cut = budget;
@@ -2603,7 +2603,7 @@ Json Server::hover(Document& document, const Json& params) {
       --cut;
     }
     detail.resize(cut);
-    detail += "\n// ... hover truncated at " + std::to_string(max_hover_bytes) +
+    detail += "\n// ... hover truncated at " + std::to_string(kMaxHoverBytes) +
               " bytes";
   }
   return Json::Object()
@@ -2614,13 +2614,13 @@ Json Server::hover(Document& document, const Json& params) {
                     Json::String(
                         "```agni\n" + detail + "\n```" +
                         (documentation.empty() ? "" : "\n\n" + documentation))))
-      .Set("range", lines.range(found->span, utf8));
+      .Set("range", lines.Range(found->span, utf8_));
 }
 namespace {
 // The conformance methods (`fn X.m` for `X impl I`) implementing the interface
 // requirement `found` names (its declaration), in every unit; empty when
 // `found` is not a requirement (c-static-assert-ed4).
-std::vector<Location> interface_impl_methods(
+std::vector<Location> InterfaceImplMethods(
     const std::optional<Program>& program, const SymbolReference& found) {
   std::vector<Location> out;
   if (!program || found.kind != SymbolReference::Function) {
@@ -2646,14 +2646,14 @@ std::vector<Location> interface_impl_methods(
   if (!requirement) {
     return out;
   }
-  return requirement_methods(*program, *owner, *requirement);
+  return RequirementMethods(*program, *owner, *requirement);
 }
 }  // namespace
-std::vector<Location> Server::requirement_sites(
+std::vector<Location> Server::RequirementSites(
     const Analysis& analysis, size_t offset,
     const SymbolReference* found) const {
   if (found) {
-    auto methods = interface_impl_methods(analysis.program, *found);
+    auto methods = InterfaceImplMethods(analysis.program, *found);
     if (methods.empty()) {
       return methods;
     }
@@ -2663,48 +2663,48 @@ std::vector<Location> Server::requirement_sites(
     methods.insert(methods.begin(), std::move(self));
     return methods;
   }
-  if (auto site = conformance_site(analysis, offset);
+  if (auto site = ConformanceSite(analysis, offset);
       site && site->requirement) {
     return std::move(site->targets);
   }
   return {};
 }
-Json Server::definition(Document& document, const Json& params) {
+Json Server::Definition(Document& document, const Json& params) {
   if (auto ui =
-          project_request(document, params, NavigationKind::kDefinition)) {
+          ProjectRequest(document, params, NavigationKind::kDefinition)) {
     return std::move(*ui);
   }
-  auto* analysis = current(document);
+  auto* analysis = Current(document);
   if (!analysis) {
     return {};
   }
   const LineIndex lines(analysis->source->text);
-  const auto offset = lines.offset(params.Get("position"), utf8);
+  const auto offset = lines.Offset(params.Get("position"), utf8_);
   if (!offset) {
     return {};
   }
-  auto found = resolve_at(*analysis, *offset);
+  auto found = ResolveAt(*analysis, *offset);
   if (!found) {
     // IS1 C3: a list item / statement interface -> the interface; `type T.Name`
     // -> the interface's `type Name;`; a requirement name -> itself + every
     // method meeting it.
-    if (const auto conformed = conformance_site(*analysis, *offset)) {
+    if (const auto conformed = ConformanceSite(*analysis, *offset)) {
       if (conformed->targets.empty()) {
         return {};
       }
       if (conformed->targets.size() == 1) {
-        return location(*analysis, conformed->targets.front());
+        return Location(*analysis, conformed->targets.front());
       }
       auto all = Json::Array();
       for (const auto& where : conformed->targets) {
-        all.Push(location(*analysis, where));
+        all.Push(Location(*analysis, where));
       }
       return all;
     }
     // A generic parameter use (fn / struct / enum / alias; `T` of `T.Name` too)
     // -> its declaration in this file (c-fmt-generics2); `Name` of `T.Name` ->
     // the bound interface's `type Name;` (c-generic-methods).
-    if (const auto hit = generic_at(*analysis, *offset)) {
+    if (const auto hit = GenericAt(*analysis, *offset)) {
       Location where;
       where.file = analysis->source->path;
       where.bytes = hit->site.param->span;
@@ -2713,7 +2713,7 @@ Json Server::definition(Document& document, const Json& params) {
         const auto name = std::string_view(text).substr(
             hit->projection->start,
             hit->projection->end - hit->projection->start);
-        const auto bound = bound_declaring(*analysis->program, *hit->unit,
+        const auto bound = BoundDeclaring(*analysis->program, *hit->unit,
                                            *hit->site.param, name);
         if (!bound.type) {
           return {};
@@ -2721,7 +2721,7 @@ Json Server::definition(Document& document, const Json& params) {
         where.file = bound.file;
         where.bytes = bound.type->span;
       }
-      return location(*analysis, where);
+      return Location(*analysis, where);
     }
     return {};
   }
@@ -2734,24 +2734,24 @@ Json Server::definition(Document& document, const Json& params) {
   // A bound call (`x.m()` on `T: I`) links to I's requirement `fn m`; every
   // conformance method `X.m` follows it, so the editor offers those methods too
   // (D-C98).
-  const auto impls = interface_impl_methods(analysis->program, *found);
+  const auto impls = InterfaceImplMethods(analysis->program, *found);
   if (impls.empty()) {
-    return location(*analysis, where);
+    return Location(*analysis, where);
   }
-  auto all = Json::Array().Push(location(*analysis, where));
+  auto all = Json::Array().Push(Location(*analysis, where));
   for (const auto& impl : impls) {
-    all.Push(location(*analysis, impl));
+    all.Push(Location(*analysis, impl));
   }
   return all;
 }
 namespace {
-bool type_word_char(char c) {
+bool TypeWordChar(char c) {
   return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == ':';
 }
 // The spelled type of a hover detail: `let x: T`, `Struct.field: T`, `const N:
 // T`, or the result of `fn f(...): T`; empty when there is none (a void
 // function, a name that is no value).
-std::string detail_type(const SymbolReference& found) {
+std::string DetailType(const SymbolReference& found) {
   auto line = found.detail.substr(found.detail.rfind('\n') + 1);
   switch (found.kind) {
     case SymbolReference::Local:
@@ -2786,17 +2786,17 @@ std::string detail_type(const SymbolReference& found) {
 // D278: the declaration of the structure / enumeration a value's type names
 // (the first one inside a reference, owner, optional or `Result`); a type name
 // itself goes to its own declaration.
-Json Server::type_definition(Document& document, const Json& params) {
-  auto* analysis = current(document);
+Json Server::TypeDefinition(Document& document, const Json& params) {
+  auto* analysis = Current(document);
   if (!analysis || !analysis->program) {
     return {};
   }
   const LineIndex lines(analysis->source->text);
-  const auto offset = lines.offset(params.Get("position"), utf8);
+  const auto offset = lines.Offset(params.Get("position"), utf8_);
   if (!offset) {
     return {};
   }
-  auto found = resolve_at(*analysis, *offset);
+  auto found = ResolveAt(*analysis, *offset);
   if (!found) {
     return {};
   }
@@ -2806,20 +2806,20 @@ Json Server::type_definition(Document& document, const Json& params) {
       found->kind == SymbolReference::Alias) {
     where.file = found->target;
     where.bytes = found->declaration;
-    return found->target.empty() ? Json() : location(*analysis, where);
+    return found->target.empty() ? Json() : Location(*analysis, where);
   }
-  const auto type = detail_type(*found);
+  const auto type = DetailType(*found);
   auto& program = *analysis->program;
   if (type.empty() || !program.structures || !program.enumerations) {
     return {};
   }
   for (size_t at = 0; at < type.size();) {
-    if (!type_word_char(type[at])) {
+    if (!TypeWordChar(type[at])) {
       ++at;
       continue;
     }
     auto end = at;
-    while (end < type.size() && type_word_char(type[end])) {
+    while (end < type.size() && TypeWordChar(type[end])) {
       ++end;
     }
     const auto word = type.substr(at, end - at);
@@ -2852,7 +2852,7 @@ Json Server::type_definition(Document& document, const Json& params) {
           type_reference && !type_reference->target.empty()) {
         where.file = type_reference->target;
         where.bytes = type_reference->declaration;
-        return location(*analysis, where);
+        return Location(*analysis, where);
       }
     }
   }

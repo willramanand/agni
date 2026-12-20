@@ -56,7 +56,7 @@ int main(int argc, char** argv) {
         case CommandRoute::kExplain:
           return crux::run_explain(argc - 1, argv + 1);
         case CommandRoute::kLanguageServer:
-          return crux::lsp::run_language_server(argc - 1, argv + 1);
+          return crux::lsp::RunLanguageServer(argc - 1, argv + 1);
         case CommandRoute::kBindC:
           return crux::bind_c::run_bind_c(argc - 1, argv + 1);
         case CommandRoute::kFile:

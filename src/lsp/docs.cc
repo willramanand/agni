@@ -10,10 +10,10 @@ namespace {
 // Annotation lines skipped between a doc block and its declaration: bounded
 // work per request (a declaration under more stacked annotations shows no docs,
 // never a wrong block).
-constexpr size_t max_annotation_lines = 64;
+constexpr size_t kMaxAnnotationLines = 64;
 }  // namespace
-const Docs::Entry& Docs::entry(const std::string& text, Span declaration) {
-  auto [lines, fresh] = starts.try_emplace(&text);
+const Docs::Entry& Docs::Entry(const std::string& text, Span declaration) {
+  auto [lines, fresh] = starts_.try_emplace(&text);
   auto& begin = lines->second;
   if (fresh) {
     begin.push_back(0);
@@ -27,7 +27,7 @@ const Docs::Entry& Docs::entry(const std::string& text, Span declaration) {
       std::upper_bound(begin.begin(), begin.end(),
                        std::min(declaration.start, text.size())) -
       begin.begin() - 1);
-  auto [at, inserted] = found.try_emplace({&text, line});
+  auto [at, inserted] = found_.try_emplace({&text, line});
   if (!inserted) {
     return at->second;
   }
@@ -35,7 +35,7 @@ const Docs::Entry& Docs::entry(const std::string& text, Span declaration) {
   // between the block and the declaration belong to the declaration; the block
   // sits above them.
   size_t anchor = line;
-  for (size_t skipped = 0; anchor > 0 && skipped < max_annotation_lines;
+  for (size_t skipped = 0; anchor > 0 && skipped < kMaxAnnotationLines;
        ++skipped) {
     std::string_view content(text.data() + begin[anchor - 1],
                              begin[anchor] - begin[anchor - 1]);
@@ -50,7 +50,7 @@ const Docs::Entry& Docs::entry(const std::string& text, Span declaration) {
   size_t top = anchor;
   size_t bytes = 0;
   for (size_t above = anchor;
-       above-- > 0 && bytes <= max_completion_doc_bytes;) {
+       above-- > 0 && bytes <= kMaxCompletionDocBytes;) {
     std::string_view content(text.data() + begin[above],
                              begin[above + 1] - begin[above]);
     auto first = content.find_first_not_of(" \t");
@@ -59,7 +59,7 @@ const Docs::Entry& Docs::entry(const std::string& text, Span declaration) {
         content.substr(first, 4) == "////") {
       break;
     }
-    bytes += std::min(content.size() - first, max_completion_doc_bytes + 1);
+    bytes += std::min(content.size() - first, kMaxCompletionDocBytes + 1);
     top = above;
   }
   auto& result = at->second;
@@ -82,8 +82,8 @@ const Docs::Entry& Docs::entry(const std::string& text, Span declaration) {
            (content.back() == '\n' || content.back() == '\r')) {
       content.remove_suffix(1);
     }
-    if (content.size() > max_completion_doc_bytes + 1) {
-      size_t cut = max_completion_doc_bytes + 1;
+    if (content.size() > kMaxCompletionDocBytes + 1) {
+      size_t cut = kMaxCompletionDocBytes + 1;
       while (cut > 0 &&
              (static_cast<unsigned char>(content[cut]) & 0xc0) == 0x80) {
         --cut;
@@ -96,10 +96,10 @@ const Docs::Entry& Docs::entry(const std::string& text, Span declaration) {
   }
   result.comment = doc::ParseDocComment(block, {0, block.size()});
   result.markdown = doc::EditorMarkdown(result.comment);
-  if (cut_block && result.markdown.size() <= max_completion_doc_bytes) {
+  if (cut_block && result.markdown.size() <= kMaxCompletionDocBytes) {
     result.markdown += "...";
-  } else if (result.markdown.size() > max_completion_doc_bytes) {
-    size_t cut = max_completion_doc_bytes;
+  } else if (result.markdown.size() > kMaxCompletionDocBytes) {
+    size_t cut = kMaxCompletionDocBytes;
     while (cut > 0 &&
            (static_cast<unsigned char>(result.markdown[cut]) & 0xc0) == 0x80) {
       --cut;

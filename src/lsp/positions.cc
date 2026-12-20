@@ -8,7 +8,7 @@
 
 namespace crux::lsp {
 namespace {
-int hex_value(char c) {
+int HexValue(char c) {
   if (c >= '0' && c <= '9') {
     return c - '0';
   }
@@ -21,7 +21,7 @@ int hex_value(char c) {
   return -1;
 }
 }  // namespace
-size_t sequence_length(unsigned char lead) {
+size_t SequenceLength(unsigned char lead) {
   if (lead < 0x80) {
     return 1;
   }
@@ -33,7 +33,7 @@ size_t sequence_length(unsigned char lead) {
   }
   return lead >= 0xc0 ? 2 : 1;
 }
-std::string lower_ascii(std::string text) {
+std::string LowerAscii(std::string text) {
   for (auto& c : text) {
     if (c >= 'A' && c <= 'Z') {
       c = static_cast<char>(c - 'A' + 'a');
@@ -41,40 +41,40 @@ std::string lower_ascii(std::string text) {
   }
   return text;
 }
-std::string from_u8(const std::u8string& text) {
+std::string FromU8(const std::u8string& text) {
   return {text.begin(), text.end()};
 }
 // Display name for syntax-only work (symbols, formatting); never used to locate
 // files.
-std::string display_path(const fs::path& path) {
+std::string DisplayPath(const fs::path& path) {
   try {
     return path.string();
   } catch (const std::exception&) {
-    return from_u8(path.generic_u8string());
+    return FromU8(path.generic_u8string());
   }
 }
-std::string path_key(const fs::path& path) {
+std::string PathKey(const fs::path& path) {
   std::error_code error;
   auto normal = fs::weakly_canonical(path, error);
   if (error) {
     normal = fs::absolute(path, error).lexically_normal();
   }
-  auto key = from_u8(normal.generic_u8string());
+  auto key = FromU8(normal.generic_u8string());
 #ifdef _WIN32
-  key = lower_ascii(std::move(key));
+  key = LowerAscii(std::move(key));
 #endif
   return key;
 }
-std::optional<fs::path> uri_path(const std::string& uri) {
-  if (lower_ascii(uri.substr(0, 7)) != "file://") {
+std::optional<fs::path> UriPath(const std::string& uri) {
+  if (LowerAscii(uri.substr(0, 7)) != "file://") {
     return {};
   }
   std::string decoded;
   for (size_t i = 7; i < uri.size(); ++i) {
-    if (uri[i] == '%' && i + 2 < uri.size() && hex_value(uri[i + 1]) >= 0 &&
-        hex_value(uri[i + 2]) >= 0) {
+    if (uri[i] == '%' && i + 2 < uri.size() && HexValue(uri[i + 1]) >= 0 &&
+        HexValue(uri[i + 2]) >= 0) {
       decoded +=
-          static_cast<char>(hex_value(uri[i + 1]) * 16 + hex_value(uri[i + 2]));
+          static_cast<char>(HexValue(uri[i + 1]) * 16 + HexValue(uri[i + 2]));
       i += 2;
     } else if (uri[i] == '?' || uri[i] == '#') {
       break;
@@ -96,11 +96,11 @@ std::optional<fs::path> uri_path(const std::string& uri) {
   return fs::path(std::u8string(decoded.begin(), decoded.end()))
       .lexically_normal();
 }
-std::string path_uri(const fs::path& path) {
-  static constexpr std::array<char, 16> hex = {'0', '1', '2', '3', '4', '5',
+std::string PathUri(const fs::path& path) {
+  static constexpr std::array<char, 16> kHex = {'0', '1', '2', '3', '4', '5',
                                                '6', '7', '8', '9', 'A', 'B',
                                                'C', 'D', 'E', 'F'};
-  const auto generic = from_u8(path.generic_u8string());
+  const auto generic = FromU8(path.generic_u8string());
   std::string encoded;
   for (char raw : generic) {
     const auto c = static_cast<unsigned char>(raw);
@@ -110,8 +110,8 @@ std::string path_uri(const fs::path& path) {
       encoded += raw;
     } else {
       encoded += '%';
-      encoded += hex[c >> 4U];
-      encoded += hex[c & 0xfU];
+      encoded += kHex[c >> 4U];
+      encoded += kHex[c & 0xfU];
     }
   }
   if (encoded.starts_with("//")) {

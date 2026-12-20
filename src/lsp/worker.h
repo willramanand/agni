@@ -58,20 +58,20 @@ class AnalysisWorker {
   AnalysisWorker(const AnalysisWorker&) = delete;
   AnalysisWorker& operator=(const AnalysisWorker&) = delete;
   // One job at a time: submit only after the previous job's result was taken.
-  void submit(AnalysisJob job);
-  std::optional<AnalysisDone> take();
+  void Submit(AnalysisJob job);
+  std::optional<AnalysisDone> Take();
 
  private:
-  void loop();
-  std::function<void()> finished;
-  std::mutex mutex;
-  std::condition_variable wake;
-  std::optional<AnalysisJob> queued;
-  std::optional<AnalysisDone> done;
+  void Loop();
+  std::function<void()> finished_;
+  std::mutex mutex_;
+  std::condition_variable wake_;
+  std::optional<AnalysisJob> queued_;
+  std::optional<AnalysisDone> done_;
   std::shared_ptr<std::atomic<bool>>
-      running;  // cancel flag of the job in progress
-  bool stopping = false;
-  std::thread thread;
+      running_;  // cancel flag of the job in progress
+  bool stopping_ = false;
+  std::thread thread_;
 };
 }  // namespace crux::lsp
 

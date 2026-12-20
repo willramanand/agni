@@ -16,7 +16,7 @@ namespace crux::lsp {
 // The synthetic entry's file name under each indexed root. It is never read
 // from disk; a real file of that name is not indexed (and
 // AGNI_INTERNAL_ANALYSIS_STALL may name it to hold a build in tests).
-inline constexpr std::string_view workspace_entry_name =
+inline constexpr std::string_view kWorkspaceEntryName =
     "__agni_workspace__.agni";
 // Everything one build reads, copied at submission.
 struct WorkspaceJob {
@@ -80,14 +80,14 @@ struct WorkspaceIndex {
   size_t programs = 0;
   std::vector<std::string>
       notes;  // roots or files that could not be indexed, why
-  const std::vector<Site>* sites(const std::string& identity) const {
+  const std::vector<Site>* Sites(const std::string& identity) const {
     auto found = references.find(identity);
     return found == references.end() ? nullptr : &found->second;
   }
 };
 // What every reference to one declaration shares (D247): the defining file's
 // path key and the declaration name's bytes.
-std::string declaration_identity(const std::string& target_key,
+std::string DeclarationIdentity(const std::string& target_key,
                                  Span declaration);
 // A standalone file's `module a::b` against its path (<root>/a/b.agni): the
 // name parts, the module root they imply, and the first part that disagrees
@@ -97,12 +97,12 @@ struct ModulePath {
   fs::path root;
   std::optional<Span> mismatch;
 };
-ModulePath module_path(const std::string& text, const fs::path& file);
+ModulePath ModulePath(const std::string& text, const fs::path& file);
 // True when `file` lies under one of `folders` (all normalized).
-bool under_folders(const fs::path& file, const std::vector<fs::path>& folders);
+bool UnderFolders(const fs::path& file, const std::vector<fs::path>& folders);
 // Runs on the analysis worker: stops with AnalysisCancelled when the thread's
 // flag is set.
-std::shared_ptr<WorkspaceIndex> build_workspace(const WorkspaceJob& job);
+std::shared_ptr<WorkspaceIndex> BuildWorkspace(const WorkspaceJob& job);
 }  // namespace crux::lsp
 
 #endif  // AGNI_SRC_LSP_WORKSPACE_H_

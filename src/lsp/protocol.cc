@@ -2,7 +2,7 @@
 #include "lsp/protocol.h"
 
 namespace crux::lsp {
-Json error_response(const Json& id, int code, const std::string& message) {
+Json ErrorResponse(const Json& id, int code, const std::string& message) {
   return Json::Object()
       .Set("jsonrpc", Json::String("2.0"))
       .Set("id", id)
@@ -10,25 +10,25 @@ Json error_response(const Json& id, int code, const std::string& message) {
                         .Set("code", Json::Number(code))
                         .Set("message", Json::String(message)));
 }
-Json result_response(const Json& id, Json result) {
+Json ResultResponse(const Json& id, Json result) {
   return Json::Object()
       .Set("jsonrpc", Json::String("2.0"))
       .Set("id", id)
       .Set("result", std::move(result));
 }
-Json notification(const std::string& method, Json params) {
+Json Notification(const std::string& method, Json params) {
   return Json::Object()
       .Set("jsonrpc", Json::String("2.0"))
       .Set("method", Json::String(method))
       .Set("params", std::move(params));
 }
-void show_message(int type, const std::string& message) {
-  send(notification("window/showMessage",
+void ShowMessage(int type, const std::string& message) {
+  Send(Notification("window/showMessage",
                     Json::Object()
                         .Set("type", Json::Number(type))
                         .Set("message", Json::String(message))));
 }
-const std::string* target_setting(const Json* settings) {
+const std::string* TargetSetting(const Json* settings) {
   if (!settings || !settings->IsObject()) {
     return nullptr;
   }
@@ -42,7 +42,7 @@ const std::string* target_setting(const Json* settings) {
   }
   return settings->StringAt("target");
 }
-bool testing_setting(const Json* settings) {
+bool TestingSetting(const Json* settings) {
   if (!settings || !settings->IsObject()) {
     return false;
   }
@@ -56,7 +56,7 @@ bool testing_setting(const Json* settings) {
   }
   return false;
 }
-std::optional<bool> inlay_hint_setting(const Json* settings,
+std::optional<bool> InlayHintSetting(const Json* settings,
                                        const std::string& key) {
   if (!settings || !settings->IsObject()) {
     return {};

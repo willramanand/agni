@@ -14,66 +14,66 @@ struct Frame {
 };
 // What a frame counts against max_queued_bytes: its body plus a fixed
 // per-message share, so a flood of empty frames is bounded too.
-size_t frame_cost(const Frame& frame);
+size_t FrameCost(const Frame& frame);
 // Frames stay charged from arrival until the server has dispatched them
 // (release), not merely taken them: the server's own pending queue counts
 // against the same bound, so the reader stops reading stdin while dispatch lags
 // behind.
 class Inbox {
-  std::mutex mutex;
-  std::condition_variable ready, room;
-  std::deque<Frame> frames;
-  size_t bytes = 0;
-  bool woken = false;  // wake() since the last take
+  std::mutex mutex_;
+  std::condition_variable ready_, room_;
+  std::deque<Frame> frames_;
+  size_t bytes_ = 0;
+  bool woken_ = false;  // wake() since the last take
 
  public:
-  void push(std::vector<Frame> batch) {
-    std::unique_lock lock(mutex);
-    room.wait(lock, [&] { return bytes < max_queued_bytes; });
+  void Push(std::vector<Frame> batch) {
+    std::unique_lock lock(mutex_);
+    room_.wait(lock, [&] { return bytes_ < kMaxQueuedBytes; });
     for (auto& frame : batch) {
-      bytes += frame_cost(frame);
-      frames.push_back(std::move(frame));
+      bytes_ += FrameCost(frame);
+      frames_.push_back(std::move(frame));
     }
-    ready.notify_all();
+    ready_.notify_all();
   }
   // Moves every queued frame into `out`; with `wait`, first blocks until a
   // frame is queued, wake() was called or `deadline` (when set) passed.
-  void take(std::deque<Frame>& out, bool wait,
+  void Take(std::deque<Frame>& out, bool wait,
             std::optional<std::chrono::steady_clock::time_point> deadline =
                 std::nullopt) {
-    std::unique_lock lock(mutex);
-    const auto arrived = [&] { return !frames.empty() || woken; };
+    std::unique_lock lock(mutex_);
+    const auto arrived = [&] { return !frames_.empty() || woken_; };
     if (wait) {
       if (deadline) {
-        ready.wait_until(lock, *deadline, arrived);
+        ready_.wait_until(lock, *deadline, arrived);
       } else {
-        ready.wait(lock, arrived);
+        ready_.wait(lock, arrived);
       }
-      woken = false;  // only a waiting take consumes it: a wake is never lost
+      woken_ = false;  // only a waiting take consumes it: a wake is never lost
                       // before a wait
     }
-    while (!frames.empty()) {
-      out.push_back(std::move(frames.front()));
-      frames.pop_front();
+    while (!frames_.empty()) {
+      out.push_back(std::move(frames_.front()));
+      frames_.pop_front();
     }
   }
   // Ends a waiting take without a frame (the analysis worker finished a job).
-  void wake() {
-    std::lock_guard lock(mutex);
-    woken = true;
-    ready.notify_all();
+  void Wake() {
+    std::lock_guard lock(mutex_);
+    woken_ = true;
+    ready_.notify_all();
   }
   // Returns the charge of frames the server has finished with.
-  void release(size_t cost) {
-    std::lock_guard lock(mutex);
-    bytes -= cost;
-    room.notify_all();
+  void Release(size_t cost) {
+    std::lock_guard lock(mutex_);
+    bytes_ -= cost;
+    room_.notify_all();
   }
 };
 // Moves every complete frame at the front of `buffer` into `batch`; returns the
 // protocol error that ends the stream (empty: need more bytes).
-std::string take_frames(std::string& buffer, std::vector<Frame>& batch);
-void read_messages(Inbox& inbox);
+std::string TakeFrames(std::string& buffer, std::vector<Frame>& batch);
+void ReadMessages(Inbox& inbox);
 // Test seam (tests/fuzz/fuzz_lsp.cpp): when set, outgoing message bodies, log
 // lines and the exceptions the dispatch loop turns into internal-error
 // responses go here instead of stdout / stderr. The language server itself
@@ -84,8 +84,8 @@ struct TransportHooks {
   void (*internal_error)(const std::string& what) = nullptr;
 };
 extern TransportHooks transport_hooks;
-void send(const Json& message);
-void log(const std::string& message);
+void Send(const Json& message);
+void Log(const std::string& message);
 }  // namespace crux::lsp
 
 #endif  // AGNI_SRC_LSP_TRANSPORT_H_

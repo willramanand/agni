@@ -26,7 +26,7 @@ namespace {
 // Detail of a module-level binding: a static is never assignable (spec 12 rule
 // 8), so it reads `static NAME` (`thread_local static NAME`), never `var` /
 // `let`.
-std::string global_detail(const GlobalDeclaration& item) {
+std::string GlobalDetail(const GlobalDeclaration& item) {
   if (item.is_static) {
     return (item.per_thread ? "thread_local static " : "static ") + item.name;
   }
@@ -34,33 +34,33 @@ std::string global_detail(const GlobalDeclaration& item) {
 }
 // LSP CompletionItemKind values used here.
 enum ItemKind : int {
-  MethodItem = 2,
-  FunctionItem = 3,
-  FieldItem = 5,
-  VariableItem = 6,
-  InterfaceItem = 8,
-  ModuleItem = 9,
-  EnumItem = 13,
-  KeywordItem = 14,
-  SnippetItem = 15,
-  EnumMemberItem = 20,
-  ConstantItem = 21,
-  StructItem = 22,
-  TypeItem = 25,
+  kMethodItem = 2,
+  kFunctionItem = 3,
+  kFieldItem = 5,
+  kVariableItem = 6,
+  kInterfaceItem = 8,
+  kModuleItem = 9,
+  kEnumItem = 13,
+  kKeywordItem = 14,
+  kSnippetItem = 15,
+  kEnumMemberItem = 20,
+  kConstantItem = 21,
+  kStructItem = 22,
+  kTypeItem = 25,
 };
 // Sort groups: locals, then items, then modules, then keywords and builtin
 // types. Auto-import items sort last.
 enum Group : char {
-  Locals = '0',
-  Items = '1',
-  Modules = '2',
-  Keywords = '3',
-  AutoImports = '4'
+  kLocals = '0',
+  kItems = '1',
+  kModules = '2',
+  kKeywords = '3',
+  kAutoImports = '4'
 };
 struct Candidate {
   std::string label;
   int kind = 0;
-  Group group = Items;
+  Group group = kItems;
   std::string detail;
   std::string documentation;
   std::string snippet;  // non-empty: a call snippet (insertTextFormat 2)
@@ -70,18 +70,18 @@ struct Candidate {
   std::string insert{};  // non-empty: plain insertText (module already
                          // imported: `m::x`)
 };
-constexpr std::array<std::string_view, 20> body_keywords = {
+constexpr std::array<std::string_view, 20> kBodyKeywords = {
     "let",      "var",   "if",      "else", "while", "return", "break",
     "continue", "true",  "false",   "null", "match", "try",    "move",
     "new",      "defer", "discard", "drop", "as",    "unsafe"};
 // `unsafe` starts an `unsafe fn` item (D556) as well as a body block.
-constexpr std::array<std::string_view, 8> item_keywords = {
+constexpr std::array<std::string_view, 8> kItemKeywords = {
     "fn", "pub", "const", "type", "struct", "enum", "import", "unsafe"};
-constexpr std::array<std::string_view, 19> builtin_types = {
+constexpr std::array<std::string_view, 19> kBuiltinTypes = {
     "void", "bool", "i8",  "i16",  "i32", "i64", "i128",  "u8",    "u16", "u32",
     "u64",  "u128", "f16", "bf16", "f32", "f64", "isize", "usize", "char"};
 
-bool identifier_char(char c) {
+bool IdentifierChar(char c) {
   return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
          (c >= '0' && c <= '9') || c == '_';
 }
@@ -91,7 +91,7 @@ struct Lexical {
   bool hidden = false;
   std::vector<char> open;
 };
-Lexical scan(const std::string& text, size_t end) {
+Lexical Scan(const std::string& text, size_t end) {
   Lexical result;
   size_t i = 0;
   while (i < end) {
@@ -141,7 +141,7 @@ Lexical scan(const std::string& text, size_t end) {
 // records nothing for it and the recheck refuses its base
 // ("module name"), so it costs full analyses for keywords only (D339). A later
 // `module` line (a body, a comment's text) is not the declaration (D340).
-bool module_name_slot(const std::string& text, size_t start) {
+bool ModuleNameSlot(const std::string& text, size_t start) {
   size_t at = 0;
   while (at < start) {
     if (text[at] == ' ' || text[at] == '\t' || text[at] == '\r' ||
@@ -159,11 +159,11 @@ bool module_name_slot(const std::string& text, size_t start) {
       return false;
     }
   }
-  constexpr std::string_view keyword = "module";
-  if (at >= start || text.compare(at, keyword.size(), keyword) != 0) {
+  constexpr std::string_view kEyword = "module";
+  if (at >= start || text.compare(at, kEyword.size(), kEyword) != 0) {
     return false;
   }
-  at += keyword.size();
+  at += kEyword.size();
   if (at >= start || (text[at] != ' ' && text[at] != '\t')) {
     return false;
   }
@@ -179,7 +179,7 @@ bool module_name_slot(const std::string& text, size_t start) {
 // The statement being typed at the end of `head` is a `for (` head: the text
 // after the last
 // `{`, `}` or `;` starts with the `for` keyword.
-bool in_for_head(const std::string& head) {
+bool InForHead(const std::string& head) {
   const auto cut = head.find_last_of("{};");
   size_t at = cut == std::string::npos ? 0 : cut + 1;
   while (at < head.size() &&
@@ -187,12 +187,12 @@ bool in_for_head(const std::string& head) {
     ++at;
   }
   return head.compare(at, 3, "for") == 0 && at + 3 < head.size() &&
-         !identifier_char(head[at + 3]);
+         !IdentifierChar(head[at + 3]);
 }
 // Probe texts tried in order until the checker records the probe (D232): in
 // place; as an initializer field name (`name: 0`); with the open calls /
 // indexes closed and the statement ended, for a statement still being typed.
-std::vector<std::string> probe_texts(const std::string& text, size_t start,
+std::vector<std::string> ProbeTexts(const std::string& text, size_t start,
                                      size_t end, const Lexical& lexical) {
   const auto head = text.substr(0, start) + std::string(probe_identifier);
   const auto tail = text.substr(end);
@@ -216,7 +216,7 @@ std::vector<std::string> probe_texts(const std::string& text, size_t start,
       lexical.open.end()) {
     texts.push_back(head + closers + ";" + tail);
     if (!closers.empty() && closers.find(')') != std::string::npos &&
-        in_for_head(head)) {
+        InForHead(head)) {
       texts.push_back(head + closers + " {}" + tail);
       size_t tail_after = 0;
       while (tail_after < tail.size() &&
@@ -240,33 +240,33 @@ std::vector<std::string> probe_texts(const std::string& text, size_t start,
 // same names: the cursor's slot is recognized from the text before it, and the
 // probe is put in a type alias inserted after the imports, which checks
 // wherever the slot itself does not parse yet.
-constexpr std::string_view slot_alias = "__crux_probe_slot";
-size_t skip_blank_back(const std::string& text, size_t at) {
+constexpr std::string_view kSlotAlias = "__crux_probe_slot";
+size_t SkipBlankBack(const std::string& text, size_t at) {
   while (at > 0 && std::isspace(static_cast<unsigned char>(text[at - 1]))) {
     --at;
   }
   return at;
 }
-size_t word_back(const std::string& text, size_t at) {
-  while (at > 0 && identifier_char(text[at - 1])) {
+size_t WordBack(const std::string& text, size_t at) {
+  while (at > 0 && IdentifierChar(text[at - 1])) {
     --at;
   }
   return at;
 }
 // The word that ends at `end` after skipping blanks back, and where it starts.
-std::pair<std::string_view, size_t> word_before(const std::string& text,
+std::pair<std::string_view, size_t> WordBefore(const std::string& text,
                                                 size_t end) {
-  end = skip_blank_back(text, end);
-  const auto start = word_back(text, end);
+  end = SkipBlankBack(text, end);
+  const auto start = WordBack(text, end);
   return {std::string_view(text).substr(start, end - start), start};
 }
 // The `{` frame opens a field list: `struct S {`, or a variant's `{` inside
 // `enum E {`.
-bool declares_fields(const std::string& text, const TextScan& scan,
+bool DeclaresFields(const std::string& text, const TextScan& scan,
                      int32_t frame) {
   const auto& fields = scan.frames[static_cast<size_t>(frame)];
-  const auto [name, name_start] = word_before(text, fields.start);
-  if (!name.empty() && word_before(text, name_start).first == "struct") {
+  const auto [name, name_start] = WordBefore(text, fields.start);
+  if (!name.empty() && WordBefore(text, name_start).first == "struct") {
     return true;
   }
   if (name.empty() || fields.parent < 0) {
@@ -276,31 +276,31 @@ bool declares_fields(const std::string& text, const TextScan& scan,
   if (body.open != '{') {
     return false;
   }
-  const auto [enumeration, enumeration_start] = word_before(text, body.start);
+  const auto [enumeration, enumeration_start] = WordBefore(text, body.start);
   return !enumeration.empty() &&
-         word_before(text, enumeration_start).first == "enum";
+         WordBefore(text, enumeration_start).first == "enum";
 }
 // A `:` at `colon` ends a binding, parameter, field or return-type introducer.
-bool colon_starts_type(const std::string& text, size_t colon) {
-  const auto before = skip_blank_back(text, colon);
+bool ColonStartsType(const std::string& text, size_t colon) {
+  const auto before = SkipBlankBack(text, colon);
   if (before > 0 && text[before - 1] == ')') {
     return true;  // `fn f(): T`
   }
-  const auto [name, name_start] = word_before(text, colon);
+  const auto [name, name_start] = WordBefore(text, colon);
   if (name.empty()) {
     return false;
   }
-  const auto [keyword, keyword_start] = word_before(text, name_start);
+  const auto [keyword, keyword_start] = WordBefore(text, name_start);
   if (!keyword.empty()) {
     return keyword == "let" || keyword == "var" || keyword == "const" ||
            keyword == "pub";
   }
-  const auto previous = skip_blank_back(text, name_start);
+  const auto previous = SkipBlankBack(text, name_start);
   if (previous == 0) {
     return false;
   }
   const char separator = text[previous - 1];
-  const auto scan = scan_text(text, {colon});
+  const auto scan = ScanText(text, {colon});
   const auto frame = scan.innermost[0];
   if (frame < 0) {
     return false;
@@ -312,20 +312,20 @@ bool colon_starts_type(const std::string& text, size_t colon) {
   }
   return open == '{' &&
          (separator == '{' || separator == ';' || separator == ',') &&
-         declares_fields(text, scan, frame);
+         DeclaresFields(text, scan, frame);
 }
 // The module qualifier typed before the cursor's name (`geo::`, empty when
 // none) when `start` is in a type slot, else nullopt. Walks back over the
 // enclosing type (`Result<i32, |`,
 // `&mut |`, `(|)?`) to what introduced it: `:`, `as`, `fails` or `type T =`.
-std::optional<std::string> type_slot(const std::string& text, size_t start) {
+std::optional<std::string> TypeSlot(const std::string& text, size_t start) {
   size_t at = start;
   for (;;) {
-    const auto colons = skip_blank_back(text, at);
+    const auto colons = SkipBlankBack(text, at);
     if (colons < 2 || text[colons - 1] != ':' || text[colons - 2] != ':') {
       break;
     }
-    const auto [segment, segment_start] = word_before(text, colons - 2);
+    const auto [segment, segment_start] = WordBefore(text, colons - 2);
     if (segment.empty()) {
       return std::nullopt;
     }
@@ -340,13 +340,13 @@ std::optional<std::string> type_slot(const std::string& text, size_t start) {
                : std::nullopt;
   };
   for (;; first = false) {
-    at = skip_blank_back(text, at);
+    at = SkipBlankBack(text, at);
     if (at == 0) {
       return std::nullopt;
     }
     const char c = text[at - 1];
-    if (identifier_char(c)) {
-      const auto word_start = word_back(text, at);
+    if (IdentifierChar(c)) {
+      const auto word_start = WordBack(text, at);
       const std::string_view word(text.data() + word_start, at - word_start);
       if (word == "as" || word == "fails") {
         return introduced();
@@ -360,15 +360,15 @@ std::optional<std::string> type_slot(const std::string& text, size_t start) {
       if (at >= 2 && text[at - 2] == ':') {
         at -= 2;  // a path inside the enclosing type
       } else {
-        return colon_starts_type(text, at - 1) ? introduced() : std::nullopt;
+        return ColonStartsType(text, at - 1) ? introduced() : std::nullopt;
       }
     } else if (c == '=') {
       if (at >= 2 && std::string_view("=!<>").find(text[at - 2]) !=
                          std::string_view::npos) {
         return std::nullopt;
       }
-      const auto [name, name_start] = word_before(text, at - 1);
-      return !name.empty() && word_before(text, name_start).first == "type"
+      const auto [name, name_start] = WordBefore(text, at - 1);
+      return !name.empty() && WordBefore(text, name_start).first == "type"
                  ? introduced()
                  : std::nullopt;
     } else if (std::string_view("&?<>,()[]").find(c) !=
@@ -382,7 +382,7 @@ std::optional<std::string> type_slot(const std::string& text, size_t start) {
             --angles;
             break;
           }
-          if (const auto generic = word_before(text, at - 1).first;
+          if (const auto generic = WordBefore(text, at - 1).first;
               generic != "Result" && generic != "Slice" &&
               generic != "SliceMut") {
             return std::nullopt;
@@ -424,10 +424,10 @@ std::optional<std::string> type_slot(const std::string& text, size_t start) {
 // The `;` right after the type word at `start` when that word ends a `let` /
 // `var` binding's annotation with no initializer (`let p: Po;`), else npos.
 // Textual: the statement is read back to the previous `;` `{` `}`.
-size_t uninitialized_binding_end(const std::string& text, size_t start) {
-  constexpr auto none = std::string::npos;
+size_t UninitializedBindingEnd(const std::string& text, size_t start) {
+  constexpr auto kNone = std::string::npos;
   size_t after = start;
-  while (after < text.size() && identifier_char(text[after])) {
+  while (after < text.size() && IdentifierChar(text[after])) {
     ++after;
   }
   while (after < text.size() &&
@@ -435,32 +435,32 @@ size_t uninitialized_binding_end(const std::string& text, size_t start) {
     ++after;
   }
   if (after >= text.size() || text[after] != ';') {
-    return none;
+    return kNone;
   }
   const auto statement = text.find_last_of(";{}", start == 0 ? 0 : start - 1);
-  size_t first = statement == none ? 0 : statement + 1;
+  size_t first = statement == kNone ? 0 : statement + 1;
   while (first < start &&
          std::isspace(static_cast<unsigned char>(text[first]))) {
     ++first;
   }
   size_t word_end = first;
-  while (word_end < start && identifier_char(text[word_end])) {
+  while (word_end < start && IdentifierChar(text[word_end])) {
     ++word_end;
   }
   const std::string_view keyword(text.data() + first, word_end - first);
-  return keyword == "let" || keyword == "var" ? after : none;
+  return keyword == "let" || keyword == "var" ? after : kNone;
 }
 // `text` with `type __crux_probe_slot = <qualifier>__crux_probe;` after the
 // imports (or the module declaration) and the probe identifier's offset in it,
 // or nullopt when the cursor is not past that point.
-std::optional<std::pair<std::string, size_t>> slot_probe_text(
+std::optional<std::pair<std::string, size_t>> SlotProbeText(
     const std::string& text, size_t start, const std::string& qualifier) {
-  const auto scan = scan_text(text);
+  const auto scan = ScanText(text);
   size_t insert = 0;
   if (!scan.imports.empty()) {
     insert = scan.imports.back().end;
   } else {
-    for (const auto& cut : scan.cuts(-1)) {
+    for (const auto& cut : scan.Cuts(-1)) {
       if (!cut.comma && cut.end < text.size() && text[cut.end] == ';') {
         insert = cut.next;
         break;
@@ -472,7 +472,7 @@ std::optional<std::pair<std::string, size_t>> slot_probe_text(
   if (insert == 0 || insert > start) {
     return std::nullopt;
   }
-  auto head = text.substr(0, insert) + "\ntype " + std::string(slot_alias) +
+  auto head = text.substr(0, insert) + "\ntype " + std::string(kSlotAlias) +
               " = " + qualifier;
   const size_t focus = head.size();
   auto tail = text.substr(insert);
@@ -480,14 +480,14 @@ std::optional<std::pair<std::string, size_t>> slot_probe_text(
   // no statement recovery skips, so the whole probe text failed to load; the
   // probe gives the binding a placeholder initializer (only the alias above is
   // read).
-  if (const auto semicolon = uninitialized_binding_end(text, start);
+  if (const auto semicolon = UninitializedBindingEnd(text, start);
       semicolon != std::string::npos) {
     tail.insert(semicolon - insert, " = 0");
   }
   return std::pair{head + std::string(probe_identifier) + ";\n" + tail, focus};
 }
 // A hover detail without its `module m` first line.
-std::string short_detail(std::string detail) {
+std::string ShortDetail(std::string detail) {
   if (detail.starts_with("module ")) {
     const auto line = detail.find('\n');
     if (line != std::string::npos) {
@@ -496,7 +496,7 @@ std::string short_detail(std::string detail) {
   }
   return detail;
 }
-std::string call_snippet(const Function& function, const std::string& label,
+std::string CallSnippet(const Function& function, const std::string& label,
                          bool receiver) {
   std::string snippet = label + "(";
   size_t number = 0;
@@ -509,57 +509,57 @@ std::string call_snippet(const Function& function, const std::string& label,
 }
 
 class Collector {
-  const Program& program;
-  const Unit& root;
-  bool snippets;
-  std::vector<Candidate> items;
-  std::set<std::pair<std::string, int>> seen;
-  std::set<std::string> local_labels;
-  Docs docs;
+  const Program& program_;
+  const Unit& root_;
+  bool snippets_;
+  std::vector<Candidate> items_;
+  std::set<std::pair<std::string, int>> seen_;
+  std::set<std::string> local_labels_;
+  Docs docs_;
 
-  const Unit* unit_of(const std::string& module_name) const {
-    for (const auto& unit : program.units) {
+  const Unit* UnitOf(const std::string& module_name) const {
+    for (const auto& unit : program_.units) {
       if (unit->module.name == module_name) {
         return unit.get();
       }
     }
     return nullptr;
   }
-  bool visible(const Unit& owner, bool public_symbol) const {
-    return public_symbol || &owner.module == &root.module ||
-           owner.module.name == root.module.name;
+  bool Visible(const Unit& owner, bool public_symbol) const {
+    return public_symbol || &owner.module == &root_.module ||
+           owner.module.name == root_.module.name;
   }
-  static Candidate entry(std::string label, int kind, Group group,
+  static Candidate Entry(std::string label, int kind, Group group,
                          std::string detail = {}) {
     return {std::move(label), kind, group, std::move(detail), {}, {}};
   }
-  void add(Candidate candidate, const Unit* owner = nullptr,
+  void Add(Candidate candidate, const Unit* owner = nullptr,
            Span declaration = {}) {
-    if (candidate.label == slot_alias) {
+    if (candidate.label == kSlotAlias) {
       return;  // the slot alias of a type-slot probe (D238)
     }
     // A local shadows module items of the same name.
-    if (candidate.group != Locals && local_labels.contains(candidate.label)) {
+    if (candidate.group != kLocals && local_labels_.contains(candidate.label)) {
       return;
     }
-    if (!seen.insert({candidate.label, candidate.kind}).second) {
+    if (!seen_.insert({candidate.label, candidate.kind}).second) {
       return;
     }
-    if (candidate.group == Locals) {
-      local_labels.insert(candidate.label);
+    if (candidate.group == kLocals) {
+      local_labels_.insert(candidate.label);
     }
     if (owner && declaration.end > declaration.start) {
-      candidate.documentation = docs(owner->source->text, declaration);
+      candidate.documentation = docs_(owner->source->text, declaration);
     }
-    items.push_back(std::move(candidate));
+    items_.push_back(std::move(candidate));
   }
   // Functions by name, indexed once per module per request (imports may name
   // many).
   std::map<const Module*, std::map<std::string_view, const Function*>>
-      function_index;
-  const Function* function_named(const Module& module,
+      function_index_;
+  const Function* FunctionNamed(const Module& module,
                                  const std::string& name) {
-    auto [at, fresh] = function_index.try_emplace(&module);
+    auto [at, fresh] = function_index_.try_emplace(&module);
     if (fresh) {
       for (const auto& item : module.functions) {
         at->second.emplace(item.name, &item);
@@ -568,13 +568,13 @@ class Collector {
     auto found = at->second.find(name);
     return found == at->second.end() ? nullptr : found->second;
   }
-  void add_described(const std::string& label, int kind, Group group,
+  void AddDescribed(const std::string& label, int kind, Group group,
                      const Unit& owner, SymbolReference described,
                      std::string snippet = {}) {
-    add({label,
+    Add({label,
          kind,
          group,
-         short_detail(std::move(described.detail)),
+         ShortDetail(std::move(described.detail)),
          {},
          std::move(snippet)},
         &owner, described.declaration);
@@ -584,65 +584,65 @@ class Collector {
   bool call_snippets =
       false;  // the text after the cursor does not already open a call
   Collector(const Program& analyzed, bool snippet_support)
-      : program(analyzed),
-        root(*analyzed.units.front()),
-        snippets(snippet_support) {}
-  std::vector<Candidate> take() { return std::move(items); }
-  void keywords(bool items_only) {
+      : program_(analyzed),
+        root_(*analyzed.units.front()),
+        snippets_(snippet_support) {}
+  std::vector<Candidate> Take() { return std::move(items_); }
+  void Keywords(bool items_only) {
     if (items_only) {
-      for (const auto keyword : item_keywords) {
-        add(entry(std::string(keyword), KeywordItem, Keywords));
+      for (const auto keyword : kItemKeywords) {
+        Add(Entry(std::string(keyword), kKeywordItem, kKeywords));
       }
       return;
     }
-    for (const auto keyword : body_keywords) {
-      add(entry(std::string(keyword), KeywordItem, Keywords));
+    for (const auto keyword : kBodyKeywords) {
+      Add(Entry(std::string(keyword), kKeywordItem, kKeywords));
     }
-    if (snippets) {
+    if (snippets_) {
       // c-unsafe-ed (manual ch. 14 convention): the block with its `// SAFETY:`
       // comment.
-      add({"unsafe { }",
-           SnippetItem,
-           Keywords,
+      Add({"unsafe { }",
+           kSnippetItem,
+           kKeywords,
            "unsafe block with a // SAFETY: comment",
            {},
            "// SAFETY: ${1:why the contracts hold}\nunsafe {\n\t$0\n}"});
     }
   }
-  void locals(const std::vector<CompletionProbe::Local>& bindings) {
+  void Locals(const std::vector<CompletionProbe::Local>& bindings) {
     for (const auto& local : bindings) {
-      add(entry(local.name, VariableItem, Locals, local.detail));
+      Add(Entry(local.name, kVariableItem, kLocals, local.detail));
     }
   }
-  void function(const Unit& owner, const Function& function,
+  void Function(const Unit& owner, const Function& function,
                 const std::string& label, bool receiver) {
     const bool method = function.name.find('.') != std::string::npos;
-    add_described(label, method ? MethodItem : FunctionItem, Items, owner,
+    AddDescribed(label, method ? kMethodItem : kFunctionItem, kItems, owner,
                   describe(owner, function),
-                  snippets && call_snippets
-                      ? call_snippet(function, label, receiver)
+                  snippets_ && call_snippets
+                      ? CallSnippet(function, label, receiver)
                       : std::string{});
   }
   // Items of a module: everything when it is the root's own, else pub ones.
-  void module_items(const Unit& owner, bool values, bool types) {
+  void ModuleItems(const Unit& owner, bool values, bool types) {
     const auto& module = owner.module;
     if (values) {
       for (const auto& item : module.functions) {
         if (item.name.find('.') == std::string::npos &&
             item.destructor_target.empty() && !item.test &&
-            visible(owner, item.public_symbol)) {
-          function(owner, item, item.name, false);
+            Visible(owner, item.public_symbol)) {
+          Function(owner, item, item.name, false);
         }
       }
       for (const auto& item : module.constants) {
-        if (visible(owner, item.public_symbol) && !item.name.starts_with('$')) {
-          add_described(item.name, ConstantItem, Items, owner,
+        if (Visible(owner, item.public_symbol) && !item.name.starts_with('$')) {
+          AddDescribed(item.name, kConstantItem, kItems, owner,
                         describe(owner, item));
         }
       }
       for (const auto& item : module.globals) {
-        if (visible(owner, item.public_symbol)) {
-          add(entry(item.name, VariableItem, Items, global_detail(item)),
+        if (Visible(owner, item.public_symbol)) {
+          Add(Entry(item.name, kVariableItem, kItems, GlobalDetail(item)),
               &owner, IdentifierSpan(owner.source->text, item.span, item.name));
         }
       }
@@ -653,50 +653,50 @@ class Collector {
     // Types name initializers, variants and static methods in value positions
     // too.
     for (const auto& item : module.structures) {
-      if (visible(owner, item.public_symbol)) {
-        add_described(item.name, StructItem, Items, owner,
+      if (Visible(owner, item.public_symbol)) {
+        AddDescribed(item.name, kStructItem, kItems, owner,
                       describe(owner, item));
       }
     }
     for (const auto& item : module.enumerations) {
-      if (visible(owner, item.public_symbol)) {
-        add_described(item.name, EnumItem, Items, owner, describe(owner, item));
+      if (Visible(owner, item.public_symbol)) {
+        AddDescribed(item.name, kEnumItem, kItems, owner, describe(owner, item));
       }
     }
     for (const auto& item : module.aliases) {
-      if (visible(owner, item.public_symbol)) {
-        add_described(item.name, TypeItem, Items, owner, describe(owner, item));
+      if (Visible(owner, item.public_symbol)) {
+        AddDescribed(item.name, kTypeItem, kItems, owner, describe(owner, item));
       }
     }
-    if (&owner != &root) {
-      imported_names(owner, values, true);
+    if (&owner != &root_) {
+      ImportedNames(owner, values, true);
     }
   }
   // `import m::{a, b}` names and `import m as x` modules of the root unit.
-  void imports(bool values) {
-    imported_names(root, values, false);
-    for (const auto& [name, index] : root.imports) {
-      const auto& owner = *program.units.at(index);
-      add(entry(name, ModuleItem, Modules, describe_module(owner).detail));
+  void Imports(bool values) {
+    ImportedNames(root_, values, false);
+    for (const auto& [name, index] : root_.imports) {
+      const auto& owner = *program_.units.at(index);
+      Add(Entry(name, kModuleItem, kModules, describe_module(owner).detail));
     }
   }
   // The names `from` binds by symbol import; `reexported_only` = its `pub
   // import`s (R5.3d slice 2: `memory::` lists the facade's re-exports beside
   // its own items).
-  void imported_names(const Unit& from, bool values, bool reexported_only) {
+  void ImportedNames(const Unit& from, bool values, bool reexported_only) {
     for (const auto& [name, symbol] : from.imported_symbols) {
       if (reexported_only && !symbol.reexported) {
         continue;
       }
-      const auto& owner = *program.units.at(symbol.unit);
+      const auto& owner = *program_.units.at(symbol.unit);
       const auto& module = owner.module;
       using Kind = Unit::ImportedSymbol::Kind;
       const auto key = module.name + '.' + symbol.name;
       switch (symbol.kind) {
         case Kind::Function:
           if (values) {
-            if (const auto* item = function_named(module, symbol.name)) {
-              function(owner, *item, name, false);
+            if (const auto* item = FunctionNamed(module, symbol.name)) {
+              Function(owner, *item, name, false);
             }
           }
           break;
@@ -705,22 +705,22 @@ class Collector {
             if (auto at = module.constant_index->find(symbol.name);
                 at != module.constant_index->end()) {
               const auto& item = module.constants.at(at->second);
-              add_described(name, ConstantItem, Items, owner,
+              AddDescribed(name, kConstantItem, kItems, owner,
                             describe(owner, item));
             }
           }
           break;
         case Kind::Structure:
-          if (auto at = program.structures->find(key);
-              at != program.structures->end()) {
-            add_described(name, StructItem, Items, owner,
+          if (auto at = program_.structures->find(key);
+              at != program_.structures->end()) {
+            AddDescribed(name, kStructItem, kItems, owner,
                           describe(owner, *at->second));
           }
           break;
         case Kind::Enumeration:
-          if (auto at = program.enumerations->find(key);
-              at != program.enumerations->end()) {
-            add_described(name, EnumItem, Items, owner,
+          if (auto at = program_.enumerations->find(key);
+              at != program_.enumerations->end()) {
+            AddDescribed(name, kEnumItem, kItems, owner,
                           describe(owner, *at->second));
           }
           break;
@@ -729,19 +729,19 @@ class Collector {
             if (auto at = module.alias_index->find(symbol.name);
                 at != module.alias_index->end()) {
               const auto& item = module.aliases.at(at->second);
-              add_described(name, TypeItem, Items, owner,
+              AddDescribed(name, kTypeItem, kItems, owner,
                             describe(owner, item));
             }
           }
           break;
         case Kind::Interface:  // D733: `import std::ops::Add;`
-          add(entry(name, InterfaceItem, Items, "interface " + symbol.name));
+          Add(Entry(name, kInterfaceItem, kItems, "interface " + symbol.name));
           break;
         case Kind::Static:  // HX1.4 (L13): `import m::COUNTER;`
           if (values) {
             for (const auto& item : module.globals) {
               if (item.name == symbol.name) {
-                add(entry(name, VariableItem, Items, global_detail(item)));
+                Add(Entry(name, kVariableItem, kItems, GlobalDetail(item)));
                 break;
               }
             }
@@ -750,77 +750,77 @@ class Collector {
       }
     }
   }
-  void scope(const std::vector<CompletionProbe::Local>& bindings) {
-    locals(bindings);
-    module_items(root, true, true);
-    imports(true);
-    keywords(false);
+  void Scope(const std::vector<CompletionProbe::Local>& bindings) {
+    Locals(bindings);
+    ModuleItems(root_, true, true);
+    Imports(true);
+    Keywords(false);
   }
-  void types(const std::string& qualified_module) {
+  void Types(const std::string& qualified_module) {
     if (!qualified_module.empty()) {
-      if (const auto* owner = unit_of(qualified_module)) {
-        module_items(*owner, false, true);
+      if (const auto* owner = UnitOf(qualified_module)) {
+        ModuleItems(*owner, false, true);
       }
       return;
     }
-    module_items(root, false, true);
-    imports(false);
-    for (const auto type : builtin_types) {
-      add(entry(std::string(type), KeywordItem, Keywords));
+    ModuleItems(root_, false, true);
+    Imports(false);
+    for (const auto type : kBuiltinTypes) {
+      Add(Entry(std::string(type), kKeywordItem, kKeywords));
     }
   }
-  void members(const std::string& key, bool array, bool static_only) {
+  void Members(const std::string& key, bool array, bool static_only) {
     if (array && !static_only) {
-      add({"len",
-           MethodItem,
-           Items,
+      Add({"len",
+           kMethodItem,
+           kItems,
            "fn len(): usize",
            {},
-           snippets && call_snippets ? "len()$0" : ""});
-      add({"enumerate",
-           MethodItem,
-           Items,
+           snippets_ && call_snippets ? "len()$0" : ""});
+      Add({"enumerate",
+           kMethodItem,
+           kItems,
            "fn enumerate() (for-in head)",
            {},
-           snippets && call_snippets ? "enumerate()$0" : ""});
+           snippets_ && call_snippets ? "enumerate()$0" : ""});
     }  // L1 (D-C205): no `slice` method; `xs[a..b]` slices
     if (!static_only) {
-      sealed_members(key, array);
+      SealedMembers(key, array);
     }
-    const auto found = program.structures->find(key);
-    if (found == program.structures->end()) {
-      if (program.enumerations) {
-        if (const auto ef = program.enumerations->find(key);
-            ef != program.enumerations->end()) {
+    const auto found = program_.structures->find(key);
+    if (found == program_.structures->end()) {
+      if (program_.enumerations) {
+        if (const auto ef = program_.enumerations->find(key);
+            ef != program_.enumerations->end()) {
           const auto& enumeration = *ef->second;
-          const auto* owner = unit_of(enumeration.module_name);
-          if (!owner || !visible(*owner, enumeration.public_symbol)) {
+          const auto* owner = UnitOf(enumeration.module_name);
+          if (!owner || !Visible(*owner, enumeration.public_symbol)) {
             return;
           }
           if (enumeration.has_backing_int()) {
             const auto repr = display_type(*enumeration.repr_type);
             if (static_only) {
               const auto ename = display_type(enumeration.type);
-              add({"from_raw",
-                   MethodItem,
-                   Items,
+              Add({"from_raw",
+                   kMethodItem,
+                   kItems,
                    "fn from_raw(raw: " + repr + "): " + ename + '?',
                    {},
-                   snippets && call_snippets ? "from_raw($1)$0" : ""});
+                   snippets_ && call_snippets ? "from_raw($1)$0" : ""});
             } else {
-              add({"raw",
-                   MethodItem,
-                   Items,
+              Add({"raw",
+                   kMethodItem,
+                   kItems,
                    "fn raw(): " + repr,
                    {},
-                   snippets && call_snippets ? "raw()$0" : ""});
+                   snippets_ && call_snippets ? "raw()$0" : ""});
             }
           }
           const auto prefix = enumeration.name + '.';
           for (const auto& item : owner->module.functions) {
             if (item.name.starts_with(prefix) && item.receiver != static_only &&
-                visible(*owner, item.public_symbol)) {
-              function(*owner, item, item.name.substr(prefix.size()),
+                Visible(*owner, item.public_symbol)) {
+              Function(*owner, item, item.name.substr(prefix.size()),
                        item.receiver);
             }
           }
@@ -833,44 +833,44 @@ class Collector {
       if (!static_only) {
         const auto owner_name = display_type(structure.type);
         for (const auto& field : structure.fields) {
-          add(entry(
-              field.name, FieldItem, Items,
+          Add(Entry(
+              field.name, kFieldItem, kItems,
               owner_name + "." + field.name + ": " + display_type(field.type)));
         }
       }
       return;
     }
-    const auto* owner = unit_of(structure.module_name);
-    if (!owner || !visible(*owner, structure.public_symbol)) {
+    const auto* owner = UnitOf(structure.module_name);
+    if (!owner || !Visible(*owner, structure.public_symbol)) {
       return;
     }
     if (!static_only) {
       for (const auto& field : structure.fields) {
-        if (visible(*owner, field.public_symbol)) {
-          add_described(field.name, FieldItem, Items, *owner,
+        if (Visible(*owner, field.public_symbol)) {
+          AddDescribed(field.name, kFieldItem, kItems, *owner,
                         describe(*owner, structure, field));
         }
       }
     }
     if (!static_only &&
         (structure.name == "Slice" || structure.name == "SliceMut")) {
-      add({"enumerate",
-           MethodItem,
-           Items,
+      Add({"enumerate",
+           kMethodItem,
+           kItems,
            "fn enumerate() (for-in head)",
            {},
-           snippets && call_snippets ? "enumerate()$0" : ""});
+           snippets_ && call_snippets ? "enumerate()$0" : ""});
     }
     const auto prefix = structure.name + '.';
     for (const auto& item : owner->module.functions) {
       if (item.name.starts_with(prefix) && item.receiver != static_only &&
-          visible(*owner, item.public_symbol)) {
-        function(*owner, item, item.name.substr(prefix.size()), item.receiver);
+          Visible(*owner, item.public_symbol)) {
+        Function(*owner, item, item.name.substr(prefix.size()), item.receiver);
       }
     }
     if (!static_only &&
-        program.is_lang_item(crux::LangItem::Atomic, &structure)) {
-      atomic_members(structure.instance_args.size() == 1
+        program_.is_lang_item(crux::LangItem::Atomic, &structure)) {
+      AtomicMembers(structure.instance_args.size() == 1
                          ? &structure.instance_args[0]
                          : nullptr);
     }
@@ -879,7 +879,7 @@ class Collector {
   // std/atomic.agni), from the checker's own table, each also as
   // `<name>_explicit` with its MemoryOrder parameters. Only the ops `value`
   // (the instance's T; null = unknown, all ops) has, by the checker's rule.
-  void atomic_members(const Type* value) {
+  void AtomicMembers(const Type* value) {
     const bool pointer = value && (value->pointer() || value->null_niche());
     const bool flag =
         value && value->form == Type::Named && value->name.str() == "bool";
@@ -901,7 +901,7 @@ class Collector {
           detail.append(orders);
         }
         detail.append(")").append(op.result);
-        add({std::move(name), MethodItem, Items, std::move(detail), {}, {}});
+        Add({std::move(name), kMethodItem, kItems, std::move(detail), {}, {}});
       }
     }
   }
@@ -909,17 +909,17 @@ class Collector {
   // bounded `fn Slice<T: ops::Eq>.contains`, scalar owners): any array / view
   // receiver lists the Slice / SliceMut ones (one entry per name, as
   // Checker::sealed_method answers), a scalar its own.
-  void sealed_members(const std::string& key, bool array) {
+  void SealedMembers(const std::string& key, bool array) {
     std::vector<std::string_view> names;
-    names.reserve(program.sealed_methods.size());
-    for (const auto& [name, candidates] : program.sealed_methods) {
+    names.reserve(program_.sealed_methods.size());
+    for (const auto& [name, candidates] : program_.sealed_methods) {
       (void)candidates;
       names.push_back(name);
     }
     std::ranges::sort(names);
     for (const auto name_sv : names) {
-      const auto found = program.sealed_methods.find(name_sv);
-      if (found == program.sealed_methods.end()) {
+      const auto found = program_.sealed_methods.find(name_sv);
+      if (found == program_.sealed_methods.end()) {
         continue;
       }
       const auto& [name, candidates] = *found;
@@ -930,15 +930,15 @@ class Collector {
                          display_type(*f->method_type) != key)) {
           continue;
         }
-        if (const auto* owner = unit_holding(*f)) {
-          function(*owner, *f, name, true);
+        if (const auto* owner = UnitHolding(*f)) {
+          Function(*owner, *f, name, true);
           break;
         }
       }
     }
   }
-  const Unit* unit_holding(const Function& f) const {
-    for (const auto& unit : program.units) {
+  const Unit* UnitHolding(const Function& f) const {
+    for (const auto& unit : program_.units) {
       if (std::ranges::any_of(unit->module.functions,
                               [&](const Function& g) { return &g == &f; })) {
         return unit.get();
@@ -946,47 +946,47 @@ class Collector {
     }
     return nullptr;
   }
-  void variants(const std::string& key) {
-    const auto found = program.enumerations->find(key);
-    if (found == program.enumerations->end()) {
+  void Variants(const std::string& key) {
+    const auto found = program_.enumerations->find(key);
+    if (found == program_.enumerations->end()) {
       return;
     }
     const auto& enumeration = *found->second;
-    const auto* owner = unit_of(enumeration.module_name);
+    const auto* owner = UnitOf(enumeration.module_name);
     if (!owner) {
       return;
     }
     for (size_t i = 0; i < enumeration.variants.size(); ++i) {
-      add_described(enumeration.variants[i].name, EnumMemberItem, Items, *owner,
+      AddDescribed(enumeration.variants[i].name, kEnumMemberItem, kItems, *owner,
                     describe(*owner, enumeration, i));
     }
   }
-  void initializer_fields(const std::string& key,
+  void InitializerFields(const std::string& key,
                           const std::vector<std::string>& given) {
-    const auto found = program.structures->find(key);
-    if (found == program.structures->end()) {
+    const auto found = program_.structures->find(key);
+    if (found == program_.structures->end()) {
       return;
     }
     const auto& structure = *found->second;
-    const auto* owner = unit_of(structure.module_name);
+    const auto* owner = UnitOf(structure.module_name);
     if (!owner) {
       return;
     }
     for (const auto& field : structure.fields) {
-      if (visible(*owner, field.public_symbol) &&
+      if (Visible(*owner, field.public_symbol) &&
           std::find(given.begin(), given.end(), field.name) == given.end()) {
-        add_described(field.name, FieldItem, Items, *owner,
+        AddDescribed(field.name, kFieldItem, kItems, *owner,
                       describe(*owner, structure, field));
       }
     }
   }
-  void module_members(const std::string& name) {
-    if (const auto* owner = unit_of(name)) {
-      module_items(*owner, true, true);
+  void ModuleMembers(const std::string& name) {
+    if (const auto* owner = UnitOf(name)) {
+      ModuleItems(*owner, true, true);
     }
   }
 };
-bool starts_with_folded(const std::string& label, const std::string& prefix) {
+bool StartsWithFolded(const std::string& label, const std::string& prefix) {
   if (prefix.size() > label.size()) {
     return false;
   }
@@ -1002,17 +1002,17 @@ bool starts_with_folded(const std::string& label, const std::string& prefix) {
 // |`, `u32 impl |`, `.. impl A, |` (an interface of a conformance list /
 // statement) and `fn S.|` (a method of a local type: its unmet requirements
 // first, then its methods).
-enum class ConformanceSlot { None, Interface, Method };
-ConformanceSlot conformance_slot(const std::string& text, size_t start,
+enum class ConformanceSlot { kNone, kInterface, kMethod };
+ConformanceSlot ConformanceSlot(const std::string& text, size_t start,
                                  std::string* owner) {
-  const auto [word, at] = word_before(text, start);
+  const auto [word, at] = WordBefore(text, start);
   if (word == "impl") {
-    return ConformanceSlot::Interface;
+    return ConformanceSlot::kInterface;
   }
-  if (word == "unsafe" && word_before(text, at).first == "impl") {
-    return ConformanceSlot::Interface;
+  if (word == "unsafe" && WordBefore(text, at).first == "impl") {
+    return ConformanceSlot::kInterface;
   }
-  auto before = skip_blank_back(text, start);
+  auto before = SkipBlankBack(text, start);
   if (word.empty() && before > 0 && text[before - 1] == ',') {
     // `.. impl A, B<u8>, |`: back over the list on its line to its `impl`.
     const auto line = text.rfind('\n', before - 1);
@@ -1029,25 +1029,25 @@ ConformanceSlot conformance_slot(const std::string& text, size_t start,
     }
     if (impl != std::string_view::npos && angles == 0 &&
         head.find_first_of("{}();=", impl) == std::string_view::npos) {
-      return ConformanceSlot::Interface;
+      return ConformanceSlot::kInterface;
     }
-    return ConformanceSlot::None;
+    return ConformanceSlot::kNone;
   }
   if (word.empty() && before == start && before > 0 &&
       text[before - 1] == '.') {
     const auto end = before - 1;
-    const auto receiver_start = word_back(text, end);
+    const auto receiver_start = WordBack(text, end);
     if (receiver_start < end &&
-        word_before(text, receiver_start).first == "fn") {
+        WordBefore(text, receiver_start).first == "fn") {
       *owner = text.substr(receiver_start, end - receiver_start);
-      return ConformanceSlot::Method;
+      return ConformanceSlot::kMethod;
     }
   }
-  return ConformanceSlot::None;
+  return ConformanceSlot::kNone;
 }
 // The interface `path` names from `unit` (bare = this module's; `a.b.I` through
 // exact_unit).
-const Interface* interface_from(const Program& program, const Unit& unit,
+const Interface* InterfaceFrom(const Program& program, const Unit& unit,
                                 const std::string& path) {
   const Unit* home = &unit;
   auto name = path;
@@ -1065,17 +1065,17 @@ const Interface* interface_from(const Program& program, const Unit& unit,
   }
   return nullptr;
 }
-std::vector<Candidate> conformance_candidates(const Analysis& analysis,
+std::vector<Candidate> ConformanceCandidates(const Analysis& analysis,
                                               ConformanceSlot slot,
                                               const std::string& owner) {
   std::vector<Candidate> out;
   const auto& program = *analysis.program;
   const auto& root = *program.units.front();
-  if (slot == ConformanceSlot::Interface) {
+  if (slot == ConformanceSlot::kInterface) {
     for (const auto& interface : root.module.interfaces) {
       out.push_back({interface.name,
-                     InterfaceItem,
-                     Items,
+                     kInterfaceItem,
+                     kItems,
                      "interface " + interface.name,
                      {},
                      {}});
@@ -1090,7 +1090,7 @@ std::vector<Candidate> conformance_candidates(const Analysis& analysis,
             analysis.source->text.substr(where.start, where.end - where.start);
         if (const auto as = line.rfind(" as "); as != std::string::npos) {
           auto alias = line.substr(as + 4);
-          while (!alias.empty() && !identifier_char(alias.back())) {
+          while (!alias.empty() && !IdentifierChar(alias.back())) {
             alias.pop_back();
           }
           binding = alias;
@@ -1103,8 +1103,8 @@ std::vector<Candidate> conformance_candidates(const Analysis& analysis,
       for (const auto& interface : home->module.interfaces) {
         if (interface.public_symbol) {
           out.push_back({binding + "::" + interface.name,
-                         InterfaceItem,
-                         Items,
+                         kInterfaceItem,
+                         kItems,
                          "interface " + interface.name,
                          {},
                          {}});
@@ -1112,8 +1112,8 @@ std::vector<Candidate> conformance_candidates(const Analysis& analysis,
       }
     }
     out.push_back({"unsafe",
-                   KeywordItem,
-                   Keywords,
+                   kKeywordItem,
+                   kKeywords,
                    "unsafe conformance marker (Share / Transfer)",
                    {},
                    {}});
@@ -1135,7 +1135,7 @@ std::vector<Candidate> conformance_candidates(const Analysis& analysis,
       continue;
     }
     const auto* interface =
-        interface_from(program, root, c.interface_type.name);
+        InterfaceFrom(program, root, c.interface_type.name);
     if (!interface) {
       continue;
     }
@@ -1143,8 +1143,8 @@ std::vector<Candidate> conformance_candidates(const Analysis& analysis,
       if (!have.contains(requirement.name) &&
           offered.insert(requirement.name).second) {
         out.push_back({requirement.name,
-                       MethodItem,
-                       Locals,
+                       kMethodItem,
+                       kLocals,
                        "unmet requirement of " + interface->name,
                        {},
                        {}});
@@ -1155,21 +1155,21 @@ std::vector<Candidate> conformance_candidates(const Analysis& analysis,
     auto detail = "fn " + owner;
     detail += '.';
     detail += name;
-    out.push_back({name, MethodItem, Items, std::move(detail), {}, {}});
+    out.push_back({name, kMethodItem, kItems, std::move(detail), {}, {}});
   }
   return out;
 }
 // UA.7: annotation completion after `@m::` / `@m::Prefix` filtered by site
 // target.
 enum AnnTarget : uint8_t {
-  AnnStruct = 1U << 0,
-  AnnEnum = 1U << 1,
-  AnnField = 1U << 2,
-  AnnVariant = 1U << 3,
-  AnnFn = 1U << 4,
-  AnnAsync = 1U << 5,
+  kAnnStruct = 1U << 0,
+  kAnnEnum = 1U << 1,
+  kAnnField = 1U << 2,
+  kAnnVariant = 1U << 3,
+  kAnnFn = 1U << 4,
+  kAnnAsync = 1U << 5,
 };
-char enclosing_decl_keyword(const std::string& text, const TextScan& scan,
+char EnclosingDeclKeyword(const std::string& text, const TextScan& scan,
                             int32_t frame) {
   if (frame < 0) {
     return '\0';
@@ -1213,8 +1213,8 @@ char enclosing_decl_keyword(const std::string& text, const TextScan& scan,
       if (c == ';' || c == '{' || c == '}' || c == '@') {
         break;
       }
-      if (identifier_char(c)) {
-        const size_t wstart = word_back(text, p);
+      if (IdentifierChar(c)) {
+        const size_t wstart = WordBack(text, p);
         const std::string_view w(text.data() + wstart, p - wstart);
         if (w == "struct" || w == "union") {
           return 's';
@@ -1235,10 +1235,10 @@ char enclosing_decl_keyword(const std::string& text, const TextScan& scan,
   }
   return '\0';
 }
-uint8_t annotation_target_mask(const std::string& text, size_t start,
+uint8_t AnnotationTargetMask(const std::string& text, size_t start,
                                size_t end, const Lexical& lexical) {
   if (!lexical.open.empty()) {
-    const auto ts = scan_text(text, {start});
+    const auto ts = ScanText(text, {start});
     int32_t frame = ts.innermost[0];
     while (frame >= 0 && ts.frames[static_cast<size_t>(frame)].open != '{') {
       frame = ts.frames[static_cast<size_t>(frame)].parent;
@@ -1246,19 +1246,19 @@ uint8_t annotation_target_mask(const std::string& text, size_t start,
     if (frame < 0) {
       return 0x1FU;
     }
-    const char kind = enclosing_decl_keyword(text, ts, frame);
+    const char kind = EnclosingDeclKeyword(text, ts, frame);
     if (kind == 's') {
-      return AnnField;
+      return kAnnField;
     }
     if (kind == 'e') {
-      return AnnVariant;
+      return kAnnVariant;
     }
     int32_t parent = ts.frames[static_cast<size_t>(frame)].parent;
     while (parent >= 0 && ts.frames[static_cast<size_t>(parent)].open != '{') {
       parent = ts.frames[static_cast<size_t>(parent)].parent;
     }
-    if (parent >= 0 && enclosing_decl_keyword(text, ts, parent) == 'e') {
-      return AnnField;
+    if (parent >= 0 && EnclosingDeclKeyword(text, ts, parent) == 'e') {
+      return kAnnField;
     }
     return 0x1FU;
   }
@@ -1320,7 +1320,7 @@ uint8_t annotation_target_mask(const std::string& text, size_t start,
       ++p;
       skip_ws_comments(p);
       while (p < text.size()) {
-        if (identifier_char(text[p])) {
+        if (IdentifierChar(text[p])) {
           ++p;
         } else if (text.compare(p, 2, "::") == 0) {
           p += 2;
@@ -1336,20 +1336,20 @@ uint8_t annotation_target_mask(const std::string& text, size_t start,
       }
       continue;
     }
-    if (identifier_char(text[p])) {
+    if (IdentifierChar(text[p])) {
       const size_t wstart = p;
-      while (p < text.size() && identifier_char(text[p])) {
+      while (p < text.size() && IdentifierChar(text[p])) {
         ++p;
       }
       const std::string_view word(text.data() + wstart, p - wstart);
       if (word == "struct" || word == "union") {
-        return AnnStruct;
+        return kAnnStruct;
       }
       if (word == "enum") {
-        return AnnEnum;
+        return kAnnEnum;
       }
       if (word == "fn") {
-        return async ? AnnFn | AnnAsync : AnnFn;
+        return async ? kAnnFn | kAnnAsync : kAnnFn;
       }
       async = async || word == "async";
       if (word == "pub" || word == "c" || word == "ref" || word == "reflect" ||
@@ -1362,18 +1362,18 @@ uint8_t annotation_target_mask(const std::string& text, size_t start,
     }
     break;
   }
-  return AnnStruct | AnnEnum | AnnFn | AnnAsync;
+  return kAnnStruct | kAnnEnum | kAnnFn | kAnnAsync;
 }
-std::optional<std::pair<std::string, uint8_t>> annotation_slot(
+std::optional<std::pair<std::string, uint8_t>> AnnotationSlot(
     const std::string& text, size_t start, size_t end, const Lexical& lexical) {
   std::vector<std::string> segments;
   size_t at = start;
   for (;;) {
-    const auto colons = skip_blank_back(text, at);
+    const auto colons = SkipBlankBack(text, at);
     if (colons < 2 || text[colons - 1] != ':' || text[colons - 2] != ':') {
       break;
     }
-    const auto [seg, seg_start] = word_before(text, colons - 2);
+    const auto [seg, seg_start] = WordBefore(text, colons - 2);
     if (seg.empty()) {
       return std::nullopt;
     }
@@ -1383,7 +1383,7 @@ std::optional<std::pair<std::string, uint8_t>> annotation_slot(
   if (segments.empty()) {
     return std::nullopt;
   }
-  const auto at_sign = skip_blank_back(text, at);
+  const auto at_sign = SkipBlankBack(text, at);
   if (at_sign == 0 || text[at_sign - 1] != '@') {
     return std::nullopt;
   }
@@ -1396,9 +1396,9 @@ std::optional<std::pair<std::string, uint8_t>> annotation_slot(
     qualifier += segments[i];
   }
   return std::pair{std::move(qualifier),
-                   annotation_target_mask(text, start, end, lexical)};
+                   AnnotationTargetMask(text, start, end, lexical)};
 }
-std::vector<Candidate> annotation_candidates(const Program& program,
+std::vector<Candidate> AnnotationCandidates(const Program& program,
                                              const Unit& root,
                                              const std::string& qualifier,
                                              uint8_t mask) {
@@ -1406,23 +1406,23 @@ std::vector<Candidate> annotation_candidates(const Program& program,
   std::set<std::string> seen;
   Docs docs;
   const bool reserved = annotations::ReservedNamespace(qualifier);
-  if (reserved || (qualifier == "task" && (mask & AnnAsync))) {
+  if (reserved || (qualifier == "task" && (mask & kAnnAsync))) {
     unsigned builtin_mask = 0;
-    if (mask & AnnStruct) {
+    if (mask & kAnnStruct) {
       builtin_mask |= annotations::kStruct | annotations::kCStruct |
                       annotations::kCUnion | annotations::kDeclaration;
     }
-    if (mask & AnnEnum) {
+    if (mask & kAnnEnum) {
       builtin_mask |= annotations::kEnum | annotations::kDeclaration;
     }
-    if (mask & AnnField) {
+    if (mask & kAnnField) {
       builtin_mask |=
           annotations::kField | annotations::kGpuField | annotations::kCField;
     }
-    if (mask & AnnVariant) {
+    if (mask & kAnnVariant) {
       builtin_mask |= annotations::kVariant;
     }
-    if (mask & AnnFn) {
+    if (mask & kAnnFn) {
       builtin_mask |= annotations::kFunction | annotations::kCFunction |
                       annotations::kDeclaration;
     }
@@ -1431,8 +1431,8 @@ std::vector<Candidate> annotation_candidates(const Program& program,
           seen.insert(std::string(entry.name)).second) {
         out.push_back(
             {std::string(entry.name),
-             StructItem,
-             Items,
+             kStructItem,
+             kItems,
              "@" + std::string(entry.space) + "::" + std::string(entry.name),
              std::string(entry.attaches),
              {}});
@@ -1464,9 +1464,9 @@ std::vector<Candidate> annotation_candidates(const Program& program,
             ? docs(owner.source->text, described.declaration)
             : std::string{};
     out.push_back({label,
-                   StructItem,
-                   Items,
-                   short_detail(std::move(described.detail)),
+                   kStructItem,
+                   kItems,
+                   ShortDetail(std::move(described.detail)),
                    std::move(doc),
                    {}});
   };
@@ -1492,26 +1492,26 @@ std::vector<Candidate> annotation_candidates(const Program& program,
 }
 }  // namespace
 
-Json Server::completion(Document& document, const Json& params) {
+Json Server::Completion(Document& document, const Json& params) {
   const auto& text = document.text;
   const LineIndex lines(text);
-  const auto offset = lines.offset(params.Get("position"), utf8);
+  const auto offset = lines.Offset(params.Get("position"), utf8_);
   auto empty = Json::Object()
                    .Set("isIncomplete", Json::Boolean(false))
                    .Set("items", Json::Array());
   if (!offset) {
     return empty;
   }
-  const auto lexical = scan(text, *offset);
+  const auto lexical = Scan(text, *offset);
   if (lexical.hidden) {
     return empty;  // inside a comment or a text literal
   }
   size_t start = *offset;
-  while (start > 0 && identifier_char(text[start - 1])) {
+  while (start > 0 && IdentifierChar(text[start - 1])) {
     --start;
   }
   size_t end = *offset;
-  while (end < text.size() && identifier_char(text[end])) {
+  while (end < text.size() && IdentifierChar(text[end])) {
     ++end;
   }
   const auto prefix = text.substr(start, *offset - start);
@@ -1521,8 +1521,8 @@ Json Server::completion(Document& document, const Json& params) {
   }
   // UA.7: `@m::` annotation slot, answered from the checked program (or
   // last-good base when the incomplete `@m::` failed parsing) without probing.
-  if (const auto ann = annotation_slot(text, start, end, lexical); ann) {
-    const auto* base = current(document);
+  if (const auto ann = AnnotationSlot(text, start, end, lexical); ann) {
+    const auto* base = Current(document);
     if ((!base || !base->program || base->program->units.empty()) &&
         document.base && document.base->program &&
         !document.base->program->units.empty()) {
@@ -1538,7 +1538,7 @@ Json Server::completion(Document& document, const Json& params) {
     }
     auto items = Json::Array();
     for (auto& candidate :
-         annotation_candidates(*base->program, *base->program->units.front(),
+         AnnotationCandidates(*base->program, *base->program->units.front(),
                                ann->first, ann->second)) {
       auto item =
           Json::Object()
@@ -1564,15 +1564,15 @@ Json Server::completion(Document& document, const Json& params) {
   // the checker skips).
   std::string slot_owner;
   if (const auto slot = lexical.open.empty()
-                            ? conformance_slot(text, start, &slot_owner)
-                            : ConformanceSlot::None;
-      slot != ConformanceSlot::None) {
-    auto* base = current(document);
+                            ? ConformanceSlot(text, start, &slot_owner)
+                            : ConformanceSlot::kNone;
+      slot != ConformanceSlot::kNone) {
+    auto* base = Current(document);
     if (!base || !base->program || base->program->units.empty()) {
       return empty;
     }
     auto items = Json::Array();
-    for (auto& candidate : conformance_candidates(*base, slot, slot_owner)) {
+    for (auto& candidate : ConformanceCandidates(*base, slot, slot_owner)) {
       items.Push(
           Json::Object()
               .Set("label", Json::String(candidate.label))
@@ -1591,18 +1591,18 @@ Json Server::completion(Document& document, const Json& params) {
   // D339: the module declaration's name offers top-level keywords only (probe
   // kind None), which the current analysis answers as well; no probe, and the
   // probe base stays this module's.
-  if (current(document) && module_name_slot(text, start)) {
+  if (Current(document) && ModuleNameSlot(text, start)) {
     analyzed = document.analysis;
   } else if (text.find(probe_identifier) == std::string::npos) {
     // Each probe text with its probe identifier's offset (the recheck's focus,
     // D270): every in-place variant spells it at `start`.
     std::vector<std::pair<std::string, size_t>> texts;
-    if (const auto qualifier = type_slot(text, start)) {
-      if (auto slot = slot_probe_text(text, start, *qualifier)) {
+    if (const auto qualifier = TypeSlot(text, start)) {
+      if (auto slot = SlotProbeText(text, start, *qualifier)) {
         texts.push_back(std::move(*slot));
       }
     }
-    for (auto& candidate : probe_texts(text, start, end, lexical)) {
+    for (auto& candidate : ProbeTexts(text, start, end, lexical)) {
       texts.emplace_back(std::move(candidate), start);
     }
     for (auto& [candidate, focus] : texts) {
@@ -1612,7 +1612,7 @@ Json Server::completion(Document& document, const Json& params) {
       const bool offered = analyzed && analyzed->reusable;
       const std::weak_ptr<Analysis> miss = std::exchange(analyzed, nullptr);
       auto result =
-          probe(document, std::move(candidate), focus);  // on the worker (D212)
+          Probe(document, std::move(candidate), focus);  // on the worker (D212)
       if (auto kept = miss.lock();
           kept && kept->program && (kept->reusable || !offered)) {
         analyzed = std::move(kept);
@@ -1625,14 +1625,14 @@ Json Server::completion(Document& document, const Json& params) {
         analyzed = std::move(result);
       }
       if (hit) {
-        ++stats.probe_hits;
+        ++stats_.probe_hits;
         break;
       }
     }
   }
   if (!analyzed || !analyzed->program || analyzed->program->units.empty() ||
       !analyzed->program->structures) {
-    analyzed = current(document) ? document.analysis : nullptr;
+    analyzed = Current(document) ? document.analysis : nullptr;
   }
   // D237: details are spelled by the chosen analysis's own plan; a probe
   // analysis may be the only one (analysis is deferred to idle, and refuse()
@@ -1640,21 +1640,21 @@ Json Server::completion(Document& document, const Json& params) {
   const PackageSpellingScope spelling(analyzed ? analyzed->spellings : nullptr);
   std::vector<Candidate> candidates;
   const auto auto_imports = [&](const Analysis& chosen, bool types_only) {
-    const auto index = current_workspace();
+    const auto index = CurrentWorkspace();
     if (!index) {
       return;
     }
     std::string root_module;
     for (const auto& unit : chosen.program->units) {
-      if (path_key(fs::path(unit->source->path)) ==
-          path_key(fs::path(chosen.source->path))) {
+      if (PathKey(fs::path(unit->source->path)) ==
+          PathKey(fs::path(chosen.source->path))) {
         root_module = unit->module.name;
       }
     }
     // Import lines go into the document's own text: its current analysis's
     // imports, else the probe's when they all end before the cursor (a probe
     // text differs only after it).
-    const auto* base = current(document);
+    const auto* base = Current(document);
     const auto& imports = base ? base->imports : chosen.imports;
     for (const auto& [path, where] : imports) {
       (void)path;
@@ -1662,7 +1662,7 @@ Json Server::completion(Document& document, const Json& params) {
         return;
       }
     }
-    const auto place = import_insertion(text, imports);
+    const auto place = ImportInsertion(text, imports);
     // Modules the document already imports whole -> the name each one binds
     // (its alias, else its last path segment): a symbol there is offered
     // qualified, no import edit.
@@ -1689,10 +1689,10 @@ Json Server::completion(Document& document, const Json& params) {
             std::string_view(text).substr(where.start, where.end - where.start);
         if (const auto as = line.rfind(" as "); as != std::string_view::npos) {
           auto alias = line.substr(as + 4);
-          while (!alias.empty() && !identifier_char(alias.back())) {
+          while (!alias.empty() && !IdentifierChar(alias.back())) {
             alias.remove_suffix(1);
           }
-          while (!alias.empty() && !identifier_char(alias.front())) {
+          while (!alias.empty() && !IdentifierChar(alias.front())) {
             alias.remove_prefix(1);
           }
           if (!alias.empty()) {
@@ -1709,40 +1709,40 @@ Json Server::completion(Document& document, const Json& params) {
     std::set<std::string> offered;  // import paths
     size_t added = 0;
     for (const auto& symbol : index->symbols) {
-      if (added >= max_auto_import_items) {
+      if (added >= kMaxAutoImportItems) {
         break;
       }
       if (!symbol.public_symbol || symbol.module.empty() ||
           symbol.module == root_module || labels.contains(symbol.name) ||
-          !starts_with_folded(symbol.name, prefix)) {
+          !StartsWithFolded(symbol.name, prefix)) {
         continue;
       }
       int kind = 0;
       switch (symbol.kind) {  // LSP SymbolKind -> CompletionItemKind
         case 12:
-          kind = FunctionItem;
+          kind = kFunctionItem;
           break;
         case 23:
-          kind = StructItem;
+          kind = kStructItem;
           break;
         case 10:
-          kind = EnumItem;
+          kind = kEnumItem;
           break;
         case 14:
-          kind = ConstantItem;
+          kind = kConstantItem;
           break;
         case 26:
-          kind = TypeItem;
+          kind = kTypeItem;
           break;
         default:
           continue;
       }
-      if (types_only && kind != StructItem && kind != EnumItem &&
-          kind != TypeItem) {
+      if (types_only && kind != kStructItem && kind != kEnumItem &&
+          kind != kTypeItem) {
         continue;
       }
       const auto module =
-          import_module_path(symbol.module, symbol.package_entry);
+          ImportModulePath(symbol.module, symbol.package_entry);
       if (!module) {
         continue;
       }
@@ -1750,7 +1750,7 @@ Json Server::completion(Document& document, const Json& params) {
       if (!offered.insert(path).second) {
         continue;
       }
-      Candidate candidate{symbol.name,      kind, AutoImports,
+      Candidate candidate{symbol.name,      kind, kAutoImports,
                           "import " + path, {},   {}};
       if (const auto whole = bound.find(*module); whole != bound.end()) {
         candidate.insert = whole->second + "::" + symbol.name;
@@ -1765,40 +1765,40 @@ Json Server::completion(Document& document, const Json& params) {
   };
   if (analyzed && analyzed->program && !analyzed->program->units.empty() &&
       analyzed->program->structures) {
-    Collector collect(*analyzed->program, snippets);
+    Collector collect(*analyzed->program, snippets_);
     collect.call_snippets = after >= text.size() || text[after] != '(';
     const auto& probe = analyzed->index.probe;
     switch (probe.kind) {
       case CompletionProbe::None:
         if (lexical.open.empty()) {
-          collect.keywords(true);
+          collect.Keywords(true);
         } else {
-          collect.scope({});
+          collect.Scope({});
         }
         break;
       case CompletionProbe::Scope:
-        collect.scope(probe.locals);
+        collect.Scope(probe.locals);
         break;
       case CompletionProbe::Member:
-        collect.members(probe.type, probe.array, false);
+        collect.Members(probe.type, probe.array, false);
         break;
       case CompletionProbe::TypeMember:
-        collect.members(probe.type, false, true);
+        collect.Members(probe.type, false, true);
         break;
       case CompletionProbe::Module:
-        collect.module_members(probe.module);
+        collect.ModuleMembers(probe.module);
         break;
       case CompletionProbe::Variant:
-        collect.variants(probe.type);
+        collect.Variants(probe.type);
         break;
       case CompletionProbe::InitializerField:
-        collect.initializer_fields(probe.type, probe.given);
+        collect.InitializerFields(probe.type, probe.given);
         break;
       case CompletionProbe::Type:
-        collect.types(probe.module);
+        collect.Types(probe.module);
         break;
     }
-    candidates = collect.take();
+    candidates = collect.Take();
     // Auto-import (R3c.6, D254): pub top-level workspace symbols of other
     // modules that the scope does not already offer, each adding its `import`
     // line. Unqualified scope and type slots only, once a prefix is typed.
@@ -1813,14 +1813,14 @@ Json Server::completion(Document& document, const Json& params) {
   // list is cut and marked incomplete so the client asks again as the user
   // types.
   bool incomplete = false;
-  if (candidates.size() > max_completion_items) {
+  if (candidates.size() > kMaxCompletionItems) {
     incomplete = true;
     std::stable_partition(candidates.begin(), candidates.end(),
                           [&](const Candidate& item) {
-                            return starts_with_folded(item.label, prefix);
+                            return StartsWithFolded(item.label, prefix);
                           });
-    candidates.resize(max_completion_items);
-    ++stats.truncated_responses;
+    candidates.resize(kMaxCompletionItems);
+    ++stats_.truncated_responses;
   }
   auto items = Json::Array();
   const LineIndex edit_lines(text);
@@ -1852,7 +1852,7 @@ Json Server::completion(Document& document, const Json& params) {
       item.Set("additionalTextEdits",
                Json::Array().Push(
                    Json::Object()
-                       .Set("range", edit_lines.range(at, utf8))
+                       .Set("range", edit_lines.Range(at, utf8_))
                        .Set("newText",
                             Json::String(std::move(candidate.import_line)))));
     }

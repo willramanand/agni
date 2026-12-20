@@ -23,19 +23,19 @@ class Docs {
     doc::DocComment comment;
     std::string markdown;
   };
-  std::map<const std::string*, std::vector<size_t>> starts;
-  std::map<std::pair<const std::string*, size_t>, Entry> found;
-  const Entry& entry(const std::string& text, Span declaration);
+  std::map<const std::string*, std::vector<size_t>> starts_;
+  std::map<std::pair<const std::string*, size_t>, Entry> found_;
+  const Entry& Entry(const std::string& text, Span declaration);
 
  public:
   // Editor Markdown (doc::editor_markdown) of the block directly above
   // `declaration`'s line.
   const std::string& operator()(const std::string& text, Span declaration) {
-    return entry(text, declaration).markdown;
+    return Entry(text, declaration).markdown;
   }
   // The parsed block (body + tags), e.g. for a parameter's `@param` text.
-  const doc::DocComment& comment(const std::string& text, Span declaration) {
-    return entry(text, declaration).comment;
+  const doc::DocComment& Comment(const std::string& text, Span declaration) {
+    return Entry(text, declaration).comment;
   }
 };
 }  // namespace crux::lsp

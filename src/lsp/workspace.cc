@@ -16,13 +16,13 @@
 #include "syntax/path_spans.h"
 
 namespace crux::lsp {
-std::string declaration_identity(const std::string& target_key,
+std::string DeclarationIdentity(const std::string& target_key,
                                  Span declaration) {
   return target_key + '#' + std::to_string(declaration.start) + '-' +
          std::to_string(declaration.end);
 }
 namespace {
-bool under(const fs::path& child, const fs::path& parent) {
+bool Under(const fs::path& child, const fs::path& parent) {
   auto at = child.begin();
   for (const auto& part : parent) {
     if (at == child.end() || *at++ != part) {
@@ -32,7 +32,7 @@ bool under(const fs::path& child, const fs::path& parent) {
   return true;
 }
 }  // namespace
-ModulePath module_path(const std::string& text, const fs::path& file) {
+ModulePath ModulePath(const std::string& text, const fs::path& file) {
   ModulePath out{
       KeywordPath(text, {0, text.size()}, "module"), file.parent_path(), {}};
   // module a::b in <root>/a/b.agni: the root is two levels up, and the path
@@ -52,13 +52,13 @@ ModulePath module_path(const std::string& text, const fs::path& file) {
   }
   return out;
 }
-bool under_folders(const fs::path& file, const std::vector<fs::path>& folders) {
+bool UnderFolders(const fs::path& file, const std::vector<fs::path>& folders) {
   return std::any_of(
       folders.begin(), folders.end(),
-      [&](const fs::path& folder) { return under(file, folder); });
+      [&](const fs::path& folder) { return Under(file, folder); });
 }
 namespace {
-bool identifier(const std::string& text) {
+bool Identifier(const std::string& text) {
   if (text.empty() ||
       !(std::isalpha(static_cast<unsigned char>(text[0])) || text[0] == '_')) {
     return false;
@@ -70,7 +70,7 @@ bool identifier(const std::string& text) {
 // Every manifest directory and `.agni` file under `folder` (D213): no count
 // cap; hidden directories (a leading '.') and symbolic links are skipped, so
 // the walk never leaves the folder; cancellable per entry.
-void scan(const fs::path& folder, std::vector<fs::path>& manifests,
+void Scan(const fs::path& folder, std::vector<fs::path>& manifests,
           std::vector<fs::path>& sources, std::vector<std::string>& notes) {
   std::error_code error;
   fs::recursive_directory_iterator at(
@@ -107,7 +107,7 @@ void scan(const fs::path& folder, std::vector<fs::path>& manifests,
     if (name == "agni.toml") {
       manifests.push_back(NormalizeProjectPath(entry.path().parent_path()));
     } else if (entry.path().extension() == ".agni" &&
-               name != workspace_entry_name) {
+               name != kWorkspaceEntryName) {
       sources.push_back(NormalizeProjectPath(entry.path()));
     }
   }
@@ -123,13 +123,13 @@ struct Root {
 };
 // `file`'s logical name under `root` (`a/b.agni` -> `a.b`); empty when a part
 // is no identifier.
-std::string logical_name(const fs::path& file, const fs::path& root) {
+std::string LogicalName(const fs::path& file, const fs::path& root) {
   auto relative = file.lexically_relative(root);
   relative.replace_extension();
   std::string name;
   for (const auto& part : relative) {
     const auto text = part.string();
-    if (!identifier(text)) {
+    if (!Identifier(text)) {
       return {};
     }
     name += (name.empty() ? "" : ".") + text;
@@ -139,15 +139,15 @@ std::string logical_name(const fs::path& file, const fs::path& root) {
 class Builder {
  public:
   explicit Builder(const WorkspaceJob& job)
-      : job(job), index(std::make_shared<WorkspaceIndex>()) {
-    index->generation = job.generation;
-    index->versions = job.versions;
+      : job_(job), index_(std::make_shared<WorkspaceIndex>()) {
+    index_->generation = job.generation;
+    index_->versions = job.versions;
   }
-  std::shared_ptr<WorkspaceIndex> run() {
-    stall_for_tests(fs::path(std::string(workspace_entry_name)));
+  std::shared_ptr<WorkspaceIndex> Run() {
+    StallForTests(fs::path(std::string(kWorkspaceEntryName)));
     std::vector<fs::path> manifests, sources;
-    for (const auto& folder : job.folders) {
-      scan(folder, manifests, sources, index->notes);
+    for (const auto& folder : job_.folders) {
+      Scan(folder, manifests, sources, index_->notes);
     }
     std::sort(manifests.begin(), manifests.end());
     manifests.erase(std::unique(manifests.begin(), manifests.end()),
@@ -159,11 +159,11 @@ class Builder {
       PollCancellation();
       std::string note;
       for (auto& package : WorkspacePackages(
-               manifest, std::string(workspace_entry_name), note)) {
+               manifest, std::string(kWorkspaceEntryName), note)) {
         const bool inside =
-            std::any_of(job.folders.begin(), job.folders.end(),
+            std::any_of(job_.folders.begin(), job_.folders.end(),
                         [&](const fs::path& folder) {
-                          return under(package.source_root, folder);
+                          return Under(package.source_root, folder);
                         });
         const bool seen = std::any_of(
             roots.begin(), roots.end(),
@@ -176,36 +176,36 @@ class Builder {
         }
       }
       if (!note.empty()) {
-        index->notes.push_back(std::move(note));
+        index_->notes.push_back(std::move(note));
       }
     }
     std::vector<Root> standalone;
     for (const auto& file : sources) {
-      place(file, roots, manifests, standalone);
+      Place(file, roots, manifests, standalone);
     }
     for (auto& root : standalone) {
       roots.push_back(std::move(root));
     }
     for (auto& root : roots) {
       if (!root.modules.empty()) {
-        build(root);
+        Build(root);
       }
     }
-    finish();
-    return index;
+    Finish();
+    return index_;
   }
 
  private:
-  const WorkspaceJob& job;
-  std::shared_ptr<WorkspaceIndex> index;
-  std::unordered_map<std::string, std::string> keys;  // path -> path_key
+  const WorkspaceJob& job_;
+  std::shared_ptr<WorkspaceIndex> index_;
+  std::unordered_map<std::string, std::string> keys_;  // path -> path_key
   std::unordered_map<std::string, uint32_t>
-      file_ids;                     // path key -> index->files
-  std::set<uint32_t> symbols_done;  // files whose declarations are in
-  const std::string& key(const std::string& path) {
-    auto found = keys.find(path);
-    if (found == keys.end()) {
-      found = keys.emplace(path, path_key(fs::path(path))).first;
+      file_ids_;                     // path key -> index->files
+  std::set<uint32_t> symbols_done_;  // files whose declarations are in
+  const std::string& Key(const std::string& path) {
+    auto found = keys_.find(path);
+    if (found == keys_.end()) {
+      found = keys_.emplace(path, PathKey(fs::path(path))).first;
     }
     return found->second;
   }
@@ -213,49 +213,49 @@ class Builder {
   // standalone root derived from its `module` declaration (D249); files under a
   // manifest directory but outside its packages' source roots are not indexed
   // (as project_context does not).
-  void place(const fs::path& file, std::vector<Root>& roots,
+  void Place(const fs::path& file, std::vector<Root>& roots,
              const std::vector<fs::path>& manifests,
              std::vector<Root>& standalone) {
     Root* owner = nullptr;
     for (auto& root : roots) {
-      if (under(file, root.path) &&
+      if (Under(file, root.path) &&
           (!owner || root.path.string().size() > owner->path.string().size())) {
         owner = &root;
       }
     }
     if (owner) {
-      if (auto name = logical_name(file, owner->path); !name.empty()) {
+      if (auto name = LogicalName(file, owner->path); !name.empty()) {
         owner->modules.push_back(std::move(name));
         owner->files.push_back(file);
       } else {
-        index->notes.push_back(file.string() + ": not a module path");
+        index_->notes.push_back(file.string() + ": not a module path");
       }
       return;
     }
     if (std::any_of(
             manifests.begin(), manifests.end(),
-            [&](const fs::path& manifest) { return under(file, manifest); })) {
+            [&](const fs::path& manifest) { return Under(file, manifest); })) {
       return;
     }
-    const auto* open = job.overlays->text(file);
+    const auto* open = job_.overlays->text(file);
     std::string text;
     if (open) {
       text = *open;
     } else {
       auto read = ReadBounded(file, source_size_limit());
       if (read.status != BoundedRead::kOk) {
-        index->notes.push_back(file.string() + ": not read");
+        index_->notes.push_back(file.string() + ": not read");
         return;
       }
       text = std::move(read.text);
     }
-    auto [names, root, mismatch] = module_path(text, file);
+    auto [names, root, mismatch] = ModulePath(text, file);
     if (names.empty()) {
-      index->notes.push_back(file.string() + ": no module declaration");
+      index_->notes.push_back(file.string() + ": no module declaration");
       return;
     }
     if (mismatch) {
-      index->notes.push_back(file.string() +
+      index_->notes.push_back(file.string() +
                              ": module name does not match its path");
       return;
     }
@@ -275,46 +275,46 @@ class Builder {
     }
     standalone.push_back(Root{root, nullptr, {std::move(module)}, {}, {file}});
   }
-  uint32_t file_id(const Unit& unit) {
+  uint32_t FileId(const Unit& unit) {
     const auto& path = unit.source->path;
-    const auto& file_key = key(path);
-    if (auto found = file_ids.find(file_key); found != file_ids.end()) {
+    const auto& file_key = Key(path);
+    if (auto found = file_ids_.find(file_key); found != file_ids_.end()) {
       return found->second;
     }
-    const auto id = static_cast<uint32_t>(index->files.size());
-    index->files.push_back(
+    const auto id = static_cast<uint32_t>(index_->files.size());
+    index_->files.push_back(
         {path, file_key,
          std::make_shared<const std::string>(unit.source->text)});
-    file_ids.emplace(file_key, id);
+    file_ids_.emplace(file_key, id);
     return id;
   }
   // The files of `root` the load dropped (a syntax error, a misplaced import:
   // their import in the synthetic entry failed): their uses are not indexed, so
   // a rename must not apply a site set without them (D-C111). Checking errors
   // keep the unit indexed and are not listed.
-  void degraded(const Root& root, const std::optional<Program>& program) {
+  void Degraded(const Root& root, const std::optional<Program>& program) {
     for (size_t i = 0; i < root.modules.size() && i < root.files.size(); ++i) {
       if (program && !program->units.empty() &&
           program->units[0]->imports.contains("__agni_w" + std::to_string(i))) {
         continue;
       }
       const auto& path = root.files[i];
-      WorkspaceIndex::Degraded file{path.string(), path_key(path), nullptr};
-      if (const auto* open = job.overlays->text(path)) {
+      WorkspaceIndex::Degraded file{path.string(), PathKey(path), nullptr};
+      if (const auto* open = job_.overlays->text(path)) {
         file.text = std::make_shared<const std::string>(*open);
       } else if (auto read = ReadBounded(path, source_size_limit());
                  read.status == BoundedRead::kOk) {
         file.text = std::make_shared<const std::string>(std::move(read.text));
       }
-      index->degraded.push_back(std::move(file));
+      index_->degraded.push_back(std::move(file));
     }
   }
-  void build(Root& root) {
+  void Build(Root& root) {
     PollCancellation();
     // The synthetic entry (D245): one import per module, built as a Module
     // directly (a path part spelled like a keyword cannot break a parse), with
     // a text whose lines the import spans point into.
-    const auto entry_path = root.path / std::string(workspace_entry_name);
+    const auto entry_path = root.path / std::string(kWorkspaceEntryName);
     std::string text = "module __agni_workspace__;\n";
     Module module;
     module.name = "__agni_workspace__";
@@ -335,11 +335,11 @@ class Builder {
             const std::string& body)
           : base(overlays), key(std::move(entry_key)), entry_text(body) {}
       const std::string* text(const fs::path& path) const override {
-        return path_key(path) == key ? &entry_text : base.text(path);
+        return PathKey(path) == key ? &entry_text : base.text(path);
       }
     };
     Source entry{entry_path.string(), text, {}};
-    const Entry sources(*job.overlays, path_key(entry_path), entry.text);
+    const Entry sources(*job_.overlays, PathKey(entry_path), entry.text);
     std::optional<PackageSpellingScope> spelling;
     if (root.plan) {
       spelling.emplace(BuildPackageSpellings(*root.plan));
@@ -347,8 +347,8 @@ class Builder {
     ResolutionIndex resolution;
     std::optional<Program> program;
     try {
-      BuildConfig build{job.target};
-      build.test_build = job.test_build;
+      BuildConfig build{job_.target};
+      build.test_build = job_.test_build;
       program.emplace(load_program_partial(entry, std::move(module), root.path,
                                            root.plan.get(), build, sources));
       program->resolutions = &resolution;
@@ -358,13 +358,13 @@ class Builder {
     } catch (const AnalysisCancelled&) {
       throw;
     } catch (const std::exception& error) {
-      index->notes.push_back(root.path.string() + ": " + error.what());
+      index_->notes.push_back(root.path.string() + ": " + error.what());
     }
-    degraded(root, program);
+    Degraded(root, program);
     if (!program || program->units.size() < 2) {
       return;
     }
-    ++index->programs;
+    ++index_->programs;
     if (program->structures) {
       for (size_t i = 1; i < program->units.size(); ++i) {
         index_declarations(*program, i, resolution);
@@ -380,46 +380,46 @@ class Builder {
           reference.declaration.end <= reference.declaration.start) {
         continue;  // the synthetic entry's imports, or no declaration
       }
-      const auto& target_key = key(reference.target);
+      const auto& target_key = Key(reference.target);
       WorkspaceIndex::Site site;
-      site.file = file_id(*unit->second);
+      site.file = FileId(*unit->second);
       site.span = reference.span;
-      site.declaration = index->files[site.file].key == target_key &&
+      site.declaration = index_->files[site.file].key == target_key &&
                          reference.span.start == reference.declaration.start &&
                          reference.span.end == reference.declaration.end;
-      index->references[declaration_identity(target_key, reference.declaration)]
+      index_->references[DeclarationIdentity(target_key, reference.declaration)]
           .push_back(site);
     }
     for (size_t i = 1; i < program->units.size(); ++i) {
-      declarations(*program->units[i], root.plan.get(), root.entry);
+      Declarations(*program->units[i], root.plan.get(), root.entry);
     }
   }
   // Declarations of `unit` once, from its own package's program (spelled as
   // that package spells itself, D237); a dependency's units wait for their own
   // root.
-  void declarations(const Unit& unit, const SourcePlan* plan,
+  void Declarations(const Unit& unit, const SourcePlan* plan,
                     const fs::path& entry_file) {
     if (plan && unit.package_id != plan->entry_package) {
       return;
     }
     const fs::path path(unit.source->path);
     if (!std::any_of(
-            job.folders.begin(), job.folders.end(),
-            [&](const fs::path& folder) { return under(path, folder); })) {
+            job_.folders.begin(), job_.folders.end(),
+            [&](const fs::path& folder) { return Under(path, folder); })) {
       return;  // a dependency outside the workspace
     }
-    const auto file = file_id(unit);
-    if (!symbols_done.insert(file).second) {
+    const auto file = FileId(unit);
+    if (!symbols_done_.insert(file).second) {
       return;
     }
     const auto container = display_name(unit.module.name);
     const bool entry =
-        !entry_file.empty() && path_key(entry_file) == path_key(path);
+        !entry_file.empty() && PathKey(entry_file) == PathKey(path);
     const auto add =
         [&](std::string name, std::string owner, int kind, Span span,
             std::optional<bool> top_level = std::nullopt, Span extent = {}) {
           if (span.end > span.start) {
-            index->symbols.push_back(
+            index_->symbols.push_back(
                 {std::move(name), std::move(owner), kind, file, span,
                  top_level ? unit.module.name : std::string{},
                  top_level.value_or(false), top_level && entry, extent});
@@ -468,8 +468,8 @@ class Builder {
           alias.public_symbol);
     }
   }
-  void finish() {
-    for (auto& [identity, sites] : index->references) {
+  void Finish() {
+    for (auto& [identity, sites] : index_->references) {
       (void)identity;
       std::sort(sites.begin(), sites.end());
       sites.erase(std::unique(sites.begin(), sites.end()), sites.end());
@@ -477,8 +477,8 @@ class Builder {
   }
 };
 }  // namespace
-std::shared_ptr<WorkspaceIndex> build_workspace(const WorkspaceJob& job) {
+std::shared_ptr<WorkspaceIndex> BuildWorkspace(const WorkspaceJob& job) {
   PollCancellation();
-  return Builder(job).run();
+  return Builder(job).Run();
 }
 }  // namespace crux::lsp

@@ -269,7 +269,7 @@ struct LinksCorpus {
 // parse_doc_comment still copied a huge `///` line whole (old: body ~1 MB). Now at most twice
 // the editor budget is parsed, cut on a UTF-8 boundary, and the Markdown ends in "...".
 void huge_doc_line_is_bounded() {
-    const size_t budget = crux::lsp::max_completion_doc_bytes;
+    const size_t budget = crux::lsp::kMaxCompletionDocBytes;
     for (const std::string& unit : {std::string("x"), std::string("\xc3\xa9")}) {
         std::string text = "module m;\n/// x";
         for (size_t i = 0; i < 500000; ++i) {
@@ -281,7 +281,7 @@ void huge_doc_line_is_bounded() {
         const auto& markdown = docs(text, {at, at + 4});
         require(markdown.size() <= budget + 3 && markdown.ends_with("..."),
                 "huge doc line markdown size " + std::to_string(markdown.size()));
-        const auto& body = docs.comment(text, {at, at + 4}).body;
+        const auto& body = docs.Comment(text, {at, at + 4}).body;
         require(body.size() <= 2 * budget,
                 "huge doc line body size " + std::to_string(body.size()));
         require(body.starts_with('x') && (body.size() - 1) % unit.size() == 0,
@@ -293,7 +293,7 @@ void huge_doc_line_is_bounded() {
                              "\n/// @param x the value\nfn f(x: i32): i32 { return x; }\n";
         const auto at = tagged.find("fn f");
         crux::lsp::Docs docs;
-        const auto& comment = docs.comment(tagged, {at, at + 4});
+        const auto& comment = docs.Comment(tagged, {at, at + 4});
         require(comment.body.size() <= budget + 1, "huge first line body size");
         require(comment.tags.size() == 1 && comment.tags[0].name == "param" &&
                     comment.tags[0].argument == "x" && comment.tags[0].text == "the value",

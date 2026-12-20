@@ -5,19 +5,19 @@
 
 namespace crux::lsp {
 namespace {
-bool word_start(char c) {
+bool WordStart(char c) {
   return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
 }
-bool word_char(char c) { return word_start(c) || (c >= '0' && c <= '9'); }
-char closer_of(char open) {
+bool WordChar(char c) { return WordStart(c) || (c >= '0' && c <= '9'); }
+char CloserOf(char open) {
   return open == '(' ? ')' : open == '[' ? ']' : '}';
 }
 // A stray or mismatched closer looks this far down the open frames for its
 // opener; deeper means it is ignored (bounds the work on `{{{{...)))))` text).
-constexpr size_t closer_search_depth = 16;
+constexpr size_t kCloserSearchDepth = 16;
 }  // namespace
 
-const ScanToken* TextScan::token_at(size_t offset) const {
+const ScanToken* TextScan::TokenAt(size_t offset) const {
   auto at = std::partition_point(
       tokens.begin(), tokens.end(),
       [&](const ScanToken& token) { return token.span.start < offset; });
@@ -25,13 +25,13 @@ const ScanToken* TextScan::token_at(size_t offset) const {
     return nullptr;
   }
   const auto& token = *--at;
-  const bool extends = token.kind == ScanToken::LineComment || !token.closed;
+  const bool extends = token.kind == ScanToken::kLineComment || !token.closed;
   return offset < token.span.end || (extends && offset == token.span.end)
              ? &token
              : nullptr;
 }
 
-size_t TextScan::code_end_before(const std::string& text, size_t at,
+size_t TextScan::CodeEndBefore(const std::string& text, size_t at,
                                  size_t floor) const {
   at = std::min(at, text.size());
   while (at > floor) {
@@ -50,7 +50,7 @@ size_t TextScan::code_end_before(const std::string& text, size_t at,
       break;
     }
     const auto& token = *--after;
-    if (token.kind == ScanToken::String || token.span.end != at ||
+    if (token.kind == ScanToken::kString || token.span.end != at ||
         token.span.start < floor) {
       break;
     }
@@ -59,13 +59,13 @@ size_t TextScan::code_end_before(const std::string& text, size_t at,
   return at;
 }
 
-TextScan scan_text(const std::string& text, const std::vector<size_t>& probes) {
+TextScan ScanText(const std::string& text, const std::vector<size_t>& probes) {
   TextScan out;
   out.innermost.assign(probes.size(), -1);
   const size_t size = text.size();
-  if (size >= TextScan::unclosed - 1) {
+  if (size >= TextScan::kUnclosed - 1) {
     out.truncated = true;
-    out.innermost.assign(probes.size(), TextScan::unseen);
+    out.innermost.assign(probes.size(), TextScan::kUnseen);
     out.cut_begin.assign(2, 0);
     return out;
   }
@@ -92,7 +92,7 @@ TextScan scan_text(const std::string& text, const std::vector<size_t>& probes) {
   };
   size_t i = 0;
   while (i < size) {
-    if (items > max_scan_items) {
+    if (items > kMaxScanItems) {
       out.truncated = true;
       break;
     }
@@ -105,14 +105,14 @@ TextScan scan_text(const std::string& text, const std::vector<size_t>& probes) {
       if (end > i && text[end - 1] == '\r') {
         --end;
       }
-      out.tokens.push_back({ScanToken::LineComment, {i, end}, true});
+      out.tokens.push_back({ScanToken::kLineComment, {i, end}, true});
       ++items;
       settle(next);
     } else if (text.compare(i, 2, "/*") == 0) {
       const auto close = text.find("*/", i + 2);
       const bool closed = close != std::string::npos;
       next = closed ? close + 2 : size;
-      out.tokens.push_back({ScanToken::BlockComment, {i, next}, closed});
+      out.tokens.push_back({ScanToken::kBlockComment, {i, next}, closed});
       ++items;
       settle(next);
     } else if (c == '"') {
@@ -127,7 +127,7 @@ TextScan scan_text(const std::string& text, const std::vector<size_t>& probes) {
       j = std::min(j, size);
       const bool closed = j < size && text[j] == '"';
       next = closed ? j + 1 : j;
-      out.tokens.push_back({ScanToken::String, {i, next}, closed});
+      out.tokens.push_back({ScanToken::kString, {i, next}, closed});
       ++items;
       settle(next);
     } else if (c == '\'') {
@@ -141,9 +141,9 @@ TextScan scan_text(const std::string& text, const std::vector<size_t>& probes) {
       }
       next = j < size && text[j] == '\'' ? j + 1 : i + 1;
       settle(next);
-    } else if (word_start(c) || (c >= '0' && c <= '9')) {
+    } else if (WordStart(c) || (c >= '0' && c <= '9')) {
       size_t j = i;
-      while (j < size && word_char(text[j])) {
+      while (j < size && WordChar(text[j])) {
         ++j;
       }
       next = j;
@@ -156,15 +156,15 @@ TextScan scan_text(const std::string& text, const std::vector<size_t>& probes) {
       settle(next);
       if (c == '(' || c == '[' || c == '{') {
         out.frames.push_back(
-            {c, static_cast<uint32_t>(i), TextScan::unclosed, top()});
+            {c, static_cast<uint32_t>(i), TextScan::kUnclosed, top()});
         stack.push_back(static_cast<int32_t>(out.frames.size() - 1));
         ++items;
       } else if (c == ')' || c == ']' || c == '}') {
-        const size_t reach = std::min(stack.size(), closer_search_depth);
+        const size_t reach = std::min(stack.size(), kCloserSearchDepth);
         for (size_t depth = 0; depth < reach; ++depth) {
           auto& frame =
               out.frames[static_cast<size_t>(stack[stack.size() - 1 - depth])];
-          if (closer_of(frame.open) == c) {
+          if (CloserOf(frame.open) == c) {
             frame.end = static_cast<uint32_t>(i);
             stack.resize(stack.size() - 1 -
                          depth);  // unclosed inner frames stay open-ended
@@ -189,7 +189,7 @@ TextScan scan_text(const std::string& text, const std::vector<size_t>& probes) {
     // Past the stop the frames are unknown: not "document level", which would
     // let a caller treat a probe deep inside unseen brackets as top-level text.
     std::fill(out.innermost.begin() + static_cast<std::ptrdiff_t>(probe),
-              out.innermost.end(), TextScan::unseen);
+              out.innermost.end(), TextScan::kUnseen);
   } else {
     settle(SIZE_MAX);
   }

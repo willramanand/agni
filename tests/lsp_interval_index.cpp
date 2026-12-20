@@ -24,10 +24,10 @@ std::vector<size_t> brute(const std::vector<IntervalIndex::Entry>& entries, size
     return out;
 }
 void run() {
-    require(IntervalIndex().containing(0).empty(), "empty index finds nothing");
-    require(IntervalIndex({{5, 5, 0}}).containing(5) == std::vector<size_t>{0}, "point interval");
-    require(IntervalIndex({{5, 5, 0}}).containing(4).empty(), "before a point interval");
-    require(IntervalIndex({{5, 5, 0}}).containing(6).empty(), "after a point interval");
+    require(IntervalIndex().Containing(0).empty(), "empty index finds nothing");
+    require(IntervalIndex({{5, 5, 0}}).Containing(5) == std::vector<size_t>{0}, "point interval");
+    require(IntervalIndex({{5, 5, 0}}).Containing(4).empty(), "before a point interval");
+    require(IntervalIndex({{5, 5, 0}}).Containing(6).empty(), "after a point interval");
     // A fixed seed on purpose: a failure must replay exactly.
     // NOLINTNEXTLINE(bugprone-random-generator-seed)
     std::mt19937_64 random(20261120);
@@ -44,7 +44,7 @@ void run() {
         const IntervalIndex index(entries);
         require(index.size() == count, "size");
         for (size_t offset = 0; offset <= text + 10; ++offset) {
-            require(index.containing(offset) == brute(entries, offset), "differs from brute force");
+            require(index.Containing(offset) == brute(entries, offset), "differs from brute force");
             ++checked;
         }
     }
@@ -53,11 +53,11 @@ void run() {
     // First: id 0 ranks 2 (warning), ids 1 / 2 rank 1 (errors) and tie, so the lower id 1
     // wins. Second: only id 2 ranks 1, so it beats the lower ids.
     const IntervalIndex overlap({{0, 10, 0}, {4, 6, 1}, {5, 5, 2}});
-    const auto hits = overlap.containing(5);
+    const auto hits = overlap.Containing(5);
     require(hits.size() == 3 && hits.front() == 0, "overlap hits");
-    require(crux::lsp::lowest_rank(hits, [](size_t id) { return id == 0 ? 2 : 1; }) == 1,
+    require(crux::lsp::LowestRank(hits, [](size_t id) { return id == 0 ? 2 : 1; }) == 1,
             "error over warning");
-    require(crux::lsp::lowest_rank(hits, [](size_t id) { return id == 2 ? 1 : 2; }) == 2,
+    require(crux::lsp::LowestRank(hits, [](size_t id) { return id == 2 ? 1 : 2; }) == 2,
             "rank beats id");
 }
 } // namespace

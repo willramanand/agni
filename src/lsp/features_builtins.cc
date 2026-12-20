@@ -15,44 +15,44 @@ namespace {
 struct BuiltinDoc {
   std::string_view name, code, doc, chapter;
 };
-constexpr std::string_view scalars = "03-types.md#scalar-types";
-constexpr std::string_view unsafe_chapter =
+constexpr std::string_view kScalars = "03-types.md#scalar-types";
+constexpr std::string_view kUnsafeChapter =
     "14-unsafe-raw-memory.md#unsafe-blocks-and-functions";
-constexpr std::array<BuiltinDoc, 23> builtin_docs = {{
+constexpr std::array<BuiltinDoc, 23> kBuiltinDocs = {{
     {"i8", "i8", "Signed 8-bit integer: 1 byte, align 1; -128 to 127.",
-     scalars},
+     kScalars},
     {"i16", "i16", "Signed 16-bit integer: 2 bytes, align 2; -32768 to 32767.",
-     scalars},
+     kScalars},
     {"i32", "i32",
      "Signed 32-bit integer: 4 bytes, align 4; -2147483648 to 2147483647.",
-     scalars},
+     kScalars},
     {"i64", "i64",
      "Signed 64-bit integer: 8 bytes, align 8; -9223372036854775808 to "
      "9223372036854775807.",
-     scalars},
+     kScalars},
     {"i128", "i128",
      "Signed 128-bit integer: 16 bytes, align 16; -2^127 to 2^127 - 1.",
-     scalars},
-    {"u8", "u8", "Unsigned 8-bit integer: 1 byte, align 1; 0 to 255.", scalars},
+     kScalars},
+    {"u8", "u8", "Unsigned 8-bit integer: 1 byte, align 1; 0 to 255.", kScalars},
     {"u16", "u16", "Unsigned 16-bit integer: 2 bytes, align 2; 0 to 65535.",
-     scalars},
+     kScalars},
     {"u32", "u32",
-     "Unsigned 32-bit integer: 4 bytes, align 4; 0 to 4294967295.", scalars},
+     "Unsigned 32-bit integer: 4 bytes, align 4; 0 to 4294967295.", kScalars},
     {"u64", "u64",
      "Unsigned 64-bit integer: 8 bytes, align 8; 0 to 18446744073709551615.",
-     scalars},
+     kScalars},
     {"u128", "u128",
-     "Unsigned 128-bit integer: 16 bytes, align 16; 0 to 2^128 - 1.", scalars},
+     "Unsigned 128-bit integer: 16 bytes, align 16; 0 to 2^128 - 1.", kScalars},
     {"isize", "isize",
      "Signed pointer-width integer: 8 bytes, align 8 (64-bit on every target "
      "today); range of "
      "`i64`.",
-     scalars},
+     kScalars},
     {"usize", "usize",
      "Unsigned pointer-width integer: 8 bytes, align 8 (64-bit on every target "
      "today); range of "
      "`u64`. Sizes, lengths and indexes.",
-     scalars},
+     kScalars},
     {"f32", "f32",
      "IEEE 754 binary32 float: 4 bytes, align 4; about 7 decimal digits.",
      "03-types.md#floating-point"},
@@ -75,7 +75,7 @@ constexpr std::array<BuiltinDoc, 23> builtin_docs = {{
      "One Unicode scalar value: 4 bytes, align 4; U+0000 to U+D7FF and U+E000 "
      "to U+10FFFF.",
      "03-types.md#char"},
-    {"void", "void", "No result: size 0; only as a return type.", scalars},
+    {"void", "void", "No result: size 0; only as a return type.", kScalars},
     {"never", "never",
      "The result type of a function that does not return: no value, a call "
      "ends the path.",
@@ -84,12 +84,12 @@ constexpr std::array<BuiltinDoc, 23> builtin_docs = {{
      "Keyword: an `unsafe { }` block vouches for its raw-pointer operations; "
      "an `unsafe fn` is "
      "called only inside one.",
-     unsafe_chapter},
+     kUnsafeChapter},
     {"raw", "&raw place / &raw mut place",
      "Keyword after `&`: the place's address as a raw pointer (`const T*` / "
      "`T*`); making it is "
      "safe, using it needs `unsafe`.",
-     unsafe_chapter},
+     kUnsafeChapter},
     // H2.3b (D672-D677): the inferred `Plain` bound; hovered only in a bound
     // slot.
     {"Plain", "T: Plain",
@@ -106,42 +106,42 @@ constexpr std::array<BuiltinDoc, 23> builtin_docs = {{
      "copyable.",
      "14-unsafe-raw-memory.md#plain-types-and-byte-operations"},
 }};
-constexpr std::string_view plain_chapter =
+constexpr std::string_view kPlainChapter =
     "14-unsafe-raw-memory.md#plain-types-and-byte-operations";
 // H2.3b (spec section 15 Raw memory rules 3 / 4 / 7): `std::memory` byte
 // operations.
-constexpr std::array<BuiltinDoc, 7> byte_operation_docs = {{
+constexpr std::array<BuiltinDoc, 7> kByteOperationDocs = {{
     {"bitcast", "memory::bitcast<U>(v: T): U",
      "Rereads `v`'s bytes as `U`. Safe: both types Plain (E0832) and the same "
      "size (E0831).",
-     plain_chapter},
+     kPlainChapter},
     {"transmute", "memory::transmute<U>(v: T): U",
      "Rereads `v`'s bytes as `U` for any equal-sized types (E0831); needs "
      "`unsafe { }` (E0830): "
      "the bytes must be a valid `U`. Prefer `bitcast` for Plain types.",
-     plain_chapter},
+     kPlainChapter},
     {"bytes_of", "memory::bytes_of(v: &T): Slice<u8>",
      "Views a Plain `v` (E0832) as its bytes; the view borrows `v`.",
-     plain_chapter},
+     kPlainChapter},
     {"bytes_of_mut", "memory::bytes_of_mut(v: &mut T): SliceMut<u8>",
      "Views a Plain `v` (E0832) as mutable bytes; the view borrows `v` "
      "mutably.",
-     plain_chapter},
+     kPlainChapter},
     {"zeroed", "memory::zeroed<T>(): T",
-     "An all-zero `T`; `T` must be Plain (E0832).", plain_chapter},
+     "An all-zero `T`; `T` must be Plain (E0832).", kPlainChapter},
     {"c_zeroed", "memory::c_zeroed<T>(): T",
      "An all-zero `T` for C out-structs: padding, nullable pointers and c "
      "enums are fine; "
      "non-null pointers, references and native enums are not (E0832).",
-     plain_chapter},
+     kPlainChapter},
     {"read_from", "memory::read_from<T>(bytes: Slice<u8>, offset: usize): T",
      "Copies a Plain `T` (E0832) out of `bytes` at any `offset` (unaligned is "
      "fine); "
      "bounds-checked, past the end panics P0006.",
-     plain_chapter},
+     kPlainChapter},
 }};
-const BuiltinDoc* byte_operation_doc(std::string_view name) {
-  for (const auto& doc : byte_operation_docs) {
+const BuiltinDoc* ByteOperationDoc(std::string_view name) {
+  for (const auto& doc : kByteOperationDocs) {
     if (doc.name == name) {
       return &doc;
     }
@@ -151,7 +151,7 @@ const BuiltinDoc* byte_operation_doc(std::string_view name) {
 // `Plain` at `index` sits in a generic bound slot: `<T: A + Plain>` / `<U, T:
 // Plain>` (the bound list back to a `:` after a parameter name whose enclosing
 // bracket is `<`).
-bool plain_bound_slot(const std::vector<Token>& tokens, size_t index) {
+bool PlainBoundSlot(const std::vector<Token>& tokens, size_t index) {
   int depth = 0;
   size_t colon = 0;
   bool found = false;
@@ -195,8 +195,8 @@ bool plain_bound_slot(const std::vector<Token>& tokens, size_t index) {
   }
   return false;
 }
-const BuiltinDoc* builtin_doc(std::string_view name) {
-  for (const auto& doc : builtin_docs) {
+const BuiltinDoc* BuiltinDoc(std::string_view name) {
+  for (const auto& doc : kBuiltinDocs) {
     if (doc.name == name) {
       return &doc;
     }
@@ -204,7 +204,7 @@ const BuiltinDoc* builtin_doc(std::string_view name) {
   return nullptr;
 }
 }  // namespace
-std::optional<std::pair<Span, std::string>> Server::builtin_site(
+std::optional<std::pair<Span, std::string>> Server::BuiltinSite(
     Analysis& analysis, size_t offset) {
   const auto& tokens = analysis.layout.tokens;
   const auto at = std::partition_point(
@@ -217,7 +217,7 @@ std::optional<std::pair<Span, std::string>> Server::builtin_site(
     return from == tokens.begin() ? nullptr : &*(from - 1);
   };
   const auto manual = [&](std::string_view chapter) {
-    const auto directory = manual_uri(analysis.source->path);
+    const auto directory = ManualUri(analysis.source->path);
     return directory.empty()
                ? std::string()
                : "\n\nManual: [" +
@@ -278,7 +278,7 @@ std::optional<std::pair<Span, std::string>> Server::builtin_site(
                  : "`: 8 bytes, align 8; never null (`T*?` may be). Reading or "
                    "writing through it needs `unsafe`") +
             (read_only ? "; the pointee is read-only." : "."),
-        unsafe_chapter);
+        kUnsafeChapter);
   }
   if (at->kind == Token::kText && at->text.starts_with('$')) {
     // A builtin type inside a `$"` hole (`{x as i32}`): the layout token is the
@@ -312,7 +312,7 @@ std::optional<std::pair<Span, std::string>> Server::builtin_site(
           continue;
         }
         const auto* doc =
-            part->kind == Token::kWord ? builtin_doc(part->text) : nullptr;
+            part->kind == Token::kWord ? BuiltinDoc(part->text) : nullptr;
         if (!doc || doc->name == "raw" || doc->name == "Plain") {
           return std::nullopt;
         }
@@ -355,7 +355,7 @@ std::optional<std::pair<Span, std::string>> Server::builtin_site(
           name = found->second.name;
           owner = program.units.at(found->second.unit).get();
         }
-        if (const auto* op = byte_operation_doc(name);
+        if (const auto* op = ByteOperationDoc(name);
             op && program.builtin_family(owner->module, name) ==
                       BuiltinFamily::Memory) {
           return answer(std::string(op->code), op->doc, op->chapter);
@@ -425,7 +425,7 @@ std::optional<std::pair<Span, std::string>> Server::builtin_site(
                     "an `unsafe { }` block (else E0830), where the caller "
                     "vouches for it. "
                     "State the contract in the doc comment.",
-                    unsafe_chapter);
+                    kUnsafeChapter);
     }
     if (next != tokens.end() && next->text == "{") {
       const auto& text = analysis.source->text;
@@ -443,11 +443,11 @@ std::optional<std::pair<Span, std::string>> Server::builtin_site(
       // block comment closing on the block's own line (`/* SAFETY: ..\n */
       // unsafe {`) is seen closed and judged like a comment on the line above
       // (it must start its first line).
-      const auto scan = scan_text(text.substr(0, at->span.start));
+      const auto scan = ScanText(text.substr(0, at->span.start));
       bool safety = false;
       if (!scan.truncated && !scan.tokens.empty()) {
         const auto& comment = scan.tokens.back();
-        if (comment.kind == ScanToken::BlockComment && comment.closed &&
+        if (comment.kind == ScanToken::kBlockComment && comment.closed &&
             comment.span.end > line &&
             text.find_first_not_of(" \t", comment.span.end) == at->span.start) {
           size_t from = comment.span.start == 0
@@ -479,7 +479,7 @@ std::optional<std::pair<Span, std::string>> Server::builtin_site(
           break;
         }
         const auto& comment = *(after - 1);
-        if (comment.kind == ScanToken::String || !comment.closed ||
+        if (comment.kind == ScanToken::kString || !comment.closed ||
             comment.span.end < last || comment.span.end > line - 1) {
           break;  // the line above ends in code, a text or a blank line
         }
@@ -495,7 +495,7 @@ std::optional<std::pair<Span, std::string>> Server::builtin_site(
         // be one.
         const auto first = comment.span.start;
         const bool doc_line =
-            comment.kind == ScanToken::LineComment &&
+            comment.kind == ScanToken::kLineComment &&
             first + 2 < comment.span.end &&
             (text[first + 2] == '!' ||
              (text[first + 2] == '/' &&
@@ -518,10 +518,10 @@ std::optional<std::pair<Span, std::string>> Server::builtin_site(
                : safety       ? "Its `// SAFETY:` comment says why they hold."
                               : "No `// SAFETY:` comment above it: by "
                                 "convention one says why the contracts hold."),
-          unsafe_chapter);
+          kUnsafeChapter);
     }
   }
-  const auto* doc = builtin_doc(at->text);
+  const auto* doc = BuiltinDoc(at->text);
   if (!doc) {
     return std::nullopt;
   }
@@ -530,7 +530,7 @@ std::optional<std::pair<Span, std::string>> Server::builtin_site(
     // `+` list to the `:` after a type parameter whose enclosing bracket is `<`
     // (a field / parameter `x: Plain` sits in `{` / `(`). A user item named
     // `Plain` resolves first.
-    if (!plain_bound_slot(tokens, static_cast<size_t>(at - tokens.begin()))) {
+    if (!PlainBoundSlot(tokens, static_cast<size_t>(at - tokens.begin()))) {
       return std::nullopt;
     }
   }

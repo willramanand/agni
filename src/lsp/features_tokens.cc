@@ -13,73 +13,73 @@ namespace crux::lsp {
 namespace {
 // Legend order is the wire encoding: the index into these arrays.
 enum TokenType : uint32_t {
-  Namespace,
-  TypeName,
-  Struct,
-  Enum,
-  EnumMember,
-  FunctionName,
-  MethodName,
-  Property,
-  Variable,
-  TypeParameter,  // R4c c1 generic parameter names (D559), declarations only
-  String,         // raw `"""` text (D561), one token per line
+  kNamespace,
+  kTypeName,
+  kStruct,
+  kEnum,
+  kEnumMember,
+  kFunctionName,
+  kMethodName,
+  kProperty,
+  kVariable,
+  kTypeParameter,  // R4c c1 generic parameter names (D559), declarations only
+  kString,         // raw `"""` text (D561), one token per line
 };
-constexpr std::array<std::string_view, 11> token_types = {
+constexpr std::array<std::string_view, 11> kTokenTypes = {
     "namespace",  "type",          "struct", "enum",
     "enumMember", "function",      "method", "property",
     "variable",   "typeParameter", "string"};
 enum TokenModifier : uint32_t {
-  Declaration = 1u << 0,
-  Readonly = 1u << 1,
-  DefaultLibrary = 1u
+  kDeclaration = 1u << 0,
+  kReadonly = 1u << 1,
+  kDefaultLibrary = 1u
       << 2,  // builtin types (D369); std declarations once std ships
-  Mutable = 1u << 3,
-  Public = 1u << 4,
+  kMutable = 1u << 3,
+  kPublic = 1u << 4,
 };
-constexpr std::array<std::string_view, 5> token_modifiers = {
+constexpr std::array<std::string_view, 5> kTokenModifiers = {
     "declaration", "readonly", "defaultLibrary", "mutable", "public"};
-uint32_t type_of(SymbolReference::Kind kind) {
+uint32_t TypeOf(SymbolReference::Kind kind) {
   switch (kind) {
     case SymbolReference::Local:
-      return Variable;
+      return kVariable;
     case SymbolReference::Function:
-      return FunctionName;
+      return kFunctionName;
     case SymbolReference::Method:
-      return MethodName;
+      return kMethodName;
     case SymbolReference::Structure:
-      return Struct;
+      return kStruct;
     case SymbolReference::Field:
-      return Property;
+      return kProperty;
     case SymbolReference::Enumeration:
-      return Enum;
+      return kEnum;
     case SymbolReference::Variant:
-      return EnumMember;
+      return kEnumMember;
     case SymbolReference::Constant:
-      return Variable;
+      return kVariable;
     case SymbolReference::Module:
-      return Namespace;
+      return kNamespace;
     case SymbolReference::Alias:
-      return TypeName;
+      return kTypeName;
   }
-  return Variable;
+  return kVariable;
 }
-uint32_t modifiers_of(const SymbolReference& reference) {
+uint32_t ModifiersOf(const SymbolReference& reference) {
   uint32_t bits = 0;
   if (reference.file == reference.target &&
       reference.span.start == reference.declaration.start &&
       reference.span.end == reference.declaration.end) {
-    bits |= Declaration;
+    bits |= kDeclaration;
   }
   if (reference.kind == SymbolReference::Constant) {
-    bits |= Readonly;
+    bits |= kReadonly;
   }
   if (reference.kind == SymbolReference::Local &&
       reference.detail.rfind("var ", 0) == 0) {
-    bits |= Mutable;
+    bits |= kMutable;
   }
   if (reference.kind != SymbolReference::Local && reference.public_symbol) {
-    bits |= Public;
+    bits |= kPublic;
   }
   return bits;
 }
@@ -89,13 +89,13 @@ struct Token {
 };
 }  // namespace
 
-Json Server::semantic_tokens_legend() {
+Json Server::SemanticTokensLegend() {
   auto types = Json::Array();
-  for (const auto name : token_types) {
+  for (const auto name : kTokenTypes) {
     types.Push(Json::String(std::string(name)));
   }
   auto modifiers = Json::Array();
-  for (const auto name : token_modifiers) {
+  for (const auto name : kTokenModifiers) {
     modifiers.Push(Json::String(std::string(name)));
   }
   return Json::Object()
@@ -105,10 +105,10 @@ Json Server::semantic_tokens_legend() {
 // The encoded token stream of the document's analysis over [from, to) bytes, at
 // most semantic_token_cap tokens (max_semantic_tokens; more -> cut, counted,
 // announced).
-std::optional<std::vector<uint32_t>> Server::semantic_data(Document& document,
+std::optional<std::vector<uint32_t>> Server::SemanticData(Document& document,
                                                            size_t from,
                                                            size_t to) {
-  auto* analysis = current(document);
+  auto* analysis = Current(document);
   if (!analysis) {
     return {};
   }
@@ -121,10 +121,10 @@ std::optional<std::vector<uint32_t>> Server::semantic_data(Document& document,
       continue;
     }
     tokens.push_back({reference.span.start, reference.span.end,
-                      type_of(reference.kind), modifiers_of(reference)});
+                      TypeOf(reference.kind), ModifiersOf(reference)});
     // D369: the receiver type of a method declaration (`fn Point.sum`) before
     // the name.
-    const bool declaration = (modifiers_of(reference) & Declaration) != 0;
+    const bool declaration = (ModifiersOf(reference) & kDeclaration) != 0;
     if (reference.kind == SymbolReference::Method && declaration &&
         analysis->program && reference.span.start > 1 &&
         text[reference.span.start - 1] == '.') {
@@ -138,8 +138,8 @@ std::optional<std::vector<uint32_t>> Server::semantic_data(Document& document,
       if (const auto found = type.empty() ? std::nullopt
                                           : resolve_type_reference(
                                                 *analysis->program, 0, type)) {
-        tokens.push_back({start, reference.span.start - 1, type_of(found->kind),
-                          modifiers_of(*found) & ~uint32_t{Declaration}});
+        tokens.push_back({start, reference.span.start - 1, TypeOf(found->kind),
+                          ModifiersOf(*found) & ~uint32_t{kDeclaration}});
       }
     }
   }
@@ -170,7 +170,7 @@ std::optional<std::vector<uint32_t>> Server::semantic_data(Document& document,
                at->span.end <= span.end && at->kind == crux::Token::kWord &&
                (at + 1)->text == "::";
          at += 2) {
-      tokens.push_back({at->span.start, at->span.end, Namespace, 0});
+      tokens.push_back({at->span.start, at->span.end, kNamespace, 0});
     }
   }
   // Type paths the checker resolved (signatures, annotations): module segments
@@ -185,11 +185,11 @@ std::optional<std::vector<uint32_t>> Server::semantic_data(Document& document,
             (i ? "." : "") +
             text.substr(segments[i].start, segments[i].end - segments[i].start);
         std::optional<SymbolReference> found;
-        if (segments.size() == 1 && is_builtin_type_name(name)) {
+        if (segments.size() == 1 && IsBuiltinTypeName(name)) {
           // D369: a builtin type (i32, bool, ...) is the default library's
           // type.
           tokens.push_back(
-              {segments[i].start, segments[i].end, TypeName, DefaultLibrary});
+              {segments[i].start, segments[i].end, kTypeName, kDefaultLibrary});
           continue;
         }
         if (i + 1 == segments.size()) {
@@ -200,10 +200,10 @@ std::optional<std::vector<uint32_t>> Server::semantic_data(Document& document,
         }
         if (found) {
           tokens.push_back(
-              {segments[i].start, segments[i].end, type_of(found->kind),
+              {segments[i].start, segments[i].end, TypeOf(found->kind),
                found->kind == SymbolReference::Module
                    ? 0
-                   : modifiers_of(*found) & ~uint32_t{Declaration}});
+                   : ModifiersOf(*found) & ~uint32_t{kDeclaration}});
         }
       }
     }
@@ -211,19 +211,19 @@ std::optional<std::vector<uint32_t>> Server::semantic_data(Document& document,
   // Generic parameter names (D559): parsed only, so no checker references;
   // `const N` reads as a readonly type parameter.
   if (analysis->program && !analysis->program->units.empty()) {
-    for (const auto& site : generic_sites(analysis->program->units[0]->module,
+    for (const auto& site : GenericSites(analysis->program->units[0]->module,
                                           analysis->layout.tokens)) {
       const auto& span = site.param->span;
       if (span.end <= span.start || span.end > text.size()) {
         continue;
       }
       tokens.push_back(
-          {span.start, span.end, TypeParameter,
-           Declaration | (site.param->const_type ? Readonly : 0u)});
-      for (const auto& use : generic_uses(analysis->layout.tokens, site)) {
+          {span.start, span.end, kTypeParameter,
+           kDeclaration | (site.param->const_type ? kReadonly : 0u)});
+      for (const auto& use : GenericUses(analysis->layout.tokens, site)) {
         if (use.end <= text.size()) {
-          tokens.push_back({use.start, use.end, TypeParameter,
-                            site.param->const_type ? Readonly : 0u});
+          tokens.push_back({use.start, use.end, kTypeParameter,
+                            site.param->const_type ? kReadonly : 0u});
         }
       }
     }
@@ -240,7 +240,7 @@ std::optional<std::vector<uint32_t>> Server::semantic_data(Document& document,
         --piece_end;
       }
       if (piece_end > start) {
-        tokens.push_back({start, piece_end, String, 0});
+        tokens.push_back({start, piece_end, kString, 0});
       }
       start = end + 1;
     }
@@ -318,12 +318,12 @@ std::optional<std::vector<uint32_t>> Server::semantic_data(Document& document,
         token.start >= to) {
       continue;
     }
-    if (kept == semantic_token_cap) {
+    if (kept == semantic_token_cap_) {
       truncated = true;
       break;
     }
-    const auto start = lines.position(token.start, utf8);
-    const auto end = lines.position(token.end, utf8);
+    const auto start = lines.Position(token.start, utf8_);
+    const auto end = lines.Position(token.end, utf8_);
     const auto at_line = *start.IntegerAt("line");
     const auto at_character = *start.IntegerAt("character");
     if (*end.IntegerAt("line") != at_line) {
@@ -344,18 +344,18 @@ std::optional<std::vector<uint32_t>> Server::semantic_data(Document& document,
   // D368: every cut counts, but the notice shows once per document version
   // (full, delta and range requests come per keystroke / scroll).
   if (truncated) {
-    ++stats.truncated_responses;
+    ++stats_.truncated_responses;
     if (std::exchange(document.tokens_cut_noted, document.version) !=
         document.version) {
-      show_message(2, "Agni semantic tokens cut at " +
-                          std::to_string(semantic_token_cap) + " tokens for " +
+      ShowMessage(2, "Agni semantic tokens cut at " +
+                          std::to_string(semantic_token_cap_) + " tokens for " +
                           document.uri);
     }
   }
   return data;
 }
 namespace {
-Json encoded(const std::vector<uint32_t>& data, size_t from = 0,
+Json Encoded(const std::vector<uint32_t>& data, size_t from = 0,
              size_t to = SIZE_MAX) {
   auto result = Json::Array();
   for (size_t i = from; i < std::min(to, data.size()); ++i) {
@@ -364,28 +364,28 @@ Json encoded(const std::vector<uint32_t>& data, size_t from = 0,
   return result;
 }
 }  // namespace
-Json Server::semantic_tokens_full(Document& document) {
-  auto data = semantic_data(document, 0, SIZE_MAX);
+Json Server::SemanticTokensFull(Document& document) {
+  auto data = SemanticData(document, 0, SIZE_MAX);
   if (!data) {
     return {};
   }
   // One resultId per document (D251): the latest full / delta answer replaces
   // the last.
-  document.tokens_id = std::to_string(++token_results);
+  document.tokens_id = std::to_string(++token_results_);
   document.tokens = std::move(*data);
   return Json::Object()
       .Set("resultId", Json::String(document.tokens_id))
-      .Set("data", encoded(document.tokens));
+      .Set("data", Encoded(document.tokens));
 }
-Json Server::semantic_tokens_delta(Document& document, const Json& params) {
+Json Server::SemanticTokensDelta(Document& document, const Json& params) {
   const auto* previous = params.StringAt("previousResultId");
   // Client ids are only compared, never trusted (history.md#editor-tooling-r3
   // "Security"): an unknown or older id answers the full stream.
   if (!previous || document.tokens_id.empty() ||
       *previous != document.tokens_id) {
-    return semantic_tokens_full(document);
+    return SemanticTokensFull(document);
   }
-  auto data = semantic_data(document, 0, SIZE_MAX);
+  auto data = SemanticData(document, 0, SIZE_MAX);
   if (!data) {
     return {};
   }
@@ -406,30 +406,30 @@ Json Server::semantic_tokens_delta(Document& document, const Json& params) {
                    .Set("start", Json::Number(static_cast<int64_t>(prefix)))
                    .Set("deleteCount", Json::Number(static_cast<int64_t>(
                                            old.size() - prefix - suffix)))
-                   .Set("data", encoded(*data, prefix, data->size() - suffix)));
+                   .Set("data", Encoded(*data, prefix, data->size() - suffix)));
   }
-  document.tokens_id = std::to_string(++token_results);
+  document.tokens_id = std::to_string(++token_results_);
   document.tokens = std::move(*data);
   return Json::Object()
       .Set("resultId", Json::String(document.tokens_id))
       .Set("edits", std::move(edits));
 }
-Json Server::semantic_tokens_range(Document& document, const Json& params) {
-  auto* analysis = current(document);
+Json Server::SemanticTokensRange(Document& document, const Json& params) {
+  auto* analysis = Current(document);
   if (!analysis) {
     return {};
   }
   const LineIndex lines(analysis->source->text);
   const auto* range = params.Get("range");
-  const auto from = lines.offset(range->Get("start"), utf8);
-  const auto to = lines.offset(range->Get("end"), utf8);
+  const auto from = lines.Offset(range->Get("start"), utf8_);
+  const auto to = lines.Offset(range->Get("end"), utf8_);
   if (!from || !to || *to < *from) {
     return Json::Object().Set("data", Json::Array());
   }
-  auto data = semantic_data(document, *from, *to);
+  auto data = SemanticData(document, *from, *to);
   if (!data) {
     return {};
   }
-  return Json::Object().Set("data", encoded(*data));
+  return Json::Object().Set("data", Encoded(*data));
 }
 }  // namespace crux::lsp
