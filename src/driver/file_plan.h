@@ -6,7 +6,7 @@
 #include <string_view>
 #include <vector>
 
-#include "modules/source_plan.h"
+#include "source/package_plan.h"
 #include "target.hpp"
 
 namespace crux {

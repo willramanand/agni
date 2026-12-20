@@ -33,7 +33,7 @@
 #include "model/module.h"
 #include "model/program.h"
 #include "model/unit.h"
-#include "modules/source_plan.h"
+#include "source/package_plan.h"
 #include "noop.hpp"
 #include "platform/environment.h"
 #include "sema/check_program.h"

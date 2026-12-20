@@ -5,7 +5,7 @@
 // doubt runs the full analysis instead, with the reason recorded.
 #include "model/module.h"
 #include "model/program.h"
-#include "modules/source_plan.h"
+#include "source/package_plan.h"
 #include "modules/source_provider.h"
 #include "source/source_file.h"
 #include "source/span.h"

@@ -1,7 +1,7 @@
 #pragma once
 #include "diagnostics/diagnostic.h"
 #include "model/program.h"
-#include "modules/source_plan.h"
+#include "source/package_plan.h"
 #include "source/source_file.h"
 
 #include <array>

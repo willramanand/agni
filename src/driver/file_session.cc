@@ -69,7 +69,7 @@
 #include "lowering/ir.hpp"
 #include "model/interface.h"
 #include "model/program.h"
-#include "modules/source_plan.h"
+#include "source/package_plan.h"
 #include "native_tools.hpp"
 #include "noop.hpp"
 #include "partition/reachability.h"

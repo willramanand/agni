@@ -8,7 +8,7 @@
 #include "cache/stat_index.h"
 #include "diagnostics/diagnostic.h"
 #include "hash.hpp"
-#include "modules/source_plan.h"
+#include "source/package_plan.h"
 #include "platform/files.h"
 #include "source/source_limits.h"
 #include "stage_timer.hpp"

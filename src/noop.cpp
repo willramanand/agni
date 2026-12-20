@@ -10,6 +10,7 @@
 #include "platform/o1_pipeline.h"
 #include "protocol/json_string.h"
 #include "source/filesystem_probe.h"
+#include "source/package_plan.h"
 #include "source/source_file.h"
 #include "base/digest.h"
 #include "cache/input_manifest.h"

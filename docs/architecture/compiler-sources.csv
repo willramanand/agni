@@ -914,3 +914,4 @@ src/checker.cpp,src/sema/generics/instance_bounds.h,sema,src/sema/generics/insta
 src/checker.cpp,src/sema/generics/settle_instances.h,sema,src/sema/generics/settle_instances.h,6,all,,settle concrete instance groups and poison failed layouts
 src/checker.cpp,src/sema/generics/settle_instances.cc,sema,src/sema/generics/settle_instances.cc,6,all,crux_frontend,settle concrete instance groups and poison failed layouts
 src/checker.cpp,src/sema/generics/instantiate.cc,sema,src/sema/generics/instantiate.cc,6,all,crux_frontend,instantiate concrete nominal and tuple types
+src/crux.hpp,src/source/package_plan.h,source,src/source/package_plan.h,3,all,,Resolved package identities independent of module loading

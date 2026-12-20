@@ -24,7 +24,7 @@
 #include "model/type.h"
 #include "model/unit.h"
 #include "model/wide_constant.h"
-#include "modules/source_plan.h"
+#include "source/package_plan.h"
 #include "platform/environment.h"
 #include "sema/check_program.h"
 #include "sema/receiver_view.h"

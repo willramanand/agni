@@ -6,7 +6,7 @@
 #include "model/function.h"
 #include "model/program.h"
 #include "model/unit.h"
-#include "modules/source_plan.h"
+#include "source/package_plan.h"
 #include "source/span.h"
 
 #include <cstdint>

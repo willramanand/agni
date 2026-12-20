@@ -21,7 +21,7 @@ lint = "borrow diagnostics format model sema support platform language modules p
 format = "base lint model package support platform diagnostics protocol source syntax"
 doc = "base language model protocol source diagnostics modules syntax"
 lsp = "target analysis base/concurrency borrow diagnostics doc ffi/bind_c lint lsp/internal protocol sema source syntax platform base ir model modules support"
-"lsp/internal" = "format lsp modules package protocol support"
+"lsp/internal" = "format lsp modules package protocol source support"
 "driver/exports" = "source"
 "driver/link" = "diagnostics model partition platform source target"
 "integrations/veyl" = "driver/exports source base diagnostics lsp model package protocol support platform target modules syntax"
@@ -62,5 +62,4 @@ driver = "cache/products driver/exports driver/link analysis backend backend/llv
 "analysis/recheck.h" = { "platform/file_stat.h" = "Move disk reuse facts into the analysis session" }
 "cache/type_decoding.cc" = { "sema/substitution.h" = "Provide precomputed argument identities to the cache" }
 "lowering/expressions.cpp" = { "sema/reflection.h" = "Supply checked type and layout identifiers" }
-"noop.hpp" = { "modules/source_plan.h" = "Pass immutable package identities to the no-op check" }
 "codegen/panic_gate.cpp" = { "lowering/api/emit.h" = "Move panic IR generation into the emission driver", "lowering/api/options.h" = "Move panic IR generation into the emission driver" }

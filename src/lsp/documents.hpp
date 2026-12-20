@@ -5,7 +5,7 @@
 #include "borrow/facts.h"
 #include "interval_index.hpp"
 #include "model/program.h"
-#include "modules/source_plan.h"
+#include "source/package_plan.h"
 #include "modules/source_provider.h"
 #include "positions.hpp"
 #include "project_navigation.h"

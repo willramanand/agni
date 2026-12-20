@@ -20,7 +20,7 @@
 #include "model/unit.h"
 #include "source/body_skips.h"
 #include "modules/load.h"
-#include "modules/source_plan.h"
+#include "source/package_plan.h"
 #include "modules/source_provider.h"
 #include "platform/environment.h"
 #include "platform/file_stat.h"

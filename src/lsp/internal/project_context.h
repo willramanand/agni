@@ -9,7 +9,7 @@
 #include <vector>
 
 #include "lsp/project_navigation.h"
-#include "modules/source_plan.h"
+#include "source/package_plan.h"
 
 namespace crux::lsp {
 struct ProjectContext {

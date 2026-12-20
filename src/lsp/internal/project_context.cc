@@ -11,10 +11,12 @@
 #include <optional>
 #include <string>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 #include "lsp/project_navigation.h"
 #include "modules/source_plan.h"
+#include "source/package_plan.h"
 #include "package/c_imports.h"
 #include "package/error.h"
 #include "package/features.h"

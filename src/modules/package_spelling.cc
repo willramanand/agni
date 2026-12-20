@@ -6,7 +6,7 @@
 #include <string>
 #include <utility>
 
-#include "modules/source_plan.h"
+#include "source/package_plan.h"
 
 namespace crux {
 

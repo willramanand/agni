@@ -35,7 +35,7 @@
 #include "model/surface_hash.h"
 #include "model/unit.h"
 #include "modules/load.h"
-#include "modules/source_plan.h"
+#include "source/package_plan.h"
 #include "noop.hpp"
 #include "platform/environment.h"
 #include "platform/file_stat.h"
