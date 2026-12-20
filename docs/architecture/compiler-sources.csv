@@ -1114,3 +1114,5 @@ src/lowering/ir.cpp,src/lowering/function_state.cpp,lowering,src/lowering/functi
 src/target.cpp,src/abi/CallingConvention.cpp,abi,src/abi/CallingConvention.cpp,3,all,agni_abi,calling convention spelling
 src/checker.cpp,src/sema/generics/StorePlan.hpp,sema,src/sema/generics/StorePlan.hpp,6,all,,compute destination and source loan slots for declared and bound call signatures
 src/checker.cpp,src/sema/generics/StorePlan.cpp,sema,src/sema/generics/StorePlan.cpp,6,all,crux_frontend,compute destination and source loan slots for declared and bound call signatures
+src/checker.cpp,src/sema/conformance/DefaultMethods.hpp,sema,src/sema/conformance/DefaultMethods.hpp,6,all,,synthesize specialized default methods in the implementing module arena
+src/checker.cpp,src/sema/conformance/DefaultMethods.cpp,sema,src/sema/conformance/DefaultMethods.cpp,6,all,crux_frontend,synthesize specialized default methods in the implementing module arena

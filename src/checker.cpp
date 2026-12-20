@@ -95,6 +95,7 @@
 #include "sema/body/worker_context.h"
 #include "sema/body/worker_outcome.h"
 #include "sema/check_program.h"
+#include "sema/conformance/DefaultMethods.hpp"
 #include "sema/conformance/InterfaceResolution.hpp"
 #include "sema/conformance/Requirements.hpp"
 #include "sema/conformance/Targets.hpp"
@@ -21658,7 +21659,7 @@ class Phases {
                             const std::string link = "crux_fn_" + unit.module.name + "$stmt$" +
                                                      std::to_string(index) + '$' + key + '.' +
                                                      r.name;
-                            Function* fn = synthesize_default_method(
+                            Function* fn = SynthesizeDefaultMethod(program, default_conformance_uses,
                                 unit, *interface, r, target, impl.target.name.str(), link,
                                 impl.span, exposed,
                                 impl.statement_generics.empty() ? nullptr
@@ -21802,212 +21803,7 @@ class Phases {
                         f.span);
         }
     }
-    struct DefaultConformanceUse {
-        Unit* unit = nullptr;
-        Span span;
-        Type target;
-        const Interface* interface = nullptr;
-        std::string method;
-        Function* default_template = nullptr;
-        std::vector<Type> interface_args;
-        Function* synthesized = nullptr;
-    };
     std::vector<DefaultConformanceUse> default_conformance_uses;
-
-    static Type substitute_default_type(Program& program, const Function& tmpl, const Type& t,
-                                        const std::vector<std::optional<Type>>& bound,
-                                        const std::map<std::string, Type>& assoc_types) {
-        if (t.form == Type::Parameter) {
-            if (t.name.starts_with("Self.")) {
-                const auto found = assoc_types.find(t.name.str().substr(5));
-                if (found != assoc_types.end()) {
-                    return found->second;
-                }
-            }
-            return SubstituteGeneric(program, tmpl, t, bound);
-        }
-        if (!NeedsSubstitution(t)) {
-            return t;
-        }
-        if (t.form == Type::Named) {
-            return substitute_instance_type(program, t, [&](const Type& arg) {
-                return substitute_default_type(program, tmpl, arg, bound, assoc_types);
-            });
-        }
-        if (t.signature_leaf()) {
-            return t.map_signature([&](const Type& p) {
-                return substitute_default_type(program, tmpl, p, bound, assoc_types);
-            });
-        }
-        if (t.form == Type::Tuple && t.params) {
-            std::vector<Type> elements;
-            elements.reserve(t.params->size());
-            for (const auto& p : *t.params) {
-                elements.push_back(substitute_default_type(program, tmpl, p, bound, assoc_types));
-            }
-            return Type::tuple(std::move(elements));
-        }
-        auto element = substitute_default_type(program, tmpl, *t.element, bound, assoc_types);
-        if (t.form == Type::Result) {
-            return Type::result(std::move(element), substitute_default_type(program, tmpl, *t.error,
-                                                                            bound, assoc_types));
-        }
-        if (t.form == Type::Array) {
-            return rebuild_array_type(std::move(element), t);
-        }
-        return Type::compose(t.form, std::move(element));
-    }
-
-    Function* synthesize_default_method(
-        Unit& unit, const Interface& interface, const Function& r, const Type& target,
-        const std::string& target_spelling, const std::string& link_name, Span conformance_span,
-        bool exposed, const std::vector<GenericParam>* owner_generics,
-        const std::vector<Type>& interface_args, const std::map<std::string, Type>& assoc_types,
-        std::optional<size_t> conformance_statement = std::nullopt) {
-        AstArenaScope arena_scope(ensure_arena(unit.module).get());
-        Function* tmpl = r.default_template;
-        auto made = std::make_unique<Function>();
-        made->name = target_spelling + '.' + r.name;
-        made->link_name = link_name;
-        made->span = conformance_span;
-        made->public_symbol = exposed;
-        made->unsafe_function = r.unsafe_function;
-        made->async_function = r.async_function;
-        made->receiver = !r.parameters.empty() && r.parameters[0].name == "self";
-        made->method_type = target;
-        made->conformance_statement = conformance_statement;
-        made->inline_hint = "inline";
-        if (owner_generics && !owner_generics->empty()) {
-            made->generics = *owner_generics;
-            made->owner_generics = owner_generics->size();
-        }
-        std::vector<Type> ic_args;
-        ic_args.reserve(tmpl->generics.size());
-        ic_args.push_back(target);
-        for (const auto& a : interface_args) {
-            ic_args.push_back(a);
-        }
-        const size_t member_start = 1 + interface_args.size();
-        const size_t member_begin_in_made = made->generics.size();
-        for (size_t gi = member_start; gi < tmpl->generics.size(); ++gi) {
-            GenericParam gp = tmpl->generics[gi];
-            gp.type = ScopedParameter(unit, conformance_span, gp.name);
-            ic_args.push_back(gp.type);
-            made->generics.push_back(std::move(gp));
-        }
-        std::vector<std::optional<Type>> bound;
-        bound.reserve(ic_args.size());
-        for (const auto& a : ic_args) {
-            bound.push_back(a);
-        }
-        for (size_t mi = member_begin_in_made; mi < made->generics.size(); ++mi) {
-            auto& gp = made->generics[mi];
-            if (gp.fn_signature) {
-                gp.fn_signature = gp.fn_signature->map_signature([&](const Type& p) {
-                    return substitute_default_type(program, *tmpl, p, bound, assoc_types);
-                });
-            }
-            for (auto& ia : gp.interface_args) {
-                for (auto& arg : ia) {
-                    arg = substitute_default_type(program, *tmpl, arg, bound, assoc_types);
-                }
-            }
-        }
-        made->parameters = tmpl->parameters;
-        for (size_t i = 0; i < made->parameters.size(); ++i) {
-            made->parameters[i].type = substitute_default_type(
-                program, *tmpl, tmpl->parameters[i].type, bound, assoc_types);
-            made->parameters[i].symbol = static_cast<int>(i);
-        }
-        made->result = substitute_default_type(program, *tmpl, tmpl->result, bound, assoc_types);
-        made->never_result = tmpl->never_result;
-        if (made->result.form == Type::Result &&
-            !program.enumerations->contains(made->result.name)) {
-            made->result = ResolveResultShape(program, unit, made->result, conformance_span);
-        }
-        made->borrow_from = tmpl->borrow_from;
-        made->borrow_from_more = tmpl->borrow_from_more;
-        made->borrow_from_fields = tmpl->borrow_from_fields;
-        made->borrow_source = tmpl->borrow_source;
-        made->borrow_sources_more = tmpl->borrow_sources_more;
-        made->borrow_field = tmpl->borrow_field;
-        made->borrow_carried = tmpl->borrow_carried;
-        made->receiver_view_written = tmpl->receiver_view_written;
-        made->receiver_view_span = tmpl->receiver_view_span;
-        made->receiver_view_entries = tmpl->receiver_view_entries;
-        made->exported_receiver_view = tmpl->exported_receiver_view;
-        made->store_into = BuildStorePlan(program, *made);
-
-        auto call = make_expr();
-        call->kind = Expr::Call;
-        call->span = conformance_span;
-        call->text = tmpl->name;
-        call->type =
-            r.async_function && tmpl->async_op
-                ? InstantiateType(program, tmpl->async_op, nullptr, ic_args, &unit, conformance_span)
-                : made->result;
-        auto ic = std::make_shared<InstanceCall>();
-        ic->generic = tmpl;
-        ic->args = ic_args;
-        if (std::ranges::none_of(ic->args, TypeMentionsParameter)) {
-            call->link_name = instance_link_name(tmpl->link_name, ic->args);
-        }
-        call->instance_call = std::move(ic);
-        for (size_t i = 0; i < made->parameters.size(); ++i) {
-            auto arg = make_expr();
-            arg->kind = Expr::Name;
-            arg->span = conformance_span;
-            arg->text = made->parameters[i].name;
-            arg->type = made->parameters[i].type;
-            arg->symbol = made->parameters[i].symbol;
-            arg->is_place = true;
-            if (!made->parameters[i].type.reference()) {
-                auto mv = make_expr();
-                mv->kind = Expr::Move;
-                mv->span = conformance_span;
-                mv->text = "move";
-                mv->type = made->parameters[i].type;
-                mv->args.push_back(std::move(arg));
-                call->args.push_back(std::move(mv));
-            } else {
-                call->args.push_back(std::move(arg));
-            }
-        }
-        E body_expr = std::move(call);
-        if (r.async_function) {
-            auto awaited = make_expr();
-            awaited->kind = Expr::Await;
-            awaited->span = conformance_span;
-            awaited->type = made->result;
-            if (tmpl->async_poll) {
-                auto poll_ic = std::make_shared<InstanceCall>();
-                poll_ic->generic = tmpl->async_poll;
-                poll_ic->args = std::move(ic_args);
-                if (!TypeMentionsParameter(target)) {
-                    awaited->link_name =
-                        instance_link_name(tmpl->async_poll->link_name, poll_ic->args);
-                }
-                awaited->instance_call = std::move(poll_ic);
-            }
-            awaited->args.push_back(std::move(body_expr));
-            body_expr = std::move(awaited);
-        }
-        auto stmt = make_stmt();
-        stmt->kind = made->result.name == "void" ? Stmt::Expression : Stmt::Return;
-        stmt->span = conformance_span;
-        stmt->expr = std::move(body_expr);
-        auto blk = make_stmt();
-        blk->kind = Stmt::Block;
-        blk->span = conformance_span;
-        blk->statements.push_back(std::move(stmt));
-        made->body = std::move(blk);
-
-        Function* raw = made.get();
-        unit.module.synthesized_methods.push_back(std::move(made));
-        default_conformance_uses.push_back(
-            {&unit, conformance_span, target, &interface, r.name, tmpl, interface_args, raw});
-        return raw;
-    }
 
     // IS1 A2 (spec 11): list conformances `struct T impl I, J` / `enum E impl I` (T's module by
     // construction, so coherence holds) and module-scope `type T.Name = X;`. Requirement `m`
@@ -22358,7 +22154,7 @@ class Phases {
                         }
                         const std::string link = "crux_fn_" + unit.module.name + '$' +
                                                  decl.target.name.str() + '.' + r.name;
-                        f = synthesize_default_method(
+                        f = SynthesizeDefaultMethod(program, default_conformance_uses,
                             unit, interface, r, target, decl.target.name.str(), link, decl.span,
                             exposed, owner_generics, entry.interface.m_InstanceArguments,
                             entry.c.m_Types);
@@ -23424,25 +23220,25 @@ class Phases {
             };
             std::unordered_map<SpecKey, Function*, SpecKeyHash> specialized;
             for (const auto& use : default_conformance_uses) {
-                if (!use.synthesized || !use.unit) {
+                if (!use.m_Synthesized || !use.m_Unit) {
                     continue;
                 }
-                Function* tmpl = use.default_template;
+                Function* tmpl = use.m_DefaultTemplate;
                 if (tmpl && tmpl->body && tmpl->default_needs_record && tmpl->default_needs_enum) {
-                    const bool rec = is_meta_record(program, use.target);
-                    const bool en = is_meta_enum(program, use.target);
+                    const bool rec = is_meta_record(program, use.m_Target);
+                    const bool en = is_meta_enum(program, use.m_Target);
                     if (rec || en) {
                         const bool keep_record = rec;
-                        auto& spec_slot = specialized[{use.unit, tmpl, keep_record}];
+                        auto& spec_slot = specialized[{use.m_Unit, tmpl, keep_record}];
                         if (!spec_slot) {
-                            AstArenaScope arena_scope(ensure_arena(use.unit->module).get());
+                            AstArenaScope arena_scope(ensure_arena(use.m_Unit->module).get());
                             auto spec = std::make_unique<Function>();
                             spec->name = tmpl->name + (keep_record ? "$rec" : "$enum");
                             spec->link_name =
-                                "crux_fn_" + use.unit->module.name + "$$spec$" +
-                                (use.interface ? use.interface->module_name : std::string{}) + '$' +
-                                (use.interface ? use.interface->name : std::string{}) + '.' +
-                                use.method + (keep_record ? "$rec" : "$enum");
+                                "crux_fn_" + use.m_Unit->module.name + "$$spec$" +
+                                (use.m_Interface ? use.m_Interface->module_name : std::string{}) + '$' +
+                                (use.m_Interface ? use.m_Interface->name : std::string{}) + '.' +
+                                use.m_Method + (keep_record ? "$rec" : "$enum");
                             spec->public_symbol = true;
                             spec->unsafe_function = tmpl->unsafe_function;
                             spec->receiver = tmpl->receiver;
@@ -23465,8 +23261,8 @@ class Phases {
                             spec->span = {};
                             spec->body->span = {};
                             spec_slot = spec.get();
-                            use.unit->module.synthesized_methods.push_back(std::move(spec));
-                            const bool save_nr = retain_checks(use.unit);
+                            use.m_Unit->module.synthesized_methods.push_back(std::move(spec));
+                            const bool save_nr = retain_checks(use.m_Unit);
                             if (const auto it = reqs_by_fn.find(tmpl); it != reqs_by_fn.end()) {
                                 auto orig_reqs = it->second;
                                 for (const auto& req : orig_reqs) {
@@ -23478,7 +23274,7 @@ class Phases {
                                     sreq.fn = spec_slot;
                                     if (req.target.form == Type::Parameter &&
                                         req.target.name == "Self") {
-                                        sreq.site_module = use.unit->module.name;
+                                        sreq.site_module = use.m_Unit->module.name;
                                     }
                                     reqs_by_fn[spec_slot].push_back(sreq);
                                     if (save_nr) {
@@ -23513,9 +23309,9 @@ class Phases {
                                 }
                             }
                         }
-                        if (use.synthesized->body && !use.synthesized->body->statements.empty() &&
-                            use.synthesized->body->statements[0]->expr) {
-                            auto& top = use.synthesized->body->statements[0]->expr;
+                        if (use.m_Synthesized->body && !use.m_Synthesized->body->statements.empty() &&
+                            use.m_Synthesized->body->statements[0]->expr) {
+                            auto& top = use.m_Synthesized->body->statements[0]->expr;
                             Expr& call = top->kind == Expr::Await && !top->args.empty()
                                              ? *top->args[0]
                                              : *top;
@@ -23523,7 +23319,7 @@ class Phases {
                             if (call.instance_call) {
                                 auto next_ic = std::make_shared<InstanceCall>(*call.instance_call);
                                 next_ic->generic = spec_slot;
-                                if (!TypeMentionsParameter(use.target)) {
+                                if (!TypeMentionsParameter(use.m_Target)) {
                                     call.link_name =
                                         instance_link_name(spec_slot->link_name, next_ic->args);
                                 }
@@ -23533,7 +23329,7 @@ class Phases {
                                 top->instance_call) {
                                 auto poll_ic = std::make_shared<InstanceCall>(*top->instance_call);
                                 poll_ic->generic = spec_slot->async_poll;
-                                if (!TypeMentionsParameter(use.target)) {
+                                if (!TypeMentionsParameter(use.m_Target)) {
                                     top->link_name = instance_link_name(
                                         spec_slot->async_poll->link_name, poll_ic->args);
                                 }
@@ -23542,17 +23338,17 @@ class Phases {
                         }
                     }
                 }
-                if (!use.synthesized->generics.empty() && use.synthesized->body &&
-                    !use.synthesized->body->statements.empty() &&
-                    use.synthesized->body->statements[0]->expr) {
-                    const auto& top = use.synthesized->body->statements[0]->expr;
+                if (!use.m_Synthesized->generics.empty() && use.m_Synthesized->body &&
+                    !use.m_Synthesized->body->statements.empty() &&
+                    use.m_Synthesized->body->statements[0]->expr) {
+                    const auto& top = use.m_Synthesized->body->statements[0]->expr;
                     Expr& call =
                         top->kind == Expr::Await && !top->args.empty() ? *top->args[0] : *top;
                     if (call.instance_call && call.instance_call->generic) {
-                        Checker::GenericCallEdge edge{use.synthesized, call.instance_call->generic,
+                        Checker::GenericCallEdge edge{use.m_Synthesized, call.instance_call->generic,
                                                       call.instance_call->args};
-                        edges_by_fn[use.synthesized].push_back(edge);
-                        if (retain_checks(use.unit)) {
+                        edges_by_fn[use.m_Synthesized].push_back(edge);
+                        if (retain_checks(use.m_Unit)) {
                             saved_non_root->generic_edges.push_back(std::move(edge));
                         }
                     }
@@ -23814,26 +23610,26 @@ class Phases {
         };
         if (!default_conformance_uses.empty()) {
             for (const auto& use : default_conformance_uses) {
-                if (use.interface && use.default_template) {
+                if (use.m_Interface && use.m_DefaultTemplate) {
                     bool failed_rhs_self = false;
-                    recover(*use.unit->source, [&] {
+                    recover(*use.m_Unit->source, [&] {
                         for (size_t k = 0;
-                             k < use.interface->generics.size() && k < use.interface_args.size();
+                             k < use.m_Interface->generics.size() && k < use.m_InterfaceArgs.size();
                              ++k) {
-                            const auto& gp = use.interface->generics[k];
+                            const auto& gp = use.m_Interface->generics[k];
                             if (gp.default_type && gp.default_type->name == "Self" &&
-                                use.interface_args[k] != use.target &&
-                                default_param_equates_self(*use.default_template, gp.name)) {
+                                use.m_InterfaceArgs[k] != use.m_Target &&
+                                default_param_equates_self(*use.m_DefaultTemplate, gp.name)) {
                                 failed_rhs_self = true;
-                                use.unit->source->fail(
+                                use.m_Unit->source->fail(
                                     "E0413",
-                                    display_type(use.target) + " impl " + use.interface->name +
-                                        "<" + display_type(use.interface_args[k]) +
-                                        "> cannot inherit default '" + use.method + "' (requires " +
+                                    display_type(use.m_Target) + " impl " + use.m_Interface->name +
+                                        "<" + display_type(use.m_InterfaceArgs[k]) +
+                                        "> cannot inherit default '" + use.m_Method + "' (requires " +
                                         gp.name + " == Self); define `fn " +
-                                        display_type(use.target) + '.' + use.method +
+                                        display_type(use.m_Target) + '.' + use.m_Method +
                                         "` explicitly",
-                                    use.span);
+                                    use.m_Span);
                             }
                         }
                     });
@@ -23841,29 +23637,29 @@ class Phases {
                         continue;
                     }
                 }
-                if (TypeMentionsParameter(use.target)) {
+                if (TypeMentionsParameter(use.m_Target)) {
                     // UA2: `Wrap<T> impl Decode` with a hidden field fails for every T.
-                    std::vector<Type> open_args{use.target};
-                    open_args.insert(open_args.end(), use.interface_args.begin(),
-                                     use.interface_args.end());
-                    recover(*use.unit->source, [&] {
-                        check_asserts(*use.default_template, open_args, *use.unit->source, use.span,
-                                      "in conformance " + display_type(use.target) + " impl " +
-                                          use.interface->name,
+                    std::vector<Type> open_args{use.m_Target};
+                    open_args.insert(open_args.end(), use.m_InterfaceArgs.begin(),
+                                     use.m_InterfaceArgs.end());
+                    recover(*use.m_Unit->source, [&] {
+                        check_asserts(*use.m_DefaultTemplate, open_args, *use.m_Unit->source, use.m_Span,
+                                      "in conformance " + display_type(use.m_Target) + " impl " +
+                                          use.m_Interface->name,
                                       true);
                     });
                     continue;
                 }
                 std::vector<Type> start_args;
-                start_args.reserve(1 + use.interface_args.size());
-                start_args.push_back(use.target);
-                for (const auto& a : use.interface_args) {
+                start_args.reserve(1 + use.m_InterfaceArgs.size());
+                start_args.push_back(use.m_Target);
+                for (const auto& a : use.m_InterfaceArgs) {
                     start_args.push_back(a);
                 }
                 std::vector<std::pair<const Function*, std::vector<Type>>> worklist{
-                    {use.default_template, std::move(start_args)}};
+                    {use.m_DefaultTemplate, std::move(start_args)}};
                 std::set<std::pair<const Function*, std::string>> visited;
-                recover(*use.unit->source, [&] {
+                recover(*use.m_Unit->source, [&] {
                     for (size_t pos = 0; pos < worklist.size(); ++pos) {
                         const auto [fn, cur_args] = worklist[pos];
                         std::string args_key;
@@ -23878,39 +23674,39 @@ class Phases {
                             if (!cur_args.empty() && !is_meta_record(program, cur_args[0]) &&
                                 !is_meta_enum(program, cur_args[0]) &&
                                 !TypeMentionsParameter(cur_args[0])) {
-                                use.unit->source->fail(
+                                use.m_Unit->source->fail(
                                     "E0102",
-                                    "in conformance " + display_type(use.target) + " impl " +
-                                        use.interface->name + ": type " +
+                                    "in conformance " + display_type(use.m_Target) + " impl " +
+                                        use.m_Interface->name + ": type " +
                                         display_type(cur_args[0]) +
                                         " does not implement meta::Record or meta::Enum (expected "
                                         "a `struct`, `c struct`, or `enum`)",
-                                    use.span);
+                                    use.m_Span);
                             }
                         } else {
                             if (fn->default_needs_record && !cur_args.empty() &&
                                 !TypeMentionsParameter(cur_args[0]) &&
                                 !is_meta_record(program, cur_args[0])) {
-                                use.unit->source->fail("E0102",
+                                use.m_Unit->source->fail("E0102",
                                                        "in conformance " +
-                                                           display_type(use.target) + " impl " +
-                                                           use.interface->name + ": type " +
+                                                           display_type(use.m_Target) + " impl " +
+                                                           use.m_Interface->name + ": type " +
                                                            display_type(cur_args[0]) +
                                                            " does not implement meta::Record "
                                                            "(expected a `struct` or `c struct`)",
-                                                       use.span);
+                                                       use.m_Span);
                             }
                             if (fn->default_needs_enum && !cur_args.empty() &&
                                 !TypeMentionsParameter(cur_args[0]) &&
                                 !is_meta_enum(program, cur_args[0])) {
-                                use.unit->source->fail("E0102",
+                                use.m_Unit->source->fail("E0102",
                                                        "in conformance " +
-                                                           display_type(use.target) + " impl " +
-                                                           use.interface->name + ": type " +
+                                                           display_type(use.m_Target) + " impl " +
+                                                           use.m_Interface->name + ": type " +
                                                            display_type(cur_args[0]) +
                                                            " does not implement meta::Enum "
                                                            "(expected an `enum`)",
-                                                       use.span);
+                                                       use.m_Span);
                             }
                         }
                         std::vector<std::optional<Type>> bound;
@@ -23926,7 +23722,7 @@ class Phases {
                                 if (TypeMentionsParameter(sub_target)) {
                                     continue;
                                 }
-                                if (both_kinds && fn == use.default_template &&
+                                if (both_kinds && fn == use.m_DefaultTemplate &&
                                     req.target.form == Type::Parameter &&
                                     req.target.name == "Self") {
                                     if (req.is_enum && is_meta_record(program, sub_target)) {
@@ -23938,48 +23734,48 @@ class Phases {
                                 }
                                 if (req.is_enum) {
                                     if (!is_meta_enum(program, sub_target)) {
-                                        use.unit->source->fail(
+                                        use.m_Unit->source->fail(
                                             "E0102",
-                                            "in conformance " + display_type(use.target) +
-                                                " impl " + use.interface->name + ": type " +
+                                            "in conformance " + display_type(use.m_Target) +
+                                                " impl " + use.m_Interface->name + ": type " +
                                                 display_type(sub_target) +
                                                 " does not implement meta::Enum (expected an "
                                                 "`enum`)",
-                                            use.span);
+                                            use.m_Span);
                                     }
                                     CheckConstForTarget(
-                                        program, req, sub_target, *use.unit->source, use.span, [&] {
-                                            return "in conformance " + display_type(use.target) +
-                                                   " impl " + use.interface->name;
+                                        program, req, sub_target, *use.m_Unit->source, use.m_Span, [&] {
+                                            return "in conformance " + display_type(use.m_Target) +
+                                                   " impl " + use.m_Interface->name;
                                         });
                                     continue;
                                 }
                                 if (!is_meta_record(program, sub_target)) {
-                                    use.unit->source->fail(
+                                    use.m_Unit->source->fail(
                                         "E0102",
-                                        "in conformance " + display_type(use.target) + " impl " +
-                                            use.interface->name + ": type " +
+                                        "in conformance " + display_type(use.m_Target) + " impl " +
+                                            use.m_Interface->name + ": type " +
                                             display_type(sub_target) +
                                             " does not implement meta::Record (expected a `struct` "
                                             "or `c struct`)",
-                                        use.span);
+                                        use.m_Span);
                                 }
                                 const std::string& site_mod =
-                                    (fn->default_body_template && both_kinds && use.unit)
-                                        ? use.unit->module.name
+                                    (fn->default_body_template && both_kinds && use.m_Unit)
+                                        ? use.m_Unit->module.name
                                         : req.site_module;
                                 CheckConstForTarget(
-                                    program, req, sub_target, *use.unit->source, use.span,
+                                    program, req, sub_target, *use.m_Unit->source, use.m_Span,
                                     [&] {
-                                        return "in conformance " + display_type(use.target) +
-                                               " impl " + use.interface->name;
+                                        return "in conformance " + display_type(use.m_Target) +
+                                               " impl " + use.m_Interface->name;
                                     },
                                     site_mod);
                             }
                         }
-                        check_asserts(*fn, cur_args, *use.unit->source, use.span,
-                                      "in conformance " + display_type(use.target) + " impl " +
-                                          use.interface->name);
+                        check_asserts(*fn, cur_args, *use.m_Unit->source, use.m_Span,
+                                      "in conformance " + display_type(use.m_Target) + " impl " +
+                                          use.m_Interface->name);
                         if (const auto found_edges = edges_by_fn.find(fn);
                             found_edges != edges_by_fn.end()) {
                             for (const auto& edge : found_edges->second) {
@@ -23994,26 +23790,26 @@ class Phases {
                                     if (edge.callee->generics[k].record_bound &&
                                         !TypeMentionsParameter(next_args[k]) &&
                                         !is_meta_record(program, next_args[k])) {
-                                        use.unit->source->fail(
+                                        use.m_Unit->source->fail(
                                             "E0102",
-                                            "in conformance " + display_type(use.target) +
-                                                " impl " + use.interface->name + ": type " +
+                                            "in conformance " + display_type(use.m_Target) +
+                                                " impl " + use.m_Interface->name + ": type " +
                                                 display_type(next_args[k]) +
                                                 " does not implement meta::Record (expected a "
                                                 "`struct` or `c struct`)",
-                                            use.span);
+                                            use.m_Span);
                                     }
                                     if (edge.callee->generics[k].enum_bound &&
                                         !TypeMentionsParameter(next_args[k]) &&
                                         !is_meta_enum(program, next_args[k])) {
-                                        use.unit->source->fail(
+                                        use.m_Unit->source->fail(
                                             "E0102",
-                                            "in conformance " + display_type(use.target) +
-                                                " impl " + use.interface->name + ": type " +
+                                            "in conformance " + display_type(use.m_Target) +
+                                                " impl " + use.m_Interface->name + ": type " +
                                                 display_type(next_args[k]) +
                                                 " does not implement meta::Enum (expected an "
                                                 "`enum`)",
-                                            use.span);
+                                            use.m_Span);
                                     }
                                 }
                                 worklist.emplace_back(edge.callee, std::move(next_args));
