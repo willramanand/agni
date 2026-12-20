@@ -15,7 +15,6 @@
 #include "backend/llvm/ownership.h"
 #include "codegen/llvm_sink.hpp"
 #include "codegen/lto.hpp"
-#include "codegen/panic_gate.hpp"
 #include "codegen/pool.hpp"
 #include "codegen/reachability.hpp"
 #include "codegen/sink_check.hpp"
@@ -27,9 +26,7 @@
 #include "diagnostic_render.hpp"
 #include "diagnostics/diagnostic.h"
 #include "diagnostics/stop.h"
-#include "doc/check.hpp"
-#include "doc/html.hpp"
-#include "doc/model.hpp"
+#include "driver/checked_actions.h"
 #include "driver/coff_cache.h"
 #include "driver/dependencies.h"
 #include "driver/file_check.h"
@@ -51,7 +48,6 @@
 #include "driver/warm_recheck.h"
 #include "driver/warm_store.h"
 #include "ir/data_layout.h"
-#include "lint_policy.hpp"
 #include "lowering/api/emit.h"
 #include "lowering/api/options.h"
 #include "lowering/ir.hpp"
@@ -262,162 +258,9 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                                               summaries ? &*summaries : nullptr,
                                               {is_exec, syntax_failed});
         }
-        if (!file_request.layout_path.empty()) {
-            WriteWholeFile(file_request.layout_path, layout_report(program));
-        }
-        if (file_request.lint_check) {
-            active = "lint";
-            try {
-                for (auto& d :
-                     lint_with_policy(program, nullptr, file_request.strict_build, file_plan.source_plan.get(),
-                                      exporter.generated_tree)) {
-                    (d.lint_level >= LintLevel::Error ? source.diagnostics : source.warnings)
-                        .push_back(std::move(d));
-                }
-            } catch (const std::runtime_error& error) {
-                source.fail("E0005", "invalid lint policy: " + std::string(error.what()), {0, 0});
-            }
-            if (!source.diagnostics.empty()) {
-                throw Stop{};
-            }
-            checks[active] = "passed";
-            active.clear();
-            if (input_probe.hit && file_request.strict_build) {
-                return ReuseOutput(*this, build_identity.request, *input_probe.hit);
-            }
-        }
-        if (!file_request.panic_gate.entries.empty() || !file_request.panic_gate.allowlist_path.empty()) {
-            // R6a-5 (D1009): opt-in; plain checks and builds never lower for it.
-            if (file_request.panic_gate.entries.empty()) {
-                source.fail("E0005", "--panic-allowlist needs --deny-panic-from", {0, 0});
-            }
-            active = "panics";
-            file_request.panic_gate.release = file_plan.optimize;
-            file_request.panic_gate.unsafe_checks = file_plan.unsafe_checks;
-            check_panic_reachability(program, source, file_request.panic_gate);
-            checks[active] = "passed";
-            active.clear();
-        }
-        if (file_request.doc_check) {
-            // Opt-in (D309): plain checks and builds never build doc data.
-            active = "docs";
-            for (auto& d : doc::check_docs(program, file_request.std_root)) {
-                (d.code.starts_with('W') ? source.warnings : source.diagnostics)
-                    .push_back(std::move(d));
-            }
-            if (!source.diagnostics.empty()) {
-                throw Stop{};
-            }
-            checks[active] = "passed";
-            active.clear();
-        }
-        if (file_request.check_conventions) {
-            active = "conventions";
-            for (auto& d : doc::check_conventions(program, file_request.std_root)) {
-                (d.code.starts_with('W') ? source.warnings : source.diagnostics)
-                    .push_back(std::move(d));
-            }
-            if (!source.diagnostics.empty()) {
-                throw Stop{};
-            }
-            checks[active] = "passed";
-            active.clear();
-        }
-        if (file_request.doc_command) {
-            doc::SourceTexts sources;
-            const auto text =
-                doc::doc_json(program, file_plan.source_plan.get(), file_request.html_format ? &sources : nullptr);
-            progress::stop();
-            source.report(false, checks, "check", file_request.target); // warnings, stderr
-            if (file_request.html_format) {
-                // Site pages from the same JSON (one source of truth, history.md#crux-doc step 6).
-                auto site = doc::render_site(text, sources);
-                if (site.error) {
-                    source.fail("E0005", *site.error, {0, 0});
-                }
-                const auto root = fs::absolute(file_request.doc_out).lexically_normal();
-                for (const auto& page : site.pages) { // check every page before writing any
-                    const auto place = (root / fs::path(page.path)).lexically_normal();
-                    const auto inside =
-                        place.lexically_relative(root.has_filename() ? root : root.parent_path());
-                    if (fs::path(page.path).is_absolute() || inside.empty() ||
-                        *inside.begin() == "..") {
-                        source.fail("E0005",
-                                    "doc page path leaves the output directory: " + page.path,
-                                    {0, 0});
-                    }
-                    if (output_guard.Protects(place)) {
-                        source.fail("E0005", "doc output must not overwrite an input source",
-                                    {0, 0});
-                    }
-                }
-                for (const auto& page : site.pages) {
-                    WriteWholeFile((root / fs::path(page.path)).lexically_normal(), page.html);
-                }
-                return 0;
-            }
-            if (file_request.doc_out.empty()) {
-                std::cout << text;
-            } else {
-                file_request.doc_out = fs::absolute(file_request.doc_out).lexically_normal();
-                if (output_guard.Protects(file_request.doc_out)) {
-                    source.fail("E0005", "doc output must not overwrite an input source", {0, 0});
-                }
-                WriteWholeFile(file_request.doc_out, text);
-            }
-            return 0;
-        }
-        if (file_request.command == "check") {
-            // Parametric check only: generic function bodies are instantiated on demand during
-            // `build` for reachable instances (matching Rust monomorphization).
-            const bool denied_warnings =
-                file_request.deny_warnings &&
-                std::any_of(source.warnings.begin(), source.warnings.end(),
-                            [](const auto& d) { return d.lint_level != LintLevel::Info; });
-            if (models && !denied_warnings) {
-                const auto artifacts = models->Render(program);
-                for (const auto& [name, bytes] : artifacts) {
-                    const auto path = file_request.file_export.output / name;
-                    if (output_guard.Protects(path) ||
-                        (!file_request.timings_path.empty() && SamePath(path, file_request.timings_path)) ||
-                        (!file_request.emit_deps_path.empty() && SamePath(path, file_request.emit_deps_path)) ||
-                        (!file_request.layout_path.empty() && SamePath(path, file_request.layout_path))) {
-                        source.fail("E0005", exporter.conflict + path.string(), {0, 0});
-                    }
-                }
-                fs::create_directories(file_request.file_export.output);
-                for (const auto& [name, bytes] : artifacts) {
-                    const auto path = file_request.file_export.output / name;
-                    std::error_code ec;
-                    if (!fs::is_regular_file(path, ec) || fs::file_size(path, ec) != bytes.size() ||
-                        ReadWholeFile(path) != bytes) {
-                        ReplaceFileContents(path, bytes);
-                    }
-                }
-            }
-            progress::stop();
-            source.report(file_request.json, checks, "check", file_request.target, std::cout, std::cerr, file_request.deny_warnings,
-                          file_request.version);
-            for (const auto& unit : program.units) {
-                for (const auto& f : unit->module.functions) {
-                    timings.counters.bodies_unparsed += f.lazy_body.end != 0 ? 1 : 0;
-                }
-            }
-            if (!file_request.timings_path.empty()) {
-                timings.counters.instance_verdict_hits = program.instance_verdict_checker_hits;
-                timings.counters.instance_verdict_misses = program.instance_verdict_checker_misses;
-                timings.counters.split_surface_cutoffs =
-                    summaries ? summaries->split_surface_cutoffs : 0;
-                timings.counters.split_surface_invalidations =
-                    summaries ? summaries->split_surface_invalidations : 0;
-                timings.counters.summary_view_edges = program.summary_view_edges;
-                WriteWholeFile(file_request.timings_path, timings.json(native_tools::IsLlvmMapped()));
-            }
-            if (!file_request.emit_deps_path.empty()) {
-                WriteDepfile(file_request, file_request.emit_deps_path.string(), CollectDependencies(file_request, program, models != nullptr, {}));
-            }
-            StoreWarmProgram(warm, source, program);
-            return denied_warnings ? 1 : 0;
+        if (auto result = RunCheckedActions(*this, file_plan, program, build_identity, input_probe,
+                                            output_guard, warm, summaries ? &*summaries : nullptr)) {
+            return *result;
         }
         checks["code_generation"] = "not_run";
         checks["link"] = "not_run";

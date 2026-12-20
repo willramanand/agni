@@ -593,3 +593,5 @@ src/checker.cpp,src/sema/passes/annotation_declarations.h,sema,src/sema/passes/a
 src/checker.cpp,src/sema/passes/annotation_declarations.cc,sema,src/sema/passes/annotation_declarations.cc,6,all,crux_frontend,validate annotation targets and field representations
 src/main.cpp,src/driver/file_check.cc,driver,src/driver/file_check.cc,5,all,,check and replay types before ownership and dependent surfaces
 src/main.cpp,src/driver/file_check.h,driver,src/driver/file_check.h,5,all,,check and replay types before ownership and dependent surfaces
+src/main.cpp,src/driver/checked_actions.cc,driver,src/driver/checked_actions.cc,5,all,,run optional checks and publish check and documentation outputs
+src/main.cpp,src/driver/checked_actions.h,driver,src/driver/checked_actions.h,5,all,,run optional checks and publish check and documentation outputs
