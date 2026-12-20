@@ -683,6 +683,9 @@ src/checker.cpp,src/sema/body/intrinsic_methods.h,sema,src/sema/body/intrinsic_m
 src/main.cpp,src/driver/snapshot_plan.cc,driver,src/driver/snapshot_plan.cc,5,all,,own snapshot loading and package dependency order
 src/main.cpp,src/driver/snapshot_plan.h,driver,src/driver/snapshot_plan.h,5,all,,own snapshot loading and package dependency order
 src/borrow_cfg.cpp,src/borrow/cfg.cc,borrow,src/borrow/cfg.cc,6,all,crux_frontend,relocate
+src/borrow_cfg.cpp,src/borrow/CfgInternal.hpp,borrow,src/borrow/CfgInternal.hpp,6,all,,internal borrow CFG loop target helper and referent collector declaration
+src/borrow_cfg.cpp,src/borrow/CfgBackward.cpp,borrow,src/borrow/CfgBackward.cpp,6,all,crux_frontend,backward borrow CFG builder
+src/borrow_cfg.cpp,src/borrow/CfgForward.cpp,borrow,src/borrow/CfgForward.cpp,6,all,crux_frontend,forward borrow CFG builder
 src/borrow_cfg.hpp,src/borrow/cfg.h,borrow,src/borrow/cfg.h,6,all,,relocate
 src/borrow_facts.hpp,src/borrow/facts.h,borrow,src/borrow/facts.h,6,all,,relocate
 src/borrow_results.hpp,src/borrow/results.h,borrow,src/borrow/results.h,6,all,,relocate
