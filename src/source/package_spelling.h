@@ -49,7 +49,8 @@ class PackageSpellingScope {
 };
 // Switches the binding inside a scope (a request that re-analyzes its
 // document).
-void set_BuildPackageSpellings(std::shared_ptr<const PackageSpellings> spellings);
+void set_BuildPackageSpellings(
+    std::shared_ptr<const PackageSpellings> spellings);
 // `text` with every registered identity spelled for users: `<id>.` -> ``
 // (entry) or `label::`, a bare identity -> its label. Diagnostics pass through
 // it on the way out (CLI text + JSON, LSP).
