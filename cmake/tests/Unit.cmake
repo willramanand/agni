@@ -1,3 +1,11 @@
+add_executable(agni-host-profile-tests tests/host/HostProfileTests.cpp)
+set_target_properties(agni-host-profile-tests PROPERTIES
+  CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+target_compile_options(agni-host-profile-tests PRIVATE
+  -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow -Wswitch-enum -Werror)
+add_test(NAME host-profile COMMAND agni-host-profile-tests)
+set_tests_properties(host-profile PROPERTIES LABELS fast)
+
 add_executable(agni-semantic-options-tests tests/diagnostics/semantic_options_test.cc)
 target_link_libraries(agni-semantic-options-tests PRIVATE agni_diagnostic_options agni_platform)
 target_compile_options(agni-semantic-options-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
