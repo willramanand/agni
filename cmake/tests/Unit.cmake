@@ -344,6 +344,12 @@ target_compile_options(agni-body-schedule-tests PRIVATE -Wall -Wextra -Wconversi
 add_test(NAME body-schedule COMMAND agni-body-schedule-tests)
 set_tests_properties(body-schedule PROPERTIES LABELS fast)
 
+add_executable(agni-body-materialize-tests tests/sema/materialize_test.cc)
+target_link_libraries(agni-body-materialize-tests PRIVATE crux_frontend)
+target_compile_options(agni-body-materialize-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME body-materialize COMMAND agni-body-materialize-tests)
+set_tests_properties(body-materialize PROPERTIES LABELS fast)
+
 add_library(agni_x64_fixtures OBJECT tests/backend/x64/object_fixtures_test.cc)
 target_link_libraries(agni_x64_fixtures PRIVATE agni_fast_x64)
 target_compile_options(agni_x64_fixtures PRIVATE -Wall -Wextra -Wconversion -Wshadow)

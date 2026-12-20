@@ -68,6 +68,7 @@
 #include "sema/body/instance_request.h"
 #include "sema/body/integer_folding.h"
 #include "sema/body/intrinsic_methods.h"
+#include "sema/body/materialize.h"
 #include "sema/body/numeric_literals.h"
 #include "sema/body/schedule.h"
 #include "sema/body/worker_context.h"
@@ -35390,8 +35391,7 @@ class Phases {
                     // defer to serial Step 3 so nothing leaks pre-commit or swallows Stop{}.
                     std::set<std::string> materialized_keys;
                     std::set<std::string> failed_keys;
-                    std::vector<size_t> diag_mark(program.units.size(), 0);
-                    std::vector<size_t> warn_mark(program.units.size(), 0);
+                    InstanceMaterializer materializer(program);
                     for (size_t round = 0; round < 4; ++round) {
                         std::vector<BodyTaskKey> next_keys;
                         for (const size_t ui : batch) {
@@ -35410,105 +35410,7 @@ class Phases {
                                     const auto& req = *out.miss_request;
                                     auto& u = *program.units[ui];
                                     const ScopedUnitVisit visiting(program, &u);
-                                    for (size_t k = 0; k < program.units.size(); ++k) {
-                                        const auto* src =
-                                            program.units[k] ? program.units[k]->source : nullptr;
-                                        diag_mark[k] = src ? src->diagnostics.size() : 0;
-                                        warn_mark[k] = src ? src->warnings.size() : 0;
-                                    }
-                                    const size_t s_inst0 = program.structure_instances.size();
-                                    const size_t e_inst0 = program.enumeration_instances.size();
-                                    const size_t tup0 = program.tuple_structures.size();
-                                    const size_t rshape0 = program.result_shapes.size();
-                                    const size_t unsettled0 = program.unsettled_instances.size();
-                                    const size_t ibc0 = program.instance_bound_checks.size();
-                                    const size_t abc0 = program.alias_bound_checks.size();
-                                    bool mat_failed = false;
-                                    try {
-                                        switch (req.kind) {
-                                        case DeferredInstanceRequest::Kind::kTuple:
-                                            (void)MakeTuple(program, &u, req.args, req.use_span);
-                                            break;
-                                        case DeferredInstanceRequest::Kind::kResultShape:
-                                            if (req.args.size() == 2) {
-                                                (void)ResolveResultShape(
-                                                    program, u,
-                                                    Type::result(req.args[0], req.args[1]),
-                                                    req.use_span);
-                                            }
-                                            break;
-                                        case DeferredInstanceRequest::Kind::kStructureInstance: {
-                                            auto it = program.structures->find(req.template_name);
-                                            if (it != program.structures->end()) {
-                                                (void)InstantiateType(program, it->second, nullptr,
-                                                                    req.args, &u, req.use_span);
-                                            }
-                                            break;
-                                        }
-                                        case DeferredInstanceRequest::Kind::kEnumerationInstance: {
-                                            auto it = program.enumerations->find(req.template_name);
-                                            if (it != program.enumerations->end()) {
-                                                (void)InstantiateType(program, nullptr, it->second,
-                                                                    req.args, &u, req.use_span);
-                                            }
-                                            break;
-                                        }
-                                        }
-                                    } catch (...) {
-                                        mat_failed = true;
-                                    }
-                                    bool emitted = false;
-                                    for (size_t k = 0; k < program.units.size(); ++k) {
-                                        const auto* src =
-                                            program.units[k] ? program.units[k]->source : nullptr;
-                                        if (src && (src->diagnostics.size() > diag_mark[k] ||
-                                                    src->warnings.size() > warn_mark[k])) {
-                                            emitted = true;
-                                            break;
-                                        }
-                                    }
-                                    if (mat_failed || emitted) {
-                                        for (size_t k = 0; k < program.units.size(); ++k) {
-                                            if (auto* src = program.units[k]
-                                                                ? program.units[k]->source
-                                                                : nullptr) {
-                                                src->diagnostics.resize(diag_mark[k]);
-                                                src->warnings.resize(warn_mark[k]);
-                                            }
-                                        }
-                                        if (program.structures) {
-                                            for (size_t i = s_inst0;
-                                                 i < program.structure_instances.size(); ++i) {
-                                                program.structures->erase(
-                                                    program.structure_instances[i]
-                                                        ->type.name.str());
-                                            }
-                                            for (size_t i = tup0;
-                                                 i < program.tuple_structures.size(); ++i) {
-                                                program.structures->erase(
-                                                    program.tuple_structures[i]->type.name.str());
-                                            }
-                                        }
-                                        if (program.enumerations) {
-                                            for (size_t i = e_inst0;
-                                                 i < program.enumeration_instances.size(); ++i) {
-                                                program.enumerations->erase(
-                                                    program.enumeration_instances[i]
-                                                        ->type.name.str());
-                                            }
-                                            for (size_t i = rshape0;
-                                                 i < program.result_shapes.size(); ++i) {
-                                                program.enumerations->erase(
-                                                    program.result_shapes[i]->type.name.str());
-                                            }
-                                        }
-                                        program.structure_instances.resize(s_inst0);
-                                        program.enumeration_instances.resize(e_inst0);
-                                        program.tuple_structures.resize(tup0);
-                                        program.result_shapes.resize(rshape0);
-                                        program.unsettled_instances.resize(unsettled0);
-                                        program.instance_bound_checks.resize(ibc0);
-                                        program.alias_bound_checks.resize(abc0);
+                                    if (!materializer.Try(u, req)) {
                                         failed_keys.insert(req_key);
                                         out.defer_non_instance = true;
                                         out.miss_request.reset();

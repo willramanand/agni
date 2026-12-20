@@ -1,0 +1,67 @@
+#include "sema/body/materialize.h"
+
+#include <exception>
+#include <iostream>
+#include <memory>
+
+#include "base/string_hash.h"
+#include "checked_module.h"
+#include "model/declarations.h"
+#include "model/program.h"
+#include "model/type.h"
+#include "model/unit.h"
+#include "sema/body/instance_request.h"
+#include "sema/passes/units.h"
+
+namespace crux {
+namespace {
+using testing::Require;
+void TestMaterialization() {
+  Program program;
+  program.units.push_back(testing::ParseModule("", "test", false));
+  program.units.push_back(testing::ParseModule("", "lib", false));
+  program.structures = std::make_unique<StringUnorderedMap<Structure*>>();
+  program.enumerations = std::make_unique<StringUnorderedMap<Enumeration*>>();
+  auto& unit = *program.units[1];
+  const ScopedUnitVisit visit(program, &unit);
+  unit.source->diagnostics.emplace_back().code = "before";
+  unit.source->warnings.emplace_back().code = "earlier";
+  program.units[0]->source->diagnostics.emplace_back().code = "other";
+  DeferredInstanceRequest tuple;
+  tuple.kind = DeferredInstanceRequest::Kind::kTuple;
+  tuple.args = {Type{"i32"}, Type{"i32"}};
+  InstanceMaterializer materializer(program);
+  program.type_name_budget = 0;
+  Require(!materializer.Try(unit, tuple), "speculation accepted failing tuple");
+  Require(unit.source->diagnostics.size() == 1 &&
+              unit.source->diagnostics.front().code == "before" &&
+              unit.source->warnings.size() == 1 &&
+              unit.source->warnings.front().code == "earlier" &&
+              program.units[0]->source->diagnostics.size() == 1,
+          "failed speculation damaged existing diagnostics");
+  Require(program.tuple_structures.empty() && program.structures->empty() &&
+              program.unsettled_instances.empty(),
+          "failed tuple escaped speculation");
+  program.type_name_budget = Program::minimum_type_name_budget;
+  Require(materializer.Try(unit, tuple) && materializer.Try(unit, tuple),
+          "tuple retry failed");
+  Require(program.tuple_structures.size() == 1 &&
+              program.structures->at("(i32, i32)") ==
+                  program.tuple_structures[0].get(),
+          "retry did not reuse instance");
+  program.navigating = true;
+  tuple.args[1] = Type{"u64"};
+  Require(
+      !materializer.Try(unit, tuple) && program.tuple_structures.size() == 1,
+      "non-diagnostic failure escaped speculation");
+}
+}  // namespace
+}  // namespace crux
+int main() {
+  try {
+    crux::TestMaterialization();
+  } catch (const std::exception& error) {
+    std::cerr << error.what() << '\n';
+    return 1;
+  }
+}

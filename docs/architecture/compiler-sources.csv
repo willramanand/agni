@@ -760,3 +760,5 @@ src/build_cache.hpp,src/cache/files.h,cache,src/cache/files.h,7,all,,split by re
 src/build_cache.hpp,src/cache/cgu_keys.h,cache,src/cache/cgu_keys.h,7,all,,split by responsibility
 src/checker.cpp,src/sema/body/schedule.h,sema,src/sema/body/schedule.h,6,all,,plan body dependency levels and capture unit prefix diagnostics
 src/checker.cpp,src/sema/body/schedule.cc,sema,src/sema/body/schedule.cc,6,all,crux_frontend,plan body dependency levels and capture unit prefix diagnostics
+src/checker.cpp,src/sema/body/materialize.h,sema,src/sema/body/materialize.h,6,all,,materialize deferred body instances between ordered waves
+src/checker.cpp,src/sema/body/materialize.cc,sema,src/sema/body/materialize.cc,6,all,crux_frontend,materialize deferred body instances between ordered waves
