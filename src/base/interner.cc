@@ -4,12 +4,13 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <mutex>
+#include <new>
 #include <ostream>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 
@@ -61,6 +62,12 @@ struct TlsCacheSlot {
   SymbolId id = 0;
 };
 
+[[noreturn]] void FailFatal(const char* message) noexcept {
+  std::fputs(message, stderr);
+  std::fflush(stderr);
+  std::abort();
+}
+
 }  // namespace
 
 size_t StringInterner::SvHash::operator()(std::string_view sv) const noexcept {
@@ -68,12 +75,12 @@ size_t StringInterner::SvHash::operator()(std::string_view sv) const noexcept {
 }
 
 const std::string& StringInterner::EmptyString() noexcept {
-  static const std::string* s = []() noexcept {
-    try {
-      return new std::string();
-    } catch (...) {
-      std::abort();
+  static const std::string* s = []() noexcept -> const std::string* {
+    auto* p = new (std::nothrow) std::string();
+    if (!p) {
+      FailFatal("fatal error: failed to allocate interner empty string\n");
     }
+    return p;
   }();
   return *s;
 }
@@ -81,12 +88,12 @@ const std::string& StringInterner::EmptyString() noexcept {
 StringInterner& StringInterner::Instance() noexcept {
   // Immortal singleton: avoids static destruction order issues while remaining
   // reachable from a static pointer root for leak sanitizers.
-  static StringInterner* inst = []() noexcept {
-    try {
-      return new StringInterner(true);
-    } catch (...) {
-      std::abort();
+  static StringInterner* inst = []() noexcept -> StringInterner* {
+    auto* p = new (std::nothrow) StringInterner(true);
+    if (!p) {
+      FailFatal("fatal error: failed to allocate StringInterner singleton\n");
     }
+    return p;
   }();
   return *inst;
 }
@@ -178,7 +185,7 @@ SymbolId StringInterner::Intern(std::string_view sv) {
       uint32_t cur = next_id_.load(std::memory_order_relaxed);
       for (;;) {
         if ((cur >> kPageShift) >= kMaxPages) {
-          throw std::length_error("string interner symbol capacity exceeded");
+          FailFatal("fatal error: string interner symbol capacity exceeded\n");
         }
         if (next_id_.compare_exchange_weak(cur, cur + 1,
                                            std::memory_order_relaxed,
