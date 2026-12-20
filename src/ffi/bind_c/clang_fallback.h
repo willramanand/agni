@@ -1,4 +1,6 @@
-#pragma once
+#ifndef AGNI_SRC_FFI_BIND_C_CLANG_FALLBACK_H_
+#define AGNI_SRC_FFI_BIND_C_CLANG_FALLBACK_H_
+
 
 #include "ffi/c_interop_config.h"
 #include "ffi/bind_c/manifest.h"
@@ -1775,3 +1777,5 @@ class FallbackTranslator {
 
 } // namespace fallback_detail
 } // namespace crux::bind_c
+
+#endif  // AGNI_SRC_FFI_BIND_C_CLANG_FALLBACK_H_

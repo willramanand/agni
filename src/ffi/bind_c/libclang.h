@@ -3,7 +3,9 @@
 // AGNI_LIBCLANG) on first use. No other subcommand reaches this file, so they never load it.
 // The declarations mirror the stable clang-c/Index.h ABI (struct layouts + enum values), so the
 // build needs no libclang headers.
-#pragma once
+#ifndef AGNI_SRC_FFI_BIND_C_LIBCLANG_H_
+#define AGNI_SRC_FFI_BIND_C_LIBCLANG_H_
+
 
 #include <filesystem>
 #include <string>
@@ -131,3 +133,5 @@ const LibClang* libclang(std::string& error);
 // R6a.9c: its identity is part of the bind-c cache key, checked without loading it.
 std::filesystem::path libclang_path();
 } // namespace crux::bind_c
+
+#endif  // AGNI_SRC_FFI_BIND_C_LIBCLANG_H_

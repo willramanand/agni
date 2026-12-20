@@ -1,4 +1,6 @@
-#pragma once
+#ifndef AGNI_SRC_FFI_C_HEADER_H_
+#define AGNI_SRC_FFI_C_HEADER_H_
+
 
 // RF2.b1 (history.md#library-output "C header emit", D-C382): the C11 header of a `--lib` build's
 // exported API, generated from the checked program, never hand-kept. One prototype per `export C
@@ -31,3 +33,5 @@ struct CHeader {
 CHeader c_header(const Program& program, const CHeaderOptions& options);
 
 } // namespace crux
+
+#endif  // AGNI_SRC_FFI_C_HEADER_H_

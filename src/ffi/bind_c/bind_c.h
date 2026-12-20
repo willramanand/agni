@@ -1,5 +1,7 @@
 // `agni bind-c` (R6a.9, D984 / D985): C header -> Agni binding module through libclang.
-#pragma once
+#ifndef AGNI_SRC_FFI_BIND_C_BIND_C_H_
+#define AGNI_SRC_FFI_BIND_C_BIND_C_H_
+
 
 #include "ffi/bind_c/c_import_cache.h"
 
@@ -41,3 +43,5 @@ inline std::string_view brand_title() {
 inline constexpr std::string_view banner_from = " from ";
 inline constexpr std::string_view banner_end = ". Do not edit.";
 } // namespace crux::bind_c
+
+#endif  // AGNI_SRC_FFI_BIND_C_BIND_C_H_

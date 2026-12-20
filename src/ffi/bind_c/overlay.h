@@ -3,7 +3,9 @@
 // function parameter, plus the COM binding config (H9.3b / H9.3c: Share / Transfer per interface
 // with an SDK citation, `status` methods). Untrusted input: size, counts and strings are bounded,
 // names must be ASCII C identifiers, unknown keys and contract kinds are refused.
-#pragma once
+#ifndef AGNI_SRC_FFI_BIND_C_OVERLAY_H_
+#define AGNI_SRC_FFI_BIND_C_OVERLAY_H_
+
 
 #include <cstddef>
 #include <filesystem>
@@ -64,3 +66,5 @@ bool contract_kind(std::string_view kind);
 std::optional<Overlay> read_overlay(const std::filesystem::path& path, std::string& error);
 std::optional<Overlay> parse_overlay(std::string_view text, std::string& error);
 } // namespace crux::bind_c
+
+#endif  // AGNI_SRC_FFI_BIND_C_OVERLAY_H_

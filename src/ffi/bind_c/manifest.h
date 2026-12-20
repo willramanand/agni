@@ -3,7 +3,9 @@
 // ownership unknown), every skipped declaration with its reason, and the cache key inputs. Read
 // back as untrusted input (checked in, copied, tampered): size, counts and strings are bounded,
 // paths are relative and confined, an unknown schema_version is refused.
-#pragma once
+#ifndef AGNI_SRC_FFI_BIND_C_MANIFEST_H_
+#define AGNI_SRC_FFI_BIND_C_MANIFEST_H_
+
 
 #include <cstddef>
 #include <filesystem>
@@ -72,3 +74,5 @@ std::string text_digest(std::string_view bytes);
 // leading `/`, no backslash, no drive colon.
 bool safe_relative_path(std::string_view path);
 } // namespace crux::bind_c
+
+#endif  // AGNI_SRC_FFI_BIND_C_MANIFEST_H_

@@ -1,4 +1,6 @@
-#pragma once
+#ifndef AGNI_SRC_FFI_C_INTEROP_CONFIG_H_
+#define AGNI_SRC_FFI_C_INTEROP_CONFIG_H_
+
 
 #include <filesystem>
 #include <optional>
@@ -59,3 +61,5 @@ std::optional<ResolvedPkgConfig> parse_pkg_config_flags(std::string_view stdout_
                                                         std::string& error);
 
 } // namespace crux::bind_c
+
+#endif  // AGNI_SRC_FFI_C_INTEROP_CONFIG_H_

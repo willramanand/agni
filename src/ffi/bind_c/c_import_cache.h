@@ -1,4 +1,6 @@
-#pragma once
+#ifndef AGNI_SRC_FFI_BIND_C_C_IMPORT_CACHE_H_
+#define AGNI_SRC_FFI_BIND_C_C_IMPORT_CACHE_H_
+
 
 #include "ffi/bind_c/manifest.h"
 
@@ -49,3 +51,5 @@ probe_c_import_cache(const CImportCachePaths& paths, const CImportRequestKeyInpu
                      const std::vector<std::filesystem::path>& roots);
 
 } // namespace crux::bind_c
+
+#endif  // AGNI_SRC_FFI_BIND_C_C_IMPORT_CACHE_H_
