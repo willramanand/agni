@@ -420,3 +420,5 @@ src/project_main.cpp,src/cli/compiler_transport.cc,cli,src/cli/compiler_transpor
 src/project_main.cpp,src/cli/compiler_transport.h,cli,src/cli/compiler_transport.h,5,all,,extract compiler transport
 src/main.cpp,src/driver/information.cc,driver,src/driver/information.cc,5,all,,render help version and capabilities
 src/main.cpp,src/driver/information.h,driver,src/driver/information.h,5,all,,render help version and capabilities
+src/checker.cpp,src/sema/passes/c_symbols.h,sema,src/sema/passes/c_symbols.h,6,all,,collect and compare C symbols
+src/checker.cpp,src/sema/passes/c_symbols.cc,sema,src/sema/passes/c_symbols.cc,6,all,crux_frontend,collect and compare C symbols

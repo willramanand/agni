@@ -65,6 +65,7 @@
 #include "sema/instance_types.h"
 #include "sema/linear.h"
 #include "sema/name_lookup.h"
+#include "sema/passes/c_symbols.h"
 #include "sema/receiver_view.h"
 #include "sema/reflection.h"
 #include "sema/substitution.h"
@@ -33421,181 +33422,7 @@ class Phases {
 
     // Declarations poisoned so far, and how many propagate() has seen.
     size_t poisonings = 0, propagated = 0;
-    // R6a.1 (spec 14): every C function's symbol over the whole program (final linker names).
-    // RF1.g (Rhift F-006, D-C371): an `extern C fn` import remembers its unit + function index
-    // (functions may grow with instances, so no pointer) so a second import of the same symbol
-    // can be compared once every signature resolves (check_c_twins).
-    struct CSymbol {
-        std::string module;
-        Unit* unit = nullptr;
-        size_t function = 0;
-    };
-    std::unordered_map<std::string, CSymbol> c_symbols;
-    struct CTwin {
-        Unit* unit;
-        size_t function;
-        CSymbol first;
-    };
-    std::vector<CTwin> c_twins;
-    // A C function's name is its linker symbol: ASCII C identifier only (no module punctuation,
-    // no `$`, no non-ASCII, which a linker or header would mangle or misread), not a method, not
-    // generic, one definition / declaration per symbol, never the runtime's names (E0611).
-    // R6a.8: `@link::name("sym")` makes `sym` the symbol (same rules); the Agni name is then
-    // any plain identifier, still no method.
-    void local_abi_fn(Unit& unit, const Function& f) {
-        for (const auto& a : f.annotations) {
-            if (a.space == "link") {
-                unit.source->fail("E0603",
-                                  "a body-form `extern " + std::string(abi_name(f.abi)) +
-                                      " fn` is local to Agni and has no C symbol; use `export " +
-                                      abi_name(f.abi) + " fn` to name one",
-                                  a.span);
-            }
-        }
-        // H9.3d (D-C73, D-C366 lifted): a generic body form is one internal mangled fn per
-        // instance (`f<T>` names one as a value, D-C369); its signature crosses as C per
-        // instance, so a bare type parameter in it is refused at the declaration (E0609).
-    }
-    void c_symbol(Unit& unit, const Function& f) {
-        const bool plain =
-            f.destructor_target.empty() && f.name.find_first_of(".$") == std::string::npos;
-        const Unit* import_unit = f.c_abi == Function::CAbi::Extern ? &unit : nullptr;
-        c_symbol_name(unit, f.link_name, f.span, plain, "function", import_unit,
-                      static_cast<size_t>(&f - unit.module.functions.data()), &f.annotations);
-        if (f.c_abi != Function::CAbi::Export && !f.generics.empty()) {
-            unit.source->fail("E0609", "a C function cannot be generic", f.span);
-        }
-    }
-    static bool has_link_vendor(const std::vector<BuiltinAnnotation>& annotations) {
-        return std::ranges::any_of(annotations, [](const BuiltinAnnotation& a) {
-            return a.space == "link" && a.name == "vendor";
-        });
-    }
-    static std::string normalize_vendor_prefix(const std::string& library) {
-        std::string prefix = "crux_";
-        for (const char c : library) {
-            if (c == '-' || c == '.') {
-                prefix += '_';
-            } else {
-                prefix += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-            }
-        }
-        prefix += '_';
-        return prefix;
-    }
-    // R6a.8: the `@link::name("sym")` text among `annotations`, else `name`.
-    static std::string link_symbol(const std::vector<BuiltinAnnotation>& annotations,
-                                   const std::string& name) {
-        for (const auto& a : annotations) {
-            if (a.space == "link" && a.name == "name" && a.text) {
-                return *a.text;
-            }
-        }
-        return name;
-    }
-    // R6a.7 slice 4: a function's or an `extern C let / var`'s C symbol (`what` names it).
-    void c_symbol_name(Unit& unit, const std::string& name, Span span, bool plain,
-                       const std::string& what, const Unit* import_unit = nullptr,
-                       size_t function = 0,
-                       const std::vector<BuiltinAnnotation>* annotations = nullptr) {
-        const bool identifier = !name.empty() &&
-                                !std::isdigit(static_cast<unsigned char>(name[0])) &&
-                                std::ranges::all_of(name, [](char c) {
-                                    const auto u = static_cast<unsigned char>(c);
-                                    return u < 0x80 && (std::isalnum(u) || c == '_');
-                                });
-        if (!identifier || !plain) {
-            unit.source->fail("E0603",
-                              "a C " + what + " needs a plain ASCII C identifier as its name; '" +
-                                  name + "' is not one (no methods, `$`, `.` or non-ASCII)",
-                              span);
-        }
-        // R6a.3: std's own backends read runtime state through `crux_rt_*` (runtime/args.c).
-        // LC7 / L5.7: extern vendor bindings marked with `@link::vendor` import prefixed vendored C
-        // symbols (`crux_<lib>_...`) via `@link::library("<lib>")` + `@link::name` without
-        // hardcoding `std.sys.vendor.*`, and never reserve-bypass `crux_rt_*`, `crux_fn_*`,
-        // `crux_panic`, or `crux_allocate`.
-        const bool marked_vendor = annotations && has_link_vendor(*annotations);
-        bool has_library = false;
-        bool vendor_prefix_match = false;
-        if (marked_vendor) {
-            for (const auto& a : *annotations) {
-                if (a.space == "link" && a.name == "library" && a.text && !a.text->empty()) {
-                    has_library = true;
-                    const std::string prefix = normalize_vendor_prefix(*a.text);
-                    if (name.starts_with(prefix) && name.size() > prefix.size()) {
-                        vendor_prefix_match = true;
-                        break;
-                    }
-                }
-            }
-        }
-        const bool runtime_hook = unit.shipped_std && name.starts_with("crux_rt_");
-        const bool vendor_hook = marked_vendor && import_unit != nullptr && has_library &&
-                                 vendor_prefix_match && name.starts_with("crux_") &&
-                                 !name.starts_with("crux_fn_") && !name.starts_with("crux_rt_");
-        if (name == "main" || (name.starts_with("crux_") && !runtime_hook && !vendor_hook)) {
-            unit.source->fail("E0611",
-                              "C symbol '" + name +
-                                  "' conflicts with the Agni runtime (`main`, `crux_*` reserved)",
-                              span);
-        }
-        Unit* const twin_unit = (import_unit && what == "function") ? &unit : nullptr;
-        const auto [found, fresh] =
-            c_symbols.emplace(name, CSymbol{unit.module.name, twin_unit, function});
-        if (!fresh) {
-            // RF1.g (F-006): two `extern C fn` imports of one symbol in different modules are
-            // one C function when their resolved signatures match (check_c_twins); a
-            // definition or a second import in the same module stays a duplicate.
-            if (twin_unit && found->second.unit && found->second.unit != &unit) {
-                c_twins.push_back({&unit, function, found->second});
-                return;
-            }
-            unit.source->fail("E0611",
-                              "duplicate C symbol '" + name + "' (also declared in module " +
-                                  found->second.module + ")",
-                              span);
-        }
-    }
-    // RF1.g (F-006): every signature is resolved now; a twin import must match the first one
-    // exactly (convention, variadic, result, parameter types), else the calls would disagree
-    // on the ABI of one symbol (E0611).
-    void check_c_twins() {
-        for (const auto& twin : c_twins) {
-            const Function& f = twin.unit->module.functions[twin.function];
-            const Function& g = twin.first.unit->module.functions[twin.first.function];
-            // D-C371: raw / nullable / C fn pointers are one C pointer each (`free(p: u8*)` in
-            // std::sys::posix and `free(p: void*?)` are the same import); all else exact.
-            const auto word = [](const Type& t) {
-                return t.pointer() || t.c_fn_pointer() || c_nullable(t);
-            };
-            const auto same_type = [&](const Type& a, const Type& b) {
-                return a == b || (word(a) && word(b));
-            };
-            bool same = f.abi == g.abi && f.c_variadic == g.c_variadic &&
-                        f.never_result == g.never_result && same_type(f.result, g.result) &&
-                        f.parameters.size() == g.parameters.size();
-            for (size_t i = 0; same && i < f.parameters.size(); ++i) {
-                same = same_type(f.parameters[i].type, g.parameters[i].type);
-            }
-            if (!same && !f.poisoned && !g.poisoned) {
-                recover(*twin.unit->source, [&] {
-                    twin.unit->source->fail(
-                        "E0611",
-                        "C symbol '" + f.link_name +
-                            "' is declared with a different signature in "
-                            "module " +
-                            twin.first.module +
-                            " (identical `extern C fn` declarations share one symbol)",
-                        f.span);
-                });
-            }
-        }
-    }
-    // R6a.7 slice 4 (spec 14 Foreign storage): an `extern C let / var` names a C object of a
-    // C-compatible type: a C scalar (not native `bool`), raw / C fn / nullable pointer, c enum,
-    // a sized `c struct` / `c union`, `i128` / `u128`, or a fixed array of those (E0609). Its
-    // name is the C symbol (E0603 / E0611 as for functions).
+    CSymbolTable c_symbols;
     // H4.3 (spec 12 rule 8): a static's type; Share and the initializer are checked with the
     // module's bodies (Checker::static_value), once traits settle.
     void static_signature(Unit& unit, GlobalDeclaration& g, size_t index) {
@@ -33616,11 +33443,14 @@ class Phases {
                 "Store an owned value and borrow it locally when needed.", g.name);
         }
     }
+    // R6a.7 slice 4 (spec 14 Foreign storage): an `extern C let / var` names a C object of a
+    // C-compatible type: a C scalar (not native `bool`), raw / C fn / nullable pointer, c enum,
+    // a sized `c struct` / `c union`, `i128` / `u128`, or a fixed array of those (E0609). Its
+    // name is the C symbol (E0603 / E0611 as for functions).
     void c_storage(Unit& unit, GlobalDeclaration& g) {
         const DeprecatedSuppressGuard dep_guard(find_deprecation(g.annotations).has_value());
-        g.link_name = link_symbol(g.annotations, g.name);
-        c_symbol_name(unit, g.link_name, g.span, true, "global", g.c_extern ? &unit : nullptr, 0,
-                      &g.annotations);
+        g.link_name = CSymbolTable::LinkName(g.annotations, g.name);
+        c_symbols.RegisterGlobal(unit, g);
         const Type& spelled = *g.annotation;
         g.type = resolve_type(program, unit, spelled, g.span);
         if (!c_storage_fits(unit, g.type, spelled)) {
@@ -34530,17 +34360,14 @@ class Phases {
                     const auto& f = unit->module.functions[fi];
                     if (f.c_abi == Function::CAbi::Extern || f.c_abi == Function::CAbi::Export) {
                         recover(source, [&] {
-                            c_symbol_name(*unit, f.link_name, f.span, true, "function",
-                                          f.c_abi == Function::CAbi::Extern ? unit.get() : nullptr,
-                                          fi, &f.annotations);
+                            c_symbols.RegisterHydratedFunction(*unit, fi);
                         });
                     }
                 }
                 for (const auto& g : unit->module.globals) {
                     if (g.c_extern && !g.link_name.empty()) {
                         recover(source, [&] {
-                            c_symbol_name(*unit, g.link_name, g.span, true, "global",
-                                          g.c_extern ? unit.get() : nullptr, 0, &g.annotations);
+                            c_symbols.RegisterGlobal(*unit, g);
                         });
                     }
                 }
@@ -34837,26 +34664,14 @@ class Phases {
                 if (f.c_abi == Function::CAbi::Local) {
                     // H6.1: the body form is an Agni fn (mangled below); only its convention is
                     // foreign, so it takes no C symbol and no generics yet (H9.3d thunks).
-                    each(*unit->source, f, [&] { local_abi_fn(*unit, f); });
+                    each(*unit->source, f, [&] { CSymbolTable::CheckLocalAbi(*unit, f); });
                 } else if (f.c_abi == Function::CAbi::Export && !f.generics.empty()) {
-                    // L7.9 Part 2: generic `export C fn` uses mangled per-instance C-ABI
-                    // trampolines rather than an unmangled header symbol; forbid `@link::name`.
-                    each(*unit->source, f, [&] {
-                        for (const auto& a : f.annotations) {
-                            if (a.space == "link") {
-                                unit->source->fail(
-                                    "E0603",
-                                    "a generic `export C fn` cannot use `@link::" + a.name +
-                                        "`; each specialization gets a mangled symbol",
-                                    a.span);
-                            }
-                        }
-                    });
+                    each(*unit->source, f, [&] { CSymbolTable::CheckGenericExport(*unit, f); });
                 } else if (f.c_abi != Function::CAbi::None) {
                     // R6a.1 (spec 14): the declared name is the linker name, unprefixed;
                     // R6a.8: `@link::name("sym")` names it instead.
-                    f.link_name = link_symbol(f.annotations, f.name);
-                    each(*unit->source, f, [&] { c_symbol(*unit, f); });
+                    f.link_name = CSymbolTable::LinkName(f.annotations, f.name);
+                    each(*unit->source, f, [&] { c_symbols.RegisterFunction(*unit, f); });
                     continue;
                 }
                 f.link_name = "crux_fn_" + unit->module.name + '$' +
@@ -36169,7 +35984,7 @@ class Phases {
             check_unclaimed_consts(*unit);
         }
         check_associated_bounds();
-        check_c_twins();
+        c_symbols.CheckSignatures();
         {
             const Function* seen_panic_hook = nullptr;
             for (size_t index : units_in_index_order()) {
