@@ -254,6 +254,12 @@ target_compile_options(agni-intrinsic-tests PRIVATE -Wall -Wextra -Wconversion -
 add_test(NAME intrinsic-methods COMMAND agni-intrinsic-tests)
 set_tests_properties(intrinsic-methods PROPERTIES LABELS fast)
 
+add_executable(agni-declaration-recovery-tests tests/sema/declaration_recovery_test.cc)
+target_link_libraries(agni-declaration-recovery-tests PRIVATE crux_frontend)
+target_compile_options(agni-declaration-recovery-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME declaration-recovery COMMAND agni-declaration-recovery-tests)
+set_tests_properties(declaration-recovery PROPERTIES LABELS fast)
+
 # BLAKE3 vectors, streaming, cache secret, deep interface hash (fast-builds P1c 14a).
 add_executable(crux-hash-tests tests/hash.cpp)
 target_link_libraries(crux-hash-tests PRIVATE crux_frontend crux_codegen crux_noop)
