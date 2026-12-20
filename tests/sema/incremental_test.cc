@@ -1,3 +1,4 @@
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
@@ -9,6 +10,7 @@
 #include <vector>
 
 #include "analysis/recheck.h"
+#include "base/cancellation.h"
 #include "borrow/check.h"
 #include "diagnostics/diagnostic.h"
 #include "diagnostics/item_paths.h"
@@ -21,6 +23,7 @@
 #include "sema/body/run_stats.h"
 #include "sema/check_program.h"
 #include "source/source_file.h"
+#include "source/source_limits.h"
 #include "source/span.h"
 #include "syntax/lexer.h"
 #include "syntax/parser.h"
@@ -172,6 +175,60 @@ void TestRollback() {
           "invalid body did not roll back and report its error");
 }
 
+void TestBorrowRollback() {
+  auto program = Checked(kPlain);
+  auto& dependency = *program.units[1];
+  const auto* original = dependency.source;
+  const auto* body = dependency.module.functions.front().body.get();
+  auto& errors = program.units.front()->source->diagnostics;
+  constexpr std::string_view k_Invalid =
+      "module util; pub fn value():i32{var n:i32=1;let r=&n;n=2;return *r;}";
+  const auto k_Error = Recheck(program, k_Invalid);
+  Require(k_Error.syntax_or_check_error && k_Error.failed_in_borrow &&
+              !k_Error.fallback_full && !k_Error.applied &&
+              errors.size() == 1 && errors.front().code == "E0202" &&
+              dependency.source == original &&
+              dependency.module.functions.front().body.get() == body &&
+              program.phases_complete && program.borrows_checked,
+          "borrow failure did not restore the checked dependency");
+  errors.clear();
+  const auto k_Limit = error_limit();
+  set_error_limit(1);
+  const auto k_Fallback = Recheck(program, k_Invalid);
+  set_error_limit(k_Limit);
+  Require(k_Fallback.fallback_full && !k_Fallback.syntax_or_check_error &&
+              !k_Fallback.applied && errors.empty() &&
+              dependency.source == original &&
+              dependency.module.functions.front().body.get() == body,
+          "borrow limit leaked candidate state into the full retry");
+  Require(Recheck(program, "module util; pub fn value():i32{return 3;}").applied &&
+              errors.empty() && dependency.source != original,
+          "a corrected edit could not reuse the rolled-back program");
+}
+
+void TestBorrowCancellation() {
+  auto program = Checked(kPlain);
+  std::atomic<bool> cancel = false;
+  bool endedChecking = false;
+  bool cancelled = false;
+  const CancellationScope k_Scope(&cancel);
+  const PollObserver k_Observer([&] {
+    if (program.borrow_run) {
+      endedChecking = program.checking_phase == Program::phase_other &&
+                      !program.checking_unit && !program.root_rechecking;
+      cancel.store(true);
+    }
+  });
+  try {
+    (void)Recheck(program, "module util; pub fn value():i32{return 3;}");
+  } catch (const AnalysisCancelled&) {
+    cancelled = true;
+  }
+  Require(cancelled && endedChecking && program.borrow_run == 0 &&
+              program.units.front()->source->diagnostics.empty(),
+          "borrow cancellation crossed a live semantic scope or became a diagnostic");
+}
+
 void TestItemPaths() {
   auto program = Checked(kPlain);
   Source report;
@@ -199,6 +256,8 @@ int main() {
     crux::TestBodyStats();
     crux::TestBatch();
     crux::TestRollback();
+    crux::TestBorrowRollback();
+    crux::TestBorrowCancellation();
     crux::TestFallback(crux::kPlain,
                        "module util; pub fn value():u32{return 2;}");
     crux::TestFallback(crux::kPlain,
