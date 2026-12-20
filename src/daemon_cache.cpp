@@ -1,7 +1,7 @@
 #include "daemon_cache.hpp"
 
 #include "cache/snapshot/syntax_codec.h"
-#include "codegen/pool.hpp"
+#include "base/concurrency/worker_pool.h"
 #include "daemon.hpp"
 #include "platform/environment.h"
 #include "platform/files.h"

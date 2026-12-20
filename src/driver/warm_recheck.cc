@@ -15,7 +15,7 @@
 #include "borrow/check.h"
 #include "build_cache.hpp"
 #include "codegen/cgu.hpp"
-#include "codegen/pool.hpp"
+#include "base/concurrency/worker_pool.h"
 #include "daemon.hpp"
 #include "daemon_cache.hpp"
 #include "diagnostics/diagnostic.h"

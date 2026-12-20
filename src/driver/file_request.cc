@@ -8,7 +8,7 @@
 #include <string_view>
 #include <utility>
 
-#include "codegen/pool.hpp"
+#include "base/concurrency/worker_pool.h"
 #include "diagnostic_render.hpp"
 #include "diagnostics/diagnostic.h"
 #include "driver/file_export.h"

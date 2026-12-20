@@ -12,7 +12,7 @@
 
 #include "build_cache.hpp"
 #include "codegen/cgu.hpp"
-#include "codegen/pool.hpp"
+#include "base/concurrency/worker_pool.h"
 #include "config.hpp"
 #include "daemon_cache.hpp"
 #include "driver/cache_state.h"

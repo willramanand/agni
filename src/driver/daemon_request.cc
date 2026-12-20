@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-#include "codegen/pool.hpp"
+#include "base/concurrency/worker_pool.h"
 #include "daemon.hpp"
 #include "daemon_cache.hpp"
 #include "diagnostic_render.hpp"

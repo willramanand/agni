@@ -4,8 +4,8 @@
 #include <string_view>
 #include <thread>
 
-#include "codegen/pool.hpp"
-#include "crash.hpp"
+#include "base/concurrency/worker_pool.h"
+#include "platform/crash.h"
 #include "platform/fault_line.h"
 #include "stack.hpp"
 

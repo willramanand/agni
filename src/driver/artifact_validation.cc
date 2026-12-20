@@ -18,7 +18,7 @@
 #include "c_header.hpp"
 #include "cache/products.h"
 #include "codegen/cgu.hpp"
-#include "codegen/pool.hpp"
+#include "base/concurrency/worker_pool.h"
 #include "daemon_cache.hpp"
 #include "driver/build_identity.h"
 #include "driver/cache_state.h"

@@ -1,6 +1,6 @@
 #include "base/cancellation.h"
 #include "base/string_hash.h"
-#include "codegen/pool.hpp"
+#include "base/concurrency/worker_pool.h"
 #include "config.hpp"
 #include "daemon_cache.hpp"
 #include "diagnostic_rules.hpp"

@@ -11,7 +11,7 @@
 #include "body_result.hpp"
 #include "borrow/check.h"
 #include "capability_graph.hpp"
-#include "codegen/pool.hpp"
+#include "base/concurrency/worker_pool.h"
 #include "const_eval.hpp"
 #include "diagnostic_render.hpp"
 #include "diagnostic_rules.hpp"

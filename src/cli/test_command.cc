@@ -23,7 +23,7 @@
 #include "cli/test_bundle.h"
 #include "cli/test_inputs.h"
 #include "cli/unit_test_runner.h"
-#include "codegen/pool.hpp"
+#include "base/concurrency/worker_pool.h"
 #include "daemon.hpp"
 #include "diagnostic_render.hpp"
 #include "platform/files.h"

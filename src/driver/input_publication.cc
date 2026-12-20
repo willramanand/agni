@@ -13,7 +13,7 @@
 #include "base/digest.h"
 #include "build_cache.hpp"
 #include "cache/products.h"
-#include "codegen/pool.hpp"
+#include "base/concurrency/worker_pool.h"
 #include "daemon_cache.hpp"
 #include "driver/build_identity.h"
 #include "driver/cache_state.h"

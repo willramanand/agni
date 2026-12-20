@@ -25,7 +25,7 @@
 #include "link/dev_partition.h"
 #include "link/link_plan.h"
 #include "link/std_bundle.h"
-#include "codegen/pool.hpp"
+#include "base/concurrency/worker_pool.h"
 #include "codegen/reachability.hpp"
 #include "compiler_identity.hpp"
 #include "config.hpp"

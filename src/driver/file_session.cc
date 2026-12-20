@@ -21,7 +21,7 @@
 #include "build_cache.hpp"
 #include "c_header.hpp"
 #include "codegen/cgu.hpp"
-#include "codegen/pool.hpp"
+#include "base/concurrency/worker_pool.h"
 #include "codegen/reachability.hpp"
 #include "daemon.hpp"
 #include "driver/artifact_publication.h"

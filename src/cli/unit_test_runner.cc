@@ -20,7 +20,7 @@
 #include "cli/project_options.h"
 #include "cli/project_report.h"
 #include "cli/relay.h"
-#include "codegen/pool.hpp"
+#include "base/concurrency/worker_pool.h"
 #include "diagnostic_render.hpp"
 #include "platform/subprocess.h"
 #include "progress.hpp"

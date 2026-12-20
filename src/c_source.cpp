@@ -1,6 +1,6 @@
 #include "c_source.hpp"
 
-#include "codegen/pool.hpp"
+#include "base/concurrency/worker_pool.h"
 #include "config.hpp"
 #include "git_source.hpp"
 #include "native_tools.hpp"

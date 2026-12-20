@@ -8,7 +8,7 @@
 #include <string_view>
 #include <vector>
 
-#include "codegen/pool.hpp"
+#include "base/concurrency/worker_pool.h"
 #include "native_tools.hpp"
 
 namespace crux {

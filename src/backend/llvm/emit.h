@@ -67,7 +67,7 @@ void WarmLlvmParallelEmit(const EmitOptions& options, LlvmPoolPolicy pool = {});
 void EvictTargetMachinePool();
 struct LlvmApi;
 // RAII (D24): routes LLVM fatal errors (report_fatal_error) to
-// crash_fatal_error (crash.hpp) for its lifetime, then restores LLVM's default
+// crash_fatal_error (platform/crash.h) for its lifetime, then restores LLVM's default
 // handler.
 class LlvmFatalScope {
  public:

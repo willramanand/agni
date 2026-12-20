@@ -12,7 +12,7 @@
 #include "base/string_hash.h"
 #include "borrow/check.h"
 #include "build_cache.hpp"
-#include "codegen/pool.hpp"
+#include "base/concurrency/worker_pool.h"
 #include "const_eval.hpp"
 #include "diagnostic_render.hpp"
 #include "diagnostic_rules.hpp"

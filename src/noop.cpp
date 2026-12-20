@@ -1,6 +1,6 @@
 #include "noop.hpp"
 
-#include "codegen/pool.hpp"
+#include "base/concurrency/worker_pool.h"
 #include "config.hpp"
 #include "native_tools.hpp"
 #include "platform/environment.h"

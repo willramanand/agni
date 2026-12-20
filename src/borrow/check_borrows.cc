@@ -26,7 +26,7 @@
 #include "borrow/replay.h"
 #include "borrow/results.h"
 #include "borrow/work.h"
-#include "codegen/pool.hpp"
+#include "base/concurrency/worker_pool.h"
 #include "diagnostics/diagnostic.h"
 #include "diagnostics/item_paths.h"
 #include "diagnostics/recovery.h"

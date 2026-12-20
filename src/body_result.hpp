@@ -11,7 +11,7 @@
 // instance deduplication, symbols, and effect logs remain byte-identical across `--jobs 1` and
 // `--jobs N`.
 
-#include "codegen/pool.hpp"
+#include "base/concurrency/worker_pool.h"
 #include "diagnostics/diagnostic.h"
 #include "diagnostics/stop.h"
 #include "model/body_checks.h"

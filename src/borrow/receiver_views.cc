@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-#include "codegen/pool.hpp"
+#include "base/concurrency/worker_pool.h"
 #include "diagnostics/recovery.h"
 #include "language/lang_items.h"
 #include "model/ast.h"

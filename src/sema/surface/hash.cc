@@ -15,7 +15,7 @@
 #include <vector>
 
 #include "base/digest.h"
-#include "codegen/pool.hpp"
+#include "base/concurrency/worker_pool.h"
 #include "model/function.h"
 #include "model/interface.h"
 #include "model/module.h"

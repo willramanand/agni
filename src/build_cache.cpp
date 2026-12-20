@@ -5,7 +5,7 @@
 #include "model/body_effects.h"
 #include "model/type_encoding.h"
 #include "codegen/cgu.hpp"
-#include "codegen/pool.hpp"
+#include "base/concurrency/worker_pool.h"
 #include "codegen/reachability.hpp"
 #include "daemon_cache.hpp"
 #include "model/annotation.h"

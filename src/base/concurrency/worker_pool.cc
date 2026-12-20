@@ -1,6 +1,6 @@
-#include "codegen/pool.hpp"
+#include "base/concurrency/worker_pool.h"
 
-#include "crash.hpp"
+#include "platform/crash.h"
 #include "platform/environment.h"
 #include "stack.hpp"
 #include "support/parse_count.h"

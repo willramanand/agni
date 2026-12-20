@@ -16,7 +16,7 @@
 #include "build_cache.hpp"
 #include "codegen/cgu.hpp"
 #include "codegen/instances.hpp"
-#include "codegen/pool.hpp"
+#include "base/concurrency/worker_pool.h"
 #include "codegen/reachability.hpp"
 #include "daemon_cache.hpp"
 #include "driver/file_plan.h"

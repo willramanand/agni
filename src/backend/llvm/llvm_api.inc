@@ -126,7 +126,7 @@ AGNI_LLVM_FN(LLVMConstFPFromBits)
 AGNI_LLVM_FN(LLVMCountBasicBlocks)
 // Driver (11a): the ir-text fault parses the faulted text (buffer kept by the caller).
 AGNI_LLVM_FN(LLVMParseIRInContext2)
-// 11b (D24): LLVM fatal errors end in an E9001 report (crash.hpp).
+// 11b (D24): LLVM fatal errors end in an E9001 report (platform/crash.h).
 AGNI_LLVM_FN(LLVMInstallFatalErrorHandler)
 AGNI_LLVM_FN(LLVMResetFatalErrorHandler)
 // P1c 12a (D34): cross-CGU linkage: hidden visibility, drop helpers in a comdat of their own name.

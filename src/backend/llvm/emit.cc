@@ -18,7 +18,7 @@
 #include "backend/llvm/ownership.h"
 #include "backend/llvm/target_pool.h"
 #include "backend/llvm/targets.h"
-#include "crash.hpp"
+#include "platform/crash.h"
 #include "platform/environment.h"
 #include "support/tool_name.h"
 #include "target.hpp"
