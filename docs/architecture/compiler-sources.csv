@@ -1141,3 +1141,5 @@ src/checker.cpp,src/sema/passes/LayoutDirectives.hpp,sema,src/sema/passes/Layout
 src/checker.cpp,src/sema/passes/LayoutDirectives.cpp,sema,src/sema/passes/LayoutDirectives.cpp,6,all,crux_frontend,resolve named layout arguments across units and validate resolved bit field widths
 src/checker.cpp,src/sema/passes/NominalSignatures.hpp,sema,src/sema/passes/NominalSignatures.hpp,6,all,,resolve structure fields and enumeration variants under their template parameter scopes
 src/checker.cpp,src/sema/passes/NominalSignatures.cpp,sema,src/sema/passes/NominalSignatures.cpp,6,all,crux_frontend,resolve structure fields and enumeration variants under their template parameter scopes
+src/checker.cpp,src/sema/passes/InterfaceSignatures.hpp,sema,src/sema/passes/InterfaceSignatures.hpp,6,all,,resolve interface requirements and transfer default bodies into their method templates
+src/checker.cpp,src/sema/passes/InterfaceSignatures.cpp,sema,src/sema/passes/InterfaceSignatures.cpp,6,all,crux_frontend,resolve interface requirements and transfer default bodies into their method templates
