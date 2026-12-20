@@ -512,7 +512,7 @@ add_test(NAME summary-body-skips COMMAND agni-summary-tests)
 set_tests_properties(summary-body-skips PROPERTIES LABELS fast)
 
 add_executable(agni-operand-text-tests tests/ir/operand_text_test.cc)
-target_link_libraries(agni-operand-text-tests PRIVATE crux_frontend)
+target_link_libraries(agni-operand-text-tests PRIVATE agni_ir)
 target_compile_options(agni-operand-text-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 add_test(NAME ir-operand-text COMMAND agni-operand-text-tests)
 set_tests_properties(ir-operand-text PROPERTIES LABELS fast)

@@ -98,6 +98,11 @@ add_library(agni_snapshot_format STATIC src/cache/snapshot/program_tables.cc)
 target_include_directories(agni_snapshot_format PUBLIC src)
 target_compile_options(agni_snapshot_format PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 
+# The shared spelling and builder layer has no driver or backend dependency.
+add_library(agni_ir STATIC src/ir/operand_text.cc)
+target_include_directories(agni_ir PUBLIC src)
+target_compile_options(agni_ir PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+
 # Lowering and cache keys share the same visibility and copy decisions.
 add_library(agni_partition_policy STATIC src/partition/cross_unit.cc)
 target_include_directories(agni_partition_policy PUBLIC src)
@@ -109,7 +114,7 @@ add_library(agni_protocol STATIC src/protocol/json.cc src/protocol/json_string.c
 target_include_directories(agni_protocol PUBLIC src)
 target_compile_options(agni_protocol PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 
-add_library(crux_frontend STATIC src/source/source_file.cc src/syntax/literals.cc src/support/fingerprint.cc src/source/shipped_std.cc src/diagnostics/report.cc src/diagnostics/recovery.cc src/modules/package_spelling.cc src/source/package_spelling.cc src/model/type.cc src/model/wide_constant.cc src/diagnostic_render.cpp src/progress.cpp src/cache/summary.cc src/cache/summary_report.cc src/daemon.cpp src/daemon/daemon_cache.cc src/daemon/warm_program.cc src/source_plan.cpp src/ir_failure.cpp src/syntax/parser.cc src/syntax/parser_cursor.cc src/syntax/annotation_parser.cc src/syntax/declarations.cc src/syntax/types.cc src/syntax/expressions.cc src/syntax/statements.cc src/syntax/lexer.cc src/syntax/entry.cc src/syntax/annotations.cc src/ir/record_layout.cc src/ir/type_shape.cc src/sema/gpu_layout.cc src/c_header.cpp src/modules.cpp src/checker.cpp src/const_eval.cpp src/lint.cpp src/lint_policy.cpp src/borrow/check_borrows.cc src/borrow/pinning.cc src/async_transform.cpp src/lowering/builder.cpp src/lowering/text_sink.cpp src/lowering/ir.cpp src/lowering/types.cpp src/lowering/abi.cpp src/lowering/c_abi.cpp src/lowering/expressions.cpp src/lowering/simd.cpp src/lowering/math_fast.cpp src/lowering/arch.cpp src/lowering/statements.cpp src/lowering/async.cpp src/lowering/module.cpp src/lowering/debug_types.cpp src/natvis.cpp src/formatter.cpp src/formatter_config.cpp src/target.cpp src/syntax/selection.cc src/arch_intrinsics.cpp src/resolution.cpp src/borrow/cfg.cc src/borrow/place_index.cc src/borrow/ssa.cc src/analysis_session.cpp src/diagnostic_index.cpp)
+add_library(crux_frontend STATIC src/source/source_file.cc src/syntax/literals.cc src/support/fingerprint.cc src/source/shipped_std.cc src/diagnostics/report.cc src/diagnostics/recovery.cc src/modules/package_spelling.cc src/source/package_spelling.cc src/model/type.cc src/model/wide_constant.cc src/diagnostic_render.cpp src/progress.cpp src/cache/summary.cc src/cache/summary_report.cc src/daemon.cpp src/daemon/daemon_cache.cc src/daemon/warm_program.cc src/source_plan.cpp src/ir_failure.cpp src/syntax/parser.cc src/syntax/parser_cursor.cc src/syntax/annotation_parser.cc src/syntax/declarations.cc src/syntax/types.cc src/syntax/expressions.cc src/syntax/statements.cc src/syntax/lexer.cc src/syntax/entry.cc src/syntax/annotations.cc src/ir/record_layout.cc src/ir/type_shape.cc src/sema/gpu_layout.cc src/c_header.cpp src/modules.cpp src/checker.cpp src/const_eval.cpp src/lint.cpp src/lint_policy.cpp src/borrow/check_borrows.cc src/borrow/pinning.cc src/async_transform.cpp src/lowering/builder.cpp src/lowering/text_sink.cpp src/lowering/function_state.cpp src/lowering/types.cpp src/lowering/abi.cpp src/lowering/c_abi.cpp src/lowering/expressions.cpp src/lowering/simd.cpp src/lowering/math_fast.cpp src/lowering/arch.cpp src/lowering/statements.cpp src/lowering/async.cpp src/lowering/module.cpp src/lowering/debug_types.cpp src/natvis.cpp src/formatter.cpp src/formatter_config.cpp src/target.cpp src/syntax/selection.cc src/arch_intrinsics.cpp src/resolution.cpp src/borrow/cfg.cc src/borrow/place_index.cc src/borrow/ssa.cc src/analysis_session.cpp src/diagnostic_index.cpp)
 target_sources(crux_frontend PRIVATE src/syntax/path_spans.cc)
 target_sources(crux_frontend PRIVATE src/capability_graph.cpp src/source/filesystem_probe.cc)
 target_sources(crux_frontend PRIVATE src/borrow/receiver_views.cc)
@@ -133,7 +138,7 @@ target_sources(crux_frontend PRIVATE src/cache/stdlib_format.cc)
 if(WIN32)
   target_link_libraries(crux_frontend PUBLIC advapi32)
 endif()
-target_link_libraries(crux_frontend PUBLIC agni_protocol agni_partition_policy agni_diagnostic_options agni_concurrency agni_base agni_platform Threads::Threads crux_blake3)
+target_link_libraries(crux_frontend PUBLIC agni_ir agni_protocol agni_partition_policy agni_diagnostic_options agni_concurrency agni_base agni_platform Threads::Threads crux_blake3)
 if(WIN32)
   target_sources(crux_frontend PRIVATE src/windows_sdk.cpp)
 endif()

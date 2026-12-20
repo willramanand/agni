@@ -86,11 +86,11 @@ class LoweringEscapesTests(unittest.TestCase):
         self.check("nested/extra.cc: escapes")
 
     def test_comments_and_literals_do_not_hide_or_invent_escapes(self):
-        self.write("ir.cc", 'auto url = "https://example"; Addr::assume(ptr);\n'
+        self.write("function_state.cc", 'auto url = "https://example"; Addr::assume(ptr);\n'
                    'return/* comment */Addr::assume(ptr);\n'
                    'auto marker = R"(Addr::assume(ptr);)"; // fn.line(x);\n'
                    'emit({type, "%name"});\n')
-        self.check("ir.cc: assume 2 exceeds", "ir.cc: value 1 exceeds")
+        self.check("function_state.cc: assume 2 exceeds", "function_state.cc: value 1 exceeds")
         self.assertIn("constant 0, raw 0", self.check(report=True))
 
     def test_budgets_and_exemptions_do_not_follow_basenames(self):

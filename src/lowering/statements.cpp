@@ -1,3 +1,4 @@
+#include "ir/operand_text.h"
 #include "lowering/backend.hpp"
 #include "model/ast.h"
 #include "model/type.h"
@@ -274,7 +275,7 @@ void Backend::local_slot(int symbol, const Type& type) {
     // A generic R = void local holds nothing; a byte slot keeps the alloca sized (never read).
     // R9 step 4: an empty record, the shape of a void payload field (`task::Poll<void>`).
     local.slot =
-        fn.stack_slot(slot(symbol), type.name == "void" ? types.literal({}, false) : ir(type));
+        fn.stack_slot(SlotName(symbol), type.name == "void" ? types.literal({}, false) : ir(type));
     if (type.needs_cleanup()) {
         local.live = fn.flag(live(symbol));
         moved_slots(symbol);

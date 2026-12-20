@@ -1,6 +1,5 @@
 #include "lowering/backend.hpp"
 #include "model/type.h"
-#include "model/wide_constant.h"
 #include "source/span.h"
 
 #include <algorithm>
@@ -12,28 +11,6 @@
 #include <utility>
 
 namespace crux::lowering {
-std::string number(Wide n) {
-    if (n == 0) {
-        return "0";
-    }
-    bool negative = n < 0;
-    if (negative) {
-        n = -n;
-    }
-    std::string out;
-    while (n) {
-        out += static_cast<char>('0' + n % 10);
-        n /= 10;
-    }
-    if (negative) {
-        out += '-';
-    }
-    std::reverse(out.begin(), out.end());
-    return out;
-}
-std::string slot(int id) {
-    return "%s" + std::to_string(id);
-}
 // The pooled slots are allocas of the function that closes: none may reach the next function (a
 // Sink that builds LLVM values would hand it another function's alloca).
 void Backend::close_function() {

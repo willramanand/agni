@@ -155,8 +155,6 @@ src/lowering/builder.hpp,src/lowering/builder.hpp,ir,src/ir/builder.h,3,all,,rel
 src/lowering/c_abi.cpp,src/lowering/c_abi.cpp,lowering,src/lowering/c_abi.cc,7,all,crux_frontend,relocate or retain
 src/lowering/debug_types.cpp,src/lowering/debug_types.cpp,lowering,src/lowering/debug_types.cc,7,all,crux_frontend,relocate or retain
 src/lowering/expressions.cpp,src/lowering/expressions.cpp,lowering,src/lowering/expressions.cc,7,all,crux_frontend,split by responsibility
-src/lowering/ir.cpp,src/lowering/ir.cpp,ir,src/ir/ir.cc,3,all,crux_frontend,relocate or retain
-src/lowering/ir.hpp,src/lowering/ir.hpp,ir,src/ir/ir.h,3,all,,relocate or retain
 src/lowering/layout.hpp,src/ir/type_shape.h,ir,src/ir/type_shape.h,3,all,,relocate or retain
 src/lowering/math_fast.cpp,src/lowering/math_fast.cpp,lowering,src/lowering/math_fast.cc,7,all,crux_frontend,relocate or retain
 src/lowering/module.cpp,src/lowering/module.cpp,lowering,src/lowering/module.cc,7,all,crux_frontend,relocate or retain
@@ -1019,3 +1017,6 @@ src/hash.cpp,src/cache/key_file.cc,cache,src/cache/key_file.cc,7,all,agni_cache_
 src/hash.hpp,src/cache/key_file.h,cache,src/cache/key_file.h,7,all,,cache key storage contract
 src/lowering/module.cpp,src/lowering/api/error_traces.cc,lowering,src/lowering/api/error_traces.cc,7,all,crux_frontend,share the emission trace setting with codegen workers
 src/lowering/ir.hpp,src/lowering/api/error_traces.h,lowering,src/lowering/api/error_traces.h,7,all,,scope the emission trace setting to a batch
+src/lowering/ir.cpp,src/ir/operand_text.cc,ir,src/ir/operand_text.cc,7,all,agni_ir,canonical slot and integer spellings
+src/lowering/ir.hpp,src/ir/operand_text.h,ir,src/ir/operand_text.h,7,all,,canonical slot and integer spellings
+src/lowering/ir.cpp,src/lowering/function_state.cpp,lowering,src/lowering/function_state.cc,7,all,crux_frontend,function checks and scratch slot lifetimes

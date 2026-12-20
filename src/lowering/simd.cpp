@@ -2,8 +2,8 @@
 // Simd value is an SSA `<N x T>`; lane-wise operators keep the scalar rules per lane, and
 // integer checks OR-reduce their i1 lanes into one guard. f16 / bf16 lanes compute in f32 and
 // round once per operation, like the scalars (H7.2).
+#include "ir/operand_text.h"
 #include "lowering/backend.hpp"
-#include "lowering/ir.hpp"
 #include "model/arena.h"
 #include "model/ast.h"
 #include "model/type.h"
@@ -74,7 +74,7 @@ Value Backend::simd_arithmetic(const Expr& e, const Value& x, const Value& y) {
     if (op == "/" || op == "%") {
         guard(any_lane(fn.icmp(Pred::Eq, y, lane_integer(y.type, "0"))), "P0002", e.span);
         if (is_signed) {
-            const auto low = fn.icmp(Pred::Eq, x, lane_integer(x.type, number(minimum(lane))));
+            const auto low = fn.icmp(Pred::Eq, x, lane_integer(x.type, IntegerText(minimum(lane))));
             const auto neg = fn.icmp(Pred::Eq, y, lane_integer(y.type, "-1"));
             guard(any_lane(fn.binary(BinOp::And, low, neg)), "P0001", e.span);
         }
@@ -179,10 +179,10 @@ Value Backend::checked_reduce_add(const Expr& e, const Value& v) {
     const auto sum = fn.intrinsic_call("llvm.vector.reduce.add." + intrinsic_suffix(wide.type),
                                        wide_lane, {wide});
     const auto high = fn.icmp(lane.signed_int() ? Pred::Sgt : Pred::Ugt, sum,
-                              fn.integer(wide_lane, number(maximum(lane))));
+                              fn.integer(wide_lane, IntegerText(maximum(lane))));
     Value bad = high;
     if (lane.signed_int()) {
-        const auto low = fn.icmp(Pred::Slt, sum, fn.integer(wide_lane, number(minimum(lane))));
+        const auto low = fn.icmp(Pred::Slt, sum, fn.integer(wide_lane, IntegerText(minimum(lane))));
         bad = fn.binary(BinOp::Or, high, low);
     }
     guard(bad, "P0001", e.span);
@@ -302,7 +302,7 @@ Value Backend::simd_method(const Expr& e) {
             return fn.intrinsic_call("llvm.fabs." + intrinsic_suffix(v.type), v.type, {v});
         }
         // Scalar rule per lane: |MIN| does not fit (P0001).
-        guard(any_lane(fn.icmp(Pred::Eq, v, lane_integer(v.type, number(minimum(lane))))), "P0001",
+        guard(any_lane(fn.icmp(Pred::Eq, v, lane_integer(v.type, IntegerText(minimum(lane))))), "P0001",
               e.span);
         return fn.intrinsic_call("llvm.abs." + intrinsic_suffix(v.type), v.type,
                                  {v, fn.boolean(false)});

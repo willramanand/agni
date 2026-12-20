@@ -38,7 +38,7 @@ MAXIMUM = {
     # Assume: referent() (dereference, borrowed match / if-let scrutinee), slice data,
     # crux_allocate result.
     "expressions.cpp": {"assume": 3},
-    "ir.cpp": {},
+    "function_state.cpp": {},
     # Assume: an Owner's payload in its drop helper.
     "module.cpp": {"assume": 1},
     "statements.cpp": {},

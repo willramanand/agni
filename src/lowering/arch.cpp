@@ -6,7 +6,6 @@
 // by pointer (pointee + sret) so a caller without AVX never passes YMM / ZMM registers.
 #include "arch_intrinsics.hpp"
 #include "lowering/backend.hpp"
-#include "lowering/ir.hpp"
 #include "model/ast.h"
 #include "model/function.h"
 #include "target.hpp"

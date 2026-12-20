@@ -1,4 +1,5 @@
 #include "ir/data_layout.h"
+#include "ir/operand_text.h"
 #include "lowering/api/options.h"
 #include "lowering/backend.hpp"
 #include "model/ast.h"
@@ -182,7 +183,7 @@ void Backend::begin_function(const Function& f) {
             continue;
         }
         if (c_how(i) == CPass::Kind::Indirect) {
-            parameters.push_back({{}, slot(p.symbol)});
+            parameters.push_back({{}, SlotName(p.symbol)});
             continue;
         }
         // An Indirect parameter is the caller's fresh copy: the callee uses it as its slot. Only
@@ -194,7 +195,7 @@ void Backend::begin_function(const Function& f) {
         // (`Cell.set` on the parameter), so its slot gets no `noalias` / `readonly` promise.
         const auto how = passing(p.type);
         if (how == Passing::Indirect && p.type.contains_interior_mut()) {
-            parameters.push_back({{}, slot(p.symbol)});
+            parameters.push_back({{}, SlotName(p.symbol)});
         } else if (how == Passing::Indirect) {
             const bool written = p.mutable_binding || p.type.needs_cleanup();
             Attributes kept = written ? Attributes{{Attribute::NoAlias}}
@@ -202,7 +203,7 @@ void Backend::begin_function(const Function& f) {
                                   ? Attributes{{Attribute::NoAlias, Attribute::ReadOnly}}
                                   : Attributes{{Attribute::NoAlias, Attribute::ReadOnly,
                                                 Attribute::CapturesNone}};
-            parameters.push_back({std::move(kept), slot(p.symbol)});
+            parameters.push_back({std::move(kept), SlotName(p.symbol)});
         } else if (how == Passing::Direct) {
             const auto count = types.leaves(ir(p.type)).size();
             for (size_t j = 0; j < count; ++j) {
@@ -265,7 +266,7 @@ void Backend::begin_function(const Function& f) {
         const auto how = passing(p.type);
         if (c_how(i) == CPass::Kind::Coerce) {
             // The record's bytes arrive as one integer: spilled into its own slot.
-            local.slot = fn.stack_slot(slot(p.symbol), ir(p.type));
+            local.slot = fn.stack_slot(SlotName(p.symbol), ir(p.type));
             const auto& how_c = callee.c_params[i];
             const auto lo = fn.argument("%arg" + std::to_string(i));
             if (how_c.coerce_hi) {
@@ -276,10 +277,10 @@ void Backend::begin_function(const Function& f) {
             }
         } else if (c_how(i) == CPass::Kind::Indirect || how == Passing::Indirect) {
             // The caller's copy is the slot (a C fn's scalars are never native Indirect).
-            local.slot = fn.parameter(slot(p.symbol), ir(p.type));
+            local.slot = fn.parameter(SlotName(p.symbol), ir(p.type));
         } else if (how == Passing::Direct) {
             // One scalar parameter per leaf, stored straight into the slot.
-            local.slot = fn.stack_slot(slot(p.symbol), ir(p.type));
+            local.slot = fn.stack_slot(SlotName(p.symbol), ir(p.type));
             const auto& leaves = types.leaves(ir(p.type));
             for (size_t j = 0; j < leaves.size(); ++j) {
                 // A bool leaf arrives as `i8` (signature()).
@@ -290,16 +291,16 @@ void Backend::begin_function(const Function& f) {
                 fn.store(arg, fn.at(local.slot, leaves[j].path));
             }
         } else if (!callee.c_abi && p.type.slice()) {
-            local.slot = fn.stack_slot(slot(p.symbol), ir(p.type));
+            local.slot = fn.stack_slot(SlotName(p.symbol), ir(p.type));
             fn.store(fn.argument("%arg" + std::to_string(i) + ".0"), fn.field(local.slot, 0));
             fn.store(fn.argument("%arg" + std::to_string(i) + ".1"), fn.field(local.slot, 1));
         } else if (ir(p.type) == types.i1()) {
             // A widened bool: back to `i1` in the body, before the slot store.
-            local.slot = fn.stack_slot(slot(p.symbol), types.i1());
+            local.slot = fn.stack_slot(SlotName(p.symbol), types.i1());
             fn.store(fn.cast(CastOp::Trunc, fn.argument("%arg" + std::to_string(i)), types.i1()),
                      local.slot);
         } else {
-            local.slot = fn.stack_slot(slot(p.symbol), ir(p.type));
+            local.slot = fn.stack_slot(SlotName(p.symbol), ir(p.type));
             fn.frame_store(fn.argument("%arg" + std::to_string(i)), local.slot);
         }
         if (debug()) {

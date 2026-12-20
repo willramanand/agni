@@ -79,6 +79,8 @@ def enforce(owners, edges, allowed, debt):
         if group in {"syntax", "language", "model", "lsp", "lsp/internal", "analysis",
                      "base", "platform", "source", "diagnostics", "target", "base/concurrency"}:
             blocked.update({"backend", "backend/llvm", "backend/x64", "link"})
+        if group == "ir":
+            blocked.update({"lowering", "backend", "backend/llvm", "backend/x64", "driver", "cache"})
         if group == "partition":
             blocked.update({"backend", "backend/llvm", "backend/x64", "lowering", "link", "cli",
                             "driver", "daemon", "package", "cache", "cache/snapshot", "cache/products"})

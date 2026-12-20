@@ -20,6 +20,7 @@ class LayersTest(unittest.TestCase):
                                ("backend/llvm", "backend/x64"), ("backend/llvm", "daemon"),
                                ("backend/llvm", "link"), ("backend/llvm", "driver"),
                                ("backend/llvm", "cache"),
+                               ("ir", "lowering"), ("ir", "backend/llvm"), ("ir", "driver"),
                                ("partition", "cache"), ("partition", "cache/products"),
                                ("partition", "driver"), ("partition", "lowering"),
                                ("partition", "backend/llvm"), ("partition", "backend/x64")):

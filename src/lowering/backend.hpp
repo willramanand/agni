@@ -5,7 +5,6 @@
 #include "partition/partition.h"
 #include "lowering/api/options.h"
 #include "lowering/builder.hpp"
-#include "lowering/ir.hpp"
 #include "lowering/sink.hpp"
 #include "model/ast.h"
 #include "model/declarations.h"
