@@ -85,6 +85,7 @@
 #include "sema/generics/instance_bounds.h"
 #include "sema/generics/settle_instances.h"
 #include "sema/generics/parameters.h"
+#include "sema/generics/callable_bounds.h"
 #include "sema/generics/interface_bounds.h"
 #include "sema/generics/bound_diagnostics.h"
 #include "sema/generics/marker_bounds.h"
@@ -3205,105 +3206,6 @@ TypeAlias* find_generic_alias(Program& program, Unit& unit, const std::string& n
     *owner = target;
     return found;
 }
-struct FnConformance {
-    Type signature; // as a native `fn(A): R` pointer type
-    bool mutable_body = false;
-    bool once_body = false;
-    const Function* literal = nullptr;
-};
-std::optional<FnConformance> closure_fn_conformance(Program& program, const Type& argument) {
-    if (argument.fn_pointer()) {
-        if (argument.c_fn_pointer()) {
-            return std::nullopt;
-        }
-        return FnConformance{argument};
-    }
-    if (const auto found = program.structures->find(argument.name.str());
-        argument.form == Type::Named && found != program.structures->end() &&
-        found->second->closure) {
-        const Function& closure = *found->second->closure;
-        std::vector<Type> params;
-        for (size_t i = 1; i < closure.parameters.size(); ++i) {
-            params.push_back(closure.parameters[i].type);
-        }
-        Type returned = closure.result;
-        if (closure.async_function) {
-            if (closure.generics.empty() && closure.async_op) {
-                returned = closure.async_op->type;
-            } else if (!closure.generics.empty() && closure.async_op &&
-                       found->second->instance_of) {
-                returned = InstantiateType(program, closure.async_op, nullptr,
-                                         found->second->instance_args);
-            }
-        }
-        return FnConformance{Type::function_pointer(std::move(params), std::move(returned), false),
-                             found->second->closure_mutable, found->second->closure_once, &closure};
-    }
-    return std::nullopt;
-}
-bool satisfies_fn_bound(Program& program, const GenericParam& p, const Type& sig,
-                        const Type& argument, const GenericParam* own = nullptr) {
-    const auto same = [&](const std::vector<Type>& params, const Type& result) {
-        if (params.size() != sig.params->size() || result != *sig.element) {
-            return false;
-        }
-        for (size_t i = 0; i < params.size(); ++i) {
-            if (params[i] != (*sig.params)[i]) {
-                return false;
-            }
-        }
-        return true;
-    };
-    const auto kind_meets = [&](bool mutable_closure, bool once_closure) {
-        return p.fn_bound_once || (!once_closure && (p.fn_bound_mutable || !mutable_closure));
-    };
-    const auto closure_lends_env = [&](const Function& lit) {
-        if (lit.parameters.empty() || lit.parameters[0].name != "$env" ||
-            !lit.parameters[0].type.contains_borrow()) {
-            return false;
-        }
-        if (lit.async_function && !lit.closure_captures.empty()) {
-            return true;
-        }
-        if (lit.borrow_source == 0) {
-            return true;
-        }
-        return lit.borrow_sources_more && std::ranges::find(*lit.borrow_sources_more, size_t{0}) !=
-                                              lit.borrow_sources_more->end();
-    };
-    if (const auto conforms = closure_fn_conformance(program, argument)) {
-        if (!p.fn_bound_lending && conforms->literal && closure_lends_env(*conforms->literal)) {
-            return false;
-        }
-        return kind_meets(conforms->mutable_body, conforms->once_body) &&
-               same(*conforms->signature.params, *conforms->signature.element);
-    }
-    if (argument.interface_reference() && argument.element->fn_interface()) {
-        if (p.fn_bound_lending) {
-            return false;
-        }
-        const auto& fn = *argument.element;
-        // A shared FnMut view cannot be called directly. Moving the view into an
-        // FnMut or FnOnce parameter cannot grant exclusive access to its captures.
-        const bool exclusive = argument.form == Type::MutableReference;
-        if (fn.fn_interface_mutable() && !exclusive) {
-            return false;
-        }
-        return kind_meets(exclusive, false) && same(*fn.params, *fn.element);
-    }
-    if (argument.form == Type::Parameter) {
-        const GenericParam* resolved = own ? own : ScopeTypeParameter(program, argument);
-        if (resolved && !resolved->fn_signature) {
-            resolved = nullptr;
-        }
-        if (resolved && resolved->fn_bound_lending && !p.fn_bound_lending) {
-            return false;
-        }
-        return resolved && kind_meets(resolved->fn_bound_mutable, resolved->fn_bound_once) &&
-               same(*resolved->fn_signature->params, *resolved->fn_signature->element);
-    }
-    return false;
-}
 std::string instance_bound_message(const Program& program, const Type& argument,
                                    const std::string& bound, const std::string& parameter,
                                    const std::string& owner) {
@@ -3358,7 +3260,7 @@ void check_instance_bound_param(Program& program, const std::vector<GenericParam
     }
     if (p.fn_signature) {
         const Type expected = substitute_type_params(program, generics, args, *p.fn_signature);
-        if (!satisfies_fn_bound(program, p, expected, argument, declared)) {
+        if (!SatisfiesFnBound(program, p, expected, argument, declared)) {
             unmet(std::string(p.fn_bound_once      ? "FnOnce"
                               : p.fn_bound_mutable ? "FnMut"
                                                    : "Fn") +
@@ -10387,7 +10289,7 @@ class Checker {
     // type of that signature (an FnMut closure only for FnMut), a plain `fn(sig)` pointer, or an
     // enclosing generic fn's own Fn-bounded parameter of the same signature.
     bool meets_fn_bound(const GenericParam& p, const Type& sig, const Type& argument) {
-        return satisfies_fn_bound(program, p, sig, argument,
+        return SatisfiesFnBound(program, p, sig, argument,
                                   argument.form == Type::Parameter ? fn_bounded(argument)
                                                                    : nullptr);
     }
@@ -10396,7 +10298,7 @@ class Checker {
     // `Fn(A): R` (so to FnMut and FnOnce too): no conversion rule, the pointer is one more
     // conforming type. An `extern C fn(..)` pointer does not conform.
     std::optional<FnConformance> fn_conformance(const Type& argument) const {
-        return closure_fn_conformance(program, argument);
+        return ClosureFnConformance(program, argument);
     }
     // The native `fn(..)` signature a conforming closure type or fn pointer carries (D861).
     std::optional<Type> fn_argument_signature(const Type& argument) const {
