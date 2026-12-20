@@ -248,6 +248,12 @@ target_compile_options(agni-number-tests PRIVATE -Wall -Wextra -Wconversion -Wsh
 add_test(NAME numeric-literals COMMAND agni-number-tests)
 set_tests_properties(numeric-literals PROPERTIES LABELS fast)
 
+add_executable(agni-intrinsic-tests tests/sema/intrinsic_methods_test.cc)
+target_link_libraries(agni-intrinsic-tests PRIVATE crux_frontend)
+target_compile_options(agni-intrinsic-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME intrinsic-methods COMMAND agni-intrinsic-tests)
+set_tests_properties(intrinsic-methods PROPERTIES LABELS fast)
+
 # BLAKE3 vectors, streaming, cache secret, deep interface hash (fast-builds P1c 14a).
 add_executable(crux-hash-tests tests/hash.cpp)
 target_link_libraries(crux-hash-tests PRIVATE crux_frontend crux_codegen crux_noop)
