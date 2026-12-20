@@ -2,7 +2,6 @@
 #define AGNI_SRC_IR_DATA_LAYOUT_H_
 
 #include <cstdint>
-#include <string>
 #include <vector>
 
 #include "model/storage_layout.h"
@@ -16,13 +15,8 @@ struct Structure;
 // targets). Sizes saturate just above `storage_limit`, so oversized nested
 // arrays cannot overflow.
 StorageLayout storage_layout(const Program& program, const Type& type);
-// H3.1b3 (D703, layout oracle D-C54): `--emit-layout` JSON of the layout
-// engine's result for every laid-out non-generic struct / c struct / c union of
-// the non-std modules, sorted by name: {"records":[{name, kind, size, align,
-// fields:[{name, offset, size, align}]}]}.
-std::string layout_report(const Program& program);
 // The layout engine's result for one laid-out non-generic record
-// (layout_report's rows; RF2.b1 header asserts): whole storage + per field
+// (LayoutReport's rows; RF2.b1 header asserts): whole storage + per field
 // offset, own storage and bitfield place.
 struct RecordLayout {
   struct FieldLayout {

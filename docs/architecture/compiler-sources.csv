@@ -1095,3 +1095,5 @@ src/modules.cpp,src/modules/EmbeddedInputs.hpp,modules,src/modules/EmbeddedInput
 src/modules.cpp,src/modules/InputLog.hpp,modules,src/modules/InputLog.hpp,5,all,,ordered source input observations
 src/checker.cpp,src/sema/types/FrameLayout.cpp,sema,src/sema/types/FrameLayout.cpp,7,all,crux_frontend,async operation layout invalidation and measurement
 src/checker.cpp,src/sema/types/FrameLayout.hpp,sema,src/sema/types/FrameLayout.hpp,7,all,,async operation layout invalidation and measurement
+src/checker.cpp,src/driver/layout_report.cc,driver,src/driver/layout_report.cc,7,all,agni_compiler,layout report JSON output
+src/checker.cpp,src/driver/layout_report.h,driver,src/driver/layout_report.h,7,all,,layout report JSON output

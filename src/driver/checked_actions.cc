@@ -21,12 +21,12 @@
 #include "driver/file_plan.h"
 #include "driver/file_request.h"
 #include "driver/file_session.h"
+#include "driver/layout_report.h"
 #include "driver/noop_probe.h"
 #include "driver/output_guard.h"
 #include "driver/panic_gate.h"
 #include "driver/warm_recheck.h"
 #include "driver/warm_store.h"
-#include "ir/data_layout.h"
 #include "lint_policy.hpp"
 #include "model/body_summaries.h"
 #include "model/function.h"
@@ -262,7 +262,7 @@ std::optional<int> RunCheckedActions(
     const BodySummaries* summaries) {
   const auto& file_request = session.file_request;
   if (!file_request.layout_path.empty()) {
-    WriteWholeFile(file_request.layout_path, layout_report(program));
+    WriteWholeFile(file_request.layout_path, LayoutReport(program));
   }
   if (file_request.lint_check) {
     CheckLint(session, file_plan, program);
