@@ -139,7 +139,17 @@ void run_stage(crux::Source& source) {
             // Self-test build: proves a self-check failure fails the harness.
             source.fail("F0001", "injected formatter self-check failure", {0, 0});
 #else
-            (void)FormatSource(source);
+            const auto formatted = FormatSource(source);
+            if (!formatted) {
+                for (const auto& diagnostic : source.diagnostics) {
+                    if (diagnostic.code == "F0001") {
+                        std::fprintf(stderr, "formatter self-check failed: %s\n",
+                                     diagnostic.message.c_str());
+                        crash();
+                    }
+                }
+                throw Stop{};
+            }
 #endif
         } catch (const Stop&) {
             // F0001 is the formatter's self-check failing (its output does not reparse or does
@@ -189,9 +199,6 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         run_stage(source);
     } catch (const crux::Stop&) {
         // Diagnosed input: the expected outcome for most mutations.
-        ++diagnosed_inputs;
-    } catch (const crux::FormatError&) {
-        // Formatter refusal (syntax errors, unsupported layout) is a diagnosed outcome too.
         ++diagnosed_inputs;
     }
     // Inputs are independent compilations: drop this one's interned types (the parser stages

@@ -1,7 +1,9 @@
 #ifndef AGNI_SRC_PACKAGE_SOURCE_WALK_H_
 #define AGNI_SRC_PACKAGE_SOURCE_WALK_H_
 
+#include <expected>
 #include <filesystem>
+#include <string>
 #include <vector>
 
 #include "package/package_graph.h"
@@ -19,6 +21,10 @@ std::vector<std::filesystem::path> PackageSources(
 std::vector<std::filesystem::path> ModuleSources(const Package& package);
 std::vector<std::filesystem::path> DirectorySources(
     const std::filesystem::path& directory);
+std::expected<std::vector<std::filesystem::path>, std::string>
+TryDiscoverPackageSources(const std::filesystem::path& start);
+std::expected<std::vector<std::filesystem::path>, std::string>
+TryDirectorySources(const std::filesystem::path& directory);
 
 }  // namespace crux::project
 

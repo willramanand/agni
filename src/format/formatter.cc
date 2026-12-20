@@ -4,15 +4,16 @@
 #include <array>
 #include <cctype>
 #include <cstddef>
+#include <expected>
 #include <optional>
 #include <set>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
-#include "diagnostics/stop.h"
+#include "diagnostics/diagnostic.h"
+#include "diagnostics/recovery.h"
 #include "model/ast.h"
 #include "source/source_file.h"
 #include "source/source_limits.h"
@@ -74,14 +75,13 @@ void StatementEnds(const Stmt& statement, std::vector<size_t>& ends) {
     }
   }
 }
-Syntax ParseSyntax(Source& source) {
-  source.validate();
+std::optional<Syntax> ParseSyntax(Source& source) {
   Syntax result;
-  auto tokens = Lex(source, &result.trivia);
-  result.layout.tokens.reserve(tokens.size());
-  auto module = Parse(source, tokens, {.layout = &result.layout});
-  if (!source.diagnostics.empty()) {
-    throw Stop{};
+  Module module;
+  if (!TryValidateLexParse(source, &result.trivia, {.layout = &result.layout},
+                           module) ||
+      !source.diagnostics.empty()) {
+    return std::nullopt;
   }
   for (const auto& function : module.functions) {
     StatementEnds(*function.body, result.statement_ends);
@@ -219,19 +219,30 @@ class Writer {
   size_t column_ = 0, pending_lines_ = 0,
          line_ends_ = 0;  // line_ends: terminators closing output
   bool pending_space_ = false;
-  void Budget(size_t extra) const {
-    if (extra > source_size_limit() - output_.size()) {
-      throw FormatError("FMT0001", "formatted source would exceed " +
-                                       source_size_limit_text() +
-                                       "; source unchanged");
+  std::optional<FormatError> error_;
+  bool Budget(size_t extra) {
+    if (error_) {
+      return false;
     }
+    if (extra > source_size_limit() - output_.size()) {
+      error_.emplace("FMT0001", "formatted source would exceed " +
+                                    source_size_limit_text() +
+                                    "; source unchanged");
+      return false;
+    }
+    return true;
   }
   void FlushLines() {
+    if (error_) {
+      return;
+    }
     if (pending_lines_ && !output_.empty()) {
       const std::string_view ending =
           options_.newline == FormatOptions::kCrlf ? "\r\n" : "\n";
       if (line_ends_ < pending_lines_) {
-        Budget((pending_lines_ - line_ends_) * ending.size());
+        if (!Budget((pending_lines_ - line_ends_) * ending.size())) {
+          return;
+        }
         for (size_t i = line_ends_; i < pending_lines_; ++i) {
           output_ += ending;
         }
@@ -267,31 +278,48 @@ class Writer {
     return start + length <= options_.line_width;
   }
   bool StartsLine() const { return pending_lines_ || column_ == 0; }
+  bool HasError() const { return error_.has_value(); }
   void Write(const std::string& text) {
+    if (error_) {
+      return;
+    }
     FlushLines();
+    if (error_) {
+      return;
+    }
     if (column_ == 0) {
-      Budget(options_.use_tabs ? depth_ : depth_ * options_.indent_width);
+      if (!Budget(options_.use_tabs ? depth_
+                                    : depth_ * options_.indent_width)) {
+        return;
+      }
       output_.append(
           options_.use_tabs ? depth_ : depth_ * options_.indent_width,
           options_.use_tabs ? '\t' : ' ');
       column_ = depth_ * options_.indent_width;
     } else if (pending_space_ && !output_.empty() && output_.back() != ' ' &&
                output_.back() != '\t') {
-      Budget(1);
+      if (!Budget(1)) {
+        return;
+      }
       output_ += ' ';
       ++column_;
     }
     pending_space_ = false;
-    Budget(text.size());
+    if (!Budget(text.size())) {
+      return;
+    }
     output_ += text;
     line_ends_ = 0;
     const auto newline = text.find_last_of('\n');
     column_ = newline == std::string::npos ? column_ + Columns(text)
                                            : Columns(text.substr(newline + 1));
   }
-  std::string Finish() {
+  std::expected<std::string, FormatError> Finish() {
     Line();
     FlushLines();
+    if (error_) {
+      return std::unexpected(*error_);
+    }
     return std::move(output_);
   }
 };
@@ -369,6 +397,7 @@ class Formatter {
   std::vector<size_t> closing_;
   std::set<size_t> extra_commas_;
   Writer out_;
+  std::optional<FormatError> init_error_;
   bool Hard(Role role) const {
     return role == SyntaxLayout::kBlock || role == SyntaxLayout::kMembers ||
            role == SyntaxLayout::kEnum || role == SyntaxLayout::kMatch;
@@ -660,6 +689,9 @@ class Formatter {
     bool conformance_head = false;
     bool expr_cont = false;
     for (size_t i = begin; i < end; ++i) {
+      if (out_.HasError()) {
+        return;
+      }
       const auto& item = items_[i];
       // R4-14 (D949): `fn f(..): &T from a, b {` keeps its source list on the
       // head line too.
@@ -853,21 +885,28 @@ class Formatter {
                   items_[i].text == "]" ||
                   items_[i].role == SyntaxLayout::kAngleClose)) {
         if (stack.empty()) {
-          throw std::logic_error("formatter delimiter mismatch");
+          init_error_.emplace("FMT0002", "formatter delimiter mismatch");
+          return;
         }
         closing_[stack.back()] = i;
         stack.pop_back();
       }
     }
     if (!stack.empty()) {
-      throw std::logic_error("formatter unclosed delimiter");
+      init_error_.emplace("FMT0002", "formatter unclosed delimiter");
     }
   }
-  std::string Run() {
+  std::expected<std::string, FormatError> Run() {
+    if (init_error_) {
+      return std::unexpected(*init_error_);
+    }
     Render(0, items_.size(), SyntaxLayout::kNone, true);
     auto text = out_.Finish();
-    return source_.text.starts_with("\xef\xbb\xbf") ? "\xef\xbb\xbf" + text
-                                                    : text;
+    if (!text) {
+      return std::unexpected(text.error());
+    }
+    return source_.text.starts_with("\xef\xbb\xbf") ? "\xef\xbb\xbf" + *text
+                                                    : std::move(*text);
   }
 };
 std::vector<std::string> Signature(const Source& source, const Syntax& syntax) {
@@ -898,8 +937,17 @@ std::vector<std::string> Signature(const Source& source, const Syntax& syntax) {
   }
   return result;
 }
+FormatError RecordStop(Source& source, std::string code, std::string message,
+                       Span span) {
+  RecordFailure(source,
+                Diagnostic{std::move(code), std::move(message), span,
+                           source.locate(span)});
+  return FormatError("FMT0003",
+                     "source cannot be formatted safely; no edits applied");
+}
 }  // namespace
-std::string FormatSource(Source& source, const FormatOptions& options) {
+std::expected<std::string, FormatError> FormatSource(
+    Source& source, const FormatOptions& options) {
   if (options.indent_width < 1 || options.indent_width > 16 ||
       options.line_width < 40 || options.line_width > 240 ||
       (options.braces != FormatOptions::kAttached &&
@@ -912,9 +960,14 @@ std::string FormatSource(Source& source, const FormatOptions& options) {
       (options.newline != FormatOptions::kAuto &&
        options.newline != FormatOptions::kLf &&
        options.newline != FormatOptions::kCrlf)) {
-    source.fail("E0005", "invalid formatter configuration", {0, 0});
+    return std::unexpected(
+        RecordStop(source, "E0005", "invalid formatter configuration", {0, 0}));
   }
   auto original = ParseSyntax(source);
+  if (!original) {
+    return std::unexpected(FormatError(
+        "FMT0003", "source cannot be formatted safely; no edits applied"));
+  }
   // The output carries one line end everywhere outside comments, so the
   // reformat below
   // (`auto` again, on the output) picks the same one.
@@ -925,26 +978,35 @@ std::string FormatSource(Source& source, const FormatOptions& options) {
     }
     return resolved;
   };
-  auto result = Formatter(source, original, resolve(source, original)).Run();
-  if (result.size() > source_size_limit()) {
-    source.fail("E0002", "formatted source exceeds " + source_size_limit_text(),
-                {0, 0});
+  auto result = Formatter(source, *original, resolve(source, *original)).Run();
+  if (!result) {
+    return std::unexpected(result.error());
   }
-  Source formatted{source.path, result, {}};
-  try {
-    auto checked = ParseSyntax(formatted);
-    if (Signature(source, original) == Signature(formatted, checked) &&
-        Formatter(formatted, checked, resolve(formatted, checked)).Run() ==
-            result) {
-      return result;
+  if (result->size() > source_size_limit()) {
+    return std::unexpected(RecordStop(
+        source, "E0002",
+        "formatted source exceeds " + source_size_limit_text(), {0, 0}));
+  }
+  Source formatted{source.path, *result, {}};
+  auto checked = ParseSyntax(formatted);
+  if (!checked) {
+    return std::unexpected(RecordStop(
+        source, "F0001",
+        "formatter could not reparse its output; source unchanged", {0, 0}));
+  }
+  if (Signature(source, *original) == Signature(formatted, *checked)) {
+    auto reformat =
+        Formatter(formatted, *checked, resolve(formatted, *checked)).Run();
+    if (!reformat) {
+      return std::unexpected(reformat.error());
     }
-  } catch (const Stop&) {
-    source.fail("F0001",
-                "formatter could not reparse its output; source unchanged",
-                {0, 0});
+    if (*reformat == *result) {
+      return std::move(*result);
+    }
   }
-  source.fail("F0001",
-              "formatter cannot safely preserve this syntax; source unchanged",
-              {0, 0});
+  return std::unexpected(RecordStop(
+      source, "F0001",
+      "formatter cannot safely preserve this syntax; source unchanged",
+      {0, 0}));
 }
 }  // namespace crux

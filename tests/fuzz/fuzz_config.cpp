@@ -91,8 +91,6 @@ template <class Body> void guarded(const char* stage, const Body& body) {
         body();
     } catch (const cp::Error&) {
         ++refusals;
-    } catch (const crux::FormatError&) {
-        ++refusals;
     } catch (const std::exception& error) {
         fail(stage, error.what());
     } catch (...) {
@@ -124,7 +122,11 @@ void exercise(std::string_view bytes) {
         const auto config = s.root / "agni-fmt.toml";
         crux::WriteWholeFile(config, bytes);
         const auto read = crux::ReadFormatConfiguration(s.root / "src" / "main.agni", config);
-        const auto& options = read.options;
+        if (!read) {
+            ++refusals;
+            return;
+        }
+        const auto& options = read->options;
         if (options.indent_width < 1 || options.indent_width > 16 || options.line_width < 40 ||
             options.line_width > 240) {
             fail("formatter config", "accepted a width outside its bounds");

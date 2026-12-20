@@ -449,26 +449,41 @@ void check_lint_format(const Source& source, const LintPolicy& policy,
     };
     try {
         const auto config = ReadFormatConfiguration(source.path);
+        if (!config) {
+            report(config.error().message);
+            return;
+        }
         const auto root = policy.root / "agni-fmt.toml";
-        if (fs::is_regular_file(root) && !fs::equivalent(root, config.path)) {
+        if (fs::is_regular_file(root) && !fs::equivalent(root, config->path)) {
             report("formatter settings conflict with " + root.string() + ": " +
-                   config.path.string());
+                   config->path.string());
             return;
         }
         Source copy{source.path, source.text, {}};
-        if (FormatSource(copy, config.options) != source.text) {
+        const auto formatted = FormatSource(copy, config->options);
+        if (!formatted) {
+            if (formatted.error().code == "FMT0003") {
+                report("cannot safely format this source. Run agni fmt --check to inspect the diagnostics");
+            } else {
+                report(formatted.error().message);
+            }
+            return;
+        }
+        if (*formatted != source.text) {
             report("formatting differs. Run agni fmt \"" + source.path +
                    "\" and review the changes");
         }
     } catch (const Stop&) {
         report("cannot safely format this source. Run agni fmt --check to inspect the diagnostics");
-    } catch (const FormatError& error) {
-        report(error.what());
     }
 }
 std::string describe_lint_policy(const LintPolicy& policy, const fs::path& file, bool json) {
     std::ostringstream out;
-    const auto formatter = ReadFormatConfiguration(file).path;
+    const auto config = ReadFormatConfiguration(file);
+    if (!config) {
+        throw std::runtime_error(config.error().message);
+    }
+    const auto formatter = config->path;
     const std::string profile(profile_name(policy.profile));
     if (json) {
         out << "{\"profile\":" << Agni::Support::JsonString(profile)

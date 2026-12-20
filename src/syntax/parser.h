@@ -19,6 +19,7 @@ namespace crux {
 struct Source;
 struct SyntaxLayout;
 struct Function;
+struct Trivia;
 
 // Both pointers are borrowed for the duration of one parse. A null stream
 // disables scan reporting even in an instrumented process.
@@ -28,6 +29,10 @@ struct ParseOptions {
 };
 Module Parse(Source& source, const std::vector<Token>& tokens,
              ParseOptions options = {});
+// Validate UTF-8/size, lex (optionally collecting trivia), and parse. Returns
+// false if any stage stops with Stop; diagnostics remain on `source`.
+bool TryValidateLexParse(Source& source, std::vector<Trivia>* trivia,
+                         ParseOptions options, Module& out) noexcept;
 // Parse declarations and retain body spans for eligible free functions.
 Module ParseDeclOnly(Source& source, const std::vector<Token>& tokens,
                      ParseOptions options = {});

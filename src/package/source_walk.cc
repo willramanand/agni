@@ -1,11 +1,16 @@
 #include "package/source_walk.h"
 
 #include <algorithm>
+#include <exception>
+#include <expected>
 #include <filesystem>
 #include <set>
+#include <string>
 #include <vector>
 
 #include "git_source.hpp"
+#include "package/discovery.h"
+#include "package/error.h"
 #include "package/manifest.h"
 #include "package/package_graph.h"
 #include "package/paths.h"
@@ -88,6 +93,26 @@ std::vector<fs::path> DirectorySources(const fs::path& directory) {
   std::set<fs::path> sources;
   internal::CollectSources(directory, nullptr, sources);
   return {sources.begin(), sources.end()};
+}
+
+std::expected<std::vector<fs::path>, std::string> TryDiscoverPackageSources(
+    const fs::path& start) {
+  try {
+    return PackageSources(Discover(start));
+  } catch (const Error& error) {
+    return std::unexpected(std::string(error.what()));
+  } catch (const std::exception& error) {
+    return std::unexpected(std::string(error.what()));
+  }
+}
+
+std::expected<std::vector<fs::path>, std::string> TryDirectorySources(
+    const fs::path& directory) {
+  try {
+    return DirectorySources(directory);
+  } catch (const std::exception& error) {
+    return std::unexpected(std::string(error.what()));
+  }
 }
 
 }  // namespace crux::project

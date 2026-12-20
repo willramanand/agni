@@ -15,9 +15,11 @@
 #include "source/source_file.h"
 #include "source/span.h"
 #include "syntax/entry.h"
+#include "syntax/lexer.h"
 #include "syntax/lexer_internal.h"
 #include "syntax/parser_internal.h"
 #include "syntax/token.h"
+#include "syntax/trivia.h"
 
 namespace crux {
 
@@ -51,6 +53,17 @@ Module ParseImpl(Source& source, const std::vector<Token>& tokens,
 Module Parse(Source& source, const std::vector<Token>& tokens,
              ParseOptions options) {
   return ParseImpl(source, tokens, options, false);
+}
+bool TryValidateLexParse(Source& source, std::vector<Trivia>* trivia,
+                         ParseOptions options, Module& out) noexcept {
+  try {
+    source.validate();
+    auto tokens = Lex(source, trivia);
+    out = Parse(source, tokens, options);
+    return true;
+  } catch (const Stop&) {
+    return false;
+  }
 }
 Module ParseDeclOnly(Source& source, const std::vector<Token>& tokens,
                      ParseOptions options) {
