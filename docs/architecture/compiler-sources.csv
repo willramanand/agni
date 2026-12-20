@@ -1087,3 +1087,5 @@ src/checker.cpp,src/sema/InstanceTypes.cpp,sema,src/sema/InstanceTypes.cpp,6,all
 src/checker.cpp,src/sema/AssociatedTypes.cpp,sema,src/sema/AssociatedTypes.cpp,6,all,crux_frontend,resolve associated projections and refresh early instance fields after conformance registration
 src/checker.cpp,src/sema/types/PromisePadding.hpp,sema,src/sema/types/PromisePadding.hpp,6,all,,check nested layouts and representative generic arguments for Plain padding
 src/checker.cpp,src/sema/types/PromisePadding.cpp,sema,src/sema/types/PromisePadding.cpp,6,all,crux_frontend,check nested layouts and representative generic arguments for Plain padding
+src/checker.cpp,src/sema/passes/CapabilityPromises.hpp,sema,src/sema/passes/CapabilityPromises.hpp,6,all,,verify promised capabilities and report missing public promises in declaration order
+src/checker.cpp,src/sema/passes/CapabilityPromises.cpp,sema,src/sema/passes/CapabilityPromises.cpp,6,all,crux_frontend,verify promised capabilities and report missing public promises in declaration order
