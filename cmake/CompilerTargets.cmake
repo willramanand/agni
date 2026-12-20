@@ -250,7 +250,7 @@ target_link_libraries(agni_llvm PUBLIC crux_frontend)
 target_include_directories(agni_llvm SYSTEM PRIVATE third_party/llvm/include)
 target_compile_options(agni_llvm PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 
-add_library(crux_codegen STATIC src/codegen/cgu.cpp src/codegen/instances.cpp src/codegen/panic_gate.cpp src/cache/stdlib_cache.cc src/cache/stdlib_files.cc src/cache/stdlib_objects.cc src/cache/stdlib_eligibility.cc src/cache/stdlib_summaries.cc)
+add_library(crux_codegen STATIC src/codegen/cgu.cpp src/codegen/instances.cpp src/cache/stdlib_cache.cc src/cache/stdlib_files.cc src/cache/stdlib_objects.cc src/cache/stdlib_eligibility.cc src/cache/stdlib_summaries.cc)
 target_sources(crux_codegen PRIVATE
   src/cache/summary_reach.cc
   src/partition/async_instance.cc
@@ -271,6 +271,7 @@ target_sources(crux_codegen PRIVATE
   src/partition/meta_methods.cc
   src/partition/meta_resolution.cc
   src/partition/method_resolution.cc
+  src/partition/panic_graph.cc
   src/partition/reach_edges.cc
   src/partition/reachability.cc
   src/partition/substitution.cc
@@ -284,6 +285,7 @@ target_compile_options(crux_codegen PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 # Compile the compiler once. A private, build-only entry point compiles the
 # formatter before it can be linked into the installed project and file tool.
 add_library(agni_compiler OBJECT src/driver/file_session.cc src/driver/file_invocation.cc src/driver/daemon_request.cc src/driver/request_scope.cc src/driver/file_export.cc src/driver/file_request.cc src/driver/file_plan.cc src/driver/build_identity.cc src/driver/information.cc src/driver/link_demands.cc src/driver/link_staging.cc src/driver/output_guard.cc src/driver/identity_record.cc src/driver/link_publication.cc src/driver/native_command.cc src/driver/link_inputs.cc src/driver/shared_dependencies.cc src/driver/link_runtime.cc src/driver/input_publication.cc src/driver/build_metadata.cc src/driver/artifact_publication.cc src/driver/artifact_validation.cc src/driver/cache_state.cc src/driver/emit_batch.cc src/driver/emit_unit.cc src/driver/ir_fault_plan.cc src/driver/partition_inputs.cc src/driver/checked_actions.cc src/driver/file_check.cc src/driver/module_load.cc src/driver/summary_plan.cc src/driver/coff_cache.cc src/driver/snapshot_plan.cc src/driver/warm_store.cc src/driver/warm_recheck.cc src/driver/pinning_report.cc src/driver/llvm_session.cc src/driver/object_build.cc src/driver/output_plan.cc src/driver/dependencies.cc src/driver/noop_probe.cc src/driver/file_attempt.cc src/cli_help.cpp src/verify_incremental.cpp)
+target_sources(agni_compiler PRIVATE src/driver/panic_gate.cc)
 target_include_directories(agni_compiler SYSTEM PRIVATE third_party/llvm/include)
 target_link_libraries(agni_compiler PUBLIC crux_frontend crux_codegen agni_llvm agni_fast_x64 agni_link crux_runtime)
 target_compile_options(agni_compiler PRIVATE -Wall -Wextra -Wconversion -Wshadow)

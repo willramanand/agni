@@ -430,6 +430,12 @@ target_compile_options(agni-summary-tests PRIVATE -Wall -Wextra -Wconversion -Ws
 add_test(NAME summary-body-skips COMMAND agni-summary-tests)
 set_tests_properties(summary-body-skips PROPERTIES LABELS fast)
 
+add_executable(agni-panic-graph-tests tests/partition/panic_graph_test.cc)
+target_link_libraries(agni-panic-graph-tests PRIVATE crux_codegen)
+target_compile_options(agni-panic-graph-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME panic-graph COMMAND agni-panic-graph-tests)
+set_tests_properties(panic-graph PROPERTIES LABELS fast)
+
 add_executable(agni-verdict-dependency-tests tests/partition/verdict_test.cc)
 target_link_libraries(agni-verdict-dependency-tests PRIVATE crux_codegen)
 target_compile_options(agni-verdict-dependency-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
@@ -461,6 +467,7 @@ add_test(NAME snapshot-format COMMAND agni-snapshot-format-tests)
 add_executable(agni-syntax-codec-wire-tests tests/cache/syntax_codec_wire_test.cc)
 target_link_libraries(agni-syntax-codec-wire-tests PRIVATE agni_syntax_codec)
 if(WIN32)
+  target_link_options(agni-panic-graph-tests PRIVATE "LINKER:/STACK:8388608")
   target_link_options(agni-verdict-dependency-tests PRIVATE "LINKER:/STACK:8388608")
   target_link_options(agni-stdlib-eligibility-tests PRIVATE "LINKER:/STACK:8388608")
   target_link_options(agni-summary-tests PRIVATE "LINKER:/STACK:8388608")
@@ -601,7 +608,7 @@ add_test(NAME process-capture COMMAND crux-capture-tests)
 if(WIN32 AND NOT AGNI_FUZZ)
   # Each executable running frontend code reserves the 8 MiB main stack (src/stack.hpp).
   set(CRUX_STACK_CHECKED agni_bootstrap agni crux-fuzz-formatter-inject crux-type-tests crux-target-tests
-      agni-summary-tests agni-verdict-dependency-tests agni-stdlib-eligibility-tests agni-daemon-cache-tests agni-program-tables-tests agni-snapshot-format-tests
+      agni-summary-tests agni-panic-graph-tests agni-verdict-dependency-tests agni-stdlib-eligibility-tests agni-daemon-cache-tests agni-program-tables-tests agni-snapshot-format-tests
       agni-syntax-codec-wire-tests crux-ast-codec-tests crux-ir-failure-tests crux-ir-builder-tests crux-llvm-smoke crux-llvm-sink-tests crux-layout-probe)
   foreach(stage IN LISTS CRUX_FUZZ_STAGES)
     list(APPEND CRUX_STACK_CHECKED crux-fuzz-${stage})

@@ -10,7 +10,6 @@
 #include <utility>
 
 #include "cache/summary.h"
-#include "codegen/panic_gate.hpp"
 #include "diagnostics/diagnostic.h"
 #include "diagnostics/stop.h"
 #include "doc/check.hpp"
@@ -25,6 +24,7 @@
 #include "driver/file_session.h"
 #include "driver/noop_probe.h"
 #include "driver/output_guard.h"
+#include "driver/panic_gate.h"
 #include "driver/warm_recheck.h"
 #include "driver/warm_store.h"
 #include "ir/data_layout.h"
@@ -82,7 +82,7 @@ void CheckPanics(FileSession& session, const FilePlan& file_plan,
   active = "panics";
   file_request.panic_gate.release = file_plan.optimize;
   file_request.panic_gate.unsafe_checks = file_plan.unsafe_checks;
-  check_panic_reachability(program, source, file_request.panic_gate);
+  CheckPanicReachability(program, source, file_request.panic_gate);
   checks[active] = "passed";
   active.clear();
 }

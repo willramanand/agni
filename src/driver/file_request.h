@@ -8,9 +8,9 @@
 #include <utility>
 #include <vector>
 
-#include "codegen/panic_gate.hpp"
 #include "diagnostics/diagnostic.h"
 #include "driver/file_export.h"
+#include "driver/panic_gate.h"
 #include "lowering/api/options.h"
 
 namespace crux {
@@ -83,7 +83,7 @@ struct FileRequest {
   std::string lto;
   std::string backend;
   // R6a-5: `--deny-panic-from=SYM,..` / `--panic-allowlist=FILE`
-  // (codegen/panic_gate.hpp).
+  // (driver/panic_gate.h).
   PanicGateOptions panic_gate;
   // H5.3b: `--profile=NAME` (custom names inherit release with --release, else
   // dev) and
