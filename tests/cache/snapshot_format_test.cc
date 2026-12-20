@@ -10,6 +10,8 @@
 #include <utility>
 #include <vector>
 
+#include "cache/snapshot/format.h"
+#include "cache/snapshot/references.h"
 #include "hash.hpp"
 #include "model/function.h"
 #include "model/module.h"
