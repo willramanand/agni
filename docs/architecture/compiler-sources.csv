@@ -507,3 +507,7 @@ src/checker.cpp,src/sema/body/closure_rewrite.cc,sema,src/sema/body/closure_rewr
 src/checker.cpp,src/sema/body/closure_rewrite.h,sema,src/sema/body/closure_rewrite.h,6,all,,rewrite captured uses and result projections
 src/checker.cpp,src/sema/body/numeric_literals.cc,sema,src/sema/body/numeric_literals.cc,6,all,crux_frontend,check literal values and silent variant candidates
 src/checker.cpp,src/sema/body/numeric_literals.h,sema,src/sema/body/numeric_literals.h,6,all,,check literal values and silent variant candidates
+src/main.cpp,src/driver/output_plan.cc,driver,src/driver/output_plan.cc,5,all,,resolve requested products after the frontend
+src/main.cpp,src/driver/output_plan.h,driver,src/driver/output_plan.h,5,all,,resolve requested products after the frontend
+src/main.cpp,src/driver/object_build.cc,driver,src/driver/object_build.cc,5,all,,emit objects without a final link
+src/main.cpp,src/driver/object_build.h,driver,src/driver/object_build.h,5,all,,emit objects without a final link

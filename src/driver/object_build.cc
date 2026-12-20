@@ -1,0 +1,168 @@
+#include "driver/object_build.h"
+
+#include <llvm-c/Analysis.h>
+
+#include <cstddef>
+#include <filesystem>
+#include <iostream>
+#include <optional>
+#include <string>
+
+#include "backend/llvm/llvm_api.h"
+#include "backend/llvm/ownership.h"
+#include "build_cache.hpp"
+#include "codegen/cgu.hpp"
+#include "codegen/emit.hpp"
+#include "codegen/fast_x64.hpp"
+#include "codegen/llvm_sink.hpp"
+#include "driver/dependencies.h"
+#include "driver/file_plan.h"
+#include "driver/file_request.h"
+#include "driver/file_session.h"
+#include "ir/data_layout.h"
+#include "lowering/api/options.h"
+#include "lowering/ir.hpp"
+#include "model/program.h"
+#include "native_tools.hpp"
+#include "noop.hpp"
+#include "platform/environment.h"
+#include "platform/files.h"
+#include "progress.hpp"
+#include "source/source_file.h"
+#include "summary.hpp"
+#include "target.hpp"
+
+namespace crux {
+namespace fs = std::filesystem;
+
+int EmitObjects(FileSession& session, const FilePlan& file_plan,
+                const Program& program, const BodySummaries* summaries) {
+  const auto& file_request = session.file_request;
+  auto& source = session.source;
+  auto& timings = session.timings;
+  // H7.0b (D919): `build --emit-obj` lowers and emits every CGU for the
+  // selected profile into the `output` directory as `cgu-<i>.o` (COFF / ELF /
+  // Mach-O per the triple) and stops: no store, no runtime object, no link, no
+  // no-op manifest. The objects reference the runtime (`crux_panic` ..)
+  // undefined; linking them is the caller's (H8 owns cross links). Sequential,
+  // one LLVM context per CGU.
+  session.active = "code_generation";
+  const lowering::ErrorTraceScope error_trace_scope(file_request.error_traces);
+  const auto cgus = partition(program, file_request.opt_level);
+  const LoweringOptions lowering_options{file_request.trace_resources,
+                                         false,
+                                         false,
+                                         false,
+                                         false,
+                                         file_request.debug_level,
+                                         file_request.remap,
+                                         false,
+                                         false,
+                                         std::string(),
+                                         file_plan.unsafe_checks,
+                                         false,
+                                         false,
+                                         false,
+                                         {}};
+  fs::create_directories(file_request.output);
+  settle_lowering_memos(program);
+  const bool allow_fast_obj = file_plan.backend_key == "fast";
+  // Same backend choice as the linking build, which sends every CGU through
+  // LLVM under the sink check: the emitted objects stay byte-identical to the
+  // stored ones.
+  const bool check_sinks_obj = EnvironmentValue("AGNI_INTERNAL_SINK_CHECK") ==
+                               std::optional<std::string>("1");
+  std::optional<LlvmFatalScope> emit_obj_fatal;
+  bool llvm_ready = false;
+  auto ensure_llvm_ready = [&]() {
+    if (llvm_ready) {
+      return;
+    }
+    emit_obj_fatal.emplace(GetLlvmApi());
+    if (!initialize_llvm_target(file_plan.triple)) {
+      source.fail("E9001",
+                  "LLVM object generation failed: no LLVM target for " +
+                      std::string(file_plan.triple),
+                  {0, 0});
+    }
+    llvm_ready = true;
+  };
+  const progress::Scope codegen_stage(progress::Stage::codegen,
+                                      cgus.cgus.size());
+  for (std::size_t cgu = 0; cgu < cgus.cgus.size(); ++cgu) {
+    const progress::Step step(nullptr);
+    if (allow_fast_obj &&
+        fast_x64_eligible(*file_plan.selected, file_request.opt_level,
+                          lowering_options, cgus.cgus[cgu], false,
+                          file_plan.thin_lto, check_sinks_obj)) {
+      auto fast = emit_cgu_fast_x64(program, cgus, cgu, lowering_options);
+      if (fast.supported) {
+        WriteWholeFile(
+            file_request.output / ("cgu-" + std::to_string(cgu) + ".o"),
+            fast.object);
+        timings.counters.functions_lowered += fast.counts.functions;
+        timings.counters.ir_instructions += fast.counts.instructions;
+        ++timings.counters.cgus_built;
+        ++timings.counters.fast_cgus;
+        continue;
+      }
+    }
+    ensure_llvm_ready();
+    LlvmModule built(GetLlvmApi());
+    built.module = lower_to_llvm(program, cgus, cgu, lowering_options,
+                                 built.context, false, nullptr);
+    char* message = nullptr;
+    if (built.api.LLVMVerifyModule(built.module, LLVMReturnStatusAction,
+                                   &message)) {
+      source.fail("E9000",
+                  "internal compiler error: LLVM rejected the generated IR: " +
+                      TakeLlvmMessage(built.api, message, "no diagnostic") +
+                      "; please report",
+                  {0, 0});
+    } else if (message) {
+      built.api.LLVMDisposeMessage(message);
+    }
+    const auto emitted =
+        emit_object(built.module, {file_plan.triple, file_plan.optimize, true,
+                                   check_sinks_obj, false, false, false,
+                                   llvm_target_cpu(file_plan.build),
+                                   llvm_target_features(file_plan.build),
+                                   file_request.opt_level, file_plan.thin_lto});
+    if (!emitted.error.empty()) {
+      source.fail("E9001", "LLVM object generation failed: " + emitted.error,
+                  {0, 0});
+    }
+    WriteWholeFile(file_request.output / ("cgu-" + std::to_string(cgu) + ".o"),
+                   emitted.object);
+    ++timings.counters.cgus_built;
+    ++timings.counters.llvm_cgus;
+  }
+  session.checks["code_generation"] = "passed";
+  if (!file_request.timings_path.empty()) {
+    timings.counters.instance_verdict_hits =
+        program.instance_verdict_checker_hits;
+    timings.counters.instance_verdict_misses =
+        program.instance_verdict_checker_misses;
+    timings.counters.split_surface_cutoffs =
+        summaries ? summaries->split_surface_cutoffs : 0;
+    timings.counters.split_surface_invalidations =
+        summaries ? summaries->split_surface_invalidations : 0;
+    timings.counters.summary_view_edges = program.summary_view_edges;
+    WriteWholeFile(file_request.timings_path,
+                   timings.json(native_tools::IsLlvmMapped()));
+  }
+  if (!file_request.emit_deps_path.empty()) {
+    WriteDepfile(file_request, file_request.output.string(),
+                 CollectDependencies(file_request, program,
+                                     session.models != nullptr, {}));
+  }
+  progress::stop();
+  source.report(file_request.json, session.checks, "build", file_request.target,
+                std::cout, std::cerr, false, file_request.version);
+  if (!file_request.json) {
+    std::cout << "Emitted " << cgus.cgus.size() << " object(s) to "
+              << file_request.output.string() << '\n';
+  }
+  return 0;
+}
+}  // namespace crux

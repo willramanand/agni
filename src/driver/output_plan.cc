@@ -1,0 +1,158 @@
+#include "driver/output_plan.h"
+
+#include <filesystem>
+#include <string>
+#include <string_view>
+
+#include "config.hpp"
+#include "driver/build_identity.h"
+#include "driver/file_plan.h"
+#include "driver/file_request.h"
+#include "driver/file_session.h"
+#include "driver/output_guard.h"
+#include "model/function.h"
+#include "model/module.h"
+#include "model/program.h"
+#include "model/type.h"
+#include "model/unit.h"
+#include "platform/files.h"
+#include "source/source_file.h"
+#include "target.hpp"
+
+namespace crux {
+namespace fs = std::filesystem;
+// H1.5 slice 5d (D83, D516): the `--fuzz-target=<fn>` function: `fn <fn>(data:
+// Slice<u8>)` in the root module, returning nothing; nullptr when there is
+// none. Slice 5e (D518): `<module>::<fn>` (what `agni fuzz` passes) names the
+// same function when <module> is the root module's name (`a.b` spelled `a::b`);
+// another module is refused.
+const Function* FuzzTargetFunction(const Program& program,
+                                   std::string_view name) {
+  // In a package build the root's name carries the package id
+  // (`<id>.<declared>`, modules.cpp): the declared name is what the user
+  // writes.
+  const auto& unit = *program.units[0];
+  const auto& root = unit.module;
+  if (const auto split = name.rfind("::"); split != std::string_view::npos) {
+    std::string_view declared = root.name;
+    const std::string prefix = unit.package_id + '.';
+    if (!unit.package_id.empty() && declared.starts_with(prefix)) {
+      declared.remove_prefix(prefix.size());
+    }
+    std::string spelled;
+    for (char c : declared) {
+      spelled += c == '.' ? std::string("::") : std::string(1, c);
+    }
+    if (name.substr(0, split) != spelled) {
+      return nullptr;
+    }
+    name = name.substr(split + 2);
+  }
+  for (const auto& f : root.functions) {
+    // A generic fn has no body of its own to call until c4 lowers instances
+    // (D115).
+    if (f.name != name || !f.generics.empty()) {
+      continue;
+    }
+    const bool takes_bytes =
+        f.parameters.size() == 1 && f.parameters[0].type.slice() &&
+        f.parameters[0].type.form == Type::SharedReference &&
+        f.parameters[0].type.element->element &&
+        f.parameters[0].type.element->element->form == Type::Named &&
+        f.parameters[0].type.element->element->name == "u8";
+    return takes_bytes && f.result.form == Type::Named &&
+                   f.result.name == "void"
+               ? &f
+               : nullptr;
+  }
+  return nullptr;
+}
+// Takes an LLVM-allocated message (LLVMDisposeMessage).
+
+void PrepareBuildOutput(FileSession& session, const FilePlan& file_plan,
+                        const BuildIdentity& build_identity,
+                        const Program& program, OutputGuard& output_guard) {
+  auto& file_request = session.file_request;
+  auto& source = session.source;
+  const auto state_root = fs::path(".agni");
+  if (file_request.emit_obj && file_request.output.empty()) {
+    // D919: a directory of objects, one per CGU, beside the default
+    // executables.
+    file_request.output =
+        state_root / "build" /
+        (program.units[0]->module.name + "-" + file_request.target + "-obj");
+    RequireNoLinks({}, file_request.output.parent_path(),
+                   "build output directory");
+  }
+  if (file_request.output.empty() && file_plan.library) {
+    // RF2.a1: `<name>.dll` / `<name>.lib` on Windows, `lib<name>.so` /
+    // `lib<name>.a`.
+    const bool windows = std::string_view(file_plan.selected->os) == "windows";
+    const bool shared = file_request.library_kind == "shared" ||
+                        file_request.library_kind == "reloadable";
+    file_request.output =
+        state_root / "build" /
+        ((windows ? "" : "lib") + program.units[0]->module.name +
+         (windows ? (shared ? ".dll" : ".lib") : (shared ? ".so" : ".a")));
+    RequireNoLinks({}, file_request.output.parent_path(),
+                   "build output directory");
+  }
+  if (file_request.output.empty()) {
+    file_request.output = state_root / "build" /
+                          (program.units[0]->module.name +
+#ifdef _WIN32
+                           ".exe"
+#else
+                           ""
+#endif
+                          );
+    // The working directory may be an untrusted checkout: a planted `.agni`
+    // link must not redirect the output, its lock or staged link products
+    // elsewhere.
+    RequireNoLinks({}, file_request.output.parent_path(),
+                   "build output directory");
+  }
+  file_request.output = fs::absolute(file_request.output).lexically_normal();
+  if (output_guard.Protects(file_request.output)) {
+    source.fail("E0005", "output must not overwrite an input source", {0, 0});
+  }
+  if (!file_request.timings_path.empty() &&
+      SamePath(file_request.output, file_request.timings_path)) {
+    source.fail("E0005", "executable and timings destinations must differ",
+                {0, 0});
+  }
+  if (!file_request.emit_deps_path.empty() &&
+      SamePath(file_request.output, file_request.emit_deps_path)) {
+    source.fail("E0005", "executable and depfile destinations must differ",
+                {0, 0});
+  }
+  if (!file_request.output.parent_path().empty()) {
+    fs::create_directories(file_request.output.parent_path());
+  }
+  // Reported here, after the frontend and the output checks, as before the fast
+  // path existed: the probes above only set the flags (a missing one also
+  // disables the fast path, whose key would not match anyway).
+  if (build_identity.llvm_missing) {
+    source.fail("E9000",
+                "configured LLVM library is missing; reconfigure Agni with "
+                "LLVM " CRUX_LLVM_VERSION
+                " or set AGNI_LLVM_LIBRARY to an absolute path",
+                {0, 0});
+  }
+  if (build_identity.linker_missing && !file_request.emit_obj) {
+    source.fail("E9000",
+                "configured linker is missing; reconfigure the compiler or set "
+                "AGNI_LLD and AGNI_CLANG to absolute paths",
+                {0, 0});
+  }
+  if (file_plan.fuzzer &&
+      !FuzzTargetFunction(program, file_request.fuzz_target)) {
+    // D83: the shim passes libFuzzer's bytes as one shared view and ignores no
+    // result.
+    source.fail("E0005",
+                "--fuzz-target names no `fn " + file_request.fuzz_target +
+                    "(data: Slice<u8>)` in the root module",
+                {0, 0});
+  }
+}
+}  // namespace crux

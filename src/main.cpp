@@ -41,7 +41,9 @@
 #include "driver/noop_probe.h"
 #include "driver/link_demands.h"
 #include "driver/link_staging.h"
+#include "driver/object_build.h"
 #include "driver/output_guard.h"
+#include "driver/output_plan.h"
 #include "driver/summary_retry.h"
 #include "ir/data_layout.h"
 #include "lint_policy.hpp"
@@ -234,46 +236,6 @@ bool inspect_coff_cached(const std::string& cache_key, const fs::path& path, uin
     return ok;
 }
 
-// H1.5 slice 5d (D83, D516): the `--fuzz-target=<fn>` function: `fn <fn>(data: Slice<u8>)` in the
-// root module, returning nothing; nullptr when there is none.
-// Slice 5e (D518): `<module>::<fn>` (what `agni fuzz` passes) names the same function when
-// <module> is the root module's name (`a.b` spelled `a::b`); another module is refused.
-const Function* fuzz_target_function(const Program& program, std::string_view name) {
-    // In a package build the root's name carries the package id (`<id>.<declared>`, modules.cpp):
-    // the declared name is what the user writes.
-    const auto& unit = *program.units[0];
-    const auto& root = unit.module;
-    if (const auto split = name.rfind("::"); split != std::string_view::npos) {
-        std::string_view declared = root.name;
-        const std::string prefix = unit.package_id + '.';
-        if (!unit.package_id.empty() && declared.starts_with(prefix)) {
-            declared.remove_prefix(prefix.size());
-        }
-        std::string spelled;
-        for (char c : declared) {
-            spelled += c == '.' ? std::string("::") : std::string(1, c);
-        }
-        if (name.substr(0, split) != spelled) {
-            return nullptr;
-        }
-        name = name.substr(split + 2);
-    }
-    for (const auto& f : root.functions) {
-        // A generic fn has no body of its own to call until c4 lowers instances (D115).
-        if (f.name != name || !f.generics.empty()) {
-            continue;
-        }
-        const bool takes_bytes = f.parameters.size() == 1 && f.parameters[0].type.slice() &&
-                                 f.parameters[0].type.form == Type::SharedReference &&
-                                 f.parameters[0].type.element->element &&
-                                 f.parameters[0].type.element->element->form == Type::Named &&
-                                 f.parameters[0].type.element->element->name == "u8";
-        return takes_bytes && f.result.form == Type::Named && f.result.name == "void" ? &f
-                                                                                      : nullptr;
-    }
-    return nullptr;
-}
-// Takes an LLVM-allocated message (LLVMDisposeMessage).
 // Test-only (perf gate tests): AGNI_INTERNAL_SLOW_LLVM_IR_MS=N (decimal, <= 600000) makes the
 // llvm_ir stage busy-wait N ms. A spin, not a sleep: the gate compares child-tree CPU time, which
 // a sleeping process would not raise. Anything else (empty, non-digits, too large) is ignored.
@@ -1788,165 +1750,9 @@ int crux::FileSession::Execute(FileAttempt attempt) {
         }
         checks["code_generation"] = "not_run";
         checks["link"] = "not_run";
-        const auto state_root = fs::path(".agni");
-        if (file_request.emit_obj && file_request.output.empty()) {
-            // D919: a directory of objects, one per CGU, beside the default executables.
-            file_request.output = state_root / "build" / (program.units[0]->module.name + "-" + file_request.target + "-obj");
-            RequireNoLinks({}, file_request.output.parent_path(), "build output directory");
-        }
-        if (file_request.output.empty() && file_plan.library) {
-            // RF2.a1: `<name>.dll` / `<name>.lib` on Windows, `lib<name>.so` / `lib<name>.a`.
-            const bool windows = std::string_view(file_plan.selected->os) == "windows";
-            const bool shared = file_request.library_kind == "shared" || file_request.library_kind == "reloadable";
-            file_request.output = state_root / "build" /
-                     ((windows ? "" : "lib") + program.units[0]->module.name +
-                      (windows ? (shared ? ".dll" : ".lib") : (shared ? ".so" : ".a")));
-            RequireNoLinks({}, file_request.output.parent_path(), "build output directory");
-        }
-        if (file_request.output.empty()) {
-            file_request.output = state_root / "build" /
-                     (program.units[0]->module.name +
-#ifdef _WIN32
-                      ".exe"
-#else
-                      ""
-#endif
-                     );
-            // The working directory may be an untrusted checkout: a planted `.agni` link
-            // must not redirect the output, its lock or staged link products elsewhere.
-            RequireNoLinks({}, file_request.output.parent_path(), "build output directory");
-        }
-        file_request.output = fs::absolute(file_request.output).lexically_normal();
-        if (output_guard.Protects(file_request.output)) {
-            source.fail("E0005", "output must not overwrite an input source", {0, 0});
-        }
-        if (!file_request.timings_path.empty() && SamePath(file_request.output, file_request.timings_path)) {
-            source.fail("E0005", "executable and timings destinations must differ", {0, 0});
-        }
-        if (!file_request.emit_deps_path.empty() && SamePath(file_request.output, file_request.emit_deps_path)) {
-            source.fail("E0005", "executable and depfile destinations must differ", {0, 0});
-        }
-        if (!file_request.output.parent_path().empty()) {
-            fs::create_directories(file_request.output.parent_path());
-        }
-        // Reported here, after the frontend and the output checks, as before the fast path
-        // existed: the probes above only set the flags (a missing one also disables the fast
-        // path, whose key would not match anyway).
-        if (build_identity.llvm_missing) {
-            source.fail("E9000",
-                        "configured LLVM library is missing; reconfigure Agni with "
-                        "LLVM " CRUX_LLVM_VERSION " or set AGNI_LLVM_LIBRARY to an absolute path",
-                        {0, 0});
-        }
-        if (build_identity.linker_missing && !file_request.emit_obj) {
-            source.fail("E9000",
-                        "configured linker is missing; reconfigure the compiler or set "
-                        "AGNI_LLD and AGNI_CLANG to absolute paths",
-                        {0, 0});
-        }
-        if (file_plan.fuzzer && !fuzz_target_function(program, file_request.fuzz_target)) {
-            // D83: the shim passes libFuzzer's bytes as one shared view and ignores no result.
-            source.fail("E0005",
-                        "--fuzz-target names no `fn " + file_request.fuzz_target +
-                            "(data: Slice<u8>)` in the root module",
-                        {0, 0});
-        }
+        PrepareBuildOutput(*this, file_plan, build_identity, program, output_guard);
         if (file_request.emit_obj) {
-            // H7.0b (D919): `build --emit-obj` lowers and emits every CGU for the selected
-            // profile into the `output` directory as `cgu-<i>.o` (COFF / ELF / Mach-O per the
-            // triple) and stops: no store, no runtime object, no link, no no-op manifest. The
-            // objects reference the runtime (`crux_panic` ..) undefined; linking them is the
-            // caller's (H8 owns cross links). Sequential, one LLVM context per CGU.
-            active = "code_generation";
-            const lowering::ErrorTraceScope error_trace_scope(file_request.error_traces);
-            const auto cgus = partition(program, file_request.opt_level);
-            const LoweringOptions lowering_options{
-                file_request.trace_resources, false, false, false, false,
-                file_request.debug_level,     file_request.remap, false, false, std::string(),
-                file_plan.unsafe_checks,   false, false, false, {}};
-            fs::create_directories(file_request.output);
-            settle_lowering_memos(program);
-            const bool allow_fast_obj = file_plan.backend_key == "fast";
-            // Same backend choice as the linking build, which sends every CGU through LLVM
-            // under the sink check: the emitted objects stay byte-identical to the stored ones.
-            const bool check_sinks_obj =
-                EnvironmentValue("AGNI_INTERNAL_SINK_CHECK") == std::optional<std::string>("1");
-            std::optional<LlvmFatalScope> emit_obj_fatal;
-            bool llvm_ready = false;
-            auto ensure_llvm_ready = [&]() {
-                if (llvm_ready) {
-                    return;
-                }
-                emit_obj_fatal.emplace(GetLlvmApi());
-                if (!initialize_llvm_target(file_plan.triple)) {
-                    source.fail("E9001",
-                                "LLVM object generation failed: no LLVM target for " +
-                                    std::string(file_plan.triple),
-                                {0, 0});
-                }
-                llvm_ready = true;
-            };
-            const progress::Scope codegen_stage(progress::Stage::codegen, cgus.cgus.size());
-            for (size_t cgu = 0; cgu < cgus.cgus.size(); ++cgu) {
-                const progress::Step step(nullptr);
-                if (allow_fast_obj &&
-                    fast_x64_eligible(*file_plan.selected, file_request.opt_level, lowering_options, cgus.cgus[cgu], false,
-                                      file_plan.thin_lto, check_sinks_obj)) {
-                    auto fast = emit_cgu_fast_x64(program, cgus, cgu, lowering_options);
-                    if (fast.supported) {
-                        WriteWholeFile(file_request.output / ("cgu-" + std::to_string(cgu) + ".o"), fast.object);
-                        timings.counters.functions_lowered += fast.counts.functions;
-                        timings.counters.ir_instructions += fast.counts.instructions;
-                        ++timings.counters.cgus_built;
-                        ++timings.counters.fast_cgus;
-                        continue;
-                    }
-                }
-                ensure_llvm_ready();
-                LlvmModule built(GetLlvmApi());
-                built.module = lower_to_llvm(program, cgus, cgu, lowering_options, built.context,
-                                             false, nullptr);
-                char* message = nullptr;
-                if (built.api.LLVMVerifyModule(built.module, LLVMReturnStatusAction, &message)) {
-                    source.fail("E9000",
-                                "internal compiler error: LLVM rejected the generated IR: " +
-                                    TakeLlvmMessage(built.api, message, "no diagnostic") + "; please report",
-                                {0, 0});
-                } else if (message) {
-                    built.api.LLVMDisposeMessage(message);
-                }
-                const auto emitted =
-                    emit_object(built.module, {file_plan.triple, file_plan.optimize, true, check_sinks_obj, false,
-                                               false, false, llvm_target_cpu(file_plan.build),
-                                               llvm_target_features(file_plan.build), file_request.opt_level, file_plan.thin_lto});
-                if (!emitted.error.empty()) {
-                    source.fail("E9001", "LLVM object generation failed: " + emitted.error, {0, 0});
-                }
-                WriteWholeFile(file_request.output / ("cgu-" + std::to_string(cgu) + ".o"), emitted.object);
-                ++timings.counters.cgus_built;
-                ++timings.counters.llvm_cgus;
-            }
-            checks["code_generation"] = "passed";
-            if (!file_request.timings_path.empty()) {
-                timings.counters.instance_verdict_hits = program.instance_verdict_checker_hits;
-                timings.counters.instance_verdict_misses = program.instance_verdict_checker_misses;
-                timings.counters.split_surface_cutoffs =
-                    summaries ? summaries->split_surface_cutoffs : 0;
-                timings.counters.split_surface_invalidations =
-                    summaries ? summaries->split_surface_invalidations : 0;
-                timings.counters.summary_view_edges = program.summary_view_edges;
-                WriteWholeFile(file_request.timings_path, timings.json(native_tools::IsLlvmMapped()));
-            }
-            if (!file_request.emit_deps_path.empty()) {
-                WriteDepfile(file_request, file_request.output.string(), CollectDependencies(file_request, program, models != nullptr, {}));
-            }
-            progress::stop();
-            source.report(file_request.json, checks, "build", file_request.target, std::cout, std::cerr, false, file_request.version);
-            if (!file_request.json) {
-                std::cout << "Emitted " << cgus.cgus.size() << " object(s) to " << file_request.output.string()
-                          << '\n';
-            }
-            return 0;
+            return EmitObjects(*this, file_plan, program, summaries ? &*summaries : nullptr);
         }
         // Concurrency protocol: every build writing `output` holds that output's lock while it
         // validates, builds and publishes, so its per-output cache directories are never shared
@@ -2096,7 +1902,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
             opts.bench_build = file_request.bench_build;
             opts.whole_program = file_plan.optimize && o2_cgus() == O2Cgus::whole;
             if (file_plan.fuzzer) {
-                opts.fuzz_target = fuzz_target_function(program, file_request.fuzz_target)->link_name;
+                opts.fuzz_target = FuzzTargetFunction(program, file_request.fuzz_target)->link_name;
             }
             return opts;
         };
@@ -2524,7 +2330,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                 file_request.remap,
                 file_plan.address_sanitizer,
                 file_plan.thread_sanitizer,
-                file_plan.fuzzer ? fuzz_target_function(program, file_request.fuzz_target)->link_name : std::string(),
+                file_plan.fuzzer ? FuzzTargetFunction(program, file_request.fuzz_target)->link_name : std::string(),
                 file_plan.unsafe_checks,
                 file_request.test_build,
                 file_request.bench_build,
