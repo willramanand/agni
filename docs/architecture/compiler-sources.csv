@@ -1053,7 +1053,7 @@ src/cache/snapshot/snapshot_store.h,src/source/export_route.h,source,src/source/
 src/target.cpp,src/target/object_format.h,target,src/target/object_format.h,7,all,,object format and COMDAT policy
 src/lowering/sink.hpp,src/lowering/api/lower.h,lowering,src/lowering/api/lower.h,7,all,,checked IR lowering entrypoint
 src/lowering/sink.hpp,src/ir/text_sink.h,ir,src/ir/text_sink.h,7,all,,text rendering sink
-src/lowering/builder.cpp,src/ir/builder.cc,ir,src/ir/builder.cc,3,all,crux_frontend,relocate or retain
 src/lowering/builder.hpp,src/ir/builder.h,ir,src/ir/builder.h,3,all,,relocate or retain
 src/lowering/sink.hpp,src/ir/sink.h,ir,src/ir/sink.h,3,all,,relocate or retain
-src/lowering/text_sink.cpp,src/ir/text_sink.cc,ir,src/ir/text_sink.cc,3,all,crux_frontend,relocate or retain
+src/lowering/builder.cpp,src/ir/builder.cc,ir,src/ir/builder.cc,3,all,agni_ir,typed IR construction
+src/lowering/text_sink.cpp,src/ir/text_sink.cc,ir,src/ir/text_sink.cc,3,all,agni_ir,typed IR construction
