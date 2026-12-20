@@ -6,6 +6,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -346,6 +347,15 @@ struct Function {
   std::string test_name, test_panics;
   std::vector<std::string> test_tags;
 };
+
+inline std::string_view TaskPolicy(const Function& f) {
+  for (const auto& a : f.annotations) {
+    if (a.space == "task") {
+      return a.name;
+    }
+  }
+  return {};
+}
 
 }  // namespace crux
 

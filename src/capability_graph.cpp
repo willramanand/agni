@@ -505,15 +505,6 @@ bool drop_fn_releases(const TypeTraits& traits, const Type& field) {
     return traits.destructor && !traits.enumeration && field.form == Type::Optional;
 }
 
-std::string_view task_policy_of(const Function& f) {
-    for (const auto& a : f.annotations) {
-        if (a.space == "task") {
-            return a.name;
-        }
-    }
-    return {};
-}
-
 template <typename Item, typename Visit> void each_field(const Item& item, const Visit& visit) {
     if constexpr (requires { item.fields; }) {
         for (const auto& field : item.fields) {
@@ -722,7 +713,7 @@ template <typename Item> bool async_marker_satisfied(const Item& item, CapProp p
         if (!fn) {
             return true;
         }
-        const auto policy = task_policy_of(*fn);
+        const auto policy = TaskPolicy(*fn);
         if (policy == "local" || (prop == CapProp::Share && policy == "no_share")) {
             return false;
         }
@@ -2103,7 +2094,7 @@ void build_template_formulas(const std::vector<std::variant<Structure*, Enumerat
             }
             if constexpr (requires { item.async_fn; }) {
                 if (item.async_fn) {
-                    const auto policy = task_policy_of(*item.async_fn);
+                    const auto policy = TaskPolicy(*item.async_fn);
                     if (policy == "local" || policy == "no_share") {
                         return CapFormulaGraph::kFalse;
                     }
@@ -2127,7 +2118,7 @@ void build_template_formulas(const std::vector<std::variant<Structure*, Enumerat
             }
             if constexpr (requires { item.async_fn; }) {
                 if (item.async_fn) {
-                    const auto policy = task_policy_of(*item.async_fn);
+                    const auto policy = TaskPolicy(*item.async_fn);
                     if (policy == "local") {
                         return CapFormulaGraph::kFalse;
                     }

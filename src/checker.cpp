@@ -2752,14 +2752,6 @@ struct MarkerWalk {
         return true;
     }
 };
-std::string_view task_policy(const Function& f) {
-    for (const auto& a : f.annotations) {
-        if (a.space == "task") {
-            return a.name;
-        }
-    }
-    return {};
-}
 // H4.1 (spec 12 rules 6-7) + RO.7 (`ReloadSafe`): explain why `t` fails `Share`, `Transfer`,
 // or `ReloadSafe`. Settled subtrees short-circuit in O(1) via type_caps().
 bool marker_rule(const Program& program, const Type& t, MarkerKind kind, MarkerWalk& walk,
@@ -2946,7 +2938,7 @@ bool marker_rule(const Program& program, const Type& t, MarkerKind kind, MarkerW
                 // parameter fields. In a laid-out frame the same parameters occupy the first
                 // slots, before all locals and children. Never consult the instance's transient
                 // Function pointer after partitioning.
-                const auto policy = task_policy(*fn);
+                const auto policy = TaskPolicy(*fn);
                 if (policy == "local" || (kind == MarkerKind::Share && policy == "no_share")) {
                     return fail([&] {
                         walk.origin(program, root->module_name, fn->span, "contract",
