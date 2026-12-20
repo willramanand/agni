@@ -1,6 +1,6 @@
 # Compiler failure and recovery outcomes
 
-> Status — implemented. Reviewed at `154988e93`.
+> Status — implemented. Reviewed at `2f3ea77a9`.
 
 A recovery decision belongs to the phase that can restore its state. Preserve
 the first diagnostic, its source and report order, and the cleanup performed
@@ -12,7 +12,7 @@ at the cursor boundary. Other phases still have throwing dependencies.
 | Family | Producer and consumer | State to preserve |
 | --- | --- | --- |
 | Expected failure | A lazy body may be unusable. `ParseLazyBody` returns false so its caller can fall back. Project and formatter errors use their command's error adapter. | Keep the original body until a replacement succeeds. Retain the command's diagnostic and exit status. |
-| Recoverable diagnostic | `Source::fail` records a sequenced diagnostic and raises `Stop`. Syntax and semantic recovery apply different rules. A semantic use of a failed declaration raises `Poisoned`. | Keep diagnostic order across source merges. Mark a failed declaration and avoid a second diagnostic for its dependent use. |
+| Recoverable diagnostic | `RecordFailure` records a sequenced diagnostic. `Source::fail` also raises `Stop`. Syntax and semantic recovery apply different rules. A semantic use of a failed declaration raises `Poisoned`. | Keep diagnostic order across source merges. Mark a failed declaration and avoid a second diagnostic for its dependent use. |
 | Cancellation | `PollCancellation` raises `AnalysisCancelled` for a bound editor request. LSP handlers discard the cancelled analysis. | Unwind the cancellation binding, arena and package spelling scopes. Keep poll points and let cancellation pass through diagnostic recovery. |
 | Deferral | `DeferBodyTask` leaves a checker worker when it needs coordinator work. | Unwind the draft scope, discard speculative diagnostics, warnings, effects and instance requests, then return the deferred task and any missing instance request. |
 | Resource limit | Parser depth and diagnostic cutoffs report `E0002`. Borrow checking distinguishes `WorkBudgetExceeded` from the per-attempt `DovetailCap`. | Release depth guards. Preserve the charged work and the attempt cap. A cut attempt can switch strategies. An exhausted body budget follows the existing limit diagnostic path. |
@@ -48,12 +48,30 @@ names before issuing the removed-syntax diagnostic. Lazy materialization
 restores diagnostic and warning lengths on failure and checks both span ends
 before committing the new body.
 
-Semantic `recover` instead checks the calling thread's failure count and source.
+## Semantic recovery
+
+A mismatched safety marker still allows the compiler to register the conformance.
+`CheckConformanceSafety` records `E0422` or `E0102` through `RecordFailure` and
+returns normally. Later uses can find the conformance without producing a
+second error. The diagnostic still blocks a successful build.
+
+`RecordFailure` updates the calling thread's failure count and source before
+appending the diagnostic. Allocation failures propagate. A matching marker
+leaves both the failure record and the diagnostics untouched.
+
+`recover` polls cancellation before entering the declaration. Normal completion
+returns true even when the declaration recorded a marker error. A `Stop` from
+`Source::fail` makes `recover` check the thread's failure count and source.
 It propagates a bare stop, a failure from another source and a limit error.
 Its diagnostic cutoff uses the last error's span. These rules are independent
 of the parser's token position.
 
 ## Verification
+
+The `interface-requirements` CTest checks both marker diagnostics, continued
+registration, interleaved sources, cancellation and the cutoff on a subsequent
+failure. The cases live in
+[RequirementsTests.cpp](../../tests/sema/RequirementsTests.cpp).
 
 The `type-parser` CTest runs the cases in
 [parser_test.cc](../../tests/syntax/parser_test.cc). They check recovery order,

@@ -26,12 +26,11 @@ struct FailureMark {
 };
 FailureMark last_failure();
 
-// Per-declaration recovery (D201, D204). Runs `body`; returns true when it
-// completes. A Poisoned use, or an error `source` reported since entry, returns
-// false: the caller poisons the declaration and moves on. Everything else stays
-// fatal and propagates: a bare Stop (nothing reported), an error reported in
-// another source, an E0002 limit, and the file reaching error_limit() (which
-// first appends the E0002 note).
+// Per-declaration recovery (D201, D204). Normal completion returns true even
+// after RecordFailure. A Poisoned use or a Stop after a new error in this
+// source returns false so the caller can poison the declaration. A bare
+// Stop, a failure in another source or an E0002 limit propagates. Reaching
+// error_limit() while recovering appends an E0002 note and stops the file.
 template <typename Body>
 bool recover(Source& source, Body&& body) {
   PollCancellation();
