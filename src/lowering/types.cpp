@@ -13,7 +13,6 @@
 
 #include <algorithm>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -41,7 +40,8 @@ IrType ir_type(IrTypes& types, const Program& program, const Type& t) {
         return types.named("crux_user_" + named.name);
     });
     if (!shape) {
-        throw std::logic_error("internal error: unsupported type reached LLVM lowering");
+        types.fail("internal error: unsupported type reached LLVM lowering");
+        return {};
     }
     return *shape;
 }
@@ -52,7 +52,9 @@ IrType Backend::ir(const Type& t) {
             return it->second;
         }
         const IrType resolved = ir_type(types, program, t);
-        ir_named_cache.emplace(std::string(key), resolved);
+        if (resolved) {
+            ir_named_cache.emplace(std::string(key), resolved);
+        }
         return resolved;
     }
     if (t.slice()) {
@@ -96,7 +98,8 @@ Value Backend::wide_text_view(const std::string& bytes) {
         for (size_t at = 0; at < bytes.size();) {
             const auto scalar = crux_utf8_decode(data + at, bytes.size() - at);
             if (scalar.width == 0) {
-                throw std::logic_error("internal error: w\"\" literal is not valid UTF-8");
+                fail_internal("internal error: w\"\" literal is not valid UTF-8");
+                return {};
             }
             at += scalar.width;
             if (scalar.value >= 0x10000) {
@@ -187,6 +190,9 @@ std::string Backend::drop_name(const Type& type) {
 // struct reaches itself only through a pointer, which never names the pointee.
 void Backend::define_named(IrType named) {
     // `%crux_user_Res`, or `%"crux_user_Opt<i32>"` (llvm_name quotes a generic instance; an Agni
+    if (has_failure()) {
+        return;
+    }
     // type name holds no `"` / `\` / control byte, so nothing inside is escaped).
     static constexpr std::string_view prefix = "%crux_user_";
     static constexpr std::string_view quoted = "%\"crux_user_";
@@ -198,7 +204,8 @@ void Backend::define_named(IrType named) {
                spelling.back() == '"') {
         name = spelling.substr(quoted.size(), spelling.size() - quoted.size() - 1);
     } else {
-        throw std::logic_error("internal error: IR type mismatch: unknown named type " + spelling);
+        fail_internal("internal error: IR type mismatch: unknown named type " + spelling);
+        return;
     }
     std::vector<IrType> union_members;
     auto body = NamedBody(
@@ -212,7 +219,11 @@ void Backend::define_named(IrType named) {
         },
         &union_members);
     if (!body) {
-        throw std::logic_error("internal error: IR type mismatch: no struct or enum " + name);
+        if (has_failure()) {
+            return;
+        }
+        fail_internal("internal error: IR type mismatch: no struct or enum " + name);
+        return;
     }
     module.define_type(named, *body);
     if (!union_members.empty()) {
@@ -330,7 +341,9 @@ const Addr& Backend::constant(const std::string& link_name) {
             other != partition.statics.end()) {
             return constants[link_name] = static_storage(*other->second, false);
         }
-        throw std::logic_error("internal error: IR type mismatch: unknown constant @" + link_name);
+        fail_internal("internal error: IR type mismatch: unknown constant @" + link_name);
+        static const Addr k_Empty{};
+        return k_Empty;
     }
     const auto& c = *imported->second;
     return constants[link_name] =

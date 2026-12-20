@@ -461,7 +461,7 @@ IrType IrTypes::named(const std::string& name) {
   const auto created = intern(
       {IrTypeNode::Struct, 0, 0, {}, {}, true, false, std::move(spelling)});
   named_cache.emplace(name, created);
-  if (on_named) {
+  if (on_named && !has_error()) {
     on_named(created);
   }
   return created;

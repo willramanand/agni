@@ -25,7 +25,6 @@
 #include <map>
 #include <optional>
 #include <set>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -50,7 +49,8 @@ Addr Backend::address(const Expr& e) {
             compound_place = address(*std::exchange(compound_late, nullptr));
         }
         if (!compound_place) {
-            throw std::logic_error("internal error: compound operand outside its assignment");
+            fail_internal("internal error: compound operand outside its assignment");
+            return {};
         }
         return *compound_place;
     case Expr::Dereference: {
@@ -108,7 +108,8 @@ Addr Backend::address(const Expr& e) {
         return local.slot;
     }
     default:
-        throw std::logic_error("internal error: non-place address requested");
+        fail_internal("internal error: non-place address requested");
+        return {};
     }
 }
 Addr Backend::box_label(const Type& payload) {
@@ -180,8 +181,12 @@ Addr Backend::field(const Expr& e) {
     return fn.field(base, e.field_indices[0]);
 }
 Value Backend::expression(const Expr& e) {
+    if (has_failure()) {
+        return {};
+    }
     if (memory(e.type)) {
-        throw std::logic_error("internal error: memory value lowered as an SSA value");
+        fail_internal("internal error: memory value lowered as an SSA value");
+        return {};
     }
     const ValueScope value_scope(raw_place); // H2.4a nit: a value is never a `&raw` operand
     const DebugRestore at(*this, e.span.start);
@@ -193,23 +198,31 @@ Value Backend::expression(const Expr& e) {
     const auto mark = taken_scratch.size();
     auto value = expression_value(e);
     release_scratch(mark);
-    if (fn.has_error()) {
-        throw std::logic_error(std::string(fn.error()));
+    if (has_failure()) {
+        if (failure_kind_ == LowerFailureKind::None && fn.has_error()) {
+            fail_internal(std::string(fn.error()));
+        }
+        return {};
     }
     // The producer's own result type against the Agni type: a producer that emitted the wrong
     // width is a lowering bug, caught here rather than by every consumer.
     if (e.type.name == "void") {
         if (value || value.ref) {
-            throw std::logic_error(type_mismatch_message(
+            fail_internal(type_mismatch_message(
                 "expression", "no value",
                 value.type ? value.type.text() : std::string("untyped value"),
                 fn.function()));
+            return {};
         }
     } else if (value.type != ir(e.type)) {
-        throw std::logic_error(type_mismatch_message(
+        if (has_failure()) {
+            return {};
+        }
+        fail_internal(type_mismatch_message(
             "expression", ir(e.type).text(),
             value.type ? value.type.text() : std::string("no value"),
             fn.function()));
+        return {};
     }
     if (resource) {
         fn.store(value, resource->pointer);
@@ -236,7 +249,8 @@ Value Backend::expression_value(const Expr& e) {
     }
     switch (e.kind) {
     case Expr::Await:
-        throw std::logic_error("internal error: await outside its suspension statement");
+        fail_internal("internal error: await outside its suspension statement");
+        return {};
     case Expr::Try:
         return attempt(e);
     case Expr::Match:
@@ -317,7 +331,8 @@ Value Backend::expression_value(const Expr& e) {
         if (e.type.null_niche()) {
             return fn.null_pointer();
         }
-        throw std::logic_error("internal error: memory aggregate lowered as an SSA value");
+        fail_internal("internal error: memory aggregate lowered as an SSA value");
+        return {};
     case Expr::Present:
         if (e.type.null_niche()) {
             // `some(p)` of a never-null `T*` / code pointer is the word itself.
@@ -332,28 +347,33 @@ Value Backend::expression_value(const Expr& e) {
             consume(*e.args[0]);
             return value;
         }
-        throw std::logic_error("internal error: memory aggregate lowered as an SSA value");
+        fail_internal("internal error: memory aggregate lowered as an SSA value");
+        return {};
     case Expr::ArrayLiteral:
         if (e.type.simd()) {
             return simd_literal(e);
         }
-        throw std::logic_error("internal error: memory aggregate lowered as an SSA value");
+        fail_internal("internal error: memory aggregate lowered as an SSA value");
+        return {};
     case Expr::Initializer:
     case Expr::ArrayRepeat:
-        throw std::logic_error("internal error: memory aggregate lowered as an SSA value");
+        fail_internal("internal error: memory aggregate lowered as an SSA value");
+        return {};
     case Expr::Variant: {
         if (e.type.form == Type::Named && program.enumerations) {
             if (const auto en = program.enumerations->find(e.type.name);
                 en != program.enumerations->end() && en->second->has_backing_int()) {
                 if (e.symbol < 0) {
-                    throw std::logic_error("internal error: variant '" + e.text +
-                                           "' has no resolved tag");
+                    fail_internal("internal error: variant '" + e.text +
+                                  "' has no resolved tag");
+                    return {};
                 }
                 const auto& var = en->second->variants.at(static_cast<size_t>(e.symbol));
                 return fn.integer(ir(e.type), WideDecimal(var.discriminant_value));
             }
         }
-        throw std::logic_error("internal error: memory aggregate lowered as an SSA value");
+        fail_internal("internal error: memory aggregate lowered as an SSA value");
+        return {};
     }
     case Expr::Dereference:
         return fn.load(address(e));
@@ -459,7 +479,8 @@ Value Backend::expression_value(const Expr& e) {
         return arithmetic(e, a, b);
     }
     default:
-        throw std::runtime_error("internal error: unchecked literal reached LLVM lowering");
+        fail_internal("internal error: unchecked literal reached LLVM lowering");
+        return {};
     }
 }
 // history.md#raw-memory Provenance lowering: `inbounds` GEP only for add / sub / offset; `addr` /

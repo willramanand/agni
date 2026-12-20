@@ -1,7 +1,6 @@
 #include "lowering/backend.hpp"
 #include <cstddef>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -81,6 +80,10 @@ void Backend::DeclareInputs(DefinitionState& state)
 
 auto Backend::ResolveImport(DefinitionState& state, const std::string& name) -> std::optional<Callee>
 {
+    if (has_failure())
+    {
+        return std::nullopt;
+    }
     const bool k_LoopHot = partition.cross_unit_inline && state.m_CurrentDepth == 0 && state.m_LoopCalls.contains(name);
     if (partition.cross_unit_inline)
     {
@@ -149,6 +152,10 @@ void Backend::SelectSourceUnit(DefinitionState& state, size_t index)
 
 void Backend::EmitDefinition(DefinitionState& state, size_t i)
 {
+    if (has_failure())
+    {
+        return;
+    }
     // A copy: lowering may import more bodies, growing `imports`.
     state.m_CurrentDepth = i < cgu.fns.size() ? 0 : state.m_ImportDepths[i - cgu.fns.size()];
     const CguFunction k_Queued = i < cgu.fns.size() ? cgu.fns[i] : imports[i - cgu.fns.size()];
@@ -189,7 +196,9 @@ void Backend::EmitDefinition(DefinitionState& state, size_t i)
         fn.store(fn.integer(types.i64(), "0"), fn.stack_slot("%crux.fault", types.i32()));
         if (fn.has_error())
         {
-            throw std::logic_error(std::string(fn.error()));
+            fail_internal(std::string(fn.error()));
+            close_function();
+            return;
         }
     }
     if (f.async_op)
@@ -205,6 +214,11 @@ void Backend::EmitDefinition(DefinitionState& state, size_t i)
         return;
     }
     statement(*f.body);
+    if (has_failure())
+    {
+        close_function();
+        return;
+    }
     if (!fn.ended())
     {
         cleanup_from(0);
@@ -237,11 +251,15 @@ void Backend::DrainDefinitions(DefinitionState& state)
     size_t onceThunksDone = 0;
     size_t vendorDone = 0;
     bool entryDone = !k_Entry;
-    while (true)
+    while (!has_failure())
     {
-        while (lowered < lower_queue.size())
+        while (lowered < lower_queue.size() && !has_failure())
         {
             EmitDefinition(state, lower_queue[lowered++]);
+        }
+        if (has_failure())
+        {
+            break;
         }
         if (!entryDone)
         {
@@ -336,6 +354,9 @@ void Backend::EmitDefinitions()
     };
 
     DrainDefinitions(state);
-    EmitFaults();
+    if (!has_failure())
+    {
+        EmitFaults();
+    }
 }
 } // namespace crux::lowering

@@ -6,7 +6,6 @@
 #include <cstdint>
 #include <limits>
 #include <map>
-#include <stdexcept>
 #include <string>
 #include <utility>
 
@@ -48,7 +47,7 @@ static const char* panic_text(const std::string& category) {
     };
     auto found = texts.find(category);
     if (found == texts.end()) {
-        throw std::logic_error("internal error: unknown panic category " + category);
+        return nullptr;
     }
     return found->second;
 }
@@ -73,7 +72,12 @@ void Backend::guard(const Value& failure, const std::string& category, Span span
     auto found = panic_messages.find(category);
     if (found == panic_messages.end()) {
         // `P0008.alignment` -> "P0008: unsafe precondition violated: alignment".
-        const std::string message = category.substr(0, 5) + ": " + panic_text(category);
+        const char* text = panic_text(category);
+        if (!text) {
+            fail_internal("internal error: unknown panic category " + category);
+            return;
+        }
+        const std::string message = category.substr(0, 5) + ": " + text;
         auto global =
             module.global("@.panic." + category, "private unnamed_addr constant",
                           types.array(message.size() + 1, types.i8()), Init::bytes(message));
@@ -225,7 +229,8 @@ void Backend::release_statement_slots(size_t mark) {
             }
         }
         if (held) {
-            throw std::logic_error("internal error: statement slot released with a pending drop");
+            fail_internal("internal error: statement slot released with a pending drop");
+            return;
         }
         spare_scratch[slot.pointee].push_back(slot);
     }
@@ -234,7 +239,9 @@ void Backend::release_statement_slots(size_t mark) {
 const Addr& Backend::place(int symbol) const {
     auto found = locals.find(symbol);
     if (found == locals.end() || !found->second.slot) {
-        throw std::logic_error("internal error: local " + std::to_string(symbol) + " has no slot");
+        fail_internal("internal error: local " + std::to_string(symbol) + " has no slot");
+        static const Addr k_Empty{};
+        return k_Empty;
     }
     return found->second.slot;
 }

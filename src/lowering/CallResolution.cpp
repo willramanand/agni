@@ -2,7 +2,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -10,7 +9,6 @@
 #include "model/ast.h"
 #include "model/function.h"
 #include "model/program.h"
-#include "model/summary_stale.h"
 #include "model/unit.h"
 #include "partition/cross_unit.h"
 #include "partition/partition.h"
@@ -149,6 +147,10 @@ auto PrivateDropOwner(const Program& program, const Partition& partition, const 
 
 auto Backend::ResolveCallee(const std::string& name, bool loopHot, size_t depth) -> std::optional<Callee>
 {
+    if (has_failure())
+    {
+        return std::nullopt;
+    }
     if (const auto k_Lazy = lazy_pending.find(name); k_Lazy != lazy_pending.end())
     {
         // RF1.i (D-C376): first reference to a function of this CGU: define it after all.
@@ -167,7 +169,8 @@ auto Backend::ResolveCallee(const std::string& name, bool loopHot, size_t depth)
     {
         // SA.6 slice 3: a builtin has no body or symbol; the checker binds only direct
         // intrinsic calls (E9000-class guard so a stray call never reaches the linker).
-        throw std::logic_error("internal error: call to @runtime::builtin fn '" + name + "'");
+        fail_internal("internal error: call to @runtime::builtin fn '" + name + "'");
+        return std::nullopt;
     }
     if (partition.cross_unit_inline && ImportBody(*k_Found->second, loopHot, depth))
     {
@@ -180,7 +183,8 @@ auto Backend::ResolveCallee(const std::string& name, bool loopHot, size_t depth)
         {
             if (k_Found->second->summary_skipped)
             {
-                throw SummaryStale{};
+                fail_summary_stale();
+                return std::nullopt;
             }
             auto copy = signature(*k_Found->second);
             copies.insert(k_Found->second);
@@ -214,7 +218,8 @@ auto Backend::ImportBody(const Function& f, bool loopHot, size_t depth) -> bool
     {
         // P2 a4b: a copy of a body this build never checked (its unit's summary skipped it: no
         // CGU copied it last build). The build reruns without summaries; nothing is stored.
-        throw SummaryStale{};
+        fail_summary_stale();
+        return false;
     }
     auto copy = signature(f);
     if (!f.instance || partition.instances_owned)

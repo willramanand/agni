@@ -13,7 +13,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -268,7 +267,8 @@ void Backend::construct(const Expr& e, const Addr& dest) {
     case Expr::Variant:
         // Inactive payload bytes stay uninitialised: drops and matches switch on the tag first.
         if (e.symbol < 0) { // RF2.d.1 (F-034): never store an unresolved tag as -1
-            throw std::logic_error("internal error: variant '" + e.text + "' has no resolved tag");
+            fail_internal("internal error: variant '" + e.text + "' has no resolved tag");
+            return;
         }
         fn.store(fn.integer(types.i32(), std::to_string(e.symbol)), fn.field(dest, 0));
         for (size_t i = 0; i < e.args.size(); ++i) {
@@ -568,7 +568,8 @@ void Backend::construct(const Expr& e, const Addr& dest) {
         match_expression(e, dest);
         return;
     case Expr::Await:
-        throw std::logic_error("internal error: await outside its suspension statement");
+        fail_internal("internal error: await outside its suspension statement");
+        return;
     case Expr::Try:
         attempt(e, dest);
         return;
@@ -588,7 +589,8 @@ void Backend::construct(const Expr& e, const Addr& dest) {
         return;
     }
     default:
-        throw std::logic_error("internal error: memory value without a constructor");
+        fail_internal("internal error: memory value without a constructor");
+        return;
     }
 }
 // `[v; N]`: `v` is evaluated once, also when N is 0, then copied N times by a counted loop, so

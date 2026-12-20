@@ -16,7 +16,6 @@
 #include <limits>
 #include <map>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -357,7 +356,8 @@ Value Backend::fast_math(const Expr& e, Value* cosine) {
     if (op == "pow") {
         return l.pow(x, y);
     }
-    throw std::logic_error("internal error: unknown fast math function " + std::string(op));
+    fail_internal("internal error: unknown fast math function " + std::string(op));
+    return {};
 }
 // `fast::sin_cos(x)`: (sin, cos) from one reduction, stored into the destination tuple.
 void Backend::fast_sin_cos(const Expr& e, const Addr& dest) {
@@ -387,7 +387,8 @@ bool Backend::simd_lane_math_op(std::string_view op) {
 Value Backend::simd_lane_math(const Expr& e, std::string_view op, const Value& v) {
     const auto found = lane_libm().find(op);
     if (found == lane_libm().end()) {
-        throw std::logic_error("internal error: unknown Simd lane math " + std::string(op));
+        fail_internal("internal error: unknown Simd lane math " + std::string(op));
+        return {};
     }
     const Type& t = e.cast_type;
     const bool f32 = *t.element == Type{"f32"};
@@ -401,7 +402,11 @@ Value Backend::simd_lane_math(const Expr& e, std::string_view op, const Value& v
         if (other) {
             args.emplace_back(fn.extract_element(*other, index));
         }
-        out = fn.insert_element(out, *fn.call(callee, args), index);
+        const auto called = fn.call(callee, args);
+        if (!called || has_failure()) {
+            return {};
+        }
+        out = fn.insert_element(out, *called, index);
     }
     return out;
 }

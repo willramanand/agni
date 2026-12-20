@@ -51,8 +51,15 @@ FastX64Result EmitCguFastX64(const Program& program, const Partition& partition,
   lowering::IrTypes types;
   x64::FastX64Sink sink(types, is_windows, debug_lines);
   const auto t0 = std::chrono::steady_clock::now();
-  out.counts = lowering::Lower(program, partition, cgu, options, types, sink);
+  auto lowered = lowering::Lower(program, partition, cgu, options, types, sink);
   const auto t1 = std::chrono::steady_clock::now();
+  if (!lowered.ok()) {
+    out.supported = false;
+    out.failure = lowered.failure;
+    out.fallback_reason = std::move(lowered.message);
+    return out;
+  }
+  out.counts = std::move(lowered.counts);
   if (sink.HasError()) {
     out.supported = false;
     out.fallback_reason = sink.UnsupportedReason();

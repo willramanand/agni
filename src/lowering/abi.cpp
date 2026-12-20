@@ -15,7 +15,6 @@
 #include <algorithm>
 #include <iterator>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -503,7 +502,8 @@ Value Backend::call_value(const Expr& call, const Addr& dest) {
             auto taken = std::find_if(taken_scratch.rbegin(), taken_scratch.rend(),
                                       [&](const Addr& entry) { return entry.ptr == slot; });
             if (taken == taken_scratch.rend()) {
-                throw std::logic_error("internal error: argument copy released twice");
+                fail_internal("internal error: argument copy released twice");
+                return {};
             }
             const auto freed = *taken;
             taken_scratch.erase(std::next(taken).base());

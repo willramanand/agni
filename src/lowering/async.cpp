@@ -16,7 +16,6 @@
 #include "source/source_file.h"
 
 #include <algorithm>
-#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -470,7 +469,8 @@ void Backend::await_binding(const Stmt& st, bool shielded) {
     }
     const size_t k = ++frame.next_state;
     if (k > frame.resumes.size()) {
-        throw std::logic_error("internal error: more await states than the transform counted");
+        fail_internal("internal error: more await states than the transform counted");
+        return;
     }
     const bool owned = !operand.is_place && !is_async_let;
     if (owned) {
@@ -665,7 +665,8 @@ void Backend::emit_async_lets() {
         begin(drain_bb);
         const size_t k = ++frame.next_state;
         if (k > frame.resumes.size()) {
-            throw std::logic_error("internal error: more async let drain states than counted");
+            fail_internal("internal error: more async let drain states than counted");
+            return;
         }
         const auto& resume = frame.resumes[k - 1];
         frame.begun[k - 1] = true;

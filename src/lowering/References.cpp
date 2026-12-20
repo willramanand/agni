@@ -6,7 +6,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -17,7 +16,8 @@ namespace crux::lowering {
 std::pair<Addr, Value> Backend::array_storage(const Expr& base) {
     if (base.type.length == Type::unsized) {
         if (base.kind != Expr::Dereference) {
-            throw std::logic_error("internal error: unsized array without a slice view");
+            fail_internal("internal error: unsized array without a slice view");
+            return {};
         }
         const auto view = expression(*base.args[0]);
         // Slice data erases its element type in the IR.

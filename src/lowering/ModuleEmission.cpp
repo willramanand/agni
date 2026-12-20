@@ -1,6 +1,5 @@
 #include "lowering/api/lower.h"
 #include <cstddef>
-#include <stdexcept>
 #include <string>
 #include <utility>
 #include "ir/builder.h"
@@ -70,20 +69,28 @@ Backend::~Backend()
     types.on_named = nullptr;
 }
 
-auto Backend::Emit() && -> IrCounts
+auto Backend::Emit() && -> LowerOutcome
 {
     EmitDefinitions();
+    if (summary_stale())
+    {
+        return LowerOutcome{{}, LowerFailureKind::SummaryStale, {}};
+    }
+    if (failure_kind_ == LowerFailureKind::InternalError)
+    {
+        return LowerOutcome{{}, LowerFailureKind::InternalError, std::move(failure_message_)};
+    }
     if (types.has_error())
     {
-        throw std::logic_error(std::string(types.error()));
+        return LowerOutcome{{}, LowerFailureKind::InternalError, std::string(types.error())};
     }
     auto counts = module.counts();
     counts.cross_unit_callees = TakeCrossUnitCallees();
-    return counts;
+    return LowerOutcome{std::move(counts), LowerFailureKind::None, {}};
 }
 
 auto Lower(const Program& program, const Partition& partition, size_t cgu, const LoweringOptions& options,
-           IrTypes& types, Sink& sink) -> IrCounts
+           IrTypes& types, Sink& sink) -> LowerOutcome
 {
     return Backend(program, partition, cgu, options, types, sink).Emit();
 }

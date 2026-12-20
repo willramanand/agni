@@ -13,16 +13,19 @@ struct Program;
 struct Partition;
 struct LoweringOptions;
 namespace lowering {
+enum class LowerFailureKind;
 struct IrCounts;
 }
 // Lowers CGU `cgu` of `partition` (partition/partition.h) into a new module of
 // `context` through an LlvmSink (`keep_names`: as above); `counts`, when given,
-// receives what lowering emitted. Keep the LLVM C API types local to the sink
-// interface.
+// receives what lowering emitted; `failure`, when given, receives the lowering
+// failure kind (internal error vs stale summary). Keep the LLVM C API types
+// local to the sink interface.
 [[nodiscard]] std::expected<LLVMModuleRef, std::string> LowerToLlvm(
     const Program& program, const Partition& partition, std::size_t cgu,
     const LoweringOptions& options, LLVMContextRef context, bool keep_names,
-    lowering::IrCounts* counts = nullptr);
+    lowering::IrCounts* counts = nullptr,
+    lowering::LowerFailureKind* failure = nullptr);
 
 }  // namespace crux
 

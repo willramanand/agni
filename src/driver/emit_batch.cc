@@ -37,6 +37,7 @@
 #include "lowering/api/emit.h"
 #include "lowering/api/options.h"
 #include "model/function.h"
+#include "model/summary_stale.h"
 #include "native_tools.hpp"
 #include "noop.hpp"
 #include "partition/partition.h"
@@ -243,6 +244,13 @@ void EmissionBatch::Run(FileSession& session,
               auto& outcome = outcomes[cgu];
               const auto started = std::chrono::steady_clock::now();
               auto res = EmitCguFastX64(program, cgus, cgu, options_for(cgu));
+              if (!res.supported &&
+                  res.failure != lowering::LowerFailureKind::None) {
+                if (res.failure == lowering::LowerFailureKind::SummaryStale) {
+                  throw SummaryStale{};
+                }
+                throw std::logic_error(res.fallback_reason);
+              }
               if (res.supported) {
                 double spin_ms = 0.0;
                 if (cgu == artifacts.misses.front()) {
@@ -344,8 +352,14 @@ void EmissionBatch::Run(FileSession& session,
         reject(outcome.parse_error, outcome.faulted_text);
       }
       if (!outcome.verify_error.empty()) {
-        reject("error: " + outcome.verify_error,
-               llvm_ir(program, cgus, cgu, options_for(cgu)));
+        auto text = llvm_ir(program, cgus, cgu, options_for(cgu));
+        if (!text.ok()) {
+          if (text.summary_stale()) {
+            throw SummaryStale{};
+          }
+          throw std::logic_error(text.message);
+        }
+        reject("error: " + outcome.verify_error, text.text);
       }
       if (!outcome.sink_mismatch.empty()) {
         // A disagreement is a compiler bug whatever its class; a class the

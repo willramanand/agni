@@ -9,7 +9,6 @@
 #include "model/wide_constant.h"
 #include "model/wide_decimal.h"
 
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -353,6 +352,7 @@ Value Backend::simd_method(const Expr& e) {
                                      std::string(op.substr(7)) + "." + intrinsic_suffix(v.type),
                                  ir(lane), {v});
     }
-    throw std::logic_error("internal error: unknown Simd method " + e.text);
+    fail_internal("internal error: unknown Simd method " + e.text);
+    return {};
 }
 } // namespace crux::lowering

@@ -4,6 +4,7 @@
 #include "arch_intrinsics.hpp"
 #include "base/string_hash.h"
 #include "partition/partition.h"
+#include "lowering/api/lower.h"
 #include "lowering/api/options.h"
 #include "ir/builder.h"
 #include "ir/sink.h"
@@ -294,7 +295,34 @@ class Backend {
     void release_scratch(size_t mark);
     Addr spare_slot(IrType type);
     Addr statement_slot(const Type& type);
-    // Returns the statement slots taken after the first `mark`; throws if a drop still reads one
+    mutable LowerFailureKind failure_kind_ = LowerFailureKind::None;
+    mutable std::string failure_message_;
+    [[nodiscard]] bool has_failure() const noexcept {
+        return failure_kind_ != LowerFailureKind::None || types.has_error();
+    }
+    [[nodiscard]] bool summary_stale() const noexcept {
+        return failure_kind_ == LowerFailureKind::SummaryStale;
+    }
+    [[nodiscard]] bool internal_error() const noexcept {
+        return failure_kind_ == LowerFailureKind::InternalError ||
+               (failure_kind_ == LowerFailureKind::None && types.has_error());
+    }
+    void fail_internal(std::string message) const {
+        if (failure_kind_ == LowerFailureKind::None) {
+            failure_kind_ = LowerFailureKind::InternalError;
+            failure_message_ = std::move(message);
+        }
+        types.fail(failure_message_);
+    }
+    void fail_summary_stale() const {
+        if (failure_kind_ == LowerFailureKind::None) {
+            failure_kind_ = LowerFailureKind::SummaryStale;
+            failure_message_ = "summary stale";
+        }
+        types.fail("summary stale");
+    }
+
+    // Returns the statement slots taken after the first `mark`; fails if a drop still reads one
     // or any pointer derived from one (same root).
     void release_statement_slots(size_t mark);
     // The slot of a local symbol: pooled for statement-scoped memory locals, else `%sN`.
@@ -716,6 +744,6 @@ class Backend {
     Backend(const Backend&) = delete;
     Backend& operator=(const Backend&) = delete;
     [[nodiscard]]
-    auto Emit() && -> IrCounts;
+    auto Emit() && -> LowerOutcome;
 };
 } // namespace crux::lowering

@@ -9,7 +9,6 @@
 #include <cstddef>
 #include <map>
 #include <set>
-#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -21,7 +20,9 @@ namespace crux::lowering {
 const Backend::MatchSlot& Backend::match_slot(const Expr& e, const Enumeration& enumeration) {
     // Each match is lowered once; a second lowering could find its pooled slot handed back.
     if (matches.count(&e) != 0) {
-        throw std::logic_error("internal error: match lowered twice");
+        fail_internal("internal error: match lowered twice");
+        static const MatchSlot k_Empty{};
+        return k_Empty;
     }
     auto name = "%match" + std::to_string(matches.size());
     MatchSlot storage{statement_slot(enumeration.type), fn.flag(name + ".live"), {}};
@@ -429,8 +430,9 @@ Value Backend::match_expression(const Expr& e, const Addr& dest) {
     if (e.statement_match || !e.terminates) {
         return result;
     }
-    if (!fn.ended()) {
-        throw std::logic_error("internal error: terminating match expression fell through");
+    if (!fn.ended() && !has_failure()) {
+        fail_internal("internal error: terminating match expression fell through");
+        return {};
     }
     // All arms left. Lower the rest of the enclosing expression in a block
     // with no incoming edges. Only this dead path sees the placeholder value.

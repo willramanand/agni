@@ -10,7 +10,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -66,7 +65,8 @@ Value Backend::atomic_operation(const Expr& e, const Addr* dest) {
     if (op.starts_with("compare_exchange")) {
         if (!dest) {
             // `T fails T` is a memory value: only `into` lowers it (expression() refuses).
-            throw std::logic_error("internal error: compare_exchange lowered as an SSA value");
+            fail_internal("internal error: compare_exchange lowered as an SSA value");
+            return {};
         }
         const auto expected = operand(*e.args[1]);
         const auto desired = operand(*e.args[2]);

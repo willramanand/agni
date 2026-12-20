@@ -18,6 +18,7 @@
 #include "lowering/api/options.h"
 #include "model/function.h"
 #include "model/program.h"
+#include "model/summary_stale.h"
 #include "model/unit.h"
 #include "partition/panic_graph.h"
 #include "partition/partition.h"
@@ -220,7 +221,14 @@ void CheckPanicReachability(Program& program, Source& report,
   SettleLoweringMemos(program);
   PanicGraph graph;
   for (size_t i = 0; i < cgus.cgus.size(); ++i) {
-    graph.AddModule(llvm_ir(program, cgus, i, lowering));
+    auto lowered = llvm_ir(program, cgus, i, lowering);
+    if (!lowered.ok()) {
+      if (lowered.summary_stale()) {
+        throw SummaryStale{};
+      }
+      report.fail("E9000", lowered.message, {0, 0});
+    }
+    graph.AddModule(lowered.text);
   }
   std::vector<Diagnostic> found;
   for (const auto& entry : options.entries) {

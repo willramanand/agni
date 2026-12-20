@@ -25,6 +25,7 @@
 #include "lowering/api/options.h"
 #include "model/body_summaries.h"
 #include "model/program.h"
+#include "model/summary_stale.h"
 #include "native_tools.hpp"
 #include "noop.hpp"
 #include "partition/partition.h"
@@ -102,6 +103,13 @@ int EmitObjects(FileSession& session, const FilePlan& file_plan,
                         lowering_options, cgus.cgus[cgu], false,
                         file_plan.thin_lto, check_sinks_obj)) {
       auto fast = EmitCguFastX64(program, cgus, cgu, lowering_options);
+      if (!fast.supported &&
+          fast.failure != lowering::LowerFailureKind::None) {
+        if (fast.failure == lowering::LowerFailureKind::SummaryStale) {
+          throw SummaryStale{};
+        }
+        source.fail("E9000", fast.fallback_reason, {0, 0});
+      }
       if (fast.supported) {
         WriteWholeFile(
             file_request.output / ("cgu-" + std::to_string(cgu) + ".o"),
@@ -119,9 +127,13 @@ int EmitObjects(FileSession& session, const FilePlan& file_plan,
       source.fail("E9000", api_res.error(), {0, 0});
     }
     LlvmModule built(**api_res);
+    lowering::LowerFailureKind failure = lowering::LowerFailureKind::None;
     auto lowered = LowerToLlvm(program, cgus, cgu, lowering_options,
-                               built.context, false, nullptr);
+                               built.context, false, nullptr, &failure);
     if (!lowered) {
+      if (failure == lowering::LowerFailureKind::SummaryStale) {
+        throw SummaryStale{};
+      }
       source.fail("E9000", lowered.error(), {0, 0});
     }
     built.module = *lowered;

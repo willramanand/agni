@@ -21,6 +21,7 @@
 #include "driver/ir_fault_plan.h"
 #include "driver/llvm_session.h"
 #include "lowering/api/emit.h"
+#include "model/summary_stale.h"
 #include "noop.hpp"
 #include "platform/crash.h"
 #include "platform/environment.h"
@@ -81,10 +82,14 @@ bool UnitEmission::EmitLlvm(std::size_t cgu, const LoweringOptions& options,
       fault_plan.ParseText(cgu, program, cgus, options, staged_ir, *built,
                            outcome.faulted_text, outcome.parse_error);
     } else {
+      lowering::LowerFailureKind failure = lowering::LowerFailureKind::None;
       auto lowered = LowerToLlvm(program, cgus, cgu, options, built->context,
-                                 false, &outcome.counts);
+                                 false, &outcome.counts, &failure);
       if (!lowered) {
-        throw std::runtime_error(lowered.error());
+        if (failure == lowering::LowerFailureKind::SummaryStale) {
+          throw SummaryStale{};
+        }
+        throw std::logic_error(lowered.error());
       }
       built->module = *lowered;
     }
@@ -111,8 +116,14 @@ bool UnitEmission::EmitLlvm(std::size_t cgu, const LoweringOptions& options,
                                 api.LLVMDisposeMessage);
         WriteWholeFile(staged_irs / IrName(cgu), printed.handle);
       } else {
-        WriteWholeFile(staged_irs / IrName(cgu),
-                       llvm_ir(program, cgus, cgu, options));
+        auto text = llvm_ir(program, cgus, cgu, options);
+        if (!text.ok()) {
+          if (text.summary_stale()) {
+            throw SummaryStale{};
+          }
+          throw std::logic_error(text.message);
+        }
+        WriteWholeFile(staged_irs / IrName(cgu), text.text);
       }
     }
   }
@@ -124,7 +135,14 @@ bool UnitEmission::EmitLlvm(std::size_t cgu, const LoweringOptions& options,
     // Test-only (ctest ir-sink-equivalence, D22): the LlvmSink must build what
     // the TextSink prints, and the builder must count what the text holds.
     started = std::chrono::steady_clock::now();
-    auto text = llvm_ir(program, cgus, cgu, options);
+    auto text_out = llvm_ir(program, cgus, cgu, options);
+    if (!text_out.ok()) {
+      if (text_out.summary_stale()) {
+        throw SummaryStale{};
+      }
+      throw std::logic_error(text_out.message);
+    }
+    auto text = std::move(text_out.text);
     Counters printed;
     printed.count_ir(text);
     if (printed.functions_lowered != outcome.counts.functions ||

@@ -5,7 +5,6 @@
 
 #include <algorithm>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -76,7 +75,7 @@ void Backend::moved_out(const Expr& place) {
             return;
         }
     }
-    throw std::logic_error("internal error: a partial move has no drop flag");
+    fail_internal("internal error: a partial move has no drop flag");
 }
 // Fields on a moved path are skipped by their flag; an aggregate above a moved field is
 // dropped field by field in reverse declaration order, as its drop function would (no custom
@@ -259,7 +258,8 @@ void Backend::consume(const Expr& e) {
         fn.store(fn.boolean(false), locals.at(e.symbol).live);
     } else {
         if (e.is_place) {
-            throw std::logic_error("internal error: unchecked resource copy reached lowering");
+            fail_internal("internal error: unchecked resource copy reached lowering");
+            return;
         }
         fn.store(fn.boolean(false), owned_temporary(e).flag);
     }
@@ -565,8 +565,9 @@ void Backend::lower_statement(const Stmt& st) {
             const ValueScope value_scope(raw_place);
             const DebugRestore at_match(*this, st.expr->span.start);
             matching(*st.expr);
-            if (!fn.ended()) {
-                throw std::logic_error("internal error: terminating return match fell through");
+            if (!fn.ended() && !has_failure()) {
+                fail_internal("internal error: terminating return match fell through");
+                break;
             }
             // matching restores its pre-arm temporary list for a possible join.
             // Each returning arm already emitted its own cleanup. No join exists.

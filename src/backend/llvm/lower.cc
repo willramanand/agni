@@ -18,21 +18,36 @@ namespace crux {
 std::expected<LLVMModuleRef, std::string> LowerToLlvm(
     const Program& program, const Partition& partition, std::size_t cgu,
     const LoweringOptions& options, LLVMContextRef context, bool keep_names,
-    lowering::IrCounts* counts) {
+    lowering::IrCounts* counts, lowering::LowerFailureKind* failure) {
+  if (failure) {
+    *failure = lowering::LowerFailureKind::None;
+  }
   const auto api = TryGetLlvmApi();
   if (!api) {
+    if (failure) {
+      *failure = lowering::LowerFailureKind::InternalError;
+    }
     return std::unexpected(api.error());
   }
   lowering::IrTypes types;
   LlvmSink sink(**api, context, "crux", *program.target, keep_names);
   sink.EnableDebug(options.debug);
-  const auto emitted =
+  const auto lowered =
       lowering::Lower(program, partition, cgu, options, types, sink);
+  if (!lowered.ok()) {
+    if (failure) {
+      *failure = lowered.failure;
+    }
+    return std::unexpected(lowered.message);
+  }
   if (!sink.Error().empty()) {
+    if (failure) {
+      *failure = lowering::LowerFailureKind::InternalError;
+    }
     return std::unexpected(sink.Error());
   }
   if (counts) {
-    *counts = emitted;
+    *counts = lowered.counts;
   }
   // H1.5 (D81): `sanitize_address` (the `asan` pass instruments only functions
   // carrying it) comes from lowering (ModuleBuilder::every_function), as in the

@@ -13,7 +13,6 @@
 #include <limits>
 #include <map>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -241,8 +240,8 @@ Value Backend::arithmetic(const Expr& e, const Value& x, const Value& y) {
             invalid = fn.icmp(Pred::Uge, y, fn.integer(y.type, std::to_string(t.bits())));
         } else {
             if (!count.signed_int()) {
-                throw std::logic_error(
-                    "internal error: unsigned shift count narrower than operand");
+                fail_internal("internal error: unsigned shift count narrower than operand");
+                return {};
             }
             invalid = fn.icmp(Pred::Slt, y, fn.integer(y.type, "0"));
         }
@@ -483,7 +482,8 @@ Value Backend::float_method(const Expr& e) {
         // `powi` = CR pow (not llvm.powi): n -> T (exact for f64; f32 exact for |n| <= 2^24).
         return runtime("pow", {x, fn.cast(CastOp::SIToFP, operand(1), it)});
     }
-    throw std::logic_error("internal error: unknown float method " + std::string(op));
+    fail_internal("internal error: unknown float method " + std::string(op));
+    return {};
 }
 // `x.sin_cos()`: crux_math_sincos{f}(x, &out.0, &out.1) straight into the destination tuple.
 void Backend::float_sin_cos(const Expr& e, const Addr& dest) {

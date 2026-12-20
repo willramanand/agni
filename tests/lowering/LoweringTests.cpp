@@ -15,7 +15,6 @@
 #include "model/function.h"
 #include "model/link_name.h"
 #include "model/program.h"
-#include "model/summary_stale.h"
 #include "model/type.h"
 #include "model/unit.h"
 #include "partition/partition.h"
@@ -72,12 +71,14 @@ auto CheckLowering() -> bool
     const auto& target = *program.target;
     crux::lowering::IrTypes types;
     crux::lowering::TextSink sink(types, target.llvm_datalayout, target.llvm_triple);
-    const auto k_Counts = crux::lowering::Lower(program, partition, 0, options, types, sink);
+    const auto k_Outcome = crux::lowering::Lower(program, partition, 0, options, types, sink);
+    const auto& k_Counts = k_Outcome.counts;
     const auto k_Text = sink.finish();
+    const auto k_Ir = crux::llvm_ir(program, partition, 0, options);
     // TextSink renders each byte of "mapped/probe.agni" as a hex escape.
     constexpr auto k_Source = R"(\6d\61\70\70\65\64\2f\70\72\6f\62\65\2e\61\67\6e\69\00)";
-    if (types.on_named || k_Counts.functions != 1 || k_Counts.instructions != 1 ||
-        !k_Counts.cross_unit_callees.empty() || k_Text != crux::llvm_ir(program, partition, 0, options) ||
+    if (!k_Outcome.ok() || !k_Ir.ok() || types.on_named || k_Counts.functions != 1 || k_Counts.instructions != 1 ||
+        !k_Counts.cross_unit_callees.empty() || k_Text != k_Ir.text ||
         k_Text.find(std::string("target triple = \"") + target.llvm_triple + "\"\n") == std::string::npos ||
         k_Text.find(k_Source) == std::string::npos ||
         k_Text.find("define internal void @probe()") == std::string::npos ||
@@ -88,7 +89,8 @@ auto CheckLowering() -> bool
     }
     // Unreferenced definitions are not roots in whole-program mode.
     cgu.whole_program = true;
-    return crux::llvm_ir(program, partition, 0, options).find("@probe(") == std::string::npos;
+    const auto k_Whole = crux::llvm_ir(program, partition, 0, options);
+    return k_Whole.ok() && k_Whole.text.find("@probe(") == std::string::npos;
 }
 
 [[nodiscard]]
@@ -112,9 +114,10 @@ auto CheckImports() -> bool
     {
         crux::lowering::IrTypes types;
         crux::lowering::TextSink sink(types, target.llvm_datalayout, target.llvm_triple);
-        const auto k_Counts = crux::lowering::Lower(program, partition, 0, {}, types, sink);
+        const auto k_Outcome = crux::lowering::Lower(program, partition, 0, {}, types, sink);
         const auto k_Text = sink.finish();
-        if (k_Counts.cross_unit_callees != expected || k_Text.find(declaration) == std::string::npos)
+        if (!k_Outcome.ok() || k_Outcome.counts.cross_unit_callees != expected ||
+            k_Text.find(declaration) == std::string::npos)
         {
             std::fputs(k_Text.c_str(), stderr);
             return false;
@@ -208,15 +211,8 @@ auto CheckImports() -> bool
     inner.summary_skipped = true;
     crux::lowering::IrTypes types;
     crux::lowering::TextSink sink(types, target.llvm_datalayout, target.llvm_triple);
-    try
-    {
-        crux::lowering::Lower(program, partition, 0, {}, types, sink);
-    }
-    catch (const crux::SummaryStale&)
-    {
-        return !types.on_named;
-    }
-    return false;
+    const auto k_Stale = crux::lowering::Lower(program, partition, 0, {}, types, sink);
+    return k_Stale.summary_stale() && !types.on_named;
 }
 
 [[nodiscard]]
@@ -236,9 +232,10 @@ auto CheckDropQueue() -> bool
     const auto& target = *program.target;
     crux::lowering::IrTypes types;
     crux::lowering::TextSink sink(types, target.llvm_datalayout, target.llvm_triple);
-    const auto k_Counts = crux::lowering::Lower(program, partition, 0, {}, types, sink);
+    const auto k_Outcome = crux::lowering::Lower(program, partition, 0, {}, types, sink);
     const auto k_Text = sink.finish();
-    if (k_Counts.functions != 3 || k_Text.find("call void @crux_deallocate(") == std::string::npos ||
+    if (!k_Outcome.ok() || k_Outcome.counts.functions != 3 ||
+        k_Text.find("call void @crux_deallocate(") == std::string::npos ||
         k_Text.find(R"ir(call void @"crux_drop$(own (i32))[2]")ir") == std::string::npos ||
         k_Text.find(R"ir(call void @"crux_drop$own (i32)")ir") == std::string::npos)
     {
@@ -282,9 +279,9 @@ auto CheckPointerThunk() -> bool
     const auto& target = *program.target;
     crux::lowering::IrTypes types;
     crux::lowering::TextSink sink(types, target.llvm_datalayout, target.llvm_triple);
-    const auto k_Counts = crux::lowering::Lower(program, partition, 0, {}, types, sink);
+    const auto k_Outcome = crux::lowering::Lower(program, partition, 0, {}, types, sink);
     const auto k_Text = sink.finish();
-    if (k_Counts.functions != 2 || k_Text.find("crux_fnthunk$") == std::string::npos ||
+    if (!k_Outcome.ok() || k_Outcome.counts.functions != 2 || k_Text.find("crux_fnthunk$") == std::string::npos ||
         k_Text.find("call i32 %") == std::string::npos ||
         k_Text.find("(i32 %a0, ptr nonnull noundef dereferenceable(36) %a1)") == std::string::npos)
     {
@@ -304,22 +301,23 @@ auto CheckFaultRouting() -> bool
     crux::LoweringOptions options;
     options.test = true;
     options.verify_fault = true;
-    if (crux::llvm_ir(program, partition, 0, options).find("@crux.fault") != std::string::npos)
+    const auto k_Plain = crux::llvm_ir(program, partition, 0, options);
+    if (!k_Plain.ok() || k_Plain.text.find("@crux.fault") != std::string::npos)
     {
         return false;
     }
     options.fatal_fault = true;
     const auto k_Worker = crux::llvm_ir(program, partition, 0, options);
-    if (k_Worker.find("define internal void @crux.fault.fatal()") == std::string::npos ||
-        k_Worker.find("@crux.fault()") != std::string::npos)
+    if (!k_Worker.ok() || k_Worker.text.find("define internal void @crux.fault.fatal()") == std::string::npos ||
+        k_Worker.text.find("@crux.fault()") != std::string::npos)
     {
         return false;
     }
     cgu.entry = true;
     options.fatal_fault = false;
     const auto k_Entry = crux::llvm_ir(program, partition, 0, options);
-    return k_Entry.find("define internal void @crux.fault()") != std::string::npos &&
-           k_Entry.find("@crux.fault.fatal()") == std::string::npos;
+    return k_Entry.ok() && k_Entry.text.find("define internal void @crux.fault()") != std::string::npos &&
+           k_Entry.text.find("@crux.fault.fatal()") == std::string::npos;
 }
 } // namespace
 

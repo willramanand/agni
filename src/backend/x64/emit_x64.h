@@ -5,6 +5,7 @@
 #include <string>
 
 #include "ir/builder.h"
+#include "lowering/api/lower.h"
 
 namespace crux {
 
@@ -16,6 +17,7 @@ struct TargetDescription;
 
 struct FastX64Result {
   bool supported = false;
+  lowering::LowerFailureKind failure = lowering::LowerFailureKind::None;
   std::string fallback_reason;
   // COFF (.obj) on Windows x86_64, ELF64 (.o) on Linux x86_64.
   std::string object;

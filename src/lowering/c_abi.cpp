@@ -49,7 +49,6 @@
 #include <cassert>
 #include <functional>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -119,7 +118,8 @@ CPass Backend::c_pass(const Type& type, bool result, CRegisters* registers, CAgg
         return aapcs64_pass(type, result);
     }
     if (rule != CAggregateRule::Win64) {
-        throw std::logic_error("internal error: C record by value on a target without the rule");
+        fail_internal("internal error: C record by value on a target without the rule");
+        return {};
     }
     if (size == 1 || size == 2 || size == 4 || size == 8) {
         return {CPass::Kind::Coerce, types.integer(static_cast<unsigned>(size * 8)), layout.align};
@@ -624,7 +624,8 @@ Callee Backend::c_signature(const Function& f) {
             continue;
         }
         if (passing(p.type) != Passing::Scalar) {
-            throw std::logic_error("internal error: C signature element is not a scalar");
+            fail_internal("internal error: C signature element is not a scalar");
+            return callee;
         }
         const auto type = ir(p.type);
         callee.params.push_back(type == types.i1() ? types.i8() : type);
