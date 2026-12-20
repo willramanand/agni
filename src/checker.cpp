@@ -63,6 +63,7 @@
 #include "sema/body/closure_rewrite.h"
 #include "sema/body/closure_scan.h"
 #include "sema/body/integer_folding.h"
+#include "sema/body/intrinsic_methods.h"
 #include "sema/body/numeric_literals.h"
 #include "sema/check_program.h"
 #include "sema/context.h"
@@ -19185,38 +19186,6 @@ class Checker {
         e->is_place = false;
         return true;
     }
-    // H7.1 (spec 5 SIMD and numeric hardware rule 6, D904): compiler-known bit / byte
-    // methods on every integer type. `x.op(..)` and `T.from_*(v)` become Expr::PointerMethod
-    // "int.<op>" (args = the integer or byte array [+ the u32 rotate count], cast_type = the
-    // integer type T); a constant operand folds here, so constants and run time agree.
-    enum class IntResult : uint8_t { Self, U32, Bool, Bytes };
-    struct IntMethodInfo {
-        IntResult result;
-        bool count;         // takes the `n: u32` rotate count
-        bool unsigned_only; // is_power_of_two / next_power_of_two (D904)
-    };
-    static const IntMethodInfo* int_method_info(std::string_view name) {
-        using R = IntResult;
-        static const std::map<std::string, IntMethodInfo, std::less<>> table{
-            {"count_ones", {R::U32, false, false}},
-            {"count_zeros", {R::U32, false, false}},
-            {"leading_zeros", {R::U32, false, false}},
-            {"trailing_zeros", {R::U32, false, false}},
-            {"rotate_left", {R::Self, true, false}},
-            {"rotate_right", {R::Self, true, false}},
-            {"swap_bytes", {R::Self, false, false}},
-            {"reverse_bits", {R::Self, false, false}},
-            {"to_be", {R::Self, false, false}},
-            {"to_le", {R::Self, false, false}},
-            {"to_le_bytes", {R::Bytes, false, false}},
-            {"to_be_bytes", {R::Bytes, false, false}},
-            {"to_ne_bytes", {R::Bytes, false, false}},
-            {"is_power_of_two", {R::Bool, false, true}},
-            {"next_power_of_two", {R::Self, false, true}},
-        };
-        const auto found = table.find(name);
-        return found == table.end() ? nullptr : &found->second;
-    }
     // `T.from_be(v)` / `T.from_le(v)` / `T.from_{le,be,ne}_bytes(b)` with T an integer type
     // name: {T, the member}, else nothing.
     std::optional<std::pair<Type, std::string>> int_static(const Expr& e) const {
@@ -19236,55 +19205,40 @@ class Checker {
         }
         return std::pair{t, std::move(member)};
     }
-    static Type int_bytes_type(const Type& t) {
-        return Type::array(Type{"u8"}, static_cast<uint64_t>(t.bits() / 8));
-    }
-    static std::optional<Type> int_method_type(Type receiver, std::string_view name) {
-        while (receiver.reference()) {
-            receiver = *receiver.element;
-        }
-        const auto* info =
-            receiver.form == Type::Named && receiver.integer() ? int_method_info(name) : nullptr;
-        if (!info) {
-            return std::nullopt;
-        }
-        switch (info->result) {
-        case IntResult::U32:
-            return Type{"u32"};
-        case IntResult::Bool:
-            return Type{"bool"};
-        case IntResult::Bytes:
-            return int_bytes_type(receiver);
-        case IntResult::Self:
-            break;
-        }
-        return receiver;
-    }
     // A const initializer's `K.op(..)` / `(e).op(..)` with op an integer method: checked as
     // the method (its constant receiver folds); false leaves `e` untouched.
     bool int_constant_call(E& e) {
         const auto dot = e->text.find_last_of('.');
-        if (e->kind == Expr::Call && dot != std::string::npos && !e->type_args &&
-            int_method_info(std::string_view(e->text).substr(dot + 1))) {
+        const IntegerMethod* info = nullptr;
+        if (e->kind == Expr::Call && dot != std::string::npos && !e->type_args) {
+            info = FindIntegerMethod(std::string_view(e->text).substr(dot + 1));
+            if (!info) {
+                return false;
+            }
             auto object = make_expr();
             object->kind = Expr::Name;
             object->text = e->text.substr(0, dot);
             object->module_segments = e->module_segments;
             object->span = e->span;
             const auto self_hint = hint_uncached(object);
-            if (!self_hint || !int_method_type(*self_hint, e->text.substr(dot + 1))) {
+            if (!self_hint || !IsIntegerReceiver(*self_hint)) {
                 return false;
             }
+            info->RegisterHint(*self_hint);
             invalidate_hint(e.get());
             e->text = e->text.substr(dot + 1);
             e->kind = Expr::MethodCall;
             e->args.insert(e->args.begin(), std::move(object));
         }
-        return e->kind == Expr::MethodCall && int_method(e);
+        return e->kind == Expr::MethodCall && int_method(e, info);
     }
     // `x.count_ones()` .. on an integer receiver (MethodCall) or `T.from_be(v)` .. (Call);
     // false when `e` is neither.
-    bool int_method(E& e) {
+    // H7.1 (spec 5 SIMD and numeric hardware rule 6, D904): compiler-known bit / byte
+    // methods on every integer type. `x.op(..)` and `T.from_*(v)` become Expr::PointerMethod
+    // "int.<op>" (args = the integer or byte array [+ the u32 rotate count], cast_type = the
+    // integer type T); a constant operand folds here, so constants and run time agree.
+    bool int_method(E& e, const IntegerMethod* info = nullptr) {
         Type t;
         std::string op;
         if (auto found = int_static(*e)) {
@@ -19293,20 +19247,26 @@ class Checker {
             if (e->args.size() != 1) {
                 s.fail("E0127",
                        e->text + " takes one " +
-                           display_type(op.ends_with("_bytes") ? int_bytes_type(t) : t) + " value",
+                           display_type(op.ends_with("_bytes") ? IntegerBytesType(t) : t) + " value",
                        e->span);
             }
-            expression(e->args[0], op.ends_with("_bytes") ? int_bytes_type(t) : t);
+            expression(e->args[0], op.ends_with("_bytes") ? IntegerBytesType(t) : t);
             if (op == "from_be" || op == "from_le") {
                 dereference(e->args[0]);
             }
         } else if (e->kind == Expr::MethodCall && !e->args.empty()) {
             const auto self_hint = hint(e->args[0]);
-            if (!self_hint || !int_method_type(*self_hint, e->text)) {
+            if (!self_hint || !IsIntegerReceiver(*self_hint)) {
                 return false;
             }
+            if (!info) {
+                info = FindIntegerMethod(e->text);
+                if (!info) {
+                    return false;
+                }
+            }
+            info->RegisterHint(*self_hint);
             op = e->text;
-            const auto* info = int_method_info(op);
             if (e->type_args) {
                 s.fail("E0127", "'" + op + "' is not generic; drop the type arguments", e->span);
             }
@@ -19331,9 +19291,8 @@ class Checker {
         } else {
             return false;
         }
-        const auto typed = e->kind == Expr::MethodCall ? int_method_type(t, op) : t;
         e->kind = Expr::PointerMethod;
-        e->type = *typed;
+        e->type = info ? info->ResultType(t) : t;
         e->cast_type = t;
         e->is_place = false;
         e->text = "int." + op;
@@ -19359,36 +19318,11 @@ class Checker {
     // `x.op(..)` becomes Expr::PointerMethod "float.<op>" (args = the receiver + its operands,
     // cast_type = the float type). Transcendentals call the correctly-rounded crux_math_*
     // runtime members; the rest are exact IEEE operations. f16 / bf16 have none yet (debt).
-    enum class FloatArgs : uint8_t { None, Same, SameTwo, I32 };
-    static const FloatArgs* float_method_info(std::string_view name) {
-        using A = FloatArgs;
-        static const std::map<std::string, FloatArgs, std::less<>> table{
-            {"sqrt", A::None},       {"cbrt", A::None},       {"hypot", A::Same},
-            {"exp", A::None},        {"exp2", A::None},       {"exp_m1", A::None},
-            {"ln", A::None},         {"log2", A::None},       {"log10", A::None},
-            {"ln_1p", A::None},      {"powf", A::Same},       {"powi", A::I32},
-            {"sin", A::None},        {"cos", A::None},        {"tan", A::None},
-            {"sin_cos", A::None},    {"asin", A::None},       {"acos", A::None},
-            {"atan", A::None},       {"atan2", A::Same},      {"sinh", A::None},
-            {"cosh", A::None},       {"tanh", A::None},       {"asinh", A::None},
-            {"acosh", A::None},      {"atanh", A::None},      {"floor", A::None},
-            {"ceil", A::None},       {"round", A::None},      {"round_ties_even", A::None},
-            {"trunc", A::None},      {"fract", A::None},      {"abs", A::None},
-            {"copysign", A::Same},   {"signum", A::None},     {"clamp", A::SameTwo},
-            {"mul_add", A::SameTwo}, {"to_radians", A::None}, {"to_degrees", A::None},
-        };
-        const auto found = table.find(name);
-        return found == table.end() ? nullptr : &found->second;
-    }
-    std::optional<Type> float_method_type(Type receiver, std::string_view name, Span span = {}) {
+    Type float_method_type(Type receiver, const FloatMethod& method, Span span = {}) {
         while (receiver.reference()) {
             receiver = *receiver.element;
         }
-        if (receiver.form != Type::Named || !receiver.floating() || receiver.half() ||
-            !float_method_info(name)) {
-            return std::nullopt;
-        }
-        if (name == "sin_cos") {
+        if (method.returns_pair) {
             return program.navigating ? Type::tuple({receiver, receiver})
                                       : make_tuple(program, &unit, {receiver, receiver}, span);
         }
@@ -19400,19 +19334,25 @@ class Checker {
             return false;
         }
         const auto self_hint = hint(e->args[0]);
-        if (!self_hint || !float_method_type(*self_hint, e->text)) {
+        const auto* method = self_hint ? FindFloatMethod(*self_hint, e->text) : nullptr;
+        if (!method) {
             return false;
         }
+        // Register the inferred pair before argument checking, including on failures.
+        if (method->returns_pair) {
+            float_method_type(*self_hint, *method);
+        }
         const std::string op = e->text;
-        const FloatArgs args = *float_method_info(op);
+        using FloatArgs = FloatMethod::Args;
+        const FloatArgs args = method->args;
         if (e->type_args) {
             s.fail("E0127", "'" + op + "' is not generic; drop the type arguments", e->span);
         }
         expression(e->args[0]);
         dereference(e->args[0]);
         const Type t = e->args[0]->type;
-        const size_t count = args == FloatArgs::None ? 0 : args == FloatArgs::SameTwo ? 2 : 1;
-        const Type operand = args == FloatArgs::I32 ? Type{"i32"} : t;
+        const size_t count = args == FloatArgs::kNone ? 0 : args == FloatArgs::kSameTwo ? 2 : 1;
+        const Type operand = args == FloatArgs::kI32 ? Type{"i32"} : t;
         if (e->args.size() != count + 1) {
             s.fail("E0127",
                    op + (count == 0   ? std::string(" takes no arguments")
@@ -19440,7 +19380,7 @@ class Checker {
                    e->span);
         }
         e->kind = Expr::PointerMethod;
-        e->type = *float_method_type(t, op, e->span);
+        e->type = float_method_type(t, *method, e->span);
         e->cast_type = t;
         e->is_place = false;
         e->text = "float." + op;
@@ -19516,62 +19456,6 @@ class Checker {
         }
         return receiver;
     }
-    // The D898 mask of `Simd<T, N>`: `Simd<iK, N>`, K = bits of T.
-    static Type simd_mask(const Type& t) {
-        return Type::simd_of(Type{TypeName("i" + std::to_string(t.element->bits()))}, t.length);
-    }
-    // H7.8: the correctly-rounded `f32` / `f64` math methods a float Simd has per lane (the
-    // operand count: 0 unary, 1 = one more Simd of the same type), else -1.
-    static int simd_lane_math(std::string_view name) {
-        static const std::map<std::string, int, std::less<>> table{
-            {"cbrt", 0},  {"exp", 0},   {"exp2", 0},  {"exp_m1", 0}, {"ln", 0},   {"log2", 0},
-            {"log10", 0}, {"ln_1p", 0}, {"sin", 0},   {"cos", 0},    {"tan", 0},  {"asin", 0},
-            {"acos", 0},  {"atan", 0},  {"sinh", 0},  {"cosh", 0},   {"tanh", 0}, {"asinh", 0},
-            {"acosh", 0}, {"atanh", 0}, {"hypot", 1}, {"powf", 1},   {"atan2", 1}};
-        const auto found = table.find(name);
-        return found == table.end() ? -1 : found->second;
-    }
-    // The result of `v.name(..)` on a Simd receiver, nothing for an unknown name (the shuffle
-    // result needs its index array, so it is the receiver here and set when checked).
-    static std::optional<Type> simd_method_type(Type receiver, std::string_view name) {
-        receiver = simd_receiver(receiver);
-        if (!receiver.simd()) {
-            return std::nullopt;
-        }
-        static const std::set<std::string, std::less<>> same{
-            "min", "max", "abs", "sqrt", "floor", "ceil", "round", "trunc", "mul_add", "shuffle"};
-        if (same.contains(name) || simd_lane_math(name) >= 0) {
-            return receiver;
-        }
-        static const std::set<std::string, std::less<>> lane{
-            "reduce_add", "reduce_min", "reduce_max", "reduce_and", "reduce_or", "reduce_xor"};
-        if (lane.contains(name)) {
-            return *receiver.element;
-        }
-        if (name.starts_with("lanes_") &&
-            (name == "lanes_eq" || name == "lanes_ne" || name == "lanes_lt" || name == "lanes_le" ||
-             name == "lanes_gt" || name == "lanes_ge")) {
-            return simd_mask(receiver);
-        }
-        if (name == "any" || name == "all") {
-            return Type{"bool"};
-        }
-        if (name == "to_array") {
-            return Type::array(*receiver.element, receiver.length);
-        }
-        if (name == "select") {
-            return receiver; // refined from the operands when checked
-        }
-        if (name == "store") {
-            return Type{"void"};
-        }
-        return std::nullopt;
-    }
-    // `Slice<T>` / `SliceMut<T>` of the lanes of `t` (spec SIMD rule 2 load / store).
-    static Type simd_view(const Type& t, bool exclusive) {
-        return Type::compose(exclusive ? Type::MutableReference : Type::SharedReference,
-                             Type::array(*t.element, Type::unsized));
-    }
     // `f32x4.splat(x)` / `f32x4.from_array(a)` / `f32x4.load(xs, i)`: {the Simd type, the
     // member}, else nothing.
     std::optional<std::pair<Type, std::string>> simd_static(const Expr& e) const {
@@ -19625,11 +19509,11 @@ class Checker {
                 // Bounds-checked unaligned load of lanes xs[i .. i + N] (P0006).
                 if (e->args.size() != 2) {
                     s.fail("E0127",
-                           e->text + " takes a " + display_type(simd_view(t, false)) +
+                           e->text + " takes a " + display_type(SimdView(t, false)) +
                                " and a usize index",
                            e->span);
                 }
-                expression(e->args[0], simd_view(t, false));
+                expression(e->args[0], SimdView(t, false));
                 expression(e->args[1], Type{"usize"});
                 dereference(e->args[1]);
             } else if (e->args.size() != 1) {
@@ -19655,9 +19539,11 @@ class Checker {
             return false;
         }
         const auto self_hint = hint(e->args[0]);
-        if (!self_hint || !simd_method_type(*self_hint, e->text)) {
+        const auto* method = self_hint ? FindSimdMethod(*self_hint, e->text) : nullptr;
+        if (!method) {
             return false;
         }
+        method->RegisterHint(*self_hint);
         op = e->text;
         if (e->type_args) {
             s.fail("E0127", "'" + op + "' is not generic; drop the type arguments", e->span);
@@ -19666,7 +19552,7 @@ class Checker {
         dereference(e->args[0]);
         t = e->args[0]->type;
         const Type& lane = *t.element;
-        Type produced = *simd_method_type(t, op);
+        Type produced = method->ResultType(t);
         const auto same_operands = [&](size_t count) {
             simd_arity(e, count,
                        count == 1 ? "one " + display_type(t) + " argument"
@@ -19681,7 +19567,7 @@ class Checker {
         } else if (op == "mul_add") {
             simd_lanes_need(e, t, lane.floating(), "float");
             same_operands(2);
-        } else if (const int extra = simd_lane_math(op); extra >= 0) {
+        } else if (const int extra = method->lane_math_args; extra >= 0) {
             // H7.8: per-lane crux_math_* (same bits as the scalar method on each lane).
             simd_lanes_need(e, t, lane.floating() && !lane.half(), "f32 or f64");
             if (extra == 0) {
@@ -19707,8 +19593,8 @@ class Checker {
             simd_arity(e, 0, "no arguments");
         } else if (op == "store") {
             // Bounds-checked unaligned store of the lanes to ys[i .. i + N] (P0006).
-            simd_arity(e, 2, "a " + display_type(simd_view(t, true)) + " and a usize index");
-            expression(e->args[1], simd_view(t, true));
+            simd_arity(e, 2, "a " + display_type(SimdView(t, true)) + " and a usize index");
+            expression(e->args[1], SimdView(t, true));
             expression(e->args[2], Type{"usize"});
             dereference(e->args[2]);
         } else if (op.starts_with("reduce_") || op == "to_array") {
@@ -22889,14 +22775,16 @@ class Checker {
             if (auto atomic = atomic_method_type(cur, method, span)) {
                 return atomic;
             }
-            if (auto bits = int_method_type(cur, method)) {
-                return bits;
+            if (IsIntegerReceiver(cur)) {
+                if (const auto* bits = FindIntegerMethod(method)) {
+                    return bits->ResultType(cur);
+                }
             }
-            if (auto math = float_method_type(cur, method)) {
-                return math;
+            if (const auto* math = FindFloatMethod(cur, method)) {
+                return float_method_type(cur, *math);
             }
-            if (auto lanes = simd_method_type(cur, method)) {
-                return lanes;
+            if (const auto* lanes = FindSimdMethod(cur, method)) {
+                return lanes->ResultType(cur);
             }
             if (method == "eq") {
                 Type base = cur;
@@ -24950,10 +24838,10 @@ class Checker {
                  (meta_builtin_name(e->text) == "has_hidden" && meta_builtin(e)))) {
                 break;
             }
-            if (int_static(*e) && int_method(e)) {
+            if (e->kind == Expr::Call && int_method(e)) {
                 break; // H7.1 `T.from_be(v)` / `T.from_le_bytes(b)` ..
             }
-            if (simd_static(*e) && simd_method(e)) {
+            if (e->kind == Expr::Call && simd_method(e)) {
                 break; // H7.3 `f32x4.splat(x)` / `f32x4.from_array(a)`
             }
             if (constant_initializer && int_constant_call(e)) {
