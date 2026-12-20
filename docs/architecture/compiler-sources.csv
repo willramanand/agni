@@ -42,7 +42,6 @@ src/checker.cpp,src/sema/declaration_index.h,sema,src/sema/declaration_index.h,6
 src/checker.cpp,src/sema/declaration_index.cc,sema,src/sema/declaration_index.cc,6,all,crux_frontend,separate declaration lookup from check lifetime
 src/cli_help.cpp,src/cli_help.cpp,cli,src/cli/cli_help.cc,5,all,agni_compiler,relocate or retain
 src/cli_help.hpp,src/cli_help.hpp,cli,src/cli/cli_help.h,5,all,,relocate or retain
-src/codegen/instances.cpp,src/codegen/instances.cpp,partition,src/partition/instance_plan.cc,7,all,crux_codegen,split by responsibility
 src/codegen/instances.cpp,src/partition/async_instance.cc,partition,src/partition/async_instance.cc,7,all,crux_codegen,generic specialization
 src/codegen/instances.cpp,src/partition/clone_expression.cc,partition,src/partition/clone_expression.cc,7,all,crux_codegen,generic specialization
 src/codegen/instances.cpp,src/partition/clone_match.cc,partition,src/partition/clone_match.cc,7,all,crux_codegen,generic specialization
@@ -998,3 +997,5 @@ src/checker.cpp,src/sema/body/linear_use.h,sema,src/sema/body/linear_use.h,6,all
 src/checker.cpp,src/sema/body/linear_use.cc,sema,src/sema/body/linear_use.cc,6,all,crux_frontend,enforce linear drop and foreign destructuring constraints
 src/checker.cpp,src/sema/body/destructure.h,sema,src/sema/body/destructure.h,6,all,,validate destructuring patterns before their generated bindings
 src/checker.cpp,src/sema/body/destructure.cc,sema,src/sema/body/destructure.cc,6,all,crux_frontend,validate destructuring patterns before their generated bindings
+src/codegen/instances.cpp,src/codegen/instances.cpp,partition,src/partition/memo_replay.cc,7,all,crux_codegen,materialize placement replay
+src/codegen/instances.cpp,src/partition/instance_plan.cc,partition,src/partition/instance_plan.cc,7,all,crux_codegen,place reachable and unpruned instances
