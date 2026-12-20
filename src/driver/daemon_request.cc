@@ -13,13 +13,13 @@
 #include <utility>
 #include <vector>
 
-#include "build_id.hpp"
 #include "codegen/pool.hpp"
 #include "daemon.hpp"
 #include "daemon_cache.hpp"
 #include "diagnostic_render.hpp"
 #include "driver/file_export.h"
 #include "driver/file_invocation.h"
+#include "driver/identity_record.h"
 #include "driver/request_scope.h"
 #include "driver/summary_retry.h"
 #include "native_tools.hpp"
@@ -127,7 +127,7 @@ int RunDaemonServer(int argc, char** argv, const FileExporter& exporter) {
                            : resolve_daemon_idle_secs());
   opts.max_rss_mib = resolve_daemon_max_rss_mib(max_rss_override);
   opts.pool_slot = pool_slot;
-  opts.build_id = CRUX_BUILD_ID;
+  opts.build_id = crux::kCompilerBuildId;
   opts.compiler_exe = ExecutablePath();
 
   // Snapshot baseline forwarded environment once before serving any requests.

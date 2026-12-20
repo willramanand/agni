@@ -10,10 +10,10 @@
 #include <utility>
 #include <vector>
 
-#include "build_id.hpp"
 #include "cli/project_report.h"
 #include "compiler_identity.hpp"
 #include "daemon.hpp"
+#include "driver/identity_record.h"
 #include "noop.hpp"
 #include "platform/subprocess.h"
 #include "progress.hpp"
@@ -26,7 +26,7 @@ void CompilerTransport::Execute(CompilerCommand request,
   // Re-read per invocation. A project can run multiple builds, and
   // even a replacement with identical metadata invalidates both shortcuts.
   const bool compiler_matches_toolchain =
-      crux::compiler_has_identity(compiler, CRUX_BUILD_ID);
+      crux::compiler_has_identity(compiler, crux::kCompilerBuildId);
   if (!compiler_matches_toolchain) {
     command.push_back("--no-daemon");
     request.noop_missed = false;
@@ -95,8 +95,9 @@ void CompilerTransport::Execute(CompilerCommand request,
     }
     auto req = crux::build_daemon_compile_req(command, daemon_env, true);
     crux::DaemonCompileResp resp;
-    if (crux::daemon_try_compile(CRUX_BUILD_ID, compiler, std::move(req), resp,
-                                 true, request.daemon_pool_slot)) {
+    if (crux::daemon_try_compile(crux::kCompilerBuildId, compiler,
+                                 std::move(req), resp, true,
+                                 request.daemon_pool_slot)) {
       out.compiler =
           crux::ProcessOutput{resp.exit_code, std::move(resp.stdout_bytes),
                               std::move(resp.stderr_bytes), false};

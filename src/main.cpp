@@ -4,7 +4,7 @@
 #include "base/digest.h"
 #include "body_result.hpp"
 #include "build_cache.hpp"
-#include "build_id.hpp"
+#include "driver/identity_record.h"
 #include "c_header.hpp"
 #include "codegen/cgu.hpp"
 #include "codegen/instances.hpp"
@@ -128,21 +128,6 @@
 #include <utility>
 #include <vector>
 
-// A fixed read-only record for the sibling driver's preflight, even after
-// dead stripping. The driver never loads the compiler or its dependencies.
-static_assert(crux::valid_compiler_id(CRUX_BUILD_ID));
-extern "C" {
-#ifdef _WIN32
-#pragma section(".cruxid", read)
-__declspec(allocate(".cruxid")) extern const char crux_compiler_identity[] =
-    "CRUXID01" CRUX_BUILD_ID;
-#elif defined(__linux__)
-__attribute__((used, retain, section(".cruxid"),
-               no_sanitize("address"))) extern const char crux_compiler_identity[] =
-    "CRUXID01" CRUX_BUILD_ID;
-#endif
-}
-
 // Sanitized builds (clang __has_feature, gcc __SANITIZE_*) exit through the normal return path.
 #if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
 #define CRUX_NO_FAST_EXIT 1
@@ -164,7 +149,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
         FilePlan file_plan(file_request, source);
         const IrFaultPlan fault_plan;
         const auto fault = fault_plan.Mode();
-        BuildIdentity build_identity(file_request, file_plan, source, CRUX_BUILD_ID);
+        BuildIdentity build_identity(file_request, file_plan, source, crux::kCompilerBuildId);
         const auto slot_for = [&](const fs::path& destination) {
             return cache_slot(source.path, destination, file_plan.option, file_request.trace_resources, file_plan.sanitize_key,
                               file_plan.lto_key);

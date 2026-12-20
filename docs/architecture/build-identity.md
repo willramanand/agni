@@ -18,9 +18,10 @@ library also feeds `agni_bootstrap`, a build-only target that compiles the forma
 The bootstrap stays in the build tree.
 
 The SHA-256 build ID covers the repository inputs and effective build configuration.
-Repeating an unchanged build must leave the generated header untouched. The internal
-`CRUX_BUILD_ID` macro feeds standard library summaries, code generation, link identity
-and resident worker checks. A worker with a different ID must refuse a compile request
+Repeating an unchanged build must leave the generated header untouched. Only `src/driver/identity_record.cc` consumes the generated header. It defines
+`kCompilerBuildId` and the retained executable record from the same
+`CRUX_BUILD_ID` value. Standard library summaries, code generation, link identity
+and resident worker checks use the shared constant. A worker with a different ID must refuse a compile request
 even if the client specifies the same socket.
 
 ## Build and runtime settings
@@ -137,7 +138,7 @@ A compile fallback invokes the same executable path with `--no-daemon` and drops
 also use the executable's own command line when the identity cannot be verified.
 The no-op context records the build ID, resolved executable path, size and modification time.
 
-`src/main.cpp` emits a retained, read-only `.cruxid` section. Its 73 bytes contain `CRUXID01`,
+`src/driver/identity_record.cc` emits a retained, read-only `.cruxid` section. Its 73 bytes contain `CRUXID01`,
 64 lowercase hexadecimal bytes and a terminating zero. `src/compiler_identity.cpp` reads the
 PE32+ or ELF64 section table without loading the binary. Unsupported hosts use the child path.
 

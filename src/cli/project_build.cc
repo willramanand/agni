@@ -13,7 +13,6 @@
 #include <vector>
 
 #include "base/digest.h"
-#include "build_id.hpp"
 #include "c_source.hpp"
 #include "cli/compiler_inputs.h"
 #include "cli/compiler_transport.h"
@@ -23,6 +22,7 @@
 #include "cli/project_report.h"
 #include "compiler_identity.hpp"
 #include "diagnostics/diagnostic.h"
+#include "driver/identity_record.h"
 #include "modules/source_plan.h"
 #include "native_tools.hpp"
 #include "noop.hpp"
@@ -359,7 +359,7 @@ std::optional<InProcessHit> BuildPlan::CheckCachedBuild(
     }
     crux::NoopRequest request;
     request.toolchain =
-        crux::noop_toolchain(build.transport.compiler, CRUX_BUILD_ID);
+        crux::noop_toolchain(build.transport.compiler, crux::kCompilerBuildId);
     // As the compiler derives them from `build <entry> --source-plan P
     // --cache-root C -o D`.
     request.source_path = fs::absolute(entry.entry).lexically_normal().string();
@@ -478,11 +478,12 @@ void BuildPlan::ProbeCache(CompileResult& out) {
       build.selected);
   if (!build.checking && !build.strict_build && !panic_gated &&
       !options.build.no_incremental && !options.build.verify_incremental &&
-      crux::compiler_has_identity(build.transport.compiler, CRUX_BUILD_ID)) {
+      crux::compiler_has_identity(build.transport.compiler,
+                                  crux::kCompilerBuildId)) {
     if (auto hit =
             CheckCachedBuild(crux::opt_option(opt), effective_backend_key);
-        hit &&
-        crux::compiler_has_identity(build.transport.compiler, CRUX_BUILD_ID)) {
+        hit && crux::compiler_has_identity(build.transport.compiler,
+                                           crux::kCompilerBuildId)) {
       out.compiler = std::move(hit->output);
       out.phases.push_back(
           {"input_manifest", ElapsedMilliseconds(phase_start), true});

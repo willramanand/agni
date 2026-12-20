@@ -9,10 +9,10 @@
 #include <string_view>
 #include <utility>
 
-#include "build_id.hpp"
 #include "daemon.hpp"
 #include "driver/daemon_request.h"
 #include "driver/file_export.h"
+#include "driver/identity_record.h"
 #include "driver/summary_retry.h"
 #include "platform/environment.h"
 #include "platform/process_tuning.h"
@@ -32,11 +32,12 @@ int ReportDaemonStatus(int argc, char** argv) {
       json = true;
     }
   }
-  const auto workers = daemon_query_all_status(CRUX_BUILD_ID, ExecutablePath());
+  const auto workers =
+      daemon_query_all_status(crux::kCompilerBuildId, ExecutablePath());
   if (json) {
     std::cout << format_daemon_status_json(
-        workers, CRUX_BUILD_ID,
-        daemon_endpoint_address(CRUX_BUILD_ID, ExecutablePath()));
+        workers, crux::kCompilerBuildId,
+        daemon_endpoint_address(crux::kCompilerBuildId, ExecutablePath()));
   } else {
     std::cout << format_daemon_status_human(workers);
   }
@@ -45,7 +46,7 @@ int ReportDaemonStatus(int argc, char** argv) {
 
 int StopDaemon() {
   const uint32_t stopped =
-      daemon_request_stop_all(CRUX_BUILD_ID, ExecutablePath());
+      daemon_request_stop_all(crux::kCompilerBuildId, ExecutablePath());
   if (stopped == 0) {
     std::cout << "Daemon not running\n";
   } else if (stopped == 1) {
@@ -90,8 +91,9 @@ int RunCompilerCli(int argc, char** argv, const FileExporter& exporter) {
     if (use_daemon) {
       auto req = crux::build_daemon_compile_req(argc, argv);
       crux::DaemonCompileResp resp;
-      if (crux::daemon_try_compile(CRUX_BUILD_ID, crux::ExecutablePath(),
-                                   std::move(req), resp, true)) {
+      if (crux::daemon_try_compile(crux::kCompilerBuildId,
+                                   crux::ExecutablePath(), std::move(req), resp,
+                                   true)) {
         if (!resp.stdout_bytes.empty()) {
           std::cout.write(
               resp.stdout_bytes.data(),

@@ -10,10 +10,10 @@
 #include <thread>
 #include <vector>
 
-#include "build_id.hpp"
 #include "cli/relay.h"
 #include "compiler_identity.hpp"
 #include "daemon.hpp"
+#include "driver/identity_record.h"
 #include "platform/environment.h"
 #include "platform/subprocess.h"
 #include "support/parse_count.h"
@@ -31,7 +31,8 @@ int RunDaemonCommand(int argc, const char* const* argv) {
       return 1;
     }
     const auto compiler = crux::ExecutablePath();
-    const bool sibling = compiler_has_identity(compiler, CRUX_BUILD_ID);
+    const bool sibling =
+        compiler_has_identity(compiler, crux::kCompilerBuildId);
     if (sub == "status") {
       bool json = false;
       for (int i = 3; i < argc; ++i) {
@@ -44,11 +45,11 @@ int RunDaemonCommand(int argc, const char* const* argv) {
       }
       if (sibling) {
         const auto workers =
-            crux::daemon_query_all_status(CRUX_BUILD_ID, compiler);
+            crux::daemon_query_all_status(crux::kCompilerBuildId, compiler);
         if (json) {
           std::cout << crux::format_daemon_status_json(
-              workers, CRUX_BUILD_ID,
-              crux::daemon_endpoint_address(CRUX_BUILD_ID, compiler));
+              workers, crux::kCompilerBuildId,
+              crux::daemon_endpoint_address(crux::kCompilerBuildId, compiler));
         } else {
           std::cout << crux::format_daemon_status_human(workers);
         }
@@ -66,7 +67,7 @@ int RunDaemonCommand(int argc, const char* const* argv) {
     if (sub == "stop") {
       if (sibling) {
         const std::uint32_t stopped =
-            crux::daemon_request_stop_all(CRUX_BUILD_ID, compiler);
+            crux::daemon_request_stop_all(crux::kCompilerBuildId, compiler);
         if (stopped == 0) {
           std::cout << "Daemon not running\n";
         } else if (stopped == 1) {
@@ -108,14 +109,14 @@ int RunDaemonCommand(int argc, const char* const* argv) {
       }
     }
     if (sibling) {
-      if (!crux::daemon_start_detached(compiler, CRUX_BUILD_ID, idle_secs,
-                                       max_rss_mib, 0)) {
+      if (!crux::daemon_start_detached(compiler, crux::kCompilerBuildId,
+                                       idle_secs, max_rss_mib, 0)) {
         std::cerr << crux::tool_name
                   << ": error: compiler daemon did not become ready in time\n";
         return 1;
       }
       const auto workers =
-          crux::daemon_query_all_status(CRUX_BUILD_ID, compiler);
+          crux::daemon_query_all_status(crux::kCompilerBuildId, compiler);
       std::cout << crux::format_daemon_status_human(workers);
       return 0;
     }

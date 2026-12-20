@@ -732,3 +732,5 @@ src/main.cpp,src/driver/native_command.cc,driver,src/driver/native_command.cc,5,
 src/main.cpp,src/driver/native_command.h,driver,src/driver/native_command.h,5,all,,Native command construction and process execution
 src/main.cpp,src/driver/link_publication.cc,driver,src/driver/link_publication.cc,5,all,,Staged binary and side product publication
 src/main.cpp,src/driver/link_publication.h,driver,src/driver/link_publication.h,5,all,,Staged binary and side product publication
+src/main.cpp,src/driver/identity_record.cc,driver,src/driver/identity_record.cc,5,all,,Compiled identity and retained preflight record
+src/main.cpp,src/driver/identity_record.h,driver,src/driver/identity_record.h,5,all,,Compiled identity and retained preflight record
