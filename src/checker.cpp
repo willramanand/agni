@@ -143,6 +143,7 @@
 #include "sema/passes/body_signatures.h"
 #include "sema/passes/declare.h"
 #include "sema/passes/SignatureBounds.hpp"
+#include "sema/passes/PackedFields.hpp"
 #include "sema/passes/GlobalSignatures.hpp"
 #include "sema/passes/FunctionSignatures.hpp"
 #include "sema/passes/InterfaceSignatures.hpp"
@@ -19761,35 +19762,8 @@ class Phases {
             recover(*check.unit->source, [&] { RecheckBounds(program, check); });
         }
         check_instance_arrays();
-        // H3.2a (spec section 15 rule 2): packed fields are cleanup-free (dropping one would
-        // need a reference to an under-aligned place).
         for (size_t index : phase_units.DeclarationOrder()) {
-            auto& unit = program.units[index];
-            for (auto& structure : unit->module.structures) {
-                if (structure.c_union || layout::PackedCap(structure.annotations) == 0) {
-                    continue;
-                }
-                recovery_.Check(*unit->source, structure, [&] {
-                    if (structure.destructor) {
-                        unit->source->fail("E0833",
-                                           "packed struct '" + structure.name +
-                                               "' cannot have a destructor (packed fields are "
-                                               "cleanup-free)",
-                                           structure.span);
-                    }
-                    for (const auto& field : structure.fields) {
-                        if (field.type.needs_cleanup()) {
-                            unit->source->fail(
-                                "E0833",
-                                "packed field '" + field.name + "' has type " +
-                                    display_type(field.type) +
-                                    ", which needs cleanup (packed fields are cleanup-free); "
-                                    "keep owning values outside the packed record",
-                                field.span);
-                        }
-                    }
-                });
-            }
+            CheckPackedFields(*program.units[index], recovery_);
         }
         // H3.1c slice 1: a distinct carries a Copy representation (handles, ids, scalars);
         // moves / drops through `from_repr` / `repr` land later (history.md#hardening-debt H3.1c).
