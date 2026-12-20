@@ -1,10 +1,13 @@
 #include <exception>
 #include <iostream>
+#include <set>
+#include <string>
 #include <string_view>
 
 #include "checked_module.h"
 #include "ir/data_layout.h"
 #include "model/unit.h"
+#include "sema/types/nominal_layout.h"
 #include "source/source_file.h"
 
 namespace crux {
@@ -68,6 +71,31 @@ void TestInstances() {
           "optional or vector storage changed");
 }
 
+void TestWorkerLayouts() {
+  auto program = CheckModule(kNested);
+  const auto& unit = *program.units[0];
+  const auto& outer = unit.module.structures.at(1);
+  program.nominal_layouts->erase("test.Outer");
+  program.nominal_depths->erase("test.Outer");
+  WorkerLayouts worker;
+  std::set<std::string> active;
+  const auto [layout, depth] = MeasureLayout(
+      program, &worker, active, outer.type, *unit.source, outer.span);
+  Require(active.empty() && layout.size == 20 && depth == 2 &&
+              worker.layouts.size() == 1 &&
+              worker.layouts.at("test.Outer").size == 20 &&
+              worker.depths.at("test.Outer") == 2 &&
+              !program.nominal_layouts->contains("test.Outer") &&
+              !program.nominal_depths->contains("test.Outer"),
+          "worker bypassed shared measurements or wrote into program state");
+  const auto [shared, shared_depth] = MeasureLayout(
+      program, nullptr, active, outer.type, *unit.source, outer.span);
+  Require(shared.size == layout.size && shared_depth == depth &&
+              program.nominal_layouts->at("test.Outer").size == 20 &&
+              program.nominal_depths->at("test.Outer") == 2,
+          "serial measurement failed to publish the nominal layout");
+}
+
 void TestLimit() {
   const auto program = CheckModule("struct Big{data:u64[131073];}", true);
   const auto& error = program.units[0]->source->diagnostics.at(0);
@@ -84,6 +112,7 @@ int main() {
     crux::TestRecordRules();
     crux::TestInstances();
     crux::TestLimit();
+    crux::TestWorkerLayouts();
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;
