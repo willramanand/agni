@@ -1,0 +1,32 @@
+#ifndef AGNI_SRC_CLI_MANIFEST_BINDINGS_H_
+#define AGNI_SRC_CLI_MANIFEST_BINDINGS_H_
+
+#include <set>
+#include <span>
+#include <string>
+
+namespace crux {
+struct TargetDescription;
+namespace project {
+struct CImport;
+struct Package;
+}  // namespace project
+}  // namespace crux
+
+namespace crux::cli {
+// Project bindings report progress on stderr so stdout remains available
+// for the requested project report.
+int RunProjectBinding(std::span<std::string> arguments);
+
+struct ManifestBindings {
+  const project::Package& package;
+  const TargetDescription& target;
+  const std::set<std::string>& extra_known_names;
+
+  void Generate(bool locked, bool vendor,
+                std::span<const project::CImport> extra) const;
+  void CheckLock() const;
+};
+}  // namespace crux::cli
+
+#endif  // AGNI_SRC_CLI_MANIFEST_BINDINGS_H_
