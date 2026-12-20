@@ -17,7 +17,7 @@ PollObserver::~PollObserver() { poll_observer = nullptr; }
 CancellationScope::CancellationScope(const std::atomic<bool>* flag)
     : previous_(std::exchange(cancellation, flag)) {}
 CancellationScope::~CancellationScope() { cancellation = previous_; }
-void PollCancellation() {
+bool PollCancellationNonThrowing() {
   if (poll_observer) {
     auto observer = std::move(poll_observer);
     poll_observer = nullptr;
@@ -27,7 +27,10 @@ void PollCancellation() {
     } restore{observer};
     observer();
   }
-  if (cancellation && cancellation->load(std::memory_order_relaxed)) {
+  return cancellation && cancellation->load(std::memory_order_relaxed);
+}
+void PollCancellation() {
+  if (PollCancellationNonThrowing()) {
     throw AnalysisCancelled{};
   }
 }

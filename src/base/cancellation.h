@@ -9,7 +9,8 @@ namespace crux {
 
 // Cooperative cancellation of one editor analysis (D212). A
 // CancellationScope binds a flag to the calling thread; PollCancellation()
-// throws AnalysisCancelled once that flag is set. Polled at declaration
+// throws AnalysisCancelled once that flag is set, and
+// PollCancellationNonThrowing() returns true instead. Polled at declaration
 // boundaries: every recover() call (checker declarations, borrow-checked
 // functions), each module step of the loader and the start of an analysis.
 // recover() lets it through (it is neither Stop nor Poisoned); a catch of
@@ -28,6 +29,7 @@ class CancellationScope {
  private:
   const std::atomic<bool>* previous_;
 };
+[[nodiscard]] bool PollCancellationNonThrowing();
 void PollCancellation();
 // Test-only observer of this thread's polls (the editor's
 // AGNI_INTERNAL_ANALYSIS_STALL hold inside a root recheck): while alive it runs
