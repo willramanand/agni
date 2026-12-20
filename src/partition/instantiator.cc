@@ -1,6 +1,8 @@
 #include "partition/instantiator.h"
 
+#ifdef _MSVC_STL_VERSION
 #include <yvals.h>
+#endif
 
 #include <cstddef>
 #include <memory>
