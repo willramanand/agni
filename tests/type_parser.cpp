@@ -451,8 +451,11 @@ void merged_diagnostics_on_both_paths() {
 }
 } // namespace
 
+void CheckParserContracts();
+
 int main() {
     try {
+        CheckParserContracts();
         run();
         storage_capabilities();
         package_spellings_follow_their_plan();
