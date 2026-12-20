@@ -318,6 +318,7 @@ add_library(agni_lowering STATIC
   src/lowering/NumericOperations.cpp
   src/lowering/PointerAtomics.cpp
   src/lowering/AggregateCreation.cpp
+  src/lowering/References.cpp
   src/lowering/simd.cpp
   src/lowering/math_fast.cpp
   src/lowering/arch.cpp

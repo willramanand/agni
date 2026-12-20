@@ -26,6 +26,9 @@
 namespace crux::lowering {
 // The IR type of an Agni type, interned in `types`.
 IrType ir_type(IrTypes& types, const Program& program, const Type& t);
+// A runtime allocation (crux_allocate / crux_try_allocate) is untyped memory that now holds
+// the payload: the one escape both `new` paths share.
+Addr allocation(const Value& pointer, IrType payload);
 
 // Lowers one CGU (partition/partition.h): its functions, the drop helpers they need, the named types,
 // constants and external declarations they touch, and the entry point when the CGU holds unit 0.

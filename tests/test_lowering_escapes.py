@@ -73,7 +73,7 @@ class LoweringEscapesTests(unittest.TestCase):
         self.check("no lowering implementations")
 
     def test_exact_budgets_across_renames(self):
-        for name, limit in (("abi", 1), ("async", 2), ("expressions", 3), ("DropHelpers", 1)):
+        for name, limit in (("abi", 1), ("async", 2), ("expressions", 2), ("References", 1), ("DropHelpers", 1)):
             for suffix in (".cpp", ".cc"):
                 with self.subTest(name=name, suffix=suffix):
                     path = self.write(name + suffix, "Addr::assume(ptr);\n" * limit)
