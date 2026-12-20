@@ -170,12 +170,16 @@ bool Checker::unify(const Function& f, const Type& pattern, const Type& actual, 
                 }
             } else {
                 const Type substituted = substitute(f, pattern, bound);
-                if (!substituted.length_expr || substituted.length_text != actual.length_text) {
+                if (aborted() || !substituted.length_expr ||
+                    substituted.length_text != actual.length_text) {
                     return false;
                 }
             }
         } else {
             const Type substituted = substitute(f, pattern, bound);
+            if (aborted()) {
+                return false;
+            }
             if (substituted.length_expr) {
                 if (!actual.length_expr || substituted.length_text != actual.length_text) {
                     return false;
@@ -205,9 +209,17 @@ bool Checker::unify(const Function& f, const Type& pattern, const Type& actual, 
 Type Checker::substitute_signature(const Function& f, const Type& sig, const Bindings& bound) {
     std::vector<Type> params;
     for (const auto& p : *sig.params) {
-        params.push_back(substitute(f, p, bound));
+        Type sub = substitute(f, p, bound);
+        if (aborted()) {
+            return {};
+        }
+        params.push_back(std::move(sub));
     }
-    return Type::function_pointer(std::move(params), substitute(f, *sig.element, bound), false);
+    Type out = substitute(f, *sig.element, bound);
+    if (aborted()) {
+        return {};
+    }
+    return Type::function_pointer(std::move(params), std::move(out), false);
 }
 // R4d d3 slice 2 (D747): `argument` meets `F: Fn(sig)` / `FnMut(sig)` when it is a closure
 // type of that signature (an FnMut closure only for FnMut), a plain `fn(sig)` pointer, or an
@@ -287,6 +299,9 @@ Type Checker::substitute_call_result(const Expr& call, const Function& f, const 
                                 callback ? callback->bound : nullptr,
                                 owner ? owner->source : nullptr);
     auto made = substitute(f, f.result, bound);
+    if (aborted()) {
+        return {};
+    }
     if (!program.navigating && !f.builtin) {
         void_calls.push_back(
             {call.instance_call, call.span, std::move(callbacks), context.declaration});
@@ -383,10 +398,16 @@ Type Checker::generic_call(E& e, const Function& f, const std::optional<Type>& e
             told = Type::array(*told.element, Type::unsized); // R5c.1: arrays auto-view
         }
         if (!unify(f, pattern, told, bound)) {
+            if (aborted()) {
+                return {};
+            }
             fail_nonthrowing(s, "E0102",
                              "receiver of '" + e->text + "' is " + display_type(e->args[0]->type) +
                                  ", which does not fit " + display_type(f.parameters[0].type),
                              e->args[0]->span);
+            return {};
+        }
+        if (aborted()) {
             return {};
         }
     }
@@ -395,6 +416,9 @@ Type Checker::generic_call(E& e, const Function& f, const std::optional<Type>& e
         Bindings trial = bound;
         if (unify(f, f.result, *expected, trial)) {
             bound = std::move(trial);
+        }
+        if (aborted()) {
+            return {};
         }
     }
     std::vector<bool> checked(e->args.size(), false);
@@ -438,6 +462,9 @@ Type Checker::generic_call(E& e, const Function& f, const std::optional<Type>& e
         }
         if (told && unify(f, pattern, *told, trial)) {
             bound = std::move(trial);
+        }
+        if (aborted()) {
+            return false;
         }
         if (!mentions_unbound(f, pattern, bound)) {
             return false;
@@ -503,7 +530,11 @@ Type Checker::generic_call(E& e, const Function& f, const std::optional<Type>& e
                 bool any_param_bound = false;
                 for (const auto& sp : *bound_sig->params) {
                     if (!mentions_unbound(f, sp, bound)) {
-                        resolved_params.push_back(substitute(f, sp, bound));
+                        Type sub = substitute(f, sp, bound);
+                        if (aborted()) {
+                            return false;
+                        }
+                        resolved_params.push_back(std::move(sub));
                         any_param_bound = true;
                     } else {
                         resolved_params.push_back(Type{""});
@@ -511,7 +542,11 @@ Type Checker::generic_call(E& e, const Function& f, const std::optional<Type>& e
                 }
                 std::optional<Type> resolved_out;
                 if (bound_sig->element && !output_unbound) {
-                    resolved_out = substitute(f, *bound_sig->element, bound);
+                    Type out = substitute(f, *bound_sig->element, bound);
+                    if (aborted()) {
+                        return false;
+                    }
+                    resolved_out = std::move(out);
                     callback_result = *resolved_out;
                 }
                 if (any_param_bound || resolved_out || bound_sig->params->empty()) {
@@ -524,7 +559,11 @@ Type Checker::generic_call(E& e, const Function& f, const std::optional<Type>& e
                          (pattern.form == Type::Owner && pattern.element &&
                           pattern.element->fn_interface()) ||
                          (borrowed && pattern.element && pattern.element->fn_interface()))) {
-                        closure_expected = substitute(f, pattern, bound);
+                        Type exp = substitute(f, pattern, bound);
+                        if (aborted()) {
+                            return false;
+                        }
+                        closure_expected = std::move(exp);
                     }
                 }
             }
@@ -536,11 +575,17 @@ Type Checker::generic_call(E& e, const Function& f, const std::optional<Type>& e
         }
         checked[i] = true;
         if (!unify(f, pattern, e->args[i]->type, bound)) {
+            if (aborted()) {
+                return false;
+            }
             fail_nonthrowing(s, "E0102",
                              "argument " + std::to_string(i + 1) + " of '" + e->text + "' is " +
                                  display_type(e->args[i]->type) + ", which does not fit " +
                                  display_type(pattern),
                              e->args[i]->span);
+            return false;
+        }
+        if (aborted()) {
             return false;
         }
         return false;
@@ -569,6 +614,9 @@ Type Checker::generic_call(E& e, const Function& f, const std::optional<Type>& e
                 Bindings trial = bound;
                 if (unify(f, *p.fn_signature, *told, trial)) {
                     bound = std::move(trial);
+                }
+                if (aborted()) {
+                    return {};
                 }
             }
         }
@@ -692,6 +740,9 @@ Type Checker::generic_call(E& e, const Function& f, const std::optional<Type>& e
         }
         if (p.fn_signature) {
             const auto required = substitute_signature(f, *p.fn_signature, bound);
+            if (aborted()) {
+                return {};
+            }
             if (!meets_fn_bound(p, required, argument)) {
                 const auto callback = fn_conformance(argument);
                 unmet(std::string(p.fn_bound_once      ? "FnOnce"
@@ -824,6 +875,9 @@ Type Checker::generic_call(E& e, const Function& f, const std::optional<Type>& e
     }
     for (size_t i = 0; i < e->args.size(); ++i) {
         auto want = substitute(f, f.parameters[i].type, bound);
+        if (aborted()) {
+            return {};
+        }
         if (checked[i]) {
             coerce(e->args[i], want);
         } else if (instance && i == 0) {
