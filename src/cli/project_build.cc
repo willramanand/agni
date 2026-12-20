@@ -99,7 +99,7 @@ BuildPlan::BuildPlan(const ProjectBuild& session, CompileTask job)
                          "cache directory");
   }
   plan_text = project::RenderSourcePlan(task.graph, task.active_features,
-                                   build.profile_chain);
+                                        build.profile_chain);
   cache_root = !build.custom_cache_root.empty()
                    ? build.custom_cache_root
                    : (build.root / ".agni" / "compiler");

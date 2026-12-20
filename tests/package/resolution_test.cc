@@ -82,10 +82,11 @@ void CheckLocalGraph(const fs::path& root) {
   const auto first = project::Resolve(app, false, true, true);
   Check(!first.reused_lock && first.packages.size() == 2, "fresh graph");
   const auto locked = project::Resolve(app, true, false, true);
-  Check(locked.reused_lock &&
-            project::RenderGraphJson(first) == project::RenderGraphJson(locked) &&
-            project::RenderSourcePlan(first) == project::RenderSourcePlan(locked),
-        "locked graph changed");
+  Check(
+      locked.reused_lock &&
+          project::RenderGraphJson(first) == project::RenderGraphJson(locked) &&
+          project::RenderSourcePlan(first) == project::RenderSourcePlan(locked),
+      "locked graph changed");
   const auto& entry = locked.packages.at(locked.entry);
   Check(project::ModuleSources(entry) ==
             std::vector<fs::path>{app / "src/main.agni",

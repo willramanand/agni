@@ -31,7 +31,7 @@ void RunNew(const ProjectOptions& options, ProjectReport& report) {
                     "new requires one destination and cannot use --locked");
   }
   cp::CreateProject(fs::absolute(options.positional[0]).lexically_normal(),
-             options.library);
+                    options.library);
 }
 
 void RunLogin(const ProjectOptions& options, ProjectReport& report) {
@@ -303,16 +303,15 @@ void RunAdd(const ProjectOptions& options, ProjectReport& report) {
     }
     const std::string alias = cp::canonical_package_name(pkg_spec);
     cp::AddDependency(root, alias,
-                       {fs::path(), "", "", "", "", req_ver, "", pkg_spec,
-                        options.registry.selector, true},
-                       report.locked, report.offline, logical_root);
+                      {fs::path(), "", "", "", "", req_ver, "", pkg_spec,
+                       options.registry.selector, true},
+                      report.locked, report.offline, logical_root);
   } else {
-    cp::AddDependency(
-        root, options.positional[0],
-        {options.path, options.git.url, options.git.rev, options.git.tag,
-         options.git.branch, options.git.version, options.git.subdir,
-         options.git.package, "", false},
-        report.locked, report.offline, logical_root);
+    cp::AddDependency(root, options.positional[0],
+                      {options.path, options.git.url, options.git.rev,
+                       options.git.tag, options.git.branch, options.git.version,
+                       options.git.subdir, options.git.package, "", false},
+                      report.locked, report.offline, logical_root);
   }
   report.graph =
       cp::Resolve(root, report.locked, true, report.offline, logical_root);

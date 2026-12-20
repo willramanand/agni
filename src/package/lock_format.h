@@ -3,31 +3,28 @@
 
 #include <cstdint>
 #include <string_view>
+
 #include "project.hpp"
 #include "toml_include.hpp"
 
 namespace crux::project::internal {
 
-// H5.3a slice 2: agni.lock format 2 adds per-package `features`. VG G3a (PK.2): format 3 adds
-// `[[c_source]]` pins & license metadata. G0.2: format 4 adds registry packages.
+// H5.3a slice 2: agni.lock format 2 adds per-package `features`. VG G3a (PK.2):
+// format 3 adds
+// `[[c_source]]` pins & license metadata. G0.2: format 4 adds registry
+// packages.
 inline constexpr int64_t kLockFormatVersion = 3;
-
 
 inline constexpr int64_t kLockRegistryFormatVersion = 4;
 
-
 void CheckLockFormat(const toml::table& data, const fs::path& lock_file);
-
 
 bool ValidLockChecksum(std::string_view text);
 
-
 bool LockedSubdir(std::string_view text);
-
 
 bool LowerHex64(std::string_view text);
 
-
-} // namespace crux::project::internal
+}  // namespace crux::project::internal
 
 #endif  // AGNI_SRC_PACKAGE_LOCK_FORMAT_H_

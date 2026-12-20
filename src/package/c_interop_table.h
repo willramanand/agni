@@ -8,7 +8,6 @@ namespace crux::project::internal {
 
 CInteropSpec CInteropFromToml(const toml::node& node, bool is_root);
 
-
-} // namespace crux::project::internal
+}  // namespace crux::project::internal
 
 #endif  // AGNI_SRC_PACKAGE_C_INTEROP_TABLE_H_

@@ -113,8 +113,8 @@ void ProjectPlan::Resolve(ProjectOptions& options, ProjectReport& report,
     }
     feature_sets =
         cp::ResolveFeatures(*report.graph, {options.build.requested_features,
-                                             !options.build.no_default_features,
-                                             options.build.all_features});
+                                            !options.build.no_default_features,
+                                            options.build.all_features});
   }
   report.phases.push_back({report.graph->reused_lock ? "locked_graph_validation"
                                                      : "local_resolution",
@@ -223,15 +223,14 @@ void ProjectPlan::PrepareBindings(const ProjectOptions& options,
     for (const auto& r : interop_build.lock_rows) {
       target_rows.push_back(r);
     }
-    cp::RecordCImportLock(root, root_for_lock, report.target->name,
-                             target_rows, report.locked,
-                             interop_build.lock_names);
+    cp::RecordCImportLock(root, root_for_lock, report.target->name, target_rows,
+                          report.locked, interop_build.lock_names);
   }
   if (options.vendor) {
     return;
   }
   cp::AttachCImports(*report.graph, combined_synthetic_imports,
-                       interop_build.per_pkg_c_imports);
+                     interop_build.per_pkg_c_imports);
   interop_libraries = std::move(interop_build.link_libraries);
   interop_archives = std::move(interop_build.link_archives);
 }
@@ -301,7 +300,7 @@ void ProjectPlan::ResolveLinks(const ProjectReport& report,
       *report.graph, *report.target,
       custom_cache ? custom_cache_root : (root / links_state_dir / "compiler"));
   cp::RecordLinkLibraryLock(root, *report.graph, report.target->name,
-                               project_links.files, report.locked);
+                            project_links.files, report.locked);
   for (const auto& linked : project_links.files) {
     if (linked.dynamic_crt) {
       // D-CI2-5: lld-link takes both CRTs without an error; say so, once.

@@ -314,7 +314,7 @@ void ManifestBindings::Generate(bool locked, bool vendor,
     }
   }
   cp::RecordCImportLock(package.root, package, target.name, rows, locked,
-                           extra_known_names);
+                        extra_known_names);
 }
 // CI.1: `check --locked` (and the other commands that never run bind-c) still
 // holds each declared table to its agni.lock row: the row is built from what
@@ -339,7 +339,7 @@ void ManifestBindings::CheckLock() const {
         vendored ? LockRowSource::kVendored : LockRowSource::kCached));
   }
   cp::RecordCImportLock(package.root, package, target.name, rows, true,
-                           extra_known_names);
+                        extra_known_names);
 }
 
 }  // namespace crux::cli

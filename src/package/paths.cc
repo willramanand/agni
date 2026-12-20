@@ -1,161 +1,166 @@
 #include "package/paths.h"
 
-#include "project.hpp"
-#include "support/tool_name.h"
+#include <filesystem>
 #include <optional>
 #include <set>
 #include <string>
-#include "package/diagnostic.h"
-#include <filesystem>
 #include <system_error>
+
+#include "package/diagnostic.h"
+#include "project.hpp"
+#include "support/tool_name.h"
 
 namespace crux::project::internal {
 namespace {
 
-// Whether any entry occupies `path`. Unlike fs::exists this does not follow symlinks, so a
-// dangling one counts. A status that cannot be read (say, a directory without search
-// permission) is an error, never an answer: either answer would let a source walk skip a
-// package boundary.
+// Whether any entry occupies `path`. Unlike fs::exists this does not follow
+// symlinks, so a dangling one counts. A status that cannot be read (say, a
+// directory without search permission) is an error, never an answer: either
+// answer would let a source walk skip a package boundary.
 bool PathOccupied(const fs::path& path) {
-    std::error_code error;
-    const auto status = fs::symlink_status(path, error);
-    if (status.type() == fs::file_type::not_found) {
-        return false;
-    }
-    if (error) {
-        FailPackage("PKG0003", "cannot inspect " + path.string() + "; check its permissions");
-    }
-    return true;
+  std::error_code error;
+  const auto status = fs::symlink_status(path, error);
+  if (status.type() == fs::file_type::not_found) {
+    return false;
+  }
+  if (error) {
+    FailPackage("PKG0003",
+                "cannot inspect " + path.string() + "; check its permissions");
+  }
+  return true;
 }
 
-
-} // namespace
-} // namespace crux::project::internal
+}  // namespace
+}  // namespace crux::project::internal
 
 namespace crux::project::internal {
 
 std::optional<fs::path> ManifestIn(const fs::path& directory) {
-    auto path = directory / "agni.toml";
-    std::error_code ec;
-    if (fs::is_regular_file(path, ec)) {
-        return path;
-    }
-    return std::nullopt;
+  auto path = directory / "agni.toml";
+  std::error_code ec;
+  if (fs::is_regular_file(path, ec)) {
+    return path;
+  }
+  return std::nullopt;
 }
 
-
-// A directory holding a manifest entry, a dangling symlink included, is its own package.
+// A directory holding a manifest entry, a dangling symlink included, is its own
+// package.
 bool HasManifest(const fs::path& directory) {
-    return PathOccupied(directory / "agni.toml");
+  return PathOccupied(directory / "agni.toml");
 }
-
 
 fs::path RequiredManifestIn(const fs::path& directory) {
-    if (auto found = ManifestIn(directory)) {
-        return *found;
-    }
-    return directory / "agni.toml";
+  if (auto found = ManifestIn(directory)) {
+    return *found;
+  }
+  return directory / "agni.toml";
 }
-
 
 std::string PortablePath(const fs::path& path, const fs::path& root) {
-    auto relative = path.lexically_relative(root);
-    return relative.empty() ? path.generic_string() : relative.generic_string();
+  auto relative = path.lexically_relative(root);
+  return relative.empty() ? path.generic_string() : relative.generic_string();
 }
-
 
 fs::path NormalizeLogical(const fs::path& p) {
-    auto norm = fs::absolute(p).lexically_normal();
-    while (norm.has_relative_path()) {
-        const auto last = norm.filename();
-        if (!last.empty() && last != ".") {
-            break;
-        }
-        const auto parent = norm.parent_path();
-        if (parent == norm || parent.empty()) {
-            break;
-        }
-        norm = parent;
+  auto norm = fs::absolute(p).lexically_normal();
+  while (norm.has_relative_path()) {
+    const auto last = norm.filename();
+    if (!last.empty() && last != ".") {
+      break;
     }
-    return norm;
+    const auto parent = norm.parent_path();
+    if (parent == norm || parent.empty()) {
+      break;
+    }
+    norm = parent;
+  }
+  return norm;
 }
-
 
 fs::path ContainedPath(const fs::path& root, const std::string& relative) {
-    if (fs::path(relative).is_absolute()) {
-        FailPackage("PKG0001", "package source paths must be relative: " + relative);
+  if (fs::path(relative).is_absolute()) {
+    FailPackage("PKG0001",
+                "package source paths must be relative: " + relative);
+  }
+  // A name the OS cannot inspect (a segment over NAME_MAX, say) is refused,
+  // never thrown.
+  std::error_code error;
+  auto path = fs::weakly_canonical(root / relative, error);
+  if (error) {
+    FailPackage("PKG0001",
+                "package source path cannot be resolved: " + relative);
+  }
+  auto at = path.begin();
+  for (const auto& part : root) {
+    if (at == path.end() || *at++ != part) {
+      FailPackage("PKG0001",
+                  "package source escapes its declared root: " + relative);
     }
-    // A name the OS cannot inspect (a segment over NAME_MAX, say) is refused, never thrown.
-    std::error_code error;
-    auto path = fs::weakly_canonical(root / relative, error);
-    if (error) {
-        FailPackage("PKG0001", "package source path cannot be resolved: " + relative);
-    }
-    auto at = path.begin();
-    for (const auto& part : root) {
-        if (at == path.end() || *at++ != part) {
-            FailPackage("PKG0001", "package source escapes its declared root: " + relative);
-        }
-    }
-    return path;
+  }
+  return path;
 }
 
-
-} // namespace crux::project::internal
+}  // namespace crux::project::internal
 
 namespace crux::project {
 
 std::optional<fs::path> FindManifestFile(const fs::path& directory) {
-    return internal::ManifestIn(directory);
+  return internal::ManifestIn(directory);
 }
-
 
 fs::path LockPath(const fs::path& scope_root) {
-    return scope_root / "agni.lock";
+  return scope_root / "agni.lock";
 }
-
 
 fs::path Discover(const fs::path& start, fs::path* logical_out) {
-    auto root = internal::NormalizeLogical(start);
-    if (!fs::exists(root)) {
-        internal::FailPackage("PKG0002", "requested manifest/directory does not exist: " + root.string());
+  auto root = internal::NormalizeLogical(start);
+  if (!fs::exists(root)) {
+    internal::FailPackage(
+        "PKG0002",
+        "requested manifest/directory does not exist: " + root.string());
+  }
+  if (fs::is_regular_file(root)) {
+    const auto name = root.filename().string();
+    if (name != "agni.toml") {
+      internal::FailPackage(
+          "PKG0001",
+          "--manifest-path must name agni.toml or its containing directory");
     }
-    if (fs::is_regular_file(root)) {
-        const auto name = root.filename().string();
-        if (name != "agni.toml") {
-            internal::FailPackage("PKG0001", "--manifest-path must name agni.toml or its containing directory");
-        }
-        root = root.parent_path();
+    root = root.parent_path();
+  }
+  for (;;) {
+    if (internal::ManifestIn(root)) {
+      if (logical_out) {
+        *logical_out = root;
+      }
+      return fs::canonical(root);
     }
-    for (;;) {
-        if (internal::ManifestIn(root)) {
-            if (logical_out) {
-                *logical_out = root;
-            }
-            return fs::canonical(root);
-        }
-        if (internal::PathOccupied(root / "crux.toml")) {
-            internal::FailPackage("PKG0002", "legacy project found. Convert it to agni.toml before using Agni");
-        }
-        if (root == root.parent_path()) {
-            internal::FailPackage("PKG0002", "no agni.toml found; create a project with " + std::string(tool_name) +
-                                " new NAME");
-        }
-        root = root.parent_path();
+    if (internal::PathOccupied(root / "crux.toml")) {
+      internal::FailPackage(
+          "PKG0002",
+          "legacy project found. Convert it to agni.toml before using Agni");
     }
+    if (root == root.parent_path()) {
+      internal::FailPackage("PKG0002",
+                            "no agni.toml found; create a project with " +
+                                std::string(tool_name) + " new NAME");
+    }
+    root = root.parent_path();
+  }
 }
 
-
-} // namespace crux::project
+}  // namespace crux::project
 
 namespace crux::project::internal {
 
-// Tool and dependency trees a source walk never enters (hidden directories are skipped too).
+// Tool and dependency trees a source walk never enters (hidden directories are
+// skipped too).
 const std::set<std::string>& UnownedDirectories() {
-    static const std::set<std::string> names = {
-        "third_party", "vendor", "build", "build-release", "build-linux", "build-linux-release"};
-    return names;
+  static const std::set<std::string> names = {
+      "third_party",   "vendor",      "build",
+      "build-release", "build-linux", "build-linux-release"};
+  return names;
 }
 
-
-} // namespace crux::project::internal
+}  // namespace crux::project::internal
