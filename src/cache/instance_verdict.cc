@@ -64,11 +64,11 @@ std::optional<fs::path> InstanceVerdictCacheDirectory() {
       custom && *custom && !(*custom)->empty()) {
     return fs::path(**custom);
   }
-  const auto secret_path = CacheSecretPath();
-  if (secret_path.empty()) {
+  const auto secret_path = TryCacheSecretPath();
+  if (!secret_path || secret_path->empty()) {
     return std::nullopt;
   }
-  return secret_path.parent_path() / "instance-verdicts";
+  return secret_path->parent_path() / "instance-verdicts";
 }
 
 Digest ComputeInstanceVerdictSlotKey(const Digest& secret,

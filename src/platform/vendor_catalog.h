@@ -32,8 +32,6 @@ std::filesystem::path VendorRootFor(const std::filesystem::path& compiler);
 // The toolchain's vendor root (VendorRootFor the running compiler); test-only
 // AGNI_INTERNAL_VENDOR_ROOT=<dir> replaces it (fake installed trees).
 [[nodiscard]] std::expected<std::filesystem::path, std::string> TryVendorRoot();
-// Wave R6: remove once callers use Try*
-std::filesystem::path VendorRoot();
 
 }  // namespace crux
 

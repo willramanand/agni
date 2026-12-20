@@ -12,7 +12,6 @@
 #include <fstream>
 #include <ios>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -354,14 +353,6 @@ std::expected<std::string, std::string> TryReadWholeFile(
   }
   return std::unexpected("cannot read " + path.string());
 }
-// Wave R6: remove once callers use Try*
-std::string ReadWholeFile(const std::filesystem::path& path, size_t limit) {
-  auto read = TryReadWholeFile(path, limit);
-  if (!read) {
-    throw std::runtime_error(read.error());
-  }
-  return std::move(*read);
-}
 std::expected<void, std::string> TryStageFile(
     const std::filesystem::path& staged, const std::string& text,
     [[maybe_unused]] const std::filesystem::path& like) {
@@ -428,13 +419,6 @@ std::expected<void, std::string> TryStageFile(
     return failed("write failed");
   }
   return {};
-}
-// Wave R6: remove once callers use Try*
-void StageFile(const std::filesystem::path& staged, const std::string& text,
-               const std::filesystem::path& like) {
-  if (const auto res = TryStageFile(staged, text, like); !res) {
-    throw std::runtime_error(res.error());
-  }
 }
 bool RemoveTreeOrWarn(const std::filesystem::path& path) {
   std::error_code error;
@@ -519,14 +503,6 @@ std::expected<void, std::string> TryRequireNoLinks(
   }
   return {};
 }
-// Wave R6: remove once callers use Try*
-void RequireNoLinks(const std::filesystem::path& base,
-                    const std::filesystem::path& relative,
-                    std::string_view what) {
-  if (const auto res = TryRequireNoLinks(base, relative, what); !res) {
-    throw std::runtime_error(res.error());
-  }
-}
 bool SamePath(const std::filesystem::path& a, const std::filesystem::path& b) {
   if (a == b) {
     return true;
@@ -564,12 +540,6 @@ std::expected<void, std::string> TryWriteWholeFile(
   }
   return {};
 }
-// Wave R6: remove once callers use Try*
-void WriteWholeFile(const std::filesystem::path& path, std::string_view text) {
-  if (const auto res = TryWriteWholeFile(path, text); !res) {
-    throw std::runtime_error(res.error());
-  }
-}
 std::expected<void, std::string> TryPublishFile(
     const std::filesystem::path& staged,
     const std::filesystem::path& destination) {
@@ -595,13 +565,6 @@ std::expected<void, std::string> TryPublishFile(
   }
   return {};
 }
-// Wave R6: remove once callers use Try*
-void PublishFile(const std::filesystem::path& staged,
-                 const std::filesystem::path& destination) {
-  if (const auto res = TryPublishFile(staged, destination); !res) {
-    throw std::runtime_error(res.error());
-  }
-}
 std::expected<void, std::string> TryReplaceFileContents(
     const std::filesystem::path& path, const std::string& text) {
   auto staged = path;
@@ -621,13 +584,6 @@ std::expected<void, std::string> TryReplaceFileContents(
     return res;
   }
   return TryPublishFile(staged, path);
-}
-// Wave R6: remove once callers use Try*
-void ReplaceFileContents(const std::filesystem::path& path,
-                         const std::string& text) {
-  if (const auto res = TryReplaceFileContents(path, text); !res) {
-    throw std::runtime_error(res.error());
-  }
 }
 
 }  // namespace crux

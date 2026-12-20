@@ -11,8 +11,6 @@ namespace crux {
 // Value of an environment variable, or nullopt when unset.
 [[nodiscard]] std::expected<std::optional<std::string>, std::string>
 TryEnvironmentValue(const char* name);
-// Wave R6: remove once callers use Try*
-std::optional<std::string> EnvironmentValue(const char* name);
 // Prepare the OS representation while allocation is safe. A key by itself
 // removes the variable. Apply can be called while unwinding a failed request.
 class ProcessVariable {
@@ -40,14 +38,10 @@ class ProcessVariable {
 // Read a canonical Agni setting.
 [[nodiscard]] std::expected<std::optional<std::string>, std::string>
 TryAgniEnv(const char* suffix);
-// Wave R6: remove once callers use Try*
-std::optional<std::string> AgniEnv(const char* suffix);
 bool StderrIsTerminal();
 void SetStderrIsTerminalOverride(std::optional<bool> value);
 [[nodiscard]] std::expected<std::filesystem::path, std::string>
 TryExecutablePath();
-// Wave R6: remove once callers use Try*
-std::filesystem::path ExecutablePath();
 
 }  // namespace crux
 

@@ -4,7 +4,6 @@
 #include <cstdio>
 #include <expected>
 #include <filesystem>
-#include <stdexcept>
 #include <string>
 #include <system_error>
 #include <thread>
@@ -124,14 +123,6 @@ std::expected<FileLock, std::string> FileLock::TryAcquire(
   }
   return FileLock(file);
 #endif
-}
-// Wave R6: remove once callers use Try*
-FileLock::FileLock(const std::filesystem::path& path) {
-  auto lock = TryAcquire(path);
-  if (!lock) {
-    throw std::runtime_error(lock.error());
-  }
-  *this = std::move(*lock);
 }
 FileLock::FileLock(FileLock&& other) noexcept : handle_(other.handle_) {
 #ifdef _WIN32

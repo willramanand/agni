@@ -57,9 +57,6 @@ void TuneChild(void* process);
 struct ProcessOutput;
 [[nodiscard]] std::expected<ProcessOutput, std::string> TryCaptureLinker(
     const std::vector<std::string>& arguments, std::size_t cpu_budget);
-// Wave R6: remove once callers use Try*
-ProcessOutput CaptureLinker(const std::vector<std::string>& arguments,
-                            std::size_t cpu_budget);
 
 // Runs `spawn` (a fork + exec) so the child keeps this process's own priority.
 // Linux nice is per thread and a forked child inherits the forking thread's, so

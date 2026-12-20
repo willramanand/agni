@@ -5,7 +5,6 @@
 #include <expected>
 #include <filesystem>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -135,14 +134,6 @@ std::expected<std::optional<std::string>, std::string> TryEnvironmentValue(
 #endif
   return value ? std::optional<std::string>{value} : std::nullopt;
 }
-// Wave R6: remove once callers use Try*
-std::optional<std::string> EnvironmentValue(const char* name) {
-  auto value = TryEnvironmentValue(name);
-  if (!value) {
-    throw std::runtime_error(value.error());
-  }
-  return std::move(*value);
-}
 std::expected<std::optional<std::string>, std::string> TryAgniEnv(
     const char* suffix) {
   if (!suffix || !*suffix) {
@@ -150,14 +141,6 @@ std::expected<std::optional<std::string>, std::string> TryAgniEnv(
   }
   const std::string primary = std::string("AGNI_") + suffix;
   return TryEnvironmentValue(primary.c_str());
-}
-// Wave R6: remove once callers use Try*
-std::optional<std::string> AgniEnv(const char* suffix) {
-  auto value = TryAgniEnv(suffix);
-  if (!value) {
-    throw std::runtime_error(value.error());
-  }
-  return std::move(*value);
 }
 
 namespace {
@@ -216,15 +199,6 @@ std::expected<std::filesystem::path, std::string> TryExecutablePath() {
   }
   return resolved;
 #endif
-}
-
-// Wave R6: remove once callers use Try*
-std::filesystem::path ExecutablePath() {
-  auto path = TryExecutablePath();
-  if (!path) {
-    throw std::runtime_error(path.error());
-  }
-  return std::move(*path);
 }
 
 }  // namespace crux

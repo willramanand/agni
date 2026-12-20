@@ -15,8 +15,6 @@ class FileLock {
  public:
   [[nodiscard]] static std::expected<FileLock, std::string> TryAcquire(
       const std::filesystem::path& path);
-  // Wave R6: remove once callers use Try*
-  explicit FileLock(const std::filesystem::path& path);
   ~FileLock();
   FileLock(const FileLock&) = delete;
   FileLock& operator=(const FileLock&) = delete;

@@ -13,7 +13,6 @@
 #include <memory>
 #include <mutex>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -813,36 +812,9 @@ std::expected<ProcessOutput, std::string> TryCaptureProcess(
                      user_program, 0);
 }
 
-// Wave R6: remove once callers use Try*
-ProcessOutput CaptureProcess(
-    const std::vector<std::string>& arguments, size_t limit, bool tail,
-    unsigned timeout_ms, const std::string* input,
-    const std::vector<std::string>* unset_environment,
-    const std::vector<std::pair<std::string, std::string>>* set_environment,
-    const std::function<void(std::string_view)>* watch, bool tune_priority,
-    bool user_program) {
-  auto result = TryCaptureProcess(arguments, limit, tail, timeout_ms, input,
-                                  unset_environment, set_environment, watch,
-                                  tune_priority, user_program);
-  if (!result) {
-    throw std::runtime_error(result.error());
-  }
-  return std::move(*result);
-}
-
 std::expected<ProcessOutput, std::string> TryCaptureLinker(
     const std::vector<std::string>& arguments, size_t cpu_budget) {
   return CaptureImpl(arguments, SIZE_MAX, false, 0, nullptr, nullptr, nullptr,
                      nullptr, true, false, cpu_budget);
-}
-
-// Wave R6: remove once callers use Try*
-ProcessOutput CaptureLinker(const std::vector<std::string>& arguments,
-                            size_t cpu_budget) {
-  auto result = TryCaptureLinker(arguments, cpu_budget);
-  if (!result) {
-    throw std::runtime_error(result.error());
-  }
-  return std::move(*result);
 }
 }  // namespace crux

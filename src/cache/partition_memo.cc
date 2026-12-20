@@ -92,11 +92,12 @@ std::optional<fs::path> PartitionMemoDirectory() {
       val && *val && !(*val)->empty()) {
     return fs::path(**val).lexically_normal();
   }
-  const auto secret_path = CacheSecretPath();
-  if (secret_path.empty() || secret_path.parent_path().empty()) {
+  const auto secret_path = TryCacheSecretPath();
+  if (!secret_path || secret_path->empty() ||
+      secret_path->parent_path().empty()) {
     return std::nullopt;
   }
-  return (secret_path.parent_path() / "partition-memo").lexically_normal();
+  return (secret_path->parent_path() / "partition-memo").lexically_normal();
 }
 
 Digest ComputePartitionSlotKey(const Digest& secret, const Program& program,

@@ -472,7 +472,8 @@ int secret(const fs::path& scratch) {
     const auto dir = scratch / "cache";
     const auto key_file = dir / "cache-key";
     set_secret_file(key_file);
-    require(CacheSecretPath() == key_file, "cache_secret_path must honour the override");
+    const auto secret_path = TryCacheSecretPath();
+    require(secret_path && *secret_path == key_file, "cache_secret_path must honour the override");
     const auto created = load_secret_or_throw();
     require(file_bytes(key_file) == as_bytes(created), "create: file must hold the returned key");
     require(created != Digest{}, "create: key must not be all zero");

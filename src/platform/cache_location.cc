@@ -4,7 +4,6 @@
 #include <expected>
 #include <filesystem>
 #include <optional>
-#include <stdexcept>
 #include <string>
 
 #ifdef _WIN32
@@ -92,30 +91,12 @@ std::expected<CacheKeyLocation, std::string> TryLocateCacheKey() {
 #endif
 }
 
-// Wave R6: remove once callers use Try*
-CacheKeyLocation LocateCacheKey() {
-  auto location = TryLocateCacheKey();
-  if (!location) {
-    throw std::runtime_error(location.error());
-  }
-  return *location;
-}
-
 std::expected<fs::path, std::string> TryCacheSecretPath() {
   auto location = TryLocateCacheKey();
   if (!location) {
     return std::unexpected(location.error());
   }
   return location->base / location->relative;
-}
-
-// Wave R6: remove once callers use Try*
-fs::path CacheSecretPath() {
-  auto path = TryCacheSecretPath();
-  if (!path) {
-    throw std::runtime_error(path.error());
-  }
-  return *path;
 }
 
 }  // namespace crux

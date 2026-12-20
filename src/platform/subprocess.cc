@@ -1,7 +1,6 @@
 #include "platform/subprocess.h"
 
 #include <expected>
-#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -158,16 +157,6 @@ std::expected<int, std::string> TryRunProcess(
   }
   return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
 #endif
-}
-
-// Wave R6: remove once callers use Try*
-int RunProcess(const std::vector<std::string>& arguments, unsigned timeout_ms,
-               bool tool) {
-  auto result = TryRunProcess(arguments, timeout_ms, tool);
-  if (!result) {
-    throw std::runtime_error(result.error());
-  }
-  return *result;
 }
 
 }  // namespace crux

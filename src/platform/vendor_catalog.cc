@@ -5,7 +5,6 @@
 #include <filesystem>
 #include <fstream>
 #include <ios>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -158,15 +157,6 @@ std::expected<fs::path, std::string> TryVendorRoot() {
     return staged;
   }
   return installed;
-}
-
-// Wave R6: remove once callers use Try*
-fs::path VendorRoot() {
-  auto root = TryVendorRoot();
-  if (!root) {
-    throw std::runtime_error(root.error());
-  }
-  return std::move(*root);
 }
 
 }  // namespace crux

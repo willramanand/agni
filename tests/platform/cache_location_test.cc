@@ -24,20 +24,19 @@ void Unset(const char* name) {
 }
 
 void CheckPath(const fs::path& base, const fs::path& relative) {
-  const auto location = crux::LocateCacheKey();
-  Require(location.base == base, "wrong trusted root");
-  Require(location.relative == relative, "wrong checked path");
-  Require(crux::CacheSecretPath() == base / relative, "wrong cache key path");
+  const auto location = crux::TryLocateCacheKey();
+  Require(location.has_value(), "expected valid cache key location");
+  Require(location->base == base, "wrong trusted root");
+  Require(location->relative == relative, "wrong checked path");
+  const auto secret = crux::TryCacheSecretPath();
+  Require(secret.has_value() && *secret == base / relative,
+          "wrong cache key path");
 }
 
 void CheckRejected(const char* expected) {
-  try {
-    (void)crux::LocateCacheKey();
-  } catch (const std::runtime_error& error) {
-    Require(std::string(error.what()) == expected, "wrong path diagnostic");
-    return;
-  }
-  throw std::runtime_error("accepted invalid location");
+  const auto location = crux::TryLocateCacheKey();
+  Require(!location.has_value(), "accepted invalid location");
+  Require(location.error() == expected, "wrong path diagnostic");
 }
 }  // namespace
 
