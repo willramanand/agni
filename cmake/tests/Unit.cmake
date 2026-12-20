@@ -282,6 +282,12 @@ target_compile_options(agni-phase-units-tests PRIVATE -Wall -Wextra -Wconversion
 add_test(NAME phase-units COMMAND agni-phase-units-tests)
 set_tests_properties(phase-units PROPERTIES LABELS fast)
 
+add_executable(agni-pass-reporting-tests tests/analysis/PassReportingTests.cpp)
+target_link_libraries(agni-pass-reporting-tests PRIVATE crux_frontend)
+target_compile_options(agni-pass-reporting-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME pass-reporting COMMAND agni-pass-reporting-tests)
+set_tests_properties(pass-reporting PROPERTIES LABELS fast)
+
 add_executable(agni-recheck-tests tests/sema/incremental_test.cc)
 target_link_libraries(agni-recheck-tests PRIVATE crux_frontend)
 target_compile_options(agni-recheck-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
