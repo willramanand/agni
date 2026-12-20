@@ -1,8 +1,10 @@
 #include "driver/dependencies.h"
 
 #include <filesystem>
+#include <set>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <vector>
 
 #include "build_cache.hpp"
@@ -13,9 +15,25 @@
 #include "model/unit.h"
 #include "noop.hpp"
 #include "platform/files.h"
+#include "source/input_probe.h"
 #include "source/source_file.h"
 
 namespace crux {
+std::vector<InputProbe> UniqueInputProbes(const Program& program) {
+  std::vector<InputProbe> probes;
+  std::set<
+      std::tuple<char, std::string_view, std::string_view, std::string_view>>
+      seen;
+  for (const auto& probe : program.inputs_log) {
+    if (seen.emplace(static_cast<char>(probe.kind), probe.path, probe.other,
+                     probe.result)
+            .second) {
+      probes.push_back(probe);
+    }
+  }
+  return probes;
+}
+
 namespace fs = std::filesystem;
 
 std::vector<std::string> CollectDependencies(

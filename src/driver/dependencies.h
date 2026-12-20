@@ -6,10 +6,15 @@
 #include <string_view>
 #include <vector>
 
+#include "source/input_probe.h"
+
 namespace crux {
 struct FileRequest;
 struct InputFile;
 struct Program;
+
+// Deduplicate repeated queries from multiple importers, in first-seen order.
+std::vector<InputProbe> UniqueInputProbes(const Program& program);
 
 // Preserve first-seen order and include the selection file only for a
 // model export. Generated notices are outputs of this invocation.

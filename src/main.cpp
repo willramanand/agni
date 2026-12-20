@@ -109,12 +109,10 @@
 #include <memory>
 #include <mutex>
 #include <optional>
-#include <set>
 #include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
-#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -1276,18 +1274,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                     can_store = daemon_capture_warm_non_root_stamps(program, source_size_limit(),
                                                                     warm_store->non_root_stamps);
                     if (can_store) {
-                        warm_store->unique_probes.clear();
-                        std::set<
-                            std::tuple<char, std::string_view, std::string_view, std::string_view>>
-                            seen_probes;
-                        for (const auto& probe : program.inputs_log) {
-                            if (seen_probes
-                                    .emplace(static_cast<char>(probe.kind), probe.path, probe.other,
-                                             probe.result)
-                                    .second) {
-                                warm_store->unique_probes.push_back(probe);
-                            }
-                        }
+                        warm_store->unique_probes = UniqueInputProbes(program);
                         warm_store->unit_had_skipped_bodies.assign(program.units.size(), 0);
                         CaptureUnitWarnings(program, source, warm_store->unit_warnings,
                                               warm_store->extra_non_root_warnings);
@@ -3575,17 +3562,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                                             placed_dev_deps_digest->size,
                                             placed_dev_deps_digest->digest});
                 }
-                // The loader asks the same question many times (every importer probes its
-                // imports): one record per distinct (kind, path, other, result), first-seen order.
-                std::set<std::tuple<char, std::string_view, std::string_view, std::string_view>>
-                    seen;
-                for (const auto& probe : program.inputs_log) {
-                    if (seen.emplace(static_cast<char>(probe.kind), probe.path, probe.other,
-                                     probe.result)
-                            .second) {
-                        record.probes.push_back(probe);
-                    }
-                }
+                record.probes = UniqueInputProbes(program);
                 text = format_input_manifest(secret, record, input_manifest_size_bound());
             }
             if (text) {
@@ -3644,17 +3621,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                 can_store = daemon_capture_warm_non_root_stamps(program, source_size_limit(),
                                                                 warm_store->non_root_stamps);
                 if (can_store) {
-                    warm_store->unique_probes.clear();
-                    std::set<std::tuple<char, std::string_view, std::string_view, std::string_view>>
-                        seen_probes;
-                    for (const auto& probe : program.inputs_log) {
-                        if (seen_probes
-                                .emplace(static_cast<char>(probe.kind), probe.path, probe.other,
-                                         probe.result)
-                                .second) {
-                            warm_store->unique_probes.push_back(probe);
-                        }
-                    }
+                    warm_store->unique_probes = UniqueInputProbes(program);
                     warm_store->unit_had_skipped_bodies.assign(program.units.size(), 0);
                     if (summaries) {
                         for (size_t i = 0; i < program.units.size(); ++i) {
