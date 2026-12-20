@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <optional>
 
+#include "borrow/options.h"
 #include "borrow/results.h"
 #include "diagnostics/diagnostic.h"
 
@@ -38,7 +39,7 @@ struct Replay {
   bool small = false;  // D452: a small body checked by the dense engine
 };
 void check_body(Source& source, Function& function, Program& program,
-                uint64_t* run_counter,
+                const BorrowOptions& policy, uint64_t* run_counter,
                 Replay& replay,
                 const ReceiverViewLookup* receiver_views = nullptr,
                 size_t current_unit = SIZE_MAX, bool cancellation = false,

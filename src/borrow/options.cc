@@ -1,11 +1,7 @@
 #include "borrow/options.h"
 
 #include <cstdint>
-#include <optional>
-#include <string>
-
-#include "model/function.h"
-#include "platform/environment.h"
+#include <string_view>
 
 namespace crux::borrow_internal {
 
@@ -16,40 +12,15 @@ namespace crux::borrow_internal {
 // every index note from that one call site, so CROSSCHECK's
 // `check_holder_index` (E9000 'a live holder is missing') is shown firing per
 // site (test_sparse_holder_index_fault).
-NoteSite skipped_note_site() {
-  static const NoteSite site = [] {
-    const auto value =
-        EnvironmentValue("AGNI_INTERNAL_BORROW_SPARSE_FAULT").value_or("");
-    return value == "note_join_deferred" ? NoteSite::join_deferred
-           : value == "note_join_local"  ? NoteSite::join_local
-           : value == "note_reinstate"   ? NoteSite::reinstate
-           : value == "note_retain"      ? NoteSite::retain
-           : value == "note_store"       ? NoteSite::store
-           : value == "note_defer"       ? NoteSite::defer
-           : value == "note_field"       ? NoteSite::field
-                                         : NoteSite::none;
-  }();
-  return site;
-}
-// Engine switch (history.md#borrow-sparse sp6b, D160). The sp6 region-dense
-// engine decides by default since the flip (sp6j); AGNI_INTERNAL_BORROW_DENSE=1
-// forces the dense path, the test-only oracle (D176) `tests/borrow_diff.py
-// --oracle` and the fuzz differential compare against. D424 (sp6j): the fuzz
-// differential picks the engine per input on its thread.
-std::optional<Engine>& engine_override() {
-  thread_local std::optional<Engine> engine;
-  return engine;
-}
-Engine borrow_engine() {
-  if (const auto forced = engine_override()) {
-    return *forced;
-  }
-  static const Engine engine = [] {
-    return EnvironmentValue("AGNI_INTERNAL_BORROW_DENSE").value_or("") == "1"
-               ? Engine::dense
-               : Engine::sparse;
-  }();
-  return engine;
+NoteSite ParseSkippedNote(std::string_view value) {
+  return value == "note_join_deferred" ? NoteSite::join_deferred
+         : value == "note_join_local"  ? NoteSite::join_local
+         : value == "note_reinstate"   ? NoteSite::reinstate
+         : value == "note_retain"      ? NoteSite::retain
+         : value == "note_store"       ? NoteSite::store
+         : value == "note_defer"       ? NoteSite::defer
+         : value == "note_field"       ? NoteSite::field
+                                       : NoteSite::none;
 }
 // Test hook (sp6b): AGNI_INTERNAL_BORROW_SPARSE_FAULT=1 makes the sparse engine
 // raise E9000 on every body whose analyse() returned without an error, so a
@@ -83,23 +54,18 @@ Engine borrow_engine() {
 // review): every borrowed call result drops its loans before availability is
 // judged, so a test shows the lost-loan guard (E9000) firing, for a whole
 // result and for a pruned variant; no forced E9000 otherwise. Both engines.
-Fault sparse_fault() {
-  static const Fault fault = [] {
-    const auto value =
-        EnvironmentValue("AGNI_INTERNAL_BORROW_SPARSE_FAULT").value_or("");
-    return value == "1"             ? Fault::on
-           : value == "replay"      ? Fault::replay
-           : value == "replay_stop" ? Fault::replay_stop
-           : value == "addressed"   ? Fault::addressed
-           : value == "close"       ? Fault::close
-           : value == "edges"       ? Fault::edges
-           : value == "static_m"    ? Fault::static_m
-           : value == "permit_fold" ? Fault::permit_fold
-           : value == "oracle"      ? Fault::oracle
-           : value == "lost"        ? Fault::lost
-                                    : Fault::off;
-  }();
-  return fault;
+Fault ParseFault(std::string_view value) {
+  return value == "1"             ? Fault::on
+         : value == "replay"      ? Fault::replay
+         : value == "replay_stop" ? Fault::replay_stop
+         : value == "addressed"   ? Fault::addressed
+         : value == "close"       ? Fault::close
+         : value == "edges"       ? Fault::edges
+         : value == "static_m"    ? Fault::static_m
+         : value == "permit_fold" ? Fault::permit_fold
+         : value == "oracle"      ? Fault::oracle
+         : value == "lost"        ? Fault::lost
+                                  : Fault::off;
 }
 // The env value that selected `fault` (the forced E9000 message names it).
 const char* fault_name(Fault fault) {
@@ -139,45 +105,22 @@ const char* fault_name(Fault fault) {
 // sets the cutoff (0 = off: every body sparse, what the sparse-engine tests
 // pin). Off while a sparse test hook runs (CROSSCHECK, SPARSE_FAULT) or an
 // engine is forced (DENSE=1, the fuzz override).
-uint64_t small_body_bytes() {
-  static const uint64_t bytes = [] {
-    const auto value = EnvironmentValue("AGNI_INTERNAL_BORROW_SMALL");
-    if (!value || value->empty()) {
+uint64_t ParseSmallBodyBytes(std::string_view value) {
+  if (value.empty()) return 2048;
+  uint64_t parsed = 0;
+  for (const char c : value) {
+    if (c < '0' || c > '9' || parsed > UINT64_MAX / 10 - 1) {
       return uint64_t{2048};
     }
-    uint64_t parsed = 0;
-    for (const char c : *value) {
-      if (c < '0' || c > '9' || parsed > UINT64_MAX / 10 - 1) {
-        return uint64_t{2048};
-      }
-      parsed = parsed * 10 + static_cast<uint64_t>(c - '0');
-    }
-    return parsed;
-  }();
-  return bytes;
+    parsed = parsed * 10 + static_cast<uint64_t>(c - '0');
+  }
+  return parsed;
 }
-bool small_dense(const Function& function) {
-  static const bool hooks = ReadCrosscheck() || sparse_fault() != Fault::off;
-  const uint64_t small_limit = small_body_bytes();
-  return !hooks && !engine_override() && borrow_engine() == Engine::sparse &&
-         small_limit > 0 &&
-         function.span.end - function.span.start <= small_limit;
-}
-bool ReadCrosscheck() {
-  return EnvironmentValue("AGNI_INTERNAL_SPARSE_CROSSCHECK").value_or("") ==
-         "1";
-}
-bool ReadLivenessReport() {
-  return EnvironmentValue("AGNI_INTERNAL_LIVENESS_WORK").value_or("") == "1";
-}
-bool ReadShareDisabled() {
-  return EnvironmentValue("AGNI_INTERNAL_BORROW_SHARE").value_or("") == "0";
-}
-bool ReadCloseCheck() {
-  return EnvironmentValue("AGNI_INTERNAL_CLOSE_CHECK").value_or("") == "1";
-}
-std::optional<std::string> ReadBorrowLogDirectory() {
-  return EnvironmentValue("AGNI_INTERNAL_BORROW_LOG");
+
+bool BorrowOptions::UseDenseForSmallBody(uint64_t bytes) const {
+  return !crosscheck && fault == Fault::off && !forced &&
+         engine == Engine::sparse && small_body_bytes > 0 &&
+         bytes <= small_body_bytes;
 }
 
 }  // namespace crux::borrow_internal

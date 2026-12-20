@@ -16,6 +16,7 @@
 #include <utility>
 #include <vector>
 
+#include "analysis/borrow_policy.h"
 #include "base/concurrency/worker_limits.h"
 #include "base/concurrency/worker_pool.h"
 #include "base/hash.h"
@@ -66,24 +67,8 @@ uint64_t* RunCounter(const Program& program, size_t unit) {
 // reads nothing back, so no verdict can change.
 class BorrowLog {
  public:
-  static BorrowLog* instance() {
-    static BorrowLog* log = []() -> BorrowLog* {
-      const auto directory = ReadBorrowLogDirectory();
-      if (!directory || directory->empty()) {
-        return nullptr;
-      }
-      static BorrowLog single{*directory};
-      return &single;
-    }();
-    return log;
-  }
-  // A run's sources live until it ends; a later run (an LSP re-check) may reuse
-  // an address for other text, so the per-source hash cache starts empty every
-  // run.
-  void begin_run() {
-    std::lock_guard guard(lock);
-    hashes.clear();
-  }
+  // A run owns its source hash cache. Another request may reuse the same
+  // addresses for different source texts.
   // `first` = index of the body's first diagnostic in source.diagnostics
   // (before the body ran). A replayed body (D182) adds
   // "replay":{"code","span","units","us"}: the sparse engine's own first error,
@@ -133,15 +118,15 @@ class BorrowLog {
           ",\"miss\":true,\"partial\":" + std::to_string(replay.miss_partial);
     }
     line += ",\"units\":" + std::to_string(units) + ",\"engine\":" +
-            (borrow_engine() == Engine::sparse && !replay.small ? "\"sparse\""
-                                                                : "\"dense\"") +
+            (engine_ == Engine::sparse && !replay.small ? "\"sparse\""
+                                                        : "\"dense\"") +
             (replay.small ? ",\"small\":true" : "") + "}\n";
     out << line;
     out.flush();
   }
 
- private:
-  explicit BorrowLog(const std::string& directory) {
+  explicit BorrowLog(const std::string& directory, Engine chosen)
+      : engine_(chosen) {
     const std::filesystem::path folder(directory);
     std::error_code ignored;
     std::filesystem::create_directories(folder, ignored);
@@ -153,6 +138,9 @@ class BorrowLog {
     out.open(folder / (std::to_string(pid) + ".jsonl"),
              std::ios::app | std::ios::binary);
   }
+
+ private:
+  Engine engine_;
   std::mutex lock;
   std::ofstream out;
   std::unordered_map<const Source*, std::string> hashes;
@@ -165,9 +153,10 @@ class BorrowLog {
 // change.
 void check_borrow_functions(Program& program, uint64_t& work, bool root_only,
                             const std::vector<size_t>* only_units = nullptr) {
-  BorrowLog* const log = BorrowLog::instance();
-  if (log) {
-    log->begin_run();
+  const BorrowOptions policy = ReadBorrowOptions();
+  std::unique_ptr<BorrowLog> log;
+  if (policy.log_directory && !policy.log_directory->empty()) {
+    log = std::make_unique<BorrowLog>(*policy.log_directory, policy.engine);
   }
   std::vector<uint8_t> visit_mask;
   if (only_units) {
@@ -272,7 +261,8 @@ void check_borrow_functions(Program& program, uint64_t& work, bool root_only,
       Replay replay;
       try {
         recover(*unit.source, [&] {
-          check_body(*unit.source, function, program, RunCounter(program, index), replay, &rv_lookup, index,
+          check_body(*unit.source, function, program, policy,
+                     RunCounter(program, index), replay, &rv_lookup, index,
                      false, &result_calls[index]);
         });
       } catch (const Stop&) {
@@ -303,11 +293,10 @@ void check_borrow_functions(Program& program, uint64_t& work, bool root_only,
   // and bound thread scopes (editor cancellation, spellings). Any escape (error
   // limit Stop, internal error) rolls the units back and the serial loop reruns
   // them, so the outcome is always the serial one.
-  static const bool liveness_report = ReadLivenessReport();
   const progress::Scope stage(progress::Stage::borrow, order.size());
   const size_t workers = FrontendWorkers(order.size());
   const bool parallel = workers > 1 && !log && !borrow_facts_sink() &&
-                        !engine_override() && !liveness_report &&
+                        !policy.forced && !policy.liveness_report &&
                         !thread_scopes_bound();
   bool done = false;
   if (parallel) {
@@ -503,17 +492,9 @@ using borrow_internal::borrow_runs;
 using borrow_internal::borrow_work;
 using borrow_internal::check_body;
 using borrow_internal::check_borrow_functions;
-using borrow_internal::Engine;
-using borrow_internal::engine_override;
 using borrow_internal::ReceiverViewLookup;
 using borrow_internal::Replay;
 using borrow_internal::RunCounter;
-
-void set_borrow_engine_for_testing(std::optional<bool> dense) {
-  engine_override() =
-      dense ? std::optional<Engine>(*dense ? Engine::dense : Engine::sparse)
-            : std::nullopt;
-}
 
 void check_frame_cancellation(Program& program, Source& source,
                               Function& function) {
@@ -522,13 +503,14 @@ void check_frame_cancellation(Program& program, Source& source,
       program.units, [&](const auto& u) { return u->source == &source; });
   Replay replay;
   const size_t index = static_cast<size_t>(unit - program.units.begin());
-  check_body(source, function, program, RunCounter(program,index), replay, &views,index,true);
+  check_body(source, function, program, ReadBorrowOptions(),
+             RunCounter(program, index), replay, &views, index, true);
 }
 
-static void recheck_instance_borrows(Program& program, size_t unit,
-                                     Function& instance,
-                                     const ReceiverViewLookup& views,
-                                     uint64_t* work = nullptr) {
+static void recheck_instance_borrows(
+    Program& program, size_t unit, const borrow_internal::BorrowOptions& policy,
+    Function& instance, const ReceiverViewLookup& views,
+    uint64_t* work = nullptr) {
   auto& source = *program.units[unit]->source;
   const size_t first = source.diagnostics.size();
   Replay replay;
@@ -536,7 +518,8 @@ static void recheck_instance_borrows(Program& program, size_t unit,
   borrow_work() = 0;
   try {
     recover(source, [&] {
-      check_body(source, instance, program, RunCounter(program, unit), replay, &views, unit);
+      check_body(source, instance, program, policy, RunCounter(program, unit),
+                 replay, &views, unit);
     });
   } catch (const Stop&) {  // NOLINT(bugprone-empty-catch): Stop follows a
                            // recorded diagnostic, read just below and turned
@@ -565,8 +548,9 @@ std::function<void(size_t, Function&)> instance_borrow_checker(Program& program,
   // callees once, as in check_borrow_functions, then use each instance's
   // defining unit for visibility.
   const auto views = std::make_shared<const ReceiverViewLookup>(program);
-  return [&program, views, work](size_t unit, Function& instance) {
-    recheck_instance_borrows(program, unit, instance, *views, work);
+  return [&program, views, work, policy = ReadBorrowOptions()](
+             size_t unit, Function& instance) {
+    recheck_instance_borrows(program, unit, policy, instance, *views, work);
   };
 }
 

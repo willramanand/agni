@@ -4,10 +4,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
-
-namespace crux {
-struct Function;
-}
+#include <string_view>
 
 namespace crux::borrow_internal {
 
@@ -36,19 +33,26 @@ enum class Fault {
   lost
 };
 
-NoteSite skipped_note_site();
-std::optional<Engine>& engine_override();
-Engine borrow_engine();
-Fault sparse_fault();
-const char* fault_name(Fault fault);
-bool small_dense(const Function& function);
+// One policy is shared by every worker, including dense retries, in a pass.
+struct BorrowOptions {
+  Engine engine = Engine::sparse;
+  Fault fault = Fault::off;
+  NoteSite skipped_site = NoteSite::none;
+  uint64_t small_body_bytes = 2048;
+  bool forced = false;
+  bool crosscheck = false;
+  bool liveness_report = false;
+  bool share_disabled = false;
+  bool close_check = false;
+  std::optional<std::string> log_directory;
 
-// Keep each option's first-use cache at its original consumer.
-bool ReadCrosscheck();
-bool ReadLivenessReport();
-bool ReadShareDisabled();
-bool ReadCloseCheck();
-std::optional<std::string> ReadBorrowLogDirectory();
+  bool UseDenseForSmallBody(uint64_t bytes) const;
+};
+
+NoteSite ParseSkippedNote(std::string_view value);
+Fault ParseFault(std::string_view value);
+const char* fault_name(Fault fault);
+uint64_t ParseSmallBodyBytes(std::string_view value);
 
 }  // namespace crux::borrow_internal
 

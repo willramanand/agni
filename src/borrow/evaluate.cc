@@ -1720,7 +1720,7 @@ Value BorrowChecker::evaluate(const Expr& e, State& state, bool inspect) {
             result.references.add(output);
           }
         }
-        if (sparse_fault() == Fault::lost) {
+        if (policy.fault == Fault::lost) {
           result.references = {};  // test hook: the result's loans are lost
         }
         const bool was_reachable = state.reachable();

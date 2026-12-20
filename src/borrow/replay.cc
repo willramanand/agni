@@ -51,12 +51,12 @@ uint64_t elapsed_micros(std::chrono::steady_clock::time_point start) {
           .count());
 }
 void check_body(Source& source, Function& function, Program& program,
-                uint64_t* run_counter,
+                const BorrowOptions& policy, uint64_t* run_counter,
                 Replay& replay, const ReceiverViewLookup* receiver_views,
                 size_t current_unit, bool cancellation,
                 borrow_results::Edges* result_calls) {
   const TypeFlagsScope flags_scope(program);
-  const Engine engine = borrow_engine();
+  const Engine engine = policy.engine;
   const size_t first = source.diagnostics.size();
   // The facts sink's sizes before the body, so a replay can drop the sparse
   // run's facts.
@@ -79,10 +79,10 @@ void check_body(Source& source, Function& function, Program& program,
       }
     }
   } const mark;
-  if (small_dense(function)) {
+  if (policy.UseDenseForSmallBody(function.span.end - function.span.start)) {
     try {
-      BorrowChecker(source, function, program, Engine::dense, 0, receiver_views,
-                    current_unit, result_calls)
+      BorrowChecker(source, function, program, policy, Engine::dense, 0,
+                    receiver_views, current_unit, result_calls)
           .run(cancellation, run_counter);
       replay.small = true;
       return;
@@ -103,7 +103,7 @@ void check_body(Source& source, Function& function, Program& program,
     mark.cut();
   }
   try {
-    BorrowChecker(source, function, program, engine, 0, receiver_views,
+    BorrowChecker(source, function, program, policy, engine, 0, receiver_views,
                   current_unit, result_calls)
         .run(cancellation, run_counter);
     return;
@@ -130,7 +130,7 @@ void check_body(Source& source, Function& function, Program& program,
       }
     } const carry;
     replay.miss_partial = carry.partial;
-    BorrowChecker rerun(source, function, program, Engine::dense, 0,
+    BorrowChecker rerun(source, function, program, policy, Engine::dense, 0,
                         receiver_views, current_unit, result_calls);
     rerun.after_addressed_miss();
     rerun.run(cancellation, run_counter);
@@ -140,8 +140,7 @@ void check_body(Source& source, Function& function, Program& program,
         last_failure().source != &source ||
         source.diagnostics[first].code == "E0002" ||
         (source.diagnostics[first].code == "E9000" &&
-         sparse_fault() != Fault::replay &&
-         sparse_fault() != Fault::replay_stop)) {
+         policy.fault != Fault::replay && policy.fault != Fault::replay_stop)) {
       throw;
     }
   }
@@ -163,11 +162,12 @@ void check_body(Source& source, Function& function, Program& program,
   // added nothing here gets the sparse diagnostics back, so the rejected body
   // keeps one.
   try {
-    if (sparse_fault() == Fault::replay_stop) {
+    if (policy.fault == Fault::replay_stop) {
       throw Stop{};
     }
-    BorrowChecker(source, function, program, Engine::dense, replay.sparse_units,
-                  receiver_views, current_unit, result_calls)
+    BorrowChecker(source, function, program, policy, Engine::dense,
+                  replay.sparse_units, receiver_views, current_unit,
+                  result_calls)
         .run(cancellation, run_counter);
   } catch (const Stop&) {
     if (source.diagnostics.size() <= first ||

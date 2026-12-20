@@ -49,6 +49,7 @@ class BorrowChecker {
   Source& source;
   Function& function;
   Program& program;
+  const BorrowOptions& policy;
   const ReceiverViewLookup* receiver_views = nullptr;
   const Expr* current_call = nullptr;
   size_t current_unit = SIZE_MAX;
@@ -1198,13 +1199,15 @@ class BorrowChecker {
   // `spent` = units this body already used (a dense replay of a sparse reject,
   // D182): the meter starts there, so the two runs share one budget.
   BorrowChecker(Source& source, Function& function, Program& program,
-                Engine engine, uint64_t spent = 0,
+                const BorrowOptions& settings, Engine engine,
+                uint64_t spent = 0,
                 const ReceiverViewLookup* receiver_views = nullptr,
                 size_t current_unit = SIZE_MAX,
                 borrow_results::Edges* result_calls = nullptr)
       : source(source),
         function(function),
         program(program),
+        policy(settings),
         receiver_views(receiver_views),
         current_unit(current_unit),
         generic_results(program, function, result_calls, charge),
@@ -1229,10 +1232,7 @@ class BorrowChecker {
   // Test hook (history.md#r4-foundations a3): AGNI_INTERNAL_LIVENESS_WORK=1
   // prints the liveness work per function on stderr, so a test can show it
   // stays linear in the body.
-  static bool liveness_work_report() {
-    static const bool on = ReadLivenessReport();
-    return on;
-  }
+  bool liveness_work_report() const { return policy.liveness_report; }
   // Test hook (a5): AGNI_INTERNAL_CLOSE_CHECK=1 makes close() verify its
   // no-loan shortcut with the full E0204 scan, prune() its death-list walk with
   // a scan of every holder, and the sparse liveness its own invariants
@@ -1242,18 +1242,9 @@ class BorrowChecker {
   // (static defs, index, permits, region invariants), all off the meter
   // (mismatch -> E9000). Test / A-B hook (sp6i, D422):
   // AGNI_INTERNAL_BORROW_SHARE=0 turns shared head phis off.
-  static bool share_disabled() {
-    static const bool off = ReadShareDisabled();
-    return off;
-  }
-  static bool sparse_crosscheck() {
-    static const bool on = ReadCrosscheck();
-    return on;
-  }
-  static bool close_check() {
-    static const bool on = ReadCloseCheck();
-    return on;
-  }
+  bool share_disabled() const { return policy.share_disabled; }
+  bool sparse_crosscheck() const { return policy.crosscheck; }
+  bool close_check() const { return policy.close_check; }
   // Loop forest + intervals + death lists (history.md#borrow-sparse sp3, D155),
   // charged as it builds.
   void compute_liveness();

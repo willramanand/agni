@@ -183,10 +183,18 @@ struct RegionOps {
   static uint64_t key(const LoanSet& refs) { return refs.key(); }
 };
 using RefRegions = borrow_sparse::Regions<LoanSet, RegionOps>;
-inline RefRegions*& ref_regions() {
-  thread_local RefRegions* table = nullptr;
-  return table;
+struct RegionContext {
+  RefRegions* table = nullptr;
+  bool crosscheck = false;
+  NoteSite skipped_site = NoteSite::none;
+};
+
+inline RegionContext& CurrentRegions() {
+  thread_local RegionContext context;
+  return context;
 }
+
+inline RefRegions*& ref_regions() { return CurrentRegions().table; }
 // sp6e3 (history.md#borrow-sparse sp6 §2): keyed joins. While `forward` joins a
 // block's entry under the sparse engine it names the block (and whether it is a
 // loop head); join_local names the slot (the symbol) and join_deferred a defer
@@ -260,7 +268,7 @@ class RefSet {
   // join non-null handles). Checked off the meter under CROSSCHECK (an uncached
   // walk per call).
   void verify() const {
-    static const bool on = ReadCrosscheck();
+    const bool on = CurrentRegions().crosscheck;
     const RefRegions* table = ref_regions();
     if (on && region_ && table && !table->holds_loans(region_)) {
       throw std::logic_error(
@@ -319,7 +327,7 @@ class RefSet {
 };
 
 inline void note_holder(const RefSet& refs, int key, NoteSite site) {
-  if (site == skipped_note_site()) {
+  if (site == CurrentRegions().skipped_site) {
     return;
   }
   if (const RefRegions* table = ref_regions()) {

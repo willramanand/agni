@@ -522,7 +522,7 @@ src/project_main.cpp,src/cli/doc_command.h,cli,src/cli/doc_command.h,5,all,,extr
 src/project_main.cpp,src/cli/project_plan.cc,cli,src/cli/project_plan.cc,5,all,,extract project plan
 src/project_main.cpp,src/cli/project_plan.h,cli,src/cli/project_plan.h,5,all,,extract project plan
 src/borrowing.cpp,src/borrow/options.h,borrow,src/borrow/options.h,6,all,,split by responsibility
-src/borrowing.cpp,src/borrow/options.cc,borrow,src/borrow/options.cc,6,all,crux_frontend,split by responsibility
+src/borrowing.cpp,src/borrow/options.cc,borrow,src/borrow/options.cc,6,all,agni_borrow_options,split by responsibility
 src/borrowing.cpp,src/borrow/work.h,borrow,src/borrow/work.h,6,all,,split by responsibility
 src/borrowing.cpp,src/borrow/places.h,borrow,src/borrow/places.h,6,all,,split by responsibility
 src/borrowing.cpp,src/borrow/places.cc,borrow,src/borrow/places.cc,6,all,crux_frontend,split by responsibility
@@ -1045,3 +1045,5 @@ src/modules.cpp,src/driver/module_session.h,driver,src/driver/module_session.h,5
 src/modules.cpp,src/driver/module_session.cc,driver,src/driver/module_session.cc,5,all,crux_frontend,bind module reuse to session
 src/modules.cpp,src/modules/discovery.h,modules,src/modules/discovery.h,5,all,,session inputs for module discovery
 src/daemon/module_cache.h,src/source/module_lookup.h,source,src/source/module_lookup.h,5,all,,per-file reuse observation
+src/borrowing.cpp,src/analysis/borrow_policy.h,analysis,src/analysis/borrow_policy.h,6,all,,borrow policy capture
+src/borrowing.cpp,src/analysis/borrow_policy.cc,analysis,src/analysis/borrow_policy.cc,6,all,agni_borrow_options,borrow policy capture

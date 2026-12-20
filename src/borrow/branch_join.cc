@@ -150,7 +150,7 @@ void BorrowChecker::forward(State start) {
   if (sparse_crosscheck()) {
     MeterPause pause;
     def_classes.emplace(function, program);
-    defs.emplace(*def_classes, graph, sparse_fault() == Fault::static_m);
+    defs.emplace(*def_classes, graph, policy.fault == Fault::static_m);
     static_def_count = defs->size();
   }
   struct DefsScope {
@@ -532,7 +532,7 @@ void BorrowChecker::oracle_verify(
           return;
         }
         const Local* other = b.local(id);
-        if (!other || !same(local, *other) || sparse_fault() == Fault::oracle) {
+        if (!other || !same(local, *other) || policy.fault == Fault::oracle) {
           fail(at, id);
         }
       });
@@ -557,7 +557,7 @@ void BorrowChecker::compute_liveness() {
   }
   addressed.erase(std::unique(addressed.begin(), addressed.end()),
                   addressed.end());
-  if (engine == Engine::sparse && sparse_fault() == Fault::addressed) {
+  if (engine == Engine::sparse && policy.fault == Fault::addressed) {
     addressed.clear();  // test fault: A = {} (D188)
   }
   liveness.emplace(cfg, charge);

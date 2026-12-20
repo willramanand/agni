@@ -1,10 +1,9 @@
-#include "borrow/engine.h"
-
 #include <cstddef>
 #include <cstdint>
 #include <string>
 #include <utility>
 
+#include "borrow/engine.h"
 #include "borrow/loan_set.h"
 #include "borrow/options.h"
 #include "borrow/work.h"
@@ -44,13 +43,14 @@ void BorrowChecker::run(bool check_cancellation, uint64_t* run_counter) {
   } scope_pools(id_table, loan_table);
   struct Symbolic {  // sp6e2: RefSets are region handles while this run is
                      // sparse
-    RefRegions* saved;
-    explicit Symbolic(RefRegions* table)
-        : saved(std::exchange(ref_regions(), table)) {}
+    RegionContext saved;
+    explicit Symbolic(RegionContext context)
+        : saved(std::exchange(CurrentRegions(), context)) {}
     Symbolic(const Symbolic&) = delete;
     Symbolic& operator=(const Symbolic&) = delete;
-    ~Symbolic() { ref_regions() = saved; }
-  } scope_symbolic(engine == Engine::sparse ? &region_table : nullptr);
+    ~Symbolic() { CurrentRegions() = saved; }
+  } scope_symbolic({engine == Engine::sparse ? &region_table : nullptr,
+                    policy.crosscheck, policy.skipped_site});
   struct Mask {  // D186: stale references masked while this run is sparse
     bool saved;
     explicit Mask(bool on) : saved(std::exchange(stale_masked(), on)) {}
@@ -75,13 +75,13 @@ void BorrowChecker::run(bool check_cancellation, uint64_t* run_counter) {
   // rejected body keeps its own error. Raising it before analyse() would leave
   // replaces_parameters unsized, and the E0210 destructor pass indexes [0]
   // (history.md#hardening-debt, sp6b).
-  if (engine == Engine::sparse && sparse_fault() != Fault::off &&
-      sparse_fault() != Fault::addressed && sparse_fault() != Fault::close &&
-      sparse_fault() != Fault::oracle && sparse_fault() != Fault::lost) {
+  if (engine == Engine::sparse && policy.fault != Fault::off &&
+      policy.fault != Fault::addressed && policy.fault != Fault::close &&
+      policy.fault != Fault::oracle && policy.fault != Fault::lost) {
     source.fail("E9000",
                 "internal error: forced sparse borrow-engine fault in '" +
                     function.name + "' (AGNI_INTERNAL_BORROW_SPARSE_FAULT=" +
-                    fault_name(sparse_fault()) + ")",
+                    fault_name(policy.fault) + ")",
                 function.span);
   }
 }

@@ -29,11 +29,11 @@ void BorrowChecker::store(State& state, int id, Type type, Value value,
       const bool escape_only = !summary.temp_resource && !summary.temp_root;
       const bool hit = summary.temp_resource || summary.temp_root ||
                        summary.max_scope > level;
-      if (hit && escape_only && sparse_fault() == Fault::close &&
+      if (hit && escape_only && policy.fault == Fault::close &&
           !close_fault_store) {
         close_fault_store = span.start;
       }
-      if (hit && !(escape_only && sparse_fault() == Fault::close &&
+      if (hit && !(escape_only && policy.fault == Fault::close &&
                    close_fault_store == span.start)) {
         store_scan(value.references.check(), level, span, temp_store);
         if (!temp_store || summary.max_scope > level) {

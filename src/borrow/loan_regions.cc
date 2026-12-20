@@ -90,7 +90,7 @@ IdSet BorrowChecker::permits_of(const RefSet& refs) {
     result = found->second.permits;
   } else {
     result = permit_fold(region);
-    if (sparse_fault() == Fault::permit_fold) {
+    if (policy.fault == Fault::permit_fold) {
       result.insert(INT32_MAX);  // no body reaches that loan id
     }
   }

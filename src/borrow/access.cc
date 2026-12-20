@@ -543,7 +543,7 @@ Reference BorrowChecker::borrow(const Expr& point, const Access& place,
   for (const int parent :
        body_engine == Engine::sparse ? place.parents : IdSet()) {
     charge(1);
-    if (parent != id && sparse_fault() != Fault::edges &&
+    if (parent != id && policy.fault != Fault::edges &&
         child_edges
             .insert(
                 (static_cast<uint64_t>(static_cast<uint32_t>(parent)) << 32) |
