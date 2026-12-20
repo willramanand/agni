@@ -15,6 +15,7 @@ class LayersTest(unittest.TestCase):
         for source, target in (("model", "integrations/veyl"), ("syntax", "backend/llvm"),
                                ("lsp", "link"), ("model", "cache"),
                                ("sema", "driver"), ("analysis", "driver"),
+                               ("sema", "borrow"),
                                ("backend/x64", "backend/llvm"), ("backend/x64", "link"),
                                ("link", "backend/x64"), ("link", "backend/llvm"), ("link", "driver"),
                                ("link", "cache"), ("cache/products", "cache"),

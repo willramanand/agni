@@ -141,6 +141,7 @@ target_sources(crux_frontend PRIVATE
   src/modules/import_walk.cc)
 target_sources(crux_frontend PRIVATE src/driver/module_session.cc)
 target_sources(crux_frontend PRIVATE src/analysis/module_admission.cc)
+target_sources(crux_frontend PRIVATE src/analysis/BodyRecheck.cpp)
 target_sources(crux_frontend PRIVATE src/capability_graph.cpp src/source/filesystem_probe.cc)
 target_sources(crux_frontend PRIVATE src/borrow/receiver_views.cc)
 # A pass captures its switches before launching the first worker.
