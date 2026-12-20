@@ -120,7 +120,6 @@ src/crash.hpp,src/platform/crash.h,platform,src/platform/crash.h,3,all,,worker c
 src/cruxc.manifest,src/cruxc.manifest,driver,src/driver/agni.manifest,5,windows,,Windows linker input
 src/daemon.cpp,src/daemon.cpp,daemon,src/daemon/daemon.cc,5,all,crux_frontend,split by responsibility
 src/daemon.hpp,src/daemon.hpp,daemon,src/daemon/daemon.h,5,all,,split by responsibility
-src/daemon_cache.cpp,src/daemon_cache.cpp,daemon,src/daemon/daemon_cache.cc,5,all,crux_frontend,relocate or retain
 src/diagnostic_chapters.inc,src/diagnostic_chapters.inc,diagnostics,src/diagnostics/diagnostic_chapters.inc,3,all,,move generator output and regenerate
 src/diagnostic_index.cpp,src/diagnostic_index.cpp,diagnostics,src/diagnostics/diagnostic_index.cc,3,all,crux-type-tests crux_frontend,relocate or retain
 src/diagnostic_index.hpp,src/diagnostic_index.hpp,diagnostics,src/diagnostics/diagnostic_index.h,3,all,,relocate or retain
@@ -865,3 +864,6 @@ src/daemon_cache.hpp,src/daemon/metadata_cache.h,daemon,src/daemon/metadata_cach
 src/daemon_cache.hpp,src/daemon/warm_program.h,daemon,src/daemon/warm_program.h,5,all,,split by responsibility
 src/daemon_cache.hpp,src/daemon/snapshot_cache.h,daemon,src/daemon/snapshot_cache.h,5,all,,split by responsibility
 src/daemon_cache.hpp,src/daemon/daemon_cache.h,daemon,src/daemon/daemon_cache.h,5,all,,split by responsibility
+src/daemon_cache.cpp,src/daemon/file_clock.h,daemon,src/daemon/file_clock.h,5,all,,split by responsibility
+src/daemon_cache.cpp,src/daemon/warm_program.cc,daemon,src/daemon/warm_program.cc,5,all,crux_frontend,split by responsibility
+src/daemon_cache.cpp,src/daemon/daemon_cache.cc,daemon,src/daemon/daemon_cache.cc,5,all,crux_frontend,split by responsibility

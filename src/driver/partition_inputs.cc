@@ -21,6 +21,7 @@
 #include "codegen/instances.hpp"
 #include "codegen/reachability.hpp"
 #include "daemon/metadata_cache.h"
+#include "daemon/warm_program.h"
 #include "driver/file_plan.h"
 #include "driver/file_request.h"
 #include "driver/noop_probe.h"
