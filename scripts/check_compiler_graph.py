@@ -334,7 +334,7 @@ def check_ir_builder(graph, owners):
     compare(closure(graph, target), {target}, "IR builder dependencies")
     require(target in graph["crux_frontend"]["dependencies"], "frontend missing IR builder")
     require(probe in graph, "missing IR builder test")
-    compare(set(graph[probe]["sources"]), {"tests/ir_builder.cpp"}, "IR builder test sources")
+    compare(set(graph[probe]["sources"]), {"tests/ir/builder_test.cc"}, "IR builder test sources")
     compare(closure(graph, probe), {probe, target}, "IR builder test dependencies")
     compare(compiler_archives(graph, probe), {target}, "IR builder linked libraries")
 

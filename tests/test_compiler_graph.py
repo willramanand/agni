@@ -301,7 +301,7 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
             return {
                 archive: dict(type="STATIC_LIBRARY", sources=list(units), dependencies=[]),
                 "crux_frontend": dict(dependencies=[archive]),
-                probe: dict(sources=["tests/ir_builder.cpp"], dependencies=[archive],
+                probe: dict(sources=["tests/ir/builder_test.cc"], dependencies=[archive],
                             libraries=['"path with spaces/libagni_ir.a"']),
             }
 
