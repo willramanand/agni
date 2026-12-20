@@ -34,7 +34,7 @@ struct GitRepoCache {
   std::map<std::pair<std::string, std::string>, std::string> branches;
   std::map<std::string, std::vector<GitTagRef>> tag_lists;
   std::map<std::pair<std::string, std::string>, std::string> short_revs;
-  const std::string& resolve_tag(const std::string& url,
+  const std::string& ResolveTag(const std::string& url,
                                  const std::string& tag) {
     const auto key = std::pair{url, tag};
     if (auto it = tags.find(key); it != tags.end()) {
@@ -43,7 +43,7 @@ struct GitRepoCache {
     return tags.emplace(key, git_resolve_tag(url, tag, git_fetch))
         .first->second;
   }
-  const std::string& resolve_branch(const std::string& url,
+  const std::string& ResolveBranch(const std::string& url,
                                     const std::string& branch) {
     const auto key = std::pair{url, branch};
     if (auto it = branches.find(key); it != branches.end()) {
@@ -52,13 +52,13 @@ struct GitRepoCache {
     return branches.emplace(key, git_resolve_branch(url, branch, git_fetch))
         .first->second;
   }
-  const std::vector<GitTagRef>& list_tags(const std::string& url) {
+  const std::vector<GitTagRef>& ListTags(const std::string& url) {
     if (auto it = tag_lists.find(url); it != tag_lists.end()) {
       return it->second;
     }
     return tag_lists.emplace(url, git_list_tags(url, git_fetch)).first->second;
   }
-  const std::string& resolve_short_rev(const std::string& url,
+  const std::string& ResolveShortRev(const std::string& url,
                                        const std::string& rev_spec) {
     const auto key = std::pair{url, rev_spec};
     if (auto it = short_revs.find(key); it != short_revs.end()) {
@@ -277,12 +277,12 @@ Graph ResolveFreshGraph(
       std::string rev;
       std::string tag;
       if (!c.spec.rev.empty()) {
-        rev = repo_cache.resolve_short_rev(url, c.spec.rev);
+        rev = repo_cache.ResolveShortRev(url, c.spec.rev);
       } else if (!c.spec.tag.empty()) {
-        rev = repo_cache.resolve_tag(url, c.spec.tag);
+        rev = repo_cache.ResolveTag(url, c.spec.tag);
         tag = c.spec.tag;
       } else {
-        rev = repo_cache.resolve_branch(url, c.spec.branch);
+        rev = repo_cache.ResolveBranch(url, c.spec.branch);
       }
       if (!pinned_by) {
         pinned_by = &c;
@@ -326,7 +326,7 @@ Graph ResolveFreshGraph(
       }
       std::string version_tag;
       if (!version_reqs.empty()) {
-        const auto& tags = repo_cache.list_tags(url);
+        const auto& tags = repo_cache.ListTags(url);
         std::string effective_pkg = pkg_name;
         bool use_pkg_only =
             !pkg_name.empty() && has_package_semver_tags(tags, pkg_name);
@@ -415,7 +415,7 @@ Graph ResolveFreshGraph(
         subdir_hint = c.spec.subdir;
       }
     }
-    const auto& tags = repo_cache.list_tags(url);
+    const auto& tags = repo_cache.ListTags(url);
     const auto picked = select_semver_tag(tags, reqs, pkg_name, subdir_hint);
     if (!picked) {
       if (group.constraints.size() == 1) {

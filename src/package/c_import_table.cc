@@ -54,11 +54,11 @@ bool CImportIdentifier(std::string_view text) {
   }
   // Segments become cache file names: a Windows device name (`nul.agni`,
   // `com1.agni`) would write to the device, not a file.
-  static const std::set<std::string> devices = {
+  static const std::set<std::string> kDevices = {
       "con",  "prn",  "aux",  "nul",  "com1", "com2", "com3", "com4",
       "com5", "com6", "com7", "com8", "com9", "lpt1", "lpt2", "lpt3",
       "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9"};
-  return !devices.contains(CImportFolded(text));
+  return !kDevices.contains(CImportFolded(text));
 }
 
 std::vector<std::string> CImportSegments(std::string_view path) {

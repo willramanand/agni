@@ -20,10 +20,10 @@ namespace crux::project::internal {
 // megabytes). Shown only when it is at most 64 bytes of printable ASCII;
 // otherwise a fixed placeholder.
 std::string ShownKey(std::string_view key) {
-  constexpr size_t max_shown = 64;
+  constexpr size_t kMaxShown = 64;
   const bool printable = std::all_of(
       key.begin(), key.end(), [](char c) { return c >= 0x20 && c < 0x7f; });
-  if (key.empty() || key.size() > max_shown || !printable) {
+  if (key.empty() || key.size() > kMaxShown || !printable) {
     return "(key not shown: empty, over 64 bytes or not printable ASCII)";
   }
   return std::string(key);
@@ -83,13 +83,13 @@ bool ValidAlias(const std::string& value) {
         (value[0] >= 'A' && value[0] <= 'Z') || value[0] == '_')) {
     return false;
   }
-  static const std::set<std::string> reserved = {
+  static const std::set<std::string> kReserved = {
       "module",   "import",    "as",    "fn",    "struct", "enum",  "let",
       "var",      "return",    "if",    "else",  "while",  "for",   "break",
       "continue", "move",      "own",   "new",   "drop",   "defer", "discard",
       "try",      "fails",     "match", "pub",   "true",   "false", "null",
       "unsafe",   "interface", "impl",  "const", "std"};
-  return !reserved.contains(value) &&
+  return !kReserved.contains(value) &&
          std::all_of(value.begin(), value.end(), [](char c) {
            return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
                   (c >= '0' && c <= '9') || c == '_';

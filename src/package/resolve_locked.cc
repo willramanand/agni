@@ -204,20 +204,20 @@ std::optional<Graph> ReadLockedGraph(GitFetch git_fetch, const fs::path& root,
       FailPackage("PKG0007",
                   "locked registry dependencies require format_version = 4");
     }
-    static const std::set<std::string_view> path_fields = {
+    static const std::set<std::string_view> kPathFields = {
         "id",   "name",        "version",      "source",
         "path", "declaration", "dependencies", "features"};
-    static const std::set<std::string_view> git_fields = {
+    static const std::set<std::string_view> kGitFields = {
         "id",     "name",     "version",     "source",       "git",
         "rev",    "checksum", "declaration", "dependencies", "features",
         "subdir", "tag",      "tags",        "branch",       "branches"};
-    static const std::set<std::string_view> reg_fields = {
+    static const std::set<std::string_view> kRegFields = {
         "id",           "name",           "version",  "source",
         "registry",     "archive_sha256", "checksum", "declaration",
         "dependencies", "features"};
-    const auto& allowed_fields = from_registry ? reg_fields
-                                 : from_git    ? git_fields
-                                               : path_fields;
+    const auto& allowed_fields = from_registry ? kRegFields
+                                 : from_git    ? kGitFields
+                                               : kPathFields;
     for (const auto& [key, unused] : *selection) {
       (void)unused;
       if (!allowed_fields.contains(key.str())) {

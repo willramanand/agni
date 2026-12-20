@@ -46,10 +46,10 @@ std::string TomlBasicString(std::string_view text) {
     } else if (ch == '\t') {
       out += "\\t";
     } else if (c < 0x20 || c == 0x7f) {
-      static constexpr char hex[] = "0123456789ABCDEF";
+      static constexpr char kHex[] = "0123456789ABCDEF";
       out += "\\u00";
-      out.push_back(hex[(c >> 4) & 0xf]);
-      out.push_back(hex[c & 0xf]);
+      out.push_back(kHex[(c >> 4) & 0xf]);
+      out.push_back(kHex[c & 0xf]);
     } else {
       out.push_back(ch);
     }

@@ -60,7 +60,7 @@ bool MatchesCrtSymbol(std::string_view s) {
       s.starts_with("__scrt_") || s.starts_with("__telemetry_main_")) {
     return true;
   }
-  static constexpr std::string_view crt_symbols[] = {
+  static constexpr std::string_view kCrtSymbols[] = {
       "_CreateFrameInfo",
       "_Exit",
       "_FindAndUnlinkFrame",
@@ -644,16 +644,16 @@ bool MatchesCrtSymbol(std::string_view s) {
       "wmemmove_s",
       "wprintf",
   };
-  static_assert(std::is_sorted(std::begin(crt_symbols), std::end(crt_symbols)));
-  return std::binary_search(std::begin(crt_symbols), std::end(crt_symbols), s);
+  static_assert(std::is_sorted(std::begin(kCrtSymbols), std::end(kCrtSymbols)));
+  return std::binary_search(std::begin(kCrtSymbols), std::end(kCrtSymbols), s);
 }
 
 bool IsDynamicCrtImport(std::string_view name, uint16_t machine) {
-  constexpr std::string_view imp_prefix = "__imp_";
-  if (!name.starts_with(imp_prefix)) {
+  constexpr std::string_view kImpPrefix = "__imp_";
+  if (!name.starts_with(kImpPrefix)) {
     return false;
   }
-  name.remove_prefix(imp_prefix.size());
+  name.remove_prefix(kImpPrefix.size());
   if (MatchesCrtSymbol(name)) {
     return true;
   }
@@ -700,10 +700,10 @@ bool ScanCoffMemberDynamicCrt(std::istream& in, uint64_t member_start,
       malformed = true;
       return false;
     }
-    static constexpr unsigned char bigobj_clsid[16] = {
+    static constexpr unsigned char kBigobjClsid[16] = {
         0xC7, 0xA1, 0xBA, 0xD1, 0xEE, 0xBA, 0xA9, 0x4B,
         0xAF, 0x20, 0xFA, 0xF6, 0x6A, 0xA4, 0xDC, 0xB8};
-    if (!std::equal(std::begin(bigobj_clsid), std::end(bigobj_clsid),
+    if (!std::equal(std::begin(kBigobjClsid), std::end(kBigobjClsid),
                     hdr + 12)) {
       return false;
     }
@@ -759,7 +759,7 @@ bool ScanCoffMemberDynamicCrt(std::istream& in, uint64_t member_start,
     }
     has_str_table = true;
   }
-  constexpr uint32_t max_inmem_strtab = 16U << 20;
+  constexpr uint32_t kMaxInmemStrtab = 16U << 20;
   bool str_loaded = false;
   std::string str_table;
   std::string long_buf;
@@ -768,7 +768,7 @@ bool ScanCoffMemberDynamicCrt(std::istream& in, uint64_t member_start,
       malformed = true;
       return false;
     }
-    if (str_size <= max_inmem_strtab) {
+    if (str_size <= kMaxInmemStrtab) {
       if (!str_loaded) {
         str_table.resize(str_size);
         if (!ReadExactAt(in, member_start + str_offset, str_table.data(),
@@ -799,11 +799,11 @@ bool ScanCoffMemberDynamicCrt(std::istream& in, uint64_t member_start,
                                    : std::string_view(long_buf).substr(0, nul);
     return true;
   };
-  constexpr uint32_t batch_cap = 4096U;
-  std::vector<unsigned char> sym_buf(static_cast<size_t>(batch_cap) *
+  constexpr uint32_t kBatchCap = 4096U;
+  std::vector<unsigned char> sym_buf(static_cast<size_t>(kBatchCap) *
                                      static_cast<size_t>(sym_stride));
   for (uint32_t i = 0; i < num_symbols;) {
-    const uint32_t count = std::min(batch_cap, num_symbols - i);
+    const uint32_t count = std::min(kBatchCap, num_symbols - i);
     const size_t bytes_needed =
         static_cast<size_t>(count) * static_cast<size_t>(sym_stride);
     if (!ReadExactAt(
@@ -948,7 +948,7 @@ std::optional<std::string> BoundedFileDigest(const fs::path& file,
   std::vector<char> buffer(size_t{1} << 16);
   uintmax_t total = 0;
   std::string window;  // the previous chunk's tail + this chunk, lower-cased
-  constexpr size_t carry = 32;
+  constexpr size_t kCarry = 32;
   while (in) {
     in.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
     const auto got = static_cast<size_t>(in.gcount());
@@ -964,7 +964,7 @@ std::optional<std::string> BoundedFileDigest(const fs::path& file,
       });
       *dynamic_crt = window.find("defaultlib:msvcrt") != std::string::npos ||
                      window.find("defaultlib:\"msvcrt") != std::string::npos;
-      window.erase(0, window.size() > carry ? window.size() - carry : 0);
+      window.erase(0, window.size() > kCarry ? window.size() - kCarry : 0);
     }
   }
   if (in.bad()) {

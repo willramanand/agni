@@ -185,12 +185,12 @@ namespace {
 // manifest that is broken (bad TOML, a bad
 // `[workspace]`) fails only a package it may list; for any other package it is
 // someone else's file (PK.1 review): see `broken_ancestor`.
-enum class BrokenAncestor { may_list, not_a_workspace, lists_others };
+enum class BrokenAncestor { kMayList, kNotAWorkspace, kListsOthers };
 
 BrokenAncestor BrokenAncestor(const fs::path& ancestor, const fs::path& root) {
   const auto manifest = ManifestIn(ancestor);
   if (!manifest) {
-    return BrokenAncestor::not_a_workspace;
+    return BrokenAncestor::kNotAWorkspace;
   }
   toml::table data;
   try {
@@ -201,12 +201,12 @@ BrokenAncestor BrokenAncestor(const fs::path& ancestor, const fs::path& root) {
     const auto input = ReadBounded(*manifest, MetadataSizeLimit());
     return input.status == BoundedRead::kOk &&
                    input.text.find("workspace") == std::string::npos
-               ? BrokenAncestor::not_a_workspace
-               : BrokenAncestor::may_list;
+               ? BrokenAncestor::kNotAWorkspace
+               : BrokenAncestor::kMayList;
   }
   const auto* listed = data["workspace"]["members"].as_array();
   if (!listed) {
-    return BrokenAncestor::may_list;  // no member list to read
+    return BrokenAncestor::kMayList;  // no member list to read
   }
   for (const auto& item : *listed) {
     const auto relative = item.value<std::string>();
@@ -214,10 +214,10 @@ BrokenAncestor BrokenAncestor(const fs::path& ancestor, const fs::path& root) {
     if (!relative ||
         (!relative->empty() &&
          fs::weakly_canonical(ancestor / *relative, error) == root && !error)) {
-      return BrokenAncestor::may_list;
+      return BrokenAncestor::kMayList;
     }
   }
-  return BrokenAncestor::lists_others;
+  return BrokenAncestor::kListsOthers;
 }
 
 std::optional<Workspace> WorkspaceOf(const fs::path& root) {
@@ -230,12 +230,12 @@ std::optional<Workspace> WorkspaceOf(const fs::path& root) {
       found = WorkspaceAt(at);
     } catch (const Error&) {
       switch (BrokenAncestor(at, root)) {
-        case BrokenAncestor::may_list:
+        case BrokenAncestor::kMayList:
           throw;
-        case BrokenAncestor::lists_others:
+        case BrokenAncestor::kListsOthers:
           return std::nullopt;  // the nearest workspace decides, as for a valid
                                 // one
-        case BrokenAncestor::not_a_workspace:
+        case BrokenAncestor::kNotAWorkspace:
           break;
       }
     }

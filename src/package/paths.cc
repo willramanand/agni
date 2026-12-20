@@ -157,10 +157,10 @@ namespace crux::project::internal {
 // Tool and dependency trees a source walk never enters (hidden directories are
 // skipped too).
 const std::set<std::string>& UnownedDirectories() {
-  static const std::set<std::string> names = {
+  static const std::set<std::string> kNames = {
       "third_party",   "vendor",      "build",
       "build-release", "build-linux", "build-linux-release"};
-  return names;
+  return kNames;
 }
 
 }  // namespace crux::project::internal
