@@ -2,8 +2,7 @@
 
 #include <algorithm>
 #include <climits>
-#include <cstdio>
-#include <cstdlib>
+#include <cstdint>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -29,77 +28,52 @@ namespace crux {
 namespace fs = std::filesystem;
 
 namespace {
-#ifndef _WIN32
-bool IsValidUtf8(std::string_view bytes) noexcept {
-  size_t i = 0;
-  while (i < bytes.size()) {
-    const unsigned char b0 = static_cast<unsigned char>(bytes[i]);
-    if (b0 < 0x80) {
-      ++i;
-      continue;
-    }
-    const auto is_cont = [&](size_t idx) noexcept {
-      return idx < bytes.size() &&
-             (static_cast<unsigned char>(bytes[idx]) & 0xC0) == 0x80;
-    };
-    if (b0 >= 0xC2 && b0 <= 0xDF) {
-      if (!is_cont(i + 1)) {
-        return false;
+#ifdef _WIN32
+// Losslessly encodes Windows UTF-16 code units (including unpaired surrogates)
+// as WTF-8: identical to UTF-8 for valid Unicode and distinct for lone
+// surrogates, so hashing/diagnostics never collide or abort.
+std::string EncodeWtf8(std::wstring_view native) {
+  std::string out;
+  out.reserve(native.size());
+  for (size_t i = 0; i < native.size(); ++i) {
+    const uint32_t unit = static_cast<uint16_t>(native[i]);
+    if (unit < 0x80) {
+      out.push_back(static_cast<char>(unit));
+    } else if (unit < 0x800) {
+      out.push_back(static_cast<char>(0xC0u | (unit >> 6)));
+      out.push_back(static_cast<char>(0x80u | (unit & 0x3Fu)));
+    } else if (unit >= 0xD800 && unit <= 0xDBFF && i + 1 < native.size()) {
+      const uint32_t low = static_cast<uint16_t>(native[i + 1]);
+      if (low >= 0xDC00 && low <= 0xDFFF) {
+        const uint32_t cp =
+            0x10000u + (((unit - 0xD800u) << 10) | (low - 0xDC00u));
+        out.push_back(static_cast<char>(0xF0u | (cp >> 18)));
+        out.push_back(static_cast<char>(0x80u | ((cp >> 12) & 0x3Fu)));
+        out.push_back(static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu)));
+        out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+        ++i;
+      } else {
+        out.push_back(static_cast<char>(0xE0u | (unit >> 12)));
+        out.push_back(static_cast<char>(0x80u | ((unit >> 6) & 0x3Fu)));
+        out.push_back(static_cast<char>(0x80u | (unit & 0x3Fu)));
       }
-      i += 2;
-    } else if (b0 == 0xE0) {
-      if (i + 2 >= bytes.size()) {
-        return false;
-      }
-      const unsigned char b1 = static_cast<unsigned char>(bytes[i + 1]);
-      if (b1 < 0xA0 || b1 > 0xBF || !is_cont(i + 2)) {
-        return false;
-      }
-      i += 3;
-    } else if ((b0 >= 0xE1 && b0 <= 0xEC) || (b0 >= 0xEE && b0 <= 0xEF)) {
-      if (!is_cont(i + 1) || !is_cont(i + 2)) {
-        return false;
-      }
-      i += 3;
-    } else if (b0 == 0xED) {
-      if (i + 2 >= bytes.size()) {
-        return false;
-      }
-      const unsigned char b1 = static_cast<unsigned char>(bytes[i + 1]);
-      if (b1 < 0x80 || b1 > 0x9F || !is_cont(i + 2)) {
-        return false;
-      }
-      i += 3;
-    } else if (b0 == 0xF0) {
-      if (i + 3 >= bytes.size()) {
-        return false;
-      }
-      const unsigned char b1 = static_cast<unsigned char>(bytes[i + 1]);
-      if (b1 < 0x90 || b1 > 0xBF || !is_cont(i + 2) || !is_cont(i + 3)) {
-        return false;
-      }
-      i += 4;
-    } else if (b0 >= 0xF1 && b0 <= 0xF3) {
-      if (!is_cont(i + 1) || !is_cont(i + 2) || !is_cont(i + 3)) {
-        return false;
-      }
-      i += 4;
-    } else if (b0 == 0xF4) {
-      if (i + 3 >= bytes.size()) {
-        return false;
-      }
-      const unsigned char b1 = static_cast<unsigned char>(bytes[i + 1]);
-      if (b1 < 0x80 || b1 > 0x8F || !is_cont(i + 2) || !is_cont(i + 3)) {
-        return false;
-      }
-      i += 4;
     } else {
-      return false;
+      out.push_back(static_cast<char>(0xE0u | (unit >> 12)));
+      out.push_back(static_cast<char>(0x80u | ((unit >> 6) & 0x3Fu)));
+      out.push_back(static_cast<char>(0x80u | (unit & 0x3Fu)));
     }
   }
-  return true;
+  return out;
 }
 #endif
+
+std::string NativePathBytes(const fs::path& path) {
+#ifdef _WIN32
+  return EncodeWtf8(path.native());
+#else
+  return path.native();
+#endif
+}
 
 std::optional<std::string> TryProbePathBytes(const fs::path& path) {
 #ifdef _WIN32
@@ -126,11 +100,7 @@ std::optional<std::string> TryProbePathBytes(const fs::path& path) {
   }
   return out;
 #else
-  const auto& native = path.native();
-  if (!IsValidUtf8(native)) {
-    return std::nullopt;
-  }
-  return std::string(native);
+  return std::string(path.native());
 #endif
 }
 
@@ -157,23 +127,13 @@ std::optional<fs::path> TryDecodeProbePath(std::string_view bytes) {
   }
   return fs::path(std::move(wide));
 #else
-  if (!IsValidUtf8(bytes)) {
-    return std::nullopt;
-  }
   return fs::path(std::string(bytes));
 #endif
 }
 }  // namespace
 
 std::string ProbePathBytes(const fs::path& path) {
-  auto bytes = TryProbePathBytes(path);
-  if (!bytes) {
-    std::fputs("fatal error: path cannot be represented as valid UTF-8\n",
-               stderr);
-    std::fflush(stderr);
-    std::abort();
-  }
-  return *std::move(bytes);
+  return NativePathBytes(path);
 }
 std::string DirectoryListingProbe(const fs::path& dir) {
   std::error_code ec;
@@ -198,14 +158,13 @@ std::string DirectoryListingProbe(const fs::path& dir) {
         tag = 'f';
       }
     }
-    auto name = TryProbePathBytes(it->path().filename());
-    if (!name) {
-      return "#";
-    }
-    std::string key = std::move(*name);
+    std::string key = NativePathBytes(it->path().filename());
     key.push_back('\0');
     key.push_back(tag);
     items.push_back(std::move(key));
+  }
+  if (ec) {
+    return "!";
   }
   if (items.empty()) {
     return "!empty";
