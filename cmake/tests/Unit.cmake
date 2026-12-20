@@ -5,7 +5,7 @@ add_test(NAME input-limits COMMAND agni-input-limits-tests)
 set_tests_properties(input-limits PROPERTIES LABELS fast)
 
 add_executable(agni-package-resolution-tests tests/package/resolution_test.cc)
-target_link_libraries(agni-package-resolution-tests PRIVATE crux_tool)
+target_link_libraries(agni-package-resolution-tests PRIVATE agni_package)
 target_compile_options(agni-package-resolution-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 add_test(NAME package-resolution COMMAND agni-package-resolution-tests
   "${CMAKE_CURRENT_BINARY_DIR}/test-package-resolution")

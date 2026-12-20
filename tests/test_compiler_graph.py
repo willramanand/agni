@@ -69,6 +69,7 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
                 "agni_veyl_navigation": ["navigation.cc"], "agni_veyl_symbols": ["symbol_index.cc"],
                 "agni_veyl_project": ["deployment.cc", "project_build.cc"],
                 "crux_frontend": [], "crux-cancel-tests": [], "crux_codegen": [], "veyl-symbol-tests": [],
+                "agni_package": [], "agni-package-resolution-tests": [],
             }.items():
                 sources = ["src/integrations/veyl/" + f for f in files]
                 graph[name] = dict(sources=sources, dependencies=[], libraries=[])
@@ -81,7 +82,9 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
             graph["agni_compiler"]["dependencies"].append("crux_frontend")
             graph["crux-cancel-tests"]["dependencies"].append("crux_frontend")
             graph["veyl-symbol-tests"]["dependencies"].append("agni_veyl_symbols")
-            graph["crux_tool"]["dependencies"].extend(["agni_veyl_navigation", "agni_veyl_cache"])
+            graph["agni_package"]["dependencies"].append("agni_veyl_cache")
+            graph["agni-package-resolution-tests"]["dependencies"].append("agni_package")
+            graph["crux_tool"]["dependencies"].extend(["agni_veyl_navigation", "agni_package"])
             graph["agni"]["dependencies"].extend(["agni_veyl_project", "agni_veyl_symbols"])
             for driver in ("agni", "agni_bootstrap"):
                 graph[driver]["dependencies"].append("agni_veyl_export")
@@ -97,6 +100,13 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
                 ("crux-cancel-tests", "libraries", "C:/build/LLVM.lib"),
                 ("agni_veyl_navigation", "dependencies", "agni_veyl_project"),
                 ("crux_tool", "dependencies", "agni_veyl_project"),
+                ("agni_package", "dependencies", "agni_veyl_navigation"),
+                ("agni_package", "dependencies", "agni_formatter_objects"),
+                ("agni_package", "dependencies", "crux_codegen"),
+                ("agni-package-resolution-tests", "dependencies", "crux_tool"),
+                ("agni-package-resolution-tests", "libraries", "C:/build/LLVM.lib"),
+                ("agni_package", "libraries", "-l:libagni_fmt.a"),
+                ("agni-package-resolution-tests", "libraries", "C:/build/crux_tool.lib"),
                 ("agni_veyl_cache", "sources", "src/integrations/veyl/deployment.cc")):
             graph, owners, rows = fixture()
             graph[target][field].append(value)

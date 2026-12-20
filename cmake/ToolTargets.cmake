@@ -1,12 +1,18 @@
 # The agni tool minus its main(): the project driver, formatter and language server, shared
 # with the LSP fuzz harness (tests/fuzz/fuzz_lsp.cpp).
-add_library(crux_tool STATIC src/c_source.cpp src/git_source.cpp src/registry_source.cpp src/upgrade.cpp src/format_main.cpp
+add_library(crux_tool STATIC src/c_source.cpp src/upgrade.cpp src/format_main.cpp
   src/lsp/diagnostics.cpp src/lsp/docs.cpp src/lsp/documents.cpp src/lsp/internal/project_context.cc src/lsp/features_completion.cpp src/lsp/features_format.cpp
   src/lsp/features_navigation.cpp src/lsp/features_signature.cpp src/lsp/features_systems.cpp src/lsp/features_structure.cpp src/lsp/features_builtins.cpp
   src/lsp/features_symbols.cpp src/lsp/interval_index.cpp src/lsp/positions.cpp src/lsp/protocol.cpp src/lsp/server.cpp
   src/lsp/text_scan.cpp src/lsp/transport.cpp src/lsp/worker.cpp src/lsp/features_workspace.cpp src/lsp/features_rename.cpp src/lsp/features_tokens.cpp src/lsp/features_hints.cpp src/lsp/features_actions.cpp src/lsp/features_hierarchy.cpp
-  src/lsp/workspace.cpp src/package/manifest_section.cc)
-target_sources(crux_tool PRIVATE
+  src/lsp/workspace.cpp)
+
+# Package resolution needs manifest adapters, with no formatter generation,
+# editor navigation or code generation in its build closure.
+add_library(agni_package STATIC
+  src/git_source.cpp
+  src/registry_source.cpp
+  src/package/manifest_section.cc
   src/package/add.cc
   src/package/c_import_table.cc
   src/package/c_imports.cc
@@ -40,7 +46,14 @@ target_compile_options(agni_veyl_cache PRIVATE -Wall -Wextra -Wconversion -Wshad
 add_library(agni_veyl_navigation OBJECT src/integrations/veyl/navigation.cc)
 target_link_libraries(agni_veyl_navigation PUBLIC agni_veyl_cache crux_frontend)
 target_compile_options(agni_veyl_navigation PRIVATE -Wall -Wextra -Wconversion -Wshadow)
-target_link_libraries(crux_tool PUBLIC agni_veyl_cache agni_veyl_navigation)
+target_include_directories(agni_package SYSTEM PRIVATE third_party/tomlplusplus)
+target_compile_options(agni_package PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+target_link_libraries(agni_package PUBLIC crux_frontend PRIVATE crux_noop agni_veyl_cache)
+if(WIN32)
+  target_link_libraries(agni_package PUBLIC ws2_32 shell32)
+endif()
+
+target_link_libraries(crux_tool PUBLIC agni_package agni_veyl_navigation)
 add_dependencies(crux_tool agni_formatter_objects)
 target_include_directories(crux_tool PRIVATE "${AGNI_FMT_DIR}")
 target_link_libraries(crux_tool PUBLIC crux_frontend crux_noop crux_codegen agni_formatter)

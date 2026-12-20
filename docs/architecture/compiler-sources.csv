@@ -147,7 +147,7 @@ src/format_main.cpp,src/format_main.cpp,format,src/format/format_command.cc,5,al
 src/formatter.cpp,src/formatter.cpp,format,src/format/formatter.cc,5,all,crux_frontend,relocate or retain
 src/formatter.hpp,src/formatter.hpp,format,src/format/formatter.h,5,all,,relocate or retain
 src/formatter_config.cpp,src/formatter_config.cpp,format,src/format/formatter_config.cc,5,all,crux_frontend,relocate or retain
-src/git_source.cpp,src/git_source.cpp,package,src/package/git_source.cc,5,all,crux_tool,relocate or retain
+src/git_source.cpp,src/git_source.cpp,package,src/package/git_source.cc,5,all,agni_package,relocate or retain
 src/git_source.hpp,src/git_source.hpp,package,src/package/git_source.h,5,all,,relocate or retain
 src/hash.hpp,src/hash.hpp,base,src/base/hash.h,3,all,,relocate or retain
 src/import_insertion.hpp,src/import_insertion.hpp,analysis,src/analysis/import_insertion.h,6,all,,relocate or retain
@@ -239,51 +239,51 @@ src/process_tuning.cpp,src/platform/process_tuning.cc,platform,src/platform/proc
 src/process_tuning.hpp,src/platform/process_tuning.h,platform,src/platform/process_tuning.h,3,all,,relocate or retain
 src/progress.cpp,src/progress.cpp,driver,src/driver/progress.cc,5,all,crux-type-tests crux_frontend,relocate or retain
 src/progress.hpp,src/progress.hpp,driver,src/driver/progress.h,5,all,,relocate or retain
-src/project.cpp,src/package/add.cc,package,src/package/add.cc,5,all,crux_tool,Manifest edits and dependency updates
-src/project.cpp,src/package/c_import_table.cc,package,src/package/c_import_table.cc,5,all,crux_tool,Declarative C import tables
+src/project.cpp,src/package/add.cc,package,src/package/add.cc,5,all,agni_package,Manifest edits and dependency updates
+src/project.cpp,src/package/c_import_table.cc,package,src/package/c_import_table.cc,5,all,agni_package,Declarative C import tables
 src/project.cpp,src/package/c_import_table.h,package,src/package/c_import_table.h,5,all,,Declarative C import tables
-src/project.cpp,src/package/c_imports.cc,package,src/package/c_imports.cc,5,all,crux_tool,C import locks and synthetic packages
-src/project.cpp,src/package/c_interop_table.cc,package,src/package/c_interop_table.cc,5,all,crux_tool,C interop configuration
+src/project.cpp,src/package/c_imports.cc,package,src/package/c_imports.cc,5,all,agni_package,C import locks and synthetic packages
+src/project.cpp,src/package/c_interop_table.cc,package,src/package/c_interop_table.cc,5,all,agni_package,C interop configuration
 src/project.cpp,src/package/c_interop_table.h,package,src/package/c_interop_table.h,5,all,,C interop configuration
-src/project.cpp,src/package/c_source_lock.cc,package,src/package/c_source_lock.cc,5,all,crux_tool,C source lock records
-src/project.cpp,src/package/c_source_table.cc,package,src/package/c_source_table.cc,5,all,crux_tool,C source manifest tables
+src/project.cpp,src/package/c_source_lock.cc,package,src/package/c_source_lock.cc,5,all,agni_package,C source lock records
+src/project.cpp,src/package/c_source_table.cc,package,src/package/c_source_table.cc,5,all,agni_package,C source manifest tables
 src/project.cpp,src/package/c_source_table.h,package,src/package/c_source_table.h,5,all,,C source manifest tables
-src/project.cpp,src/package/coff_runtime.cc,package,src/package/coff_runtime.cc,5,all,crux_tool,Archive runtime classification
+src/project.cpp,src/package/coff_runtime.cc,package,src/package/coff_runtime.cc,5,all,agni_package,Archive runtime classification
 src/project.cpp,src/package/coff_runtime.h,package,src/package/coff_runtime.h,5,all,,Archive runtime classification
 src/project.cpp,src/package/dependency_choice.h,package,src/package/dependency_choice.h,5,all,,Resolver callbacks and selected package identities
-src/project.cpp,src/package/diagnostic.cc,package,src/package/diagnostic.cc,5,all,crux_tool,Manifest keys diagnostic rendering and aliases
+src/project.cpp,src/package/diagnostic.cc,package,src/package/diagnostic.cc,5,all,agni_package,Manifest keys diagnostic rendering and aliases
 src/project.cpp,src/package/diagnostic.h,package,src/package/diagnostic.h,5,all,,Manifest keys diagnostic rendering and aliases
-src/project.cpp,src/package/document.cc,package,src/package/document.cc,5,all,crux_tool,Metadata reading formatting and publication
+src/project.cpp,src/package/document.cc,package,src/package/document.cc,5,all,agni_package,Metadata reading formatting and publication
 src/project.cpp,src/package/document.h,package,src/package/document.h,5,all,,Metadata reading formatting and publication
-src/project.cpp,src/package/features.cc,package,src/package/features.cc,5,all,crux_tool,Feature closure and source plans
-src/project.cpp,src/package/graph_checks.cc,package,src/package/graph_checks.cc,5,all,crux_tool,Cycle validation and selector recording
+src/project.cpp,src/package/features.cc,package,src/package/features.cc,5,all,agni_package,Feature closure and source plans
+src/project.cpp,src/package/graph_checks.cc,package,src/package/graph_checks.cc,5,all,agni_package,Cycle validation and selector recording
 src/project.cpp,src/package/graph_checks.h,package,src/package/graph_checks.h,5,all,,Cycle validation and selector recording
-src/project.cpp,src/package/link_inputs.cc,package,src/package/link_inputs.cc,5,all,crux_tool,Native library selection and lock metadata
-src/project.cpp,src/package/lock_format.cc,package,src/package/lock_format.cc,5,all,crux_tool,Pin and lock format checks
+src/project.cpp,src/package/link_inputs.cc,package,src/package/link_inputs.cc,5,all,agni_package,Native library selection and lock metadata
+src/project.cpp,src/package/lock_format.cc,package,src/package/lock_format.cc,5,all,agni_package,Pin and lock format checks
 src/project.cpp,src/package/lock_format.h,package,src/package/lock_format.h,5,all,,Pin and lock format checks
-src/project.cpp,src/package/lock_writer.cc,package,src/package/lock_writer.cc,5,all,crux_tool,Graph encoding and lock output preservation
+src/project.cpp,src/package/lock_writer.cc,package,src/package/lock_writer.cc,5,all,agni_package,Graph encoding and lock output preservation
 src/project.cpp,src/package/lock_writer.h,package,src/package/lock_writer.h,5,all,,Graph encoding and lock output preservation
-src/project.cpp,src/package/manifest.cc,package,src/package/manifest.cc,5,all,crux_tool,Package manifest parsing
+src/project.cpp,src/package/manifest.cc,package,src/package/manifest.cc,5,all,agni_package,Package manifest parsing
 src/project.cpp,src/package/manifest.h,package,src/package/manifest.h,5,all,,Package manifest parsing
-src/project.cpp,src/package/manifest_path_options.cc,package,src/package/manifest_path_options.cc,5,all,crux_tool,Environment and build configuration paths
+src/project.cpp,src/package/manifest_path_options.cc,package,src/package/manifest_path_options.cc,5,all,agni_package,Environment and build configuration paths
 src/project.cpp,src/package/manifest_path_options.h,package,src/package/manifest_path_options.h,5,all,,Environment and build configuration paths
-src/project.cpp,src/package/paths.cc,package,src/package/paths.cc,5,all,crux_tool,Package discovery and containment
+src/project.cpp,src/package/paths.cc,package,src/package/paths.cc,5,all,agni_package,Package discovery and containment
 src/project.cpp,src/package/paths.h,package,src/package/paths.h,5,all,,Package discovery and containment
-src/project.cpp,src/package/pins.cc,package,src/package/pins.cc,5,all,crux_tool,Retained Git and registry selections
+src/project.cpp,src/package/pins.cc,package,src/package/pins.cc,5,all,agni_package,Retained Git and registry selections
 src/project.cpp,src/package/pins.h,package,src/package/pins.h,5,all,,Retained Git and registry selections
-src/project.cpp,src/package/resolve.cc,package,src/package/resolve.cc,5,all,crux_tool,Project resolution and creation
-src/project.cpp,src/package/resolve_fresh.cc,package,src/package/resolve_fresh.cc,5,all,crux_tool,Fresh graph resolution
+src/project.cpp,src/package/resolve.cc,package,src/package/resolve.cc,5,all,agni_package,Project resolution and creation
+src/project.cpp,src/package/resolve_fresh.cc,package,src/package/resolve_fresh.cc,5,all,agni_package,Fresh graph resolution
 src/project.cpp,src/package/resolve_fresh.h,package,src/package/resolve_fresh.h,5,all,,Fresh graph resolution
-src/project.cpp,src/package/resolve_locked.cc,package,src/package/resolve_locked.cc,5,all,crux_tool,Locked graph validation
+src/project.cpp,src/package/resolve_locked.cc,package,src/package/resolve_locked.cc,5,all,agni_package,Locked graph validation
 src/project.cpp,src/package/resolve_locked.h,package,src/package/resolve_locked.h,5,all,,Locked graph validation
-src/project.cpp,src/package/source_walk.cc,package,src/package/source_walk.cc,5,all,crux_tool,Owned sources and formatter inputs
-src/project.cpp,src/package/workspace.cc,package,src/package/workspace.cc,5,all,crux_tool,Workspace scope and package membership
+src/project.cpp,src/package/source_walk.cc,package,src/package/source_walk.cc,5,all,agni_package,Owned sources and formatter inputs
+src/project.cpp,src/package/workspace.cc,package,src/package/workspace.cc,5,all,agni_package,Workspace scope and package membership
 src/project.cpp,src/package/workspace.h,package,src/package/workspace.h,5,all,,Workspace scope and package membership
 src/project_main.cpp,src/cli/project_command.cc,cli,src/cli/project_command.cc,5,all,agni,split by responsibility
 src/project_symbolize.cpp,src/cli/symbolize_support.cc,cli,src/cli/symbolize_support.cc,5,all,agni crux-fuzz-symbolize,Trace decoding and symbolizer invocation
 src/project.hpp,src/cli/symbolize_support.h,cli,src/cli/symbolize_support.h,5,all,,Trace model and image identity
 src/qualified_member.hpp,src/model/qualified_member.h,model,src/model/qualified_member.h,6,all,,relocate or retain
-src/registry_source.cpp,src/registry_source.cpp,package,src/package/registry_source.cc,5,all,crux_tool,split by responsibility
+src/registry_source.cpp,src/registry_source.cpp,package,src/package/registry_source.cc,5,all,agni_package,split by responsibility
 src/registry_source.hpp,src/registry_source.hpp,package,src/package/registry_source.h,5,all,,split by responsibility
 src/resolution.cpp,src/resolution.cpp,analysis,src/analysis/resolution.cc,6,all,crux_frontend,relocate or retain
 src/runtime_embed.cpp,src/runtime_embed.cpp,runtime,src/runtime/runtime_embed.cc,3,all,crux_runtime,relocate or retain
@@ -335,7 +335,7 @@ src/veyl_project.cpp,src/integrations/veyl/cache.h,integrations/veyl,src/integra
 src/veyl_project.cpp,src/integrations/veyl/deployment.cc,integrations/veyl,src/integrations/veyl/deployment.cc,4,all,,extract deployment
 src/veyl_project.cpp,src/integrations/veyl/manifest.cc,integrations/veyl,src/integrations/veyl/manifest.cc,4,all,,extract manifest
 src/veyl_project.cpp,src/integrations/veyl/manifest.h,integrations/veyl,src/integrations/veyl/manifest.h,4,all,,extract manifest
-src/project.cpp,src/package/manifest_section.cc,package,src/package/manifest_section.cc,4,all,,extract manifest section
+src/project.cpp,src/package/manifest_section.cc,package,src/package/manifest_section.cc,4,all,agni_package,extract manifest section
 src/project.cpp,src/package/manifest_section.h,package,src/package/manifest_section.h,4,all,,extract manifest section
 src/veyl_navigation.cpp,src/lsp/project_navigation.h,lsp,src/lsp/project_navigation.h,4,all,,extract project navigation
 src/main.cpp,src/driver/file_request.h,driver,src/driver/file_request.h,5,all,,extract file request
