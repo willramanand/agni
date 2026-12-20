@@ -3,7 +3,7 @@
 // body with every Type::Parameter substituted (D115: never re-checked), linked under its mangled
 // name (instance_link_name). partition() places each instance in every CGU that uses it
 // (`linkonce_odr hidden` + comdat at O0, `internal` in the O2 whole-program CGU) and records the
-// providing units, whose source the CGU's cache key folds (build_cache.cpp cgu_keys).
+// providing units, whose source the CGU's cache key folds (cache/cgu_keys.cc cgu_keys).
 #include "codegen/instances.hpp"
 
 #include "associated_projection.hpp"

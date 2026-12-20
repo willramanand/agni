@@ -106,7 +106,7 @@ struct Cgu {
     // bodies this CGU's instances depend on (sorted by (unit, link_name), unique).
     std::vector<std::pair<size_t, const Function*>> generic_providers;
     // PF1.a (P-008): the nominal type names (sorted, unique) the instances' type arguments
-    // mention; the key folds each one's transitive layout (build_cache.cpp layout_text).
+    // mention; the key folds each one's transitive layout (cache/cgu_keys.cc layout_text).
     std::vector<std::string> layout_types;
 };
 // A program's CGUs in build order, plus the program-wide indexes lowering resolves references
@@ -155,7 +155,7 @@ struct Partition {
     // G0.3 A3: per unit, the copy class of its functions (CopyOrigin).
     std::vector<CopyOrigin> unit_origins;
     // P2 a4: per instance (index of `instances`) the nominal types its type arguments name
-    // (PF1.a layout roots; build_cache.cpp copy_key keys an imported instance on their layout),
+    // (PF1.a layout roots; cache/cgu_keys.cc copy_key keys an imported instance on their layout),
     // and with cross_unit_inline each instance's index.
     std::vector<std::vector<std::string>> instance_layout_types;
     std::unordered_map<const Function*, size_t> instance_indices;

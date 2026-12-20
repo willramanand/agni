@@ -62,7 +62,7 @@ driver = "cache/products driver/exports driver/link analysis backend backend/llv
 "model/unit.h" = { "platform/file_stat.h" = "Move disk reuse facts into the analysis session" }
 "analysis/recheck.h" = { "platform/file_stat.h" = "Move disk reuse facts into the analysis session" }
 "stack.cpp" = { "source/source_limits.h" = "Separate the lower-only override from source bounds" }
-"build_cache.cpp" = { "sema/substitution.h" = "Provide precomputed argument identities to the cache" }
+"cache/type_decoding.cc" = { "sema/substitution.h" = "Provide precomputed argument identities to the cache" }
 "lowering/expressions.cpp" = { "sema/reflection.h" = "Supply checked type and layout identifiers" }
 "summary.cpp" = { "syntax/parser.h" = "Move lazy body parsing to the frontend" }
 "summary.hpp" = { "modules/body_skips.h" = "Move body skip planning to the loader" }
