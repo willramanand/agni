@@ -4,6 +4,7 @@
 #include <charconv>
 #include <ostream>
 #include <system_error>
+#include <utility>
 
 #include "model/type.h"
 #include "support/tool_name.h"

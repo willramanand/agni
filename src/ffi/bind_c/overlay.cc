@@ -9,6 +9,7 @@
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <utility>
 
 #include "platform/files.h"
 #ifndef TOML_EXCEPTIONS
