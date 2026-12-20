@@ -43,6 +43,7 @@
 #include "driver/file_plan.h"
 #include "driver/file_request.h"
 #include "driver/file_session.h"
+#include "driver/ir_fault_plan.h"
 #include "driver/module_load.h"
 #include "driver/noop_probe.h"
 #include "driver/link_demands.h"
@@ -184,7 +185,8 @@ int crux::FileSession::Execute(FileAttempt attempt) {
     const auto& exporter = file_request.file_export.exporter;
     CHeader library_header;
         FilePlan file_plan(file_request, source);
-        const auto fault = ir_fault(EnvironmentValue("AGNI_INTERNAL_IR_FAULT"));
+        const IrFaultPlan fault_plan;
+        const auto fault = fault_plan.Mode();
         BuildIdentity build_identity(file_request, file_plan, source, CRUX_BUILD_ID);
         const auto slot_for = [&](const fs::path& destination) {
             return cache_slot(source.path, destination, file_plan.option, file_request.trace_resources, file_plan.sanitize_key,
@@ -813,17 +815,8 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                     built.emplace(GetLlvmApi());
                     const auto& api = built->api;
                     if (fault == IrFault::Text && cgu == 0) {
-                        // ir-text: the first CGU's TextSink text with a parse error appended goes
-                        // through LLVM's IR parser under the staged module's name, in a context
-                        // that keeps names (the parser refuses one that discards them).
-                        outcome.faulted_text = llvm_ir(program, cgus, cgu, options);
-                        inject_ir_fault(outcome.faulted_text, fault);
-                        const LlvmBuffer buffer(api, outcome.faulted_text, staged_ir.string());
-                        char* message = nullptr;
-                        if (api.LLVMParseIRInContext2(built->context, buffer.buffer, &built->module,
-                                                      &message)) {
-                            outcome.parse_error = TakeLlvmMessage(api, message, "no diagnostic");
-                        }
+                        fault_plan.ParseText(cgu, program, cgus, options, staged_ir, *built,
+                                             outcome.faulted_text, outcome.parse_error);
                     } else {
                         built->module = lower_to_llvm(program, cgus, cgu, options, built->context,
                                                       false, &outcome.counts);

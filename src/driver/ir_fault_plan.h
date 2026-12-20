@@ -1,0 +1,30 @@
+#ifndef AGNI_SRC_DRIVER_IR_FAULT_PLAN_H_
+#define AGNI_SRC_DRIVER_IR_FAULT_PLAN_H_
+#include <cstddef>
+#include <filesystem>
+#include <string>
+
+#include "backend/ir_failure.h"
+
+namespace crux {
+struct Program;
+struct Partition;
+struct LoweringOptions;
+struct LlvmModule;
+
+// Read the internal setting once per request. Workers share the same value
+// used to bypass cache hits before parsing and checking.
+class IrFaultPlan final {
+ public:
+  IrFaultPlan();
+  IrFault Mode() const { return fault_; }
+  void ParseText(std::size_t cgu, const Program& program, const Partition& cgus,
+                 const LoweringOptions& options,
+                 const std::filesystem::path& staged_ir, LlvmModule& built,
+                 std::string& faulted_text, std::string& parse_error) const;
+
+ private:
+  const IrFault fault_;
+};
+}  // namespace crux
+#endif  // AGNI_SRC_DRIVER_IR_FAULT_PLAN_H_
