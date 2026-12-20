@@ -44,6 +44,7 @@
 #include "driver/object_build.h"
 #include "driver/output_guard.h"
 #include "driver/output_plan.h"
+#include "driver/pinning_report.h"
 #include "driver/summary_retry.h"
 #include "ir/data_layout.h"
 #include "lint_policy.hpp"
@@ -148,40 +149,6 @@ __attribute__((used, retain, section(".cruxid"),
 namespace fs = std::filesystem;
 using namespace crux;
 namespace {
-void check_pinning_or_stop(Program& program, Source& source, bool throw_on_error = true) {
-    struct SourceStart {
-        Source* unit_source = nullptr;
-        size_t start = 0;
-    };
-    std::vector<SourceStart> starts;
-    starts.reserve(program.units.size());
-    std::unordered_set<const Source*> seen;
-    seen.reserve(program.units.size());
-    for (const auto& unit : program.units) {
-        if (!unit || !unit->source || !seen.insert(unit->source).second) {
-            continue;
-        }
-        starts.push_back({unit->source, unit->source->diagnostics.size()});
-    }
-    const size_t emitted = pinning::check_pinning(program, source);
-    bool any_new = emitted > 0;
-    for (const auto& entry : starts) {
-        if (!entry.unit_source || entry.unit_source == &source) {
-            continue;
-        }
-        auto& diags = entry.unit_source->diagnostics;
-        if (diags.size() > entry.start) {
-            any_new = true;
-            source.diagnostics.insert(source.diagnostics.end(),
-                                      diags.begin() + static_cast<std::ptrdiff_t>(entry.start),
-                                      diags.end());
-        }
-    }
-    if (any_new && throw_on_error) {
-        throw Stop{};
-    }
-}
-
 struct CoffSummaryCache {
     std::mutex mu;
     std::unordered_map<std::string, CoffSymbolSummary> entries;
@@ -816,7 +783,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                                         check_borrows(*candidate->program,
                                                       timings.counters.borrow_work, true);
                                     });
-                                    check_pinning_or_stop(*candidate->program, source);
+                                    ReportPinning(*candidate->program, source);
                                     async_transform(*candidate->program, true);
                                 } catch (const Stop&) {
                                     if (stamps_ok) {
@@ -1095,7 +1062,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                         dep_program.library_build = true;
                         check_package_for_snapshot(dep_program);
                         check_borrows(dep_program, timings.counters.borrow_work);
-                        check_pinning_or_stop(dep_program, dep_source, false);
+                        ReportPinning(dep_program, dep_source, PinningFailure::kCollect);
                         async_transform(dep_program);
                         bool dep_units_clean =
                             dep_program.phases_complete && dep_program.borrows_checked &&
@@ -1501,7 +1468,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
             collect_consumed_surfaces(program);
             verify_post_borrow_surfaces(program);
             // R9 step 4: the async state-machine layout needs the checked, borrow-checked bodies.
-            check_pinning_or_stop(program, source);
+            ReportPinning(program, source);
             async_transform(program);
             ValidateDeclaredLinkLibraries(program);
             // Phase 8A: best-effort atomic publish/merge of checked `shipped_std` units into
