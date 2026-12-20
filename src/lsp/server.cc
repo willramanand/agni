@@ -722,8 +722,10 @@ void Server::Request(const Json& id, const std::string& method,
       // D212: waits for the worker inside the handler can be cancelled by this
       // id.
       ServingScope serving(serving_, id);
-      result =
-          Capped(*spec, spec->document_handler(*this, *document, params));
+      auto handler_result = spec->document_handler(*this, *document, params);
+      if (!interrupted_) {
+        result = Capped(*spec, std::move(handler_result));
+      }
     }
   }
   interrupted_ = false;

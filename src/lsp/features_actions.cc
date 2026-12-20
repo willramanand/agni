@@ -196,8 +196,14 @@ Json Server::CodeActions(Document& document, const Json& params) {
     }
     EmitDiagnosticQuickFix(sink, *analysis, document, root, diagnostic, facade,
                            scan);
+    if (interrupted_) {
+      return {};
+    }
   }
   EmitWarningActions(sink, *analysis, *from, *to);
+  if (interrupted_) {
+    return {};
+  }
   if (root) {
     EmitReceiverViewActions(sink, *analysis, *root, *from, *to);
   }

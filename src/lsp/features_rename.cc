@@ -160,6 +160,9 @@ std::optional<Server::RenameTarget> Server::FindRenameTarget(
     return std::nullopt;
   };
   if (!Current(document)) {
+    if (interrupted_) {
+      return std::nullopt;
+    }
     return refuse("the document has no analysis");
   }
   RenameTarget renamed;
@@ -257,6 +260,9 @@ Json Server::Rename(Document& document, const Json& params) {
   const auto& analysis = *renamed->analysis;
   const auto& found = renamed->found;
   const auto index = CurrentWorkspace();
+  if (interrupted_) {
+    return {};
+  }
   // c-debt-batch5 nit BUG (D-C111): a file whose load failed (E0003 misplaced
   // import, a syntax error) has no uses in the workspace index, so a rename
   // edited only the other files and broke it silently. Refuse rather than apply

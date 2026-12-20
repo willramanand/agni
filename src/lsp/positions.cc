@@ -86,10 +86,13 @@ std::expected<std::string, std::string> TryPathString(const fs::path& path) {
     }
   }
   const UINT codepage = AreFileApisANSI() ? GetACP() : GetOEMCP();
-  const bool is_utf8 = codepage == CP_UTF8;
-  const DWORD flags = is_utf8 ? WC_ERR_INVALID_CHARS : WC_NO_BEST_FIT_CHARS;
+  // UTF-8 (65001) and GB18030 (54936) disallow WC_NO_BEST_FIT_CHARS and
+  // lpUsedDefaultChar in WideCharToMultiByte.
+  const bool no_default_char = codepage == CP_UTF8 || codepage == 54936;
+  const DWORD flags =
+      no_default_char ? WC_ERR_INVALID_CHARS : WC_NO_BEST_FIT_CHARS;
   BOOL unmapped = FALSE;
-  BOOL* used_default = is_utf8 ? nullptr : &unmapped;
+  BOOL* used_default = no_default_char ? nullptr : &unmapped;
   const int size = WideCharToMultiByte(codepage, flags, wide.data(),
                                        static_cast<int>(wide.size()), nullptr,
                                        0, nullptr, used_default);

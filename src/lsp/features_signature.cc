@@ -195,6 +195,9 @@ Json Server::SignatureHelp(Document& document, const Json& params) {
   if (auto* analysis = Current(document)) {
     resolved = locate(*analysis);
   }
+  if (interrupted_) {
+    return {};
+  }
   if (!resolved) {
     auto closed = ClosedCall(text, scan, call, offset);
     if (!closed.empty()) {

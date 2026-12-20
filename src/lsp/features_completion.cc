@@ -58,6 +58,9 @@ Json Server::Completion(Document& document, const Json& params) {
   // last-good base when the incomplete `@m::` failed parsing) without probing.
   if (const auto ann = AnnotationSlot(text, start, end, lexical); ann) {
     const auto* base = Current(document);
+    if (interrupted_) {
+      return empty;
+    }
     if ((!base || !base->program || base->program->units.empty()) &&
         document.base && document.base->program &&
         !document.base->program->units.empty()) {
@@ -126,7 +129,11 @@ Json Server::Completion(Document& document, const Json& params) {
   // D339: the module declaration's name offers top-level keywords only (probe
   // kind None), which the current analysis answers as well; no probe, and the
   // probe base stays this module's.
-  if (Current(document) && ModuleNameSlot(text, start)) {
+  const bool has_current = Current(document) != nullptr;
+  if (interrupted_) {
+    return empty;
+  }
+  if (has_current && ModuleNameSlot(text, start)) {
     analyzed = document.analysis;
   } else if (text.find(probe_identifier) == std::string::npos) {
     // Each probe text with its probe identifier's offset (the recheck's focus,
@@ -171,6 +178,9 @@ Json Server::Completion(Document& document, const Json& params) {
   if (!analyzed || !analyzed->program || analyzed->program->units.empty() ||
       !analyzed->program->structures) {
     analyzed = Current(document) ? document.analysis : nullptr;
+    if (interrupted_) {
+      return empty;
+    }
   }
   // D237: details are spelled by the chosen analysis's own plan; a probe
   // analysis may be the only one (analysis is deferred to idle, and refuse()
@@ -179,7 +189,7 @@ Json Server::Completion(Document& document, const Json& params) {
   std::vector<Candidate> candidates;
   const auto auto_imports = [&](const Analysis& chosen, bool types_only) {
     const auto index = CurrentWorkspace();
-    if (!index) {
+    if (interrupted_ || !index) {
       return;
     }
     std::string root_module;
@@ -193,6 +203,9 @@ Json Server::Completion(Document& document, const Json& params) {
     // imports, else the probe's when they all end before the cursor (a probe
     // text differs only after it).
     const auto* base = Current(document);
+    if (interrupted_) {
+      return;
+    }
     const auto& imports = base ? base->imports : chosen.imports;
     for (const auto& [path, where] : imports) {
       (void)path;
@@ -314,6 +327,9 @@ Json Server::Completion(Document& document, const Json& params) {
     if ((probe.kind == CompletionProbe::Scope || types_only) &&
         !prefix.empty()) {
       auto_imports(*analyzed, types_only);
+      if (interrupted_) {
+        return empty;
+      }
     }
   }
   // Response cap: past max_completion_items, the prefix narrows first, then the

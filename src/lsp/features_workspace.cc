@@ -370,6 +370,9 @@ Json Server::References(Document& document, const Json& params) {
                          : nullptr;
   const bool include_declaration = flag && flag->AsBoolean();
   const auto index = CurrentWorkspace();
+  if (interrupted_) {
+    return {};
+  }
   std::vector<Site> hits;
   if (found && !found->target.empty() &&
       found->declaration.end > found->declaration.start) {
@@ -531,6 +534,9 @@ Json Server::DocumentHighlight(Document& document, const Json& params) {
 Json Server::WorkspaceSymbols(const Json& params) {
   const auto query = Lowered(*params.StringAt("query"));
   const auto index = CurrentWorkspace();
+  if (interrupted_) {
+    return {};
+  }
   auto result = Json::Array();
   if (!index) {
     return result;
