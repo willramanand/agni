@@ -132,8 +132,10 @@ class LangItemInventory(unittest.TestCase):
     def test_remaining_module_checks(self):
         # Literal imports avoid importing their own unit. Simd is a primitive.
         # Parser skips self-imports inside std.memory.core; capability_graph classifies meta descriptors.
-        language = [('parser.cpp', 'std.string.view'), ('parser.cpp', 'std.ffi.cstr'),
-                    ('parser.cpp', 'std.memory.core'),
+        entry = 'syntax/entry.cpp' if 'syntax/entry.cpp' in INDEX else 'parser.cpp'
+        declarations = 'syntax/declarations.cpp' if 'syntax/declarations.cpp' in INDEX else 'parser.cpp'
+        language = [(entry, 'std.string.view'), (entry, 'std.ffi.cstr'),
+                    (declarations, 'std.memory.core'),
                     ('checker.cpp', 'std.simd.Simd'),
                     ('checker.cpp', 'std.collection.array_list'),
                     ('checker.cpp', 'std.string'),
@@ -184,7 +186,7 @@ class LangItemInventory(unittest.TestCase):
         shortcut = re.compile(r'crux_fn_std\.meta\$|(?:==|!=)\s*"std\.(?:atomic|memory(?:\.core)?)"'
                               r'|"std\.(?:atomic|memory(?:\.core)?)"\s*(?:==|!=)')
         for source, text in sources():
-            if source == 'parser.cpp':
+            if source == ('syntax/declarations.cpp' if 'syntax/declarations.cpp' in INDEX else 'parser.cpp'):
                 # Auto-import of size_of/align_of/offset_of skips std.memory.core itself.
                 text = text.replace('layout_query_used && m.name != "std.memory.core"', 'layout_query_used')
             for match in shortcut.finditer(text):

@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from cpp_source import check_ir_parser, check_runtime_hooks, source_paths  # noqa: E402
+from cpp_source import check_ir_parser, check_runtime_hooks, parser_sources, source_paths  # noqa: E402
 from test_build_identity import source_controls  # noqa: E402
 import test_lang_item_inventory as inventory  # noqa: E402
 
@@ -38,6 +38,24 @@ class SourceTests(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
         return path
+
+    def test_parser_inventory_survives_split(self):
+        with self.assertRaises(AssertionError):
+            parser_sources(self.root)
+        old = self.write("parser.cpp", "Module parse() {}")
+        self.assertEqual(parser_sources(self.root), ["parser.cpp"])
+        self.write("syntax/nested/expressions.cc", "diagnostic_rules::unsafe_use")
+        self.write("syntax/parser_internal.h", "class Parser {};")
+        old.unlink()
+        with self.assertRaises(AssertionError):
+            parser_sources(self.root)
+        self.write("syntax/parser.cc", "Module parse() {}")
+        self.write("tools/parser.cc", "Module parse() {}")
+        self.assertCountEqual(parser_sources(self.root), [
+            "syntax/parser.cc", "syntax/nested/expressions.cc", "syntax/parser_internal.h"])
+        self.write("parser.cpp", "Module parse() {}")
+        with self.assertRaises(AssertionError):
+            parser_sources(self.root)
 
     def test_empty_discovery(self):
         for check in (source_paths, check_ir_parser, check_runtime_hooks, inventory.source_index):

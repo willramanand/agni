@@ -13,6 +13,17 @@ def source_paths(root, suffixes=CPP_SUFFIXES):
     return paths
 
 
+def parser_sources(root):
+    """Producer paths for diagnostics, including private syntax helpers."""
+    paths = source_paths(root)
+    names = [p.relative_to(root).as_posix() for p in paths]
+    drivers = [name for name in names if name in
+               ("parser.cpp", "parser.cc", "syntax/parser.cpp", "syntax/parser.cc")]
+    if len(drivers) != 1:
+        raise AssertionError(f"Expected one parser implementation, got {drivers}")
+    return [name for name in names if name == drivers[0] or name.startswith("syntax/")]
+
+
 # Respect quoted comment delimiters and braces. Keep simple string literals
 # for annotation and environment checks, mask other literals as one token.
 LEXEME = re.compile(

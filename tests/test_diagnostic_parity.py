@@ -14,6 +14,7 @@ import uuid
 TESTS = Path(__file__).resolve().parent
 sys.path.insert(0, str(TESTS))
 from compiler_pair import daemon_environment
+from cpp_source import parser_sources
 from diagnostic_parity_cases import CASES, LIMIT_EVIDENCE, RESTORE
 from host_timing import SCALE
 from schema_check import validate
@@ -115,7 +116,8 @@ def inventory(examples):
     # in the source does not establish that an example executed that branch.
     references = {}
     for filename in ("async_transform.cpp", "borrow_results.hpp", "borrowing.cpp", "checker.cpp",
-                     "codegen/instances.cpp", "diagnostic_rules.hpp", "modules.cpp", "parser.cpp"):
+                     "codegen/instances.cpp", "diagnostic_rules.hpp", "modules.cpp",
+                     *parser_sources(ROOT / "src")):
         lines = (ROOT / "src" / filename).read_text(encoding="utf-8").splitlines()
         for number, line in enumerate(lines, 1):
             # require_unsafe lives beside the rule declarations. Only count
