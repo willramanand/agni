@@ -288,6 +288,8 @@ src/registry_source.cpp,src/registry_source.cpp,package,src/package/registry_sou
 src/registry_source.hpp,src/registry_source.hpp,package,src/package/registry_source.h,5,all,,split by responsibility
 src/registry_source.cpp,src/package/registry/GzipCodec.hpp,package,src/package/registry/GzipCodec.hpp,5,all,,bounded gzip inflate and deterministic gzip encoder
 src/registry_source.cpp,src/package/registry/GzipCodec.cpp,package,src/package/registry/GzipCodec.cpp,5,all,agni_package,bounded gzip inflate and deterministic gzip encoder
+src/registry_source.cpp,src/package/registry/TarArchive.hpp,package,src/package/registry/TarArchive.hpp,5,all,,strict tar archive validation packing and unpacking
+src/registry_source.cpp,src/package/registry/TarArchive.cpp,package,src/package/registry/TarArchive.cpp,5,all,agni_package,strict tar archive validation packing and unpacking
 src/resolution.cpp,src/resolution.cpp,analysis,src/analysis/resolution.cc,6,all,crux_frontend,relocate or retain
 src/runtime_embed.cpp,src/runtime_embed.cpp,runtime,src/runtime/runtime_embed.cc,3,all,crux_runtime,relocate or retain
 src/runtime_embed.hpp,src/runtime_embed.hpp,runtime,src/runtime/runtime_embed.h,3,all,,relocate or retain
