@@ -743,7 +743,7 @@ def check_fact_hooks(case, root):
     case.assertEqual(code.count("record_loan(source,loan.span,loan.mut);"), 1)
     case.assertIn("record_loan_use(source,loan.span,loan.mut,e.span);", code)
     case.assertIn("fail_local_moved(", code)
-    case.assertIn("BorrowFacts*facts){", code)
+    case.assertRegex(code, r"void check_borrows\([^)]*BorrowFacts\*facts(?:,const PassReport\*report)?\)\{")
 
 
 class BorrowSourceTests(unittest.TestCase):
