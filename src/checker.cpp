@@ -106,6 +106,7 @@
 #include "sema/generics/instance_bounds.h"
 #include "sema/generics/settle_instances.h"
 #include "sema/generics/parameters.h"
+#include "sema/generics/const_evaluation.h"
 #include "sema/generics/bindings.h"
 #include "sema/generics/bounds.h"
 #include "sema/generics/self_types.h"
@@ -429,46 +430,6 @@ struct PlaceholderScope {
         fold_placeholder = saved;
     }
 };
-} // namespace
-// The const_eval resolvers: `any` = every const fn (the v1 subset check of a body), else only
-// one whose checked body passed it (evaluation).
-const Function* const_callee_of(const Program& program, const Expr& call, bool any) {
-    // L-7 slice 6: a generic call names its template (its own link name is the instance's, or
-    // empty inside a generic body).
-    const std::string& key = call.instance_call && call.instance_call->generic
-                                 ? call.instance_call->generic->link_name
-                                 : call.link_name.str();
-    if (call.kind != Expr::Call || key.empty()) {
-        return nullptr;
-    }
-    const auto found = program.const_functions.find(key);
-    if (found == program.const_functions.end() || (!any && !found->second->const_ready)) {
-        return nullptr;
-    }
-    return found->second;
-}
-namespace {
-// L-7 slice 6: the Machine's hooks for generic const fns (substitution, layouts); `types`
-// caches the layouts and must outlive the hooks.
-const_eval::Generics const_generics_of(Program& program, lowering::IrTypes& types,
-                                       std::string site_module = {}) {
-    return {[&program](const Function& f, const std::vector<Type>& args, const Type& t) {
-                Bindings bound(f.generics.size());
-                for (size_t i = 0; i < bound.size() && i < args.size(); ++i) {
-                    bound[i] = args[i];
-                }
-                return SubstituteGeneric(program, f, t, bound);
-            },
-            [&program, &types](const std::string& query, const Type& t) -> std::optional<Wide> {
-                std::set<std::string> open;
-                const auto laid = CheckedIrShape(types, program, t, open);
-                if (!laid) {
-                    return std::nullopt;
-                }
-                return Wide(query == "size_of" ? types.alloc_size(*laid) : types.alignment(*laid));
-            },
-            &program, std::move(site_module)};
-}
 // L-7 slice 3: the ready const fn (checked body, v1 subset) `name` spells from `unit`.
 const Function* ready_const_fn(Program& program, Unit& unit, const std::string& name) {
     const Module* owner = &unit.module;
@@ -824,7 +785,7 @@ LengthFold fold_length_node(Program& program, Unit& unit, const Expr& e, const L
                 type_args.push_back(ResolveType(program, unit, arg.type, arg.span, locals));
             }
             lowering::IrTypes types;
-            const auto hooks = const_generics_of(program, types, unit.module.name);
+            const auto hooks = ConstGenericsOf(program, types, unit.module.name);
             const auto outcome = const_eval::call(
                 *f, values, [&](const Expr& call) { return const_callee_of(program, call, false); },
                 &hooks, std::move(type_args));
@@ -19948,7 +19909,7 @@ class Checker : private FunctionContext {
         }
     }
     const_eval::Generics const_generics() {
-        return const_generics_of(program, layout_types, module.name);
+        return ConstGenericsOf(program, layout_types, module.name);
     }
     bool calls_const_fn(const Expr& e) const {
         return const_callee(e, true) ||
@@ -28198,7 +28159,7 @@ class Phases {
                 }
             }
             for (const Checker::StaticAssertReq* req : found->second) {
-                const auto hooks = const_generics_of(program, assert_types, req->site_module);
+                const auto hooks = ConstGenericsOf(program, assert_types, req->site_module);
                 const auto outcome = const_eval::expression_in(
                     *req->condition,
                     [&](const Expr& call) { return const_callee_of(program, call, false); }, hooks,
@@ -29416,7 +29377,7 @@ UnitBodyRecheckOutcome recheck_non_root_bodies(Program& program,
                     }
                     for (const Checker::StaticAssertReq* req : found->second) {
                         const auto hooks =
-                            const_generics_of(program, assert_types, req->site_module);
+                            ConstGenericsOf(program, assert_types, req->site_module);
                         const auto outcome = const_eval::expression_in(
                             *req->condition,
                             [&](const Expr& call) { return const_callee_of(program, call, false); },
