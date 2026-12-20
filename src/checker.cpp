@@ -3298,12 +3298,12 @@ bool reads_through_shared_self(const Interface* interface) {
                                   [](const Parameter& p) { return !mentions_self_type(p.type); });
            });
 }
-bool satisfies_bound(const Program& program, const Type& type, const Interface* interface,
+bool satisfies_bound(Program& program, const Type& type, const Interface* interface,
                      const std::vector<Type>& written);
 // Whether `type` satisfies interface bound `interface`: a checked impl, or (for a type parameter
 // in scope) a bound of its own naming the same interface. The one place a bound is matched
 // (supertraits extend it here).
-bool satisfies_interface(const Program& program, const Type& type, const Interface* interface,
+bool satisfies_interface(Program& program, const Type& type, const Interface* interface,
                          const std::string* specialization = nullptr) {
     if (!interface) {
         return false;
@@ -3388,7 +3388,7 @@ bool satisfies_interface(const Program& program, const Type& type, const Interfa
 // Program::conformance_homes key), so `Mul<i32>` alone no longer meets `T: ops::Mul<f32>` nor
 // `T: ops::Mul` (= `Mul<T>`). A builtin scalar meets it through its operator when every arg is
 // the scalar itself; a type parameter through its own bound with the same args.
-bool satisfies_bound(const Program& program, const Type& type, const Interface* interface,
+bool satisfies_bound(Program& program, const Type& type, const Interface* interface,
                      const std::vector<Type>& written) {
     if (!interface || interface->generics.empty()) {
         return satisfies_interface(program, type, interface);
@@ -3445,7 +3445,7 @@ bool satisfies_bound(const Program& program, const Type& type, const Interface* 
             // As in project_associated, the checker or partitioner can intern a nested
             // parameterized shape while specializing its owner's arguments.
             if (rhs.element && substitute_type_params(
-                                   const_cast<Program&>(program), instance.instance_of->generics,
+                                   program, instance.instance_of->generics,
                                    instance.instance_args, *rhs.element) == required) {
                 return true;
             }
@@ -3491,7 +3491,7 @@ std::string bound_display(const Program& program, const Interface* interface,
 }
 // D740: E0420 when a concrete `argument` meets bound j of `p` (an operator interface with
 // `Output`) through a conformance whose Output is not the argument itself.
-void check_output_is_self(const Program& program, const GenericParam& p, size_t j,
+void check_output_is_self(Program& program, const GenericParam& p, size_t j,
                           const Type& argument, const std::string& where, Source& source,
                           Span span) {
     const auto* interface = p.interfaces[j].second;
@@ -3525,7 +3525,7 @@ struct FnConformance {
     bool once_body = false;
     const Function* literal = nullptr;
 };
-std::optional<FnConformance> closure_fn_conformance(const Program& program, const Type& argument) {
+std::optional<FnConformance> closure_fn_conformance(Program& program, const Type& argument) {
     if (argument.fn_pointer()) {
         if (argument.c_fn_pointer()) {
             return std::nullopt;
@@ -3546,7 +3546,7 @@ std::optional<FnConformance> closure_fn_conformance(const Program& program, cons
                 returned = closure.async_op->type;
             } else if (!closure.generics.empty() && closure.async_op &&
                        found->second->instance_of) {
-                returned = InstantiateType(const_cast<Program&>(program), closure.async_op, nullptr,
+                returned = InstantiateType(program, closure.async_op, nullptr,
                                          found->second->instance_args);
             }
         }
@@ -3555,7 +3555,7 @@ std::optional<FnConformance> closure_fn_conformance(const Program& program, cons
     }
     return std::nullopt;
 }
-bool satisfies_fn_bound(const Program& program, const GenericParam& p, const Type& sig,
+bool satisfies_fn_bound(Program& program, const GenericParam& p, const Type& sig,
                         const Type& argument, const GenericParam* own = nullptr) {
     const auto same = [&](const std::vector<Type>& params, const Type& result) {
         if (params.size() != sig.params->size() || result != *sig.element) {
@@ -4695,7 +4695,7 @@ std::optional<std::pair<std::string, std::string>> projection_parts(const Type& 
     }
     return std::pair{name.substr(0, dot), name.substr(dot + 1)};
 }
-Type project_associated(const Program& program, const GenericParam& parameter, const Type& argument,
+Type project_associated(Program& program, const GenericParam& parameter, const Type& argument,
                         const Type& projection) {
     const auto parts = projection_parts(projection);
     if (!parts) {
@@ -4755,8 +4755,7 @@ Type project_associated(const Program& program, const GenericParam& parameter, c
                                                 }
                                             }
                                         }
-                                        return owner ? ResolveType(const_cast<Program&>(program),
-                                                                    *owner, t, base.span)
+                                        return owner ? ResolveType(program, *owner, t, base.span)
                                                      : t;
                                     }
                                     if (!t.element || t.signature_leaf()) {
@@ -4869,7 +4868,7 @@ Type project_associated(const Program& program, const GenericParam& parameter, c
                 if (t.form == Type::Named) {
                     // Instances are made on one thread (checker / partition), as in
                     // instances.cpp substitute.
-                    return substitute_instance_type(const_cast<Program&>(program), t, map);
+                    return substitute_instance_type(program, t, map);
                 }
                 if (t.signature_leaf()) { // H9.3d: a fn-type alias target keeps its params
                     return t.map_signature(map);
@@ -4982,7 +4981,7 @@ static const char* associated_marker_miss(const Program& program, const GenericP
     }
     return nullptr;
 }
-std::string associated_bound_miss(const Program& program, const GenericParam& parameter,
+std::string associated_bound_miss(Program& program, const GenericParam& parameter,
                                   const Type& argument, const std::string& name,
                                   const Type& projected) {
     if (TypeMentionsParameter(projected)) {
@@ -5485,7 +5484,7 @@ uint64_t meta_field_offset(const Program& program, const Type& type, size_t fiel
     }
     return lowering::FieldOffset(types, *laid, {field_index});
 }
-std::string const_for_bound_miss(const Program& program, const GenericParam& param,
+std::string const_for_bound_miss(Program& program, const GenericParam& param,
                                  const Type& field_type) {
     const std::string shown = display_diagnostic_type(program, field_type);
     if (param.copy_bound && !field_type.copyable()) {

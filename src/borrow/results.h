@@ -411,7 +411,7 @@ class Body : private Storage {
   }
 };
 
-inline std::optional<Type> resolve_member(const Program& program,
+inline std::optional<Type> resolve_member(Program& program,
                                           const GenericParam& owner,
                                           Type actual, std::string_view path,
                                           void (*charge)(uint64_t)) {

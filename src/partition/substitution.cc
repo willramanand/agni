@@ -79,12 +79,12 @@ Type Instantiator::SubstituteProjection(const GenericParam& owner,
     }
     Type projected =
         member == path
-            ? project_associated(program_, bound, receiver, t)
-            : project_associated(program_, bound, receiver,
+            ? project_associated(*writable_program_, bound, receiver, t)
+            : project_associated(*writable_program_, bound, receiver,
                                  projection_type(owner.type, member));
     // D1014: check template-dependent definitions at each concrete step.
-    if (const auto why =
-            associated_bound_miss(program_, bound, receiver, member, projected);
+    if (const auto why = associated_bound_miss(*writable_program_, bound,
+                                               receiver, member, projected);
         !why.empty()) {
       Fail(request_unit_, "E0414", why, request_span_);
     }
@@ -101,11 +101,11 @@ Type Instantiator::SubstituteProjection(const GenericParam& owner,
         }
         const std::string op_member = r.name + ".Op";
         if (path == op_member) {
-          return project_associated(program_, owner, argument, t);
+          return project_associated(*writable_program_, owner, argument, t);
         }
         if (path.starts_with(op_member + ".")) {
           const Type op_type = project_associated(
-              program_, owner, argument,
+              *writable_program_, owner, argument,
               projection_type(owner.type, op_member, t.borrow_parameter(),
                               t.copyable()));
           if (op_type.form == Type::Parameter) {

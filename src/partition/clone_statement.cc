@@ -157,7 +157,7 @@ S Instantiator::Clone(const Stmt& s) {
         const Field& field = var.fields[i];
         if (!s.const_for->bounds.empty()) {
           if (const auto why = const_for_bound_miss(
-                  program_, s.const_for->bounds[0], field.type);
+                  MutableProgram(), s.const_for->bounds[0], field.type);
               !why.empty()) {
             std::string chain;
             for (const auto& step : instantiation_stack_) {
@@ -243,8 +243,9 @@ S Instantiator::Clone(const Stmt& s) {
         return chain;
       };
       for (size_t j = 0; j < trailing_n; ++j) {
-        if (const auto why = const_for_bound_miss(
-                program_, s.const_for->bounds[j], m_params[prefix_n + j]);
+        if (const auto why =
+                const_for_bound_miss(MutableProgram(), s.const_for->bounds[j],
+                                     m_params[prefix_n + j]);
             !why.empty()) {
           std::string message =
               "method '" + parent_copy.method_short_name + "' parameter " +
@@ -255,8 +256,8 @@ S Instantiator::Clone(const Stmt& s) {
           Fail(request_unit_, "E0806", message, request_span_);
         }
       }
-      if (const auto why =
-              const_for_bound_miss(program_, s.const_for->bounds.back(), m_ret);
+      if (const auto why = const_for_bound_miss(
+              MutableProgram(), s.const_for->bounds.back(), m_ret);
           !why.empty()) {
         std::string message =
             "method '" + parent_copy.method_short_name + "' return type of " +
@@ -349,7 +350,7 @@ S Instantiator::Clone(const Stmt& s) {
       }
       if (!s.const_for->bounds.empty()) {
         if (const auto why = const_for_bound_miss(
-                program_, s.const_for->bounds[0], field.type);
+                MutableProgram(), s.const_for->bounds[0], field.type);
             !why.empty()) {
           std::string chain;
           for (const auto& step : instantiation_stack_) {

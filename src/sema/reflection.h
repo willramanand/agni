@@ -42,8 +42,7 @@ std::string reflect_type_name(const Type& t);
 // and constant cloning.
 bool is_meta_record(const Program& program, const Type& type);
 bool is_meta_enum(const Program& program, const Type& type);
-std::string const_for_bound_miss(const Program& program,
-                                 const GenericParam& param,
+std::string const_for_bound_miss(Program& program, const GenericParam& param,
                                  const Type& field_type);
 uint64_t meta_field_offset(const Program& program, const Type& type,
                            size_t field_index);
