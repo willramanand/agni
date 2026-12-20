@@ -380,6 +380,12 @@ target_compile_options(agni-instance-traits-tests PRIVATE -Wall -Wextra -Wconver
 add_test(NAME instance-traits COMMAND agni-instance-traits-tests)
 set_tests_properties(instance-traits PROPERTIES LABELS fast)
 
+add_executable(agni-result-shape-tests tests/sema/result_shape_test.cc)
+target_link_libraries(agni-result-shape-tests PRIVATE crux_frontend)
+target_compile_options(agni-result-shape-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME result-shape COMMAND agni-result-shape-tests)
+set_tests_properties(result-shape PROPERTIES LABELS fast)
+
 add_library(agni_x64_fixtures OBJECT tests/backend/x64/object_fixtures_test.cc)
 target_link_libraries(agni_x64_fixtures PRIVATE agni_fast_x64)
 target_compile_options(agni_x64_fixtures PRIVATE -Wall -Wextra -Wconversion -Wshadow)
