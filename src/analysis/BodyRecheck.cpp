@@ -15,7 +15,6 @@
 #include "diagnostics/diagnostic.h"
 #include "diagnostics/item_paths.h"
 #include "diagnostics/recovery.h"
-#include "diagnostics/stop.h"
 #include "model/arena.h"
 #include "model/ast.h"
 #include "model/declarations.h"
@@ -501,16 +500,7 @@ UnitBodyRecheckOutcome recheck_non_root_bodies(Program& program, const std::vect
 
     // Step 5: Run borrow checking for ONLY `ordered_dirty`!
     const auto borrow_t0 = borrow_ms_out ? Clock::now() : Clock::time_point{};
-    bool borrow_stopped = false;
-    // Stop-only boundary: source.fail() / recover() still throw Stop until Wave R6.
-    try
-    {
-        check_borrows_units(program, ordered_dirty, borrow_work, report);
-    }
-    catch (const Stop&)
-    {
-        borrow_stopped = true;
-    }
+    const bool borrow_stopped = !TryCheckBorrowsUnits(program, ordered_dirty, borrow_work, report);
     if (borrow_ms_out)
     {
         *borrow_ms_out = std::chrono::duration<double, std::milli>(Clock::now() - borrow_t0).count();

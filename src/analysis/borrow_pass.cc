@@ -155,9 +155,10 @@ class BorrowLog {
 // other units' replacement bits are final already, and nothing they call is in
 // units[0] (nothing imports the root), so only the root's bits can still
 // change.
-void check_borrow_functions(Program& program, uint64_t& work, bool root_only,
+bool check_borrow_functions(Program& program, uint64_t& work, bool root_only,
                             const PassReport* report,
                             const std::vector<size_t>* only_units = nullptr) {
+  borrow_abort() = BorrowAbort::none;
   const auto* progress = report ? report->m_Progress : nullptr;
   const auto counters = report ? report->m_Work : OriginCounters{};
   const Agni::Borrow::BorrowOptions policy = ReadBorrowOptions();
@@ -213,6 +214,9 @@ void check_borrow_functions(Program& program, uint64_t& work, bool root_only,
   const ReceiverViewLookup rv_lookup(program);
   const size_t rv_workers = FrontendWorkers(order.size());
   infer_receiver_views(program, rv_lookup, order, rv_workers);
+  if (borrow_aborted()) {
+    return false;
+  }
   if (!root_only && !only_units) {
     // Count package-internal cross-unit receiver-view edges deterministically.
     uint64_t pkg_edges = 0;
@@ -267,20 +271,10 @@ void check_borrow_functions(Program& program, uint64_t& work, bool root_only,
         }
       };
       Replay replay;
-      // Stop-only boundary: source.fail() / recover() still throw Stop until Wave R6.
-      try {
-        recover(*unit.source, [&] {
-          check_body(*unit.source, function, program, policy, runs, replay,
-                     &rv_lookup, index, false, &result_calls[index]);
-        });
-      } catch (const Stop&) {
-        taint();
-        add_work();
-        if (log) {
-          log->record(*unit.source, function, first, borrow_work(), replay);
-        }
-        throw;
-      }
+      recover_borrow(*unit.source, [&] {
+        try_check_body(*unit.source, function, program, policy, runs, replay,
+                       &rv_lookup, index, false, &result_calls[index]);
+      });
       taint();
       add_work();
       if (log) {
@@ -289,9 +283,15 @@ void check_borrow_functions(Program& program, uint64_t& work, bool root_only,
     };
     for (auto& function : unit.module.functions) {
       check_fn(function);
+      if (borrow_aborted()) {
+        return;
+      }
     }
     for (auto& function : unit.module.synthesized_methods) {
       check_fn(*function);
+      if (borrow_aborted()) {
+        return;
+      }
     }
   };
   // P2 b3 (D-P2.42): units on the frontend pool. A body writes only its own
@@ -339,17 +339,25 @@ void check_borrow_functions(Program& program, uint64_t& work, bool root_only,
       return a < b;
     });
     const bool trace = counters.user || counters.standard;
+    std::atomic<bool> any_aborted{false};
     const auto errors = RunFrontendPool(workers, order.size(), [&](size_t k) {
       const size_t i = work_order[k];
       // Publish worker counts only on success. A serial retry counts its own
       // runs, even if a worker ran on the coordinator's thread.
       uint64_t runs = 0;
+      borrow_abort() = BorrowAbort::none;
       check_unit(order[i], spent[i], trace ? &runs : nullptr);
+      if (borrow_aborted()) {
+        borrow_abort() = BorrowAbort::none;
+        any_aborted.store(true, std::memory_order_relaxed);
+        return false;
+      }
       if (trace) marks[i].runs = runs;
       return true;
     });
-    done = std::ranges::none_of(
-        errors, [](const auto& error) { return error != nullptr; });
+    done = !any_aborted.load(std::memory_order_relaxed) &&
+           std::ranges::none_of(
+               errors, [](const auto& error) { return error != nullptr; });
     for (size_t i = 0; i < order.size(); ++i) {
       auto& source = *program.units[order[i]]->source;
       if (done) {
@@ -385,6 +393,9 @@ void check_borrow_functions(Program& program, uint64_t& work, bool root_only,
         ~Add() { work = spent > UINT64_MAX - work ? UINT64_MAX : work + spent; }
       } const add{work, spent};
       check_unit(index, spent, RunCounter(program, index, counters));
+      if (borrow_aborted()) {
+        return false;
+      }
     }
   }
   if (summaries && summaries->trace) {
@@ -407,11 +418,14 @@ void check_borrow_functions(Program& program, uint64_t& work, bool root_only,
     borrow_results::validate(program, result_calls, charge);
     if (borrow_abort() == BorrowAbort::work_budget) {
       borrow_abort() = BorrowAbort::none;
-      program.units.front()->source->fail(
-          "E0002", "generic result obligations exceed the borrow work budget",
-          {});
+      fail_borrow(*program.units.front()->source, "E0002",
+                  "generic result obligations exceed the borrow work budget",
+                  {});
     }
     work = std::min(work, UINT64_MAX - borrow_work()) + borrow_work();
+  }
+  if (borrow_aborted()) {
+    return false;
   }
   struct Caller {
     Function* function;
@@ -474,43 +488,62 @@ void check_borrow_functions(Program& program, uint64_t& work, bool root_only,
     }
     const auto& unit = program.units[index];
     for (const auto& function : unit->module.functions) {
-      recover(*unit->source, [&] {
+      recover_borrow(*unit->source, [&] {
         if (!function.destructor_target.empty() &&
             !function.replaces_parameters.empty() &&
             function.replaces_parameters[0]) {
-          unit->source->fail(
-              "E0210",
+          fail_borrow(
+              *unit->source, "E0210",
               "a destructor cannot replace the object being destroyed, "
               "including through a helper call",
               function.replacement_spans[0]);
         }
       });
+      if (borrow_aborted()) {
+        return false;
+      }
     }
   }
+  return true;
 }
 }  // namespace crux::borrow_internal
 
 namespace crux {
+using borrow_internal::borrow_abort;
+using borrow_internal::BorrowAbort;
 using borrow_internal::borrow_runs;
 using borrow_internal::borrow_work;
-using borrow_internal::check_body;
 using borrow_internal::check_borrow_functions;
+using borrow_internal::fail_borrow;
 using borrow_internal::ReceiverViewLookup;
+using borrow_internal::recover_borrow;
 using borrow_internal::Replay;
 using borrow_internal::RunCounter;
+using borrow_internal::try_check_body;
 
-void check_frame_cancellation(Program& program, Source& source,
-                              Function& function, OriginCounters counters) {
+bool TryCheckFrameCancellation(Program& program, Source& source,
+                               Function& function, OriginCounters counters) {
   const ReceiverViewLookup views(program);
   const auto unit = std::ranges::find_if(
       program.units, [&](const auto& u) { return u->source == &source; });
   Replay replay;
   const size_t index = static_cast<size_t>(unit - program.units.begin());
-  check_body(source, function, program, ReadBorrowOptions(),
-             RunCounter(program, index, counters), replay, &views, index, true);
+  const bool ok =
+      try_check_body(source, function, program, ReadBorrowOptions(),
+                     RunCounter(program, index, counters), replay, &views,
+                     index, true);
+  borrow_abort() = BorrowAbort::none;
+  return ok;
 }
 
-static void recheck_instance_borrows(
+void check_frame_cancellation(Program& program, Source& source,
+                              Function& function, OriginCounters counters) {
+  if (!TryCheckFrameCancellation(program, source, function, counters)) {
+    throw Stop{};  // Wave R6e Stop bridge.
+  }
+}
+
+static bool try_recheck_instance_borrows(
     Program& program, size_t unit, const Agni::Borrow::BorrowOptions& policy,
     Function& instance, const ReceiverViewLookup& views,
     uint64_t* work, OriginCounters counters) {
@@ -519,16 +552,11 @@ static void recheck_instance_borrows(
   Replay replay;
   std::optional<Diagnostic> broken;
   borrow_work() = 0;
-  // Stop-only boundary: source.fail() / recover() still throw Stop until Wave R6.
-  try {
-    recover(source, [&] {
-      check_body(source, instance, program, policy,
-                 RunCounter(program, unit, counters), replay, &views, unit);
-    });
-  } catch (const Stop&) {  // NOLINT(bugprone-empty-catch): Stop follows a
-                           // recorded diagnostic, read just below and turned
-                           // into the E9000 recheck report
-  }
+  recover_borrow(source, [&] {
+    try_check_body(source, instance, program, policy,
+                   RunCounter(program, unit, counters), replay, &views, unit);
+  });
+  borrow_abort() = BorrowAbort::none;
   if (work) {
     *work =
         borrow_work() > UINT64_MAX - *work ? UINT64_MAX : *work + borrow_work();
@@ -538,15 +566,18 @@ static void recheck_instance_borrows(
     source.diagnostics.resize(first);
   }
   if (broken) {
-    source.fail("E9000",
+    fail_borrow(source, "E9000",
                 "internal compiler error: instance '" + instance.link_name +
                     "' fails the borrow check its generic passed: " +
                     broken->code + " " + broken->message + "; please report",
                 broken->span);
+    borrow_abort() = BorrowAbort::none;
+    return false;
   }
+  return true;
 }
 
-std::function<void(size_t, Function&)> instance_borrow_checker(
+std::function<bool(size_t, Function&)> TryInstanceBorrowChecker(
     Program& program, uint64_t* work, OriginCounters counters) {
   // Receiver views apply even when the program has no Task effects. Index
   // callees once, as in check_borrow_functions, then use each instance's
@@ -554,13 +585,23 @@ std::function<void(size_t, Function&)> instance_borrow_checker(
   const auto views = std::make_shared<const ReceiverViewLookup>(program);
   return [&program, views, work, counters, policy = ReadBorrowOptions()](
              size_t unit, Function& instance) {
-    recheck_instance_borrows(program, unit, policy, instance, *views, work,
-                             counters);
+    return try_recheck_instance_borrows(program, unit, policy, instance, *views,
+                                        work, counters);
   };
 }
 
-void check_borrows(Program& program, uint64_t& work, bool root_only,
-                   BorrowFacts* facts, const PassReport* report) {
+std::function<void(size_t, Function&)> instance_borrow_checker(
+    Program& program, uint64_t* work, OriginCounters counters) {
+  auto check = TryInstanceBorrowChecker(program, work, counters);
+  return [check = std::move(check)](size_t unit, Function& instance) {
+    if (!check(unit, instance)) {
+      throw Stop{};  // Wave R6e Stop bridge.
+    }
+  };
+}
+
+bool TryCheckBorrows(Program& program, uint64_t& work, bool root_only,
+                     BorrowFacts* facts, const PassReport* report) {
   // R3d.5 (D260): the facts sink for this check; one fact per site after the
   // fixpoints.
   struct Sink {
@@ -600,30 +641,31 @@ void check_borrows(Program& program, uint64_t& work, bool root_only,
   for (const auto& unit : program.units) {
     starts.emplace_back(unit->source, unit->source->diagnostics.size());
   }
-  // Stop-only boundary: source.fail() / recover() still throw Stop until Wave R6.
-  try {
-    if (!root_only) {
-      program.borrows_checked = false;
-    }
-    check_borrow_functions(program, work, root_only && program.borrows_checked,
-                           report);
+  if (!root_only) {
+    program.borrows_checked = false;
+  }
+  const bool ok = check_borrow_functions(
+      program, work, root_only && program.borrows_checked, report);
+  borrow_abort() = BorrowAbort::none;
+  if (ok) {
     program.borrows_checked = true;
-  } catch (const Stop&) {
-    merge_diagnostics(entry, entry_start, starts);
-    spell_item_paths(program, entry, entry_start);
-    throw;
   }
   merge_diagnostics(entry, entry_start, starts);
   spell_item_paths(program, entry, entry_start);
-  if (entry.diagnostics.size() > entry_start) {
-    throw Stop{};
+  return ok && entry.diagnostics.size() <= entry_start;
+}
+
+void check_borrows(Program& program, uint64_t& work, bool root_only,
+                   BorrowFacts* facts, const PassReport* report) {
+  if (!TryCheckBorrows(program, work, root_only, facts, report)) {
+    throw Stop{};  // Wave R6e Stop bridge.
   }
 }
 
-void check_borrows_units(Program& program, const std::vector<size_t>& units,
-                         uint64_t& work, const PassReport* report) {
+bool TryCheckBorrowsUnits(Program& program, const std::vector<size_t>& units,
+                          uint64_t& work, const PassReport* report) {
   if (units.empty() || program.units.empty()) {
-    return;
+    return true;
   }
   struct Run {
     Program& program;
@@ -642,18 +684,17 @@ void check_borrows_units(Program& program, const std::vector<size_t>& units,
   for (const auto& unit : program.units) {
     starts.emplace_back(unit->source, unit->source->diagnostics.size());
   }
-  // Stop-only boundary: source.fail() / recover() still throw Stop until Wave R6.
-  try {
-    check_borrow_functions(program, work, false, report, &units);
-  } catch (const Stop&) {
-    merge_diagnostics(entry, entry_start, starts);
-    spell_item_paths(program, entry, entry_start);
-    throw;
-  }
+  const bool ok = check_borrow_functions(program, work, false, report, &units);
+  borrow_abort() = BorrowAbort::none;
   merge_diagnostics(entry, entry_start, starts);
   spell_item_paths(program, entry, entry_start);
-  if (entry.diagnostics.size() > entry_start) {
-    throw Stop{};
+  return ok && entry.diagnostics.size() <= entry_start;
+}
+
+void check_borrows_units(Program& program, const std::vector<size_t>& units,
+                         uint64_t& work, const PassReport* report) {
+  if (!TryCheckBorrowsUnits(program, units, work, report)) {
+    throw Stop{};  // Wave R6e Stop bridge.
   }
 }
 }  // namespace crux
